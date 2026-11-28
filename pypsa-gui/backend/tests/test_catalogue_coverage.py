@@ -158,7 +158,9 @@ def _pristine_link_columns() -> set[str]:
     out = subprocess.run(
         [sys.executable, "-c", code],
         cwd=Path(__file__).resolve().parents[1],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     return set(json.loads(out.strip().splitlines()[-1]))
 
