@@ -61,19 +61,23 @@ export function currencyInScaleOf(ref: number | null | undefined): (eur: number 
 /** Guided's name for the run's figure, and its basis line (UX 34 on #2140): Guided's own cost words, never
  *  "solve", "LP" or "objective". A discounted multi-period figure is the plan's cost (its weights are present
  *  value × years); a single period's is a year's. */
-export function guidedCostWords(status: Basis | null | undefined, multiPeriod: boolean): { label: string; basis?: string } {
+export function guidedCostWords(status: Basis | null | undefined, multiPeriod: boolean,
+  { net = false }: { net?: boolean } = {}): { label: string; basis?: string } {
+  // `net`: the same figure with its sign flipped, named as the net revenue of a plant with no load
+  // (template-e2e 27); the basis is the cost's.
+  const over = net ? 'Net revenue over' : 'Cost over'
   // A run recorded before its basis was: no basis is claimed (GK B3 on #2140).
   if (status?.objective_basis === 'unknown') {
-    return { label: multiPeriod ? 'Cost over the periods' : 'Yearly cost',
+    return { label: multiPeriod ? `${over} the periods` : net ? 'Net revenue per year' : 'Yearly cost',
       basis: 'how it was counted was not recorded: run the optimisation again to see it' }
   }
   if (status?.objective_discounted_to != null) {
-    return { label: 'Cost over the plan (discounted)', basis: `discounted to ${status.objective_discounted_to}` }
+    return { label: `${over} the plan (discounted)`, basis: `discounted to ${status.objective_discounted_to}` }
   }
   // Not discounted, the periods count with whatever weights the network carries (one year each unless set),
   // so the figure is not claimed to be the plan's cost (GK B3 on #2140).
-  if (multiPeriod) return { label: 'Cost over the periods', basis: 'summed over the periods, not discounted' }
-  return { label: 'Yearly cost' }
+  if (multiPeriod) return { label: `${over} the periods`, basis: 'summed over the periods, not discounted' }
+  return { label: net ? 'Net revenue per year' : 'Yearly cost' }
 }
 
 /** The total system cost's basis line: what the solve covered, and on a multi-period solve that it is a

@@ -42,10 +42,15 @@ import { hasNoVerdict, NoVerdictNote } from '../noVerdict'
 import { HEADLINED, ResultsHeadline } from './ResultsHeadline'
 import { Co2LimitRefusal } from '../../results/Co2LimitRefusal'
 import { WhyThisNumber } from './WhyThisNumber'
+import { PlantResult } from './PlantResult'
+import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
 import { AssumptionsBehindResult } from './AssumptionsBehindResult'
 
 
 // It names the figures it covers: the investment case's NPV and LCOE above carry their own state (UX 23).
+/** Section 10's intro on a plant with no load (template-e2e 27): no goal, no risks to read. */
+export const NO_LOAD_RESULTS_INTRO =
+  'Read what the optimisation found: the plant’s net revenue, and the NPV and IRR from its investment case.'
 export const STALE_TEXT =
   'The verdict, expected shortfall, design cost and risks are from an earlier study; the network was solved since. Run again to refresh.'
 
@@ -138,6 +143,8 @@ export function ResultsCard() {
   })
   const dispatchWords = guidedCostWords(simStatus.data, (networkPeriods.data?.periods?.length ?? 0) > 1)
   const setStep = useHubDesignStore(s => s.setStep)
+  // A plant with no load (template-e2e 27, TE2E-27-RUN-1): no study; its result is the optimisation's.
+  const noLoad = useNoLoadPlant()
   // Results that came with the project, never checked against its inputs (PG-12): never read as current.
   const uncheckedKinds = useUncheckedRunKinds()
   // The four category tiles (UX S6, G4/G6), shown whether or not the study ran.
@@ -162,10 +169,13 @@ export function ResultsCard() {
   if (!studyHasResults(study)) {
     // Never an empty or greyed card (UX S6, G2): say why, and how to get there.
     return (
-      <CardShell step="results" next="improve" testId="hub-card-results" title="Results">
+      <CardShell step="results" next="improve" testId="hub-card-results" title="Results"
+        intro={noLoad ? NO_LOAD_RESULTS_INTRO : undefined}>
         {/* A solve under the CO₂ limit that found no design says so first (DC review 02). */}
         <Co2LimitRefusal mode="guided" />
-        {running ? (
+        {noLoad ? (
+          <PlantResult reliability={reliability} />
+        ) : running ? (
           <ResultState state="running" reason="The study is running; its verdict, cost and risks appear here when it finishes." />
         ) : run?.solved && run.objective != null ? (
           // An Expert solve with no study is never "Not run yet" (control-strategy 06): its cost, from the
@@ -183,9 +193,10 @@ export function ResultsCard() {
         )}
         <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />
         <GridExtensionCard />
-        <FrontTile />
-        {/* No headline yet, so every tile keeps its figure. */}
-        <ChaptersSection reliability={reliability} />
+        {/* The front trades reliability against cost and CO₂: a plant with no load has none to trade. */}
+        {!noLoad && <FrontTile />}
+        {/* No headline yet, so every tile keeps its figure; a plant's NPV is in its result above. */}
+        <ChaptersSection reliability={reliability} headlined={noLoad ? ['investment'] : []} />
       </CardShell>
     )
   }

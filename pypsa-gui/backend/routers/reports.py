@@ -427,6 +427,11 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     template = read_template(d)
     if template is not None:
         out["template_ledger"] = template
+        # A generation-only plant with no load (template-e2e 27): no reliability chapters.
+        from routers.flow import _no_load
+
+        if _no_load(project, template):
+            out["no_reliability"] = True
         # What the last study run assumed (template-e2e 08), from its record;
         # a record from before the list existed, or a stored study report
         # whose record is gone, says "not recorded".

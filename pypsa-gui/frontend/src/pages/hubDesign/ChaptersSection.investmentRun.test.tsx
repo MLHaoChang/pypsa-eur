@@ -64,6 +64,25 @@ describe('the Investment tile before the study has results', () => {
     await waitFor(() => expect(financeApi.startInvestmentCase).toHaveBeenCalledTimes(1))
   })
 
+  it('shows the NPV once the case it started finishes, without a reload (template-e2e 27)', async () => {
+    // The report read while the case runs is empty; the one after it finishes is not, and is read
+    // again even though the empty read is still within the cache's fresh window.
+    vi.mocked(financeApi.startInvestmentCase).mockResolvedValue({ status: 'running' } as never)
+    vi.mocked(financeApi.getInvestmentCase)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ status: 'running' } as never)
+      .mockResolvedValue({ status: 'done' } as never)
+    vi.mocked(financeApi.getReport)
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+      .mockResolvedValue({ npv_at_wacc: 29_300_000, sections: {} } as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    render(<QueryClientProvider client={client}>
+      <ChaptersSection reliability={RELIABILITY} /></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Run the investment case' }))
+    await waitFor(() => expect(screen.getByTestId('hub-chapter-investment').textContent).toContain('29.3'),
+      { timeout: 5000 })
+  })
+
   it('a stored refusal: the checklist with its link; the tile repeats neither the need nor the code', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(
       { status: 'refused', error_code: 'not_solved', error: 'not_solved: solve first' } as never)

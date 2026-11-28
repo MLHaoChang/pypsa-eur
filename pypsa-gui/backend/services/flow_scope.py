@@ -519,8 +519,11 @@ def registry(template: dict | None, settings: dict | None = None, *,
                       "locked_reason": locked, "sections": list(card.sections),
                       "chip": card.chip,
                       "intended": list(preset.get(card.id, ()))})
+    # ``no_load``: the generation-only plant's fact (template-e2e 27), so a reader
+    # never infers it from an option's reason.
     return {"cards": cards, "preset_id": preset_id, "preset_label": preset_label(source),
-            "preset": effective_preset(preset, has_template=has_template, no_load=no_load)}
+            "preset": effective_preset(preset, has_template=has_template, no_load=no_load),
+            "no_load": no_load}
 
 
 def needed_sections(scope: dict) -> set[str]:

@@ -153,6 +153,19 @@ describe("Guided's cost words (UX 34 on #2140)", () => {
     expect(guidedCostWords(null, false).label).toBe('Yearly cost')
   })
 
+  it('names the same figure as net revenue for a plant with no load, with the same bases (template-e2e 27)', () => {
+    const net = { net: true }
+    expect(guidedCostWords({ objective_basis: 'lp_objective', objective_discounted_to: 2027 }, true, net))
+      .toEqual({ label: 'Net revenue over the plan (discounted)', basis: 'discounted to 2027' })
+    expect(guidedCostWords({ objective_basis: 'system_cost', objective_discounted_to: null }, true, net))
+      .toEqual({ label: 'Net revenue over the periods', basis: 'summed over the periods, not discounted' })
+    expect(guidedCostWords(null, false, net)).toEqual({ label: 'Net revenue per year' })
+    expect(guidedCostWords({ objective_basis: 'unknown', objective_discounted_to: null }, false, net).label)
+      .toBe('Net revenue per year')
+    expect(guidedCostWords({ objective_basis: 'unknown', objective_discounted_to: null }, true, net).label)
+      .toBe('Net revenue over the periods')
+  })
+
   it('claims no basis for a run recorded before its basis was (GK B3 on #2140)', () => {
     for (const multi of [true, false]) {
       const w = guidedCostWords({ objective_basis: 'unknown', objective_discounted_to: null }, multi)

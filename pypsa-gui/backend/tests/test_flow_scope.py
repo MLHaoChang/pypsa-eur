@@ -599,6 +599,8 @@ def test_a_load_less_generation_only_plant_is_not_offered_reliability(
     rel = next(c for c in reg["cards"] if c["id"] == "reliability")
     assert {o["status"] for o in rel["options"]} == {S.NOT_YET}
     assert rel["options"][0]["reason"] == S._NO_LOAD
+    # The plant's fact itself (template-e2e 27): Guided reads it, never the reason's words.
+    assert reg["no_load"] is True
     scope = reg["scope"]
     r = client.put(f"/api/projects/{name}/flow/scope", json={
         "version": 1, "groups": [*scope["groups"], "reliability"],
@@ -615,9 +617,10 @@ def test_a_load_less_generation_only_plant_is_not_offered_reliability(
     assert not S.selected(body["scope"], "reliability")
     with edit() as n:
         n.add("Load", "aux", bus="poi", p_set=1.0)
-    rel = next(c for c in client.get(f"/api/projects/{name}/flow/scope").json()["cards"]
-               if c["id"] == "reliability")
+    reg = client.get(f"/api/projects/{name}/flow/scope").json()
+    rel = next(c for c in reg["cards"] if c["id"] == "reliability")
     assert next(o for o in rel["options"] if o["id"] == "goal_study")["status"] == S.AVAILABLE
+    assert reg["no_load"] is False
 
 
 def test_the_registry_names_each_cards_sections_and_chip():
@@ -882,3 +885,23 @@ def test_a_closed_project_refuses_while_a_calculation_runs(client, tmp_projects_
     r = client.put(f"/api/projects/{name}/flow/scope", json=body)
     assert r.status_code == 409, r.text
     assert path.read_bytes() == before
+
+
+def test_the_report_of_a_load_less_plant_has_no_reliability_text(
+        client, tmp_projects_dir, project_storage_dir, edit):  # noqa: F811
+    """Template-e2e 27 (TE2E-27-RUN-1): the IPP plant's evidence-only report
+    leaves out the reliability chapters, so it never says "run the study first"
+    for a study the site is not offered. A Load added brings them back."""
+    name = _create(client, "eh_ipp_hybrid", "ipp_report")
+
+    def text() -> str:
+        r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "IPP"})
+        assert r.status_code == 200, r.text[:400]
+        return json.dumps(r.json()["document"])
+
+    ipp = text()
+    for words in ("ReferenceDesignReport", "run the study first", "Reliability surfaces", "Study pipeline"):
+        assert words not in ipp, words
+    with edit() as n:
+        n.add("Load", "aux", bus="poi", p_set=1.0)
+    assert "ReferenceDesignReport" in text()

@@ -1,7 +1,8 @@
 // The Guided report entry (UX overhaul S6, G4/G6): the four category tiles
 // under the Results card, at Guided density, each opening its own detail.
 // Reads share the Expert views' query keys, so one cache serves both.
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Kpi from '../../components/Kpi'
 import { campusApi, isActiveRun } from '../../api/campusElectrical'
 import { financeApi } from '../../api/finance'
@@ -16,6 +17,7 @@ import { useHubDesignStore } from './hubDesignStore'
 import RunGridChecks from './RunGridChecks'
 import ProductionTiles from '../results/ProductionTiles'
 import { useInScope } from '../../components/flowScope/useFlowScope'
+import { useNoLoadPlant } from '../../hooks/useVerdictStudyEntry'
 import { ControlChapter } from './ControlChapter'
 import { AddToScope } from '../../components/flowScope/ScopeCards'
 import InvestmentCaseRunPanel from '../results/investment/InvestmentCaseRunPanel'
@@ -38,9 +40,18 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
   })
   const icRunning = icStudy.data?.status === 'running'
   const icReport = useQuery({
-    queryKey: nk(project, 'results', 'investment_case', 'report'),
-    queryFn: () => financeApi.getReport(), enabled: !!project && !icRunning,
+    queryKey: nk(project, 'results', 'investment_case', 'report'), queryFn: () => financeApi.getReport(), enabled: !!project && !icRunning,
   })
+  // A case that finishes has a new report: the read made while it ran (empty) is replaced, even
+  // inside the cache's fresh window (template-e2e 27: the tile kept "Not run yet" until a reload).
+  const qc = useQueryClient()
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    if (wasRunning.current && !icRunning) {
+      void qc.invalidateQueries({ queryKey: nk(project, 'results', 'investment_case', 'report'), exact: true })
+    }
+    wasRunning.current = icRunning
+  }, [icRunning, project, qc])
   const campus = useQuery({
     queryKey: CAMPUS_KEY(project ?? ''), queryFn: () => campusApi.state(project ?? ''),
     enabled: !!project, retry: false,
@@ -64,11 +75,12 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
     enabled: !!project && !!campus.data, retry: false,
   })
 
+  const noLoad = useNoLoadPlant()
   const tiles = chapterTiles({
     investment: { study: icStudy.data ?? null, report: icRunning ? null : icReport.data ?? null },
     grid: { campus: campus.data ?? null, notHub: is409(campus.error) },
     reliability: { ...reliability, solved: status.isSuccess ? dispatchSolved(status.data) : undefined },
-    operation: { status: status.data ?? null, gfm: gfm.data ?? null },
+    operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad },
   })
   // The stored report as the run panel reads it: null before a run (or while
   // one runs), undefined while it is not read yet (issue 22, S2b).
