@@ -122,7 +122,8 @@
   "pypsa_gui_objective_scale": 1.0,
   "residual_gap_eur": 0.0,
   "residual_gap_pct": 0.0,
-  "discount": "unknown"
+  "discount": "unknown",
+  "existing_asset_constant": 0.0
  },
  "periodized_capital_costs": {
   "generators": {
