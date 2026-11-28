@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ObjectiveDecomposition } from '../../api/results'
 import {
-  currencyInScaleOf, guidedCostWords,
+  currencyInScaleOf, guidedCostWords, NET_REVENUE_BASIS, netRevenueBasis,
   gridSupplyWords, objectiveFigure, objectiveBasis, objectiveConstant, objectiveGapReasons, objectiveName, totalCostBasis,
 } from './costBasis'
 
@@ -173,5 +173,38 @@ describe("Guided's cost words (UX 34 on #2140)", () => {
       expect(w.basis).toBe('how it was counted was not recorded: run the optimisation again to see it')
       expect(`${w.label} ${w.basis}`).not.toMatch(/discounted|summed|solve|LP|objective/)
     }
+  })
+})
+
+describe('the net revenue basis on a plant with no load (template-e2e 27, GK B3 P1)', () => {
+  const dec = (o: Partial<ObjectiveDecomposition> = {}): ObjectiveDecomposition => ({
+    n_objective: -4.55e6, n_objective_constant: 0, existing_asset_constant: 0, lp_total: -4.55e6,
+    cost_breakdown_total: -4.55e6, gap_eur: 0, lp_total_scope: 'horizon', nonextendable_fixed_cost_eur: 0,
+    period_weighting_adjustment_eur: 0, reserve_revenue_eur: 0, residual_gap_eur: 0, discount: null, ...o })
+
+  it('claims revenue minus cost only when the decomposition shows nothing else in the figure', () => {
+    expect(netRevenueBasis(dec())).toBe(NET_REVENUE_BASIS)
+  })
+
+  it('a curtailment cost: names it, never "revenue minus cost" alone', () => {
+    // The wrapper adds an implied capacity term to the constant and a dispatch subsidy to the objective.
+    const curtailed = dec({ n_objective_constant: 3e5, existing_asset_constant: null, residual_gap_eur: -2e5 })
+    expect(netRevenueBasis(curtailed)).toBe(
+      'the optimiser’s figure: revenue minus cost, and also its curtailment cost; not the business case')
+    expect(netRevenueBasis(dec({ n_objective_constant: 3e5, existing_asset_constant: 1e5 })))
+      .toContain('its curtailment cost')
+  })
+
+  it('reserve revenue and other terms (slacks, penalties) are named too', () => {
+    expect(netRevenueBasis(dec({ reserve_revenue_eur: 5e5 })))
+      .toBe('the optimiser’s figure: revenue minus cost, and also reserve revenue; not the business case')
+    expect(netRevenueBasis(dec({ residual_gap_eur: 4e5 })))
+      .toBe('the optimiser’s figure: revenue minus cost, and also other terms it counts (penalties or slack); not the business case')
+  })
+
+  it('no claim when the decomposition cannot say', () => {
+    expect(netRevenueBasis(null)).toBeNull()
+    expect(netRevenueBasis(dec({ cost_breakdown_total: null }))).toBeNull()
+    expect(netRevenueBasis(dec({ lp_total_scope: 'last_window' }))).toBeNull()
   })
 })

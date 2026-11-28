@@ -488,3 +488,18 @@ def test_a_plant_with_no_load_gets_no_reliability_text():
     kept = evidence_only_document(kept_ev, title="Hub", report_id="0123456789abcdef", figure_pngs={})
     assert set(REPORT_SECTIONS) <= set(_by_id(kept))
     assert "ReferenceDesignReport" in _all_text(kept, kept_ev)
+
+
+def test_a_plant_with_no_load_has_a_summary_only_when_it_has_something_to_say():
+    """Its executive summary holds only disclosures and gaps (no headline to
+    point at): none of them, no summary section."""
+    from services.reports.evidence import Evidence
+
+    def has_summary(ev) -> bool:
+        doc = evidence_only_document(ev, title="IPP", report_id="0123456789abcdef", figure_pngs={})
+        return "executive_summary" in _by_id(doc)
+
+    assert not has_summary(Evidence(no_reliability=True))
+    assert has_summary(Evidence(no_reliability=True, required_disclosures=["a disclosure"]))
+    assert has_summary(Evidence(no_reliability=True, evidence_gaps=[{"subject": "s", "detail": "d"}]))
+    assert has_summary(collect_evidence(study_report=None, eh_report=None, worksheet=None))

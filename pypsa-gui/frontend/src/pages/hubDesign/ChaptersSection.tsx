@@ -85,7 +85,7 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
   // The stored report as the run panel reads it: null before a run (or while
   // one runs), undefined while it is not read yet (issue 22, S2b).
   const report = icRunning ? null : icReport.isSuccess ? (icReport.data ?? null) : undefined
-  return { tiles, processView: processView.data, icReport: report }
+  return { tiles, processView: processView.data, icReport: report, icStudy: icStudy.data ?? null }
 }
 
 /** `headlined`: tiles whose figure, state and Expert link the Results headline shows; here

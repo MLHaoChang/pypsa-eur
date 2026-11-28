@@ -158,3 +158,27 @@ export function gridSupplyWords(conn: ConnectionSection | null | undefined): str
   if (limit?.mw != null) return `Grid supply: up to ${fmt1(limit.mw, 'MW')}, through the site's connection.`
   return `Grid supply is not listed: ${limit?.refusal ?? "what the site can import is its connection's rating."}`
 }
+
+/** The net revenue's basis on a plant with no load (template-e2e 27), when the figure is only that. */
+export const NET_REVENUE_BASIS = 'revenue minus cost in the optimisation, not the business case'
+
+/** What the net revenue (the LP objective with its sign flipped) holds, in words (GK B3 P1 on te2e 27):
+ *  "revenue minus cost" only when the decomposition shows nothing else in it; otherwise the other terms
+ *  by name: a curtailment cost (the wrapper's implied capacity term and dispatch subsidy), reserve
+ *  revenue, other terms (penalties, slacks). Null, no claim, when the decomposition cannot say. */
+export function netRevenueBasis(dec: ObjectiveDecomposition | null | undefined): string | null {
+  const total = dec?.cost_breakdown_total
+  if (dec == null || total == null || dec.n_objective == null || (dec.lp_total_scope ?? 'horizon') !== 'horizon') {
+    return null
+  }
+  const constant = dec.n_objective_constant ?? 0
+  const assets = dec.existing_asset_constant
+  // The constant is all existing assets' fixed cost unless a curtailment cost added to it (null: cannot tell).
+  const curtailment = assets === null || (assets !== undefined && big(constant - assets, total))
+  const also: string[] = []
+  if (curtailment) also.push('its curtailment cost')
+  if (big(dec.reserve_revenue_eur, total)) also.push('reserve revenue')
+  if (!curtailment && big(dec.residual_gap_eur, total)) also.push('other terms it counts (penalties or slack)')
+  return also.length === 0 ? NET_REVENUE_BASIS
+    : `the optimiser’s figure: revenue minus cost, and also ${also.join(' and ')}; not the business case`
+}

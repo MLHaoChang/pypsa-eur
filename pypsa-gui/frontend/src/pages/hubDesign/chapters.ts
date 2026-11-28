@@ -93,6 +93,16 @@ const ORDER: ChapterId[] = ['investment', 'grid_plan', 'reliability', 'operation
 const groupLabel = (id: ChapterId) => RESULT_GROUPS.find(g => g.id === id)?.label ?? id
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
+/** The NPV the investment case established: after tax at the WACC, else (no tax pack) the pre-tax one,
+ *  named by `id`; never the after-tax name over a pre-tax number (GK B (73)). */
+export function npvFigure(report: NonNullable<ChapterInputs['investment']['report']>):
+    { value: number | null; id: 'project_npv' | 'project_npv_pre_tax' } {
+  const post = num(report.npv_at_wacc)
+  const payload = (report.sections?.project?.payload ?? {}) as Record<string, unknown>
+  const pre = num(payload.project_pre_tax_npv)
+  return post != null ? { value: post, id: 'project_npv' } : { value: pre, id: pre != null ? 'project_npv_pre_tax' : 'project_npv' }
+}
+
 function investment({ study, report }: ChapterInputs['investment']): Omit<ChapterTile, 'id' | 'group'> {
   const open: ChapterOpen = { panel: 'results', tab: 'investment' }
   const lead = 'What the design is worth'
@@ -113,10 +123,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
     return { lead, label, value: '', state: 'not_run', open,
       reason: 'The investment case has not run. It turns the design’s costs and savings into NPV and IRR.' }
   }
-  const post = num(report.npv_at_wacc)
-  const payload = (report.sections?.project?.payload ?? {}) as Record<string, unknown>
-  const pre = num(payload.project_pre_tax_npv)
-  const figure = post ?? pre
+  const { value: figure, id } = npvFigure(report)
   if (figure == null) {
     return { lead, label, value: '', state: 'unavailable', open,
       reason: 'The investment case ran, but its NPV is not established; it says why.' }
@@ -125,9 +132,9 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   return {
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
-    lead, label: figureName(post != null ? 'project_npv' : 'project_npv_pre_tax'),
+    lead, label: figureName(id),
     value: fmtCurrency(figure), state: stale ? 'stale' : 'ready', open,
-    basis: post != null ? figureBasis('project_npv')
+    basis: id === 'project_npv' ? figureBasis('project_npv')
       : NO_TAX_PACK_BASIS,
     reason: stale ? 'The inputs changed since the case ran.' : undefined,
   }

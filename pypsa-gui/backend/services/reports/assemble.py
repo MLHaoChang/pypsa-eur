@@ -440,9 +440,9 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     # the island and its control, and the pipeline last.
     # A plant with no load (template-e2e 27) has no reliability case and no study.
     reliability = not evidence.no_reliability
-    sections: list[Section] = []
-    if reliability or evidence.required_disclosures or evidence.evidence_gaps:
-        sections.append(_executive_summary(evidence, figure_pngs, figures))
+    summary = _executive_summary(evidence, figure_pngs, figures)
+    # With no reliability case the summary holds only the disclosures: none, no summary.
+    sections: list[Section] = [summary] if reliability or summary.blocks else []
     if (inv := _chapter_section(evidence, C.INVESTMENT)) is not None:
         sections.append(inv)
     if reliability:
