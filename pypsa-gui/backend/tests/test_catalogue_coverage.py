@@ -5,6 +5,11 @@ Every PyPSA input column of the catalogue's classes and every custom column the 
 write is a catalogue entry or a `not_offered.py` row with a reason, never both.
 """
 
+import json
+import subprocess
+import sys
+from pathlib import Path
+
 import pypsa
 import pytest
 
@@ -140,9 +145,33 @@ PINNED_NOT_OFFERED = {
 ENTRY_COLUMNS = {(e.scope, e.model_name) for e in C.entries()}
 
 
+def _pristine_link_columns() -> set[str]:
+    """Link input columns of a clean PyPSA, read in a fresh interpreter.
+
+    Other tests add Link ports (bus5, efficiency5, ...), which PyPSA keeps in its
+    process-wide defaults, so an in-process read depends on test order.
+    """
+    code = (
+        "import json, pypsa; from services.attribute_catalog import input_attributes;"
+        "print(json.dumps(sorted(input_attributes(pypsa.Network(), 'Link'))))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    return set(json.loads(out.strip().splitlines()[-1]))
+
+
 def _writable_columns() -> set[tuple[str, str]]:
     n = pypsa.Network()
-    out = {(c, a) for c in known_components() for a in input_attributes(n, c)}
+    pristine_link = _pristine_link_columns()
+    out = {
+        (c, a)
+        for c in known_components()
+        for a in input_attributes(n, c)
+        if c != "Link" or a in pristine_link
+    }
     for registry in (EH_CUSTOM_COLUMNS, PROCESS_CUSTOM_COLUMNS):
         out |= {(c, col) for c, cols in registry.items() for col in cols}
     return out
