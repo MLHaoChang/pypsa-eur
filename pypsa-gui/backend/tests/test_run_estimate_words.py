@@ -116,11 +116,40 @@ def test_another_projects_run_reads_no_history(monkeypatch, open_p, project_key)
     assert "another project" in out["words"]
 
 
-@pytest.mark.parametrize("open_key", [None, "", "org:other"])
-def test_no_open_project_reads_no_history(open_key):
+@pytest.mark.parametrize("open_key", [None, ""])
+def test_no_open_project_has_its_own_words(open_key):
     out = run_estimate.scope_block(_job(), open_key)
-    assert out is not None and out["state"] == "not_applicable"
+    assert out == {
+        "state": "not_applicable",
+        "words": "No estimate: no project is open.",
+    }
+
+
+def test_another_open_project_names_it_and_the_same_one_reads():
+    out = run_estimate.scope_block(_job(), "org:other")
+    assert out == {
+        "state": "not_applicable",
+        "words": "No estimate: this run belongs to another project than the open one.",
+    }
     assert run_estimate.scope_block(_job(), "org:p") is None
+
+
+def test_a_short_estimate_reads_plainly():
+    """GK B 76 on #2167: never "usually about under a minute"."""
+    assert (
+        run_estimate.progress_words(45, 50)
+        == "longer than usual (usually under a minute)"
+    )
+    assert (
+        run_estimate.progress_words(60, 61) == "longer than usual (usually about 1 min)"
+    )
+    est = {"kind": "solve", "seconds": 45.0, "samples": 2, "run_ids": ["a", "b"]}
+    queued = run_estimate.words_block(est, _job(status="queued", position=1), now=0)
+    assert queued["words"] == (
+        "Waiting in the queue at position 1. A run like this usually takes under a minute."
+    )
+    running = run_estimate.words_block(est, _job(started_at=None), now=0)
+    assert running["words"] == "Running. A run like this usually takes under a minute."
 
 
 def test_a_failing_read_is_unknown_with_its_reason_and_logged(

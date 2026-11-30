@@ -203,3 +203,21 @@ def test_the_list_cache_is_not_mode_blind(baseline):
     rows = {r["id"]: r["estimate"] for r in chat_tools.solve_queue_list()["jobs"]}
     assert rows[str(lopf.id)]["seconds"] == pytest.approx(150)
     assert rows[str(gurobi.id)]["seconds"] == pytest.approx(900)
+
+
+def test_the_list_reads_fresh_history_on_every_call(baseline):
+    """The history cache lives for one listing only (GK B 76 on #2167)."""
+    ctx, _project_id, path = baseline
+    job = _queued(ctx, path)
+    for s in (100, 200):
+        _persist(ctx.registry_key, "solve", seconds=s, config=LOPF)
+
+    def estimate():
+        rows = {r["id"]: r["estimate"] for r in chat_tools.solve_queue_list()["jobs"]}
+        return rows[str(job.id)]
+
+    first = estimate()
+    assert (first["samples"], first["seconds"]) == (2, pytest.approx(150))
+    _persist(ctx.registry_key, "solve", seconds=600, config=LOPF)
+    second = estimate()
+    assert (second["samples"], second["seconds"]) == (3, pytest.approx(200))

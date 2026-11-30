@@ -223,12 +223,18 @@ def about_minutes(seconds: float) -> str:
     return f"{_round_half_up(minutes / 5) * 5} min"
 
 
+def _about(seconds: float) -> str:
+    """`about_minutes` after "usually": "under a minute" takes no "about"."""
+    words = about_minutes(seconds)
+    return words if seconds < 60 else f"about {words}"
+
+
 def progress_words(estimate_s: float, elapsed_s: float) -> str:
     """How far a running job is against its estimate, as the status line's
     `etaText` says it: never a negative time and never "0 min left"."""
     left = estimate_s - elapsed_s
     if left <= 0:
-        return f"longer than usual (usually about {about_minutes(estimate_s)})"
+        return f"longer than usual (usually {_about(estimate_s)})"
     if left < 60:
         return "under a minute left"
     return f"about {about_minutes(left)} left"
@@ -251,7 +257,9 @@ def scope_block(job: dict, open_project_key: str | None) -> dict | None:
     if job.get("status") in _TERMINAL:
         return {"state": "not_applicable", "words": "The run has ended."}
     key = job.get("project_key")
-    if not key or not open_project_key or str(key) != str(open_project_key):
+    if not open_project_key:
+        return {"state": "not_applicable", "words": "No estimate: no project is open."}
+    if not key or str(key) != str(open_project_key):
         return {
             "state": "not_applicable",
             "words": "No estimate: this run belongs to another project than the open one.",
@@ -289,7 +297,7 @@ def words_block(est: dict, job: dict, *, now: float) -> dict:
         }
     out = {"state": "known", **base, "basis": basis_words(samples)}
     started = job.get("started_at")
-    usual = f"A run like this usually takes about {about_minutes(seconds)}."
+    usual = f"A run like this usually takes {_about(seconds)}."
     if job.get("status") == "running":
         if isinstance(started, (int, float)) and math.isfinite(started):
             out["words"] = progress_words(seconds, max(0.0, now - started))
