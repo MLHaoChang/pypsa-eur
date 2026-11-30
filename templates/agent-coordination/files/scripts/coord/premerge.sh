@@ -265,21 +265,44 @@ echo "== reviewer verdicts"
 # premerge cannot know whether this PR needs that review. A NOT OK newer than
 # the reviewer's last OK blocks. An OK carries to the head when every commit
 # after it is a clean merge of $base_branch, or when its tree merged with the
-# current $base_branch equals the head tree.
-verdict_carries() { # verdict_carries <full-sha>: succeeds when an OK at <sha> still holds for the head
-  local x=$1 c p1 p2 extra mt ok=1
+# current $base_branch equals the head tree, or when every other commit after it
+# changes no file that reviewer gates; a hand-resolved merge needs a re-OK.
+# Paths each reviewer gates: PREMERGE_GK_RE / PREMERGE_UX_RE, extended regexes
+# over changed file names. Empty means every file is gated, so an OK then carries
+# only across clean $base_branch merges. A project that prints "UX required (e.g. ...)"
+# should set both to the same rules it prints that line from.
+gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
+ux_gated() { if [[ -n ${PREMERGE_UX_RE:-} ]]; then grep -E "$PREMERGE_UX_RE" || true; else cat; fi; }
+carry_why=
+verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at <sha> still holds for the head
+  local x=$1 who=$2 c p1 p2 extra mt ok=1 gated
   git merge-base --is-ancestor "$x" "$head" || return 1
-  while read -r c p1 p2 extra; do
-    # A clean master merge: two parents, the second already in master, and a
-    # tree equal to merge-tree of the two parents.
-    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$base_sha" \
-      || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
-      || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
-      ok=0; break
+  # Pass 1: every commit after the OK is a clean base-branch merge. Pass 2: the
+  # same, except a non-merge commit may stay if it changes no file this
+  # reviewer's required set covers (the rules that print "UX required (e.g. ...)").
+  for pass in clean ungated; do
+    ok=1
+    while read -r c p1 p2 extra; do
+      if [[ -z $p2 ]]; then # a non-merge commit: only pass 2 lets it stay
+        [[ $pass == ungated && -n $p1 ]] || { ok=0; break; }
+        if [[ $who == GK ]]; then gated=$(git diff-tree --no-commit-id --name-only -r "$c" | gk_gated | sed -n 1p)
+        else gated=$(git diff-tree --no-commit-id --name-only -r "$c" | ux_gated | sed -n 1p); fi
+        [[ -z $gated ]] || { ok=0; break; }
+      # A clean base-branch merge: two parents, the second already in the base, and a
+      # tree equal to merge-tree of the two parents.
+      elif [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$base_sha" \
+        || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
+        || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
+        ok=0; break
+      fi
+    done < <(git rev-list --first-parent --reverse --parents "$x..$head")
+    if ((ok)); then
+      if [[ $pass == clean ]]; then carry_why="clean $base_branch merge"; else carry_why="no $who-gated file changed"; fi
+      return 0
     fi
-  done < <(git rev-list --first-parent --reverse --parents "$x..$head")
-  ((ok)) && return 0
-  mt=$(git merge-tree --write-tree "$x" "$base_sha" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
+  done
+  mt=$(git merge-tree --write-tree "$x" "$base_sha" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]] \
+    && carry_why="clean $base_branch merge"
 }
 
 if verdicts=$(command -v gh >/dev/null &&
@@ -306,8 +329,8 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$x: unknown commit (not fetched), cannot compare to the head"
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
-    elif verdict_carries "$full"; then
-      echo "$who OK @$full: carries (clean $base_branch merge)"
+    elif verdict_carries "$full" "$who"; then
+      echo "$who OK @$full: carries ($carry_why)"
     else
       files=$(git diff --name-only "$full" "$head" 2>/dev/null | sed -n 1,15p | paste -sd' ')
       echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
