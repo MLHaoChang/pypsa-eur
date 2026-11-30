@@ -48,7 +48,9 @@ TypeScript + Vite single-page app (React Query, Zustand, React Flow, Leaflet,
 recharts).
 
 **Run it** (Windows): `pypsa-gui/start.bat` → open http://localhost:5173.
-Or manually: `uvicorn main:app` in `pypsa-gui/backend` (:8000) and
+Or manually: `PYPSAGUI_DEV=1 uvicorn main:app` in `pypsa-gui/backend` (:8000;
+the flag gives a local run its own secret key, see "Secret key" in
+`pypsa-gui/README.md`) and
 `npm run dev` in `pypsa-gui/frontend` (:5173).
 
 ➡️ **Full GUI documentation — features, architecture, setup, workflow —**

@@ -89,9 +89,9 @@ def load_or_create(path: Path) -> str:
     sees a half-written file: whoever loses reads the winner's.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".secret-key-", dir=path.parent)
+    key = secrets.token_urlsafe(32)
+    fd, tmp = tempfile.mkstemp(prefix=".secret-key-", dir=path.parent)  # mode 0600
     try:
-        key = secrets.token_urlsafe(32)
         with os.fdopen(fd, "w", encoding="ascii") as handle:
             handle.write(key)
         try:
@@ -99,8 +99,10 @@ def load_or_create(path: Path) -> str:
         except FileExistsError:
             return _read(path)
         except OSError as exc:
+            # A filesystem without hard links fails here too: fail closed.
             raise SecretKeyError(
-                f"Could not create the key file {path}: {exc.strerror}."
+                f"Could not create the key file {path}: {exc.strerror}. Set "
+                "SECRET_KEY instead."
             ) from None
     finally:
         try:

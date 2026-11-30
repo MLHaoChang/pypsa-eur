@@ -179,6 +179,7 @@ def test_a_key_file_that_cannot_be_created_is_refused(app_data, monkeypatch):
     with pytest.raises(secret_key.SecretKeyError) as err:
         secret_key.resolve_secret_key(env)
     assert str(_key_file(app_data)) in str(err.value)
+    assert "Set SECRET_KEY" in str(err.value)
     assert "SECRET_KEY" not in env
     assert list(app_data.iterdir()) == []  # the temporary file is gone
 
@@ -243,3 +244,30 @@ def test_the_app_refuses_to_boot_without_a_key_or_a_flag(tmp_path):
     proc = _import_main(env)
     assert proc.returncode != 0
     assert "SECRET_KEY" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "tool",
+    ["bootstrap_super_admin", "bootstrap_local", "import_legacy", "reconcile_storage"],
+)
+def test_a_tool_honours_the_flag_like_the_server(tool, tmp_path):
+    """Review finding: the tools read settings too, so they bootstrap first."""
+    env = {k: v for k, v in os.environ.items() if k not in ("SECRET_KEY", *_FLAGS)}
+    env["PYPSAGUI_APP_DATA_DIR"] = str(tmp_path / "appdata")
+    program = (
+        f"import runpy, sys; sys.argv = ['{tool}', '--help']\n"
+        f"runpy.run_path('tools/{tool}.py', run_name='not_main')\n"
+        "from settings import get_settings; get_settings()\n"
+    )
+    run = lambda e: subprocess.run(  # noqa: E731
+        [sys.executable, "-c", program],
+        cwd=_BACKEND,
+        env=e,
+        capture_output=True,
+        text=True,
+        timeout=240,
+    )
+    refused = run(env)
+    assert refused.returncode != 0 and "SECRET_KEY" in refused.stderr
+    served = run(dict(env, PYPSAGUI_DEV="1"))
+    assert served.returncode == 0, served.stderr[-800:]
