@@ -2549,26 +2549,33 @@ def _progress_project_id() -> str | None:
     return str(project) if project else None
 
 
-def _progress_job_view(job_id: str, actor_id: str | None) -> dict | None:
+def _progress_job_view(job_id: str, actor_id: str | None, session=None) -> dict | None:
     """live-voice 11c (C1, E2): a job's view for this reader, read now.
 
     Through the 11a adapter as the requesting actor, and only for the
-    session's current project; anything it refuses is served as nothing.
+    session's open project (`outcomes.in_open_project`: a queue job by its
+    registry key, a native handle by its project id); anything it refuses is
+    served as nothing. 11e: a job's cursor served to `session` never goes
+    back (`job_adapters.job_status_after`).
     """
-    from harness import job_adapters
+    from harness import job_adapters, outcomes
+    from services.pypsa_service import PyPSAService
 
     if actor_id is None:
         return None  # job_status would show an ownerless job to no one in particular
     try:
-        view = job_adapters.job_status(job_id, actor_id=actor_id)
+        view = job_adapters.job_status_after(
+            job_id, actor_id=actor_id,
+            floor=job_adapters.served_cursor(session, job_id),
+        )
     except HTTPException:
         return None
     except Exception:  # noqa: BLE001 — an adapter fault serves nothing, the stream goes on
         logger.exception("chat progress: job view for %s failed", job_id)
         return None
-    project_id = _progress_project_id()
-    if project_id is None or view.get("project_id") != project_id:
+    if not outcomes.in_open_project(view, PyPSAService.get_active_context()):
         return None
+    job_adapters.note_served(session, job_id, view["cursor"])
     return view
 
 
@@ -2586,8 +2593,11 @@ def _progress_snapshot(session, actor_id, epoch: str, seq: int) -> dict:
         owner_id=str(actor_id),
         project_id=str(project_id),
     )
-    for row in rows:
-        view = _progress_job_view(row["source_id"], actor_id)
+    # 11e: the queue and GridSpine jobs this session was handed or waited on.
+    candidates = [row["source_id"] for row in rows]
+    candidates += [j for j in job_adapters.watched_queue_jobs(session) if j not in candidates]
+    for job_id in candidates:
+        view = _progress_job_view(job_id, actor_id, session)
         if view is not None:
             jobs.append(view)
     return {
@@ -2687,7 +2697,7 @@ async def chat_progress(
             {
                 "job_id": payload["job_id"],
                 "tool_use_id": payload.get("tool_use_id"),
-                "job": _progress_job_view(payload["job_id"], actor_id),
+                "job": _progress_job_view(payload["job_id"], actor_id, session),
                 "cursor": cursor_of,
             },
             event_id=event_id,

@@ -279,9 +279,9 @@ def test_a_job_view_is_refused_to_another_actor_and_another_project(
     try:
         assert chat_router._progress_job_view(job, me)["id"] == job
         assert chat_router._progress_job_view(job, str(uuid.uuid4())) is None
-        monkeypatch.setattr(
-            chat_router, "_progress_project_id", lambda: str(uuid.uuid4())
-        )
+        # Another project open in the active context (11e: the gate is
+        # `outcomes.in_open_project`, read off the context itself).
+        monkeypatch.setattr(ctx, "project_uuid", uuid.uuid4())
         assert chat_router._progress_job_view(job, me) is None
     finally:
         _stop_all(started)
@@ -292,7 +292,6 @@ def test_a_replayed_terminal_frame_is_read_for_the_reader_at_replay_time(
 ):
     """E2: access revoked after the terminal item was logged; the resume
     serves the frame without the job's view."""
-    from routers import chat as chat_router
 
     owner = str(seeded_identity["user_id"])
     ctx, *_ = baseline
@@ -309,7 +308,7 @@ def test_a_replayed_terminal_frame_is_read_for_the_reader_at_replay_time(
     first = _frames(_get(client, owned).text)
     assert [f[1] for f in first] == ["job_terminal"]
     assert first[0][2]["job"]["id"] == job
-    monkeypatch.setattr(chat_router, "_progress_project_id", lambda: str(uuid.uuid4()))
+    monkeypatch.setattr(ctx, "project_uuid", uuid.uuid4())  # another project open
     again = _frames(_get(client, owned, f"{owned.progress_epoch()}:0").text)
     assert [f[1] for f in again] == ["job_terminal"]
     assert again[0][2]["job"] is None and again[0][2]["job_id"] == job

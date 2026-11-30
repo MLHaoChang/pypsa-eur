@@ -22,7 +22,7 @@ import os
 import stat
 import uuid
 from collections.abc import Iterable
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -37,7 +37,7 @@ _TERMINAL = ("completed", "failed", "aborted", "interrupted")
 
 def _dt(epoch: float | None) -> datetime | None:
     """`SolveJob` timestamps are `time.time()` floats; the column is tz-aware."""
-    return None if epoch is None else datetime.fromtimestamp(epoch, tz=timezone.utc)
+    return None if epoch is None else datetime.fromtimestamp(epoch, tz=UTC)
 
 
 def _capture_json(job: Any) -> str | None:
@@ -101,7 +101,7 @@ def record_enqueued(
                 enqueued_by_user_id=enqueued_by_user_id,
                 solver_config=solver_config_json,
                 capture=_capture_json(job),
-                enqueued_at=_dt(job.enqueued_at) or datetime.now(tz=timezone.utc),
+                enqueued_at=_dt(job.enqueued_at) or datetime.now(tz=UTC),
             ))
             db.commit()
     except SQLAlchemyError:
@@ -110,6 +110,18 @@ def record_enqueued(
 
 
 def record_status(job: Any) -> bool:
+    """Mirror `job`'s status into its row (`_record_status`); a terminal status
+    is then announced to the queue's job listeners (live-voice 11e), landed or
+    not: the live job is terminal either way, and readers re-read its view."""
+    landed = _record_status(job)
+    if getattr(job, "status", None) in _TERMINAL:
+        from services.solve_queue import notify_job
+
+        notify_job("terminal", job)
+    return landed
+
+
+def _record_status(job: Any) -> bool:
     """
     Mirror a job's current status + result onto its row. Best-effort.
 
@@ -503,7 +515,7 @@ def reconcile_on_boot() -> tuple[int, int]:
                     if orm is None:
                         continue
                     orm.status = "interrupted"
-                    orm.finished_at = datetime.now(tz=timezone.utc)
+                    orm.finished_at = datetime.now(tz=UTC)
                     orm.condition = "process_exited"
                     interrupted += 1
                 db.commit()

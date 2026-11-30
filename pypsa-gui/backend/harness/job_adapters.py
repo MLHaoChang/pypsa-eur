@@ -11,6 +11,7 @@ included, through one neutral view with a verified cancel.
 """
 from __future__ import annotations
 
+import itertools
 import math
 import threading
 import time
@@ -708,10 +709,12 @@ class _Cursor:
     seen: tuple | None = None  # (status, phase, progress)
     updated_at: float = 0.0
     finished_at: float | None = None
+    born: int = 0  # which entry this is: a new one after an eviction (11e)
 
 
 _CURSORS: OrderedDict[str, _Cursor] = OrderedDict()
 _CURSORS_MAX = 512  # as many as the activity bindings keep
+_CURSOR_BIRTHS = itertools.count(1)
 
 
 def _family_of(job_id: str) -> str:
@@ -756,7 +759,7 @@ def _advance_cursor(job_id: str, status, phase, progress, terminal: bool) -> _Cu
     with _LOCK:
         cur = _CURSORS.get(job_id)
         if cur is None:
-            cur = _CURSORS[job_id] = _Cursor(updated_at=now)
+            cur = _CURSORS[job_id] = _Cursor(updated_at=now, born=next(_CURSOR_BIRTHS))
         if cur.seen != seen:
             cur.seq += 1
             cur.seen = seen
@@ -1072,3 +1075,128 @@ def _reset_for_tests() -> None:
         _REPORTS.clear()
         _ACTIVITY_BINDINGS.clear()
         _CURSORS.clear()
+        _QUEUE_WATCHES.clear()
+        _SERVED.clear()
+
+
+# ── live-voice 11e (D-I2 across families): queue watches and served cursors ──
+#
+# A chat session that is handed a queue job (any enqueue in its turn, a
+# duplicate's existing job included) or waits on one watches it: the job is in
+# that session's progress snapshot, and its end is one `job_terminal` item in
+# the session's progress log, as a detached foreground solve's is. Both are
+# candidates only: the progress route reads each job's view as the reader and
+# shows it only for the open project.
+
+_QUEUE_WATCHES: OrderedDict[tuple[str, str], dict] = OrderedDict()
+_SERVED: OrderedDict[tuple[str, str], tuple[int, int]] = OrderedDict()
+_WATCHES_MAX = 512  # as many as the activity bindings keep
+
+
+def _session_key(session) -> str | None:
+    sid = getattr(session, 'session_id', None)
+    return sid if isinstance(sid, str) and sid else None
+
+
+def _bounded_put(table: OrderedDict, key, value) -> None:
+    """Insert or refresh `key` as the newest entry; evict the oldest past the bound."""
+    table.pop(key, None)
+    table[key] = value
+    while len(table) > _WATCHES_MAX:
+        table.popitem(last=False)
+
+
+def watch_queue_job(session, job_id: Any, *, tool_use_id: str | None = None) -> None:
+    """`session` watches queue job `job_id` (newest last; the oldest evicted first)."""
+    sid = _session_key(session)
+    if sid is None or not isinstance(job_id, str) or _family_of(job_id) != QUEUE_FAMILY:
+        return
+    with _LOCK:
+        entry = _QUEUE_WATCHES.get((sid, job_id)) or {'tool_use_id': None, 'ended': False}
+        if tool_use_id and not entry['tool_use_id']:
+            entry['tool_use_id'] = tool_use_id
+        _bounded_put(_QUEUE_WATCHES, (sid, job_id), entry)
+
+
+def watched_queue_jobs(session) -> list[str]:
+    """The queue jobs `session` watches, oldest first."""
+    sid = _session_key(session)
+    with _LOCK:
+        return [job_id for (s, job_id) in _QUEUE_WATCHES if s == sid]
+
+
+def _on_queue_job(event: str, job) -> None:
+    """The solve queue's listener: bind a handed job, log one end per watcher."""
+    job_id = str(getattr(job, 'id', ''))
+    if event == 'handed':
+        from services import chat_tools
+        watch_queue_job(chat_tools.chat_session(), job_id)
+        return
+    if event != 'terminal':
+        return
+    with _LOCK:
+        ends = []
+        for (sid, watched), entry in _QUEUE_WATCHES.items():
+            if watched == job_id and not entry['ended']:
+                entry['ended'] = True  # one end per watcher: a re-mirror logs nothing
+                ends.append((sid, entry['tool_use_id']))
+    if not ends:
+        return
+    from harness.session import get_session
+    for sid, tool_use_id in ends:
+        session = get_session(sid)
+        if session is not None:
+            session.append_detached_progress(
+                {'frame': 'job_terminal', 'job_id': job_id, 'tool_use_id': tool_use_id})
+
+
+def served_cursor(session, job_id: str) -> tuple[int, int] | None:
+    """`(cursor, born)`: the highest cursor of `job_id` this session's stream was
+    served, and which cursor entry it came from."""
+    sid = _session_key(session)
+    with _LOCK:
+        return None if sid is None else _SERVED.get((sid, job_id))
+
+
+def note_served(session, job_id: str, cursor: int) -> None:
+    sid = _session_key(session)
+    if sid is None:
+        return
+    with _LOCK:
+        cur = _CURSORS.get(job_id)
+        born = cur.born if cur is not None else 0
+        prior = _SERVED.get((sid, job_id))
+        if prior is None or cursor >= prior[0]:
+            _bounded_put(_SERVED, (sid, job_id), (cursor, born))
+
+
+def job_status_after(
+    job_id: str, *, actor_id: str | None, floor: tuple[int, int] | None
+) -> dict[str, Any]:
+    """`job_status`, with a cursor that never goes back for a reader.
+
+    A job's cursor restarts at 1 when its entry is evicted from `_CURSORS`, so
+    a reader served cursor 7, or even 1 of the old entry, could be served 1 of
+    the new one: an older-looking view of a newer state, which a reader drops.
+    `floor` is what the reader was served, `(cursor, born)`; a view from a newer
+    entry at or below that cursor is lifted past it.
+    """
+    view = job_status(job_id, actor_id=actor_id)
+    if floor is None:
+        return view
+    served, born = floor
+    with _LOCK:
+        cur = _CURSORS.get(job_id)
+        if cur is None or cur.born == born or cur.seq > served:
+            return view
+        cur.seq = served + 1
+        lifted = cur.seq
+    return {**view, 'cursor': lifted}
+
+
+def _register_queue_listener() -> None:
+    from services import solve_queue
+    solve_queue.add_job_listener(_on_queue_job)
+
+
+_register_queue_listener()
