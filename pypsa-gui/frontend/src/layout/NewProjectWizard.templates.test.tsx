@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import NewProjectWizard, { type NewProjectTab } from './NewProjectWizard'
 import { projectsApi } from '../api/projects'
+import { OWN_SITE_TILE } from '../pages/hubDesign/cards/GenericSiteForm'
 import { ioApi } from '../api/io'
 import { useUIStore } from '../store/uiStore'
 import { fetchLocalSettings, type LocalSettingsState } from '../api/localSettings'
@@ -64,25 +65,58 @@ describe('NewProjectWizard — data-centre form', () => {
 })
 
 // G2 (UX review note 10): the generic site is a card in this tab, not a new
-// tab; it opens Guided Start with the form instead of creating on click.
-describe('NewProjectWizard — your own site', () => {
-  it('opens Guided Start with the generic site form, creating nothing', async () => {
-    const { useHubDesignStore, HUB_DESIGN_INITIAL } = await import('../pages/hubDesign/hubDesignStore')
-    useHubDesignStore.setState({ ...HUB_DESIGN_INITIAL })
-    useUIStore.setState({ activeSlidePanel: null })
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+// tab. te 20 (TE2E-20-EDIT-1): its form opens under the tile, as a data
+// centre's does, so an Expert user creates eh_site without leaving Expert.
+describe('NewProjectWizard — set up your own site', () => {
+  it.each(['expert', 'guided'] as const)('opens the form under the tile in %s and creates eh_site there', async mode => {
+    const formJson = (await import('../pages/hubDesign/siteFormFixture.json')).default
+    vi.mocked(projectsApi.getSiteTemplateForm).mockResolvedValue(formJson as never)
+    vi.mocked(projectsApi.createFromTemplate).mockResolvedValue({ imported: 'Site', summary: { buses: 3 } } as never)
+    // An explicit choice: an implicit Expert user lands in Guided after any template (tested below).
+    useUIStore.setState({ uiMode: mode, uiModeExplicit: true, activeSlidePanel: null })
     const onClose = vi.fn()
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={qc}>
         <NewProjectWizard existingProjects={[]} onConfirm={() => {}} onClose={onClose} isPending={false} initialTab="template" />
       </QueryClientProvider>,
     )
+    const tile = screen.getByTestId('wizard-template-own-site')
+    expect(tile.textContent).toContain(OWN_SITE_TILE)
+    await userEvent.click(tile)
+    expect(tile.getAttribute('aria-expanded')).toBe('true')
+    expect(onClose).not.toHaveBeenCalled()
+    await userEvent.click(await screen.findByTestId('site-create'))
+    await waitFor(() => expect(projectsApi.createFromTemplate).toHaveBeenCalled())
+    expect(vi.mocked(projectsApi.createFromTemplate).mock.calls[0][0]).toBe('eh_site')
+    expect(useUIStore.getState().uiMode).toBe(mode)
+    // No jump to the Guided panel: what follows is any template's own landing.
+    expect(useUIStore.getState().activeSlidePanel).not.toBe('hubDesign')
+  })
+
+  it('puts a create refusal on the inline form, label first, not in a toast', async () => {
+    const formJson = (await import('../pages/hubDesign/siteFormFixture.json')).default
+    vi.mocked(projectsApi.getSiteTemplateForm).mockResolvedValue(formJson as never)
+    vi.mocked(projectsApi.createFromTemplate).mockRejectedValue({ response: { status: 422, data: { detail: {
+      code: 'site_params_invalid', field: 'connection_mw', message: 'Grid connection (MW): must be above 0' } } } })
+    useUIStore.setState({ uiMode: 'expert' })
+    renderWizard()
     await userEvent.click(screen.getByTestId('wizard-template-own-site'))
-    expect(onClose).toHaveBeenCalled()
+    await userEvent.click(await screen.findByTestId('site-create'))
+    const alert = await screen.findByRole('alert')
+    expect(screen.getByTestId('wizard-site-form').contains(alert)).toBe(true)
+    expect(alert.textContent).toBe('Grid connection (MW): must be above 0')
+  })
+
+  it('Cancel closes the form and creates nothing', async () => {
+    const formJson = (await import('../pages/hubDesign/siteFormFixture.json')).default
+    vi.mocked(projectsApi.getSiteTemplateForm).mockResolvedValue(formJson as never)
+    renderWizard()
+    await userEvent.click(screen.getByTestId('wizard-template-own-site'))
+    await screen.findByTestId('site-create')
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByTestId('wizard-site-form')).toBeNull()
     expect(projectsApi.createFromTemplate).not.toHaveBeenCalled()
-    expect(useUIStore.getState().activeSlidePanel).toBe('hubDesign')
-    expect(useHubDesignStore.getState().step).toBe('start')
-    expect(useHubDesignStore.getState().siteFormRequested).toBe(true)
   })
 })
 

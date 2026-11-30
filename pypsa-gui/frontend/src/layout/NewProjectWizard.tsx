@@ -13,6 +13,7 @@ import { useAuthMode } from '../auth/AuthModeProvider'
 import { useCreateFromTemplate, useOpenInWorkbench, useOptionalNavigate } from '../hooks/useCreateFromTemplate'
 import { useHubDesignStore } from '../pages/hubDesign/hubDesignStore'
 import { DcLoadForm } from '../pages/hubDesign/cards/DcLoadForm'
+import { GenericSiteForm, OWN_SITE_TILE } from '../pages/hubDesign/cards/GenericSiteForm'
 import { DC_TEMPLATES } from '../pages/hubDesign/dcLoadForm'
 import FromFolderTab from './FromFolderTab'
 import { ioApi } from '../api/io'
@@ -309,17 +310,10 @@ function TemplateTab({ onClose }: { onClose: () => void }) {
   // Which card (if any) is mid-import — used to show a per-card spinner label.
   const pendingId = importMut.isPending ? importMut.variables : null
 
-  // The generic site is set up in a form, not created on click: open Guided
-  // Start with the form (G2; UX: a card in this tab, not a new tab).
-  const navigate = useOptionalNavigate()
-  const openSiteForm = useCallback(() => {
-    onClose()
-    const hub = useHubDesignStore.getState()
-    hub.setStep('start', { user: true })
-    hub.setSiteFormRequested(true)
-    useUIStore.getState().setSlidePanel('hubDesign')
-    if (navigate && window.location.pathname !== '/app') navigate('/app')
-  }, [onClose, navigate])
+  // The generic site is set up in a form, not created on click: the form opens
+  // under its tile here, as a data centre's does, so creating it never leaves
+  // the mode the user is in (te 20, TE2E-20-EDIT-1).
+  const [siteForm, setSiteForm] = useState(false)
 
   return (
     <div className="p-5">
@@ -378,18 +372,24 @@ function TemplateTab({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           data-testid="wizard-template-own-site"
-          onClick={openSiteForm}
+          onClick={() => setSiteForm(o => !o)}
+          aria-expanded={siteForm}
           disabled={importMut.isPending}
-          title="Set up your own site in the Guided form"
+          title={`${OWN_SITE_TILE}: choose its type, load and grid connection`}
           className="text-left border rounded-lg p-3.5 flex flex-col gap-2 transition-all border-border hover:border-accent/60 hover:bg-accent/5 cursor-pointer"
         >
-          <span className="text-sm font-semibold text-text">Your own site</span>
+          <span className="text-sm font-semibold text-text">{OWN_SITE_TILE}</span>
           <div className="text-[11px] text-muted leading-relaxed flex-1">
             A factory, hospital, office building or campus that is not a data center: choose its type,
-            set its load and grid connection, and plan what to build. Opens the Guided form.
+            set its load and grid connection, and plan what to build.
           </div>
           <div className="text-[10px] text-muted font-mono">generic site · energy hub</div>
         </button>
+        {siteForm && (
+          <div className="col-span-2" data-testid="wizard-site-form">
+            <GenericSiteForm create={importMut} onCancel={() => setSiteForm(false)} disabledReason={null} />
+          </div>
+        )}
       </div>
     </div>
   )

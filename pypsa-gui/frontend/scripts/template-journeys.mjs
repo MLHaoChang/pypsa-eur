@@ -48,7 +48,7 @@ const dcForm = async page => { await page.getByTestId('dc-form-create').click() 
 const TEMPLATES = [
   { id: 'eh_datacenter', card: 'Data Center Energy Hub', form: dcForm, goal: true, dc: true },
   { id: 'eh_datacenter_staged', card: 'Data Center Energy Hub (staged growth)', form: dcForm, goal: true, dc: true },
-  { id: 'eh_site', card: 'Your own site', form: siteForm, goal: true },
+  { id: 'eh_site', card: 'Set up your own site', form: siteForm, goal: true },
   { id: 'eh_microgrid', card: 'Island Microgrid', goal: true, offgrid: true },
   { id: 'eh_microgrid_staged', card: 'Island Microgrid (staged growth)', goal: true, offgrid: true },
   { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, processes: true },
