@@ -358,7 +358,10 @@ def test_a_new_cursor_already_past_the_floor_is_not_pulled_back(held, owned):
         ja._advance_cursor(job_id, status, None, None, False)
     ahead = ja._CURSORS[job_id].seq
     assert ahead > first + 1
-    assert ja.job_status_after(job_id, actor_id=actor, floor=floor)[0]["cursor"] > first
+    view, served = ja.job_status_after(job_id, actor_id=actor, floor=floor)
+    # Served as the new entry has it, not lifted to just past the floor.
+    assert view["cursor"] == ja._CURSORS[job_id].seq > first + 1
+    assert served == (view["cursor"], ja._CURSORS[job_id].born)
     assert ja._CURSORS[job_id].seq >= ahead
 
 

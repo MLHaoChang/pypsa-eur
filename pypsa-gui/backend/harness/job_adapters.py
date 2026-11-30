@@ -1213,10 +1213,11 @@ def job_status_after(
     if born == floor_born or view['cursor'] > served:
         return view, (view['cursor'], born)
     # A newer entry at or below the floor, or none (evicted again since the
-    # read): either way the reader is served past the floor.
+    # read): either way the reader is served past the floor, and whichever
+    # entry is current now starts past it too.
     with _LOCK:
         cur = _CURSORS.get(job_id)
-        if cur is not None and cur.born == born:
+        if cur is not None:
             cur.seq = max(cur.seq, served + 1)  # shared by every reader; only ever up
     return {**view, 'cursor': served + 1}, (served + 1, born)
 
