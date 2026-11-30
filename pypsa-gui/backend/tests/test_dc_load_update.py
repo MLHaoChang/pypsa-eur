@@ -353,6 +353,7 @@ def test_a_failed_marker_write_puts_the_series_back(
 
 # ── te 20 slice 1: the IT load (each phase's it_mw) after creation ─────────
 
+
 def _period(df, year):
     return df.xs(year, level=0)
 
@@ -426,7 +427,9 @@ def test_a_phase_change_moves_exactly_the_periods_it_is_in_service(
     _tid, spec, _pl = project_spec(
         project_registry.project_dir(project_row(name)), _eh_templates()
     )
-    moved = [y for y in years if phase_in_service(spec, date(y, 12, 31)) is spec.phases[i]]
+    moved = [
+        y for y in years if phase_in_service(spec, date(y, 12, 31)) is spec.phases[i]
+    ]
     assert moved == [years[i]]
     for y in years:
         if y in moved:
@@ -457,8 +460,14 @@ def test_a_phase_change_moves_exactly_the_periods_it_is_in_service(
     ],
 )
 def test_an_invalid_it_load_is_refused_naming_the_field(
-    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx,
-    phases, field,
+    client,
+    tmp_path,
+    monkeypatch,
+    tmp_projects_dir,
+    project_row,
+    session_ctx,
+    phases,
+    field,
 ):
     from services.dc_load_update import DcLoadUpdateError, _phases
 
@@ -639,9 +648,7 @@ def _fake_dispatch(n):
     """A dispatch on the DC network (no solve in this file): what a solve leaves."""
     import pandas as pd
 
-    n.generators_t.p = pd.DataFrame(
-        1.0, index=n.snapshots, columns=n.generators.index
-    )
+    n.generators_t.p = pd.DataFrame(1.0, index=n.snapshots, columns=n.generators.index)
 
 
 def test_an_it_load_change_moves_the_input_fingerprint(
@@ -698,7 +705,11 @@ def test_an_update_keeps_an_architecture_the_user_set(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, patch
 ):
     name = _make(
-        client, tmp_path, monkeypatch, "eh_datacenter", "dc_arch",
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_arch",
         {"architecture": "dc_800v"},
     )
     session_ctx(client)
