@@ -157,6 +157,30 @@ def test_an_unreadable_key_file_is_refused_naming_its_path(app_data):
     with pytest.raises(secret_key.SecretKeyError) as err:
         secret_key.resolve_secret_key({"PYPSAGUI_DEV": "1"})
     assert str(_key_file(app_data)) in str(err.value)
+    assert "Is a directory" in str(err.value)
+
+
+def test_a_key_file_that_is_not_text_is_refused(app_data):
+    app_data.mkdir(parents=True)
+    path = _key_file(app_data)
+    path.write_bytes(b"\xff\xfe not ascii")
+    os.chmod(path, 0o600)
+    with pytest.raises(secret_key.SecretKeyError) as err:
+        secret_key.resolve_secret_key({"PYPSAGUI_DEV": "1"})
+    assert str(path) in str(err.value) and "it is not text" in str(err.value)
+
+
+def test_a_key_file_that_cannot_be_created_is_refused(app_data, monkeypatch):
+    def denied(*_a):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(secret_key.os, "link", denied)
+    env = {"PYPSAGUI_DEV": "1"}
+    with pytest.raises(secret_key.SecretKeyError) as err:
+        secret_key.resolve_secret_key(env)
+    assert str(_key_file(app_data)) in str(err.value)
+    assert "SECRET_KEY" not in env
+    assert list(app_data.iterdir()) == []  # the temporary file is gone
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
@@ -178,6 +202,7 @@ def test_the_key_is_never_logged(app_data, caplog):
     secret_key.resolve_secret_key(dict(env, SECRET_KEY="change-me"))
     assert env["SECRET_KEY"] not in caplog.text
     assert str(_key_file(app_data)) in caplog.text  # where, never what
+    assert "tightened" not in caplog.text  # its own 0600 file is left alone
 
 
 # ── boot ─────────────────────────────────────────────────────────────────────

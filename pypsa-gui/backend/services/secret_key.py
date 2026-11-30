@@ -94,8 +94,6 @@ def load_or_create(path: Path) -> str:
         key = secrets.token_urlsafe(32)
         with os.fdopen(fd, "w", encoding="ascii") as handle:
             handle.write(key)
-        if os.name != "nt":
-            os.chmod(tmp, 0o600)  # mkstemp makes it 0600; keep it so whatever the umask
         try:
             os.link(tmp, path)
         except FileExistsError:
