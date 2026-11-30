@@ -68,6 +68,10 @@ describe('etaText', () => {
     expect(etaText(est(360), 580)!.text).toBe('longer than usual (usually about 6 min)')
     expect(etaText(est(360), 360)!.text).toBe('longer than usual (usually about 6 min)')
   })
+  it('an estimate under a minute that runs over takes no "about" (GK B 76 (a))', () => {
+    expect(etaText(est(45), 90)!.text).toBe('longer than usual (usually under a minute)')
+    expect(etaText(est(300), 400)!.text).toBe('longer than usual (usually about 5 min)')
+  })
   it('names its basis', () => {
     expect(etaText(est(400, 2), 0)!.basis).toBe('Based on your last 2 runs of this project.')
   })

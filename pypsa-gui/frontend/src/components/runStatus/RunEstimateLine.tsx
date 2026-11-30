@@ -1,0 +1,45 @@
+/**
+ * The run estimate under a `wait_for_job` / `solve_queue_list` tool row (run
+ * progress slice 6, PR B). Only the estimate's plain words and its basis, as
+ * sentences: never a run id or a number of seconds (UX 35 condition 5).
+ */
+
+const ESTIMATE_TOOLS = new Set(['wait_for_job', 'solve_queue_list'])
+
+function sentence(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const t = raw.trim()
+  if (!t) return null
+  const s = t[0].toUpperCase() + t.slice(1)
+  return /[.!?]$/.test(s) ? s : `${s}.`
+}
+
+function estimateLine(estimate: unknown): string | null {
+  if (!estimate || typeof estimate !== 'object') return null
+  const e = estimate as { state?: unknown; words?: unknown; basis?: unknown }
+  if (e.state !== 'known' && e.state !== 'unknown') return null
+  const words = sentence(e.words)
+  if (!words) return null
+  const basis = e.state === 'known' ? sentence(e.basis) : null
+  return basis ? `${words} ${basis}` : words
+}
+
+/** The lines a tool result shows: one per job with an estimate to read. */
+export function estimateLines(toolName: string | undefined, result: unknown): string[] {
+  if (!toolName || !ESTIMATE_TOOLS.has(toolName) || !result || typeof result !== 'object') return []
+  const r = result as { estimate?: unknown; jobs?: unknown }
+  const blocks = toolName === 'wait_for_job' ? [r.estimate]
+    : Array.isArray(r.jobs) ? r.jobs.map(j => (j && typeof j === 'object' ? (j as { estimate?: unknown }).estimate : null))
+    : []
+  return blocks.map(estimateLine).filter((l): l is string => l != null)
+}
+
+export function RunEstimateLine({ toolName, result }: { toolName?: string; result: unknown }) {
+  const lines = estimateLines(toolName, result)
+  if (lines.length === 0) return null
+  return (
+    <div className="mt-0.5 font-sans text-[11px] text-muted" data-testid="chat-tool-estimate">
+      {lines.map((l, i) => <div key={i}>{l}</div>)}
+    </div>
+  )
+}

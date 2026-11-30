@@ -101,6 +101,8 @@ import MemorySettledLine, { isMemoryRow, memorySettledAt } from './memory/Memory
 import { approvedChatHref } from '../utils/chatLinks'
 import { ChatAnnouncer } from './ChatAnnouncer'
 import { useChatAnnouncer } from '../store/chatAnnouncer'
+import { useRunChatLine } from './runStatus/runChatLine'
+import { RunEstimateLine } from './runStatus/RunEstimateLine'
 export { guidedCardSummary } from './ConfirmationCard'
 
 // Phase D — extensions accepted by the file picker / drag-drop overlay.
@@ -2145,6 +2147,8 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
   // `dictatedRef`, which describes the COMPOSER and is cleared by the send —
   // by the time the answer lands, the composer has been empty for a while.
   const voiceTurnRef = useRef(false)
+  // Run progress slice 6: a run of mine that ends adds one muted line here, spoken in a voice turn.
+  useRunChatLine(useCallback(() => voiceTurnRef.current, []))
 
   const onSpeechFinal = useCallback((text: string) => {
     dictatedRef.current = true
@@ -3964,6 +3968,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                   toolWords={uiMode === 'guided' ? guidedToolPhrase : undefined}
                   onRequest={(text, label) => useChatStore.getState().sendRequest(text, { source: 'assistant-task', ...(label ? { label } : {}) })} />
                 {m.tool_name === 'get_input_workbook' && <WorkbookDownloadCard result={m.tool_result} />}
+                <RunEstimateLine toolName={m.tool_name} result={m.tool_result} />
                 <ToolProgressDetails toolUseId={m.tool_use_id} />
                 {monitorLine && index === monitorRowIndex && (
                   <DetachedMonitorLine line={monitorLine} onStop={stopMonitoring} />

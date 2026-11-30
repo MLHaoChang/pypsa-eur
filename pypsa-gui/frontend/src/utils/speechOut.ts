@@ -127,6 +127,15 @@ export function speak(text: string): void {
   }
 }
 
+/** Whether the synthesiser is speaking now; false when unavailable. */
+export function isSpeaking(): boolean {
+  try {
+    return synth()?.speaking === true
+  } catch {
+    return false
+  }
+}
+
 /** Stop immediately. Safe to call when nothing is speaking, or unavailable. */
 export function cancelSpeech(): void {
   try {
