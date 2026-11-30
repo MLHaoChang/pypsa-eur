@@ -459,3 +459,11 @@ def test_undo_keeps_the_marks_as_they_were_when_only_one_side_has_a_list():
         "backup.mode",
     ]
     assert "assumed" not in _dc_load_of({"spec": {}, "assumed": []}, {"spec": {}})
+
+
+def test_with_assumed_gives_the_bare_legacy_reason_when_the_preset_reads():
+    out = with_assumed({"id": "x", "dc_load": {"spec": {}}}, _Tpl())
+    assert (
+        out["dc_load"]["assumed_fallback"]
+        == "legacy: no stored list (made before te 20)"
+    )
