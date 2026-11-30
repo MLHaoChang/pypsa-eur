@@ -20,7 +20,7 @@ import { CardShell } from '../shared/CardShell'
 import { Term } from '../shared/Term'
 import { useHubStudy, useHubTemplate } from '../useHubData'
 import { STUDY_RUNNING_SWITCH } from '../../../hooks/useCreateFromTemplate'
-import { GenericSiteForm } from './GenericSiteForm'
+import { GenericSiteForm, OWN_SITE_TILE } from './GenericSiteForm'
 import { DcLoadForm } from './DcLoadForm'
 import { DC_TEMPLATES } from '../dcLoadForm'
 import { plainIds } from '../plainWords'
@@ -72,12 +72,6 @@ export function StartCard() {
   const siteSeed = useHubDesignStore(s => s.siteSeed)
   const setSiteSeed = useHubDesignStore(s => s.setSiteSeed)
   const [formToggled, setSiteFormOpen] = useState(false)
-  const siteFormRequested = useHubDesignStore(s => s.siteFormRequested)
-  useEffect(() => {
-    if (!siteFormRequested) return
-    setSiteFormOpen(true)
-    useHubDesignStore.getState().setSiteFormRequested(false)
-  }, [siteFormRequested])
   const siteFormOpen = formToggled || siteSeed !== null
   // A data-centre tile opens its own form under it instead of creating at once (DC 22).
   const [dcForm, setDcForm] = useState<string | null>(null)
@@ -139,7 +133,7 @@ export function StartCard() {
               className={`flex flex-col gap-1 rounded-lg border p-3 text-left hover:border-accent/60 hover:bg-accent/5
                 ${siteFormOpen ? 'border-accent bg-accent/5' : 'border-border'}`}>
               <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-text">
-                <SlidersHorizontal size={12} className="text-accent" /> Your own site
+                <SlidersHorizontal size={12} className="text-accent" /> {OWN_SITE_TILE}
               </span>
               <span className="text-[11px] leading-relaxed text-muted">
                 A factory, hospital, office or campus: set its load and grid connection, and plan what to build.

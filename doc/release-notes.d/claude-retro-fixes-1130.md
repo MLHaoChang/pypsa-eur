@@ -1,0 +1,1 @@
+* Feat(coord): `affected-tests.py` runs the branch's affected backend tests in parallel and writes a per-file summary; pre-push reruns them in random order; premerge carries a reviewer OK over commits that touch no file that reviewer gates; the UI copy guard scans the mechanical copy rulings (aa, al, am, ao).

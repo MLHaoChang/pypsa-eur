@@ -26,10 +26,15 @@
 # harness/catalogue.py changed: the tests a new route breaks that a cut-off
 # mapped step would hide (results-range endpoint list, route parity, inventory,
 # error-kind manifest).
+# A random-order step runs the affected backend tests (affected-tests.py: tests that
+# name or import a changed file, plus changed tests) once more in one process,
+# shuffled by a printed seed, to catch state leaks; repeat a failure with
+# `scripts/coord/affected-tests.py --shuffle <seed>`. Capped like the mapped steps.
 # --plan prints the selected steps and files and runs nothing.
 #
 # Env: PREPUSH_PYTHON (backend venv python, default /root/.venv-pypsa-gui/bin/python), PREPUSH_RUFF,
-# PREPUSH_MAPPED_CAP (seconds per mapped step, default 600; 0 = no cap).
+# PREPUSH_MAPPED_CAP (seconds per mapped step, default 600; 0 = no cap),
+# PREPUSH_RANDOM_ORDER=0 (skip the random-order step).
 set -uo pipefail
 
 allow_skip=0 plan=0 base=origin/master
@@ -158,6 +163,18 @@ if [ -n "$ft" ]; then
   if [ "$plan" = 1 ]; then echo "plan mapped frontend tests: $(tr '\n' ' ' <<<"$ft")"
   elif need_node "mapped frontend tests"; then
     (cd "$frontend" && cap=$mapped_cap cut_files=$(tr '\n' ' ' <<<"$ft") run "mapped frontend tests" node_modules/.bin/vitest run $ft); fi
+fi
+
+# --- random order: the affected backend tests once more, shuffled (state leaks) --
+if [ "$plan" = 1 ]; then echo "plan random order: $here/affected-tests.py --shuffle (seed printed)"
+elif [ "${PREPUSH_RANDOM_ORDER:-1}" = 0 ]; then :
+elif need_py "random order"; then
+  at=$(python3 "$here/affected-tests.py" --base "$base" --list 2>/dev/null || true)
+  if grep -q '^tests/' <<<"$at"; then
+    cap=$mapped_cap cut_files=$(tr '\n' ' ' <<<"$at") run "random order" env PREPUSH_PYTHON="$py_bin" python3 "$here/affected-tests.py" --base "$base" --shuffle
+    seed=$(grep -ho 'seed=[0-9]*' "$log/random_order.log" 2>/dev/null | head -1 || true)
+    [ -n "$seed" ] && echo "     random order $seed"
+  fi
 fi
 
 # --- repr diff guard ----------------------------------------------------------

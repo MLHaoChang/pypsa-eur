@@ -74,3 +74,18 @@ def test_no_match_exits_one_with_a_message(tmp_path):
     r, out = handoff(tmp_path, [{"content": "END-OF-NOTE comes before # Hand-off"}])
     assert r.returncode == 1 and "holds both markers" in r.stderr
     assert not out.exists()
+
+
+def test_cross_session_framing_is_stripped_so_two_notes_join(tmp_path):
+    text = (
+        "    # Hand-off\n    first note\n    END-OF-NOTE\n"
+        "    </cross-session-message>\n    --- Notification 12:00 ---\n"
+        '    <cross-session-message from="s" id="1">\n'
+        "    The following was sent by session_x:\n    second note\n"
+        "    To reply, call send_message.\n    END-OF-NOTE"
+    )
+    r, out = handoff(tmp_path, [{"content": text}])
+    assert (
+        out.read_text()
+        == "# Hand-off\nfirst note\nEND-OF-NOTE\nsecond note\nEND-OF-NOTE"
+    )

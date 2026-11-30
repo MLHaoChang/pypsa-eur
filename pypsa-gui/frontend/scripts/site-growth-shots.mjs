@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 /**
  * Homer-parity 04a2 screenshot harness: the generic site form's "Grow from the first stage at [ ] % per year"
- * row (Load group), reached the way a user does: Guided Start card > "Your own site" tile. Every /api route is
+ * row (Load group), reached the way a user does: Guided Start card > "Set up your own site" tile. Every /api route is
  * mocked in the browser (as load-growth-shots.mjs); the form's schema is siteFormFixture.json. The form has no
  * Guided/Expert split, so one mode (Guided, where the Start card lives) is shot. Each state in light and dark,
  * cropped to the Load group.

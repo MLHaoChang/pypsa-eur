@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { goal } from '../../test/fixtures/reliabilityGoal'
-import { ENS_HINT, ReliabilityGoalEditor } from './ReliabilityGoalEditor'
+import { ENS_HINT, ReliabilityGoalEditor, SHORTFALL_LABEL } from './ReliabilityGoalEditor'
+import { GOAL_DEFAULT_KEY } from '../../hooks/useReliabilityGoal'
 import { GOAL_KEY_SITE_TYPE } from '../../pages/hubDesign/cards/goalCardWords'
 
 afterEach(() => cleanup())
@@ -25,7 +26,7 @@ describe('ReliabilityGoalEditor', () => {
       expect(input(`${g}-lole`).value).toBe('3')
       expect(input(`${g}-ens`).value).toBe('0.5')
       expect(input(`${g}-draws`).value).toBe('')
-      expect(input(`${g}-draws`).placeholder).toBe('500 (default)')
+      expect(input(`${g}-draws`).placeholder).toBe('500')
       // the template's value says where it came from; a stored one does not
       expect(screen.getByTestId(`${g}-ens-template`).textContent).toBe('From the project template')
       expect(screen.queryByTestId(`${g}-lole-template`)).toBeNull()
@@ -40,6 +41,29 @@ describe('ReliabilityGoalEditor', () => {
       expect(screen.getByTestId(`${g}-lole-assumed`).dataset.state).toBe('assumed')
       expect(screen.getByTestId(`${g}-lole-assumed-source`).textContent).toBe('Site type: 2.5 h/yr')
       expect(screen.getByTestId(`${g}-lole-key`).textContent).toBe(GOAL_KEY_SITE_TYPE)
+    })
+
+  it('the allowed shortfall has one label in Guided and Expert (template-e2e 20)', () => {
+    expect(SHORTFALL_LABEL).toBe('Allowed shortfall (hours per year)')
+    for (const [mode, g] of [['guided', 'hub-goal'], ['expert', 'solver-goal']] as const) {
+      render(<ReliabilityGoalEditor mode={mode} goal={G} edits={{}} onChange={vi.fn()} fields={['target_lole_h']} />)
+      const label = input(`${g}-lole`).closest('label')!
+      expect(label.textContent).toContain(SHORTFALL_LABEL)
+      expect(label.textContent).not.toContain('h/yr)')
+      cleanup()
+    }
+  })
+
+  it.each([['guided', 'hub-goal'], ['expert', 'solver-goal']] as const)(
+    '%s marks a default value assumed with its key, never "(default)"; typing removes it (template-e2e 20)', (mode, g) => {
+      const { rerender } = render(<ReliabilityGoalEditor mode={mode} goal={G} edits={{}} onChange={vi.fn()} />)
+      const chip = screen.getByTestId(`${g}-draws-assumed`)
+      expect(chip.textContent).toBe(`Assumed ${GOAL_DEFAULT_KEY}`)
+      expect(document.body.textContent).not.toContain('(default)')
+      rerender(<QueryClientProvider client={new QueryClient()}>
+        <ReliabilityGoalEditor mode={mode} goal={G} edits={{ mc_draws: '800' }} onChange={vi.fn()} />
+      </QueryClientProvider>)
+      expect(screen.queryByTestId(`${g}-draws-assumed`)).toBeNull()
     })
 
   it('reports only the field typed into', () => {
@@ -78,7 +102,7 @@ describe('ReliabilityGoalEditor', () => {
     }
     expect(input('hub-goal-lole').placeholder).toBe('not set')
     expect(input('hub-goal-ens').placeholder).toBe('off')
-    expect(input('hub-goal-draws').placeholder).toBe('500 (default)')
+    expect(input('hub-goal-draws').placeholder).toBe('500')
   })
 
   it('shows only the asked fields', () => {

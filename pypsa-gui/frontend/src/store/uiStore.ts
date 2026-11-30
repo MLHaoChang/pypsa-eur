@@ -562,6 +562,10 @@ interface UIStore {
   clearTerminalValueScrollRequest: () => void
   requestGridCodeScroll: () => void
   clearGridCodeScrollRequest: () => void
+  /** "Go to Readiness and run ›" asks section 9 to scroll to its Run block (UX 35 on te2e 27). */
+  runBlockScrollRequest: boolean
+  requestRunBlockScroll: () => void
+  clearRunBlockScrollRequest: () => void
   /** Set by showGridReadiness: Issues scrolls to the Grid readiness group once it is mounted. */
   gridReadinessRequest: boolean
   /** One-shot: Time Series opens on this component's tab with it selected
@@ -881,6 +885,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   economicsTabRequest: null,
   solverBlockRequest: null,
   gridCodeScrollRequest: false,
+  runBlockScrollRequest: false,
   terminalValueScrollRequest: false,
   gridReadinessRequest: false,
   timeSeriesFocus: null,
@@ -1186,6 +1191,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
   requestTerminalValueScroll: () => set({ terminalValueScrollRequest: true }),
   clearTerminalValueScrollRequest: () => set({ terminalValueScrollRequest: false }),
   clearGridCodeScrollRequest: () => set({ gridCodeScrollRequest: false }),
+  requestRunBlockScroll: () => set({ runBlockScrollRequest: true }),
+  clearRunBlockScrollRequest: () => set({ runBlockScrollRequest: false }),
   requestGridReadiness: () => set({ gridReadinessRequest: true }),
   clearGridReadinessRequest: () => set({ gridReadinessRequest: false }),
   focusTimeSeries: (type, name, opts) => set({

@@ -30,6 +30,7 @@ import {
 import { useUIStore } from '../../store/uiStore'
 import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
+import { AssumedChip, AssumedOnlyKey } from '../../components/AssumedChip'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { ehStudyRefetchInterval } from './ehStudyPoll'
@@ -114,6 +115,11 @@ export function leverKeysFor(archetype: EhArchetype): LeverKey[] {
   if (archetype === 'off_grid') return ['storage_duration', 'redundancy']
   return ['storage_duration', 'import_cap', 'redundancy']
 }
+
+/** A blank pack field's placeholder where the client lacks the pack's value. */
+export const PACK_VALUE = 'pack value'
+/** The Pack settings key line beside its bare "Assumed" chips (UX #1199). */
+export const PACK_ASSUMED_KEY = "the archetype pack's own value, used while a field is blank. Type a value to set your own."
 
 export const EMPTY_PACK_FORM: PackForm = {
   ensCap: '', loleTarget: '', importMw: '', importEnergy: '', budget: '',
@@ -1119,6 +1125,18 @@ export function EhReferenceDesignPanel() {
         stages?: string[]; pack_overrides?: Record<string, unknown> }),
     enabled: open && !running && !goalPending,
   })
+  // The pack's own budget, for the blank field's placeholder: what readiness
+  // reports while the form sends no budget (template-e2e 20).
+  const [packBudget, setPackBudget] = useState<number | null>(null)
+  useEffect(() => {
+    if (readiness && readinessBudget == null && typeof readiness.budget_solves === 'number') {
+      setPackBudget(readiness.budget_solves)
+    }
+  }, [readiness, readinessBudget])
+  // A blank field shows the pack's value where the client has it, with its
+  // unit; the others only say "pack value" (the chip marks both).
+  const packPlaceholder = (key: keyof PackForm): string =>
+    key === 'budget' && packBudget != null ? `${packBudget} solves` : PACK_VALUE
 
   const { data: reportData } = useQuery({
     queryKey: reportKey,
@@ -1375,9 +1393,9 @@ export function EhReferenceDesignPanel() {
             {settingsOpen && (
               <div className="flex flex-col gap-1.5 border border-border/60 rounded p-2"
                    data-testid="eh-pack-settings">
-                <p className="text-[10px] text-muted">
-                  Blank fields keep the archetype pack's own value.
-                </p>
+                <span className="text-[10px]">
+                  <AssumedOnlyKey words={PACK_ASSUMED_KEY} testId="eh-pack-key" />
+                </span>
                 <div className="flex flex-wrap gap-3">
                   {([
                     ['importMw', 'Import cap (MW)', 'eh-pack-import-mw',
@@ -1397,10 +1415,12 @@ export function EhReferenceDesignPanel() {
                           step="any"
                           data-testid={testId}
                           value={form[key] as string}
+                          placeholder={packPlaceholder(key)}
                           disabled={running}
                           onChange={setField(key)}
                           className="w-24 px-1 py-0.5 border border-border rounded bg-bg text-[10px] font-mono text-text"
                         />
+                        {(form[key] as string).trim() === '' && <AssumedChip bare testId={`${testId}-assumed`} />}
                       </label>
                     ))}
                   {archetype === 'weak_flexible' && (
@@ -1410,10 +1430,12 @@ export function EhReferenceDesignPanel() {
                         type="text"
                         data-testid="eh-pack-dsr-buses"
                         value={form.dsrBuses}
+                        placeholder={PACK_VALUE}
                         disabled={running}
                         onChange={setField('dsrBuses')}
                         className="w-40 px-1 py-0.5 border border-border rounded bg-bg text-[10px] font-mono text-text"
                       />
+                      {form.dsrBuses.trim() === '' && <AssumedChip bare testId="eh-pack-dsr-buses-assumed" />}
                     </label>
                   )}
                 </div>
@@ -1428,13 +1450,14 @@ export function EhReferenceDesignPanel() {
                     title="Per Load reports critical unserved by Load, shedding non-critical Loads first via a disclosed 5% VOLL priority (exact on loss-free paths); the default reports by bus."
                     className="px-1 py-0.5 border border-border rounded bg-bg text-[10px] text-text"
                   >
-                    <option value="">By bus (default)</option>
+                    <option value="">By bus</option>
                     <option value="per_load">Per Load</option>
                   </select>
+                  {form.dtcAttribution === '' && <AssumedChip bare testId="eh-pack-dtc-attribution-assumed" />}
                 </label>
                 <fieldset className="flex flex-wrap items-center gap-2 text-[10px] text-muted"
                           data-testid="eh-pack-levers">
-                  <span title="Which design levers the levers stage compares. 'pack' keeps the archetype pack's own choice.">
+                  <span title="Which design levers the levers stage compares. “pack value” keeps the archetype pack's own choice.">
                     <InfoTip text={fieldTip('levers')}>Levers</InfoTip>
                   </span>
                   {leverKeysFor(archetype).map(k => (
@@ -1450,10 +1473,13 @@ export function EhReferenceDesignPanel() {
                         }))}
                         className="px-1 py-0.5 border border-border rounded bg-bg text-[10px] text-text"
                       >
-                        <option value="">pack</option>
+                        <option value="">{PACK_VALUE}</option>
                         <option value="on">on</option>
                         <option value="off">off</option>
                       </select>
+                      {form.levers[k] == null && (
+                        <span className="font-sans"><AssumedChip bare testId={`eh-pack-lever-${k}-assumed`} /></span>
+                      )}
                     </label>
                   ))}
                 </fieldset>
@@ -1468,8 +1494,9 @@ export function EhReferenceDesignPanel() {
                         ...f, stages: e.target.checked ? null : [],
                       }))}
                     />
-                    <InfoTip text={fieldTip('stages')}>pack's default stages</InfoTip>
+                    <InfoTip text={fieldTip('stages')}>pack's own stages</InfoTip>
                   </label>
+                  {form.stages === null && <AssumedChip bare testId="eh-pack-stages-assumed" />}
                   {form.stages !== null && OPTIONAL_STAGES.map(st => (
                     <label key={st} className="flex items-center gap-1 font-mono">
                       <input

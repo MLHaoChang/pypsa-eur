@@ -308,6 +308,8 @@ export interface FlowScopeRegistry {
   preset: FlowScopeValue
   /** The solver config's size source: 'off' (sizing on), 'capacity_run' or 'nameplate'. */
   fixed_sizes?: 'off' | 'capacity_run' | 'nameplate'
+  /** A generation-only plant with no load (the IPP, template-e2e 27): no reliability to study. */
+  no_load?: boolean
 }
 
 export function getFlowScope(project: string): Promise<FlowScopeRegistry> {

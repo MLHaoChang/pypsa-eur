@@ -80,8 +80,11 @@ def test_stay_out_from_open_prs_and_sessions(tmp_path):
         "--exclude-pr",
         "7",
     )
-    assert "open PR #5: `pypsa-gui/backend/`" in text
-    assert "open PR #6: `gridspine/`" in text
+    assert (
+        "open PR #5: `pypsa-gui/backend/harness/a.py`, `pypsa-gui/backend/harness/b.py`"
+        in text
+    )
+    assert "open PR #6: `gridspine/solve.py`" in text
     assert "#7" not in text
     assert "- live sessions: abc running Build · RP-04 — tab" in text
 
@@ -109,3 +112,31 @@ def test_coordinator_required_when_own_id_unknown(tmp_path):
         env=env,
     )
     assert result.returncode == 2 and "--coordinator" in result.stderr
+
+
+def test_stay_out_caps_files_per_pr_and_counts_the_rest(tmp_path):
+    prs = tmp_path / "prs.txt"
+    prs.write_text("".join(f"5 src/f{i}.py\n" for i in range(9)))
+    text, _ = brief(tmp_path, "--task", "t", "--open-prs", str(prs))
+    assert "`src/f5.py` +3" in text
+    assert "f6.py" not in text
+
+
+def test_unknown_stream_is_silent(tmp_path):
+    out = tmp_path / "brief.md"
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--out",
+            str(out),
+            "--task",
+            "t",
+            "--stream",
+            "nope",
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "CLAUDE_CODE_REMOTE_SESSION_ID": "cse_01TESTCOORD"},
+    )
+    assert r.returncode == 0 and "warning" not in r.stderr

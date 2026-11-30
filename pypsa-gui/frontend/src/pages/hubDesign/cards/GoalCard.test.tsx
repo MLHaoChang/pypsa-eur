@@ -157,7 +157,7 @@ describe('GoalCard goal (W3b-R: the one stored goal)', () => {
       + 'to get a pass or fail answer.')
     await userEvent.click(screen.getByTestId('hub-goal-advanced'))
     expect(input('hub-goal-ens').placeholder).toBe('off')
-    expect(input('hub-goal-draws').placeholder).toBe('500 (default)')
+    expect(input('hub-goal-draws').placeholder).toBe('500')
   })
 
   it('readiness asks for the stored site type', async () => {
@@ -200,7 +200,7 @@ describe('GoalCard goal (W3b-R: the one stored goal)', () => {
     expect(screen.getByTestId('hub-goal-no-changes').textContent).toBe('No changes to save.')
     await user.click(screen.getByTestId('hub-goal-advanced'))
     await waitFor(() => expect(input('hub-goal-ens').disabled).toBe(false))
-    expect(input('hub-goal-draws').placeholder).toBe('500 (default)')
+    expect(input('hub-goal-draws').placeholder).toBe('500')
     await user.type(input('hub-goal-ens'), '2')
     await user.click(screen.getByTestId('hub-goal-save'))
     await waitFor(() => expect(simulationApi.updateSolverConfig).toHaveBeenCalledWith({ ens_cap_permyriad: 2 }))
@@ -289,6 +289,43 @@ describe('GoalCard voll line', () => {
     expect(unit.textContent).toContain('MWh')
     expect(unit.getAttribute('data-tip')).toMatch(/megawatt-hour/)
     expect(screen.getByTestId('hub-goal-voll').textContent).toContain('€5,000 per MWh')
+  })
+})
+
+// Template-e2e 27 (TE2E-27-RUN-1): a plant with no load has no shortfall to price and no study to
+// run, so its Goal asks for neither; its words name the optimisation.
+describe('GoalCard on a plant with no load', () => {
+  const IPP_SCOPE = (noLoad: boolean) => ({
+    scope: { version: 1, groups: ['capacity', 'handoff'], source: 'project', preset_id: 'eh_ipp_hybrid',
+      options: { capacity: ['sizing', 'dispatch'], grid: [], control: [], reliability: [], commercial: [],
+        handoff: ['reports'] } },
+    cards: [{ id: 'reliability', label: 'Reliability', locked_reason: null, intended: [],
+      sections: ['assets', 'scenarios'], chip: 'Reliability',
+      options: [{ id: 'goal_study', label: 'Reliability goal & study', status: 'not_yet_available',
+        reason: 'No reliability verdict for this site type.' }] }],
+    preset_id: 'eh_ipp_hybrid', preset_label: 'Renewables IPP with battery',
+    preset: { version: 1, groups: [], options: {} }, no_load: noLoad,
+  })
+
+  it('asks for no price of undelivered energy, even when it is not set', async () => {
+    vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({ voll: 0 } as never)
+    getFlowScope.mockResolvedValue(IPP_SCOPE(true))
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-card-goal').textContent)
+      .toContain('Set a CO₂ limit if the plant has one, then run the optimisation.'))
+    expect(screen.queryByTestId('hub-goal-voll')).toBeNull()
+    expect(screen.queryByTestId('hub-goal-voll-fix')).toBeNull()
+    expect(screen.getByTestId('hub-card-goal').textContent).not.toMatch(/shortfall/i)
+    expect(screen.getByTestId('hub-goal-run-hint').textContent)
+      .toBe('The optimisation runs from Readiness and run, once the checks pass; the button below goes there.')
+  })
+
+  it('a generation-only site that has a load keeps the price line', async () => {
+    vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({ voll: 0 } as never)
+    getFlowScope.mockResolvedValue(IPP_SCOPE(false))
+    mount()
+    expect(await screen.findByTestId('hub-goal-voll-fix')).toBeTruthy()
+    expect(screen.getByTestId('hub-card-goal').textContent).toContain('shortfall')
   })
 })
 

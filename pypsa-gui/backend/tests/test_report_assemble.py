@@ -456,3 +456,58 @@ def test_no_saved_charts_leaves_the_document_byte_equal_to_masters():
         doc = evidence_only_document(ev, title="Client report", report_id="0123456789abcdef", figure_pngs=pngs)
         text = doc.model_copy(update={"created_at": ""}).model_dump_json()
         assert hashlib.sha256(text.encode()).hexdigest() == golden
+
+
+# ── a plant with no load (template-e2e 27, TE2E-27-RUN-1) ───────────────
+
+
+def _all_text(doc: ReportDocument, ev) -> str:
+    return json.dumps(doc.model_dump(mode="json")) + json.dumps(ev.model_dump(mode="json"))
+
+
+def test_a_plant_with_no_load_gets_no_reliability_text():
+    """The IPP plant (generation only, no load) has no reliability to report: no
+    Energy Hub study sections, no adequacy surfaces or disclosures, and no "run
+    the study first" pointer to a study the site is not offered. A site with a
+    load keeps every one of them."""
+    study = _study_report()
+    ev = collect_evidence(study_report=study, eh_report=None, worksheet=None,
+                          no_reliability=True)
+    doc = evidence_only_document(ev, title="IPP", report_id="0123456789abcdef", figure_pngs={})
+    ids = set(_by_id(doc))
+    assert ids.isdisjoint(REPORT_SECTIONS)
+    assert not any(s.kind in ("eh", "adequacy") for s in ev.sections.values())
+    assert "adequacy_sections" not in ev.tables
+    assert ev.pipeline is None
+    text = _all_text(doc, ev)
+    for words in ("ReferenceDesignReport", "run the study first", "reliability target",
+                  "Reliability surfaces", "Study pipeline", "reserve margin"):
+        assert words not in text, words
+
+    kept_ev = collect_evidence(study_report=study, eh_report=None, worksheet=None)
+    kept = evidence_only_document(kept_ev, title="Hub", report_id="0123456789abcdef", figure_pngs={})
+    assert set(REPORT_SECTIONS) <= set(_by_id(kept))
+    assert "ReferenceDesignReport" in _all_text(kept, kept_ev)
+
+
+def test_a_plant_with_no_load_has_a_summary_only_when_it_has_something_to_say():
+    """Its executive summary holds only disclosures and gaps (no headline to
+    point at): none of them, no summary section."""
+    from services.reports.evidence import Evidence
+
+    def has_summary(ev) -> bool:
+        doc = evidence_only_document(ev, title="IPP", report_id="0123456789abcdef", figure_pngs={})
+        return "executive_summary" in _by_id(doc)
+
+    assert not has_summary(Evidence(no_reliability=True))
+    assert has_summary(Evidence(no_reliability=True, required_disclosures=["a disclosure"]))
+    assert has_summary(Evidence(no_reliability=True, evidence_gaps=[{"subject": "s", "detail": "d"}]))
+    assert has_summary(collect_evidence(study_report=None, eh_report=None, worksheet=None))
+
+
+def test_the_no_load_flag_is_in_the_evidence_hash_only_when_set():
+    """GK B3 P2: a report from before a Load was added or removed is not served as current."""
+    from services.reports.evidence import Evidence, evidence_hash
+    plain = Evidence(required_disclosures=["a disclosure"])
+    assert evidence_hash(plain) == evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=False))
+    assert evidence_hash(plain) != evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=True))
