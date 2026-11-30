@@ -108,7 +108,10 @@ def with_assumed(marker: dict, tpl) -> dict:
         )
         preset, why = tpl.dc_load_preset(marker.get("id"), planning), None
     except Exception as exc:  # noqa: BLE001 - a read never fails on an odd marker
-        preset, why = {}, f"the template's defaults could not be read ({type(exc).__name__})"
+        preset, why = (
+            {},
+            f"the template's defaults could not be read ({type(exc).__name__})",
+        )
     assumed, reason = read_assumed(block, preset)
     if why is not None and reason is not None:
         reason = f"{reason}; {why}"

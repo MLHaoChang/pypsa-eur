@@ -635,9 +635,15 @@ def _as_made_before_te20_s2(project_row, name):
 
     from project_templates import eh_templates as T
 
-    path = pathlib.Path(project_registry.project_dir(project_row(name))) / "eh_template.json"
+    path = (
+        pathlib.Path(project_registry.project_dir(project_row(name)))
+        / "eh_template.json"
+    )
     meta = json.loads(path.read_text())
-    meta["dc_load"] = {**meta["dc_load"], **T.dc_load_meta(meta["id"], T.dc_load_spec(meta["id"], {}))}
+    meta["dc_load"] = {
+        **meta["dc_load"],
+        **T.dc_load_meta(meta["id"], T.dc_load_spec(meta["id"], {})),
+    }
     meta["dc_load"].pop("assumed", None)
     path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
 

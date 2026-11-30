@@ -94,7 +94,10 @@ def test_a_missing_or_malformed_list_falls_back_with_a_reason(stored):
 
 
 def test_an_empty_list_means_nothing_is_assumed():
-    assert read_assumed({"spec": {}, "assumed": []}, {"pue_at_design": 1.3}) == ([], None)
+    assert read_assumed({"spec": {}, "assumed": []}, {"pue_at_design": 1.3}) == (
+        [],
+        None,
+    )
 
 
 # ── P1 / C1: an omitted field builds what the prefilled body built ─────────
@@ -156,7 +159,12 @@ def test_a_stated_field_is_stored_as_not_assumed(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
     name = _make(
-        client, tmp_path, monkeypatch, "eh_datacenter", "dc_stated", {"pue_at_design": 1.4}
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_stated",
+        {"pue_at_design": 1.4},
     )
     assert _stored(project_row, name)["dc_load"]["assumed"] == [
         f for f in FIELDS if f != "pue_at_design"
@@ -200,7 +208,14 @@ def test_a_put_carrying_assumed_is_refused(
     ],
 )
 def test_a_one_key_put_at_the_same_value_drops_only_its_mark(
-    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, patch, gone
+    client,
+    tmp_path,
+    monkeypatch,
+    tmp_projects_dir,
+    project_row,
+    session_ctx,
+    patch,
+    gone,
 ):
     """C4 among them: "ac" again drops the mark and moves nothing."""
     name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_one_key")
@@ -208,7 +223,9 @@ def test_a_one_key_put_at_the_same_value_drops_only_its_mark(
     loads = _loads(ctx)
     r = _put(client, name, patch)
     assert r.status_code == 200, r.text
-    assert _stored(project_row, name)["dc_load"]["assumed"] == [f for f in FIELDS if f != gone]
+    assert _stored(project_row, name)["dc_load"]["assumed"] == [
+        f for f in FIELDS if f != gone
+    ]
     assert _loads(ctx).equals(loads)
 
 
@@ -256,11 +273,18 @@ def test_a_legacy_project_reads_its_marks_and_a_put_never_writes_them(
     assert marker["assumed"] == list(FIELDS)
     assert marker["assumed_fallback"].startswith("legacy")
     # GET → PUT round trip: the computed list is never stored, nor "ac".
-    assert _put(client, name, {"pue_at_design": marker["spec"]["pue_at_design"]}).status_code == 200
+    assert (
+        _put(
+            client, name, {"pue_at_design": marker["spec"]["pue_at_design"]}
+        ).status_code
+        == 200
+    )
     assert _put(client, name, {"pue_at_design": 1.5}).status_code == 200
     stored = _stored(project_row, name)["dc_load"]
     assert "assumed" not in stored and "architecture" not in stored["spec"]
-    assert _marker(client, name)["assumed"] == [f for f in FIELDS if f != "pue_at_design"]
+    assert _marker(client, name)["assumed"] == [
+        f for f in FIELDS if f != "pue_at_design"
+    ]
 
 
 @pytest.mark.parametrize("bad", ["all", [3], ["pue_at_design", "nope"]])
@@ -319,19 +343,25 @@ def test_a_single_year_it_load_without_a_cod_takes_the_modelled_weeks_year():
     from project_templates import eh_templates as T
 
     planning = T.planning_spec("eh_datacenter", {"start_year": 2027, "end_year": 2040})
-    spec, assumed = T.dc_load_create("eh_datacenter", {"phases": [{"it_mw": 30}]}, planning)
+    spec, assumed = T.dc_load_create(
+        "eh_datacenter", {"phases": [{"it_mw": 30}]}, planning
+    )
     assert [(str(p.cod), p.it_mw) for p in spec.phases] == [("2027-01-01", 30)]
     assert "phases" not in assumed
     spec, _ = T.dc_load_create("eh_datacenter", {"phases": [{"it_mw": 30}]})
     assert [str(p.cod) for p in spec.phases] == ["2030-01-01"]
 
 
-def test_the_chat_create_tool_stores_the_marks_and_architecture_ac(client, tmp_projects_dir):
+def test_the_chat_create_tool_stores_the_marks_and_architecture_ac(
+    client, tmp_projects_dir
+):
     """C2, P2: chat's create tool goes through the same handler as the route
     (and the wizard): an omitted architecture is "ac", every field assumed."""
     from services import chat_tools
 
-    out = chat_tools.create_project_from_template("eh_datacenter", "dc_chat_marks", {"dc_load": {}})
+    out = chat_tools.create_project_from_template(
+        "eh_datacenter", "dc_chat_marks", {"dc_load": {}}
+    )
     name = out.get("name") or "dc_chat_marks"
     block = client.get(f"/api/projects/{name}/eh_template").json()["dc_load"]
     assert block["assumed"] == list(FIELDS) and "assumed_fallback" not in block
@@ -348,7 +378,9 @@ def test_undo_keeps_a_backup_mode_stated_since_the_undone_edit(
     name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_undo_backup")
     session_ctx(client)
     assert _put(client, name, {"pue_at_design": 1.5}).status_code == 200
-    dc_backup.save_backup(_dir(project_row, name), _eh_templates_module(), {"mode": "genset"})
+    dc_backup.save_backup(
+        _dir(project_row, name), _eh_templates_module(), {"mode": "genset"}
+    )
     assert client.post("/api/network/undo").status_code == 200
     session_ctx(client)
     assert _marker(client, name)["assumed"] == [f for f in FIELDS if f != "backup.mode"]
