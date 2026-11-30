@@ -435,7 +435,9 @@ def save_dc_load(
                     ctx.network if resident else None,
                     overwrite_series=overwrite,
                 )
-            except DcLoadUpdateError:
+            except Exception:
+                # Any failure after the push (a refusal, a busy marker, a
+                # failed write) leaves the undo depth as it was (GK A F1).
                 if pushed:
                     pop_undo()
                 raise
