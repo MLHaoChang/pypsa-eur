@@ -5,7 +5,7 @@
  * in-place results refresh on job_terminal (C3/R1, F5).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
@@ -251,17 +251,54 @@ it.each(['expert', 'guided'] as const)(
   },
 )
 
-it('issue 19: while a tool runs (no result row yet), its Progress block sits under the request row', async () => {
-  useUIStore.setState({ uiMode: 'expert' })
-  useChatStore.setState({
-    messages: [{ id: 'm-req', role: 'tool', content: '→ run_simulation', tool_use_id: 'tu-sim', tool_name: 'run_simulation' }],
-    toolProgress: { 'tu-sim': [{ kind: 'PHASE', line: 'Optimising' }] },
-  } as never)
-  renderPanel()
-  const blocks = await screen.findAllByTestId('chat-tool-progress')
-  expect(blocks).toHaveLength(1)
-  const owner = blocks[0].closest('[data-testid="chat-message"]') as HTMLElement
-  expect(owner.textContent).toContain('→ run_simulation')
+describe('issue 19: one Progress block per tool call, before and after the result (Expert)', () => {
+  const requestRow = { id: 'm-req', role: 'tool', content: '→ run_simulation', tool_use_id: 'tu-sim', tool_name: 'run_simulation' }
+  const resultRow = {
+    id: 'm-res', role: 'tool', content: 'run_simulation started', tool_use_id: 'tu-sim', tool_name: 'run_simulation',
+    tool_result: { status: 'started' },
+  }
+  const ownerOf = (el: HTMLElement) => el.closest('[data-testid="chat-message"]') as HTMLElement
+
+  async function midRun() {
+    useUIStore.setState({ uiMode: 'expert' })
+    useChatStore.setState({
+      messages: [requestRow], toolProgress: { 'tu-sim': [{ kind: 'PHASE', line: 'Optimising' }] },
+    } as never)
+    renderPanel()
+    const blocks = await screen.findAllByTestId('chat-tool-progress')
+    expect(blocks).toHaveLength(1)
+    expect(ownerOf(blocks[0]).textContent).toContain('→ run_simulation')
+    return blocks[0] as HTMLDetailsElement
+  }
+  const settle = () => act(() => { useChatStore.setState({ messages: [requestRow, resultRow] } as never) })
+
+  it('mid-run the block sits under the request row; settled, once under the result row', async () => {
+    await midRun()
+    settle()
+    const blocks = screen.getAllByTestId('chat-tool-progress')
+    expect(blocks).toHaveLength(1)
+    expect(ownerOf(blocks[0]).textContent).not.toContain('→ run_simulation')
+    expect((blocks[0] as HTMLDetailsElement).open).toBe(false)
+  })
+
+  it('UX 36: a block opened mid-run is still open under the result row, and its toggle keeps focus', async () => {
+    const block = await midRun()
+    act(() => { block.open = true; fireEvent(block, new Event('toggle')) })
+    const summary = block.querySelector('summary') as HTMLElement
+    act(() => summary.focus())
+    expect(document.activeElement).toBe(summary)
+    settle()
+    const moved = screen.getByTestId('chat-tool-progress') as HTMLDetailsElement
+    expect(moved).not.toBe(block)
+    expect(moved.open).toBe(true)
+    expect(document.activeElement).toBe(moved.querySelector('summary'))
+  })
+
+  it('UX 36: a toggle without focus does not take focus when it moves', async () => {
+    await midRun()
+    settle()
+    expect(document.activeElement).not.toBe(screen.getByTestId('chat-tool-progress').querySelector('summary'))
+  })
 })
 
 describe('F1: the stream ending by itself', () => {
