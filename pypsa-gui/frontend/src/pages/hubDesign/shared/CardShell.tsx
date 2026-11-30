@@ -75,14 +75,17 @@ const STEP_NAME: Record<HubStep, string> = {
 /** `next`: a forward button to that step (P26 walkthrough — the rail alone
  *  did not tell a first-time user where to go after reading a card). It is a
  *  manual move, like a rail click. */
-export function CardShell({ step, testId, title, next, children }: {
+export function CardShell({ step, testId, title, next, intro: introOverride, children }: {
   step: HubStep
   testId: string
   title: string
   next?: HubStep
+  /** The card's own intro where the step's usual one does not apply (a plant with no load). */
+  intro?: string
   children: ReactNode
 }) {
-  const intro = useTerm(INTRO_KEY[step])
+  const stepIntro = useTerm(INTRO_KEY[step])
+  const intro = introOverride ?? stepIntro
   const { archetype } = useReliabilityGoal()
   const setStep = useHubDesignStore(s => s.setStep)
   // A1-FE: the steps whose footer request edits the network (Site fixes the

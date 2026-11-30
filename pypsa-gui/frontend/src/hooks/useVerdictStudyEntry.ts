@@ -13,3 +13,9 @@ export function useVerdictStudyEntry() {
   return { reliabilityOn, goalOpt, solveOnly, // Only where the registry offers it: an unread registry keeps the optimisation.
     hasStudy: goalOpt?.status === 'available' && reliabilityOn }
 }
+
+/** A generation-only plant with no load (template-e2e 27, TE2E-27-RUN-1): its result is the
+ *  optimisation's net revenue, NPV and IRR, never a reliability study. False until the registry is read. */
+export function useNoLoadPlant(): boolean {
+  return useFlowScope().registry?.no_load === true
+}

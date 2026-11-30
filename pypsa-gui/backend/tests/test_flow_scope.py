@@ -599,6 +599,8 @@ def test_a_load_less_generation_only_plant_is_not_offered_reliability(
     rel = next(c for c in reg["cards"] if c["id"] == "reliability")
     assert {o["status"] for o in rel["options"]} == {S.NOT_YET}
     assert rel["options"][0]["reason"] == S._NO_LOAD
+    # The plant's fact itself (template-e2e 27): Guided reads it, never the reason's words.
+    assert reg["no_load"] is True
     scope = reg["scope"]
     r = client.put(f"/api/projects/{name}/flow/scope", json={
         "version": 1, "groups": [*scope["groups"], "reliability"],
@@ -615,9 +617,10 @@ def test_a_load_less_generation_only_plant_is_not_offered_reliability(
     assert not S.selected(body["scope"], "reliability")
     with edit() as n:
         n.add("Load", "aux", bus="poi", p_set=1.0)
-    rel = next(c for c in client.get(f"/api/projects/{name}/flow/scope").json()["cards"]
-               if c["id"] == "reliability")
+    reg = client.get(f"/api/projects/{name}/flow/scope").json()
+    rel = next(c for c in reg["cards"] if c["id"] == "reliability")
     assert next(o for o in rel["options"] if o["id"] == "goal_study")["status"] == S.AVAILABLE
+    assert reg["no_load"] is False
 
 
 def test_the_registry_names_each_cards_sections_and_chip():
@@ -882,3 +885,42 @@ def test_a_closed_project_refuses_while_a_calculation_runs(client, tmp_projects_
     r = client.put(f"/api/projects/{name}/flow/scope", json=body)
     assert r.status_code == 409, r.text
     assert path.read_bytes() == before
+
+
+def test_the_report_of_a_load_less_plant_has_no_reliability_text(
+        client, tmp_projects_dir, project_storage_dir, edit):  # noqa: F811
+    """Template-e2e 27 (TE2E-27-RUN-1): the IPP plant's evidence-only report
+    leaves out the reliability chapters, so it never says "run the study first"
+    for a study the site is not offered. A Load added brings them back."""
+    name = _create(client, "eh_ipp_hybrid", "ipp_report")
+
+    def text() -> str:
+        r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "IPP"})
+        assert r.status_code == 200, r.text[:400]
+        return json.dumps(r.json()["document"])
+
+    ipp = text()
+    for words in ("ReferenceDesignReport", "run the study first", "Reliability surfaces", "Study pipeline"):
+        assert words not in ipp, words
+    with edit() as n:
+        n.add("Load", "aux", bus="poi", p_set=1.0)
+    assert "ReferenceDesignReport" in text()
+
+
+def test_project_no_load_reads_the_network_only_of_the_open_project(tmp_path, monkeypatch):
+    """GK B3 P2 mutants: another project's Loads, or none open, never decide this one."""
+    from types import SimpleNamespace
+    from services import network_lengths
+    from services.pypsa_service import PyPSAService
+
+    mine, other = tmp_path / "mine", tmp_path / "other"
+    mine.mkdir(), other.mkdir()
+    template = {"id": "eh_ipp_hybrid", "generation_only": True}
+    with_load = SimpleNamespace(loads=[object()])
+    monkeypatch.setattr(PyPSAService, "get_network", classmethod(lambda cls: with_load))
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: str(other))
+    assert S.project_no_load(mine, template) is True          # another project's Load is not ours
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: None)
+    assert S.project_no_load(mine, template) is True          # none open: the template decides
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: str(mine))
+    assert S.project_no_load(mine, template) is False         # ours, open, with a Load

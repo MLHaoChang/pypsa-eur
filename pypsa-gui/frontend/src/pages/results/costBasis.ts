@@ -61,19 +61,23 @@ export function currencyInScaleOf(ref: number | null | undefined): (eur: number 
 /** Guided's name for the run's figure, and its basis line (UX 34 on #2140): Guided's own cost words, never
  *  "solve", "LP" or "objective". A discounted multi-period figure is the plan's cost (its weights are present
  *  value × years); a single period's is a year's. */
-export function guidedCostWords(status: Basis | null | undefined, multiPeriod: boolean): { label: string; basis?: string } {
+export function guidedCostWords(status: Basis | null | undefined, multiPeriod: boolean,
+  { net = false }: { net?: boolean } = {}): { label: string; basis?: string } {
+  // `net`: the same figure with its sign flipped, named as the net revenue of a plant with no load
+  // (template-e2e 27); the basis is the cost's.
+  const over = net ? 'Net revenue over' : 'Cost over'
   // A run recorded before its basis was: no basis is claimed (GK B3 on #2140).
   if (status?.objective_basis === 'unknown') {
-    return { label: multiPeriod ? 'Cost over the periods' : 'Yearly cost',
+    return { label: multiPeriod ? `${over} the periods` : net ? 'Net revenue per year' : 'Yearly cost',
       basis: 'how it was counted was not recorded: run the optimisation again to see it' }
   }
   if (status?.objective_discounted_to != null) {
-    return { label: 'Cost over the plan (discounted)', basis: `discounted to ${status.objective_discounted_to}` }
+    return { label: `${over} the plan (discounted)`, basis: `discounted to ${status.objective_discounted_to}` }
   }
   // Not discounted, the periods count with whatever weights the network carries (one year each unless set),
   // so the figure is not claimed to be the plan's cost (GK B3 on #2140).
-  if (multiPeriod) return { label: 'Cost over the periods', basis: 'summed over the periods, not discounted' }
-  return { label: 'Yearly cost' }
+  if (multiPeriod) return { label: `${over} the periods`, basis: 'summed over the periods, not discounted' }
+  return { label: net ? 'Net revenue per year' : 'Yearly cost' }
 }
 
 /** The total system cost's basis line: what the solve covered, and on a multi-period solve that it is a
@@ -153,4 +157,32 @@ export function gridSupplyWords(conn: ConnectionSection | null | undefined): str
   const limit = conn.connection_limit
   if (limit?.mw != null) return `Grid supply: up to ${fmt1(limit.mw, 'MW')}, through the site's connection.`
   return `Grid supply is not listed: ${limit?.refusal ?? "what the site can import is its connection's rating."}`
+}
+
+/** The net revenue's basis on a plant with no load (template-e2e 27), when the figure is only that. */
+export const NET_REVENUE_BASIS = 'revenue minus cost in the optimisation, not the business case'
+
+/** What the net revenue (the LP objective with its sign flipped) holds, in words (GK B3 P1 on te2e 27):
+ *  "revenue minus cost" only when the decomposition shows nothing else in it; otherwise the other terms
+ *  by name: a curtailment cost (the wrapper's implied capacity term and dispatch subsidy), reserve
+ *  revenue, other terms (penalties, slacks). Null, no claim, when the decomposition cannot say. */
+export function netRevenueBasis(dec: ObjectiveDecomposition | null | undefined): string | null {
+  const total = dec?.cost_breakdown_total
+  if (dec == null || total == null || dec.n_objective == null || (dec.lp_total_scope ?? 'horizon') !== 'horizon') {
+    return null
+  }
+  const constant = dec.n_objective_constant ?? 0
+  const assets = dec.existing_asset_constant
+  // The constant is all existing assets' fixed cost unless a curtailment cost added to it (null: cannot tell).
+  const curtailment = assets === null || (assets !== undefined && big(constant - assets, total))
+  const also: string[] = []
+  if (curtailment) also.push('its curtailment cost')
+  if (big(dec.reserve_revenue_eur, total)) also.push('reserve revenue')
+  // An extendable plant's curtailment cost lands in the residual, not the constant (GK B3 on #2158):
+  // the residual cannot tell it from a penalty or slack, so the words name all three.
+  if (!curtailment && big(dec.residual_gap_eur, total)) {
+    also.push('other terms it counts (a curtailment cost, penalties or slack)')
+  }
+  return also.length === 0 ? NET_REVENUE_BASIS
+    : `the optimiser’s figure: revenue minus cost, and also ${also.join(' and ')}; not the business case`
 }
