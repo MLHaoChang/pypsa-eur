@@ -256,9 +256,10 @@ export const PROGRESS_BACKOFF_MS: readonly number[] = [1000, 2000, 4000, 8000, 1
 
 /**
  * How a resumable progress stream ended by itself. `monitor_ended`: the server
- * closed it because the session's monitor is gone, or a `job_snapshot` said so.
+ * ended it (`progress_end`: the monitor is gone, or the app is shutting down),
+ * or a `job_snapshot` said the monitor is inactive.
  * `gave_up`: the stream could not be kept (the tries ran out, the server refused
- * the request, or a second foreign-epoch refusal). Never sent after `close()`.
+ * the request or ended on an error, or a second foreign-epoch refusal). Never sent after `close()`.
  */
 export type ProgressStreamEnd = 'monitor_ended' | 'gave_up'
 
@@ -283,8 +284,13 @@ function splitProgressId(id: string): [string, number] | null {
  * (the server never serves one; this is the second guard). Its seq still moves
  * the mark, so a reconnect does not ask for it again.
  *
- * It stops, without reconnecting, when the server closes the stream (the
- * monitor is gone), on a `job_snapshot` with `monitor_active: false`, and on a
+ * Live-voice 20: the server ends every close it makes itself with a
+ * `progress_end` frame (no id, not passed to `onFrame`). A close without it is
+ * a cut (a proxy's idle close, the network) and is resumed like a drop, within
+ * the same try budget; `: keepalive` comments are ignored and restart nothing.
+ *
+ * It stops, without reconnecting, on `progress_end` (`gave_up` when its reason
+ * is `error`), on a `job_snapshot` with `monitor_active: false`, and on a
  * 4xx. A 409 `progress_cursor_foreign` (the server key changed) gets one
  * reconnect without an id. The returned function closes the stream: it aborts
  * the fetch and clears any pending wait, and `onEnd` is not called.
@@ -334,7 +340,13 @@ export function createResumableProgressStream(
     return false
   }
 
+  let serverEnd: ProgressStreamEnd | null = null
+
   const accept = (frame: ChatFrame) => {
+    if (frame.event === 'progress_end') {
+      serverEnd = frame.data.reason === 'error' ? 'gave_up' : 'monitor_ended'
+      return
+    }
     const parsed = frame.id ? splitProgressId(frame.id) : null
     let stale = false
     if (parsed) {
@@ -375,11 +387,12 @@ export function createResumableProgressStream(
       failure = err as Error & { status?: number; kind?: string }
     }
     if (closed) return
-    if (failure === null) {
-      finish('monitor_ended')
+    if (serverEnd !== null) {
+      finish(serverEnd)
       return
     }
-    const { status, kind } = failure as Error & { status?: number; kind?: string }
+    // A clean close without `progress_end` is a cut: resume it like a drop.
+    const { status, kind } = (failure ?? {}) as Error & { status?: number; kind?: string }
     if (status === 409 && kind === 'progress_cursor_foreign' && !foreignRetried) {
       // The server no longer knows this epoch: start again without an id, and
       // drop the refused epoch's mark with it.

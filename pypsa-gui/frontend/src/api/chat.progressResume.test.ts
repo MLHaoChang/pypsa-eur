@@ -23,9 +23,13 @@ const progress = (id: string) => sse('tool_progress', id, { tool_use_id: 'tu', k
 const snapshot = (id: string, monitorActive = true) =>
   sse('job_snapshot', id, { monitor_active: monitorActive, jobs: [] })
 
-/** A body that yields `chunks`, then closes (the server ended it) or breaks (a drop). */
-function body(source: string[], end: 'close' | 'drop'): Response {
-  const chunks = [...source]
+/**
+ * A body that yields `chunks`, then ends: `end` sends the server's final
+ * `progress_end` frame and closes, `cut` closes cleanly without it (a proxy's
+ * idle close), `drop` breaks (a network error).
+ */
+function body(source: string[], end: 'end' | 'cut' | 'drop', reason = 'monitor_ended'): Response {
+  const chunks = end === 'end' ? [...source, sse('progress_end', null, { reason })] : [...source]
   return {
     ok: true,
     status: 200,
@@ -34,7 +38,7 @@ function body(source: string[], end: 'close' | 'drop'): Response {
       pull(controller) {
         const next = chunks.shift()
         if (next !== undefined) controller.enqueue(encoder.encode(next))
-        else if (end === 'close') controller.close()
+        else if (end !== 'drop') controller.close()
         else controller.error(new TypeError('network error'))
       },
     }),
@@ -73,7 +77,7 @@ afterEach(() => {
 
 describe('the SSE id line', () => {
   it('is carried on the frame, and a frame without one has no id key', async () => {
-    fetchMock().mockResolvedValue(body([progress('aa.bb:3'), sse('tok', null, { text: 'x' })], 'close'))
+    fetchMock().mockResolvedValue(body([progress('aa.bb:3'), sse('tok', null, { text: 'x' })], 'end'))
     const frames: ChatFrame[] = []
     createChatStream({ message: 'hi' } as never, (f) => frames.push(f))
     await vi.advanceTimersByTimeAsync(0)
@@ -86,7 +90,7 @@ describe('createResumableProgressStream', () => {
   it('first connects without an id, then resumes a drop with Last-Event-ID after the first wait', async () => {
     fetchMock()
       .mockResolvedValueOnce(body([progress('e.1:1'), progress('e.1:2')], 'drop'))
-      .mockResolvedValueOnce(body([progress('e.1:3')], 'close'))
+      .mockResolvedValueOnce(body([progress('e.1:3')], 'end'))
     const { frames, ends } = open()
     await vi.advanceTimersByTimeAsync(0)
     expect(fetchMock()).toHaveBeenCalledTimes(1)
@@ -104,7 +108,7 @@ describe('createResumableProgressStream', () => {
   it('C2: shows a replayed overlap once across a reconnect', async () => {
     fetchMock()
       .mockResolvedValueOnce(body([progress('e.1:1'), progress('e.1:2')], 'drop'))
-      .mockResolvedValueOnce(body([progress('e.1:2'), progress('e.1:3')], 'close'))
+      .mockResolvedValueOnce(body([progress('e.1:2'), progress('e.1:3')], 'end'))
     const { frames } = open()
     await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS[0])
     expect(shownIds(frames)).toEqual(['e.1:1', 'e.1:2', 'e.1:3'])
@@ -112,7 +116,7 @@ describe('createResumableProgressStream', () => {
 
   it('F4: a snapshot below the mark resets it, so newer frames above the snapshot show', async () => {
     fetchMock().mockResolvedValueOnce(body(
-      [progress('e.1:5'), snapshot('e.1:3'), progress('e.1:4'), progress('e.1:4')], 'close'))
+      [progress('e.1:5'), snapshot('e.1:3'), progress('e.1:4'), progress('e.1:4')], 'end'))
     const { frames } = open()
     await vi.advanceTimersByTimeAsync(0)
     expect(shownIds(frames)).toEqual(['e.1:5', 'e.1:3', 'e.1:4'])
@@ -127,7 +131,7 @@ describe('createResumableProgressStream', () => {
       sse('job_terminal', 'e.1:6', { job_id: 'q2', job: view('q2', 1) }),
       sse('job_terminal', 'f.2:1', { job_id: 'q1', job: view('q1', 1) }),
     ], 'drop'))
-      .mockResolvedValueOnce(body([], 'close'))
+      .mockResolvedValueOnce(body([], 'end'))
     const { frames } = open()
     await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS[0])
     // e.1:4 is older news of q1; the same cursor (e.1:5), another job and a
@@ -137,18 +141,69 @@ describe('createResumableProgressStream', () => {
   })
 
   it('F4: the mark is per epoch, so a new epoch starts low', async () => {
-    fetchMock().mockResolvedValueOnce(body([progress('e.1:9'), progress('f.2:1'), progress('e.1:9')], 'close'))
+    fetchMock().mockResolvedValueOnce(body([progress('e.1:9'), progress('f.2:1'), progress('e.1:9')], 'end'))
     const { frames } = open()
     await vi.advanceTimersByTimeAsync(0)
     expect(shownIds(frames)).toEqual(['e.1:9', 'f.2:1'])
   })
 
   it('stops without reconnecting when the server closes the stream (the monitor is gone)', async () => {
-    fetchMock().mockResolvedValueOnce(body([progress('e.1:1')], 'close'))
+    fetchMock().mockResolvedValueOnce(body([progress('e.1:1')], 'end'))
     const { ends } = open()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(fetchMock()).toHaveBeenCalledTimes(1)
     expect(ends).toEqual(['monitor_ended'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('20: a clean close without the final frame is a cut, resumed with Last-Event-ID', async () => {
+    fetchMock()
+      .mockResolvedValueOnce(body([progress('e.1:3')], 'cut'))
+      .mockResolvedValueOnce(body([progress('e.1:4')], 'end'))
+    const { frames, ends } = open()
+    await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS[0])
+    expect(fetchMock()).toHaveBeenCalledTimes(2)
+    expect(sentId(1)).toBe('e.1:3')
+    expect(shownIds(frames)).toEqual(['e.1:3', 'e.1:4'])
+    expect(ends).toEqual(['monitor_ended'])
+  })
+
+  it('20: a keepalive is not shown and never moves Last-Event-ID', async () => {
+    fetchMock()
+      .mockResolvedValueOnce(body([progress('e.1:3'), ': keepalive\n\n', ': keepalive\n\n'], 'cut'))
+      .mockResolvedValueOnce(body([], 'end'))
+    const { frames } = open()
+    await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS[0])
+    expect(shownIds(frames)).toEqual(['e.1:3'])
+    expect(sentId(1)).toBe('e.1:3')
+  })
+
+  it('20: a server that always closes cleanly without the final frame cannot loop', async () => {
+    // Keepalives prove nothing new, so they do not restart the try count.
+    fetchMock().mockImplementation(async () => body([': keepalive\n\n'], 'cut'))
+    const { frames, ends } = open()
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(fetchMock()).toHaveBeenCalledTimes(PROGRESS_BACKOFF_MS.length + 1)
+    expect(frames).toEqual([])
+    expect(ends).toEqual(['gave_up'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('20: the final frame is not shown, and a shutdown end does not reconnect', async () => {
+    fetchMock().mockResolvedValueOnce(body([progress('e.1:1')], 'end', 'shutdown'))
+    const { frames, ends } = open()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchMock()).toHaveBeenCalledTimes(1)
+    expect(frames.map((f) => f.event)).toEqual(['tool_progress'])
+    expect(ends).toEqual(['monitor_ended'])
+  })
+
+  it('20: a final frame then a drop still ends; an error end gives up', async () => {
+    fetchMock().mockResolvedValueOnce(body([sse('progress_end', null, { reason: 'error' })], 'drop'))
+    const { ends } = open()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchMock()).toHaveBeenCalledTimes(1)
+    expect(ends).toEqual(['gave_up'])
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -165,7 +220,7 @@ describe('createResumableProgressStream', () => {
   it('retries a server error (5xx) like a drop', async () => {
     fetchMock()
       .mockResolvedValueOnce(refused(503, 'unavailable'))
-      .mockResolvedValueOnce(body([progress('e.1:1')], 'close'))
+      .mockResolvedValueOnce(body([progress('e.1:1')], 'end'))
     const { frames, ends } = open()
     await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS[0])
     expect(shownIds(frames)).toEqual(['e.1:1'])
@@ -175,7 +230,7 @@ describe('createResumableProgressStream', () => {
   it('starts the try count again once a frame arrives', async () => {
     const drops = PROGRESS_BACKOFF_MS.length + 2
     for (let i = 1; i <= drops; i++) fetchMock().mockResolvedValueOnce(body([progress(`e.1:${i}`)], 'drop'))
-    fetchMock().mockResolvedValueOnce(body([], 'close'))
+    fetchMock().mockResolvedValueOnce(body([], 'end'))
     const { frames, ends } = open()
     await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS[0] * (drops + 1))
     expect(frames).toHaveLength(drops)
@@ -187,7 +242,7 @@ describe('createResumableProgressStream', () => {
     for (let i = 0; i < PROGRESS_BACKOFF_MS.length; i++) {
       fetchMock().mockResolvedValueOnce(body([progress('e.1:1')], 'drop'))
     }
-    fetchMock().mockResolvedValue(body([progress('e.1:2')], 'close'))
+    fetchMock().mockResolvedValue(body([progress('e.1:2')], 'end'))
     const { frames, ends } = open()
     await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS.reduce((a, b) => a + b, 0) + 1)
     expect(shownIds(frames)).toEqual(['e.1:1'])
@@ -249,7 +304,7 @@ describe('createResumableProgressStream', () => {
     fetchMock()
       .mockResolvedValueOnce(body([progress('e.1:9')], 'drop'))
       .mockResolvedValueOnce(refused(409, 'progress_cursor_foreign'))
-      .mockResolvedValueOnce(body([progress('e.1:1'), progress('e.1:2')], 'close'))
+      .mockResolvedValueOnce(body([progress('e.1:1'), progress('e.1:2')], 'end'))
     const { frames, ends } = open()
     await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS[0])
     await vi.waitFor(() => expect(fetchMock()).toHaveBeenCalledTimes(3))

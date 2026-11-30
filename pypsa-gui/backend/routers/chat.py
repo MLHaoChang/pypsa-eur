@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -41,6 +42,7 @@ from harness import loop as chat_service
 from harness import mcp_client
 from harness.session import refuse_if_lost_on_restart
 from services import app_secrets, llm_config
+from services import shutdown as shutdown_service
 
 logger = logging.getLogger("pypsa_gui.chat")
 
@@ -1691,6 +1693,13 @@ DISCONNECT_POLL_SECONDS = 2.0
 # Module-level so tests can shorten it without sleeping for a full second.
 PROGRESS_POLL_SECONDS = 0.25
 
+# Live-voice 20 — an idle GET /progress sends a `: keepalive` comment this
+# often, under common proxy idle timeouts (nginx and most load balancers
+# default to 60 s), so a proxy does not close a quiet stream whose monitor
+# still runs. A comment carries no `id:`, so it never moves Last-Event-ID.
+PROGRESS_KEEPALIVE_SECONDS = 15.0
+_PROGRESS_KEEPALIVE = b": keepalive\n\n"
+
 
 def _resolve_owned_session(
     session_id: str,
@@ -2629,6 +2638,10 @@ async def chat_progress(
     N from the session log without clearing the unread ring.
     Stays open while a detached monitor is active; exits once the ring is
     empty and the monitor is inactive. Ownership/replica gates match /confirm.
+    Live-voice 20: an idle stream sends a ``: keepalive`` comment every
+    ``PROGRESS_KEEPALIVE_SECONDS``, and every close the server makes itself
+    (monitor end, app shutdown, a fault) sends ``progress_end`` last, so a
+    client resumes only a close that arrives without it.
     """
     try:
         session = _resolve_owned_session(session_id, actor)
@@ -2711,7 +2724,21 @@ async def chat_progress(
             "job_snapshot", snap, event_id=progress_ids.format_event_id(epoch_now, seq)
         )
 
+    def _end(reason: str) -> bytes:
+        # Live-voice 20: the last frame of every close the server makes itself,
+        # with no id. A close without it is a cut (a proxy, the network), and
+        # the client resumes it with Last-Event-ID.
+        return chat_service.sse_frame("progress_end", {"reason": reason})
+
     async def _gen():
+        try:
+            async for chunk in _frames():
+                yield chunk
+        except Exception:
+            logger.exception("progress stream for session %s failed", session_id)
+            yield _end("error")
+
+    async def _frames():
         # First drain is immediate so a short-lived ring is not held for a
         # full poll interval before the client sees it. Without Last-Event-ID
         # the stream drains the unread ring (a `?cursor=` replays from the
@@ -2727,6 +2754,7 @@ async def chat_progress(
             point, pending, follow = resume
             if point == "snapshot":
                 yield await _snapshot_frame(follow)
+        last_sent = time.monotonic()
         while True:
             if await request.is_disconnected():
                 return
@@ -2736,6 +2764,7 @@ async def chat_progress(
                     if point != "replay":
                         follow = head
                         yield await _snapshot_frame(follow)
+                        last_sent = time.monotonic()
                 payloads, pending = pending, None
             elif resume_cursor is not None:
                 payloads = session.drain_detached_progress(
@@ -2746,10 +2775,21 @@ async def chat_progress(
                 payloads = session.drain_detached_progress()
             for payload in payloads:
                 yield await run_in_threadpool(_framed, payload)
+                last_sent = time.monotonic()
                 if follow is not None:
                     follow = int(payload["cursor"])
+            if shutdown_service.mutations_gated():
+                # The app is shutting down: its monitors end with it.
+                yield _end("shutdown")
+                return
             if session.detached_monitor_active():
                 idle_rounds = 0
+                if (
+                    not payloads
+                    and time.monotonic() - last_sent >= PROGRESS_KEEPALIVE_SECONDS
+                ):
+                    yield _PROGRESS_KEEPALIVE
+                    last_sent = time.monotonic()
                 await asyncio.sleep(PROGRESS_POLL_SECONDS)
                 continue
             if payloads:
@@ -2760,6 +2800,7 @@ async def chat_progress(
             # append, then close.
             idle_rounds += 1
             if idle_rounds >= 2:
+                yield _end("monitor_ended")
                 return
             await asyncio.sleep(PROGRESS_POLL_SECONDS)
 
