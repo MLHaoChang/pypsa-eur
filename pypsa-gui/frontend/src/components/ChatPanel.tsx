@@ -3514,14 +3514,14 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
 
   const cancelProfileSwitch = useCallback(() => setPendingProfilePick(null), [])
 
-  // The monitor line goes under the LAST row of its tool (the result row): in
-  // Expert the request row (→ tool) shares the tool_use_id and must not repeat it.
-  let monitorRowIndex = -1
-  if (monitorLine) {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].role === 'tool' && messages[i].tool_use_id === monitorLine.toolUseId) { monitorRowIndex = i; break }
-    }
-  }
+  // The Progress block and the monitor line go under the LAST row of their tool
+  // (the result row): in Expert the request row (→ tool) shares the tool_use_id
+  // and must not repeat them (issue 19).
+  const lastToolRowIndex = new Map<string, number>()
+  messages.forEach((msg, i) => {
+    if (msg.role === 'tool' && msg.tool_use_id) lastToolRowIndex.set(msg.tool_use_id, i)
+  })
+  const monitorRowIndex = monitorLine ? lastToolRowIndex.get(monitorLine.toolUseId) ?? -1 : -1
 
   return (
     <div
@@ -3964,7 +3964,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                   toolWords={uiMode === 'guided' ? guidedToolPhrase : undefined}
                   onRequest={(text, label) => useChatStore.getState().sendRequest(text, { source: 'assistant-task', ...(label ? { label } : {}) })} />
                 {m.tool_name === 'get_input_workbook' && <WorkbookDownloadCard result={m.tool_result} />}
-                <ToolProgressDetails toolUseId={m.tool_use_id} />
+                {index === lastToolRowIndex.get(m.tool_use_id) && <ToolProgressDetails toolUseId={m.tool_use_id} />}
                 {monitorLine && index === monitorRowIndex && (
                   <DetachedMonitorLine line={monitorLine} onStop={stopMonitoring} />
                 )}

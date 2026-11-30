@@ -236,6 +236,34 @@ it('Expert: the request row and the result row share the tool id, and the line s
   expect(owner.textContent).not.toContain('→ run_simulation')
 })
 
+it.each(['expert', 'guided'] as const)(
+  'issue 19 (%s): the Progress block shows once, under the result row, not the request row',
+  async (mode) => {
+    useUIStore.setState({ uiMode: mode })
+    const watch = await startWatching({ requestRow: true })
+    watch.push({ event: 'tool_progress', data: { tool_use_id: 'tu-sim', kind: 'PHASE', line: 'Optimising' } })
+    const blocks = await screen.findAllByTestId('chat-tool-progress')
+    expect(blocks).toHaveLength(1)
+    const owner = blocks[0].closest('[data-testid="chat-message"]') as HTMLElement
+    expect(owner.textContent).not.toContain('→ run_simulation')
+    // The same row carries the monitor line: one place per tool call.
+    expect(owner.contains(line())).toBe(true)
+  },
+)
+
+it('issue 19: while a tool runs (no result row yet), its Progress block sits under the request row', async () => {
+  useUIStore.setState({ uiMode: 'expert' })
+  useChatStore.setState({
+    messages: [{ id: 'm-req', role: 'tool', content: '→ run_simulation', tool_use_id: 'tu-sim', tool_name: 'run_simulation' }],
+    toolProgress: { 'tu-sim': [{ kind: 'PHASE', line: 'Optimising' }] },
+  } as never)
+  renderPanel()
+  const blocks = await screen.findAllByTestId('chat-tool-progress')
+  expect(blocks).toHaveLength(1)
+  const owner = blocks[0].closest('[data-testid="chat-message"]') as HTMLElement
+  expect(owner.textContent).toContain('→ run_simulation')
+})
+
 describe('F1: the stream ending by itself', () => {
   it('a stream that gave up no longer reads as monitoring', async () => {
     const watch = await startWatching()
