@@ -1168,6 +1168,8 @@ const base = (project: string) => `/campus-electrical/${encodeURIComponent(proje
 const codes = (project: string) => `${base(project)}/grid-codes`
 
 export interface DcLoadPatch {
+  /** Each phase's IT load, in the stored order (te 20); the COD dates stay. */
+  phases?: { it_mw: number }[]
   pue_at_design?: number
   critical_share?: number
   backup?: { mode: DcBackupMode }

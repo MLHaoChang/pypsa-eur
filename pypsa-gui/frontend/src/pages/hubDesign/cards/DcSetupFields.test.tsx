@@ -168,3 +168,63 @@ describe('DC set-up fields: a PUE that is not a finite number', () => {
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true)
   })
 })
+
+describe('DC set-up fields: the IT load (te 20)', () => {
+  const ONE = [{ cod: '2030-01-01', it_mw: 36 }]
+  const STAGED = [{ cod: '2027-01-01', it_mw: 12 }, { cod: '2030-01-01', it_mw: 24 }, { cod: '2035-01-01', it_mw: 36 }]
+
+  it('shows the stored IT load under the create form label and saves it as the one phase', async () => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: ONE } } })
+    renderIt(<DcLoadFields />)
+    const it_ = await screen.findByLabelText('IT load')
+    expect((it_ as HTMLInputElement).value).toBe('36')
+    await userEvent.clear(it_)
+    await userEvent.type(it_, '20')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(campus.setDcLoad).toHaveBeenCalledWith('Site A', { phases: [{ it_mw: 20 }] }))
+  })
+
+  it('gives each staged phase its own field and sends every phase in order', async () => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: STAGED } } })
+    renderIt(<DcLoadFields />)
+    const mid = await screen.findByLabelText('IT load from 2030')
+    expect(screen.getByLabelText('IT load from 2027')).toBeTruthy()
+    expect(screen.getByLabelText('IT load from 2035')).toBeTruthy()
+    await userEvent.clear(mid)
+    await userEvent.type(mid, '30')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(campus.setDcLoad).toHaveBeenCalledWith('Site A',
+      { phases: [{ it_mw: 12 }, { it_mw: 30 }, { it_mw: 36 }] }))
+  })
+
+  it.each(['0', '-2', 'abc'])('refuses an IT load of %s before sending, label first', async v => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: ONE } } })
+    renderIt(<DcLoadFields />)
+    const it_ = await screen.findByLabelText('IT load')
+    await userEvent.clear(it_)
+    await userEvent.type(it_, v)
+    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByTestId('dc-load-invalid').textContent).toBe('IT load: enter a number above 0 (MW).')
+    expect(campus.setDcLoad).not.toHaveBeenCalled()
+  })
+
+  it('opens a server refusal on a phase with the IT load label', async () => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: ONE } } })
+    campus.setDcLoad.mockRejectedValue(refusal({ error_kind: 'dc_load_invalid', field: 'dc_load.phases',
+      message: 'dc_load.phases: the 2030 peak is 80.0 MW, above the connection.' }))
+    renderIt(<DcLoadFields />)
+    const it_ = await screen.findByLabelText('IT load')
+    await userEvent.clear(it_)
+    await userEvent.type(it_, '60')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect((await screen.findByTestId('dc-load-refusal')).textContent).toMatch(/^IT load: /)
+    expect((it_ as HTMLInputElement).value).toBe('60')
+  })
+
+  it('disables the IT load on a read-only project', async () => {
+    ui.readOnly = true
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: ONE } } })
+    renderIt(<DcLoadFields />)
+    expect((await screen.findByLabelText('IT load')).hasAttribute('disabled')).toBe(true)
+  })
+})
