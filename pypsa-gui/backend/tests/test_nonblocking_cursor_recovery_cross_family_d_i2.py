@@ -111,6 +111,28 @@ def test_a_wait_the_queue_refuses_binds_nothing(held, owned):
     assert ja.watched_queue_jobs(owned) == []
 
 
+def test_a_session_over_its_share_evicts_only_its_own_oldest(monkeypatch):
+    monkeypatch.setattr(ja, "_WATCHES_PER_SESSION", 2)
+    a = chat_service.ChatSession()
+    b = chat_service.ChatSession()
+    ids = [str(uuid.uuid4()) for _ in range(4)]
+    ja.watch_queue_job(b, ids[3])
+    for job_id in ids[:3]:
+        ja.watch_queue_job(a, job_id)
+    assert ja.watched_queue_jobs(a) == ids[1:3]
+    assert ja.watched_queue_jobs(b) == [ids[3]]  # untouched by a's churn
+    ja.note_served(b, ids[3], 4)
+    for job_id in ids[:3]:
+        ja.note_served(a, job_id, 1)
+    assert ja.served_cursor(b, ids[3])[0] == 4
+
+
+def test_a_job_of_another_project_handed_in_a_turn_is_not_watched(held, owned):
+    ctx, _project_id, path = held
+    _enqueue(ctx, path, project_key=f"{uuid.uuid4()}:{uuid.uuid4()}")
+    assert ja.watched_queue_jobs(owned) == []
+
+
 def test_watches_are_per_session_bounded_and_evict_the_oldest_first(monkeypatch):
     monkeypatch.setattr(ja, "_WATCHES_MAX", 3)
     a = chat_service.ChatSession()
@@ -251,7 +273,8 @@ def test_a_cursor_floor_is_kept_per_session(held, owned):
 def test_another_projects_queue_job_is_never_shown(client, held, owned):
     ctx, _project_id, path = held
     foreign = _enqueue(ctx, path, project_key=f"{uuid.uuid4()}:{uuid.uuid4()}")
-    assert ja.watched_queue_jobs(owned) == [foreign]  # bound, but a candidate only
+    ja.watch_queue_job(owned, foreign)  # e.g. waited on: bound, a candidate only
+    assert ja.watched_queue_jobs(owned) == [foreign]
     assert foreign not in _snapshot_ids(owned)
     epoch, head = owned.progress_epoch(), owned.progress_cursor()
     SQ.solve_queue.abort(uuid.UUID(foreign))

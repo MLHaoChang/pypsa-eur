@@ -1091,16 +1091,23 @@ def _reset_for_tests() -> None:
 _QUEUE_WATCHES: OrderedDict[tuple[str, str], dict] = OrderedDict()
 _SERVED: OrderedDict[tuple[str, str], tuple[int, int]] = OrderedDict()
 _WATCHES_MAX = 512  # as many as the activity bindings keep
+# One session's share: a session handed many jobs evicts only its own oldest,
+# never another session's watches or floors.
+_WATCHES_PER_SESSION = 64
 
 
 def _session_key(session) -> str | None:
     return getattr(session, 'session_id', None)
 
 
-def _bounded_put(table: OrderedDict, key, value) -> None:
-    """Insert or refresh `key` as the newest entry; evict the oldest past the bound."""
+def _bounded_put(table: OrderedDict, key: tuple[str, str], value) -> None:
+    """Insert or refresh `key` = (session, job) as the newest entry. Past the
+    session's share its own oldest entry goes; past the whole bound, the oldest."""
     table.pop(key, None)
     table[key] = value
+    mine = [k for k in table if k[0] == key[0]]
+    for old in mine[: max(0, len(mine) - _WATCHES_PER_SESSION)]:
+        del table[old]
     while len(table) > _WATCHES_MAX:
         table.popitem(last=False)
 
@@ -1126,8 +1133,14 @@ def _on_queue_job(event: str, job) -> None:
     """The solve queue's listener: bind a handed job, log one end per watcher."""
     job_id = str(getattr(job, 'id', ''))
     if event == 'handed':
+        # Only a job of the project open in this turn: a study runner the
+        # turn started enqueues its cases under other projects, which the
+        # session's stream would never show (outcomes.in_open_project).
         from services import chat_tools
-        watch_queue_job(chat_tools.chat_session(), job_id)
+        from services.pypsa_service import PyPSAService
+        open_key = getattr(PyPSAService.get_active_context(), 'registry_key', None)
+        if open_key is not None and getattr(job, 'project_key', None) == open_key:
+            watch_queue_job(chat_tools.chat_session(), job_id)
         return
     if event != 'terminal':
         return
@@ -1187,7 +1200,7 @@ def job_status_after(
         # A newer entry at or below the floor, or none left (evicted again
         # since the read): either way the reader is served past the floor.
         if cur is not None:
-            cur.seq = served + 1
+            cur.seq = served + 1  # shared by every reader; it only ever moves up
     return {**view, 'cursor': served + 1}
 
 
