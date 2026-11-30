@@ -1,1 +1,1 @@
-* Feat(pypsa-gui): A data-centre project's IT load (each phase's on the staged campus) is editable after creation on the IT load, in Guided and Expert, under the create form's label; a save no longer turns an assumed architecture or ambient curve into an entered one (te 20).
+* Feat(pypsa-gui): A data-centre project's IT load (each phase's on the staged campus) can be changed after creation on the IT load panel, in Guided and Expert, under the create form's label; a save no longer turns an assumed architecture or ambient curve into an entered one (te 20).

@@ -52,7 +52,9 @@ function refusalText(e: unknown): string {
   const field = (e as { response?: { data?: { detail?: { field?: string } } } })?.response?.data?.detail?.field
   if (field?.endsWith('critical_share') && /exceed/i.test(text)) return SHARE_SUM_ERROR
   const label = field ? REFUSAL_LABEL[field.replace(/^dc_load\./, '').split('.')[0].replace(/\[\d+\]$/, '')] : undefined
-  return label && !text.startsWith(label) ? `${label}: ${text}` : text
+  // The server names the field by its key ("dc_load.phases: …"): the label replaces it.
+  const words = label ? text.replace(/^dc_load\.[\w.[\]]+:\s*/, '') : text
+  return label && !words.startsWith(label) ? `${label}: ${words}` : words
 }
 
 function useSaveDcLoad(project: string) {

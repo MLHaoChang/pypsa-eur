@@ -217,7 +217,8 @@ describe('DC set-up fields: the IT load (te 20)', () => {
     await userEvent.clear(it_)
     await userEvent.type(it_, '60')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect((await screen.findByTestId('dc-load-refusal')).textContent).toMatch(/^IT load: /)
+    expect((await screen.findByTestId('dc-load-refusal')).textContent)
+      .toBe('IT load: the 2030 peak is 80.0 MW, above the connection.')
     expect((it_ as HTMLInputElement).value).toBe('60')
   })
 

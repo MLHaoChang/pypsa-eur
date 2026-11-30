@@ -166,12 +166,17 @@ def _phases(stored: list, value) -> list:
                 f"{where}.cod",
             )
         it = new.get("it_mw", old["it_mw"])
-        if (
-            isinstance(it, bool)
-            or not isinstance(it, (int, float))
-            or not math.isfinite(it)
-            or it <= 0
-        ):
+        try:
+            # An integer too large for a float raises here, not a 500 (review).
+            ok = (
+                not isinstance(it, bool)
+                and isinstance(it, (int, float))
+                and math.isfinite(float(it))
+                and it > 0
+            )
+        except OverflowError:
+            ok = False
+        if not ok:
             raise DcLoadUpdateError(
                 f"{where}.it_mw: enter a number above 0 (MW)", f"{where}.it_mw"
             )

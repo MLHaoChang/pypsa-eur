@@ -452,6 +452,7 @@ def test_a_phase_change_moves_exactly_the_periods_it_is_in_service(
         ([{"it_mw": -3}], "dc_load.phases[0].it_mw"),
         ([{"it_mw": "12"}], "dc_load.phases[0].it_mw"),
         ([{"it_mw": True}], "dc_load.phases[0].it_mw"),
+        ([{"it_mw": 10**400}], "dc_load.phases[0].it_mw"),
         ([{"cod": "2031-01-01", "it_mw": 12}], "dc_load.phases[0].cod"),
         ([{"it_mw": 12, "rack_kw": 40}], "dc_load.phases[0]"),
         ([{"it_mw": 12}, {"it_mw": 12}], "dc_load.phases"),
