@@ -333,8 +333,8 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.queryByTestId('eh-abort')).toBeNull()
     // The goal, read-only, with "›" links to its editors (W3b-R).
     await waitFor(() => expect(screen.getByTestId('eh-goal-values').textContent)
-      .toBe('grid connection: strong (default) · allowed shortfall not set · '
-        + 'ENS target off · MC draws 500 (default)'))
+      .toBe('grid connection: strong Assumed · allowed shortfall not set · '
+        + 'ENS target off · MC draws 500 Assumed'))
     expect(screen.getByTestId('eh-archetype').textContent).toMatch(/^Strong grid: /)
     expect(screen.queryByRole('combobox', { name: /archetype/i })).toBeNull()
     expect(screen.getByTestId('eh-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
@@ -376,6 +376,43 @@ describe('EhReferenceDesignPanel', () => {
     await waitFor(() => expect(resultsApi.startEhStudy).toHaveBeenCalledWith({
       pack_overrides: { import_p_nom_mw: 80 },
     }))
+  })
+
+  it('a blank pack field shows the pack\'s value with its unit and an Assumed chip; typing hides it, clearing brings it back (template-e2e 20)', async () => {
+    const user = await openPanel()
+    await user.click(screen.getByTestId('eh-pack-settings-toggle'))
+    const budget = await screen.findByTestId('eh-pack-budget') as HTMLInputElement
+    await waitFor(() => expect(budget.placeholder).toBe('30 solves'))
+    expect(screen.getByTestId('eh-pack-budget-label').textContent).toContain('Budget (LP solves)')
+    expect(screen.getByTestId('eh-pack-budget-assumed').dataset.state).toBe('assumed')
+    // a value the client does not have reads "pack value", still with the chip
+    expect((screen.getByTestId('eh-pack-seed') as HTMLInputElement).placeholder).toBe('pack value')
+    expect(screen.getByTestId('eh-pack-seed-assumed')).toBeTruthy()
+    await user.type(budget, '12')
+    expect(screen.queryByTestId('eh-pack-budget-assumed')).toBeNull()
+    await user.clear(budget)
+    expect(screen.getByTestId('eh-pack-budget-assumed')).toBeTruthy()
+    await waitFor(() => expect(budget.placeholder).toBe('30 solves'))
+  })
+
+  it('the unchosen DtC attribution, levers and stages read as assumed, never "(default)", under one key line (template-e2e 20)', async () => {
+    const user = await openPanel()
+    await user.click(screen.getByTestId('eh-pack-settings-toggle'))
+    const settings = await screen.findByTestId('eh-pack-settings')
+    expect(settings.textContent).not.toContain('(default)')
+    expect(screen.getByTestId('eh-pack-key').textContent)
+      .toBe("Assumed the archetype pack's own value, used while a field is blank. Type a value to set your own.")
+    const dtc = screen.getByTestId('eh-pack-dtc-attribution') as HTMLSelectElement
+    expect(dtc.selectedOptions[0].textContent).toBe('By bus')
+    expect(screen.getByTestId('eh-pack-dtc-attribution-assumed')).toBeTruthy()
+    await user.selectOptions(dtc, 'per_load')
+    expect(screen.queryByTestId('eh-pack-dtc-attribution-assumed')).toBeNull()
+    expect(screen.getByTestId('eh-pack-lever-redundancy-assumed')).toBeTruthy()
+    await user.selectOptions(screen.getByTestId('eh-pack-lever-redundancy'), 'on')
+    expect(screen.queryByTestId('eh-pack-lever-redundancy-assumed')).toBeNull()
+    expect(screen.getByTestId('eh-pack-stages-assumed')).toBeTruthy()
+    await user.click(screen.getByTestId('eh-pack-stages-default'))
+    expect(screen.queryByTestId('eh-pack-stages-assumed')).toBeNull()
   })
 
   it('shows readiness for the stored site type before Run', async () => {
