@@ -9,8 +9,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import math
 import logging
+import math
 import re
 import threading
 import time
@@ -148,15 +148,16 @@ def queue_estimate(job_id: str, job: dict, *, now: float | None = None, history:
     from services import run_estimate
     from services.pypsa_service import PyPSAService
 
-    open_key = getattr(PyPSAService.get_active_context(), "registry_key", None)
-    if (blocked := run_estimate.scope_block(job, open_key)) is not None:
-        return blocked
     try:
+        open_key = getattr(PyPSAService.get_active_context(), "registry_key", None)
+        if (blocked := run_estimate.scope_block(job, open_key)) is not None:
+            return blocked
         est = run_estimate.for_queue_job(job_id, job, history)
+        return run_estimate.words_block(est, job, now=time.time() if now is None else now)
     except Exception:
+        # A status tool must still answer: the estimate is unknown, with its reason.
         _LOG.exception("run estimate for job %s could not be read", job_id)
         return run_estimate.unreadable_block()
-    return run_estimate.words_block(est, job, now=time.time() if now is None else now)
 
 
 def _read_json(path):

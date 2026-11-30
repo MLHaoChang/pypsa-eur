@@ -256,3 +256,33 @@ def test_the_list_gives_another_projects_job_no_estimate(baseline, monkeypatch):
     out = chat_tools.solve_queue_list()
     assert out["jobs"][0]["estimate"]["state"] == "not_applicable"
     assert "run_ids" not in out["jobs"][0]["estimate"]
+
+
+def test_a_raising_context_or_wording_still_answers_unknown(monkeypatch, caplog):
+    from services.pypsa_service import PyPSAService
+
+    def boom(cls):
+        raise RuntimeError("no context")
+    monkeypatch.setattr(PyPSAService, "get_active_context", classmethod(boom))
+    with caplog.at_level(logging.ERROR, logger="services.workflow_tools"):
+        assert wt.queue_estimate("x", _job(), now=2000) == run_estimate.unreadable_block()
+    assert any(r.exc_info for r in caplog.records)
+
+
+def test_the_list_cache_is_not_mode_blind(baseline):
+    """One read per (project, kind); each job still compares only runs of its own mode."""
+    ctx, _project_id, path = baseline
+    lopf = _queued(ctx, path)
+    other = json.dumps({"mode": "lopf", "solver_name": "gurobi"})
+    solve_queue.pause()
+    gurobi = solve_queue.enqueue("Tool Baseline", project_key=ctx.registry_key,
+                                 storage_dir=str(path), solver_config_json=other)
+    if solve_job_store.load_job(gurobi.id) is None:
+        solve_job_store.record_enqueued(gurobi, enqueued_by_user_id=None, solver_config_json=other)
+    for s in (100, 200):
+        _persist(ctx.registry_key, "solve", seconds=s, config=LOPF)
+    for s in (600, 1200):
+        _persist(ctx.registry_key, "solve", seconds=s, config=other)
+    rows = {r["id"]: r["estimate"] for r in chat_tools.solve_queue_list()["jobs"]}
+    assert rows[str(lopf.id)]["seconds"] == pytest.approx(150)
+    assert rows[str(gurobi.id)]["seconds"] == pytest.approx(900)
