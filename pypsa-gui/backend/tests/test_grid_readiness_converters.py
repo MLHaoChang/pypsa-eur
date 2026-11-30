@@ -209,6 +209,11 @@ def test_an_unset_architecture_compares_with_the_scorecards_values(
     )
     from services.adequacy import dc_backup
 
+    # te 20 S2: a create now stores an omitted architecture as "ac"; a project
+    # made before that has it unset, as here.
+    meta = dc_backup._meta(d)
+    meta["dc_load"]["spec"].pop("architecture", None)
+    dc_backup._write_meta(d, meta)
     assert not A.is_set((dc_backup._meta(d).get("dc_load") or {}).get("spec"))
     out = A.compare_project(d, T, energy_price_per_mwh=80.0)
     ac = next(v for v in out["variants"] if v["architecture"] == "ac")
