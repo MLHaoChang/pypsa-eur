@@ -439,7 +439,20 @@ def _run_to_success(m, kind) -> str:
 
 
 def _forget(job_id):
-    """Lose this process's memory of the job: the queue's and the adapter's."""
+    """Lose this process's memory of the job: the queue's and the adapter's.
+
+    Once its row is terminal: `_finish` flips the live job before it writes the
+    row, so a wait can return between the two. Memory lost in that window
+    leaves a live row, which the boot reconcile reads as `interrupted`.
+    """
+    from services import solve_job_store
+
+    deadline = time.monotonic() + BOUND
+    while (solve_job_store.load_job(uuid.UUID(job_id)) or {}).get(
+        "status"
+    ) not in SQ._TERMINAL:
+        assert time.monotonic() < deadline, "the job's terminal row never landed"
+        time.sleep(0.02)
     with SQ.solve_queue._lock:
         SQ.solve_queue._jobs.pop(uuid.UUID(job_id), None)
     ja._reset_for_tests()
