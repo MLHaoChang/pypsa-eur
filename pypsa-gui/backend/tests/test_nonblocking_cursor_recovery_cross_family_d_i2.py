@@ -282,3 +282,57 @@ def test_another_actor_sees_no_queue_job(held, owned):
     assert _snapshot_ids(owned, actor=str(uuid.uuid4())) == {}
     assert chat_router._progress_job_view(job_id, str(uuid.uuid4()), owned) is None
     assert chat_router._progress_job_view(job_id, None, owned) is None
+
+
+def test_a_non_string_or_native_id_is_never_watched():
+    session = chat_service.ChatSession()
+    for job_id in (None, 123, "fg:x", "ad:x", "rpt:x"):
+        ja.watch_queue_job(session, job_id)
+    assert ja.watched_queue_jobs(session) == []
+
+
+class _Job:
+    def __init__(self, job_id):
+        self.id = job_id
+
+
+def test_only_the_ended_job_logs_and_only_on_a_terminal_event(owned):
+    ended, running = str(uuid.uuid4()), str(uuid.uuid4())
+    ja.watch_queue_job(owned, ended)
+    ja.watch_queue_job(owned, running)
+    head = owned.progress_cursor()
+    ja._on_queue_job("handed", _Job(ended))  # outside a turn: no session to bind
+    ja._on_queue_job("running", _Job(ended))  # not an end
+    assert owned.progress_cursor() == head
+    ja._on_queue_job("terminal", _Job(ended))
+    items = owned.progress_since(owned.progress_epoch(), head)[1]
+    assert [(i["frame"], i["job_id"], i["tool_use_id"]) for i in items] == [
+        ("job_terminal", ended, None)
+    ]
+
+
+def test_a_lower_served_cursor_never_lowers_the_floor(held, owned):
+    ctx, _project_id, path = held
+    job_id = _enqueue(ctx, path)
+    _snapshot_ids(owned)
+    born = ja.served_cursor(owned, job_id)[1]
+    ja.note_served(owned, job_id, 7)
+    ja.note_served(owned, job_id, 3)
+    assert ja.served_cursor(owned, job_id) == (7, born)
+    ja.note_served(None, job_id, 9)  # no session: nothing kept
+    assert all(sid is not None for sid, _ in ja._SERVED)
+
+
+def test_a_new_cursor_already_past_the_floor_is_not_pulled_back(held, owned):
+    ctx, _project_id, path = held
+    job_id = _enqueue(ctx, path)
+    actor = chat_tools.acting_user_id()
+    first = _snapshot_ids(owned)[job_id]["cursor"]
+    floor = ja.served_cursor(owned, job_id)
+    ja._CURSORS.clear()
+    for status in ("a", "b", "c", "d"):  # the new entry moves past the floor
+        ja._advance_cursor(job_id, status, None, None, False)
+    ahead = ja._CURSORS[job_id].seq
+    assert ahead > first + 1
+    assert ja.job_status_after(job_id, actor_id=actor, floor=floor)["cursor"] > first
+    assert ja._CURSORS[job_id].seq >= ahead

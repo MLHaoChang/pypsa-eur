@@ -1094,8 +1094,7 @@ _WATCHES_MAX = 512  # as many as the activity bindings keep
 
 
 def _session_key(session) -> str | None:
-    sid = getattr(session, 'session_id', None)
-    return sid if isinstance(sid, str) and sid else None
+    return getattr(session, 'session_id', None) or None
 
 
 def _bounded_put(table: OrderedDict, key, value) -> None:
@@ -1106,15 +1105,13 @@ def _bounded_put(table: OrderedDict, key, value) -> None:
         table.popitem(last=False)
 
 
-def watch_queue_job(session, job_id: Any, *, tool_use_id: str | None = None) -> None:
+def watch_queue_job(session, job_id: Any) -> None:
     """`session` watches queue job `job_id` (newest last; the oldest evicted first)."""
     sid = _session_key(session)
     if sid is None or not isinstance(job_id, str) or _family_of(job_id) != QUEUE_FAMILY:
         return
     with _LOCK:
-        entry = _QUEUE_WATCHES.get((sid, job_id)) or {'tool_use_id': None, 'ended': False}
-        if tool_use_id and not entry['tool_use_id']:
-            entry['tool_use_id'] = tool_use_id
+        entry = _QUEUE_WATCHES.get((sid, job_id)) or {'ended': False}
         _bounded_put(_QUEUE_WATCHES, (sid, job_id), entry)
 
 
@@ -1139,15 +1136,14 @@ def _on_queue_job(event: str, job) -> None:
         for (sid, watched), entry in _QUEUE_WATCHES.items():
             if watched == job_id and not entry['ended']:
                 entry['ended'] = True  # one end per watcher: a re-mirror logs nothing
-                ends.append((sid, entry['tool_use_id']))
-    if not ends:
-        return
+                ends.append(sid)
     from harness.session import get_session
-    for sid, tool_use_id in ends:
+    for sid in ends:
         session = get_session(sid)
         if session is not None:
+            # No tool_use_id: a queue job outlives the tool call that queued it.
             session.append_detached_progress(
-                {'frame': 'job_terminal', 'job_id': job_id, 'tool_use_id': tool_use_id})
+                {'frame': 'job_terminal', 'job_id': job_id, 'tool_use_id': None})
 
 
 def served_cursor(session, job_id: str) -> tuple[int, int] | None:
@@ -1165,9 +1161,8 @@ def note_served(session, job_id: str, cursor: int) -> None:
     with _LOCK:
         cur = _CURSORS.get(job_id)
         born = cur.born if cur is not None else 0
-        prior = _SERVED.get((sid, job_id))
-        if prior is None or cursor >= prior[0]:
-            _bounded_put(_SERVED, (sid, job_id), (cursor, born))
+        prior = _SERVED.get((sid, job_id), (cursor, born))
+        _bounded_put(_SERVED, (sid, job_id), max(prior, (cursor, born)))
 
 
 def job_status_after(
