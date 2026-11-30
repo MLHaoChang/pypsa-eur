@@ -256,8 +256,8 @@ export const PROGRESS_BACKOFF_MS: readonly number[] = [1000, 2000, 4000, 8000, 1
 
 /**
  * How a resumable progress stream ended by itself. `monitor_ended`: the server
- * ended it (`progress_end`: the monitor is gone, or the app is shutting down),
- * or a `job_snapshot` said the monitor is inactive.
+ * ended it (`progress_end`: the monitor is gone), or a `job_snapshot` said the
+ * monitor is inactive.
  * `gave_up`: the stream could not be kept (the tries ran out, the server refused
  * the request or ended on an error, or a second foreign-epoch refusal). Never sent after `close()`.
  */
@@ -288,9 +288,13 @@ function splitProgressId(id: string): [string, number] | null {
  * `progress_end` frame (no id, not passed to `onFrame`). A close without it is
  * a cut (a proxy's idle close, the network) and is resumed like a drop, within
  * the same try budget; `: keepalive` comments are ignored and restart nothing.
+ * A `shutdown` end is resumed like a cut too: the user can cancel the quit, and
+ * the monitor then keeps running; if the app does quit, the tries run out.
+ * Only a frame above the highest seq ever reached in its epoch restarts the try
+ * count, so a replay below it (after a snapshot lowered the mark) cannot.
  *
  * It stops, without reconnecting, on `progress_end` (`gave_up` when its reason
- * is `error`), on a `job_snapshot` with `monitor_active: false`, and on a
+ * is `error`; `shutdown` excepted, above), on a `job_snapshot` with `monitor_active: false`, and on a
  * 4xx. A 409 `progress_cursor_foreign` (the server key changed) gets one
  * reconnect without an id. The returned function closes the stream: it aborts
  * the fetch and clears any pending wait, and `onEnd` is not called.
@@ -307,6 +311,9 @@ export function createResumableProgressStream(
   let tries = 0
   let foreignRetried = false
   const hwm = new Map<string, number>()
+  // The highest seq ever reached per epoch: `hwm` can go down (a snapshot sets
+  // it), this cannot, so only real progress restarts the try count.
+  const peak = new Map<string, number>()
   const jobTop = new Map<string, number>() // `${epoch} ${job id}` -> highest cursor shown
 
   const shut = () => {
@@ -344,7 +351,10 @@ export function createResumableProgressStream(
 
   const accept = (frame: ChatFrame) => {
     if (frame.event === 'progress_end') {
-      serverEnd = frame.data.reason === 'error' ? 'gave_up' : 'monitor_ended'
+      // A shutdown can be cancelled: resume it like a cut (live-voice 20).
+      if (frame.data.reason !== 'shutdown') {
+        serverEnd = frame.data.reason === 'error' ? 'gave_up' : 'monitor_ended'
+      }
       return
     }
     const parsed = frame.id ? splitProgressId(frame.id) : null
@@ -353,8 +363,10 @@ export function createResumableProgressStream(
     if (parsed) {
       const [epoch, seq] = parsed
       const top = hwm.get(epoch)
-      news = top === undefined || seq > top
-      if (frame.event !== 'job_snapshot' && !news) return
+      if (frame.event !== 'job_snapshot' && top !== undefined && seq <= top) return
+      const best = peak.get(epoch)
+      news = best === undefined || seq > best
+      if (news) peak.set(epoch, seq)
       hwm.set(epoch, seq)
       lastId = frame.id as string
       stale = staleJob(frame, epoch)
@@ -399,7 +411,7 @@ export function createResumableProgressStream(
       // drop the refused epoch's mark with it.
       foreignRetried = true
       const refused = lastId ? splitProgressId(lastId) : null
-      if (refused) hwm.delete(refused[0])
+      if (refused) { hwm.delete(refused[0]); peak.delete(refused[0]) }
       lastId = null
       timer = setTimeout(() => { void connect() }, 0)
       return

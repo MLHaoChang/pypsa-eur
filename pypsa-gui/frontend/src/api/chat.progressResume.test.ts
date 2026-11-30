@@ -199,13 +199,47 @@ describe('createResumableProgressStream', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('20: the final frame is not shown, and a shutdown end does not reconnect', async () => {
-    fetchMock().mockResolvedValueOnce(body([progress('e.1:1')], 'end', 'shutdown'))
+  it('20: the final frame is not shown, and a monitor_ended end does not reconnect', async () => {
+    fetchMock().mockResolvedValueOnce(body([progress('e.1:1')], 'end'))
     const { frames, ends } = open()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(fetchMock()).toHaveBeenCalledTimes(1)
     expect(frames.map((f) => f.event)).toEqual(['tool_progress'])
     expect(ends).toEqual(['monitor_ended'])
+  })
+
+  it('20: a shutdown end is resumed like a cut, since the quit can be cancelled', async () => {
+    fetchMock()
+      .mockResolvedValueOnce(body([progress('e.1:1')], 'end', 'shutdown'))
+      .mockResolvedValueOnce(body([progress('e.1:2')], 'end'))
+    const { frames, ends } = open()
+    await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS[0])
+    expect(fetchMock()).toHaveBeenCalledTimes(2)
+    expect(sentId(1)).toBe('e.1:1')
+    expect(shownIds(frames)).toEqual(['e.1:1', 'e.1:2'])
+    expect(ends).toEqual(['monitor_ended'])
+  })
+
+  it('20: a server that keeps ending on shutdown (the app did quit) runs out of tries', async () => {
+    fetchMock().mockImplementation(async () => body([], 'end', 'shutdown'))
+    const { ends } = open()
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(fetchMock()).toHaveBeenCalledTimes(PROGRESS_BACKOFF_MS.length + 1)
+    expect(ends).toEqual(['gave_up'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('20: frames replayed under the highest mark ever reached do not restart the try count', async () => {
+    // A snapshot lowers the dedupe mark to 2; frames 3..5 then show again, but
+    // they were reached before, so a replay-then-cut loop still runs out.
+    fetchMock()
+      .mockResolvedValueOnce(body([progress('e.1:5')], 'cut'))
+      .mockImplementation(async () => body([snapshot('e.1:2'), progress('e.1:3'), progress('e.1:4')], 'cut'))
+    const { ends } = open()
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(fetchMock()).toHaveBeenCalledTimes(PROGRESS_BACKOFF_MS.length + 1)
+    expect(ends).toEqual(['gave_up'])
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('20: a final frame then a drop still ends; an error end gives up', async () => {

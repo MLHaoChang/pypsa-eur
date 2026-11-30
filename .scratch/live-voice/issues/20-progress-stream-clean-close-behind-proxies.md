@@ -3,7 +3,7 @@
 
 # A proxy's clean close of the progress stream reads as "monitor ended"
 
-Status: needs-triage
+Status: done
 Type: task
 Found by: live-voice 11c-2 (#1556), GK B (60) non-blocking note.
 
@@ -27,3 +27,5 @@ a job that is still being watched.
   final frame reconnects.
 
 ## Comments
+
+- live-voice 11 (3), 2026-12-01: built beyond the bullets above, as guards against loops. `progress_end` carries a reason (`monitor_ended`, `shutdown`, `error`). The client resumes a `shutdown` end like a cut, because Cancel un-gates the quit and the monitor keeps running; an `error` end gives up. Only a frame above the highest seq ever reached in its epoch restarts the client's try count, so keepalives, snapshots and replays cannot loop a reconnect.

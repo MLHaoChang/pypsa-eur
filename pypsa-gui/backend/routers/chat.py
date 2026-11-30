@@ -2641,7 +2641,8 @@ async def chat_progress(
     Live-voice 20: an idle stream sends a ``: keepalive`` comment every
     ``PROGRESS_KEEPALIVE_SECONDS``, and every close the server makes itself
     (monitor end, app shutdown, a fault) sends ``progress_end`` last, so a
-    client resumes only a close that arrives without it.
+    client resumes only a close that arrives without it (and a ``shutdown``
+    end, since the quit can still be cancelled).
     """
     try:
         session = _resolve_owned_session(session_id, actor)
