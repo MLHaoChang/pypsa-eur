@@ -17,7 +17,7 @@ import time
 import uuid
 from collections import OrderedDict
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -895,7 +895,7 @@ def _queue_result_revision(job: dict[str, Any]) -> str:
     """
     finished = job.get('finished_at')
     if isinstance(finished, (int, float)) and math.isfinite(finished):
-        finished = datetime.fromtimestamp(finished, tz=timezone.utc).timestamp()
+        finished = datetime.fromtimestamp(finished, tz=UTC).timestamp()
     return f"queue:{job['id']}@{finished}"
 
 
