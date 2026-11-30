@@ -33,7 +33,7 @@ describe('estimateLines', () => {
     expect(estimateLines('wait_for_job', { estimate: unknown })).toEqual([unknown.words])
   })
 
-  it('solve_queue_list: one line per job with an estimate, led by its run's name; ended and other projects\' runs show none', () => {
+  it('solve_queue_list: one line per job with an estimate, led by its run name; ended and other projects\' runs show none', () => {
     const jobs = [
       { id: 'j1', kind: 'campus', estimate: known('under a minute left') },
       { id: 'j2', estimate: { state: 'not_applicable', seconds: null, samples: 0, run_ids: [], basis: null, words: 'Run ended.' } },
