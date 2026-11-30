@@ -1,6 +1,6 @@
 /** The data-centre power architecture (DC 05): AC (LV UPS), MV UPS, 800 VDC or
- *  a solid-state transformer. The architecture is set when the project is
- *  created; Compare screens all four against it on the saved network (no
+ *  a solid-state transformer. The architecture is editable after creation
+ *  (te 04); Compare screens all four against it on the saved network (no
  *  solve, nothing written): energy, effective PUE, peak within the import
  *  limit, capex, the cost over the horizon at the range ends, and the grid
  *  services each can offer with the scorecard's verdicts. Shown only on a
@@ -104,7 +104,7 @@ export default function DcArchitectureSection({ name }: { name: string }) {
       <PageSection
         title={ARCH_FIELD}
         hint={<span data-testid="dc-architecture-own">
-          {ARCH_LABEL[own.arch]} (set when the project is created){!own.set && <>{' '}<Assumed /></>}
+          {ARCH_LABEL[own.arch]} (stored for this project){!own.set && <>{' '}<Assumed /></>}
         </span>}
         right={<Btn onClick={() => compare.mutate()} disabled={compare.isPending}>
           <span data-testid="dc-architecture-compare">{compare.isPending ? 'Comparing…' : 'Compare'}</span>

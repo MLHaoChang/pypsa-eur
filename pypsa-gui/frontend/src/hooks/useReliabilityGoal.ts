@@ -104,8 +104,9 @@ export const GOAL_UNSET: Record<'target_lole_h' | 'ens_cap_permyriad', string> =
 }
 
 /** A goal field in words, exactly as `GET …/reliability_goal` returns it:
- *  `3 h/yr`, `0.5‱`, `500`, or `not set` / `off`; a value that is not the
- *  user's own says where it came from (`(template)`, `(default)`). The one
+ *  `3 h/yr`, `0.5‱`, `500`, or `not set` / `off`; a template value says so
+ *  (`(template)`). A default carries no words: where it shows, an
+ *  AssumedChip marks it (`goalIsDefault`, template-e2e 20). The one
  *  formatter the editor's placeholders (both modes) and the summary use. */
 export function goalWords(goal: ReliabilityGoal | null, k: GoalNumberField): string {
   const f = goal?.[k]
@@ -114,9 +115,19 @@ export function goalWords(goal: ReliabilityGoal | null, k: GoalNumberField): str
   if (assumed != null) return `${assumed} h/yr (${ASSUMED_GOAL_NOTE})`
   if (!f || f.value == null) return k === 'mc_draws' ? '' : GOAL_UNSET[k]
   const unit = k === 'target_lole_h' ? ' h/yr' : k === 'ens_cap_permyriad' ? '‱' : ''
-  const note = f.source === 'template' ? ' (template)' : f.source === 'default' ? ' (default)' : ''
+  const note = f.source === 'template' ? ' (template)' : ''
   return `${f.value}${unit}${note}`
 }
+
+/** True when a goal field holds the app's default (not the user's, not the
+ *  template's): shown with an AssumedChip, never a "(default)" note. */
+export function goalIsDefault(goal: ReliabilityGoal | null, k: GoalNumberField | 'site_archetype'): boolean {
+  const f = goal?.[k]
+  return !!f && f.source === 'default' && f.value != null
+}
+
+/** The key line's words beside a goal's bare "Assumed" chips (UX #1199). */
+export const GOAL_DEFAULT_KEY = 'a default value, used until you set your own.'
 
 export function useReliabilityGoal() {
   const project = useUIStore(s => s.currentProject)
