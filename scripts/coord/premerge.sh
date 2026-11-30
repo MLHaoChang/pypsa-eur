@@ -347,7 +347,8 @@ echo "== reviewer verdicts"
 # (and UX) as PR comments. A NOT OK newer than the reviewer's last OK blocks.
 # An OK carries to the head when every commit after it is a clean merge of
 # $base_branch, or when its tree merged with the current $base_branch equals
-# the head tree.
+# the head tree, or when every other commit after it changes no file in that
+# reviewer's required set (below); a hand-resolved merge still needs a re-OK.
 #
 # Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
 # when the PR's own files need that reviewer. GK is needed for non-test code
@@ -355,26 +356,47 @@ echo "== reviewer verdicts"
 # UX for non-test files under pypsa-gui/frontend/src/. Anything else (docs,
 # .scratch, tests only) needs neither. PREMERGE_WAIVE="GK: <reason>" (or UX,
 # or "GK: ...; UX: ...") waives one, and the waiver is printed.
-needs_gk=$(grep -E '^(gridspine/|pypsa-gui/backend/|scripts/)' <<<"$changed" \
-  | grep -vE '^scripts/coord/|(^|/)tests?/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$' | sed -n 1p || true)
-needs_ux=$(grep -E '^pypsa-gui/frontend/src/' <<<"$changed" \
-  | grep -vE '\.test\.(ts|tsx)$|(^|/)__tests__/|\.tmp\.tsx$' | sed -n 1p || true)
+gk_gated() { # file names on stdin -> those that need the GK
+  grep -E '^(gridspine/|pypsa-gui/backend/|scripts/)' \
+    | grep -vE '^scripts/coord/|(^|/)tests?/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$' || true
+}
+ux_gated() { # file names on stdin -> those that need the UX reviewer
+  grep -E '^pypsa-gui/frontend/src/' | grep -vE '\.test\.(ts|tsx)$|(^|/)__tests__/|\.tmp\.tsx$' || true
+}
+needs_gk=$(gk_gated <<<"$changed" | sed -n 1p)
+needs_ux=$(ux_gated <<<"$changed" | sed -n 1p)
 waive=${PREMERGE_WAIVE:-}
 declare -A ok_held=([GK]=0 [UX]=0)
-verdict_carries() { # verdict_carries <full-sha>: succeeds when an OK at <sha> still holds for the head
-  local x=$1 c p1 p2 extra mt ok=1
+carry_why=
+verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at <sha> still holds for the head
+  local x=$1 who=$2 c p1 p2 extra mt ok=1 gated
   git merge-base --is-ancestor "$x" "$head" || return 1
-  while read -r c p1 p2 extra; do
-    # A clean master merge: two parents, the second already in master, and a
-    # tree equal to merge-tree of the two parents.
-    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
-      || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
-      || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
-      ok=0; break
+  # Pass 1: every commit after the OK is a clean master merge. Pass 2: the
+  # same, except a non-merge commit may stay if it changes no file this
+  # reviewer's required set covers (the rules that print "UX required (e.g. ...)").
+  for pass in clean ungated; do
+    ok=1
+    while read -r c p1 p2 extra; do
+      if [[ -z $p2 ]]; then # a non-merge commit: only pass 2 lets it stay
+        [[ $pass == ungated && -n $p1 ]] || { ok=0; break; }
+        if [[ $who == GK ]]; then gated=$(git diff-tree --no-commit-id --name-only -r "$c" | gk_gated | sed -n 1p)
+        else gated=$(git diff-tree --no-commit-id --name-only -r "$c" | ux_gated | sed -n 1p); fi
+        [[ -z $gated ]] || { ok=0; break; }
+      # A clean master merge: two parents, the second already in master, and a
+      # tree equal to merge-tree of the two parents.
+      elif [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
+        || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
+        || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
+        ok=0; break
+      fi
+    done < <(git rev-list --first-parent --reverse --parents "$x..$head")
+    if ((ok)); then
+      if [[ $pass == clean ]]; then carry_why="clean $base_branch merge"; else carry_why="no $who-gated file changed"; fi
+      return 0
     fi
-  done < <(git rev-list --first-parent --reverse --parents "$x..$head")
-  ((ok)) && return 0
-  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
+  done
+  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]] \
+    && carry_why="clean $base_branch merge"
 }
 
 if verdicts=$(command -v gh >/dev/null &&
@@ -402,8 +424,8 @@ if verdicts=$(command -v gh >/dev/null &&
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
       ((last_no > last_ok)) || ok_held[$who]=1
-    elif verdict_carries "$full"; then
-      echo "$who OK @$full: carries (clean $base_branch merge)"
+    elif verdict_carries "$full" "$who"; then
+      echo "$who OK @$full: carries ($carry_why)"
       ((last_no > last_ok)) || ok_held[$who]=1
     else
       files=$(git diff --name-only "$full" "$head" 2>/dev/null | sed -n 1,15p | paste -sd' ')
