@@ -31,6 +31,10 @@ interface CreateMutation {
   isPending: boolean
 }
 
+/** The generic-site tile's one name, in the Guided Start card and the New
+ *  project wizard alike (te 20, UX: one name per feature). */
+export const OWN_SITE_TILE = 'Set up your own site'
+
 export function GenericSiteForm({ create, disabledReason, onCancel, seed }: {
   create: CreateMutation
   /** Why creating is not possible now (a study runs), or null. */

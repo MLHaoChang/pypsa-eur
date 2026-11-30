@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Set up your own site (eh_site) opens its form under the tile in the New project wizard, so it is created from Expert without a switch to Guided; the tile has one name in both modes (te 20).

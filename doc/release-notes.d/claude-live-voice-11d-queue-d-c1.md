@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A solve-queue or GridSpine job keeps the same result revision after a server restart, so its results are not shown as new again. The queue and GridSpine are now tested beside foreground, study and report jobs: lifecycle, cancellation and recovery from the job's saved row.

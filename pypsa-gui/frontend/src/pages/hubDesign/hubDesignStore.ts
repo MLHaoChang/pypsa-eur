@@ -38,9 +38,6 @@ interface HubDesignState {
    *  "Start a new project from these values"); the Start card's form opens
    *  with them. */
   siteSeed: { params: SiteParams; entered: string[] } | null
-  /** The New-project wizard's "Your own site" card asked the Start card to
-   *  open the generic site form (consumed once by the Start card). */
-  siteFormRequested: boolean
   /** Projects whose assistant set-up banner was dismissed (this page load; the browser copy is `readSetupCardDismissed`; UM08-CHROME-1). */
   setupCardDismissedFor: string[]
 
@@ -50,7 +47,6 @@ interface HubDesignState {
   /** One-shot: the Goal card opens its "More settings" (a link to the stress editor). */
   setGoalAdvancedRequested: (v: boolean) => void
   setSiteSeed: (seed: { params: SiteParams; entered: string[] } | null) => void
-  setSiteFormRequested: (v: boolean) => void
   dismissSetupCard: (project: string | null) => void
 }
 
@@ -68,7 +64,6 @@ export const HUB_DESIGN_INITIAL = {
   goalAdvancedRequested: false,
   userMovedRail: false,
   siteSeed: null as { params: SiteParams; entered: string[] } | null,
-  siteFormRequested: false,
   setupCardDismissedFor: [] as string[],
 }
 
@@ -86,7 +81,6 @@ export const useHubDesignStore = create<HubDesignState>()((set) => ({
   clearUserMoved: () => set({ userMovedRail: false }),
   setGoalAdvancedRequested: (goalAdvancedRequested) => set({ goalAdvancedRequested }),
   setSiteSeed: (siteSeed) => set({ siteSeed }),
-  setSiteFormRequested: (siteFormRequested) => set({ siteFormRequested }),
   dismissSetupCard: (project) => set((st) => {
     const key = project ?? ''
     if (st.setupCardDismissedFor.includes(key)) return st
