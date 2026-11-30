@@ -236,7 +236,7 @@ def progress_words(estimate_s: float, elapsed_s: float) -> str:
 
 def basis_words(samples: int) -> str:
     """The estimate's basis: never a promise (GK B 62 (a))."""
-    return f"Based on the last {samples} run{'' if samples == 1 else 's'} of this project."
+    return f"Based on your last {samples} run{'' if samples == 1 else 's'} of this project."
 
 
 def scope_block(job: dict, open_project_key: str | None) -> dict | None:
@@ -252,15 +252,23 @@ def scope_block(job: dict, open_project_key: str | None) -> dict | None:
         return {"state": "not_applicable", "words": "The run has ended."}
     key = job.get("project_key")
     if not key or not open_project_key or str(key) != str(open_project_key):
-        return {"state": "not_applicable",
-                "words": "No estimate: this run belongs to another project than the open one."}
+        return {
+            "state": "not_applicable",
+            "words": "No estimate: this run belongs to another project than the open one.",
+        }
     return None
 
 
 def unreadable_block() -> dict:
     """The estimate when reading it failed: unknown, with its reason."""
-    return {"state": "unknown", "seconds": None, "samples": 0, "run_ids": [],
-            "basis": None, "words": UNREADABLE_WORDS}
+    return {
+        "state": "unknown",
+        "seconds": None,
+        "samples": 0,
+        "run_ids": [],
+        "basis": None,
+        "words": UNREADABLE_WORDS,
+    }
 
 
 def words_block(est: dict, job: dict, *, now: float) -> dict:
@@ -272,17 +280,23 @@ def words_block(est: dict, job: dict, *, now: float) -> dict:
     seconds, samples = est["seconds"], est["samples"]
     base = {"seconds": seconds, "samples": samples, "run_ids": est["run_ids"]}
     if seconds is None or not seconds > 0:
-        return {"state": "unknown", **base, "seconds": None, "basis": None, "words": UNKNOWN_WORDS}
+        return {
+            "state": "unknown",
+            **base,
+            "seconds": None,
+            "basis": None,
+            "words": UNKNOWN_WORDS,
+        }
     out = {"state": "known", **base, "basis": basis_words(samples)}
     started = job.get("started_at")
-    usual = f"a run like this usually takes about {about_minutes(seconds)}."
+    usual = f"A run like this usually takes about {about_minutes(seconds)}."
     if job.get("status") == "running":
         if isinstance(started, (int, float)) and math.isfinite(started):
             out["words"] = progress_words(seconds, max(0.0, now - started))
         else:
-            out["words"] = f"Running; {usual}"
+            out["words"] = f"Running. {usual}"
     else:
         position = job.get("position")
         where = f" at position {position}" if isinstance(position, int) else ""
-        out["words"] = f"Waiting in the queue{where}; {usual}"
+        out["words"] = f"Waiting in the queue{where}. {usual}"
     return out
