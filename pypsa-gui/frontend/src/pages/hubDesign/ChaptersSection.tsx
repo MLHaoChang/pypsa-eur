@@ -48,8 +48,10 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
   const qc = useQueryClient()
   const wasRunning = useRef(false)
   useEffect(() => {
-    if (wasRunning.current && !icRunning) {
-      void qc.invalidateQueries({ queryKey: nk(project, 'results', 'investment_case', 'report'), exact: true })
+    // Each reader of the tiles sees the same transition: the first marks the report invalid, the others skip.
+    const reportKey = nk(project, 'results', 'investment_case', 'report')
+    if (wasRunning.current && !icRunning && !qc.getQueryState(reportKey)?.isInvalidated) {
+      void qc.invalidateQueries({ queryKey: reportKey, exact: true })
     }
     wasRunning.current = icRunning
   }, [icRunning, project, qc])

@@ -199,7 +199,19 @@ describe('the net revenue basis on a plant with no load (template-e2e 27, GK B3 
     expect(netRevenueBasis(dec({ reserve_revenue_eur: 5e5 })))
       .toBe('the optimiser’s figure: revenue minus cost, and also reserve revenue; not the business case')
     expect(netRevenueBasis(dec({ residual_gap_eur: 4e5 })))
-      .toBe('the optimiser’s figure: revenue minus cost, and also other terms it counts (penalties or slack); not the business case')
+      .toBe('the optimiser’s figure: revenue minus cost, and also other terms it counts (a curtailment cost, penalties or slack); not the business case')
+  })
+
+  it('an extendable plant\'s curtailment cost lands in the residual: never called only penalties or slack (GK B3 on #2158)', () => {
+    // eh_ipp's wind and PV are extendable (min = max): the wrapper's terms go to the variable part.
+    const extendable = dec({ n_objective_constant: 1e5, existing_asset_constant: 1e5, residual_gap_eur: -3e6 })
+    expect(netRevenueBasis(extendable)).toContain('other terms it counts (a curtailment cost, penalties or slack)')
+    expect(netRevenueBasis(extendable)).not.toContain('its curtailment cost')
+  })
+
+  it('no recorded constant reads as zero against the assets\' fixed cost', () => {
+    expect(netRevenueBasis(dec({ n_objective_constant: null, existing_asset_constant: 0 }))).toBe(NET_REVENUE_BASIS)
+    expect(netRevenueBasis(dec({ n_objective_constant: null, existing_asset_constant: 5e6 }))).toContain('its curtailment cost')
   })
 
   it('no claim when the decomposition cannot say', () => {

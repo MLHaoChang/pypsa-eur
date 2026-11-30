@@ -83,6 +83,26 @@ describe('the Investment tile before the study has results', () => {
       { timeout: 5000 })
   })
 
+  it('two readers of the tiles refetch the finished case\'s report once, not once each (GK B3 on #2158)', async () => {
+    vi.mocked(financeApi.startInvestmentCase).mockResolvedValue({ status: 'running' } as never)
+    vi.mocked(financeApi.getInvestmentCase)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ status: 'running' } as never)
+      .mockResolvedValue({ status: 'done' } as never)
+    vi.mocked(financeApi.getReport)
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+      .mockResolvedValue({ npv_at_wacc: 29_300_000, sections: {} } as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    render(<QueryClientProvider client={client}>
+      <ChaptersSection reliability={RELIABILITY} /><ChaptersSection reliability={RELIABILITY} /></QueryClientProvider>)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Run the investment case' }))[0])
+    await waitFor(() => expect(screen.getAllByTestId('hub-chapter-investment')[0].textContent).toContain('29.3'),
+      { timeout: 5000 })
+    await new Promise(r => setTimeout(r, 100))
+    // The read before the run, the one while it ran, and one after it finished: not one more per reader.
+    expect(vi.mocked(financeApi.getReport)).toHaveBeenCalledTimes(3)
+  })
+
   it('a stored refusal: the checklist with its link; the tile repeats neither the need nor the code', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(
       { status: 'refused', error_code: 'not_solved', error: 'not_solved: solve first' } as never)

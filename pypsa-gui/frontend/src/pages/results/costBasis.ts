@@ -178,7 +178,11 @@ export function netRevenueBasis(dec: ObjectiveDecomposition | null | undefined):
   const also: string[] = []
   if (curtailment) also.push('its curtailment cost')
   if (big(dec.reserve_revenue_eur, total)) also.push('reserve revenue')
-  if (!curtailment && big(dec.residual_gap_eur, total)) also.push('other terms it counts (penalties or slack)')
+  // An extendable plant's curtailment cost lands in the residual, not the constant (GK B3 on #2158):
+  // the residual cannot tell it from a penalty or slack, so the words name all three.
+  if (!curtailment && big(dec.residual_gap_eur, total)) {
+    also.push('other terms it counts (a curtailment cost, penalties or slack)')
+  }
   return also.length === 0 ? NET_REVENUE_BASIS
     : `the optimiser’s figure: revenue minus cost, and also ${also.join(' and ')}; not the business case`
 }
