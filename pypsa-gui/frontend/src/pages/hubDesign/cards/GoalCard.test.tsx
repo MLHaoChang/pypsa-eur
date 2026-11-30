@@ -157,7 +157,7 @@ describe('GoalCard goal (W3b-R: the one stored goal)', () => {
       + 'to get a pass or fail answer.')
     await userEvent.click(screen.getByTestId('hub-goal-advanced'))
     expect(input('hub-goal-ens').placeholder).toBe('off')
-    expect(input('hub-goal-draws').placeholder).toBe('500 (default)')
+    expect(input('hub-goal-draws').placeholder).toBe('500')
   })
 
   it('readiness asks for the stored site type', async () => {
@@ -200,7 +200,7 @@ describe('GoalCard goal (W3b-R: the one stored goal)', () => {
     expect(screen.getByTestId('hub-goal-no-changes').textContent).toBe('No changes to save.')
     await user.click(screen.getByTestId('hub-goal-advanced'))
     await waitFor(() => expect(input('hub-goal-ens').disabled).toBe(false))
-    expect(input('hub-goal-draws').placeholder).toBe('500 (default)')
+    expect(input('hub-goal-draws').placeholder).toBe('500')
     await user.type(input('hub-goal-ens'), '2')
     await user.click(screen.getByTestId('hub-goal-save'))
     await waitFor(() => expect(simulationApi.updateSolverConfig).toHaveBeenCalledWith({ ens_cap_permyriad: 2 }))

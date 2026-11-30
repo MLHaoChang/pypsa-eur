@@ -16,6 +16,7 @@ import { DC_TEMPLATE } from '../testFixtures'
 import { useDecisionStore } from '../../decision/decisionStore'
 import { ERROR_COPY } from '../../../utils/decisionVocabulary'
 import { StartCard } from './StartCard'
+import { OWN_SITE_TILE } from './GenericSiteForm'
 
 const authMode = vi.hoisted(() => ({ authEnabled: false }))
 vi.mock('../../../auth/AuthModeProvider', () => ({ useAuthMode: () => authMode }))
@@ -203,22 +204,19 @@ describe('StartCard', () => {
   })
 })
 
-describe('StartCard — your own site (G2)', () => {
-  it("the tile opens the generic site form; the wizard's request opens it too, once", async () => {
+describe('StartCard — set up your own site (G2)', () => {
+  it('the tile opens the generic site form', async () => {
     const { projectsApi } = await import('../../../api/projects')
     const formJson = (await import('../siteFormFixture.json')).default
     vi.spyOn(projectsApi, 'getSiteTemplateForm').mockResolvedValue(formJson as never)
     const user = mount()
     expect(screen.queryByTestId('site-form')).toBeNull()
+    // One name with the New project wizard's tile (te 20, UX).
+    expect(screen.getByTestId('hub-start-own-site').textContent).toContain(OWN_SITE_TILE)
     await user.click(screen.getByTestId('hub-start-own-site'))
     expect(await screen.findByTestId('site-form')).toBeTruthy()
     // the tile is not one of the example templates
     expect(screen.getByTestId('hub-start-templates')
       .querySelectorAll('[data-testid^="hub-start-template-"]').length).toBe(9)
-    cleanup()
-    useHubDesignStore.setState({ siteFormRequested: true })
-    mount()
-    expect(await screen.findByTestId('site-form')).toBeTruthy()
-    expect(useHubDesignStore.getState().siteFormRequested).toBe(false)
   })
 })

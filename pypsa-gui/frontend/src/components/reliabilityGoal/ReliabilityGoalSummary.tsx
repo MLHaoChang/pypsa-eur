@@ -4,8 +4,11 @@
 // type. The study sends none of these: the backend fills them from the goal.
 import type { GoalValue } from '../../api/flow'
 import { openReliabilityGoal, openSiteType } from '../../layout/flowNavigation'
-import { ASSUMED_GOAL_SOURCE, assumedLole, goalWords, MAX_GOAL_DRAWS, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
-import { AssumedChip } from '../AssumedChip'
+import { Fragment } from 'react'
+import {
+  ASSUMED_GOAL_SOURCE, assumedLole, GOAL_DEFAULT_KEY, goalIsDefault, goalWords, MAX_GOAL_DRAWS, useReliabilityGoal,
+} from '../../hooks/useReliabilityGoal'
+import { AssumedChip, AssumedOnlyKey } from '../AssumedChip'
 import { siteTypeShort } from './SiteTypeSelect'
 
 export const NO_GOAL = 'No reliability goal set.'
@@ -21,8 +24,8 @@ export const MC_COV_TARGET = 0.05
 // 0.05 → "5", never "5.000000000000001".
 const pct = (v: number): string => (v * 100).toLocaleString('en-GB', { maximumFractionDigits: 2 })
 
-const sourceNote = (f: GoalValue<unknown>): string =>
-  f.source === 'template' ? ' (template)' : f.source === 'default' ? ' (default)' : ''
+// A default carries no words: its part gets the shared "Assumed" chip.
+const sourceNote = (f: GoalValue<unknown>): string => (f.source === 'template' ? ' (template)' : '')
 
 /** True when the goal has an allowed shortfall a loop can search against. */
 export function hasTarget(target: number | null): target is number {
@@ -60,28 +63,32 @@ export function ReliabilityGoalSummary({ items, testId, requireTarget = false, m
     )
   }
   // The same words the editor shows in both modes (`goalWords`).
-  const parts: string[] = []
+  // Each part with whether it is a default (an "Assumed" chip follows it).
+  const parts: { text: string; assumed: boolean }[] = []
+  const push = (text: string, assumed = false) => parts.push({ text, assumed })
   // A goal nobody set reads the site type's, marked with the shared chip.
   const assumed = items.includes('target') && goal?.target_lole_h.value == null
     ? assumedLole(goal) ?? (appliedTarget != null && Number.isFinite(appliedTarget) ? appliedTarget : null) : null
   if (goal) {
     for (const it of items) {
-      if (it === 'target') parts.push(`allowed shortfall ${assumed != null ? `${assumed} h/yr`
+      if (it === 'target') push(`allowed shortfall ${assumed != null ? `${assumed} h/yr`
         : goalWords(goal, 'target_lole_h')}`)
-      else if (it === 'ens') parts.push(`ENS target ${goalWords(goal, 'ens_cap_permyriad')}`)
-      else if (it === 'draws') parts.push(ranDraws != null && ranDraws !== goal.mc_draws.value
+      else if (it === 'ens') push(`ENS target ${goalWords(goal, 'ens_cap_permyriad')}`,
+        goalIsDefault(goal, 'ens_cap_permyriad'))
+      else if (it === 'draws') push(ranDraws != null && ranDraws !== goal.mc_draws.value
         ? `MC draws ${ranDraws.toLocaleString('en-GB')} in the last run · first batch ${goalWords(goal, 'mc_draws')}`
-        : `MC draws ${goalWords(goal, 'mc_draws')}`)
+        : `MC draws ${goalWords(goal, 'mc_draws')}`, goalIsDefault(goal, 'mc_draws'))
       // The Expert MC batches adaptively (walkthrough asset-investment 08):
       // the goal's draws are its first batch, not its whole run.
-      else if (it === 'mc_budget') parts.push(mcBudget
+      else if (it === 'mc_budget') push(mcBudget
         ? `MC draws ${mcBudget.first_batch.toLocaleString('en-GB')} first, then more until the estimate's `
           + `spread is under ${pct(mcBudget.cov_target)} %, up to ${mcBudget.max.toLocaleString('en-GB')}`
         : `MC draws ${goalWords(goal, 'mc_draws')} first, then more `
           + `until the estimate's spread is under ${pct(MC_COV_TARGET)} %, up to `
-          + MAX_GOAL_DRAWS.toLocaleString('en-GB'))
+          + MAX_GOAL_DRAWS.toLocaleString('en-GB'), !mcBudget && goalIsDefault(goal, 'mc_draws'))
       else {
-        parts.push(`grid connection: ${siteTypeShort(goal.site_archetype.value)}${sourceNote(goal.site_archetype)}`)
+        push(`grid connection: ${siteTypeShort(goal.site_archetype.value)}${sourceNote(goal.site_archetype)}`,
+          goalIsDefault(goal, 'site_archetype'))
       }
     }
   }
@@ -92,7 +99,14 @@ export function ReliabilityGoalSummary({ items, testId, requireTarget = false, m
     <p data-testid={testId} className="text-[10px] text-muted">
       <span className="font-semibold">Reliability goal:</span>{' '}
       <span data-testid={`${testId}-values`} className="font-mono">
-        {goal ? parts.join(' · ') : isError ? 'could not be read' : '…'}
+        {goal ? parts.map((p, i) => (
+          <Fragment key={i}>
+            {i > 0 && ' · '}{p.text}
+            {p.assumed && (
+              <>{' '}<span className="font-sans"><AssumedChip bare testId={`${testId}-default-${i}`} /></span></>
+            )}
+          </Fragment>
+        )) : isError ? 'could not be read' : '…'}
       </span>
       {assumed != null && (
         <>{' '}<AssumedChip source={ASSUMED_GOAL_SOURCE} testId={`${testId}-assumed`} /></>
@@ -102,6 +116,9 @@ export function ReliabilityGoalSummary({ items, testId, requireTarget = false, m
       {items.includes('site') && (
         <button type="button" data-testid={`${testId}-site`} className={inlineLink}
           onClick={openSiteType}>Site type in Connection &amp; grid ›</button>
+      )}
+      {parts.some(p => p.assumed) && (
+        <AssumedOnlyKey words={GOAL_DEFAULT_KEY} testId={`${testId}-key`} />
       )}
     </p>
   )
