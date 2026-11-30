@@ -4,6 +4,9 @@
  * sentences: never a run id or a number of seconds (UX 35 condition 5).
  */
 
+import type { SolveJobKind } from '../../api/solveQueue'
+import { RUN_NAME } from '../../utils/runStatus'
+
 const ESTIMATE_TOOLS = new Set(['wait_for_job', 'solve_queue_list'])
 
 function sentence(raw: unknown): string | null {
@@ -32,10 +35,20 @@ function estimateLine(estimate: unknown): string | null {
 export function estimateLines(toolName: string | undefined, result: unknown): string[] {
   if (!toolName || !ESTIMATE_TOOLS.has(toolName) || !result || typeof result !== 'object') return []
   const r = result as { estimate?: unknown; jobs?: unknown }
-  const blocks = toolName === 'wait_for_job' ? [r.estimate]
-    : Array.isArray(r.jobs) ? r.jobs.map(j => (j && typeof j === 'object' ? (j as { estimate?: unknown }).estimate : null))
-    : []
-  return blocks.map(estimateLine).filter((l): l is string => l != null)
+  if (toolName === 'wait_for_job') {
+    const line = estimateLine(r.estimate)
+    return line ? [line] : []
+  }
+  if (!Array.isArray(r.jobs)) return []
+  // Several runs can wait at once: each line leads with its run's name (UX 36 nit 1).
+  return r.jobs.flatMap((j) => {
+    if (!j || typeof j !== 'object') return []
+    const job = j as { estimate?: unknown; kind?: unknown }
+    const line = estimateLine(job.estimate)
+    if (!line) return []
+    const name = RUN_NAME[(typeof job.kind === 'string' ? job.kind : 'solve') as SolveJobKind] ?? 'Run'
+    return [`${name}: ${line}`]
+  })
 }
 
 export function RunEstimateLine({ toolName, result }: { toolName?: string; result: unknown }) {
