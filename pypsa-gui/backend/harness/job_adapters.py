@@ -894,7 +894,7 @@ def _queue_result_revision(job: dict[str, Any]) -> str:
     give, a recovered job keeps the revision its result was shown under.
     """
     finished = job.get('finished_at')
-    if isinstance(finished, (int, float)) and not isinstance(finished, bool) and math.isfinite(finished):
+    if isinstance(finished, (int, float)) and math.isfinite(finished):
         finished = datetime.fromtimestamp(finished, tz=timezone.utc).timestamp()
     return f"queue:{job['id']}@{finished}"
 

@@ -426,3 +426,11 @@ def test_a_recovered_row_that_proves_nothing_never_reads_succeeded(matrix, statu
     assert view['result_revision'] is None
     waited = chat_tools.wait_for_job(job_id, 0)
     assert waited['outcome'] == 'unknown' and waited['completed'] is False
+
+
+@pytest.mark.parametrize('finished', [None, float('nan'), float('inf')])
+def test_a_queue_revision_without_a_finite_finish_time_is_still_read(finished):
+    """A row with no usable finish time is shown as it is, never a raised view."""
+    job_id = str(uuid.uuid4())
+    revision = ja._queue_result_revision({'id': job_id, 'finished_at': finished})
+    assert revision == f'queue:{job_id}@{finished}'
