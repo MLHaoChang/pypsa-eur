@@ -434,3 +434,17 @@ def test_a_queue_revision_without_a_finite_finish_time_is_still_read(finished):
     job_id = str(uuid.uuid4())
     revision = ja._queue_result_revision({'id': job_id, 'finished_at': finished})
     assert revision == f'queue:{job_id}@{finished}'
+
+
+def test_a_queue_revision_is_the_same_from_memory_and_from_its_row():
+    """Deterministic twin of the recovery test: a finish time with digits past the
+    microsecond reads back from the row (stored by `solve_job_store._dt`, read by
+    `solve_queue._row_epoch`, naive as SQLite returns it) under the same revision."""
+    from services import solve_job_store
+    job_id = str(uuid.uuid4())
+    live = 1764000000.7742257
+    stored = solve_job_store._dt(live).replace(tzinfo=None)
+    recovered = SQ._row_epoch(stored)
+    assert recovered != live  # the row really loses digits
+    assert (ja._queue_result_revision({'id': job_id, 'finished_at': live})
+            == ja._queue_result_revision({'id': job_id, 'finished_at': recovered}))
