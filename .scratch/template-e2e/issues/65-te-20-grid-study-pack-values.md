@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 63 — Grid study pack fields: show the pack's own values
+# 65 — Grid study pack fields: show the pack's own values
 
 Status: needs-triage
 Impact: low

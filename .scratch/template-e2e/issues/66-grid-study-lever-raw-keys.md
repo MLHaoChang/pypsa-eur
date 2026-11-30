@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 64 — Grid study Levers row shows raw keys
+# 66 — Grid study Levers row shows raw keys
 
 Status: needs-triage
 Impact: low
