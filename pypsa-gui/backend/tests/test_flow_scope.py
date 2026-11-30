@@ -905,3 +905,22 @@ def test_the_report_of_a_load_less_plant_has_no_reliability_text(
     with edit() as n:
         n.add("Load", "aux", bus="poi", p_set=1.0)
     assert "ReferenceDesignReport" in text()
+
+
+def test_project_no_load_reads_the_network_only_of_the_open_project(tmp_path, monkeypatch):
+    """GK B3 P2 mutants: another project's Loads, or none open, never decide this one."""
+    from types import SimpleNamespace
+    from services import network_lengths
+    from services.pypsa_service import PyPSAService
+
+    mine, other = tmp_path / "mine", tmp_path / "other"
+    mine.mkdir(), other.mkdir()
+    template = {"id": "eh_ipp_hybrid", "generation_only": True}
+    with_load = SimpleNamespace(loads=[object()])
+    monkeypatch.setattr(PyPSAService, "get_network", classmethod(lambda cls: with_load))
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: str(other))
+    assert S.project_no_load(mine, template) is True          # another project's Load is not ours
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: None)
+    assert S.project_no_load(mine, template) is True          # none open: the template decides
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: str(mine))
+    assert S.project_no_load(mine, template) is False         # ours, open, with a Load
