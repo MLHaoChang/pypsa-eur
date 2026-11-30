@@ -753,3 +753,106 @@ def test_an_update_keeps_an_architecture_the_user_set(
     r = client.put(f"/api/campus-electrical/{name}/dc-load", json=body)
     assert r.status_code == 200, r.text
     assert _marker(client, name)["spec"]["architecture"] == "dc_800v"
+
+
+# ── GK A (41) review of #2162: F1, F2, T1–T3 ──────────────────────────────
+
+
+@pytest.mark.parametrize("fail", ["busy", "write"])
+def test_any_failure_after_the_undo_push_leaves_the_undo_depth(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, fail
+):
+    """F1: a busy marker (409 dc_load_busy) or a failed write pops the step."""
+    import contextlib
+
+    from services import template_marker
+    from services.adequacy import dc_backup
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", f"dc_fail_{fail}")
+    ctx = session_ctx(client)
+    before = _state(client, ctx, name)
+    if fail == "busy":
+
+        @contextlib.contextmanager
+        def busy(_d):
+            raise TimeoutError("busy")
+            yield
+
+        monkeypatch.setattr(template_marker, "write_lock", busy)
+        r = _phases_put(client, name, [20.0])
+        assert (
+            r.status_code == 409 and r.json()["detail"]["error_kind"] == "dc_load_busy"
+        )
+    else:
+
+        def broken(*_a, **_k):
+            raise OSError("disk")
+
+        monkeypatch.setattr(dc_backup, "_write_meta", broken)
+        with pytest.raises(OSError):
+            _phases_put(client, name, [20.0])
+    assert _same(_state(client, ctx, name), before)
+
+
+def test_a_phase_not_in_service_in_the_week_moves_only_the_spec(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """F2: a single-year phase from 2045 is not in the modelled week; its IT
+    load is stored, and the series, undo depth, revision and dispatch stay."""
+    body = {
+        "phases": [
+            {"cod": "2030-01-01", "it_mw": 36},
+            {"cod": "2045-01-01", "it_mw": 40},
+        ]
+    }
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_later", body)
+    ctx = session_ctx(client)
+    loads, depth = _loads(ctx), len(ctx.undo.stack)
+    from services import dirty_state
+
+    revision = dirty_state.revision(ctx)
+    r = _phases_put(client, name, [36, 50])
+    assert r.status_code == 200, r.text
+    assert r.json()["series_changed"] is False
+    assert [p["it_mw"] for p in _marker(client, name)["spec"]["phases"]] == [36, 50]
+    assert _loads(ctx).equals(loads)
+    assert len(ctx.undo.stack) == depth and dirty_state.revision(ctx) == revision
+
+
+def test_a_phases_put_keeps_the_rack_density(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """T1."""
+    body = {"phases": [{"cod": "2030-01-01", "it_mw": 36, "rack_kw": 80}]}
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_rack", body)
+    session_ctx(client)
+    assert _phases_put(client, name, [30]).status_code == 200
+    assert _marker(client, name)["spec"]["phases"][0]["rack_kw"] == 80
+
+
+def test_an_empty_phase_keeps_the_stored_it_load(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """T2: ``[{}]`` names no it_mw, so the stored one stays and nothing moves."""
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_empty_phase")
+    ctx = session_ctx(client)
+    loads, it = _loads(ctx), _marker(client, name)["spec"]["phases"][0]["it_mw"]
+    r = client.put(f"/api/campus-electrical/{name}/dc-load", json={"phases": [{}]})
+    assert r.status_code == 200 and r.json()["series_changed"] is False
+    assert _marker(client, name)["spec"]["phases"][0]["it_mw"] == it
+    assert _loads(ctx).equals(loads)
+
+
+def test_a_phases_put_never_rewrites_an_unsaved_foreground_network(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """T3: the write guard's phases variant, with no project loaded."""
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_draft")
+    ctx = session_ctx(client)
+    before = _state(client, ctx, name)
+    monkeypatch.setattr(ctx, "loaded_project", None)
+    r = _phases_put(client, name, [20.0])
+    assert (
+        r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_not_open"
+    )
+    assert _same(_state(client, ctx, name), before)

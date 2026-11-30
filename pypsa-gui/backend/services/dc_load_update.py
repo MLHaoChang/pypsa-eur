@@ -124,6 +124,11 @@ def update_dc_load(
         except Exception:
             network.loads_t.p_set[_LOADS] = saved
             raise
+        # A phase that is not in service in any modelled hour (a single-year
+        # phase from a later year) moves the spec, not the series (GK A F2).
+        series_changed = not network.loads_t.p_set[_LOADS].equals(saved)
+        if not series_changed:
+            saved = None
     try:
         with write_lock(project_dir):
             meta = _meta(project_dir)
