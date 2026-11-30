@@ -1,7 +1,8 @@
 """
 `eh_concentrator_staged` (grid-to-process ticket 10, design §3.B "Acceptance checks (B)").
 
-A mining concentrator on the hourly `year` time base (ticket 09): the mine, crusher, coarse-ore stockpile, mill lines and
+A mining concentrator on the hourly `year` time base (ticket 09; a builder option since its default became the
+window, template-e2e 09 (b), tested in `test_eh_concentrator_window.py`): the mine, crusher, coarse-ore stockpile, mill lines and
 flotation feed a concentrate shed that loads a vessel every 21 days. Everything here is template data, except the year
 base's unit commitment (`services.solver.process_uc`: a plain-LP plan, then the binary check on one week per season).
 
@@ -50,7 +51,7 @@ def _plan(key: str, years=YEARS, edit=None):
         import routers.simulation as sim_router
         from tests.conftest import install_network_into_backend
 
-        n = T.BUILDERS[TID]() if tuple(years) == YEARS else C.build_eh_concentrator_staged(T, years=years)
+        n = C.build_eh_concentrator_staged(T, years=years, time_base="year")
         if edit is not None:
             edit(n)
         install_network_into_backend(n)
@@ -83,7 +84,7 @@ def _bess_installed(n):
 
 @pytest.fixture(scope="module")
 def n0():
-    return T.BUILDERS[TID]()
+    return C.build_eh_concentrator_staged(T, time_base="year")
 
 
 def _by_period(series: pd.Series) -> pd.Series:
