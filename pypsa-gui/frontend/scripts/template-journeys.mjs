@@ -12,7 +12,8 @@
  *     [--mode short|full] [--template eh_datacenter,eh_h2_hub] [--out <dir>]
  *
  * short: the PR-CI journey, one per template, default study budget (the pack's
- *        eh_study profile: 2 solves), budget under SHORT_BUDGET_S.
+ *        eh_study profile: 2 solves, or the template's own budget_solves),
+ *        budget under SHORT_BUDGET_S.
  * full:  the scheduled journey: adds the goal decision and its hand-off into a
  *        second run, and the Expert switch (ten section blocks, goal still saved
  *        in Guided afterwards). The gap predicates also edit in Guided and read

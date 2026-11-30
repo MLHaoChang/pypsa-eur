@@ -415,10 +415,10 @@ def _ledger() -> list[dict]:
                    f"{WINDOW_START_H + WINDOW_HOURS - 1} of the {HOURS}-h year from {YEAR_START}), "
                    f"weighted {HOURS} / {WINDOW_HOURS} to the year"),
          "source": "demo",
-         "note": "stage_network(time_base='window'), owner decision TE0912-HORIZON-1: two vessels at the year's "
+         "note": "the owner's decision on the concentrator's horizon: two vessels at the year's "
                  "rate, starting right after one, so the shed carries concentrate across the 21-day cycle "
                  "and refills as on the year; stores weigh 1 h. The representative-week build is refused "
-                 "(inventory_cadence_needs_year). The full year stays the builder option time_base='year'"},
+                 "(the shed's 21-day cycle does not fit in a week). The full hourly year stays a builder option"},
         {"item": "window versus the year",
          "value": "study cost −2.9 % (174.6 vs 179.8 M EUR); every PV and BESS size within 1 MW",
          "source": "demo",
@@ -559,7 +559,7 @@ def add_envelope_note(meta: dict, n: pypsa.Network) -> None:
         return
     meta["ledger"] = [*meta["ledger"], {
         "item": "non-firm envelope in the window", "value": note, "source": "demo",
-        "note": f"counted on the built window (envelope_window_note): no {NON_FIRM_YEAR} hour of it has the "
+        "note": f"counted on the built window: no {NON_FIRM_YEAR} hour of it has the "
                 f"import cap below {CONNECTION_MW[NON_FIRM_YEAR]:g} MW, so the default plans {NON_FIRM_YEAR} "
                 f"at that cap; the year build holds the {sum(h for _s, h in ENVELOPE_EVENTS)} curtailed hours"}]
     meta["study_notes"] = [*meta["study_notes"],

@@ -29,7 +29,7 @@
   "ledger": [
     {
       "item": "time base",
-      "note": "stage_network(time_base='window'), owner decision TE0912-HORIZON-1: two vessels at the year's rate, starting right after one, so the shed carries concentrate across the 21-day cycle and refills as on the year; stores weigh 1 h. The representative-week build is refused (inventory_cadence_needs_year). The full year stays the builder option time_base='year'",
+      "note": "the owner's decision on the concentrator's horizon: two vessels at the year's rate, starting right after one, so the shed carries concentrate across the 21-day cycle and refills as on the year; stores weigh 1 h. The representative-week build is refused (the shed's 21-day cycle does not fit in a week). The full hourly year stays a builder option",
       "source": "demo",
       "value": "hourly chronological window of 1030 h per period (hours 6048\u20137077 of the 8760-h year from 2030-01-01), weighted 8760 / 1030 to the year"
     },
@@ -204,7 +204,7 @@
     },
     {
       "item": "non-firm envelope in the window",
-      "note": "counted on the built window (envelope_window_note): no 2027 hour of it has the import cap below 25 MW, so the default plans 2027 at that cap; the year build holds the 300 curtailed hours",
+      "note": "counted on the built window: no 2027 hour of it has the import cap below 25 MW, so the default plans 2027 at that cap; the year build holds the 300 curtailed hours",
       "source": "demo",
       "value": "2027 non-firm envelope: no event in the default window (hours 6,048\u20137,077); modelled only in the year build."
     },
