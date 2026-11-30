@@ -1060,6 +1060,8 @@ export interface EhTemplateMeta {
   pack_overrides?: Record<string, unknown>
   stages?: string[] | null
   dtc_attribution?: EhDtcAttribution | null
+  /** The study size the template recommends (calculation steps); absent = the server default. */
+  budget_solves?: number | null
   study_notes?: string[]
   provenance?: string
   // The generic site (`eh_site`, G1/G2): its type, the full parameters, the

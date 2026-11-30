@@ -18,9 +18,9 @@
  *        in Guided afterwards). The gap predicates also edit in Guided and read
  *        back in Expert (gap 02). An edit made in Expert (Solver settings goal) is read back in
  *        Guided. Every mode exports the results workbook (.xlsx) after the .docx. Not done: Keep-all-defaults, the
- *        report's content. The staged concentrator
- *        (slow) only starts, shows progress and aborts in short mode: it has no
- *        results, report or Improve step there.
+ *        report's content. The staged concentrator runs its study to the verdict in
+ *        short mode too: its default horizon is one 1,030-h window per period and its
+ *        template sets 6 calculation steps (owner decision TE0912-HORIZON-1).
  * No model, no paid inference (chat is out of scope, KEY-LATER-1).
  */
 import path from 'node:path'
@@ -54,7 +54,7 @@ const TEMPLATES = [
   { id: 'eh_h2_hub', card: 'Industrial Hydrogen Hub', goal: true, processes: true },
   { id: 'eh_h2_hub_staged', card: 'Industrial Hydrogen Hub (staged growth)', goal: true, processes: true },
   { id: 'eh_ammonia_staged', card: 'Green Ammonia Hub (staged growth)', goal: true, processes: true },
-  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true, slow: true },
+  { id: 'eh_concentrator_staged', card: 'Mining Concentrator (staged growth)', goal: true, processes: true },
   { id: 'eh_ipp_hybrid', card: 'Renewables IPP with battery', goal: false, run: false },
 ]
 const only = opt('template') ? opt('template').split(',') : null
@@ -253,20 +253,6 @@ async function journey(t) {
       await page.getByRole('button', { name: 'Abort' }).click()
     })
     await L.resetOverlays(ctx)
-    if (t.slow && mode === 'short') {
-      // 3 periods x hourly, up to 30 calculation steps: minutes to hours. PR CI starts it, sees
-      // the progress line and aborts; the full journey on the schedule waits for the verdict.
-      await L.step(ctx, 'run starts, shows its progress and can be aborted', async () => {
-        await L.goSection(ctx, 'Readiness and run')
-        await page.getByRole('button', { name: /^(Run study|Run again)/ }).first().click()
-        await page.getByText(/up to \d+ calculation steps/).first().waitFor({ timeout: 60000 })
-        await page.getByRole('button', { name: 'Abort' }).click()
-        await page.getByRole('button', { name: /^(Run study|Run again)/ }).first().waitFor({ timeout: 120000 })
-      })
-      L.skip(ctx, 'workbook export, Expert-edit parity', 'aborted run: the staged concentrator only starts and aborts in short mode')
-      assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
-      return ctx
-    }
     const seconds = await runStudy(ctx, 'first run')
     ctx.runSeconds = seconds
     await L.step(ctx, 'results: verdict with hours per year, a cost in euro and a biggest risk with its cost', async () => {

@@ -2,6 +2,7 @@
  {
   "id": "eh_ammonia_staged",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": null,
    "pack_overrides": {},
    "recommended_archetype": "strong_grid",
@@ -14,18 +15,21 @@
  {
   "id": "eh_concentrator_staged",
   "meta": {
+   "budget_solves": 6,
    "dtc_attribution": null,
    "pack_overrides": {},
    "recommended_archetype": "weak_flexible",
    "stages": null
   },
   "study_body": {
-   "archetype": "weak_flexible"
+   "archetype": "weak_flexible",
+   "budget_solves": 6
   }
  },
  {
   "id": "eh_datacenter",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": "per_load",
    "pack_overrides": {
     "import_p_nom_mw": 40.0
@@ -44,6 +48,7 @@
  {
   "id": "eh_datacenter_staged",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": "per_load",
    "pack_overrides": {
     "import_p_nom_mw": 55.0
@@ -62,6 +67,7 @@
  {
   "id": "eh_h2_hub",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": null,
    "pack_overrides": {},
    "recommended_archetype": "strong_grid",
@@ -74,6 +80,7 @@
  {
   "id": "eh_h2_hub_staged",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": null,
    "pack_overrides": {},
    "recommended_archetype": "strong_grid",
@@ -86,6 +93,7 @@
  {
   "id": "eh_ipp_hybrid",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": null,
    "pack_overrides": {},
    "recommended_archetype": "strong_grid",
@@ -98,6 +106,7 @@
  {
   "id": "eh_microgrid",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": null,
    "pack_overrides": {},
    "recommended_archetype": "off_grid",
@@ -110,6 +119,7 @@
  {
   "id": "eh_microgrid_staged",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": null,
    "pack_overrides": {},
    "recommended_archetype": "off_grid",
@@ -122,6 +132,7 @@
  {
   "id": "eh_site:industrial",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": "per_load",
    "pack_overrides": {
     "import_p_nom_mw": 20.0
@@ -140,6 +151,7 @@
  {
   "id": "eh_site:commercial",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": "per_load",
    "pack_overrides": {
     "import_p_nom_mw": 5.0
@@ -158,6 +170,7 @@
  {
   "id": "eh_site:hospital",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": "per_load",
    "pack_overrides": {
     "import_p_nom_mw": 8.0
@@ -176,6 +189,7 @@
  {
   "id": "eh_site:campus",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": "per_load",
    "pack_overrides": {
     "import_p_nom_mw": 25.0
@@ -194,6 +208,7 @@
  {
   "id": "eh_site:other",
   "meta": {
+   "budget_solves": null,
    "dtc_attribution": "per_load",
    "pack_overrides": {
     "import_p_nom_mw": 12.0
@@ -212,6 +227,7 @@
  {
   "id": "synthetic:all_rules",
   "meta": {
+   "budget_solves": 7,
    "dtc_attribution": "per_load",
    "pack_overrides": {
     "ens_cap_permyriad": 2.0,
@@ -228,6 +244,7 @@
   },
   "study_body": {
    "archetype": "weak_flexible",
+   "budget_solves": 7,
    "dtc_attribution": "per_load",
    "pack_overrides": {
     "certification_metric": "mc_lole",
@@ -273,6 +290,28 @@
     "ens_cap_permyriad": 0
    },
    "recommended_archetype": "weak_flexible",
+   "stages": null
+  },
+  "study_body": null
+ },
+ {
+  "id": "synthetic:budget_out_of_range_is_null",
+  "meta": {
+   "budget_solves": 121,
+   "dtc_attribution": null,
+   "pack_overrides": {},
+   "recommended_archetype": "strong_grid",
+   "stages": null
+  },
+  "study_body": null
+ },
+ {
+  "id": "synthetic:fractional_budget_is_null",
+  "meta": {
+   "budget_solves": 2.5,
+   "dtc_attribution": null,
+   "pack_overrides": {},
+   "recommended_archetype": "strong_grid",
    "stages": null
   },
   "study_body": null

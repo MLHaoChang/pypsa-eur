@@ -1,5 +1,6 @@
 {
-  "description": "A copper concentrator on a weak, staged grid connection: the mine feeds 800 \u2192 1000 \u2192 1200 t/h of ore over 2027, 2030 and 2035 through a crusher, a coarse-ore stockpile, 2 (then 3) mill lines and flotation to a concentrate shed that loads a vessel every 21 days. The 2027 connection is non-firm (25 MW, curtailed to 15 MW in 300 h), firm from 2030; PV, BESS and stockpile-extension candidates per period. Planned on the hourly chronological year, so the shed carries across shipments.",
+  "budget_solves": 6,
+  "description": "A copper concentrator on a weak, staged grid connection: the mine feeds 800 \u2192 1000 \u2192 1200 t/h of ore over 2027, 2030 and 2035 through a crusher, a coarse-ore stockpile, 2 (then 3) mill lines and flotation to a concentrate shed that loads a vessel every 21 days. The 2027 connection is non-firm (25 MW, curtailed to 15 MW in 300 h), firm from 2030; PV, BESS and stockpile-extension candidates per period. Planned on an hourly chronological window of 1030 h per period, weighted to the year, so the shed carries across shipments.",
   "dtc_attribution": null,
   "energization": [
     {
@@ -28,9 +29,15 @@
   "ledger": [
     {
       "item": "time base",
-      "note": "stage_network(time_base='year'): every weighting 1, so the shed carries concentrate across the 21-day cycle; the representative-week build is refused (inventory_cadence_needs_year). The same synthetic year repeats in each period",
+      "note": "stage_network(time_base='window'), owner decision TE0912-HORIZON-1: two vessels at the year's rate, starting right after one, so the shed carries concentrate across the 21-day cycle and refills as on the year; stores weigh 1 h. The representative-week build is refused (inventory_cadence_needs_year). The full year stays the builder option time_base='year'. The 2027 envelope events (hours 336 and 7,680) fall outside the window, so the default plans 2027 at its 25 MW cap without the 300 curtailed hours; the year build holds them",
       "source": "demo",
-      "value": "hourly chronological year (8760 h from 2030-01-01) per period"
+      "value": "hourly chronological window of 1030 h per period (hours 6048\u20137077 of the 8760-h year from 2030-01-01), weighted 8760 / 1030 to the year"
+    },
+    {
+      "item": "window versus the year",
+      "note": "own measurement, the Guided study (weak_flexible, the network's 35 MW cap) on 4 cores: window cost 174.6 M EUR, PV new 40 / 38.85 / 23.4 MW, BESS new 0 / 10.99 / 0 MW; year 179.8 M EUR, PV 40 / 38.58 / 22.71 MW, BESS 0 / 11.2 / 0 MW. The study's first solve took 42 s on the window and 3,545 s on the year",
+      "source": "demo",
+      "value": "study cost \u22122.9 % (174.6 vs 179.8 M EUR); every PV and BESS size within 1 MW"
     },
     {
       "item": "ore feed (mine)",
@@ -172,13 +179,13 @@
     },
     {
       "item": "unit commitment in planning",
-      "note": "linearised UC on 26,280 snapshots did not finish within the 30-min budget on the year base, so the plan dispatches the mills and flotation without their minimum load and min up / down; the binary operational check then re-solves one week per season of each period with them committable, and reports the gap. The 12 weeks solve side by side in worker processes, one per core less the plan's (at least 1)",
+      "note": "linearised UC on 26,280 snapshots did not finish within the 30-min budget on the year base, and on the window it took 166\u2013173 s per study solve against 42 s for the LP, so the plan dispatches the mills and flotation without their minimum load and min up / down; the binary operational check then re-solves two weeks inside each period's window (hours 173 and 688 of it) with them committable, and reports the gap. The 6 weeks solve side by side in worker processes, one per core less the plan's (at least 1)",
       "source": "demo",
-      "value": "plan solved as LP; unit commitment checked in 4 sampled weeks per period"
+      "value": "plan solved as LP; unit commitment checked in 2 sampled weeks per period"
     },
     {
       "item": "solver",
-      "note": "own measurement: 3-period year plain LP, 595,688 cols \u00d7 1,322,776 rows, 4 cores: dual simplex hit its 1,500 s limit unsolved; IPM with crossover optimal in 1,212 s at 2.6 GB (shared machine); IPM without crossover, alone, optimal in 1,137 s at 2.3 GB. The whole year-base run (plan plus the 12-week check) took 2,346 s, the check 54 s on 3 workers, peaking at 4.62 GB on 4 cores, inside its 45-minute budget",
+      "note": "own measurement: 3-period year plain LP, 595,688 cols \u00d7 1,322,776 rows, 4 cores: dual simplex hit its 1,500 s limit unsolved; IPM with crossover optimal in 1,212 s at 2.6 GB (shared machine); IPM without crossover, alone, optimal in 1,137 s at 2.3 GB. The whole year-base run (plan plus the 12-week check) took 2,346 s, the check 54 s on 3 workers, peaking at 4.62 GB on 4 cores, inside its 45-minute budget. On the window (3,090 snapshots) the plain LP solves in about 22 s",
       "source": "sourced",
       "value": "HiGHS interior point (solver_options solver=ipm)"
     },
@@ -226,11 +233,11 @@
       "year": 2035
     }
   ],
-  "provenance": "synthetic illustrative data \u2014 an hourly chronological year per period, public-catalogue-range costs; replace with project data before any decision",
+  "provenance": "synthetic illustrative data \u2014 an hourly chronological window per period, public-catalogue-range costs; replace with project data before any decision",
   "recommended_archetype": "weak_flexible",
   "stages": null,
   "study_notes": [
-    "Each period is one chronological year of hours, so the concentrate shed fills over 21 days and empties at each vessel.",
+    "Each period is one chronological window of 1030 hours (from early September), weighted to the year, so the concentrate shed fills over 21 days and empties at each vessel; the 2027 curtailment events are outside it.",
     "The mills and flotation are fixed-size units; the plan sizes PV, BESS and the stockpile extension.",
     "Planning dispatches the process units as a plain LP; the binary operational check after the solve re-solves one week per season with their minimum load and min up / down.",
     "A shortfall at a vessel is lost concentrate, valued at 1,300 EUR/t."

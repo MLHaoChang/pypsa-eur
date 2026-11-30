@@ -21,6 +21,11 @@ A process unit is a Link with ``eh_process=True``. When one is committable:
   for the plan solve and puts them back after it. The binary check then solves one week per
   season of each period (``YEAR_WINDOW_DAYS``), each starting from the plan's store levels and
   unit states at its first hour, so a week mid-year is not refilled from nothing.
+* **The chronological window** (``stage_network(time_base="window")``, template-e2e 09 (b)): consecutive
+  hours weighted to the year, marked ``n.meta["time_base"] = "window"``. ``auto`` plans it ``plain`` as
+  the year (linearised UC on it does not fit the study's budget either; GK A (40)); the check solves two
+  weeks spread inside each period's window (``_check_starts``), each from the plan's state. Keyed on the
+  marker only: a weighted representative week stays ``linearised``.
 
 **Upstream PyPSA gap (for an upstream report).** PyPSA 1.1.2 enters ``start_up_cost`` and
 ``shut_down_cost`` in the objective as ``var × cost`` with no snapshot or investment-period
@@ -51,6 +56,8 @@ CHECK_WINDOW = 168
 YEAR_WINDOW_DAYS = (14, 105, 196, 287)
 #: What the phase line, the check's message and its ledger say on the year base.
 PLAIN_NOTE = f"plan solved as LP; unit commitment checked in {len(YEAR_WINDOW_DAYS)} sampled weeks per period"
+#: The ``stage_network`` marker of the chronological window base.
+WINDOW_TIME_BASE = "window"
 YEAR_HOURS = 8760
 #: Binary minus linearised operating cost, relative to linearised, above which a period is flagged.
 FLAG_PCT = 0.02
@@ -125,6 +132,32 @@ def is_year_base(n) -> bool:
                 and np.isclose(n.snapshot_weightings["objective"].to_numpy(float), 1.0).all())
 
 
+def is_window_base(n) -> bool:
+    """The network says it is the chronological window base (``stage_network(time_base="window")`` writes
+    ``n.meta["time_base"]``); never inferred from the weightings (GK A (40) W1)."""
+    meta = getattr(n, "meta", None)
+    return isinstance(meta, dict) and meta.get("time_base") == WINDOW_TIME_BASE
+
+
+def _check_starts(n, hours: int) -> list[int]:
+    """The first hour in a period of each week the binary check solves: one per season on the year, two
+    spread inside the window (centred at its quarter and three quarters, away from its edges), else the
+    period's start."""
+    if is_year_base(n):
+        return [d * 24 for d in YEAR_WINDOW_DAYS]
+    if is_window_base(n) and hours >= 2 * CHECK_WINDOW:
+        return [max(0, hours // 4 - CHECK_WINDOW // 2), min(hours - CHECK_WINDOW, 3 * hours // 4 - CHECK_WINDOW // 2)]
+    return [0]
+
+
+def plain_note(n) -> str:
+    """What the phase line, the check's message and its ledger say of a ``plain`` plan on ``n``."""
+    period = n.snapshots.get_level_values(0)[0] if isinstance(n.snapshots, pd.MultiIndex) else None
+    sns = n.snapshots if period is None else n.snapshots[n.snapshots.get_level_values(0) == period]
+    return (f"plan solved as LP; unit commitment checked in {len(_check_starts(n, len(sns)))} sampled weeks "
+            "per period")
+
+
 def planning_uc_mode(n, cfg) -> str | None:
     """How the plan commits the process units: "linearised", "binary", "plain" (the year base under
     ``auto``: no commitment in the plan, module docstring), or None without any."""
@@ -134,7 +167,7 @@ def planning_uc_mode(n, cfg) -> str | None:
     if mode == "auto":
         if sum(other_committable(n)):
             return "binary"
-        return "plain" if is_year_base(n) else "linearised"
+        return "plain" if is_year_base(n) or is_window_base(n) else "linearised"
     return mode
 
 
@@ -151,7 +184,7 @@ def planning_uc_note(n, cfg) -> str | None:
     k = len(process_committable(n))
     gens, links = other_committable(n)
     if mode == "plain":
-        return (f"Process units: {PLAIN_NOTE} ({k} process link(s); minimum load and min up / down are "
+        return (f"Process units: {plain_note(n)} ({k} process link(s); minimum load and min up / down are "
                 "not in the plan)")
     if mode == "binary":
         why = (" (process_uc auto: other units are committable, so the plan stays binary)"
@@ -345,7 +378,7 @@ def _windows(n, period) -> list[tuple[int, pd.Index]]:
     sns = n.snapshots
     if period is not None:
         sns = sns[sns.get_level_values(0) == period]
-    starts = [d * 24 for d in YEAR_WINDOW_DAYS] if is_year_base(n) else [0]
+    starts = _check_starts(n, len(sns))
     return [(h, sns[h:h + CHECK_WINDOW]) for h in starts]
 
 
@@ -471,14 +504,14 @@ def _period_row(n, period, cfg, solver_options, solve, first: int = 0, sns=None)
     return row
 
 
-def _ledger(rows, cfg, plain: bool = False, worst: dict | None = None) -> list[dict]:
+def _ledger(rows, cfg, plain: bool = False, worst: dict | None = None, note: str = PLAIN_NOTE) -> list[dict]:
     gap = getattr(cfg, "mip_gap", 0.01)
     limit = getattr(cfg, "mip_time_limit_s", 0)
     method = ("binary operational check: each period re-solved on its own with every capacity fixed at the "
               "plan, once with linearised UC and once with binary UC; the plan's linearised result is not "
               "re-used")
     if plain:
-        method = (f"{PLAIN_NOTE}: each sampled week re-solved with every capacity fixed at the plan and "
+        method = (f"{note}: each sampled week re-solved with every capacity fixed at the plan and "
                   "starting from the plan's store levels and unit states, once as the plan's plain LP and "
                   "once with binary UC; each store ends no lower than the plan, any shortfall is lost "
                   "production at its value")
@@ -566,7 +599,7 @@ def binary_check(n, cfg, *, solver_options: dict | None = None, solve=None) -> d
                    + ", ".join(dict.fromkeys(str(r["period"]) if r["period"] is not None else "the window"
                                              for r in verified if r["flagged"])))
     elif status != "ok":
-        several = is_year_base(n)       # several weeks a period: name the week, not only the period
+        several = is_year_base(n) or is_window_base(n)       # several weeks a period: name the week, not only the period
         message = "binary check unverified: " + "; ".join(
             f"{r['window'] if several and r['window'] else r['period']}: {r.get('reason')}"
             for r in rows if r["status"] != "ok")
@@ -574,10 +607,10 @@ def binary_check(n, cfg, *, solver_options: dict | None = None, solve=None) -> d
         message = (f"binary check: {'the LP plan' if plain else 'linearised UC'} within the flag threshold "
                    "in every period")
     if plain:
-        message = f"{PLAIN_NOTE}. {message}"
+        message = f"{plain_note(n)}. {message}"
     if worst is not None and len(verified) > 1:
         message += f"; worst window: {worst['window']} ({result_line(worst)})"
-    out = _payload(n, status, flagged, message, rows, _ledger(rows, cfg, plain, worst), t0, worst)
+    out = _payload(n, status, flagged, message, rows, _ledger(rows, cfg, plain, worst, plain_note(n)), t0, worst)
     out["workers"] = workers
     return out
 
