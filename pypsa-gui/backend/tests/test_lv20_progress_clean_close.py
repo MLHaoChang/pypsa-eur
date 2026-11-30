@@ -10,6 +10,7 @@ GK B plan GO conditions).
 
 from __future__ import annotations
 
+# ruff: noqa: F811 -- imported pytest fixtures
 import pytest
 
 from routers import chat as chat_router
@@ -22,7 +23,7 @@ def _blocks(body: str) -> list[str]:
 
 
 def _end(reason: str) -> str:
-    return 'event: progress_end\ndata: {"reason": "%s"}' % reason
+    return f'event: progress_end\ndata: {{"reason": "{reason}"}}'
 
 
 def _active_for(owned, monkeypatch, rounds: int) -> None:
