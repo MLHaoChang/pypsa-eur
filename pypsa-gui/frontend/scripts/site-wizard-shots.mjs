@@ -49,7 +49,12 @@ createRoot(document.getElementById('root')!).render(
   const open = async p => { await p.getByTestId('wizard-template-own-site').click(); await p.getByTestId('site-create').waitFor() }
   const states = {
     'form-open': open,
-    'refusal': async p => { await open(p); await p.getByTestId('site-create').click(); await p.getByRole('alert').first().waitFor() },
+    'validation': async p => {
+      await open(p)
+      const f = p.getByLabel('Connection limit (MW)').first()
+      await f.fill('0'); await p.getByTestId('site-create').click().catch(() => {})
+      await p.getByRole('alert').first().waitFor()
+    },
   }
   const base = `http://127.0.0.1:${server.httpServer.address().port}/${entry}.html`
   for (const [name, act] of Object.entries(states)) {
@@ -58,8 +63,8 @@ createRoot(document.getElementById('root')!).render(
     await page.goto(`${base}?state=${name}`)
     await page.getByTestId('wizard-template-own-site').waitFor()
     await act(page)
-    if (name === 'refusal') await page.getByRole('alert').first().scrollIntoViewIfNeeded()
-    else await page.getByTestId('wizard-template-own-site').scrollIntoViewIfNeeded()
+    if (name === 'validation') await page.getByRole('alert').first().scrollIntoViewIfNeeded()
+    else await page.getByTestId('wizard-template-own-site').evaluate(el => el.scrollIntoView({ block: 'start' }))
     const f = path.join(out, `20-site-wizard-${name}.png`)
     await page.screenshot({ path: f, fullPage: false }); console.log(f)
     await page.close()
