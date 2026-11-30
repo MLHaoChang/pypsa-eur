@@ -164,6 +164,14 @@ describe('chapterTiles', () => {
     expect(t.operation.state).toBe('stale')
   })
 
+  it('operation on a plant with no load points at its net revenue and names no study (template-e2e 27)', () => {
+    let t = byId({ ...NONE, operation: { status: { running: false, dispatch: 'none' } as never, noLoad: true } })
+    expect(t.operation.reason).toBe('The hour-by-hour dispatch has not been solved.')
+    t = byId({ ...NONE, operation: { status: { running: false, dispatch: 'fresh', objective: -4.5e6,
+      condition: 'optimal', solve_time: 1 } as never, noLoad: true } })
+    expect(t.operation.basis).toBe('Every modelled hour dispatched; its net revenue is in the figure above')
+  })
+
   // GFM-b (owner decision 2026-10-15): the operation tile carries the control
   // line: the grid-forming settings' state, and the re-solve an apply needs.
   describe('the control line', () => {

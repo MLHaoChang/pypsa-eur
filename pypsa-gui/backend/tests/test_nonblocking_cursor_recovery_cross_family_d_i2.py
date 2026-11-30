@@ -16,6 +16,7 @@ GK B plan conditions:
 from __future__ import annotations
 
 import collections
+import threading
 import uuid
 
 import pytest
@@ -121,9 +122,9 @@ def test_a_session_over_its_share_evicts_only_its_own_oldest(monkeypatch):
         ja.watch_queue_job(a, job_id)
     assert ja.watched_queue_jobs(a) == ids[1:3]
     assert ja.watched_queue_jobs(b) == [ids[3]]  # untouched by a's churn
-    ja.note_served(b, ids[3], 4)
+    ja.note_served(b, ids[3], (4, 1))
     for job_id in ids[:3]:
-        ja.note_served(a, job_id, 1)
+        ja.note_served(a, job_id, (1, 1))
     assert ja.served_cursor(b, ids[3])[0] == 4
 
 
@@ -250,7 +251,7 @@ def test_a_jobs_cursor_never_goes_back_after_its_cursor_is_evicted(held, owned, 
         assert (
             ja.job_status_after(
                 job_id, actor_id=chat_tools.acting_user_id(), floor=None
-            )["cursor"]
+            )[0]["cursor"]
             == 1
         )
         assert ja.served_cursor(fresh, job_id) is None
@@ -339,10 +340,10 @@ def test_a_lower_served_cursor_never_lowers_the_floor(held, owned):
     job_id = _enqueue(ctx, path)
     _snapshot_ids(owned)
     born = ja.served_cursor(owned, job_id)[1]
-    ja.note_served(owned, job_id, 7)
-    ja.note_served(owned, job_id, 3)
+    ja.note_served(owned, job_id, (7, born))
+    ja.note_served(owned, job_id, (3, born))
     assert ja.served_cursor(owned, job_id) == (7, born)
-    ja.note_served(None, job_id, 9)  # no session: nothing kept
+    ja.note_served(None, job_id, (9, born))  # no session: nothing kept
     assert all(sid is not None for sid, _ in ja._SERVED)
 
 
@@ -357,7 +358,10 @@ def test_a_new_cursor_already_past_the_floor_is_not_pulled_back(held, owned):
         ja._advance_cursor(job_id, status, None, None, False)
     ahead = ja._CURSORS[job_id].seq
     assert ahead > first + 1
-    assert ja.job_status_after(job_id, actor_id=actor, floor=floor)["cursor"] > first
+    view, served = ja.job_status_after(job_id, actor_id=actor, floor=floor)
+    # Served as the new entry has it, not lifted to just past the floor.
+    assert view["cursor"] == ja._CURSORS[job_id].seq > first + 1
+    assert served == (view["cursor"], ja._CURSORS[job_id].born)
     assert ja._CURSORS[job_id].seq >= ahead
 
 
@@ -376,8 +380,9 @@ def test_a_cursor_evicted_again_since_the_read_is_still_served_past_the_floor(
 ):
     monkeypatch.setattr(ja, "job_status", lambda job_id, actor_id: {"cursor": 1})
     ja._CURSORS.pop("q-gone", None)
-    view = ja.job_status_after("q-gone", actor_id="a", floor=(5, 3))
+    view, served = ja.job_status_after("q-gone", actor_id="a", floor=(5, 3))
     assert view["cursor"] == 6
+    assert served == (6, 0)  # no entry produced the view
 
 
 def test_with_no_project_open_a_keyless_handed_job_is_not_watched(owned, monkeypatch):
@@ -395,3 +400,75 @@ def test_with_no_project_open_a_keyless_handed_job_is_not_watched(owned, monkeyp
     finally:
         chat_tools.set_chat_session(None)
     assert ja.watched_queue_jobs(owned) == []
+
+
+def test_an_entry_re_created_between_the_read_and_the_note_keeps_the_floor(
+    held, owned, monkeypatch
+):
+    """GK B NOT OK 1: the floor names the entry that produced the view, not the
+    one in the table when it is noted, so the next read cannot go back."""
+    ctx, _project_id, path = held
+    job_id = _enqueue(ctx, path)
+    actor = chat_tools.acting_user_id()
+    for status in ("a", "b", "c"):  # the first entry moves well past 1
+        ja._advance_cursor(job_id, status, None, None, False)
+    real = ja.job_status
+
+    def evict_and_recreate(jid):
+        ja._CURSORS.clear()
+        ja._advance_cursor(jid, "x", None, None, False)  # a newborn entry at 1
+
+    def read_then_evict(jid, *, actor_id):
+        view = real(jid, actor_id=actor_id)
+        other = threading.Thread(
+            target=evict_and_recreate, args=(jid,)
+        )  # another reader
+        other.start()
+        other.join(timeout=10)
+        return view
+
+    monkeypatch.setattr(ja, "job_status", read_then_evict)
+    first = chat_router._progress_job_view(job_id, actor, owned)["cursor"]
+    monkeypatch.setattr(ja, "job_status", real)
+    assert chat_router._progress_job_view(job_id, actor, owned)["cursor"] > first
+
+
+def test_a_handed_listener_can_read_the_queue(held):
+    """GK B NOT OK 2 (mutant M4): listeners run outside the queue's lock, so
+    one that reads the queue does not deadlock an enqueue. The listener first
+    waits a bounded time for the lock, so a regression fails here instead of
+    wedging the queue for every later test."""
+    ctx, _project_id, path = held
+    seen = []
+
+    def reader(event, job):
+        if event != "handed":
+            return
+        if not SQ.solve_queue._lock.acquire(timeout=5):
+            seen.append("handed under the queue's lock")
+            return
+        SQ.solve_queue._lock.release()
+        seen.append(
+            (
+                bool(SQ.solve_queue.list_jobs()),
+                SQ.solve_queue.get_job(job.id) is not None,
+            )
+        )
+
+    SQ.add_job_listener(reader)
+    try:
+        for unique in (False, True):
+            worker = threading.Thread(
+                target=_enqueue,
+                args=(ctx, path),
+                kwargs={"unique": unique},
+                daemon=True,
+            )
+            worker.start()
+            worker.join(timeout=10)
+            assert not worker.is_alive(), (
+                "enqueue deadlocked on a listener that reads the queue"
+            )
+    finally:
+        SQ._JOB_LISTENERS.remove(reader)
+    assert seen == [(True, True), (True, True)]

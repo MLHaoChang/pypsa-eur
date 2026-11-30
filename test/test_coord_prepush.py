@@ -190,7 +190,7 @@ def _slow_python(repo, output=""):
         f'#!/bin/sh\ncase "$*" in *test_costs*) echo "{output}"; sleep 30;; esac\nexit 0\n'
     )
     path.chmod(0o755)
-    return {"PREPUSH_PYTHON": str(path), "PREPUSH_MAPPED_CAP": "1"}
+    return {"PREPUSH_PYTHON": str(path), "PREPUSH_MAPPED_CAP": "1", "PREPUSH_RANDOM_ORDER": "0"}
 
 
 def test_mapped_tests_hitting_the_cap_are_cut_off_without_failing_the_push(repo):

@@ -373,3 +373,19 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **A registry of code (schemas plus handlers) still serialised PRs after the JSON registries took `.d/` fragments.** Every new chat tool added a block to `harness/catalogue.py` and to `services/chat_tools.py`. Code does not fit a JSON fragment.
   - Fix: one module pair per tool or family. A schema module holds data only and imports only a small builders module; a handler module sits beside it. Both are discovered at import, an explicit `ORDER` fixes the position, and the merge refuses duplicates, clashes and unpaired modules with both module names. The merge must run before anything wraps the handler table. A family moved out of the monolith is spliced back at its old position, and a digest script shows the move left the provider payload and the dispatch tables unchanged. A frozen build has to list the discovered modules itself. `overlap_tests.py` maps each fragment to the registry tests, so an overlap in a fragment is waived only when those tests pass.
   - Lives in: `pypsa-gui/backend/harness/tool_fragments.py`, `harness/catalogue_tools/`, `services/chat_dispatchers/`, `smoke/tool_registry_digest.py`, `scripts/coord/overlap_tests.py` and `premerge.sh` (project-specific; the template's copies leave these regexes empty), steward step 2 (live copy only).
+
+
+## 30 Nov 2026: faster CI loop and coordinator tooling (retro of 30 Nov)
+
+- **A lost serial test run cost a session's progress.** te 09 and 12 lost a serial 111-file run with its container; te 18 needed four sessions.
+  - Fix: an affected-tests runner starts the tests that name or import the changed files in parallel pytest processes (no pytest-xdist), in the background, and writes one line per test file to `.scratch/<branch>/affected-tests.txt`. A builder commits the file with WIP, so a successor reads it after a rotation.
+  - Lives in: `scripts/coord/affected-tests.py` (reference repo), steward step 3, README `mutants.py` row.
+- **A reviewer OK went stale on commits that touch nothing the reviewer gates.** #2151 waited on a UX re-OK for non-UI commits.
+  - Fix: `verdict_carries` also carries an OK when every non-merge commit after it changes no file in that reviewer's required set; premerge prints `carries (no <who>-gated file changed)`. A hand-resolved conflict still needs a re-OK. The template's premerge reads the required set from `PREMERGE_GK_RE` / `PREMERGE_UX_RE` (empty: everything gated).
+  - Lives in: `scripts/coord/premerge.sh`, coordinator "Merging" item 2, steward step 5.
+- **An order-dependent test turned CI shard 2 red on three PRs.**
+  - Fix: pre-push reruns the affected tests once in random order (a shuffle plugin, no pytest-randomly) and prints the seed.
+  - Lives in: reference repo `scripts/coord/prepush.sh`, `pytest_shuffle.py`.
+- **Coordinator tooling cost tokens.** "Stay out of" named top-level folders, `handoff.py` kept message framing so joined notes read badly, and retiring a session took a `get_session` and a retitle.
+  - Fix: `brief.py` names each open PR's files (first 6, then "+N") and no longer warns about a missing stream block; `handoff.py` strips the framing and indent; retiring a session is one `archive_session` call (the board row holds the title).
+  - Lives in: `scripts/coord/brief.py`, `scripts/coord/handoff.py`, coordinator "Tool hygiene".

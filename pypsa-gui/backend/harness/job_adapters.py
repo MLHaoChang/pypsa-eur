@@ -11,6 +11,7 @@ included, through one neutral view with a verified cancel.
 """
 from __future__ import annotations
 
+import contextvars
 import itertools
 import math
 import threading
@@ -715,6 +716,11 @@ class _Cursor:
 _CURSORS: OrderedDict[str, _Cursor] = OrderedDict()
 _CURSORS_MAX = 512  # as many as the activity bindings keep
 _CURSOR_BIRTHS = itertools.count(1)
+# 11e (GK B NOT OK 1): while `job_status_after` reads a view, which cursor
+# entry each job's view came from, so the floor names that entry and not one
+# re-created since the read. Context-local: concurrent readers never mix.
+_BORN_SINK: contextvars.ContextVar[dict[str, int] | None] = contextvars.ContextVar(
+    '_BORN_SINK', default=None)
 
 
 def _family_of(job_id: str) -> str:
@@ -767,6 +773,9 @@ def _advance_cursor(job_id: str, status, phase, progress, terminal: bool) -> _Cu
             if terminal and cur.finished_at is None:
                 cur.finished_at = now
         _CURSORS.move_to_end(job_id)
+        sink = _BORN_SINK.get()
+        if sink is not None:
+            sink[job_id] = cur.born
         while len(_CURSORS) > _CURSORS_MAX:
             _CURSORS.popitem(last=False)
         return _Cursor(cur.seq, cur.seen, cur.updated_at, cur.finished_at)
@@ -1167,41 +1176,50 @@ def served_cursor(session, job_id: str) -> tuple[int, int] | None:
         return None if sid is None else _SERVED.get((sid, job_id))
 
 
-def note_served(session, job_id: str, cursor: int) -> None:
+def note_served(session, job_id: str, served: tuple[int, int]) -> None:
+    """Record that `session` was served `served`, the `(cursor, born)` that
+    `job_status_after` returned with the view; the floor never goes down."""
     sid = _session_key(session)
     if sid is None:
         return
     with _LOCK:
-        cur = _CURSORS.get(job_id)
-        born = cur.born if cur is not None else 0
-        prior = _SERVED.get((sid, job_id), (cursor, born))
-        _bounded_put(_SERVED, (sid, job_id), max(prior, (cursor, born)))
+        prior = _SERVED.get((sid, job_id), served)
+        _bounded_put(_SERVED, (sid, job_id), max(prior, served))
 
 
 def job_status_after(
     job_id: str, *, actor_id: str | None, floor: tuple[int, int] | None
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], tuple[int, int]]:
     """`job_status`, with a cursor that never goes back for a reader.
 
     A job's cursor restarts at 1 when its entry is evicted from `_CURSORS`, so
     a reader served cursor 7, or even 1 of the old entry, could be served 1 of
     the new one: an older-looking view of a newer state, which a reader drops.
     `floor` is what the reader was served, `(cursor, born)`; a view from a newer
-    entry at or below that cursor is lifted past it.
+    entry at or below that cursor is lifted past it. Returns the view and the
+    `(cursor, born)` it was served at, `born` being the entry that produced the
+    view (0 when none did), for `note_served`.
     """
-    view = job_status(job_id, actor_id=actor_id)
+    sink: dict[str, int] = {}
+    token = _BORN_SINK.set(sink)
+    try:
+        view = job_status(job_id, actor_id=actor_id)
+    finally:
+        _BORN_SINK.reset(token)
+    born = sink.get(job_id, 0)
     if floor is None:
-        return view
-    served, born = floor
+        return view, (view['cursor'], born)
+    served, floor_born = floor
+    if born == floor_born or view['cursor'] > served:
+        return view, (view['cursor'], born)
+    # A newer entry at or below the floor, or none (evicted again since the
+    # read): either way the reader is served past the floor, and whichever
+    # entry is current now starts past it too.
     with _LOCK:
         cur = _CURSORS.get(job_id)
-        if cur is not None and (cur.born == born or cur.seq > served):
-            return view
-        # A newer entry at or below the floor, or none left (evicted again
-        # since the read): either way the reader is served past the floor.
         if cur is not None:
-            cur.seq = served + 1  # shared by every reader; it only ever moves up
-    return {**view, 'cursor': served + 1}
+            cur.seq = max(cur.seq, served + 1)  # shared by every reader; only ever up
+    return {**view, 'cursor': served + 1}, (served + 1, born)
 
 
 def _register_queue_listener() -> None:

@@ -31,5 +31,15 @@ export function unitPrice(v: number, currency?: string | null): string {
     const body = Math.round(a).toLocaleString('en')
     unsigned = cur ? `${cur}${NBSP}${body}` : body
   }
+  return signFirst(v, unsigned)
+}
+
+/** The minus before the currency symbol for a loss, never on a figure that rounds to zero (ruling (ad)). */
+function signFirst(v: number, unsigned: string): string {
   return v < 0 && /[1-9]/.test(unsigned) ? `-${unsigned}` : unsigned
+}
+
+/** `money`'s notation, signed the same way: "-€ 4.6 m". */
+export function signedMoney(v: number, currency?: string | null): string {
+  return signFirst(v, money(v, currency))
 }

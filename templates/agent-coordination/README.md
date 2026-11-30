@@ -38,7 +38,7 @@ The coordinator skill holds the steps, under "Bootstrap" and "Taking on tasks".
 | `docs/agents/issue-tracker.md`, `triage-labels.md`, `domain.md` | Local markdown issues under `.scratch/`, triage roles, glossary layout |
 | `scripts/coord/premerge.sh` | The whole merge gate: conflicts, overlap, optional semantic tests, reviewer verdict comments, every check run, every workflow run on the head |
 | `scripts/coord/sessions.py` | One line per live session from a saved `list_sessions` result, with context used and a `ROTATE` flag past 200k |
-| `scripts/coord/mutants.py` | AST mutants on the lines a PR changed in one module, run against one targeted test; prints survivors. A project-specific pre-push script (lint, the fixed contract tests first, mapped tests under a wall-clock cap, a diff guard such as `scripts/coord/prepush.sh` here) is written per project |
+| `scripts/coord/mutants.py` | AST mutants on the lines a PR changed in one module, run against one targeted test; prints survivors. A project-specific pre-push script (lint, the fixed contract tests first, mapped tests under a wall-clock cap, a random-order rerun, a diff guard such as `scripts/coord/prepush.sh` here) is written per project, with an affected-tests runner like `scripts/coord/affected-tests.py` (parallel pytest processes in the background, one summary line per test file under `.scratch/<branch>/` for a successor to read) |
 | `scripts/coord/ciwait.sh` | Waits for CI on a PR that has no session; prints READY, FAIL, MACOS or TIMEOUT. `--board <board.json>` watches every `prs` row in one process and prints one line per PR head |
 | `scripts/coord/inputs.sh` | Writes `frontier.py`'s `prs.txt` and `sessions-issues.txt` from the board's rows and the PRs' fetched heads |
 | `scripts/coord/tasks.py` | Applies `frontier.py --stages` output, merge marks and notes to the feature dashboard's `tasks.json` |
@@ -46,11 +46,11 @@ The coordinator skill holds the steps, under "Bootstrap" and "Taking on tasks".
 | `scripts/coord/frontier.py` | The frontier from the issue headers: ready, unblocked, unclaimed issues no open PR or live session covers; `--stages` gives the dashboard stage per issue |
 | `scripts/coord/waivers.conf` | The one list of waived overlap regexes (`docs_only_re`, ...) that `premerge.sh`, `frontier.py` and `brief.py` all read; frontier and brief print waived overlap as `soft` |
 | `scripts/coord/spawn.py` | Prints the exact `create_session` arguments for a brief `brief.py` wrote, so the coordinator calls `create_session` itself (~1.5k tokens, not 50-60k through a subagent) |
-| `scripts/coord/brief.py` | Fills `docs/agents/session-brief.md` from flags, adds Context budget, Process, any stream paragraph and a "Stay out of" built from open PRs and live sessions |
+| `scripts/coord/brief.py` | Fills `docs/agents/session-brief.md` from flags, adds Context budget, Process, any stream paragraph and a "Stay out of" naming the files each open PR changes (first 6, then "+N") and the live sessions |
 | `scripts/coord/board.py` | Edits the dashboard's `board.json` from flags, logs the change and prints the upload path; `--list` prints the open-PR and session rows for a brief |
 | `scripts/coord/board.example.json` | The dashboard's row shape |
 | `scripts/coord/whois.py` | The current coordinator, gatekeeper and UX reviewer session ids, read from `docs/agents/coordinator.md` and `roles.md` on the base branch |
-| `scripts/coord/handoff.py` | Copies a hand-off note from the session's own transcript into a file, between two markers, so the session never re-types it |
+| `scripts/coord/handoff.py` | Copies a hand-off note from the session's own transcript into a file, between two markers, so the session never re-types it; cross-session message framing is stripped, so two notes join cleanly |
 | `scripts/coord/shots.sh` | Downscales screenshots to 800 px on the longest side and prints the small file's path, which is the one a session reads |
 | `{{RELEASE_NOTES_DIR}}/README.md`, `.github/workflows/release-notes-guard.yaml` | One release-note fragment per PR, so notes never conflict, plus a guard against editing the collated file |
 | `.github/pull_request_template.md` | PR body headings, including the fragment line |

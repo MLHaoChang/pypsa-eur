@@ -209,6 +209,9 @@ class Evidence(BaseModel):
     not_established: list[str] = Field(default_factory=list)
     evidence_gaps: list[dict[str, Any]] = Field(default_factory=list)
     tables: dict[str, EvidenceTable] = Field(default_factory=dict)
+    # A plant with no load (template-e2e 27): the report has no reliability chapters.
+    # Not serialised, so every other report's evidence and hash stay byte-equal.
+    no_reliability: bool = Field(default=False, exclude=True)
 
 
 # ── sections ─────────────────────────────────────────────────────────────
@@ -1038,7 +1041,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                      ic_stale: bool | None = None, island: dict | None = None,
                      grid_readiness: dict | None = None, template_ledger: dict | None = None,
                      grid_risk: dict | None = None, network: dict | None = None, harness_run: dict | None = None,
-                     run_assumptions: dict | None = None) -> Evidence:
+                     run_assumptions: dict | None = None, no_reliability: bool = False) -> Evidence:
     """
     Union the adequacy write-up, the EH reference design and the worksheet.
 
@@ -1058,13 +1061,19 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
     ``run_assumptions`` (``{"recorded", "rows"}`` from the EH study record's
     ``assumptions``, template-e2e 08) joins the template-assumptions chapter
     as the run's own rows; None, no study run, adds nothing.
+    ``no_reliability`` (a generation-only plant with no load, template-e2e 27):
+    no study is offered, so the EH reference design and the adequacy write-up
+    are left out with their disclosures, never stated as "run the study first".
     """
+    if no_reliability:
+        study_report = eh_report = None
     has_study = isinstance(study_report, dict)
     has_eh = isinstance(eh_report, dict)
 
     sections: dict[str, EvidenceSection] = {}
-    sections.update(_eh_sections(eh_report))
-    sections.update(_adequacy_sections(study_report))
+    if not no_reliability:
+        sections.update(_eh_sections(eh_report))
+        sections.update(_adequacy_sections(study_report))
     sections[WORKSHEET_SECTION] = _worksheet_section(worksheet)
     sections.update(_chapter_sections(ic_report, ic_stale, island, grid_readiness, template_ledger, grid_risk,
                                       run_assumptions))
@@ -1108,6 +1117,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         evidence_gaps=[g for g in gaps if isinstance(g, dict)],
         tables={**_tables(sections, headline, pipeline, has_eh=has_eh,
                           has_study=has_study), **_chapter_tables(sections), **harness_tables},
+        no_reliability=no_reliability,
     )
 
 
@@ -1134,6 +1144,9 @@ def _canonical(value: Any) -> Any:
 def evidence_hash(evidence: Evidence) -> str:
     """sha256 of the canonical JSON — what a report compares to know it is stale."""
     payload = _canonical(evidence.model_dump(mode="python"))
+    # Only when set (GK B3 P2): every other report's hash stays byte-equal.
+    if evidence.no_reliability:
+        payload["no_reliability"] = True
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
