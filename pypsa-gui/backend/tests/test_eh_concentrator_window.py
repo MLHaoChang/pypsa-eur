@@ -222,6 +222,64 @@ def test_a_binary_violation_in_the_second_week_alone_is_flagged(window):
     assert [r["flagged"] for r in rows] == [False, True] * 3
 
 
+def _second_week_solve(window, result):
+    """A stub solve: the binary solve of each period's week at hour 688 returns ``result``; the rest 100."""
+    second = {
+        int(window.snapshots.get_loc(s[0]))
+        for y in _module()["YEARS"]
+        for f, s in PU._windows(window, y)
+        if f == 688
+    }
+
+    def solve(m, sns, multi, cfg, opts, kw):
+        binary = bool(m.links.committable.astype(bool).any())
+        if binary and int(window.snapshots.get_loc(sns[0])) in second:
+            return result
+        return "ok", "optimal", 100.0
+
+    n = window.copy()
+    n.links_t.p0 = pd.DataFrame(0.0, index=n.snapshots, columns=n.links.index)
+    return n, solve
+
+
+def test_the_windows_check_text_says_two_sampled_weeks(window):
+    """GK A (41) N1(b): on the window the message and the ledger's method each say 2 sampled weeks, not
+    the year's 4."""
+    from services.solver_service import SolverConfig
+
+    n, solve = _second_week_solve(window, ("ok", "optimal", 100.0))
+    out = PU.binary_check(n, SolverConfig(), solve=solve)
+    assert out["status"] == "ok" and not out["flagged"]
+    assert "2 sampled weeks per period" in out["message"]
+    method = next(r["value"] for r in out["ledger"] if r["item"] == "method")
+    assert "2 sampled weeks per period" in method
+    assert "4 sampled weeks" not in out["message"] + method
+
+
+def test_an_unverified_window_week_is_named_by_its_week(window):
+    """GK A (41) N1(b): a week that cannot be verified is named by its week, not only its period."""
+    from services.solver_service import SolverConfig
+
+    n, solve = _second_week_solve(window, ("warning", "infeasible", None))
+    out = PU.binary_check(n, SolverConfig(), solve=solve)
+    assert out["status"] == "unverified"
+    bad = [r for r in out["periods"] if r["status"] != "ok"]
+    assert len(bad) == 3 and all(r["window"] for r in bad)
+    for r in bad:
+        assert f"{r['window']}: " in out["message"]
+    assert "2 sampled weeks per period" in out["message"]
+
+
+def test_the_windows_phase_line_says_two_sampled_weeks(window):
+    """GK A (41) N1(b): the plan's phase line on the window, pinned in a fast test."""
+    from services.solver_service import SolverConfig
+
+    note = PU.planning_uc_note(window, SolverConfig())
+    assert note.startswith(
+        "Process units: plan solved as LP; unit commitment checked in 2 sampled weeks"
+    )
+
+
 def test_the_default_window_notes_that_the_envelope_is_in_the_year_build():
     """GK A (41) A1, A2: the default window holds no envelope hour, so the note names the year build and
     cites the window from the network's marker."""

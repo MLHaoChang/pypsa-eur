@@ -252,6 +252,7 @@ def test_create_project_from_template_creates_it(client, tmp_projects_dir, bound
     n = pypsa.Network(str(d / "network.nc"))
     # The project is the template's default build: the window (template-e2e 09 (b)).
     assert list(n.investment_periods) == list(YEARS) and len(n.snapshots) == 3 * C.WINDOW_HOURS
+    assert n.meta["time_base"] == "window"  # GK A (41) N2: the saved network keeps its marker
     meta = json.loads((d / T.META_FILE).read_text())
     assert meta["id"] == TID
     assert "non-firm envelope in the window" in [r["item"] for r in meta["ledger"]]
