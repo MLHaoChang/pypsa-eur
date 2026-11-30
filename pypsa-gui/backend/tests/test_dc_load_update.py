@@ -743,6 +743,7 @@ def test_any_failure_after_the_undo_push_leaves_the_undo_depth(
     ctx = session_ctx(client)
     before = _state(client, ctx, name)
     if fail == "busy":
+
         @contextlib.contextmanager
         def busy(_d):
             raise TimeoutError("busy")
@@ -750,8 +751,11 @@ def test_any_failure_after_the_undo_push_leaves_the_undo_depth(
 
         monkeypatch.setattr(template_marker, "write_lock", busy)
         r = _phases_put(client, name, [20.0])
-        assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "dc_load_busy"
+        assert (
+            r.status_code == 409 and r.json()["detail"]["error_kind"] == "dc_load_busy"
+        )
     else:
+
         def broken(*_a, **_k):
             raise OSError("disk")
 
@@ -766,7 +770,12 @@ def test_a_phase_not_in_service_in_the_week_moves_only_the_spec(
 ):
     """F2: a single-year phase from 2045 is not in the modelled week; its IT
     load is stored, and the series, undo depth, revision and dispatch stay."""
-    body = {"phases": [{"cod": "2030-01-01", "it_mw": 36}, {"cod": "2045-01-01", "it_mw": 40}]}
+    body = {
+        "phases": [
+            {"cod": "2030-01-01", "it_mw": 36},
+            {"cod": "2045-01-01", "it_mw": 40},
+        ]
+    }
     name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_later", body)
     ctx = session_ctx(client)
     loads, depth = _loads(ctx), len(ctx.undo.stack)
@@ -814,5 +823,7 @@ def test_a_phases_put_never_rewrites_an_unsaved_foreground_network(
     before = _state(client, ctx, name)
     monkeypatch.setattr(ctx, "loaded_project", None)
     r = _phases_put(client, name, [20.0])
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_not_open"
+    assert (
+        r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_not_open"
+    )
     assert _same(_state(client, ctx, name), before)
