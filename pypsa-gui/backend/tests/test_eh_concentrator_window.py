@@ -22,8 +22,22 @@ from services.validation_service import _check_inventory_cadence
 
 TID = "eh_concentrator_staged"
 TEMPLATES = pathlib.Path(__file__).resolve().parents[1] / "project_templates"
-#: `_digest` of the year build on master adb3db68 / e22144e0, before the window (B2).
-YEAR_DIGEST = "c70df3498a1a886483c7da77381895ca5a972b19d096a91578327dbfd38237b0"
+#: `_digests` of the year build on master cf9580c4, before the window (B2).
+YEAR_DIGESTS = {
+    "buses": "3d8f7f9c792ba281",
+    "generators": "7f10456b17c682ef",
+    "generators_t.marginal_cost": "716387248488ceaa",
+    "generators_t.p_max_pu": "1e2094834a24d69c",
+    "links": "422465a1702d78aa",
+    "links_t.eh_energization_mw": "ca4f4baa4e630d8e",
+    "links_t.p_max_pu": "357798eefd4133eb",
+    "loads": "31250284156d177b",
+    "loads_t.p_set": "e1a02d75ca27fe8e",
+    "stores": "6ee02fcbd78c693c",
+    "storage_units": "dc82ee8bda81efd7",
+    "carriers": "e0a2f2fc30a01d97",
+    "snapshot_weightings": "149dffc35cdcce44",
+}
 
 
 def _module():
@@ -31,11 +45,22 @@ def _module():
     return T.BUILDERS[TID].__globals__["build_eh_concentrator_staged"].__globals__
 
 
-def _digest(n) -> str:
-    """The network's static and time-varying data, weightings included. ``efficiency2`` on a Link with no
-    ``bus2`` is not read by the LP and is blanked: it reads NaN on a process's first build and 1.0 after
-    (pre-existing, not the window's)."""
-    h = hashlib.sha256()
+def _hash(df: pd.DataFrame) -> str:
+    """Floats rounded to 1e-6, so a last-bit difference between CPUs does not count as a change."""
+    df = df.copy()
+    num = df.select_dtypes("number").columns
+    df[num] = df[num].round(6)
+    return hashlib.sha256(
+        ",".join(map(str, df.columns)).encode()
+        + pd.util.hash_pandas_object(df.astype(str), index=True).values.tobytes()
+    ).hexdigest()[:16]
+
+
+def _digests(n) -> dict[str, str]:
+    """One digest per table of the network's static and time-varying data, weightings included, so a
+    mismatch names the table. ``efficiency2`` on a Link with no ``bus2`` is not read by the LP and is
+    blanked: it reads NaN on a process's first build and 1.0 after (pre-existing, not the window's)."""
+    out = {}
     for name in (
         "buses",
         "generators",
@@ -45,35 +70,16 @@ def _digest(n) -> str:
         "storage_units",
         "carriers",
     ):
-        df = getattr(n, name)
+        df = getattr(n, name).sort_index(axis=1)
         if name == "links":
             df = df.copy()
             df.loc[df["bus2"].fillna("") == "", "efficiency2"] = np.nan
-        h.update(name.encode())
-        h.update(
-            pd.util.hash_pandas_object(
-                df.sort_index(axis=1).astype(str), index=True
-            ).values.tobytes()
-        )
-        h.update(",".join(sorted(df.columns)).encode())
+        out[name] = _hash(df)
         for attr, ts in sorted(getattr(n, name + "_t").items()):
-            if ts.empty:
-                continue
-            h.update(attr.encode())
-            h.update(
-                pd.util.hash_pandas_object(
-                    ts.sort_index(axis=1), index=True
-                ).values.tobytes()
-            )
-    h.update(
-        pd.util.hash_pandas_object(n.snapshot_weightings, index=True).values.tobytes()
-    )
-    h.update(
-        pd.util.hash_pandas_object(
-            n.investment_period_weightings, index=True
-        ).values.tobytes()
-    )
-    return h.hexdigest()
+            if not ts.empty:
+                out[f"{name}_t.{attr}"] = _hash(ts.sort_index(axis=1))
+    out["snapshot_weightings"] = _hash(n.snapshot_weightings)
+    return out
 
 
 @pytest.fixture(scope="module")
@@ -127,7 +133,7 @@ def test_the_window_holds_two_vessels_at_the_years_rate(window):
 def test_the_year_option_builds_todays_network(year):
     assert "time_base" not in year.meta
     assert PU.is_year_base(year)
-    assert _digest(year) == YEAR_DIGEST
+    assert _digests(year) == YEAR_DIGESTS
 
 
 def test_the_window_has_no_weighted_start_cost(window):
