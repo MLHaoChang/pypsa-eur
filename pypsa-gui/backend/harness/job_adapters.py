@@ -17,6 +17,7 @@ import time
 import uuid
 from collections import OrderedDict
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -884,6 +885,20 @@ def _queue_job(job_id: str, actor_id: str | None) -> dict[str, Any]:
             raise
 
 
+def _queue_result_revision(job: dict[str, Any]) -> str:
+    """The revision of a queue job's result, the same before and after a restart.
+
+    The live job holds `finished_at` as a `time.time()` float; its row keeps the
+    microseconds a tz-aware datetime holds (`solve_job_store._dt`), so the row
+    reads back a slightly different float. Keyed on the microsecond value both
+    give, a recovered job keeps the revision its result was shown under.
+    """
+    finished = job.get('finished_at')
+    if isinstance(finished, (int, float)) and not isinstance(finished, bool) and math.isfinite(finished):
+        finished = datetime.fromtimestamp(finished, tz=timezone.utc).timestamp()
+    return f"queue:{job['id']}@{finished}"
+
+
 def _queue_view(job_id: str, actor_id: str | None) -> dict[str, Any]:
     job = _queue_job(job_id, actor_id)
     status = job.get('status') or 'unknown'
@@ -896,7 +911,7 @@ def _queue_view(job_id: str, actor_id: str | None) -> dict[str, Any]:
         created_at=job.get('enqueued_at'), started_at=job.get('started_at'),
         finished_at=job.get('finished_at'), input_revision=None,
         input_revision_note=_NO_INPUT_REVISION[QUEUE_FAMILY],
-        result_revision=f"queue:{job['id']}@{job.get('finished_at')}",
+        result_revision=_queue_result_revision(job),
         warnings=warnings,  # the queue records an error, read as `outcome: failed`
         outcome=outcome, detail=job,
     )
