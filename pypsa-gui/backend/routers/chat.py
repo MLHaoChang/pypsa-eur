@@ -2564,7 +2564,7 @@ def _progress_job_view(job_id: str, actor_id: str | None, session=None) -> dict 
     if actor_id is None:
         return None  # job_status would show an ownerless job to no one in particular
     try:
-        view = job_adapters.job_status_after(
+        view, served = job_adapters.job_status_after(
             job_id, actor_id=actor_id,
             floor=job_adapters.served_cursor(session, job_id),
         )
@@ -2575,7 +2575,7 @@ def _progress_job_view(job_id: str, actor_id: str | None, session=None) -> dict 
         return None
     if not outcomes.in_open_project(view, PyPSAService.get_active_context()):
         return None
-    job_adapters.note_served(session, job_id, view["cursor"])
+    job_adapters.note_served(session, job_id, served)
     return view
 
 
