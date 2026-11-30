@@ -14,7 +14,13 @@ import pathlib
 import pandas as pd
 import pytest
 
-from services.dc_assumed import FIELDS, assumed_fields, drop_changed, read_assumed
+from services.dc_assumed import (
+    FIELDS,
+    assumed_fields,
+    drop_changed,
+    read_assumed,
+    with_assumed,
+)
 from tests.test_dc_backup import _stage_dc
 from tests.test_dc_load_update import _loads, _make, _marker
 
@@ -390,3 +396,66 @@ def test_undo_keeps_a_backup_mode_stated_since_the_undone_edit(
 def test_an_unreadable_legacy_spec_marks_nothing_with_a_reason(phases):
     assumed, reason = read_assumed({"spec": {"phases": phases}}, {"phases": []})
     assert assumed == [] and "unreadable" in reason
+
+
+def test_a_legacy_block_without_spec_or_phases_still_reads_its_marks():
+    preset = {"phases": [{"cod": "2030-01-01", "it_mw": 50}], "pue_at_design": 1.3}
+    for block in ({}, {"spec": {"pue_at_design": 1.3}}):
+        assumed, reason = read_assumed(block, preset)
+        assert "unreadable" not in reason
+        assert "architecture" in assumed and "phases" not in assumed
+
+
+class _Tpl:
+    """A stand-in template module: records the planning it is asked about."""
+
+    from typing import NamedTuple
+
+    class Planning(NamedTuple):
+        years: tuple
+        end_year: int
+
+    def __init__(self, fail: bool = False):
+        self.fail, self.asked = fail, []
+
+    def dc_load_preset(self, _id, planning):
+        self.asked.append(planning)
+        if self.fail:
+            raise KeyError("no preset")
+        return {"phases": [], "pue_at_design": 1.3}
+
+
+@pytest.mark.parametrize("marker", [{"id": "x"}, {"id": "x", "dc_load": None}])
+def test_with_assumed_leaves_a_marker_without_a_dc_block_alone(marker):
+    assert with_assumed(marker, _Tpl()) is marker
+    assert with_assumed({"dc_load": {"spec": {}}}, None) == {"dc_load": {"spec": {}}}
+
+
+def test_with_assumed_reads_the_preset_for_the_stored_planning_only_when_it_has_periods():
+    tpl = _Tpl()
+    with_assumed({"id": "x", "dc_load": {"spec": {}}}, tpl)
+    with_assumed({"planning": {"periods": [], "end_year": 2050}, "dc_load": {}}, tpl)
+    with_assumed(
+        {"planning": {"periods": [2030], "end_year": 2050}, "dc_load": {}}, tpl
+    )
+    assert tpl.asked == [None, None, tpl.Planning((2030,), 2050)]
+
+
+def test_with_assumed_names_a_preset_it_could_not_read():
+    out = with_assumed({"id": "x", "dc_load": {"spec": {}}}, _Tpl(fail=True))
+    assert out["dc_load"]["assumed_fallback"].endswith(
+        "; the template's defaults could not be read (KeyError)"
+    )
+    stored = {"id": "x", "dc_load": {"spec": {}, "assumed": ["phases"]}}
+    assert "assumed_fallback" not in with_assumed(stored, _Tpl(fail=True))["dc_load"]
+
+
+def test_undo_keeps_the_marks_as_they_were_when_only_one_side_has_a_list():
+    from services.growth_placeholders import _dc_load_of
+
+    then = {"spec": {}, "assumed": ["pue_at_design", "backup.mode"]}
+    assert _dc_load_of({"spec": {}, "assumed": "junk"}, then)["assumed"] == [
+        "pue_at_design",
+        "backup.mode",
+    ]
+    assert "assumed" not in _dc_load_of({"spec": {}, "assumed": []}, {"spec": {}})
