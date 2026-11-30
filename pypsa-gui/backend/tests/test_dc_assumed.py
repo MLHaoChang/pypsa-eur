@@ -336,3 +336,25 @@ def test_the_chat_create_tool_stores_the_marks_and_architecture_ac(client, tmp_p
     block = client.get(f"/api/projects/{name}/eh_template").json()["dc_load"]
     assert block["assumed"] == list(FIELDS) and "assumed_fallback" not in block
     assert block["spec"]["architecture"] == "ac"
+
+
+def test_undo_keeps_a_backup_mode_stated_since_the_undone_edit(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """The backup setting is not on the undo stack, so its mark stays as now."""
+    from routers.projects import _eh_templates_module
+    from services.adequacy import dc_backup
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_undo_backup")
+    session_ctx(client)
+    assert _put(client, name, {"pue_at_design": 1.5}).status_code == 200
+    dc_backup.save_backup(_dir(project_row, name), _eh_templates_module(), {"mode": "genset"})
+    assert client.post("/api/network/undo").status_code == 200
+    session_ctx(client)
+    assert _marker(client, name)["assumed"] == [f for f in FIELDS if f != "backup.mode"]
+
+
+@pytest.mark.parametrize("phases", [[{"cod": "2030-01-01", "it_mw": None}], ["2030"]])
+def test_an_unreadable_legacy_spec_marks_nothing_with_a_reason(phases):
+    assumed, reason = read_assumed({"spec": {"phases": phases}}, {"phases": []})
+    assert assumed == [] and "unreadable" in reason

@@ -68,7 +68,6 @@ const specKey = (meta: unknown) => JSON.stringify((meta as DcMeta | null)?.dc_lo
 
 /** The intent comparison's source-word style. This panel's "Assumed" marks are the shared chip (UX 36 U4). */
 export const SOURCE_CHIP = 'rounded border border-border px-1 text-[10px] text-muted'
-const Assumed = ({ testId }: { testId?: string }) => <AssumedChip bare testId={testId} />
 
 export default function DcArchitectureSection({ name }: { name: string }) {
   const guided = useUIStore(s => s.uiMode) === 'guided'
@@ -105,7 +104,7 @@ export default function DcArchitectureSection({ name }: { name: string }) {
       <PageSection
         title={ARCH_FIELD}
         hint={<span data-testid="dc-architecture-own">
-          {ARCH_LABEL[own.arch]} (stored for this project){own.assumed && <>{' '}<Assumed testId="dc-architecture-own-assumed" /></>}
+          {ARCH_LABEL[own.arch]} (stored for this project){own.assumed && <>{' '}<AssumedChip bare testId="dc-architecture-own-assumed" /></>}
         </span>}
         right={<Btn onClick={() => compare.mutate()} disabled={compare.isPending}>
           <span data-testid="dc-architecture-compare">{compare.isPending ? 'Comparing…' : 'Compare'}</span>
@@ -154,7 +153,7 @@ function Result({ data, stale, guided }: { data: DcArchitectureCompare; stale: b
         <p data-testid="dc-architecture-price-used" className="text-[11px]">
           Energy priced at {p.weighted_mean_per_mwh == null ? '–' : money(p.weighted_mean_per_mwh, cur)} per MWh
           {p.weighting !== 'flat' && <>, {p.weighted_mean_basis}</>}
-          {' '}({priceSource(p.source)}){p.assumed && <>{' '}<Assumed /></>}; held constant in real terms.
+          {' '}({priceSource(p.source)}){p.assumed && <>{' '}<AssumedChip bare /></>}; held constant in real terms.
         </p>
         <div className="overflow-x-auto">
           <table className="w-full text-[11px] [&_td]:px-2 [&_td]:py-0.5 [&_th]:px-2 [&_th]:align-bottom" data-testid="dc-architecture-table">
@@ -247,7 +246,7 @@ function Result({ data, stale, guided }: { data: DcArchitectureCompare; stale: b
                           </tbody>
                         </table>
                         <p className="mt-1">
-                          Capex {money(v.capex.overnight_per_mw, cur)} per MW of IT ({money(v.capex.range_per_mw[0], cur)}–{money(v.capex.range_per_mw[1], cur)}) <Assumed />;
+                          Capex {money(v.capex.overnight_per_mw, cur)} per MW of IT ({money(v.capex.range_per_mw[0], cur)}–{money(v.capex.range_per_mw[1], cur)}) <AssumedChip bare />;
                           {' '}lifetime {num(v.capex.lifetime)} years; fixed O&amp;M {num(v.capex.fom_share * 100)}{NBSP}% a year.
                           {' '}NPV: capex {money(v.npv.value.capex, cur)}, fixed O&amp;M {money(v.npv.value.fom, cur)}, energy {money(v.npv.value.energy, cur)}.
                           {' '}Services: {v.services_why}.

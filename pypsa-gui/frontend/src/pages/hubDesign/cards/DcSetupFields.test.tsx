@@ -7,6 +7,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DcBackupArchFields, DcLoadFields } from './DcSetupFields'
+import DcArchitectureSection from '../../DcArchitectureSection'
 import { nk } from '../../../utils/queryKeys'
 
 const campus = vi.hoisted(() => ({ setDcLoad: vi.fn() }))
@@ -277,11 +278,21 @@ describe('DC set-up fields: the assumed marks (te 20 S2)', () => {
     expect(screen.getByTestId('dc-load-assumed-key')).toBeTruthy()
   })
 
-  it('marks only the architecture in the Expert architecture section', async () => {
+  it('marks only the architecture in the Expert Grid study, with one key for it and the comparison below', async () => {
     results.getEhTemplate.mockResolvedValue({ dc_load: { spec: SPEC, assumed: ALL } })
-    renderIt(<DcBackupArchFields only="architecture" />)
-    await screen.findByLabelText('Power architecture')
+    renderIt(<><DcBackupArchFields only="architecture" /><DcArchitectureSection name="Site A" /></>)
+    await screen.findByTestId('dc-architecture-own-assumed')
     expect(chips()).toEqual(['dc-assumed-architecture'])
+    expect(screen.queryByTestId('dc-backup-arch-assumed-key')).toBeNull()
+    expect(screen.getAllByTestId(/assumed-key$/).map(el => el.getAttribute('data-testid'))).toEqual(['dc-architecture-assumed-key'])
+  })
+
+  it('keeps the backup and architecture chips and their key on a read-only project', async () => {
+    ui.readOnly = true
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: SPEC, assumed: ALL } })
+    renderIt(<DcBackupArchFields />)
+    await screen.findByLabelText('Power architecture')
+    expect(chips()).toEqual(['dc-assumed-backup.mode', 'dc-assumed-architecture'])
     expect(screen.getByTestId('dc-backup-arch-assumed-key')).toBeTruthy()
   })
 

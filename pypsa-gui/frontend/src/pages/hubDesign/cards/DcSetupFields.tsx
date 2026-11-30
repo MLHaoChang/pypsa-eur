@@ -32,28 +32,28 @@ const IT_ERROR = `${DC_FIELD_LABEL.it_load}: enter a number above 0 (MW).`
 
 const INPUT = 'h-6 rounded border border-border bg-bg px-1.5 text-xs text-text'
 
-/** The stored spec of a data-centre project, or null when it has no `dc_load`. */
-export function useDcSpec(project: string | null | undefined): DcSpec | null {
-  const { data } = useQuery({
-    queryKey: nk(project ?? '', 'adequacy', 'eh_template'),
-    queryFn: () => resultsApi.getEhTemplate(project as string, { quiet: true }),
-    enabled: !!project, staleTime: Infinity,
-  })
-  return (data as { dc_load?: { spec?: DcSpec } } | null)?.dc_load?.spec ?? null
-}
-
 /** A DC load field the set-up marks (the server's `dc_load.assumed` names). */
 type DcAssumedField = 'phases' | 'pue_at_design' | 'critical_share' | 'backup.mode' | 'architecture'
+interface DcBlock { spec?: DcSpec; assumed?: DcAssumedField[] }
 
-/** The fields still at the template's value (te 20 S2): the server's list, which
- *  it reads or works out for a project made before it. Same query as `useDcSpec`. */
-export function useDcAssumed(project: string | null | undefined): DcAssumedField[] {
+function useDcBlock(project: string | null | undefined): DcBlock | null {
   const { data } = useQuery({
     queryKey: nk(project ?? '', 'adequacy', 'eh_template'),
     queryFn: () => resultsApi.getEhTemplate(project as string, { quiet: true }),
     enabled: !!project, staleTime: Infinity,
   })
-  return (data as { dc_load?: { assumed?: DcAssumedField[] } } | null)?.dc_load?.assumed ?? []
+  return (data as { dc_load?: DcBlock } | null)?.dc_load ?? null
+}
+
+/** The stored spec of a data-centre project, or null when it has no `dc_load`. */
+export function useDcSpec(project: string | null | undefined): DcSpec | null {
+  return useDcBlock(project)?.spec ?? null
+}
+
+/** The fields still at the template's value (te 20 S2): the server's list, which
+ *  it reads or works out for a project made before it. */
+export function useDcAssumed(project: string | null | undefined): DcAssumedField[] {
+  return useDcBlock(project)?.assumed ?? []
 }
 
 /** The bare chips after each value, and the panel's one key (UX 36 U1, U2). */
@@ -227,7 +227,8 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
         {chip('architecture')}
       </label>
       <p className="text-muted" data-testid="dc-arch-hint">{ARCH_HINT[arch]}</p>
-      {key(only === 'architecture' ? ['architecture'] : ['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
+      {/* Expert Grid study: the architecture section right below keys this chip, one key for the block. */}
+      {only !== 'architecture' && key(['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
       {refusal && <p role="alert" data-testid="dc-backup-arch-refusal" className="text-red-600">{refusal}</p>}
     </div>
   )

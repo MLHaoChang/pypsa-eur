@@ -62,14 +62,25 @@ def _legacy(spec: dict, preset: dict) -> list[str]:
     return [f for f in FIELDS if same[f]]
 
 
+def stored_list(block: dict) -> list[str] | None:
+    """The block's stored ``assumed`` list when it is a list of strings, else None
+    (none stored, or malformed: the writers then leave it as it is)."""
+    stored = block.get("assumed")
+    if isinstance(stored, list) and all(isinstance(f, str) for f in stored):
+        return stored
+    return None
+
+
 def read_assumed(block: dict, preset: dict) -> tuple[list[str], str | None]:
     """``(assumed fields, why the stored list was not used)`` for a project's
     ``meta["dc_load"]``. The reason is None when the stored list is read as
-    is; a missing or malformed list falls back to ``LEGACY_ASSUMED``."""
+    is; a missing or malformed list falls back to ``LEGACY_ASSUMED``. A
+    same-value change on a project without a list keeps its mark: nothing is
+    written back, and its marks follow the values."""
+    stored = stored_list(block)
     if "assumed" not in block:
-        return _legacy(block.get("spec") or {}, preset), "no stored list (made before te 20)"
-    stored = block["assumed"]
-    if not isinstance(stored, list) or not all(isinstance(f, str) for f in stored):
+        reason = "no stored list (made before te 20)"
+    elif stored is None:
         reason = "stored list is not a list of field names"
     elif unknown := sorted(set(stored) - set(FIELDS)):
         reason = f"stored list names unknown fields: {', '.join(unknown)}"
@@ -95,10 +106,12 @@ def with_assumed(marker: dict, tpl) -> dict:
             if isinstance(plan, dict) and plan.get("periods")
             else None
         )
-        preset = tpl.dc_load_preset(marker.get("id"), planning)
-    except Exception:  # noqa: BLE001 - a read never fails on an odd marker
-        preset = {}
+        preset, why = tpl.dc_load_preset(marker.get("id"), planning), None
+    except Exception as exc:  # noqa: BLE001 - a read never fails on an odd marker
+        preset, why = {}, f"the template's defaults could not be read ({type(exc).__name__})"
     assumed, reason = read_assumed(block, preset)
+    if why is not None and reason is not None:
+        reason = f"{reason}; {why}"
     out = {k: v for k, v in block.items() if k != "assumed_fallback"}
     out["assumed"] = assumed
     if reason is not None:
