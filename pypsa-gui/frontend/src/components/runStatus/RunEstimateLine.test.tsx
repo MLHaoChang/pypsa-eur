@@ -20,6 +20,15 @@ describe('estimateLines', () => {
       .toEqual(['About 5 min left. Based on your last 3 runs of this project.'])
   })
 
+  it('a queue chain joined with ";" reaches the row as two sentences', () => {
+    expect(estimateLines('wait_for_job', { estimate: { ...known('2 runs ahead of yours; each takes about 4 min'),
+      basis: 'Based on your last 3 runs of this project.' } }))
+      .toEqual(['2 runs ahead of yours. Each takes about 4 min. Based on your last 3 runs of this project.'])
+    expect(estimateLines('wait_for_job', { estimate: { ...known('Waiting in the queue at position 2. A run like this usually takes about 5 min.'),
+      basis: 'Based on your last 3 runs; 2 ahead of yours' } }))
+      .toEqual(['Waiting in the queue at position 2. A run like this usually takes about 5 min. Based on your last 3 runs. 2 ahead of yours.'])
+  })
+
   it('unknown says why, with no basis', () => {
     expect(estimateLines('wait_for_job', { estimate: unknown })).toEqual([unknown.words])
   })

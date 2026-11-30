@@ -10,8 +10,12 @@ function sentence(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   const t = raw.trim()
   if (!t) return null
-  const s = t[0].toUpperCase() + t.slice(1)
-  return /[.!?]$/.test(s) ? s : `${s}.`
+  // A clause chain ("2 runs ahead of yours; each takes about 4 min") reads as
+  // separate sentences on the row (UX 35 condition 6).
+  return t.split(/\s*;\s*/).filter(Boolean).map(c => {
+    const s = c[0].toUpperCase() + c.slice(1)
+    return /[.!?]$/.test(s) ? s : `${s}.`
+  }).join(' ')
 }
 
 function estimateLine(estimate: unknown): string | null {
