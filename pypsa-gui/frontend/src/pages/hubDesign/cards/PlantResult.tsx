@@ -4,7 +4,7 @@
 import { useQuery } from '@tanstack/react-query'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
-import SourceRunLine from '../../../components/SourceRunLine'
+import SourceRunLine, { runStamp } from '../../../components/SourceRunLine'
 import { OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 import { getObjectiveDecomposition } from '../../../api/results'
 import { simulationApi } from '../../../api/simulation'
@@ -14,12 +14,11 @@ import { useProjectRun } from '../../../hooks/useProjectRun'
 import { openSectionInGuided, withReturnFrom } from '../../../layout/flowNavigation'
 import { SECTION_META } from '../../../layout/flowSections'
 import { useUIStore } from '../../../store/uiStore'
-import { money } from '../../../utils/money'
+import { signedMoney } from '../../../utils/money'
 import { nk } from '../../../utils/queryKeys'
 import { RUN_NAME } from '../../../utils/runStatus'
 import { figureBasis, figureName } from '../../../utils/figureWords'
 import { guidedCostWords, netRevenueBasis } from '../../results/costBasis'
-import { runWhen } from '../../results/runWhen'
 import { fmtHeadline, HEADLINES, headlines } from '../../results/investment/financeModel'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
@@ -29,17 +28,13 @@ import { plainReason } from '../plainWords'
 
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
 export const NET_REVENUE_NOT_RUN = 'The optimisation writes the plant’s net revenue here.'
-export const NET_REVENUE_RUNNING = 'The optimisation is running; the net revenue appears here when it finishes.'
+export const NET_REVENUE_RUNNING = 'The optimisation is running. The net revenue appears here when it finishes.'
 export const IC_NOT_RUN = 'NPV and IRR come from the investment case.'
-export const IC_WAITS = 'The optimisation is running; the investment case can run when it finishes.'
+export const IC_WAITS = 'The optimisation is running. The investment case can run when it finishes.'
+export const IC_NEEDS_SOLVE = 'NPV and IRR come from the investment case. It can run once the optimisation has run.'
 // Expert's word map (review-ux: card labels reuse the owning panel's words).
 const IRR_POST = HEADLINES.find(h => h.id === 'project_irr_post_tax')!.label
 
-/** One money notation for the three figures (UX 35): `money`'s, the minus before the € for a loss (ruling (ad)). */
-export function signedMoney(v: number): string {
-  const body = money(v, 'EUR')
-  return v < 0 && /[1-9]/.test(body) ? `-${body}` : body
-}
 
 type IcReport = Parameters<typeof headlines>[0]
 
@@ -81,9 +76,12 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
   // The case values the solved dispatch: out of date with it, or on its own (the tile's stale state).
   const icOutOfDate = (outOfDate || tile?.state === 'stale') && !!icReport
   const npv = icReport ? npvFigure(icReport) : null
+  // Why the NPV is not established, in the case's own words (UX 35 #4).
+  const npvNote = icReport ? headlines(icReport).find(h => h.id === 'npv_at_wacc')?.note ?? null : null
   const irr = icReport ? irrOf(icReport) : null
   const finished = (icStudy as { finished_at?: number | null } | null)?.finished_at
-  const icAt = finished ? runWhen(new Date(finished * 1000).toISOString()) : null
+  // The same stamp as the optimisation's source line (UX 35): ISO date and time.
+  const icAt = finished ? runStamp(finished) : null
 
   const figureKpis = () => {
     // The optimisation is running: IC_WAITS below states it; no "Not run yet" on the case's figures (UX 35 #2).
@@ -105,9 +103,10 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
     }
     return (<>
       <Kpi testId="hub-plant-npv" label={figureName(npv.id)}
-        value={npv.value != null ? signedMoney(npv.value) : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
+        value={npv.value != null ? signedMoney(npv.value, 'EUR') : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
         basis={npv.id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS}
-        reason={npv.value != null ? undefined : 'Not established: the investment case says why in Expert.'} />
+        reason={npv.value != null ? undefined
+          : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'} />
       <Kpi testId="hub-plant-irr" label={irr.label}
         value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
         reason={irr.value != null ? undefined
@@ -124,7 +123,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
       ) : solved ? (
         <div className="flex flex-col gap-1.5">
           <Kpi testId="hub-plant-net-revenue" headline label={words.label}
-            value={signedMoney(-run!.objective!)} state="ready" basis={basis} />
+            value={signedMoney(-run!.objective!, 'EUR')} state="ready" basis={basis} />
           <SourceRunLine testId="hub-plant-source" mode="guided" source="dispatch" at={run!.at} />
         </div>
       ) : (
@@ -142,7 +141,8 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
       {solving ? (
         <p className="text-[11px] text-muted" data-testid="hub-plant-ic-waits">{IC_WAITS}</p>
       ) : (
-        <InvestmentCaseRunPanel run={icRun} mode="guided" report={icReport} notRunText={IC_NOT_RUN} inline />
+        <InvestmentCaseRunPanel run={icRun} mode="guided" report={icReport} inline
+          notRunText={solved ? IC_NOT_RUN : IC_NEEDS_SOLVE} disabled={!solved} />
       )}
     </div>
   )

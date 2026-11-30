@@ -22,6 +22,13 @@ export function money(v: number, currency?: string | null): string {
  *  "€ 1.2 k/t" misreads (UX 30, issue 28a). Below 1,000 it is `money`'s three figures; from
  *  1,000 a whole number with thousands separators. Signed, the minus before the symbol
  *  ("-€ 1,150", ruling (ad)). The caller appends the unit ("/kg", "/t"). */
+/** `money`'s notation with the minus before the currency for a loss, never on a figure that rounds to
+ *  zero (ruling (ad)): "-€ 4.6 m". */
+export function signedMoney(v: number, currency?: string | null): string {
+  const body = money(v, currency)
+  return v < 0 && /[1-9]/.test(body) ? `-${body}` : body
+}
+
 export function unitPrice(v: number, currency?: string | null): string {
   const a = Math.abs(v)
   let unsigned: string

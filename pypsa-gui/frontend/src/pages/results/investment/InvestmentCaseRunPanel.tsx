@@ -27,7 +27,7 @@ const sentence = (t: string) => {
 /** Where a need's link goes: the solve is an action; the others open a panel (›). */
 const linkLabel = (need: Need) => (need === 'solve' ? NEED_TEXT[need].link : `${NEED_TEXT[need].link} ›`)
 
-export default function InvestmentCaseRunPanel({ run, report, mode, known = [], stateShown = false, notRunText, inline = false }: {
+export default function InvestmentCaseRunPanel({ run, report, mode, known = [], stateShown = false, notRunText, inline = false, disabled = false }: {
   run: InvestmentCaseRun
   /** The stored report; null before a run, undefined while it is not read yet. */
   report: InvestmentCaseReportPayload | null | undefined
@@ -42,6 +42,8 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
   notRunText?: string
   /** The line and the button on one line (a sentence, then its action). */
   inline?: boolean
+  /** The case cannot run yet (Guided, before the optimisation); `notRunText` says why. */
+  disabled?: boolean
 }) {
   const { running, starting, start, blocker } = run
   const busy = running || starting
@@ -75,7 +77,7 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
       ) : report === null && run.loaded ? (
         <p className="text-muted" data-testid="ic-not-run">{notRunText ?? (stateShown ? COMPARES : BEFORE_RUN)}</p>
       ) : null}
-      <button type="button" data-testid="ic-run" disabled={busy}
+      <button type="button" data-testid="ic-run" disabled={busy || disabled}
               className="px-2 py-1 rounded bg-accent text-on-accent disabled:opacity-50"
               onClick={start}>
         {running ? RUNNING : blocker?.kind === 'wait' ? 'Try again' : 'Run the investment case'}</button>

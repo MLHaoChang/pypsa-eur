@@ -12,7 +12,8 @@ import { useUIStore } from '../../../store/uiStore'
 import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { ResultsCard } from './ResultsCard'
 import { useProjectFlow } from '../../../hooks/useProjectFlow'
-import { IC_NOT_RUN, IC_WAITS, NET_REVENUE_NOT_RUN, NET_REVENUE_RUNNING } from './PlantResult'
+import { IC_NEEDS_SOLVE, IC_NOT_RUN, IC_WAITS, NET_REVENUE_NOT_RUN, NET_REVENUE_RUNNING } from './PlantResult'
+import { HEADLINES } from '../../results/investment/financeModel'
 import { NET_REVENUE_BASIS } from '../../results/costBasis'
 import { getObjectiveDecomposition } from '../../../api/results'
 import { useProjectRun } from '../../../hooks/useProjectRun'
@@ -107,6 +108,8 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.queryByText(/Cost, reliability and CO₂ front/)).toBeNull()
     // The TE2E-11 statement stays, once (issue 11 owns it).
     expect(screen.getByTestId('hub-results-no-verdict').textContent).toContain('No reliability verdict for this site type.')
+    expect(screen.getByTestId('hub-results-no-verdict').textContent).toContain(
+      'Check instead: the net revenue, and the NPV and IRR from the investment case.')  // UX 35 #5
   })
 
   it('a plant that costs more than it earns reads a negative net revenue', async () => {
@@ -133,6 +136,32 @@ describe('Guided Results on a plant with no load', () => {
     expect(useUIStore.getState().runBlockScrollRequest).toBe(true)
   })
 
+  it('before the optimisation the case cannot run: its button is disabled, with the reason (UX 35 #6)', async () => {
+    vi.mocked(simulationApi.getStatus).mockResolvedValue(
+      { running: false, status: 'idle', condition: null, objective: null, solve_time: null, dispatch: 'none' } as never)
+    mount()
+    await waitFor(() => expect(card()).toContain(NET_REVENUE_NOT_RUN))
+    await waitFor(() => expect(screen.getByTestId('ic-not-run').textContent).toBe(IC_NEEDS_SOLVE))
+    expect((screen.getByTestId('ic-run') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('running texts are whole sentences, no "; " (UX 35 #1)', () => {
+    for (const t of [NET_REVENUE_RUNNING, IC_WAITS, IC_NEEDS_SOLVE]) expect(t).not.toContain(';')
+  })
+
+  it('a dash NPV gives the case\'s own reason in plain words (UX 35 #4)', async () => {
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, npv_at_wacc: { reason: 'the cash flows never change sign' } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('unavailable'))
+    expect(screen.getByTestId('hub-plant-npv').textContent).toContain('Not established: the cash flows never change sign.')
+  })
+
+  it('the IRR label is Expert\'s own (HEADLINES parity)', async () => {
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-irr')).toBeTruthy())
+    expect(screen.getByTestId('hub-plant-irr').textContent).toContain(HEADLINES.find(h => h.id === 'project_irr_post_tax')!.label)
+  })
+
   it('before the investment case: NPV and IRR not run, and the case runs in place, once', async () => {
     vi.mocked(financeApi.startInvestmentCase).mockResolvedValue({ status: 'running' } as never)
     mount()
@@ -154,7 +183,7 @@ describe('Guided Results on a plant with no load', () => {
     await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('ready'))
     expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/€\s*29\s*m/)
     // Its own source line, apart from the optimisation's (UX 35, 5).
-    expect(screen.getByTestId('hub-plant-ic-source').textContent).toMatch(/^From the investment case, 28 Nov, \d\d:\d\d$/)
+    expect(screen.getByTestId('hub-plant-ic-source').textContent).toMatch(/^From the investment case, 2026-11-28 \d\d:\d\d$/)
     expect(screen.getByTestId('hub-plant-source-from').textContent).toMatch(/^From the optimisation, /)
     expect(screen.getByTestId('hub-plant-npv').textContent).toContain('Project NPV at the WACC')
     const irr = screen.getByTestId('hub-plant-irr')

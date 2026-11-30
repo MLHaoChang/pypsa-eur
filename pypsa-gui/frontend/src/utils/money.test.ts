@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from 'vitest'
-import { money, unitPrice } from './money'
+import { money, signedMoney, unitPrice } from './money'
 import cases from './money.cases.json'
 import { money as dcMoney } from '../pages/DcBackupSection'
 import { moneyForGridRisk } from '../pages/results/GridRiskTab'
@@ -38,5 +38,13 @@ describe('money', () => {
     expect(unitPrice(-1150.4, 'EUR')).toBe('-€\u00a01,150')
     expect(unitPrice(-1.725, 'EUR')).toBe('-€\u00a01.73')
     expect(unitPrice(-1000.2, 'EUR')).toBe('-€\u00a01,000')
+  })
+})
+
+describe('signedMoney', () => {
+  it('puts the minus before the currency for a loss, never on a zero (ruling (ad))', () => {
+    expect(signedMoney(-4_550_000, 'EUR')).toBe('-€\u00a04.6\u00a0m')
+    expect(signedMoney(29_333_318, 'EUR')).toBe('€\u00a029\u00a0m')
+    expect(signedMoney(-0, 'EUR')).toBe('€\u00a00')
   })
 })
