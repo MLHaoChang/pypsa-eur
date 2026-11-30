@@ -77,13 +77,15 @@ try {
     localStorage.setItem('network-diagram:current-project', project)
     localStorage.setItem('network-diagram:ui-mode', 'guided')
     localStorage.setItem('network-diagram:ui-mode-explicit', '1')
+    // The hub-design tour offers itself once per project (TOUR-AUTO-1); this journey is not about it.
+    localStorage.setItem(`pypsa-guide-offered:hub_design:${project}`, '1')
   }, PROJECT)
   await page.goto(base + '/app')
   await page.getByTestId('hub-rail').waitFor()
 
   // §2 in Guided: the carriers, then the recipes by their plain names, no Link ids.
   await page.getByTestId('hub-rail-section-carriers').click()
-  const list = page.getByTestId('hub-card-carriers')
+  const list = page.getByTestId('section-view-carriers')
   await list.getByText('Recipes', { exact: false }).first().waitFor()
   const text = await list.innerText()
   assert(!/haber_bosch|electrolyser_new|efficiency\d/.test(text), `Section 2 shows a raw id: ${text}`)
