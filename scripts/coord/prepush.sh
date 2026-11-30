@@ -33,7 +33,8 @@
 # --plan prints the selected steps and files and runs nothing.
 #
 # Env: PREPUSH_PYTHON (backend venv python, default /root/.venv-pypsa-gui/bin/python), PREPUSH_RUFF,
-# PREPUSH_MAPPED_CAP (seconds per mapped step, default 600; 0 = no cap).
+# PREPUSH_MAPPED_CAP (seconds per mapped step, default 600; 0 = no cap),
+# PREPUSH_RANDOM_ORDER=0 (skip the random-order step).
 set -uo pipefail
 
 allow_skip=0 plan=0 base=origin/master
@@ -166,6 +167,7 @@ fi
 
 # --- random order: the affected backend tests once more, shuffled (state leaks) --
 if [ "$plan" = 1 ]; then echo "plan random order: $here/affected-tests.py --shuffle (seed printed)"
+elif [ "${PREPUSH_RANDOM_ORDER:-1}" = 0 ]; then :
 elif need_py "random order"; then
   at=$(python3 "$here/affected-tests.py" --base "$base" --list 2>/dev/null || true)
   if grep -q '^tests/' <<<"$at"; then
