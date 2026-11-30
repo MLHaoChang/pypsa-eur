@@ -9,7 +9,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { dcLoadRefusal, type TemplateCreate } from '../../../hooks/useCreateFromTemplate'
 import {
   ARCH_HINT, BACKUP_HINT, DC_ARCH_OPTIONS, DC_BACKUP_OPTIONS, DC_DEFAULTS, DC_FIELD_LABEL, STAGED_BESS_LINE,
-  ambientSourceText, validateAmbient, UTILISATION_OPTIONS, MIX_FIELDS, derivedMw, computeMismatch, itWord, dcFieldOf, dcLoadBody, emptyAmbient, dcRefusalText, initialDcDraft, validateDc,
+  ambientSourceText, validateAmbient, UTILISATION_OPTIONS, MIX_FIELDS, derivedMw, computeMismatch, itWord, dcFieldOf, dcLoadBody, DC_TEMPLATE_FIELDS, emptyAmbient, dcRefusalText, initialDcDraft, validateDc,
   type DcDraft, type DcField, type DcUtilisation,
 } from '../dcLoadForm'
 import { emptyLocation, locationOf, validateLocation, writeCreatedLocation, type LocationDraft } from '../siteLocation'
@@ -43,7 +43,10 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
   const errors: Partial<Record<DcField, string>> = { ...local }
   if (server?.field && !errors[server.field]) errors[server.field] = server.text
   const nErrors = Object.keys(errors).length + Object.keys(locErrors).length + Object.keys(ambErrors).length
-  const set = <K extends keyof DcDraft>(k: K, v: DcDraft[K]) => { setDraft({ ...draft, [k]: v }); setServer(null) }
+  const set = <K extends keyof DcDraft>(k: K, v: DcDraft[K]) => {
+    const touched = (DC_TEMPLATE_FIELDS as string[]).includes(k) ? { ...draft.touched, [k]: true } : draft.touched
+    setDraft({ ...draft, [k]: v, touched }); setServer(null)
+  }
 
   const saveLocation = (project: string) => writeCreatedLocation(project, loc).then(m => { if (m) showLocationSaveFailure(m) })
   const submit = () => {

@@ -160,7 +160,16 @@ def get_eh_template(project: AuthorizedProject = ProjectAccessDep):
     from services.template_marker import read_marker
 
     raw = read_marker(project.directory)
-    return raw if raw is not None else Response(status_code=204)
+    if raw is None:
+        return Response(status_code=204)
+    if isinstance(raw.get("dc_load"), dict):
+        # te 20 S2: which DC load fields are still the template's, read or (a
+        # project made before the list) worked out; never written back.
+        from routers.projects import _eh_templates_module
+        from services.dc_assumed import with_assumed
+
+        raw = with_assumed(raw, _eh_templates_module())
+    return raw
 
 
 class AssetHealthPut(BaseModel):

@@ -75,6 +75,10 @@ export function AssumedKey({ testId }: { testId?: string }) {
   )
 }
 
+/** The one key sentence beside bare "Assumed" chips: the reliability goal's
+ *  and the data-centre set-up's (te 20, UX 36 U1). */
+export const DEFAULT_VALUE_KEY = 'a default value, used until you set your own.'
+
 /** A one-state key, for a card whose chips are only ever "Assumed" (no
  *  confirm step): the chip, then what it means there (UX #1199: every chip
  *  style has a visible key). */

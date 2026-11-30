@@ -13,6 +13,7 @@ import {
 } from '../api/campusElectrical'
 import { errorKind } from '../api/profiles'
 import { resultsApi } from '../api/simulation'
+import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../components/AssumedChip'
 import { Btn, PageSection } from '../components/PageKit'
 import { StatePill } from '../components/ResultState'
 import { VerdictChip } from '../components/gridReadiness/GridReadinessScorecard'
@@ -51,23 +52,23 @@ function priceSource(source: string): string {
 }
 const signedM = (v: number) => `${v < 0 ? '−' : v > 0 ? '+' : ''}${num(Math.abs(v) / 1e6, 3)}`
 
-interface DcMeta { dc_load?: { spec?: { architecture?: DcArchitecture; backup?: unknown } } }
+interface DcMeta { dc_load?: { spec?: { architecture?: DcArchitecture; backup?: unknown }; assumed?: string[] } }
 
-/** The project's own architecture (unset reads "ac", assumed), or null without a `dc_load`. */
-function ownArchitecture(meta: unknown): { arch: DcArchitecture; set: boolean } | null {
-  const spec = (meta as DcMeta | null)?.dc_load?.spec
+/** The project's own architecture (unset reads "ac") and whether it is still the
+ *  template's (the server's `assumed` list, te 20 S2), or null without a `dc_load`. */
+function ownArchitecture(meta: unknown): { arch: DcArchitecture; assumed: boolean } | null {
+  const block = (meta as DcMeta | null)?.dc_load
+  const spec = block?.spec
   if (!spec) return null
-  return { arch: spec.architecture ?? 'ac', set: spec.architecture != null }
+  return { arch: spec.architecture ?? 'ac', assumed: block?.assumed?.includes('architecture') ?? spec.architecture == null }
 }
 
 /** What the compare reads from the stored spec; a change makes a result out of date (UX 5). */
 const specKey = (meta: unknown) => JSON.stringify((meta as DcMeta | null)?.dc_load?.spec ?? null)
 
-/** The source chip's one style (shared with the intent comparison's source words). */
+/** The intent comparison's source-word style. This panel's "Assumed" marks are the shared chip (UX 36 U4). */
 export const SOURCE_CHIP = 'rounded border border-border px-1 text-[10px] text-muted'
-function Assumed() {
-  return <span className={SOURCE_CHIP}>assumed</span>
-}
+const Assumed = ({ testId }: { testId?: string }) => <AssumedChip bare testId={testId} />
 
 export default function DcArchitectureSection({ name }: { name: string }) {
   const guided = useUIStore(s => s.uiMode) === 'guided'
@@ -104,7 +105,7 @@ export default function DcArchitectureSection({ name }: { name: string }) {
       <PageSection
         title={ARCH_FIELD}
         hint={<span data-testid="dc-architecture-own">
-          {ARCH_LABEL[own.arch]} (stored for this project){!own.set && <>{' '}<Assumed /></>}
+          {ARCH_LABEL[own.arch]} (stored for this project){own.assumed && <>{' '}<Assumed testId="dc-architecture-own-assumed" /></>}
         </span>}
         right={<Btn onClick={() => compare.mutate()} disabled={compare.isPending}>
           <span data-testid="dc-architecture-compare">{compare.isPending ? 'Comparing…' : 'Compare'}</span>
@@ -124,6 +125,9 @@ export default function DcArchitectureSection({ name }: { name: string }) {
         )}
         {error && <p className="mt-1 text-[12px] text-danger" data-testid="dc-architecture-error">{error}</p>}
         {result && <Result data={result.data} stale={stale} guided={guided} />}
+        {(own.assumed || result) && (
+          <div className="mt-1 text-[11px]"><AssumedOnlyKey words={DEFAULT_VALUE_KEY} testId="dc-architecture-assumed-key" /></div>
+        )}
       </PageSection>
     </div>
   )

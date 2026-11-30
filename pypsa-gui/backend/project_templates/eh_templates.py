@@ -799,6 +799,10 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
 
     if not isinstance(raw, dict):
         raise DcLoadError("dc_load: must be an object", "dc_load")
+    if "assumed" in raw:
+        # te 20 S2, GK A P4: the server keeps which fields are the template's.
+        raise DcLoadError("dc_load.assumed: set by the server, never sent; leave it out",
+                          "dc_load.assumed")
     merged = {**dc_load_preset(template_id, planning), **raw}
     _apply_ambient_source(merged, raw)
     merged.setdefault("ai_workload", None)
@@ -989,12 +993,37 @@ def _peak_ways_out(spec, most: float | None, *, single: bool,
     return f"{out} {said[0].upper()}{said[1:]}."
 
 
-def dc_load_meta(template_id: str, spec) -> dict:
+def dc_load_create(template_id: str, raw, planning: Planning | None = None):
+    """``(spec, assumed)`` for a create body's ``dc_load``: the checked spec
+    and the fields the body left to the template (te 20 S2). An omitted
+    architecture is the declared default "ac", set, so an untouched create
+    builds what the form's prefilled "ac" built (GK A 41, option C). A
+    single-year phase without a COD is in service from the modelled week's year."""
+    from services.dc_assumed import assumed_fields
+
+    body = raw
+    if isinstance(raw, dict) and "architecture" not in raw:
+        body = {**raw, "architecture": "ac"}
+    phases = body.get("phases") if isinstance(body, dict) else None
+    if (template_id != "eh_datacenter_staged" and isinstance(phases, list) and len(phases) == 1
+            and isinstance(phases[0], dict) and "cod" not in phases[0]):
+        # The form sends the single-year IT load alone; its COD is the
+        # modelled week's year, never a fixed one (GK A 41 D2).
+        cod = dc_load_preset(template_id, planning)["phases"][0]["cod"]
+        body = {**body, "phases": [{**phases[0], "cod": cod}]}
+    spec = dc_load_spec(template_id, body, planning)
+    return spec, assumed_fields(raw)
+
+
+def dc_load_meta(template_id: str, spec, assumed: list[str] | None = None) -> dict:
     """The ``dc_load`` block a project created with the spec carries in its
-    ``eh_template.json`` (spec, dynamic envelope, ledger)."""
+    ``eh_template.json`` (spec, dynamic envelope, ledger, and at creation
+    the ``assumed`` fields)."""
     from services.dc_load_profile import meta_block
 
     block = meta_block(spec, _dc_timezone(template_id))
+    if assumed is not None:
+        block["assumed"] = list(assumed)
     if spec.backup.mode != "genset":
         # The saved network carries the backup strings: the backup
         # assessment refuses it (DC-03, GK A Q1) and the card says so.
