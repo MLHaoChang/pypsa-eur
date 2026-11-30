@@ -691,3 +691,24 @@ def test_an_it_load_change_makes_the_business_case_read_stale(
     assert _phases_put(client, name, [it * 0.9]).status_code == 200
     st = client.get(BC_URL).json()["staleness"]
     assert st["stale"] is True, st
+
+
+@pytest.mark.parametrize("patch", ["phases", "pue_at_design"])
+def test_an_update_keeps_an_architecture_the_user_set(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, patch
+):
+    name = _make(
+        client, tmp_path, monkeypatch, "eh_datacenter", "dc_arch",
+        {"architecture": "dc_800v"},
+    )
+    session_ctx(client)
+    spec = _marker(client, name)["spec"]
+    assert spec["architecture"] == "dc_800v"
+    body = (
+        {"phases": [{"it_mw": spec["phases"][0]["it_mw"] * 0.9}]}
+        if patch == "phases"
+        else {"pue_at_design": spec["pue_at_design"] + 0.1}
+    )
+    r = client.put(f"/api/campus-electrical/{name}/dc-load", json=body)
+    assert r.status_code == 200, r.text
+    assert _marker(client, name)["spec"]["architecture"] == "dc_800v"

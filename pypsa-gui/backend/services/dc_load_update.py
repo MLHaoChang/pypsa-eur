@@ -1,7 +1,7 @@
 """Change a data-centre project's load inputs after creation (te 04, TEMPLATE-GAPS-1 Q3 (a)).
 
-PUE at design, critical share, backup mode and power architecture are
-creation-body fields (``dc_load``). This is the one writer that changes them
+IT load (each phase's ``it_mw``), PUE at design, critical share, backup
+mode and power architecture are creation-body fields (``dc_load``). This is the one writer that changes them
 later: the merged spec goes through the create body's own checks
 (``tpl.dc_load_spec``), the facility profile is rewritten on the network by
 the same function creation uses (``apply_dc_profile_to_network``), and the
@@ -15,9 +15,11 @@ stored mode), so they change the marker only.
 
 from __future__ import annotations
 
-#: The patch keys; anything else (the IT MW, the phases) stays a creation input.
-PATCH_KEYS = ("pue_at_design", "critical_share", "backup", "architecture")
-_SERIES_KEYS = ("pue_at_design", "critical_share")
+#: The patch keys; anything else stays a creation input. ``phases`` changes
+#: only each phase's ``it_mw`` (te 20): the COD dates and the count stay.
+PATCH_KEYS = ("phases", "pue_at_design", "critical_share", "backup", "architecture")
+#: The keys whose change rewrites the IT and cooling series (one undo step).
+SERIES_KEYS = ("phases", "pue_at_design", "critical_share")
 _LOADS = ["it_load", "cooling"]
 
 
@@ -64,6 +66,11 @@ def update_dc_load(
     except DcBackupError as exc:
         raise DcLoadUpdateError(str(exc), exc.field) from None
     raw = spec.model_dump(mode="json")
+    # Re-checking the full stored spec must not read the defaults it holds as
+    # entered: an unset architecture stays unset (assumed "ac"), and the
+    # ambient provenance stays as created (te 20).
+    if "architecture" not in spec.model_fields_set:
+        raw.pop("architecture", None)
     for key, value in patch.items():
         if key == "backup":
             if not isinstance(value, dict):
@@ -71,15 +78,23 @@ def update_dc_load(
                     "dc_load.backup: must be an object", "dc_load.backup"
                 )
             raw["backup"] = {**raw.get("backup", {}), **value}
+        elif key == "phases":
+            raw["phases"] = _phases(raw["phases"], value)
         else:
             raw[key] = value
     try:
         checked = tpl.dc_load_spec(tid, raw, planning)
     except DcLoadError as exc:
         raise DcLoadUpdateError(str(exc), exc.field) from None
+    checked = checked.model_copy(
+        update={
+            "ambient_source": spec.ambient_source,
+            "ambient_entered": list(spec.ambient_entered),
+        }
+    )
 
     series_changed = any(
-        getattr(checked, k) != getattr(spec, k) for k in _SERIES_KEYS if k in patch
+        getattr(checked, k) != getattr(spec, k) for k in SERIES_KEYS if k in patch
     )
     saved = None
     if series_changed:
@@ -89,7 +104,7 @@ def update_dc_load(
             or "cooling" not in network.loads_t.p_set.columns
         ):
             raise DcLoadUpdateError(
-                "dc_load: open the project to change PUE or critical share",
+                "dc_load: open the project to change the IT load, PUE or critical share",
                 None,
                 "project_not_open",
             )
@@ -99,7 +114,7 @@ def update_dc_load(
         ):
             raise DcLoadUpdateError(
                 "dc_load: the IT load or cooling series was edited since creation; "
-                "changing PUE or critical share would replace it",
+                "changing the IT load, PUE or critical share would replace it",
                 None,
                 "dc_series_edited",
             )
@@ -125,6 +140,43 @@ def update_dc_load(
             network.loads_t.p_set[_LOADS] = saved
         raise
     return {"spec": meta["dc_load"]["spec"], "series_changed": series_changed}
+
+
+def _phases(stored: list, value) -> list:
+    """The stored phases with each ``it_mw`` from ``value``: the same count,
+    the same COD dates, and a finite IT load above 0 (te 20, GK A E2)."""
+    import math
+
+    if not isinstance(value, list) or len(value) != len(stored):
+        raise DcLoadUpdateError(
+            f"dc_load.phases: send all {len(stored)} phases; "
+            "only each phase's IT load can change after creation",
+            "dc_load.phases",
+        )
+    out = []
+    for i, (old, new) in enumerate(zip(stored, value)):
+        where = f"dc_load.phases[{i}]"
+        if not isinstance(new, dict) or set(new) - {"cod", "it_mw"}:
+            raise DcLoadUpdateError(
+                f"{where}: only it_mw can change after creation", where
+            )
+        if "cod" in new and str(new["cod"]) != str(old["cod"]):
+            raise DcLoadUpdateError(
+                f"{where}.cod: the in-service date is fixed after creation",
+                f"{where}.cod",
+            )
+        it = new.get("it_mw", old["it_mw"])
+        if (
+            isinstance(it, bool)
+            or not isinstance(it, (int, float))
+            or not math.isfinite(it)
+            or it <= 0
+        ):
+            raise DcLoadUpdateError(
+                f"{where}.it_mw: enter a number above 0 (MW)", f"{where}.it_mw"
+            )
+        out.append({**old, "it_mw": float(it)})
+    return out
 
 
 def _matches_spec(network, tpl, tid, spec, planning, current) -> bool:

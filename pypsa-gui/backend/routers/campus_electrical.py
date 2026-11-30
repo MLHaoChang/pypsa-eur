@@ -385,16 +385,21 @@ def save_dc_load(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Change a data-centre project's PUE at design, critical share, backup
-    mode (``backup.mode``) or power ``architecture`` after creation (te 04).
-    The merged spec passes the create body's checks; a PUE or critical-share
-    change rewrites the IT and cooling series on the open project's network
+    """Change a data-centre project's IT load (``phases``: each phase's
+    ``it_mw``, the COD dates fixed; te 20), PUE at design, critical share,
+    backup mode (``backup.mode``) or power ``architecture`` after creation
+    (te 04). The merged spec passes the create body's checks; an IT load, PUE
+    or critical-share change rewrites the IT and cooling series on the open project's network
     (one undo step), and the stored spec, envelope and ledger follow, all or
     nothing. ``overwrite_series`` replaces a series the user edited (else 409
     ``dc_series_edited``). 422 ``dc_load_invalid`` names the field; 409
     ``project_not_open`` / ``study_running`` / ``dc_load_busy``."""
     from services import dirty_state, project_registry
-    from services.dc_load_update import DcLoadUpdateError, update_dc_load
+    from services.dc_load_update import (
+        SERIES_KEYS,
+        DcLoadUpdateError,
+        update_dc_load,
+    )
     from services.dispatch_status import clear_dispatch
     from services.network_undo import push_undo_snapshot
     from services.pypsa_service import PyPSAService
@@ -417,9 +422,7 @@ def save_dc_load(
     pushed = False
     try:
         with PyPSAService.get_lock():
-            if resident and any(
-                k in patch for k in ("pue_at_design", "critical_share")
-            ):
+            if resident and any(k in patch for k in SERIES_KEYS):
                 # The series are rewritten: one undo step. A marker-only edit
                 # (backup mode, architecture) is not on the stack, as dc-backup.
                 push_undo_snapshot()
