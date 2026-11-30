@@ -20,11 +20,11 @@ import { RUN_NAME } from '../../../utils/runStatus'
 import { figureBasis, figureName } from '../../../utils/figureWords'
 import { guidedCostWords, netRevenueBasis } from '../../results/costBasis'
 import { runWhen } from '../../results/runWhen'
-import { fmtHeadline, headlines } from '../../results/investment/financeModel'
+import { fmtHeadline, HEADLINES, headlines } from '../../results/investment/financeModel'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { useChapterTiles } from '../ChaptersSection'
-import { npvFigure, type ChapterInputs } from '../chapters'
+import { NO_TAX_PACK_BASIS, npvFigure, type ChapterInputs } from '../chapters'
 import { plainReason } from '../plainWords'
 
 const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
@@ -32,8 +32,8 @@ export const NET_REVENUE_NOT_RUN = 'The optimisation writes the plant’s net re
 export const NET_REVENUE_RUNNING = 'The optimisation is running; the net revenue appears here when it finishes.'
 export const IC_NOT_RUN = 'NPV and IRR come from the investment case.'
 export const IC_WAITS = 'The optimisation is running; the investment case can run when it finishes.'
-export const NO_TAX_PACK = 'before tax: no tax pack applies'
-const IRR_POST = 'Unlevered project IRR, post-tax'
+// Expert's word map (review-ux: card labels reuse the owning panel's words).
+const IRR_POST = HEADLINES.find(h => h.id === 'project_irr_post_tax')!.label
 
 /** One money notation for the three figures (UX 35): `money`'s, the minus before the € for a loss (ruling (ad)). */
 export function signedMoney(v: number): string {
@@ -106,7 +106,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
     return (<>
       <Kpi testId="hub-plant-npv" label={figureName(npv.id)}
         value={npv.value != null ? signedMoney(npv.value) : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
-        basis={npv.id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK}
+        basis={npv.id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS}
         reason={npv.value != null ? undefined : 'Not established: the investment case says why in Expert.'} />
       <Kpi testId="hub-plant-irr" label={irr.label}
         value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
