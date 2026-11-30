@@ -192,3 +192,85 @@ def test_a_raising_context_or_wording_still_answers_unknown(monkeypatch, caplog)
             wt.queue_estimate("x", _job(), now=2000) == run_estimate.unreadable_block()
         )
     assert any(r.exc_info for r in caplog.records)
+
+
+# ── for_queue_job, with the store stubbed ───────────────────────────────────
+
+_CFG = '{"mode": "lopf", "solver_name": "highs"}'
+
+
+def _run(rid, seconds, finished):
+    from datetime import UTC, datetime
+
+    return {
+        "id": rid,
+        "status": "completed",
+        "solver_config": _CFG,
+        "started_at": datetime.fromtimestamp(finished - seconds, UTC),
+        "finished_at": datetime.fromtimestamp(finished, UTC),
+    }
+
+
+@pytest.fixture
+def store(monkeypatch):
+    """A stubbed store: one stored job row, three past runs; counts history reads."""
+    from services import solve_job_store
+
+    job_id = str(uuid.uuid4())
+    state = {"row": {"solver_config": _CFG}, "reads": []}
+    runs = [_run(job_id, 999, 1000), _run("a", 100, 2000), _run("b", 300, 3000)]
+
+    def load_completed_runs(key, kind):
+        state["reads"].append((key, kind))
+        return runs
+
+    monkeypatch.setattr(solve_job_store, "load_job", lambda jid: state["row"])
+    monkeypatch.setattr(solve_job_store, "load_completed_runs", load_completed_runs)
+    state["job_id"] = job_id
+    return state
+
+
+def test_for_queue_job_reads_the_stored_mode_and_skips_the_job_itself(store):
+    out = run_estimate.for_queue_job(store["job_id"], _job(kind=None))
+    assert out == {
+        "kind": "solve",
+        "seconds": 200.0,
+        "samples": 2,
+        "run_ids": ["b", "a"],
+    }
+    assert store["reads"] == [("org:p", "solve")]
+
+
+@pytest.mark.parametrize(
+    "over",
+    [{"kind": "not-a-kind"}, {"project_key": None}, {"project_key": ""}],
+)
+def test_for_queue_job_without_kind_or_project_is_unknown(store, over):
+    out = run_estimate.for_queue_job(store["job_id"], _job(**over))
+    assert out["seconds"] is None and out["samples"] == 0
+    assert store["reads"] == []
+
+
+def test_for_queue_job_without_a_stored_row_or_id_is_unknown(store):
+    store["row"] = None
+    assert run_estimate.for_queue_job(store["job_id"], _job())["seconds"] is None
+    store["row"] = {"solver_config": _CFG}
+    assert run_estimate.for_queue_job("not-a-uuid", _job())["seconds"] is None
+    assert store["reads"] == []
+
+
+def test_the_history_cache_reads_once_and_is_optional(store):
+    history: dict = {}
+    for _ in range(3):
+        run_estimate.for_queue_job(store["job_id"], _job(), history)
+    assert store["reads"] == [("org:p", "solve")]
+    assert set(history) == {("org:p", "solve")}
+    run_estimate.for_queue_job(store["job_id"], _job())
+    run_estimate.for_queue_job(store["job_id"], _job())
+    assert len(store["reads"]) == 3
+
+
+def test_a_running_job_with_a_non_finite_start_gets_no_countdown():
+    est = {"kind": "solve", "seconds": 600.0, "samples": 2, "run_ids": ["a", "b"]}
+    out = run_estimate.words_block(est, _job(started_at=float("nan")), now=1360.0)
+    assert out["words"] == "Running. A run like this usually takes about 10 min."
