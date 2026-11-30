@@ -118,6 +118,24 @@ describe('createResumableProgressStream', () => {
     expect(shownIds(frames)).toEqual(['e.1:5', 'e.1:3', 'e.1:4'])
   })
 
+  it('11e: a job_terminal older than a view already shown for its job is dropped', async () => {
+    const view = (id: string, cursor: number) => ({ id, cursor, outcome: 'succeeded' })
+    fetchMock().mockResolvedValueOnce(body([
+      sse('job_snapshot', 'e.1:3', { monitor_active: true, jobs: [view('q1', 4)] }),
+      sse('job_terminal', 'e.1:4', { job_id: 'q1', job: view('q1', 2) }),
+      sse('job_terminal', 'e.1:5', { job_id: 'q1', job: view('q1', 4) }),
+      sse('job_terminal', 'e.1:6', { job_id: 'q2', job: view('q2', 1) }),
+      sse('job_terminal', 'f.2:1', { job_id: 'q1', job: view('q1', 1) }),
+    ], 'drop'))
+      .mockResolvedValueOnce(body([], 'close'))
+    const { frames } = open()
+    await vi.advanceTimersByTimeAsync(PROGRESS_BACKOFF_MS[0])
+    // e.1:4 is older news of q1; the same cursor (e.1:5), another job and a
+    // new epoch (a restarted server's cursors start low) all show.
+    expect(shownIds(frames)).toEqual(['e.1:3', 'e.1:5', 'e.1:6', 'f.2:1'])
+    expect(sentId(1)).toBe('f.2:1') // the dropped frame still moved the mark
+  })
+
   it('F4: the mark is per epoch, so a new epoch starts low', async () => {
     fetchMock().mockResolvedValueOnce(body([progress('e.1:9'), progress('f.2:1'), progress('e.1:9')], 'close'))
     const { frames } = open()

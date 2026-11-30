@@ -110,6 +110,18 @@ def record_enqueued(
 
 
 def record_status(job: Any) -> bool:
+    """Mirror `job`'s status into its row (`_record_status`); a terminal status
+    is then announced to the queue's job listeners (live-voice 11e), landed or
+    not: the live job is terminal either way, and readers re-read its view."""
+    landed = _record_status(job)
+    if getattr(job, "status", None) in _TERMINAL:
+        from services.solve_queue import notify_job
+
+        notify_job("terminal", job)
+    return landed
+
+
+def _record_status(job: Any) -> bool:
     """
     Mirror a job's current status + result onto its row. Best-effort.
 

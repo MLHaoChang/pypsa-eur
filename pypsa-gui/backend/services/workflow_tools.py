@@ -120,6 +120,10 @@ def wait_for_job(job_id: str, timeout_seconds: float = 20) -> dict:
         # must not turn a terminal result into a disclosure.
         with chat_tools._acting() as (db, user):
             job = _visible_job_or_404(db, user, job_id)
+        # live-voice 11e: a session waiting on a queue job watches it (its
+        # progress snapshot lists it; its end is logged once). Bound only once
+        # the queue's ACL let this actor see it.
+        ja.watch_queue_job(session, job_id)
         terminal = job["status"] in _TERMINAL
         cancelled = stop.is_set()
         if session is not None:

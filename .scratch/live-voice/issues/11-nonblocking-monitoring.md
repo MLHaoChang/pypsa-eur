@@ -185,3 +185,5 @@ again" is a follow-up if UX wants it. Conditions:
 ## Audit (2026-11-28)
 
 - 2026-11-28 audit: `job_adapters.py` carries ForegroundJob, StudyJob and ReportJobHandle with `wait_foreground_job`, `wait_study_job`, `wait_report_job` and `_Cursor`; AA 04 S7 maps `wait_for_job` on `ad:`, `rpt:` and queue jobs. The Status line of 2026-11-19 listed wait_for_job as left; that part is done. Left: (1) put solve-queue and GridSpine in the D-C1 multi-family matrix, (2) D-I2 cursor recovery across families (gaps, duplicates, reordering), (3) the follow-ups filed from #1556 (18 secret key, 19 Expert Progress block twice, 20 clean proxy close). The next step is a plan to GK B, so the session starts with a plan. Model: opus. Nothing blocks it.
+
+- 2026-11-30, 11e (#2166), known limits GK B accepted at review: (1) `_SERVED`, the per-session cursor floor table, is bounded across all sessions, so one session's churn can evict another's floor; that reader may then be served a cursor at or below one it was served before, which the client's per-job guard drops. (2) A session's watch and floor slots are not cleaned when the chat session ends; they age out of the bounded tables.

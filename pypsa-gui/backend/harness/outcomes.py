@@ -240,6 +240,24 @@ def _queue_stop_confirmed(view: dict) -> bool:
     return detail.get("kind") in (sq.KIND_SOLVE, sq.KIND_GRIDSPINE, sq.KIND_PROFILE_GEN)
 
 
+def in_open_project(view: dict, ctx: Any) -> bool:
+    """Whether a job's neutral view belongs to the project open in `ctx`.
+
+    The queue's ACL is the org's, so a visible queue job may be another
+    project's: it is bound to the open project's registry key. A native
+    handle's project is checked by job_status (job_project_mismatch); this
+    requires it to be named at all.
+    """
+    from harness import job_adapters as ja
+
+    if view.get("family") == ja.QUEUE_FAMILY:
+        bound = (view.get("detail") or {}).get("project_key")
+        active = getattr(ctx, "registry_key", None)
+    else:
+        bound, active = view.get("project_id"), getattr(ctx, "project_uuid", None)
+    return bound is not None and active is not None and str(bound) == str(active)
+
+
 def read_job(job_id: Any) -> dict:
     """An independent read of one nonblocking job, as the acting user.
 
@@ -266,17 +284,7 @@ def read_job(job_id: Any) -> dict:
                 else ja._worker_exited(job_id)
             )
             view = {**ja.job_status(job_id, actor_id=actor), "worker_exited": exited}
-        ctx = PyPSAService.get_active_context()
-        # The queue's ACL is the org's, so a visible job may be another
-        # project's: bind it to the open project's registry key. A native
-        # handle's project is checked by job_status (job_project_mismatch);
-        # this requires it to be named at all.
-        if view.get("family") == ja.QUEUE_FAMILY:
-            bound = (view.get("detail") or {}).get("project_key")
-            active = getattr(ctx, "registry_key", None)
-        else:
-            bound, active = view.get("project_id"), getattr(ctx, "project_uuid", None)
-        same = bound is not None and active is not None and str(bound) == str(active)
+        same = in_open_project(view, PyPSAService.get_active_context())
         return {**view, "same_project": same}
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {}
