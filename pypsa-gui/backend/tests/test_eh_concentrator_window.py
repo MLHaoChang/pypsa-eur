@@ -262,3 +262,19 @@ def test_an_envelope_event_in_the_window_drops_the_note_and_reaches_the_lp(monke
 
 def test_the_year_build_has_no_envelope_note(year):
     assert _module()["envelope_window_note"](year) is None
+
+
+def test_a_year_build_with_no_envelope_hour_has_no_window_to_cite(year):
+    """The note needs the window marker as well as a zero count: a year with no envelope hour writes none."""
+    n = year.copy()
+    n.links_t.p_max_pu["grid_import"] = 1.0
+    C = _module()
+    assert C["non_firm_envelope_hours"](n) == 0
+    assert C["envelope_window_note"](n) is None
+
+
+def test_a_window_shorter_than_two_check_weeks_checks_its_start(window):
+    """Two weeks are sampled only when the window holds both; a shorter one is checked from its start."""
+    assert PU._check_starts(window, 2 * PU.CHECK_WINDOW) == [0, PU.CHECK_WINDOW]
+    assert PU._check_starts(window, 2 * PU.CHECK_WINDOW - 1) == [0]
+    assert PU._check_starts(window, PU.CHECK_WINDOW) == [0]
