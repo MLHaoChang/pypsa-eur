@@ -98,14 +98,14 @@ describe('NewProjectWizard — set up your own site', () => {
     const formJson = (await import('../pages/hubDesign/siteFormFixture.json')).default
     vi.mocked(projectsApi.getSiteTemplateForm).mockResolvedValue(formJson as never)
     vi.mocked(projectsApi.createFromTemplate).mockRejectedValue({ response: { status: 422, data: { detail: {
-      code: 'site_params_invalid', field: 'connection_mw', message: 'Grid connection (MW): must be above 0' } } } })
+      code: 'site_params_invalid', field: 'connection_mw', message: 'Connection limit (MW): must be above 0' } } } })
     useUIStore.setState({ uiMode: 'expert' })
     renderWizard()
     await userEvent.click(screen.getByTestId('wizard-template-own-site'))
     await userEvent.click(await screen.findByTestId('site-create'))
     const alert = await screen.findByRole('alert')
     expect(screen.getByTestId('wizard-site-form').contains(alert)).toBe(true)
-    expect(alert.textContent).toBe('Grid connection (MW): must be above 0')
+    expect(alert.textContent).toBe('Connection limit (MW): must be above 0')
   })
 
   it('Cancel closes the form and creates nothing', async () => {
