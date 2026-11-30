@@ -349,20 +349,21 @@ export function createResumableProgressStream(
     }
     const parsed = frame.id ? splitProgressId(frame.id) : null
     let stale = false
+    let news = true
     if (parsed) {
       const [epoch, seq] = parsed
-      if (frame.event !== 'job_snapshot') {
-        const top = hwm.get(epoch)
-        if (top !== undefined && seq <= top) return
-      }
+      const top = hwm.get(epoch)
+      news = top === undefined || seq > top
+      if (frame.event !== 'job_snapshot' && !news) return
       hwm.set(epoch, seq)
       lastId = frame.id as string
       stale = staleJob(frame, epoch)
     }
     if (stale) return
-    // Only a frame that is shown proves progress: a replayed duplicate does not
-    // restart the try count, or duplicates-then-drop would reconnect forever.
-    tries = 0
+    // Only a frame that moves the mark proves progress: a replayed duplicate,
+    // or a snapshot at or below the mark (live-voice 20), does not restart the
+    // try count, or duplicates-then-cut would reconnect forever.
+    if (news) tries = 0
     onFrame(frame)
     if (frame.event === 'job_snapshot' && frame.data.monitor_active === false) {
       finish('monitor_ended')

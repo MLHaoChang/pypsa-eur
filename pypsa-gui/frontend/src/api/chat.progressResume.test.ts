@@ -189,6 +189,16 @@ describe('createResumableProgressStream', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('20: a snapshot that moves nothing does not restart the try count, so snapshot-then-cut cannot loop', async () => {
+    fetchMock().mockImplementation(async () => body([snapshot('e.1:3')], 'cut'))
+    const { ends } = open()
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    // Only the first snapshot is news; the try count runs out as for a bare cut.
+    expect(fetchMock()).toHaveBeenCalledTimes(PROGRESS_BACKOFF_MS.length + 1)
+    expect(ends).toEqual(['gave_up'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('20: the final frame is not shown, and a shutdown end does not reconnect', async () => {
     fetchMock().mockResolvedValueOnce(body([progress('e.1:1')], 'end', 'shutdown'))
     const { frames, ends } = open()
