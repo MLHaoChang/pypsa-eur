@@ -36,21 +36,43 @@ def _digest(n) -> str:
     ``bus2`` is not read by the LP and is blanked: it reads NaN on a process's first build and 1.0 after
     (pre-existing, not the window's)."""
     h = hashlib.sha256()
-    for name in ("buses", "generators", "links", "loads", "stores", "storage_units", "carriers"):
+    for name in (
+        "buses",
+        "generators",
+        "links",
+        "loads",
+        "stores",
+        "storage_units",
+        "carriers",
+    ):
         df = getattr(n, name)
         if name == "links":
             df = df.copy()
             df.loc[df["bus2"].fillna("") == "", "efficiency2"] = np.nan
         h.update(name.encode())
-        h.update(pd.util.hash_pandas_object(df.sort_index(axis=1).astype(str), index=True).values.tobytes())
+        h.update(
+            pd.util.hash_pandas_object(
+                df.sort_index(axis=1).astype(str), index=True
+            ).values.tobytes()
+        )
         h.update(",".join(sorted(df.columns)).encode())
         for attr, ts in sorted(getattr(n, name + "_t").items()):
             if ts.empty:
                 continue
             h.update(attr.encode())
-            h.update(pd.util.hash_pandas_object(ts.sort_index(axis=1), index=True).values.tobytes())
-    h.update(pd.util.hash_pandas_object(n.snapshot_weightings, index=True).values.tobytes())
-    h.update(pd.util.hash_pandas_object(n.investment_period_weightings, index=True).values.tobytes())
+            h.update(
+                pd.util.hash_pandas_object(
+                    ts.sort_index(axis=1), index=True
+                ).values.tobytes()
+            )
+    h.update(
+        pd.util.hash_pandas_object(n.snapshot_weightings, index=True).values.tobytes()
+    )
+    h.update(
+        pd.util.hash_pandas_object(
+            n.investment_period_weightings, index=True
+        ).values.tobytes()
+    )
     return h.hexdigest()
 
 
@@ -72,8 +94,10 @@ def test_the_default_is_one_window_per_period(window):
     assert len(sns) == 3 * 1030
     for y in C["YEARS"]:
         ts = pd.DatetimeIndex(sns[sns.get_level_values(0) == y].get_level_values(1))
-        assert ts[0] == C["year_index"]()[6048]                      # the cycle boundary, day 252
-        assert (ts[1:] - ts[:-1] == pd.Timedelta(hours=1)).all()    # chronological, hourly
+        assert ts[0] == C["year_index"]()[6048]  # the cycle boundary, day 252
+        assert (
+            ts[1:] - ts[:-1] == pd.Timedelta(hours=1)
+        ).all()  # chronological, hourly
 
 
 def test_the_window_is_weighted_to_the_year_and_stores_count_hours(window):
@@ -128,7 +152,9 @@ def test_the_template_recommends_six_calculation_steps():
 
 def test_only_the_concentrators_sidecars_differ_from_a_fresh_write(tmp_path):
     """B1: every template's sidecars on disk equal a fresh `write_sidecars`."""
-    spec = importlib.util.spec_from_file_location("_eh_templates_b1", TEMPLATES / "eh_templates.py")
+    spec = importlib.util.spec_from_file_location(
+        "_eh_templates_b1", TEMPLATES / "eh_templates.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     for tid in mod.TEMPLATE_META:
@@ -145,7 +171,9 @@ def test_the_window_pins_its_start_length_and_weightings(window):
     weighted 8,760 / 1,030 each, stores 1, every period summing to 8,760; the marker names the same window."""
     assert window.meta["window"] == {"start_hour": 6048, "hours": 1030}
     w = window.snapshot_weightings
-    assert np.allclose(w["objective"], 8760.0 / 1030) and np.allclose(w["generators"], 8760.0 / 1030)
+    assert np.allclose(w["objective"], 8760.0 / 1030) and np.allclose(
+        w["generators"], 8760.0 / 1030
+    )
     assert np.allclose(w["stores"], 1.0)
     for y, per in w.groupby(level=0):
         assert len(per) == 1030 and per["objective"].sum() == pytest.approx(8760.0), y
@@ -164,16 +192,24 @@ def test_a_binary_violation_in_the_second_week_alone_is_flagged(window):
     the check; the week at hour 173 stays within the threshold."""
     from services.solver_service import SolverConfig
 
-    second = {int(window.snapshots.get_loc(s[0])) for y in _module()["YEARS"] for f, s in PU._windows(window, y)
-              if f == 688}
+    second = {
+        int(window.snapshots.get_loc(s[0]))
+        for y in _module()["YEARS"]
+        for f, s in PU._windows(window, y)
+        if f == 688
+    }
 
     def solve(m, sns, multi, cfg, opts, kw):
-        binary = bool(m.links.committable.astype(bool).any())   # the LP reference relaxes the units
+        binary = bool(
+            m.links.committable.astype(bool).any()
+        )  # the LP reference relaxes the units
         dear = binary and int(window.snapshots.get_loc(sns[0])) in second
         return "ok", "optimal", 105.0 if dear else 100.0
 
     n = window.copy()
-    n.links_t.p0 = pd.DataFrame(0.0, index=n.snapshots, columns=n.links.index)   # a plan: every unit off
+    n.links_t.p0 = pd.DataFrame(
+        0.0, index=n.snapshots, columns=n.links.index
+    )  # a plan: every unit off
     out = PU.binary_check(n, SolverConfig(), solve=solve)
     rows = [r for r in out["periods"] if r["status"] == "ok"]
     assert len(rows) == 6 and out["flagged"]
@@ -188,11 +224,18 @@ def test_the_default_window_notes_that_the_envelope_is_in_the_year_build():
     assert C["non_firm_envelope_hours"](n) == 0
     assert C["envelope_window_note"](n) == (
         "2027 non-firm envelope: no event in the default window (hours 6,048–7,077); modelled only in the "
-        "year build.")
+        "year build."
+    )
     meta = T.template_meta(TID)
-    assert [r["value"] for r in meta["ledger"] if r["item"] == "non-firm envelope in the window"] == [
-        C["envelope_window_note"](n)]
-    n.meta["window"] = {"start_hour": 100, "hours": 1030}           # the marker, not the constants
+    assert [
+        r["value"]
+        for r in meta["ledger"]
+        if r["item"] == "non-firm envelope in the window"
+    ] == [C["envelope_window_note"](n)]
+    n.meta["window"] = {
+        "start_hour": 100,
+        "hours": 1030,
+    }  # the marker, not the constants
     assert "(hours 100–1,129)" in C["envelope_window_note"](n)
 
 
@@ -205,10 +248,16 @@ def test_an_envelope_event_in_the_window_drops_the_note_and_reaches_the_lp(monke
     assert C["non_firm_envelope_hours"](n) == 150
     assert C["envelope_window_note"](n) is None
     meta = T.template_meta(TID)
-    assert not [r for r in meta["ledger"] if r["item"] == "non-firm envelope in the window"]
-    m = n.optimize.create_model(multi_investment_periods=True, include_objective_constant=False)
+    assert not [
+        r for r in meta["ledger"] if r["item"] == "non-firm envelope in the window"
+    ]
+    m = n.optimize.create_model(
+        multi_investment_periods=True, include_objective_constant=False
+    )
     rhs = m.constraints["Link-fix-p-upper"].rhs.sel(name="grid_import").to_series()
-    assert (rhs.round(6) == 15.0).sum() == 150 and (rhs.round(6) == 25.0).sum() == 1030 - 150
+    assert (rhs.round(6) == 15.0).sum() == 150 and (
+        rhs.round(6) == 25.0
+    ).sum() == 1030 - 150
 
 
 def test_the_year_build_has_no_envelope_note(year):

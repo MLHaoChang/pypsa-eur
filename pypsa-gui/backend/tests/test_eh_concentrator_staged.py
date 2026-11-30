@@ -250,8 +250,11 @@ def test_create_project_from_template_creates_it(client, tmp_projects_dir, bound
     with bound_ctx(client):
         d = network_lengths.active_project_dir()
     n = pypsa.Network(str(d / "network.nc"))
-    assert list(n.investment_periods) == list(YEARS) and len(n.snapshots) == 3 * 8760
-    assert json.loads((d / T.META_FILE).read_text())["id"] == TID
+    # The project is the template's default build: the window (template-e2e 09 (b)).
+    assert list(n.investment_periods) == list(YEARS) and len(n.snapshots) == 3 * C.WINDOW_HOURS
+    meta = json.loads((d / T.META_FILE).read_text())
+    assert meta["id"] == TID
+    assert "non-firm envelope in the window" in [r["item"] for r in meta["ledger"]]
 
 
 # ── the year base's unit commitment ──────────────────────────────────────────

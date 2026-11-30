@@ -165,7 +165,7 @@ def envelope_mw() -> np.ndarray:
     return mw
 
 
-def non_firm_envelope_hours(n: pypsa.Network) -> int:
+def non_firm_envelope_hours(n: pypsa.Network) -> int:  # noqa: F821
     """The non-firm envelope's event hours the built network holds: snapshots of ``NON_FIRM_YEAR`` whose
     import cap (grid_import's p_max_pu × p_nom) is below that period's connection."""
     at = n.snapshots.get_level_values(0) == NON_FIRM_YEAR
@@ -173,7 +173,7 @@ def non_firm_envelope_hours(n: pypsa.Network) -> int:
     return int((cap < CONNECTION_MW[NON_FIRM_YEAR] - 1e-6).sum())
 
 
-def envelope_window_note(n: pypsa.Network) -> str | None:
+def envelope_window_note(n: pypsa.Network) -> str | None:  # noqa: F821
     """The ledger's note that the window holds no envelope event (GK A (41) A1, A2): written only when
     ``n`` is a window build (its ``n.meta`` marker, which also names the window) and the envelope hours
     counted in it are 0; ``None`` otherwise."""
@@ -551,7 +551,7 @@ def register(T) -> None:
     T.TEMPLATE_META[TID] = _meta(T)
 
 
-def add_envelope_note(meta: dict, n: pypsa.Network) -> None:
+def add_envelope_note(meta: dict, n: pypsa.Network) -> None:  # noqa: F821
     """Complete ``meta`` from the built network ``n``: when ``envelope_window_note`` writes a note, a ledger
     row and a study note say the window holds no envelope event (GK A (41) A1, A2)."""
     note = envelope_window_note(n)
