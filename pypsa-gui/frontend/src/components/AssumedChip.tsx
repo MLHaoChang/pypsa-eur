@@ -19,6 +19,8 @@ export interface AssumedChipProps {
   typed?: boolean
   /** The person kept the shipped value: the chip reads "Confirmed" and keeps its source. */
   confirmed?: boolean
+  /** Only the chip word: a key line on the same card says where the value comes from. */
+  bare?: boolean
   testId?: string
 }
 
@@ -52,7 +54,7 @@ export function assumedSourceText(p: AssumedChipProps): string | null {
 
 export function AssumedChip(props: AssumedChipProps) {
   const state = assumedState(props)
-  const words = assumedSourceText(props)
+  const words = props.bare ? null : assumedSourceText(props)
   return (
     <span data-testid={props.testId} data-state={state} className="inline-flex flex-wrap items-baseline gap-x-1">
       <span className={`${CHIP} ${TONE[state]}`}>{ASSUMED_CHIP_LABELS[state]}</span>
@@ -70,5 +72,17 @@ export function AssumedKey({ testId }: { testId?: string }) {
       <span className={`${CHIP} ${TONE.confirmed}`}>{ASSUMED_CHIP_LABELS.confirmed}</span> a default you kept ·{' '}
       <span className={`${CHIP} ${TONE.typed}`}>{ASSUMED_CHIP_LABELS.typed}</span> typed by you
     </p>
+  )
+}
+
+/** A one-state key, for a card whose chips are only ever "Assumed" (no
+ *  confirm step): the chip, then what it means there (UX #1199: every chip
+ *  style has a visible key). */
+export function AssumedOnlyKey({ words, testId }: { words: string; testId?: string }) {
+  return (
+    // A block span, not a <p>: it may sit inside a summary paragraph.
+    <span className="block text-muted" data-testid={testId}>
+      <span className={`${CHIP} ${TONE.assumed}`}>{ASSUMED_CHIP_LABELS.assumed}</span> {words}
+    </span>
   )
 }
