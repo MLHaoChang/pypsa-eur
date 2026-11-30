@@ -378,3 +378,20 @@ def test_a_cursor_evicted_again_since_the_read_is_still_served_past_the_floor(
     ja._CURSORS.pop("q-gone", None)
     view = ja.job_status_after("q-gone", actor_id="a", floor=(5, 3))
     assert view["cursor"] == 6
+
+
+def test_with_no_project_open_a_keyless_handed_job_is_not_watched(owned, monkeypatch):
+    from services.pypsa_service import PyPSAService
+
+    class _NoProject:
+        registry_key = None
+
+    monkeypatch.setattr(PyPSAService, "get_active_context", lambda: _NoProject())
+    chat_tools.set_chat_session(owned)
+    try:
+        job = _Job(str(uuid.uuid4()))
+        job.project_key = None
+        ja._on_queue_job("handed", job)
+    finally:
+        chat_tools.set_chat_session(None)
+    assert ja.watched_queue_jobs(owned) == []
