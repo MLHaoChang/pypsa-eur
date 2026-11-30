@@ -420,7 +420,9 @@ def test_an_entry_re_created_between_the_read_and_the_note_keeps_the_floor(
 
     def read_then_evict(jid, *, actor_id):
         view = real(jid, actor_id=actor_id)
-        other = threading.Thread(target=evict_and_recreate, args=(jid,))  # another reader
+        other = threading.Thread(
+            target=evict_and_recreate, args=(jid,)
+        )  # another reader
         other.start()
         other.join(timeout=10)
         return view
@@ -447,18 +449,26 @@ def test_a_handed_listener_can_read_the_queue(held):
             return
         SQ.solve_queue._lock.release()
         seen.append(
-            (bool(SQ.solve_queue.list_jobs()), SQ.solve_queue.get_job(job.id) is not None)
+            (
+                bool(SQ.solve_queue.list_jobs()),
+                SQ.solve_queue.get_job(job.id) is not None,
+            )
         )
 
     SQ.add_job_listener(reader)
     try:
         for unique in (False, True):
             worker = threading.Thread(
-                target=_enqueue, args=(ctx, path), kwargs={"unique": unique}, daemon=True
+                target=_enqueue,
+                args=(ctx, path),
+                kwargs={"unique": unique},
+                daemon=True,
             )
             worker.start()
             worker.join(timeout=10)
-            assert not worker.is_alive(), "enqueue deadlocked on a listener that reads the queue"
+            assert not worker.is_alive(), (
+                "enqueue deadlocked on a listener that reads the queue"
+            )
     finally:
         SQ._JOB_LISTENERS.remove(reader)
     assert seen == [(True, True), (True, True)]
