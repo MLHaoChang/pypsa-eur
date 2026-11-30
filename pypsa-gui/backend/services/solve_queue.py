@@ -106,6 +106,26 @@ def _row_epoch(value: Any) -> float:
 # dispatcher's pop-time re-check all treat it exactly like the other three.
 _TERMINAL = ("completed", "failed", "aborted", "interrupted")
 
+# live-voice 11e: who hears that a job was handed to a caller ("handed": every
+# enqueue, a duplicate's existing job included) or that a terminal status was
+# recorded ("terminal": `solve_job_store.record_status`, which writes every
+# terminal status). Listeners run outside the queue's lock; a listener's fault
+# is logged and never fails an enqueue or a solve.
+_JOB_LISTENERS: list = []
+
+
+def add_job_listener(fn) -> None:
+    if fn not in _JOB_LISTENERS:
+        _JOB_LISTENERS.append(fn)
+
+
+def notify_job(event: str, job: SolveJob) -> None:
+    for fn in list(_JOB_LISTENERS):
+        try:
+            fn(event, job)
+        except Exception:  # noqa: BLE001 - a listener must not fail the queue
+            logger.exception("solve_queue: job listener failed on %s %s", event, getattr(job, "id", None))
+
 # What a job RUNS. The queue owns one dispatcher thread, one status vocabulary
 # and one abort; a second job system would duplicate all three, which the
 # gridspine spec rules out ("the backend wraps drivers in the existing solve
@@ -345,7 +365,13 @@ class SolveQueue:
         self._resumed.set()
 
     # ── public API ──────────────────────────────────────────────────────────
-    def enqueue(
+    def enqueue(self, project_id: str, **kwargs: Any) -> SolveJob:
+        """Queue `project_id` (see `_enqueue`); listeners hear the job was handed out."""
+        job = self._enqueue(project_id, **kwargs)
+        notify_job("handed", job)
+        return job
+
+    def _enqueue(
         self,
         project_id: str,
         *,
@@ -374,7 +400,13 @@ class SolveQueue:
         logger.info("solve_queue: enqueued job %s for project %r", jid, project_id)
         return job
 
-    def enqueue_unique(
+    def enqueue_unique(self, project_id: str, **kwargs: Any) -> tuple[SolveJob, bool]:
+        """See `_enqueue_unique`; listeners hear of the job handed back, new or existing."""
+        job, created = self._enqueue_unique(project_id, **kwargs)
+        notify_job("handed", job)
+        return job, created
+
+    def _enqueue_unique(
         self,
         project_id: str,
         *,

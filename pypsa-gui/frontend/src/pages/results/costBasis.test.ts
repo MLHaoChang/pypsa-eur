@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ObjectiveDecomposition } from '../../api/results'
 import {
-  currencyInScaleOf, guidedCostWords,
+  currencyInScaleOf, guidedCostWords, NET_REVENUE_BASIS, netRevenueBasis,
   gridSupplyWords, objectiveFigure, objectiveBasis, objectiveConstant, objectiveGapReasons, objectiveName, totalCostBasis,
 } from './costBasis'
 
@@ -153,6 +153,19 @@ describe("Guided's cost words (UX 34 on #2140)", () => {
     expect(guidedCostWords(null, false).label).toBe('Yearly cost')
   })
 
+  it('names the same figure as net revenue for a plant with no load, with the same bases (template-e2e 27)', () => {
+    const net = { net: true }
+    expect(guidedCostWords({ objective_basis: 'lp_objective', objective_discounted_to: 2027 }, true, net))
+      .toEqual({ label: 'Net revenue over the plan (discounted)', basis: 'discounted to 2027' })
+    expect(guidedCostWords({ objective_basis: 'system_cost', objective_discounted_to: null }, true, net))
+      .toEqual({ label: 'Net revenue over the periods', basis: 'summed over the periods, not discounted' })
+    expect(guidedCostWords(null, false, net)).toEqual({ label: 'Net revenue per year' })
+    expect(guidedCostWords({ objective_basis: 'unknown', objective_discounted_to: null }, false, net).label)
+      .toBe('Net revenue per year')
+    expect(guidedCostWords({ objective_basis: 'unknown', objective_discounted_to: null }, true, net).label)
+      .toBe('Net revenue over the periods')
+  })
+
   it('claims no basis for a run recorded before its basis was (GK B3 on #2140)', () => {
     for (const multi of [true, false]) {
       const w = guidedCostWords({ objective_basis: 'unknown', objective_discounted_to: null }, multi)
@@ -160,5 +173,50 @@ describe("Guided's cost words (UX 34 on #2140)", () => {
       expect(w.basis).toBe('how it was counted was not recorded: run the optimisation again to see it')
       expect(`${w.label} ${w.basis}`).not.toMatch(/discounted|summed|solve|LP|objective/)
     }
+  })
+})
+
+describe('the net revenue basis on a plant with no load (template-e2e 27, GK B3 P1)', () => {
+  const dec = (o: Partial<ObjectiveDecomposition> = {}): ObjectiveDecomposition => ({
+    n_objective: -4.55e6, n_objective_constant: 0, existing_asset_constant: 0, lp_total: -4.55e6,
+    cost_breakdown_total: -4.55e6, gap_eur: 0, lp_total_scope: 'horizon', nonextendable_fixed_cost_eur: 0,
+    period_weighting_adjustment_eur: 0, reserve_revenue_eur: 0, residual_gap_eur: 0, discount: null, ...o })
+
+  it('claims revenue minus cost only when the decomposition shows nothing else in the figure', () => {
+    expect(netRevenueBasis(dec())).toBe(NET_REVENUE_BASIS)
+  })
+
+  it('a curtailment cost: names it, never "revenue minus cost" alone', () => {
+    // The wrapper adds an implied capacity term to the constant and a dispatch subsidy to the objective.
+    const curtailed = dec({ n_objective_constant: 3e5, existing_asset_constant: null, residual_gap_eur: -2e5 })
+    expect(netRevenueBasis(curtailed)).toBe(
+      'the optimiser’s figure: revenue minus cost, and also its curtailment cost; not the business case')
+    expect(netRevenueBasis(dec({ n_objective_constant: 3e5, existing_asset_constant: 1e5 })))
+      .toContain('its curtailment cost')
+  })
+
+  it('reserve revenue and other terms (slacks, penalties) are named too', () => {
+    expect(netRevenueBasis(dec({ reserve_revenue_eur: 5e5 })))
+      .toBe('the optimiser’s figure: revenue minus cost, and also reserve revenue; not the business case')
+    expect(netRevenueBasis(dec({ residual_gap_eur: 4e5 })))
+      .toBe('the optimiser’s figure: revenue minus cost, and also other terms it counts (a curtailment cost, penalties or slack); not the business case')
+  })
+
+  it('an extendable plant\'s curtailment cost lands in the residual: never called only penalties or slack (GK B3 on #2158)', () => {
+    // eh_ipp's wind and PV are extendable (min = max): the wrapper's terms go to the variable part.
+    const extendable = dec({ n_objective_constant: 1e5, existing_asset_constant: 1e5, residual_gap_eur: -3e6 })
+    expect(netRevenueBasis(extendable)).toContain('other terms it counts (a curtailment cost, penalties or slack)')
+    expect(netRevenueBasis(extendable)).not.toContain('its curtailment cost')
+  })
+
+  it('no recorded constant reads as zero against the assets\' fixed cost', () => {
+    expect(netRevenueBasis(dec({ n_objective_constant: null, existing_asset_constant: 0 }))).toBe(NET_REVENUE_BASIS)
+    expect(netRevenueBasis(dec({ n_objective_constant: null, existing_asset_constant: 5e6 }))).toContain('its curtailment cost')
+  })
+
+  it('no claim when the decomposition cannot say', () => {
+    expect(netRevenueBasis(null)).toBeNull()
+    expect(netRevenueBasis(dec({ cost_breakdown_total: null }))).toBeNull()
+    expect(netRevenueBasis(dec({ lp_total_scope: 'last_window' }))).toBeNull()
   })
 })

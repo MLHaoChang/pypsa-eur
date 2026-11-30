@@ -14,14 +14,15 @@ Task, Owner decisions, Read first, Stay out of, Dependencies and Review are
 fields, filled from their flags (an unset field reads "none"). The other
 paragraphs (Context budget, Process) are kept as they are. ``--stream NAME`` appends the fenced block under the
 template's ``## Stream NAME`` heading. "Stay out of" is built from the open PRs'
-changed files (``--open-prs``, the file ``frontier.py`` takes) and the live
+changed files (``--open-prs``, the file ``frontier.py`` takes: the files each PR
+changes, the first 6 and "+N" for the rest) and the live
 sessions (``--sessions``, ``sessions.py`` output or issue paths), plus
 ``--stay-out`` text. ``--files`` names the package's likely files (paths or
 directory prefixes); each code file an open PR also changes prints an ``OVERLAP``
 line and the script exits 3, because the package is not ready until that PR
 merges. Docs and catalogue overlap (``waivers.conf``, the list ``premerge.sh``
 waives) prints as ``soft`` and does not block. A ``--stream`` with no template
-block warns and the brief is written without it. Next to the brief, ``<out>.create``
+block adds nothing (no warning). Next to the brief, ``<out>.create``
 holds the ``create_session`` arguments as JSON; ``spawn.py <out>`` prints them.
 ``--coordinator`` is the coordinator's session id, written literally into the
 brief (default: the caller's own id from ``CLAUDE_CODE_REMOTE_SESSION_ID``;
@@ -36,7 +37,6 @@ import json
 import os
 import re
 import sys
-from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -59,19 +59,16 @@ def template_blocks(text):
     return brief, streams
 
 
-def area(path):
-    """The top-level area a changed file sits in: at most two directory levels."""
-    parts = path.split("/")[:-1][:2]
-    return "/".join(parts) + "/" if parts else path
+CAP = 6  # files named per open PR in "Stay out of"
 
 
 def stay_out(prs, session_lines, extra):
-    """One line per open PR naming its top areas, one line of live session titles."""
+    """One line per open PR naming its changed files (first CAP, then "+N"), one line of live session titles."""
     out = []
     for pr in sorted(prs, key=int):
-        counts = Counter(area(f) for f in prs[pr])
-        top = ", ".join(f"`{a}`" for a, _ in counts.most_common(4))
-        more = f" +{len(counts) - 4}" if len(counts) > 4 else ""
+        files = sorted(set(prs[pr]))
+        top = ", ".join(f"`{f}`" for f in files[:CAP])
+        more = f" +{len(files) - CAP}" if len(files) > CAP else ""
         out.append(f"- open PR #{pr}: {top}{more}")
     if session_lines:
         out.append("- live sessions: " + ", ".join(t[:70] for t in session_lines))
@@ -180,11 +177,6 @@ def main(argv=None):
     if args.stream:
         if args.stream.lower() in streams:
             text += "\n\n" + streams[args.stream.lower()]
-        else:
-            print(
-                f"warning: template has no '## Stream {args.stream}' block; brief written without it",
-                file=sys.stderr,
-            )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text + "\n")
     tags = f"team:{args.team}"

@@ -24,3 +24,8 @@ answer prints both sets, so one card reads "after tax" and "post-tax" side by si
   a metric definition, so under AA-V1-CHANGE-1 a changed `investment-case/2` label needs a
   `/3` beside it, unless /2 has not shipped.
 - `financeModel.contractLabels.test.ts` and `test_figure_words.py` keep the parity pinned.
+- Guided now shows both wordings side by side too (#2158, template-e2e 27): on a no-load plant, section 10
+  puts "Project NPV at the WACC, after tax (unlevered)" next to "Unlevered project IRR, post-tax". The IRR
+  label is read from `HEADLINES` (pinned by `PlantResult.test.tsx`'s parity test), so the rename here
+  reaches Guided with no further change. UX 35 asked for "Project IRR, after tax (unlevered)" and the
+  pre-tax variant to match.

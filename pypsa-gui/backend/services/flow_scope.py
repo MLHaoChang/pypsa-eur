@@ -29,6 +29,7 @@ Pure data plus the sidecar's read and write; ``flow_service`` reads it.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import threading
 from collections.abc import Callable
@@ -519,8 +520,11 @@ def registry(template: dict | None, settings: dict | None = None, *,
                       "locked_reason": locked, "sections": list(card.sections),
                       "chip": card.chip,
                       "intended": list(preset.get(card.id, ()))})
+    # ``no_load``: the generation-only plant's fact (template-e2e 27), so a reader
+    # never infers it from an option's reason.
     return {"cards": cards, "preset_id": preset_id, "preset_label": preset_label(source),
-            "preset": effective_preset(preset, has_template=has_template, no_load=no_load)}
+            "preset": effective_preset(preset, has_template=has_template, no_load=no_load),
+            "no_load": no_load}
 
 
 def needed_sections(scope: dict) -> set[str]:
@@ -533,3 +537,23 @@ def no_load_plant(template: dict | None, loads: int | None) -> bool:
     """#485's generation-only rule: the template says it only generates and
     the network has no Load (``loads`` None, not read: the template decides)."""
     return bool(template and template.get("generation_only")) and not loads
+
+
+def project_no_load(project_dir: str | os.PathLike, template: dict | None) -> bool:
+    """#485's generation-only rule, as the flow and the report apply it: the
+    template only generates and the network has no Load. The loaded network
+    when the project is open, else the template alone (a created plant has no
+    Load)."""
+    from services import network_lengths
+    from services.pypsa_service import PyPSAService
+
+    if not (template and template.get("generation_only")):
+        return False
+    loads = None
+    active = network_lengths.active_project_dir()
+    if active is not None and os.path.realpath(active) == os.path.realpath(project_dir):
+        try:
+            loads = len(PyPSAService.get_network().loads)
+        except Exception:                                # noqa: BLE001 — the template decides
+            loads = None
+    return no_load_plant(template, loads)

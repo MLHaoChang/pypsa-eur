@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Guided Results on a generation-only plant with no load (the IPP template) shows the optimisation's net revenue with the investment case's NPV and IRR, runs that case in place and shows its figures as soon as it finishes; the Goal step no longer asks for a price of undelivered energy, and the report leaves out the reliability chapters.

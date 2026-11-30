@@ -476,7 +476,9 @@ def test_a_stale_ok_with_many_changed_files_is_reported_not_a_crash(repos):
     # SIGPIPE (exit 141) in the verdicts section (#790, 455 files).
     remote, clone = repos
     old = publish_pr(remote, {"a.py": "a2\n"})
-    publish_pr(remote, {f"many/{'x' * 60}_{i:04}.txt": "" for i in range(2000)}, "many")
+    publish_pr(
+        remote, {f"scripts/many/{'x' * 60}_{i:04}.py": "" for i in range(2000)}, "many"
+    )
     res = run(clone, comments=[f"GK OK @{old}: checked"])
     assert res.returncode != 141, res.stdout + res.stderr
     assert f"GK OK @{old}: stale: changed since: " in res.stdout, (
@@ -563,3 +565,13 @@ def test_coord_scripts_tests_and_docs_need_no_review(repos, path):
     publish_pr(remote, {path: "x\n"})
     res = run(clone, comments=[], PREMERGE_WAIVE="")
     assert "required (e.g." not in res.stdout, res.stdout
+
+
+def test_an_ok_carries_over_commits_that_change_no_gated_file(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"pypsa-gui/frontend/src/A.tsx": "a\n"})
+    publish_pr(remote, {"pypsa-gui/backend/m.py": "m\n", "docs/x.md": "d\n"}, "backend")
+    res = run(clone, comments=[f"UX OK @{old}: checked"])
+    assert f"UX OK @{old}: carries (no UX-gated file changed)" in res.stdout, res.stdout
+    res = run(clone, comments=[f"GK OK @{old}: checked"])
+    assert f"GK OK @{old}: stale" in res.stdout, res.stdout
