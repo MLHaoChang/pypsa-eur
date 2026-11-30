@@ -85,4 +85,7 @@ def test_cross_session_framing_is_stripped_so_two_notes_join(tmp_path):
         "    To reply, call send_message.\n    END-OF-NOTE"
     )
     r, out = handoff(tmp_path, [{"content": text}])
-    assert out.read_text() == "# Hand-off\nfirst note\nEND-OF-NOTE\nsecond note\nEND-OF-NOTE"
+    assert (
+        out.read_text()
+        == "# Hand-off\nfirst note\nEND-OF-NOTE\nsecond note\nEND-OF-NOTE"
+    )

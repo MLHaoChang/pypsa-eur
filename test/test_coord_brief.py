@@ -125,7 +125,16 @@ def test_stay_out_caps_files_per_pr_and_counts_the_rest(tmp_path):
 def test_unknown_stream_is_silent(tmp_path):
     out = tmp_path / "brief.md"
     r = subprocess.run(
-        [sys.executable, str(SCRIPT), "--out", str(out), "--task", "t", "--stream", "nope"],
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--out",
+            str(out),
+            "--task",
+            "t",
+            "--stream",
+            "nope",
+        ],
         capture_output=True,
         text=True,
         env={**os.environ, "CLAUDE_CODE_REMOTE_SESSION_ID": "cse_01TESTCOORD"},

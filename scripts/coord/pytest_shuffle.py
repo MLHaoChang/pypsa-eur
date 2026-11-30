@@ -2,7 +2,8 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Minimal random test order for pytest, no dependency (pytest-randomly is not installed).
+"""
+Minimal random test order for pytest, no dependency (pytest-randomly is not installed).
 
 Load with ``-p pytest_shuffle`` and ``PYTHONPATH`` holding this folder, and set
 ``PYTEST_SHUFFLE_SEED``. It shuffles the collected items across all files.
