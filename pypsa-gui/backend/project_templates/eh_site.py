@@ -486,7 +486,9 @@ def stage_network(n: pypsa.Network, years: list[int], *, load_scale: dict[int, d
     (``window_snapshots``), repeated per period with the objective and generator weightings 8,760 / its
     hours (weighted to the year) and the store weighting 1 (one snapshot is one hour). It writes
     ``n.meta["time_base"] = "window"``: the solve's process-unit commitment reads that marker
-    (``services/solver/process_uc.is_window_base``), never the weightings."""
+    (``services/solver/process_uc.is_window_base``), never the weightings. ``n.meta["window"]`` holds the
+    window it built, ``{"start_hour": <hour of its year>, "hours": <length>}``, read from the snapshots, for
+    a report that cites the window it judged (GK A (41) A2)."""
     if time_base not in TIME_BASES:
         raise ValueError(f"time_base: {time_base!r} is not one of {TIME_BASES}")
     timesteps = (SNAPSHOTS.copy() if time_base == "week" else year_snapshots(n.snapshots) if time_base == "year"
@@ -522,7 +524,11 @@ def stage_network(n: pypsa.Network, years: list[int], *, load_scale: dict[int, d
         candidates(n, y)
     cyclic_per_period(n)
     if time_base == "window":
+        first = timesteps[0]
         n.meta["time_base"] = "window"
+        n.meta["window"] = {"start_hour": int((first - first.normalize().replace(month=1, day=1))
+                                              // pd.Timedelta(hours=1)),
+                            "hours": len(timesteps)}
     return n
 
 

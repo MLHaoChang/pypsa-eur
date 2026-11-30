@@ -138,3 +138,78 @@ def test_only_the_concentrators_sidecars_differ_from_a_fresh_write(tmp_path):
         for f in sorted(p for p in out.rglob("*") if p.is_file()):
             rel = f.relative_to(out)
             assert filecmp.cmp(f, TEMPLATES / tid / rel, shallow=False), f"{tid}/{rel}"
+
+
+def test_the_window_pins_its_start_length_and_weightings(window):
+    """GK A (41) A3: hour 6,048, 1,030 consecutive hourly snapshots a period, objective and generators
+    weighted 8,760 / 1,030 each, stores 1, every period summing to 8,760; the marker names the same window."""
+    assert window.meta["window"] == {"start_hour": 6048, "hours": 1030}
+    w = window.snapshot_weightings
+    assert np.allclose(w["objective"], 8760.0 / 1030) and np.allclose(w["generators"], 8760.0 / 1030)
+    assert np.allclose(w["stores"], 1.0)
+    for y, per in w.groupby(level=0):
+        assert len(per) == 1030 and per["objective"].sum() == pytest.approx(8760.0), y
+
+
+def test_the_check_weeks_lie_inside_the_window(window):
+    """GK A (41) A4: both check weeks start and end inside the period's 1,030 hours."""
+    for y in _module()["YEARS"]:
+        for first, sns in PU._windows(window, y):
+            assert 0 <= first and first + PU.CHECK_WINDOW <= 1030
+            assert len(sns) == PU.CHECK_WINDOW
+
+
+def test_a_binary_violation_in_the_second_week_alone_is_flagged(window):
+    """GK A (40) W3, A (41) A4: a binary solve 5 % dearer only in the week at hour 688 flags that week and
+    the check; the week at hour 173 stays within the threshold."""
+    from services.solver_service import SolverConfig
+
+    second = {int(window.snapshots.get_loc(s[0])) for y in _module()["YEARS"] for f, s in PU._windows(window, y)
+              if f == 688}
+
+    def solve(m, sns, multi, cfg, opts, kw):
+        binary = bool(m.links.committable.astype(bool).any())   # the LP reference relaxes the units
+        dear = binary and int(window.snapshots.get_loc(sns[0])) in second
+        return "ok", "optimal", 105.0 if dear else 100.0
+
+    n = window.copy()
+    n.links_t.p0 = pd.DataFrame(0.0, index=n.snapshots, columns=n.links.index)   # a plan: every unit off
+    out = PU.binary_check(n, SolverConfig(), solve=solve)
+    rows = [r for r in out["periods"] if r["status"] == "ok"]
+    assert len(rows) == 6 and out["flagged"]
+    assert [r["flagged"] for r in rows] == [False, True] * 3
+
+
+def test_the_default_window_notes_that_the_envelope_is_in_the_year_build():
+    """GK A (41) A1, A2: the default window holds no envelope hour, so the note names the year build and
+    cites the window from the network's marker."""
+    C = _module()
+    n = C["build_eh_concentrator_staged"](T, years=(C["NON_FIRM_YEAR"],))
+    assert C["non_firm_envelope_hours"](n) == 0
+    assert C["envelope_window_note"](n) == (
+        "2027 non-firm envelope: no event in the default window (hours 6,048–7,077); modelled only in the "
+        "year build.")
+    meta = T.template_meta(TID)
+    assert [r["value"] for r in meta["ledger"] if r["item"] == "non-firm envelope in the window"] == [
+        C["envelope_window_note"](n)]
+    n.meta["window"] = {"start_hour": 100, "hours": 1030}           # the marker, not the constants
+    assert "(hours 100–1,129)" in C["envelope_window_note"](n)
+
+
+def test_an_envelope_event_in_the_window_drops_the_note_and_reaches_the_lp(monkeypatch):
+    """GK A (41) A1: with an event moved into the window, no note, and the LP caps the import at 15 MW in
+    those 150 hours."""
+    C = _module()
+    monkeypatch.setitem(C, "ENVELOPE_EVENTS", ((6100, 150),))
+    n = C["build_eh_concentrator_staged"](T, years=(C["NON_FIRM_YEAR"],))
+    assert C["non_firm_envelope_hours"](n) == 150
+    assert C["envelope_window_note"](n) is None
+    meta = T.template_meta(TID)
+    assert not [r for r in meta["ledger"] if r["item"] == "non-firm envelope in the window"]
+    m = n.optimize.create_model(multi_investment_periods=True, include_objective_constant=False)
+    rhs = m.constraints["Link-fix-p-upper"].rhs.sel(name="grid_import").to_series()
+    assert (rhs.round(6) == 15.0).sum() == 150 and (rhs.round(6) == 25.0).sum() == 1030 - 150
+
+
+def test_the_year_build_has_no_envelope_note(year):
+    assert _module()["envelope_window_note"](year) is None

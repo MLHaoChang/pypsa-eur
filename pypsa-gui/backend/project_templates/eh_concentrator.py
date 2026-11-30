@@ -165,6 +165,26 @@ def envelope_mw() -> np.ndarray:
     return mw
 
 
+def non_firm_envelope_hours(n: pypsa.Network) -> int:
+    """The non-firm envelope's event hours the built network holds: snapshots of ``NON_FIRM_YEAR`` whose
+    import cap (grid_import's p_max_pu × p_nom) is below that period's connection."""
+    at = n.snapshots.get_level_values(0) == NON_FIRM_YEAR
+    cap = n.links_t.p_max_pu["grid_import"].to_numpy()[at] * n.links.at["grid_import", "p_nom"]
+    return int((cap < CONNECTION_MW[NON_FIRM_YEAR] - 1e-6).sum())
+
+
+def envelope_window_note(n: pypsa.Network) -> str | None:
+    """The ledger's note that the window holds no envelope event (GK A (41) A1, A2): written only when
+    ``n`` is a window build (its ``n.meta`` marker, which also names the window) and the envelope hours
+    counted in it are 0; ``None`` otherwise."""
+    window = n.meta.get("window") if n.meta.get("time_base") == "window" else None
+    if window is None or non_firm_envelope_hours(n) > 0:
+        return None
+    first, last = window["start_hour"], window["start_hour"] + window["hours"] - 1
+    return (f"{NON_FIRM_YEAR} non-firm envelope: no event in the default window (hours {first:,}–{last:,}); "
+            "modelled only in the year build.")
+
+
 def _profiles() -> dict[str, np.ndarray]:
     """Synthetic hourly year profiles (demo): summer-high PV and a wholesale price with a daily and a
     winter peak."""
@@ -398,9 +418,7 @@ def _ledger() -> list[dict]:
          "note": "stage_network(time_base='window'), owner decision TE0912-HORIZON-1: two vessels at the year's "
                  "rate, starting right after one, so the shed carries concentrate across the 21-day cycle "
                  "and refills as on the year; stores weigh 1 h. The representative-week build is refused "
-                 "(inventory_cadence_needs_year). The full year stays the builder option time_base='year'. "
-                 "The 2027 envelope events (hours 336 and 7,680) fall outside the window, so the default "
-                 "plans 2027 at its 25 MW cap without the 300 curtailed hours; the year build holds them"},
+                 "(inventory_cadence_needs_year). The full year stays the builder option time_base='year'"},
         {"item": "window versus the year",
          "value": "study cost −2.9 % (174.6 vs 179.8 M EUR); every PV and BESS size within 1 MW",
          "source": "demo",
@@ -527,7 +545,26 @@ def register(T) -> None:
     T.SOLVER_CONFIG_EXTRA[TID] = {"multi_investment_periods": True, "auto_discount_periods": True,
                                   "discount_rate": DISCOUNT_RATE, "solver_options": dict(SOLVER_OPTIONS)}
     T._SOLVER_CONFIG_BUILT[TID] = lambda planning=None: _commercial_and_finance(T)
+    # One period suffices: the envelope is the non-firm year's.
+    T._META_BUILT[TID] = lambda meta: add_envelope_note(
+        meta, build_eh_concentrator_staged(T, years=(NON_FIRM_YEAR,)))
     T.TEMPLATE_META[TID] = _meta(T)
+
+
+def add_envelope_note(meta: dict, n: pypsa.Network) -> None:
+    """Complete ``meta`` from the built network ``n``: when ``envelope_window_note`` writes a note, a ledger
+    row and a study note say the window holds no envelope event (GK A (41) A1, A2)."""
+    note = envelope_window_note(n)
+    if note is None:
+        return
+    meta["ledger"] = [*meta["ledger"], {
+        "item": "non-firm envelope in the window", "value": note, "source": "demo",
+        "note": f"counted on the built window (envelope_window_note): no {NON_FIRM_YEAR} hour of it has the "
+                f"import cap below {CONNECTION_MW[NON_FIRM_YEAR]:g} MW, so the default plans {NON_FIRM_YEAR} "
+                f"at that cap; the year build holds the {sum(h for _s, h in ENVELOPE_EVENTS)} curtailed hours"}]
+    meta["study_notes"] = [*meta["study_notes"],
+                           f"The {NON_FIRM_YEAR} curtailment events are outside the window; the year build "
+                           "holds them."]
 
 
 def _meta(T) -> dict:
@@ -559,16 +596,15 @@ def _meta(T) -> dict:
                           "note": ("non-firm: 15 MW in 300 h" if y == NON_FIRM_YEAR else "firm")}
                          for y in YEARS],
         "period_years": {str(y): S_py[y] for y in YEARS},
-        "time_base": "year",
+        "time_base": "window",
         "ledger": _ledger(),
         "study_notes": [
             f"Each period is one chronological window of {WINDOW_HOURS} hours (from early September), "
-            "weighted to the year, so the concentrate shed fills over 21 days and empties at each vessel; "
-            "the 2027 curtailment events are outside it.",
+            "weighted to the year, so the concentrate shed fills over 21 days and empties at each vessel.",
             "The mills and flotation are fixed-size units; the plan sizes PV, BESS and the stockpile "
             "extension.",
             "Planning dispatches the process units as a plain LP; the binary operational check after "
-            "the solve re-solves one week per season with their minimum load and min up / down.",
+            "the solve re-solves two weeks of each period's window with their minimum load and min up / down.",
             "A shortfall at a vessel is lost concentrate, valued at 1,300 EUR/t.",
         ],
         "provenance": ("synthetic illustrative data — an hourly chronological window per period, "
