@@ -1144,6 +1144,9 @@ def _canonical(value: Any) -> Any:
 def evidence_hash(evidence: Evidence) -> str:
     """sha256 of the canonical JSON — what a report compares to know it is stale."""
     payload = _canonical(evidence.model_dump(mode="python"))
+    # Only when set (GK B3 P2): every other report's hash stays byte-equal.
+    if evidence.no_reliability:
+        payload["no_reliability"] = True
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

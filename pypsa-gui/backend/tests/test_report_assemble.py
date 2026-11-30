@@ -503,3 +503,11 @@ def test_a_plant_with_no_load_has_a_summary_only_when_it_has_something_to_say():
     assert has_summary(Evidence(no_reliability=True, required_disclosures=["a disclosure"]))
     assert has_summary(Evidence(no_reliability=True, evidence_gaps=[{"subject": "s", "detail": "d"}]))
     assert has_summary(collect_evidence(study_report=None, eh_report=None, worksheet=None))
+
+
+def test_the_no_load_flag_is_in_the_evidence_hash_only_when_set():
+    """GK B3 P2: a report from before a Load was added or removed is not served as current."""
+    from services.reports.evidence import Evidence, evidence_hash
+    plain = Evidence(required_disclosures=["a disclosure"])
+    assert evidence_hash(plain) == evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=False))
+    assert evidence_hash(plain) != evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=True))

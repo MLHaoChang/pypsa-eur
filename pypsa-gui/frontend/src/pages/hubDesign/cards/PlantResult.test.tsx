@@ -124,6 +124,15 @@ describe('Guided Results on a plant with no load', () => {
     expect(card()).not.toMatch(/Go to Goal/)
   })
 
+  it('"Go to Readiness and run ›" asks section 9 to scroll to its Run block (UX 35 #1)', async () => {
+    vi.mocked(simulationApi.getStatus).mockResolvedValue(
+      { running: false, status: 'idle', condition: null, objective: null, solve_time: null, dispatch: 'none' } as never)
+    mount()
+    const link = await screen.findByRole('button', { name: 'Go to Readiness and run ›' })
+    link.click()
+    expect(useUIStore.getState().runBlockScrollRequest).toBe(true)
+  })
+
   it('before the investment case: NPV and IRR not run, and the case runs in place, once', async () => {
     vi.mocked(financeApi.startInvestmentCase).mockResolvedValue({ status: 'running' } as never)
     mount()
@@ -143,7 +152,7 @@ describe('Guided Results on a plant with no load', () => {
     vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
     mount()
     await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('ready'))
-    expect(screen.getByTestId('hub-plant-npv').textContent).toContain('29.3')
+    expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/€\s*29\s*m/)
     // Its own source line, apart from the optimisation's (UX 35, 5).
     expect(screen.getByTestId('hub-plant-ic-source').textContent).toMatch(/^From the investment case, 28 Nov, \d\d:\d\d$/)
     expect(screen.getByTestId('hub-plant-source-from').textContent).toMatch(/^From the optimisation, /)
@@ -185,6 +194,9 @@ describe('Guided Results on a plant with no load', () => {
     await waitFor(() => expect(card()).toContain(NET_REVENUE_RUNNING))
     expect(screen.getByTestId('hub-plant-ic-waits').textContent).toBe(IC_WAITS)
     expect(screen.queryByRole('button', { name: 'Run the investment case' })).toBeNull()
+    expect(screen.queryByTestId('hub-plant-npv')).toBeNull()
+    expect(screen.queryByTestId('hub-plant-irr')).toBeNull()
+    expect(screen.getByTestId('hub-plant-result').textContent).not.toContain('Not run yet')
   })
 
   it('while the investment case runs: says so on its figures and its button', async () => {
@@ -231,6 +243,12 @@ describe('Guided Results on a plant with no load', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run the investment case' }))
     await waitFor(() => expect(financeApi.startInvestmentCase).toHaveBeenCalledTimes(1))
     expect((await screen.findByTestId('ic-need-solve')).textContent).toBe('A solved project — Run the solve')
+    // "Run the solve" here is the header's gated Run, whose site_location_missing refusal shows at once
+    // (AppHeader.runRequest.test), never a queue timeout (GK B3 on P5).
+    const requestRunSolve = vi.fn()
+    useUIStore.setState({ requestRunSolve } as never)
+    fireEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
+    expect(requestRunSolve).toHaveBeenCalledTimes(1)
   })
 
   it('a figure with a curtailment cost in it says so, not "revenue minus cost" alone (GK B3 P1)', async () => {

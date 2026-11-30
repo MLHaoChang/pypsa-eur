@@ -20,7 +20,7 @@ import { RUN_NAME } from '../../../utils/runStatus'
 import { figureBasis, figureName } from '../../../utils/figureWords'
 import { guidedCostWords, netRevenueBasis } from '../../results/costBasis'
 import { runWhen } from '../../results/runWhen'
-import { headlines } from '../../results/investment/financeModel'
+import { fmtHeadline, headlines } from '../../results/investment/financeModel'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { useChapterTiles } from '../ChaptersSection'
@@ -54,8 +54,6 @@ function irrOf(report: IcReport) {
   return { label: IRR_POST, value: null, note: post?.note ?? pre?.note ?? null }
 }
 
-const pct = (v: number) => `${(v * 100).toFixed(1)} %`
-
 export function PlantResult({ reliability }: { reliability: ChapterInputs['reliability'] }) {
   const project = useUIStore(s => s.currentProject)
   const run = useDispatchRun()
@@ -88,6 +86,8 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
   const icAt = finished ? runWhen(new Date(finished * 1000).toISOString()) : null
 
   const figureKpis = () => {
+    // The optimisation is running: IC_WAITS below states it; no "Not run yet" on the case's figures (UX 35 #2).
+    if (solving) return null
     if (tile?.state === 'running' || icRun.running) {
       return <p className="col-span-2 text-[11.5px] text-muted" data-testid="hub-plant-ic-running">The investment case is running…</p>
     }
@@ -109,7 +109,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
         basis={npv.id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK}
         reason={npv.value != null ? undefined : 'Not established: the investment case says why in Expert.'} />
       <Kpi testId="hub-plant-irr" label={irr.label}
-        value={irr.value != null ? pct(irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
+        value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
         reason={irr.value != null ? undefined
           : `Not established${irr.note ? `: ${plainReason(irr.note)}` : ''}.`} />
     </>)
@@ -130,7 +130,10 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
       ) : (
         <ResultState state="not_run" reason={NET_REVENUE_NOT_RUN}
           action={{ label: `Go to ${READINESS} ›`,
-            onClick: () => withReturnFrom(() => openSectionInGuided('readiness')) }} />
+            onClick: () => withReturnFrom(() => {
+              useUIStore.getState().requestRunBlockScroll()
+              openSectionInGuided('readiness')
+            }) }} />
       )}
       <div className="grid grid-cols-2 gap-2">{figureKpis()}</div>
       {icAt && icReport && !icOutOfDate && (

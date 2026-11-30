@@ -40,7 +40,8 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
   })
   const icRunning = icStudy.data?.status === 'running'
   const icReport = useQuery({
-    queryKey: nk(project, 'results', 'investment_case', 'report'), queryFn: () => financeApi.getReport(), enabled: !!project && !icRunning,
+    queryKey: nk(project, 'results', 'investment_case', 'report'),
+    queryFn: () => financeApi.getReport(), enabled: !!project && !icRunning,
   })
   // A case that finishes has a new report: the read made while it ran (empty) is replaced, even
   // inside the cache's fresh window (template-e2e 27: the tile kept "Not run yet" until a reload).

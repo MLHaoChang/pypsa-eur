@@ -8,6 +8,7 @@
 // Running / failed / aborted are read from the study record (P24-BE gate
 // N2), and the running line is this component's own text — never the review
 // route's chat-oriented message (N3).
+import { useEffect } from 'react'
 import { Loader2, Play, Square } from 'lucide-react'
 import { useRunGate } from '../../../hooks/useRunGate'
 import { formatElapsed, useElapsed } from '../../../hooks/useElapsed'
@@ -48,6 +49,15 @@ export function GoalStudyRun() {
     ? `Studying… ${pipeline.solves_consumed} of ${pipeline.budget_solves} calculation steps`
     : budget ? `Studying… (up to ${budget} calculation steps)` : 'Studying…')
     + ` · ${elapsed} elapsed`
+
+  // "Go to Readiness and run ›" in section 10 asks for the Run block: scroll to it once it is on screen.
+  const runBlockRequest = useUIStore(s => s.runBlockScrollRequest)
+  const clearRunBlockRequest = useUIStore(s => s.clearRunBlockScrollRequest)
+  useEffect(() => {
+    if (!runBlockRequest) return
+    document.querySelector('[data-testid="hub-run"]')?.scrollIntoView?.({ block: 'center' })
+    clearRunBlockRequest()
+  }, [runBlockRequest, clearRunBlockRequest])
 
   if (solveOnly) {
     return <OptimisationRun blocked={solveGate.blocked} reason={solveGate.reason} hasProject={!!project} />
