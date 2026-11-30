@@ -13,6 +13,7 @@ Order: the ranked figure descending, the other figure descending, then
 with the reason, and listed after the ranked ones. Options that share the
 ranked figure share a rank.
 """
+
 from __future__ import annotations
 
 import math
@@ -69,14 +70,22 @@ def check_request(variant: str | None, n: int | None) -> None:
     """422 for an unknown variant, a stray ``n`` or an ``n`` outside 1..10."""
     if variant is None:
         if n is not None:
-            raise VariantError("report_variant_invalid", "n goes with the variant top_npv only.")
+            raise VariantError(
+                "report_variant_invalid", "n goes with the variant top_npv only."
+            )
         return
     if variant not in VARIANTS:
-        raise VariantError("report_variant_invalid", f"Unknown report variant: {variant}.")
+        raise VariantError(
+            "report_variant_invalid", f"Unknown report variant: {variant}."
+        )
     if variant == GREATEST_IRR and n is not None:
-        raise VariantError("report_variant_invalid", "n goes with the variant top_npv only.")
+        raise VariantError(
+            "report_variant_invalid", "n goes with the variant top_npv only."
+        )
     if variant == TOP_NPV and n is not None and not 1 <= n <= MAX_N:
-        raise VariantError("report_variant_invalid", f"n must be between 1 and {MAX_N}.")
+        raise VariantError(
+            "report_variant_invalid", f"n must be between 1 and {MAX_N}."
+        )
 
 
 def _finite(x) -> float | None:
@@ -88,7 +97,9 @@ def _plain(reason: str | None) -> str | None:
     return reason if reason and " " in reason.strip() else None
 
 
-def option_figures(report: DecisionReport, cases: dict[str, InvestmentCase]) -> list[dict]:
+def option_figures(
+    report: DecisionReport, cases: dict[str, InvestmentCase]
+) -> list[dict]:
     """Per option: id, label, NPV and IRR as the compare view shows them."""
     out = []
     question = report.sections.get("question")
@@ -96,31 +107,51 @@ def option_figures(report: DecisionReport, cases: dict[str, InvestmentCase]) -> 
         case = cases.get(o["option_id"])
         k = case.kpis if case is not None else None
         irr = _finite(k.irr) if k is not None else None
-        out.append({"option_id": o["option_id"], "label": o["label"],
-                    "npv": _finite(o.get("option_npv")), "irr": irr,
-                    "irr_reason": _plain(k.unavailable.get("irr") if k is not None else None)})
+        out.append(
+            {
+                "option_id": o["option_id"],
+                "label": o["label"],
+                "npv": _finite(o.get("option_npv")),
+                "irr": irr,
+                "irr_reason": _plain(
+                    k.unavailable.get("irr") if k is not None else None
+                ),
+            }
+        )
     return out
 
 
 def _names(figures: list[dict]) -> list[str]:
     """The label alone, with the id only where labels clash (one rule for table and refusal)."""
     labels = [f["label"] for f in figures]
-    return [f"{f['label']} ({f['option_id']})" if labels.count(f["label"]) > 1 else f["label"]
-            for f in figures]
+    return [
+        f"{f['label']} ({f['option_id']})"
+        if labels.count(f["label"]) > 1
+        else f["label"]
+        for f in figures
+    ]
 
 
 def rank(figures: list[dict], variant: str, n: int | None = None) -> Ranking:
     check_request(variant, n)
     ranked_key, other = ("npv", "irr") if variant == TOP_NPV else ("irr", "npv")
     have = [f for f in figures if f[ranked_key] is not None]
-    lacking = sorted((f for f in figures if f[ranked_key] is None), key=lambda f: f["option_id"])
+    lacking = sorted(
+        (f for f in figures if f[ranked_key] is None), key=lambda f: f["option_id"]
+    )
     if len(have) < 2:
         names = ", ".join(_names(lacking)) or "none"
         raise VariantError(
             "report_variant_too_few_options",
-            f"Fewer than 2 options have an {ranked_key.upper()} to rank. Left out: {names}.")
-    have.sort(key=lambda f: (-f[ranked_key],
-                             -(f[other] if f[other] is not None else -math.inf), f["option_id"]))
+            f"Fewer than 2 options have an {ranked_key.upper()} to rank. Left out: {names}.",
+        )
+    have.sort(
+        key=lambda f: (
+            -f[ranked_key],
+            -(f[other] if f[other] is not None else -math.inf),
+            f["option_id"],
+        )
+    )
     limit = (n if n is not None else DEFAULT_N) if variant == TOP_NPV else 1
     rows: list[Row] = []
     rank_no, prev = 0, None
@@ -129,21 +160,47 @@ def rank(figures: list[dict], variant: str, n: int | None = None) -> Ranking:
             rank_no, prev = i + 1, f[ranked_key]
         if rank_no > limit:
             break
-        rows.append(Row(f["option_id"], f["label"], f["npv"], f["irr"], None, rank_no,
-                        f["irr_reason"] or NO_IRR_REASON))
+        rows.append(
+            Row(
+                f["option_id"],
+                f["label"],
+                f["npv"],
+                f["irr"],
+                None,
+                rank_no,
+                f["irr_reason"] or NO_IRR_REASON,
+            )
+        )
     reason = NO_NPV_REASON if ranked_key == "npv" else NO_IRR_REASON
-    unranked = [Row(f["option_id"], f["label"], f["npv"], f["irr"],
-                    f["irr_reason"] or reason if ranked_key == "irr" else reason, None,
-                    f["irr_reason"] or NO_IRR_REASON)
-                for f in lacking]
-    return Ranking(variant, n if variant == TOP_NPV else None,
-                   _rule(variant, limit, len(have), bool(unranked), len(rows) > limit), rows, unranked)
+    unranked = [
+        Row(
+            f["option_id"],
+            f["label"],
+            f["npv"],
+            f["irr"],
+            f["irr_reason"] or reason if ranked_key == "irr" else reason,
+            None,
+            f["irr_reason"] or NO_IRR_REASON,
+        )
+        for f in lacking
+    ]
+    return Ranking(
+        variant,
+        n if variant == TOP_NPV else None,
+        _rule(variant, limit, len(have), bool(unranked), len(rows) > limit),
+        rows,
+        unranked,
+    )
 
 
-def _rule(variant: str, limit: int, available: int, has_unranked: bool, tied: bool = False) -> str:
+def _rule(
+    variant: str, limit: int, available: int, has_unranked: bool, tied: bool = False
+) -> str:
     what = "NPV" if variant == TOP_NPV else "IRR"
-    text = (f"Ranks the options by {what}, highest first. From the decision study's "
-            "option results.")
+    text = (
+        f"Ranks the options by {what}, highest first. From the decision study's "
+        "option results."
+    )
     if variant == GREATEST_IRR:
         text += " The report shows the option with the greatest IRR."
     elif available <= limit:
@@ -159,8 +216,10 @@ def _rule(variant: str, limit: int, available: int, has_unranked: bool, tied: bo
 
 def _cells(x: Row) -> tuple[str, str]:
     """NPV and IRR as the compare view formats them; a missing figure is "—" with its reason."""
-    return (num(x.npv) if x.npv is not None else f"— ({NO_NPV_REASON})",
-            pct(x.irr) if x.irr is not None else f"— ({x.irr_reason or NO_IRR_REASON})")
+    return (
+        num(x.npv) if x.npv is not None else f"— ({NO_NPV_REASON})",
+        pct(x.irr) if x.irr is not None else f"— ({x.irr_reason or NO_IRR_REASON})",
+    )
 
 
 def table_rows(r: Ranking) -> list[list[str]]:
@@ -171,4 +230,7 @@ def table_rows(r: Ranking) -> list[list[str]]:
     def name(x: Row) -> str:  # the label alone, with the id only where labels clash
         return f"{x.label} ({x.option_id})" if labels.count(x.label) > 1 else x.label
 
-    return [[str(x.rank) if x.rank is not None else "—", name(x), *_cells(x)] for x in everyone]
+    return [
+        [str(x.rank) if x.rank is not None else "—", name(x), *_cells(x)]
+        for x in everyone
+    ]

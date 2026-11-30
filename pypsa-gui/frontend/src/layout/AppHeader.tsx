@@ -1,6 +1,6 @@
 import { Play, Zap, Search, Loader, PanelRightClose, PanelRightOpen, Undo2, Save, Check, Command, LayoutGrid } from 'lucide-react'
 import { useOpenProjectIsStudy, useOpenProjectKindPending } from '../hooks/useOpenProjectKind'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useSimulationStore, appLog } from '../store/simulationStore'
 import { networkApi } from '../api/network'
@@ -17,6 +17,7 @@ import { objectiveFigure, objectiveName } from '../pages/results/costBasis'
 import { useStudyAbort, STUDY_ABORT_TITLE } from '../hooks/useStudyAbort'
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useUIStore, type UiMode } from '../store/uiStore'
+import ShareButton from './ShareButton'
 import { UI_MODE_TITLES, uiModeToast } from '../utils/uiMode'
 import { formatApiDetail } from '../api/client'
 import { mismatchSentence } from '../utils/projectMismatch'
@@ -136,6 +137,13 @@ function TypeIcon({ type }: { type: ResultType }) {
 }
 
 // ── AppHeader ──────────────────────────────────────────────────────────────────
+/** What an undo refreshes: the network reads, and the data-centre set-up (PUE, critical share, backup mode,
+ *  architecture), which an undo step restores in the project's marker. */
+export function invalidateAfterUndo(qc: QueryClient, keys: readonly string[], project: string | null): void {
+  keys.forEach(k => qc.invalidateQueries({ queryKey: nk(project, k) }))
+  qc.invalidateQueries({ queryKey: nk(project, 'adequacy', 'eh_template') })
+}
+
 /** The undo mutation's error copy, or `null` to say nothing.
  *
  * A 409 here is a structured refusal the axios interceptor has already
@@ -385,7 +393,7 @@ export default function AppHeader() {
     mutationFn: networkApi.undo,
     onSuccess: (data) => {
       const proj = useUIStore.getState().currentProject
-      ALL_NETWORK_KEYS.forEach(k => queryClient.invalidateQueries({ queryKey: nk(proj, k) }))
+      invalidateAfterUndo(queryClient, ALL_NETWORK_KEYS, proj)
       toast.success(`Undone · ${data.remaining} step${data.remaining !== 1 ? 's' : ''} left`)
     },
     // The interceptor already toasts a structured refusal's own sentence
@@ -1157,6 +1165,9 @@ export default function AppHeader() {
             ? <Check size={12} className="text-success" />
             : <Save size={12} />}
       </button>
+
+      {/* Guided's one entry to sharing; Expert has it in the Workspace panel. */}
+      {uiMode === 'guided' && currentProject && <ShareButton projectId={currentProject} className="shrink-0" />}
 
       <div className="flex-1" />
 
