@@ -336,3 +336,22 @@ def test_a_new_cursor_already_past_the_floor_is_not_pulled_back(held, owned):
     assert ahead > first + 1
     assert ja.job_status_after(job_id, actor_id=actor, floor=floor)["cursor"] > first
     assert ja._CURSORS[job_id].seq >= ahead
+
+
+def test_a_re_watch_after_the_end_logs_no_second_end(owned):
+    job_id = str(uuid.uuid4())
+    ja.watch_queue_job(owned, job_id)
+    ja._on_queue_job("terminal", _Job(job_id))
+    head = owned.progress_cursor()
+    ja.watch_queue_job(owned, job_id)  # e.g. a wait_for_job on the finished job
+    ja._on_queue_job("terminal", _Job(job_id))  # a re-mirror of its status
+    assert owned.progress_cursor() == head
+
+
+def test_a_cursor_evicted_again_since_the_read_is_still_served_past_the_floor(
+    monkeypatch,
+):
+    monkeypatch.setattr(ja, "job_status", lambda job_id, actor_id: {"cursor": 1})
+    ja._CURSORS.pop("q-gone", None)
+    view = ja.job_status_after("q-gone", actor_id="a", floor=(5, 3))
+    assert view["cursor"] == 6

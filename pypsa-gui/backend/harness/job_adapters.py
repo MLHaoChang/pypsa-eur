@@ -1094,7 +1094,7 @@ _WATCHES_MAX = 512  # as many as the activity bindings keep
 
 
 def _session_key(session) -> str | None:
-    return getattr(session, 'session_id', None) or None
+    return getattr(session, 'session_id', None)
 
 
 def _bounded_put(table: OrderedDict, key, value) -> None:
@@ -1182,11 +1182,13 @@ def job_status_after(
     served, born = floor
     with _LOCK:
         cur = _CURSORS.get(job_id)
-        if cur is None or cur.born == born or cur.seq > served:
+        if cur is not None and (cur.born == born or cur.seq > served):
             return view
-        cur.seq = served + 1
-        lifted = cur.seq
-    return {**view, 'cursor': lifted}
+        # A newer entry at or below the floor, or none left (evicted again
+        # since the read): either way the reader is served past the floor.
+        if cur is not None:
+            cur.seq = served + 1
+    return {**view, 'cursor': served + 1}
 
 
 def _register_queue_listener() -> None:
