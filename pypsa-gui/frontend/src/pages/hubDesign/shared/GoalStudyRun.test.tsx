@@ -270,6 +270,38 @@ describe('GoalStudyRun study states (from the study record, N2)', () => {
       .toBe('Running study… 12 of 40 calculation steps · 0:00 elapsed')
   })
 
+  // Only the study record: the scope query never settles here (getFlowScope).
+  const isStudy = (q: { queryKey: readonly unknown[] }) => q.queryKey.includes('eh_study')
+
+  it('running record\'s live count: "0 of 2", then "1 of 2"; a stale poll never moves it back (te 69)', async () => {
+    const rec = (n: number) => ({ status: 'running', budget_solves: 2, solves_consumed: n, started_at: 100, report: null })
+    vi.mocked(resultsApi.getEhStudy)
+      .mockResolvedValueOnce(rec(0)).mockResolvedValueOnce(rec(1)).mockResolvedValue(rec(0))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><GoalStudyRun /></QueryClientProvider>)
+    const text = async (want: string) => waitFor(() =>
+      expect(screen.getByTestId('hub-run-running').textContent).toBe(`Running study… ${want} · 0:00 elapsed`))
+    await text('0 of 2 calculation steps')
+    await client.invalidateQueries({ predicate: isStudy })
+    await text('1 of 2 calculation steps')
+    await client.invalidateQueries({ predicate: isStudy })
+    await waitFor(() => expect(resultsApi.getEhStudy).toHaveBeenCalledTimes(3))
+    await text('1 of 2 calculation steps')
+  })
+
+  it('a count past the budget reads the budget, and a new run starts from its own count', async () => {
+    vi.mocked(resultsApi.getEhStudy)
+      .mockResolvedValueOnce({ status: 'running', budget_solves: 2, solves_consumed: 3, started_at: 100, report: null })
+      .mockResolvedValue({ status: 'running', budget_solves: 2, solves_consumed: 0, started_at: 200, report: null })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><GoalStudyRun /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getByTestId('hub-run-running').textContent)
+      .toBe('Running study… 2 of 2 calculation steps · 0:00 elapsed'))
+    await client.invalidateQueries({ predicate: isStudy })
+    await waitFor(() => expect(screen.getByTestId('hub-run-running').textContent)
+      .toBe('Running study… 0 of 2 calculation steps · 0:00 elapsed'))
+  })
+
   it('failed: the error and Run again', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
       { status: 'failed', error: 'solver infeasible', report: null })

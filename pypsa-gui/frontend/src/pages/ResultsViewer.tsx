@@ -8,20 +8,19 @@ import { resultsApi } from '../api/simulation'
 import { safeMax } from '../utils/numeric'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
+import { carrierColour, seriesDash } from '../components/charts/chartTheme'
 
 const TABS = ['Summary', 'Dispatch', 'Prices', 'Storage', 'Line Flows'] as const
 type Tab = typeof TABS[number]
 
-const CARRIER_COLORS: Record<string, string> = {
-  onwind: '#2f81f7', offwind: '#79c0ff', solar: '#d29922', CCGT: '#f0883e',
-  OCGT: '#f85149', nuclear: '#3fb950', hydro: '#a5d6ff', biomass: '#56d364',
-  battery: '#a371f7', H2: '#d2a8ff', coal: '#8b949e', lignite: '#6e4040',
-  load: '#f85149',
-}
-const DEFAULT_COLOR = '#8b949e'
+// Slice (c): carriers read the theme tokens; any other series is a grey step
+// (`--color-chart-1..4`) and the one that matters (load, the selected line) is red.
+const KEY_COLOR = 'var(--color-chart-key)'
+const greyStep = (i: number) => `var(--color-chart-${(Math.abs(i) % 4) + 1})`
+const dim = (c: string, pct = 38) => `color-mix(in srgb, ${c} ${pct}%, transparent)`
 
 function getColor(key: string, index: number): string {
-  return CARRIER_COLORS[key] ?? Object.values(CARRIER_COLORS)[index % Object.values(CARRIER_COLORS).length] ?? DEFAULT_COLOR
+  return key === 'load' ? KEY_COLOR : carrierColour(key, index)
 }
 
 function NoData() {
@@ -129,7 +128,7 @@ function DispatchTab() {
               selectedCarriers.size === 0 || selectedCarriers.has(c)
                 ? 'border-accent/50 text-text' : 'border-border text-muted'
             }`}
-            style={{ borderColor: getColor(c, i) + '60', color: getColor(c, i) }}
+            style={{ borderColor: dim(getColor(c, i)), color: getColor(c, i) }}
           >
             {c}
           </button>
@@ -138,17 +137,17 @@ function DispatchTab() {
       <div className="flex-1 p-3 min-h-0">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={chartData} margin={{ top: 4, right: 8, bottom: 40, left: 50 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#30363d" />
-            <XAxis dataKey="ts" tick={{ fill: '#8b949e', fontSize: 9 }} interval="preserveStartEnd" />
-            <YAxis tick={{ fill: '#8b949e', fontSize: 10 }} unit=" MW" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
+            <XAxis dataKey="ts" tick={{ fill: 'var(--color-axis)', fontSize: 9 }} interval="preserveStartEnd" />
+            <YAxis tick={{ fill: 'var(--color-axis)', fontSize: 10 }} unit=" MW" />
             <Tooltip contentStyle={{ background: 'var(--color-panel)', border: '1px solid var(--color-border)', color: 'var(--color-text)', fontSize: 10 }} />
-            <Brush dataKey="ts" height={20} stroke="#30363d" fill="#161b22" travellerWidth={6} />
+            <Brush dataKey="ts" height={20} stroke="var(--color-grid)" fill="var(--color-bg-2)" travellerWidth={6} />
             {activeCarriers.map((c, i) => (
               <Area key={c} type="monotone" dataKey={c} stackId="1"
                 stroke={getColor(c, i)} fill={getColor(c, i)} fillOpacity={0.6}
                 strokeWidth={1} dot={false} isAnimationActive={false} />
             ))}
-            <Line type="monotone" dataKey="_load" stroke="#f85149" dot={false}
+            <Line type="monotone" dataKey="_load" stroke={KEY_COLOR} dot={false}
               strokeWidth={1.5} strokeDasharray="4 2" name="Load" isAnimationActive={false} />
           </AreaChart>
         </ResponsiveContainer>
@@ -189,7 +188,7 @@ function PricesTab() {
       mean: (vals.reduce((s: number, v: number) => s + v, 0) / vals.length).toFixed(2),
       p10: sorted[Math.floor(sorted.length * 0.1)].toFixed(2),
       p90: sorted[Math.floor(sorted.length * 0.9)].toFixed(2),
-      color: getColor(b, i),
+      color: greyStep(i),
     }
   }).filter(Boolean)
 
@@ -202,7 +201,7 @@ function PricesTab() {
               const next = new Set(prev); next.has(b) ? next.delete(b) : next.add(b); return next
             })}
             className="px-2 py-0.5 rounded text-[10px] border transition-colors"
-            style={{ borderColor: getColor(b, i) + '60', color: activeBuses.includes(b) ? getColor(b, i) : '#8b949e' }}
+            style={{ borderColor: dim(greyStep(i)), color: activeBuses.includes(b) ? greyStep(i) : 'var(--color-muted)' }}
           >
             {b}
           </button>
@@ -211,13 +210,13 @@ function PricesTab() {
       <div className="flex-1 p-3 min-h-0">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 4, right: 8, bottom: 40, left: 50 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#30363d" />
-            <XAxis dataKey="ts" tick={{ fill: '#8b949e', fontSize: 9 }} interval="preserveStartEnd" />
-            <YAxis tick={{ fill: '#8b949e', fontSize: 10 }} unit=" €/MWh" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
+            <XAxis dataKey="ts" tick={{ fill: 'var(--color-axis)', fontSize: 9 }} interval="preserveStartEnd" />
+            <YAxis tick={{ fill: 'var(--color-axis)', fontSize: 10 }} unit=" €/MWh" />
             <Tooltip contentStyle={{ background: 'var(--color-panel)', border: '1px solid var(--color-border)', color: 'var(--color-text)', fontSize: 10 }} />
-            <Brush dataKey="ts" height={20} stroke="#30363d" fill="#161b22" travellerWidth={6} />
+            <Brush dataKey="ts" height={20} stroke="var(--color-grid)" fill="var(--color-bg-2)" travellerWidth={6} />
             {activeBuses.map((b, i) => (
-              <Line key={b} type="monotone" dataKey={b} stroke={getColor(b, i)}
+              <Line key={b} type="monotone" dataKey={b} stroke={greyStep(i)} strokeDasharray={seriesDash(i)}
                 dot={false} strokeWidth={1.5} isAnimationActive={false} />
             ))}
           </LineChart>
@@ -263,14 +262,14 @@ function StorageTab() {
       <p className="text-xs text-muted mb-2">State of Charge (MWh)</p>
       <ResponsiveContainer width="100%" height="90%">
         <LineChart data={chartData} margin={{ top: 4, right: 8, bottom: 40, left: 50 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#30363d" />
-          <XAxis dataKey="ts" tick={{ fill: '#8b949e', fontSize: 9 }} interval="preserveStartEnd" />
-          <YAxis tick={{ fill: '#8b949e', fontSize: 10 }} unit=" MWh" />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
+          <XAxis dataKey="ts" tick={{ fill: 'var(--color-axis)', fontSize: 9 }} interval="preserveStartEnd" />
+          <YAxis tick={{ fill: 'var(--color-axis)', fontSize: 10 }} unit=" MWh" />
           <Tooltip contentStyle={{ background: 'var(--color-panel)', border: '1px solid var(--color-border)', color: 'var(--color-text)', fontSize: 10 }} />
-          <Legend wrapperStyle={{ fontSize: 10, color: '#8b949e' }} />
-          <Brush dataKey="ts" height={20} stroke="#30363d" fill="#161b22" travellerWidth={6} />
+          <Legend wrapperStyle={{ fontSize: 10, color: 'var(--color-legend)' }} />
+          <Brush dataKey="ts" height={20} stroke="var(--color-grid)" fill="var(--color-bg-2)" travellerWidth={6} />
           {units.map((u, i) => (
-            <Line key={u} type="monotone" dataKey={u} stroke={getColor(u, i)}
+            <Line key={u} type="monotone" dataKey={u} stroke={greyStep(i)} strokeDasharray={seriesDash(i)}
               dot={false} strokeWidth={1.5} isAnimationActive={false} />
           ))}
         </LineChart>
@@ -302,7 +301,7 @@ function LineFlowsTab() {
         name: l,
         max: safeMax(vals.map(Math.abs)).toFixed(1),
         mean: (vals.reduce((s: number, v: number) => s + Math.abs(v), 0) / vals.length).toFixed(1),
-        color: getColor(l, i),
+        color: greyStep(i),
       }
     }).filter(Boolean)
     return { chartData, lines, lineStats }
@@ -343,12 +342,12 @@ function LineFlowsTab() {
             <div className="flex-1 p-3 min-h-0">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData} margin={{ top: 4, right: 8, bottom: 40, left: 50 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#30363d" />
-                  <XAxis dataKey="ts" tick={{ fill: '#8b949e', fontSize: 9 }} interval="preserveStartEnd" />
-                  <YAxis tick={{ fill: '#8b949e', fontSize: 10 }} unit=" MW" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
+                  <XAxis dataKey="ts" tick={{ fill: 'var(--color-axis)', fontSize: 9 }} interval="preserveStartEnd" />
+                  <YAxis tick={{ fill: 'var(--color-axis)', fontSize: 10 }} unit=" MW" />
                   <Tooltip contentStyle={{ background: 'var(--color-panel)', border: '1px solid var(--color-border)', color: 'var(--color-text)', fontSize: 10 }} />
-                  <Brush dataKey="ts" height={20} stroke="#30363d" fill="#161b22" travellerWidth={6} />
-                  <Bar dataKey={activeLine} fill="#2f81f7" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+                  <Brush dataKey="ts" height={20} stroke="var(--color-grid)" fill="var(--color-bg-2)" travellerWidth={6} />
+                  <Bar dataKey={activeLine} fill={KEY_COLOR} radius={[2, 2, 0, 0]} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

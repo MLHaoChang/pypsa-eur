@@ -10,6 +10,7 @@
 // utils/assetTypeIcon.tsx maps a name to its component.
 
 import { H2_BUS_RE, HEAT_BUS_RE, GAS_BUS_RE, H2_CARRIER_RE } from './busCarriers'
+import { canvasHex } from './themeColour'
 
 export type PyPSAClass = 'Bus' | 'Generator' | 'StorageUnit' | 'Store' | 'Load' | 'Transformer' | 'Line' | 'Link'
 export type Port = 'bus0' | 'bus1' | 'bus2'
@@ -87,7 +88,7 @@ const NEVER_RE = /(?!)/
 
 // Table order is match order: the first type with a matching rule wins, so
 // each class's fallback (a rule with no carrier) is the last type matching it.
-const TYPES: AssetTypeSpec[] = [
+const RAW_TYPES: AssetTypeSpec[] = [
   // ── Generators ────────────────────────────────────────────────────────────
   { id: 'pvRoof', label: 'Rooftop PV', color: '#22c55e', icon: 'sun', match: [{ cls: 'Generator', carrier: /rooftop/i }] },
   { id: 'pv', label: 'PV field', color: '#16a34a', icon: 'sun', match: [{ cls: 'Generator', carrier: SOLAR_PV_RE }] },
@@ -140,6 +141,11 @@ const TYPES: AssetTypeSpec[] = [
   // The Bus fallback: an AC/DC switchyard.
   { id: 'switchyard', label: 'Switchyard', color: '#64748b', icon: 'bus', match: [{ cls: 'Bus', genericUnless: ELECTRICAL_RE }] },
 ]
+// `color` is the light hex; reading it gives the theme's (utils/themeColour.ts).
+const TYPES: AssetTypeSpec[] = RAW_TYPES.map(t => {
+  const light = t.color
+  return Object.defineProperty({ ...t }, 'color', { enumerable: true, get: () => canvasHex(light) })
+})
 
 export function deepFreeze<T>(o: T): T {
   if (o && typeof o === 'object' && !(o instanceof RegExp) && !Object.isFrozen(o)) {

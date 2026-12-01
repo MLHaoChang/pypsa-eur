@@ -3,7 +3,7 @@
 
 # 03 — Expert panels and Guided cards on one `CatalogueField`: depth, groups, lens, readiness, mode parity
 
-Status: ready-for-agent
+Status: in-progress (03a: Expert panel; 03b: Guided cards, renames, label removal, parity)
 Type: task
 Gated: yes (UX (23))
 Spec: [spec.md](../spec.md) §4.1, §4.2, §4.4 (panels and readiness), §10.1 "Mode parity"

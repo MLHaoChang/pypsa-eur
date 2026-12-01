@@ -1,6 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import app_paths
@@ -9,7 +9,10 @@ _BACKEND = Path(__file__).resolve().parent
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=str(_BACKEND / ".env"), extra="ignore")
+    # hide_input_in_errors: a refused value is never echoed in an error.
+    model_config = SettingsConfigDict(
+        env_file=str(_BACKEND / ".env"), extra="ignore", hide_input_in_errors=True
+    )
 
     # SQLite under the per-user app-data dir. Web deployments set DATABASE_URL
     # explicitly (compose, .env), so this default only ever applies to a local
@@ -19,7 +22,9 @@ class Settings(BaseSettings):
     # evaluated once at `import settings`, so a launcher that sets
     # PYPSAGUI_APP_DATA_DIR afterwards would get the stale value.
     database_url: str = Field(default_factory=app_paths.default_database_url)
-    secret_key: str = "dev-only-change-me"
+    # No usable default (live-voice 18): a missing or public key is refused
+    # below; `services.secret_key` explains how to set one.
+    secret_key: str = ""
     session_cookie_name: str = "pypsa_gui_session"
     session_ttl_hours: int = 72
     # ── Trust boundary (Step 0a) ────────────────────────────────────────────
@@ -75,6 +80,15 @@ class Settings(BaseSettings):
     frontend_dist: Path = Field(
         default_factory=lambda: _BACKEND.parent / "frontend" / "dist"
     )
+
+    @field_validator("secret_key")
+    @classmethod
+    def _refuse_a_public_secret_key(cls, value: str) -> str:
+        from services import secret_key  # noqa: PLC0415
+
+        if secret_key.is_public(value):
+            raise ValueError(secret_key.MISSING)
+        return value
 
 
 @lru_cache
