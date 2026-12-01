@@ -3867,13 +3867,25 @@ def _dispatch_real_tool_call(
         # begin_step and the handler. An approved repeat card admits it once.
         if write_hold_scope:
             # Issue 11 S3: a model retry in the same user turn gets the timed-out
-            # call's late result once, instead of a second handler run.
+            # call's late result once, instead of a second handler run. Read
+            # again after a check that found no hold: the worker's callback may
+            # have stored its result (with the hold's drop) in between.
             served = job_holds.serve_late(session, tool_name, bound_args)
+            write_refusal = None
+            if served is None:
+                write_refusal = job_holds.check(session, tool_name, args, bound_args)
+                if write_refusal is None:
+                    served = job_holds.serve_late(session, tool_name, bound_args)
             if served is not None:
-                yield from _served_late(tool_use_id, tool_name, served,
+                yield from _served_late(
+                    tool_use_id, tool_name, served, tool_results_collector
+                )
+                return
+            if write_refusal is not None:
+                yield from guards.denied(tool_use_id, tool_name, *write_refusal,
                     tool_results_collector)
                 return
-        if hold_scope or write_hold_scope:
+        if hold_scope:
             hold_refusal = job_holds.check(
                 session, tool_name, args, bound_args, card=repeat_card
             )

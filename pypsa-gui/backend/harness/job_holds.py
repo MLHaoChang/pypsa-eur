@@ -387,10 +387,11 @@ def open_on_timeout(session, tool, fingerprint, tool_use_id, future) -> Hold | N
 
 
 def is_write_tool(tool: str) -> bool:
-    """An effectful tool (`effect_map.EFFECTS`) that is no job call."""
+    """An effectful tool (`effect_map.EFFECTS`) that is no job call. The map's
+    "job" kind keeps the job path, so abort_simulation is never held (N2)."""
     from harness import effect_map
 
-    return tool in effect_map.EFFECTS and not is_job_tool(tool)
+    return effect_map.EFFECTS.get(tool, "job") != "job" and not is_job_tool(tool)
 
 
 def _turn(session) -> int:
@@ -441,25 +442,42 @@ def _late_record(hold: Hold, future) -> dict:
     return {"ended": "result", "result": future.result()}
 
 
+def _release(hold: Hold) -> None:
+    """Stop the write note's per-call watch once its late result is read or dropped."""
+    try:
+        from harness import outcomes
+
+        outcomes.release_note(hold.write_note)
+    except Exception:  # noqa: BLE001 - a watch left behind is logged, never raised
+        logger.exception("write note of %s not released", hold.tool)
+
+
 def _settle(session, hold: Hold, future) -> None:
     """The done-callback. The record is built outside session._lock and the
     hold is dropped in `finally`, so a failure to publish still clears it;
     the record and the drop land together, so no retry slips between them."""
-    record = None
+    record = replaced = None
     try:
         record = _late_record(hold, future)
     except Exception:  # noqa: BLE001 - publishing failed; the hold still clears
         logger.exception("late result of %s not published", hold.tool)
     finally:
+        kept = record is not None and record["ended"] != "cancelled"
         try:
             with session._lock:
                 holds = _holds(session)
                 for key in [k for k, h in holds.items() if h is hold]:
                     del holds[key]
-                if record is not None and record["ended"] != "cancelled":
+                if kept:
+                    replaced = _late(session).pop((hold.binding, hold.tool), None)
                     _late(session)[(hold.binding, hold.tool)] = {**record, "hold": hold}
         finally:
             hold.settled.set()
+        # Outside the lock: nothing is called while it is held.
+        if not kept:
+            _release(hold)
+        if replaced is not None:
+            _release(replaced["hold"])
 
 
 def _served_outcome(hold: Hold, record: dict) -> dict:
@@ -504,7 +522,16 @@ def serve_late(session, tool, fingerprint) -> dict | None:
     if record["ended"] == "exception":
         body = {"error_type": record["error_type"]}
     body.pop("_outcome", None)
-    return {"_outcome": _served_outcome(hold, record), "late_result": True, **body}
+    try:
+        outcome = _served_outcome(hold, record)
+    except Exception:  # noqa: BLE001 - the record is spent; never a second run
+        from harness import outcomes
+
+        logger.exception("late outcome of %s not read", tool)
+        outcome = {"version": outcomes.VERSION, "outcome": "uncertain", "reason": "late_result"}
+    finally:
+        _release(hold)
+    return {"_outcome": outcome, "late_result": True, **body}
 
 
 def new_user_turn(session) -> list[str]:
@@ -518,6 +545,7 @@ def new_user_turn(session) -> list[str]:
         late.clear()
     notes = []
     for record in landed:
+        _release(record["hold"])
         ended = "with an error" if record["ended"] == "exception" else "and its effect has landed"
         notes.append(
             f"An earlier {record['hold'].tool} call that timed out finished after "

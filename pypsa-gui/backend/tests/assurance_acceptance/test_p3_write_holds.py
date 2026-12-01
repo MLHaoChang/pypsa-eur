@@ -120,6 +120,7 @@ def test_the_tools_these_tests_use_are_what_they_assume():
     assert job_holds.is_write_tool(UNVERIFIED) and job_holds.is_write_tool(WRITE)
     assert not job_holds.is_write_tool(JOB) and job_holds.is_job_tool(JOB)
     assert not job_holds.is_write_tool("get_network_summary")
+    assert not job_holds.is_write_tool("abort_simulation")  # never held (N2)
 
 
 def test_a_timed_out_write_denies_the_same_args_as_pending(monkeypatch, slow):
@@ -347,3 +348,66 @@ def test_only_a_message_the_person_typed_ends_the_turn():
     guard = body.rindex("if typed_by_user:", 0, at)
     assert body.index("system_prompt += ", at) - at < 120
     assert "\n    if " not in body[guard + 1 : at]  # no other branch between
+
+
+def test_a_worker_landing_between_serve_and_check_is_served_not_rerun(monkeypatch, slow):
+    """The callback stores the record and drops the hold together; a retry
+    that read no record yet and then finds no hold reads the record again."""
+    release, calls, _, _ = slow
+    session = ChatSession()
+    hold = _time_out(monkeypatch, session)
+    real = job_holds.serve_late
+    seen: list = []
+
+    def serve_late(*a, **k):
+        out = real(*a, **k)
+        if not seen:  # first read: the worker lands right after it
+            seen.append(out)
+            _land(release, hold)
+        return out
+
+    monkeypatch.setattr(job_holds, "serve_late", serve_late)
+    served = _result(_call(monkeypatch, session, UNVERIFIED, ARGS))
+    assert seen == [None]
+    assert served["report_id"] == "late" and served["late_result"] is True
+    assert len(calls) == 1
+
+
+def test_an_outcome_that_cannot_be_read_is_served_uncertain_once(monkeypatch):
+    def broken(*_a, **_k):
+        raise RuntimeError("no read")
+
+    monkeypatch.setattr(job_holds, "_served_outcome", broken)
+    session = ChatSession()
+    future: concurrent.futures.Future = concurrent.futures.Future()
+    job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", future, None)
+    future.set_result({"report_id": "late"})
+    served = job_holds.serve_late(session, UNVERIFIED, "fp")
+    assert served["_outcome"]["outcome"] == "uncertain"
+    assert served["_outcome"]["reason"] == "late_result"
+    assert job_holds.serve_late(session, UNVERIFIED, "fp") is None
+
+
+def test_the_write_notes_watch_is_released_once_its_result_is_read_or_dropped(monkeypatch):
+    released: list = []
+    monkeypatch.setattr(outcomes, "release_note", lambda note: released.append(note))
+    session = ChatSession()
+
+    served_note, dropped_note, cancelled_note = {"n": 1}, {"n": 2}, {"n": 3}
+    first: concurrent.futures.Future = concurrent.futures.Future()
+    job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", first, served_note)
+    first.set_result({})
+    assert released == []  # kept while its result may be served
+    job_holds.serve_late(session, UNVERIFIED, "fp")
+    assert released == [served_note]
+
+    second: concurrent.futures.Future = concurrent.futures.Future()
+    job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", second, dropped_note)
+    second.set_result({})
+    job_holds.new_user_turn(session)
+    assert released == [served_note, dropped_note]
+
+    third: concurrent.futures.Future = concurrent.futures.Future()
+    job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", third, cancelled_note)
+    third.cancel()
+    assert released == [served_note, dropped_note, cancelled_note]
