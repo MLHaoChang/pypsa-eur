@@ -1,6 +1,10 @@
 # One money notation: `kpiMoney` and `money()`
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Type: task
 Spec: UX-RULES-1107 ("the one money notation", `pypsa-gui/frontend/src/utils/money.ts`); UX audit M8
 (`kpiMoney`, `pypsa-gui/frontend/src/pages/hubDesign/plainWords.ts`).
@@ -29,3 +33,5 @@ report. One section never mixes two forms: a sentence matches the tile above it 
 - The M8 pins in `plainWords.test.ts` and every Guided test that spells money follow the chosen form.
 
 ## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: money() "€ 7.9 m" is the one source.
