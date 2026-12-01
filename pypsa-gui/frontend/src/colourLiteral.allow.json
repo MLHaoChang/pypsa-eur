@@ -11,10 +11,6 @@
     "max": 30,
     "why": "Carrier hex table for canvas and 3D, pinned to the --color-carrier-* tokens by chartThemeTokens.test.ts; paired by canvasHex()."
   },
-  "pages/MapCanvas.tsx": {
-    "max": 1,
-    "why": "One rgba() bubble shadow with no token; every colour is a token since expert-catalogue 04b (Leaflet paths read them through colourOf())."
-  },
   "pages/results/shared.tsx": {
     "max": 8,
     "why": "Season accents stay literal (THEME-LIGHT-1 (d) carry-over)."
@@ -38,5 +34,9 @@
   "utils/chartPng.ts": {
     "max": 1,
     "why": "Canvas PNG export fills a background; no CSS variable access in the 2D context."
+  },
+  "canvas/mapMarker.tsx": {
+    "max": 1,
+    "why": "The map bubble's rgba() drop shadow over the basemap; no shadow token matches it."
   }
 }

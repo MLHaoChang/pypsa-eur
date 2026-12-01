@@ -11,7 +11,6 @@ import { confirmToast } from '../utils/toasts'
 import { isRenewableCarrier } from '../utils/carriers'
 import { Ruler, ExternalLink, Upload, Waypoints, Search, Plus, Cable } from 'lucide-react'
 import axios from 'axios'
-import ReactDOMServer from 'react-dom/server'
 import { formatApiDetail } from '../api/client'
 import { mapLayoutApi, type ImportReport, type OsmSuggestions } from '../api/mapLayout'
 import { geocodeApi, type GeocodeHit } from '../api/geocode'
@@ -57,6 +56,7 @@ import {
 import type { RouteSource } from '../api/mapLayout'
 import { assetVisual, colourOf, cssVar, tint } from '../canvas/visuals'
 import { glyph } from '../canvas/glyphs'
+import { assetMarkerHtml } from '../canvas/mapMarker'
 
 /** The user-facing message of an API failure: the backend's `detail` (which names the setting to change) when there is one. */
 function apiErrorMessage(err: unknown, fallback: string): string {
@@ -188,11 +188,8 @@ function addHandleDivIcon(color: string): L.DivIcon {
   })
 }
 
-// Builds a divIcon for an asset-group bubble: the glyph and colour token of
-// the type its members match (assetVisual, the same as the schematic and the
-// palette). The glyph is rendered to static SVG markup; it paints in
-// `currentColor`, and the colour is a var() token, which resolves once Leaflet
-// inserts the HTML into the live DOM, so a theme toggle repaints it.
+// Builds a divIcon for an asset-group bubble: canvas/mapMarker.tsx draws the
+// type's glyph and colour token (assetVisual, as in the schematic and palette).
 //
 // The (dx, dy) screen-pixel offset is baked into `iconAnchor`, so the bubble
 // is drawn that many pixels from the Marker's lat/lng. Because the Marker is
@@ -204,14 +201,9 @@ function addHandleDivIcon(color: string): L.DivIcon {
 //
 // When `dispatchMw` is provided (results overlay on), the bubble also shows the
 // summed dispatch at the current snapshot — ▲ for injection, ▼ for draw.
-export function assetGroupDivIcon(
+function assetGroupDivIcon(
   typeId: string, count: number, dx: number, dy: number, dispatchMw?: number | null,
 ): L.DivIcon {
-  const v = assetVisual(typeId, 'map')
-  const color = v.colour
-  const iconSvg = ReactDOMServer.renderToStaticMarkup(
-    <span style={{ color, display: 'inline-flex' }}>{glyph(v.glyph)}</span>
-  )
   const showDispatch = dispatchMw != null && Number.isFinite(dispatchMw)
   const dispatchHtml = showDispatch
     ? `<span style="opacity:0.5">·</span><span>${(dispatchMw as number) >= 0 ? '▲' : '▼'} ${fmtMW(Math.abs(dispatchMw as number))}</span>`
@@ -219,11 +211,7 @@ export function assetGroupDivIcon(
   const W = showDispatch ? 116 : 60, H = 22
   return L.divIcon({
     className: 'pypsa-asset-group-marker',
-    html: `<div style="display:flex;align-items:center;gap:4px;padding:3px 7px;background:var(--color-surface);border:1.5px solid ${color};border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.15);cursor:pointer;font-size:10px;font-weight:600;color:${color};white-space:nowrap;">
-      ${iconSvg}
-      <span>${count}</span>
-      ${dispatchHtml}
-    </div>`,
+    html: assetMarkerHtml(typeId, count, dispatchHtml),
     iconSize: [W, H],
     iconAnchor: [W / 2 - dx, H / 2 - dy],
     tooltipAnchor: [dx, dy],

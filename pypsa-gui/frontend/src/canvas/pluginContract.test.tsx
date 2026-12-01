@@ -6,35 +6,36 @@
 // to the frontend taxonomy (utils/assetTypes.ts).
 import { afterEach, describe, expect, it } from 'vitest'
 import ReactDOMServer from 'react-dom/server'
-import type { CatalogueAssetType } from '../catalogue/api'
+import type { CatalogueAssetType, CataloguePort } from '../catalogue/api'
 import { assetTypeOf } from '../utils/assetTypes'
-import { assetGroupDivIcon } from '../pages/MapCanvas'
+import { assetMarkerHtml } from './mapMarker'
 import { glyph } from './glyphs'
 import { assetVisual, paletteTypeId, setAssetTypes } from './visuals'
 
 const base = { groups: [], internal: false, guide: null } as const
+const port = (id: string, plain_name: string): CataloguePort => ({ id, plain_name, model_name: id, carrier: 'AC', side: '', component: null })
 const FIXTURE: CatalogueAssetType[] = [
   {
     ...base, id: 'candidateLine', plain_name: 'Candidate line', plural: 'Candidate lines', category: 'network',
     components: ['Line'], functions: ['expansion'], only_for: ['expansion'], icon: 'line',
     symbols: { sld: 'line', map: 'line' }, colour: '--color-asset-candidate-line',
-    ports: [{ id: 'bus0', plain_name: 'From', model_name: 'bus0' }, { id: 'bus1', plain_name: 'To', model_name: 'bus1' }],
+    ports: [port('bus0', 'From'), port('bus1', 'To')],
   },
   {
     ...base, id: 'shunt', plain_name: 'Shunt', plural: 'Shunts', category: 'network',
     components: ['ShuntImpedance'], functions: ['load_flow', 'short_circuit'], only_for: ['load_flow', 'short_circuit'],
-    icon: 'shunt', colour: '--color-asset-shunt', ports: [{ id: 'bus', plain_name: 'Connected to', model_name: 'bus' }],
+    icon: 'shunt', colour: '--color-asset-shunt', ports: [port('bus', 'Connected to')],
   },
   {
     ...base, id: 'seriesReactor', plain_name: 'Series reactor', plural: 'Series reactors', category: 'network',
     components: ['Line'], functions: ['load_flow'], icon: 'series_reactor', colour: '--color-asset-series-reactor',
-    ports: [{ id: 'bus0', plain_name: 'From', model_name: 'bus0' }, { id: 'bus1', plain_name: 'To', model_name: 'bus1' }],
+    ports: [port('bus0', 'From'), port('bus1', 'To')],
   },
   {
     ...base, id: 'tapTransformer', plain_name: 'Tap-changing transformer', plural: 'Tap-changing transformers', category: 'network',
     components: ['Transformer'], functions: ['load_flow'], icon: 'transformer', symbols: { sld: 'tap_transformer', map: 'tap_transformer' },
     colour: '--color-asset-tap-transformer',
-    ports: [{ id: 'bus0', plain_name: 'HV side', model_name: 'bus0' }, { id: 'bus1', plain_name: 'LV side', model_name: 'bus1' }],
+    ports: [port('bus0', 'HV side'), port('bus1', 'LV side')],
   },
 ]
 
@@ -57,9 +58,10 @@ describe('plug-in contract: catalogue-only asset types draw with no code change'
 
   it.each(FIXTURE.map(t => [t.id, t] as const))('%s: the map marker draws the same glyph in the same token', (_id, t) => {
     setAssetTypes(FIXTURE)
-    const html = String(assetGroupDivIcon(t.id, 2, 0, 0).options.html)
+    const html = assetMarkerHtml(t.id, 2)
     expect(html).toContain(svg(t.symbols?.map ?? t.icon!))
     expect(html).toContain(`var(${t.colour})`)
+    expect(html).toContain(`aria-label="${t.plain_name}"`)
   })
 
   it('a candidate draws dashed with the "+" badge until a solve builds it', () => {
