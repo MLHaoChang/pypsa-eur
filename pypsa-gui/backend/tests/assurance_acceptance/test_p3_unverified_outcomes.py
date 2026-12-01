@@ -54,6 +54,10 @@ def test_unverified_is_an_outcome_of_version_two():
         {"_edit_receipt": {"outcome": "verified"}},
         ["not", "a", "dict"],
         "done",
+        {
+            "status": {"study": "active"}
+        },  # a structured status (test_workflow_tools, CI)
+        {"status": ["a", "b"]},
     ],
 )
 def test_a_claim_of_success_alone_reads_unverified(result):

@@ -962,7 +962,11 @@ def unverified(tool: str, result: Any, receipted: bool = False) -> dict | None:
         return None  # the edit card's own read-back (harness.edit_card)
     if isinstance(result, dict):
         if (
-            result.get("status") in _NOT_DONE_STATUS
+            # A structured (dict or list) status is no failure word.
+            (
+                isinstance(result.get("status"), str)
+                and result["status"] in _NOT_DONE_STATUS
+            )
             or result.get("ok") is False
             or result.get("success") is False
             or result.get("error")
