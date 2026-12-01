@@ -1,6 +1,6 @@
 ## Changes proposed in this Pull Request
 
-Assistant assurance issue 11, slice S3 (`.scratch/assistant-assurance/issues/11-required-guards-and-effect-verification.md`; plan GO from GK B (77), conditions in `.scratch/claude-aa-11-s3-write-holds/plan-go.md`). It builds on S2 (#2193).
+Assistant assurance issue 11, slice S3 (`.scratch/assistant-assurance/issues/11-required-guards-and-effect-verification.md`; plan GO from GK B (77), conditions in `.scratch/claude-aa-11-s3-write-holds/plan-go.md`). It builds on S2 (#2193, merged).
 
 This extends job holds to writes (A3.6: duplicate and conflicting args, and a late worker reconciled without replay). When an untasked, non-external call of an effectful non-job tool times out in an ordinary turn, the chat holds that tool until the orphaned call ends.
 
