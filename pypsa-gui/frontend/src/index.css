@@ -233,14 +233,13 @@
 
    The second selector pins the SAME ramp onto any subtree marked
    `data-pypsa-surface="brand-dark"`: the projects home when the workspace
-   theme is dark, and the admin console, which stays dark until the colour
-   sweep (THEME-LIGHT-1 slice d). Token-driven children mounted inside it —
+   theme is dark, and the admin console likewise. Token-driven children mounted inside it —
    NewProjectWizard and friends — read the dark ramp. Custom properties
    cascade, so redeclaring them on a subtree is enough. */
 /* The projects home in the light theme: the `--brand-*` names the home page
    uses map onto the light tokens, so it follows the workspace theme. */
 [data-pypsa-surface="brand-light"] {
-  --brand-black: var(--color-bg);
+  --brand-bg: var(--color-bg);
   --brand-surface: var(--color-bg-2);
   --brand-surface-2: var(--color-panel);
   --brand-panel: var(--color-bg-2);
@@ -248,15 +247,15 @@
   --brand-ink-dim: var(--color-muted);
   --brand-line: var(--color-border-2);
   --brand-line-strong: var(--color-accent);
-  --brand-red: var(--color-accent);
-  --brand-red-soft: var(--color-accent);
-  --brand-red-deep: var(--color-accent-700);
-  --brand-red-deeper: var(--color-accent-700);
-  --brand-on-red: var(--color-on-accent);
+  --brand-accent: var(--color-accent);
+  --brand-accent-soft: var(--color-accent);
+  --brand-accent-deep: var(--color-accent-700);
+  --brand-accent-deeper: var(--color-accent-700);
+  --brand-on-accent: var(--color-on-accent);
   --brand-danger: var(--color-danger);
   --brand-warn: var(--color-warn);
-  --brand-red-gradient: linear-gradient(135deg, var(--color-accent), var(--color-accent-700));
-  --brand-red-glow: 0 10px 24px rgba(208, 2, 27, 0.22);
+  --brand-accent-gradient: linear-gradient(135deg, var(--color-accent), var(--color-accent-700));
+  --brand-accent-glow: 0 10px 24px color-mix(in srgb, var(--color-accent) 22%, transparent);
 }
 
 :root[data-theme="dark"],

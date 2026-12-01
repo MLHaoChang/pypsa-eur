@@ -38,7 +38,7 @@ export function Co2LimitRefusal({ mode }: { mode: 'guided' | 'expert' }) {
       {refusal.message}
       {link && <>{' '}
         <button type="button" data-testid={`${testId}-link`} onClick={() => openReliabilityGoal()}
-          className="text-[12px] text-accent hover:underline">{link}</button>
+          className="text-[12px] text-link underline underline-offset-2 hover:text-accent">{link}</button>
       </>}
     </div>
   )

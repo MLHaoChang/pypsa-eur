@@ -1028,7 +1028,7 @@ export default function SolverSettings() {
         <p role="status" data-testid="solver-improve-saved" className="px-3 pt-2 text-[11px] text-muted">
           Goal saved for every study. Run the study again to see its effect:{' '}
           <button type="button" data-testid="solver-improve-run-study" onClick={() => showResultsTab('adequacy')}
-            className="text-accent hover:underline">Results › Adequacy</button>
+            className="text-link underline underline-offset-2 hover:text-accent">Results › Adequacy</button>
         </p>
       )}
       <div className="flex gap-2 p-3 border-t border-border bg-bg">
@@ -1863,7 +1863,7 @@ export function SclopfPanel({
         {n1On ? 'N-1 security is applied in each solve.' : 'N-1 security is not applied in a solve.'}{' '}
         Switch it under{' '}
         <button type="button" data-testid="sclopf-show-switch" onClick={onShowSwitch}
-          className="text-accent hover:underline">
+          className="text-link underline underline-offset-2 hover:text-accent">
           What the Run computes › N-1 security ›
         </button>
         {' '}Choose the branches to check here.
@@ -2079,7 +2079,7 @@ export function Stage2Panel({
           : 'AC power flow does not run after a solve.'}{' '}
         Switch it under{' '}
         <button type="button" data-testid="stage2-show-switch" onClick={onShowSwitch}
-          className="text-accent hover:underline">
+          className="text-link underline underline-offset-2 hover:text-accent">
           What the Run computes › Load flow ›
         </button>
       </p>
@@ -2517,7 +2517,7 @@ export function ClusteringSection() {
             <span className="flex-1 min-w-0">{done.text}</span>
             {/* The one gated Run (as RunFromReadiness), never a second solve path. */}
             <button type="button" onClick={() => { setDone(null); requestRunSolve() }}
-              className="text-accent font-medium hover:underline">
+              className="text-link font-medium underline underline-offset-2 hover:text-accent">
               Run the solve ›
             </button>
           </div>

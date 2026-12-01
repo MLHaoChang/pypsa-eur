@@ -281,7 +281,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
             <p className="text-[12px] text-muted">
               The study runs on the campus file, a description of your site's electrical network. It is
               drafted from the project in Grid connection.{' '}
-              <button type="button" className="text-accent underline" data-testid="campus-draft-link"
+              <button type="button" className="text-link underline" data-testid="campus-draft-link"
                 onClick={openCampusFile}>
                 Draft the campus file ›
               </button>

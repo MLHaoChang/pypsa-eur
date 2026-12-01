@@ -342,7 +342,7 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
                 <td className="p-1 border-b border-border break-words" title={guided || exists ? undefined : r.field}>
                   {exists ? (r.new ? 'Created by this change' : 'Removed by this change') : guided ? r.label : expertField(r)}
                   {r.role === 'typed' && r.target && (r.target.panel || r.target.component) && (
-                    <button type="button" className="block text-[10px] text-accent underline"
+                    <button type="button" className="block text-[10px] text-link underline"
                       data-testid="chat-edit-show" onClick={() => showInProperties(r.target!)}>
                       {r.target.panel ? 'Show in its panel' : 'Show in Properties'}
                     </button>

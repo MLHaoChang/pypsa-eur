@@ -17,7 +17,7 @@ import { sortAdminUsers } from './helpers'
 
 const USERS_QUERY_KEY = ['admin', 'users']
 const ORGS_QUERY_KEY = ['admin', 'organizations']
-const INPUT_CLASS_NAME = 'w-full rounded-xl border border-[var(--brand-line)] bg-[var(--brand-surface-2)] px-3 py-2 text-sm text-[var(--brand-ink)] outline-none transition focus:border-[var(--brand-red)] focus:ring-2 focus:ring-[rgba(255,82,82,0.28)]'
+const INPUT_CLASS_NAME = 'w-full rounded-xl border border-[var(--brand-line)] bg-[var(--brand-surface-2)] px-3 py-2 text-sm text-[var(--brand-ink)] outline-none transition focus:border-[var(--brand-accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--brand-accent)_28%,transparent)]'
 
 function roleTone(role: string | null): 'accent' | 'purple' | 'neutral' {
   if (role === 'admin') return 'purple'
@@ -258,7 +258,7 @@ export default function UsersPage() {
                 </thead>
                 <tbody>
                   {sortedUsers.map(row => (
-                    <tr key={row.id} className="rounded-2xl bg-[var(--brand-surface-2)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.10)]">
+                    <tr key={row.id} className="rounded-2xl bg-[var(--brand-surface-2)] shadow-[inset_0_0_0_1px_var(--brand-line)]">
                       <td className="rounded-l-2xl px-3 py-3 align-middle">
                         <div className="font-medium text-[var(--brand-ink)]">{row.email}</div>
                         {row.is_super_admin && (

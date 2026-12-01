@@ -77,7 +77,7 @@ function Card({ title, testId, link, linkLabel, onOpen, hint, children }: {
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-h3 font-semibold text-muted">{title}</h3>
         <button type="button" onClick={() => onOpen(link)}
-          className="text-[10.5px] text-accent hover:underline inline-flex items-center gap-1">
+          className="text-[10.5px] text-link underline underline-offset-2 hover:text-accent inline-flex items-center gap-1">
           {linkLabel} <ArrowRight size={10} />
         </button>
       </div>
@@ -339,7 +339,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               tone={target.target.binding === 'voll' ? 'ok' : 'warn'} />
           )}
           <button type="button" onClick={() => onOpenTab('adequacy')}
-            className="self-start text-[10.5px] text-accent hover:underline">LOLE and EUE: Adequacy</button>
+            className="self-start text-[10.5px] text-link underline underline-offset-2 hover:text-accent">LOLE and EUE: Adequacy</button>
         </Card>
 
         <Card title="Key capacities" testId="summary-capacity" link="capex" linkLabel="Capacity expansion" onOpen={onOpenTab}
@@ -381,11 +381,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       <div data-testid="summary-handoff" className="flex flex-wrap items-center gap-3 text-[11px]">
         <span className="text-muted">Next: hand off</span>
         <button type="button" data-testid="summary-open-reports" onClick={() => setSlidePanel('reports')}
-          className="inline-flex items-center gap-1 text-accent hover:underline">
+          className="inline-flex items-center gap-1 text-link underline underline-offset-2 hover:text-accent">
           Reports <ArrowRight size={11} />
         </button>
         <button type="button" data-testid="summary-open-export" onClick={() => requestIoModal('export')}
-          className="inline-flex items-center gap-1 text-accent hover:underline">
+          className="inline-flex items-center gap-1 text-link underline underline-offset-2 hover:text-accent">
           Export <ArrowRight size={11} />
         </button>
       </div>
@@ -436,12 +436,12 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, openReports,
                 {headline[g.id] ?? ROW_HINT[g.id] ?? ''}
                 {g.id === 'grid' && headline.grid && (
                   <>{' '}<button type="button" data-testid="summary-grid-scorecard" onClick={openScorecard}
-                    className="text-accent hover:underline">Readiness › Grid readiness ›</button></>
+                    className="text-link underline underline-offset-2 hover:text-accent">Readiness › Grid readiness ›</button></>
                 )}
               </span>
               {hasResults && fresh !== 'fresh' && <StatePill state={fresh} />}
               <button type="button" onClick={open} data-testid={`summary-row-open-${g.id}`}
-                className="text-[10.5px] text-accent hover:underline inline-flex items-center gap-1">
+                className="text-[10.5px] text-link underline underline-offset-2 hover:text-accent inline-flex items-center gap-1">
                 Open ›
               </button>
             </li>

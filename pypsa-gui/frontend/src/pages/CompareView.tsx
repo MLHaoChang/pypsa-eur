@@ -906,20 +906,20 @@ function LoadingBarChart({
     <div className="w-full h-72 mb-2">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} layout="vertical" margin={{ top: 4, right: 8, left: 100, bottom: 16 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(127,127,127,0.2)" />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
           <XAxis type="number" tick={{ fontSize: 11 }} domain={[0, 100]}
-                 label={{ value: kind === 'peak' ? 'Peak loading %' : 'Mean loading %', position: 'insideBottom', offset: -2, style: { fontSize: 10, fill: '#888' } }} />
+                 label={{ value: kind === 'peak' ? 'Peak loading %' : 'Mean loading %', position: 'insideBottom', offset: -2, style: { fontSize: 10, fill: 'var(--color-axis)' } }} />
           <YAxis dataKey="name" type="category" tick={{ fontSize: 10 }} width={100} />
           <Tooltip contentStyle={{ fontSize: 11 }} formatter={(v: number) => `${v.toFixed(1)} %`} />
           {/* Top-aligned legend keeps clear of the X-axis label below. */}
           <Legend verticalAlign="top" align="right" height={20} wrapperStyle={{ fontSize: 11, paddingBottom: 4 }} />
           {/* Reference line at the s_nom limit so 100 % bars visually pop. */}
-          {kind === 'peak' && <ReferenceLine x={100} stroke="#dc2626" strokeDasharray="4 4" />}
+          {kind === 'peak' && <ReferenceLine x={100} stroke="var(--color-danger)" strokeDasharray="4 4" />}
           {/* An unavailable side plots NO bar at all — a zero-height bar
               reads as a measured zero, which is exactly the defect
               ADR-0001 forbids (same comment as ABBarChart). */}
-          {availableA && <Bar dataKey={aName} fill="#3b82f6" />}
-          {availableB && <Bar dataKey={bName} fill="#f59e0b" />}
+          {availableA && <Bar dataKey={aName} fill="var(--color-chart-2)" />}
+          {availableB && <Bar dataKey={bName} fill="var(--color-chart-key)" />}
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -1278,14 +1278,14 @@ function DurationCurveChart({
       <div className="w-full h-72">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 4, right: 16, left: 8, bottom: 24 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(127,127,127,0.2)" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
             <XAxis dataKey="pct" type="number" tick={{ fontSize: 11 }} domain={[0, 100]}
-                   label={{ value: 'Percentile of (bus × snapshot) observations', position: 'insideBottom', offset: -8, style: { fontSize: 10, fill: '#888' } }} />
+                   label={{ value: 'Percentile of (bus × snapshot) observations', position: 'insideBottom', offset: -8, style: { fontSize: 10, fill: 'var(--color-axis)' } }} />
             <YAxis tick={{ fontSize: 11 }}
                    domain={yDomain}
                    allowDataOverflow={isClipped}
                    tickFormatter={yTickFmt}
-                   label={{ value: '€/MWh', angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: '#888' } }} />
+                   label={{ value: '€/MWh', angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: 'var(--color-axis)' } }} />
             <Tooltip
               contentStyle={{ fontSize: 11 }}
               labelFormatter={(v: number) => `${v.toFixed(1)} %`}
@@ -1296,9 +1296,9 @@ function DurationCurveChart({
             <Legend verticalAlign="top" align="right" height={20} wrapperStyle={{ fontSize: 11, paddingBottom: 4 }} />
             {/* Horizontal reference at 0 €/MWh — negative prices below the line
                 jump out visually (oversupply / curtailment regime). */}
-            <ReferenceLine y={0} stroke="#dc2626" strokeDasharray="4 4" />
-            <Line dataKey={aName} stroke="#3b82f6" strokeWidth={2} dot={false} />
-            <Line dataKey={bName} stroke="#f59e0b" strokeWidth={2} dot={false} />
+            <ReferenceLine y={0} stroke="var(--color-danger)" strokeDasharray="4 4" />
+            <Line dataKey={aName} stroke="var(--color-chart-2)" strokeWidth={2} dot={false} />
+            <Line dataKey={bName} stroke="var(--color-chart-key)" strokeWidth={2} dot={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -1314,11 +1314,11 @@ function DurationCurveChart({
             </span>
           )}
           <span>
-            <span className="text-[#3b82f6] font-medium">{aName}</span>:
+            <span className="text-[var(--color-chart-2)] font-medium">{aName}</span>:
             {' '}max {fmtSide(maxA, availableA)} · min {fmtSide(minA, availableA)}
           </span>
           <span>
-            <span className="text-[#f59e0b] font-medium">{bName}</span>:
+            <span className="text-[var(--color-chart-key)] font-medium">{bName}</span>:
             {' '}max {fmtSide(maxB, availableB)} · min {fmtSide(minB, availableB)}
           </span>
         </div>
@@ -2799,9 +2799,9 @@ function ABBarChart({
     <div className="w-full h-64 mb-2">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 4, right: 8, left: 8, bottom: 8 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(127,127,127,0.2)" />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
           <XAxis dataKey="carrier" tick={{ fontSize: 11 }} />
-          <YAxis tick={{ fontSize: 11 }} label={{ value: unit, angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: '#888' } }} />
+          <YAxis tick={{ fontSize: 11 }} label={{ value: unit, angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: 'var(--color-axis)' } }} />
           <Tooltip contentStyle={{ fontSize: 11 }} formatter={(v: number, name: string) =>
             v == null && (withheldA || withheldB)
               ? withheldCell(name === aName ? withheldA : withheldB)
@@ -2811,8 +2811,8 @@ function ABBarChart({
           {/* An unavailable side plots NO bar at all — a zero-height bar
               reads as a measured zero, which is exactly the defect
               ADR-0001 forbids. */}
-          {availableA && <Bar dataKey={aName} fill="#3b82f6" />}
-          {availableB && <Bar dataKey={bName} fill="#f59e0b" />}
+          {availableA && <Bar dataKey={aName} fill="var(--color-chart-2)" />}
+          {availableB && <Bar dataKey={bName} fill="var(--color-chart-key)" />}
         </BarChart>
       </ResponsiveContainer>
     </div>

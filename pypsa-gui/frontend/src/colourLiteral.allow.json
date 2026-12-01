@@ -1,0 +1,82 @@
+{
+  "utils/themeColour.ts": {
+    "max": 72,
+    "why": "The light/dark hex pair table itself (canvasHex, DARK_HEX); canvas, Leaflet and three.js cannot read var()."
+  },
+  "pages/TopologyCanvas.tsx": {
+    "max": 66,
+    "why": "Canvas node/edge colours go through canvasHex(); inline shadows and arrows keep literal hex until the canvas moves to tokens."
+  },
+  "utils/carrierCatalog.ts": {
+    "max": 30,
+    "why": "Carrier hex table for canvas and 3D, pinned to the --color-carrier-* tokens by chartThemeTokens.test.ts; paired by canvasHex()."
+  },
+  "pages/MapCanvas.tsx": {
+    "max": 23,
+    "why": "Leaflet cannot read CSS variables; map colours go through themed()/canvasHex()."
+  },
+  "pages/topologyEdges.ts": {
+    "max": 22,
+    "why": "Edge hex table for the canvas; paired by canvasHex()."
+  },
+  "site3d/assetLibrary.ts": {
+    "max": 22,
+    "why": "three.js materials need hex; no CSS variable access."
+  },
+  "utils/assetTypes.ts": {
+    "max": 22,
+    "why": "Canvas asset hex table, pinned to the carrier tokens by a test; paired by canvasHex()."
+  },
+  "components/CanvasResultsContext.tsx": {
+    "max": 14,
+    "why": "Canvas result-band colours; hex pairs for the canvas overlay."
+  },
+  "pages/results/shared.tsx": {
+    "max": 8,
+    "why": "Season accents stay literal (THEME-LIGHT-1 (d) carry-over)."
+  },
+  "site3d/context.ts": {
+    "max": 8,
+    "why": "three.js scene colours, no CSS variable access."
+  },
+  "site3d/resultsLayer.tsx": {
+    "max": 6,
+    "why": "three.js result-layer colours, no CSS variable access."
+  },
+  "pages/SiteCanvas.tsx": {
+    "max": 5,
+    "why": "Site canvas draws on a 2D canvas/three.js; hex pairs only."
+  },
+  "site3d/resultStyle.ts": {
+    "max": 5,
+    "why": "three.js result colours, no CSS variable access."
+  },
+  "pages/results/StorageHeatmap.tsx": {
+    "max": 4,
+    "why": "Fallback hex for the exported SVG when a token cannot be read at export time."
+  },
+  "utils/voltageTiers.ts": {
+    "max": 4,
+    "why": "Voltage-tier hex for canvas edges; paired by canvasHex()."
+  },
+  "site3d/NativeBuildings.tsx": {
+    "max": 2,
+    "why": "three.js material colours, no CSS variable access."
+  },
+  "layout/BottomPanel.tsx": {
+    "max": 1,
+    "why": "Fallback value of <input type=color>, which only accepts #rrggbb."
+  },
+  "pages/results/asset/exportPng.ts": {
+    "max": 1,
+    "why": "Canvas PNG export fills a background; no CSS variable access in the 2D context."
+  },
+  "site3d/imagery.ts": {
+    "max": 1,
+    "why": "Satellite-map halos stay literal (THEME-LIGHT-1 (d) carry-over)."
+  },
+  "utils/chartPng.ts": {
+    "max": 1,
+    "why": "Canvas PNG export fills a background; no CSS variable access in the 2D context."
+  }
+}

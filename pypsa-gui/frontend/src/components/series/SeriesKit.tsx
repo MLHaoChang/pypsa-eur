@@ -356,7 +356,7 @@ export function WeekChart({ week, unit }: { week: PreviewWeek; unit?: string }) 
             {week.current && (
               <Line dataKey="current" stroke="currentColor" strokeOpacity={0.3} dot={false} isAnimationActive={false} />
             )}
-            <Line dataKey="new" stroke="var(--color-accent, #e5484d)" dot={false} isAnimationActive={false} />
+            <Line dataKey="new" stroke="var(--color-accent)" dot={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>

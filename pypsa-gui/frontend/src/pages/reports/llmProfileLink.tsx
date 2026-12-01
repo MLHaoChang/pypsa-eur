@@ -17,7 +17,7 @@ export function AddLlmProfileLink({ testId = 'report-add-llm-profile' }: { testI
   return (
     <button
       type="button"
-      className="underline text-accent hover:opacity-80"
+      className="underline text-link hover:text-accent"
       data-testid={testId}
       onClick={() => withReturnFrom(() => {
         useUIStore.getState().requestSettingsSection('assistant-model')

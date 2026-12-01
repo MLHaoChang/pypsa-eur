@@ -19,7 +19,7 @@ export function AuthSplitLayout({
   children: ReactNode
 }) {
   return (
-    <div className="relative min-h-dvh overflow-y-auto bg-[var(--brand-black)] text-[var(--brand-ink)]">
+    <div className="relative min-h-dvh overflow-y-auto bg-[var(--brand-bg)] text-[var(--brand-ink)]">
       <div
         aria-hidden
         className="pointer-events-none fixed inset-0 bg-[url('/img/login-bg.jpg')] bg-cover bg-[center_55%]"
@@ -35,27 +35,27 @@ export function AuthSplitLayout({
         <section className="flex flex-col justify-between gap-10">
           <div className="inline-flex items-center gap-3 text-[15px] font-bold tracking-[-0.01em]">
             <span
-              className="grid h-[34px] w-[34px] place-items-center rounded-[11px] text-[15px] font-black text-[var(--brand-on-red)]"
+              className="grid h-[34px] w-[34px] place-items-center rounded-[11px] text-[15px] font-black text-[var(--brand-on-accent)]"
               style={{
-                background: 'linear-gradient(140deg,var(--brand-red),var(--brand-red-deeper) 70%)',
+                background: 'linear-gradient(140deg,var(--brand-accent),var(--brand-accent-deeper) 70%)',
                 boxShadow: 'var(--brand-mark-glow)',
               }}
             >
               P
             </span>
             <span>
-              <span className="text-[var(--brand-red)]">PyPSA</span> Studio
+              <span className="text-[var(--brand-accent)]">PyPSA</span> Studio
             </span>
           </div>
 
           <div className="max-w-[min(620px,100%)]">
             <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-[var(--brand-line)] bg-[var(--brand-chip-bg)] px-3 py-1.5 text-[0.72rem] uppercase tracking-[0.14em] text-[var(--brand-ink-dim)] backdrop-blur">
-              <span className="h-[7px] w-[7px] rounded-full bg-[var(--brand-red)]" />
+              <span className="h-[7px] w-[7px] rounded-full bg-[var(--brand-accent)]" />
               Energy system planning
             </span>
             <h1 className="text-[clamp(2.1rem,4.4vw,3.6rem)] font-bold leading-[1.04] tracking-[-0.035em]">
               Advanced modelling for the{' '}
-              <span className="bg-gradient-to-r from-[var(--brand-red-soft)] via-[var(--brand-red)] to-[var(--brand-red-deep)] bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-[var(--brand-accent-soft)] via-[var(--brand-accent)] to-[var(--brand-accent-deep)] bg-clip-text text-transparent">
                 energy portfolio
               </span>
               .
@@ -119,7 +119,7 @@ export function AuthInput(
       <span className="text-[0.82rem] font-semibold tracking-[0.02em] text-[var(--brand-ink-dim)]">{label}</span>
       <input
         {...inputProps}
-        className={`w-full rounded-2xl border border-[var(--brand-line)] bg-[var(--brand-input-bg)] px-4 py-3 text-sm text-[var(--brand-ink)] outline-none transition placeholder:text-[var(--brand-placeholder)] focus:border-[var(--brand-input-line-focus)] focus:bg-[var(--brand-input-bg-focus)] focus:ring-4 focus:ring-[var(--brand-red)]/16 ${className ?? ''}`}
+        className={`w-full rounded-2xl border border-[var(--brand-line)] bg-[var(--brand-input-bg)] px-4 py-3 text-sm text-[var(--brand-ink)] outline-none transition placeholder:text-[var(--brand-placeholder)] focus:border-[var(--brand-input-line-focus)] focus:bg-[var(--brand-input-bg-focus)] focus:ring-4 focus:ring-[var(--brand-accent)]/16 ${className ?? ''}`}
       />
     </label>
   )
@@ -132,10 +132,10 @@ export function AuthButton(
   return (
     <button
       {...buttonProps}
-      className={`inline-flex w-full items-center justify-center rounded-2xl px-4 py-3.5 text-sm font-bold text-[var(--brand-on-red)] transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-red)]/35 disabled:cursor-not-allowed disabled:opacity-60 ${className ?? ''}`}
+      className={`inline-flex w-full items-center justify-center rounded-2xl px-4 py-3.5 text-sm font-bold text-[var(--brand-on-accent)] transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-accent)]/35 disabled:cursor-not-allowed disabled:opacity-60 ${className ?? ''}`}
       style={{
-        background: 'var(--brand-red-gradient)',
-        boxShadow: 'var(--brand-red-glow)',
+        background: 'var(--brand-accent-gradient)',
+        boxShadow: 'var(--brand-accent-glow)',
       }}
     >
       {children}
@@ -150,7 +150,7 @@ export function AuthSecondaryButton(
   return (
     <button
       {...buttonProps}
-      className={`inline-flex w-full items-center justify-center rounded-2xl border border-[var(--brand-line)] bg-transparent px-4 py-3 text-sm font-medium text-[var(--brand-ink)] transition hover:border-[var(--brand-line-strong)] hover:bg-[var(--brand-ok-bg)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-red)]/25 disabled:cursor-not-allowed disabled:opacity-60 ${className ?? ''}`}
+      className={`inline-flex w-full items-center justify-center rounded-2xl border border-[var(--brand-line)] bg-transparent px-4 py-3 text-sm font-medium text-[var(--brand-ink)] transition hover:border-[var(--brand-line-strong)] hover:bg-[var(--brand-ok-bg)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-accent)]/25 disabled:cursor-not-allowed disabled:opacity-60 ${className ?? ''}`}
     >
       {children}
     </button>

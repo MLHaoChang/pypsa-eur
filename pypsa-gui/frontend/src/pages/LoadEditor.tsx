@@ -47,11 +47,11 @@ export default function LoadEditor() {
           <p className="text-xs text-muted mb-2">Load per Bus (MW)</p>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} margin={{ top: 0, right: 8, bottom: 24, left: 40 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#30363d" />
-              <XAxis dataKey="bus" tick={{ fill: '#8b949e', fontSize: 10 }} />
-              <YAxis tick={{ fill: '#8b949e', fontSize: 10 }} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
+              <XAxis dataKey="bus" tick={{ fill: 'var(--color-axis)', fontSize: 10 }} />
+              <YAxis tick={{ fill: 'var(--color-axis)', fontSize: 10 }} />
               <Tooltip contentStyle={{ background: 'var(--color-panel)', border: '1px solid var(--color-border)', color: 'var(--color-text)', fontSize: 11 }} />
-              <Bar dataKey="p_set" fill="#2f81f7" radius={[2, 2, 0, 0]} />
+              <Bar dataKey="p_set" fill="var(--color-chart-key)" radius={[2, 2, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
