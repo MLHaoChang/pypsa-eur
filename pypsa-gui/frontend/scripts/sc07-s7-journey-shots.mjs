@@ -316,8 +316,12 @@ try {
     await page.getByTestId('site-companion-explain').click()
     const prefill = await page.getByTestId('chat-input').inputValue()
     assert(prefill.startsWith('Explain these results'), `prefill: ${prefill}`)
+    // The snapshot the prefill names (`at 2025-01-01 00:00:00`), as the tool's ISO label.
+    const at = prefill.match(/at (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})/)
+    assert(at, `the prefill names a snapshot: ${prefill}`)
+    const snapshot = `${at[1]}T${at[2]}`
     // The wire matches the JSON-escaped message, so the plan's key is the prefill's ASCII start.
-    await plan({ [prefill.split('\u201c')[0]]: { calls: [{ name: 'site_scene_results', arguments: { site_id: 'campus' } }],
+    await plan({ [prefill.split('\u201c')[0]]: { calls: [{ name: 'site_scene_results', arguments: { site_id: 'campus', snapshot } }],
       say: 'These are the 3D site results of the current solve.' } })
     const before = await page.locator('[data-testid="chat-message"][data-role="tool"]').count()
     await page.getByTestId('chat-send').click()
