@@ -3,7 +3,7 @@
 
 # 03 — Carriers & processes: every Edit in Guided jumps to Expert
 
-Status: ready-for-agent; audit 2026-11-25: #1684 merged (recipe drawer); left (unverified): Expert label parity for recipes, browser test
+Status: done; verified 2026-11-30 on master e22144e0: Expert and Guided share RecipeCard (same labels/units, unit tests pass); smoke-template-journey-carriers.mjs drives the §2 recipe drawer and is now run by owner-journeys CI
 Owner: builder session_01G7qCumsdzuVnJQAD41wFxk
 Decided: GAP03-ADD-1 (Q5 a), Guided edits recipe values in a drawer; adding carriers and process units stays an Expert action behind a return link
 Size: M

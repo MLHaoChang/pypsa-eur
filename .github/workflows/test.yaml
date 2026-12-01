@@ -407,6 +407,8 @@ jobs:
         node scripts/smoke-copilot-lc03-historical.mjs || status=1
         node scripts/smoke-copilot-lc06-d24.mjs || status=1
         # E2E-TEMPLATES-1: the template journey, section 3 (template-e2e 02).
+        # template-e2e 03: section 2's carrier and recipe drawers stay in Guided; Expert reads the same recipe.
+        node scripts/smoke-template-journey-carriers.mjs || status=1
         node scripts/smoke-template-journey-connection.mjs || status=1
         # Investment walkthrough 02: the data centre's investment case, Guided = Expert, no raw codes.
         node scripts/smoke-template-journey-investment.mjs || status=1
