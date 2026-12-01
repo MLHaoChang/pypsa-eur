@@ -3,7 +3,7 @@
 
 # The default secret_key is not refused in production
 
-Status: needs-triage
+Status: done (#2170)
 Type: task
 Found by: live-voice 11c-1 (#1550), GK B (60) N3. It predates that PR.
 
@@ -28,3 +28,5 @@ A deployment that never set `SECRET_KEY` runs with a key that is public in this 
 - The deployment docs say how to set the key.
 
 ## Comments
+
+Triage 2026-12-01: the default is now empty with a validator that refuses a public key (services/secret_key.py).

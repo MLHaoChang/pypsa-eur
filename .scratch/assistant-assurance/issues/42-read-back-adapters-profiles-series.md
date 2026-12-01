@@ -3,9 +3,12 @@
 
 # Read-back adapters: profile and series generation tools
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-sonnet-5-5
 Review: GK B
+Blocked by: none
+Size: L
+Type: task
 Source: issue 11 S2 (GK B (77) S2.4: read-back adapters for more tool families are follow-up tickets)
 
 ## What is left

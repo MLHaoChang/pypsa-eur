@@ -3,7 +3,11 @@
 
 # Key any reuse of a stored checked value on the definition hash
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Type: task
 Found by: AA-10 S7 (`10-metric-calculation-and-validity.md`); GK B H4.
 

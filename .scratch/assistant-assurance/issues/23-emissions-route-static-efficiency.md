@@ -3,7 +3,11 @@
 
 # Emissions route and workbook ignore a time-varying generator efficiency
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Type: task
 Found by: AA-10 S4 metric parity (`pypsa-gui/backend/tests/assurance_acceptance/test_p4_metric_parity.py`), 2026-11-17.
 

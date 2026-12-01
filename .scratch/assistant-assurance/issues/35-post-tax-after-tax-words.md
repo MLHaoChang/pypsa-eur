@@ -3,7 +3,11 @@
 
 # One word for "post-tax" and "after tax" through figure_words.json
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK B
+Blocked by: none
+Size: M
 Type: task
 From: UX (32)'s review of #2077 (AA 28), follow-up, not blocking.
 

@@ -3,7 +3,11 @@
 
 # 53 — The IC report stores the network fingerprint it was built on
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A + GK B
+Blocked by: none
+Size: M
 Gated: GK A
 Type: task
 Parent: SH 14 S-C (#1590), GK B (61) C9/S4

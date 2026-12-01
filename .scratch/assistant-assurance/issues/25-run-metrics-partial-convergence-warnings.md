@@ -3,9 +3,12 @@
 
 # Run-metrics partial-convergence warnings (run-metrics/2)
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B + UX
+Blocked by: none
+Size: M
 Type: task
-Blocked by: 13 (required warning slots, #1831)
 
 ## Problem
 

@@ -3,7 +3,11 @@
 
 # 63 — eh_site fuel price: an electrical word next to a thermal-less price still verifies
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Type: task
 Gated: yes (GK B)
 Parent: [34-eh-site-genset-fuel-price-research.md](34-eh-site-genset-fuel-price-research.md) (GK B (70) N3b, #1950)

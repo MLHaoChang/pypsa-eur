@@ -3,7 +3,11 @@
 
 # An in-memory template build depends on what the process built before
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Type: bug
 Found by: issue 225 (#1949), CI shard 3 on 1c0b6d78; GK B 70 asked for this ticket.
 

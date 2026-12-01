@@ -3,9 +3,12 @@
 
 # CI flake in test_tenancy_api and an unverified fragment check
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-sonnet-5-5
 Review: GK B
+Blocked by: none
+Size: S
+Type: task
 Source: AA 09 and retro-frag hand-offs (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left
