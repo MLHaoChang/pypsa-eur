@@ -444,7 +444,10 @@ def _ts_map(path, name):
 def test_every_missing_word_has_the_forms_word_in_the_frontend(net, tmp_path):
     from services.asset_schema.fields import fields_for
 
-    labels = _ts_map(_FRONTEND / "utils" / "fieldLabels.ts", "FIELD_LABELS")
+    import json
+
+    names = json.loads((_FRONTEND / "catalogue" / "modelNames.generated.json").read_text())
+    labels = {k: v for owner in names.values() for k, v in owner.items()}
     places = _ts_map(_FRONTEND / "pages" / "results" / "GridRiskTab.tsx", "PLACE_WORDS")
     words = {
         G.CAMPUS_RUN[1],
@@ -471,7 +474,7 @@ def test_every_missing_word_has_the_forms_word_in_the_frontend(net, tmp_path):
     for w in sorted(words):
         if w in places:
             continue
-        assert w in labels, f"{w}: no word in FIELD_LABELS"
+        assert w in labels, f"{w}: no word in the catalogue names"
         if w in (
             "outage_rate_value",
             "mttr_hours",
@@ -479,7 +482,7 @@ def test_every_missing_word_has_the_forms_word_in_the_frontend(net, tmp_path):
             "ride_through_curve",
             "mwh_per_t",
         ):
-            assert labels[w].strip("'") == form[w], (w, labels[w], form[w])
+            assert labels[w] == form[w], (w, labels[w], form[w])
 
 
 # --- G2P #23: lines 1-2 priced with several shortfall products (GK A plan GO, G23-1..5) ---------------------------

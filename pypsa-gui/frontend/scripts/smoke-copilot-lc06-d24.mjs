@@ -132,12 +132,12 @@ try {
   }
 
   // The right panel's Properties for L2 (header, then the bus it starts from); empty before any selection.
-  const properties = async () => /LINE\s+L2[\s\S]*From bus\s+B2/i.test(await page.evaluate(() => document.body.innerText))
+  const properties = async () => /LINE\s+L2[\s\S]*From\s+B2/i.test(await page.evaluate(() => document.body.innerText))
   assert.equal(await properties(), false, 'nothing is selected at the start')
 
   // A real asset: the tool reports it and the screen moves to it.
   assert.match(await turn('LC06D24 select L2'), /select_component/)
-  await page.getByText('From bus').first().waitFor({ timeout: 15000 })
+  await page.getByText('From', { exact: true }).first().waitFor({ timeout: 15000 })
   assert.equal(await properties(), true, 'L2 is selected and its properties are open')
   await page.screenshot({ path: path.join(artifacts, 'lc06d24-select.png') })
 
@@ -173,14 +173,14 @@ try {
   }
   const push = (index, event, data) => wire('wire.streams[arg[0]].push(arg[1], arg[2])', [index, event, data])
   const select = name => ({ kind: 'select_component', component_class: 'Line', name })
-  const shown = name => page.evaluate(n => new RegExp(`LINE\\s+${n}[\\s\\S]*From bus`, 'i').test(document.body.innerText), name)
+  const shown = name => page.evaluate(n => new RegExp(`LINE\\s+${n}[\\s\\S]*From\\b`, 'i').test(document.body.innerText), name)
   const settle = () => page.waitForTimeout(700)
   const finish = async index => { await push(index, 'turn_done', {}); await wire('wire.streams[arg].end()', index) }
 
   // Control: a frame on the live stream moves the screen to L1, so the cases below can fail.
   let at = await send('control')
   await push(at, 'ui_event', select('L1'))
-  await page.waitForFunction(() => /LINE\s+L1[\s\S]*From bus/i.test(document.body.innerText), null, { timeout: 15000 })
+  await page.waitForFunction(() => /LINE\s+L1[\s\S]*From\b/i.test(document.body.innerText), null, { timeout: 15000 })
   await finish(at)
 
   // Wrong project: the user opens another project while a turn is in flight; its late ui_event moves nothing there.
@@ -201,13 +201,13 @@ try {
   // The same frame on a stream opened in the new project does move the screen, so the absence above is the guard, not a dead handler.
   const fresh = await send('wrong project, new stream')
   await push(fresh, 'ui_event', select('L2'))
-  await page.waitForFunction(() => /LINE\s+L2[\s\S]*From bus/i.test(document.body.innerText), null, { timeout: 15000 })
+  await page.waitForFunction(() => /LINE\s+L2[\s\S]*From\b/i.test(document.body.innerText), null, { timeout: 15000 })
   await finish(fresh)
 
   // Disconnect: the wire drops mid-turn. What arrived stays; nothing replays; the next turn opens one new stream and moves once.
   at = await send('disconnect')
   await push(at, 'ui_event', select('L1'))
-  await page.waitForFunction(() => /LINE\s+L1[\s\S]*From bus/i.test(document.body.innerText), null, { timeout: 15000 })
+  await page.waitForFunction(() => /LINE\s+L1[\s\S]*From\b/i.test(document.body.innerText), null, { timeout: 15000 })
   const opened = await streams()
   await wire('wire.streams[arg].drop()', at)
   await page.getByTestId('chat-input').waitFor()
@@ -216,7 +216,7 @@ try {
   assert.equal(await shown('L1'), true, 'what arrived before the drop stays on screen')
   at = await send('after the drop')
   await push(at, 'ui_event', select('L2'))
-  await page.waitForFunction(() => /LINE\s+L2[\s\S]*From bus/i.test(document.body.innerText), null, { timeout: 15000 })
+  await page.waitForFunction(() => /LINE\s+L2[\s\S]*From\b/i.test(document.body.innerText), null, { timeout: 15000 })
   assert.equal(await shown('L1'), false, 'the new stream moved the screen to L2 once, not L1 again')
   assert.equal(await streams(), opened + 1, 'one send opened one stream')
   await finish(at)
@@ -237,8 +237,8 @@ try {
   await page.evaluate(() => { window.__wire.on = true })
   at = await send('narrow')
   await push(at, 'ui_event', select('L2'))
-  await page.waitForFunction(() => /LINE\s+L2[\s\S]*From bus/i.test(document.body.innerText), null, { timeout: 15000 })
-  const target = page.getByText('From bus').first()
+  await page.waitForFunction(() => /LINE\s+L2[\s\S]*From\b/i.test(document.body.innerText), null, { timeout: 15000 })
+  const target = page.getByText('From', { exact: true }).first()
   await target.scrollIntoViewIfNeeded()
   const box = await target.boundingBox()
   assert(box && box.x >= 0 && box.x + box.width <= 320 && box.y >= 0 && box.y + box.height <= 720, `L2's properties are inside the 320 px viewport: ${JSON.stringify(box)}`)
@@ -250,7 +250,7 @@ try {
   for (let presses = 0; presses < 120 && !reached; presses++) {
     await page.keyboard.press('Tab')
     reached = await page.evaluate(() => {
-      const panel = [...document.querySelectorAll('aside')].find(a => /From bus/.test(a.innerText))
+      const panel = [...document.querySelectorAll('aside')].find(a => /From\b/.test(a.innerText))
       return !!panel && panel.contains(document.activeElement) && document.activeElement !== panel
     })
   }
