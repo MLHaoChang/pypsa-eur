@@ -20,15 +20,22 @@ class ResultsSourceMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http" or not str(scope.get("path", "")).startswith(_PREFIX):
+        if scope.get("type") != "http" or not str(scope.get("path", "")).startswith(
+            _PREFIX
+        ):
             await self.app(scope, receive, send)
             return
         served, token = study_solve.open_served()
 
         async def send_with_source(message):
-            if message.get("type") == "http.response.start" and served.get("source") == "study":
+            if (
+                message.get("type") == "http.response.start"
+                and served.get("source") == "study"
+            ):
                 headers = list(message.get("headers") or [])
-                headers.append((study_solve.SOURCE_HEADER.lower().encode("latin-1"), b"study"))
+                headers.append(
+                    (study_solve.SOURCE_HEADER.lower().encode("latin-1"), b"study")
+                )
                 message = {**message, "headers": headers}
             await send(message)
 

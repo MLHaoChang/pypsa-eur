@@ -14,7 +14,8 @@ import pytest
 
 from services import dirty_state, study_solve
 from tests.test_results_workbook_views import _network
-from tests.test_study_solve_fallback import _sink, _unsolved, after_study  # noqa: F401 — fixture
+from tests import test_study_solve_fallback as _fallback
+from tests.test_study_solve_fallback import _sink, _unsolved
 
 # Every route a Results page reads its figures from (Summary, headline strip, tabs).
 ROUTES = [
@@ -48,11 +49,18 @@ ROUTES = [
     "/api/results/displayed/overview",
 ]
 SOURCE = study_solve.SOURCE_HEADER
+after_study = (
+    _fallback.after_study
+)  # the study fixture: live network without dispatch, a held study solve
 
 
 def _read(client, url):
     r = client.get(url)
-    body = r.json() if r.status_code == 200 and "json" in r.headers.get("content-type", "") else None
+    body = (
+        r.json()
+        if r.status_code == 200 and "json" in r.headers.get("content-type", "")
+        else None
+    )
     return r, body
 
 
@@ -74,8 +82,11 @@ def _live_twin(install_network, monkeypatch):
 def _comparable(body):
     """A body without the fields that name the read itself (time, request) rather than the figures."""
     if isinstance(body, dict):
-        return {k: _comparable(v) for k, v in body.items()
-                if k not in ("comparison", "generated_at", "binding")}
+        return {
+            k: _comparable(v)
+            for k, v in body.items()
+            if k not in ("comparison", "generated_at", "binding")
+        }
     if isinstance(body, list):
         return [_comparable(v) for v in body]
     return body
@@ -107,7 +118,9 @@ def test_every_results_route_reads_the_study_solve(client, live_answers, after_s
             assert _comparable(body) == live_body, url
 
 
-def test_the_study_read_uses_the_study_solves_state_not_the_live_one(client, after_study):
+def test_the_study_read_uses_the_study_solves_state_not_the_live_one(
+    client, after_study
+):
     """The live `_state` holds an earlier solve's side-results (111); the study's are 222."""
     lost = client.get("/api/results/lost_load").json()
     assert lost["voll_eur_per_mwh"] == pytest.approx(2220.0)
@@ -115,7 +128,8 @@ def test_the_study_read_uses_the_study_solves_state_not_the_live_one(client, aft
     capture = held["state"]["last_lost_load"]
     dec = client.get("/api/results/objective_decomposition").json()
     assert dec["cost_before_shortfall_eur"] == pytest.approx(
-        held["objective"] - capture["lost_load_cost_eur"])
+        held["objective"] - capture["lost_load_cost_eur"]
+    )
 
 
 def test_the_summary_figure_is_the_studys_cost_at_target(client, after_study):
@@ -125,30 +139,45 @@ def test_the_summary_figure_is_the_studys_cost_at_target(client, after_study):
     from services.adequacy.report import build_adequacy_report
 
     held = after_study.solver_state[study_solve.KEY]
-    report = build_adequacy_report(held["network"], held["cfg"], {}, held["state"]["last_lost_load"])
+    report = build_adequacy_report(
+        held["network"], held["cfg"], {}, held["state"]["last_lost_load"]
+    )
     cost_at_target = report["cost"]["total_system_cost_eur"]
     assert float(held["network"].snapshot_weightings.objective.iloc[0]) != 1.0
     dec = client.get("/api/results/objective_decomposition").json()
     assert dec["cost_before_shortfall_eur"] == pytest.approx(cost_at_target, abs=1.0)
-    assert client.get("/api/simulation/status").json()["objective"] == pytest.approx(dec["n_objective"])
+    assert client.get("/api/simulation/status").json()["objective"] == pytest.approx(
+        dec["n_objective"]
+    )
 
 
-def test_a_live_solve_wins_over_the_study(client, install_network, after_study, monkeypatch):
+def test_a_live_solve_wins_over_the_study(
+    client, install_network, after_study, monkeypatch
+):
     from routers import results as R
 
     live = _network(load_scale=1.5)
     install_network(live, name="P")
     ctx = R.PyPSAService.get_active_context()
     study_solve.keep(ctx.solver_state, _network(), None, _sink(_network(), 222.0))
-    ctx.solver_state["eh_study"] = {"status": "done", "network_revision": dirty_state.revision()}
+    ctx.solver_state["eh_study"] = {
+        "status": "done",
+        "network_revision": dirty_state.revision(),
+    }
     r = client.get("/api/results/objective_decomposition")
     assert r.status_code == 200 and SOURCE not in r.headers
     assert r.json()["n_objective"] == pytest.approx(float(live.objective))
 
 
 def test_an_edit_after_the_study_reads_out_of_date(client, after_study):
-    after_study.solver_state["eh_study"]["network_revision"] = dirty_state.revision() + 1
-    for url in ("/api/results/cost_breakdown", "/api/results/statistics", "/api/results/headline_kpis"):
+    after_study.solver_state["eh_study"]["network_revision"] = (
+        dirty_state.revision() + 1
+    )
+    for url in (
+        "/api/results/cost_breakdown",
+        "/api/results/statistics",
+        "/api/results/headline_kpis",
+    ):
         r = client.get(url)
         assert r.status_code == 204, url
         assert r.headers.get("X-Results-State") == "out_of_date", url
@@ -204,7 +233,9 @@ def test_a_study_read_never_changes_the_held_solve(client, after_study):
     held = after_study.solver_state[study_solve.KEY]
     n = held["network"]
     before, meta, objective = _frames(n), copy.deepcopy(dict(n.meta)), n.objective
-    state = copy.deepcopy({k: v for k, v in held["state"].items() if k != "last_lost_load"})
+    state = copy.deepcopy(
+        {k: v for k, v in held["state"].items() if k != "last_lost_load"}
+    )
     for url in ROUTES:
         client.get(url)
     after = _frames(n)
