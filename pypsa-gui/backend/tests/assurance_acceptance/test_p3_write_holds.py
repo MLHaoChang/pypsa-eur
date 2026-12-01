@@ -132,6 +132,8 @@ def test_a_timed_out_write_denies_the_same_args_as_pending(monkeypatch, slow):
     assert error["error_kind"] == job_holds.PENDING
     assert error["_outcome"]["outcome"] == "denied"
     assert UNVERIFIED in error["message"]
+    assert "timed out" in error["message"]  # the write wording, not the job one
+    assert "confirm the repeat" not in error["message"]
     assert len(calls) == 1
 
 
@@ -411,3 +413,75 @@ def test_the_write_notes_watch_is_released_once_its_result_is_read_or_dropped(mo
     job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", third, cancelled_note)
     third.cancel()
     assert released == [served_note, dropped_note, cancelled_note]
+
+
+def test_a_write_hold_ends_only_when_its_callback_has_run():
+    """A done future runs its callbacks after done() reads True: a lazy read
+    in that window keeps the hold, so no retry slips past the late record."""
+    future: concurrent.futures.Future = concurrent.futures.Future()
+    future.set_result({"job_id": "not-a-handover"})
+    hold = job_holds.Hold(
+        id="h", tool=UNVERIFIED, binding=None, fingerprint="fp", tool_use_id="tu",
+        opened="tool_timeout", future=future, write=True,
+    )
+    assert job_holds.terminal(hold) is False
+    hold.settled.set()
+    assert job_holds.terminal(hold) is True
+
+
+def _landed(session, tool, result, note=None, fp="fp"):
+    future: concurrent.futures.Future = concurrent.futures.Future()
+    job_holds.open_on_write_timeout(session, tool, fp, "tu", future, note)
+    future.set_result(result)
+
+
+def test_a_newer_late_result_releases_the_one_it_replaces(monkeypatch):
+    released: list = []
+    monkeypatch.setattr(outcomes, "release_note", lambda note: released.append(note))
+    session = ChatSession()
+    older, newer = {"n": 1}, {"n": 2}
+    _landed(session, UNVERIFIED, {}, older, fp="a")
+    assert released == []
+    _landed(session, UNVERIFIED, {}, newer, fp="b")
+    assert released == [older]
+
+
+def test_a_write_with_no_note_serves_uncertain(monkeypatch):
+    called: list = []
+    monkeypatch.setattr(outcomes, "project_write", lambda *a, **k: called.append(a) or {})
+    session = ChatSession()
+    _landed(session, WRITE, {"updated": 1}, None)
+    served = job_holds.serve_late(session, WRITE, "fp")
+    assert served["_outcome"]["reason"] == "late_result" and called == []
+
+
+def test_an_unverified_late_failure_serves_uncertain_never_nothing():
+    session = ChatSession()
+    _landed(session, UNVERIFIED, {"ok": False})
+    served = job_holds.serve_late(session, UNVERIFIED, "fp")
+    assert served["_outcome"]["outcome"] == "uncertain"
+    assert served["_outcome"]["reason"] == "late_result"
+
+
+def test_the_note_says_whether_the_late_call_ended_in_an_error():
+    session = ChatSession()
+    future: concurrent.futures.Future = concurrent.futures.Future()
+    job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", future, None)
+    future.set_exception(RuntimeError("x"))
+    _landed(session, WRITE, {"updated": 1})
+    notes = {n.split()[2]: n for n in job_holds.new_user_turn(session)}
+    assert "with an error" in notes[UNVERIFIED]
+    assert "effect has landed" in notes[WRITE]
+
+
+def test_a_checked_turn_opens_no_write_hold(monkeypatch, slow):
+    from types import SimpleNamespace
+
+    session = ChatSession()
+    session.assurance_turn = SimpleNamespace(
+        tool_guard=lambda *_a: True,
+        capture=lambda *_a, **_k: None,
+        result_projection=lambda tool, result, tuid: {"_assurance": {}},
+    )
+    _call(monkeypatch, session, UNVERIFIED, ARGS)
+    assert _hold(session) is None
