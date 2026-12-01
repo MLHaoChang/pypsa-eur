@@ -3,9 +3,12 @@
 
 # Pre-effect authorized-path check for ordinary writes
 
-Status: needs-triage
+Status: ready-for-agent
+Model: Opus
+Review: GK B (plan first: the staging design per family)
+Blocked by: none
+Size: L
 Type: task
-Review: GK B
 Source: issue 11 S1 (GK B (77) ruling on the A3.5 clause, 2026-12-01)
 
 ## What is left

@@ -3,9 +3,12 @@
 
 # Reconciling a plan-step write ignores extra edits
 
-Status: needs-triage
-Type: task
+Status: done (claude/aa-45-late-write-reconcile)
+Model: Opus
 Review: GK B
+Blocked by: none
+Size: M
+Type: task
 Source: issue 11 S4 (mp-code-review, 2026-12-01)
 
 ## What is left
@@ -21,3 +24,11 @@ Both need the user's destructive confirmation (`resolve_task_step`), so the mode
 
 - A timed-out tasked write whose late return also edited another class leaves no late receipt that completes the step. Either read the write back where the note is still held, or store no late receipt for a write tool whose read-back is not done.
 - An uncertain step whose write had extra edits reconciles only with the extra paths named to the user, or not at all.
+
+## Comments
+
+### 2026-12-01: built (claude/aa-45-late-write-reconcile)
+
+- Late worker: at a tasked write's timeout the loop hands `assistant_tasks.read_late_write` a reader over the call's own write note, run in the worker's context. The done-callback reads the late return back outside the task lock, releases the note, and stores a late receipt only when that read-back reads completed. A write the read-back covers stores none without a block (fail closed).
+- Re-read: `finish_step` keeps the write read-back's verdict (`write_outcome`); a step whose write changed paths it did not name (`extra_edits`, `not_as_requested`) never completes by re-reading its rows, and the refusal names those paths for the user. Retry clears it.
+- Tests: `tests/assurance_acceptance/test_p3_late_write_reconcile.py`.
