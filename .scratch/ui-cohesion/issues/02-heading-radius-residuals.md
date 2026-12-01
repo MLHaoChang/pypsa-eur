@@ -3,7 +3,7 @@
 
 # Heading and radius residuals after the cohesion slice
 
-Status: ready-for-agent
+Status: done
 Gated: UX
 Type: implementation (frontend, no colour)
 Owner decisions: UI-COHESION-1, DENSITY-1 (9–11 px body text stays).
