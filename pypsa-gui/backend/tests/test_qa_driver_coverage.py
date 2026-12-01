@@ -147,3 +147,17 @@ def test_ci_runs_the_qa_drivers():
     assert "pixi run gui-tests" in body, (
         "the `gui-backend-tests` job no longer runs the pytest suite either"
     )
+
+
+def test_the_drivers_get_a_secret_key_when_none_is_set():
+    """Live-voice 18: settings refuse to load without a usable SECRET_KEY, and
+    several drivers import the app without `tests.conftest`. The runner hands
+    them a throwaway key; one already set is passed on untouched."""
+    from services import secret_key
+    from tests.run_qa_drivers import driver_env
+
+    env = driver_env({"PATH": "/bin"})
+    assert env["PATH"] == "/bin"
+    assert not secret_key.is_public(env["SECRET_KEY"])
+    assert driver_env({})["SECRET_KEY"] != env["SECRET_KEY"]
+    assert driver_env({"SECRET_KEY": "dev-only-change-me"})["SECRET_KEY"] == "dev-only-change-me"

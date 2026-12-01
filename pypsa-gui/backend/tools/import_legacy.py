@@ -38,6 +38,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# Like `main.py`: backend/.env, user.env and the SECRET_KEY rule (live-voice
+# 18) apply before anything reads settings.
+from services import app_secrets  # noqa: E402
+
+app_secrets.bootstrap_environment(
+    backend_env=Path(__file__).resolve().parent.parent / ".env"
+)
+
 import app_paths  # noqa: E402
 from services import legacy_import, project_registry  # noqa: E402
 from settings import get_settings  # noqa: E402

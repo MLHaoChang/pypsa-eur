@@ -31,10 +31,13 @@ Exit code is 0 only when every driver run exits 0.
 """
 from __future__ import annotations
 
+import os
 import pathlib
+import secrets
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 
 _TESTS = pathlib.Path(__file__).resolve().parent
 _BACKEND = _TESTS.parent
@@ -45,6 +48,19 @@ _EXCLUDED: dict[str, str] = {
         "a library, not a driver — the sandbox + signed-in client the others import"
     ),
 }
+
+
+def driver_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """The drivers' environment: ``environ`` plus a throwaway SECRET_KEY when unset.
+
+    Several drivers import the app directly, without ``tests.conftest`` (which
+    sets a test key), and settings refuse to load without a usable key
+    (live-voice 18). A key already set wins, so a placeholder still fails.
+    """
+    env = dict(environ)
+    if not env.get("SECRET_KEY"):
+        env["SECRET_KEY"] = secrets.token_urlsafe(32)
+    return env
 
 
 def main() -> int:
@@ -68,6 +84,8 @@ def main() -> int:
         print(f"  [SKIP] {name} — {reason}")
     print()
 
+    env = driver_env(os.environ)
+
     failed: list[str] = []
     for path in drivers:
         if path.name in _EXCLUDED:
@@ -75,7 +93,7 @@ def main() -> int:
         started = time.monotonic()
         proc = subprocess.run(
             [sys.executable, str(path)],
-            cwd=_BACKEND, capture_output=True, text=True,
+            cwd=_BACKEND, capture_output=True, text=True, env=env,
         )
         elapsed = time.monotonic() - started
         ok = proc.returncode == 0
