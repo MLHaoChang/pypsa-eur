@@ -10,6 +10,11 @@ export const ACTIVITY_STATUS_WORDS: Record<string, string> = {
   unverified: 'Done, not checked',
 }
 
+/** A tooltip on a chat tool line's words, for the outcomes that need one sentence more (issue 11 S2, UX 36). */
+export const TOOL_OUTCOME_TITLES: Record<string, string> = {
+  unverified: 'The app ran this but cannot read the result back to confirm it yet.',
+}
+
 /** Why a chat tool line reads "outcome unknown", where the reason helps (issue 04, `_outcome.reason`). */
 export const TOOL_OUTCOME_REASON_WORDS: Record<string, string> = {
   no_submission: 'no job from this call was found',

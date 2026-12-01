@@ -82,6 +82,19 @@ describe('tool outcome marks', () => {
       .toEqual(v1)
   })
 
+  it('keeps the unverified, done, partly done and failed lines apart, all worded from ACTIVITY_STATUS_WORDS (UX 36 b)', () => {
+    const line = (outcome: string) => toolOutcomeLine('set_report_template', { outcome, job_id: null, reason: null })
+    const lines = ['unverified', 'completed', 'partial', 'failed'].map(line)
+    expect(lines).toEqual([
+      '– set_report_template (done, not checked)',
+      '✓ set_report_template (done)',
+      '– set_report_template (partly done)',
+      '✕ set_report_template (failed)',
+    ])
+    expect(new Set(lines).size).toBe(4)
+    expect(ACTIVITY_STATUS_WORDS.unverified).toBe('Done, not checked')
+  })
+
   it('marks an unverified effect muted, never done (issue 11 S2)', () => {
     const block = toolOutcomeOf({ _outcome: { version: 2, outcome: 'unverified', reason: 'no_read_back' }, ok: true }, 'set_report_template')!
     expect(block.outcome).toBe('unverified')

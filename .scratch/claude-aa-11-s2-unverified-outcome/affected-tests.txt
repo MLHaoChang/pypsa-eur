@@ -21,3 +21,4 @@ tests/test_assistant_capabilities.py  PASS  37p 0f  55s
 tests/test_campus_electrical_file_digest.py  PASS  16p 0f  48s
 tests/test_assistant_tasks_study_brief.py  PASS  58p 0f  69s
 tests/test_campus_electrical_router.py  PASS  29p 0f  15s
+tests/test_campus_electrical_ic_source.py  PASS  20p 0f  212s
