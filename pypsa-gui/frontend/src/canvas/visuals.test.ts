@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { CatalogueAssetType } from '../catalogue/api'
 import { ASSET_TYPES } from '../utils/assetTypes'
 import {
-  CANDIDATE_DASH, SELECTED_RING, assetColourToken, assetVisual, readToken, setAssetTypes,
+  CANDIDATE_DASH, SELECTED_RING, assetColourToken, assetVisual, paletteTypeId, readToken, setAssetTypes,
 } from './visuals'
 
 const row = (over: Partial<CatalogueAssetType> & { id: string }): CatalogueAssetType => ({
@@ -141,5 +141,21 @@ describe('a theme toggle repaints the schematic colours', () => {
   it('node and edge colours are theme-free var() strings', () => {
     expect(assetVisual('pv', 'sld').colour).toBe('var(--color-asset-pv)')
     expect(assetVisual('pv', 'sld', { selected: true }).ring).toContain('var(--color-state-halo)')
+  })
+})
+
+describe('paletteTypeId: a palette tile draws as its asset type', () => {
+  it('maps a tile to the type with that id or that glyph, and leaves a mixed tile alone', () => {
+    setAssetTypes([])
+    expect(paletteTypeId('chp')).toBe('chp')
+    expect(paletteTypeId('battery')).toBe('bess')
+    expect(paletteTypeId('psh')).toBe('pumpedHydro')
+    expect(paletteTypeId('load_h2')).toBeUndefined()
+    expect(assetVisual(paletteTypeId('battery')!, 'palette').colour).toBe('var(--color-asset-bess)')
+  })
+  it('prefers the catalogue row, so a new type with its own glyph colours its tile', () => {
+    setAssetTypes([{ id: 'candidateLine', plain_name: 'Candidate line', plural: 'Candidate lines', category: 'network', components: ['Line'], groups: [], functions: [], internal: false, guide: null, icon: 'line', colour: '--color-asset-candidate-line' }])
+    expect(paletteTypeId('line')).toBe('candidateLine')
+    setAssetTypes([])
   })
 })

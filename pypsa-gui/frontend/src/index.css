@@ -293,6 +293,74 @@
   --color-state-unbuilt: var(--color-muted);
 }
 
+/* Result bands (CanvasResultsContext): line loading, state of charge, and the
+   stroke of a branch with no result; the same in SLD, map and 3D. */
+:root,
+[data-pypsa-surface="brand-light"] {
+  --color-band-high: #dc2626;
+  --color-band-mid: #d97706;
+  --color-band-low: #16a34a;
+  --color-band-none: #94a3b8;
+}
+
+/* Map chrome over the basemap tiles (expert-catalogue 04b): one value in both
+   themes, since the tiles keep theirs. */
+:root,
+[data-pypsa-surface] {
+  --color-map-marker-fill: #ffffff;
+  --color-map-osm: #64748b;
+  --color-map-osm-way: #94a3b8;
+  --color-map-draft: #b3261e;
+  --color-map-link: #a16207;
+  --color-map-transformer: #16a34a;
+  --color-map-connect: #2f81f7;
+}
+
+/* 3D site scene materials and map chrome (expert-catalogue 04b). The 3D scene
+   keeps one look in both themes, so these have one value.
+   BEGIN scene tokens */
+:root,
+[data-pypsa-surface] {
+  --color-scene-steel: #e5e7eb;
+  --color-scene-post: #9ca3af;
+  --color-scene-blade: #f3f4f6;
+  --color-scene-stack: #9ca3af;
+  --color-scene-water: #38bdf8;
+  --color-scene-embankment: #a8a29e;
+  --color-scene-powerhouse: #64748b;
+  --color-scene-receiver: #cbd5e1;
+  --color-scene-pcs: #a78bfa;
+  --color-scene-bop: #67e8f9;
+  --color-scene-cooler: #cbd5e1;
+  --color-scene-heat-exchanger: #fdba74;
+  --color-scene-roof: #fbbf24;
+  --color-scene-radiator: #93c5fd;
+  --color-scene-slab: #94a3b8;
+  --color-scene-pipe: #fbbf24;
+  --color-scene-manifold-pad: #d6d3d1;
+  --color-scene-pad: #cbd5e1;
+  --color-scene-road: #4b5563;
+  --color-scene-rail: #7c6f64;
+  --color-scene-fence: #9ca3af;
+  --color-scene-power-line: #6b7280;
+  --color-scene-context-water: #7fb3d5;
+  --color-scene-substation: #c7bfe6;
+  --color-scene-building: #c9c3b8;
+  --color-scene-gauge-track: #1f2937;
+  --color-scene-outside: #dc2626;
+  --color-scene-warn: #f59e0b;
+  --color-scene-hover: #fde68a;
+  --color-scene-picked: #d946ef;
+  --color-scene-ground: #6b7280;
+  --color-scene-boundary: #b3261e;
+  --color-scene-sky: #cfd8e3;
+  --color-scene-sky-ground: #8a9bb0;
+  --color-scene-native-building: #cfd3da;
+  --color-scene-building-selected: #b3261e;
+  --color-scene-imagery-fill: #9ca3af;
+}
+/* END scene tokens */
+
 :root,
 [data-pypsa-surface="brand-light"] {
   --color-asset-flywheel: #a855f7;
@@ -441,6 +509,10 @@
   --color-state-overlap: #fca5a5;
   --color-link-ac: #ff5252;
   --color-link-bev: #4ade80;
+  --color-band-high: #ff8b8b;
+  --color-band-mid: #f59e0b;
+  --color-band-low: #22c55e;
+  --color-band-none: #7d6e70;
 }
 
 /* ── Compact density overrides ─────────────────────────────────────────────

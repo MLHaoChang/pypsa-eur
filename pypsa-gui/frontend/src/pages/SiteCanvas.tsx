@@ -101,6 +101,7 @@ import {
   type SiteDistance, type XY,
 } from '../site3d/siteDistances'
 import { applyLengthsDerived } from '../utils/lengthsDerived'
+import { colourOf } from '../utils/cssTokens'
 
 /** The one empty list the component queries fall back to (stable identity). */
 const NONE: never[] = []
@@ -206,7 +207,7 @@ const SiteObjectMesh = React.memo(function SiteObjectMesh({ obj, selected, hover
     >
       {picked && (
         // A ground outline around the footprint, in the object's frame (it turns with the heading).
-        <Line points={pickedOutline(obj.footprint)} color={PICKED_COLOR} lineWidth={2.5} />
+        <Line points={pickedOutline(obj.footprint)} color={colourOf(PICKED_COLOR)} lineWidth={2.5} />
       )}
       {model && rest && hero.status === 'ready' ? (
         // The parametric form while the model loads and if it fails (E8); the
@@ -303,7 +304,7 @@ function Ground({ extent, texture, textureKind, geometry, onMiss }: {
      renders black rather than white. */
   const material = texture
     ? <meshBasicMaterial key={textureKind} map={texture} toneMapped={false} />
-    : <meshBasicMaterial key="flat" color="#6b7280" />
+    : <meshBasicMaterial key="flat" color={colourOf('--color-scene-ground')} />
   if (geometry) {
     // Already in the scene frame (heights relative to the site origin); the
     // shadow catcher is the same surface a hair above, so shadows follow
@@ -351,17 +352,17 @@ function ContextScenery({ context, origin, heightAt }: { context: SiteContext; o
     <group name="site-context">
       {areas.map(a => (
         <mesh key={`area:${a.kind}`} geometry={a.geometry}>
-          <meshStandardMaterial color={AREA_COLOR[a.kind]} roughness={a.kind === 'water' ? 0.35 : 0.9} metalness={0} />
+          <meshStandardMaterial color={colourOf(AREA_COLOR[a.kind])} roughness={a.kind === 'water' ? 0.35 : 0.9} metalness={0} />
         </mesh>
       ))}
       {ribbons.map(r => (
         <mesh key={`line:${r.kind}`} geometry={r.geometry} receiveShadow>
-          <meshStandardMaterial color={RIBBON_COLOR[r.kind]} roughness={1} metalness={0} />
+          <meshStandardMaterial color={colourOf(RIBBON_COLOR[r.kind])} roughness={1} metalness={0} />
         </mesh>
       ))}
       {buildings.getAttribute('position')?.count > 0 && (
         <mesh geometry={buildings} castShadow receiveShadow>
-          <meshStandardMaterial color={BUILDING_COLOR} roughness={0.9} metalness={0} />
+          <meshStandardMaterial color={colourOf(BUILDING_COLOR)} roughness={0.9} metalness={0} />
         </mesh>
       )}
     </group>
@@ -386,7 +387,7 @@ function BoundaryRibbon({ site, heightAt }: { site: Site; heightAt: HeightAt }) 
     const pts = boundaryToLocal(site.boundary, site.origin).map(p => toScene(p.x, p.y, heightAt(p.x, p.y) + 0.4))
     return [...pts, pts[0]]
   }, [site, heightAt])
-  return <Line points={points} color="#b3261e" lineWidth={2} />
+  return <Line points={points} color={colourOf('--color-scene-boundary')} lineWidth={2} />
 }
 
 // ── Camera: fit the plot once per mount (the Canvas is keyed on the site) ────
@@ -1102,8 +1103,8 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
         camera={{ fov: 45, near: 1, far: 50_000 }}
         onPointerMissed={() => setSelectedComponent(null)}
       >
-        <color attach="background" args={['#cfd8e3']} />
-        <hemisphereLight args={['#ffffff', '#8a9bb0', 0.6]} />
+        <color attach="background" args={[colourOf('--color-scene-sky')]} />
+        <hemisphereLight args={['white', colourOf('--color-scene-sky-ground'), 0.6]} />
         <directionalLight
           position={toScene(-halfSizeM, -halfSizeM * 0.6, halfSizeM * 1.4)}
           intensity={1.6}

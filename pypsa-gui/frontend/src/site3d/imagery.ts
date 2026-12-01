@@ -11,6 +11,7 @@
 // the life of the scene and is never written anywhere.
 
 import { tileCount, type TileRange } from './geo'
+import { colourOf } from '../utils/cssTokens'
 
 export const ESRI_IMAGERY_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
@@ -75,7 +76,7 @@ export async function buildGroundMosaic(r: TileRange, template = ESRI_IMAGERY_UR
   canvas.height = rows * TILE_PX
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('2D canvas unavailable')
-  ctx.fillStyle = '#9ca3af'
+  ctx.fillStyle = colourOf('--color-scene-imagery-fill')
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   const images = await Promise.all(urls.map(loadImage))
   let missing = 0

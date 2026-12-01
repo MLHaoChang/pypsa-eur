@@ -4,6 +4,7 @@ import { useUIStore } from '../../store/uiStore'
 import { useAssetDrag } from '../../hooks/useAssetDrag'
 import { PALETTE_SECTIONS_DATA, PROCESS_UNIT_ITEM } from '../paletteData'
 import { glyph } from '../../canvas/glyphs'
+import { assetVisual, paletteTypeId, useAssetTypesVersion } from '../../canvas/visuals'
 
 // ── Asset palette sections ─────────────────────────────────────────────────────
 // The data (ids, labels, sections) lives in `paletteData.ts`, the icons in
@@ -17,12 +18,19 @@ const PALETTE_SECTIONS: PaletteSection[] = PALETTE_SECTIONS_DATA.map(section => 
   items: section.items.map(item => ({ ...item, icon: glyph(item.id) })),
 }))
 
+/** A tile's colour: its asset type's token, as on the canvases (assetVisual, spec §5.1). */
+function tileColour(paletteId: string): string | undefined {
+  const typeId = paletteTypeId(paletteId)
+  return typeId ? assetVisual(typeId, 'palette').colour : undefined
+}
+
 /** The palette section that holds demand: it belongs to Loads & demand (4), not to Assets (5). */
 export const DEMAND_PALETTE_SECTION = 'demand'
 
 // ── AssetPaletteInline ─────────────────────────────────────────────────────────
 export default function AssetPaletteInline({ only, skip }: { only?: string[]; skip?: string[] } = {}) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  useAssetTypesVersion() // the canvas root loads the catalogue's types; the taxonomy's ids stand in until then
   // The pointer-drag gesture and its drop hit-test live in the hook — it is
   // the single owner of "what is under the cursor", shared by the schematic
   // and map canvases (spec D25). setCreationItem is still needed directly
@@ -66,8 +74,8 @@ export default function AssetPaletteInline({ only, skip }: { only?: string[]; sk
               }}
               title={`Click to add ${item.label}, or drag onto the canvas to place at a specific point`}
             >
-              <span className="text-muted group-hover:text-text transition-colors shrink-0"
-                style={{ width: 15, height: 15, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <span className="text-muted group-hover:text-text transition-colors shrink-0" data-testid={`palette-glyph-${item.id}`}
+                style={{ width: 15, height: 15, display: 'flex', alignItems: 'center', justifyContent: 'center', color: tileColour(item.id) }}>
                 {item.icon}
               </span>
               <div className="min-w-0">
