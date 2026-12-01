@@ -9,6 +9,7 @@ import { getReliabilityGoal, type ReliabilityGoal } from '../api/flow'
 import { simulationApi } from '../api/simulation'
 import type { EhArchetype } from '../api/simulation'
 import type { SolverConfig } from '../api/types'
+import { DEFAULT_VALUE_KEY } from '../components/AssumedChip'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 
@@ -126,8 +127,9 @@ export function goalIsDefault(goal: ReliabilityGoal | null, k: GoalNumberField |
   return !!f && f.source === 'default' && f.value != null
 }
 
-/** The key line's words beside a goal's bare "Assumed" chips (UX #1199). */
-export const GOAL_DEFAULT_KEY = 'a default value, used until you set your own.'
+/** The key line's words beside a goal's bare "Assumed" chips (UX #1199): the
+ *  shared sentence, as on the data-centre set-up (te 20 S2). */
+export const GOAL_DEFAULT_KEY = DEFAULT_VALUE_KEY
 
 export function useReliabilityGoal() {
   const project = useUIStore(s => s.currentProject)

@@ -605,7 +605,11 @@ def test_the_same_it_load_changes_nothing_and_leaves_no_undo_step(
     before = _state(client, ctx, name)
     r = _phases_put(client, name, [it])
     assert r.status_code == 200 and r.json()["series_changed"] is False
-    assert _same(_state(client, ctx, name), before)
+    after = _state(client, ctx, name)
+    # te 20 S2: the IT load is stated now, at the same value; nothing else moves.
+    was, now = before[1].pop("assumed"), after[1].pop("assumed")
+    assert "phases" in was and now == [f for f in was if f != "phases"]
+    assert _same(after, before)
 
 
 def test_undo_restores_an_it_load_change(
@@ -621,6 +625,29 @@ def test_undo_restores_an_it_load_change(
     assert _marker(client, name) == marker
 
 
+def _as_made_before_te20_s2(project_row, name):
+    """The project's marker as an untouched create stored it before te 20 S2:
+    architecture unset, no assumed list."""
+    import json
+    import pathlib
+
+    from services import project_registry
+
+    from project_templates import eh_templates as T
+
+    path = (
+        pathlib.Path(project_registry.project_dir(project_row(name)))
+        / "eh_template.json"
+    )
+    meta = json.loads(path.read_text())
+    meta["dc_load"] = {
+        **meta["dc_load"],
+        **T.dc_load_meta(meta["id"], T.dc_load_spec(meta["id"], {})),
+    }
+    meta["dc_load"].pop("assumed", None)
+    path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
+
+
 @pytest.mark.parametrize(
     "patch",
     [{"pue_at_design": None}, {"backup": {"mode": "genset"}}, {"phases": None}],
@@ -629,10 +656,12 @@ def test_an_update_keeps_what_was_assumed_assumed(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, patch
 ):
     """Re-checking the stored spec does not turn its defaults into entered
-    values: an unset architecture stays unset and the ambient provenance
-    stays as created, whatever field the update names."""
+    values: an unset architecture (a project made before te 20 S2 set "ac")
+    stays unset and the ambient provenance stays as created, whatever field
+    the update names."""
     name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_keep")
     session_ctx(client)
+    _as_made_before_te20_s2(project_row, name)
     before = _marker(client, name)
     assert "architecture" not in before["spec"]
     assert before["spec"]["ambient_source"] == "default"

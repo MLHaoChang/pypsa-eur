@@ -2319,11 +2319,11 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
                 raise HTTPException(422, {"error_kind": "planning_invalid",
                                           "code": "planning_invalid", "field": exc.field,
                                           "message": str(exc)}) from exc
-        dc_spec = None
+        dc_spec, dc_assumed = None, None
         if "dc_load" in params:
             try:
-                dc_spec = tpl_mod.dc_load_spec(template_key, params.get("dc_load"),
-                                               planning=planning)
+                dc_spec, dc_assumed = tpl_mod.dc_load_create(
+                    template_key, params.get("dc_load"), planning=planning)
             except DcLoadError as exc:
                 raise HTTPException(422, {"error_kind": "dc_load_invalid",
                                           "code": "dc_load_invalid", "field": exc.field,
@@ -2337,7 +2337,8 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
         else:
             built_net = _planned_network(tpl_mod, template_key, planning, dc_spec)
             planned = (tpl_mod, planning, dc_spec)
-        dc = (built_net, tpl_mod.dc_load_meta(template_key, dc_spec) if dc_spec else None)
+        dc = (built_net, tpl_mod.dc_load_meta(template_key, dc_spec, dc_assumed)
+              if dc_spec else None)
     elif params is not None:
         raise HTTPException(422, f"Template '{template_key}' takes no parameters.")
     src_nc = _PROJECT_TEMPLATES_DIR / template_key / "network.nc"

@@ -393,7 +393,13 @@ def test_the_eh_template_route_serves_the_base_template(eh_base, eh_case):
     from routers.adequacy_worksheet import get_eh_template
 
     project = SimpleNamespace(directory=eh_case)
-    assert get_eh_template(project=project) == eh_base.meta
+    served = get_eh_template(project=project)
+    # te 20 S2: the read adds the DC load's assumed marks, worked out for a
+    # marker without a stored list; the stored marker is the base's.
+    block = dict(served["dc_load"])
+    assert block.pop("assumed_fallback").startswith("legacy")
+    assert isinstance(block.pop("assumed"), list)
+    assert {**served, "dc_load": block} == eh_base.meta
 
 
 def test_the_growth_flags_of_a_case_are_its_base(eh_base, sweep, monkeypatch):

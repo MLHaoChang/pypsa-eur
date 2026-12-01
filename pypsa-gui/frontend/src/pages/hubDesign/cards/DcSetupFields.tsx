@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { campusApi, errorText, type DcArchitecture, type DcBackupMode, type DcLoadPatch } from '../../../api/campusElectrical'
 import { resultsApi } from '../../../api/simulation'
+import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
 import { Btn, Seg } from '../../../components/PageKit'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
@@ -31,14 +32,37 @@ const IT_ERROR = `${DC_FIELD_LABEL.it_load}: enter a number above 0 (MW).`
 
 const INPUT = 'h-6 rounded border border-border bg-bg px-1.5 text-xs text-text'
 
-/** The stored spec of a data-centre project, or null when it has no `dc_load`. */
-export function useDcSpec(project: string | null | undefined): DcSpec | null {
+/** A DC load field the set-up marks (the server's `dc_load.assumed` names). */
+type DcAssumedField = 'phases' | 'pue_at_design' | 'critical_share' | 'backup.mode' | 'architecture'
+interface DcBlock { spec?: DcSpec; assumed?: DcAssumedField[] }
+
+function useDcBlock(project: string | null | undefined): DcBlock | null {
   const { data } = useQuery({
     queryKey: nk(project ?? '', 'adequacy', 'eh_template'),
     queryFn: () => resultsApi.getEhTemplate(project as string, { quiet: true }),
     enabled: !!project, staleTime: Infinity,
   })
-  return (data as { dc_load?: { spec?: DcSpec } } | null)?.dc_load?.spec ?? null
+  return (data as { dc_load?: DcBlock } | null)?.dc_load ?? null
+}
+
+/** The stored spec of a data-centre project, or null when it has no `dc_load`. */
+export function useDcSpec(project: string | null | undefined): DcSpec | null {
+  return useDcBlock(project)?.spec ?? null
+}
+
+/** The fields still at the template's value (te 20 S2): the server's list, which
+ *  it reads or works out for a project made before it. */
+export function useDcAssumed(project: string | null | undefined): DcAssumedField[] {
+  return useDcBlock(project)?.assumed ?? []
+}
+
+/** The bare chips after each value, and the panel's one key (UX 36 U1, U2). */
+function useMarks(project: string | null | undefined) {
+  const assumed = useDcAssumed(project)
+  const chip = (f: DcAssumedField) => assumed.includes(f) ? <AssumedChip bare testId={`dc-assumed-${f}`} /> : null
+  const key = (fields: DcAssumedField[], testId: string) => fields.some(f => assumed.includes(f))
+    ? <AssumedOnlyKey words={DEFAULT_VALUE_KEY} testId={testId} /> : null
+  return { chip, key }
 }
 
 const REFUSAL_LABEL: Record<string, string> = {
@@ -89,6 +113,7 @@ export function DcLoadFields() {
   const project = useUIStore(s => s.currentProject)
   const spec = useDcSpec(project)
   const { save, refusal, edited, clearEdited } = useSaveDcLoad(project ?? '')
+  const { chip, key } = useMarks(project)
   const [pue, setPue] = useState<string | null>(null)
   const [share, setShare] = useState<string | null>(null)
   const [its, setIts] = useState<Record<number, string>>({})
@@ -124,18 +149,22 @@ export function DcLoadFields() {
             inputMode="decimal" value={itText(i)} onChange={e => { const v = e.target.value; setIts(s => ({ ...s, [i]: v })) }}
             aria-invalid={itBad[i]} disabled={readOnly} />
           <span className="text-muted">MW</span>
+          {chip('phases')}
         </label>
       ))}
       <label className="flex items-center gap-2">
         <span className="w-28 text-muted">{DC_FIELD_LABEL.pue}</span>
         <input aria-label={DC_FIELD_LABEL.pue} className={`${INPUT} w-20${pueBad ? ' border-red-600' : ''}`} inputMode="decimal"
           value={pueText} onChange={e => setPue(e.target.value)} aria-invalid={pueBad} disabled={readOnly} />
+        {chip('pue_at_design')}
       </label>
       <label className="flex items-center gap-2">
         <span className="w-28 text-muted">Critical share (%)</span>
         <input aria-label="Critical share (%)" className={`${INPUT} w-20${shareBad ? ' border-red-600' : ''}`} inputMode="decimal"
           value={shareText} onChange={e => setShare(e.target.value)} aria-invalid={shareBad} disabled={readOnly} />
+        {chip('critical_share')}
       </label>
+      {key(['phases', 'pue_at_design', 'critical_share'], 'dc-load-assumed-key')}
       {bad && (
         <p role="alert" data-testid="dc-load-invalid" className="text-red-600">
           {[anyItBad && IT_ERROR, pueBad && PUE_ERROR, shareBad && SHARE_ERROR].filter(Boolean).join(' ')}
@@ -171,6 +200,7 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
   const project = useUIStore(s => s.currentProject)
   const spec = useDcSpec(project)
   const { save, refusal } = useSaveDcLoad(project ?? '')
+  const { chip, key } = useMarks(project)
   const readOnly = useUIStore(s => s.readOnly)
   if (!project || !spec) return null
   const mode = spec.backup?.mode ?? 'genset'
@@ -182,7 +212,8 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
         <>
           <div className="flex items-center gap-2">
             <span className="w-28 text-muted">{DC_FIELD_LABEL.backup}</span>
-            <Seg value={mode} onChange={m => { if (!readOnly) save.mutate({ backup: { mode: m } }) }} options={DC_BACKUP_OPTIONS.map(([value, label]) => ({ value, label }))} />
+            <Seg value={mode} onChange={m => { if (!readOnly && m !== mode) save.mutate({ backup: { mode: m } }) }} options={DC_BACKUP_OPTIONS.map(([value, label]) => ({ value, label }))} />
+            {chip('backup.mode')}
           </div>
           <p className="text-muted" data-testid="dc-backup-hint">{BACKUP_HINT[mode]}</p>
         </>
@@ -193,8 +224,11 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
           onChange={e => save.mutate({ architecture: e.target.value as DcArchitecture })}>
           {DC_ARCH_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
         </select>
+        {chip('architecture')}
       </label>
       <p className="text-muted" data-testid="dc-arch-hint">{ARCH_HINT[arch]}</p>
+      {/* Expert Grid study: the architecture section right below keys this chip, one key for the block. */}
+      {only !== 'architecture' && key(['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
       {refusal && <p role="alert" data-testid="dc-backup-arch-refusal" className="text-red-600">{refusal}</p>}
     </div>
   )
