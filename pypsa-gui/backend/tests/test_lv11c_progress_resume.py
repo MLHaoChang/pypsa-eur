@@ -25,7 +25,10 @@ helpers_state = _workflow_tools.helpers_state
 
 
 def _frames(body: str) -> list[tuple[str | None, str, dict]]:
-    """(id, event, data) per SSE frame."""
+    """(id, event, data) per SSE frame, without the closing `progress_end`.
+
+    Live-voice 20: every stream that ends by itself ends with that frame (no
+    id); this checks it is there and last, then leaves it out."""
     out = []
     for block in body.split("\n\n"):
         if not block.strip():
@@ -39,7 +42,9 @@ def _frames(body: str) -> list[tuple[str | None, str, dict]]:
             elif line.startswith("data: "):
                 data.append(line[6:])
         out.append((fid, event, json.loads("\n".join(data))))
-    return out
+    assert out and out[-1][:2] == (None, "progress_end"), out[-1:]
+    assert all(f[1] != "progress_end" for f in out[:-1])
+    return out[:-1]
 
 
 @pytest.fixture

@@ -256,9 +256,10 @@ export const PROGRESS_BACKOFF_MS: readonly number[] = [1000, 2000, 4000, 8000, 1
 
 /**
  * How a resumable progress stream ended by itself. `monitor_ended`: the server
- * closed it because the session's monitor is gone, or a `job_snapshot` said so.
+ * ended it (`progress_end`: the monitor is gone), or a `job_snapshot` said the
+ * monitor is inactive.
  * `gave_up`: the stream could not be kept (the tries ran out, the server refused
- * the request, or a second foreign-epoch refusal). Never sent after `close()`.
+ * the request or ended on an error, or a second foreign-epoch refusal). Never sent after `close()`.
  */
 export type ProgressStreamEnd = 'monitor_ended' | 'gave_up'
 
@@ -283,8 +284,17 @@ function splitProgressId(id: string): [string, number] | null {
  * (the server never serves one; this is the second guard). Its seq still moves
  * the mark, so a reconnect does not ask for it again.
  *
- * It stops, without reconnecting, when the server closes the stream (the
- * monitor is gone), on a `job_snapshot` with `monitor_active: false`, and on a
+ * Live-voice 20: the server ends every close it makes itself with a
+ * `progress_end` frame (no id, not passed to `onFrame`). A close without it is
+ * a cut (a proxy's idle close, the network) and is resumed like a drop, within
+ * the same try budget; `: keepalive` comments are ignored and restart nothing.
+ * A `shutdown` end is resumed like a cut too: the user can cancel the quit, and
+ * the monitor then keeps running; if the app does quit, the tries run out.
+ * Only a frame above the highest seq ever reached in its epoch restarts the try
+ * count, so a replay below it (after a snapshot lowered the mark) cannot.
+ *
+ * It stops, without reconnecting, on `progress_end` (`gave_up` when its reason
+ * is `error`; `shutdown` excepted, above), on a `job_snapshot` with `monitor_active: false`, and on a
  * 4xx. A 409 `progress_cursor_foreign` (the server key changed) gets one
  * reconnect without an id. The returned function closes the stream: it aborts
  * the fetch and clears any pending wait, and `onEnd` is not called.
@@ -301,6 +311,9 @@ export function createResumableProgressStream(
   let tries = 0
   let foreignRetried = false
   const hwm = new Map<string, number>()
+  // The highest seq ever reached per epoch: `hwm` can go down (a snapshot sets
+  // it), this cannot, so only real progress restarts the try count.
+  const peak = new Map<string, number>()
   const jobTop = new Map<string, number>() // `${epoch} ${job id}` -> highest cursor shown
 
   const shut = () => {
@@ -334,23 +347,35 @@ export function createResumableProgressStream(
     return false
   }
 
+  let serverEnd: ProgressStreamEnd | null = null
+
   const accept = (frame: ChatFrame) => {
+    if (frame.event === 'progress_end') {
+      // A shutdown can be cancelled: resume it like a cut (live-voice 20).
+      if (frame.data.reason !== 'shutdown') {
+        serverEnd = frame.data.reason === 'error' ? 'gave_up' : 'monitor_ended'
+      }
+      return
+    }
     const parsed = frame.id ? splitProgressId(frame.id) : null
     let stale = false
+    let news = true
     if (parsed) {
       const [epoch, seq] = parsed
-      if (frame.event !== 'job_snapshot') {
-        const top = hwm.get(epoch)
-        if (top !== undefined && seq <= top) return
-      }
+      const top = hwm.get(epoch)
+      if (frame.event !== 'job_snapshot' && top !== undefined && seq <= top) return
+      const best = peak.get(epoch)
+      news = best === undefined || seq > best
+      if (news) peak.set(epoch, seq)
       hwm.set(epoch, seq)
       lastId = frame.id as string
       stale = staleJob(frame, epoch)
     }
     if (stale) return
-    // Only a frame that is shown proves progress: a replayed duplicate does not
-    // restart the try count, or duplicates-then-drop would reconnect forever.
-    tries = 0
+    // Only a frame that moves the mark proves progress: a replayed duplicate,
+    // or a snapshot at or below the mark (live-voice 20), does not restart the
+    // try count, or duplicates-then-cut would reconnect forever.
+    if (news) tries = 0
     onFrame(frame)
     if (frame.event === 'job_snapshot' && frame.data.monitor_active === false) {
       finish('monitor_ended')
@@ -375,17 +400,18 @@ export function createResumableProgressStream(
       failure = err as Error & { status?: number; kind?: string }
     }
     if (closed) return
-    if (failure === null) {
-      finish('monitor_ended')
+    if (serverEnd !== null) {
+      finish(serverEnd)
       return
     }
-    const { status, kind } = failure as Error & { status?: number; kind?: string }
+    // A clean close without `progress_end` is a cut: resume it like a drop.
+    const { status, kind } = (failure ?? {}) as Error & { status?: number; kind?: string }
     if (status === 409 && kind === 'progress_cursor_foreign' && !foreignRetried) {
       // The server no longer knows this epoch: start again without an id, and
       // drop the refused epoch's mark with it.
       foreignRetried = true
       const refused = lastId ? splitProgressId(lastId) : null
-      if (refused) hwm.delete(refused[0])
+      if (refused) { hwm.delete(refused[0]); peak.delete(refused[0]) }
       lastId = null
       timer = setTimeout(() => { void connect() }, 0)
       return

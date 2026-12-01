@@ -71,7 +71,7 @@ FRAMES: frozenset[str] = frozenset(FRAME_PAYLOADS)
 
 # live-voice 11c: the frames of the detached-progress stream
 # (GET /api/chat/{session_id}/progress), a separate envelope from the turn
-# frames above. Each carries an SSE ``id: <epoch>:<seq>`` the client resumes
+# frames above. Each but `progress_end` carries an SSE ``id: <epoch>:<seq>`` the client resumes
 # from with Last-Event-ID (`harness/progress_ids.py`).
 PROGRESS_FRAME_PAYLOADS: dict[str, tuple[str, ...]] = {
     # A solver line the detached monitor collected (issue 11, unchanged keys).
@@ -84,6 +84,10 @@ PROGRESS_FRAME_PAYLOADS: dict[str, tuple[str, ...]] = {
     # The monitored solve ended; `job` is the job's view re-read for the
     # requesting actor when the frame is sent, or null when it is refused.
     "job_terminal": ("job_id", "tool_use_id", "job"),
+    # Live-voice 20: the last frame of every close the server makes itself,
+    # and the one frame with no id. `reason`: `monitor_ended`, `shutdown` or
+    # `error`. A close without it is a cut, which the client resumes.
+    "progress_end": ("reason",),
 }
 
 PROGRESS_FRAMES: frozenset[str] = frozenset(PROGRESS_FRAME_PAYLOADS)
