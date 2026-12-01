@@ -13,7 +13,7 @@ from deps import require_user
 from services import email_service
 from services.auth_service import (
     issue_password_token,
-    password_token_expires_at,
+    live_password_token_expires_at,
     revoke_password_tokens,
 )
 from services.legacy_migrate import claim_legacy_project, list_legacy_projects
@@ -79,8 +79,8 @@ def _send_set_password_email(*, email: str, raw_token: str) -> None:
 
 
 def _manual_set_password_link(
-    db: DBSession, actor: User, raw_token: str, response_obj: Response
-) -> dict[str, str]:
+    db: DBSession, actor: User, user: User, raw_token: str, response_obj: Response
+) -> dict[str, str | None]:
     """The link for an admin to hand over by hand when no email went out.
 
     Super-admins only (owner decision TRIAGE-1201). It travels in this one
@@ -89,7 +89,7 @@ def _manual_set_password_link(
     """
     if not actor.is_super_admin:
         return {}
-    expires_at = password_token_expires_at(db, raw_token, "set_password")
+    expires_at = live_password_token_expires_at(db, user.id, "set_password")
     response_obj.headers["Cache-Control"] = "no-store"
     return {
         "set_password_link": _set_password_link(raw_token),
@@ -234,7 +234,7 @@ def create_user_endpoint(
         response["email_sent"] = True
     except email_service.EmailServiceError as exc:
         response["email_sent"] = False
-        response.update(_manual_set_password_link(db, actor, raw_token, response_obj))
+        response.update(_manual_set_password_link(db, actor, user, raw_token, response_obj))
         response["warning"] = (
             f"User created, but the set-password email was not sent: {exc}. "
             + (
@@ -271,7 +271,7 @@ def resend_set_password_endpoint(
     try:
         _send_set_password_email(email=user.email, raw_token=raw_token)
     except email_service.EmailServiceError as exc:
-        manual = _manual_set_password_link(db, actor, raw_token, response_obj)
+        manual = _manual_set_password_link(db, actor, user, raw_token, response_obj)
         if not manual:
             # Nobody will ever see this token: leave no usable link behind.
             revoke_password_tokens(db, user.id, "set_password")

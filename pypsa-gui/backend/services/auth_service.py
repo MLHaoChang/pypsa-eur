@@ -152,16 +152,25 @@ def revoke_password_tokens(db: DBSession, user_id: uuid.UUID, purpose: str) -> i
     return revoked
 
 
-def password_token_expires_at(
-    db: DBSession, raw_token: str, purpose: str
+def live_password_token_expires_at(
+    db: DBSession, user_id: uuid.UUID, purpose: str
 ) -> datetime | None:
-    auth_token = db.scalar(
-        select(AuthToken).where(
-            AuthToken.token_hash == _hash_token(raw_token),
+    """Expiry of `user_id`'s unused `purpose` token, if one is live.
+
+    `issue_password_token` revokes every earlier unused token, so right after
+    an issue this is the one just handed out. No raw token is needed.
+    """
+    expires_at = db.scalar(
+        select(AuthToken.expires_at)
+        .where(
+            AuthToken.user_id == user_id,
             AuthToken.purpose == purpose,
+            AuthToken.used_at.is_(None),
         )
+        .order_by(AuthToken.expires_at.desc())
+        .limit(1)
     )
-    return None if auth_token is None else _ensure_utc(auth_token.expires_at)
+    return None if expires_at is None else _ensure_utc(expires_at)
 
 
 def issue_password_token(db: DBSession, user_id: uuid.UUID, purpose: str) -> str:
