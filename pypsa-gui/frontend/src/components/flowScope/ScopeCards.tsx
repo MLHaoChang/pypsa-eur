@@ -161,7 +161,7 @@ export function ScopeCards({ testId = 'scope-cards', collapsed = false }: {
     <section data-testid={testId} aria-labelledby={`${testId}-title`}
       className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id={`${testId}-title`} className="text-[12.5px] font-semibold text-text">
+        <h3 id={`${testId}-title`} className="text-h3 font-semibold text-text">
           What the Run computes
         </h3>
         <div className="flex items-center gap-2">

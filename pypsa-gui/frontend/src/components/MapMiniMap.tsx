@@ -40,7 +40,7 @@ export default function MapMiniMap({ map, tileUrl }: Props) {
   const [bounds, setBounds] = useState<L.LatLngBounds>(() => map.getBounds())
   return (
     <div
-      className="w-[160px] h-[110px] rounded-[10px] overflow-hidden border border-border shadow-md"
+      className="w-[160px] h-[110px] rounded-card overflow-hidden border border-border shadow-md"
       data-testid="map-minimap"
       title="Overview — click to recentre"
     >
