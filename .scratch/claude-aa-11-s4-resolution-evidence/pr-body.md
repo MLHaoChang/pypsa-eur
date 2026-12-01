@@ -1,6 +1,6 @@
 ## Changes proposed in this Pull Request
 
-Assistant assurance issue 11, slice S4 of 4 (`.scratch/assistant-assurance/issues/11-required-guards-and-effect-verification.md`; plan GO from GK B (77) with conditions 1–3). It builds on S3. This is the last slice. Issue 11 stays **open** on the A3.5 pre-effect authorized-path clause ([issue 39](../blob/master/.scratch/assistant-assurance/issues/39-pre-effect-authorized-path-check.md)).
+Assistant assurance issue 11, slice S4 of 4 (`.scratch/assistant-assurance/issues/11-required-guards-and-effect-verification.md`; plan GO from GK B (77) with conditions 1–3). It builds on S3 (#2200). This is the last slice. Issue 11 stays **open** on the A3.5 pre-effect authorized-path clause ([issue 39](../blob/master/.scratch/assistant-assurance/issues/39-pre-effect-authorized-path-check.md)).
 
 **A3.6 gap found and fixed.** In a plan step, a `bulk_update_components` whose handler also set Bus B1 `v_nom` read `_outcome` partial/extra_edits on its tool_result. Yet the step and the task read **completed**. The loop settled the step (`finish_step`) before projecting the write's own read-back, so the step saw only the edit card's verified rows.
 - `harness/loop.py`: for a plan step with a write note, `outcomes.project_write` runs once, before `finish_step`, and goes in as `outcome=`. The issue-04 projection reuses that same block (one read, one verdict). A raising read gives `uncertain`/`read_failed` to both, never a second read.
