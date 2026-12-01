@@ -73,6 +73,28 @@ def _objective(network: Any) -> float | None:
     return v if math.isfinite(v) else None
 
 
+def withheld_state(ctx: Any = None) -> str | None:
+    """Why a finished study's held solve is not read (template-e2e 58): "out_of_date" when the network
+    was edited since the study, "unknown" when that cannot be told (no captured revision); None when
+    there is no such solve or it is not withheld for its freshness."""
+    from services import study_state
+    from services.pypsa_service import PyPSAService
+
+    ctx = ctx or PyPSAService.get_active_context()
+    state = getattr(ctx, "solver_state", None) or {}
+    record = state.get("eh_study")
+    if (
+        not isinstance(state.get(KEY), dict)
+        or not isinstance(record, dict)
+        or record.get("status") != "done"
+    ):
+        return None
+    edited = study_state.edited_since(record)
+    if edited is True:
+        return "out_of_date"
+    return "unknown" if edited is None else None
+
+
 def fallback(ctx: Any = None) -> dict | None:
     """`{"network", "objective", "cfg", "state"}` of the finished, unedited study's solve when the
     live network has no dispatch of its own; None otherwise."""

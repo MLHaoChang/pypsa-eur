@@ -127,6 +127,7 @@ from services.pypsa_service import PyPSAService
 from services.site_scene.contract import SceneError
 from services.study.body_limit import StudyBodyLimitMiddleware
 from services.results_source_middleware import ResultsSourceMiddleware
+from services.study_solve import SOURCE_HEADER as RESULTS_SOURCE_HEADER
 from settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -1404,7 +1405,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # The results pages read which solve they show and whether it is out of date (template-e2e 58).
-    expose_headers=[security.REPLICA_HEADER, "X-Results-Source", "X-Results-State"],
+    expose_headers=[security.REPLICA_HEADER, RESULTS_SOURCE_HEADER, "X-Results-State"],
 )
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])

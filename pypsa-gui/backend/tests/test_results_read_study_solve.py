@@ -25,7 +25,7 @@ ROUTES = [
     "/api/results/statistics",
     "/api/results/headline_kpis",
     "/api/results/generators",
-    "/api/results/storage_units",
+    "/api/results/storage_dispatch",
     "/api/results/carrier_kpis",
     "/api/results/renewable_fraction",
     "/api/results/operating_reserve",
@@ -104,9 +104,28 @@ def live_answers(client, install_network, monkeypatch):
     return out
 
 
-def test_every_results_route_reads_the_study_solve(client, live_answers, after_study):
+def _live_leftovers(n):
+    """An earlier solve's result snapshots and CO2 goal left in the live state: a study read that took
+    any of them would answer differently from the live twin (R2)."""
+    gens = n.generators_t.p.copy() * 0 + 999.0
+    return {
+        "lopf_results": {"generators_t.p": gens},
+        "ac_pf_results": {"generators_t.p": gens},
+        "last_co2_cap": {"limit_t": 1.0, "periods": {}},
+    }
+
+
+def test_every_results_route_reads_the_study_solve(
+    client, live_answers, after_study, monkeypatch
+):
     """Each route answers from the study's held solve exactly what it answers when the same solve is
-    the live one, and says it is the study's; the live network itself has no dispatch."""
+    the live one, and says it is the study's; the live network itself has no dispatch, and the live
+    state holds an earlier solve's side-results, snapshots and goal (R2)."""
+    from routers import results as R
+
+    held = after_study.solver_state[study_solve.KEY]["network"]
+    for key, value in _live_leftovers(held).items():
+        monkeypatch.setitem(R._state, key, value)
     served = [u for u, (code, _) in live_answers.items() if code == 200]
     assert len(served) >= 20, served  # the fixture solve fills most tabs
     for url in ROUTES:
@@ -233,9 +252,7 @@ def test_a_study_read_never_changes_the_held_solve(client, after_study):
     held = after_study.solver_state[study_solve.KEY]
     n = held["network"]
     before, meta, objective = _frames(n), copy.deepcopy(dict(n.meta)), n.objective
-    state = copy.deepcopy(
-        {k: v for k, v in held["state"].items() if k != "last_lost_load"}
-    )
+    state = copy.deepcopy(dict(held["state"]))
     for url in ROUTES:
         client.get(url)
     after = _frames(n)
@@ -243,7 +260,15 @@ def test_a_study_read_never_changes_the_held_solve(client, after_study):
     for key, df in before.items():
         pd.testing.assert_frame_equal(after[key], df, check_like=False, obj=str(key))
     assert dict(n.meta) == meta and n.objective == objective
-    assert {k: v for k, v in held["state"].items() if k != "last_lost_load"} == state
+    assert held["state"].keys() == state.keys()
+    capture, kept = held["state"]["last_lost_load"], state["last_lost_load"]
+    pd.testing.assert_frame_equal(capture["lost_load_t"], kept["lost_load_t"])
+    assert {k: v for k, v in capture.items() if k != "lost_load_t"} == {
+        k: v for k, v in kept.items() if k != "lost_load_t"
+    }
+    assert {k: v for k, v in held["state"].items() if k != "last_lost_load"} == {
+        k: v for k, v in state.items() if k != "last_lost_load"
+    }
     assert "solver_config" not in held["state"]
 
 
@@ -289,3 +314,55 @@ def test_a_displayed_view_binds_the_study_solve(after_study):
     assert first["binding"]["input_sha256"] == held_inputs
     assert held_inputs != workflow_tools._network_input_fingerprint(after_study)
     assert results_displayed.VIEWS["overview"]()["binding"] == first["binding"]
+
+
+def test_nothing_solved_every_route_answers_not_solved(client, after_study):
+    """With no live solve and no study solve, every route answers its not-solved reply (never a 500,
+    never figures, never the study header)."""
+    after_study.solver_state.pop(study_solve.KEY)
+    for url in ROUTES:
+        r = client.get(url)
+        assert r.status_code in (200, 204), (url, r.status_code, r.text[:200])
+        assert SOURCE not in r.headers, url
+        if url.endswith(("/adequacy", "/reserve_margin")):
+            # These answer from the live stash, gated by its own settings, as before te 58: never the
+            # study's figures.
+            assert "222" not in r.text, url
+            continue
+        if url.endswith(
+            "/objective_decomposition"
+        ):  # the audit route answers on any state
+            assert r.json()["cost_before_shortfall_eur"] is None
+            continue
+        if r.status_code == 200:  # an availability payload, not figures
+            body = r.json()
+            assert (
+                body.get("available") is False
+                or body.get("configured") is False
+                or (body.get("status") == "unavailable")
+            ), (url, str(body)[:200])
+
+
+def test_explicit_state_is_read_as_given(after_study):
+    """`_solved_settings(state, n)` reads the state it is handed (a scenario's, in the workbook), never
+    the served run's."""
+    from routers import results as R
+
+    held = after_study.solver_state[study_solve.KEY]
+    given = {"last_solve_settings": {"voll_eur_per_mwh": 5.0}}
+    assert R._solved_settings(given, held["network"]) == {"voll_eur_per_mwh": 5.0}
+
+
+def test_withheld_state_needs_a_held_solve(after_study):
+    after_study.solver_state["eh_study"]["network_revision"] = (
+        dirty_state.revision() + 1
+    )
+    assert study_solve.withheld_state(after_study) == "out_of_date"
+    after_study.solver_state.pop(study_solve.KEY)
+    assert study_solve.withheld_state(after_study) is None
+
+
+def test_withheld_state_without_solver_state():
+    from types import SimpleNamespace
+
+    assert study_solve.withheld_state(SimpleNamespace(solver_state=None)) is None
