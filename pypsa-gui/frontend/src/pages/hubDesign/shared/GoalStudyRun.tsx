@@ -8,7 +8,7 @@
 // Running / failed / aborted are read from the study record (P24-BE gate
 // N2), and the running line is this component's own text — never the review
 // route's chat-oriented message (N3).
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Loader2, Play, Square } from 'lucide-react'
 import { useRunGate } from '../../../hooks/useRunGate'
 import { formatElapsed, useElapsed } from '../../../hooks/useElapsed'
@@ -45,12 +45,23 @@ export function GoalStudyRun() {
   const status = study?.status
   const again = status === 'failed' || status === 'aborted' || status === 'done'
   const pipeline = study?.report?.pipeline
-  // Plain words, and a count only when the record has one — never "0 of N".
+  // Plain words, and a count only when the record has one. A running record
+  // carries its live count (template-e2e 69), so a 0 from the record is a
+  // real count: no step has finished yet. A missing count is never shown as 0.
   const budget = pipeline?.budget_solves ?? study?.budget_solves
+  const live = pipeline?.solves_consumed ?? study?.solves_consumed
+  // The highest count seen for this run, never past the budget: a stale poll
+  // never moves the line back (UX 36).
+  const highest = useRef<{ run?: number | null; n?: number }>({})
+  if (highest.current.run !== (study?.started_at ?? null)) highest.current = { run: study?.started_at ?? null }
+  if (budget && typeof live === 'number') {
+    highest.current.n = Math.max(highest.current.n ?? 0, Math.min(live, budget))
+  }
+  const count = budget ? highest.current.n : undefined
   const elapsed = formatElapsed(useElapsed(running))
   // The pill's words (#2130): "Running study…", then the count when there is one.
-  const runningText = (pipeline?.budget_solves && typeof pipeline.solves_consumed === 'number'
-    ? `Running study… ${pipeline.solves_consumed} of ${pipeline.budget_solves} calculation steps`
+  const runningText = (typeof count === 'number'
+    ? `Running study… ${count} of ${budget} calculation steps`
     : budget ? `Running study… (up to ${budget} calculation steps)` : 'Running study…')
     + ` · ${elapsed} elapsed`
 
