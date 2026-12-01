@@ -3,7 +3,7 @@
 
 # Required effect guards and independent completion verification
 
-Status: ready-for-agent; not done. Slices S1–S4 (2026-12-01) landed the effect map and guard order, the unverified outcome, write holds and task-resolution evidence. Outstanding: the A3.5 clause "unauthorized changed paths block before effects" is caught only after the effect for ordinary writes (partial/extra_edits); the pre-effect check is [issue 39](39-pre-effect-authorized-path-check.md). Also open: a second chat on the same project is not write-held (S3 gap)
+Status: ready-for-agent; not done. Slices S1–S4 (2026-12-01) landed the effect map and guard order, the unverified outcome, write holds and task-resolution evidence. Outstanding: the A3.5 clause "unauthorized changed paths block before effects" is caught only after the effect for ordinary writes (partial/extra_edits); the pre-effect check is [issue 39](39-pre-effect-authorized-path-check.md). Also open: a second chat on the same project is not write-held (S3 gap), and reconciling a plan-step write by its late return or a re-read ignores extra edits ([issue 45](45-tasked-late-write-reconcile-extra-edits.md)).
 Model: Opus
 Progress: A3.6 covered (S2–S4); A3.5 partial (pre-effect path clause, issue 39); A6.6 offer path and A7.7 per-operation mapping report from S1 (`python -m harness.effect_map`; 192 of 212 operations unverified)
 Type: task

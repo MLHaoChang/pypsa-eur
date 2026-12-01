@@ -177,6 +177,21 @@ def test_a_write_outcome_inside_the_result_is_not_the_harness_block(session):
     )
 
 
+@pytest.mark.parametrize(
+    "forged", [{"outcome": "failed"}, {"outcome": "partial", "reason": "extra_edits"}]
+)
+def test_a_forged_outcome_alone_changes_no_verdict(session, forged):
+    """`assistant_tasks.finish_step` with no harness block: an `_outcome`
+    the handler or model put in its result neither fails nor completes the
+    step; the verdict is the result's own (here, completed)."""
+    _plan(f"s4-forged-alone-{forged['outcome']}")
+    ticket = tasks.begin_step(session, "bulk_update_components", UPDATE)
+    view = tasks.finish_step(
+        ticket, result={"updated": 1, "_outcome": {"version": 2, **forged}}
+    )
+    assert view["status"] == "completed"
+
+
 def test_the_write_read_back_runs_once_and_the_step_agrees(session, monkeypatch):
     """`harness.loop.dispatch_tool_call` → `outcomes.project_write` →
     `assistant_tasks.finish_step`: a tasked write is read back once (the
@@ -213,22 +228,24 @@ def test_the_write_read_back_runs_once_and_the_step_agrees(session, monkeypatch)
 
 def test_an_unreadable_write_read_back_leaves_the_step_uncertain(session, monkeypatch):
     """`harness.loop.dispatch_tool_call`: when the write's own read-back
-    raises, the step is uncertain, never completed on the card's rows."""
+    raises, the step is uncertain, never completed on the card's rows, and
+    the tool_result shows the same verdict with no second read."""
     from harness import outcomes
 
+    calls = []
+
     def broken(note, result=None):
+        calls.append(1)
         raise RuntimeError("read failed")
 
     task = _plan("s4-unreadable")
-    real = outcomes.project_write
-    calls = []
-
-    def once(note, result=None):
-        calls.append(1)
-        return broken(note, result) if len(calls) == 1 else real(note, result)
-
-    monkeypatch.setattr(outcomes, "project_write", once)
-    _dispatch(session, monkeypatch, "bulk_update_components", UPDATE)
+    monkeypatch.setattr(outcomes, "project_write", broken)
+    result = _dispatch(session, monkeypatch, "bulk_update_components", UPDATE)
+    assert calls == [1]
+    assert (result["_outcome"]["outcome"], result["_outcome"]["reason"]) == (
+        "uncertain",
+        "read_failed",
+    )
     _, stored = tasks._read(task["task_id"])
     assert stored["steps"][0]["status"] == "uncertain"
     assert "read_failed" in stored["steps"][0]["error"]

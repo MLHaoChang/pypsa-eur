@@ -4673,7 +4673,12 @@ def _dispatch_real_tool_call(
             )
         except Exception:  # noqa: BLE001 — an unreadable write never completes its step
             logger.exception("chat: plan step write read-back failed for %s", tool_name)
-            step_block = {"outcome": "uncertain", "reason": "read_failed"}
+            # One verdict: the projection below shows the same, never a second read.
+            write_block = step_block = {
+                "version": _write_outcomes.VERSION,
+                "outcome": "uncertain",
+                "reason": "read_failed",
+            }
     try:
         task_state = assistant_tasks.finish_step(task_ticket, result=result, outcome=step_block)
     except Exception:
