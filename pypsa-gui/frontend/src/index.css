@@ -258,6 +258,68 @@
   --brand-accent-glow: 0 10px 24px color-mix(in srgb, var(--color-accent) 22%, transparent);
 }
 
+/* Asset-type colours (expert-catalogue spec §5.1, ui-cohesion CV1): the
+   catalogue's `colour` names one of these per asset type, the only colour an
+   asset type has in the SLD, the map, 3D, the palette and charts. A type with
+   one carrier is that carrier's token (gensets burn gas, so they are the gas
+   blue); the rest have a light/dark pair. Category defaults colour a type the
+   catalogue names but no token covers. Declared on every surface root so the
+   var() aliases resolve against that surface's own carrier tokens. */
+:root,
+[data-pypsa-surface] {
+  --color-asset-pv-roof: var(--color-carrier-rooftop);
+  --color-asset-pv: var(--color-carrier-solar);
+  --color-asset-wind: var(--color-carrier-wind);
+  --color-asset-gas-turbine: var(--color-carrier-ccgt);
+  --color-asset-thermal: var(--color-carrier-gas);
+  --color-asset-pumped-hydro: var(--color-carrier-hydro);
+  --color-asset-h2store: var(--color-carrier-h2);
+  --color-asset-thermal-store: var(--color-carrier-heat);
+  --color-asset-bess: var(--color-carrier-storage);
+  --color-asset-load: var(--color-carrier-load);
+  --color-asset-transformer: var(--color-carrier-electricity);
+  --color-asset-feeder: var(--color-carrier-grid);
+  --color-asset-category-supply: var(--color-carrier-solar);
+  --color-asset-category-storage: var(--color-carrier-storage);
+  --color-asset-category-conversion: var(--color-asset-electrolyser);
+  --color-asset-category-demand: var(--color-carrier-load);
+  --color-asset-category-network: var(--color-carrier-grid);
+  --color-asset-category-site: var(--color-asset-switchyard);
+  /* Canvas states (spec §5.1), the same in SLD, map and 3D. The selection ring
+     is the ink ring of ui-cohesion CV2; hatch and halo mix the theme's own text
+     and accent, so each theme gets its own pair. */
+  --color-state-hatch: color-mix(in srgb, var(--color-text) 30%, transparent);
+  --color-state-halo: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  --color-state-unbuilt: var(--color-muted);
+}
+
+:root,
+[data-pypsa-surface="brand-light"] {
+  --color-asset-flywheel: #a855f7;
+  --color-asset-caes: #64748b;
+  --color-asset-store: #6d28d9;
+  --color-asset-electrolyser: #0891b2;
+  --color-asset-fuel-cell: #0d9488;
+  --color-asset-heat-pump: #f97316;
+  --color-asset-chp: #c2410c;
+  --color-asset-offtake: #f59e0b;
+  --color-asset-manifold: #0f766e;
+  --color-asset-switchyard: #64748b;
+  /* Schematic bus and line colour by voltage (SLD, map). */
+  --color-voltage-ehv: #dc2626; /* > 300 kV */
+  --color-voltage-hv: #16a34a; /* 200–300 kV */
+  --color-voltage-mv: #2563eb; /* 100–200 kV */
+  --color-voltage-lv: #374151; /* < 100 kV */
+  /* Snapshot flow on canvas nodes: injection, drawing or charging, consumption; overlap warning. */
+  --color-flow-out: #16a34a;
+  --color-flow-in: #d97706;
+  --color-flow-load: #dc2626;
+  --color-state-overlap: #ef4444;
+  /* Link edges whose carrier has no chart token: AC (the brand red) and EV charging. */
+  --color-link-ac: #e60012;
+  --color-link-bev: #16a34a;
+}
+
 :root[data-theme="dark"],
 [data-pypsa-surface="brand-dark"] {
   /* Surface ramp. --color-bg sits at Material's dark-theme baseline luminance
@@ -358,6 +420,27 @@
   --color-map-bg: #1a1517;
   --color-co2-low: #2dd4bf;
   --color-co2-high: #fb923c;
+  /* Asset-type colours with no carrier token (expert-catalogue 04): the dark partner. */
+  --color-asset-flywheel: #d8b4fe;
+  --color-asset-caes: #7f8ea3;
+  --color-asset-store: #c4b5fd;
+  --color-asset-electrolyser: #67e8f9;
+  --color-asset-fuel-cell: #2dd4bf;
+  --color-asset-heat-pump: #fdba74;
+  --color-asset-chp: #f97316;
+  --color-asset-offtake: #fbbf24;
+  --color-asset-manifold: #14b8a6;
+  --color-asset-switchyard: #7f8ea3;
+  --color-voltage-ehv: #ff8b8b;
+  --color-voltage-hv: #4ade80;
+  --color-voltage-mv: #60a5fa;
+  --color-voltage-lv: #b9a7a9;
+  --color-flow-out: #4ade80;
+  --color-flow-in: #f59e0b;
+  --color-flow-load: #ff8b8b;
+  --color-state-overlap: #fca5a5;
+  --color-link-ac: #ff5252;
+  --color-link-bev: #4ade80;
 }
 
 /* ── Compact density overrides ─────────────────────────────────────────────

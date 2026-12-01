@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, useId, createContext, useContext } from 'react'
-import { canvasHex } from '../utils/themeColour'
 import { useThemeTick } from '../utils/useThemeTick'
 import { useElementWidth } from '../hooks/useElementWidth'
 import { fitWhenVisible } from './topologyFit'
@@ -7,13 +6,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState,
   Handle, Position, type NodeProps, type EdgeProps, type Connection,
-  BackgroundVariant, Panel, useReactFlow, EdgeLabelRenderer,
+  BackgroundVariant, Panel, useReactFlow, useUpdateNodeInternals, EdgeLabelRenderer,
   type Node, type Edge, type NodeChange, type FitViewOptions,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {
-  Plus, Layers, Flame, BatteryCharging,
-  Zap, Wind, Trash2, X as XIcon, type LucideIcon,
+  Plus, Layers,
+  Trash2, X as XIcon,
   Clock, CheckCircle2, Loader2, XCircle, ExternalLink, ChevronDown, ChevronRight,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -52,14 +51,15 @@ import { runLayout, BUS_R, ASSET_R, type LayoutSatellite } from './topologyLayou
 import {
   buildAssetNodes, buildAssetEdges, assetNodeLinkNames, assetSatellites, ringOffsets, liveAssetPositions,
   componentFromAssetNodeId, isAssetNodeId, defaultAssetMode, countNonBusComponents, assetLegend,
-  INDIVIDUAL_MAX_COMPONENTS, type AssetMode, type AssetNodeDescriptor,
+  INDIVIDUAL_MAX_COMPONENTS, groupTypeId, portSides, type AssetMode, type AssetNodeDescriptor, type PortSide,
 } from './topologyAssets'
 import { formatSizing, type MatchContext } from '../utils/assetTypes'
 import {
   buildPathD, insertWaypoint, middleSegmentIndex, midpoint as segMidpoint, moveWaypoint, pathMidpoint as pathMidpointOf,
   pushHistory, removeWaypoint,
 } from './edgeWaypoints'
-import { assetIcon } from '../utils/assetTypeIcon'
+import { glyph } from '../canvas/glyphs'
+import { assetVisual, useAssetTypes, useAssetTypesVersion, tint, HATCH, SELECTED_RING, type AssetState } from '../canvas/visuals'
 import {
   FLOW_CYCLE_VAR, FLOW_DASH, flowAnimationCss, flowClass, flowCycleValue, flowDirection, flowShare, flowSpeedBucket, flowWidth,
 } from '../utils/flowMotion'
@@ -178,14 +178,10 @@ interface AssetGroupData extends Record<string, unknown> {
 
 // ── Color helpers ──────────────────────────────────────────────────────────────
 function getLineColor(vNom: number): string {
-  if (vNom > 300) return canvasHex('#dc2626')
-  if (vNom > 200) return canvasHex('#16a34a')
-  if (vNom > 100) return canvasHex('#2563eb')
-  return canvasHex('#374151')
-}
-
-const CARRIER_BUS_COLORS: Record<string, string> = {
-  AC: '#e60012', DC: '#d97706', heat: '#ea580c', H2: '#7c3aed', gas: '#0369a1',
+  if (vNom > 300) return 'var(--color-voltage-ehv)'
+  if (vNom > 200) return 'var(--color-voltage-hv)'
+  if (vNom > 100) return 'var(--color-voltage-mv)'
+  return 'var(--color-voltage-lv)'
 }
 
 // Link carrier colours (`CARRIER_LINK_COLORS`, `FALLBACK_COLORS`, `getLinkColor`)
@@ -194,15 +190,11 @@ const CARRIER_BUS_COLORS: Record<string, string> = {
 // ── Asset category helpers ─────────────────────────────────────────────────────
 // isRenewableCarrier imported from utils/carriers (single null-safe source).
 
-// Per-category badges floating around each bus on the diagram. Pictograms
-// match the left-sidebar palette so the same glyph means the same thing
-// whether the user is creating an asset or reading the diagram.
-const CATEGORY_CONFIG: Record<AssetCategory, { Icon: LucideIcon; readonly color: string; offsetX: number; offsetY: number }> = {
-  Thermal:    { Icon: Flame,           get color() { return canvasHex('#dc2626') }, offsetX: -150, offsetY: -110 },
-  Renewables: { Icon: Wind,            get color() { return canvasHex('#16a34a') }, offsetX:  130, offsetY: -110 },
-  Storage:    { Icon: BatteryCharging, get color() { return canvasHex('#7c3aed') }, offsetX:  150, offsetY:   50 },
-  Load:       { Icon: Zap,             get color() { return canvasHex('#d97706') }, offsetX:  -20, offsetY:  130 },
-}
+// Per-category bubbles around each bus in grouped mode draw as the asset type
+// their members match (topologyAssets.groupTypeId), through assetVisual: the
+// same glyph and colour token as the palette and individual mode.
+const groupVisual = (cat: AssetCategory, carriers: readonly string[] = [], busCarrier = '', state: AssetState = {}) =>
+  assetVisual(groupTypeId(cat, carriers, isH2BusCarrier(busCarrier)), 'sld', state)
 
 const CAT_DISPLAY_LABELS: Record<AssetCategory, string> = {
   Thermal: 'Conventional', Renewables: 'Renewables', Storage: 'Storage', Load: 'Load',
@@ -240,6 +232,21 @@ const CENTER_HANDLE: React.CSSProperties = {
   transform: 'translate(-50%, -50%)', pointerEvents: 'none',
 }
 
+// A port handle on a multi-port asset node: invisible, at the middle of its side.
+const PORT_HANDLE: React.CSSProperties = { opacity: 0, width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0, pointerEvents: 'none' }
+const SIDE_POSITION: Record<PortSide, Position> = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom }
+
+// The words that go with the candidate dash and the out-of-service hatch, so neither state is pattern alone.
+const CANDIDATE_WORDS = 'Candidate: sized by the study'
+const OUT_OF_SERVICE_WORDS = 'Out of service'
+
+const CANDIDATE_BADGE: React.CSSProperties = {
+  position: 'absolute', top: -7, right: -7, width: 14, height: 14, borderRadius: 999,
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+  fontSize: 11, fontWeight: 700, lineHeight: 1,
+  background: 'var(--color-bg)', color: 'var(--color-text)', border: '1px solid var(--color-border-2)',
+}
+
 // ── Bus node ───────────────────────────────────────────────────────────────────
 const BUS_NODE_H = 30
 const BUS_NODE_MIN_W = 72
@@ -248,8 +255,14 @@ const BUS_NODE_MIN_W = 72
 // <ReactFlowProvider>. nodeTypes (:1786) still references it locally.
 /** A selected node reads the same on every carrier (ruling #1597/#1598): a 2 px ink ring plus a soft
  *  accent halo. The carrier colour stays on the border and fill; selection never borrows it. */
-export const SELECTED_NODE_SHADOW =
-  '0 0 0 2px var(--color-text), 0 0 0 5px color-mix(in srgb, var(--color-accent) 30%, transparent)'
+export const SELECTED_NODE_SHADOW = SELECTED_RING
+
+// Snapshot flow colours and the overlap warning (index.css tokens).
+const FLOW_OUT = 'var(--color-flow-out)'
+const FLOW_IN = 'var(--color-flow-in)'
+const FLOW_LOAD = 'var(--color-flow-load)'
+const OVERLAP = 'var(--color-state-overlap)'
+const OVERLAP_RING = `0 0 0 2px ${tint(OVERLAP, 40)}`
 
 export function BusNode({ id, data, selected }: NodeProps) {
   useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
@@ -285,14 +298,14 @@ export function BusNode({ id, data, selected }: NodeProps) {
         paddingRight: 10,
         borderRadius: 6,
         cursor: connectMode.active ? (isSource ? 'default' : 'crosshair') : 'pointer',
-        backgroundColor: selected ? `${color}12` : 'var(--color-bg)',
-        border: `2px solid ${isOverlapping ? canvasHex('#ef4444') : color}`,
+        backgroundColor: selected ? tint(color, 7) : 'var(--color-bg)',
+        border: `2px solid ${isOverlapping ? OVERLAP : color}`,
         boxShadow: isSource
-          ? `0 0 0 5px ${color}28, 0 2px 8px rgba(0,0,0,0.14)`
+          ? `0 0 0 5px ${tint(color, 16)}, 0 2px 8px rgba(0,0,0,0.14)`
           : isOverlapping
-          ? `0 0 0 3px rgba(239,68,68,0.30), 0 2px 8px rgba(0,0,0,0.14)`
+          ? `0 0 0 3px ${tint(OVERLAP, 30)}, 0 2px 8px rgba(0,0,0,0.14)`
           : isHighlighted
-          ? `0 0 0 3px ${color}, 0 0 0 8px ${color}70, 0 0 22px 8px ${color}45, 0 2px 8px rgba(0,0,0,0.14)`
+          ? `0 0 0 3px ${color}, 0 0 0 8px ${tint(color, 44)}, 0 0 22px 8px ${tint(color, 27)}, 0 2px 8px rgba(0,0,0,0.14)`
           : selected
           ? `${SELECTED_NODE_SHADOW}, 0 2px 8px rgba(0,0,0,0.14)`
           : '0 1px 4px rgba(0,0,0,0.10)',
@@ -370,7 +383,7 @@ export function BusNode({ id, data, selected }: NodeProps) {
         // the dominant direction at a glance.
         const net = overlay.gen - overlay.load
         const isOut = net > 0
-        const accent = isOut ? '#16a34a' : '#d97706'
+        const accent = isOut ? FLOW_OUT : FLOW_IN
         return (
           <div
             className="absolute"
@@ -447,8 +460,8 @@ export function BusNode({ id, data, selected }: NodeProps) {
               >
                 {hasGen && (
                   <>
-                    <span style={{ fontSize: 11, lineHeight: 1, color: '#16a34a' }}>▲</span>
-                    <span style={{ color: '#16a34a' }}>{fmtMW(overlay.gen)}</span>
+                    <span style={{ fontSize: 11, lineHeight: 1, color: FLOW_OUT }}>▲</span>
+                    <span style={{ color: FLOW_OUT }}>{fmtMW(overlay.gen)}</span>
                   </>
                 )}
                 {hasGen && hasLoad && (
@@ -456,8 +469,8 @@ export function BusNode({ id, data, selected }: NodeProps) {
                 )}
                 {hasLoad && (
                   <>
-                    <span style={{ fontSize: 11, lineHeight: 1, color: '#d97706' }}>▼</span>
-                    <span style={{ color: '#d97706' }}>{fmtMW(overlay.load)}</span>
+                    <span style={{ fontSize: 11, lineHeight: 1, color: FLOW_IN }}>▼</span>
+                    <span style={{ color: FLOW_IN }}>{fmtMW(overlay.load)}</span>
                   </>
                 )}
               </div>
@@ -476,162 +489,6 @@ function isH2BusCarrier(carrier: string): boolean {
   return H2_BUS_CARRIERS.some(k => c === k || c.startsWith(k))
 }
 
-// ── Asset SVG icons ────────────────────────────────────────────────────────────
-function AssetIcon({ category, carriers, busCarrier = '', size = 30 }: { category: AssetCategory; carriers: string[]; busCarrier?: string; size?: number }) {
-  const s = size
-  const cx = s / 2, cy = s / 2
-  const lc = carriers.map(c => c.toLowerCase())
-  const hasSolar = lc.some(c => c.includes('solar') || c.includes('pv') || c.includes('rooftop'))
-  const hasWind  = lc.some(c => c.includes('wind'))
-  const isH2Bus  = isH2BusCarrier(busCarrier)
-
-  if (category === 'Renewables') {
-    if (hasSolar && !hasWind) {
-      // Sun with rays
-      return (
-        <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} fill="currentColor">
-          <circle cx={cx} cy={cy} r={s * 0.2} />
-          {[0, 45, 90, 135, 180, 225, 270, 315].map(a => {
-            const r = (a * Math.PI) / 180
-            return (
-              <line key={a}
-                x1={cx + Math.cos(r) * s * 0.28} y1={cy + Math.sin(r) * s * 0.28}
-                x2={cx + Math.cos(r) * s * 0.43} y2={cy + Math.sin(r) * s * 0.43}
-                stroke="currentColor" strokeWidth={s * 0.07} strokeLinecap="round"
-              />
-            )
-          })}
-        </svg>
-      )
-    }
-    // Wind turbine (default or wind/mixed)
-    return (
-      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`}>
-        <line x1={cx} y1={s * 0.9} x2={cx} y2={s * 0.38}
-          stroke="currentColor" strokeWidth={s * 0.08} strokeLinecap="round" />
-        <circle cx={cx} cy={s * 0.38} r={s * 0.07} fill="currentColor" />
-        {[0, 120, 240].map(a => {
-          const rad = ((a - 90) * Math.PI) / 180
-          return (
-            <path key={a}
-              d={`M${cx} ${s * 0.38}
-                  L${cx + Math.cos(rad + 1.4) * s * 0.06} ${s * 0.38 + Math.sin(rad + 1.4) * s * 0.06}
-                  L${cx + Math.cos(rad) * s * 0.3} ${s * 0.38 + Math.sin(rad) * s * 0.3}Z`}
-              fill="currentColor"
-            />
-          )
-        })}
-      </svg>
-    )
-  }
-
-  if (category === 'Thermal') {
-    return (
-      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} fill="currentColor">
-        <path d={`M${cx} ${s*0.92}
-          C${cx-s*0.3} ${s*0.92} ${cx-s*0.36} ${s*0.72} ${cx-s*0.34} ${s*0.56}
-          C${cx-s*0.36} ${s*0.4} ${cx-s*0.2} ${s*0.28} ${cx-s*0.06} ${s*0.2}
-          C${cx-s*0.08} ${s*0.3} ${cx-s*0.01} ${s*0.34} ${cx+s*0.03} ${s*0.28}
-          C${cx+s*0.06} ${s*0.2} ${cx+s*0.1} ${s*0.12} ${cx+s*0.2} ${s*0.08}
-          C${cx+s*0.16} ${s*0.18} ${cx+s*0.22} ${s*0.3} ${cx+s*0.16} ${s*0.4}
-          C${cx+s*0.3} ${s*0.28} ${cx+s*0.32} ${s*0.14} ${cx+s*0.22} ${s*0.08}
-          C${cx+s*0.42} ${s*0.22} ${cx+s*0.38} ${s*0.48} ${cx+s*0.34} ${s*0.56}
-          C${cx+s*0.36} ${s*0.72} ${cx+s*0.3} ${s*0.92} ${cx} ${s*0.92}Z`} />
-        <path d={`M${cx} ${s*0.84}
-          C${cx-s*0.13} ${s*0.84} ${cx-s*0.15} ${s*0.72} ${cx-s*0.05} ${s*0.62}
-          C${cx-s*0.03} ${s*0.68} ${cx+s*0.03} ${s*0.68} ${cx+s*0.05} ${s*0.62}
-          C${cx+s*0.15} ${s*0.72} ${cx+s*0.13} ${s*0.84} ${cx} ${s*0.84}Z`}
-          fill="white" opacity="0.3" />
-      </svg>
-    )
-  }
-
-  if (category === 'Load') {
-    if (isH2Bus) {
-      // H₂ demand: factory/industrial icon with H₂ label
-      return (
-        <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} fill="currentColor">
-          {/* Factory building body */}
-          <rect x={cx-s*0.3} y={cy-s*0.05} width={s*0.6} height={s*0.42} rx={s*0.03} fill="currentColor" opacity="0.15" stroke="currentColor" strokeWidth={s*0.055} />
-          {/* Chimney left */}
-          <rect x={cx-s*0.22} y={cy-s*0.32} width={s*0.1} height={s*0.28} rx={s*0.02} />
-          {/* Chimney right */}
-          <rect x={cx+s*0.04} y={cy-s*0.26} width={s*0.1} height={s*0.22} rx={s*0.02} />
-          {/* Smoke puff left */}
-          <circle cx={cx-s*0.17} cy={cy-s*0.38} r={s*0.06} opacity={0.5} />
-          {/* Door */}
-          <rect x={cx-s*0.07} y={cy+s*0.18} width={s*0.14} height={s*0.2} rx={s*0.02} fill="white" opacity="0.7" />
-          {/* H₂ text */}
-          <text x={cx} y={cy+s*0.03} textAnchor="middle" fontSize={s*0.22} fontWeight="bold" fontFamily="monospace" fill="white" opacity="0.9">H₂</text>
-        </svg>
-      )
-    }
-    const hw = s * 0.3, hbot = s * 0.86, htop = s * 0.46
-    return (
-      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} fill="currentColor">
-        <path d={`M${cx} ${s*0.1} L${cx+hw+s*0.08} ${htop} L${cx+hw} ${htop} L${cx+hw} ${hbot} L${cx-hw} ${hbot} L${cx-hw} ${htop} L${cx-hw-s*0.08} ${htop}Z`}
-          fill="currentColor" opacity="0.15" />
-        <path d={`M${cx} ${s*0.1} L${cx+hw+s*0.08} ${htop} L${cx+hw} ${htop} L${cx+hw} ${hbot} L${cx-hw} ${hbot} L${cx-hw} ${htop} L${cx-hw-s*0.08} ${htop}Z`}
-          fill="none" stroke="currentColor" strokeWidth={s*0.055} strokeLinejoin="round" />
-        <path d={`M${cx+s*0.08} ${s*0.42} L${cx-s*0.07} ${s*0.6} L${cx+s*0.02} ${s*0.6} L${cx-s*0.08} ${s*0.8} L${cx+s*0.07} ${s*0.6} L${cx-s*0.02} ${s*0.6}Z`} />
-      </svg>
-    )
-  }
-
-  if (category === 'Storage') {
-    if (isH2Bus) {
-      // H₂ tank: pressure vessel / cylinder icon
-      return (
-        <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} fill="currentColor">
-          {/* Tank body — vertical cylinder */}
-          <rect x={cx-s*0.22} y={cy-s*0.3} width={s*0.44} height={s*0.52} rx={s*0.08} fill="none" stroke="currentColor" strokeWidth={s*0.07} />
-          {/* Top dome */}
-          <path d={`M${cx-s*0.22} ${cy-s*0.3} A${s*0.22} ${s*0.14} 0 0 1 ${cx+s*0.22} ${cy-s*0.3}`} fill="currentColor" opacity="0.3" />
-          {/* Bottom dome */}
-          <path d={`M${cx-s*0.22} ${cy+s*0.22} A${s*0.22} ${s*0.14} 0 0 0 ${cx+s*0.22} ${cy+s*0.22}`} fill="currentColor" opacity="0.15" />
-          {/* Valve stem on top */}
-          <rect x={cx-s*0.04} y={cy-s*0.45} width={s*0.08} height={s*0.16} rx={s*0.02} />
-          <rect x={cx-s*0.12} y={cy-s*0.47} width={s*0.24} height={s*0.04} rx={s*0.02} />
-          {/* H₂ label inside tank */}
-          <text x={cx} y={cy+s*0.07} textAnchor="middle" fontSize={s*0.24} fontWeight="bold" fontFamily="monospace" fill="currentColor" opacity="0.9">H₂</text>
-        </svg>
-      )
-    }
-    const bx = cx - s*0.33, by = cy - s*0.2, bw = s*0.58, bh = s*0.4
-    return (
-      <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} fill="currentColor">
-        <rect x={bx} y={by} width={bw} height={bh} rx={s*0.04} fill="none" stroke="currentColor" strokeWidth={s*0.07} />
-        <rect x={bx+bw} y={cy-s*0.11} width={s*0.1} height={s*0.22} rx={s*0.02} />
-        {[0, 1, 2].map(i => (
-          <rect key={i}
-            x={bx + s*0.07 + i*(s*0.14)} y={by+s*0.07}
-            width={s*0.1} height={bh-s*0.14} rx={s*0.02}
-            opacity={i < 2 ? 1 : 0.35}
-          />
-        ))}
-        <path d={`M${cx+s*0.06} ${cy-s*0.1} L${cx-s*0.04} ${cy} L${cx+s*0.02} ${cy} L${cx-s*0.06} ${cy+s*0.1} L${cx+s*0.04} ${cy} L${cx-s*0.02} ${cy}Z`}
-          fill="white" opacity="0.9" />
-      </svg>
-    )
-  }
-
-  // Generic: power symbol (circle with gap + stick)
-  return (
-    <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} fill="none" stroke="currentColor">
-      <path d={`M${cx} ${cy-s*0.12} L${cx} ${cy-s*0.4}`} strokeWidth={s*0.09} strokeLinecap="round" />
-      <path d={`M${cx-s*0.28} ${cy-s*0.28} A${s*0.33} ${s*0.33} 0 1 0 ${cx+s*0.28} ${cy-s*0.28}`}
-        strokeWidth={s*0.09} strokeLinecap="round" />
-    </svg>
-  )
-}
-
-const H2_NODE_COLORS: Record<AssetCategory, string> = {
-  Load:       '#7c3aed',  // violet — same as H₂ bus colour
-  Storage:    '#6d28d9',  // deeper violet for H₂ tank
-  Thermal:    '#dc2626',  // unchanged
-  Renewables: '#16a34a',  // unchanged
-}
-
 const H2_CAT_LABELS: Partial<Record<AssetCategory, string>> = {
   Load:    'H₂ Demand',
   Storage: 'H₂ Storage',
@@ -642,8 +499,10 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
   useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   const d = data as unknown as AssetGroupData
   const isH2 = (d.category === 'Load' || d.category === 'Storage') && isH2BusCarrier(d.busCarrier ?? '')
-  const cfgBase = CATEGORY_CONFIG[d.category]
-  const color = isH2 ? canvasHex(H2_NODE_COLORS[d.category]) : cfgBase.color
+  useAssetTypesVersion()
+  const v = groupVisual(d.category, d.carriers, d.busCarrier ?? '', { selected })
+  const groupLabel = (isH2 ? H2_CAT_LABELS[d.category] : undefined) ?? CAT_DISPLAY_LABELS[d.category] ?? d.category
+  const color = v.colour
   const [hovered, setHovered] = useState(false)
   const overlapping = useContext(OverlapContext)
   const isOverlapping = overlapping.has(id)
@@ -675,14 +534,14 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
   if (dispatchMW != null && Number.isFinite(dispatchMW)) {
     if (d.category === 'Load') {
       dispatchArrow = '↓'  // load consumes — always a sink
-      dispatchColor = '#dc2626'
+      dispatchColor = FLOW_LOAD
     } else if (d.category === 'Storage') {
       dispatchArrow = dispatchMW >= 0 ? '↑' : '↓'
-      dispatchColor = dispatchMW >= 0 ? '#16a34a' : '#d97706'
+      dispatchColor = dispatchMW >= 0 ? FLOW_OUT : FLOW_IN
     } else {
       // Thermal / Renewables — positive = injection
       dispatchArrow = dispatchMW >= 0 ? '↑' : '↓'
-      dispatchColor = '#16a34a'
+      dispatchColor = FLOW_OUT
     }
   }
 
@@ -694,12 +553,12 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
       style={{
         width: 68,
         backgroundColor: 'var(--color-bg)',
-        border: `1.2px solid ${color}`,
+        border: `${v.stroke.width}px solid ${color}`,
         borderRadius: 7,
         boxShadow: isOverlapping
-          ? `0 0 0 2px rgba(239,68,68,0.4), 0 2px 8px rgba(0,0,0,0.12)`
-          : selected
-          ? `${SELECTED_NODE_SHADOW}, 0 2px 8px rgba(0,0,0,0.12)`
+          ? `${OVERLAP_RING}, 0 2px 8px rgba(0,0,0,0.12)`
+          : v.ring
+          ? `${v.ring}, 0 2px 8px rgba(0,0,0,0.12)`
           : hovered ? '0 2px 7px rgba(0,0,0,0.12)' : '0 1px 4px rgba(0,0,0,0.08)',
                 transform: hovered && !selected ? 'translate(-1px, -2px)' : undefined,
         transition: 'transform 120ms, box-shadow 120ms',
@@ -713,17 +572,17 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
       <div style={{
         width: 28, height: 28, margin: '0 auto 3px',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        backgroundColor: hovered || selected ? `${color}22` : `${color}12`,
+        backgroundColor: tint(color, hovered || selected ? 13 : 7),
         borderRadius: 5,
         color,
         transition: 'background-color 120ms',
       }}>
-        <AssetIcon category={d.category} carriers={d.carriers} busCarrier={d.busCarrier ?? ''} size={18} />
+        <span role="img" aria-label={groupLabel} style={{ display: 'inline-flex' }}>{glyph(v.glyph)}</span>
       </div>
 
       {/* Type label */}
       <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--color-text)', textAlign: 'center', lineHeight: 1.15 }}>
-        {(isH2 && H2_CAT_LABELS[d.category]) ?? CAT_DISPLAY_LABELS[d.category] ?? d.category}
+        {groupLabel}
       </div>
 
       {/* Count · capacity. When the results overlay is on, show the
@@ -818,13 +677,13 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, marginTop: 3, justifyContent: 'center' }}>
           {d.carriers.slice(0, 3).map(c => (
             <div key={c} style={{
-              backgroundColor: `${color}18`,
+              backgroundColor: tint(color, 9),
               color,
-              fontSize: 7,
+              fontSize: 9,
               padding: '0px 3px',
               borderRadius: 999,
               whiteSpace: 'nowrap',
-              maxWidth: 58,
+              maxWidth: 62,
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               lineHeight: 1.4,
@@ -843,10 +702,34 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
 // the period-effective capacity in place of the installed figure.
 const ASSET_NODE_W = 84
 
+/**
+ * The legend's state rows: one per state some node on the canvas draws. It
+ * reads the same descriptor flags as AssetNode, so a dashed or hatched node
+ * always has its row (UX 37, 04a condition 4).
+ */
+export function AssetStateLegend({ descs }: { descs: readonly AssetNodeDescriptor[] }) {
+  return (
+    <>
+      {descs.some(d => d.candidate) && (
+        <div className="flex items-center gap-2 mb-1 mt-1" data-testid="legend-state-candidate">
+          <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px dashed var(--color-text)' }} />
+          <span className="text-[10.5px] text-ink-700">{CANDIDATE_WORDS}</span>
+        </div>
+      )}
+      {descs.some(d => d.outOfService) && (
+        <div className="flex items-center gap-2 mb-1" data-testid="legend-state-out-of-service">
+          <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px solid var(--color-text)', backgroundImage: HATCH }} />
+          <span className="text-[10.5px] text-ink-700">{OUT_OF_SERVICE_WORDS}</span>
+        </div>
+      )}
+    </>
+  )
+}
+
 export function AssetNode({ id, data, selected }: NodeProps) {
   useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   const d = data as unknown as AssetNodeDescriptor
-  const color = d.color
+  useAssetTypesVersion()
   const [hovered, setHovered] = useState(false)
   const overlapping = useContext(OverlapContext)
   const highlight = useContext(HighlightContext)
@@ -857,6 +740,13 @@ export function AssetNode({ id, data, selected }: NodeProps) {
   const ov = results.enabled ? results.byAsset.get(`${d.cls}:${d.name}`) : undefined
   const dispatchMW = ov?.dispatchMW ?? null
   const socPct = ov?.socPct ?? null
+  // A candidate is built when the solve gave it capacity (spec §5.1: solid if built, grey if not).
+  const built = d.candidate && ov?.capacity != null && Number.isFinite(ov.capacity) ? ov.capacity > 1e-6 : null
+  const v = assetVisual(d.typeId, 'sld', { selected, hovered, candidate: d.candidate, built, outOfService: d.outOfService }, d.cls)
+  const color = v.colour
+  const portKey = d.buses.length > 1 ? portSides(v.ports, d.buses).map(h => `${h.id}:${h.side}`).join(',') : ''
+  const updateNodeInternals = useUpdateNodeInternals()
+  useEffect(() => { updateNodeInternals(id) }, [id, portKey, updateNodeInternals]) // re-measure when the port handles change
   const socTint = socPct == null ? color : socColor(socPct)
   // Sign convention by class, as the group bubble: generators inject (▲);
   // a load consumes (▼); storage ▲ discharge / ▼ charge; a conversion Link
@@ -865,10 +755,10 @@ export function AssetNode({ id, data, selected }: NodeProps) {
   let dispatchColor = color
   let dispatchTitle = ''
   if (dispatchMW != null && Number.isFinite(dispatchMW)) {
-    if (d.cls === 'Load') { arrow = '▼'; dispatchColor = '#dc2626'; dispatchTitle = `Consumption at this snapshot: ${dispatchMW.toFixed(2)} MW` }
-    else if (d.cls === 'StorageUnit' || d.cls === 'Store') { arrow = dispatchMW >= 0 ? '▲' : '▼'; dispatchColor = dispatchMW >= 0 ? '#16a34a' : '#d97706'; dispatchTitle = `Dispatch at this snapshot (positive = discharge): ${dispatchMW.toFixed(2)} MW` }
-    else if (d.cls === 'Link') { arrow = dispatchMW >= 0 ? '▼' : '▲'; dispatchColor = dispatchMW >= 0 ? '#d97706' : '#16a34a'; dispatchTitle = `p0 at this snapshot (positive = drawn from ${d.bus}): ${dispatchMW.toFixed(2)} MW` }
-    else { arrow = dispatchMW >= 0 ? '▲' : '▼'; dispatchColor = '#16a34a'; dispatchTitle = `Generation at this snapshot: ${dispatchMW.toFixed(2)} MW` }
+    if (d.cls === 'Load') { arrow = '▼'; dispatchColor = FLOW_LOAD; dispatchTitle = `Consumption at this snapshot: ${dispatchMW.toFixed(2)} MW` }
+    else if (d.cls === 'StorageUnit' || d.cls === 'Store') { arrow = dispatchMW >= 0 ? '▲' : '▼'; dispatchColor = dispatchMW >= 0 ? FLOW_OUT : FLOW_IN; dispatchTitle = `Dispatch at this snapshot (positive = discharge): ${dispatchMW.toFixed(2)} MW` }
+    else if (d.cls === 'Link') { arrow = dispatchMW >= 0 ? '▼' : '▲'; dispatchColor = dispatchMW >= 0 ? FLOW_IN : FLOW_OUT; dispatchTitle = `p0 at this snapshot (positive = drawn from ${d.bus}): ${dispatchMW.toFixed(2)} MW` }
+    else { arrow = dispatchMW >= 0 ? '▲' : '▼'; dispatchColor = FLOW_OUT; dispatchTitle = `Generation at this snapshot: ${dispatchMW.toFixed(2)} MW` }
   }
   // The figure: the installed sizing figure, or with the overlay on the
   // period-effective capacity in the same unit (a StorageUnit sized in MWh
@@ -885,18 +775,24 @@ export function AssetNode({ id, data, selected }: NodeProps) {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       className="select-none cursor-pointer"
-      title={`${d.typeLabel} · ${d.name}${d.carrier ? ` · ${d.carrier}` : ''}`}
+      data-candidate={d.candidate || undefined}
+      data-out-of-service={d.outOfService || undefined}
+      title={[d.typeLabel, d.name, d.carrier, d.candidate && CANDIDATE_WORDS, d.outOfService && OUT_OF_SERVICE_WORDS].filter(Boolean).join(' · ')}
       style={{
+        position: 'relative',
         width: ASSET_NODE_W,
         backgroundColor: 'var(--color-bg)',
-        border: `1.2px solid ${color}`,
+        backgroundImage: v.stroke.hatch ? HATCH : undefined,
+        borderWidth: v.stroke.width,
+        borderStyle: v.stroke.dash ? 'dashed' : 'solid',
+        borderColor: v.stroke.colour,
         borderRadius: 7,
         boxShadow: isOverlapping
-          ? '0 0 0 2px rgba(239,68,68,0.4), 0 2px 8px rgba(0,0,0,0.12)'
+          ? `${OVERLAP_RING}, 0 2px 8px rgba(0,0,0,0.12)`
           : isHighlighted
           ? '0 0 0 3px var(--color-info), 0 2px 8px rgba(0,0,0,0.12)'
-          : selected
-          ? `${SELECTED_NODE_SHADOW}, 0 2px 8px rgba(0,0,0,0.12)`
+          : v.ring
+          ? `${v.ring}, 0 2px 8px rgba(0,0,0,0.12)`
           : hovered ? '0 2px 7px rgba(0,0,0,0.12)' : '0 1px 4px rgba(0,0,0,0.08)',
                 transform: hovered && !selected ? 'translate(-1px, -2px)' : undefined,
         transition: 'transform 120ms, box-shadow 120ms',
@@ -905,14 +801,21 @@ export function AssetNode({ id, data, selected }: NodeProps) {
     >
       <Handle type="source" position={Position.Left} style={CENTER_HANDLE} />
       <Handle type="target" position={Position.Left} style={CENTER_HANDLE} />
+      {/* A multi-port type: one handle per port, so each bus edge lands on its own side (spec §5.2). */}
+      {d.buses.length > 1 && portSides(v.ports, d.buses).map(h => (
+        <Handle key={h.id} id={h.id} type="target" position={SIDE_POSITION[h.side]} style={PORT_HANDLE} />
+      ))}
+      {v.candidateBadge && (
+        <span data-testid="candidate-badge" title={CANDIDATE_WORDS} aria-label={CANDIDATE_WORDS} style={CANDIDATE_BADGE}>+</span>
+      )}
 
       <div style={{
-        width: 28, height: 28, margin: '0 auto 3px',
+        width: v.size, height: v.size, margin: '0 auto 3px',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        backgroundColor: hovered || selected ? `${color}22` : `${color}12`,
+        backgroundColor: tint(color, hovered || selected ? 13 : 7),
         borderRadius: 5, color, transition: 'background-color 120ms',
       }}>
-        {assetIcon(d.icon)}
+        <span role="img" aria-label={d.typeLabel} style={{ display: 'inline-flex' }}>{glyph(v.glyph)}</span>
       </div>
 
       {/* Name — the thing the user designs; the type is the tooltip and the legend. */}
@@ -993,7 +896,7 @@ export function EditableEdge({ id, sourceX, sourceY, targetX, targetY, data, sel
   const overlayLoadingPct = lineOverlay?.loadingPct ?? linkOverlay?.loadingPct
   // When overlay is on, tint the path by loading band; otherwise keep the
   // existing voltage-tier / carrier colour. Asset edges are unaffected.
-  const baseColor = ed.color ?? canvasHex('#374151')
+  const baseColor = ed.color ?? getLineColor(0)
   const color = (overlayLoadingPct != null && ed.type !== 'asset')
     ? loadingColor(overlayLoadingPct)
     : baseColor
@@ -1176,14 +1079,14 @@ export function EditableEdge({ id, sourceX, sourceY, targetX, targetY, data, sel
         )}
         {/* Wide invisible hit-area — pointer-events="stroke" fires regardless of paint visibility */}
         <path ref={hitRef} d={pathD}
-          stroke="#000" strokeOpacity={0} strokeWidth={22} fill="none"
+          stroke="black" strokeOpacity={0} strokeWidth={22} fill="none"
           pointerEvents="stroke"
           style={{ cursor: active ? 'crosshair' : 'pointer' }}
           onMouseEnter={onAreaEnter}
           onMouseLeave={onAreaLeave}
         />
         <path ref={pathRef} d={pathD}
-          stroke={active ? color : `${color}cc`}
+          stroke={active ? color : tint(color, 80)}
           strokeWidth={active ? sw + 0.5 : sw}
           fill="none"
           strokeDasharray={dashArray}
@@ -1943,6 +1846,8 @@ function writeLegendOpen(open: boolean) {
 
 export default function TopologyCanvas() {
   const theme = useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
+  useAssetTypes() // the catalogue's asset types feed assetVisual (canvas/visuals.ts)
+  const assetTypesVersion = useAssetTypesVersion() // re-derive node, edge and legend colours when they load
   const {
     setSelectedComponent, resultsOverlayEnabled, setResultsOverlay, canvasMode, setCanvasMode,
     highlightedComponent, setHighlightedComponent,
@@ -2320,7 +2225,7 @@ export default function TopologyCanvas() {
   const allAssetDescs = useMemo(() => buildAssetNodes({
     generators: generators as Generator[], loads: loads as Load[],
     storageUnits: sus as StorageUnit[], stores: stores as Store[], links: links as import('../api/types').Link[],
-  }, matchCtx), [generators, loads, sus, stores, links, matchCtx])
+  }, matchCtx), [generators, loads, sus, stores, links, matchCtx, assetTypesVersion]) // eslint-disable-line react-hooks/exhaustive-deps
   const nonBusCount = countNonBusComponents({
     generators: generators.length, loads: loads.length, storageUnits: sus.length, stores: stores.length,
     links: links.length, lines: lines.length, transformers: transformers.length,
@@ -2461,7 +2366,7 @@ export default function TopologyCanvas() {
     }),
     ...transformers.map(t => ({
       id: `tr-${t.name}`, source: t.bus0, target: t.bus1, type: 'network',
-      data: { type: 'transformer' as const, color: '#16a34a', waypoints: [] as WP[], history: [[]] as WP[][] } satisfies EdgeData,
+      data: { type: 'transformer' as const, color: assetVisual('transformer', 'sld').colour, waypoints: [] as WP[], history: [[]] as WP[][] } satisfies EdgeData,
     })),
   ], [lines, links, transformers, busVNom, busCarrier, linkColorMap, assetLinkNames])
 
@@ -2472,6 +2377,7 @@ export default function TopologyCanvas() {
     if (assetMode === 'individual') {
       return buildAssetEdges(assetDescs).map(e => ({
         id: e.id, source: e.source, target: e.target, type: 'network',
+        ...(e.targetHandle ? { targetHandle: e.targetHandle } : {}),
         data: { type: 'asset' as const, color: e.color, waypoints: [] as WP[], history: [[]] as WP[][] } satisfies EdgeData,
       }))
     }
@@ -2488,13 +2394,10 @@ export default function TopologyCanvas() {
         ['Storage',    busSus.length + busStores.length],
         ['Load',       busLoads.length],
       ]
-      const busIsH2 = isH2BusCarrier(bus.carrier ?? '')
       categories.forEach(([cat, count]) => {
         if (count === 0) return
-        const cfg = CATEGORY_CONFIG[cat]
-        const edgeColor = busIsH2 && (cat === 'Load' || cat === 'Storage')
-          ? canvasHex(H2_NODE_COLORS[cat])
-          : cfg.color
+        const groupCarriers = cat === 'Renewables' ? busGens.filter(g => isRenewableCarrier(g.carrier)).map(g => g.carrier) : []
+        const edgeColor = groupVisual(cat, groupCarriers, bus.carrier ?? '').colour
         edges.push({
           id: `assetedge-${bus.name}-${cat}`,
           source: bus.name,
@@ -2505,7 +2408,7 @@ export default function TopologyCanvas() {
       })
     })
     return edges.filter(e => visibleGroups.has(e.target))
-  }, [buses, generators, loads, sus, stores, visibleGroups, assetMode, assetDescs])
+  }, [buses, generators, loads, sus, stores, visibleGroups, assetMode, assetDescs, assetTypesVersion]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleEdgeUndo = useCallback(() => {
     if (!edgeCtxMenu) return
@@ -3169,12 +3072,12 @@ export default function TopologyCanvas() {
           nodeStrokeWidth={3}
           maskColor="color-mix(in srgb, var(--color-canvas) 72%, transparent)"
           nodeColor={(n) => {
-            if (n.type === 'assetGroup') return CATEGORY_CONFIG[(n.data as unknown as AssetGroupData).category]?.color ?? 'var(--color-muted)'
+            if (n.type === 'assetGroup') { const g = n.data as unknown as AssetGroupData; return groupVisual(g.category, g.carriers, g.busCarrier).colour }
             if (n.type === 'asset') return (n.data as unknown as AssetNodeDescriptor).color ?? 'var(--color-muted)'
             return getLineColor((n.data as unknown as { bus?: Bus })?.bus?.v_nom ?? 1)
           }}
           nodeStrokeColor={(n) => {
-            if (n.type === 'assetGroup') return CATEGORY_CONFIG[(n.data as unknown as AssetGroupData).category]?.color ?? 'var(--color-muted)'
+            if (n.type === 'assetGroup') { const g = n.data as unknown as AssetGroupData; return groupVisual(g.category, g.carriers, g.busCarrier).colour }
             if (n.type === 'asset') return (n.data as unknown as AssetNodeDescriptor).color ?? 'var(--color-muted)'
             return getLineColor((n.data as unknown as { bus?: Bus })?.bus?.v_nom ?? 1)
           }}
@@ -3385,7 +3288,7 @@ export default function TopologyCanvas() {
                 <ChevronDown size={10} className="shrink-0" />
                 <span className="text-[9px] font-bold uppercase tracking-[0.14em]"><VoltageKeyTitle /></span>
               </button>
-              {[['> 300 kV', canvasHex('#dc2626')], ['200–300 kV', canvasHex('#16a34a')], ['100–200 kV', canvasHex('#2563eb')], ['< 100 kV', canvasHex('#374151')]].map(([label, color]) => (
+              {[['> 300 kV', getLineColor(301)], ['200–300 kV', getLineColor(201)], ['100–200 kV', getLineColor(101)], ['< 100 kV', getLineColor(0)]].map(([label, color]) => (
                 <div key={label} className="flex items-center gap-2 mb-1">
                   <svg width="20" height="3" style={{ flexShrink: 0 }}><line x1="0" y1="1.5" x2="20" y2="1.5" stroke={color} strokeWidth="2.5" strokeLinecap="round" /></svg>
                   <span className="text-[10.5px] text-ink-700">{label}</span>
@@ -3422,18 +3325,19 @@ export default function TopologyCanvas() {
                   <p className="text-[9px] font-bold text-muted uppercase tracking-[0.14em] mb-2 mt-3">Assets · type</p>
                   {assetLegend(assetDescs).map(row => (
                     <div key={row.id} className="flex items-center gap-2 mb-1" data-testid="legend-asset-type">
-                      <span style={{ color: row.color, display: 'inline-flex', flexShrink: 0 }}>{assetIcon(row.icon)}</span>
+                      <span aria-hidden style={{ color: row.color, display: 'inline-flex', flexShrink: 0 }}>{glyph(row.icon)}</span>
                       <span className="text-[10.5px] text-ink-700 truncate" title={row.label}>{row.label}</span>
                     </div>
                   ))}
                   {assetDescs.length === 0 && <p className="text-[9.5px] text-muted">No assets</p>}
+                  <AssetStateLegend descs={assetDescs} />
                 </>
               ) : (
                 <>
                   <p className="text-[9px] font-bold text-muted uppercase tracking-[0.14em] mb-2 mt-3">Asset groups</p>
-                  {(Object.entries(CATEGORY_CONFIG) as [AssetCategory, typeof CATEGORY_CONFIG[AssetCategory]][]).map(([cat, cfg]) => (
+                  {(Object.keys(CAT_DISPLAY_LABELS) as AssetCategory[]).map(cat => (
                     <div key={cat} className="flex items-center gap-2 mb-1">
-                      <cfg.Icon size={12} style={{ color: cfg.color, flexShrink: 0 }} />
+                      <span aria-hidden style={{ color: groupVisual(cat).colour, display: 'inline-flex', flexShrink: 0 }}>{glyph(groupVisual(cat).glyph)}</span>
                       <span className="text-[10.5px] text-ink-700">{cat}</span>
                     </div>
                   ))}
@@ -3510,7 +3414,7 @@ export default function TopologyCanvas() {
           {contextMenu.categories.map(({ cat, count }) => {
             const id = `assetgrp-${contextMenu.busName}-${cat}`
             const isVisible = visibleGroups.has(id)
-            const cfg = CATEGORY_CONFIG[cat]
+            const gv = groupVisual(cat)
             const LABELS: Record<AssetCategory, string> = {
               Thermal: 'Thermal Generation', Renewables: 'Renewables',
               Storage: 'Storage', Load: 'Load',
@@ -3524,7 +3428,7 @@ export default function TopologyCanvas() {
                   ${count > 0 ? 'hover:bg-border/30 cursor-pointer' : 'opacity-35 cursor-not-allowed'}
                   ${isVisible ? 'text-accent font-medium' : 'text-text'}`}
               >
-                <cfg.Icon size={12} style={{ color: count > 0 ? cfg.color : undefined }} />
+                <span aria-hidden style={{ color: count > 0 ? gv.colour : undefined, display: 'inline-flex' }}>{glyph(gv.glyph)}</span>
                 <span>{isVisible ? 'Hide' : 'Show'} {LABELS[cat]}</span>
                 <span className="ml-auto text-muted font-mono">{count}</span>
               </button>
@@ -3669,7 +3573,7 @@ export default function TopologyCanvas() {
             >Cancel</button>
             <button
               onClick={handleResetDiagram}
-              className="px-4 py-1.5 text-xs rounded bg-[#dc2626] text-white hover:bg-[#b91c1c] transition-colors"
+              className="px-4 py-1.5 text-xs rounded bg-red-600 text-white hover:bg-red-500 transition-colors"
             >Reset</button>
           </div>
         </Dialog>

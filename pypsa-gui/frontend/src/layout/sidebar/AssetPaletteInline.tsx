@@ -3,18 +3,18 @@ import { ChevronDown, ChevronRight, Factory } from 'lucide-react'
 import { useUIStore } from '../../store/uiStore'
 import { useAssetDrag } from '../../hooks/useAssetDrag'
 import { PALETTE_SECTIONS_DATA, PROCESS_UNIT_ITEM } from '../paletteData'
-import { PALETTE_ICONS } from '../paletteIcons'
+import { glyph } from '../../canvas/glyphs'
 
 // ── Asset palette sections ─────────────────────────────────────────────────────
 // The data (ids, labels, sections) lives in `paletteData.ts`, the icons in
-// `paletteIcons.tsx`, keyed by item id.
+// the closed glyph set (`canvas/glyphs`), keyed by item id.
 interface PaletteItem { id: string; label: string; subtitle: string; icon: React.ReactNode }
 interface PaletteSection { id: string; label: string; items: PaletteItem[] }
 
 
 const PALETTE_SECTIONS: PaletteSection[] = PALETTE_SECTIONS_DATA.map(section => ({
   ...section,
-  items: section.items.map(item => ({ ...item, icon: PALETTE_ICONS[item.id] })),
+  items: section.items.map(item => ({ ...item, icon: glyph(item.id) })),
 }))
 
 /** The palette section that holds demand: it belongs to Loads & demand (4), not to Assets (5). */

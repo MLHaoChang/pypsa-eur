@@ -6,14 +6,14 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
 import { ReactFlowProvider, type NodeProps } from '@xyflow/react'
-import { AssetNode } from './TopologyCanvas'
+import { AssetNode, AssetStateLegend } from './TopologyCanvas'
 import { CanvasResultsContext, type AssetOverlay, type OverlayData } from '../components/CanvasResultsContext'
 import type { AssetNodeDescriptor } from './topologyAssets'
 
 const BESS: AssetNodeDescriptor = {
   id: 'asset-StorageUnit:BESS', cls: 'StorageUnit', name: 'BESS', bus: 'B', buses: [{ bus: 'B', port: 'bus' }],
   typeId: 'bess', typeLabel: 'Battery storage', color: '#7c3aed', icon: 'battery', carrier: 'battery',
-  sizing: { amount: 40, unit: 'MWh' }, maxHours: 4,
+  sizing: { amount: 40, unit: 'MWh' }, maxHours: 4, candidate: false, outOfService: false,
 }
 
 const overlay = (byAsset: Record<string, AssetOverlay>): OverlayData => ({
@@ -22,8 +22,8 @@ const overlay = (byAsset: Record<string, AssetOverlay>): OverlayData => ({
   byAssetGroupCapacity: new Map(), byAsset: new Map(Object.entries(byAsset)),
 } as OverlayData)
 
-function renderNode(d: AssetNodeDescriptor, results?: OverlayData) {
-  const node = <AssetNode {...({ id: d.id, data: d, selected: false } as unknown as NodeProps)} />
+function renderNode(d: AssetNodeDescriptor, results?: OverlayData, selected = false) {
+  const node = <AssetNode {...({ id: d.id, data: d, selected } as unknown as NodeProps)} />
   return render(
     <ReactFlowProvider>
       {results ? <CanvasResultsContext.Provider value={results}>{node}</CanvasResultsContext.Provider> : node}
@@ -54,5 +54,67 @@ describe('AssetNode', () => {
     renderNode(pv, overlay({ 'Generator:PV': { cls: 'Generator', dispatchMW: 7.5, socPct: null, capacity: 12 } })).getByText('▲ 7.5 MW')
     const hall: AssetNodeDescriptor = { ...pv, id: 'asset-Load:Hall', cls: 'Load', name: 'Hall', typeId: 'load', icon: 'load_elec', sizing: { amount: 8, unit: 'MW' } }
     renderNode(hall, overlay({ 'Load:Hall': { cls: 'Load', dispatchMW: 4, socPct: null, capacity: null } })).getByText('▼ 4.0 MW')
+  })
+
+  // Expert-catalogue 04 (spec §5.1): the states draw the same on every type.
+  const style = (c: HTMLElement) => (c.querySelector('[data-asset-node]') as HTMLElement).style
+  it('names its glyph with the type for assistive tech', () => {
+    renderNode(BESS).getByRole('img', { name: 'Battery storage' })
+  })
+  it('colours the node by its type token and selects with the ink ring', () => {
+    const { container } = renderNode(BESS, undefined, true)
+    expect(style(container).borderColor).toBe('var(--color-asset-bess)')
+    expect(style(container).boxShadow).toContain('var(--color-state-halo)')
+  })
+  it('a candidate is dashed with a "+" badge until a solve builds it', () => {
+    const opt = { ...BESS, candidate: true }
+    const open = renderNode(opt)
+    expect(style(open.container).borderStyle).toBe('dashed')
+    expect(open.container.querySelector('[data-testid="candidate-badge"]')).not.toBeNull()
+    expect(open.container.querySelector('[data-asset-node]')?.getAttribute('title')).toContain('Candidate: sized by the study')
+    const built = renderNode(opt, overlay({ 'StorageUnit:BESS': { cls: 'StorageUnit', dispatchMW: 0, socPct: null, capacity: 5 } }))
+    expect(style(built.container).borderStyle).toBe('solid')
+    expect(built.container.querySelector('[data-testid="candidate-badge"]')).toBeNull()
+    const unbuilt = renderNode(opt, overlay({ 'StorageUnit:BESS': { cls: 'StorageUnit', dispatchMW: 0, socPct: null, capacity: 0 } }))
+    expect(style(unbuilt.container).borderColor).toBe('var(--color-state-unbuilt)')
+  })
+  it('an out-of-service asset is hatched', () => {
+    const { container } = renderNode({ ...BESS, outOfService: true })
+    expect(style(container).backgroundImage).toContain('var(--color-state-hatch)')
+    expect(container.querySelector('[data-asset-node]')?.getAttribute('title')).toContain('Out of service')
+  })
+  it('a multi-port node has one handle per port', () => {
+    const chp: AssetNodeDescriptor = { ...BESS, id: 'asset-Link:CHP', cls: 'Link', name: 'CHP', typeId: 'chp', icon: 'chp',
+      buses: [{ bus: 'B_el', port: 'bus1' }, { bus: 'B_gas', port: 'bus0' }, { bus: 'B_heat', port: 'bus2' }] }
+    const { container } = renderNode(chp)
+    const ids = [...container.querySelectorAll('[data-handleid]')].map(h => h.getAttribute('data-handleid')).filter(Boolean)
+    expect(ids.sort()).toEqual(['bus0', 'bus1', 'bus2'])
+  })
+})
+
+// UX 37 (04a condition 4): the legend never disagrees with the nodes. Each
+// canvas below is drawn node by node; a dashed node needs the Candidate row and
+// a hatched one the Out of service row, and a row with no such node is absent.
+describe('AssetStateLegend', () => {
+  const canvases: AssetNodeDescriptor[][] = [
+    [BESS],
+    [BESS, { ...BESS, id: 'asset-StorageUnit:new', name: 'new', candidate: true }],
+    [BESS, { ...BESS, id: 'asset-StorageUnit:off', name: 'off', outOfService: true }],
+    [{ ...BESS, candidate: true, outOfService: true }],
+    [],
+  ]
+  it.each(canvases.map((c, i) => [i, c] as const))('canvas %i: a row for each state a node draws', (_i, descs) => {
+    const drawn = descs.map(d => (renderNode(d).container.querySelector('[data-asset-node]') as HTMLElement).style)
+    const dashed = drawn.some(st => st.borderStyle === 'dashed')
+    const hatched = drawn.some(st => st.backgroundImage.includes('var(--color-state-hatch)'))
+    const { queryByTestId } = render(<AssetStateLegend descs={descs} />)
+    expect(queryByTestId('legend-state-candidate') !== null).toBe(dashed)
+    expect(queryByTestId('legend-state-out-of-service') !== null).toBe(hatched)
+    if (dashed) expect(queryByTestId('legend-state-candidate')?.textContent).toBe('Candidate: sized by the study')
+    if (hatched) expect(queryByTestId('legend-state-out-of-service')?.textContent).toBe('Out of service')
+  })
+  it('the canvases cover both states', () => {
+    expect(canvases.some(c => c.some(d => d.candidate))).toBe(true)
+    expect(canvases.some(c => c.some(d => d.outOfService))).toBe(true)
   })
 })

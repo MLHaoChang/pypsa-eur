@@ -38,7 +38,7 @@ export interface Match {
 }
 
 /**
- * An icon name: a palette item id (layout/paletteIcons.tsx draws it) or one
+ * An icon name: a palette item id (canvas/glyphs draws it) or one
  * of the lucide icons the palette does not have. assetTypeIcon.tsx maps each
  * to a component; the type there is exhaustive, so a name added here without
  * an icon fails to compile.

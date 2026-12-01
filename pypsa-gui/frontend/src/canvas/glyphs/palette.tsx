@@ -1,9 +1,8 @@
-// The asset palette's icons, keyed by palette item id (the data is in
-// paletteData.ts). Split from Sidebar.tsx so that module exports only its
-// component (React fast refresh).
+// The palette's glyphs (moved from layout/paletteIcons.tsx): part of the closed
+// glyph set in ./index.tsx, keyed by glyph id (= palette item id, paletteData.ts).
 import type React from 'react'
 import { Flame, Wind, BatteryCharging, Droplets, Thermometer, Zap } from 'lucide-react'
-import { H2Icon } from '../components/AssetIcons'
+import { H2Icon } from '../../components/AssetIcons'
 
 // ── Inline SVG icons ───────────────────────────────────────────────────────────
 const BusIcon = () => (
@@ -84,7 +83,7 @@ const TransformerIcon = () => (
   </svg>
 )
 
-export const PALETTE_ICONS: Record<string, React.ReactNode> = {
+export const PALETTE_GLYPHS = {
   bus: <BusIcon />, line: <LineIcon />, transformer: <TransformerIcon />,
   thermal: <Flame size={14} />, renewable: <Wind size={14} />,
   electrolyzer: <ElectrolyzerIcon />, fuel_cell: <FuelCellIcon />,
@@ -92,4 +91,4 @@ export const PALETTE_ICONS: Record<string, React.ReactNode> = {
   battery: <BatteryCharging size={14} />, psh: <Droplets size={14} />, caes: <CAESIcon />,
   flywheel: <FlywheelIcon />, hydrogen: <H2Icon />, thermal_storage: <ThermalStorageIcon />,
   load_elec: <Zap size={14} />, load_h2: <H2Icon />, load_heat: <Thermometer size={14} />,
-}
+} satisfies Record<string, React.ReactNode>

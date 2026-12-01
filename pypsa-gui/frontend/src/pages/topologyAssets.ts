@@ -14,6 +14,7 @@ import {
   isAssetNodeType, labelOf, legendFor, matchType, sizingFigure,
   type AssetIconName, type LegendEntry, type MatchContext, type PyPSAClass, type SizingFigure,
 } from '../utils/assetTypes'
+import { assetVisual } from '../canvas/visuals'
 import { hashStr, type LayoutSatellite } from './topologyLayout'
 import type { PersistedNode } from './topologyLayoutStore'
 
@@ -93,6 +94,10 @@ export interface AssetNodeDescriptor {
   sizing: SizingFigure | null
   /** StorageUnits: hours of storage, so an effective p_nom can be shown in MWh. */
   maxHours?: number
+  /** A capacity-expansion option (`p_nom_extendable` / `e_nom_extendable`): drawn dashed with a "+" badge. */
+  candidate: boolean
+  /** `active` set false: drawn hatched. */
+  outOfService: boolean
 }
 
 const linkPortBuses = (l: Link): { bus: string; port: string }[] => {
@@ -121,8 +126,10 @@ export function buildAssetNodes(comps: AssetNodeComponents, ctx: MatchContext): 
     out.push({
       id: assetNodeId(cls, comp.name), cls, name: comp.name,
       bus: m.owner, buses: ordered,
-      typeId: m.type.id, typeLabel: labelOf(m.type, carrier), color: m.type.color, icon: m.type.icon,
+      typeId: m.type.id, typeLabel: labelOf(m.type, carrier), color: assetVisual(m.type.id, 'sld').colour, icon: m.type.icon,
       carrier, sizing: sizingFigure(cls, comp, m.type.id),
+      candidate: comp[cls === 'Store' ? 'e_nom_extendable' : 'p_nom_extendable'] === true,
+      outOfService: comp.active === false,
       ...(cls === 'StorageUnit' ? { maxHours: Number(comp.max_hours) || 0 } : {}),
     })
   }
@@ -141,21 +148,64 @@ export function buildAssetNodes(comps: AssetNodeComponents, ctx: MatchContext): 
 export const assetNodeLinkNames = (descs: readonly AssetNodeDescriptor[]): Set<string> =>
   new Set(descs.filter(d => d.cls === 'Link').map(d => d.name))
 
-export interface AssetEdgeDescriptor { id: string; source: string; target: string; color: string }
+export interface AssetEdgeDescriptor {
+  id: string; source: string; target: string; color: string
+  /** A multi-port node: the port handle the edge lands on (the node draws one handle per port). */
+  targetHandle?: string
+}
 
 /** The dashed connector from each of a node's buses to the node (the node is the target, as for group bubbles). */
 export function buildAssetEdges(descs: readonly AssetNodeDescriptor[]): AssetEdgeDescriptor[] {
   const out: AssetEdgeDescriptor[] = []
   for (const d of descs) {
     const multi = d.buses.length > 1
-    for (const b of d.buses) out.push({ id: assetEdgeId(d.id, multi ? b.port : undefined), source: b.bus, target: d.id, color: d.color })
+    for (const b of d.buses) {
+      out.push({ id: assetEdgeId(d.id, multi ? b.port : undefined), source: b.bus, target: d.id, color: d.color, ...(multi ? { targetHandle: b.port } : {}) })
+    }
   }
   return out
 }
 
+export type PortSide = 'left' | 'right' | 'bottom' | 'top'
+const PORT_ORDER: readonly PortSide[] = ['left', 'right', 'bottom', 'top']
+const isSide = (x: string): x is PortSide => (PORT_ORDER as readonly string[]).includes(x)
+
+/**
+ * One handle per port of a multi-port node (spec §5.2): the type's declared
+ * ports in order, each on its declared `side` or else left, right, bottom, top;
+ * then any port the component connects that the type does not declare, so
+ * every bus edge has a handle to land on.
+ */
+export function portSides(ports: readonly { model_name: string; side: string }[], buses: readonly { port: string }[]): { id: string; side: PortSide }[] {
+  const ids = [...ports.map(p => p.model_name), ...buses.map(b => b.port)].filter((id, k, all) => all.indexOf(id) === k)
+  return ids.map((id, k) => {
+    const side = ports.find(p => p.model_name === id)?.side ?? ''
+    return { id, side: isSide(side) ? side : PORT_ORDER[k % PORT_ORDER.length] }
+  })
+}
+
+/** The grouped-mode bubble categories (the canvas's own grouping, not the catalogue's). */
+export type AssetGroupCategory = 'Thermal' | 'Renewables' | 'Storage' | 'Load'
+
+/**
+ * The asset type a grouped bubble draws as: the type its members match in
+ * individual mode, so the bubble takes that type's glyph and colour token. A
+ * renewables bubble of solar only is PV (rooftop only: rooftop PV), else wind;
+ * storage and load on a hydrogen bus are H₂ storage and offtake.
+ */
+export function groupTypeId(cat: AssetGroupCategory, carriers: readonly string[], h2Bus: boolean): string {
+  if (cat === 'Thermal') return 'thermal'
+  if (cat === 'Storage') return h2Bus ? 'h2store' : 'bess'
+  if (cat === 'Load') return h2Bus ? 'offtake' : 'load'
+  const lc = carriers.map(c => c.toLowerCase())
+  const solar = (c: string) => /solar|pv|rooftop/.test(c)
+  if (lc.length > 0 && lc.every(solar)) return lc.every(c => c.includes('rooftop')) ? 'pvRoof' : 'pv'
+  return 'wind'
+}
+
 /** Legend rows for the types present (shared labels, colours, icons). */
 export const assetLegend = (descs: readonly AssetNodeDescriptor[]): LegendEntry[] =>
-  legendFor(descs.map(d => ({ kind: d.typeId, carrier: d.carrier })))
+  legendFor(descs.map(d => ({ kind: d.typeId, carrier: d.carrier }))).map(r => ({ ...r, color: assetVisual(r.id, 'sld').colour }))
 
 // ── Placement ─────────────────────────────────────────────────────────────────
 // Around its bus, by zone: the words the 3D packer uses (site3d/layout.ts),
