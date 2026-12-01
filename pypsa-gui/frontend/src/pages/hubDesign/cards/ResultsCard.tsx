@@ -20,7 +20,7 @@ import { cheaperDuration, leversFinding } from '../cheaperDuration'
 import { showResultsTab } from '../../../layout/flowNavigation'
 import { FROM_STUDY_HINT } from '../chapters'
 import { SECTION_LABEL } from '../sectionLabels'
-import { costTileLabel, kpiMoney, plainReason } from '../plainWords'
+import { costTileLabel, plainReason } from '../plainWords'
 import { SizedDesignTable } from '../../results/SizedDesignTable'
 import { useQuery } from '@tanstack/react-query'
 import { uncheckedKindsSentence, useUncheckedRunKinds } from '../../../hooks/useStaleRunKinds'
@@ -331,7 +331,7 @@ export function ResultsCard() {
                 {r.criticality_eur_per_year != null && (
                   <span className="text-muted">
                     {' · '}{r.criticality_eur_per_year > 0
-                      ? `about ${kpiMoney(r.criticality_eur_per_year)} per year`
+                      ? `about ${money(r.criticality_eur_per_year, 'EUR')} per year`
                       // P29 (B3): the same reason text as the FMEA tab.
                       : (zeroReasonText(r.zero_reason) ?? 'no measurable cost')}
                   </span>
