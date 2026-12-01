@@ -97,7 +97,7 @@ const CONV_ATTRS: ConvAttrConfig[] = [
     description: 'Time-varying upper bound on dispatch (e.g. nuclear refuelling, coal outages, hydro derating).' },
   { id: 'p_min_pu',      label: 'Must-run',     Icon: ArrowDownToLine, unit: 'pu',
     description: 'Time-varying minimum dispatch: forces the plant to produce at least this share of its capacity every hour.' },
-  { id: 'marginal_cost', label: 'Marginal cost', Icon: Coins, unit: '€/MWh',
+  { id: 'marginal_cost', label: 'Running cost', Icon: Coins, unit: '€/MWh',
     description: 'Hourly dispatch cost (€/MWh). Overrides the static price per hour: fuel-price traces, market scenarios. To clear it, upload a profile with empty cells.' },
 ]
 
@@ -125,7 +125,7 @@ const LINK_ATTRS: ConvAttrConfig[] = [
     description: 'Time-varying upper bound on |p0| ÷ p_nom_opt. Caps how much the Link can dispatch each hour.' },
   { id: 'p_min_pu',      label: 'Must-run', Icon: ArrowDownToLine, unit: 'pu',
     description: 'Time-varying minimum dispatch (forces the Link to dispatch at least this much). Pair with the same availability profile to make the Link follow an exact must-run schedule (e.g. fixed datacenter load).' },
-  { id: 'marginal_cost', label: 'Marginal cost', Icon: Coins, unit: '€/MWh',
+  { id: 'marginal_cost', label: 'Running cost', Icon: Coins, unit: '€/MWh',
     description: 'Per-MWh dispatch cost for the Link itself (in addition to bus0 input cost). Drives the LP’s decision on when to use this Link vs alternatives.' },
 ]
 

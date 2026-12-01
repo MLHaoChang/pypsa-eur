@@ -547,7 +547,7 @@ export default function Prices() {
                     <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Price (€/MWh)</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Marginal gen</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Carrier</th>
-                    <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Marginal cost</th>
+                    <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Running cost</th>
                     <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Dispatch</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Diagnosis</th>
                   </tr>

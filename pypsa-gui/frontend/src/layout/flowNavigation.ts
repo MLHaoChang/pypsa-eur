@@ -473,6 +473,12 @@ function openFlowTargetNow(target: FlowTarget): void {
   openSectionInExpert(target.section)
 }
 
+/** The Guided field drawer's "Also in Expert ›": the same field in Expert, only on the
+ *  user's click (EXPERT-GUIDED-1); "Back to <field>" reopens the drawer. */
+export function openDrawerInExpert(target: FlowTarget): void {
+  withReturn(null, () => openFlowTargetNow(target))
+}
+
 /** Open one flow item's field in place, in Guided: a drawer over the card with
  *  the component's own editor, or the panel it points at. An item with no known
  *  field opens its section in Expert instead (the one way to reach it). */

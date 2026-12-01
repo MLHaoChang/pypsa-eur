@@ -14,7 +14,7 @@ import EmptyState from '../../components/EmptyState'
 import { StatePill } from '../../components/ResultState'
 import { openFlowTarget, openFlowTargetInPlace, showResultsTab } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
-import { FIELD_LABELS } from '../../utils/fieldLabels'
+import { fieldWord } from '../../catalogue/fieldWords'
 import { money } from '../../utils/money'
 import { nk } from '../../utils/queryKeys'
 import { DIPS_TITLE, count } from '../CampusDipsRestartSection'
@@ -34,7 +34,7 @@ const PLACE_WORDS: Record<string, string> = {
 /** The form's own word for a missing input: its field label, else the place's name. */
 export function missingWord(word: string | null): string {
   if (!word) return 'input'
-  return FIELD_LABELS[word] ?? PLACE_WORDS[word] ?? word.replace(/_/g, ' ')
+  return fieldWord(word) ?? PLACE_WORDS[word] ?? word.replace(/_/g, ' ')
 }
 
 /** Where each line comes from, in Guided's words (Expert names the file). */

@@ -172,7 +172,7 @@ describe('edit-mode capital-cost badges name the annuity per year', () => {
     expect(screen.getByLabelText('Power part: overnight cost (€/kW)')).toBeTruthy()
     expect(screen.getByLabelText('Energy part: overnight cost (€/kWh)')).toBeTruthy()
     expect(screen.getByTestId('asset-derived-capital_cost').textContent).toContain('€/kW/yr')
-    expect(screen.queryByText(/^Capital cost \(€\/MW\/yr\)$/)).toBeNull()
+    expect(screen.queryByText(/^(?:Yearly capital|Capital) cost \(€\/MW\/yr\)$/)).toBeNull()
   })
   it('Store edit form', () => {
     wrap(<StoreCard store={STORE} onRename={() => {}} />, [['stores', [STORE]]])
@@ -204,13 +204,13 @@ describe('edit-mode capital-cost badges name the annuity per year', () => {
 })
 
 describe('the quick-add form labels the annuity per year', () => {
-  it('a Generator added from a bus asks for Capital cost (€/MW/yr)', async () => {
+  it('a Generator added from a bus asks for Yearly capital cost (€/MW/yr)', async () => {
     useUIStore.setState({ selectedComponent: { type: 'Bus', name: 'B1' }, rightPanelOpen: true })
     wrap(<PropertiesPanel />, [
       ['buses', [{ name: 'B1', v_nom: 110, carrier: 'AC', control: 'PQ', country: '', sub_network: '', x: 0, y: 0 }]],
     ])
     fireEvent.click(await screen.findByRole('button', { name: /^Generator$/ }))
-    expect(screen.getByText('Capital cost (€/MW/yr)')).toBeTruthy()
-    expect(screen.queryByText('Capital cost (€/MW)')).toBeNull()
+    expect(screen.getByText('Yearly capital cost (€/MW/yr)')).toBeTruthy()
+    expect(screen.queryByText('Yearly capital cost (€/MW)')).toBeNull()
   })
 })

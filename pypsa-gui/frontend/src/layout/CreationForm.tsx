@@ -67,7 +67,7 @@ const genFields = (carrier: string): FieldSpec[] => [
   { key: 'bus',              label: 'Attach to Bus',  type: 'bus',      required: true },
   { key: 'carrier',          label: 'Carrier',        type: 'text',     defaultValue: carrier },
   { key: 'p_nom',            label: 'P nom',          type: 'number',   defaultValue: '0',    unit: 'MW',     half: true },
-  { key: 'p_nom_extendable', label: 'Extendable',     type: 'checkbox', defaultValue: 'false',               half: true },
+  { key: 'p_nom_extendable', label: 'Let the optimiser size it',     type: 'checkbox', defaultValue: 'false',               half: true },
   // Revealed by `p_nom_extendable` (D22 rule 1), so the create and edit forms
   // agree about when a bound is shown — criterion 34. Deliberately NO
   // defaultValue on p_nom_max: blank must reach the backend as "unset" so
@@ -75,7 +75,7 @@ const genFields = (carrier: string): FieldSpec[] => [
   // extendable generator at zero.
   { key: 'p_nom_min',        label: 'P nom min',      type: 'number',   defaultValue: '0',    unit: 'MW',     half: true },
   { key: 'p_nom_max',        label: 'P nom max',      type: 'number',                         unit: 'MW',     half: true },
-  { key: 'marginal_cost',    label: 'Marginal cost',  type: 'number',   defaultValue: '0',    unit: '€/MWh',  half: true },
+  { key: 'marginal_cost',    label: 'Running cost',  type: 'number',   defaultValue: '0',    unit: '€/MWh',  half: true },
   { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
   { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
 ]
@@ -91,10 +91,10 @@ const storFields = (carrier: string, hours = '4'): FieldSpec[] => [
   // Sizing and cost under the edit card's keys (StorageCard), so a battery
   // no longer needs an edit straight after creation. The bounds are revealed
   // by Extendable, and p_nom_max has no default, as for generators above.
-  { key: 'p_nom_extendable',    label: 'Extendable',      type: 'checkbox', defaultValue: 'false' },
+  { key: 'p_nom_extendable',    label: 'Let the optimiser size it',      type: 'checkbox', defaultValue: 'false' },
   { key: 'p_nom_min',           label: 'P nom min',       type: 'number', defaultValue: '0',    unit: 'MW',    half: true },
   { key: 'p_nom_max',           label: 'P nom max',       type: 'number',                       unit: 'MW',    half: true },
-  { key: 'marginal_cost',       label: 'Marginal cost',   type: 'number', defaultValue: '0',    unit: '€/MWh', half: true },
+  { key: 'marginal_cost',       label: 'Running cost',   type: 'number', defaultValue: '0',    unit: '€/MWh', half: true },
 ]
 
 // Bus-picker fields carry metadata so the renderer can restrict by carrier.
@@ -149,7 +149,7 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'x',            label: 'Reactance x',    type: 'number', defaultValue: '0.1', unit: 'pu', half: true },
     { key: 'tap_ratio',    label: 'Tap ratio',      type: 'number', defaultValue: '1.0',              half: true },
     { key: 'phase_shift',  label: 'Phase shift',    type: 'number', defaultValue: '0.0', unit: '°',   half: true },
-    { key: 's_nom_extendable', label: 'Extendable', type: 'checkbox', defaultValue: 'false' },
+    { key: 's_nom_extendable', label: 'Let the optimiser size it', type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
   ],
@@ -178,10 +178,10 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'p_nom',        label: 'Capacity (electricity in)',         type: 'number', keepLabel: true, defaultValue: '100', unit: 'MW',    half: true },
     { key: 'efficiency',   label: 'Efficiency',          type: 'number', keepLabel: true, defaultValue: '0.70',               half: true },
     { key: 'p_min_pu',     label: 'p_min_pu',               type: 'number', defaultValue: '0',                  half: true },
-    { key: 'p_nom_extendable', label: 'Extendable',         type: 'checkbox', defaultValue: 'false' },
+    { key: 'p_nom_extendable', label: 'Let the optimiser size it',         type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
-    { key: 'marginal_cost',label: 'Marginal cost',          type: 'number', defaultValue: '0', unit: '€/MWh',  half: true },
+    { key: 'marginal_cost',label: 'Running cost',          type: 'number', defaultValue: '0', unit: '€/MWh',  half: true },
   ],
   // Process unit (grid-to-process 07): rates per tonne in, efficiencies out. `processUnitLink` derives
   // bus2.. and efficiency, efficiency2.. on submit; the user never types an efficiency.
@@ -200,7 +200,7 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'in2_rate',     label: 'Input 2 per tonne',         type: 'number', rateBus: 'in2_bus', half: true },
     { key: 'in3_bus',      label: 'Input 3 bus (optional)',    type: 'bus' } as BusFieldSpec,
     { key: 'in3_rate',     label: 'Input 3 per tonne',         type: 'number', rateBus: 'in3_bus', half: true },
-    { key: 'committable',  label: 'Unit commitment (min load, min up / down)', type: 'checkbox', defaultValue: 'true' },
+    { key: 'committable',  label: 'Must start and stop (unit commitment)', type: 'checkbox', defaultValue: 'true' },
     { key: 'p_min_pu',     label: 'Min load',                  type: 'number', keepLabel: true, defaultValue: '0.4', half: true },
     { key: 'min_up_time',  label: 'Min up time',               type: 'number', keepLabel: true, defaultValue: '24', unit: 'h', half: true },
     { key: 'min_down_time', label: 'Min down time (restart)',  type: 'number', keepLabel: true, defaultValue: '8', unit: 'h', half: true },
@@ -212,10 +212,10 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'carrier',      label: 'Carrier',                 type: 'text',   defaultValue: 'H2' },
     { key: 'p_nom',        label: 'Capacity (H₂ in)',          type: 'number', keepLabel: true, defaultValue: '50',  unit: 'MW',   half: true },
     { key: 'efficiency',   label: 'Efficiency',          type: 'number', keepLabel: true, defaultValue: '0.55',              half: true },
-    { key: 'p_nom_extendable', label: 'Extendable',         type: 'checkbox', defaultValue: 'false' },
+    { key: 'p_nom_extendable', label: 'Let the optimiser size it',         type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
-    { key: 'marginal_cost',label: 'Marginal cost',          type: 'number', defaultValue: '0', unit: '€/MWh', half: true },
+    { key: 'marginal_cost',label: 'Running cost',          type: 'number', defaultValue: '0', unit: '€/MWh', half: true },
   ],
   thermal:   genFields('gas'),
   renewable: genFields('wind'),
@@ -239,10 +239,10 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
       busCarrierFilter: 'heat' } as BusFieldSpec,
     { key: 'p_nom',        label: 'Capacity (electricity in)',         type: 'number', keepLabel: true, defaultValue: '50',  unit: 'MW',    half: true },
     { key: 'efficiency',   label: 'Efficiency / COP',                 type: 'number', keepLabel: true, defaultValue: '3.5',                half: true },
-    { key: 'p_nom_extendable', label: 'Extendable',          type: 'checkbox', defaultValue: 'false' },
+    { key: 'p_nom_extendable', label: 'Let the optimiser size it',          type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
-    { key: 'marginal_cost',label: 'Marginal cost',           type: 'number', defaultValue: '0',   unit: '€/MWh', half: true },
+    { key: 'marginal_cost',label: 'Running cost',           type: 'number', defaultValue: '0',   unit: '€/MWh', half: true },
   ],
   // CHP: Link from a fuel bus → electricity (efficiency) + heat (efficiency2).
   // Uses bus2 + the new efficiency2 field on LinkCreate. p_nom is fuel input
@@ -259,10 +259,10 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
     { key: 'p_nom',        label: 'Capacity (fuel in)',         type: 'number', keepLabel: true, defaultValue: '100', unit: 'MW',    half: true },
     { key: 'efficiency',   label: 'Electrical efficiency',            type: 'number', keepLabel: true, defaultValue: '0.4',                half: true },
     { key: 'efficiency2',  label: 'Thermal efficiency', type: 'number', keepLabel: true, like: 'efficiency', defaultValue: '0.4',                half: true },
-    { key: 'p_nom_extendable', label: 'Extendable',          type: 'checkbox', defaultValue: 'false' },
+    { key: 'p_nom_extendable', label: 'Let the optimiser size it',          type: 'checkbox', defaultValue: 'false' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },
-    { key: 'marginal_cost',label: 'Marginal cost',           type: 'number', defaultValue: '0',   unit: '€/MWh', half: true },
+    { key: 'marginal_cost',label: 'Running cost',           type: 'number', defaultValue: '0',   unit: '€/MWh', half: true },
   ],
   // Thermal storage: PyPSA Store on a heat bus (e_nom only — power capacity
   // is set by whatever charging Link feeds it, not the Store itself).
@@ -272,7 +272,7 @@ export const FIELD_MAP: Record<string, (FieldSpec | BusFieldSpec)[]> = {
       busCarrierFilter: 'heat' } as BusFieldSpec,
     { key: 'carrier',          label: 'Carrier',        type: 'text', defaultValue: 'heat' },
     { key: 'e_nom',            label: 'Energy capacity',type: 'number', defaultValue: '100', unit: 'MWh', half: true },
-    { key: 'e_nom_extendable', label: 'Extendable',     type: 'checkbox', defaultValue: 'false', half: true },
+    { key: 'e_nom_extendable', label: 'Let the optimiser size it',     type: 'checkbox', defaultValue: 'false', half: true },
     { key: 'e_cyclic',         label: 'Cyclic state-of-charge', type: 'checkbox', defaultValue: 'true' },
     { key: 'overnight_cost', label: 'Overnight cost', type: 'number', half: true },
     { key: 'lifetime', label: 'Lifetime', type: 'number', half: true },

@@ -13,7 +13,7 @@ const ackMany = vi.hoisted(() => vi.fn())
 const openInPlace = vi.hoisted(() => vi.fn())
 vi.mock('../../api/flow', async (orig) => ({ ...(await orig<typeof import('../../api/flow')>()), ackFlowItems: ackMany }))
 vi.mock('../../layout/flowNavigation', () => ({ openFlowTargetInPlace: openInPlace }))
-vi.mock('../../hooks/useFieldLabels', () => ({ useFieldLabels: () => ({}) }))
+vi.mock('../../hooks/useFieldWord', () => ({ useFieldWord: () => () => undefined }))
 
 const item = (n: number, over: Partial<FlowItem> = {}): FlowItem => ({
   code: `assumed_row${n}`, severity: 'warning', source: 'template', blocking: false,

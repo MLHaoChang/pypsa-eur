@@ -29,6 +29,7 @@ import type { Link } from '../../../api/types'
 import type { FlowEnergization } from '../../../api/flow'
 import { energizationSummary } from '../../../components/gridReadiness/EnergizationRows'
 import { EnergizationTimeline } from '../../../components/gridReadiness/EnergizationTimeline'
+import { withLedgerWords } from '../../../catalogue/fieldWords'
 import { GridReadinessScorecard, summaryText, useGridReadiness, useScorecardOpen }
   from '../../../components/gridReadiness/GridReadinessScorecard'
 
@@ -304,11 +305,8 @@ function SiteGridReadiness({ template }: { template: EhTemplateMeta | null }) {
     useUIStore.getState().clearGridReadinessRequest()
   }, [gridRequest, data])
   if (!data) return null
-  // The ledger's own labels for the fields a row points at (UX: no item ids).
-  const fieldLabels: Record<string, string> = {}
-  for (const r of template?.ledger ?? []) {
-    if (r.label && r.field) fieldLabels[r.field] = r.label
-  }
+  // The catalogue's words for the fields a row points at (UX: no item ids).
+  const fieldWords = withLedgerWords(template?.ledger)
   return (
     <section ref={sectionRef} data-testid="hub-site-grid-readiness" className="flex flex-col rounded border border-border">
       <button type="button" aria-expanded={open} data-testid="hub-site-grid-readiness-toggle"
@@ -316,7 +314,7 @@ function SiteGridReadiness({ template }: { template: EhTemplateMeta | null }) {
         className="flex items-center gap-1 px-3 py-2 text-left text-[12px] text-text">
         <span className="font-semibold">Grid readiness:</span> {summaryText(data.summary, 'guided')}
       </button>
-      {open && <GridReadinessScorecard data={data} mode="guided" fieldLabels={fieldLabels} />}
+      {open && <GridReadinessScorecard data={data} mode="guided" fieldWords={fieldWords} />}
       {open && <EnergizationTimeline />}
     </section>
   )

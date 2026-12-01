@@ -2,24 +2,19 @@ import type { FlowHeld, FlowSectionId, FlowTarget } from '../../api/flow'
 import { componentLabel } from '../../utils/componentLabels'
 import type { EhSizedAsset } from '../../api/simulation'
 import { sizedBuilt } from '../results/SizedDesignTable'
-import { FIELD_LABELS } from '../../utils/fieldLabels'
+import { fieldWord } from '../../catalogue/fieldWords'
+import { SERIES_WORDS } from '../../utils/seriesSlotWords'
 import { recipeFigure } from '../../utils/recipe'
 
 // The words of a Guided section's list ("what this section holds"). Each word
 // is the owning panel's: the class from `componentLabel`, a size from
-// `FIELD_LABELS`, a load's peak from the Properties card, a series from the
+// the catalogue (`fieldWord`), a load's peak from the Properties card, a series from the
 // Time Series panel (parity: holdWords.test.ts).
 
 /** A load's figure, as the Properties card names it. */
 export const PEAK_LOAD = 'Peak load'
 
-/** A time series, as the Time Series panel names its slot. */
-export const SERIES_WORDS: Record<string, string> = {
-  p_set: 'Profile',
-  p_max_pu: 'Availability',
-  p_min_pu: 'Must-run',
-  marginal_cost: 'Marginal cost',
-}
+export { SERIES_WORDS }
 
 const number = (v: number): string => v.toLocaleString('en-GB', { maximumFractionDigits: 2 })
 
@@ -35,10 +30,10 @@ export function heldKind(h: FlowHeld): string {
 export function heldFigure(section: FlowSectionId, h: FlowHeld, sized?: EhSizedAsset): string | null {
   if (section === 'carriers') return h.recipe ? recipeFigure(h.recipe) : null
   if (section === 'profiles') {
-    const word = h.field && (SERIES_WORDS[h.field] ?? FIELD_LABELS[h.field])
+    const word = h.field && (SERIES_WORDS[h.field] ?? fieldWord(h.field, h.component))
     return word ? `${word} time series` : 'Time series'
   }
-  const label = section === 'loads' ? PEAK_LOAD : (h.field && FIELD_LABELS[h.field]) || 'Size'
+  const label = section === 'loads' ? PEAK_LOAD : (h.field && fieldWord(h.field, h.component)) || 'Size'
   // Extendable only between equal bounds (an IPP's owned plant, template-e2e 14): its size.
   if (h.extendable && h.fixed_size != null) {
     return `${label}: fixed at ${number(h.fixed_size)}${h.unit ? ` ${h.unit}` : ''}`

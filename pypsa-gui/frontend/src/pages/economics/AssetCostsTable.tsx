@@ -93,7 +93,7 @@ export default function AssetCostsTable() {
             <th className="px-2 py-1 text-left">Asset</th>
             <th className="px-2 py-1 text-left">Overnight cost</th>
             <th className="px-2 py-1 text-left">Lifetime</th>
-            <th className="px-2 py-1 text-left">Capital cost (annualised)</th>
+            <th className="px-2 py-1 text-left">Yearly capital cost</th>
             <th className="px-2 py-1 text-left">Fixed O&amp;M</th>
           </tr>
         </thead>

@@ -15,6 +15,7 @@ import { projectsApi } from '../../../api/projects'
 import { kpiFigure } from '../../../utils/format'
 import { BACK_TO_RATE, FROM_RATE } from '../../../utils/loadGrowthWords'
 import { siteParamsRefusal, type TemplateCreate } from '../../../hooks/useCreateFromTemplate'
+import { fieldWord } from '../../../catalogue/fieldWords'
 import {
   addStage, draftFromSite, firstErrorField, initialDraft, isDefault, isFilledFromRate, presetSummary,
   removeStage, requestBody, resetStageToRate, setEnergization, setField, setGrowth, setStage, validate,
@@ -207,7 +208,7 @@ function SiteFormBody({ form, create, disabledReason, onCancel, seed }: {
         <details className="text-[12px]">
           <summary className="cursor-pointer text-muted">More</summary>
           <div className="mt-2">
-            <NumField {...field('fault_level_mva')} label="Grid strength: fault level (MVA)"
+            <NumField {...field('fault_level_mva')} label={`${fieldWord('eh_sk_mva', 'Bus')} (MVA)`}
               hint="20 × the connection unless you know the utility's figure."
               value={v.fault_level_mva} onChange={x => update(setField(draft, 'fault_level_mva', x))} />
           </div>

@@ -1,5 +1,5 @@
 import type { FlowHeld, FlowSectionId } from '../../api/flow'
-import { FIELD_LABELS } from '../../utils/fieldLabels'
+import { fieldWord } from '../../catalogue/fieldWords'
 import { SERIES_WORDS } from './holdWords'
 
 // One summary line above a Guided section's list (guided-results 03, spec §3),
@@ -40,7 +40,7 @@ export function helperName(name: string): string {
 /** A series in the owning panel's words, never the raw field. */
 export function seriesWord(h: FlowHeld): string {
   if (h.field === 'p_set' && h.component === 'Load') return LOAD_PROFILES
-  const word = h.field ? (SERIES_WORDS[h.field] ?? FIELD_LABELS[h.field]) : undefined
+  const word = h.field ? (SERIES_WORDS[h.field] ?? fieldWord(h.field, h.component)) : undefined
   return word ? word.toLowerCase() : 'other'
 }
 
