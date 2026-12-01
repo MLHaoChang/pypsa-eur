@@ -18,7 +18,10 @@ def test_every_asset_type_glyph_is_drawn():
     missing = [
         f"{t.id}: {view} {g}"
         for t in ASSET_TYPES
-        for view, g in [("icon", t.icon), *((v, t.symbols.get(v)) for v in ("sld", "map"))]
+        for view, g in [
+            ("icon", t.icon),
+            *((v, t.symbols.get(v)) for v in ("sld", "map")),
+        ]
         if g is not None and g not in ids
     ]
     assert missing == []
