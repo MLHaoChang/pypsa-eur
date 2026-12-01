@@ -446,7 +446,9 @@ def test_every_missing_word_has_the_forms_word_in_the_frontend(net, tmp_path):
 
     import json
 
-    names = json.loads((_FRONTEND / "catalogue" / "modelNames.generated.json").read_text())
+    names = json.loads(
+        (_FRONTEND / "catalogue" / "modelNames.generated.json").read_text()
+    )
     labels = {k: v for owner in names.values() for k, v in owner.items()}
     places = _ts_map(_FRONTEND / "pages" / "results" / "GridRiskTab.tsx", "PLACE_WORDS")
     words = {

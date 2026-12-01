@@ -23,7 +23,9 @@ from services.asset_schema import settings as S
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 FIELD_WORDS_TS = BACKEND.parent / "frontend" / "src" / "catalogue" / "fieldWords.ts"
-MODEL_NAMES_JSON = BACKEND.parent / "frontend" / "src" / "catalogue" / "modelNames.generated.json"
+MODEL_NAMES_JSON = (
+    BACKEND.parent / "frontend" / "src" / "catalogue" / "modelNames.generated.json"
+)
 GAPS_FILE = BACKEND / "services" / "asset_schema" / "settings_known_gaps.txt"
 
 #: Fail-closed floors (E3): a parse that finds less than this is broken, never vacuously green.
