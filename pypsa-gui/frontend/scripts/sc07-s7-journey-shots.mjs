@@ -2,13 +2,14 @@
  * native backend, the same task in Expert and in Guided. The loopback wire (composer-fixture.py
  * --journey sc07s7) plays each turn's posted plan; no paid inference, no network.
  *  1 site:      a Site from coordinates, adopted, its buildings generated (real routes); Site 3D in the browser.
- *  2 card:      the chat maps the first building to the IT load: site_scene_prepare, then the
- *               site_scene_apply scene card (real).
+ *  2 card:      the chat maps an unmapped building (Expert: the IT load, Guided: L1): site_scene_prepare,
+ *               then the site_scene_apply scene card (real).
  *  3 receipt:   Approve; the receipt, and the binding read back from the scene route (real).
- *  4 denied:    the chat maps the second building to the hydrogen offtake; Deny. Nothing is bound (real).
+ *  4 denied:    the chat maps a second one (Expert: the hydrogen offtake, Guided: the haber process);
+ *               Deny. Nothing is bound (real).
  *  5 no provider: MOCKED in the browser: /api/chat/health and /api/chat/profiles answer chat_ready false
  *               (the real answers with that flag turned off). The companion's Explain with no provider.
- *  6 manual:    with no provider, the user maps the second building by hand in Site 3D's Model part
+ *  6 manual:    with no provider, the user maps the denied item to an unmapped building by hand in Site 3D's Model part
  *               (building picked on the canvas, item picked, Preview, Apply), real routes.
  *  7 results:   the ordinary run route solves (real), the Results part, and "Explain these results"
  *               answered by a real site_scene_results call.
@@ -41,8 +42,11 @@ const box = (id, center, width, depth, height) => ({ id, center, width, depth, h
 const BUILDINGS = { expert: [box('hall', [30, -60], 20, 12, 8), box('shed', [55, -90], 10, 10, 5)],
   guided: [box('lab', [10, -100], 16, 12, 6), box('depot', [75, -55], 12, 10, 5)] }
 const feature = b => `greenfield:${b.id}`
-const IT = { class: 'Load', name: 'it' }
-const H2 = { class: 'Load', name: 'h2_offtake' }
+// Per mode: what the chat maps (approved), and what it then maps (denied) and the user maps by hand.
+const TARGETS = {
+  expert: { chat: { class: 'Load', name: 'it' }, denied: { class: 'Load', name: 'h2_offtake' }, pick: /h2_offtake/ },
+  guided: { chat: { class: 'Load', name: 'L1' }, denied: { class: 'Link', name: 'haber' }, pick: /haber/ },
+}
 
 function fixture(storage) {
   const child = spawn(python, [path.join(frontend, 'scripts/composer-fixture.py'), '--storage', storage, '--journey', 'sc07s7'],
@@ -193,24 +197,29 @@ try {
   }
 
   for (const mode of ['expert', 'guided']) {
-    const [first, second] = BUILDINGS[mode]
+    // The buildings no mapping holds yet: the chat maps the first, the second is denied.
+    const held = new Set((await api('GET', scene)).associations.map(a => a.feature))
+    const free = Object.values(BUILDINGS).flat().filter(b => !held.has(feature(b)))
+    assert(free.length >= 2, `two unmapped buildings for ${mode}`)
+    const [first, second] = free
+    const T = TARGETS[mode]
     await page.getByTestId(`ui-mode-${mode}`).click()
     await openSite3d()
     await part('Generate')
     await shoot(`journey-1-site-${mode}`, panel)
 
     // 2-3. The chat maps the first building, the user approves its card.
-    const { card, receipts } = await chatBind(`Map the ${mode} first building to the IT load.`, first, IT, 'approve')
+    const { card, receipts } = await chatBind(`Map the ${mode} first building.`, first, T.chat, 'approve')
     await shoot(`journey-2-card-${mode}`, card)
     await page.getByTestId('chat-confirm-approve').last().click()
     const receipt = page.getByTestId('chat-edit-receipt').nth(receipts)
     await receipt.waitFor({ timeout: 60000 }).catch(async e => { throw new Error(`${e.message}\n${await transcript()}`) })
     await idle()
-    assert.deepEqual(await boundTo(first), ['Load:it'], 'the approved card bound the first building')
+    assert.deepEqual(await boundTo(first), [`${T.chat.class}:${T.chat.name}`], 'the approved card bound the first building')
     await shoot(`journey-3-receipt-${mode}`, receipt)
 
     // 4. The chat maps the second building, the user denies its card: nothing is bound.
-    const denied = await chatBind(`Map the ${mode} second building to the hydrogen offtake.`, second, H2, 'deny')
+    const denied = await chatBind(`Map the ${mode} second building.`, second, T.denied, 'deny')
     await page.getByTestId('chat-confirm-deny').last().click()
     await idle()
     assert.deepEqual(await boundTo(second), [], 'a denied card binds nothing')
@@ -270,8 +279,9 @@ try {
     assert(found, 'a click on the canvas selected the unmapped building')
     report[`manual-click-${mode}`] = found.map(v => Math.round(v)).join(',')
     const picker = page.getByTestId('assoc-attach-picker')
-    const option = await picker.locator('option').filter({ hasText: /h2_offtake|hydrogen/i }).first().getAttribute('value')
-    assert(option, 'the hydrogen offtake is on the attach list')
+    const option = await picker.locator('option').filter({ hasText: T.pick }).first().getAttribute('value')
+    assert(option, `${T.denied.name} is on the attach list`)
+    const before = new Set((await api('GET', scene)).associations.map(a => a.feature))
     await picker.selectOption(option)
     await page.getByTestId('assoc-preview').click()
     await page.getByTestId('assoc-apply').waitFor({ timeout: 20000 })
@@ -280,7 +290,10 @@ try {
     await page.getByTestId('assoc-apply').click()
     await page.waitForFunction(() => !document.querySelector('[data-testid="assoc-apply"]'), null, { timeout: 20000 })
     await page.waitForTimeout(800)
-    assert.deepEqual(await boundTo(second), ['Load:h2_offtake'], 'the manual attach bound the second building')
+    // The building picked on the canvas is any unmapped one: the new mapping must be on one of them.
+    const now = (await api('GET', scene)).associations.filter(a => !before.has(a.feature))
+    assert.deepEqual(now.map(a => `${a.class}:${a.name}`), [`${T.denied.class}:${T.denied.name}`], 'the manual attach bound one unmapped building')
+    report[`manual-building-${mode}`] = now[0].feature
     await shoot(`journey-6-manual-applied-${mode}`, panel)
     provider.off = false
     await page.reload()
