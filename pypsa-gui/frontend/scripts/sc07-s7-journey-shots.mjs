@@ -186,7 +186,7 @@ try {
     const now = await api('GET', scene)
     await plan({ [sentence]: { action: 'bind_targets', base_revision: now.revision,
       // bind_targets takes the whole set: keep every mapping already there, add this one.
-      inputs: { associations: [...now.associations.map(a => ({ feature: a.feature, target: { class: a.class, name: a.name } })),
+      inputs: { associations: [...now.associations.map(a => ({ id: a.id })),
         { feature: feature(b), target }], groups: now.groups || [] }, say: 'That is the 3D site change.' } })
     const cards = await page.getByTestId('chat-edit-card').count()
     await send(sentence)
