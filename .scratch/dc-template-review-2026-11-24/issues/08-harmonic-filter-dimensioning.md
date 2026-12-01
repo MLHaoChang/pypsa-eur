@@ -3,11 +3,13 @@
 
 # 08 Size harmonic filters, not only screen harmonics
 
-Status: needs-triage
-Blocked by: none (gc/01e adds series capacitors to the scan; read it first)
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: grid-compliance 01e
+Size: L
 Source: DC template review 2026-11-24 (`../README.md`). Stage 5.
 Severity: major
-Model: opus. Review: GK A.
 
 ## Problem
 

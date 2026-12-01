@@ -3,8 +3,11 @@
 
 # 05c The in-hour peak uplift applies the training share to every workload kind
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
 Blocked by: none
+Size: S
 Source: GK review of the DC 05 tail (load wording by workload kind).
 Severity: minor
 

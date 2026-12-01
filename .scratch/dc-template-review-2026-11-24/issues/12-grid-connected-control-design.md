@@ -3,7 +3,7 @@
 
 # 12 Design the grid-connected control strategy (GFM vs GFL from grid strength), not only the island
 
-Status: needs-triage
+Status: needs-info
 Blocked by: none (walkthrough cs/02 adds the Controls block to the asset form; this fills it with a design)
 Source: DC template review 2026-11-24 (`../README.md`). Stage 8.
 Severity: major
@@ -31,3 +31,5 @@ Nothing decides, for the grid-connected case, which converters must be grid-form
 `gridspine/static/gfm_tuning.py`, `voltage_control.py`, `pypsa-gui/backend/services/campus_island_tuning.py`, `services/adequacy/grid_readiness.py`, `frontend/src/pages/CampusIslandGfmSection.tsx`.
 
 ## Comments
+
+Triage 2026-12-01: the SCR/ESCR-to-grid-forming/grid-following rule and thresholds are unspecified; needs a design-first spec before an agent can build.

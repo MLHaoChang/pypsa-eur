@@ -3,11 +3,13 @@
 
 # 02a The flat CO₂ intensity divides by the static efficiency
 
-Status: needs-triage
-Blocked by: none (02 PR 1, #1987, introduced the shared helper)
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK A
+Blocked by: none
+Size: S
 Source: GK A (37) on #1987 @bf7783c3, a follow-up that did not block the OK.
 Severity: minor
-Model: sonnet. Review: GK A.
 
 ## Problem
 

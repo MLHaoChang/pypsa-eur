@@ -3,10 +3,12 @@
 
 # The sealed AC branch-loading facts count an assumed rating as a stated one
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Owner decisions: IMPORT-ZERO-RATING-1
-Review: GK B (app backend).
-Blocked by: none (issue 06 landed the LOPF sealed facts, #1934).
 
 ## Problem
 

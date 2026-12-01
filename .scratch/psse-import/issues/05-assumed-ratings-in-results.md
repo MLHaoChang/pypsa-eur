@@ -3,7 +3,7 @@
 
 # Results read loading % on an assumed rating as real
 
-Status: needs-triage
+Status: done (#2111)
 Owner decisions: IMPORT-ZERO-RATING-1
 Review: GK B (app backend).
 Blocked by: `04-unrated-branches-runnable.md` (the readers' marker).
@@ -27,3 +27,7 @@ Results and overload checks treat a branch or source whose rating is assumed as 
 - [ ] Each of the four views labels assumed-rating rows and leaves them out of the overload, at-limit and congested counts (tests on an imported case14).
 - [ ] Editing the rating sets the source to "file", and the next run reads it as real.
 - [ ] A network without the marker gives the same results as before.
+
+## Comments
+
+Triage 2026-12-01: rating_assumed is in loadflow_summary, run_grid_pf, asset_results and checked_charts (oldest visible merge #2111).
