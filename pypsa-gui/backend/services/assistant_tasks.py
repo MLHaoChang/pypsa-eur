@@ -1411,12 +1411,11 @@ def _native_evidence(path, task, step):
     """(found, result) for a failed or uncertain step, from native records only."""
     if step["tool"] == SCENE_APPLY:
         return _scene_apply_evidence(path, task, step)
-    if "late_receipt" in step:
-        if not _verified(step):
-            # Issue 11 S2: a late worker's return is that handler's own word;
-            # with no read-back adapter for its tool, it is no evidence.
-            return False, None
+    if "late_receipt" in step and _verified(step):
         return True, step["late_receipt"]["result"]
+    # Issue 11 S2: for a tool with no read-back adapter, a late worker's return
+    # is that handler's own word and no evidence; the independent reads below
+    # (queue, report, run, edit re-read) still count.
     if (step.get("job") or {}).get("kind") == "queue":
         from harness import continuation
         try:

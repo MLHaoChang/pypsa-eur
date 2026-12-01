@@ -207,3 +207,25 @@ def test_a_late_receipt_of_a_read_back_tool_still_reconciles(session):
     step = stored["steps"][0]
     step.update(status="uncertain", late_receipt={"result": {"updated": 1}})
     assert tasks._native_evidence(path, stored, step) == (True, {"updated": 1})
+
+
+def test_an_unverified_tools_independent_re_read_still_reconciles(session, monkeypatch):
+    """Only the handler's own late return is refused: an unverified tool's
+    step that also carries an edit receipt still reconciles from the native
+    re-read of its target (GK B (77) S2 narrowing)."""
+    from harness import edit_card
+
+    tool = "update_component"
+    assert effect_map.EFFECTS[tool] == "unverified" and tool in edit_card.ADAPTERS
+    task = chat_tools.start_task(
+        title="Edit", request_id="s2-reread", steps=[{"id": "edit", "tool": tool, "args": {
+            "component_class": "Generator", "name": "G1", "attrs": {"marginal_cost": 61.5}}}]
+    )
+    path, stored = tasks._read(task["task_id"])
+    step = stored["steps"][0]
+    step.update(status="uncertain", late_receipt={"result": {"ok": True}}, receipt={"rows": []})
+    read = {"verified": True, "rows": []}
+    monkeypatch.setattr(edit_card, "reread", lambda tool_name, args, earlier: read)
+    assert tasks._native_evidence(path, stored, step) == (True, {"_edit_receipt": read})
+    monkeypatch.setattr(edit_card, "reread", lambda tool_name, args, earlier: None)
+    assert tasks._native_evidence(path, stored, step) == (False, None)
