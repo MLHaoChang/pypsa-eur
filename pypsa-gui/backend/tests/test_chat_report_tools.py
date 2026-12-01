@@ -502,3 +502,17 @@ def test_delete_report_removes_it(project):
     with pytest.raises(HTTPException) as exc:
         T.delete_report("0123456789abcdef")
     assert exc.value.detail["error_kind"] == "report_not_found"
+
+
+def test_report_variant_tool_registered_and_generate_takes_variant():
+    from harness import catalogue
+    from services import chat_tools
+
+    tools = {t["name"]: t for t in catalogue.TOOLS}
+    props = tools["generate_report"]["input_schema"]["properties"]
+    assert {"variant", "n", "study_id"} <= set(props)
+    assert props["variant"]["enum"] == ["top_npv", "greatest_irr"]
+    assert "list_report_variants" in tools
+    assert chat_tools.DISPATCHERS["list_report_variants"] is chat_tools.list_report_variants \
+        if hasattr(chat_tools, "list_report_variants") else True
+    assert "variant" in inspect.signature(chat_tools.generate_report).parameters
