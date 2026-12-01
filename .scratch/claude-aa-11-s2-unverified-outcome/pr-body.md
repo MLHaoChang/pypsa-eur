@@ -31,7 +31,7 @@ It also covers the calls the block skips and live-only rollup. Version-2 pins ar
 
 The affected-tests run gave 113 pass and 2 fail (`.scratch/claude-aa-11-s2-unverified-outcome/affected-tests.txt`):
 - `test_harness_provider_parity.py` is environmental. The stub connection fails through the container proxy, the same way on master.
-- `test_tool_fragments.py` came from S1 and is fixed on #2188.
+- `test_tool_fragments.py` came from S1 and was fixed on #2188, now merged.
 
 **Mutants** (`scripts/coord/mutants.py`, base S1 head, target `test_p3_unverified_outcomes.py`):
 - `outcomes.py`: 20/20 killed.
@@ -59,8 +59,8 @@ The affected-tests run gave 113 pass and 2 fail (`.scratch/claude-aa-11-s2-unver
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
 - [x] The description is human-written and any AI-generated content is marked. (AI-generated: written by Claude Code.)
 
-Session: session_01G7qCujDjPCFXakH5F3kfeo
+Session: session_01G7qCunEsgpu2EMgokzDARu
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
-https://claude.ai/code/session_01G7qCujDjPCFXakH5F3kfeo
+https://claude.ai/code/session_01G7qCunEsgpu2EMgokzDARu

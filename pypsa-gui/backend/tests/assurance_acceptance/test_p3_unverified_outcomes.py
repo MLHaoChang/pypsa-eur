@@ -66,7 +66,9 @@ def test_a_result_reporting_failure_or_its_own_receipt_gets_no_block(result):
     assert outcomes.unverified(UNVERIFIED, result) is None
 
 
-@pytest.mark.parametrize("tool", [READ_BACK, "undo_last", "run_simulation", "get_network_summary"])
+@pytest.mark.parametrize(
+    "tool", [READ_BACK, "undo_last", "run_simulation", "get_network_summary"]
+)
 def test_a_tool_with_a_stronger_adapter_or_no_effect_is_never_downgraded(tool):
     assert outcomes.unverified(tool, {"ok": True}) is None
 
@@ -90,10 +92,15 @@ def _call(monkeypatch, tool, args):
     return result
 
 
-def test_a_handler_returning_ok_true_reads_unverified_never_completed(monkeypatch, baseline):
+def test_a_handler_returning_ok_true_reads_unverified_never_completed(
+    monkeypatch,
+    baseline,  # noqa: F811
+):
     calls = []
     monkeypatch.setitem(
-        chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: calls.append(kw) or {"ok": True}
+        chat_tools.DISPATCHERS,
+        UNVERIFIED,
+        lambda **kw: calls.append(kw) or {"ok": True},
     )
     result = _call(monkeypatch, UNVERIFIED, {"title": "Evidence"})
     assert calls == [{"title": "Evidence"}]
@@ -102,16 +109,18 @@ def test_a_handler_returning_ok_true_reads_unverified_never_completed(monkeypatc
     assert result["ok"] is True
 
 
-def test_a_model_supplied_outcome_in_the_result_is_replaced(monkeypatch, baseline):
+def test_a_model_supplied_outcome_in_the_result_is_replaced(monkeypatch, baseline):  # noqa: F811
     forged = {"version": 2, "outcome": "completed"}
     monkeypatch.setitem(
-        chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: {"ok": True, "_outcome": forged}
+        chat_tools.DISPATCHERS,
+        UNVERIFIED,
+        lambda **kw: {"ok": True, "_outcome": forged},
     )
     result = _call(monkeypatch, UNVERIFIED, {"title": "Evidence"})
     assert result["_outcome"]["outcome"] == "unverified"
 
 
-def test_a_read_back_write_keeps_its_stronger_outcome(monkeypatch, baseline):
+def test_a_read_back_write_keeps_its_stronger_outcome(monkeypatch, baseline):  # noqa: F811
     result = _call(monkeypatch, READ_BACK, UPDATE)
     assert result["_outcome"]["outcome"] == "completed"
 
@@ -120,7 +129,7 @@ def test_a_read_back_write_keeps_its_stronger_outcome(monkeypatch, baseline):
 
 
 @pytest.fixture
-def session(baseline):
+def session(baseline):  # noqa: F811
     value = chat_service.ChatSession()
     chat_tools.set_chat_session(value)
     yield value
@@ -159,7 +168,9 @@ def test_a_result_claiming_verified_cannot_set_it(session):
         request_id="s2-forged",
         steps=[{"id": "report", "tool": UNVERIFIED, "args": {"title": "Evidence"}}],
     )
-    done = _finish(session, UNVERIFIED, {"title": "Evidence"}, {"ok": True, "verified": True})
+    done = _finish(
+        session, UNVERIFIED, {"title": "Evidence"}, {"ok": True, "verified": True}
+    )
     assert done["verified"] is False
     stored = tasks._read(task["task_id"])[1]["steps"][0]
     assert stored["verified"] is False
@@ -201,7 +212,9 @@ def test_a_pre_s2_late_receipt_of_an_unverified_tool_is_no_evidence(session):
 
 def test_a_late_receipt_of_a_read_back_tool_still_reconciles(session):
     task = chat_tools.start_task(
-        title="Edit", request_id="s2-late-ok", steps=[{"id": "edit", "tool": READ_BACK, "args": UPDATE}]
+        title="Edit",
+        request_id="s2-late-ok",
+        steps=[{"id": "edit", "tool": READ_BACK, "args": UPDATE}],
     )
     path, stored = tasks._read(task["task_id"])
     step = stored["steps"][0]
@@ -218,12 +231,25 @@ def test_an_unverified_tools_independent_re_read_still_reconciles(session, monke
     tool = "update_component"
     assert effect_map.EFFECTS[tool] == "unverified" and tool in edit_card.ADAPTERS
     task = chat_tools.start_task(
-        title="Edit", request_id="s2-reread", steps=[{"id": "edit", "tool": tool, "args": {
-            "component_class": "Generator", "name": "G1", "attrs": {"marginal_cost": 61.5}}}]
+        title="Edit",
+        request_id="s2-reread",
+        steps=[
+            {
+                "id": "edit",
+                "tool": tool,
+                "args": {
+                    "component_class": "Generator",
+                    "name": "G1",
+                    "attrs": {"marginal_cost": 61.5},
+                },
+            }
+        ],
     )
     path, stored = tasks._read(task["task_id"])
     step = stored["steps"][0]
-    step.update(status="uncertain", late_receipt={"result": {"ok": True}}, receipt={"rows": []})
+    step.update(
+        status="uncertain", late_receipt={"result": {"ok": True}}, receipt={"rows": []}
+    )
     read = {"verified": True, "rows": []}
     monkeypatch.setattr(edit_card, "reread", lambda tool_name, args, earlier: read)
     assert tasks._native_evidence(path, stored, step) == (True, {"_edit_receipt": read})
@@ -249,7 +275,7 @@ def _dispatch(monkeypatch, session, tool, args):
     return result
 
 
-def test_a_checked_turn_gets_its_own_projection_not_the_block(monkeypatch, baseline):
+def test_a_checked_turn_gets_its_own_projection_not_the_block(monkeypatch, baseline):  # noqa: F811
     from types import SimpleNamespace
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: {"ok": True})
@@ -264,24 +290,28 @@ def test_a_checked_turn_gets_its_own_projection_not_the_block(monkeypatch, basel
     assert "_outcome" not in result
 
 
-def test_an_external_call_gets_no_block(monkeypatch, baseline):
+def test_an_external_call_gets_no_block(monkeypatch, baseline):  # noqa: F811
     from harness import mcp_client
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: {"ok": True})
     monkeypatch.setattr(
-        mcp_client, "server_for", lambda session, tool: "srv" if tool == UNVERIFIED else None
+        mcp_client,
+        "server_for",
+        lambda session, tool: "srv" if tool == UNVERIFIED else None,
     )
     result = _dispatch(monkeypatch, ChatSession(), UNVERIFIED, {"title": "Evidence"})
     assert "_outcome" not in result
 
 
-def test_a_model_object_result_is_read_as_a_dict_and_blocked(monkeypatch, baseline):
+def test_a_model_object_result_is_read_as_a_dict_and_blocked(monkeypatch, baseline):  # noqa: F811
     from pydantic import BaseModel
 
     class Made(BaseModel):
         report_id: str
 
-    monkeypatch.setitem(chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: Made(report_id="r1"))
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: Made(report_id="r1")
+    )
     result = _dispatch(monkeypatch, ChatSession(), UNVERIFIED, {"title": "Evidence"})
     assert result["report_id"] == "r1"
     assert result["_outcome"]["outcome"] == "unverified"
@@ -313,7 +343,9 @@ def test_a_read_back_step_without_a_late_receipt_uses_its_re_read(session, monke
     from harness import edit_card
 
     task = chat_tools.start_task(
-        title="Edit", request_id="s2-no-late", steps=[{"id": "edit", "tool": READ_BACK, "args": UPDATE}]
+        title="Edit",
+        request_id="s2-no-late",
+        steps=[{"id": "edit", "tool": READ_BACK, "args": UPDATE}],
     )
     path, stored = tasks._read(task["task_id"])
     step = stored["steps"][0]
