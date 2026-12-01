@@ -3,7 +3,7 @@
 
 # 09 — Guided cannot choose the study size; the staged concentrator study runs 15+ minutes
 
-Status: done; (b) merged in #2169 (TE0912-HORIZON-1), (a) the Guided "Calculation steps" field merged in #2178; the live "N of M calculation steps" count while a study runs moved to issue 67
+Status: done; (b) merged in #2169 (TE0912-HORIZON-1), (a) the Guided "Calculation steps" field merged in #2178; the live "N of M calculation steps" count while a study runs moved to issue 69
 Owner: unassigned
 Size: S (a) or S (b)
 Gated: UX (a); GK A (b)

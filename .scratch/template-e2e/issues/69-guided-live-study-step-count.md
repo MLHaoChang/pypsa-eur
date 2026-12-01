@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 67 — Guided study shows no live "N of M calculation steps" while it runs
+# 69 — Guided study shows no live "N of M calculation steps" while it runs
 
 Status: ready-for-agent
 Impact: medium
