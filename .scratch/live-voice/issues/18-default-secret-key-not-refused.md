@@ -3,7 +3,7 @@
 
 # The default secret_key is not refused in production
 
-Status: needs-triage
+Status: done (#2170)
 Type: task
 Found by: live-voice 11c-1 (#1550), GK B (60) N3. It predates that PR.
 
