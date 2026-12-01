@@ -175,7 +175,7 @@ export function importBlock(archetype: string, form: ReturnType<typeof useTempla
  *  `ready` = the study record and the template have been read, so the first
  *  request already carries the right overrides. */
 export function useHubReadiness(template: EhTemplateMeta | null, running: boolean,
-  ready: boolean, { observeOnly = false }: { observeOnly?: boolean } = {}) {
+  ready: boolean, { observeOnly = false, budgetSolves }: { observeOnly?: boolean, budgetSolves?: number } = {}) {
   const project = useUIStore(s => s.currentProject)
   // The stored site type (W3b-R); read before the first request so it never
   // asks for the default type's readiness first.
@@ -188,11 +188,17 @@ export function useHubReadiness(template: EhTemplateMeta | null, running: boolea
     ...form, loleTarget: goalText(goal, 'target_lole_h'),
     ensCap: goalText(goal, 'ens_cap_permyriad'), draws: '',
   }).body?.pack_overrides
+  const base = [...nk(project, 'results', 'eh_readiness'), archetype, 'hub-design',
+    JSON.stringify(overrides ?? null)]
   const q = useQuery({
-    queryKey: [...nk(project, 'results', 'eh_readiness'), archetype, 'hub-design',
-      JSON.stringify(overrides ?? null)],
-    queryFn: () => resultsApi.getEhReadiness(archetype, undefined, undefined,
+    queryKey: [...base, ...(budgetSolves ? [budgetSolves] : [])],
+    // `budgetSolves` (template-e2e 09 (a)): the preview at a study size; none = the pack's own.
+    queryFn: () => resultsApi.getEhReadiness(archetype, budgetSolves, undefined,
       { stages: undefined, pack_overrides: overrides }),
+    // A new size keeps the last size's preview until its own arrives (no flicker); anything else
+    // (another project, site type or overrides) starts empty.
+    placeholderData: (prev, prevQuery) => (budgetSolves && prevQuery
+      && JSON.stringify(prevQuery.queryKey.slice(0, base.length)) === JSON.stringify(base) ? prev : undefined),
     // `observeOnly` (the panel's load-error line, P30 B8): read the shared
     // cache entry's state without starting a request of its own.
     enabled: !observeOnly && !!project && ready && !goalPending && !running && !importBlocked,
