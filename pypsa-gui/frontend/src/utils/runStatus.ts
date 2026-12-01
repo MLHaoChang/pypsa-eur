@@ -114,7 +114,9 @@ export function etaText(estimate: RunEstimate | null | undefined, elapsed: numbe
   const basis = `Based on your last ${n} run${n === 1 ? '' : 's'} of this project.`
   const left = estimate.seconds - elapsed
   if (left <= 0) {
-    return { text: `longer than usual (usually about ${aboutMinutes(estimate.seconds)})`, muted: false, basis }
+    // "under a minute" takes no "about" (GK B 76 (a); backend `_about`).
+    const usual = estimate.seconds < 60 ? aboutMinutes(estimate.seconds) : `about ${aboutMinutes(estimate.seconds)}`
+    return { text: `longer than usual (usually ${usual})`, muted: false, basis }
   }
   const words = left < 60 ? 'under a minute left' : `about ${aboutMinutes(left)} left`
   return { text: words, muted: false, basis }

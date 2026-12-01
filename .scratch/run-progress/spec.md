@@ -145,11 +145,15 @@ The package also owns the lasting header "Open results" link after a solve
 ## 5. Chat and voice
 
 - No model turn for progress or completion (live-voice issue 11 rule).
-- When a run ends, the chat panel appends one neutral system line
-  ("Campus study finished · 6 min · Open results"), using the same terminal
-  event as the toast; no new SSE frame names (issue 11 owns the observer stream).
-- An active voice session says the same line once, only when it is not speaking
-  or listening; otherwise it queues until it is idle.
+- When a run ends, the chat panel appends one neutral system line with the
+  toast's words (`noticeText`, e.g. "Campus study finished: Campus A · 6 min"),
+  using the same terminal event as the toast; no new SSE frame names (issue 11
+  owns the observer stream). The line is plain text: the action ("Open results",
+  "See why") lives on the toast only (UX review rule (aq)).
+- An active voice session (speech output on, and Live speech on or the turn
+  dictated) says the same line once, in the speech cleaner's form; it queues
+  while a reply is spoken or a turn streams, and is dropped if the voice
+  session ends first.
 - The assistant can read progress with the existing status/`wait_for_job`
   tools; slice 6 adds the ETA to what those tools return, in plain words.
 

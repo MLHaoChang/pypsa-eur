@@ -14,6 +14,7 @@ import { keyResultsWalkRequested, openProjectList, openProjectRequested, startKe
 import { ErrorBoundary } from './ErrorBoundary'
 import { ensureLiveDurableThread } from '../api/durableConversations'
 import { useLiveSpeech } from '../hooks/useLiveSpeech'
+import { setLiveVoiceOn } from './runStatus/runChatLine'
 
 // Matches the companion-echo-fade animation in index.css.
 const LIVE_ECHO_MS = 1_600
@@ -82,6 +83,9 @@ export default function AssistantDock() {
     if (speech.state === 'listening' || speech.caption) setLiveCaption(speech.caption)
     else if (speech.blocked) setLiveCaption(speech.blocked)
   }, [speech.state, speech.caption, speech.blocked])
+  // Run progress slice 6: a finished run's line is spoken while Live speech is on.
+  useEffect(() => { setLiveVoiceOn(speech.state !== 'off') }, [speech.state])
+  useEffect(() => () => setLiveVoiceOn(false), [])
   // Conversation/decision state is independent of in-page text and audio.
   // Continuous speech (LC-07) is the only media here; see useLiveSpeech.
   const workState: CompanionWorkState = pending ? 'waiting_for_approval'

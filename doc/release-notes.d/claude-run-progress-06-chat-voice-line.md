@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): When a run of yours ends, the assistant chat adds one muted line with the toast's words, spoken once when a voice session is on; the assistant's ``wait_for_job`` and queue-list rows show the run estimate in plain sentences, and an over-run estimate under a minute reads "longer than usual (usually under a minute)".
