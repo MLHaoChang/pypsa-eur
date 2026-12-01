@@ -3,9 +3,12 @@
 
 # 10 After a Study run completes, the header still shows Abort and "Running · Solving…"
 
-Status: needs-triage
-Impact: medium
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B + UX
 Blocked by: none
+Size: M
+Impact: medium
 Source: follow-up from 08 (shot set 2, `.scratch/project-io/shots-08/06-completed-downloaded.png`).
 
 ## Problem

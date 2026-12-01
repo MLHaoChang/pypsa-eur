@@ -1,9 +1,11 @@
 # Chat writers that edit a value without the kept-run marker
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Model tier: opus.
-Size: M.
-Blocked by: 13 (PR #1960).
 Gated: GK.
 Likely files:
 - `pypsa-gui/backend/services/dispatch_status.py` (`note_edit_kept`)

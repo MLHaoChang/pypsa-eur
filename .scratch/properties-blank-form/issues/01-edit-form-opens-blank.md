@@ -3,7 +3,7 @@
 
 # 01 — An asset card's edit form opens with every value blank
 
-Status: needs-triage
+Status: done (#2194)
 Type: bug
 Found by: expert-catalogue 02a (#1804) end-to-end check; pre-existing on master
 
@@ -31,3 +31,7 @@ Six open PRs touch `PropertiesPanel.tsx` (#1787 #1786 #1778 #1773 #1772 #1626); 
 - A vitest pins both paths.
 - MC → Running cost (at PropertiesPanel.tsx:269): the Generator card's meta line says “Running cost 40 €/MWh”, the word `utils/fieldLabels.ts` already uses for marginal cost, and the row `layout/PropertiesPanel.tsx | MC` leaves `pypsa-gui/frontend/src/uiCopyGuard.allow.json` and its pinned key set in `uiCopyGuard.test.ts` (expert-catalogue 02c).
 - `pypsa-gui/frontend/scripts/catalogue-search-shots.mjs` asserts the landed field's stored value (100 MW for mainland_supply on Island Microgrid) in all four mode × theme runs; the empty value is never pinned as expected.
+
+## Comments
+
+Triage 2026-12-01: PropertiesPanel waits for the schema before startEdit (expert-catalogue 03a).

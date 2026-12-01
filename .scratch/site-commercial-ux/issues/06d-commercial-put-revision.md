@@ -3,9 +3,12 @@
 
 # 06d A commercial PUT to /solver_config carries no revision
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Source: GK B4 (4) residual on #1938 at 85e37644 (not blocking).
-Review: GK B.
 
 ## Problem
 

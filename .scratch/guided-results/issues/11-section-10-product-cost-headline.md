@@ -3,8 +3,11 @@
 
 # 11 Guided section 10's headline shows no product cost
 
-Status: needs-triage
-Blocked by: template-e2e 21 (#1927) merging (it owns `headline.ts` and `hubDesign/cards/ResultsCard.tsx`). Related: 09, 10.
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: M
 
 ## Problem
 

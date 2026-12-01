@@ -3,7 +3,11 @@
 
 # 06 The DecisionPanel crashes when a run starts: the 202 body has no `solved`/`pending`
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Source: E2E walk for 02 (PR #1806, shots in `.scratch/project-viewer-role/shots-02/`). The bug is on master; #1806 did not cause it.
 
 ## Problem

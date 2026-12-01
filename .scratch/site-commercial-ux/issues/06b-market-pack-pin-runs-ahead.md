@@ -3,7 +3,7 @@
 
 # 06b The market-pack pin can run ahead of the saved config, with no route to reset it
 
-Status: needs-triage
+Status: needs-info
 Blocked by: K8a backend (#1932)
 Source: GK B4 (4) residual on #1932 at 95933e62 (not blocking K8a).
 Review: GK B.
@@ -25,3 +25,7 @@ Applying a market pack writes the pin (`market_pack.json`, `services/commercial/
 ## Done when
 
 A discarded apply leaves no pin that blocks a later apply from adding its products, or the user can reset the pin from the card. A test covers apply → discard → apply.
+
+## Comments
+
+Triage 2026-12-01: two options listed, none chosen; choose (pin written with the save is recommended), then ready-for-agent.

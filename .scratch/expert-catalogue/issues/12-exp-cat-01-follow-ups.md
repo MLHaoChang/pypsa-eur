@@ -3,7 +3,7 @@
 
 # Catalogue follow-ups from exp-cat 01
 
-Status: needs-triage
+Status: needs-info
 Type: task
 Review: UX 32 + GK B
 Source: exp-cat 01 (4) hand-off; issues 10 and 11 already exist (filed 2026-11-28 from the coordinator's follow-up lists)
@@ -16,3 +16,5 @@ Source: exp-cat 01 (4) hand-off; issues 10 and 11 already exist (filed 2026-11-2
 - GK-accepted residual phrasings hit the range-flag `not_via_chat` entry.
 
 ## Comments
+
+Triage 2026-12-01: four loose items without acceptance criteria; split into separate issues or drop. Note: two files numbered 12 in this folder.

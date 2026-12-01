@@ -3,9 +3,12 @@
 
 # AS-20 — The sizing loop and intent comparison apply the commercial layer per solve
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
 Blocked by: none
+Size: L
+Type: task
 Reviewer: GK A
 
 Spec: [spec.md](../spec.md). Filed from #1711 (owner ruling, option 3).

@@ -1,9 +1,11 @@
 # A stale run serves the figures it was solved with
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A + UX
+Blocked by: none
+Size: L
 Model tier: opus.
-Size: L.
-Blocked by: 13 (PR #1960).
 Gated: GK, UX.
 Likely files:
 - `pypsa-gui/backend/routers/results.py` (`_dispatch_ready`, `_not_solved`, the results readers)

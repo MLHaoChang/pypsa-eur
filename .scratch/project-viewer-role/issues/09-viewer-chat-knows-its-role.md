@@ -3,7 +3,11 @@
 
 # Tell a viewer's chat its role up front
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Type: task
 Source: UX 35 review of #2151 (issue 05)
 
