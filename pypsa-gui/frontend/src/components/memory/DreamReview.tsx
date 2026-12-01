@@ -50,7 +50,7 @@ export default function DreamReview() {
       <div className="flex items-center gap-3">
         <button type="button" onClick={() => start.mutate()}
           disabled={live || start.isPending || jobQ.isLoading}
-          className="px-2 py-0.5 rounded bg-accent text-white text-[11px] font-semibold disabled:opacity-50">
+          className="px-2 py-0.5 rounded bg-accent text-on-accent text-[11px] font-semibold disabled:opacity-50">
           Review my recent work
         </button>
         <span role="status" aria-live="polite" className="text-[10.5px] text-muted" data-testid="dream-status">

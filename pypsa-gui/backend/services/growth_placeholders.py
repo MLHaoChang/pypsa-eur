@@ -316,7 +316,8 @@ def _dc_load_of(now, then):
     that rewrote the IT and cooling series pushed an undo step), except the
     backup setting and the saved network's backup mode, which a write that is
     not on the undo stack (``dc_backup.save_backup``) owns and which stay as
-    they are now (UM10-UNDO-1). None when either side has no such block."""
+    they are now (UM10-UNDO-1), and with them the backup mode's assumed mark
+    (te 20 S2). None when either side has no such block."""
     if not isinstance(now, dict) or not isinstance(then, dict) \
             or not isinstance(now.get("spec"), dict) or not isinstance(then.get("spec"), dict):
         return None
@@ -327,6 +328,18 @@ def _dc_load_of(now, then):
             holder[key] = src[key]
         else:
             holder.pop(key, None)
+    # te 20 S2: the marks go back with the values, except the backup mode's,
+    # which follows the backup setting kept from now.
+    # A malformed list on either side (not a list of field names) is left as
+    # ``then`` has it, never read: the reader falls back for it (P5).
+    from services.dc_assumed import FIELDS, stored_list
+
+    then_list, now_list = stored_list(then), stored_list(now)
+    if then_list is not None and now_list is not None:
+        kept = set(then_list) - {"backup.mode"}
+        if "backup.mode" in now_list:
+            kept.add("backup.mode")
+        out["assumed"] = [f for f in FIELDS if f in kept] + sorted(kept - set(FIELDS))
     return out
 
 

@@ -71,7 +71,7 @@ export function completeness(billing: BillingPayload | null | undefined,
 /** One next step when the site connection is what is missing: the line above holds its action. */
 const CONNECTION_FIRST = 'Needs the site connection first: use the action above.'
 
-function BillSection({ billing, error, connectionMissing }: { billing: BillingPayload | null | undefined;
+export function BillSection({ billing, error, connectionMissing }: { billing: BillingPayload | null | undefined;
                                            error: unknown; connectionMissing?: boolean }) {
   if (error) {
     return <p className="text-[11px] text-warn py-2" data-testid="ic-bill-error">

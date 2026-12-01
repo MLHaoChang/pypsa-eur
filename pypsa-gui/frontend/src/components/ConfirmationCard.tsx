@@ -454,14 +454,14 @@ export function ConfirmationCard() {
       role="alertdialog"
       aria-modal="false"
       aria-labelledby="chat-confirmation-title"
-      className="border border-amber-500/60 bg-amber-500/5 rounded p-3 mx-3 my-2"
+      className="border border-amber-500/60 bg-warn/5 rounded p-3 mx-3 my-2"
       data-testid={assistantDockOpen ? 'chat-confirmation-card' : 'companion-confirmation'}
       data-tool-name={pending.tool_name}
       data-safety-tier={pending.safety_tier}
     >
       <div className={uiMode === 'guided'
-        ? 'text-[12px] font-semibold text-amber-500 mb-1'
-        : 'text-[11px] uppercase tracking-wider text-amber-500 mb-1'}
+        ? 'text-[12px] font-semibold text-warn mb-1'
+        : 'text-[11px] uppercase tracking-wider text-warn mb-1'}
         data-testid="chat-confirmation-header">
         {/* P25 re-gate note 2 / P26: plain words in Guided; Expert unchanged. */}
         {memoryProposal
@@ -598,7 +598,7 @@ export function ConfirmationCard() {
       )}
       <div className="flex items-center gap-2">
         <button
-          className="px-2 py-1 text-xs rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed"
+          className="px-2 py-1 text-xs rounded bg-warn/20 hover:bg-warn/30 border border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed"
           onClick={onApprove}
           disabled={!typedSatisfied || !!mismatchLine || reviewUnavailable || (!!changeSet && ticked.size === 0) || overPick}
           title={mismatchLine ?? undefined}

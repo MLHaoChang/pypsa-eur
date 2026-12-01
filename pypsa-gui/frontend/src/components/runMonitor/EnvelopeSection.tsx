@@ -19,7 +19,7 @@ const GOAL_SOURCE: Record<string, string> = { stored: "from the project's solver
 function GoalRow({ goal }: { goal: EnvelopeGoal }) {
   if (goal.value === null) return <div data-testid="envelope-goal">No reliability goal is set. Missing:{' '}
     <button type="button" data-testid="envelope-goal-fix" onClick={openReliabilityGoal}
-      className="text-link hover:underline whitespace-nowrap">{RELIABILITY_GOAL_LABEL} ›</button></div>
+      className="text-link underline underline-offset-2 whitespace-nowrap">{RELIABILITY_GOAL_LABEL} ›</button></div>
   return <div data-testid="envelope-goal">
     {`${RELIABILITY_GOAL_LABEL}: ${goal.value} h/yr, ${GOAL_SOURCE[goal.source] ?? goal.source}`}</div>
 }
@@ -103,7 +103,7 @@ function IntakeRows({ intake }: { intake: RunIntake }) {
   const rival = (r: IntakeRow) => rows.find(o => o.index !== r.index && o.param === r.param && o.status === 'conflict')
   const defaults = intake.card.defaults
   return <div data-testid="envelope-intake" className="my-1">
-    <div className="text-[10px] uppercase tracking-wide text-accent">Inputs from the chat</div>
+    <div className="text-[10px] uppercase tracking-wide text-eyebrow">Inputs from the chat</div>
     <ul aria-label="Inputs from the chat" className="space-y-0.5">
       {rows.map(r => {
         const struck = r.status === 'struck'
@@ -201,7 +201,7 @@ export default function EnvelopeSection({ taskId, proposed, disabled, onVerdict 
     {setup && <div data-testid="envelope-setup" className="mb-1 font-medium text-text">
       {setupWords(setup.name, setup.template)}</div>}
     {intake && <IntakeRows intake={intake} />}
-    <div className="text-[10px] uppercase tracking-wide text-accent">Envelope</div>
+    <div className="text-[10px] uppercase tracking-wide text-eyebrow">Envelope</div>
     <p className="text-muted">What the run may do without asking you, if you approve it to run unattended:</p>
     <ul className="my-1 space-y-0.5" aria-label="Edits it may make">
       {envelope.edits.map((e, i) => <li key={i} data-testid="envelope-edit">

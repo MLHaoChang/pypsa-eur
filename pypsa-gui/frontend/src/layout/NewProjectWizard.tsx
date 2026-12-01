@@ -88,7 +88,7 @@ export const TEMPLATES = [
   // Generic-site E2E H1/M1: the hydrogen hub and the island planned over three periods.
   { id: 'eh_h2_hub_staged', name: 'Industrial Hydrogen Hub (staged growth)', description: 'The hydrogen hub planned from a growing H2 demand: the offtake grows 10 → 18 → 25 MW over 2027, 2030 and 2035 on a 200 MW connection. Wind, solar, battery and electrolyser candidates per period. Multi-period; ready for an Energy Hub study on a strong grid.', buses: 3, lines: 0, badge: 'energy hub', available: true },
   { id: 'eh_ammonia_staged', name: 'Green Ammonia Hub (staged growth)', description: 'The hydrogen hub making green ammonia for a contracted delivery of 50 → 100 → 150 t/d over 2027, 2030 and 2035 on a 200 MW connection. A fixed 160 t/d Haber-Bosch loop with a minimum load and restart time, H2 and NH3 tanks to size, and wind, solar, battery and electrolyser candidates per period. Shortfall is bought in as grey ammonia or paid as a penalty. Multi-period; ready for an Energy Hub study on a strong grid.', buses: 4, lines: 0, badge: 'energy hub', available: true },
-  { id: 'eh_concentrator_staged', name: 'Mining Concentrator (staged growth)', description: 'A copper concentrator on a weak, staged grid connection: the mine feeds 800 → 1000 → 1200 t/h of ore over 2027, 2030 and 2035 through a crusher, a coarse-ore stockpile, 2 (then 3) mill lines and flotation to a concentrate shed that loads a vessel every 21 days. The 2027 connection is non-firm (25 MW, curtailed to 15 MW in 300 h), firm from 2030; PV, BESS and stockpile-extension candidates per period. Planned on the hourly chronological year, so the shed carries across shipments.', buses: 6, lines: 0, badge: 'energy hub', available: true },
+  { id: 'eh_concentrator_staged', name: 'Mining Concentrator (staged growth)', description: 'A copper concentrator on a weak, staged grid connection: the mine feeds 800 → 1000 → 1200 t/h of ore over 2027, 2030 and 2035 through a crusher, a coarse-ore stockpile, 2 (then 3) mill lines and flotation to a concentrate shed that loads a vessel every 21 days. The 2027 connection is non-firm (25 MW, curtailed to 15 MW in 300 h), firm from 2030; PV, BESS and stockpile-extension candidates per period. Planned on an hourly window of 1,030 h per period, weighted to the full year, so the shed\'s stock carries across shipments.', buses: 6, lines: 0, badge: 'energy hub', available: true },
   { id: 'eh_ipp_hybrid', name: 'Renewables IPP with battery', description: 'A 60 MW wind farm and a 50 MWp PV plant with an optional battery behind one 70 MW grid connection, over a full hourly 2030 on an illustrative day-ahead price. Size the battery and weigh PPA against merchant revenue; financial PPAs and a 25-year investment case. Generation-only.', buses: 2, lines: 0, badge: 'energy hub', available: true },
   { id: 'eh_microgrid_staged', name: 'Island Microgrid (staged growth)', description: 'The island microgrid planned from a growing load: residential demand up 40 % and the hospital up 20 % by 2035. Diesel, battery, PV and wind candidates per period. Multi-period; ready for an off-grid Energy Hub study.', buses: 3, lines: 0, badge: 'energy hub', available: true },
 ] as const
@@ -273,7 +273,7 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
           className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40
             ${willOverwrite
               ? 'bg-warn text-on-status hover:bg-warn/90'
-              : 'bg-accent text-white hover:bg-accent/90'}`}
+              : 'bg-accent text-on-accent hover:bg-accent/90'}`}
         >
           {isPending ? 'Creating…' : willOverwrite ? 'Overwrite & Create' : 'Create blank project'}
         </button>
@@ -352,7 +352,7 @@ function TemplateTab({ onClose }: { onClose: () => void }) {
                   </span>
                 )}
                 {loading && (
-                  <span className="text-[9px] uppercase tracking-wide bg-accent/15 text-accent px-1.5 py-px rounded animate-pulse">
+                  <span className="text-[9px] uppercase tracking-wide bg-accent/15 text-eyebrow px-1.5 py-px rounded animate-pulse">
                     creating…
                   </span>
                 )}
@@ -727,7 +727,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40 ${
             willOverwrite || willDropDirty
               ? 'bg-warn text-on-status hover:bg-warn/90'
-              : 'bg-accent text-white hover:bg-accent/90'
+              : 'bg-accent text-on-accent hover:bg-accent/90'
           }`}
         >
           {cloneMut.isPending
@@ -830,7 +830,7 @@ function StudyTab({ existingProjects, onClose }: { existingProjects: ProjectInfo
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onClose} className="px-3 py-1.5 text-[12px] text-muted hover:text-text">Cancel</button>
         <button type="submit" disabled={!canSubmit}
-          className="px-3 py-1.5 text-[12px] rounded bg-accent text-white disabled:opacity-40">
+          className="px-3 py-1.5 text-[12px] rounded bg-accent text-on-accent disabled:opacity-40">
           {create.isPending ? 'Creating…' : 'Create study'}
         </button>
       </div>
@@ -871,7 +871,7 @@ function DecisionTab({ existingProjects, onClose, onStarted, onBlank }: {
             <span className="text-sm font-semibold text-text">{q.title}</span>
             <span className="text-[11px] text-muted leading-relaxed">{q.blurb}</span>
             <button type="button" onClick={() => startOne(q)} disabled={!ready} aria-label={`Start: ${q.title}`}
-              className="self-start px-3 py-1.5 text-[12px] rounded bg-accent text-white disabled:opacity-40">
+              className="self-start px-3 py-1.5 text-[12px] rounded bg-accent text-on-accent disabled:opacity-40">
               Start
             </button>
           </div>

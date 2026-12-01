@@ -109,7 +109,7 @@ export default function RescaleDialog({ previews, blocked, onAccept, onDecline }
             type="button"
             onClick={onAccept}
             disabled={previews.length === 0}
-            className="px-3 py-1.5 rounded-md bg-accent text-white text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-40"
+            className="px-3 py-1.5 rounded-md bg-accent text-on-accent text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-40"
           >Update {previews.length} line{previews.length === 1 ? '' : 's'}</button>
         </div>
       </div>

@@ -32,6 +32,19 @@ describe('DcArchitectureSection', () => {
   beforeEach(() => { vi.resetAllMocks(); ui.uiMode = 'expert' })
   afterEach(cleanup)
 
+  it.each([
+    [['architecture'], 'ac', true],
+    [['pue_at_design'], 'ac', false],
+    [undefined, undefined, true],
+  ])('marks the own architecture from the server\'s assumed list (te 20 S2): %j', async (assumed, architecture, marked) => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: architecture ? { architecture } : {}, assumed } })
+    renderIt()
+    await screen.findByTestId('dc-architecture-own')
+    expect(screen.queryByTestId('dc-architecture-own-assumed') != null).toBe(marked)
+    expect(screen.queryByTestId('dc-architecture-assumed-key') != null).toBe(marked)
+    if (marked) expect(screen.getByTestId('dc-architecture-own-assumed').closest('[data-state]')?.getAttribute('data-state')).toBe('assumed')
+  })
+
   it('shows nothing on a project without a dc_load', async () => {
     results.getEhTemplate.mockResolvedValue({ id: 'eh_ipp_hybrid' })
     renderIt()
@@ -64,7 +77,7 @@ describe('DcArchitectureSection', () => {
     expect(text(screen.getByTestId('dc-architecture-voltage_control-mv_ups'))).toBe(mv.verdicts.voltage_control.project_value)
     expect(text(screen.getByTestId('dc-architecture-footnote'))).toBe('A screening estimate, with no solve. Outage proof is in Backup.')
     expect(text(screen.getByTestId('dc-architecture-source'))).toBe(`Source: defaults pack ${data.pack_version}.`)
-    expect(text(screen.getByTestId('dc-architecture-price-used'))).toContain('assumed')
+    expect(text(screen.getByTestId('dc-architecture-price-used'))).toContain('Assumed')
     expect(screen.getAllByText(data.rms_caveat + '.')).toHaveLength(1)
     await user.click(screen.getByLabelText('Loss chain of Solid-state transformer'))
     expect(text(screen.getByTestId('dc-architecture-chain-sst'))).toContain('beyond the PUE boundary')
@@ -77,12 +90,12 @@ describe('DcArchitectureSection', () => {
     results.getEhTemplate.mockResolvedValue({ dc_load: { spec: {} } })
     campus.compareDcArchitecture.mockResolvedValue(data)
     renderIt()
-    expect(text(await screen.findByTestId('dc-architecture-own'))).toBe('AC (LV UPS) (stored for this project) assumed')
+    expect(text(await screen.findByTestId('dc-architecture-own'))).toBe('AC (LV UPS) (stored for this project) Assumed')
     expect(screen.queryByTestId('dc-architecture-price')).toBeNull()
     await user.click(screen.getByTestId('dc-architecture-compare'))
     expect(campus.compareDcArchitecture).toHaveBeenCalledWith('DC A', null)
     expect(text(await screen.findByTestId('dc-architecture-summary'))).toContain('Most grid services')
-    expect(text(screen.getByTestId('dc-architecture-price-used'))).toContain('assumed')
+    expect(text(screen.getByTestId('dc-architecture-price-used'))).toContain('Assumed')
     expect(screen.queryByText('Efficiency to rack')).toBeNull()
     expect(screen.queryByLabelText('Loss chain of Solid-state transformer')).toBeNull()
   })
@@ -102,7 +115,7 @@ describe('DcArchitectureSection', () => {
     await user.type(screen.getByTestId('dc-architecture-price'), '80')
     await user.click(screen.getByTestId('dc-architecture-compare'))
     expect(campus.compareDcArchitecture).toHaveBeenLastCalledWith('DC A', 80)
-    expect(text(await screen.findByTestId('dc-architecture-price-used'))).toMatch(/\(entered above\) assumed/)
+    expect(text(await screen.findByTestId('dc-architecture-price-used'))).toMatch(/\(entered above\) Assumed/)
   })
 
   it('Guided keeps the price field hidden after any other refusal', async () => {

@@ -3,7 +3,7 @@
 
 # 20 — DC form and site decisions are not editable in Expert after creation
 
-Status: ready-for-agent
+Status: done (#2160, #2159, #2162, #2176; UX follow-ups 67 and 68)
 Impact: medium
 Templates: eh_datacenter(+staged), eh_site
 Found by: Expert-mode walk, 2026-11-17 (master 0ab07339)

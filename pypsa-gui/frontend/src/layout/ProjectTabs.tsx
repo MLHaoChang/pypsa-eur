@@ -128,7 +128,7 @@ function AddProjectModal({
             <button
               onClick={commit}
               disabled={!trimmed || !!conflict}
-              className="px-4 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
+              className="px-4 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
             >Create</button>
           </div>
         </div>
@@ -407,8 +407,8 @@ export default function ProjectTabs() {
                 title={qJob.status === 'running' ? 'Solving in the queue' : `Queued to solve (#${qJob.position ?? '?'})`}
               >
                 {qJob.status === 'running'
-                  ? <Loader size={9} className="animate-spin text-amber-500" />
-                  : <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden />}
+                  ? <Loader size={9} className="animate-spin text-warn" />
+                  : <span className="inline-block w-1.5 h-1.5 rounded-full bg-warn" aria-hidden />}
               </span>
             )}
             <button

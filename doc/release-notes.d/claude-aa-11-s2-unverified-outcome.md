@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A chat tool whose change nothing independent reads back now reports "Done, not checked" instead of done (tool-outcome block version 2, outcome `unverified`). A task plan with such a step says so (`verified: false`, `unverified_steps`), and that tool's own late return no longer counts as evidence when the user reconciles the step.

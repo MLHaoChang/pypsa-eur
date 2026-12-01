@@ -22,3 +22,18 @@ Equivalent or killed by another target:
 - loop:3796, `args or {}` (three mutants): governs() reads args only for task tools, and args is never None here.
 - loop:4256, `and task_ticket is None`: a governed (tasked) call is never in write_hold_scope.
 - loop:3793, the second variant: check the full line on the re-run.
+
+## Re-run (2026-12-01)
+
+Same command, python from /root/.venv-pypsa-gui (the pixi test env is absent). Target
+test_p3_write_holds.py. job_holds.py: 66 mutants, 61 killed, 5 survived (was 14).
+loop.py: 24 mutants, 19 killed, 5 survived (was 6). All real survivors from the first
+run are now killed. Remaining survivors, all on the equivalent list or equivalent by guard:
+- job_holds.py:437 `if future.cancelled()` -> False: equivalent (listed).
+- job_holds.py:1034 `if not (write or is_job_tool(tool))` -> False, and `write or is_job_tool` -> `write`: listed (killed by test_p3_job_holds.py, or read tools find no hold).
+- job_holds.py:498 two mutants (`kind in (...)` dropped; `hold.tool in WRITE_TOOLS` dropped): equivalent (listed).
+- loop.py:3796 `args or {}` -> `args and {}`, `{}`, `args`: equivalent (listed).
+- loop.py:4256 `and task_ticket is None` dropped: equivalent (listed).
+- loop.py:3793 `job_holds.is_write_tool(tool_name)` conjunct dropped (the "second variant"): not on the original list; equivalent by guard. open_on_write_timeout returns None for a non-write tool (job_holds.py:413), and check() for a non-write, non-job tool returns None at :1034, so a wider scope opens and refuses nothing extra. A job tool is already held by hold_scope.
+
+Tests: test_p3_write_holds.py plus the three test_p3_job_hold*.py suites: 208 passed.

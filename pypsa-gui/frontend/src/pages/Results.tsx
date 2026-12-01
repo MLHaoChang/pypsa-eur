@@ -783,7 +783,7 @@ export default function Results() {
       data-assurance-tab={effectiveTab}
     >
       <PageHeader
-        eyebrow={discussedRun ? 'RESULTS · RETAINED EVIDENCE' : uiMode === 'guided' ? 'HUB DESIGN · RESULTS' : 'RESULTS · OPTIMIZATION'}
+        eyebrow={uiMode === 'guided' && !discussedRun ? 'Hub design · results' : undefined}
         title={discussedRun ? 'Retained run results' : uiMode === 'guided' ? guidedTitle : 'Optimization results'}
         subtitle={discussedRun ? `Recorded evidence for run ${discussedRun.runId}. Live inputs remain unchanged.` : uiMode === 'guided'
           ? guidedSubtitle
@@ -838,7 +838,7 @@ export default function Results() {
           <button
             type="button"
             data-testid="discussed-run-export"
-            className="ml-auto inline-flex items-center gap-1 text-link hover:underline"
+            className="ml-auto inline-flex items-center gap-1 text-link underline underline-offset-2"
             onClick={() => requestIoModal('export', 'workbook')}
           >
             Export…
@@ -1068,7 +1068,7 @@ export default function Results() {
                             if (useUIStore.getState().uiMode === 'guided') openSectionInGuided(n.section)
                             else openFlowTarget(flowTarget(n.section, n.panel))
                           }}
-                          className="text-link hover:underline">
+                          className="text-link underline underline-offset-2">
                           {EMPTY_GROUP_NEXT[g]?.label} ›
                         </button>
                       </p>
@@ -1094,7 +1094,7 @@ export default function Results() {
             && groupTabs.length > 0 && groupTabs[groupTabs.length - 1].id === activeCardTab && (
             <div data-testid="results-next-handoff" className="shrink-0 border-t border-border px-4 py-1.5 text-[11px] text-muted">
               Next:{' '}
-              <button type="button" className="text-link hover:underline"
+              <button type="button" className="text-link underline underline-offset-2"
                 onClick={() => pickTab('reports')}>Hand-off › Reports ›</button>
             </div>
           )}

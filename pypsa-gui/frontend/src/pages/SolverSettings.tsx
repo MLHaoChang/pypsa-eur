@@ -390,8 +390,7 @@ export default function SolverSettings() {
   return (
     <div className="flex flex-col h-full text-sm">
       <PageHeader
-        eyebrow="RUN · SOLVER"
-        title="Solver &amp; mode"
+        title="Solver settings"
         subtitle="Pick how PyPSA builds and solves the optimization model — backend, optimization mode, physics, and forwarded solver options."
       />
       {/* Sticky tab bar — keeps the section selector visible while the user
@@ -434,7 +433,7 @@ export default function SolverSettings() {
           Incompatible with SCLOPF and Load flow — backend validation
           rejects those combinations. */}
       <section id="solver-solve-strategy">
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Solve strategy</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Solve strategy</h3>
         <div className="space-y-1">
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -663,7 +662,7 @@ export default function SolverSettings() {
       {tab === 'solver' && <>
       {/* ── Solver selection ─────────────────────────────────── */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Solver</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Solver</h3>
         <select
           value={draft.solver_name}
           onChange={e => patch({ solver_name: e.target.value })}
@@ -685,7 +684,7 @@ export default function SolverSettings() {
 
       {/* ── Common solver options ────────────────────────────── */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">{solver.toUpperCase()} options — common</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">{solver.toUpperCase()} options — common</h3>
         <div className="grid grid-cols-1 gap-2">
           {commonSpec.map(spec => {
             const v = opts[spec.key]
@@ -729,7 +728,7 @@ export default function SolverSettings() {
           Turn off only when debugging infeasibility — presolve frequently
           rewrites the culprit row before the solver can report it. */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Presolve</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Presolve</h3>
         <label className="flex items-center gap-2 cursor-pointer">
           <input
             type="checkbox"
@@ -756,7 +755,7 @@ export default function SolverSettings() {
           (closer to 1.0 = less aggressive). The slider/input below is the
           authoritative control — covers values the buttons don't. */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">
           Objective scaling
           <span className="ml-2 font-mono text-[10px] font-normal text-muted">(user_objective_scale)</span>
         </h3>
@@ -875,7 +874,7 @@ export default function SolverSettings() {
       {/* ── Advanced free-form ───────────────────────────────── */}
       <section>
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Advanced — raw solver_options</h3>
+          <h3 className="text-h3 font-semibold text-text tracking-[-0.005em]">Advanced — raw solver_options</h3>
           <button
             type="button"
             onClick={() => setOption(`option_${advancedEntries.length + 1}`, '')}
@@ -922,7 +921,7 @@ export default function SolverSettings() {
           solver works to close the gap between the best integer solution
           and the LP relaxation lower bound. */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Unit Commitment (MIP)</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Unit Commitment (MIP)</h3>
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <label className="text-[11px] text-muted w-28">MIP gap</label>
@@ -970,7 +969,7 @@ export default function SolverSettings() {
       {tab === 'network' && <>
       {/* ── Transmission losses ──────────────────────────────── */}
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Transmission losses</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Transmission losses</h3>
         {/* Losses are ignored when SCLOPF is on — PyPSA's
             optimize_security_constrained doesn't accept the kwarg and the
             LODF formulation assumes a lossless DC network. Grey out so the
@@ -1113,7 +1112,7 @@ export function GlobalConstraints() {
   return (
     <section className="border-t border-border pt-4">
       <div className="flex items-center justify-between mb-2">
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Global constraints</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em]">Global constraints</h3>
         <button
           onClick={presetCO2}
           className="flex items-center gap-1 text-[11px] text-muted hover:text-success"
@@ -1849,7 +1848,7 @@ export function SclopfPanel({
   return (
     <section id="solver-sclopf-panel" className="border-t border-border pt-4">
       <div className="flex items-center gap-2 mb-1">
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">N-1 security (contingency constraints)</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em]">N-1 security (contingency constraints)</h3>
       </div>
       <p className="text-[11px] text-muted mb-3">
         Adds one constraint per (contingency × monitored branch) so no branch is
@@ -2064,7 +2063,7 @@ export function Stage2Panel({
 
   return (
     <section>
-      <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Stage 2: AC Power Flow</h3>
+      <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Stage 2: AC Power Flow</h3>
       <p className="text-xs text-muted mb-3">
         After the solve, fix the optimal dispatch and run a
         non-linear Newton-Raphson AC power flow per snapshot to recover real

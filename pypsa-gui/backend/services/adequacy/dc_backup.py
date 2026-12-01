@@ -1511,6 +1511,7 @@ def save_backup(project_dir, tpl, backup: dict) -> dict:
     the site-peak refusal in the new mode). Writes ``eh_template.json``
     only; the saved network is never touched (the setting is read by
     ``assess`` and nothing at solve time). Returns the stored backup."""
+    from services.dc_assumed import drop_changed, stored_list
     from services.dc_load_profile import DcLoadError
 
     tid, spec, planning = project_spec(project_dir, tpl)
@@ -1532,6 +1533,10 @@ def save_backup(project_dir, tpl, backup: dict) -> dict:
             meta["dc_load"]["spec"]["backup"] = checked.backup.model_dump(
                 mode="json", exclude_unset=True
             )
+            stored = stored_list(meta["dc_load"])
+            # te 20 S2: a stated backup mode is no longer the template's.
+            if stored is not None:
+                meta["dc_load"]["assumed"] = drop_changed(stored, {"backup": backup})
             _write_meta(project_dir, meta)
     except TimeoutError:
         raise DcBackupBusy(

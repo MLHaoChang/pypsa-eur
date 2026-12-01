@@ -68,7 +68,7 @@ function RunAgain({ acPfAvailable, from, to, enabled }: { acPfAvailable: boolean
       </button>
       <span className="text-muted">Runs the whole solve again{acPfAvailable || noBranches ? '' : '; AC power flow follows when switched on'}.</span>
       {noBranches && isHub && (
-        <button type="button" data-testid="loadflow-open-grid-study" className="text-link hover:underline"
+        <button type="button" data-testid="loadflow-open-grid-study" className="text-link underline underline-offset-2"
           onClick={() => openPanel('scenarios', 'campusStudy')}>
           Grid checks are in Grid study ›
         </button>
@@ -77,7 +77,7 @@ function RunAgain({ acPfAvailable, from, to, enabled }: { acPfAvailable: boolean
         <>
           <StatePill state="not_modelled" />
           <span className="text-muted">AC power flow was not part of this run.</span>
-          <button type="button" data-testid="loadflow-switch-on-acpf" className="text-link hover:underline"
+          <button type="button" data-testid="loadflow-switch-on-acpf" className="text-link underline underline-offset-2"
             onClick={() => openPanel('scenarios', 'simparams')}>
             Switch it on under What the Run computes › Load flow ›
           </button>

@@ -2,7 +2,9 @@
 // in the centre, once: the cards work by hand, and "Set up the assistant"
 // opens the assistant panel, whose greeting carries the key form. Renders
 // nothing while readiness is unknown or the assistant is ready, and nothing
-// once dismissed for the project (kept in the browser: UM08-CHROME-1).
+// once dismissed for the project (kept in the browser: UM08-CHROME-1), and nothing
+// on a later section visit in the same session.
+import { useEffect, useState } from 'react'
 import { Sparkles, X } from 'lucide-react'
 import { ASSISTANT_OFF_FOR_MEMBER } from '../../../components/assistantOffMessage'
 import { useSuperAdminState } from '../../../auth/AuthProvider'
@@ -10,14 +12,28 @@ import { useChatReadiness } from '../../../hooks/useChatProfiles'
 import { useUIStore } from '../../../store/uiStore'
 import { readSetupCardDismissed, useHubDesignStore } from '../hubDesignStore'
 
+const SEEN_KEY = 'pypsa.assistantSetupCardSeen'
+/** The banner is for the first section the session shows it in (UI-COHESION-1 F7): a later visit to another
+ *  section finds it gone. Unreadable storage reads as not seen. */
+function seenThisSession(project: string | null): boolean {
+  try { return sessionStorage.getItem(`${SEEN_KEY}.${project ?? ''}`) === '1' } catch { return false }
+}
+
 export function AssistantSetupCard() {
+  // Read once on mount: this instance keeps showing; the next mount (another section) does not.
   const { ready } = useChatReadiness()
   // Same rule as the backend's `_require_super_admin`: only a super-admin can set the key.
   const role = useSuperAdminState()
   const canSetKey = role === 'yes'
   const project = useUIStore(s => s.currentProject)
+  const [hiddenThisVisit] = useState(() => seenThisSession(project))
   const dismissed = useHubDesignStore(s => s.setupCardDismissedFor.includes(project ?? '')) || readSetupCardDismissed(project)
-  if (ready !== false || dismissed || role === 'unknown') return null
+  const visible = ready === false && !dismissed && role !== 'unknown' && !hiddenThisVisit
+  useEffect(() => {
+    if (!visible) return
+    try { sessionStorage.setItem(`${SEEN_KEY}.${project ?? ''}`, '1') } catch { /* not remembered */ }
+  }, [visible, project])
+  if (!visible) return null
   return (
     <div data-testid="assistant-setup-card"
       className={canSetKey
