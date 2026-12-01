@@ -549,10 +549,8 @@ describe('UI copy guard: copy rulings (review-ux.md aa, al, am, ao)', () => {
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The study has not run <button disabled={false}>Run</button></p>'))).toEqual([])
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The optimisation is running… <button disabled>Run</button></p>'))).toEqual([])
   })
-  // It parses every file under src/ (~2-3 s on an idle machine, over 6 s on a
-  // loaded CI runner), so it gets a budget of its own rather than the 5 s default.
   it('the copy of every file follows the mechanical rulings', () => {
     const hits = scannedFiles().flatMap((rel) => [...rulingFindings(rel, read(rel)), ...disabledBesideNotRun(rel, read(rel))])
     expect(hits).toEqual([])
-  }, 30_000)
+  })
 })
