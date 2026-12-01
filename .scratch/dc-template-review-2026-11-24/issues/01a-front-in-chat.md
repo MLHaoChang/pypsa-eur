@@ -3,11 +3,13 @@
 
 # 01a The cost, reliability and CO2 front in chat
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A + UX
 Blocked by: none
+Size: M
 Source: issue 01. The front shipped without a chat tool (not_via_chat entry `multi_objective_front`, disposition `unbuilt`).
 Severity: minor
-Model: opus. Review: GK A (tool) + UX (chat words).
 
 ## Problem
 

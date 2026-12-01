@@ -3,11 +3,13 @@
 
 # 09b The equipment schedule in chat
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
 Blocked by: none
+Size: S
 Source: issue 09. The schedule shipped without a chat tool (not_via_chat entry `equipment_schedule`, disposition `unbuilt`).
 Severity: minor
-Model: opus. Review: GK B.
 
 ## Problem
 

@@ -3,12 +3,14 @@
 
 # GC-10 Assistant tools for the compliance workflow
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Type: task
 Parent: `.scratch/grid-compliance/spec.md`
-Blocked by: GC-09 backend (`/api/grid-compliance`)
 Gated: **yes** (GK B)
-Size: M
 Owner decision: GC-SCOPE-1, GC-TEXT-1, GC09-CHAT-1 (2026-11-17: UI_INTERNAL cap 11 → 12 for this one group until these tools land)
 
 **Confidentiality (GC-TEXT-1).** Cite only the public grid code and generic engineering; never

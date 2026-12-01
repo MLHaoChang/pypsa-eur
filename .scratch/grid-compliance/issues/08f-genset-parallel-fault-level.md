@@ -3,10 +3,13 @@
 
 # GC-08f Two gensets of different x''d on one bus: fault level above the sum
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: none
+Size: M
 Type: bug
 Parent: `.scratch/grid-compliance/spec.md`
-Blocked by: none
 Gated: **yes** (GK A2, gridspine)
 Owner decision: GC-SCOPE-1, GC-TEXT-1
 Likely files: `gridspine/static/island_sc.py`, `gridspine/static/campus_sc.py`, `tests/gridspine/test_island_sc.py`
