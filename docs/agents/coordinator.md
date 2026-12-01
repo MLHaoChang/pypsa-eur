@@ -4,7 +4,7 @@ Current coordinator session: `session_01G7qCujVNjjBXs45wDJkM5c`
 
 Engine gatekeeper A (41; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCuko87JMow49fBUh39Z`
 
-Engine gatekeeper B (76; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCukjQ7Z2vcztvw6MSKi`
+Engine gatekeeper B (77; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCukuQ86oyyoDyQGDsnN`
 
 Engine gatekeeper B2 (9; finance and business case, ui-modern, other app fixes, GC-09 and app-backend packages opened from 2026-11-17 04:00Z; owner decision GKB2-1): `session_01G7qCuk4Bwcx2gJQLXw35oQ`
 
