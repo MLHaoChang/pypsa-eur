@@ -18,7 +18,9 @@ import threading
 from collections import OrderedDict
 from typing import Any
 
-VERSION = 1
+# Version 2 (issue 11 S2) adds "unverified"; a version-1 block never carries it,
+# so readers accept both (frontend toolOutcome.ts).
+VERSION = 2
 JOB_TOOLS = frozenset(
     {"run_simulation", "run_ac_pf_stage", "wait_for_job", "abort_simulation"}
 )
@@ -32,6 +34,7 @@ OUTCOMES = (
     "cancelled",
     "denied",
     "uncertain",
+    "unverified",
 )
 
 _LOCK = threading.Lock()
@@ -936,6 +939,40 @@ RAISE_REASONS = (
     "tool_timeout",
     "tool_not_started",
 )
+
+
+# Issue 11 S2: the handler's own fields that say it did not finish. A result
+# carrying one gets no "unverified" block (it did not claim the effect).
+_NOT_DONE_STATUS = frozenset({"failed", "error", "aborted", "partial"})
+
+
+def unverified(tool: str, result: Any, receipted: bool = False) -> dict | None:
+    """The `_outcome` of an effectful call with no read-back adapter
+    (`effect_map.EFFECTS[tool] == "unverified"`): it ran, and nothing
+    independent checked its effect, so it never reads completed. None for a
+    tool with a stronger adapter or none at all, a result that reports its own
+    failure, and a call the harness's edit card receipted (`receipted`; a
+    `_edit_receipt` key in the result alone is the handler's word). A string
+    or list result is unverified too."""
+    from harness import effect_map
+
+    if effect_map.EFFECTS.get(tool) != "unverified":
+        return None
+    if receipted:
+        return None  # the edit card's own read-back (harness.edit_card)
+    if isinstance(result, dict):
+        if (
+            # A structured (dict or list) status is no failure word.
+            (
+                isinstance(result.get("status"), str)
+                and result["status"] in _NOT_DONE_STATUS
+            )
+            or result.get("ok") is False
+            or result.get("success") is False
+            or result.get("error")
+        ):
+            return None
+    return {"version": VERSION, "outcome": "unverified", "reason": "no_read_back"}
 
 
 def timed_out(kind: str) -> dict:

@@ -1,6 +1,6 @@
 import { navigationEpoch, manualNavigation } from '../utils/navigationEpoch'
 import AssistantResultCard, { SCENE_APPLY_OUTCOME_UNKNOWN, SCENE_UNKNOWN_KEY } from './AssistantResultCard'
-import { TOOL_OUTCOME_DENIED_DETAIL_WORDS } from './activityWords'
+import { TOOL_OUTCOME_DENIED_DETAIL_WORDS, TOOL_OUTCOME_TITLES } from './activityWords'
 import { ChangeSetReceiptCard, changeSetItemLabel, changeSetOf, changeSetReceiptOf, changeSetReceiptText,
   settledChangeSet } from './ChangeSetCard'
 import EnvelopeSection, { type EnvelopeVerdict } from './runMonitor/EnvelopeSection'
@@ -3946,7 +3946,8 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
               : toolLabel ? (
                 <>
                   {outcomeNow && <OutcomeGlyph mark={outcomeNow.mark} />}
-                  <span className="font-sans text-[12px] text-text" data-testid="chat-tool-label">{toolLabel}</span>
+                  <span className="font-sans text-[12px] text-text" data-testid="chat-tool-label"
+                    title={outcomeNow ? TOOL_OUTCOME_TITLES[outcomeNow.mark.outcome] : undefined}>{toolLabel}</span>
                   {accessLink}
                   {toolMessage && (
                     <span className="block font-sans text-[12px] text-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
@@ -3960,7 +3961,8 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
               )
               : outcomeNow && m.tool_name ? (
                 <>
-                  <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="chat-tool-outcome">
+                  <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-testid="chat-tool-outcome"
+                    title={TOOL_OUTCOME_TITLES[outcomeNow.mark.outcome]}>
                     <OutcomeGlyph mark={outcomeNow.mark} />{`${m.tool_name} (${toolOutcomeWords(outcomeNow)})`}
                   </span>
                   {accessLink}

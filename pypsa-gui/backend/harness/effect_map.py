@@ -142,6 +142,12 @@ def is_effect(name: str, tier: str) -> bool:
     return name in EFFECTS or tier in GUARDED_TIERS
 
 
+def verified(tool: str) -> bool:
+    """False for an operation whose effect nothing independent reads back.
+    From the tool name only: no result field can set it (issue 11 S2)."""
+    return EFFECTS.get(tool) != "unverified"
+
+
 def report() -> list[tuple[str, str, str]]:
     """(tool, tier, postcondition) for every mapped operation, sorted (A7.7)."""
     return sorted(

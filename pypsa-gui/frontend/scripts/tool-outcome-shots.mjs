@@ -97,12 +97,18 @@ raised('r3', 'bulk_update_components', 'uncertain', 'tool_timeout', 'It ran long
 raised('r4', 'delete_component', 'uncertain', 'tool_not_started', 'It never started: all 8 tool slots were busy for 30 s, so it was cancelled rather than queued.')
 add('r5', 'bulk_update_components', 'uncertain', null, 16, 'not_as_requested', { requested: 1, done: 0 })
 // Issue 04 S5: a job call held while an earlier one's outcome is unknown (Details in the panel's own words).
+// Issue 11 S2: an effect with no read-back adapter (version-2 block) beside a checked line.
+add('v1', 'bulk_update_components', 'completed', null, 11, null, { requested: 2, done: 2 })
+messages.push({ id: 'v2-req', role: 'tool', content: '→ set_report_template', tool_use_id: 'v2', tool_name: 'set_report_template', ts: t0 + 11 * 60000 })
+messages.push({ id: 'v2', role: 'tool', tool_use_id: 'v2', tool_name: 'set_report_template', ts: t0 + 11 * 60000, origin_project: 'Demo',
+  content: toolOutcomeLine('set_report_template', { outcome: 'unverified', job_id: null, reason: 'no_read_back' }),
+  tool_result: { _outcome: { version: 2, outcome: 'unverified', reason: 'no_read_back' }, ok: true } })
 deny('h1', 'solve_queue_enqueue', 'operation_pending', refusalDetail('', 'operation_pending'))
 deny('h2', 'run_simulation', 'operation_conflict', refusalDetail('', 'operation_conflict'))
 useUIStore.setState({ currentProject: 'Demo', projectMismatch: null, assistantDockOpen: true, uiMode: mode } as any)
 // ?only=s4b keeps the issue 04 S4b states (l*, x*, r*), ?only=s5 the S5 holds (h*), so one shot per mode shows them all.
 const only = new URLSearchParams(location.search).get('only')
-const keep = only === 's4b' ? /^[lxr]\\d/ : only === 's5' ? /^h\\d/ : null
+const keep = only === 's4b' ? /^[lxr]\\d/ : only === 's5' ? /^h\\d/ : only === 'aa11' ? /^v\\d/ : null
 const shown = keep ? messages.filter(m => m.role === 'user' || keep.test(m.tool_use_id ?? '')) : messages
 useChatStore.setState({ sessionId: 'shot-session', messages: shown, streaming: false, pending: null, error: null } as any)
 createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
@@ -112,7 +118,7 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
     server: { host: '127.0.0.1', port: 0 } })
   await server.listen()
   browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
-  for (const [mode, only] of [['guided', ''], ['expert', ''], ['guided', 's4b'], ['expert', 's4b'], ['guided', 's5'], ['expert', 's5']]) {
+  for (const [mode, only] of [['guided', ''], ['expert', ''], ['guided', 's4b'], ['expert', 's4b'], ['guided', 's5'], ['expert', 's5'], ['guided', 'aa11'], ['expert', 'aa11']]) {
     {
       const page = await browser.newPage({ viewport: { width: 420, height: 4400 }, deviceScaleFactor: 2 })
       await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -131,7 +137,8 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
         if (/did not run|arguments changed|rule you set|could not save|was not run|not found|ran longer|never started|snapshot|still be running/.test(d.textContent ?? '')) d.open = true
       }))
       await page.waitForTimeout(500)
-      const file = path.join(out, only ? `aa04-${only}-tool-outcome-${mode}.png` : `tool-outcome-${mode}.png`)
+      const file = path.join(out, only === 'aa11' ? `aa11-s2-unverified-tool-outcome-${mode}.png`
+        : only ? `aa04-${only}-tool-outcome-${mode}.png` : `tool-outcome-${mode}.png`)
       if (only) {
         // Every row of the view fits in the panel; crop below the last one (all states, no empty panel).
         const bottom = await page.evaluate(() => Math.max(...[...document.querySelectorAll('[data-testid=chat-message]')]

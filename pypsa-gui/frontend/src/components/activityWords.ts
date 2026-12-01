@@ -6,6 +6,13 @@ export const ACTIVITY_STATUS_WORDS: Record<string, string> = {
   decision_recorded: 'Decision recorded', unavailable: 'Status unavailable',
   // Chat tool-line outcomes (issue 04, `_outcome`): the backend's own states.
   submitted: 'Queued', cancel_requested: 'Stopping', uncertain: 'Outcome unknown', denied: 'Denied',
+  // Issue 11 S2: it ran, and nothing independent read its effect back.
+  unverified: 'Done, not checked',
+}
+
+/** A tooltip on a chat tool line's words, for the outcomes that need one sentence more (issue 11 S2, UX 36). */
+export const TOOL_OUTCOME_TITLES: Record<string, string> = {
+  unverified: 'The app ran this but cannot read the result back to confirm it yet.',
 }
 
 /** Why a chat tool line reads "outcome unknown", where the reason helps (issue 04, `_outcome.reason`). */

@@ -100,7 +100,7 @@ def test_a_timed_out_job_call_denies_the_same_args_as_pending(monkeypatch, slow_
     error = _error(_call(monkeypatch, session, TOOL, ARGS, cards=cards))
     assert error["error_kind"] == job_holds.PENDING
     assert error["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "denied",
         "reason": job_holds.PENDING,
     }

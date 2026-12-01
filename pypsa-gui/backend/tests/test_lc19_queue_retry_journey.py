@@ -123,7 +123,9 @@ def test_oj34_queue_follow_retry_cancel(baseline, kind, model, base_url, auth):
         *provider, [lambda r: ('solve_queue_cancel_queued', {}), lambda r: (None, {})],
         'Cancel everything still queued.', session=session, on_frame=_approve(cards))
     assert [c['tool_name'] for c in cards] == ['solve_queue_cancel_queued']
-    assert results[0] == {'cancelled': 1}
+    # Issue 11 S2: a cancel with no read-back adapter reads "unverified".
+    from harness import outcomes
+    assert results[0] == {'_outcome': outcomes.unverified('solve_queue_cancel_queued', None), 'cancelled': 1}
     assert _status(retry) == 'aborted'
     assert _status(held) == 'running'  # the running job is never touched
     baseline['release'].set()

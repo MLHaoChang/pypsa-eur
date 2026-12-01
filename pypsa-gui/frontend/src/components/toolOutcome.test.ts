@@ -11,7 +11,7 @@ describe('tool outcome marks', () => {
   it('has a word for every outcome the backend emits', () => {
     // harness/outcomes.py OUTCOMES, plus denied.
     expect([...TOOL_OUTCOMES].sort()).toEqual(['cancel_requested', 'cancelled', 'completed', 'denied', 'failed',
-      'partial', 'running', 'submitted', 'uncertain'])
+      'partial', 'running', 'submitted', 'uncertain', 'unverified'])
     expect(TOOL_OUTCOMES.filter(o => !(o in ACTIVITY_STATUS_WORDS))).toEqual([])
   })
 
@@ -67,11 +67,39 @@ describe('tool outcome marks', () => {
     { _outcome: 'completed' },
     { _outcome: { outcome: 3, version: 1 } },
     { _outcome: { outcome: 'completed' } },
-    { _outcome: { outcome: 'completed', version: 2 } },
+    { _outcome: { outcome: 'completed', version: 3 } },
     { _truncated: true, length: 9000, preview: '{"status": "completed", "_outcome": {"version": 1, "outcome": "completed"}}' },
     { _truncated: true, length: 9000, preview: '{"_outcome": {"version": 1, "outcome": "comp' },
   ])('fails closed to uncertain for a job tool result %j', result => {
     expect(toolOutcomeOf(result, 'run_simulation')).toEqual({ outcome: 'uncertain', job_id: null, reason: 'unreadable' })
+  })
+
+  it('reads a version-2 block, and a stored version-1 block as before (issue 11 S2)', () => {
+    const v1 = toolOutcomeOf({ _outcome: { version: 1, outcome: 'completed', job_id: 'fg:1', reason: null } }, 'run_simulation')
+    expect(v1).toEqual({ outcome: 'completed', job_id: 'fg:1', reason: null, counts: null })
+    expect(toolOutcomeLine('run_simulation', v1!)).toBe('✓ run_simulation (done)')
+    expect(toolOutcomeOf({ _outcome: { version: 2, outcome: 'completed', job_id: 'fg:1', reason: null } }, 'run_simulation'))
+      .toEqual(v1)
+  })
+
+  it('keeps the unverified, done, partly done and failed lines apart, all worded from ACTIVITY_STATUS_WORDS (UX 36 b)', () => {
+    const line = (outcome: string) => toolOutcomeLine('set_report_template', { outcome, job_id: null, reason: null })
+    const lines = ['unverified', 'completed', 'partial', 'failed'].map(line)
+    expect(lines).toEqual([
+      '– set_report_template (done, not checked)',
+      '✓ set_report_template (done)',
+      '– set_report_template (partly done)',
+      '✕ set_report_template (failed)',
+    ])
+    expect(new Set(lines).size).toBe(4)
+    expect(ACTIVITY_STATUS_WORDS.unverified).toBe('Done, not checked')
+  })
+
+  it('marks an unverified effect muted, never done (issue 11 S2)', () => {
+    const block = toolOutcomeOf({ _outcome: { version: 2, outcome: 'unverified', reason: 'no_read_back' }, ok: true }, 'set_report_template')!
+    expect(block.outcome).toBe('unverified')
+    expect(toolOutcomeMark('unverified')).toEqual({ outcome: 'unverified', glyph: '–', word: 'done, not checked', tone: 'muted', inFlight: false })
+    expect(toolOutcomeLine('set_report_template', block)).toBe('– set_report_template (done, not checked)')
   })
 
   it('never reads the handler fields when the outcome is present', () => {

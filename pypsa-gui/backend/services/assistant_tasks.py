@@ -443,6 +443,20 @@ def _correction(step):
     return {"then": "inspect, then resolve_task_step(retry) or cancel_task"}
 
 
+def _verified(step) -> bool:
+    """Whether a step's effect has an independent read-back: from its tool
+    name only (`harness.effect_map`), never a stored flag or result field."""
+    from harness import effect_map
+
+    return effect_map.verified(step["tool"])
+
+
+def _unchecked(task) -> list[str]:
+    """Completed steps whose effect nothing independent checked (issue 11 S2)."""
+    return [s["id"] for s in task["steps"]
+            if s["status"] == "completed" and not s.get("superseded") and not _verified(s)]
+
+
 def _view(task, fresh=False, current=None):
     step = _next(task)
     state = task["status"]
@@ -450,7 +464,16 @@ def _view(task, fresh=False, current=None):
            "status": state, "completed_steps": sum(s["status"] == "completed" and not s.get("superseded") for s in task["steps"]),
            "total_steps": len(task["steps"]),
            "steps": [{k: s[k] for k in ("id", "tool", "status")} for s in task["steps"]]}
+    unchecked = _unchecked(task)
+    if unchecked:
+        # Issue 11 S2: a plan with an unchecked step never reads verified-complete.
+        out["verified"] = False
+        out["unverified_steps"] = unchecked
+        out["verification"] = ("done, not checked: nothing independent read back "
+                               f"the effect of {len(unchecked)} completed step(s); say so, never 'verified'")
     for entry, s in zip(out["steps"], task["steps"]):
+        if s["status"] == "completed" and not _verified(s):
+            entry["verified"] = False
         if isinstance(s.get("card"), dict):
             entry["card"] = s["card"]  # issue 07 B3a: what a step-by-step engine card shows
         if (s.get("job") or {}).get("cases"):
@@ -1388,8 +1411,11 @@ def _native_evidence(path, task, step):
     """(found, result) for a failed or uncertain step, from native records only."""
     if step["tool"] == SCENE_APPLY:
         return _scene_apply_evidence(path, task, step)
-    if "late_receipt" in step:
+    if "late_receipt" in step and _verified(step):
         return True, step["late_receipt"]["result"]
+    # Issue 11 S2: for a tool with no read-back adapter, a late worker's return
+    # is that handler's own word and no evidence; the independent reads below
+    # (queue, report, run, edit re-read) still count.
     if (step.get("job") or {}).get("kind") == "queue":
         from harness import continuation
         try:
@@ -1963,6 +1989,10 @@ def finish_step(ticket, result=None, error=None, error_kind=None):
         else:
             step["result"] = _stored(result)
             step.pop("error", None)
+        if step["status"] == "completed":
+            # Issue 11 S2: a record only; every reader recomputes it from the
+            # tool name (`_verified`), so a step stored before S2 is read the same.
+            step["verified"] = _verified(step)
         current = None
         if task.get("brief") and step["status"] == "completed" and _effectful(step["tool"]):
             current = _fingerprint()

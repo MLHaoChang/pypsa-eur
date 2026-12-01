@@ -789,5 +789,5 @@ def test_the_outcome_survives_truncation_of_a_long_result(fg_job, harness, monke
     result = _stream_wait(harness, fg_job["job_id"])
     assert result["_truncated"] is True
     assert result["preview"].startswith(
-        '{"_outcome": {"version": 1, "outcome": "failed"'
+        '{"_outcome": {"version": 2, "outcome": "failed"'
     )
