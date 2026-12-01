@@ -564,3 +564,14 @@ def test_an_unknown_study_id_is_refused(project, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         T.generate_report(variant="top_npv", study_id="no-such-study")
     assert exc.value.status_code in (404, 422)
+
+
+def test_empty_variant_and_study_id_mean_the_standard_report(project, monkeypatch):
+    """A model that passes "" for the optional variant fields means "none", not a 422."""
+    import routers.report_jobs as jobs
+    _store_eh_report()
+    seen: dict = {}
+    monkeypatch.setattr(jobs, "_start", lambda project, **kw: seen.update(kw) or "0123456789abcdef")
+    _install_provider(monkeypatch, FakeProvider([]))
+    assert T.generate_report(variant="", study_id="")["report_id"] == "0123456789abcdef"
+    assert seen.get("option_ranking") is None
