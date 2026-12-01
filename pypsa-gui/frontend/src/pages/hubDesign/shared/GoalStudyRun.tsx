@@ -16,6 +16,7 @@ import { STUDY_ABORT_TITLE } from '../../../hooks/useStudyAbort'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { useVerdictStudyEntry } from '../../../hooks/useVerdictStudyEntry'
 import { useGoalStudy } from '../useGoalStudy'
+import { STEPS_MAX, STEPS_MIN } from '../studySteps'
 import { useUIStore } from '../../../store/uiStore'
 import { useSimulationStore } from '../../../store/simulationStore'
 import { useHubDesignStore } from '../hubDesignStore'
@@ -29,6 +30,7 @@ export function GoalStudyRun() {
   const solveGate = useRunGate('optimisation')
   const {
     project, study, running, templateUnknown, refetchTemplate, vollMissing, built, run, abort, aborting, problem,
+    steps,
   } = useGoalStudy()
   // The scope (W4a): with Reliability › goal & study off, the study is not run.
   const { reliabilityOn, goalOpt, solveOnly } = useVerdictStudyEntry()
@@ -66,6 +68,7 @@ export function GoalStudyRun() {
 
   return (
     <div data-testid="hub-run" className="flex flex-col gap-2">
+      <StepsField steps={steps} disabled={viewerReadOnly || running} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-testid="hub-run-start"
           onClick={() => run.mutate()}
@@ -114,6 +117,34 @@ export function GoalStudyRun() {
           Stopped before the end: the results cover only the parts that finished.
         </p>
       )}
+    </div>
+  )
+}
+
+/** "Calculation steps" (template-e2e 09 (a)): the study size before the Run, with the template's
+ *  recommendation (or the pack's own) beside it, and a muted hint when the size cuts stages short.
+ *  While a study runs it is disabled and says nothing more: the running line states the state. */
+function StepsField({ steps, disabled }: {
+  steps: ReturnType<typeof useGoalStudy>['steps']; disabled: boolean
+}) {
+  const note = steps.recommended != null ? `Recommended for this template: ${steps.recommended}`
+    : steps.packSteps != null ? `Default: ${steps.packSteps}` : null
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+        <label htmlFor="hub-run-steps" className="text-text">Calculation steps</label>
+        <input id="hub-run-steps" data-testid="hub-run-steps" type="number" inputMode="numeric"
+          min={STEPS_MIN} max={STEPS_MAX} step={1}
+          value={steps.text} placeholder={steps.packSteps != null ? String(steps.packSteps) : undefined}
+          onChange={e => steps.set(e.target.value)}
+          disabled={disabled} aria-invalid={steps.invalid || undefined}
+          aria-describedby={note ? 'hub-run-steps-note' : undefined}
+          className="w-14 rounded border border-border bg-bg px-1.5 py-0.5 text-[12px] tabular-nums disabled:opacity-50" />
+        {note && <span id="hub-run-steps-note" data-testid="hub-run-steps-note" className="text-[11px] text-muted">{note}</span>}
+      </div>
+      <p data-testid="hub-run-steps-hint" aria-live="polite" className="text-[11px] text-muted">
+        {disabled ? null : steps.hint}
+      </p>
     </div>
   )
 }

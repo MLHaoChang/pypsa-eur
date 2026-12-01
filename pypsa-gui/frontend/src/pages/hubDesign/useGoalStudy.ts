@@ -9,7 +9,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { blockerMessage } from '../../utils/blockerMessage'
-import { buildGoalFreeStudyBody, ehStudyQueryKeys } from '../results/EhReferenceDesignPanel'
+import { buildGoalFreeStudyBody, ehStudyQueryKeys, useDebounced } from '../results/EhReferenceDesignPanel'
+import { parseSteps, STEPS_INVALID, STEPS_MAX, stepsHint } from './studySteps'
 import { useStudyAbort } from '../../hooks/useStudyAbort'
 import { useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import {
@@ -22,21 +23,40 @@ export function useGoalStudy() {
   const { study, running, isPending: studyPending } = useHubStudy()
   const { template, isPending: templatePending, isError: templateError,
     refetch: refetchTemplate } = useHubTemplate()
-  const { readiness } = useHubReadiness(template, running, !studyPending && !templatePending)
+  const ready = !studyPending && !templatePending
+  const { readiness } = useHubReadiness(template, running, ready)
   const { data: solverConfig } = useHubSolverConfig()
   const { archetype, goal, isError: goalError } = useReliabilityGoal()
   const [blocked, setBlocked] = useState<string | null>(null)
 
   // Until the goal is read, the site type the rules below depend on is not
   // known: no body, so the Run waits rather than guess.
-  const form = useTemplateForm(template)
+  const templateForm = useTemplateForm(template)
+  // "Calculation steps" (template-e2e 09 (a)): the study size, starting at the template's
+  // recommendation (blank = the pack's own); edited here, sent as Expert sends it.
+  const [stepsEdit, setSteps] = useState<string | null>(null)
+  const steps = stepsEdit ?? templateForm.budget
+  const stepsValue = parseSteps(steps)
+  const stepsInvalid = steps.trim() !== '' && stepsValue === null
+  const form = { ...templateForm, budget: steps }
   // A weak-grid study runs on the network's connection limit: none while it is read, and the
   // server's reason where the network fixes none (template-e2e 02, GK B C3).
   const importBlocked = template ? importBlock(archetype, form) : null
   const built = !goal
     ? { body: null, error: goalError ? 'The reliability goal could not be read.' : null }
     : importBlocked !== null ? { body: null, error: importBlocked || null }
-      : buildGoalFreeStudyBody(archetype, form)
+      : stepsInvalid ? { body: null, error: STEPS_INVALID }
+        : buildGoalFreeStudyBody(archetype, form)
+  // The hint: the preview at the settled size against the largest (only when the size is set).
+  const hintSize = useDebounced(stepsValue, 400)
+  const atSize = useHubReadiness(template, running, ready && hintSize !== null,
+    { budgetSolves: hintSize ?? undefined })
+  const atMax = useHubReadiness(template, running, ready && hintSize !== null, { budgetSolves: STEPS_MAX })
+  const hint = hintSize === null || atSize.isError || atMax.isError ? null
+    : stepsHint(hintSize, atSize.readiness, atMax.readiness)
+  // The note: the template's recommendation, else the pack's own (the blank field's placeholder).
+  const recommended = typeof template?.budget_solves === 'number' ? template.budget_solves : null
+  const packSteps = typeof readiness?.budget_solves === 'number' ? readiness.budget_solves : null
   const voll = typeof solverConfig?.voll === 'number' ? solverConfig.voll : null
   const vollMissing = voll != null && !(voll > 0)
 
@@ -56,6 +76,7 @@ export function useGoalStudy() {
     // the default site type's instead of the template's recommended one.
     templateUnknown: templateError && !template,
     voll, vollMissing, built, run, abort, aborting,
+    steps: { text: steps, set: setSteps, invalid: stepsInvalid, hint, recommended, packSteps },
     problem: built.error ?? blocked,
   }
 }

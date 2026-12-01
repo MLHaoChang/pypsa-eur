@@ -244,7 +244,7 @@ async function journey(t) {
       assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
       return ctx
     }
-    await L.gap(ctx, 'budget', 'Guided section 9 lets the user set the study size to 2 and the run reports "of 2 calculation steps"', async () => {
+    await L.step(ctx, 'Guided section 9: the study size set to 2, and the run reports "of 2 calculation steps"', async () => {
       await L.goSection(ctx, 'Readiness and run')
       const size = page.getByLabel(/calculation steps/i).first()
       await size.waitFor({ timeout: 1500 })
