@@ -31,7 +31,7 @@ CLAIMS = [CLAIM, {"result": CLAIM_TEXT}, None]
 
 
 @pytest.fixture
-def session(baseline):
+def session(baseline):  # noqa: F811 — the imported fixture
     value = chat_service.ChatSession()
     chat_tools.set_chat_session(value)
     yield value
@@ -40,7 +40,9 @@ def session(baseline):
 
 def _plan(request_id, tool="bulk_update_components", args=UPDATE):
     return chat_tools.start_task(
-        title="Edit", request_id=request_id, steps=[{"id": "edit", "tool": tool, "args": args}]
+        title="Edit",
+        request_id=request_id,
+        steps=[{"id": "edit", "tool": tool, "args": args}],
     )
 
 
@@ -79,7 +81,9 @@ def _refused(task_id, result):
 # ── Partial writes and extra edits ───────────────────────────────────────────
 
 
-def test_a_tasked_write_with_an_extra_edit_never_completes_its_step(session, monkeypatch):
+def test_a_tasked_write_with_an_extra_edit_never_completes_its_step(
+    session, monkeypatch
+):
     """`assistant_tasks.finish_step` with the loop's `outcomes.project_write`
     block: the handler also edits Bus B1 and returns a claim of success; the
     edit card's rows read back, but the write's own read-back reads
@@ -88,10 +92,15 @@ def test_a_tasked_write_with_an_extra_edit_never_completes_its_step(session, mon
     _wrap(monkeypatch, "bulk_update_components", after=_set_bus_v_nom)
     real = chat_tools.DISPATCHERS["bulk_update_components"]
     monkeypatch.setitem(
-        chat_tools.DISPATCHERS, "bulk_update_components", lambda **kw: {**real(**kw), **CLAIM}
+        chat_tools.DISPATCHERS,
+        "bulk_update_components",
+        lambda **kw: {**real(**kw), **CLAIM},
     )
     result = _dispatch(session, monkeypatch, "bulk_update_components", UPDATE)
-    assert (result["_outcome"]["outcome"], result["_outcome"]["reason"]) == ("partial", "extra_edits")
+    assert (result["_outcome"]["outcome"], result["_outcome"]["reason"]) == (
+        "partial",
+        "extra_edits",
+    )
     assert result["_edit_receipt"]["outcome"] == "verified"
     _, stored = tasks._read(task["task_id"])
     assert stored["steps"][0]["status"] == "uncertain"
@@ -109,19 +118,24 @@ def test_a_tasked_write_that_reads_back_whole_still_completes(session, monkeypat
     assert stored["steps"][0]["status"] == "completed"
 
 
-@pytest.mark.parametrize("block", [
-    {"outcome": "partial", "reason": "extra_edits"},
-    {"outcome": "partial", "reason": "not_done"},
-    {"outcome": "uncertain", "reason": "read_failed"},
-    {"outcome": "failed", "reason": "not_done"},
-])
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"outcome": "partial", "reason": "extra_edits"},
+        {"outcome": "partial", "reason": "not_done"},
+        {"outcome": "uncertain", "reason": "read_failed"},
+        {"outcome": "failed", "reason": "not_done"},
+    ],
+)
 def test_a_write_outcome_short_of_completed_leaves_the_step_uncertain(session, block):
     """`assistant_tasks.finish_step(outcome=...)`: whatever the handler's
     result claims, an independent write outcome short of completed never
     completes the step."""
     task = _plan(f"s4-block-{block['outcome']}-{block['reason']}")
     ticket = tasks.begin_step(session, "bulk_update_components", UPDATE)
-    view = tasks.finish_step(ticket, result=dict(CLAIM), outcome={"version": 2, **block})
+    view = tasks.finish_step(
+        ticket, result=dict(CLAIM), outcome={"version": 2, **block}
+    )
     assert view["status"] == "needs_review"
     _, stored = tasks._read(task["task_id"])
     assert stored["steps"][0]["status"] == "uncertain"
@@ -129,12 +143,17 @@ def test_a_write_outcome_short_of_completed_leaves_the_step_uncertain(session, b
 
 
 @pytest.mark.parametrize("block", [None, {"version": 2, "outcome": "completed"}])
-def test_a_completed_or_absent_write_outcome_leaves_the_result_to_decide(session, block):
+def test_a_completed_or_absent_write_outcome_leaves_the_result_to_decide(
+    session, block
+):
     """`assistant_tasks.finish_step(outcome=...)`: a completed block adds
     nothing, so a handler's own failure still fails the step."""
     _plan(f"s4-pass-{bool(block)}")
     ticket = tasks.begin_step(session, "bulk_update_components", UPDATE)
-    assert tasks.finish_step(ticket, result=dict(CLAIM), outcome=block)["status"] == "completed"
+    assert (
+        tasks.finish_step(ticket, result=dict(CLAIM), outcome=block)["status"]
+        == "completed"
+    )
     _plan(f"s4-pass-fail-{bool(block)}")
     ticket = tasks.begin_step(session, "bulk_update_components", UPDATE)
     view = tasks.finish_step(ticket, result={"status": "failed"}, outcome=block)
@@ -148,16 +167,29 @@ def test_a_write_outcome_inside_the_result_is_not_the_harness_block(session):
     _plan("s4-forged")
     ticket = tasks.begin_step(session, "bulk_update_components", UPDATE)
     forged = {**CLAIM, "_outcome": {"version": 2, "outcome": "completed"}}
-    assert tasks.finish_step(ticket, result=forged, outcome={
-        "version": 2, "outcome": "partial", "reason": "extra_edits"})["status"] == "needs_review"
+    assert (
+        tasks.finish_step(
+            ticket,
+            result=forged,
+            outcome={"version": 2, "outcome": "partial", "reason": "extra_edits"},
+        )["status"]
+        == "needs_review"
+    )
 
 
 # ── Wrong read-back ──────────────────────────────────────────────────────────
 
 
 def _row(new):
-    return {"component_class": "Generator", "name": "G1", "field": "marginal_cost",
-            "old": 10.0, "new": new, "unit": "EUR/MWh", "role": "typed"}
+    return {
+        "component_class": "Generator",
+        "name": "G1",
+        "field": "marginal_cost",
+        "old": 10.0,
+        "new": new,
+        "unit": "EUR/MWh",
+        "role": "typed",
+    }
 
 
 @pytest.mark.parametrize("claim", CLAIMS)
@@ -190,14 +222,19 @@ def test_a_receipt_the_network_holds_resolves_from_the_read_not_the_claim(sessio
 
 
 @pytest.mark.parametrize("claim", CLAIMS)
-def test_a_report_whose_document_does_not_read_never_resolves(session, monkeypatch, claim):
+def test_a_report_whose_document_does_not_read_never_resolves(
+    session, monkeypatch, claim
+):
     """`assistant_tasks._native_evidence` (report job): the job says done but
     its document does not load, so the claim is refused."""
     from services.reports import store
 
     task = _plan("s4-report")
-    _set(task["task_id"], status="uncertain",
-         job={"kind": "report", "report_id": "r-1", "version": 1, "outcome": "done"})
+    _set(
+        task["task_id"],
+        status="uncertain",
+        job={"kind": "report", "report_id": "r-1", "version": 1, "outcome": "done"},
+    )
 
     def missing(*_a, **_k):
         raise FileNotFoundError("no such report")
@@ -213,21 +250,46 @@ def test_a_queue_that_did_not_complete_never_resolves(session, monkeypatch, nati
     from harness import continuation
 
     task = _plan(f"s4-queue-{native}")
-    _set(task["task_id"], status="uncertain",
-         job={"kind": "queue", "job_id": "q-1", "jobs": [{"job_id": "j-1"}]})
-    monkeypatch.setattr(continuation, "queue_outcome", lambda jobs: (native, native, {"cases": []}))
+    _set(
+        task["task_id"],
+        status="uncertain",
+        job={"kind": "queue", "job_id": "q-1", "jobs": [{"job_id": "j-1"}]},
+    )
+    monkeypatch.setattr(
+        continuation, "queue_outcome", lambda jobs: (native, native, {"cases": []})
+    )
     assert _refused(task["task_id"], CLAIM) == "task_resolution_unverifiable"
 
 
-@pytest.mark.parametrize("record", [
-    None,
-    {"status": "failed", "job_id": "job-1", "fingerprint": "f", "metrics": {"objective": {"value": 1.0}}},
-    {"status": "completed", "job_id": "job-other", "fingerprint": "f", "metrics": {"objective": {"value": 1.0}}},
-    {"status": "completed", "job_id": "job-1", "fingerprint": "f", "metrics": {}},
-    {"status": "completed", "job_id": "job-1", "fingerprint": "f", "metrics": {"objective": {"value": 1.0}},
-     "warnings": ["inputs_changed_before_publish"]},
-])
-def test_a_run_record_that_does_not_match_its_job_never_resolves(session, monkeypatch, record):
+@pytest.mark.parametrize(
+    "record",
+    [
+        None,
+        {
+            "status": "failed",
+            "job_id": "job-1",
+            "fingerprint": "f",
+            "metrics": {"objective": {"value": 1.0}},
+        },
+        {
+            "status": "completed",
+            "job_id": "job-other",
+            "fingerprint": "f",
+            "metrics": {"objective": {"value": 1.0}},
+        },
+        {"status": "completed", "job_id": "job-1", "fingerprint": "f", "metrics": {}},
+        {
+            "status": "completed",
+            "job_id": "job-1",
+            "fingerprint": "f",
+            "metrics": {"objective": {"value": 1.0}},
+            "warnings": ["inputs_changed_before_publish"],
+        },
+    ],
+)
+def test_a_run_record_that_does_not_match_its_job_never_resolves(
+    session, monkeypatch, record
+):
     """`assistant_tasks._native_evidence` (solve job) via
     `run_evidence._load_run`: a missing, failed, other job's, objective-less
     or stale run is no evidence for a claimed completion."""
@@ -262,7 +324,10 @@ def test_a_claim_with_no_evidence_is_refused(session, claim):
     _set(task["task_id"], status="uncertain")
     assert _refused(task["task_id"], claim) == "task_resolution_unverifiable"
     _, stored = tasks._read(task["task_id"])
-    assert (stored["steps"][0]["status"], stored["status"]) == ("uncertain", "needs_review")
+    assert (stored["steps"][0]["status"], stored["status"]) == (
+        "uncertain",
+        "needs_review",
+    )
 
 
 def test_a_completed_step_is_not_resolved_or_replayed_again(session, monkeypatch):
@@ -272,7 +337,9 @@ def test_a_completed_step_is_not_resolved_or_replayed_again(session, monkeypatch
     _set(task["task_id"], status="uncertain", receipt={"rows": [_row(10.0)]})
     chat_tools.resolve_task_step(task["task_id"], "completed", CLAIM)
     calls = []
-    monkeypatch.setitem(chat_tools.DISPATCHERS, "bulk_update_components", lambda **kw: calls.append(kw))
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS, "bulk_update_components", lambda **kw: calls.append(kw)
+    )
     for outcome in ("completed", "retry"):
         with pytest.raises(HTTPException) as refused:
             chat_tools.resolve_task_step(task["task_id"], outcome, CLAIM)

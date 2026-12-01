@@ -4657,8 +4657,23 @@ def _dispatch_real_tool_call(
                 _redact_for_log(exc),
             )
 
+    # Issue 11 S4 (A3.6): a plan step settles from the write's own read-back
+    # too, not only its edit card's rows (extra edits read partial). One read:
+    # the projection below reuses this block.
+    write_block = step_block = None
+    if task_ticket is not None and write_note is not None:
+        from harness import outcomes as _write_outcomes
+
+        try:
+            write_block = step_block = _write_outcomes.project_write(
+                write_note,
+                result.model_dump(mode="json") if hasattr(result, "model_dump") else result,
+            )
+        except Exception:  # noqa: BLE001 — an unreadable write never completes its step
+            logger.exception("chat: plan step write read-back failed for %s", tool_name)
+            step_block = {"outcome": "uncertain", "reason": "read_failed"}
     try:
-        task_state = assistant_tasks.finish_step(task_ticket, result=result)
+        task_state = assistant_tasks.finish_step(task_ticket, result=result, outcome=step_block)
     except Exception:
         # The action may have completed. Keep its running checkpoint uncertain,
         # pair the real tool ID, and forbid a silent automatic repeat.
@@ -4874,7 +4889,7 @@ def _dispatch_real_tool_call(
         # the handler's own fields (an export's file_id only picks its file, S6).
         # First, so a truncated preview keeps it.
         result_for_model = {
-            "_outcome": outcomes.project_write(write_note, result_for_model)
+            "_outcome": (write_block or outcomes.project_write(write_note, result_for_model))
             if tool_name in outcomes.WRITE_TOOLS
             else outcomes.project(tool_name, args or {}, tool_use_id),
             **{k: v for k, v in (result_for_model or {}).items() if k != "_outcome"},
