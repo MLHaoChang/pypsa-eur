@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AssetFieldSpec, AssetSchema, ProvenanceEntry } from '../../api/assetSchema'
-import { staleNote } from '../../components/ProvenanceChip'
+import { provenanceTitle, staleNote } from '../../components/ProvenanceChip'
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { fuelSlopeHint } from './fuelSlopeHint'
 import type { Bus, Carrier } from '../../api/types'
@@ -71,7 +71,11 @@ export function assetReadoutItems(schema: AssetSchema | undefined, asset: Record
   hidden ??= readoutHidden(schema, asset, fs)
   const out: ExpandedItem[] = []
   const push = (f: AssetFieldSpec, item: ExpandedItem) => {
-    const badge = chipOf(stamps, f.key)
+    // A default-pack value reads Assumed here too, as on the edit form (mode parity).
+    const stamp = stamps?.[f.key]
+    const badge = stamp && isAssumed(stamp)
+      ? <span title={provenanceTitle(stamp)} data-testid={`asset-prov-${f.key}`} data-status="default"><AssumedChip bare /></span>
+      : chipOf(stamps, f.key)
     const note = staleNote(stamps?.[f.key], 'readout')
     const withField = { ...item, field: f.key }
     out.push(badge ? { ...withField, badge, ...(note ? { note } : {}) } : withField)

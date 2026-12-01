@@ -51,6 +51,16 @@ describe('FieldDrawer', () => {
     expect(useUIStore.getState().fieldDrawer).toMatchObject(target)
   })
 
+  it('"Also in Expert ›" opens the edit form at the field, for any asset class', () => {
+    render(<FieldDrawer>{() => <p>editor</p>}</FieldDrawer>)
+    const gen = { section: 'assets', panel: null, component: 'Generator', entity: 'genset', field: 'committable' } as const
+    act(() => openFlowTargetInPlace(gen))
+    // The title wraps rather than cutting a long plain name off.
+    expect(screen.getByTestId('field-drawer-title').className).not.toContain('truncate')
+    fireEvent.click(screen.getByTestId('field-drawer-expert'))
+    expect(useUIStore.getState().propertiesEditRequest).toMatchObject({ type: 'Generator', name: 'genset', field: 'committable' })
+  })
+
   it('a target with no field opens its section in Expert (the only way to reach it)', () => {
     openFlowTargetInPlace({ section: 'loads', panel: null, component: null, entity: null, field: null })
     expect(useUIStore.getState().uiMode).toBe('expert')

@@ -116,7 +116,7 @@ describe('the collapsed read-out', () => {
   })
 
   it.each([
-    ['default', 'inv_power_overnight', 'Default'],
+    ['default', 'inv_power_overnight', 'Assumed'],
     ['customised', 'efficiency_store', 'Customised'],
     ['measured', 'max_hours', 'Measured'],
   ] as const)('a %s stamp shows its chip on the %s row', (status, key, label) => {

@@ -1,5 +1,5 @@
 import type { FlowTarget, FlowSectionId, SitePart } from '../api/flow'
-import { useUIStore, type CanvasView, type SitePartSelection, type SlidePanel } from '../store/uiStore'
+import { useUIStore, type CanvasView, type PropertiesEditRequest, type SitePartSelection, type SlidePanel } from '../store/uiStore'
 import { onManualNavigation } from '../utils/navigationEpoch'
 import { fieldWords } from '../utils/flowItems'
 import { RECIPE_FIELD } from '../pages/hubDesign/holdWords'
@@ -473,10 +473,21 @@ function openFlowTargetNow(target: FlowTarget): void {
   openSectionInExpert(target.section)
 }
 
+/** The asset classes whose Properties card opens an edit form on request. */
+const EDITABLE_CLASSES: readonly PropertiesEditRequest['type'][] =
+  ['Bus', 'Line', 'Transformer', 'Link', 'Generator', 'StorageUnit', 'Store', 'Load']
+
 /** The Guided field drawer's "Also in Expert ›": the same field in Expert, only on the
  *  user's click (EXPERT-GUIDED-1); "Back to <field>" reopens the drawer. */
 export function openDrawerInExpert(target: FlowTarget): void {
-  withReturn(null, () => openFlowTargetNow(target))
+  withReturn(null, () => {
+    openFlowTargetNow(target)
+    // Land on the field's edit form, whatever the asset class, as the drawer showed it.
+    const type = target.component as PropertiesEditRequest['type'] | null
+    if (type && EDITABLE_CLASSES.includes(type) && target.entity && target.field && target.field !== RECIPE_FIELD) {
+      useUIStore.getState().requestPropertiesEdit({ type, name: target.entity, field: target.field })
+    }
+  })
 }
 
 /** Open one flow item's field in place, in Guided: a drawer over the card with
