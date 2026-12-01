@@ -316,7 +316,8 @@ try {
     await page.getByTestId('site-companion-explain').click()
     const prefill = await page.getByTestId('chat-input').inputValue()
     assert(prefill.startsWith('Explain these results'), `prefill: ${prefill}`)
-    await plan({ [prefill]: { calls: [{ name: 'site_scene_results', arguments: { site_id: 'campus' } }],
+    // The wire matches the JSON-escaped message, so the plan's key is the prefill's ASCII start.
+    await plan({ [prefill.split('\u201c')[0]]: { calls: [{ name: 'site_scene_results', arguments: { site_id: 'campus' } }],
       say: 'These are the 3D site results of the current solve.' } })
     const before = await page.locator('[data-testid="chat-message"][data-role="tool"]').count()
     await page.getByTestId('chat-send').click()
