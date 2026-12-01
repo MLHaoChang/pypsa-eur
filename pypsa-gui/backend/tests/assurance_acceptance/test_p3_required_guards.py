@@ -459,7 +459,7 @@ def test_a_denial_runs_no_effect_seam(monkeypatch, spies, setup, kind):
     )
     (error,) = _errors(frames)
     assert error["error_kind"] == kind
-    assert error["_outcome"] == {"version": 1, "outcome": "denied", "reason": kind}
+    assert error["_outcome"] == {"version": 2, "outcome": "denied", "reason": kind}
     assert collector[-1]["is_error"] is True
     assert seen == []
     assert files() == before

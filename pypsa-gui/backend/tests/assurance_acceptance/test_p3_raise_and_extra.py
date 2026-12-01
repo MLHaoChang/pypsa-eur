@@ -322,7 +322,7 @@ def test_a_raise_that_changed_nothing_reads_failed(baseline, monkeypatch):
     monkeypatch.setitem(chat_tools.DISPATCHERS, "bulk_update_components", boom)
     frames, collector = _frames(monkeypatch, "bulk_update_components", UPDATE)
     error = _error(frames)
-    assert error["_outcome"] == {"version": 1, "outcome": "failed", "reason": None}
+    assert error["_outcome"] == {"version": 2, "outcome": "failed", "reason": None}
     assert collector[-1]["is_error"] is True
 
 

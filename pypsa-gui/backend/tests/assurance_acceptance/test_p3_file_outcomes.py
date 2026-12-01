@@ -299,7 +299,7 @@ def template_in_project(baseline, request):
 @pytest.mark.parametrize("tool", ["export_network_nc", "export_csv_bundle"])
 def test_an_export_of_a_template_is_completed(template_in_project, harness, tool):
     out = _stream(harness, tool, {})["_outcome"]
-    assert out == {"version": 1, "outcome": "completed", "reason": None}
+    assert out == {"version": 2, "outcome": "completed", "reason": None}
 
 
 def test_a_repeated_export_of_an_unchanged_network_is_completed(
@@ -553,7 +553,7 @@ def test_an_excel_export_of_a_template_is_completed(template_in_project, harness
 
     assert template_in_project.network.meta.get("asset_params")
     result = _stream(harness, "export_excel", {})
-    assert result["_outcome"] == {"version": 1, "outcome": "completed", "reason": None}
+    assert result["_outcome"] == {"version": 2, "outcome": "completed", "reason": None}
     from services import upload_service
     from services.assistant_tools import _project
 
@@ -1414,7 +1414,7 @@ def test_an_export_after_an_edit_is_completed(template_in_project, harness, tool
         },
     )
     out = _stream(harness, tool, {})["_outcome"]
-    assert out == {"version": 1, "outcome": "completed", "reason": None}
+    assert out == {"version": 2, "outcome": "completed", "reason": None}
 
 
 @pytest.mark.parametrize("tool", ["export_network_nc", "export_csv_bundle"])
@@ -1423,7 +1423,7 @@ def test_an_export_after_topology_is_completed(template_in_project, harness, too
     _live().determine_network_topology()
     assert not _live().sub_networks.empty
     out = _stream(harness, tool, {})["_outcome"]
-    assert out == {"version": 1, "outcome": "completed", "reason": None}
+    assert out == {"version": 2, "outcome": "completed", "reason": None}
 
 
 def test_the_digest_is_stable_across_loads_after_topology():

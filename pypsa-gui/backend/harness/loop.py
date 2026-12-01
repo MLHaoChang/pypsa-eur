@@ -4802,7 +4802,7 @@ def _dispatch_real_tool_call(
                 session.navigation_turn, acknowledgement
             )
 
-    from harness import outcomes
+    from harness import effect_map, outcomes
 
     if tool_name in outcomes.WRITE_TOOLS and hasattr(result_for_model, "model_dump"):
         # The import routes return an ImportSummary model; its outcome needs a dict.
@@ -4834,6 +4834,21 @@ def _dispatch_real_tool_call(
             )
             if hold_note:
                 result_for_model["hold_note"] = hold_note
+    elif (
+        session.assurance_turn is None
+        and not external
+        and not effect_map.verified(tool_name)
+    ):
+        # Issue 11 S2: an effectful call with no read-back adapter reads
+        # "unverified", never completed: its own return value is no evidence.
+        if hasattr(result_for_model, "model_dump"):
+            result_for_model = result_for_model.model_dump(mode="json")
+        unchecked = outcomes.unverified(tool_name, result_for_model)
+        if unchecked is not None:
+            result_for_model = {
+                "_outcome": unchecked,
+                **{k: v for k, v in (result_for_model or {}).items() if k != "_outcome"},
+            }
     if session.assurance_turn is not None:
         projection = session.assurance_turn.result_projection(
             tool_name, result_for_model, tool_use_id
