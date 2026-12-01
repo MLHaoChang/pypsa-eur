@@ -273,6 +273,8 @@ def resend_set_password_endpoint(
     except email_service.EmailServiceError as exc:
         manual = _manual_set_password_link(db, actor, raw_token, response_obj)
         if not manual:
+            # Nobody will ever see this token: leave no usable link behind.
+            revoke_password_tokens(db, user.id, "set_password")
             _raise_email_http_error(exc)
         return {"ok": True, "email_sent": False, **manual}
     return {"ok": True, "email_sent": True}

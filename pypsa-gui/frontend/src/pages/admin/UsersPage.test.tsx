@@ -6,8 +6,12 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
+import { AxiosError, AxiosHeaders } from 'axios'
+import toast from 'react-hot-toast'
+
 import { adminApi } from '../../api/admin'
 import { useAuth } from '../../auth/AuthProvider'
+import { formatLinkExpiry } from './helpers'
 import UsersPage from './UsersPage'
 
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: vi.fn() }))
@@ -72,12 +76,17 @@ describe('UsersPage invite without email', () => {
     await invite('new@example.com')
 
     expect((await screen.findByLabelText('Set-password link') as HTMLInputElement).value).toBe(LINK)
-    expect(screen.getByText(new RegExp(`until ${new Date(EXPIRES).toLocaleString().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))).toBeTruthy()
+    const expiry = formatLinkExpiry(EXPIRES).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    expect(screen.getByText(new RegExp(`Expires ${expiry}`))).toBeTruthy()
+    expect(screen.getByText(/Copy it now: this link is shown once and works once/)).toBeTruthy()
+    // Focus lands on Copy so the keyboard user can act at once.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy set-password link' }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Revoke link' }))
 
     await waitFor(() => expect(screen.queryByLabelText('Set-password link')).toBeNull())
     expect(adminApi.revokeSetPassword).toHaveBeenCalledWith('u-1')
+    expect(toast.success).toHaveBeenCalledWith('Link revoked. Resend to make a new one.')
   })
 
   it('gives an org admin no link, only where to turn', async () => {
@@ -105,7 +114,39 @@ describe('UsersPage invite without email', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Resend set-password' }))
 
     expect((await screen.findByLabelText('Set-password link') as HTMLInputElement).value).toBe(LINK)
-    expect(screen.getByText(/Copy this link and give it to pending@example.com/)).toBeTruthy()
-    expect(screen.getByText(/Any earlier link for this user no longer works/)).toBeTruthy()
+    expect(screen.getByText(/Give this link to pending@example.com/)).toBeTruthy()
+    expect(screen.getByText('A new link was made. The previous one no longer works.')).toBeTruthy()
+  })
+
+  it('closes on Escape and hands focus back to the button that opened it', async () => {
+    signInAs(true)
+    vi.mocked(adminApi.resendSetPassword).mockResolvedValue({
+      ok: true, email_sent: false, set_password_link: LINK, set_password_expires_at: EXPIRES,
+    })
+    renderPage()
+    const resend = await screen.findByRole('button', { name: 'Resend set-password' })
+
+    await userEvent.click(resend)
+    await screen.findByLabelText('Set-password link')
+    await userEvent.keyboard('{Escape}')
+
+    expect(screen.queryByLabelText('Set-password link')).toBeNull()
+    expect(document.activeElement).toBe(resend)
+  })
+
+  it('tells an org admin whose resend found email down where to turn', async () => {
+    signInAs(false)
+    vi.mocked(adminApi.resendSetPassword).mockRejectedValue(
+      new AxiosError('down', '503', undefined, undefined, {
+        status: 503, statusText: 'x', data: {}, headers: {}, config: { headers: new AxiosHeaders() },
+      }),
+    )
+    renderPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Resend set-password' }))
+
+    expect(await screen.findByText(/No email was sent to pending@example.com/)).toBeTruthy()
+    expect(screen.getByText(/Ask a super-admin to share a set-password link/)).toBeTruthy()
+    expect(screen.queryByLabelText('Set-password link')).toBeNull()
   })
 })

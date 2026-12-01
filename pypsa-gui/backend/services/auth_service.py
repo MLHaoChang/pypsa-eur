@@ -152,7 +152,9 @@ def revoke_password_tokens(db: DBSession, user_id: uuid.UUID, purpose: str) -> i
     return revoked
 
 
-def password_token_expires_at(db: DBSession, raw_token: str, purpose: str) -> datetime | None:
+def password_token_expires_at(
+    db: DBSession, raw_token: str, purpose: str
+) -> datetime | None:
     auth_token = db.scalar(
         select(AuthToken).where(
             AuthToken.token_hash == _hash_token(raw_token),

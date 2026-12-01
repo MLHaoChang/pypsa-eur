@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { adminApi, type CreateAdminUserPayload, type OrgRole } from '../../api/admin'
@@ -13,7 +14,7 @@ import {
   StatCard,
   Tag,
 } from '../../components/PageKit'
-import { sortAdminUsers } from './helpers'
+import { formatLinkExpiry, sortAdminUsers } from './helpers'
 
 const USERS_QUERY_KEY = ['admin', 'users']
 const ORGS_QUERY_KEY = ['admin', 'organizations']
@@ -82,6 +83,28 @@ export default function UsersPage() {
 
   // Held in memory only: once dismissed (or the page reloads) the link is gone.
   const [manualInvite, setManualInvite] = useState<ManualInvite | null>(null)
+  // The button that opened the notice gets focus back when it closes.
+  const openerRef = useRef<HTMLElement | null>(null)
+  const linkPanelRef = useRef<HTMLDivElement | null>(null)
+
+  function rememberOpener() {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+
+  function closeManualInvite() {
+    setManualInvite(null)
+    openerRef.current?.focus()
+  }
+
+  useEffect(() => {
+    if (manualInvite?.link) {
+      linkPanelRef.current?.querySelector<HTMLButtonElement>('[data-copy-link]')?.focus()
+    }
+  }, [manualInvite])
+
+  function noEmailNotice(email: string): ManualInvite {
+    return { userId: '', email, link: null, expiresAt: null, replacedEarlier: false }
+  }
 
   const [copied, setCopied] = useState(false)
 
@@ -115,19 +138,25 @@ export default function UsersPage() {
       } else {
         // No email went out: say so in a notice that stays until dismissed,
         // and hand a super-admin the link instead of claiming an invitation went.
-        setManualInvite({
-          userId: createdUser.id,
-          email: createdUser.email,
-          link: createdUser.set_password_link ?? null,
-          expiresAt: createdUser.set_password_expires_at ?? null,
-          replacedEarlier: false,
-        })
+        setManualInvite(createdUser.set_password_link
+          ? {
+              userId: createdUser.id,
+              email: createdUser.email,
+              link: createdUser.set_password_link,
+              expiresAt: createdUser.set_password_expires_at ?? null,
+              replacedEarlier: false,
+            }
+          : noEmailNotice(createdUser.email))
       }
       setEmail('')
       setRole('member')
       await queryClient.invalidateQueries({ queryKey: USERS_QUERY_KEY })
     },
   })
+
+  function emailOf(userId: string): string {
+    return sortedUsers.find(row => row.id === userId)?.email ?? 'this user'
+  }
 
   const resendInvite = useMutation({
     mutationFn: (userId: string) => adminApi.resendSetPassword(userId),
@@ -139,19 +168,25 @@ export default function UsersPage() {
       setCopied(false)
       setManualInvite({
         userId,
-        email: sortedUsers.find(row => row.id === userId)?.email ?? 'this user',
+        email: emailOf(userId),
         link: result.set_password_link,
         expiresAt: result.set_password_expires_at ?? null,
         replacedEarlier: true,
       })
+    },
+    onError: (error, userId) => {
+      // An org admin's resend with email down: no link for them (TRIAGE-1201).
+      if (axios.isAxiosError(error) && error.response?.status === 503) {
+        setManualInvite(noEmailNotice(emailOf(userId)))
+      }
     },
   })
 
   const revokeInvite = useMutation({
     mutationFn: (userId: string) => adminApi.revokeSetPassword(userId),
     onSuccess: () => {
-      setManualInvite(null)
-      toast.success('Link revoked. It no longer works.')
+      closeManualInvite()
+      toast.success('Link revoked. Resend to make a new one.')
     },
   })
 
@@ -160,6 +195,7 @@ export default function UsersPage() {
   function handleCreateUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canInvite) return
+    rememberOpener()
     createUser.mutate()
   }
 
@@ -232,13 +268,22 @@ export default function UsersPage() {
           {manualInvite?.link && (
             <div
               className="mt-4 rounded-xl border border-[var(--brand-warn)] bg-[var(--brand-surface-2)] p-3"
+              ref={linkPanelRef}
+              onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+                if (event.key === 'Escape') closeManualInvite()
+              }}
               role="status"
             >
               <p className="text-sm font-medium text-[var(--brand-warn)]">
                 No email was sent to {manualInvite.email}: email is not set up on this server.
               </p>
+              {manualInvite.replacedEarlier && (
+                <p className="mt-1 text-sm text-[var(--brand-ink)]">
+                  A new link was made. The previous one no longer works.
+                </p>
+              )}
               <p className="mt-1 text-sm text-[var(--brand-ink)]">
-                Copy this link and give it to {manualInvite.email}:
+                Give this link to {manualInvite.email}. Copy it now: this link is shown once and works once.
               </p>
               <div className="mt-2 flex gap-2">
                 <input
@@ -251,7 +296,9 @@ export default function UsersPage() {
                 <Btn
                   aria-label="Copy set-password link"
                   onClick={() => void copyInviteLink(manualInvite.link ?? '')}
+                  data-copy-link
                   type="button"
+                  variant="primary"
                 >
                   {copied ? 'Copied' : 'Copy link'}
                 </Btn>
@@ -262,17 +309,13 @@ export default function UsersPage() {
                 >
                   {revokeInvite.isPending ? 'Revoking…' : 'Revoke link'}
                 </Btn>
-                <Btn onClick={() => setManualInvite(null)} type="button">
+                <Btn onClick={closeManualInvite} type="button">
                   Dismiss
                 </Btn>
               </div>
               <p className="mt-2 text-xs text-[var(--brand-ink-dim)]">
-                Anyone with this link can set {manualInvite.email}&apos;s password. It works once
-                {manualInvite.expiresAt
-                  ? `, until ${new Date(manualInvite.expiresAt).toLocaleString()}`
-                  : ''}
-                . It is shown only now.
-                {manualInvite.replacedEarlier ? ' Any earlier link for this user no longer works.' : ''}
+                {manualInvite.expiresAt ? `Expires ${formatLinkExpiry(manualInvite.expiresAt)}. ` : ''}
+                Anyone with this link can set {manualInvite.email}&apos;s password.
               </p>
             </div>
           )}
@@ -329,7 +372,10 @@ export default function UsersPage() {
                       <td className="rounded-r-2xl px-3 py-3 align-middle text-right">
                         <Btn
                           disabled={resendInvite.isPending && resendInvite.variables === row.id}
-                          onClick={() => resendInvite.mutate(row.id)}
+                          onClick={() => {
+                            rememberOpener()
+                            resendInvite.mutate(row.id)
+                          }}
                           type="button"
                         >
                           {resendInvite.isPending && resendInvite.variables === row.id

@@ -42,6 +42,8 @@ if str(_BACKEND) not in sys.path:
 # dotenv loads with `override=False`, so an already-present value wins.
 os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
 os.environ.setdefault("SECRET_KEY", "test-secret-not-a-real-key")
+# Tests read sent mail from `email_service.OUTBOX`; production keeps none.
+os.environ["EMAIL_OUTBOX"] = "true"
 # `testserver` is TestClient's synthetic host. The CSRF Origin check only
 # rejects a PRESENT-and-not-allowlisted origin, and TestClient sends none, but
 # the tests that assert the reject path need a known-good origin to contrast

@@ -616,14 +616,73 @@ def test_the_link_is_never_logged_or_kept(
         f"/api/admin/users/{created['id']}/resend-set-password"
     ).json()
 
+    revoked = super_admin_client.post(f"/api/admin/users/{created['id']}/revoke-set-password")
+    assert revoked.status_code == 200
+
     for link in (created["set_password_link"], resent["set_password_link"]):
         assert _token_from_link(link) not in caplog.text
 
 
-def test_smtp_mode_keeps_no_copy_of_the_email(monkeypatch, mail_outbox) -> None:
-    sent = []
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
-    monkeypatch.setattr(email_service, "_send_via_smtp", sent.append)
-    email_service.send_email(to="x@example.com", subject="s", body_text="token=secret")
-    assert len(sent) == 1
-    assert mail_outbox == []
+def test_the_default_build_keeps_no_copy_of_an_email(monkeypatch, mail_outbox) -> None:
+    monkeypatch.delenv("EMAIL_OUTBOX")
+    get_settings.cache_clear()
+    try:
+        assert get_settings().email_outbox is False
+        email_service.send_email(to="x@example.com", subject="s", body_text="token=secret")
+        assert mail_outbox == []
+    finally:
+        monkeypatch.setenv("EMAIL_OUTBOX", "true")
+        get_settings.cache_clear()
+
+
+def test_the_link_ignores_a_spoofed_host_header(
+    super_admin_client, auth_session_local, email_down
+) -> None:
+    org = _create_org(auth_session_local)
+    response = super_admin_client.post(
+        "/api/admin/users",
+        json={"email": "host@example.com", "role": "member", "org_id": str(org.id)},
+        headers={"Host": "evil.example", "X-Forwarded-Host": "evil.example"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["set_password_link"].startswith(
+        "http://localhost:5173/set-password?token="
+    )
+
+
+def test_org_admin_resend_with_email_down_leaves_no_usable_token(
+    admin_client, auth_session_local, email_down
+) -> None:
+    created = admin_client.post(
+        "/api/admin/users", json={"email": "nolive@example.com", "role": "member"}
+    ).json()
+    assert admin_client.post(
+        f"/api/admin/users/{created['id']}/resend-set-password"
+    ).status_code == 503
+
+    with auth_session_local() as db:
+        tokens = db.scalars(
+            select(AuthToken).where(AuthToken.user_id == uuid.UUID(created["id"]))
+        ).all()
+    assert len(tokens) == 2
+    assert all(token.used_at is not None for token in tokens)
+
+
+def test_revoking_with_no_live_link_is_a_quiet_200(
+    super_admin_client, auth_session_local, email_down
+) -> None:
+    org = _create_org(auth_session_local)
+    created = _invite_as_super_admin(super_admin_client, org.id, "twice@example.com").json()
+    url = f"/api/admin/users/{created['id']}/revoke-set-password"
+
+    assert super_admin_client.post(url).json() == {"ok": True, "revoked": 1}
+    second = super_admin_client.post(url)
+    assert second.status_code == 200
+    assert second.json() == {"ok": True, "revoked": 0}
+
+
+def test_revoke_needs_a_signed_in_admin(auth_session_local) -> None:
+    target = _create_user(auth_session_local)
+    with TestClient(main.app) as anonymous:
+        response = anonymous.post(f"/api/admin/users/{target.id}/revoke-set-password")
+    assert response.status_code in (401, 403)

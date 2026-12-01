@@ -3,7 +3,7 @@
 
 # 02 Onboarding a colleague when the server cannot send email
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B + UX
 Blocked by: none (01 done)
@@ -27,9 +27,9 @@ How should an admin hand over the link when no email goes out?
 
 ## Acceptance criteria (for option 1)
 
-- [ ] `POST /api/admin/users` with `email_sent: false` returns `set_password_url` to a super-admin caller only. Tests: another caller, a sent email and the logs never carry it.
-- [ ] Users page shows the link once with a Copy button and its expiry.
-- [ ] End to end in the real app with no SMTP: invite, copy the link, open it in a fresh browser context, set a password, sign in, and open a project shared with the new user.
+- [x] `POST /api/admin/users` with `email_sent: false` returns `set_password_link` (the name #1803 shipped) to a super-admin caller only. Tests: another caller, a sent email and the logs never carry it.
+- [x] Users page shows the link once with a Copy button and its expiry.
+- [x] End to end in the real app with no SMTP: invite, copy the link, open it in a fresh browser context, set a password, sign in, and open a project shared with the new user.
 
 ## Likely files
 
@@ -40,3 +40,4 @@ How should an admin hand over the link when no email goes out?
 Triage 2026-12-01: Owner decision TRIAGE-1201: a one-time copyable link, super-admin only.
 
 - 2026-11-23 status sweep: landed in #1803 (e4585d74): truthful invite toast with copyable link, token pages open when signed out. Remains: POST returning set_password_url to a super-admin when email_sent is false.
+- 2026-12-01 accounts-onboarding 02: the link goes to super-admins only, with `set_password_expires_at`. Resend with email down hands a super-admin a fresh link, and the old one dies. New `POST /api/admin/users/{id}/revoke-set-password`. In SMTP mode the email outbox no longer keeps a copy of the link. Tests: `test_tenancy_api.py` (reuse, expiry, wrong tenant, org admin and member refusal, logs) and `UsersPage.test.tsx`. Walked end to end in the real app with no SMTP: invite, then copy the link, then set the password in a fresh context, sign in, and list and open a shared project. Reusing the link gets a 400.
