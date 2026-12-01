@@ -1,4 +1,5 @@
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { useThemeTick } from '../utils/useThemeTick'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { MapContainer, TileLayer, Marker, Polyline, Polygon, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -34,7 +35,7 @@ import { networkApi, type LengthsFromGeometryResult } from '../api/network'
 import { projectsApi } from '../api/projects'
 import { appLog } from '../store/simulationStore'
 import type { Bus, Generator, Line as LineT, Link as LinkT, Load, ProjectInfo, StorageUnit, Store, Transformer } from '../api/types'
-import { CanvasResultsProvider, useCanvasResults, fmtMW, loadingColor, NO_RESULT_COLOR } from '../components/CanvasResultsContext'
+import { CanvasResultsProvider, useCanvasResults, fmtMW, loadingColor, noResultColor } from '../components/CanvasResultsContext'
 import { derivedPortFlow, getLinkColor, linkPorts } from './topologyEdges'
 import { busLatLng, fmtKm, lengthDisagrees, routeLengthKm, unplacedBusNames } from '../utils/geo'
 import { nextBusToPlace, canSkip } from '../utils/placement'
@@ -761,6 +762,8 @@ function PolylineCtxMenu({
 // marker / line / asset bubble below) can read the per-snapshot results
 // overlay via useCanvasResults().
 function MapCanvasInner({ mode }: MapCanvasProps) {
+  useThemeTick() // link/loading colours are theme-paired hex
+
   const { setSelectedComponent, currentProject, activeSlidePanel, paletteMode } = useUIStore()
   const qc = useQueryClient()
   // True unless a higher-priority overlay (a slide panel or the command
@@ -1556,7 +1559,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
               waypoints={wps}
               onUpdate={(next) => updateWaypoints(edgeId, next)}
               onSelect={() => setSelectedComponent({ type: 'Line', name: line.name })}
-              color={flow ? loadingColor(flow.loadingPct) : results.enabled ? NO_RESULT_COLOR : lineColor(v)}
+              color={flow ? loadingColor(flow.loadingPct) : results.enabled ? noResultColor() : lineColor(v)}
               weight={flow ? 4 : 3}
               tooltip={flow
                 ? `${line.name} · ${fmtMW(flow.p0)} · ${Math.floor(flow.loadingPct)}% of ${flow.sNom.toFixed(0)} MVA · ${fmtKm(line.length)}`

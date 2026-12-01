@@ -135,6 +135,16 @@
   --color-series-6: #4f46e5;
   --color-series-7: #e11d48;
   --color-series-8: #047857;
+  /* Results charts, slice (c): greys for the series, red for the one that
+     matters (`--color-chart-key`, the accent). Four steps that stay ≥ 3 : 1 on
+     the surface and ΔE ≥ 10 apart; tables, tooltips and exports read them too. */
+  --color-chart-1: #262626;
+  --color-chart-2: #4d4d4d;
+  --color-chart-3: #737373;
+  --color-chart-4: #8f8f8f;
+  --color-chart-key: var(--color-accent);
+  /* Map and canvas surfaces that cannot be a Tailwind class (Leaflet, minimap). */
+  --color-map-bg: #f4f4f4;
   /* The CO2 colour scale (the multi-objective front, DC 01): low emissions to
      high; hue and lightness both change. */
   --color-co2-low: #0f766e;
@@ -342,6 +352,11 @@
   --color-series-4: #eab308;
   --color-series-6: #818cf8;
   --color-series-8: #64748b;
+  --color-chart-1: #ece4e5;
+  --color-chart-2: #c4b8ba;
+  --color-chart-3: #9e8f91;
+  --color-chart-4: #7d6e70;
+  --color-map-bg: #1a1517;
   --color-co2-low: #2dd4bf;
   --color-co2-high: #fb923c;
 }
@@ -428,6 +443,19 @@ html {
 :root[data-theme="dark"] .react-flow__node {
   color: var(--color-text);
 }
+
+/* K1: React Flow's attribution badge, on the tokens in both themes. */
+.react-flow__attribution {
+  background: var(--color-panel);
+  color: var(--color-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 9px;
+}
+.react-flow__attribution a { color: var(--color-muted); text-decoration: underline; }
+
+/* Behind the basemap tiles: a theme pair, not Leaflet's grey. */
+.leaflet-container { background: var(--color-map-bg); }
 
 /* Leaflet bus labels — match the chip-style appearance of React Flow nodes
    so the two canvases feel like the same network. */

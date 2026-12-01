@@ -78,25 +78,21 @@ const STORAGE_GROUP_MAX = 8     // top N storages in stacked breakdown
 // energy view from the power view at a glance.
 const GROUP_STYLE: Record<GroupKey,
   { color: string; Icon: typeof Flame; unit: string }> = {
-  Thermal:        { color: '#dc2626', Icon: Flame,           unit: 'MW' },
-  Renewables:     { color: '#16a34a', Icon: Wind,            unit: 'MW' },
-  Storage:        { color: '#7c3aed', Icon: BatteryCharging, unit: 'MW' },
-  'Storage SoC':  { color: '#5b21b6', Icon: BatteryCharging, unit: 'MWh' },
-  Load:           { color: '#d97706', Icon: Zap,             unit: 'MW' },
-  Links:          { color: '#0ea5e9', Icon: Plug,            unit: 'MW' },
-  Stores:         { color: '#a855f7', Icon: Database,        unit: 'MW' },
-  'Stores Energy':{ color: '#7e22ce', Icon: Database,        unit: 'MWh' },
+  Thermal:        { color: 'var(--color-chart-1)', Icon: Flame,           unit: 'MW' },
+  Renewables:     { color: 'var(--color-chart-3)', Icon: Wind,            unit: 'MW' },
+  Storage:        { color: 'var(--color-chart-2)', Icon: BatteryCharging, unit: 'MW' },
+  'Storage SoC':  { color: 'var(--color-chart-2)', Icon: BatteryCharging, unit: 'MWh' },
+  Load:           { color: 'var(--color-chart-key)', Icon: Zap,             unit: 'MW' },
+  Links:          { color: 'var(--color-chart-4)', Icon: Plug,            unit: 'MW' },
+  Stores:         { color: 'var(--color-chart-3)', Icon: Database,        unit: 'MW' },
+  'Stores Energy':{ color: 'var(--color-chart-3)', Icon: Database,        unit: 'MWh' },
   // Electrolyzer reuses the Links palette so the user can connect the H2
   // production band visually to the Links section below the seasonal view.
-  Electrolyzer:   { color: '#0ea5e9', Icon: Plug,            unit: 'MW' },
+  Electrolyzer:   { color: 'var(--color-chart-4)', Icon: Plug,            unit: 'MW' },
 }
 
 // Light palette for per-asset traces. Repeats if more traces than colours.
-const TRACE_COLORS = [
-  '#0ea5e9', '#16a34a', '#dc2626', '#d97706', '#7c3aed',
-  '#a855f7', '#0891b2', '#65a30d', '#e11d48', '#f59e0b',
-  '#9333ea', '#06b6d4',
-]
+const TRACE_COLORS = [1, 2, 3, 4].map(n => `var(--color-chart-${n})`)  // greys; seriesDash tells repeats apart
 
 type GroupKey = 'Thermal' | 'Renewables' | 'Storage' | 'Storage SoC'
               | 'Load' | 'Links' | 'Stores' | 'Stores Energy' | 'Electrolyzer'
@@ -129,12 +125,12 @@ const CARRIER_SPLIT_GROUPS: CarrierGroupKey[] = ['Storage', 'Stores', 'Conversio
 // Same logic the horizon-view DispatchStack fix applied. Keys are listed in
 // CarrierSeasonalSection (POS_NON_GEN_KEYS / NEG_NON_GEN_KEYS).
 const CARRIER_GROUP_STYLE: Record<CarrierGroupKey, { color: string }> = {
-  Generation:        { color: '#16a34a' },
-  Storage:           { color: '#7c3aed' },
-  Stores:            { color: '#a855f7' },
-  'Conversion in':   { color: '#0ea5e9' },
-  'Conversion out':  { color: '#0284c7' },
-  Load:              { color: '#d97706' },
+  Generation:        { color: 'var(--color-chart-3)' },
+  Storage:           { color: 'var(--color-chart-2)' },
+  Stores:            { color: 'var(--color-chart-3)' },
+  'Conversion in':   { color: 'var(--color-chart-4)' },
+  'Conversion out':  { color: 'var(--color-chart-1)' },
+  Load:              { color: 'var(--color-chart-key)' },
 }
 function carrierBaseGroup(k: string): CarrierGroupKey {
   return k.replace(/ [▲▼]$/, '') as CarrierGroupKey

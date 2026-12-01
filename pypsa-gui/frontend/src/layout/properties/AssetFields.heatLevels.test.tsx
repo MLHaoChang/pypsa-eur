@@ -11,6 +11,7 @@ import type { AssetSchema } from '../../api/assetSchema'
 import { hiddenLevelFields } from '../../utils/busCarriers'
 import { AssetFieldsEdit } from './AssetFields'
 import type { FS } from './cardKit'
+import type { Bus } from '../../api/types'
 
 const render = (ui: ReactElement) => plainRender(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>)
 const BUS = (fixture as Record<string, unknown>).Bus as AssetSchema
@@ -18,15 +19,14 @@ const LINK = (fixture as Record<string, unknown>).Link as AssetSchema
 
 function busCard(fs: FS) {
   render(<div className="grid grid-cols-2">
-    <AssetFieldsEdit schema={BUS} fs={fs} set={() => {}} current={fs} carriers={[]} buses={[]}
-      hidden={hiddenLevelFields([fs.carrier ?? ''], fs, 'temperature_c', 'pressure_bar')} />
+    <AssetFieldsEdit schema={BUS} fs={fs} set={() => {}} current={fs} carriers={[]} buses={[]} />
   </div>)
 }
 
 function linkCard(fs: FS, busCarriers: string[]) {
   render(<div className="grid grid-cols-2">
-    <AssetFieldsEdit schema={LINK} fs={fs} set={() => {}} current={fs} carriers={[]} buses={[]}
-      hidden={hiddenLevelFields(busCarriers, fs, 'max_supply_temp_c', 'max_pressure_bar')} />
+    <AssetFieldsEdit schema={LINK} fs={fs} set={() => {}} current={fs} carriers={[]}
+      buses={[fs.bus0, fs.bus1].map((name, i) => ({ name, carrier: busCarriers[i] }) as Bus)} />
   </div>)
 }
 

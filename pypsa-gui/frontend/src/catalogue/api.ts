@@ -35,6 +35,10 @@ export interface CatalogueEntry {
   default?: CatalogueDefault | null
   /** Allowed and typical values; null until the catalogue carries them. */
   range?: CatalogueRange | null
+  /** A value a run cannot do without (a Guided blocker when missing). */
+  required?: boolean
+  /** Shown only while every named entry (by model name, on the same asset) holds the value. */
+  reveal_when?: Record<string, unknown> | null
 }
 
 export interface CatalogueDefault {
@@ -44,8 +48,15 @@ export interface CatalogueDefault {
 }
 
 export interface CatalogueRange {
+  /** Hard bounds, in stored units: a new write outside them is refused. */
   min?: number | null
   max?: number | null
+  /** An open bound refuses the bound itself too. */
+  min_open?: boolean
+  max_open?: boolean
+  /** The usual span, in stored units: outside it reads "Unusual for …", never refused. */
+  soft_min?: number | null
+  soft_max?: number | null
   /** The usual span, low to high. */
   typical?: [number, number] | null
 }
