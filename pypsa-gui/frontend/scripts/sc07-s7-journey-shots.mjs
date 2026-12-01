@@ -185,7 +185,9 @@ try {
   async function chatBind(sentence, b, target, decision) {
     const now = await api('GET', scene)
     await plan({ [sentence]: { action: 'bind_targets', base_revision: now.revision,
-      inputs: { associations: [{ feature: feature(b), target }], groups: [] }, say: 'That is the 3D site change.' } })
+      // bind_targets takes the whole set: keep every mapping already there, add this one.
+      inputs: { associations: [...now.associations.map(a => ({ feature: a.feature, target: { class: a.class, name: a.name } })),
+        { feature: feature(b), target }], groups: now.groups || [] }, say: 'That is the 3D site change.' } })
     const cards = await page.getByTestId('chat-edit-card').count()
     await send(sentence)
     const card = page.getByTestId('chat-edit-card').nth(cards)
@@ -210,7 +212,8 @@ try {
 
     // 2-3. The chat maps the first building, the user approves its card.
     const { card, receipts } = await chatBind(`Map the ${mode} first building.`, first, T.chat, 'approve')
-    await shoot(`journey-2-card-${mode}`, card)
+    const cardText = await shoot(`journey-2-card-${mode}`, card)
+    assert(!/ off /.test(cardText), `the card takes nothing off: ${cardText}`)
     await page.getByTestId('chat-confirm-approve').last().click()
     const receipt = page.getByTestId('chat-edit-receipt').nth(receipts)
     await receipt.waitFor({ timeout: 60000 }).catch(async e => { throw new Error(`${e.message}\n${await transcript()}`) })
