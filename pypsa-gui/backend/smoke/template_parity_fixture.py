@@ -19,11 +19,27 @@ import pathlib
 import sys
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
-TARGET = BACKEND.parent / "frontend" / "src" / "test" / "fixtures" / "templateParity.generated.json"
+TARGET = (
+    BACKEND.parent
+    / "frontend"
+    / "src"
+    / "test"
+    / "fixtures"
+    / "templateParity.generated.json"
+)
 TEMPLATES = BACKEND / "project_templates" / "eh_templates.py"
 
 # The asset classes a template builds that the field drawer and the panel edit.
-CLASSES = ("Bus", "Generator", "Link", "Load", "StorageUnit", "Store", "Line", "Transformer")
+CLASSES = (
+    "Bus",
+    "Generator",
+    "Link",
+    "Load",
+    "StorageUnit",
+    "Store",
+    "Line",
+    "Transformer",
+)
 
 
 def _templates_module():
@@ -53,7 +69,10 @@ def render() -> str:
 
     mod = _templates_module()
     schemas = {cls: F.schema_payload(cls) for cls in CLASSES}
-    keys = {cls: [f["key"] for g in s["groups"] for f in g["fields"]] for cls, s in schemas.items()}
+    keys = {
+        cls: [f["key"] for g in s["groups"] for f in g["fields"]]
+        for cls, s in schemas.items()
+    }
     templates: dict[str, list[dict]] = {}
     for tid in sorted(mod.BUILDERS):
         n = mod.BUILDERS[tid]()

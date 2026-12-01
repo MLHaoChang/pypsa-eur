@@ -40,13 +40,12 @@ async function signIn() {
   await page.locator('#password').fill(password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.waitForURL(/\/projects/)
-  // The store keeps the project's id; the env names it by its name.
+  // The store keeps the open project by its name.
   const projects = await page.evaluate(async () => (await import('/src/api/projects.ts')).projectsApi.list())
   const hit = projects.filter(x => x.name === PROJECT)
-  if (!hit.length) throw new Error(`no project named ${PROJECT}: ${projects.map(x => x.name).join(', ')}`)
   const state = await ctx.storageState()
   await ctx.close()
-  return { state, id: hit[0].id ?? hit[0].name, count: hit.length }
+  return { state, id: hit[0]?.name ?? null, count: hit.length }
 }
 
 async function openApp(state, theme, mode, project = PROJECT_ID) {
@@ -81,7 +80,7 @@ const openParam = (p, scope, field, asset) => p.evaluate(async ({ scope, field, 
 
 const text = loc => loc.innerText().catch(() => '(none)')
 
-const { state, id: PROJECT_ID, count } = await signIn()
+let { state, id: PROJECT_ID, count } = await signIn()
 report.push(`project id: ${PROJECT_ID} (${count} with that name)`)
 try {
   for (const theme of ['light', 'dark']) {
@@ -89,6 +88,40 @@ try {
       const file = path.join(OUT, `${theme}-${name}.png`)
       await el.screenshot({ path: file })
       report.push(file)
+    }
+    // 5: the intake site form ("Set up your own site"), its Grid connection "More" open.
+    // With no project of that name yet, the light pass creates it from the form's defaults.
+    if (want('site') || !PROJECT_ID) {
+      const { ctx, p } = await openApp(state, theme, 'guided', null)
+      try {
+        await p.goto(`${BASE}/projects`)
+        await p.getByRole('button', { name: 'New project' }).first().click()
+        const dialog = p.getByRole('dialog')
+        await dialog.getByRole('button', { name: 'From template', exact: true }).click()
+        await dialog.getByTestId('wizard-template-own-site').click()
+        const form = p.getByTestId('site-form')
+        await form.waitFor()
+        await p.waitForTimeout(800)
+        const more = form.locator('summary', { hasText: 'More' }).first()
+        await more.click()
+        const group = form.locator('xpath=.//*[normalize-space(text())="Grid connection"]/..')
+        await group.scrollIntoViewIfNeeded()
+        await p.waitForTimeout(300)
+        await shot('5-site-form-grid', group)
+        report.push(`${theme} site form fault field: ${await text(form.locator('label', { has: p.getByTestId('site-field-fault_level_mva') }).first())}`)
+        if (!PROJECT_ID) {
+          await p.getByTestId('site-create').click()
+          await p.waitForURL(/\/app/, { timeout: 240000 })
+          await p.waitForTimeout(3000)
+          PROJECT_ID = await p.evaluate(() => localStorage.getItem('network-diagram:current-project'))
+          state = await ctx.storageState()
+          report.push(`created project ${PROJECT_ID}`)
+        }
+      } catch (e) {
+        failures.push(`${theme} site: ${e.message}`)
+        await p.screenshot({ path: path.join(OUT, `${theme}-site-error.png`) }).catch(() => {})
+      }
+      await ctx.close()
     }
     // 1–4: the drawer on the asset, its fold, the same asset in Expert, unit commitment.
     if (want('drawer')) {
@@ -113,7 +146,9 @@ try {
         // 2: a fold holding a set value.
         const folds = await drawer.locator('[data-testid^="panel-group-"][data-testid$="-basic"], [data-testid^="panel-group-"][data-testid$="-essentials"], [data-testid^="panel-group-"][data-testid$="-advanced"], [data-testid^="panel-group-"][data-testid$="-detail"]')
           .evaluateAll(es => es.map(e => ({ id: e.dataset.testid, t: e.innerText })))
-        const withSet = folds.find(f => /set\b/.test(f.t)) ?? folds[0]
+        // A Basic fold holding a set value, past General (Investment's, by the Assumed values).
+        const withSet = folds.find(f => f.id === 'panel-group-investment-basic' && /set\b/.test(f.t))
+          ?? folds.find(f => /-basic$/.test(f.id) && /set\b/.test(f.t)) ?? folds[0]
         if (theme === 'light') report.push(`fold buttons: ${folds.map(f => `${f.id}="${f.t.replace(/\s+/g, ' ')}"`).join(' | ')}`)
         if (withSet) {
           const btn = drawer.getByTestId(withSet.id)
@@ -127,10 +162,10 @@ try {
         // 3: "Also in Expert ›" → the Expert Properties panel for the same asset.
         await p.getByTestId('field-drawer-expert').click()
         await p.waitForTimeout(1500)
-        const panel = p.locator('aside').filter({ has: p.getByTestId('panel-view') }).first()
+        // The right-hand Properties panel: Expert lands on the asset, its read-only card or its form.
+        const panel = p.locator('aside').filter({ hasText: ASSET }).last()
         await panel.waitFor()
-        await p.evaluate(() => document.querySelector('[data-testid="panel-view"]')?.scrollIntoView({ block: 'start' }))
-        await p.waitForTimeout(200)
+        report.push(`${theme} Expert mode: ${await p.evaluate(() => localStorage.getItem('network-diagram:ui-mode'))}; edit form shown: ${await panel.getByTestId('panel-view').isVisible().catch(() => false)}; focused field: ${await p.evaluate(() => document.activeElement?.closest('[data-field]')?.getAttribute('data-field') ?? '(none)')}`)
         await shot('3-expert-panel', panel)
         const back = p.getByTestId('flow-return')
         const backShown = await back.isVisible().catch(() => false)

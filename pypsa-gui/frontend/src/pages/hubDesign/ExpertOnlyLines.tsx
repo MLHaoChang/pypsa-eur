@@ -207,7 +207,7 @@ function useAssetsLines(): ExpertOnlyLine[] {
         [labelOf(cls, 'min_down_time'), `${u.min_down_time ?? 0} h`],
       ].filter(([l]) => !!l).map(([l, v]) => `${l} ${v}`)
       return [displayName(u.name), ...fields].join(' · ')
-    }))
+    })) || NOT_SET
     const first = units[0]
     return [{
       key: 'committable', label: fieldWord('committable', first?.cls ?? 'Generator')!, value,
