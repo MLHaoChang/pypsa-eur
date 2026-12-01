@@ -6,8 +6,8 @@ This extends job holds to writes (A3.6: duplicate and conflicting args, and a la
 
 - `harness/job_holds.py`: `open_on_write_timeout` opens an in-memory hold keyed (binding, tool). `check()` refuses the same args as `operation_pending` and other args as `operation_conflict`.
   - The done-callback drops the hold first, in try/finally. It takes `session._lock` itself and calls nothing while holding it (LISTENER-OUTSIDE-LOCK-1). A future already done at `add_done_callback` still clears the hold.
-  - The late result is stored and served once instead of a handler run, but only to a same-fingerprint call in the same user turn (a model retry).
-  - After the next user message the record is dropped, and a one-line note says whether the earlier call finished or ended in an error. The same args then run as a new operation.
+  - The late result is stored with the turn it landed in. It is served once, with `late_result: true`, instead of a handler run, to the first same-fingerprint call of that turn. A further call runs.
+  - After the next user message an unserved record is dropped, and a one-line note says the earlier call returned a result or ended with an error (never that its effect landed), and to check the current state. The same args then run as a new operation.
 - What is served:
   - a read_back or snapshot tool re-runs its adapter on the request thread;
   - an unverified tool gets `outcomes.unverified`;
@@ -26,7 +26,8 @@ This extends job holds to writes (A3.6: duplicate and conflicting args, and a la
 - same args pending, other args conflict;
 - a same-turn retry gets the stored result and the handler runs once;
 - after a new user message the same args run again;
-- a result landing after the next message is noted, not served;
+- a result landing during the next turn is served once in that turn, and a second call runs (GK B (77) NOT OK @fb2b8aa3, ask 1);
+- one that lands in a turn and isn't asked for there is noted at the next;
 - an error while publishing still clears the hold;
 - a re-entrant listener (bounded acquire);
 - an already-done future;
