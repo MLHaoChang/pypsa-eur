@@ -3,11 +3,13 @@
 
 # 05 Assistant suggestions in the import preview (AI-IMPORT-1)
 
-Status: needs-triage
-Blocked by: 04
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B + UX
+Blocked by: none (04 done)
+Size: L
 Owner decisions: AI-IMPORT-1, IMPORT-FLOW-1, RAW-NAMES-1, IMPORT-05-SCOPE-1
 Source: gap review 2026-11-21; `project-io/spec.md` item 5, never filed.
-Model: opus. Review: GK B + UX.
 
 ## Problem
 
@@ -43,5 +45,7 @@ Issue 04 (done) left the model-import routes out of chat "until 05 or a chat too
 `pypsa-gui/backend/services/model_import_service.py`, `pypsa-gui/backend/routers/model_import.py` (both from 04), the preview component from 04 B.
 
 ## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: add the assistant as well as importer Suggestions.
 
 - 2026-11-21, owner decision IMPORT-05-SCOPE-1 (relayed by the coordinator): 05 covers the importer Suggestions with Accept/Skip (option 1's criteria), plus "Ask the assistant" on the preview when an API key is set (option 2). The assistant's proposals need an evidence contract (assistant-assurance). The plan goes to GK B and UX before building. Status moves to ready-for-agent once 04 has landed.

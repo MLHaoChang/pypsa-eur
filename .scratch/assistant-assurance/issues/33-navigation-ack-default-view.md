@@ -3,7 +3,11 @@
 
 # The navigation ACK binds the tab's default view, so other views can only say "opened"
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: UX + GK B
+Blocked by: none
+Size: L
 Type: task
 
 ## Problem

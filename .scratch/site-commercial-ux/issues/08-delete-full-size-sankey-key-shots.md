@@ -3,7 +3,11 @@
 
 # 08 Delete the full-size `sankey-key` shots
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-haiku-5-5
+Review: UX
+Blocked by: none
+Size: S
 Source: UX nit on the Sankey key shots (UX follow-up, 2026-11-24)
 
 ## What

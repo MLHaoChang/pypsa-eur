@@ -3,8 +3,11 @@
 
 # 13 After a hard kill, the dispatch progress record stays and its elapsed time keeps growing
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
 Blocked by: none
+Size: M
 Source: follow-up from 08, GK A review of #1816 (follow-up 1).
 
 ## Problem

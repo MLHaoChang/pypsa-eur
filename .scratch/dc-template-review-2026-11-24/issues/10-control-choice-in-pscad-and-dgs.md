@@ -3,11 +3,13 @@
 
 # 10 The grid-forming / grid-following choice does not reach PSCAD or PowerFactory
 
-Status: needs-triage
-Blocked by: gc/23 (the campus bundle must be downloadable first)
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: none
+Size: L
 Source: DC template review 2026-11-24 (`../README.md`). Stage 7 and 8.
 Severity: major
-Model: opus. Review: GK A.
 
 ## Problem
 

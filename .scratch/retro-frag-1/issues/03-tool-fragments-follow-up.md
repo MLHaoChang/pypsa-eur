@@ -1,4 +1,4 @@
-Status: needs-triage
+Status: needs-info
 
 # Tool fragments: the tools left in the monolith, and two missing chat phrases
 
@@ -50,3 +50,7 @@ for it, and skipping its `_check_foreign_lock`. The policy test checks the
 lock-gated name set, not that each named tool's dispatcher is wrapped and
 calls the check. Add a test that a foreign lock refuses `start_campaign` (and
 the other routeless lock-gated tools) through `DISPATCHERS`.
+
+## Comments
+
+Triage 2026-12-01: the splice-order plan for the interleaved tools is not done; the two missing "start ..." chat phrases are a small separate slice.

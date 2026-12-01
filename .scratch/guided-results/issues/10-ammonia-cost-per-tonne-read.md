@@ -3,7 +3,11 @@
 
 # 10 No cost per tonne of ammonia (or other process product) in any read
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A + GK B
+Blocked by: none
+Size: M
 Related: 09 (Products tab), `template-e2e/28`.
 
 ## Problem

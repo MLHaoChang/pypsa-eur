@@ -3,7 +3,11 @@
 
 # 57 — The results workbook names a grid project's preset from its marker
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK B
+Blocked by: none
+Size: S
 Gated: GK B + UX
 Type: bug
 

@@ -3,11 +3,13 @@
 
 # 07 The 3D site has no data-centre plant: cooling, substation, MV switchgear, phases
 
-Status: needs-triage
-Blocked by: none (te/01: the template ships with no location, so the scene has no anchor until the user places one)
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: L
 Source: DC template review 2026-11-24 (`../README.md`). Stage 4.
 Severity: minor
-Model: sonnet. Review: UX.
 
 ## Problem
 

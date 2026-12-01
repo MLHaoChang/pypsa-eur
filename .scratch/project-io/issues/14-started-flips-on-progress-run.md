@@ -3,8 +3,11 @@
 
 # 14 `started` in the study status now flips on `progress.run`, with no test
 
-Status: needs-triage
-Blocked by: none
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK A
+Blocked by: 13
+Size: S
 Source: follow-up from 08, GK A review of #1816 (follow-up 2).
 
 ## Problem

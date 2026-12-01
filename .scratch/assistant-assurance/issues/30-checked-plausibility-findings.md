@@ -3,9 +3,12 @@
 
 # Checked plausibility findings: a bounded plausibility evidence/profile adapter
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B
+Blocked by: K #851 (native plausibility rules)
+Size: L
 Type: task
-Blocked by: #851 (Codex K's native plausibility rules)
 
 Moved out of [issue 10](10-metric-calculation-and-validity.md) on 2026-11-26 (owner Q3: "New issue blocked by #851"), so issue 10 can close.
 

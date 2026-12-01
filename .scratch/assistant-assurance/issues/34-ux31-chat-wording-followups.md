@@ -3,7 +3,11 @@
 
 # Chat wording follow-ups from UX 31's review of #2032
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Type: task
 
 ## Problem

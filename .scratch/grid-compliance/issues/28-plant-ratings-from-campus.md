@@ -3,7 +3,11 @@
 
 # GC-28: derive or check plant ratings against the campus once it names its plant
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: grid-compliance 04e
+Size: M
 Type: task
 Parent: `.scratch/grid-compliance/issues/13-pack-manifest-ratings.md` (GK A R5, ruling A)
 Gated: yes (GK A, gridspine)

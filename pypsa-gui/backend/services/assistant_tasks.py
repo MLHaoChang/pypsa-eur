@@ -1891,11 +1891,22 @@ def is_run_ticket(ticket):
         return False
 
 
-def _outcome(tool, result, error, run=False):
-    """(status, error) of one finished call, from its own result only."""
+# Issue 11 S4 (A3.6): a write's own read-back short of these never completes its step.
+_WRITE_SETTLED = ("completed", "unverified")
+
+
+def _outcome(tool, result, error, run=False, block=None):
+    """(status, error) of one finished call, from its own result and, for a
+    write, the harness's independent `_outcome` block (`block`; never a key
+    the handler or model put in the result)."""
     receipt = result.get("_edit_receipt") if isinstance(result, dict) else None
     if error:
         return ("failed" if _retryable_read(tool) else "uncertain"), str(error)[:300]
+    if isinstance(block, dict) and block.get("outcome") not in _WRITE_SETTLED:
+        # Issue 11 S4: the edit card's rows can read back while the write also
+        # changed other paths (extra_edits) or missed some; the step needs review.
+        return "uncertain", (f"The write's own read-back reads {block.get('outcome')} "
+                             f"({block.get('reason')}); inspect it before going on.")
     if tool == SCENE_PREPARE and isinstance(result, dict) and result.get("status") in SCENE_PREPARE_ASKS:
         # SC-07 S4 (GK B H3): a clarify is the user's choice, never a completed
         # step, so no later apply ref resolves against it.
@@ -1938,7 +1949,7 @@ def _stored(result):
     return json.loads(encoded) if len(encoded) <= 100000 else {"result_omitted": True, "note": "Use existing result tools for full evidence."}
 
 
-def finish_step(ticket, result=None, error=None, error_kind=None):
+def finish_step(ticket, result=None, error=None, error_kind=None, outcome=None):
     if ticket is None:
         return None
     with _LOCK:
@@ -1948,7 +1959,7 @@ def finish_step(ticket, result=None, error=None, error_kind=None):
             return None
         if step.get("job"):
             return _view(task)  # waiting on its job, or already settled by it
-        step["status"], message = _outcome(step["tool"], result, error, bool(task.get("run")))
+        step["status"], message = _outcome(step["tool"], result, error, bool(task.get("run")), outcome)
         from harness import run_eh
         if task.get("run") and run_eh.is_eh_step(step):
             # Issue 07 B2: the run's EH study is settled from its own record only (`run_eh.wait`).

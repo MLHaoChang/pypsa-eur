@@ -3,10 +3,13 @@
 
 # GC-08g SSTI notes: one sentence shape for every SSTI note
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK A + UX
+Blocked by: none
+Size: S
 Type: task
 Parent: `.scratch/grid-compliance/spec.md`
-Blocked by: GC-08e (`08e-ssti-island-judged.md`)
 Gated: **yes** (GK A2 for the GC-08 note contract; UX for the text)
 Owner decision: GC-TEXT-1
 Likely files: `pypsa-gui/backend/services/adequacy/grid_readiness.py`, `pypsa-gui/backend/tests/test_grid_readiness_ssti.py`, `pypsa-gui/backend/tests/test_grid_compliance_ssti_source.py`

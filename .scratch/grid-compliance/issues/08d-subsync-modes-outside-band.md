@@ -3,10 +3,13 @@
 
 # GC-08d Torsional modes outside the sub-synchronous scan band
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: none
+Size: S
 Type: task
 Parent: `.scratch/grid-compliance/spec.md`
-Blocked by: none
 Gated: **yes** (GK A2, gridspine)
 Owner decision: GC-SCOPE-1, GC-TEXT-1
 Likely files: `gridspine/static/subsync_scan.py`, `gridspine/drivers/campus_study.py`

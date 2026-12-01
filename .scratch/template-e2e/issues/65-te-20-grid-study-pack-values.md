@@ -3,7 +3,11 @@
 
 # 65 — Grid study pack fields: show the pack's own values
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK B
+Blocked by: none
+Size: M
 Impact: low
 Templates: all Energy Hub templates (Expert Grid study panel)
 Found by: UX 35 review of #2160 (te 20 slice 3), 2026-11-30

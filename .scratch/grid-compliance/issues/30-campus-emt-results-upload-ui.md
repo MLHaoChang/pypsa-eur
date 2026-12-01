@@ -3,9 +3,12 @@
 
 # Upload EMT results: UI per PSS/E bundle
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-sonnet-5-5
 Review: UX + GK A
+Blocked by: none
+Size: M
+Type: task
 Source: GC-22 (2) hand-off (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left

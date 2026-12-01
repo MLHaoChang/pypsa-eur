@@ -3,7 +3,11 @@
 
 # Checked-answer card text: rounded numbers, percent IRRs, no raw ids
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: UX + GK B
+Blocked by: none
+Size: M
 Type: task
 From: UX (32)'s OK on #2077 @1a45519a, not blocking.
 

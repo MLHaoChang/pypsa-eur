@@ -3,8 +3,11 @@
 
 # 15 A drive-root `projects_root` refuses every project name
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
 Blocked by: none
+Size: S
 Source: GK B 69's nit on #1798 (excel-input-workbook S2).
 
 ## Problem

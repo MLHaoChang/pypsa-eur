@@ -3,8 +3,11 @@
 
 # 08 A viewer still sees an enabled "Run again", and is told "another user is editing"
 
-Status: needs-triage
-Blocked by: 05 (the frontend has no `my_access` yet)
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: M
 Source: E2E walk for 02 (PR #1806). The bug is on master.
 
 ## Problem

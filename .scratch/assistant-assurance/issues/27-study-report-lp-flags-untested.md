@@ -3,7 +3,11 @@
 
 # Study report's LP-path "not available" flags are untested
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Type: task
 
 ## Problem

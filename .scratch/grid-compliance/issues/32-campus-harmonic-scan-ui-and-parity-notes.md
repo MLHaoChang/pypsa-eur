@@ -3,9 +3,12 @@
 
 # Harmonic emission screen follow-ups from gc 29 slice B
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK A
+Blocked by: none
+Size: S
 Type: task
-Review: UX 34 + GK A2
 Source: gc 29 (#2142) (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left

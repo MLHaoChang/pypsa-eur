@@ -3,10 +3,13 @@
 
 # GC-01e Series capacitors in the harmonic impedance scan
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: none
+Size: M
 Type: task
 Parent: `.scratch/grid-compliance/spec.md`
-Blocked by: none (follows GC-01b)
 Gated: **yes** (GK A2, gridspine)
 
 ## Why

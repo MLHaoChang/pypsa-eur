@@ -3,7 +3,7 @@
 
 # GET /api/campus-electrical/<p>/grid-readiness returns 500 after a foreground solve in the same process
 
-Status: needs-triage
+Status: done (#2111)
 Size: S
 Blocked by: none
 Gated: GK B
@@ -26,3 +26,7 @@ Re-activating the project does not clear it. A backend restart does.
 ## Notes
 
 Not reproduced here. Check that the fix does not copy the solver model's state into the scorecard's numbers (the rows that read `p_nom_opt` are in #28's scope).
+
+## Comments
+
+Triage 2026-12-01: grid_readiness._live_network uses services.study.findings.copy_network; the oldest visible merge containing it is #2111 (history is grafted there). A solved-network regression test is optional.

@@ -3,7 +3,11 @@
 
 # 64 — Investment case "Compared with" line: a "; " and an energy bill for a plant with no load
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: UX + GK B
+Blocked by: none
+Size: S
 Source: UX 35's review of #2158 (template-e2e 27), follow-up, not blocking.
 Severity: wording
 Journey fit: results for a generation-only site (Renewables IPP).
@@ -26,3 +30,7 @@ The words come from the investment-case engine's counterfactual description (`co
   the existing equipment only) without an energy bill; GK to rule which.
 - No "; " in the sentence.
 - Expert and Guided show the same words.
+
+## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: the no-load plant is compared with "no plant".

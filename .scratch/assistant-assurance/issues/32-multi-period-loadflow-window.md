@@ -3,7 +3,11 @@
 
 # Load flow window comes back wrong on multi-period networks
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: M
 Type: bug
 
 ## Problem
