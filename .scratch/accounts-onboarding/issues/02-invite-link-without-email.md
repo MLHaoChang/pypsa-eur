@@ -3,10 +3,12 @@
 
 # 02 Onboarding a colleague when the server cannot send email
 
-Status: needs-triage
-Blocked by: 01
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B + UX
+Blocked by: none (01 done)
+Size: M
 Source: gap review 2026-11-21, walk W4.
-Model: sonnet. Review: GK B (security) + UX.
 
 ## Problem
 
@@ -34,5 +36,7 @@ How should an admin hand over the link when no email goes out?
 `pypsa-gui/backend/routers/admin.py` (~180–243), `pypsa-gui/backend/services/auth_service.py`, `pypsa-gui/frontend/src/pages/admin/UsersPage.tsx`.
 
 ## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: a one-time copyable link, super-admin only.
 
 - 2026-11-23 status sweep: landed in #1803 (e4585d74): truthful invite toast with copyable link, token pages open when signed out. Remains: POST returning set_password_url to a super-admin when email_sent is false.

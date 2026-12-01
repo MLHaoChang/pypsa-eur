@@ -3,11 +3,13 @@
 
 # 20 The investment case has no sensitivities, and its "Uncertainty" chip shows phase codes
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B + UX
 Blocked by: none
+Size: L
 Design: `.scratch/project-workflow/integration-sensitivities.md` §5. Related: `project-workflow/issues/S5-sensitivity-case-banner.md` (scenario cases).
 Source: gap review 2026-11-21 (`.scratch/gap-review-2026-11-21/README.md`), walk W2.
-Model: opus (finance). Review: GK B + UX.
 
 ## Problem
 
@@ -34,3 +36,5 @@ A lender-style question ("what if the PPA price is 10 % lower, or capex 15 % hig
 `pypsa-gui/frontend/src/pages/results/investment/InvestmentCaseView.tsx`, `pypsa-gui/frontend/src/pages/results/TornadoChart.tsx`, the finance service's uncertainty stage in `pypsa-gui/backend/services/`.
 
 ## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: re-solve per step.

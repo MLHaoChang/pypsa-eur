@@ -3,7 +3,11 @@
 
 # The CSV, netCDF and MATPOWER imports: viewer row to match /import/excel
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Type: task
 Source: Excel input workbook S2 (#1798). The plan's Q2 default, which GK B 68 approved, was "write active for excel only, ticket for sibling imports". This is that ticket.
 
@@ -21,3 +25,7 @@ A viewer of the open project is therefore refused the Excel import, but can repl
 Either:
 - give all three the `write active` row, with the gate matrix in `test_viewer_role_gate` and a "viewer refused, network unchanged" test for each; or
 - record why a scratch-copy replace stays `none` for these three and move `/import/excel` back with them.
+
+## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: give csv/netcdf/matpower the write-active viewer row, so viewers cannot import.
