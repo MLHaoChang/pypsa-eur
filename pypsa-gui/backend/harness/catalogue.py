@@ -2664,7 +2664,7 @@ TOOLS: list[dict[str, Any]] = [
                 "additionalProperties": False,
             }},
             "variant": {"type": "string", "enum": ["top_npv", "greatest_irr"]},
-            "n": {"type": "integer"},
+            "n": {"type": "integer", "minimum": 1, "maximum": 10},
             "study_id": {"type": "string"},
         },
         [],
