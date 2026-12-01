@@ -166,7 +166,7 @@ export default function MapConnectDialog({
       </div>
       <div className="flex justify-end gap-2 mt-3">
         <button type="button" onClick={onClose} className="px-3 py-1 text-xs rounded border border-border text-text hover:bg-border/30">Cancel</button>
-        <button type="button" onClick={submit} disabled={disableSubmit} className="px-3 py-1 text-xs rounded bg-accent text-white hover:opacity-90 disabled:opacity-40">
+        <button type="button" onClick={submit} disabled={disableSubmit} className="px-3 py-1 text-xs rounded bg-accent text-on-accent hover:opacity-90 disabled:opacity-40">
           {kind === 'line' ? 'Add line' : 'Add transformer'}
         </button>
       </div>

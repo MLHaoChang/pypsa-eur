@@ -155,7 +155,7 @@ function ReadinessRows({ onCloseModal }: Props) {
         active={activeSlidePanel === 'issues'}
         rightEl={preflightErrored && !flowItems ? (
           <span className="shrink-0 ml-1 text-[10px] font-mono font-semibold px-1.5 py-px rounded"
-            style={{ background: 'rgba(148,163,184,0.18)', color: '#94a3b8' }}
+            style={{ background: 'var(--color-tint)', color: 'var(--color-muted)' }}
             title="Could not check for issues — the preflight validation request failed">?</span>
         ) : issueCount > 0 ? (
           <span className={`shrink-0 ml-1 text-[10px] font-mono font-semibold px-1.5 py-px rounded ${
@@ -169,7 +169,7 @@ function ReadinessRows({ onCloseModal }: Props) {
         active={activeSlidePanel === 'solveQueue'}
         rightEl={activeQueueCount > 0 ? (
           <span className="shrink-0 ml-1 text-[10px] font-mono font-semibold px-1.5 py-px rounded"
-            style={{ background: 'rgba(217,119,6,0.18)', color: '#f59e0b' }}>{activeQueueCount}</span>
+            style={{ background: 'color-mix(in srgb, var(--color-warn) 18%, transparent)', color: 'var(--color-warn)' }}>{activeQueueCount}</span>
         ) : undefined}
         onClick={() => toggle('solveQueue')} />
     </>

@@ -93,7 +93,7 @@ export default function ProjectMismatchBanner() {
       <div className="flex flex-col items-start gap-1">
         <button type="button" data-testid="project-mismatch-switch" onClick={adopt}
           disabled={busy !== null}
-          className="rounded bg-accent px-2 py-1 text-[11px] font-semibold text-white disabled:opacity-50">
+          className="rounded bg-accent px-2 py-1 text-[11px] font-semibold text-on-accent disabled:opacity-50">
           {`Switch to ${backend}`}
         </button>
         {switchError && (

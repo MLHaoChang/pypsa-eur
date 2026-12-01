@@ -61,7 +61,7 @@ export default function SwitchgearRatingTable() {
           </ScheduleScroll>
         </>
       )}
-      <button type="button" data-testid="switchgear-open-schedule" className="text-link hover:underline text-[11px] mt-2"
+      <button type="button" data-testid="switchgear-open-schedule" className="text-link underline underline-offset-2 text-[11px] mt-2"
         onClick={() => showResultsTab('equipment_schedule', {
           from: 'Campus electrical', back: { tab: 'electrical_design' } })}>
         View the equipment schedule ›

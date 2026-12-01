@@ -138,7 +138,7 @@ export function InfoTip({ text, children }: { text?: string; children: React.Rea
         <span
           ref={tipRef}
           role="tooltip"
-          className="fixed z-[1000] max-w-[14rem] rounded-md bg-text px-2 py-1.5 text-[10px] leading-snug text-white shadow-lg whitespace-normal pointer-events-none"
+          className="fixed z-[1000] max-w-[14rem] rounded-md bg-text px-2 py-1.5 text-[10px] leading-snug text-bg shadow-lg whitespace-normal pointer-events-none"
           style={{ top: pos.top, left: pos.left }}
         >
           {text}
@@ -901,7 +901,7 @@ export function EditShell({ title, onSave, onCancel, saving, saveDisabled, child
       <div className="flex gap-2 mt-3">
         <button onClick={onSave} disabled={saving || saveDisabled}
         title={saveDisabled ? 'The fields are loading' : undefined}
-          className="flex-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
+          className="flex-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
           {saving ? 'Saving…' : 'Save'}
         </button>
         <button onClick={onCancel}
@@ -998,7 +998,7 @@ export function ExtrasSection({ componentClass, fs, set, curated }: {
         </select>
       ) : (
         <button type="button" onClick={() => setPicking(true)}
-                className="text-[9px] text-link hover:underline">+ Add parameter</button>
+                className="text-[9px] text-link underline underline-offset-2">+ Add parameter</button>
       )}
     </div>
   )

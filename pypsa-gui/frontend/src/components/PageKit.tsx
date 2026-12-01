@@ -60,11 +60,11 @@ export function PageHeader({
   return (
     <header
       className="relative flex items-start gap-6 px-8 pt-7 pb-5 border-b border-border shrink-0"
-      style={{ background: 'linear-gradient(180deg, var(--color-bg) 0%, var(--color-bg-2) 100%)' }}
+      style={{ background: 'var(--panel-header-bg)' }}
     >
       <div className="flex-1 min-w-0">
         {eyebrow && (
-          <div className="font-mono text-[9.5px] font-bold uppercase tracking-[0.16em] text-accent mb-2">
+          <div className="font-mono text-[9.5px] font-bold uppercase tracking-[0.16em] text-eyebrow mb-2">
             {eyebrow}
           </div>
         )}
@@ -200,7 +200,7 @@ export function PageSection({
     <section
       data-panel-section={panelSection}
       className={`rounded-card border border-border bg-bg overflow-hidden
-        shadow-[0_1px_0_rgba(10,14,20,0.04)] ${className ?? ''}`}
+        shadow-[var(--shadow-xs)] ${className ?? ''}`}
     >
       {title != null && (
         <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border bg-bg-2">
@@ -257,7 +257,7 @@ export function StatCard({
     <div
       title={title}
       className={`relative overflow-hidden rounded-card border bg-bg px-4 py-4
-        shadow-[0_1px_0_rgba(10,14,20,0.04)] ${accent ? 'border-accent-100' : 'border-border'}`}
+        shadow-[var(--shadow-xs)] ${accent ? 'border-accent-100' : 'border-border'}`}
     >
       {accent && (
         <span
@@ -328,7 +328,7 @@ export function Toggle({
       >
         <span
           className={`absolute left-[1.5px] top-[1.5px] w-3 h-3 bg-white rounded-full
-            shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-transform
+            shadow-[var(--shadow-sm)] transition-transform
             ${on ? 'translate-x-[11px]' : ''}`}
         />
       </span>
@@ -355,7 +355,7 @@ export function Btn({
         style={{
           color: 'var(--color-on-accent)',
           background: 'linear-gradient(180deg, var(--color-accent) 0%, var(--color-accent-700) 100%)',
-          boxShadow: '0 1px 0 rgba(0,0,0,0.18), 0 1px 2px rgba(0,0,0,0.14), inset 0 1px 0 rgba(255,255,255,0.18)',
+          boxShadow: 'var(--shadow-sm)',
           ...style,
         }}
       >
@@ -401,7 +401,7 @@ export function Seg<T extends string>({
           className={`px-2.5 h-[22px] rounded-[5px] font-medium transition-colors
             disabled:opacity-40 disabled:cursor-not-allowed
             ${value === o.value
-              ? 'bg-bg text-text shadow-[0_1px_0_rgba(10,14,20,0.04)]'
+              ? 'bg-bg text-text shadow-[var(--shadow-xs)]'
               : 'text-muted hover:text-text'}`}
         >
           {o.label}

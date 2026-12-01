@@ -88,7 +88,7 @@ function IoModal({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
       data-no-panel-close data-testid="io-modal"
-      style={{ background: 'rgba(0,0,0,0.45)' }}
+      style={{ background: 'var(--scrim)' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="bg-bg rounded-xl shadow-2xl w-[480px] max-w-[95vw] max-h-[92vh] overflow-y-auto">
@@ -133,7 +133,7 @@ function OpenProjectModal({
   const fileInputRef = useRef<HTMLInputElement>(null)
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
-      style={{ background: 'rgba(0,0,0,0.45)' }}
+      style={{ background: 'var(--scrim)' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="bg-bg rounded-xl shadow-2xl w-[480px] max-h-[80vh] flex flex-col overflow-hidden">
@@ -189,7 +189,7 @@ function SaveNameModal({
   const commit = () => { const n = name.trim(); if (n) onSave(n) }
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center"
-      style={{ background: 'rgba(0,0,0,0.45)' }}
+      style={{ background: 'var(--scrim)' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="bg-bg rounded-xl shadow-2xl w-80 overflow-hidden">
@@ -216,7 +216,7 @@ function SaveNameModal({
             <button
               onClick={commit}
               disabled={!name.trim()}
-              className="px-4 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
+              className="px-4 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-40 transition-colors"
             >Save</button>
           </div>
         </div>
@@ -263,7 +263,7 @@ function ProjectHeaderCard({
           ‘{unsavedNetwork}’ was loaded from a file and is not in a project.
         </div>
         <button type="button" data-testid="sidebar-save-as-project" onClick={onSaveUnsaved}
-          className="mt-2 px-2.5 py-1 text-[11px] rounded bg-accent text-white hover:opacity-90">
+          className="mt-2 px-2.5 py-1 text-[11px] rounded bg-accent text-on-accent hover:opacity-90">
           Save as project
         </button>
       </div>
@@ -295,7 +295,7 @@ function ProjectHeaderCard({
       <span
         aria-hidden
         className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-        style={{ background: dirty ? '#d97706' : '#16a34a' }}
+        style={{ background: dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
       />
       <span className="text-[13px] font-semibold text-text truncate min-w-0">
         {currentProject}
@@ -324,7 +324,7 @@ function ProjectHeaderCard({
         }}
       >
         <span style={{
-          width: 9, height: 9, borderRadius: '50%', background: '#fff',
+          width: 9, height: 9, borderRadius: '50%', background: 'var(--color-on-status)',
           transform: autosaveEnabled ? 'translateX(11px)' : 'translateX(0)',
           transition: 'transform 200ms', display: 'block',
         }} />
@@ -337,7 +337,7 @@ function ProjectHeaderCard({
     <div
       className={`${compact ? 'mx-2 my-2 px-3 py-2' : 'mx-3 mt-2 mb-2 p-3'} rounded border bg-panel`}
       style={{
-        borderColor: dirty ? 'rgba(217,119,6,0.35)' : 'var(--color-border)',
+        borderColor: dirty ? 'color-mix(in srgb, var(--color-warn) 35%, transparent)' : 'var(--color-border)',
       }}
     >
       {menu ? (
@@ -1000,7 +1000,7 @@ function ProjectSectionContent({
             id={menuId}
             data-testid="sidebar-project-menu-list"
             className="absolute bottom-full left-2 right-2 mb-1 z-20 py-1 rounded border border-border bg-nav overflow-y-auto"
-            style={{ maxHeight: '60vh', boxShadow: '0 -4px 24px rgba(0,0,0,0.30)' }}
+            style={{ maxHeight: '60vh', boxShadow: 'var(--shadow-lg)' }}
             onClick={e => { if ((e.target as HTMLElement).closest('button')) setMenuOpen(false) }}
           >
             {rows}
@@ -1054,7 +1054,7 @@ function HubDesignNavButton({ compact = false, onCloseModal }: {
         className="flex flex-col items-center justify-center gap-0.5 w-full py-2 transition-colors"
         style={{
           color: active ? 'var(--color-accent)' : 'var(--color-muted)',
-          background: active ? 'rgba(47,129,247,0.14)' : undefined,
+          background: active ? 'var(--color-tint)' : undefined,
         }}
       >
         <Compass size={18} />
@@ -1072,8 +1072,8 @@ function HubDesignNavButton({ compact = false, onCloseModal }: {
       className="flex items-center gap-2 w-full px-3 py-2 text-[12px] font-semibold rounded-md transition-colors"
       style={{
         color: active ? 'var(--color-accent)' : 'var(--color-text)',
-        background: active ? 'rgba(47,129,247,0.14)' : undefined,
-        border: `1px solid ${active ? 'rgba(47,129,247,0.5)' : 'var(--color-border)'}`,
+        background: active ? 'var(--color-tint)' : undefined,
+        border: `1px solid ${active ? 'var(--color-accent)' : 'var(--color-border)'}`,
       }}
     >
       <Compass size={15} className="shrink-0" />
@@ -1183,7 +1183,7 @@ function IconStripBtn({
       style={{
         width: SIDEBAR_ICON_W, height: 44,
         color: active ? 'var(--color-accent)' : 'var(--color-muted)',
-        background: active ? 'rgba(47,129,247,0.12)' : undefined,
+        background: active ? 'var(--color-tint)' : undefined,
         borderLeft: active ? '3px solid var(--color-accent)' : '3px solid transparent',
       }}
       onMouseEnter={e => { if (!active) { (e.currentTarget as HTMLElement).style.color = 'var(--color-text)'; (e.currentTarget as HTMLElement).style.background = 'var(--color-border)' } }}
@@ -1230,7 +1230,7 @@ function FlyoutPanel({
         background: 'var(--color-nav)',
         borderRight: '1px solid var(--color-border)',
         borderBottom: '1px solid var(--color-border)',
-        boxShadow: '4px 4px 24px rgba(0,0,0,0.30)',
+        boxShadow: 'var(--shadow-lg)',
       }}
     >
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-border shrink-0">

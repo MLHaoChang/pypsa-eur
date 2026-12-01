@@ -110,7 +110,7 @@ export default function AssetPaletteInline({ only, skip }: { only?: string[]; sk
           the pointerup land on the real target underneath. */}
       {ghost && (
         <div
-          className="fixed z-[9999] pointer-events-none flex items-center gap-1.5 px-2 py-1 bg-accent text-white text-[11px] font-medium rounded shadow-lg"
+          className="fixed z-[9999] pointer-events-none flex items-center gap-1.5 px-2 py-1 bg-accent text-on-accent text-[11px] font-medium rounded shadow-lg"
           style={{ left: ghost.x + 12, top: ghost.y + 12 }}
         >
           {ghost.label}

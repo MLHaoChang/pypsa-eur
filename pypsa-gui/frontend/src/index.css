@@ -167,9 +167,10 @@
   --radius-control: 4px;
   --radius-card: 8px;
 
-  /* Link and eyebrow ink, at today's value (the accent). THEME-LIGHT (b)/(d) flip them to ink. */
-  --color-link: var(--color-accent);
-  --color-eyebrow: var(--color-accent);
+  /* Link and eyebrow ink (THEME-LIGHT-1 K3): ink, not red. Red keeps four
+     jobs fewer: primary action, active step/tab, focus and the title rule. */
+  --color-link: var(--color-text);
+  --color-eyebrow: var(--color-text);
 
   /* Typography */
   --font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;
@@ -187,6 +188,8 @@
 /* Raw (non-utility) design tokens — shadows, focus ring, ambient gradient.
    Emitted on :root so component styles can reference them via var(). */
 :root {
+  /* Modal backdrop: dark in both themes. */
+  --scrim: rgba(0, 0, 0, 0.45);
   --shadow-xs: 0 1px 0 rgba(10, 14, 20, 0.04);
   --shadow-sm: 0 1px 2px rgba(10, 14, 20, 0.04), 0 1px 1px rgba(10, 14, 20, 0.02);
   --shadow: 0 2px 4px rgba(10, 14, 20, 0.04), 0 1px 2px rgba(10, 14, 20, 0.03);
@@ -195,8 +198,8 @@
   /* Focus and selection ring: solid, so it reaches 3 : 1 on every surface and
      band (WCAG 1.4.11, theme.contrast.test.ts). */
   --ring-accent: 0 0 0 2px var(--color-focus);
-  /* The one expert panel header background (PanelHeaderRow); THEME-LIGHT (b) restyles it here. */
-  --panel-header-bg: linear-gradient(180deg, var(--color-bg) 0%, var(--color-bg-2) 100%);
+  /* The one expert panel header background (PanelHeaderRow): the band. */
+  --panel-header-bg: var(--band-gradient);
   /* Canvas signature — soft ambient red radial gradients. */
   --ambient:
     radial-gradient(ellipse 800px 600px at 18% -10%, rgba(208, 2, 27, 0.04), transparent 60%),
@@ -255,7 +258,7 @@
   --color-bg: #151112;
   --color-info: #7aa7ff; /* 7.1 : 1 on panel; #2563eb is only 3.3 : 1 here */
   --color-bg-2: #1b1617;
-  --panel-header-bg: linear-gradient(180deg, var(--color-bg) 0%, var(--color-bg-2) 100%);
+  --panel-header-bg: var(--band-gradient);
   --color-panel: #211b1c;
   --color-panel-2: #282122;
   --color-canvas: #100d0e;
@@ -299,6 +302,8 @@
 
   /* Deeper, softer shadows — on a near-black surface the light-theme shadows
      are invisible, so lean on spread plus a hairline top inset for lift. */
+  /* Modal backdrop: dark in both themes. */
+  --scrim: rgba(0, 0, 0, 0.45);
   --shadow-xs: 0 1px 0 rgba(0, 0, 0, 0.4);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 1px 1px rgba(0, 0, 0, 0.3);
   --shadow: 0 2px 6px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);

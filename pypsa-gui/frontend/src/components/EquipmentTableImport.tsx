@@ -186,7 +186,7 @@ export default function EquipmentTableImport({ componentClass = '', assetsLabel 
               <option value="">Choose an upload…</option>
               {uploads.map(u => <option key={u.file_id} value={u.file_id}>{u.filename}</option>)}
             </select>}
-            <label className="cursor-pointer text-link hover:underline">
+            <label className="cursor-pointer text-link underline underline-offset-2">
               Upload a file…
               <input type="file" accept={commercial ? '.pdf' : '.csv,.xlsx,.xlsm,.pdf'} className="sr-only" data-testid="table-import-file"
                 disabled={busy} onChange={e => { void addUpload(e.target.files?.[0]); e.target.value = '' }} />
@@ -326,7 +326,7 @@ export default function EquipmentTableImport({ componentClass = '', assetsLabel 
           {sectionId && (
             <button type="button" data-testid="table-import-open-section"
               onClick={() => { openSectionInExpert(sectionId); onClose() }}
-              className="px-3 py-1.5 text-xs rounded bg-accent text-white hover:opacity-90">
+              className="px-3 py-1.5 text-xs rounded bg-accent text-on-accent hover:opacity-90">
               Open {sectionMeta(sectionId).label} ›
             </button>
           )}
@@ -340,7 +340,7 @@ export default function EquipmentTableImport({ componentClass = '', assetsLabel 
           </button>
           <button type="button" disabled={busy || applyWhy !== null} onClick={() => { void runApply() }}
             data-testid="table-import-apply"
-            className="px-3 py-1.5 text-xs rounded bg-accent text-white hover:opacity-90 disabled:opacity-40">
+            className="px-3 py-1.5 text-xs rounded bg-accent text-on-accent hover:opacity-90 disabled:opacity-40">
             {plan ? `Apply ${plan.changed_cells} change${plan.changed_cells === 1 ? '' : 's'}` : 'Apply'}
           </button>
         </>)}

@@ -273,7 +273,7 @@ function BlankTab({ existingProjects, onConfirm, onClose, isPending }: NewProjec
           className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40
             ${willOverwrite
               ? 'bg-warn text-on-status hover:bg-warn/90'
-              : 'bg-accent text-white hover:bg-accent/90'}`}
+              : 'bg-accent text-on-accent hover:bg-accent/90'}`}
         >
           {isPending ? 'Creating…' : willOverwrite ? 'Overwrite & Create' : 'Create blank project'}
         </button>
@@ -727,7 +727,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
           className={`px-4 py-1.5 rounded text-xs font-semibold transition-colors disabled:opacity-40 ${
             willOverwrite || willDropDirty
               ? 'bg-warn text-on-status hover:bg-warn/90'
-              : 'bg-accent text-white hover:bg-accent/90'
+              : 'bg-accent text-on-accent hover:bg-accent/90'
           }`}
         >
           {cloneMut.isPending
@@ -830,7 +830,7 @@ function StudyTab({ existingProjects, onClose }: { existingProjects: ProjectInfo
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onClose} className="px-3 py-1.5 text-[12px] text-muted hover:text-text">Cancel</button>
         <button type="submit" disabled={!canSubmit}
-          className="px-3 py-1.5 text-[12px] rounded bg-accent text-white disabled:opacity-40">
+          className="px-3 py-1.5 text-[12px] rounded bg-accent text-on-accent disabled:opacity-40">
           {create.isPending ? 'Creating…' : 'Create study'}
         </button>
       </div>
@@ -871,7 +871,7 @@ function DecisionTab({ existingProjects, onClose, onStarted, onBlank }: {
             <span className="text-sm font-semibold text-text">{q.title}</span>
             <span className="text-[11px] text-muted leading-relaxed">{q.blurb}</span>
             <button type="button" onClick={() => startOne(q)} disabled={!ready} aria-label={`Start: ${q.title}`}
-              className="self-start px-3 py-1.5 text-[12px] rounded bg-accent text-white disabled:opacity-40">
+              className="self-start px-3 py-1.5 text-[12px] rounded bg-accent text-on-accent disabled:opacity-40">
               Start
             </button>
           </div>

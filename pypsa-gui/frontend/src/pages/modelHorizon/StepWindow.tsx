@@ -228,7 +228,7 @@ export function StepWindow({
       {resetRangeLabel && (
         <button
           onClick={onResetToUploadedRange}
-          className="mt-2 text-[10.5px] text-link hover:underline"
+          className="mt-2 text-[10.5px] text-link underline underline-offset-2"
         >↻ Reset to uploaded data range ({resetRangeLabel})</button>
       )}
       <button

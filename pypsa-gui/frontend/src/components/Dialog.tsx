@@ -154,7 +154,7 @@ export function Dialog({
   return (
     <div
       className={className ?? 'fixed inset-0 flex items-center justify-center'}
-      style={{ background: 'rgba(0,0,0,0.45)', zIndex: z }}
+      style={{ background: 'var(--scrim)', zIndex: z }}
       onClick={e => {
         if (dismissOnBackdrop && e.target === e.currentTarget) onClose()
       }}

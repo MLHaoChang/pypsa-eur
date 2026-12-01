@@ -109,7 +109,7 @@ function showDeleteUndoToast(label: string, qc: QueryClient) {
               toast.success('Undone')
             }).catch((e: Error) => toast.error(blockerMessage(e)))
           }}
-          className="ml-1 text-accent font-semibold text-xs hover:underline whitespace-nowrap"
+          className="ml-1 text-link font-semibold text-xs underline underline-offset-2 whitespace-nowrap"
         >
           Undo
         </button>
@@ -304,7 +304,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
             p_nom_max: (
               <div className="col-span-2 -mt-0.5">
                 <button type="button" onClick={() => setVintageOpen(true)}
-                  className="text-[11px] text-accent hover:underline">
+                  className="text-[11px] text-link underline underline-offset-2">
                   Per-period bounds…
                 </button>
                 <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -479,7 +479,7 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
             p_nom_max: (
               <div className="col-span-2 -mt-0.5">
                 <button type="button" onClick={() => setVintageOpen(true)}
-                  className="text-[11px] text-accent hover:underline">
+                  className="text-[11px] text-link underline underline-offset-2">
                   Per-period bounds…
                 </button>
                 <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -639,7 +639,7 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
             e_nom_max: (
               <div className="col-span-2 -mt-0.5">
                 <button type="button" onClick={() => setVintageOpen(true)}
-                  className="text-[11px] text-accent hover:underline">
+                  className="text-[11px] text-link underline underline-offset-2">
                   Per-period bounds…
                 </button>
                 <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -1082,8 +1082,8 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
           <span className="flex items-center gap-1">
             {categoryLabel && (
               <span className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
-                category === 'electrolyzer' ? 'bg-violet-100 text-violet-700' :
-                category === 'fuel_cell'    ? 'bg-blue-100 text-blue-700' :
+                category === 'electrolyzer' ? 'bg-border/40 text-muted' :
+                category === 'fuel_cell'    ? 'bg-info/15 text-info' :
                 'bg-border/40 text-muted'
               }`}>{categoryLabel}</span>
             )}
@@ -1129,7 +1129,7 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
             p_nom_max: (
               <div className="col-span-2 -mt-0.5">
                 <button type="button" onClick={() => setVintageOpen(true)}
-                  className="text-[11px] text-accent hover:underline">
+                  className="text-[11px] text-link underline underline-offset-2">
                   Per-period bounds…
                 </button>
                 <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -1356,7 +1356,7 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
         </>
       )}
       <button onClick={() => mut.mutate()} disabled={mut.isPending}
-        className="w-full mt-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
+        className="w-full mt-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
         {mut.isPending ? 'Adding…' : 'Add'}
       </button>
     </div>
@@ -1736,7 +1736,7 @@ export function LinePanel({ name }: { name: string }) {
                   s_nom_max: (
                     <div className="col-span-2 -mt-0.5">
                       <button type="button" onClick={() => setVintageOpen(true)}
-                        className="text-[11px] text-accent hover:underline">
+                        className="text-[11px] text-link underline underline-offset-2">
                         Per-period bounds…
                       </button>
                       <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -1757,7 +1757,7 @@ export function LinePanel({ name }: { name: string }) {
           )}
           <div className="flex gap-2 mt-2">
             <button onClick={() => updateMut.mutate()} disabled={updateMut.isPending}
-              className="flex-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
+              className="flex-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
               {updateMut.isPending ? 'Saving…' : 'Save'}
             </button>
             <button onClick={() => setEditing(false)}
@@ -1896,7 +1896,7 @@ export function TransformerPanel({ name }: { name: string }) {
                   s_nom_max: (
                     <div className="col-span-2 -mt-0.5">
                       <button type="button" onClick={() => setVintageOpen(true)}
-                        className="text-[11px] text-accent hover:underline">
+                        className="text-[11px] text-link underline underline-offset-2">
                         Per-period bounds…
                       </button>
                       <span className="ml-2 text-[10px] text-muted">override Min/Max per investment period</span>
@@ -1911,7 +1911,7 @@ export function TransformerPanel({ name }: { name: string }) {
           )}
           <div className="flex gap-2 mt-2">
             <button onClick={() => updateMut.mutate()} disabled={updateMut.isPending}
-              className="flex-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
+              className="flex-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
               {updateMut.isPending ? 'Saving…' : 'Save'}
             </button>
             <button onClick={() => setEditing(false)}

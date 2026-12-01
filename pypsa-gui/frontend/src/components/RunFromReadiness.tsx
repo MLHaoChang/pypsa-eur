@@ -16,7 +16,7 @@ export function RunFromReadiness({ testId = 'readiness-run' }: { testId?: string
   if (gate.blocked || gate.checking) return null
   return (
     <button type="button" data-testid={testId} onClick={requestRunSolve}
-      className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-[12px] font-semibold text-white">
+      className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-[12px] font-semibold text-on-accent">
       <Play size={12} /> Run
     </button>
   )

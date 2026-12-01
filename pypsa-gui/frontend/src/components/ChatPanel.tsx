@@ -1140,7 +1140,7 @@ function UploadChipStrip({
               {u.mime === 'application/pdf' && u.page_count != null && (
                 u.truncated_to_100_pages ? (
                   <span
-                    className="text-[10px] px-1 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-400"
+                    className="text-[10px] px-1 py-0.5 rounded bg-warn/20 border border-amber-500/40 text-amber-400"
                     title={`Only the first 100 of ${u.page_count} pages will be attached to the next message. The full file remains on disk and can be downloaded.`}
                     data-testid="chat-chip-pdf-truncated"
                   >
@@ -1159,7 +1159,7 @@ function UploadChipStrip({
                 <a
                   href={approvedChatHref(getUploadBlobUrl(currentProject, u.file_id), ['upload']) ?? undefined}
                   download={u.filename}
-                  className="text-accent hover:underline px-0.5"
+                  className="text-link underline underline-offset-2 px-0.5"
                   title={`Download ${u.filename}`}
                   aria-label={`Download ${u.filename}`}
                   data-testid="chat-chip-download"
@@ -3775,7 +3775,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       {historyGap > 0 && (
         <div
           role="status"
-          className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 mx-3 my-2 text-xs"
+          className="border-l-2 border-amber-500 bg-warn/5 px-3 py-2 mx-3 my-2 text-xs"
           data-testid="chat-history-gap"
         >
           <div className="font-medium text-amber-400 mb-0.5">
@@ -3790,7 +3790,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       {interruptedTurn && (
         <div
           role="status"
-          className="border-l-2 border-amber-500 bg-amber-500/5 px-3 py-2 mx-3 my-2 text-xs"
+          className="border-l-2 border-amber-500 bg-warn/5 px-3 py-2 mx-3 my-2 text-xs"
           data-testid="chat-interrupted-turn"
         >
           <div className="font-medium text-amber-400 mb-0.5">
@@ -3901,7 +3901,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           // Issue 04 S4a: a call your project rule blocked links to where that rule is set.
           const accessLink = outcomeNow?.mark.outcome === 'denied'
             && toolOutcomeOf(m.tool_result, m.tool_name)?.reason === 'user_restriction' ? (
-              <button type="button" className="ml-2 font-sans text-[11px] text-accent hover:underline"
+              <button type="button" className="ml-2 font-sans text-[11px] text-link underline underline-offset-2"
                 onClick={openChatAccess} data-testid="chat-tool-access-link">Access and approvals ›</button>
             ) : null
           const toolMessage = toolLine && !toolLine.hidden ? toolLine.message ?? null : null

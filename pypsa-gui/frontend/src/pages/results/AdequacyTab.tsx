@@ -108,7 +108,7 @@ export default function AdequacyTab() {
           No reliability target was applied to the last solve, so there is no
           achieved-vs-target readout yet. Set the ENS target in the{' '}
           <button type="button" data-testid="adequacy-no-target-goal"
-            className="font-medium text-link hover:underline"
+            className="font-medium text-link underline underline-offset-2"
             onClick={openReliabilityGoal}>reliability goal ›</button>{' '}
           and re-solve to get one — or run the screening or the frontier below,
           neither of which needs a target to say something useful about this

@@ -127,7 +127,7 @@ export default function MemoryCard({
       )}
       <div className="flex items-center gap-2">
         <button
-          className="px-2 py-1 text-xs rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed"
+          className="px-2 py-1 text-xs rounded bg-warn/20 hover:bg-warn/30 border border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed"
           onClick={remember} disabled={busy || !!blockReason} title={blockReason ?? undefined}
           data-testid="memory-card-remember">
           Remember

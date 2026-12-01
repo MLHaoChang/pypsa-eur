@@ -245,7 +245,7 @@ export default function AssignMembersDialog({ projectId, projectLabel, ownerEmai
           {discarding ? (
             <>
               <button onClick={() => setDiscarding(false)} className="px-3 py-1 text-xs border border-border rounded text-muted hover:text-text hover:border-text/40 transition-colors">Keep editing</button>
-              <button onClick={onClose} className="px-3 py-1 text-xs rounded bg-accent text-white hover:bg-accent/85 transition-colors">Discard</button>
+              <button onClick={onClose} className="px-3 py-1 text-xs rounded bg-accent text-on-accent hover:bg-accent/85 transition-colors">Discard</button>
             </>
           ) : (
             <>
@@ -259,7 +259,7 @@ export default function AssignMembersDialog({ projectId, projectLabel, ownerEmai
                 <button
                   onClick={() => { if (risky && !confirming) setConfirming(true); else saveMut.mutate() }}
                   disabled={saveMut.isPending || loading || !dirty}
-                  className="px-3 py-1 text-xs rounded bg-accent text-white disabled:opacity-40 disabled:cursor-not-allowed hover:bg-accent/85 transition-colors inline-flex items-center gap-1.5"
+                  className="px-3 py-1 text-xs rounded bg-accent text-on-accent disabled:opacity-40 disabled:cursor-not-allowed hover:bg-accent/85 transition-colors inline-flex items-center gap-1.5"
                 >
                   {saveMut.isPending && <Loader size={12} className="animate-spin" />}
                   {confirming ? 'Save anyway' : 'Save'}

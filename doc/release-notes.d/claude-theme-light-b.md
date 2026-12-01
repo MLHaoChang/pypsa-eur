@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): THEME-LIGHT-1 slice (b): the workbench shell and panels move onto the light/dark colour tokens, with a tinted band on the top bar and panel headers, links and eyebrows in ink (links underlined), and status pills, dots and log lines on the status tokens.

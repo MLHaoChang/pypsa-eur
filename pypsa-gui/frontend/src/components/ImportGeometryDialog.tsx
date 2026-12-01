@@ -81,7 +81,7 @@ export default function ImportGeometryDialog({ report, fileName, applying, onApp
           type="button"
           onClick={onApply}
           disabled={nothing || applying}
-          className="px-3 py-1.5 text-xs rounded bg-accent text-white hover:opacity-90 disabled:opacity-40"
+          className="px-3 py-1.5 text-xs rounded bg-accent text-on-accent hover:opacity-90 disabled:opacity-40"
         >
           {applying ? 'Applying…' : `Apply ${report.routes.length + report.sites.length} change${report.routes.length + report.sites.length === 1 ? '' : 's'}`}
         </button>
