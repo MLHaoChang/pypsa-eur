@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A plan step whose write timed out and then landed late completes only when that write reads back whole, and a step whose write also changed other values is no longer completed by re-reading its edited rows; the assistant names those values instead.

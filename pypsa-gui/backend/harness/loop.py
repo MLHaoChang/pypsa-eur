@@ -3055,6 +3055,37 @@ def _forget_turn_undo(session: ChatSession) -> None:
     ]
 
 
+def _late_write_reader(note: dict, ctx: contextvars.Context):
+    """Issue 45: the late read of a timed-out plan-step write. `read(result)`
+    runs the note's read-back in a copy of the worker's own context and
+    returns the `_outcome` block; `read(None)` reads nothing. A row write's
+    note names the project it went to, so a chat that switched project since
+    still reads that one (GK B (77) L1). Either way the note's watch is
+    released."""
+
+    def read(result):
+        from harness import outcomes
+        from services.pypsa_service import PyPSAService
+
+        def pinned():
+            if note.get("ctx") is not None:
+                # A fresh turn cell, so the chat's own (shared) cell is untouched.
+                PyPSAService.bind_request_context(note["ctx"])
+                PyPSAService.bind_turn_cell()
+            return outcomes.project_write(note, result)
+
+        try:
+            if result is None:
+                return None
+            if hasattr(result, "model_dump"):
+                result = result.model_dump(mode="json")
+            return ctx.copy().run(pinned)
+        finally:
+            outcomes.release_note(note)
+
+    return read
+
+
 def _timeout_outcome(effect: bool, kind: str) -> dict:
     """Issue 04 S4b (G5, GK B (28) H6): a write- or destructive-tier call in an
     ordinary turn that timed out or never started reads uncertain, never read
@@ -4259,6 +4290,12 @@ def _dispatch_real_tool_call(
                     # Issue 11 S3: the orphaned worker may still land the write.
                     job_holds.open_on_write_timeout(
                         session, tool_name, bound_args, tool_use_id, future, write_note
+                    )
+                elif task_ticket is not None and write_note is not None:
+                    # Issue 45: a plan step's late return completes it only
+                    # when its own read-back (this note) reads completed.
+                    assistant_tasks.read_late_write(
+                        task_ticket, _late_write_reader(write_note, _ctx_snapshot)
                     )
                 try:
                     assistant_tasks.finish_step(task_ticket, error="tool_timeout")
