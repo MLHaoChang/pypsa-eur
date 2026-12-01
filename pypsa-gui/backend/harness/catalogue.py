@@ -2638,6 +2638,12 @@ TOOLS: list[dict[str, Any]] = [
         "evidence numbers its prose may quote, e.g. [{section_id: "
         "'executive_summary', sections: ['fmea']}]; the report notes them, "
         "and an id the report does not have is 400 summary_section_unknown. "
+        "`variant` (optional) writes a ranked report over the compared "
+        "options: 'top_npv' (`n` 1..10, default 3) or 'greatest_irr', over "
+        "`study_id` (default: the newest study; see list_report_variants); "
+        "the report names its rule and its figures equal the compare view; "
+        "422 report_variant_invalid / report_variant_too_few_options when it "
+        "cannot be ranked. "
         "400 no_evidence when "
         "the session has nothing to report on (run a study first). Returns "
         "{status:'running', report_id} — poll get_report_status until "
@@ -2657,6 +2663,9 @@ TOOLS: list[dict[str, Any]] = [
                 "required": ["section_id", "sections"],
                 "additionalProperties": False,
             }},
+            "variant": {"type": "string", "enum": ["top_npv", "greatest_irr"]},
+            "n": {"type": "integer", "minimum": 1, "maximum": 10},
+            "study_id": {"type": "string"},
         },
         [],
     ),

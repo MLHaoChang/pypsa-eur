@@ -216,35 +216,14 @@ def test_ids_show_only_where_labels_clash():
     assert cells == ["C", "Same (b)", "Same (a)"]
 
 
-def test_report_variants_chat_words_are_owned():
+def test_report_variants_are_served_by_a_chat_tool_not_declared_unbuilt():
     from services import not_via_chat as N
+    from harness.catalogue import TOOL_ROUTES
 
-    TITLE = "Report variants (top 3 by NPV, greatest IRR)"
-
-    def first(*words):
-        return [m["title"] for m in N.matches(set(words))]
-
-    assert "Report variants (top 3 by NPV, greatest IRR)" not in first(
-        "run", "the", "business", "hours", "report"
-    )
-    assert "Report variants (top 3 by NPV, greatest IRR)" not in first(
-        "generate", "a", "report"
-    )
-    assert "Report variants (top 3 by NPV, greatest IRR)" not in first(
-        "what", "is", "the", "irr", "of", "option", "b"
-    )
-    assert first("report", "variant")[0].startswith("Report variants")
-    for ask in (
-        "create a variant of this scenario",
-        "compare the template variants",
-        "ranked list of generators by capacity",
-    ):
-        assert TITLE not in first(*ask.split()), ask
-    for ask in (
-        "a report with the top 3 options by npv",
-        "report the option with the greatest irr",
-    ):
-        assert first(*ask.split())[:1] == [TITLE], ask
+    assert "report_variants" not in {e["id"] for e in N.NOT_VIA_CHAT}
+    assert TOOL_ROUTES["list_report_variants"] == [
+        ("GET", "/api/projects/{name}/report-variants")
+    ]
 
 
 def test_a_tie_over_the_cut_off_is_said_and_unranked_columns_carry_their_own_reason():

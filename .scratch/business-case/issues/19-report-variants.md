@@ -3,9 +3,9 @@
 
 # 19 Report variants: top N by NPV, greatest IRR, one per participant (K9 / C4)
 
-Status: ready-for-agent; option 1 (top N by NPV, greatest IRR) built on branch claude/report-variants-npv-irr (PR open); left: per-participant variant (waits for site-commercial-ux/04), and the chat report tool taking a `variant` (route `GET /api/projects/{name}/report-variants` has no chat tool yet)
+Status: option 1 (top N by NPV, greatest IRR) merged (#2148) with the chat slice (`generate_report` takes `variant`/`n`/`study_id`, `list_report_variants` reads the route); left: per-participant variant, split into 19b-report-variant-per-participant.md (waits for site-commercial-ux/04)
 Owner: BC19-NPV-1.
-Blocked by: none for option 1 (BC19-NPV-1); the per-participant variant waits for `site-commercial-ux/04` (party board, still ready-for-agent and unbuilt)
+Blocked by: none (BC19-NPV-1); the per-participant variant moved to 19b
 Design: `.scratch/project-workflow/commercial-finance.md` §7 row K9; design.md:317.
 Source: gap review 2026-11-21, design map.
 Model: sonnet. Review: UX + GK B.
