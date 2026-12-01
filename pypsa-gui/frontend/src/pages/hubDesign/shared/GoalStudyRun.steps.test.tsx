@@ -74,7 +74,9 @@ describe('Guided calculation steps', () => {
   it('starts at the template\'s recommendation, with the note, and the Run sends it', async () => {
     const user = mount()
     await waitFor(() => expect(field().value).toBe('6'))
-    expect(screen.getByTestId('hub-run-steps-note').textContent).toBe('Recommended for this template: 6')
+    // 6 leaves the design options short of steps, so the note gives the reason (UX 36)
+    await waitFor(() => expect(screen.getByTestId('hub-run-steps-note').textContent)
+      .toBe('Recommended for this template: 6, a quicker first study'))
     await waitFor(() => expect(start().disabled).toBe(false))
     await user.click(start())
     await waitFor(() => expect(resultsApi.startEhStudy).toHaveBeenCalledTimes(1))
@@ -87,7 +89,8 @@ describe('Guided calculation steps', () => {
     await waitFor(() => expect(field().value).toBe('6'))
     await user.clear(field())
     await user.type(field(), '2')
-    expect(screen.getByTestId('hub-run-steps-note').textContent).toBe('Recommended for this template: 6')
+    await waitFor(() => expect(screen.getByTestId('hub-run-steps-note').textContent)
+      .toBe('Recommended for this template: 6, a quicker first study'))
     await waitFor(() => expect(start().disabled).toBe(false))
     await user.click(start())
     await waitFor(() => expect(resultsApi.startEhStudy).toHaveBeenCalledTimes(1))
@@ -145,6 +148,17 @@ describe('Guided calculation steps', () => {
     expect(screen.getByTestId('hub-run-steps-hint').textContent).toBe('')
     expect(screen.queryByText(/has not run/i)).toBeNull()
   })
+})
+
+it('a recommendation that runs every stage needs no reason', async () => {
+  vi.mocked(resultsApi.getEhTemplate).mockResolvedValue({ ...DC_TEMPLATE, budget_solves: 10 })
+  mount()
+  await waitFor(() => expect(field().value).toBe('10'))
+  const asked = (b: number) => vi.mocked(resultsApi.getEhReadiness).mock.calls.some(c => c[1] === b)
+  await waitFor(() => expect(asked(120) && asked(10)).toBe(true))
+  await new Promise(r => setTimeout(r, 50))
+  expect(screen.getByTestId('hub-run-steps-note').textContent).toBe('Recommended for this template: 10')
+  expect(screen.getByTestId('hub-run-steps-hint').textContent).toBe('')
 })
 
 describe('stepsHint', () => {

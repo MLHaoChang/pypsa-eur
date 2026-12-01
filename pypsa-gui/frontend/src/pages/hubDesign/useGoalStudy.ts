@@ -49,13 +49,20 @@ export function useGoalStudy() {
         : buildGoalFreeStudyBody(archetype, form)
   // The hint: the preview at the settled size against the largest (only when the size is set).
   const hintSize = useDebounced(stepsValue, 400)
-  const atSize = useHubReadiness(template, running, ready && hintSize !== null,
-    { budgetSolves: hintSize ?? undefined })
-  const atMax = useHubReadiness(template, running, ready && hintSize !== null, { budgetSolves: STEPS_MAX })
-  const hint = hintSize === null || atSize.isError || atMax.isError ? null
-    : stepsHint(hintSize, atSize.readiness, atMax.readiness)
   // The note: the template's recommendation, else the pack's own (the blank field's placeholder).
   const recommended = typeof template?.budget_solves === 'number' ? template.budget_solves : null
+  const atSize = useHubReadiness(template, running, ready && hintSize !== null,
+    { budgetSolves: hintSize ?? undefined })
+  const atMax = useHubReadiness(template, running, ready && (hintSize !== null || recommended !== null),
+    { budgetSolves: STEPS_MAX })
+  const hint = hintSize === null || atSize.isError || atMax.isError ? null
+    : stepsHint(hintSize, atSize.readiness, atMax.readiness)
+  // Whether the recommendation itself leaves stages out (UX 36): the note then says why, so it never
+  // sits beside a hint that seems to contradict it. Read at the recommendation, whatever is typed.
+  const atRecommended = useHubReadiness(template, running, ready && recommended !== null,
+    { budgetSolves: recommended ?? undefined })
+  const recommendedShort = recommended !== null && !atRecommended.isError && !atMax.isError
+    && stepsHint(recommended, atRecommended.readiness, atMax.readiness) !== null
   const packSteps = typeof readiness?.budget_solves === 'number' ? readiness.budget_solves : null
   const voll = typeof solverConfig?.voll === 'number' ? solverConfig.voll : null
   const vollMissing = voll != null && !(voll > 0)
@@ -76,7 +83,7 @@ export function useGoalStudy() {
     // the default site type's instead of the template's recommended one.
     templateUnknown: templateError && !template,
     voll, vollMissing, built, run, abort, aborting,
-    steps: { text: steps, set: setSteps, invalid: stepsInvalid, hint, recommended, packSteps },
+    steps: { text: steps, set: setSteps, invalid: stepsInvalid, hint, recommended, recommendedShort, packSteps },
     problem: built.error ?? blocked,
   }
 }

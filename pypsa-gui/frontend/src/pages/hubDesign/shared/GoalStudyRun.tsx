@@ -127,7 +127,10 @@ export function GoalStudyRun() {
 function StepsField({ steps, disabled }: {
   steps: ReturnType<typeof useGoalStudy>['steps']; disabled: boolean
 }) {
-  const note = steps.recommended != null ? `Recommended for this template: ${steps.recommended}`
+  // A recommendation that leaves stages out gives the template's reason (owner decision
+  // TE0912-HORIZON-1: a study of a few minutes rather than every stage).
+  const note = steps.recommended != null
+    ? `Recommended for this template: ${steps.recommended}${steps.recommendedShort ? ', a quicker first study' : ''}`
     : steps.packSteps != null ? `Default: ${steps.packSteps}` : null
   return (
     <div className="flex flex-col gap-1">
