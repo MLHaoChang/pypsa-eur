@@ -177,6 +177,83 @@ def test_a_write_outcome_inside_the_result_is_not_the_harness_block(session):
     )
 
 
+def test_the_write_read_back_runs_once_and_the_step_agrees(session, monkeypatch):
+    """`harness.loop.dispatch_tool_call` → `outcomes.project_write` →
+    `assistant_tasks.finish_step`: a tasked write is read back once (the
+    tasked path sets the write note), and the tool_result's `_outcome` is
+    the very block the step settled on."""
+    from harness import outcomes
+
+    seen, real = [], outcomes.project_write
+
+    def spy(note, result=None):
+        seen.append(note is not None)
+        seen.append(block := real(note, result))
+        return block
+
+    monkeypatch.setattr(outcomes, "project_write", spy)
+    finished, real_finish = [], tasks.finish_step
+    monkeypatch.setattr(
+        tasks,
+        "finish_step",
+        lambda *a, **k: finished.append(k.get("outcome")) or real_finish(*a, **k),
+    )
+    task = _plan("s4-once")
+    _wrap(monkeypatch, "bulk_update_components", after=_set_bus_v_nom)
+    result = _dispatch(session, monkeypatch, "bulk_update_components", UPDATE)
+    assert seen[0] is True and len(seen) == 2
+    assert finished == [seen[1]] and result["_outcome"] is not None
+    assert result["_outcome"] == seen[1]
+    _, stored = tasks._read(task["task_id"])
+    assert (result["_outcome"]["outcome"], stored["steps"][0]["status"]) == (
+        "partial",
+        "uncertain",
+    )
+
+
+def test_an_unreadable_write_read_back_leaves_the_step_uncertain(session, monkeypatch):
+    """`harness.loop.dispatch_tool_call`: when the write's own read-back
+    raises, the step is uncertain, never completed on the card's rows."""
+    from harness import outcomes
+
+    def broken(note, result=None):
+        raise RuntimeError("read failed")
+
+    task = _plan("s4-unreadable")
+    real = outcomes.project_write
+    calls = []
+
+    def once(note, result=None):
+        calls.append(1)
+        return broken(note, result) if len(calls) == 1 else real(note, result)
+
+    monkeypatch.setattr(outcomes, "project_write", once)
+    _dispatch(session, monkeypatch, "bulk_update_components", UPDATE)
+    _, stored = tasks._read(task["task_id"])
+    assert stored["steps"][0]["status"] == "uncertain"
+    assert "read_failed" in stored["steps"][0]["error"]
+
+
+@pytest.mark.parametrize(
+    "tool, result",
+    [
+        ("get_network_summary", {"buses": 1}),
+        ("run_simulation", {"status": "started", "job_id": "j-1"}),
+        ("run_simulation", {"final_status": "completed", "job_id": "j-1"}),
+        ("bulk_update_components", {"updated": 1}),
+    ],
+)
+def test_no_block_keeps_todays_verdict(tool, result):
+    """`assistant_tasks._outcome` with `block=None` (a read or job step, or
+    a checked turn) is exactly the verdict from the result alone."""
+    assert tasks._outcome(tool, result, None, block=None) == tasks._outcome(
+        tool, result, None
+    )
+    assert tasks._outcome(
+        tool, result, None, block={"version": 2, "outcome": "completed"}
+    ) == tasks._outcome(tool, result, None)
+
+
 # ── Wrong read-back ──────────────────────────────────────────────────────────
 
 
