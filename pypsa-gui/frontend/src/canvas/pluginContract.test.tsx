@@ -12,7 +12,7 @@ import { assetMarkerHtml } from './mapMarker'
 import { glyph } from './glyphs'
 import { assetVisual, paletteTypeId, setAssetTypes } from './visuals'
 
-const base = { groups: [], internal: false, guide: null } as const
+const base: Pick<CatalogueAssetType, 'groups' | 'internal' | 'guide'> = { groups: [], internal: false, guide: null }
 const port = (id: string, plain_name: string): CataloguePort => ({ id, plain_name, model_name: id, carrier: 'AC', side: '', component: null })
 const FIXTURE: CatalogueAssetType[] = [
   {

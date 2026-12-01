@@ -30,6 +30,7 @@
 // This module is loaded lazily (App.tsx) and is the only importer of three.js
 // (and of the site3d modules that import it).
 
+import { useThemeTick } from '../utils/useThemeTick'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
@@ -730,6 +731,10 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
     return buildSiteLayout({ buses: [{ name: busName, v_nom: bus?.v_nom ?? 0, offset: [0, 0] }], generators, storageUnits, stores, loads, transformers, lines, links, busCarrier })
   }
 
+  // three.js cannot read var(): each object's colour is its type token resolved
+  // for the current theme (utils/assetTypes.ts), so a theme toggle rebuilds the
+  // layout and the meshes take the new value with no reload (expert-catalogue 04b).
+  const theme = useThemeTick()
   // Every two-port branch, for the readiness checklist (S4).
   const branches = useMemo(() => [...lines, ...links, ...transformers].map(b => ({ bus0: b.bus0, bus1: b.bus1 })), [lines, links, transformers])
 
@@ -801,7 +806,8 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
     : site && memberInputs.length > 0
     ? buildSiteLayout({ buses: memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, placements: placementsIn, footprints: sitesDoc.asset_footprints, busCarrier, sizing, buildings: sceneBuildings })
     : null),
-  [site, placementsIn, sitesDoc.asset_footprints, memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, busCarrier, sizing, sceneBuildings])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- theme: re-resolve the colour tokens
+  [site, placementsIn, sitesDoc.asset_footprints, memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, busCarrier, sizing, sceneBuildings, theme])
   const objects: SiteObject[] = layout?.objects ?? []
 
   // ── Site context (WP5): the cache first (never an upstream call), then
