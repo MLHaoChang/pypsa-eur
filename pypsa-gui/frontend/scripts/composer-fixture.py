@@ -510,7 +510,10 @@ with SessionLocal() as db:
                 network = storage / "sc07-assoc.nc"
                 subprocess.run([sys.executable, "-c", "import sys; from tests.test_site_scene_associations "
                                 "import _network; n = _network(); n.remove('Load', 'heat_demand'); "
-                                "n.export_to_netcdf(sys.argv[1])", str(network)],
+                                # SC-07 S7 solves it: an electrolyser feeds the hydrogen offtake's bus.
+                                + ("n.add('Link', 'electrolyser', bus0='B1', bus1='h2', p_nom=10.0, efficiency=0.7); "
+                                   if args.journey == "sc07s7" else "")
+                                + "n.export_to_netcdf(sys.argv[1])", str(network)],
                                cwd=backend_dir, env=env, check=True, capture_output=True)
                 ready["network_file"] = str(network)
             print(json.dumps(ready), flush=True)

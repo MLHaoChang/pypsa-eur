@@ -304,10 +304,10 @@ try {
   await api('POST', '/api/simulation/run')
   for (let i = 0; i < 300; i += 1) {
     const st = await api('GET', '/api/simulation/status')
-    if (st.status !== 'running') { report.solve = st.status; break }
+    if (st.status !== 'running') { report.solve = st.status; report.solve_detail = JSON.stringify(st).slice(0, 400); break }
     await new Promise(r => setTimeout(r, 500))
   }
-  assert.equal(report.solve, 'completed', 'the ordinary run completed')
+  assert.equal(report.solve, 'completed', `the ordinary run completed: ${report.solve_detail}`)
   for (const mode of ['expert', 'guided']) {
     await page.getByTestId(`ui-mode-${mode}`).click()
     await page.reload()
