@@ -3,7 +3,7 @@
 
 # Cohesion slice: one type scale, one header, one card, one empty state, one name
 
-Status: ready-for-agent; audit 2026-11-25: #1823, #1837, #1856 merged (A, B2, B1 part 1); left: B1 part 2, optional F8 skeleton, done-when shots
+Status: done (B1 part 2 in the cohesion-b1-part2 PR; residuals in follow-ups.md)
 Gated: UX
 Type: implementation (frontend, no colour)
 Owner decisions: UI-COHESION-1 (the non-colour items go into one slice sized for one PR), DENSITY-1 (9–11 px text and Inter stay), THEME-LIGHT-1 (colour is not in this slice).
