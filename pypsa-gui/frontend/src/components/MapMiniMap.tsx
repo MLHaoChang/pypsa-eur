@@ -58,7 +58,7 @@ export default function MapMiniMap({ map, tileUrl }: Props) {
         style={{ height: '100%', width: '100%' }}
       >
         <TileLayer url={tileUrl} maxZoom={19} />
-        <Rectangle bounds={bounds} pathOptions={{ color: '#2f81f7', weight: 1.5, fillOpacity: 0.08 }} interactive={false} />
+        <Rectangle bounds={bounds} pathOptions={{ color: 'var(--color-info)', weight: 1.5, fillOpacity: 0.08 }} interactive={false} />
         <Follow map={map} onBounds={setBounds} />
       </MapContainer>
     </div>

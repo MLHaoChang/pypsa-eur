@@ -1,4 +1,5 @@
-import { LOADING_BANDS, NO_RESULT_COLOR, useCanvasResults } from './CanvasResultsContext'
+import { useThemeTick } from '../utils/useThemeTick'
+import { LOADING_BANDS, noResultColor, useCanvasResults } from './CanvasResultsContext'
 
 // The key for the results overlay's loading colours, shared by the schematic
 // legend and the map legend. With the overlay on, lines, links and
@@ -6,6 +7,7 @@ import { LOADING_BANDS, NO_RESULT_COLOR, useCanvasResults } from './CanvasResult
 // key shows only then.
 export default function LoadingKey() {
   const results = useCanvasResults()
+  useThemeTick()
   if (!results.enabled) return null
   return (
     <div data-testid="legend-loading">
@@ -17,7 +19,7 @@ export default function LoadingKey() {
         </div>
       ))}
       <div className="flex items-center gap-2 mb-1">
-        <svg width="20" height="3" style={{ flexShrink: 0 }}><line x1="0" y1="1.5" x2="20" y2="1.5" stroke={NO_RESULT_COLOR} strokeWidth="2.5" strokeLinecap="round" /></svg>
+        <svg width="20" height="3" style={{ flexShrink: 0 }}><line x1="0" y1="1.5" x2="20" y2="1.5" stroke={noResultColor()} strokeWidth="2.5" strokeLinecap="round" /></svg>
         <span className="text-[10.5px] text-ink-700">No result</span>
       </div>
     </div>

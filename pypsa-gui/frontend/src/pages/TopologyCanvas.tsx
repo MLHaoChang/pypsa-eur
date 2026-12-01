@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, useId, createContext, useContext } from 'react'
+import { canvasHex } from '../utils/themeColour'
+import { useThemeTick } from '../utils/useThemeTick'
 import { useElementWidth } from '../hooks/useElementWidth'
 import { fitWhenVisible } from './topologyFit'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -176,10 +178,10 @@ interface AssetGroupData extends Record<string, unknown> {
 
 // ── Color helpers ──────────────────────────────────────────────────────────────
 function getLineColor(vNom: number): string {
-  if (vNom > 300) return '#dc2626'
-  if (vNom > 200) return '#16a34a'
-  if (vNom > 100) return '#2563eb'
-  return '#374151'
+  if (vNom > 300) return canvasHex('#dc2626')
+  if (vNom > 200) return canvasHex('#16a34a')
+  if (vNom > 100) return canvasHex('#2563eb')
+  return canvasHex('#374151')
 }
 
 const CARRIER_BUS_COLORS: Record<string, string> = {
@@ -195,11 +197,11 @@ const CARRIER_BUS_COLORS: Record<string, string> = {
 // Per-category badges floating around each bus on the diagram. Pictograms
 // match the left-sidebar palette so the same glyph means the same thing
 // whether the user is creating an asset or reading the diagram.
-const CATEGORY_CONFIG: Record<AssetCategory, { Icon: LucideIcon; color: string; offsetX: number; offsetY: number }> = {
-  Thermal:    { Icon: Flame,           color: '#dc2626', offsetX: -150, offsetY: -110 },
-  Renewables: { Icon: Wind,            color: '#16a34a', offsetX:  130, offsetY: -110 },
-  Storage:    { Icon: BatteryCharging, color: '#7c3aed', offsetX:  150, offsetY:   50 },
-  Load:       { Icon: Zap,             color: '#d97706', offsetX:  -20, offsetY:  130 },
+const CATEGORY_CONFIG: Record<AssetCategory, { Icon: LucideIcon; readonly color: string; offsetX: number; offsetY: number }> = {
+  Thermal:    { Icon: Flame,           get color() { return canvasHex('#dc2626') }, offsetX: -150, offsetY: -110 },
+  Renewables: { Icon: Wind,            get color() { return canvasHex('#16a34a') }, offsetX:  130, offsetY: -110 },
+  Storage:    { Icon: BatteryCharging, get color() { return canvasHex('#7c3aed') }, offsetX:  150, offsetY:   50 },
+  Load:       { Icon: Zap,             get color() { return canvasHex('#d97706') }, offsetX:  -20, offsetY:  130 },
 }
 
 const CAT_DISPLAY_LABELS: Record<AssetCategory, string> = {
@@ -218,10 +220,10 @@ function CarrierBadge({ carrier, color }: { carrier: string; color: string }) {
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: 3,
-      backgroundColor: color, color: '#fff',
+      backgroundColor: color, color: 'var(--color-on-accent)',
       padding: '2px 7px', borderRadius: 10,
       fontSize: 9, fontWeight: 700, fontFamily: 'var(--font-mono)',
-      border: '2px solid #fff',
+      border: '2px solid var(--color-bg)',
       boxShadow: '0 1px 5px rgba(0,0,0,0.25)',
       whiteSpace: 'nowrap', lineHeight: 1.2, userSelect: 'none',
     }}>
@@ -250,6 +252,7 @@ export const SELECTED_NODE_SHADOW =
   '0 0 0 2px var(--color-text), 0 0 0 5px color-mix(in srgb, var(--color-accent) 30%, transparent)'
 
 export function BusNode({ id, data, selected }: NodeProps) {
+  useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   const { bus } = data as unknown as { bus: Bus }
   const color = getLineColor(bus.v_nom ?? 1)
   const overlapping = useContext(OverlapContext)
@@ -283,7 +286,7 @@ export function BusNode({ id, data, selected }: NodeProps) {
         borderRadius: 6,
         cursor: connectMode.active ? (isSource ? 'default' : 'crosshair') : 'pointer',
         backgroundColor: selected ? `${color}12` : 'var(--color-bg)',
-        border: `2px solid ${isOverlapping ? '#ef4444' : color}`,
+        border: `2px solid ${isOverlapping ? canvasHex('#ef4444') : color}`,
         boxShadow: isSource
           ? `0 0 0 5px ${color}28, 0 2px 8px rgba(0,0,0,0.14)`
           : isOverlapping
@@ -636,10 +639,11 @@ const H2_CAT_LABELS: Partial<Record<AssetCategory, string>> = {
 
 // ── Asset group node ───────────────────────────────────────────────────────────
 function AssetGroupNode({ id, data, selected }: NodeProps) {
+  useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   const d = data as unknown as AssetGroupData
   const isH2 = (d.category === 'Load' || d.category === 'Storage') && isH2BusCarrier(d.busCarrier ?? '')
   const cfgBase = CATEGORY_CONFIG[d.category]
-  const color = isH2 ? H2_NODE_COLORS[d.category] : cfgBase.color
+  const color = isH2 ? canvasHex(H2_NODE_COLORS[d.category]) : cfgBase.color
   const [hovered, setHovered] = useState(false)
   const overlapping = useContext(OverlapContext)
   const isOverlapping = overlapping.has(id)
@@ -791,7 +795,7 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
               display: 'inline-block',
               width: 22,
               height: 4,
-              background: '#e5e7eb',
+              background: 'var(--color-border)',
               borderRadius: 2,
               overflow: 'hidden',
             }}
@@ -840,6 +844,7 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
 const ASSET_NODE_W = 84
 
 export function AssetNode({ id, data, selected }: NodeProps) {
+  useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   const d = data as unknown as AssetNodeDescriptor
   const color = d.color
   const [hovered, setHovered] = useState(false)
@@ -889,7 +894,7 @@ export function AssetNode({ id, data, selected }: NodeProps) {
         boxShadow: isOverlapping
           ? '0 0 0 2px rgba(239,68,68,0.4), 0 2px 8px rgba(0,0,0,0.12)'
           : isHighlighted
-          ? '0 0 0 3px #2f81f7, 0 2px 8px rgba(0,0,0,0.12)'
+          ? '0 0 0 3px var(--color-info), 0 2px 8px rgba(0,0,0,0.12)'
           : selected
           ? `${SELECTED_NODE_SHADOW}, 0 2px 8px rgba(0,0,0,0.12)`
           : hovered ? '0 2px 7px rgba(0,0,0,0.12)' : '0 1px 4px rgba(0,0,0,0.08)',
@@ -929,7 +934,7 @@ export function AssetNode({ id, data, selected }: NodeProps) {
           style={{ fontSize: 9, fontWeight: 500, color: socTint, marginTop: 1, textAlign: 'center', lineHeight: 1.15, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}
           title={`State of charge at this snapshot: ${socPct.toFixed(1)} %`}
         >
-          <span aria-hidden style={{ display: 'inline-block', width: 22, height: 4, background: '#e5e7eb', borderRadius: 2, overflow: 'hidden' }}>
+          <span aria-hidden style={{ display: 'inline-block', width: 22, height: 4, background: 'var(--color-border)', borderRadius: 2, overflow: 'hidden' }}>
             <span style={{ display: 'block', height: '100%', width: `${Math.max(0, Math.min(100, socPct))}%`, background: socTint }} />
           </span>
           <span>SoC {socPct.toFixed(0)} %</span>
@@ -956,6 +961,7 @@ const ClearRouteIcon = () => (
 
 // ── Editable edge ──────────────────────────────────────────────────────────────
 export function EditableEdge({ id, sourceX, sourceY, targetX, targetY, data, selected }: EdgeProps) {
+  useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   const { setEdges, screenToFlowPosition } = useReactFlow()
   const edgeMenu = useContext(EdgeMenuContext)
   const highlight = useContext(HighlightContext)
@@ -987,7 +993,7 @@ export function EditableEdge({ id, sourceX, sourceY, targetX, targetY, data, sel
   const overlayLoadingPct = lineOverlay?.loadingPct ?? linkOverlay?.loadingPct
   // When overlay is on, tint the path by loading band; otherwise keep the
   // existing voltage-tier / carrier colour. Asset edges are unaffected.
-  const baseColor = ed.color ?? '#374151'
+  const baseColor = ed.color ?? canvasHex('#374151')
   const color = (overlayLoadingPct != null && ed.type !== 'asset')
     ? loadingColor(overlayLoadingPct)
     : baseColor
@@ -1159,7 +1165,7 @@ export function EditableEdge({ id, sourceX, sourceY, targetX, targetY, data, sel
       <g ref={outerGRef}>
         {isHighlightedEdge && (
           <path d={pathD}
-            stroke="#2f81f7"
+            stroke="var(--color-info)"
             strokeWidth={sw + 8}
             fill="none"
             strokeLinecap="round" strokeLinejoin="round"
@@ -1196,7 +1202,7 @@ export function EditableEdge({ id, sourceX, sourceY, targetX, targetY, data, sel
             className={flowClass(flowBucket)}
             data-flow-bucket={flowBucket}
             style={{ [FLOW_CYCLE_VAR]: flowCycleValue(flowDirection(flowP!)) } as React.CSSProperties}
-            stroke="#ffffff" strokeOpacity={0.85}
+            stroke="var(--color-bg)" strokeOpacity={0.85}
             strokeWidth={Math.max(1.5, sw - 1)}
             fill="none"
             strokeDasharray={FLOW_DASH}
@@ -1417,9 +1423,9 @@ export function EditableEdge({ id, sourceX, sourceY, targetX, targetY, data, sel
             transform={`translate(${pathMidpoint.x} ${pathMidpoint.y}) rotate(${deg})`}
           >
             <circle cx={-overlap} cy={0} r={r}
-              fill="#ffffff" stroke={color} strokeWidth={1.6} />
+              fill="var(--color-bg)" stroke={color} strokeWidth={1.6} />
             <circle cx={overlap}  cy={0} r={r}
-              fill="#ffffff" stroke={color} strokeWidth={1.6} />
+              fill="var(--color-bg)" stroke={color} strokeWidth={1.6} />
           </g>
         )
       })()}
@@ -1490,14 +1496,14 @@ function BusEditor({ busName, anchorX, anchorY, bus, allBuses, getConnectedCount
     onApply(fields)
   }
 
-  const inp = 'w-full rounded border border-border px-2 py-1 text-xs outline-none focus:border-[#2f81f7] focus:ring-1 focus:ring-[#2f81f7]/30'
+  const inp = 'w-full rounded border border-border px-2 py-1 text-xs outline-none focus:border-info focus:ring-1 focus:ring-info/30'
   const lbl = 'block text-[11px] font-medium text-text mb-0.5'
   const err = 'text-[10px] text-danger mt-0.5'
 
   return (
     <div
       className="fixed z-[9999] bg-bg rounded-card shadow-xl select-none"
-      style={{ width: PANEL_W, left, top, border: '1px solid #d1d5db', boxShadow: '0 6px 24px rgba(0,0,0,0.13)', padding: 16 }}
+      style={{ width: PANEL_W, left, top, border: '1px solid var(--color-border-2)', boxShadow: '0 6px 24px rgba(0,0,0,0.13)', padding: 16 }}
       onMouseDown={e => e.stopPropagation()}
     >
       {/* Header */}
@@ -1588,7 +1594,7 @@ function BusEditor({ busName, anchorX, anchorY, bus, allBuses, getConnectedCount
         >Cancel</button>
         <button
           onClick={handleApply}
-          className="px-3 py-1 text-xs rounded bg-[#2f81f7] text-white hover:bg-[#2563eb] transition-colors"
+          className="px-3 py-1 text-xs rounded bg-info text-on-accent hover:bg-info/90 transition-colors"
         >Apply</button>
       </div>
     </div>
@@ -1692,7 +1698,7 @@ function NewConnectionDialog({
   const left = anchorX + W > window.innerWidth ? anchorX - W - 8 : anchorX + 8
   const top  = Math.max(8, Math.min(anchorY - 20, window.innerHeight - 460))
 
-  const inp = 'w-full rounded border border-border px-2 py-1 text-xs outline-none focus:border-[#2f81f7] focus:ring-1 focus:ring-[#2f81f7]/30'
+  const inp = 'w-full rounded border border-border px-2 py-1 text-xs outline-none focus:border-info focus:ring-1 focus:ring-info/30'
 
   const submit = () => {
     if (kind === 'line') {
@@ -1720,7 +1726,7 @@ function NewConnectionDialog({
 
   return (
     <div className="fixed z-[9999] bg-bg rounded-card shadow-xl select-none"
-      style={{ width: W, left, top, border: '1px solid #d1d5db', padding: 14 }}
+      style={{ width: W, left, top, border: '1px solid var(--color-border-2)', padding: 14 }}
       onMouseDown={e => e.stopPropagation()}
     >
       <div className="flex items-center justify-between mb-3">
@@ -1829,7 +1835,7 @@ function NewConnectionDialog({
           <button
             onClick={submit}
             disabled={trDisableSubmit}
-            className="flex-1 py-1.5 bg-[#2f81f7] text-white rounded text-xs font-semibold hover:bg-[#1a6fd6] disabled:opacity-50 disabled:hover:bg-[#2f81f7] transition-colors"
+            className="flex-1 py-1.5 bg-info text-on-accent rounded text-xs font-semibold hover:bg-info/90 disabled:opacity-50 disabled:hover:bg-info transition-colors"
           >
             {kind === 'line' ? 'Add Line' : 'Add Transformer'}
           </button>
@@ -1936,6 +1942,7 @@ function writeLegendOpen(open: boolean) {
 }
 
 export default function TopologyCanvas() {
+  const theme = useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   const {
     setSelectedComponent, resultsOverlayEnabled, setResultsOverlay, canvasMode, setCanvasMode,
     highlightedComponent, setHighlightedComponent,
@@ -2294,7 +2301,7 @@ export default function TopologyCanvas() {
   const linkColorMap = useMemo(() => {
     const carriers = [...new Set(links.map(l => l.carrier).filter(Boolean))]
     return Object.fromEntries(carriers.map((c, i) => [c, getLinkColor(c, i)]))
-  }, [links])
+  }, [links, theme])
 
   const busVNom = useMemo(() =>
     Object.fromEntries(buses.map(b => [b.name, b.v_nom ?? 1])),
@@ -2486,7 +2493,7 @@ export default function TopologyCanvas() {
         if (count === 0) return
         const cfg = CATEGORY_CONFIG[cat]
         const edgeColor = busIsH2 && (cat === 'Load' || cat === 'Storage')
-          ? H2_NODE_COLORS[cat]
+          ? canvasHex(H2_NODE_COLORS[cat])
           : cfg.color
         edges.push({
           id: `assetedge-${bus.name}-${cat}`,
@@ -3045,7 +3052,7 @@ export default function TopologyCanvas() {
               setEdges(prev => [...prev, savedEdge as Edge<EdgeData>])
               toast.dismiss(t.id)
             }}
-            className="text-[#2f81f7] text-xs font-medium hover:underline shrink-0"
+            className="text-info text-xs font-medium hover:underline shrink-0"
           >Undo</button>
         </div>
       ),
@@ -3162,13 +3169,13 @@ export default function TopologyCanvas() {
           nodeStrokeWidth={3}
           maskColor="color-mix(in srgb, var(--color-canvas) 72%, transparent)"
           nodeColor={(n) => {
-            if (n.type === 'assetGroup') return CATEGORY_CONFIG[(n.data as unknown as AssetGroupData).category]?.color ?? '#6b7280'
-            if (n.type === 'asset') return (n.data as unknown as AssetNodeDescriptor).color ?? '#6b7280'
+            if (n.type === 'assetGroup') return CATEGORY_CONFIG[(n.data as unknown as AssetGroupData).category]?.color ?? 'var(--color-muted)'
+            if (n.type === 'asset') return (n.data as unknown as AssetNodeDescriptor).color ?? 'var(--color-muted)'
             return getLineColor((n.data as unknown as { bus?: Bus })?.bus?.v_nom ?? 1)
           }}
           nodeStrokeColor={(n) => {
-            if (n.type === 'assetGroup') return CATEGORY_CONFIG[(n.data as unknown as AssetGroupData).category]?.color ?? '#6b7280'
-            if (n.type === 'asset') return (n.data as unknown as AssetNodeDescriptor).color ?? '#6b7280'
+            if (n.type === 'assetGroup') return CATEGORY_CONFIG[(n.data as unknown as AssetGroupData).category]?.color ?? 'var(--color-muted)'
+            if (n.type === 'asset') return (n.data as unknown as AssetNodeDescriptor).color ?? 'var(--color-muted)'
             return getLineColor((n.data as unknown as { bus?: Bus })?.bus?.v_nom ?? 1)
           }}
         />}
@@ -3378,7 +3385,7 @@ export default function TopologyCanvas() {
                 <ChevronDown size={10} className="shrink-0" />
                 <span className="text-[9px] font-bold uppercase tracking-[0.14em]"><VoltageKeyTitle /></span>
               </button>
-              {[['> 300 kV', '#ef4444'], ['200–300 kV', '#16a34a'], ['100–200 kV', '#2563eb'], ['< 100 kV', '#6b7280']].map(([label, color]) => (
+              {[['> 300 kV', canvasHex('#dc2626')], ['200–300 kV', canvasHex('#16a34a')], ['100–200 kV', canvasHex('#2563eb')], ['< 100 kV', canvasHex('#374151')]].map(([label, color]) => (
                 <div key={label} className="flex items-center gap-2 mb-1">
                   <svg width="20" height="3" style={{ flexShrink: 0 }}><line x1="0" y1="1.5" x2="20" y2="1.5" stroke={color} strokeWidth="2.5" strokeLinecap="round" /></svg>
                   <span className="text-[10.5px] text-ink-700">{label}</span>
@@ -3393,10 +3400,10 @@ export default function TopologyCanvas() {
                       <div key={carrier} className="flex items-center gap-1.5 mb-1.5">
                         <div style={{
                           display: 'flex', alignItems: 'center', gap: 2,
-                          backgroundColor: color, color: '#fff',
+                          backgroundColor: color, color: 'var(--color-on-accent)',
                           padding: '1px 5px', borderRadius: 6,
                           fontSize: 9, fontWeight: 700, fontFamily: 'var(--font-mono)',
-                          border: '1px solid #fff',
+                          border: '1px solid var(--color-bg)',
                           flexShrink: 0,
                         }}>
                           <Icon size={8} strokeWidth={2.5} />
@@ -3523,7 +3530,7 @@ export default function TopologyCanvas() {
               </button>
             )
           })}
-          <div style={{ borderTop: '1px solid #e5e7eb', margin: '2px 8px' }} />
+          <div style={{ borderTop: '1px solid var(--color-border)', margin: '2px 8px' }} />
           <button
             onClick={() => {
               const busName = contextMenu.busName
@@ -3584,7 +3591,7 @@ export default function TopologyCanvas() {
         return (
           <div
             className="fixed z-50 bg-bg rounded-lg py-1"
-            style={{ width: MENU_W, left, top, border: '0.5px solid #d1d5db', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}
+            style={{ width: MENU_W, left, top, border: '0.5px solid var(--color-border-2)', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}
             onClick={e => e.stopPropagation()}
           >
             <button
@@ -3601,7 +3608,7 @@ export default function TopologyCanvas() {
                 </span>
               )}
             </button>
-            <div style={{ borderTop: '1px solid #e5e7eb', margin: '2px 10px' }} />
+            <div style={{ borderTop: '1px solid var(--color-border)', margin: '2px 10px' }} />
             <button
               className={`${btnBase} ${hasWaypoints ? 'hover:bg-panel cursor-pointer text-text' : 'opacity-40 cursor-not-allowed text-text'}`}
               disabled={!hasWaypoints}
@@ -3612,7 +3619,7 @@ export default function TopologyCanvas() {
             </button>
             {!isAssetEdge && (
               <>
-                <div style={{ borderTop: '1px solid #e5e7eb', margin: '2px 10px' }} />
+                <div style={{ borderTop: '1px solid var(--color-border)', margin: '2px 10px' }} />
                 <button
                   className={`${btnBase} hover:bg-danger/10 cursor-pointer text-danger`}
                   onClick={() => deleteEdgeWithUndo(edgeCtxMenu.edgeId)}
@@ -3700,7 +3707,7 @@ export default function TopologyCanvas() {
           <svg style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 9000 }}>
             <line
               x1={sp.x} y1={sp.y} x2={connectMousePos.x} y2={connectMousePos.y}
-              stroke="#2f81f7" strokeWidth={2} strokeDasharray="8 4" strokeLinecap="round"
+              stroke="var(--color-info)" strokeWidth={2} strokeDasharray="8 4" strokeLinecap="round"
             />
           </svg>
         )
