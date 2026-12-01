@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import filecmp
 import hashlib
+import re
 import importlib.util
 import pathlib
 
@@ -56,10 +57,32 @@ def _hash(df: pd.DataFrame) -> str:
     ).hexdigest()[:16]
 
 
+def _ports(links: pd.DataFrame) -> pd.DataFrame:
+    """Links with ports 2+ as the LP reads them. PyPSA keeps the Link defaults in one table per process and
+    appends a port there once any network adds one, so a build after another test's multi-port Link
+    carries extra ``busN`` / ``efficiencyN`` / ``pN`` columns, and ``efficiencyN`` of a Link with no
+    ``busN`` reads NaN or 1.0 by that order. Columns of a port no Link uses are dropped, and
+    ``efficiencyN`` is blanked where ``busN`` is empty."""
+    links = links.copy()
+    for c in list(links.columns):
+        m = re.fullmatch(r"bus(\d+)", c)
+        if not (m and int(m.group(1)) >= 2):
+            continue
+        k, empty = m.group(1), links[c].fillna("") == ""
+        if empty.all():
+            links = links.drop(
+                columns=[
+                    x for x in (c, f"efficiency{k}", f"p{k}") if x in links.columns
+                ]
+            )
+        elif f"efficiency{k}" in links.columns:
+            links.loc[empty, f"efficiency{k}"] = np.nan
+    return links
+
+
 def _digests(n) -> dict[str, str]:
     """One digest per table of the network's static and time-varying data, weightings included, so a
-    mismatch names the table. ``efficiency2`` on a Link with no ``bus2`` is not read by the LP and is
-    blanked: it reads NaN on a process's first build and 1.0 after (pre-existing, not the window's)."""
+    mismatch names the table. Link ports 2+ as the LP reads them (``_ports``)."""
     out = {}
     for name in (
         "buses",
@@ -71,9 +94,10 @@ def _digests(n) -> dict[str, str]:
         "carriers",
     ):
         df = getattr(n, name).sort_index(axis=1)
-        if name == "links":
-            df = df.copy()
-            df.loc[df["bus2"].fillna("") == "", "efficiency2"] = np.nan
+        if (
+            name == "links"
+        ):  # ports 2+ with no bus: not in the LP, and their columns are process-wide
+            df = _ports(df)
         out[name] = _hash(df)
         for attr, ts in sorted(getattr(n, name + "_t").items()):
             if not ts.empty:
