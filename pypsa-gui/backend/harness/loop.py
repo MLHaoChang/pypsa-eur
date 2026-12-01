@@ -2411,6 +2411,13 @@ def _run_turn_body(
         system_prompt += "\n" + session.assurance_turn.prompt()
     if restrictions.view_only(viewer_snapshot):
         system_prompt += "\n" + _VIEW_ONLY
+    if typed_by_user:
+        # Issue 11 S3: a new message from the person ends every late write
+        # result's same-turn retry; each one that landed is said once.
+        from harness import job_holds as _job_holds
+
+        for late_note in _job_holds.new_user_turn(session):
+            system_prompt += "\n" + late_note
 
     # A8 — at most one fallback-model downgrade after rate_limited retries
     # are exhausted, PER TURN (public cost/availability escape hatch).
@@ -3185,6 +3192,20 @@ def _bump_inputs_after(handler, ctx):
     return run
 
 
+def _served_late(tool_use_id, tool_name, served, collector):
+    """Issue 11 S3: a timed-out write's late result, served once to a model
+    retry in the same user turn; its handler never runs again."""
+    yield (
+        "tool_result",
+        {"tool_use_id": tool_use_id, "tool_name": tool_name,
+         "result": _truncate_result(served)},
+    )
+    collector.append(
+        {"type": "tool_result", "tool_use_id": tool_use_id,
+         "content": _result_to_anthropic_content(served)}
+    )
+
+
 def _dispatch_real_tool_call(
     session: ChatSession,
     tu: dict[str, Any],
@@ -3766,6 +3787,14 @@ def _dispatch_real_tool_call(
         and job_holds.is_job_tool(tool_name)
         and not _tasks.governs(session, tool_name, args or {})
     )
+    # Issue 11 S3: an untasked effectful write is held the same way after a
+    # timeout, in this chat's memory (harness/job_holds.py, GK B (77)).
+    write_hold_scope = (
+        session.assurance_turn is None
+        and not external
+        and job_holds.is_write_tool(tool_name)
+        and not _tasks.governs(session, tool_name, args or {})
+    )
     # P4: a same-fingerprint repeat shows a card naming the hold it repeats.
     repeat_card = (
         job_holds.repeat_card(session, tool_name, args, bound_args) if hold_scope else None
@@ -3836,6 +3865,26 @@ def _dispatch_real_tool_call(
             return
         # Issue 04 S5 (N7): a held job call is denied here, before reserve,
         # begin_step and the handler. An approved repeat card admits it once.
+        if write_hold_scope:
+            # Issue 11 S3: a model retry in the same user turn gets the timed-out
+            # call's late result once, instead of a second handler run. Read
+            # again after a check that found no hold: the worker's callback may
+            # have stored its result (with the hold's drop) in between.
+            served = job_holds.serve_late(session, tool_name, bound_args)
+            write_refusal = None
+            if served is None:
+                write_refusal = job_holds.check(session, tool_name, args, bound_args)
+                if write_refusal is None:
+                    served = job_holds.serve_late(session, tool_name, bound_args)
+            if served is not None:
+                yield from _served_late(
+                    tool_use_id, tool_name, served, tool_results_collector
+                )
+                return
+            if write_refusal is not None:
+                yield from guards.denied(tool_use_id, tool_name, *write_refusal,
+                    tool_results_collector)
+                return
         if hold_scope:
             hold_refusal = job_holds.check(
                 session, tool_name, args, bound_args, card=repeat_card
@@ -4205,6 +4254,11 @@ def _dispatch_real_tool_call(
                         job_holds.open_on_timeout(
                             session, tool_name, bound_args, tool_use_id, future
                         )
+                    )
+                elif write_hold_scope and task_ticket is None:
+                    # Issue 11 S3: the orphaned worker may still land the write.
+                    job_holds.open_on_write_timeout(
+                        session, tool_name, bound_args, tool_use_id, future, write_note
                     )
                 try:
                     assistant_tasks.finish_step(task_ticket, error="tool_timeout")
