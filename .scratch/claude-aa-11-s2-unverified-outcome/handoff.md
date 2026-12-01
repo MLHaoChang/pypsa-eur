@@ -6,7 +6,7 @@ AA issue 11 builder (session_01G7qCujDjPCFXakH5F3kfeo) hand-off. Coordinator: ng
   - test_chat_pre_dispatch_validation expects required_guard_failed, because the guard now runs before the courtesy validator.
 - Those were CI's only two reds on 2f8e91fc (shards 7 and 2).
 - Prepush PASS. Subscribed to the PR.
-- Asked GK B for a re-OK at 17f40819. The OK at 2f8e91fc is https://github.com/MLHaoChang/pypsa-eur/pull/2188#issuecomment-7303167485.
+- GK B OK @17f408190429fda7c28896c179c3c7f91cbd3fba: https://github.com/MLHaoChang/pypsa-eur/pull/2188#issuecomment-7305233866. CI was running at hand-off (9 green, 8 backend shards in progress, none red). A send_later check-in (trig_018UquUFT4i5JApbnYwaSa7d, 09:36Z) is armed in this session.
 - Still to do: `premerge ok <sha>` to the coordinator once green.
 
 S2 (claude/aa-11-s2-unverified-outcome), no PR yet
@@ -30,8 +30,9 @@ S3 (claude/aa-11-s3-write-holds, stacked on S2; worktree /home/user/aa11-s3)
   - a served outcome that cannot be read;
   - write-note watch release;
   - abort_simulation is never held.
-- Affected run (before the fixes): 37 pass, 1 fail (provider-parity env). Re-run it.
-- Mutants (job_holds, loop) are running into /home/user/aa11-s3mut.log.
+- Head be4a8899. All 27 tests in test_p3_write_holds.py pass, as do the job-hold suites.
+- Affected run (before the fixes): 37 pass, 1 fail (provider-parity env). Re-run it after merging S2.
+- Mutants: the first run had 20 survivors; tests for the real ones are added. Triage is in .scratch/claude-aa-11-s3-write-holds/mutants.md. Re-run `scripts/coord/mutants.py` on job_holds.py and loop.py (base: the S2 merge-base) to confirm. Never edit the worktree while mutants run, since its restore overwrites edits.
 - PR body to-dos:
   - Known gap: another chat on the same project is not held (session._holds is per session).
   - A served late exception is a tool_result with error_type and the outcome uncertain/late_exception, never a tool_error.
