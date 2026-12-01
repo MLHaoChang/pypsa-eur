@@ -35,9 +35,9 @@ export const NEW_CONSTRAINT: GlobalConstraintRow = {
   carrier: null, investment_period: null,
 }
 
-// Drawn here rather than by the schema renderer: the carrier needs an explicit
+// The carrier and the period are drawn here rather than by the schema renderer
+// (catalogue/fieldConditions.ts DRAWN_BY_CARD): the carrier needs an explicit
 // "pick a carrier" choice, and the period is a choice among the model's periods.
-const OWN_CONTROLS: ReadonlySet<string> = new Set(['carrier', 'investment_period'])
 
 /** FastAPI's `detail` is a string, or a list of {loc, msg} for a validation error. */
 function errorText(e: { response?: { data?: { detail?: unknown } } }, fallback: string): string {
@@ -102,8 +102,7 @@ export default function GlobalConstraintForm({ editing, seed, periods, onDone }:
     <EditShell title={editing ? `Edit ${editing}` : 'Add constraint'} onSave={onSave} onCancel={onDone}
       saving={saveMut.isPending}>
       {schema ? (
-        <AssetFieldsEdit schema={schema} fs={fs} set={set} current={current} carriers={[]} buses={[]}
-          hidden={OWN_CONTROLS} />
+        <AssetFieldsEdit schema={schema} fs={fs} set={set} current={current} carriers={[]} buses={[]} />
       ) : <p className="col-span-2 text-[10px] text-muted">Loading fields…</p>}
       {carrierSpec && isRevealed(carrierSpec, fs) && (
         <div className="col-span-2">

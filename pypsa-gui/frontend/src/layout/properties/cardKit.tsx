@@ -548,12 +548,14 @@ export function discountRatePct(rate: number | null | undefined): string {
   return (rate * 100).toString()
 }
 
-export function TxtInput({ label, k, fs, set, tip }: { label: string; k: string; fs: FS; set: SetFS; tip?: string }) {
+export function TxtInput({ label, k, fs, set, tip, badge }: {
+  label: string; k: string; fs: FS; set: SetFS; tip?: string; badge?: React.ReactNode
+}) {
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
-      <span className="text-[9px] text-muted">
+      <FieldLabel className="text-[9px] text-muted" badge={badge}>
         <InfoTip text={tip}>{label}</InfoTip>
-      </span>
+      </FieldLabel>
       <input type="text" value={fs[k] ?? ''}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
         className="bg-bg border border-border rounded px-1.5 py-0.5 text-xs focus:outline-none focus:border-accent" />
@@ -717,14 +719,16 @@ export function categorizeCarriers(carriers: Carrier[], currentValue: string): {
 // InfoTip + 9px label style that CarrierSelect's default label doesn't
 // match. Migrating to one source requires extending CarrierSelect's
 // label/tip props first.
-export function CarrierGroupSelect({ k, fs, set, carriers, tip }: { k: string; fs: FS; set: SetFS; carriers: Carrier[]; tip?: string }) {
+export function CarrierGroupSelect({ k, fs, set, carriers, tip, label = 'Carrier', badge }: {
+  k: string; fs: FS; set: SetFS; carriers: Carrier[]; tip?: string; label?: string; badge?: React.ReactNode
+}) {
   const current = fs[k] ?? ''
   const groups = categorizeCarriers(carriers, current)
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
-      <span className="text-[9px] text-muted">
-        <InfoTip text={tip}>Carrier</InfoTip>
-      </span>
+      <FieldLabel className="text-[9px] text-muted" badge={badge}>
+        <InfoTip text={tip}>{label}</InfoTip>
+      </FieldLabel>
       <select
         value={current}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
@@ -751,16 +755,16 @@ export function SectionHdr({ title }: { title: string }) {
 // option when the asset's bus isn't in the current list (e.g. the bus was
 // renamed or deleted), so the user sees what's set rather than a silent
 // empty selector.
-export function BusSelect({ k, fs, set, buses, tip, label = 'Bus' }: {
-  k: string; fs: FS; set: SetFS; buses: Bus[]; tip?: string; label?: string
+export function BusSelect({ k, fs, set, buses, tip, label = 'Bus', badge }: {
+  k: string; fs: FS; set: SetFS; buses: Bus[]; tip?: string; label?: string; badge?: React.ReactNode
 }) {
   const current = (fs[k] as string | undefined) ?? ''
   const known = (buses ?? []).some(b => b.name === current)
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
-      <span className="text-[9px] text-muted">
+      <FieldLabel className="text-[9px] text-muted" badge={badge}>
         <InfoTip text={tip}>{label}</InfoTip>
-      </span>
+      </FieldLabel>
       <select
         value={current}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
