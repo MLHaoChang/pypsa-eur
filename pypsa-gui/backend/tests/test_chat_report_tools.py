@@ -535,7 +535,6 @@ def test_list_report_variants_returns_the_routes_payload(project):
 
 
 def test_generate_report_forwards_the_variant_and_a_422_reaches_the_model(project, monkeypatch):
-    import routers.report_jobs as jobs
     import routers.studies as studies
     seen: dict = {}
 
