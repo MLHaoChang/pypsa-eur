@@ -1,5 +1,6 @@
 // GK B T3 at the card (expert-catalogue issue 03): `options_plain` is display only.
-// A Guided field-drawer card edit, save and reload keeps the raw stored option, and
+// A card edit, save and reload through the Properties panel (what the Guided field
+// drawer and Expert both render), in each mode, keeps the raw stored option, and
 // an unknown stored option reads as itself, flagged, and survives a save of
 // another field (never blank or coerced). The catalogue entry is the real one.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,7 +38,7 @@ vi.mock('../api/simulation', async (importOriginal) => {
 })
 
 import { networkApi } from '../api/network'
-import { LinkCard } from './PropertiesPanel'
+import PropertiesPanel from './PropertiesPanel'
 
 const LINK = {
   name: 'crusher', bus0: 'mv', bus1: 'ore', carrier: 'electricity', p_nom: 12, p_nom_extendable: false,
@@ -50,9 +51,10 @@ async function editCard(stored: string) {
   seedRows(client, 'Demo', 'links', [link])
   client.setQueryData(CATALOGUE_KEY, parity.catalogue)
   client.setQueryData(['assetSchema', 'Link'], parity.schemas.Link)
-  render(<QueryClientProvider client={client}><LinkCard link={link} /></QueryClientProvider>)
-  await userEvent.click(await screen.findByRole('button', { name: /edit/i }))
-  // Guided shows the Essentials; the start method sits behind its group's Advanced fold.
+  useUIStore.setState({ selectedComponent: { type: 'Link', name: 'crusher' }, rightPanelOpen: true })
+  render(<QueryClientProvider client={client}><PropertiesPanel showFootprintEditor={false} /></QueryClientProvider>)
+  await userEvent.click(await screen.findByRole('button', { name: /^edit/i }))
+  // The start method sits behind its group's Advanced fold in both modes (Essentials in Guided, Basic in Expert).
   fireEvent.click(await screen.findByTestId('panel-group-electrical-advanced'))
   return within(screen.getByTestId('asset-enum-start_method')).getByRole('combobox') as HTMLSelectElement
 }
@@ -64,16 +66,18 @@ async function save(): Promise<Record<string, unknown>> {
 }
 
 beforeEach(() => {
-  useUIStore.setState({ currentProject: 'Demo', uiMode: 'guided' })
+  useUIStore.setState({ currentProject: 'Demo' })
   usePanelView.setState({ depth: 'basic', lens: 'all', reveal: null })
   vi.mocked(networkApi.updateLink).mockClear()
 })
 afterEach(() => {
   cleanup()
-  useUIStore.setState({ currentProject: null, uiMode: 'expert' })
+  useUIStore.setState({ currentProject: null, uiMode: 'expert', selectedComponent: null })
 })
 
-describe('stored option round trip through a Guided card (GK B T3)', () => {
+describe.each(['guided', 'expert'] as const)('stored option round trip through the %s card (GK B T3)', mode => {
+  beforeEach(() => useUIStore.setState({ uiMode: mode }))
+
   it('picks by plain name, saves the raw option, and reads it back by plain name after a reload', async () => {
     const select = await editCard('dol')
     expect(within(select).getByText('Soft starter')).toBeTruthy()
@@ -91,9 +95,12 @@ describe('stored option round trip through a Guided card (GK B T3)', () => {
   it('an unknown stored option reads as itself, flagged, and a save of another field keeps it', async () => {
     const select = await editCard('star_delta_x')
     expect(select.value).toBe('star_delta_x')
+    // Displayed as itself: never blank, never the first option.
+    expect(select.selectedOptions[0].textContent).toContain('star_delta_x')
     expect(screen.getByTestId('asset-enum-unknown-start_method').textContent).toContain('star_delta_x')
     fireEvent.change(within(screen.getByTestId('param-link.motor_rating')).getByRole('spinbutton'), { target: { value: '950' } })
     const sent = await save()
+    expect(Object.prototype.hasOwnProperty.call(sent, 'start_method')).toBe(true)
     expect(sent.start_method).toBe('star_delta_x')
     expect(sent.motor_kw).toBe(950)
   })
