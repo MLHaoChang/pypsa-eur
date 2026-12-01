@@ -33,7 +33,7 @@ import { createPortal } from 'react-dom'
  *   * Confirmation card countdown timer is tracked via a ref so a re-render
  *     never leaks a setInterval.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { acknowledgeMountedView, type NavigationAcknowledgement } from '../utils/verifiedNavigation'
 import { isSite3dNavigate, Site3dOpenHeader, Site3dOpenLine, type Site3dOpenState } from '../site3d/site3dOpen'
 import { CheckedEvidenceCard } from './CheckedEvidenceCard'
@@ -1188,16 +1188,37 @@ function UploadChipStrip({
  * so users can re-open the panel under a ✓ row; the Zustand slice caps
  * lines per tool_use_id (see appendToolProgress).
  */
-function ToolProgressDetails({ toolUseId }: { toolUseId: string }) {
+/** Per tool call, what the Progress block's user did, so the block keeps it when it
+ * moves from the request row to the result row (issue 19, UX 36). */
+type ToolProgressUi = { open: Set<string>; focused: string | null }
+
+function ToolProgressDetails({ toolUseId, ui }: { toolUseId: string; ui: ToolProgressUi }) {
   const lines = useChatStore((s) => s.toolProgress[toolUseId] ?? EMPTY_TOOL_PROGRESS)
+  const [open, setOpen] = useState(() => ui.open.has(toolUseId))
+  const summaryRef = useRef<HTMLElement>(null)
+  const shown = lines.length > 0
+  useLayoutEffect(() => {
+    const summary = summaryRef.current
+    if (!summary) return undefined
+    // The toggle had focus in the row it left: give it back here, not to <body>.
+    if (ui.focused === toolUseId) { ui.focused = null; summary.focus() }
+    // Runs before React removes the node, so focus can still be read.
+    return () => { if (document.activeElement === summary) ui.focused = toolUseId }
+  }, [ui, toolUseId, shown])
   if (lines.length === 0) return null
   return (
     <details
       className="mt-1 rounded border border-border/60 bg-bg-2/30"
       data-testid="chat-tool-progress"
       data-tool-use-id={toolUseId}
+      open={open}
+      onToggle={(e) => {
+        const now = e.currentTarget.open
+        if (now) ui.open.add(toolUseId); else ui.open.delete(toolUseId)
+        setOpen(now)
+      }}
     >
-      <summary className="cursor-pointer select-none px-2 py-1 text-[10px] text-muted hover:text-text">
+      <summary ref={summaryRef} className="cursor-pointer select-none px-2 py-1 text-[10px] text-muted hover:text-text">
         Progress ({lines.length} line{lines.length === 1 ? '' : 's'})
       </summary>
       <pre
@@ -3514,14 +3535,15 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
 
   const cancelProfileSwitch = useCallback(() => setPendingProfilePick(null), [])
 
-  // The monitor line goes under the LAST row of its tool (the result row): in
-  // Expert the request row (→ tool) shares the tool_use_id and must not repeat it.
-  let monitorRowIndex = -1
-  if (monitorLine) {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].role === 'tool' && messages[i].tool_use_id === monitorLine.toolUseId) { monitorRowIndex = i; break }
-    }
-  }
+  // The Progress block and the monitor line go under the LAST row of their tool
+  // (the result row): in Expert the request row (→ tool) shares the tool_use_id
+  // and must not repeat them (issue 19).
+  const toolProgressUi = useRef<ToolProgressUi>({ open: new Set(), focused: null }).current
+  const lastToolRowIndex = new Map<string, number>()
+  messages.forEach((msg, i) => {
+    if (msg.role === 'tool' && msg.tool_use_id) lastToolRowIndex.set(msg.tool_use_id, i)
+  })
+  const monitorRowIndex = monitorLine ? lastToolRowIndex.get(monitorLine.toolUseId) ?? -1 : -1
 
   return (
     <div
@@ -3964,7 +3986,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                   toolWords={uiMode === 'guided' ? guidedToolPhrase : undefined}
                   onRequest={(text, label) => useChatStore.getState().sendRequest(text, { source: 'assistant-task', ...(label ? { label } : {}) })} />
                 {m.tool_name === 'get_input_workbook' && <WorkbookDownloadCard result={m.tool_result} />}
-                <ToolProgressDetails toolUseId={m.tool_use_id} />
+                {index === lastToolRowIndex.get(m.tool_use_id) && <ToolProgressDetails toolUseId={m.tool_use_id} ui={toolProgressUi} />}
                 {monitorLine && index === monitorRowIndex && (
                   <DetachedMonitorLine line={monitorLine} onStop={stopMonitoring} />
                 )}

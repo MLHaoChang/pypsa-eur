@@ -341,7 +341,7 @@ def full_year_ctx():
     ports.add("Bus", ["a", "b", "c"])
     ports.add("Link", "port 2", bus0="a", bus1="b", bus2="c")
     return _ctx(
-        C.build_eh_concentrator_staged(T, years=(2027,)),
+        C.build_eh_concentrator_staged(T, years=(2027,), time_base="year"),
         SolverConfig(**T.solver_config("eh_concentrator_staged")),
     )
 

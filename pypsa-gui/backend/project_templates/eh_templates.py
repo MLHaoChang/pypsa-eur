@@ -1962,6 +1962,12 @@ def finance_assumed(fin: dict) -> dict:
 _SOLVER_CONFIG_BUILT = {"eh_datacenter_staged": _staged_commercial_and_finance,
                         "eh_microgrid": _microgrid_commercial_and_finance,
                         "eh_datacenter": _dc_single_commercial_and_finance}
+#: Template id → a function that completes its ``eh_template.json`` from its built network (its
+#: argument, the metadata, changed in place). Called when the metadata is written, not at import: a
+#: template built while this module loads would load ``eh_site``, which loads this module.
+_META_BUILT: dict = {}
+
+
 #: Built blocks by template id, or by (id, Planning) for entered years.
 _BUILT_CACHE: dict[str | tuple, dict] = {}
 
@@ -2311,6 +2317,8 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
         meta = _PLANNED_META[template_id](p, load_spec)
         if template_id in _GRID_READINESS_SITE:
             meta["ledger"] = [*meta["ledger"], *grid_readiness_ledger(template_id)]
+    if template_id in _META_BUILT:
+        _META_BUILT[template_id](meta)
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
     return meta
 

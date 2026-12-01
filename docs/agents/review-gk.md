@@ -474,3 +474,12 @@ Pydantic `Field(ge=…)` refuses NaN but accepts inf. Check every unbounded floa
 - Schema fragments import only `catalogue_base`; needed constants are inlined with an equality-pin test.
 - AA 09 S3: per-entity source-digest staleness is accepted instead of `network_revision`. A refused constraint is not kept in `pending_scope`.
 - Process: never remove or swap a worktree while a background run uses it. Run `tests/assurance_acceptance` in 4 to 6 chunks. Post verdicts on the PR even when `send_message` fails.
+
+## Standing rulings (GK B (76), recorded 2026-12-01)
+
+- A solve-time stamp that a results reader trusts is committed only inside the success branch (`status in ("ok","optimal")`), never at set-up. A failed rerun keeps the previous solve's stamp. The stamp records the strategy the solver dispatched, through one helper (`dispatched_strategy`), not `cfg.solve_strategy`. A reader missing a period from the stamp reads "unknown", never a KeyError (STAMP-AT-SUCCESS-1, #2135).
+- A served-cursor floor records the (cursor, born) of the entry that produced the view, captured during the read through a context-local sink. It is never re-read from the shared table afterwards. A lift only raises it (`max`) (NOTE-WHAT-SERVED-1, #2166).
+- A notify seam fired from a locked structure runs outside the lock, and it isolates and logs listener errors. Its test has a listener that re-enters the structure with a bounded acquire, so moving the notify inside the lock fails rather than hangs (LISTENER-OUTSIDE-LOCK-1, #2166).
+- A per-call cache (history read once per call) needs a test that changes the data between two calls. A cache hoisted to module level must fail that test (PER-CALL-CACHE-1, #2167).
+- A missing or public SECRET_KEY refuses to start. Only an explicit flag (PYPSAGUI_DEV / PYPSAGUI_LOCAL_MODE) gets a per-install key, created with O_EXCL/link semantics so that concurrent boots share one key. A bad key file refuses and names its path. The value is never logged or echoed (`hide_input_in_errors`) (SECRET-FAIL-CLOSED-1, #2170).
+- A non-equivalent mutant that survives on the very line that fixes a blocker gets a NOT OK asking for one killing test, even when the failure case is currently unreachable. The test pins the wiring in case a pre-flight loosens later (SURVIVOR-ON-THE-FIX-1, #2135 M9).
