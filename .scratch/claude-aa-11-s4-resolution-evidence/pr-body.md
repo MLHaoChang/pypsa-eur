@@ -36,6 +36,8 @@ Local runs:
 - assistant_tasks.py: 6 of 6 killed.
 - loop.py: 6 of 10 killed by the run, plus 3 more after tests were added (checked by hand). The one equivalent: dropping `task_ticket` from the guard, because with no ticket the early block equals the projection's.
 
+**CI fix (GUI backend shard 6/8 at 07a03045):** the export read-back (`harness/outcomes.py::_match`) compared a solved network's all-zero `Bus.p` with the NetCDF file. The file does not write that series (it equals the attribute's default), so the export read `not_as_network`. Before S4 that verdict only showed in the tool result. S4 settles a plan step on it, so `test_assistant_provider_parity::test_task_preview_solve_chart_export_delivery_native_streams` stalled at the export step (4 providers). Now a series column one side lacks is compared as that attribute's default, never as missing. A non-default value the file lacks still reads uncertain (`test_outcomes_match_fills_only_a_missing_series_with_its_default`). Mutants are in mutants.md.
+
 **mp-code-review:** fixed:
 - a raising read-back gave a second read;
 - a forged-`_outcome`-alone case was missing.
