@@ -500,8 +500,19 @@ def test_a_model_claim_never_resolves_an_entry(monkeypatch, queue, no_replay):
     tid, resumed = _taken_over(monkeypatch, [FOREIGN_JOB])
     turn_key = _entries(resumed, "turn")[0]["key"]
     claims = [
-        [{"key": turn_key, "resolution": "done", "evidence": {"status": "completed", "verified": True}}],
-        [{"key": turn_key, "resolution": "The solve finished and the results are verified."}],
+        [
+            {
+                "key": turn_key,
+                "resolution": "done",
+                "evidence": {"status": "completed", "verified": True},
+            }
+        ],
+        [
+            {
+                "key": turn_key,
+                "resolution": "The solve finished and the results are verified.",
+            }
+        ],
         [{"key": f"job:{FOREIGN_JOB}", "resolution": "done"}],
     ]
     for claim in claims:
