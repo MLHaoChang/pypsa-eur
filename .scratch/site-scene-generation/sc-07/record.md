@@ -33,7 +33,7 @@ current blocker".
 ## Journey evidence (S7)
 
 `pypsa-gui/frontend/scripts/sc07-s7-journey-shots.mjs` (wire: `composer-fixture.py --journey sc07s7`),
-images in `evidence/s7/`, each in Expert and Guided, full page and close crop:
+images in `evidence/s7/` (the `.small.png` copies from `scripts/coord/shots.sh`), each in Expert and Guided, full page and close crop:
 
 1. `journey-1-site`: a Site from coordinates, adopted, four buildings generated (real routes); Site 3D.
 2. `journey-2-card`: the chat maps a building to the IT load, the scene card (real).
