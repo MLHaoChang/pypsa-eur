@@ -3,7 +3,11 @@
 
 # 01 — The command palette's rows as a listbox
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: M
 Type: task
 Found by: UX 2 on expert-catalogue 02a (#1804), accepted there as palette-wide follow-up
 

@@ -1,7 +1,10 @@
 # The repair time (MTTR) has no bound on the asset form or the workbook import
 
-Status: needs-triage
-Blocked by: 07 (#1855)
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B + UX
+Blocked by: none
+Size: S
 
 See `../spec.md`. Filed at GK B 70's request on #1855. GK B 70 confirmed there that the import matches the single edit, so the gap predates #1855.
 

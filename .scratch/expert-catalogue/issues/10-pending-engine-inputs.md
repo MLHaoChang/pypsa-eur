@@ -3,7 +3,11 @@
 
 # 10 Offer the engine inputs `not_offered.py` marks pending
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Source: expert-catalogue 01a-2 (coverage rule, spec §3.5 and Q3 (a)). Follow-up, not blocking 01a-2.
 
 ## What

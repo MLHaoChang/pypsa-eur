@@ -1,6 +1,10 @@
 # 04e — Load growth: small follow-ups from the 04a review
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK B
+Blocked by: none
+Size: M
 
 Follow-ups noted in #1604 (homer-parity 04a). None blocks.
 

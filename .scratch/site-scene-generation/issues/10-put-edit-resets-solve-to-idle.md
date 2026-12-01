@@ -3,10 +3,12 @@
 
 # A component edit through the network route reads as "Not solved yet"
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Model tier: sonnet.
-Size: S.
-Blocked by: none.
 Gated: GK B.
 Likely files:
 - pypsa-gui/backend/routers/network.py (`_update_component`, the `PUT /api/network/<table>/{name}` routes)

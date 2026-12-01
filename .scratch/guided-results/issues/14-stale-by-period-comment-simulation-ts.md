@@ -3,7 +3,11 @@
 
 # 14 Stale comment on `LcohPeriodEntry` in `simulation.ts`
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-haiku-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Source: #1939 review (GK nit)
 
 ## What

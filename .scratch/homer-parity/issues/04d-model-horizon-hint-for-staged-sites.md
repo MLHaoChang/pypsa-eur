@@ -1,6 +1,10 @@
 # 04d — Model Horizon says when a site's stages already carry its load growth
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 
 Follow-up from homer-parity 04a2 (UX 26's placement GO, 2026-11-19).
 

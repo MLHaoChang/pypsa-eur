@@ -3,10 +3,12 @@
 
 # 06c Reserve results name products by id, while the Market pack card names them in words
 
-Status: needs-triage
-Blocked by: K8a UI (#1938)
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Source: UX 3 on #1938 (point c, not blocking); the K8a real-app run.
-Review: UX.
 
 ## Problem
 
