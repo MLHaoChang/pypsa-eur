@@ -4,8 +4,8 @@
     "why": "The light/dark hex pair table itself (canvasHex, DARK_HEX); canvas, Leaflet and three.js cannot read var()."
   },
   "pages/TopologyCanvas.tsx": {
-    "max": 66,
-    "why": "Canvas node/edge colours go through canvasHex(); inline shadows and arrows keep literal hex until the canvas moves to tokens."
+    "max": 20,
+    "why": "Node and edge colours are asset/carrier tokens since expert-catalogue 04a; the rgba() shadows and overlays left here have no token yet."
   },
   "utils/carrierCatalog.ts": {
     "max": 30,
@@ -14,10 +14,6 @@
   "pages/MapCanvas.tsx": {
     "max": 23,
     "why": "Leaflet cannot read CSS variables; map colours go through themed()/canvasHex()."
-  },
-  "pages/topologyEdges.ts": {
-    "max": 22,
-    "why": "Edge hex table for the canvas; paired by canvasHex()."
   },
   "site3d/assetLibrary.ts": {
     "max": 22,
