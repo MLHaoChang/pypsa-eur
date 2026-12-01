@@ -1101,3 +1101,16 @@ Not run: the full backend and vitest suites locally; CI covers them.
 Remaining blockers: A5.4's failure trail waits on issue 04. The rest of the open scope is named in issue 06 under "Close-out (2026-11-27)" and in issues 28–31.
 
 Next runnable tracer: issue 30. Navigate Prices to a non-default window and expect an ACK bound to that window that says "showing"; today it gets 409 and says "opened".
+
+## 2026-12-01 — AA-11 (required guards and effect verification): S1–S4
+
+Slices: S1 #2188 (effect map, guard order), S2 (unverified outcome),
+S3 (write holds) and S4 (task-resolution evidence), reviewed by GK B (77).
+S4 found a gap: a tasked write whose handler also edited another class read
+partial/extra_edits, yet its step completed, because the loop settled the step
+before projecting the outcome. The loop now hands the write's `_outcome` to
+`assistant_tasks.finish_step(outcome=...)`, and anything short of completed
+leaves the step uncertain. Tests: `pytest tests/assurance_acceptance -k p3` in
+`pypsa-gui/backend`. Issue 11 stays open on the A3.5 pre-effect
+authorized-path clause ([issue 39](issues/39-pre-effect-authorized-path-check.md)),
+and on the S3 gap (a second chat on the same project is not write-held).
