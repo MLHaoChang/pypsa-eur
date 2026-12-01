@@ -128,6 +128,13 @@ class Hold:
     orphan: bool = False  # a record this process owns with no registry entry
     foreign: bool = False  # a record another process owns, read by its lease
     unverified: bool = False  # the records could not be read (N4)
+    # Issue 11 S3: a timed-out write's hold. `write_note` is the write's own
+    # note (outcomes.note_write), re-read when its late result is served;
+    # `settled` is set once its done-callback has run.
+    write: bool = False
+    write_note: Any = None
+    turn: int = 0
+    settled: threading.Event = field(default_factory=threading.Event)
 
 
 # Issue 16: every shared hold's evidence in this process, by record id. An
@@ -370,6 +377,155 @@ def open_on_timeout(session, tool, fingerprint, tool_use_id, future) -> Hold | N
     return _open(session, tool, fingerprint, tool_use_id, "tool_timeout", future=future)
 
 
+# ── Issue 11 S3: timed-out untasked writes (GK B (77) S3 plan GO) ──────────
+#
+# A write's hold is kept in this chat's memory only, never in job_hold_store:
+# a chat session is bound to its replica, and a restart kills the orphaned
+# worker with it, so no effect can land after the hold is lost. Another chat on
+# the same project is not held (a known gap); the write commit lock still
+# serializes the writes themselves.
+
+
+def is_write_tool(tool: str) -> bool:
+    """An effectful tool (`effect_map.EFFECTS`) that is no job call."""
+    from harness import effect_map
+
+    return tool in effect_map.EFFECTS and not is_job_tool(tool)
+
+
+def _turn(session) -> int:
+    return getattr(session, "job_holds_turn", 0)
+
+
+def _late(session) -> dict:
+    """(binding, tool) -> the late result of a write whose hold cleared."""
+    late = getattr(session, "job_holds_late", None)
+    if late is None:
+        late = {}
+        session.job_holds_late = late
+    return late
+
+
+def open_on_write_timeout(session, tool, fingerprint, tool_use_id, future, note) -> Hold | None:
+    """Hold a timed-out write until its orphaned worker ends. The worker's
+    done-callback clears it, on success, exception and cancel alike."""
+    if not is_write_tool(tool):
+        return None
+    hold = Hold(
+        id=uuid.uuid4().hex,
+        tool=tool,
+        binding=_current_binding(),
+        fingerprint=fingerprint,
+        tool_use_id=tool_use_id,
+        opened="tool_timeout",
+        future=future,
+        write=True,
+        write_note=note,
+        turn=_turn(session),
+    )
+    with session._lock:
+        _holds(session)[(hold.binding, tool)] = hold
+    # Outside the lock: a future already done runs this in the caller's thread.
+    future.add_done_callback(lambda done: _settle(session, hold, done))
+    return hold
+
+
+def _late_record(hold: Hold, future) -> dict:
+    """What the late worker left: its result, or the kind of its end. Never
+    the exception's text (it may carry paths or data)."""
+    if future.cancelled():
+        return {"ended": "cancelled"}
+    error = future.exception()
+    if error is not None:
+        return {"ended": "exception", "error_type": type(error).__name__}
+    return {"ended": "result", "result": future.result()}
+
+
+def _settle(session, hold: Hold, future) -> None:
+    """The done-callback. The record is built outside session._lock and the
+    hold is dropped in `finally`, so a failure to publish still clears it;
+    the record and the drop land together, so no retry slips between them."""
+    record = None
+    try:
+        record = _late_record(hold, future)
+    except Exception:  # noqa: BLE001 - publishing failed; the hold still clears
+        logger.exception("late result of %s not published", hold.tool)
+    finally:
+        try:
+            with session._lock:
+                holds = _holds(session)
+                for key in [k for k, h in holds.items() if h is hold]:
+                    del holds[key]
+                if record is not None and record["ended"] != "cancelled":
+                    _late(session)[(hold.binding, hold.tool)] = {**record, "hold": hold}
+        finally:
+            hold.settled.set()
+
+
+def _served_outcome(hold: Hold, record: dict) -> dict:
+    """The late result's outcome, read now on the request thread (GK B (77)):
+    a read_back or snapshot write re-reads real state; an unverified tool reads
+    unverified; a late exception never reads completed."""
+    from harness import effect_map, outcomes
+
+    def uncertain(reason):
+        return {"version": outcomes.VERSION, "outcome": "uncertain", "reason": reason}
+
+    if record["ended"] == "exception":
+        return uncertain("late_exception")
+    result = record["result"]
+    kind = effect_map.EFFECTS.get(hold.tool)
+    if kind == "unverified":
+        return outcomes.unverified(hold.tool, result) or uncertain("late_result")
+    if kind in ("read_back", "snapshot") and hold.tool in outcomes.WRITE_TOOLS \
+            and hold.write_note is not None:
+        try:
+            return outcomes.project_write(hold.write_note, result)
+        except Exception:  # noqa: BLE001 - the adapter cannot run (e.g. no snapshot)
+            return uncertain("late_result")
+    return uncertain("late_result")
+
+
+def serve_late(session, tool, fingerprint) -> dict | None:
+    """The late result of this chat's timed-out `tool` call, once, for a
+    same-args call in the same user turn (a model retry); else None and the
+    call runs. Its outcome is read here, never in the callback."""
+    binding = _current_binding()
+    with session._lock:
+        late = _late(session)
+        record = late.get((binding, tool))
+        if record is None or record["hold"].fingerprint != fingerprint \
+                or record["hold"].turn != _turn(session):
+            return None
+        del late[(binding, tool)]
+    hold = record["hold"]
+    result = record.get("result")
+    body = dict(result) if isinstance(result, dict) else {"result": result}
+    if record["ended"] == "exception":
+        body = {"error_type": record["error_type"]}
+    body.pop("_outcome", None)
+    return {"_outcome": _served_outcome(hold, record), "late_result": True, **body}
+
+
+def new_user_turn(session) -> list[str]:
+    """The person typed a new message: every late write result is dropped,
+    since a repeat they ask for is a new operation (contract section 4), and
+    each one landed so far is said once."""
+    with session._lock:
+        session.job_holds_turn = _turn(session) + 1
+        late = _late(session)
+        landed = list(late.values())
+        late.clear()
+    notes = []
+    for record in landed:
+        ended = "with an error" if record["ended"] == "exception" else "and its effect has landed"
+        notes.append(
+            f"An earlier {record['hold'].tool} call that timed out finished after "
+            f"the timeout, {ended}; check the current state before repeating it."
+        )
+    return notes
+
+
 def solve_thread(ctx) -> Any:
     """The live solver record's thread; raises when it cannot be read."""
     with ctx.solver_state_lock:
@@ -476,6 +632,10 @@ def terminal(hold: Hold) -> bool:
     read that fails raises, and the caller keeps the hold (N4)."""
     if hold.from_store or hold.unverified:
         return False
+    if hold.write:
+        # Issue 11 S3: only its done-callback, once the late record is stored
+        # (a done future runs its callbacks after `done()` reads True).
+        return hold.settled.is_set()
     if hold.orphan:
         # Its only evidence is the record: gone once another chat's approved
         # repeat card deleted it.
@@ -842,9 +1002,26 @@ def check(session, tool, args, fingerprint, card: dict | None = None):
     An approved repeat `card` admits the call only while the hold it names is
     still the open one and the call's fingerprint is the one it bound; the
     hold is then dropped, since the call runs as a new operation (N5/N6)."""
-    if not is_job_tool(tool):
+    write = is_write_tool(tool)
+    if not (write or is_job_tool(tool)):
         return None
     hold = _held(session, tool)
+    if write:
+        # Issue 11 S3: this chat's own write hold only; no store, no repeat card.
+        if hold is None:
+            return None
+        if hold.fingerprint == fingerprint:
+            return PENDING, (
+                f"The same {tool} request from earlier timed out and may still be "
+                f"running; its outcome is unknown, so it was not started again. "
+                f"Wait for it to end, then call it again: its late result is "
+                f"returned instead of a second run."
+            )
+        return CONFLICT, (
+            f"An earlier {tool} request with other settings timed out and may "
+            f"still be running; its outcome is unknown, so this one was not "
+            f"started. Wait for it to end before starting another."
+        )
     if (
         hold is not None
         and card is not None
