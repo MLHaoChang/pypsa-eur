@@ -87,6 +87,12 @@ SHIP_LOAD_H = 24
 #: Vessels a year: one every 21 days from the cycle's last day (hours 480–503 of each cycle).
 VESSELS = HOURS // SHIP_CYCLE_H
 SHED_T = 40_000.0
+#: The default horizon (template-e2e 09 (b), owner decision TE0912-HORIZON-1): one chronological window per
+#: period from cycle 12 (day 252), right after a vessel, of 1,030 h: two vessels at the year's own rate
+#: (8,760 h / 17 vessels = 515 h each), so the cyclic shed refills in the 22 h after the second, as the year's
+#: 192-h tail does; weighted 8,760 / 1,030 to the year. The full year stays a builder option (``time_base``).
+WINDOW_START_H = 12 * SHIP_CYCLE_H
+WINDOW_HOURS = 1030
 LOST_EUR_PER_T = 1300.0
 #: The connection per period (MW): import cap, and the 2027 non-firm envelope's curtailed level.
 CONNECTION_MW = {2027: 25.0, 2030: 25.0, 2035: 35.0}
@@ -159,6 +165,26 @@ def envelope_mw() -> np.ndarray:
     return mw
 
 
+def non_firm_envelope_hours(n: pypsa.Network) -> int:  # noqa: F821
+    """The non-firm envelope's event hours the built network holds: snapshots of ``NON_FIRM_YEAR`` whose
+    import cap (grid_import's p_max_pu × p_nom) is below that period's connection."""
+    at = n.snapshots.get_level_values(0) == NON_FIRM_YEAR
+    cap = n.links_t.p_max_pu["grid_import"].to_numpy()[at] * n.links.at["grid_import", "p_nom"]
+    return int((cap < CONNECTION_MW[NON_FIRM_YEAR] - 1e-6).sum())
+
+
+def envelope_window_note(n: pypsa.Network) -> str | None:  # noqa: F821
+    """The ledger's note that the window holds no envelope event (GK A (41) A1, A2): written only when
+    ``n`` is a window build (its ``n.meta`` marker, which also names the window) and the envelope hours
+    counted in it are 0; ``None`` otherwise."""
+    window = n.meta.get("window") if n.meta.get("time_base") == "window" else None
+    if window is None or non_firm_envelope_hours(n) > 0:
+        return None
+    first, last = window["start_hour"], window["start_hour"] + window["hours"] - 1
+    return (f"{NON_FIRM_YEAR} non-firm envelope: no event in the default window (hours {first:,}–{last:,}); "
+            "modelled only in the year build.")
+
+
 def _profiles() -> dict[str, np.ndarray]:
     """Synthetic hourly year profiles (demo): summer-high PV and a wholesale price with a daily and a
     winter peak."""
@@ -207,8 +233,10 @@ def _process(n, name, kwh_t, tier, **attrs) -> None:
     n.links.at[name, "specific_energy_kwh_per_t"] = kwh_t
 
 
-def build_eh_concentrator_staged(T, *, years=YEARS, time_base: str = "year") -> pypsa.Network:  # noqa: F821
-    """The template over ``years`` (the example's by default; a test plans a subset). ``time_base="week"``
+def build_eh_concentrator_staged(T, *, years=YEARS, time_base: str = "window") -> pypsa.Network:  # noqa: F821
+    """The template over ``years`` (the example's by default; a test plans a subset), on the chronological
+    window (``WINDOW_START_H``, ``WINDOW_HOURS``) by default. ``time_base="year"`` builds it on the full hourly
+    year (the template before TE0912-HORIZON-1; one study solve takes about an hour). ``time_base="week"``
     builds the same network on one representative week (the first of July), which the validator refuses:
     the shed's 21-day cycle does not fit in it (design §2.4)."""
     S = _site()
@@ -216,6 +244,9 @@ def build_eh_concentrator_staged(T, *, years=YEARS, time_base: str = "year") -> 
     last = YEARS[-1]
     if time_base == "year":
         cut, idx = slice(None), year_index()
+    elif time_base == "window":
+        cut = slice(WINDOW_START_H, WINDOW_START_H + WINDOW_HOURS)
+        idx = year_index()[cut]
     else:
         start = (pd.Timestamp(S.SNAPSHOTS[0]) - pd.Timestamp(YEAR_START)) // pd.Timedelta(hours=1)
         cut, idx = slice(start, start + len(S.SNAPSHOTS)), S.SNAPSHOTS.copy()
@@ -379,11 +410,22 @@ def _ledger() -> list[dict]:
     feed = " / ".join(f"{FEED_TPH[y]:g}" for y in YEARS)
     vessels = " / ".join(f"{vessel_t(y):,.0f}" for y in YEARS)
     return [
-        {"item": "time base", "value": f"hourly chronological year ({HOURS} h from {YEAR_START}) per period",
+        {"item": "time base",
+         "value": (f"hourly chronological window of {WINDOW_HOURS} h per period (hours {WINDOW_START_H}–"
+                   f"{WINDOW_START_H + WINDOW_HOURS - 1} of the {HOURS}-h year from {YEAR_START}), "
+                   f"weighted {HOURS} / {WINDOW_HOURS} to the year"),
          "source": "demo",
-         "note": "stage_network(time_base='year'): every weighting 1, so the shed carries "
-                 "concentrate across the 21-day cycle; the representative-week build is refused "
-                 "(inventory_cadence_needs_year). The same synthetic year repeats in each period"},
+         "note": "the owner's decision on the concentrator's horizon: two vessels at the year's "
+                 "rate, starting right after one, so the shed carries concentrate across the 21-day cycle "
+                 "and refills as on the year; stores weigh 1 h. The representative-week build is refused "
+                 "(the shed's 21-day cycle does not fit in a week). The full hourly year stays a builder option"},
+        {"item": "window versus the year",
+         "value": "study cost −2.9 % (174.6 vs 179.8 M EUR); every PV and BESS size within 1 MW",
+         "source": "demo",
+         "note": "own measurement, the Guided study (weak_flexible, the network's 35 MW cap) on 4 cores: "
+                 "window cost 174.6 M EUR, PV new 40 / 38.85 / 23.4 MW, BESS new 0 / 10.99 / 0 MW; year "
+                 "179.8 M EUR, PV 40 / 38.58 / 22.71 MW, BESS 0 / 11.2 / 0 MW. The study's first solve took "
+                 "42 s on the window and 3,545 s on the year"},
         {"item": "ore feed (mine)", "value": f"{feed} t/h ({' / '.join(map(str, YEARS))})", "source": "demo",
          "note": "about 19–29 kt/d, a mid-size copper concentrator. The mine is an ore Generator whose fixed "
                  "schedule is a ceiling: ore the plant cannot take is not mined (the process view's "
@@ -472,20 +514,22 @@ def _ledger() -> list[dict]:
         {"item": "tariff, finance", "value": "as the generic site's industrial preset", "source": "demo",
          "note": "eh_site.py (SITE_TARIFF, finance_inputs)"},
         {"item": "unit commitment in planning",
-         "value": "plan solved as LP; unit commitment checked in 4 sampled weeks per period",
+         "value": "plan solved as LP; unit commitment checked in 2 sampled weeks per period",
          "source": "demo",
          "note": "linearised UC on 26,280 snapshots did not finish within the 30-min budget on the year base, "
-                 "so the plan dispatches the mills and flotation without their minimum load and min "
-                 "up / down; the binary operational check then re-solves one week per season of each "
-                 "period with them committable, and reports the gap. The 12 weeks solve side by side in "
-                 "worker processes, one per core less the plan's (at least 1)"},
+                 "and on the window it took 166–173 s per study solve against 42 s for the LP, so the plan "
+                 "dispatches the mills and flotation without their minimum load and min up / down; the "
+                 "binary operational check then re-solves two weeks inside each period's window (hours "
+                 "173 and 688 of it) with them committable, and reports the gap. The 6 weeks solve side by "
+                 "side in worker processes, one per core less the plan's (at least 1)"},
         {"item": "solver", "value": "HiGHS interior point (solver_options solver=ipm)",
          "source": "sourced",
          "note": "own measurement: 3-period year plain LP, 595,688 cols × 1,322,776 rows, 4 cores: dual simplex "
                  "hit its 1,500 s limit unsolved; IPM with crossover optimal in 1,212 s at 2.6 GB "
                  "(shared machine); IPM without crossover, alone, optimal in 1,137 s at 2.3 GB. The whole "
                  "year-base run (plan plus the 12-week check) took 2,346 s, the check 54 s on 3 workers, "
-                 "peaking at 4.62 GB on 4 cores, inside its 45-minute budget"},
+                 "peaking at 4.62 GB on 4 cores, inside its 45-minute budget. On the window (3,090 "
+                 "snapshots) the plain LP solves in about 22 s"},
     ]
 
 
@@ -501,7 +545,26 @@ def register(T) -> None:
     T.SOLVER_CONFIG_EXTRA[TID] = {"multi_investment_periods": True, "auto_discount_periods": True,
                                   "discount_rate": DISCOUNT_RATE, "solver_options": dict(SOLVER_OPTIONS)}
     T._SOLVER_CONFIG_BUILT[TID] = lambda planning=None: _commercial_and_finance(T)
+    # One period suffices: the envelope is the non-firm year's.
+    T._META_BUILT[TID] = lambda meta: add_envelope_note(
+        meta, build_eh_concentrator_staged(T, years=(NON_FIRM_YEAR,)))
     T.TEMPLATE_META[TID] = _meta(T)
+
+
+def add_envelope_note(meta: dict, n: pypsa.Network) -> None:  # noqa: F821
+    """Complete ``meta`` from the built network ``n``: when ``envelope_window_note`` writes a note, a ledger
+    row and a study note say the window holds no envelope event (GK A (41) A1, A2)."""
+    note = envelope_window_note(n)
+    if note is None:
+        return
+    meta["ledger"] = [*meta["ledger"], {
+        "item": "non-firm envelope in the window", "value": note, "source": "demo",
+        "note": f"counted on the built window: no {NON_FIRM_YEAR} hour of it has the "
+                f"import cap below {CONNECTION_MW[NON_FIRM_YEAR]:g} MW, so the default plans {NON_FIRM_YEAR} "
+                f"at that cap; the year build holds the {sum(h for _s, h in ENVELOPE_EVENTS)} curtailed hours"}]
+    meta["study_notes"] = [*meta["study_notes"],
+                           f"The {NON_FIRM_YEAR} curtailment events are outside the window; the year build "
+                           "holds them."]
 
 
 def _meta(T) -> dict:
@@ -517,8 +580,11 @@ def _meta(T) -> dict:
             "through a crusher, a coarse-ore stockpile, 2 (then 3) mill lines and flotation to a "
             "concentrate shed that loads a vessel every 21 days. The 2027 connection is non-firm "
             "(25 MW, curtailed to 15 MW in 300 h), firm from 2030; PV, BESS and stockpile-extension candidates per period. "
-            "Planned on the hourly chronological year, so the shed carries across shipments."),
+            f"Planned on an hourly chronological window of {WINDOW_HOURS} h per period, weighted to the "
+            "year, so the shed carries across shipments."),
         "recommended_archetype": "weak_flexible",
+        # The Guided and Expert study size (TE0912-HORIZON-1): 6 solves finish in 218 s on 2 cores.
+        "budget_solves": 6,
         "pack_overrides": {},
         "stages": None,
         "dtc_attribution": None,
@@ -530,17 +596,17 @@ def _meta(T) -> dict:
                           "note": ("non-firm: 15 MW in 300 h" if y == NON_FIRM_YEAR else "firm")}
                          for y in YEARS],
         "period_years": {str(y): S_py[y] for y in YEARS},
-        "time_base": "year",
+        "time_base": "window",
         "ledger": _ledger(),
         "study_notes": [
-            "Each period is one chronological year of hours, so the concentrate shed fills over 21 "
-            "days and empties at each vessel.",
+            f"Each period is one chronological window of {WINDOW_HOURS} hours (from early September), "
+            "weighted to the year, so the concentrate shed fills over 21 days and empties at each vessel.",
             "The mills and flotation are fixed-size units; the plan sizes PV, BESS and the stockpile "
             "extension.",
             "Planning dispatches the process units as a plain LP; the binary operational check after "
-            "the solve re-solves one week per season with their minimum load and min up / down.",
+            "the solve re-solves two weeks of each period's window with their minimum load and min up / down.",
             "A shortfall at a vessel is lost concentrate, valued at 1,300 EUR/t.",
         ],
-        "provenance": ("synthetic illustrative data — an hourly chronological year per period, "
+        "provenance": ("synthetic illustrative data — an hourly chronological window per period, "
                        "public-catalogue-range costs; replace with project data before any decision"),
     }

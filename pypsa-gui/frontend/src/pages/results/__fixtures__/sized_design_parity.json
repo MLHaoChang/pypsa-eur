@@ -1001,7 +1001,7 @@
      "process_role": "shortfall",
      "carrier": "concentrate shortfall",
      "p_nom": 485.84873949579816,
-     "energy": 1.0,
+     "energy": 8.504854368932039,
      "unit": "t/h",
      "energy_unit": "t"
     }
@@ -1015,7 +1015,7 @@
    ],
    [
     "Shortfall, concentrate shortfall (not counted)",
-    "485.8 t/h · 1.0 t over the horizon (2027–2035)"
+    "485.8 t/h · 8.5 t over the horizon (2027–2035)"
    ]
   ]
  },

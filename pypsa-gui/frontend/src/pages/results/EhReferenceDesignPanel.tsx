@@ -783,6 +783,7 @@ export function formFromTemplate(meta: EhTemplateMeta): PackForm {
     importEnergy: str(po.import_energy_mwh_per_year),
     stages: meta.stages ? meta.stages.filter(s => optional.has(s)) : null,
     dtcAttribution: meta.dtc_attribution ?? '',
+    budget: str(meta.budget_solves),
   }
 }
 
