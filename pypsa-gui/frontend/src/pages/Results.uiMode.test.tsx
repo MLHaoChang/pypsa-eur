@@ -201,14 +201,14 @@ describe('P29: the Results header', () => {
     useUIStore.setState({ uiMode: 'guided' })
     await renderResults()
     expect(header().querySelector('h1')!.textContent).toBe('Reliability results')
-    expect(header().textContent).toContain('HUB DESIGN · RESULTS')
+    expect(header().textContent).toContain('Hub design · results')
     expect(header().textContent).not.toContain('Optimization results')
   })
   it('Expert: RESULTS · OPTIMIZATION / Optimization results', async () => {
     useUIStore.setState({ uiMode: 'expert' })
     await renderResults()
     expect(header().querySelector('h1')!.textContent).toBe('Optimization results')
-    expect(header().textContent).toContain('RESULTS · OPTIMIZATION')
+    expect(header().textContent).not.toContain('RESULTS · OPTIMIZATION')
   })
 })
 

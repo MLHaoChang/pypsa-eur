@@ -1496,7 +1496,7 @@ function BusEditor({ busName, anchorX, anchorY, bus, allBuses, getConnectedCount
 
   return (
     <div
-      className="fixed z-[9999] bg-bg rounded-[10px] shadow-xl select-none"
+      className="fixed z-[9999] bg-bg rounded-card shadow-xl select-none"
       style={{ width: PANEL_W, left, top, border: '1px solid #d1d5db', boxShadow: '0 6px 24px rgba(0,0,0,0.13)', padding: 16 }}
       onMouseDown={e => e.stopPropagation()}
     >
@@ -1719,7 +1719,7 @@ function NewConnectionDialog({
   }
 
   return (
-    <div className="fixed z-[9999] bg-bg rounded-[10px] shadow-xl select-none"
+    <div className="fixed z-[9999] bg-bg rounded-card shadow-xl select-none"
       style={{ width: W, left, top, border: '1px solid #d1d5db', padding: 14 }}
       onMouseDown={e => e.stopPropagation()}
     >
@@ -3200,7 +3200,7 @@ export default function TopologyCanvas() {
                 in a second group below. */}
             <div className="flex flex-col gap-2">
               <div
-                className="flex flex-col gap-0.5 border border-border rounded-[10px] p-1 shadow-md"
+                className="flex flex-col gap-0.5 border border-border rounded-card p-1 shadow-md"
                 style={{ background: 'color-mix(in srgb, var(--color-bg) 92%, transparent)', backdropFilter: 'blur(8px)' }}
               >
                 <button aria-label="Add bus"
@@ -3246,7 +3246,7 @@ export default function TopologyCanvas() {
               </div>
 
               <div
-                className="flex flex-col gap-0.5 border border-border rounded-[10px] p-1 shadow-md"
+                className="flex flex-col gap-0.5 border border-border rounded-card p-1 shadow-md"
                 style={{ background: 'color-mix(in srgb, var(--color-bg) 92%, transparent)', backdropFilter: 'blur(8px)' }}
               >
                 <button aria-label="Toggle results overlay"
@@ -3355,12 +3355,12 @@ export default function TopologyCanvas() {
                 onClick={() => setLegendOpen(true)}
                 aria-expanded={false}
                 data-testid="canvas-legend-toggle"
-                className="flex items-center gap-1 border border-border rounded-[10px] shadow-md px-2.5 py-1.5 text-[10px] font-bold text-muted uppercase tracking-[0.14em] hover:text-text"
+                className="flex items-center gap-1 border border-border rounded-card shadow-md px-2.5 py-1.5 text-[10px] font-bold text-muted uppercase tracking-[0.14em] hover:text-text"
                 style={{ background: 'color-mix(in srgb, var(--color-bg) 92%, transparent)', backdropFilter: 'blur(8px)' }}
               ><ChevronRight size={10} className="shrink-0" />Legend</button>
             ) : (
             <div
-              className="border border-border rounded-[10px] shadow-md w-[164px] p-3"
+              className="border border-border rounded-card shadow-md w-[164px] p-3"
               style={{ background: 'color-mix(in srgb, var(--color-bg) 92%, transparent)', backdropFilter: 'blur(8px)' }}
               data-testid="canvas-legend"
             >

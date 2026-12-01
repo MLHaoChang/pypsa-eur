@@ -25,7 +25,7 @@ type TabId = typeof TABS[number]['id']
 export function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-2">
-      <h3 className="text-[10px] font-semibold uppercase tracking-wide text-muted">{title}</h3>
+      <h3 className="text-h3 font-semibold text-text">{title}</h3>
       {children}
     </section>
   )

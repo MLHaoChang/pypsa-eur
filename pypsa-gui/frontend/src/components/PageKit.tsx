@@ -46,40 +46,15 @@ export function PageHeader({
   }, [chrome])
   if (chrome) {
     return (
-      <header
-        className="relative flex items-center gap-4 px-6 py-2.5 border-b border-border shrink-0"
-        style={{ background: 'linear-gradient(180deg, var(--color-bg) 0%, var(--color-bg-2) 100%)' }}
-        data-testid="page-header-compact"
-      >
-        <div className="flex-1 min-w-0">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="font-mono text-micro font-bold uppercase tracking-[0.14em] text-eyebrow shrink-0">
-              {eyebrow ?? chrome.eyebrow}
-            </span>
-            <span className="text-border-3 shrink-0">/</span>
-            <PanelTitle className="truncate">{title}</PanelTitle>
-          </div>
-          {subtitle && (
-            <p className="text-[12px] text-muted leading-snug max-w-[720px] m-0 mt-0.5">{subtitle}</p>
-          )}
-        </div>
-        {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
-        {chrome.next}
-        <button
-          type="button"
-          onClick={chrome.onClose}
-          title="Close (Esc)"
-          className="shrink-0 flex items-center gap-1.5 text-[11px] text-muted hover:text-text px-2 py-1 rounded hover:bg-panel transition-colors"
-        >
-          Close
-          <span aria-hidden className="text-[15px] leading-none">×</span>
-        </button>
-        <span
-          aria-hidden
-          className="absolute left-6 right-6 -bottom-px h-px pointer-events-none"
-          style={{ background: 'linear-gradient(90deg, var(--color-accent) 0%, transparent 32%)' }}
-        />
-      </header>
+      <PanelHeaderRow
+        eyebrow={eyebrow ?? chrome.eyebrow}
+        title={title}
+        subtitle={subtitle}
+        actions={actions}
+        next={chrome.next}
+        onClose={chrome.onClose}
+        testId="page-header-compact"
+      />
     )
   }
   return (
@@ -113,6 +88,72 @@ export function PageHeader({
 // ── PageBody ─────────────────────────────────────────────────────────────────
 // The scrollable content area below a PageHeader — 32px horizontal padding,
 // 20px vertical rhythm between sections.
+// ── PanelHeaderRow ───────────────────────────────────────────────────────────
+// The one compact panel header (UI-COHESION-1 F3): eyebrow (the flow section name), title, optional
+// subtitle, actions, "Next: …" and Close. `FullPageTab`'s breadcrumb and `PageHeader`'s compact row both
+// render it. The title never truncates: when the row is too narrow the buttons wrap under it.
+export function PanelHeaderRow({
+  eyebrow,
+  title,
+  subtitle,
+  actions,
+  leading,
+  next,
+  onClose,
+  testId = 'panel-header',
+}: {
+  eyebrow: ReactNode
+  title: ReactNode
+  subtitle?: ReactNode
+  actions?: ReactNode
+  leading?: ReactNode
+  next?: ReactNode
+  onClose: () => void
+  testId?: string
+}) {
+  return (
+    <header
+      className="relative flex flex-wrap items-center gap-x-4 gap-y-1 px-6 py-2.5 border-b border-border shrink-0"
+      style={{ background: 'var(--panel-header-bg)' }}
+      data-testid={testId}
+    >
+      <div className="flex-1 min-w-[14rem]">
+        <div className="flex items-baseline gap-2">
+          {eyebrow && (
+            <>
+              <span className="font-mono text-micro font-bold uppercase tracking-[0.14em] text-eyebrow shrink-0">
+                {eyebrow}
+              </span>
+              <span className="text-border-3 shrink-0">/</span>
+            </>
+          )}
+          <PanelTitle>{title}</PanelTitle>
+        </div>
+        {subtitle && <p className="text-[12px] text-muted leading-snug max-w-[720px] m-0 mt-0.5">{subtitle}</p>}
+      </div>
+      <div className="flex items-center gap-2 shrink-0 ml-auto">
+        {leading}
+        {actions}
+        {next}
+        <button
+          type="button"
+          onClick={onClose}
+          title="Close (Esc)"
+          className="shrink-0 flex items-center gap-1.5 text-[11px] text-muted hover:text-text px-2 py-1 rounded hover:bg-panel transition-colors"
+        >
+          Close
+          <span aria-hidden className="text-[15px] leading-none">×</span>
+        </button>
+      </div>
+      <span
+        aria-hidden
+        className="absolute left-6 right-6 -bottom-px h-px pointer-events-none"
+        style={{ background: 'linear-gradient(90deg, var(--color-accent) 0%, transparent 32%)' }}
+      />
+    </header>
+  )
+}
+
 // One recipe per heading level (UI-COHESION-1 F2). Sizes come from the --text-* tokens in index.css:
 // a panel title and a Guided section title are 15 px, an inner block title 13 px.
 export function PanelTitle({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -158,13 +199,13 @@ export function PageSection({
   return (
     <section
       data-panel-section={panelSection}
-      className={`rounded-[10px] border border-border bg-bg overflow-hidden
+      className={`rounded-card border border-border bg-bg overflow-hidden
         shadow-[0_1px_0_rgba(10,14,20,0.04)] ${className ?? ''}`}
     >
       {title != null && (
         <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border bg-bg-2">
           <div className="flex items-baseline gap-2 min-w-0">
-            <h2 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] truncate">{title}</h2>
+            <h2 className="text-h3 font-semibold text-text tracking-[-0.005em] truncate">{title}</h2>
             {count != null && <span className="font-mono text-[11px] text-muted shrink-0">{count}</span>}
             {hint && <span className="text-[11px] text-muted truncate">{hint}</span>}
           </div>
@@ -215,7 +256,7 @@ export function StatCard({
   return (
     <div
       title={title}
-      className={`relative overflow-hidden rounded-[10px] border bg-bg px-4 py-4
+      className={`relative overflow-hidden rounded-card border bg-bg px-4 py-4
         shadow-[0_1px_0_rgba(10,14,20,0.04)] ${accent ? 'border-accent-100' : 'border-border'}`}
     >
       {accent && (
@@ -303,7 +344,7 @@ export function Btn({
   variant = 'ghost', children, className, style, ...props
 }: { variant?: 'ghost' | 'primary' } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const base =
-    'inline-flex items-center gap-1.5 h-[30px] px-3 text-[11.5px] rounded-[7px] ' +
+    'inline-flex items-center gap-1.5 h-[30px] px-3 text-[11.5px] rounded-control ' +
     'transition-all active:scale-[0.97] whitespace-nowrap tracking-[-0.005em] ' +
     'disabled:opacity-40 disabled:cursor-not-allowed'
   if (variant === 'primary') {
@@ -349,7 +390,7 @@ export function Seg<T extends string>({
   return (
     <div
       title={title}
-      className={`inline-flex items-center rounded-[7px] bg-panel border border-border p-0.5 text-[10.5px] ${className ?? ''}`}
+      className={`inline-flex items-center rounded-control bg-panel border border-border p-0.5 text-[10.5px] ${className ?? ''}`}
     >
       {options.map(o => (
         <button

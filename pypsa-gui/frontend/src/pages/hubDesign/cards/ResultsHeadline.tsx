@@ -277,7 +277,12 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
           </div>
         )}
         {/* The tile's place is kept while the figures load, so the grid does not move (as Expert's strip). */}
-        {headline.isLoading ? <Skeleton className="min-h-[96px]" /> : (
+        {headline.isLoading ? (
+          <div role="status" aria-busy="true" data-testid="hub-results-headline-loading">
+            <span className="sr-only">Loading the headline figures…</span>
+            <Skeleton className="min-h-[96px]" />
+          </div>
+        ) : (
           <LcoeFigure read={headline.isError ? { kind: 'failed' } : headline.data ? { kind: 'card', card: lcoe } : { kind: 'none' }} />
         )}
         {co2 && <Co2Figure card={co2} />}

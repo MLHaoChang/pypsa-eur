@@ -39,7 +39,7 @@ export function SiteThumbnailCard() {
     <section data-testid="hub-site-thumbnail" aria-label="Site map"
       className="flex flex-col gap-2 rounded-lg border border-border bg-panel p-3">
       <header className="flex items-center justify-between gap-2">
-        <h3 className="text-[12px] font-semibold text-text">Site map · {site.name}</h3>
+        <h3 className="text-h3 font-semibold text-text">Site map · {site.name}</h3>
         <button type="button" data-testid="hub-site-open-3d" onClick={openIn3D}
           className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] text-text hover:border-accent hover:text-accent">
           <Box size={12} /> Open in 3D

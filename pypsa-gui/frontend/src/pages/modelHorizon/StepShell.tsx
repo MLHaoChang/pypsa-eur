@@ -129,7 +129,7 @@ export function StepShell<Id extends string = HorizonStepId>({
       </nav>
 
       <section>
-        <h2 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">{title}</h2>
+        <h2 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">{title}</h2>
         {children}
         {advanced && (
           <details

@@ -620,7 +620,7 @@ export default function AssistantModelSettings() {
   return (
     <div ref={sectionRef} id="assistant-model" data-testid="assistant-model-settings" className="space-y-3">
       <div>
-        <h3 className="text-sm font-semibold">Assistant model</h3>
+        <h3 className="text-h3 font-semibold">Assistant model</h3>
         <p className="text-xs text-muted">
           Choose which model answers in the chat assistant, and manage its connection.
         </p>
