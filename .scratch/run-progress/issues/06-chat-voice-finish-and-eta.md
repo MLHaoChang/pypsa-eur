@@ -3,7 +3,7 @@
 
 # Slice 6: finish line in chat and voice; the estimate in the assistant's status tools
 
-Status: ready-for-agent; owner allowed the start (RP06-START-1); PR A (estimate in the status tools) built, PR B (chat and voice finish line) after it merges
+Status: done; PR A (#2167, the estimate in the status tools) and PR B (the chat and voice finish line, the ETA words on the tool row) merged
 Type: task
 Blocked by: none by code: #1550 and #1556 are merged and slices 01 (estimate route), 02, 02b and 03 are done. The clause "live-voice issue 11 owner agrees" has no owner-decisions.md row.
 
@@ -28,3 +28,4 @@ Spec: [../spec.md](../spec.md) §5 and §6 slice 6.
 ## Comments
 
 - 2026-11-30: GK B (76) plan GO with changes: two PRs. PR A (backend): `run_estimate.for_queue_job` is the one source of the estimate route and of `wait_for_job` / `solve_queue_list` (`workflow_tools.queue_estimate`); only the open project's jobs read history; a failing read is logged and reads unknown with its reason; the list reads history once per (project, kind). The route's `held-by-spec` declaration is retired (a `service_matches` fragment now classifies it as served by `wait_for_job`). PR B (frontend, UX 35): the chat line and the voice line, after PR A merges.
+- 2026-11-30: PR B (frontend, UX 36 GO 1–7): `components/runStatus/runChatLine.ts` appends the toast's `noticeText` as one muted system line when a notice is pushed (after the one-tab claim; no away summary, no replay) and speaks it once through the speech cleaner when a voice session is on; `RunEstimateLine.tsx` shows `estimate.words` and `estimate.basis` under the `wait_for_job` / `solve_queue_list` row. GK B 76 asks: (a) `etaText` under a minute; (b) the estimate route moves from the `log_feeds` row to a `served_by_tool: wait_for_job` fragment. Shots: `../shots-06/`.

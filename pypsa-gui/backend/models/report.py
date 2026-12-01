@@ -136,6 +136,9 @@ class Table(_Model):
     # JSON pointer into the evidence the rows came from, for the audit and
     # the viewer's citation.
     source_path: str | None = None
+    # Columns of figures a .docx right-aligns (a "— (reason)" cell stays left); left out of
+    # the stored JSON when empty, so an older table is written byte-equal.
+    right_columns: list[int] = PField(default_factory=list, exclude_if=lambda v: not v)
 
 
 class Figure(_Model):
@@ -187,6 +190,9 @@ class ReportDocument(_Model):
     # when None, so a version that is not a revision is written byte-equal to
     # before (GK B R7). `store.save_version` sets it on every write.
     revised_from: RevisedFrom | None = PField(default=None, exclude_if=lambda v: v is None)
+    # business-case 19: the report variant (variant, n, study_id) a new report was
+    # generated with; kept on a regenerate, left out of the stored JSON when None.
+    variant: dict | None = PField(default=None, exclude_if=lambda v: v is None)
 
 
 class ReportMeta(_Model):
