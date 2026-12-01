@@ -3,7 +3,7 @@
 
 # 06 The DecisionPanel crashes when a run starts: the 202 body has no `solved`/`pending`
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none

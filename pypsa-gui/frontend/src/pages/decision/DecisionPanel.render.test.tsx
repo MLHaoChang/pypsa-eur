@@ -127,6 +127,21 @@ describe('polling', () => {
   })
 })
 
+describe('starting a run', () => {
+  it('renders the run step from the fetched record, not the 202 body, without a throw', async () => {
+    const running = { ...(run as RunRecord), status: 'running' as const, solved: [], current: 'none', pending: run.options }
+    api.run.mockRejectedValueOnce(axErr(404, { error_kind: 'run_never_started', message: 'x' })).mockResolvedValue(running)
+    api.startRun.mockResolvedValue({ status: 'running', study_id: study.study_id, fidelity: 'screening', options: run.options })
+    useDecisionStore.setState({ active: REF, view: 'run' })
+    renderPanel()
+    fireEvent.click(await screen.findByRole('button', { name: 'Run the optimisation' }))
+    await waitFor(() => expect(api.startRun).toHaveBeenCalled())
+    const stages = await screen.findByTestId('run-stages')
+    await waitFor(() => expect(stages.querySelector('[data-option="none"]')!.textContent).toContain('Solving'))
+    expect(screen.queryByText(/This panel crashed/)).toBeNull()
+  })
+})
+
 describe('the Expert view', () => {
   it('warns, then opens the option fork the verdict names — never the base project', async () => {
     useDecisionStore.setState({ active: REF, view: 'verdict' })
