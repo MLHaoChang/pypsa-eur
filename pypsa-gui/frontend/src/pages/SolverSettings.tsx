@@ -390,7 +390,7 @@ export default function SolverSettings() {
   return (
     <div className="flex flex-col h-full text-sm">
       <PageHeader
-        title="Solver &amp; mode"
+        title="Solver settings"
         subtitle="Pick how PyPSA builds and solves the optimization model — backend, optimization mode, physics, and forwarded solver options."
       />
       {/* Sticky tab bar — keeps the section selector visible while the user

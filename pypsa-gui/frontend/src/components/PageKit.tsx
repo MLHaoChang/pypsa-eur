@@ -195,13 +195,13 @@ export function PageSection({
   return (
     <section
       data-panel-section={panelSection}
-      className={`rounded-[10px] border border-border bg-bg overflow-hidden
+      className={`rounded-card border border-border bg-bg overflow-hidden
         shadow-[0_1px_0_rgba(10,14,20,0.04)] ${className ?? ''}`}
     >
       {title != null && (
         <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border bg-bg-2">
           <div className="flex items-baseline gap-2 min-w-0">
-            <h2 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] truncate">{title}</h2>
+            <h2 className="text-h3 font-semibold text-text tracking-[-0.005em] truncate">{title}</h2>
             {count != null && <span className="font-mono text-[11px] text-muted shrink-0">{count}</span>}
             {hint && <span className="text-[11px] text-muted truncate">{hint}</span>}
           </div>
@@ -252,7 +252,7 @@ export function StatCard({
   return (
     <div
       title={title}
-      className={`relative overflow-hidden rounded-[10px] border bg-bg px-4 py-4
+      className={`relative overflow-hidden rounded-card border bg-bg px-4 py-4
         shadow-[0_1px_0_rgba(10,14,20,0.04)] ${accent ? 'border-accent-100' : 'border-border'}`}
     >
       {accent && (
