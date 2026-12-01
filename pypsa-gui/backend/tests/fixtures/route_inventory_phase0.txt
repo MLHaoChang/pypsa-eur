@@ -317,6 +317,7 @@ GET     /api/projects/{name}/reports                                            
 POST    /api/projects/{name}/reports                                               -> create_report_api_projects__name__reports_post
 GET     /api/projects/{name}/reports/capabilities                                  -> get_report_capabilities_api_projects__name__reports_capabilities_get
 GET     /api/projects/{name}/reports/evidence_hash                                 -> get_evidence_hash_api_projects__name__reports_evidence_hash_get
+GET     /api/projects/{name}/report-variants                                   -> report_variants_api_projects__name__report_variants_get
 POST    /api/projects/{name}/reports/generate                                      -> generate_report_api_projects__name__reports_generate_post
 POST    /api/projects/{name}/reports/generate/abort                                -> abort_generate_api_projects__name__reports_generate_abort_post
 GET     /api/projects/{name}/reports/generate/status                               -> get_generate_status_api_projects__name__reports_generate_status_get
