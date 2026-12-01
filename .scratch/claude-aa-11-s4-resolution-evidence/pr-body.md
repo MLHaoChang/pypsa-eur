@@ -59,8 +59,8 @@ Skipped / risk:
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
 - [x] The description is human-written and any AI-generated content is marked. (AI-generated: written by Claude Code.)
 
-Session: session_01G7qCunEsgpu2EMgokzDARu
+Session: session_01G7qCunb4sgvGxPQ7eWh3kQ
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
-https://claude.ai/code/session_01G7qCunEsgpu2EMgokzDARu
+https://claude.ai/code/session_01G7qCunb4sgvGxPQ7eWh3kQ
