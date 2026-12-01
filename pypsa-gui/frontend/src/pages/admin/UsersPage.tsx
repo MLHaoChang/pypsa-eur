@@ -86,6 +86,7 @@ export default function UsersPage() {
   // The button that opened the notice gets focus back when it closes.
   const openerRef = useRef<HTMLElement | null>(null)
   const linkPanelRef = useRef<HTMLDivElement | null>(null)
+  const emailInputRef = useRef<HTMLInputElement | null>(null)
 
   function rememberOpener() {
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -93,7 +94,11 @@ export default function UsersPage() {
 
   function closeManualInvite() {
     setManualInvite(null)
-    openerRef.current?.focus()
+    // The Invite button is disabled once its email field clears; the field
+    // is where the next invite starts anyway.
+    const opener = openerRef.current
+    if (opener && !(opener as HTMLButtonElement).disabled) opener.focus()
+    else emailInputRef.current?.focus()
   }
 
   useEffect(() => {
@@ -223,6 +228,7 @@ export default function UsersPage() {
               <input
                 className={INPUT_CLASS_NAME}
                 onChange={event => setEmail(event.target.value)}
+                ref={emailInputRef}
                 placeholder="new.user@example.com"
                 type="email"
                 value={email}
@@ -260,10 +266,15 @@ export default function UsersPage() {
             </div>
           </form>
           {manualInvite && !manualInvite.link && (
-            <p className="mt-4 text-sm text-[var(--brand-warn)]" role="status">
-              No email was sent to {manualInvite.email}: email is not set up on this server.
-              Ask a super-admin to share a set-password link, or set up email.
-            </p>
+            <div className="mt-4 flex items-start gap-2" role="status">
+              <p className="flex-1 text-sm text-[var(--brand-warn)]">
+                No email was sent to {manualInvite.email}: email is not set up on this server.
+                Ask a super-admin to share a set-password link, or set up email.
+              </p>
+              <Btn onClick={closeManualInvite} type="button">
+                Dismiss
+              </Btn>
+            </div>
           )}
           {manualInvite?.link && (
             <div

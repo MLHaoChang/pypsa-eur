@@ -42,9 +42,9 @@ function renderAt(url: string) {
 
 it('drops the token from the URL but still submits it', async () => {
   vi.mocked(submitPasswordToken).mockResolvedValue({ ok: true } as never)
-  renderAt('/set-password?token=secret-abc')
+  renderAt('/set-password?token=secret-abc&lang=de')
 
-  expect(screen.getByLabelText('where').textContent).toBe('/set-password')
+  expect(screen.getByLabelText('where').textContent).toBe('/set-password?lang=de')
   expect(document.head.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe('no-referrer')
 
   await userEvent.type(screen.getByLabelText('New password'), 'brand-new-pass-1')

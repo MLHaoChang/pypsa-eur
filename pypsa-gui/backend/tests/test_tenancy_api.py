@@ -619,6 +619,19 @@ def test_the_link_is_never_logged_or_kept(
     revoked = super_admin_client.post(f"/api/admin/users/{created['id']}/revoke-set-password")
     assert revoked.status_code == 200
 
+    # An org admin's failed resend issues (and revokes) a token nobody sees.
+    with auth_session_local() as db:
+        before = set(db.scalars(select(AuthToken.token_hash)).all())
+    org_admin = _create_user(auth_session_local)
+    _add_membership(auth_session_local, user_id=org_admin.id, org_id=org.id, role="admin")
+    with TestClient(main.app) as org_admin_client:
+        _login(org_admin_client, email=org_admin.email)
+        failed = org_admin_client.post(f"/api/admin/users/{created['id']}/resend-set-password")
+    assert failed.status_code == 503
+    with auth_session_local() as db:
+        assert set(db.scalars(select(AuthToken.token_hash)).all()) - before
+    assert "set-password?token=" not in caplog.text
+
     for link in (created["set_password_link"], resent["set_password_link"]):
         assert _token_from_link(link) not in caplog.text
 

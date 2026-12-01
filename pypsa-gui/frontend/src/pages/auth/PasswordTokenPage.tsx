@@ -26,7 +26,10 @@ export default function PasswordTokenPage({
   // Referer headers and static-host logs never keep it.
   const [token] = useState(() => searchParams.get('token') ?? '')
   useEffect(() => {
-    if (searchParams.has('token')) setSearchParams({}, { replace: true })
+    if (!searchParams.has('token')) return
+    const rest = new URLSearchParams(searchParams)
+    rest.delete('token')
+    setSearchParams(rest, { replace: true })
   }, [searchParams, setSearchParams])
   useEffect(() => {
     const meta = document.createElement('meta')

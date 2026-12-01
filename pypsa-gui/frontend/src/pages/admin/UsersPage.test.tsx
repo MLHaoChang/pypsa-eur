@@ -134,6 +134,28 @@ describe('UsersPage invite without email', () => {
     expect(document.activeElement).toBe(resend)
   })
 
+  it('Dismiss hands focus back to the email field, as Invite is disabled once it clears', async () => {
+    signInAs(true)
+    vi.mocked(adminApi.createUser).mockResolvedValue({
+      id: 'u-1', email: 'new@example.com', status: 'invited', is_super_admin: false, org_id: 'org-1', role: 'member',
+      email_sent: false, set_password_link: LINK, set_password_expires_at: EXPIRES, warning: 'w',
+    })
+    renderPage()
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Org One' })).toBeTruthy())
+
+    await invite('new@example.com')
+    await screen.findByLabelText('Set-password link')
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Copy set-password link' }))
+    expect(writeText).toHaveBeenCalledWith(LINK)
+    expect(await screen.findByText('Copied')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+
+    expect(screen.queryByLabelText('Set-password link')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByPlaceholderText('new.user@example.com'))
+  })
+
   it('tells an org admin whose resend found email down where to turn', async () => {
     signInAs(false)
     vi.mocked(adminApi.resendSetPassword).mockRejectedValue(

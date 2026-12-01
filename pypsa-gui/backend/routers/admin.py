@@ -240,7 +240,7 @@ def create_user_endpoint(
             + (
                 "Copy the set-password link and send it to them yourself."
                 if actor.is_super_admin
-                else "Ask a super-admin for a set-password link, or set up email and resend."
+                else "Ask a super-admin to share a set-password link, or set up email."
             )
         )
     return response
