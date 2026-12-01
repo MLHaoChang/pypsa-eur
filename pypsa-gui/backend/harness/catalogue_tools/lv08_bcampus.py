@@ -340,3 +340,28 @@ ROUTES = {
         ("DELETE", "/api/campus-electrical/{name}/grid-codes/published/{profile_id}")
     ],
 }
+
+
+# AA issue 11 (harness/effect_map.py): every effect-tier tool of this fragment
+# declares its postcondition; none has a read-back adapter yet.
+EFFECTS = {
+    "campus_save_campus": "unverified",
+    "campus_start_milp": "unverified",
+    "campus_cancel_milp": "unverified",
+    "campus_set_grid_limit": "unverified",
+    "campus_reset_grid_limit": "unverified",
+    "campus_cancel_island_cuts": "unverified",
+    "campus_remove_island_cut": "unverified",
+    "campus_clear_island_cuts": "unverified",
+    "campus_reset_library": "unverified",
+    "gridspine_upload_external_dispatch": "unverified",
+    "gridspine_upload_readback": "unverified",
+    "campus_upload_grid_code_document": "unverified",
+    "campus_delete_grid_code_document": "unverified",
+    "campus_new_grid_code_draft": "unverified",
+    "campus_save_grid_code_draft": "unverified",
+    "campus_delete_grid_code_draft": "unverified",
+    "campus_confirm_grid_code_limit": "unverified",
+    "campus_publish_grid_code": "unverified",
+    "campus_delete_published_grid_code": "unverified",
+}

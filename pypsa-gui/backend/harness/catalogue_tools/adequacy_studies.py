@@ -439,3 +439,18 @@ ROUTES = {
 # catalogue's `_SERVICE_CALL_NON_NETWORK_WRITES`): the campaign record in
 # the resident context's solver_state.
 NON_NETWORK_WRITES = frozenset({"start_campaign", "end_campaign"})
+
+
+# AA issue 11 (harness/effect_map.py): every effect-tier tool of this fragment
+# declares its postcondition; none has a read-back adapter yet.
+EFFECTS = {
+    "run_fmea_sweep": "unverified",
+    "run_frontier_study": "unverified",
+    "run_mc_study": "unverified",
+    "run_coupling_loop": "unverified",
+    "run_margin_loop": "unverified",
+    "run_eh_study": "unverified",
+    "start_campaign": "unverified",
+    "end_campaign": "unverified",
+    "abort_adequacy_study": "unverified",
+}

@@ -144,8 +144,10 @@ See `.scratch/chat-companion/issues/06d-companion-access-summary.md`.
    (`test_chat_tools_schema_match.py`, `test_chat_tools_endpoint_map.py`)
    keep the three in step. A NEW tool is a fragment pair, not a row in those
    files (RETRO-FRAG-1): `harness/catalogue_tools/<stem>.py` (TOOLS, ROUTES,
-   optional NETWORK_WRITES / NON_NETWORK_WRITES, `ORDER = YYYYMMDDNN`; imports
-   only `harness.catalogue_base`) and `services/chat_dispatchers/<stem>.py`
+   optional NETWORK_WRITES / NON_NETWORK_WRITES, `ORDER = YYYYMMDDNN`, and
+   `EFFECTS = {name: postcondition}` for each tool of an effect tier, which
+   `harness/effect_map.py` requires (issue 11); imports only
+   `harness.catalogue_base`) and `services/chat_dispatchers/<stem>.py`
    (DISPATCHERS, optional PRE_DISPATCH_VALIDATORS and LOCK_GATED, the routeless
    tools that write the project folder). `harness/tool_fragments.py`
    discovers both at import and merges them before the chat_tools gates wrap
