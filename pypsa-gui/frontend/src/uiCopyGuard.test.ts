@@ -458,11 +458,15 @@ describe('UI copy guard: the allowlist', () => {
   })
 })
 
+// The two whole-repo scans read every file under src/ and take ~4 s on a
+// normal runner, close to vitest's 5 s default; a loaded CI runner went over it.
+const WHOLE_SCAN_TIMEOUT_MS = 30_000
+
 describe('UI copy guard: the scan', () => {
   it('the user-facing copy of every file has no internal ids and no raw names', () => {
     const hits = scannedFiles().flatMap((rel) => findings(rel, read(rel)))
     expect(hits).toEqual([])
-  })
+  }, WHOLE_SCAN_TIMEOUT_MS)
 
   it('the two places that show a model name hold no model-name literal of their own', () => {
     for (const rel of ['catalogue/GuideDrawer.tsx', 'components/EquipmentTableImport.tsx']) {
@@ -549,9 +553,8 @@ describe('UI copy guard: copy rulings (review-ux.md aa, al, am, ao)', () => {
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The study has not run <button disabled={false}>Run</button></p>'))).toEqual([])
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The optimisation is running… <button disabled>Run</button></p>'))).toEqual([])
   })
-  // It walks every src file: ~3.3 s on master CI, past the 5 s default on a slow runner (GK B 77).
   it('the copy of every file follows the mechanical rulings', () => {
     const hits = scannedFiles().flatMap((rel) => [...rulingFindings(rel, read(rel)), ...disabledBesideNotRun(rel, read(rel))])
     expect(hits).toEqual([])
-  }, 20_000)
+  }, WHOLE_SCAN_TIMEOUT_MS)
 })

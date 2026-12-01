@@ -306,9 +306,17 @@ def site_card_study_body(meta: dict, cfg: Any = None) -> dict | None:
         out[key] = v
     if "target_lole_h" in out:
         out["certification_metric"] = "mc_lole"
+    # The template's study size (template-e2e 09 (b)): `formFromTemplate` keeps a number, and
+    # `buildEhStudyBody` takes a whole 1–120 or makes the whole body null.
+    budget = meta.get("budget_solves")
+    budget_set = isinstance(budget, (int, float)) and not isinstance(budget, bool)
+    if budget_set and not (float(budget).is_integer() and 1 <= budget <= 120):
+        return None
     body: dict[str, Any] = {"archetype": archetype}
     if out:
         body["pack_overrides"] = out
+    if budget_set:
+        body["budget_solves"] = int(budget)
     if meta.get("dtc_attribution"):
         body["dtc_attribution"] = meta["dtc_attribution"]
     if isinstance(meta.get("stages"), list):
