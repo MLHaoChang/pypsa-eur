@@ -121,7 +121,6 @@ export default function OverviewPanel() {
   return (
     <div className="flex flex-col h-full">
       <PageHeader
-        eyebrow="PROJECT · OVERVIEW"
         // Plain text: the project is renamed in the header field only (UX-flow #11).
         title={<span className="truncate" title={currentProject}>{currentProject}</span>}
         subtitle="Snapshot of the current network configuration, capacity mix, and recent activity."

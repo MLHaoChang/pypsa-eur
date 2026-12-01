@@ -29,6 +29,7 @@ beforeEach(() => {
   useUIStore.setState({ uiMode: 'guided', assistantDockOpen: false })
   useHubDesignStore.setState({ setupCardDismissedFor: [] })
   localStorage.clear()
+  sessionStorage.clear()
 })
 afterEach(() => cleanup())
 
@@ -54,6 +55,15 @@ describe('Guided without an assistant', () => {
     mount(<AssistantSetupCard />)
     fireEvent.click(screen.getByTestId('assistant-setup-open'))
     expect(useUIStore.getState().assistantDockOpen).toBe(true)
+  })
+
+  it('shows once per session: a later section visit does not bring it back (F7)', () => {
+    readiness.ready = false
+    const { unmount } = mount(<AssistantSetupCard />)
+    expect(screen.getByTestId('assistant-setup-card')).toBeTruthy()
+    unmount()
+    mount(<AssistantSetupCard />)
+    expect(screen.queryByTestId('assistant-setup-card')).toBeNull()
   })
 
   it('can be dismissed, and stays away on the next step (UX review L1)', () => {

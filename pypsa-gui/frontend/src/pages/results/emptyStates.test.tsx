@@ -33,6 +33,8 @@ vi.mock('../../components/flowScope/useFlowScope', () => ({
 
 import { GridCodeTab, ElectricalDesignTab } from './GridStudyTabs'
 import GridRiskTab from './GridRiskTab'
+import { IslandTab } from './ControlStudyTabs'
+import { BillSection } from './InvestmentTab'
 
 const notStudy = () => Object.assign(new Error('x'), { response: { status: 409 } })
 const mount = (el: React.ReactNode) =>
@@ -80,5 +82,15 @@ describe('Results tabs: empty states', () => {
     api.risk.mockResolvedValue({ available: false, omitted: 'no_process_unit' })
     mount(<GridRiskTab />)
     await expectEmptyState('grid-risk-empty', 'Not applicable', 0)
+  })
+  it('Island: no project', async () => {
+    useUIStore.setState({ currentProject: null } as never)
+    mount(<IslandTab />)
+    await expectEmptyState('control-tab-state', 'No project open', 0)
+  })
+  it('Investment: no bill yet, with a reason', async () => {
+    mount(<BillSection billing={null} error={null} />)
+    await expectEmptyState('ic-bill-state', 'Not yet available', 0)
+    expect(screen.getByTestId('ic-bill-state').textContent).toContain('Solve with a commercial config first')
   })
 })

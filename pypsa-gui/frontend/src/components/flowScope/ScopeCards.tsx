@@ -229,7 +229,7 @@ export function ScopeCards({ testId = 'scope-cards', collapsed = false }: {
                           <span data-testid={`${testId}-not-yet-${card.id}-${o.id}`}
                             className="rounded bg-border/40 px-1 text-[10px] text-muted">
                             {NOT_YET}
-                            {card.intended.includes(o.id) ? ' · in this example once available' : ''}
+                            {card.intended.includes(o.id) ? ' · in this example once available' : ' · the engine cannot run it yet'}
                           </span>
                         )}
                       </label>

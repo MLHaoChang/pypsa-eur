@@ -64,11 +64,10 @@ describe('UnplacedBusesPanel', () => {
     render(
       <UnplacedBusesPanel unplacedCount={3} totalCount={3} placing={false} onStartPlacing={onStartPlacing} onStartPlacingAll={onStartPlacingAll} />,
     )
-    expect(screen.getByText('Place your campus: pick the grid connection on the map')).toBeDefined()
+    expect(screen.getByText(/place your campus: pick the grid connection on the map/i)).toBeDefined()
     await userEvent.click(screen.getByRole('button', { name: /place all buses around this point/i }))
     expect(onStartPlacingAll).toHaveBeenCalledTimes(1)
-    await userEvent.click(screen.getByRole('button', { name: /place buses one by one/i }))
-    expect(onStartPlacing).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
   })
 
   it('without the place-all action the prompt and button are absent', () => {
