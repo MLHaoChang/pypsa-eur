@@ -92,38 +92,67 @@ try {
       }
       const panel = p.locator('aside').filter({ has: p.getByTestId('panel-view') }).first()
       await panel.waitFor()
+      // The jump lands on a seeded form: the field holds the asset's value, not blank.
+      report.push(`${key} landed value: ${await p.locator('[data-field="p_nom"] input').first().inputValue().catch(() => '(none)')}`)
       for (const depth of ['basic', 'essentials', 'advanced', 'detail']) {
         await p.getByTestId(`panel-depth-${depth}`).click()
         await p.waitForTimeout(200)
         await shot(`1-depth-${depth}`, panel)
       }
       await p.getByTestId('panel-depth-basic').click()
-      // A folded group with its one-line summary.
-      const groups = p.locator('[data-testid^="panel-group-"][aria-expanded="true"]:not([data-testid*="-basic"]):not([data-testid*="-advanced"]):not([data-testid*="-detail"])')
-      await groups.first().click()
+      // A folded group with its one-line summary (Size and limits: "Capacity: 100 MW").
+      const size = p.getByTestId('panel-group-size_limits')
+      await size.click()
       await p.waitForTimeout(200)
       await shot('2-folded-summary', panel)
-      await groups.first().click().catch(() => {})
-      const folded = p.locator('[data-testid^="panel-group-"][aria-expanded="false"]').first()
-      if (await folded.isVisible().catch(() => false)) await folded.click()
+      report.push(`${key} folded summary: ${await p.getByTestId('panel-group-size_limits-summary').innerText().catch(() => '(none)')}`)
+      await size.click()
       // The lens on Load flow: "Showing for · Clear" and the "needs" line.
       await p.getByTestId('panel-lens').selectOption({ label: 'Load flow' })
       await p.waitForTimeout(200)
       await shot('3-lens-load-flow', panel)
       report.push(`${key} needs line: ${await p.getByTestId('panel-needs').innerText().catch(() => '(none)')}`)
+      // A "needs" line with items: the first function this asset leaves an input missing for.
+      for (const fn of ['Short circuit', 'Grid compliance', 'Adequacy', 'Dispatch', 'Capacity expansion', 'Finance']) {
+        const ok = await p.getByTestId('panel-lens').selectOption({ label: fn }).then(() => true).catch(() => false)
+        if (!ok) continue
+        await p.waitForTimeout(200)
+        const line = await p.getByTestId('panel-needs').innerText().catch(() => '')
+        if (/needs \d+ more/.test(line)) {
+          await shot('3b-lens-needs', panel)
+          report.push(`${key} needs line (${fn}): ${line}`)
+          break
+        }
+      }
       await p.getByTestId('panel-lens-clear').click()
-      // A field refusal: a negative capacity.
-      const cap = p.locator('[data-testid$=".p_nom"] input').first()
-      if (await cap.isVisible().catch(() => false)) {
-        await cap.fill('-5')
+      // The Assumed chip with its key: a default-pack value (env ASSUMED_ASSET, its overnight cost).
+      if (process.env.ASSUMED_ASSET) {
+        await p.evaluate(async asset => {
+          const { openParameter } = await import('/src/catalogue/openParameter.ts')
+          openParameter({ entry: { scope: 'Generator', model_name: 'overnight_cost' }, asset })
+        }, process.env.ASSUMED_ASSET)
+        await p.waitForTimeout(1200)
+        const assumed = await p.getByTestId('panel-assumed-key').isVisible().catch(() => false)
+        report.push(`${key} Assumed key shown: ${assumed}`)
+        if (assumed) await shot('5-assumed-key', panel)
+        else failures.push(`${key}: no Assumed key on ${process.env.ASSUMED_ASSET}`)
+      }
+      // A field refusal: a bus's nominal voltage of 0 (the catalogue's hard range: more than 0).
+      await p.evaluate(() => document.activeElement?.blur?.())
+      await p.keyboard.press('Control+k')
+      await palette.waitFor()
+      await palette.getByRole('textbox').fill(process.env.REFUSE_QUERY || 'nominal voltage')
+      await p.waitForTimeout(400)
+      await palette.getByRole('textbox').press('Enter')
+      await palette.waitFor({ state: 'detached' })
+      const vnom = p.locator('[data-field="v_nom"] input').first()
+      await vnom.waitFor({ timeout: 8000 }).catch(() => {})
+      if (await vnom.isVisible().catch(() => false)) {
+        await vnom.fill('0')
         await p.waitForTimeout(200)
         await shot('4-refusal', panel)
-        report.push(`${key} refusal: ${await p.locator('[data-testid$=".p_nom-range"]').innerText().catch(() => '(none)')}`)
-        await cap.fill('')
-      } else failures.push(`${key}: no capacity input to refuse`)
-      const assumed = await p.getByTestId('panel-assumed-key').isVisible().catch(() => false)
-      report.push(`${key} Assumed key shown: ${assumed}`)
-      if (assumed) await shot('5-assumed-key', panel)
+        report.push(`${key} refusal: ${await p.locator('[data-field="v_nom"] [data-testid$="-range"]').innerText().catch(() => '(none)')}`)
+      } else failures.push(`${key}: no nominal voltage input to refuse`)
     } catch (e) {
       failures.push(`${key}: ${e.message}`)
       await p.screenshot({ path: path.join(OUT, `${key}-error.png`) }).catch(() => {})

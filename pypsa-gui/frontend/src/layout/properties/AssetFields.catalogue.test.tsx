@@ -83,7 +83,7 @@ const has = (id: string) => screen.queryByTestId(`param-generator.${id}`) !== nu
 
 beforeEach(() => {
   window.localStorage.removeItem(DEPTH_STORAGE_KEY)
-  usePanelView.setState({ depth: 'basic', lens: 'all' })
+  usePanelView.setState({ depth: 'basic', lens: 'all', reveal: null })
   openParameter.mockReset()
   openGuide.mockReset()
 })
@@ -170,6 +170,21 @@ describe('depth', () => {
     mount()
     fireEvent.click(screen.getByTestId('panel-depth-detail'))
     expect(window.localStorage.getItem(DEPTH_STORAGE_KEY)).toBe('detail')
+  })
+
+  it('a jump through openParameter reveals that asset\'s field, until its panel closes', () => {
+    usePanelView.setState({ reveal: { scope: 'Generator', asset: 'g1', key: 'p_min_pu' } })
+    const { unmount } = mount()
+    expect(has('p_min_pu')).toBe(true)
+    expect(usePanelView.getState().depth).toBe('basic')
+    unmount()
+    expect(usePanelView.getState().reveal).toBeNull()
+  })
+
+  it('ignores a reveal meant for another asset', () => {
+    usePanelView.setState({ reveal: { scope: 'Generator', asset: 'other', key: 'p_min_pu' } })
+    mount()
+    expect(has('p_min_pu')).toBe(false)
   })
 
   it('a jump to a deeper field reveals it without changing the saved depth', () => {

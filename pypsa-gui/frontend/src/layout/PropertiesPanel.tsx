@@ -216,10 +216,12 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Generator' || editRequest.name !== gen.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, gen.name])
+  }, [editRequest, mode, gen.name, schema])
 
   const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance, series)
   const visibleItems = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
@@ -401,10 +403,12 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'StorageUnit' || editRequest.name !== su.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, su.name])
+  }, [editRequest, mode, su.name, schema])
 
   const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance, series)
   // A unit priced the old way (one overnight cost, no parts) still has that
@@ -576,10 +580,12 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Store' || editRequest.name !== store.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, store.name])
+  }, [editRequest, mode, store.name, schema])
 
   const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance)
   const visibleItems = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
@@ -761,10 +767,12 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Load' || editRequest.name !== load.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, load.name])
+  }, [editRequest, mode, load.name, schema])
 
   const items: ExpandedItem[] = loadReadoutItems(
     assetReadoutItems(schema, asset, undefined, provenance, series),
@@ -1408,10 +1416,11 @@ function BusPanel({ name }: { name: string }) {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Bus' || !bus || editRequest.name !== bus.name) return
+    if (!schema) return
     if (!editing) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, bus])
+  }, [editRequest, bus, schema])
 
   const updateMut = useMutation({
     // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate.
@@ -1647,10 +1656,11 @@ export function LinePanel({ name }: { name: string }) {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Line' || !line || editRequest.name !== line.name) return
+    if (!schema) return
     if (!editing) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, line])
+  }, [editRequest, line, schema])
 
   if (!line) return <p className="p-3 text-xs text-muted">Loading…</p>
 
@@ -1845,10 +1855,11 @@ export function TransformerPanel({ name }: { name: string }) {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Transformer' || !tr || editRequest.name !== tr.name) return
+    if (!schema) return
     if (!editing) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, tr])
+  }, [editRequest, tr, schema])
 
   if (!tr) return <p className="p-3 text-xs text-muted">Loading…</p>
 

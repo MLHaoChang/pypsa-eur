@@ -168,7 +168,7 @@ function GuideButton({ entry }: { entry: CatalogueEntry }) {
   )
 }
 
-/** Kinds whose input has no badge slot: their chips sit on a row of their own. */
+/** Kinds whose chip sits on a row of its own when the field has no catalogue entry (as before). */
 const LABEL_ONLY_KINDS: ReadonlySet<string> = new Set(['text', 'bus', 'carrier'])
 
 export interface CatalogueFieldProps {
@@ -196,7 +196,9 @@ export function CatalogueField({
 }: CatalogueFieldProps) {
   const k = spec.key
   const label = entry?.plain_name ?? spec.label
-  const help = entry?.short_help || spec.help
+  // A catalogued field's help is behind its (i) button (the guide opens on the short help)
+  // and under the field at Advanced; one icon per field, not a hover "?" as well.
+  const help = entry ? undefined : spec.help
   const chip = stampChip(provenance, k, entry)
   const info = entry ? <GuideButton entry={entry} /> : null
   const badge = chip || info ? <>{chip}{info}</> : undefined
@@ -206,9 +208,10 @@ export function CatalogueField({
   const input = s?.set ? <SeriesSetRow label={label} field={s} k={k} />
     : spec.derived ? <DerivedRow spec={spec} label={label} help={help} value={derivedValue} chip={badge} />
     : spec.kind === 'bool' ? <ChkInput label={label} k={k} fs={fs} set={set} tip={help} onCheck={onCheck} badge={badge} />
-    : spec.kind === 'bus' ? <BusSelect k={k} fs={fs} set={set} buses={buses} tip={help} label={label} />
-    : spec.kind === 'carrier' ? <CarrierGroupSelect k={k} fs={fs} set={set} carriers={carriers} tip={help} />
-    : spec.kind === 'text' ? <TxtInput label={label} k={k} fs={fs} set={set} tip={help} />
+    : spec.kind === 'bus' ? <BusSelect k={k} fs={fs} set={set} buses={buses} tip={help} label={label} badge={entry ? badge : undefined} />
+    : spec.kind === 'carrier' ? <CarrierGroupSelect k={k} fs={fs} set={set} carriers={carriers} tip={help}
+        label={entry?.plain_name} badge={entry ? badge : undefined} />
+    : spec.kind === 'text' ? <TxtInput label={label} k={k} fs={fs} set={set} tip={help} badge={entry ? badge : undefined} />
     : spec.kind === 'enum' ? <EnumInput spec={spec} label={label} help={help} plain={entry?.options_plain} fs={fs} set={set} badge={badge} />
     : <NumInput label={s ? `Constant ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label} k={k} fs={fs} set={set}
         unit={visibleUnit(spec.unit_display)}
@@ -217,7 +220,7 @@ export function CatalogueField({
   return (
     <>
       {entry ? <div className="contents" data-testid={`param-${entry.id}`}>{input}</div> : input}
-      {!spec.derived && !s?.set && LABEL_ONLY_KINDS.has(spec.kind) && badge && (
+      {!entry && !spec.derived && !s?.set && LABEL_ONLY_KINDS.has(spec.kind) && badge && (
         <div className="col-span-2 -mt-0.5">{badge}</div>
       )}
       {range && (

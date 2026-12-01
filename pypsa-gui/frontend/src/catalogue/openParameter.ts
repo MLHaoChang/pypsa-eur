@@ -14,6 +14,7 @@ import { sectionForComponent } from '../layout/flowSections'
 import { focusFieldControl } from '../layout/properties/AssetFields'
 import { navigationEpoch } from '../utils/navigationEpoch'
 import { fetchCatalogue, type Catalogue, type CatalogueEntry } from './api'
+import { usePanelView } from './panelStore'
 
 /** The classes whose Properties cards take a field request. */
 const EDITABLE: ReadonlySet<string> = new Set<PropertiesEditRequest['type']>(
@@ -71,6 +72,8 @@ export function openParameter({ entry, asset }: ParameterTarget): boolean {
     s.setSelectedComponent({ type, name: asset })
     s.setHighlightedComponent({ type, name: asset })
     s.openRightPanel()
+    // Shown in the Expert panel whatever its depth, lens or filter; the saved depth stays.
+    usePanelView.getState().setReveal({ scope: type, asset, key: field })
     s.requestPropertiesEdit({ type, name: asset, field })
     focusWhenShown(field)
   }

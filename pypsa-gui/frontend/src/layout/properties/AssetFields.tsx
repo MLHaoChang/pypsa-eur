@@ -412,6 +412,14 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
   field: (f: AssetFieldSpec, depth?: CatalogueDepth) => ReactNode
 }) {
   const { depth, lens, setDepth, setLens } = usePanelView()
+  // A jump's field (`openParameter`) on this asset, as well as a card's own fix-link field.
+  const jumped = usePanelView(s => s.reveal?.scope === component && s.reveal.asset === assetName ? s.reveal.key : null)
+  const focusKey = focusField ?? jumped
+  // The reveal lasts while this asset's panel is open.
+  useEffect(() => () => {
+    const r = usePanelView.getState().reveal
+    if (r?.scope === component && r.asset === assetName) usePanelView.getState().setReveal(null)
+  }, [component, assetName])
   const [filter, setFilter] = useState('')
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const [openedDeeper, setOpenedDeeper] = useState<ReadonlySet<string>>(new Set())
@@ -420,7 +428,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
   const inView = specs.filter(f => !away.has(f.key))
   const entries = inView.map(entryOf)
   const specOf = new Map(inView.map((f, i) => [entries[i].id, f]))
-  const focusEntry = focusField ? entries.find(e => e.model_name === focusField) : undefined
+  const focusEntry = focusKey ? entries.find(e => e.model_name === focusKey) : undefined
   const focusId = focusEntry?.id ?? null
   const focusGroup = focusEntry?.group ?? null
   const reveal = useMemo(() => new Set(focusId ? [focusId] : []), [focusId])
@@ -462,30 +470,28 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
   return (
     <>
       <div className="col-span-2 flex flex-col gap-1 pb-1 border-b border-border/60" data-testid="panel-view">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1 text-[9px] text-muted" data-testid={lens === 'all' ? undefined : 'panel-lens-chip'}>
-            <label className="flex items-center gap-1">
-              Showing for:
-              <select value={lens} onChange={e => setLens(e.target.value)} data-testid="panel-lens"
-                className="bg-bg border border-border rounded px-1 py-0 text-[9px] text-text focus:outline-none focus:border-accent">
-                <option value="all">All</option>
-                {catalogue.functions.map(f => <option key={f.id} value={f.id}>{f.plain_name}</option>)}
-              </select>
-            </label>
-            {lens !== 'all' && (
-              <>· <button type="button" onClick={() => setLens('all')} className="text-accent hover:underline"
-                data-testid="panel-lens-clear">Clear</button></>
-            )}
-          </span>
-          <div role="group" aria-label="Depth" className="flex shrink-0 rounded border border-border overflow-hidden" data-testid="panel-depth">
-            {DEPTHS.map(d => (
-              <button key={d} type="button" aria-pressed={depth === d} onClick={() => setDepth(d)}
-                data-testid={`panel-depth-${d}`}
-                className={`${SEGMENT} ${depth === d ? 'bg-accent/15 text-accent font-semibold' : 'text-muted hover:text-text'}`}>
-                {DEPTH_NAMES[d]}
-              </button>
-            ))}
-          </div>
+        <span className="flex items-center gap-1 text-[9px] text-muted" data-testid={lens === 'all' ? undefined : 'panel-lens-chip'}>
+          <label className="flex items-center gap-1">
+            Showing for:
+            <select value={lens} onChange={e => setLens(e.target.value)} data-testid="panel-lens"
+              className="bg-bg border border-border rounded px-1 py-0 text-[9px] text-text focus:outline-none focus:border-accent">
+              <option value="all">All</option>
+              {catalogue.functions.map(f => <option key={f.id} value={f.id}>{f.plain_name}</option>)}
+            </select>
+          </label>
+          {lens !== 'all' && (
+            <>· <button type="button" onClick={() => setLens('all')} className="text-accent hover:underline"
+              data-testid="panel-lens-clear">Clear</button></>
+          )}
+        </span>
+        <div role="group" aria-label="Depth" className="flex rounded border border-border overflow-hidden" data-testid="panel-depth">
+          {DEPTHS.map(d => (
+            <button key={d} type="button" aria-pressed={depth === d} onClick={() => setDepth(d)}
+              data-testid={`panel-depth-${d}`}
+              className={`${SEGMENT} flex-1 whitespace-nowrap ${depth === d ? 'bg-accent/15 text-accent font-semibold' : 'text-muted hover:text-text'}`}>
+              {DEPTH_NAMES[d]}
+            </button>
+          ))}
         </div>
         <label className="relative flex items-center">
           <span className="sr-only">Filter fields</span>
