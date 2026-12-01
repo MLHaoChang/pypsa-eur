@@ -3,9 +3,12 @@
 
 # Task step mark for "done, not checked"
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK B
+Blocked by: none
+Size: M
 Type: task
-Review: UX 36, GK B
 Source: issue 11 S2 (UX 36 deferred the step-level mark when it gave the S2 plan its GO)
 
 ## What is left

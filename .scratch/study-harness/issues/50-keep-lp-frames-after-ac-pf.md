@@ -3,7 +3,7 @@
 
 # 50 — Keep the LP's dispatch frames after the AC power flow
 
-Status: needs-triage
+Status: done (#1616)
 Gated: GK A
 Type: task
 Parent: SH 15 (grid_only@1) hand-off follow-up; owner decision SH15-PF-1
@@ -35,6 +35,8 @@ Two more parts of the same root cause:
    - Done criterion: a test that the persisted `generators_t.p` equals `lopf_results` on a lossy template.
 
 ## Comments
+
+Triage 2026-12-01: PF-SAVE-1 is on master (test_ac_pf_keeps_lp_dispatch.py, keep_lp_tables); the grid_only report stage was not checked.
 
 ### Owner decision PF-SAVE-1 (2026-11-17)
 
