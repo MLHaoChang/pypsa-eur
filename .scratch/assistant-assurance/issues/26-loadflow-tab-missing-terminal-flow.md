@@ -3,9 +3,12 @@
 
 # Load flow tab reads one terminal when the other is missing
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK B
+Blocked by: none
+Size: S
 Type: task
-Blocked by: 13 (required warning slots, #1831)
 
 ## Problem
 
@@ -29,3 +32,7 @@ every flow is present.
 - Decide whether the tab's `active_power_proxy` basis for branches without q stays.
   It is labelled in the tab today, but the profile answers no loading for them.
 - If the tab changes, extend the parity test to the missing-terminal case.
+
+## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: show "unavailable" like the profile.

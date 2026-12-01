@@ -3,8 +3,11 @@
 
 # 62 Load flow "Transmission losses" card on a network with no branches says "Not modelled … Turn on in Solver settings", a dead end
 
-Status: needs-triage
-Blocked by: none (related: 61, the AC power-flow switch on the same tab)
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Source: UX 3 follow-up from #1801 / SH-61.
 
 ## Problem
@@ -24,3 +27,7 @@ energy on, so turning the setting on changes nothing and the card reads the same
 
 Not yet triaged: confirm the wording and the hide-or-explain choice with the UX reviewer, and do it together with 61 so the
 tab says one thing.
+
+## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: say "no lines or transformers".
