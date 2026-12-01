@@ -1565,11 +1565,10 @@ def _same_frame(a, b, rtol: float) -> bool:
 
 
 def _with_default_columns(a, b, default):
-    """`a` and `b` with each column only the other holds added at `default`."""
-    if not a.empty:
-        b = b.reindex(index=a.index if b.empty else b.index)
-    if not b.empty:
-        a = a.reindex(index=b.index if a.empty else a.index)
+    """`a` and `b` with each column only the other holds added at `default`.
+
+    Both keep their own index: pypsa keys every series by the snapshots, and a
+    snapshot difference is `_match`'s own check."""
     for col in set(b.columns) - set(a.columns):
         a = a.assign(**{col: default})
     for col in set(a.columns) - set(b.columns):
