@@ -44,7 +44,15 @@ images in `evidence/s7/`, each in Expert and Guided, full page and close crop:
 7. `journey-7-results`: the ordinary run route solves; "Explain these results" answered by a real `site_scene_results` call.
 
 Command: `npm run build && PYPSA_COMPOSER_PYTHON=/root/.venv-pypsa-gui/bin/python node scripts/sc07-s7-journey-shots.mjs`.
+Last run: passed, 32 images, 780 s (`evidence/s7/report.json`). The frontend was built from master
+e6517eb2 plus this branch's scripts (no app code changes on the branch).
+Each mode maps unmapped buildings only, and its chat card keeps the earlier mappings ("Keeps … no change").
+The manual attach lands on whichever unmapped building the canvas click selects (report: Expert the
+depot, Guided the lab); the script checks that exactly one new mapping, the denied item, landed.
+The solve needs an electrolyser on the hydrogen bus, which the `sc07s7` wire adds to the S5 test network.
 Not shot: the template/horizon/carrier sections of the journey (their own packages' evidence), Readiness as a page.
+Seen in the shots, not changed here: the Results part line "Not available yet: comes in a later version ›
+Results"; the Resume line still offers the denied previews ("(1 more)"), issue 11.
 
 ## V rows
 

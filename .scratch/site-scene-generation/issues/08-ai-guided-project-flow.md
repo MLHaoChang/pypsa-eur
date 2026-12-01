@@ -3,7 +3,7 @@
 
 # SC-07 — integrated AI guidance and project-flow continuity
 
-Status: ready-for-agent; audit 2026-11-25: S6a (#1674), S6b (#1701), S6c (#1702) merged; left: S7 journey evidence (S1-S5 not confirmed on master)
+Status: ready-for-agent; S1-S6 confirmed on master and the S7 journey shots taken (sc-07/record.md, PR pending); left: the adopt route's hold (owner question 2026-12-01), V95 untested and the partial V rows listed in the record, issue 11, the real-provider evaluation
 Model: Opus
 Type: task
 Dependencies: accepted SC-00 N contracts; develop native adapters with SC-01–SC-03, optional adapters only when their respective engine gates pass
@@ -190,3 +190,12 @@ Found while building: a denied card never reaches the task step (the confirmatio
 ## Audit (2026-11-25)
 
 - 2026-11-25 audit: checked #1674, #1701, #1702 in the master merge log; S7 evidence still open per the 2026-11-23 sweep note.
+
+### 2026-12-01: S7 audit and journey evidence
+
+S1-S6 merges are ancestors of master e6517eb2 and `tests/test_sc07_*.py` passes there. The geometry-first
+journey is shot in Expert and Guided (`sc-07/evidence/s7/`, `scripts/sc07-s7-journey-shots.mjs`): chat
+mapping and card, receipt, a denied card, no provider with the manual mapping, and "Explain these results"
+after an ordinary solve. Route parity: `POST …/scene/proposals` is served by `site_scene_prepare`
+(`non_mutating_routes`); `POST …/scene/adopt` stays held here until the owner answers. The V-row map in
+`sc-07/record.md` leaves V95 with no test and most rows partial, so this issue stays open. Found: issue 11.
