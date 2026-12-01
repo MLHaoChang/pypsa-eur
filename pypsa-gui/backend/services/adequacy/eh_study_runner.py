@@ -530,8 +530,9 @@ def start_eh_study(
         "stages": list(stages) if stages is not None else None,
         "budget_solves": budget,
         # Template-e2e 69: solves charged so far, live while the study runs
-        # (the report is None until it ends). Present from the start, so the
-        # lock-free GET copy never sees the dict grow mid-copy.
+        # (the report is None until it ends). Present from the start, so a
+        # live update only overwrites this key and never adds one to the
+        # record the GET copies without a lock.
         "solves_consumed": 0,
         "pack_overrides": normalised_overrides(body.pack_overrides),
         "dtc_attribution": dtc_attribution,
@@ -616,7 +617,12 @@ def start_eh_study(
                 error = "; ".join(rec.note or rec.stage for rec in failed)
             else:
                 status, error = "done", None
+            consumed = getattr(pipeline, "solves_consumed", None)
             with PyPSAService.get_solver_state_lock():
+                if isinstance(consumed, int):
+                    # The report is the authority: the finished record agrees
+                    # with it even if a live update was missed.
+                    record["solves_consumed"] = consumed
                 record.update(
                     status=status,
                     report=payload,

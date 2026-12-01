@@ -266,3 +266,23 @@ def test_failed_record_keeps_its_last_count(
     t = (session_state(client).get("eh_study") or {}).get("thread")
     if t is not None:
         t.join(30)
+
+
+def test_finished_record_takes_its_count_from_the_report(
+    client, install_network, monkeypatch, session_state
+):
+    """L4: a missed live update never leaves the finished record behind its
+    report."""
+    from tests.test_eh_study_record_survives_reactivation import hub_project
+
+    monkeypatch.setattr(R, "_solves_publisher", lambda record, ctx: lambda n: None)
+    hub_project(client, install_network, "live-missed")
+    r = client.post(STUDY_URL, json={
+        "archetype": "weak_flexible", "stages": list(_STAGES)})
+    assert r.status_code == 200, r.text
+    body = poll(client, 60)
+    assert body["status"] == "done", body.get("error")
+    assert body["solves_consumed"] == body["report"]["pipeline"]["solves_consumed"] == 1
+    t = (session_state(client).get("eh_study") or {}).get("thread")
+    if t is not None:
+        t.join(30)
