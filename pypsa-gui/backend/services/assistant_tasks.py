@@ -2114,8 +2114,7 @@ def _reads_back_writes(tool) -> bool:
     """A tool the write read-back covers (`outcomes.note_write` notes it)."""
     from harness import outcomes
 
-    return tool == "undo_last" or tool in outcomes.ROW_WRITE_TOOLS \
-        or tool in outcomes.IMPORT_TOOLS or tool in outcomes.EXPORT_TOOLS
+    return tool in outcomes.WRITE_TOOLS
 
 
 def _wrote_unnamed(step) -> bool:

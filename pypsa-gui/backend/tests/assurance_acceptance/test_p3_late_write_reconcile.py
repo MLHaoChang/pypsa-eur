@@ -11,6 +11,7 @@ card's rows alone: the timed-out worker's late return
 
 from __future__ import annotations
 
+import copy
 import threading
 import uuid
 
@@ -252,18 +253,37 @@ def test_a_project_switch_before_the_late_read_still_reads_the_write(
     """GK B (77) L1: the chat moves to another project after the late write
     landed; the read-back still reads the project the write went to."""
     from services.pypsa_service import PyPSAService
-    from services.project_context import ProjectContext
 
     release, late = slow
     original = PyPSAService.get_active_context()
-    other = ProjectContext(network=original.network.copy(), loaded_project="other")
+    other = copy.copy(original)  # another context object, its own network
+    other.network = original.network.copy()
     other.network.generators.at["G1", "marginal_cost"] = 1.0
-    late["after"] = lambda: (
-        PyPSAService.bind_request_context(other),
-        monkeypatch.setattr(PyPSAService, "_active", other),
-    )
+    from harness import outcomes
+
+    cells = []
+    # The worker's turn cell is the chat's own (shared) one.
+    late["after"] = lambda: cells.append(PyPSAService._turn_cell.get())
+    real = outcomes.project_write
+
+    def switched_then_read(*a, **k):
+        # Between the landing and the read, the chat switches project as
+        # `PyPSAService._set_scoped` does: its shared turn cell and foreground.
+        for cell in cells:
+            if cell is not None:
+                cell[0] = other
+        monkeypatch.setattr(PyPSAService, "_active", other)
+        return real(*a, **k)
+
+    monkeypatch.setattr(outcomes, "project_write", switched_then_read)
     task = _plan("aa45-switch")
-    step = _time_out_and_land(session, monkeypatch, release, task["task_id"])
+    try:
+        step = _time_out_and_land(session, monkeypatch, release, task["task_id"])
+    finally:
+        for cell in cells:
+            if cell is not None:
+                cell[0] = original
+    assert cells and cells[0] is not None  # the read really saw a switched cell
     assert original.network.generators.at["G1", "marginal_cost"] == 61.5
     assert "late_receipt" in step
 
@@ -476,3 +496,143 @@ def test_a_reread_never_completes_a_step_whose_write_read_back_was_uncertain(
         tasks._save(path, stored)
     detail = _refusal(task["task_id"])
     assert "could not tell what else it changed" in detail["message"]
+
+
+# ── Seams (mutant survivors) ─────────────────────────────────────────────────
+
+
+def _uncertain_step(**fields):
+    return {"tool": WRITE, "status": "uncertain", "receipt": {"rows": []}, **fields}
+
+
+def test_the_correction_offers_a_reread_only_when_the_write_named_everything():
+    """`_correction`: the re-read hint is not offered for a step whose write
+    changed, or may have changed, paths it did not name."""
+    assert "reread" in tasks._correction(_uncertain_step())
+    extra = {
+        "outcome": "partial",
+        "reason": "extra_edits",
+        "paths_extra": ["/Bus/B1/v_nom"],
+    }
+    assert "reread" not in tasks._correction(_uncertain_step(write_outcome=extra))
+    unsure = {"outcome": "uncertain", "reason": "read_failed", "paths_extra": []}
+    assert "reread" not in tasks._correction(_uncertain_step(write_outcome=unsure))
+    assert "reread" not in tasks._correction({**_uncertain_step(), "receipt": None})
+
+
+class _Reader:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, result):
+        self.calls.append(result)
+        return {"outcome": "completed"}
+
+
+def test_a_late_read_registered_after_the_worker_ended_only_releases():
+    """`read_late_write`: a worker already gone, or one whose return is being
+    read, takes no new reader; the note is released at once."""
+    gone = ("t-gone", "edit", "a1")
+    reader = _Reader()
+    tasks.read_late_write(gone, reader)
+    assert reader.calls == [None] and gone not in tasks._LATE_READS
+    reading = ("t-reading", "edit", "a1")
+    with tasks._LOCK:
+        tasks._WORKERS[reading] = object()
+        tasks._READING.add(reading)
+    try:
+        reader = _Reader()
+        tasks.read_late_write(reading, reader)
+        assert reader.calls == [None] and reading not in tasks._LATE_READS
+    finally:
+        with tasks._LOCK:
+            tasks._WORKERS.pop(reading, None)
+            tasks._READING.discard(reading)
+    tasks.read_late_write(None, reader)  # no ticket: nothing to read
+    assert reader.calls == [None]
+
+
+def test_a_cancelled_worker_releases_its_note_and_clears_its_ticket(monkeypatch):
+    """`register_worker`'s callback on a cancelled future: the reader runs
+    release-only, and the ticket leaves `_WORKERS` and `_READING`."""
+    import concurrent.futures
+    from pathlib import Path
+
+    monkeypatch.setattr(
+        tasks, "_path", lambda task_id: (Path("/nonexistent/task.json"), None)
+    )
+    ticket = ("t-cancel", "edit", "a1")
+    future = concurrent.futures.Future()
+    tasks.register_worker(ticket, future)
+    reader = _Reader()
+    tasks.read_late_write(ticket, reader)
+    assert future.cancel()
+    assert reader.calls == [None]
+    assert ticket not in tasks._WORKERS and ticket not in tasks._READING
+
+
+@pytest.mark.parametrize(
+    ("tool", "covered"),
+    [(WRITE, True), ("undo_last", True), ("list_components", False)],
+)
+def test_only_a_tool_the_write_read_back_covers_needs_a_block(tool, covered):
+    from harness import outcomes
+
+    assert tasks._reads_back_writes(tool) is covered
+    assert all(tasks._reads_back_writes(t) for t in outcomes.WRITE_TOOLS)
+
+
+def test_the_refusal_says_more_only_when_paths_were_left_out():
+    named = {
+        "outcome": "partial",
+        "reason": "extra_edits",
+        "paths_extra": ["/Bus/B1/v_nom"],
+    }
+    assert "more" not in tasks._unnamed_paths(
+        _uncertain_step(write_outcome={**named, "extra_count": 1})
+    )
+    assert "and 2 more" in tasks._unnamed_paths(
+        _uncertain_step(write_outcome={**named, "extra_count": 3})
+    )
+    assert tasks._unnamed_paths(_uncertain_step()) == ""
+
+
+@pytest.mark.parametrize(
+    ("block", "count"),
+    [
+        ({"counts": {"extra": 7}, "paths_extra": ["a"]}, 7),
+        ({"counts": {"extra": True}, "paths_extra": ["a", "b"]}, 2),
+        ({"counts": {}, "paths_extra": ["a", "b"]}, 2),
+        ({"paths_extra": ["a"]}, 1),
+        ({"counts": "x"}, 0),
+    ],
+)
+def test_the_extra_count_comes_from_the_blocks_own_count_else_its_list(block, count):
+    assert tasks._count(block) == count
+
+
+def test_the_late_reader_reads_nothing_for_none_and_dumps_a_model(monkeypatch):
+    """`loop._late_write_reader`: `read(None)` only releases the note; a
+    pydantic result is read as its JSON dump. Each call releases once."""
+    import contextvars
+
+    from pydantic import BaseModel
+
+    from harness import loop, outcomes
+
+    seen, released = [], []
+    monkeypatch.setattr(
+        outcomes,
+        "project_write",
+        lambda note, result: seen.append(result) or {"outcome": "completed"},
+    )
+    monkeypatch.setattr(outcomes, "release_note", lambda note: released.append(note))
+    note = {"tool": WRITE}
+    read = loop._late_write_reader(note, contextvars.copy_context())
+    assert read(None) is None and seen == [] and released == [note]
+
+    class Result(BaseModel):
+        updated: int = 1
+
+    assert read(Result()) == {"outcome": "completed"}
+    assert seen == [{"updated": 1}] and released == [note, note]
