@@ -5,6 +5,8 @@ Guided wait line had no "N of M calculation steps" to show. The record now
 carries ``solves_consumed`` from the start (0) and the worker raises it each
 time the study charges solves; the finished record agrees with the report.
 """
+
+# ruff: noqa: F811 -- imported pytest fixtures
 from __future__ import annotations
 
 import json
@@ -21,7 +23,7 @@ from services.adequacy import eh_study_runner as R
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig
 from tests.test_eh_study_record_survives_reactivation import poll
-from tests.test_eh_study_releases_project_lock import (  # noqa: F401 (fixture)
+from tests.test_eh_study_releases_project_lock import (  # noqa: F401 -- fixture
     ABORT_URL,
     STUDY_URL,
     blocked_study,
@@ -34,12 +36,16 @@ _VOLATILE = ("generated_at", "created_at", "finished_at", "started_at")
 
 def _run(**kw):
     n = _ens_bind_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        }
+    )
     PyPSAService.set_network(n)
     return S.run_eh_study(
-        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        n,
+        pack,
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
         lock=PyPSAService.get_lock(),
         stop_event=threading.Event(),
         log_queue=queue.SimpleQueue(),
@@ -66,8 +72,16 @@ def test_a_failing_on_solves_never_changes_the_study(caplog):
     with caplog.at_level(logging.WARNING, logger="pypsa_gui.eh_study"):
         loud = _run(on_solves=_boom)
     assert calls == [0, 1]  # still called after the first failure
-    assert len([r for r in caplog.records
-                if r.getMessage() == "live step count not published"]) == 1
+    assert (
+        len(
+            [
+                r
+                for r in caplog.records
+                if r.getMessage() == "live step count not published"
+            ]
+        )
+        == 1
+    )
     assert _stable(loud) == _stable(quiet)
 
 
@@ -115,8 +129,9 @@ def test_publisher_takes_the_lock_captured_at_start(monkeypatch):
     started.solver_state["eh_study"] = rec
     publish = R._solves_publisher(rec, started)
     monkeypatch.setattr(PyPSAService, "get_active_context", lambda: other)
-    monkeypatch.setattr(PyPSAService, "get_solver_state_lock",
-                        lambda: other.solver_state_lock)
+    monkeypatch.setattr(
+        PyPSAService, "get_solver_state_lock", lambda: other.solver_state_lock
+    )
     publish(3)
     assert rec["solves_consumed"] == 3
     assert started.solver_state_lock.held == 1
@@ -148,10 +163,13 @@ def test_running_record_counts_a_finished_step_while_the_study_runs(
         st.mark("mc_certify", "skipped", note="held by the test")
 
     monkeypatch.setitem(S._STAGE_HANDLERS, "mc_certify", _held_stage)
-    r = client.post(STUDY_URL, json={
-        "archetype": "weak_flexible",
-        "stages": ["apply_pack", "ens_solve", "mc_certify", "assemble"],
-    })
+    r = client.post(
+        STUDY_URL,
+        json={
+            "archetype": "weak_flexible",
+            "stages": ["apply_pack", "ens_solve", "mc_certify", "assemble"],
+        },
+    )
     assert r.status_code == 200, r.text
     try:
         assert inside.wait(60), "the study never reached the held stage"
@@ -183,14 +201,20 @@ def test_the_count_never_passes_the_budget(budget):
     so "N of M" never reads N > M, and N never goes back."""
     seen: list[int] = []
     n = _ens_bind_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
-    })
+    pack = default_strong_grid_pack().model_copy(
+        update={
+            "availability": AvailabilityTarget(ens_cap_permyriad=1000.0),
+        }
+    )
     PyPSAService.set_network(n)
     report = S.run_eh_study(
-        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
-        lock=PyPSAService.get_lock(), stop_event=threading.Event(),
-        log_queue=queue.SimpleQueue(), budget_solves=budget,
+        n,
+        pack,
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        budget_solves=budget,
         on_solves=seen.append,
     )
     assert seen[0] == 0
@@ -204,10 +228,13 @@ def _held_study(client, install_network, monkeypatch, name, handler):
 
     hub_project(client, install_network, name)
     monkeypatch.setitem(S._STAGE_HANDLERS, "mc_certify", handler)
-    r = client.post(STUDY_URL, json={
-        "archetype": "weak_flexible",
-        "stages": ["apply_pack", "ens_solve", "mc_certify", "assemble"],
-    })
+    r = client.post(
+        STUDY_URL,
+        json={
+            "archetype": "weak_flexible",
+            "stages": ["apply_pack", "ens_solve", "mc_certify", "assemble"],
+        },
+    )
     assert r.status_code == 200, r.text
 
 
@@ -256,6 +283,7 @@ def test_failed_record_keeps_its_last_count(
 ):
     """L4: a worker that dies after the first step leaves status failed and
     the count it had published."""
+
     def _crash(st) -> None:
         raise RuntimeError("worker crash after one step")
 
@@ -277,8 +305,9 @@ def test_finished_record_takes_its_count_from_the_report(
 
     monkeypatch.setattr(R, "_solves_publisher", lambda record, ctx: lambda n: None)
     hub_project(client, install_network, "live-missed")
-    r = client.post(STUDY_URL, json={
-        "archetype": "weak_flexible", "stages": list(_STAGES)})
+    r = client.post(
+        STUDY_URL, json={"archetype": "weak_flexible", "stages": list(_STAGES)}
+    )
     assert r.status_code == 200, r.text
     body = poll(client, 60)
     assert body["status"] == "done", body.get("error")
