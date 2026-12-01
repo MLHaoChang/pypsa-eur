@@ -234,6 +234,43 @@ def test_an_unreadable_write_read_back_leaves_the_step_uncertain(session, monkey
     assert "read_failed" in stored["steps"][0]["error"]
 
 
+def test_a_tasked_read_step_gets_no_write_block(session, monkeypatch):
+    """`harness.loop.dispatch_tool_call`: a plan step of a read tool has no
+    write note, so `finish_step` gets `outcome=None`, no write read-back runs,
+    and the step completes from its result."""
+    from harness import outcomes
+
+    reads, finished, real_finish = [], [], tasks.finish_step
+    monkeypatch.setattr(outcomes, "project_write", lambda *a, **k: reads.append(a))
+    monkeypatch.setattr(
+        tasks,
+        "finish_step",
+        lambda *a, **k: finished.append(k.get("outcome")) or real_finish(*a, **k),
+    )
+    args = {"component_class": "Generator"}
+    task = _plan("s4-read", tool="list_components", args=args)
+    _dispatch(session, monkeypatch, "list_components", args)
+    assert (finished, reads) == ([None], [])
+    _, stored = tasks._read(task["task_id"])
+    assert stored["steps"][0]["status"] == "completed"
+
+
+def test_an_untasked_write_still_gets_its_projected_block(baseline, monkeypatch):  # noqa: F811
+    """`harness.loop.dispatch_tool_call` with no plan: the issue-04
+    projection still reads the write back (the S4 block is only computed for
+    a plan step)."""
+    from harness import outcomes
+
+    session = chat_service.ChatSession()
+    reads, real = [], outcomes.project_write
+    monkeypatch.setattr(
+        outcomes, "project_write", lambda *a, **k: reads.append(1) or real(*a, **k)
+    )
+    result = _dispatch(session, monkeypatch, "bulk_update_components", UPDATE)
+    assert reads == [1]
+    assert result["_outcome"]["outcome"] == "completed"
+
+
 @pytest.mark.parametrize(
     "tool, result",
     [
