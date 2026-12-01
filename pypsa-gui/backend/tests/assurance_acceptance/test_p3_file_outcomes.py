@@ -302,6 +302,39 @@ def test_an_export_of_a_template_is_completed(template_in_project, harness, tool
     assert out == {"version": 2, "outcome": "completed", "reason": None}
 
 
+def _bus_p(n, value):
+    """Give every bus a `p` series of one value (as a solve leaves it)."""
+    import pandas as pd
+
+    n.buses_t.p = pd.DataFrame(value, index=n.snapshots, columns=n.buses.index)
+
+
+def test_an_export_of_a_series_at_its_default_is_completed(
+    template_in_project, harness
+):
+    # AA 11 S4 (#2202): a solved network's all-zero Bus `p` is not written to
+    # the file (it is the attribute's default), and must not read as unlike it.
+    _bus_p(template_in_project.network, 0.0)
+    out = _stream(harness, "export_network_nc", {})["_outcome"]
+    assert out == {"version": 2, "outcome": "completed", "reason": None}
+
+
+def test_outcomes_match_fills_only_a_missing_series_with_its_default(
+    template_in_project,
+):
+    import copy
+
+    live = template_in_project.network
+    _bus_p(live, 0.0)
+    left_out = copy.deepcopy(live)
+    left_out.buses_t.p = left_out.buses_t.p.iloc[:, :0]
+    assert outcomes._match(live, left_out) is True
+    assert outcomes._match(left_out, live) is True
+    _bus_p(live, 5.0)  # a value the file does not carry is still a difference
+    assert outcomes._match(live, left_out) is False
+    assert outcomes._match(left_out, live) is False
+
+
 def test_a_repeated_export_of_an_unchanged_network_is_completed(
     template_in_project, harness, monkeypatch
 ):

@@ -1,0 +1,23 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Reconciling a plan-step write ignores extra edits
+
+Status: needs-triage
+Type: task
+Review: GK B
+Source: issue 11 S4 (mp-code-review, 2026-12-01)
+
+## What is left
+
+Issue 11 S4 makes a plan-step write settle from its own read-back (`outcomes.project_write`, passed to `assistant_tasks.finish_step(outcome=...)`). A write that also edited other paths, or missed some, leaves its step uncertain. Two later paths still complete such a step from row checks alone:
+
+- **Late worker.** `assistant_tasks._late_receipt` stores the late return of a timed-out tasked write when `_outcome` reads it completed. It is called from the worker's done-callback, which has no write note and no project binding. `resolve_task_step` then completes the step from that receipt (`_native_evidence`, `_verified`), even if the write also edited other paths.
+- **Re-read.** `edit_card.reread` checks only the card's rows. When an uncertain step's extra edit left those rows right, a confirmed `resolve_task_step(completed)` completes it.
+
+Both need the user's destructive confirmation (`resolve_task_step`), so the model's word alone never completes the step. A3.6 still asks that extra edits cannot read complete.
+
+## Acceptance
+
+- A timed-out tasked write whose late return also edited another class leaves no late receipt that completes the step. Either read the write back where the note is still held, or store no late receipt for a write tool whose read-back is not done.
+- An uncertain step whose write had extra edits reconciles only with the extra paths named to the user, or not at all.
