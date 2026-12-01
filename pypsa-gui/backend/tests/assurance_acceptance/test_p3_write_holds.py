@@ -146,7 +146,9 @@ def test_a_timed_out_write_denies_other_args_as_conflict(monkeypatch, slow):
     assert len(calls) == 1
 
 
-def test_a_late_success_clears_the_hold_and_is_served_once_in_the_same_turn(monkeypatch, slow):
+def test_a_late_success_clears_the_hold_and_is_served_once_in_the_same_turn(
+    monkeypatch, slow
+):
     release, calls, _, _ = slow
     session = ChatSession()
     hold = _time_out(monkeypatch, session)
@@ -166,7 +168,10 @@ def test_other_args_after_a_late_success_run_as_new(monkeypatch, slow):
     release, calls, _, _ = slow
     session = ChatSession()
     _land(release, _time_out(monkeypatch, session))
-    assert _result(_call(monkeypatch, session, UNVERIFIED, OTHER))["report_id"] == "fresh-2"
+    assert (
+        _result(_call(monkeypatch, session, UNVERIFIED, OTHER))["report_id"]
+        == "fresh-2"
+    )
     assert len(calls) == 2
 
 
@@ -177,17 +182,23 @@ def test_after_a_new_user_message_the_same_args_run_again(monkeypatch, slow):
     notes = job_holds.new_user_turn(session)
     assert len(notes) == 1 and UNVERIFIED in notes[0] and "finished after" in notes[0]
     assert job_holds.new_user_turn(session) == []  # said once
-    assert _result(_call(monkeypatch, session, UNVERIFIED, ARGS))["report_id"] == "fresh-2"
+    assert (
+        _result(_call(monkeypatch, session, UNVERIFIED, ARGS))["report_id"] == "fresh-2"
+    )
     assert len(calls) == 2
 
 
-def test_a_result_landing_after_the_next_user_message_is_noted_not_served(monkeypatch, slow):
+def test_a_result_landing_after_the_next_user_message_is_noted_not_served(
+    monkeypatch, slow
+):
     release, calls, _, _ = slow
     session = ChatSession()
     hold = _time_out(monkeypatch, session)
     assert job_holds.new_user_turn(session) == []  # still running: nothing landed
     _land(release, hold)
-    assert _result(_call(monkeypatch, session, UNVERIFIED, ARGS))["report_id"] == "fresh-2"
+    assert (
+        _result(_call(monkeypatch, session, UNVERIFIED, ARGS))["report_id"] == "fresh-2"
+    )
     assert len(job_holds.new_user_turn(session)) == 1
 
 
@@ -208,7 +219,9 @@ def test_a_late_exception_clears_the_hold_and_is_never_completed(monkeypatch, sl
 def test_a_cancelled_worker_clears_the_hold(monkeypatch):
     session = ChatSession()
     future: concurrent.futures.Future = concurrent.futures.Future()
-    hold = job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", future, None)
+    hold = job_holds.open_on_write_timeout(
+        session, UNVERIFIED, "fp", "tu", future, None
+    )
     assert _hold(session) is hold
     assert future.cancel()
     assert hold.settled.wait(10)
@@ -221,7 +234,9 @@ def test_an_already_done_future_still_clears_the_hold():
     session = ChatSession()
     future: concurrent.futures.Future = concurrent.futures.Future()
     future.set_result({"report_id": "late"})
-    hold = job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", future, None)
+    hold = job_holds.open_on_write_timeout(
+        session, UNVERIFIED, "fp", "tu", future, None
+    )
     assert hold.settled.is_set()
     assert _hold(session) is None
     served = job_holds.serve_late(session, UNVERIFIED, "fp")
@@ -235,7 +250,9 @@ def test_an_error_while_publishing_still_clears_the_hold(monkeypatch):
     monkeypatch.setattr(job_holds, "_late_record", broken)
     session = ChatSession()
     future: concurrent.futures.Future = concurrent.futures.Future()
-    hold = job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", future, None)
+    hold = job_holds.open_on_write_timeout(
+        session, UNVERIFIED, "fp", "tu", future, None
+    )
     future.set_result({"report_id": "late"})
     assert hold.settled.wait(10)
     assert _hold(session) is None
@@ -250,7 +267,9 @@ def test_the_callback_calls_nothing_while_it_holds_the_session_lock(monkeypatch)
 
     def listener(hold, future):
         box: list[bool] = []
-        t = threading.Thread(target=lambda: box.append(session._lock.acquire(timeout=2)))
+        t = threading.Thread(
+            target=lambda: box.append(session._lock.acquire(timeout=2))
+        )
         t.start()
         t.join(5)
         if box and box[0]:
@@ -260,7 +279,9 @@ def test_the_callback_calls_nothing_while_it_holds_the_session_lock(monkeypatch)
 
     monkeypatch.setattr(job_holds, "_late_record", listener)
     future: concurrent.futures.Future = concurrent.futures.Future()
-    hold = job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", future, None)
+    hold = job_holds.open_on_write_timeout(
+        session, UNVERIFIED, "fp", "tu", future, None
+    )
     future.set_result({})
     assert hold.settled.wait(10)
     assert acquired == [True]
@@ -281,7 +302,11 @@ def test_a_read_back_write_is_re_read_when_served(monkeypatch, slow, baseline): 
     monkeypatch.setattr(outcomes, "project_write", project_write)
     monkeypatch.setattr(outcomes, "note_write", lambda tool, args: {"tool": tool})
     session = ChatSession()
-    args = {"component_class": "Generator", "names": ["G1"], "updates": {"marginal_cost": 61.5}}
+    args = {
+        "component_class": "Generator",
+        "names": ["G1"],
+        "updates": {"marginal_cost": 61.5},
+    }
     hold = _time_out(monkeypatch, session, WRITE, args)
     _land(release, hold)
     assert reads == []  # nothing read in the callback
@@ -308,7 +333,9 @@ def test_an_adapter_that_cannot_run_serves_uncertain(monkeypatch):
 def test_a_job_tool_keeps_its_own_path():
     session = ChatSession()
     future: concurrent.futures.Future = concurrent.futures.Future()
-    assert job_holds.open_on_write_timeout(session, JOB, "fp", "tu", future, None) is None
+    assert (
+        job_holds.open_on_write_timeout(session, JOB, "fp", "tu", future, None) is None
+    )
     hold = job_holds.open_on_timeout(session, JOB, "fp", "tu", future)
     future.set_result({})
     # No done-callback: a job hold clears lazily, from its terminal evidence.
@@ -330,7 +357,9 @@ def test_an_external_call_opens_no_hold(monkeypatch, slow):
     from harness import mcp_client
 
     monkeypatch.setattr(
-        mcp_client, "server_for", lambda session, tool: "srv" if tool == UNVERIFIED else None
+        mcp_client,
+        "server_for",
+        lambda session, tool: "srv" if tool == UNVERIFIED else None,
     )
     session = ChatSession()
     error = _error(_call(monkeypatch, session, UNVERIFIED, ARGS))
@@ -352,7 +381,9 @@ def test_only_a_message_the_person_typed_ends_the_turn():
     assert "\n    if " not in body[guard + 1 : at]  # no other branch between
 
 
-def test_a_worker_landing_between_serve_and_check_is_served_not_rerun(monkeypatch, slow):
+def test_a_worker_landing_between_serve_and_check_is_served_not_rerun(
+    monkeypatch, slow
+):
     """The callback stores the record and drops the hold together; a retry
     that read no record yet and then finds no hold reads the record again."""
     release, calls, _, _ = slow
@@ -390,7 +421,9 @@ def test_an_outcome_that_cannot_be_read_is_served_uncertain_once(monkeypatch):
     assert job_holds.serve_late(session, UNVERIFIED, "fp") is None
 
 
-def test_the_write_notes_watch_is_released_once_its_result_is_read_or_dropped(monkeypatch):
+def test_the_write_notes_watch_is_released_once_its_result_is_read_or_dropped(
+    monkeypatch,
+):
     released: list = []
     monkeypatch.setattr(outcomes, "release_note", lambda note: released.append(note))
     session = ChatSession()
@@ -404,13 +437,17 @@ def test_the_write_notes_watch_is_released_once_its_result_is_read_or_dropped(mo
     assert released == [served_note]
 
     second: concurrent.futures.Future = concurrent.futures.Future()
-    job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", second, dropped_note)
+    job_holds.open_on_write_timeout(
+        session, UNVERIFIED, "fp", "tu", second, dropped_note
+    )
     second.set_result({})
     job_holds.new_user_turn(session)
     assert released == [served_note, dropped_note]
 
     third: concurrent.futures.Future = concurrent.futures.Future()
-    job_holds.open_on_write_timeout(session, UNVERIFIED, "fp", "tu", third, cancelled_note)
+    job_holds.open_on_write_timeout(
+        session, UNVERIFIED, "fp", "tu", third, cancelled_note
+    )
     third.cancel()
     assert released == [served_note, dropped_note, cancelled_note]
 
@@ -421,8 +458,14 @@ def test_a_write_hold_ends_only_when_its_callback_has_run():
     future: concurrent.futures.Future = concurrent.futures.Future()
     future.set_result({"job_id": "not-a-handover"})
     hold = job_holds.Hold(
-        id="h", tool=UNVERIFIED, binding=None, fingerprint="fp", tool_use_id="tu",
-        opened="tool_timeout", future=future, write=True,
+        id="h",
+        tool=UNVERIFIED,
+        binding=None,
+        fingerprint="fp",
+        tool_use_id="tu",
+        opened="tool_timeout",
+        future=future,
+        write=True,
     )
     assert job_holds.terminal(hold) is False
     hold.settled.set()
@@ -448,7 +491,9 @@ def test_a_newer_late_result_releases_the_one_it_replaces(monkeypatch):
 
 def test_a_write_with_no_note_serves_uncertain(monkeypatch):
     called: list = []
-    monkeypatch.setattr(outcomes, "project_write", lambda *a, **k: called.append(a) or {})
+    monkeypatch.setattr(
+        outcomes, "project_write", lambda *a, **k: called.append(a) or {}
+    )
     session = ChatSession()
     _landed(session, WRITE, {"updated": 1}, None)
     served = job_holds.serve_late(session, WRITE, "fp")

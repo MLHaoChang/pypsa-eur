@@ -407,7 +407,9 @@ def _late(session) -> dict:
     return late
 
 
-def open_on_write_timeout(session, tool, fingerprint, tool_use_id, future, note) -> Hold | None:
+def open_on_write_timeout(
+    session, tool, fingerprint, tool_use_id, future, note
+) -> Hold | None:
     """Hold a timed-out write until its orphaned worker ends. The worker's
     done-callback clears it, on success, exception and cancel alike."""
     if not is_write_tool(tool):
@@ -495,8 +497,11 @@ def _served_outcome(hold: Hold, record: dict) -> dict:
     kind = effect_map.EFFECTS.get(hold.tool)
     if kind == "unverified":
         return outcomes.unverified(hold.tool, result) or uncertain("late_result")
-    if kind in ("read_back", "snapshot") and hold.tool in outcomes.WRITE_TOOLS \
-            and hold.write_note is not None:
+    if (
+        kind in ("read_back", "snapshot")
+        and hold.tool in outcomes.WRITE_TOOLS
+        and hold.write_note is not None
+    ):
         try:
             return outcomes.project_write(hold.write_note, result)
         except Exception:  # noqa: BLE001 - the adapter cannot run (e.g. no snapshot)
@@ -512,8 +517,11 @@ def serve_late(session, tool, fingerprint) -> dict | None:
     with session._lock:
         late = _late(session)
         record = late.get((binding, tool))
-        if record is None or record["hold"].fingerprint != fingerprint \
-                or record["hold"].turn != _turn(session):
+        if (
+            record is None
+            or record["hold"].fingerprint != fingerprint
+            or record["hold"].turn != _turn(session)
+        ):
             return None
         del late[(binding, tool)]
     hold = record["hold"]
@@ -528,7 +536,11 @@ def serve_late(session, tool, fingerprint) -> dict | None:
         from harness import outcomes
 
         logger.exception("late outcome of %s not read", tool)
-        outcome = {"version": outcomes.VERSION, "outcome": "uncertain", "reason": "late_result"}
+        outcome = {
+            "version": outcomes.VERSION,
+            "outcome": "uncertain",
+            "reason": "late_result",
+        }
     finally:
         _release(hold)
     return {"_outcome": outcome, "late_result": True, **body}
@@ -546,7 +558,11 @@ def new_user_turn(session) -> list[str]:
     notes = []
     for record in landed:
         _release(record["hold"])
-        ended = "with an error" if record["ended"] == "exception" else "and its effect has landed"
+        ended = (
+            "with an error"
+            if record["ended"] == "exception"
+            else "and its effect has landed"
+        )
         notes.append(
             f"An earlier {record['hold'].tool} call that timed out finished after "
             f"the timeout, {ended}; check the current state before repeating it."
