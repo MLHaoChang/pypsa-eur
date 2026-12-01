@@ -3,7 +3,7 @@
 
 # Waiting on a run: header says Idle, no ETA, long runs unbounded
 
-Status: ready-for-agent; audit 2026-11-25: #1614, #1627, #1630, #1716 merged (pill, ETA, wait); left: 409 Conflict cause, Guided-vs-Expert run wording
+Status: done (#1614, #1627, #1630, #1716, #2180)
 - 2026-12-01: Guided wait line now reads "Running study…"; live "N of M" count needs the running record to carry pipeline.solves_consumed (eh_study.py, report=None while running): follow-up.
 - 2026-11-28: 409 cause = autosave tick during a queue job or Guided study (only legacy /run paused it); fixed.
 Model tier: sonnet
