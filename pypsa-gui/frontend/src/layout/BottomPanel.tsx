@@ -1360,17 +1360,17 @@ function lineClass(line: string): string {
     const body = line.slice(7).toLowerCase()  // drop the "[PHASE]" prefix
     if (/(^|\s)(failed|aborted|error)/.test(body)) return 'text-danger font-semibold'
     if (/(solve complete|passed|summary|optimal|completed)/.test(body)) return 'text-success font-semibold'
-    return 'text-[#58a6ff] font-semibold'
+    return 'text-info font-semibold'
   }
   if (line.startsWith('[VALIDATION]')) {
     if (line.includes('ERROR')) return 'text-danger'
     if (line.includes('WARN'))  return 'text-warn'
-    return 'text-[#58a6ff]'
+    return 'text-info'
   }
   // Numerical-conditioning diagnostics ([NUMERICS] …): amber when the objective
   // is flagged ill-conditioned, neutral blue for the informational report.
   if (line.startsWith('[NUMERICS]')) {
-    return line.includes('WARN') ? 'text-warn' : 'text-[#58a6ff]'
+    return line.includes('WARN') ? 'text-warn' : 'text-info'
   }
   // Infeasibility "why" diagnostics — red, they explain a failed solve.
   if (line.startsWith('[INFEASIBLE]')) return 'text-danger'
@@ -1379,7 +1379,7 @@ function lineClass(line: string): string {
   // App-level entries: "[HH:MM:SS] ERROR …" / "[HH:MM:SS] WARN …" / "[HH:MM:SS] INFO …"
   if (/^\[\d{2}:\d{2}:\d{2}\] ERROR/.test(line)) return 'text-danger'
   if (/^\[\d{2}:\d{2}:\d{2}\] WARN/.test(line))  return 'text-warn'
-  if (/^\[\d{2}:\d{2}:\d{2}\] INFO/.test(line))  return 'text-[#58a6ff]'
+  if (/^\[\d{2}:\d{2}:\d{2}\] INFO/.test(line))  return 'text-info'
   // Solver / library log lines (pass-through from SSE)
   if (line.startsWith('ERROR') || line.includes(':ERROR:') || line.includes(' ERROR ')) return 'text-danger'
   if (line.startsWith('WARNING') || line.includes(':WARNING:') || line.includes(' WARN ')) return 'text-warn'
@@ -1420,7 +1420,7 @@ function SolverLog() {
         {userScrolledRef.current && (
           <button
             onClick={scrollToBottom}
-            className="text-[10px] text-link hover:underline"
+            className="text-[10px] text-link underline underline-offset-2"
           >↓ scroll to bottom</button>
         )}
         <button
@@ -1457,28 +1457,25 @@ function SolverLog() {
 
 // ── ChangeHistory ─────────────────────────────────────────────────────────────
 
+// Tone per verb, on the status tokens (THEME-LIGHT-1): a pill reads in both themes.
 const ACTION_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  add:                  { bg: 'bg-green-100',   text: 'text-green-700',   label: 'ADD' },
-  update:               { bg: 'bg-blue-100',    text: 'text-blue-700',    label: 'EDIT' },
-  delete:               { bg: 'bg-red-100',     text: 'text-red-700',     label: 'DEL' },
-  undo:                 { bg: 'bg-amber-100',   text: 'text-amber-700',   label: 'UNDO' },
-  import:               { bg: 'bg-purple-100',  text: 'text-purple-700',  label: 'IMP' },
-  export:               { bg: 'bg-violet-100',  text: 'text-violet-700',  label: 'EXP' },
-  save:                 { bg: 'bg-teal-100',    text: 'text-teal-700',    label: 'SAVE' },
-  load:                 { bg: 'bg-cyan-100',    text: 'text-cyan-700',    label: 'LOAD' },
-  timeseries:           { bg: 'bg-indigo-100',  text: 'text-indigo-700',  label: 'TS' },
-  // Phase 8 scenario-tree verbs.
-  scenario_create:      { bg: 'bg-fuchsia-100', text: 'text-fuchsia-700', label: 'SCEN' },
-  delete_project:       { bg: 'bg-red-100',     text: 'text-red-800',     label: 'DEL-PROJ' },
-  // Phase 6 dispatch invalidation + Phase 2 snapshot ops were already emitted
-  // by the backend; styling them here so they don't fall through to the grey
-  // catch-all pill.
-  dispatch_invalidated: { bg: 'bg-yellow-100',  text: 'text-yellow-700',  label: 'INVAL' },
-  snapshot:             { bg: 'bg-sky-100',     text: 'text-sky-700',     label: 'SNAP' },
-  restore:              { bg: 'bg-emerald-100', text: 'text-emerald-700', label: 'REST' },
-  delete_snapshot:      { bg: 'bg-rose-100',    text: 'text-rose-700',    label: 'SNAP-DEL' },
-  cluster:              { bg: 'bg-orange-100',  text: 'text-orange-700',  label: 'CLST' },
-  warn:                 { bg: 'bg-yellow-100',  text: 'text-yellow-800',  label: 'WARN' },
+  add: { bg: 'bg-success/15', text: 'text-success', label: 'ADD' },
+  update: { bg: 'bg-info/15', text: 'text-info', label: 'EDIT' },
+  delete: { bg: 'bg-danger/15', text: 'text-danger', label: 'DEL' },
+  undo: { bg: 'bg-warn/15', text: 'text-warn', label: 'UNDO' },
+  import: { bg: 'bg-border/40', text: 'text-muted', label: 'IMP' },
+  export: { bg: 'bg-border/40', text: 'text-muted', label: 'EXP' },
+  save: { bg: 'bg-success/15', text: 'text-success', label: 'SAVE' },
+  load: { bg: 'bg-info/15', text: 'text-info', label: 'LOAD' },
+  timeseries: { bg: 'bg-border/40', text: 'text-muted', label: 'TS' },
+  scenario_create: { bg: 'bg-border/40', text: 'text-muted', label: 'SCEN' },
+  delete_project: { bg: 'bg-danger/15', text: 'text-danger', label: 'DEL-PROJ' },
+  dispatch_invalidated: { bg: 'bg-warn/15', text: 'text-warn', label: 'INVAL' },
+  snapshot: { bg: 'bg-info/15', text: 'text-info', label: 'SNAP' },
+  restore: { bg: 'bg-success/15', text: 'text-success', label: 'REST' },
+  delete_snapshot: { bg: 'bg-danger/15', text: 'text-danger', label: 'SNAP-DEL' },
+  cluster: { bg: 'bg-warn/15', text: 'text-warn', label: 'CLST' },
+  warn: { bg: 'bg-warn/15', text: 'text-warn', label: 'WARN' },
 }
 
 function ChangeHistory() {
@@ -1526,7 +1523,7 @@ function ChangeHistory() {
             </thead>
             <tbody>
               {(entries as ChangeLogEntry[]).map((entry, i) => {
-                const s = ACTION_STYLES[entry.action] ?? { bg: 'bg-gray-100', text: 'text-gray-600', label: entry.action.toUpperCase() }
+                const s = ACTION_STYLES[entry.action] ?? { bg: 'bg-border/40', text: 'text-muted', label: entry.action.toUpperCase() }
                 const ts = new Date(entry.timestamp)
                 const isToday = ts.toDateString() === new Date().toDateString()
                 const localTime = ts.toLocaleTimeString([], {

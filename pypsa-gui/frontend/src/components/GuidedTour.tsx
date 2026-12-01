@@ -422,7 +422,7 @@ export function GuidedTour({ tourId, topic = GUIDE_TOPIC, onClose }: {
             Back
           </button>
           <button type="button" onClick={next} data-testid="guide-next" autoFocus
-                  className="rounded bg-accent px-2 py-0.5 font-semibold text-white">
+                  className="rounded bg-accent px-2 py-0.5 font-semibold text-on-accent">
             {isLast ? 'Done' : 'Next'}
           </button>
         </div>

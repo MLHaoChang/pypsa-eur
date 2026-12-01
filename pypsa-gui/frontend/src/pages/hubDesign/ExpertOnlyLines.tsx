@@ -277,7 +277,7 @@ function Lines({ section, useLines }: { section: FlowSectionId; useLines: () => 
   const linked = new Set<string>()
   return (
     <div data-testid={`expert-only-${section}`} className="flex flex-col gap-1">
-      <h3 className="text-[11px] font-semibold text-text">Set in Expert</h3>
+      <h3 className="text-h3 font-semibold text-text">Set in Expert</h3>
       <ul className="flex flex-col gap-0.5">
         {lines.map(l => {
           const link = l.home && !linked.has(l.home.place) ? l.home : null

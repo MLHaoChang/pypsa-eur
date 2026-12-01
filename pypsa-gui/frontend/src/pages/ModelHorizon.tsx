@@ -778,7 +778,6 @@ export default function ModelHorizon() {
   return (
     <div className="flex flex-col h-full">
       <PageHeader
-        eyebrow="TIME · MODEL HORIZON"
         title="Snapshot range &amp; weightings"
         subtitle="Configure the time slice the optimizer sees. Smaller windows solve faster; full-year captures seasonality."
       />
@@ -825,7 +824,7 @@ export default function ModelHorizon() {
           <button
             type="button"
             onClick={() => setView('summary')}
-            className="self-start text-[11px] text-link hover:underline"
+            className="self-start text-[11px] text-link underline underline-offset-2"
           >← Back to summary</button>
           <StepShell
             steps={steps}

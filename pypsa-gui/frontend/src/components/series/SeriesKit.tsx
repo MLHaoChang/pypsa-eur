@@ -91,7 +91,7 @@ export function MeasuredFileTab({
       </p>
       <input aria-label="Measured file" type="file" accept=".csv,.xlsx,.xls" className="block max-w-full"
         onChange={e => { setFile(e.target.files?.[0] ?? null); read.reset() }} />
-      <button type="button" className="block text-[11px] text-link hover:underline" onClick={() => void template()}>
+      <button type="button" className="block text-[11px] text-link underline underline-offset-2" onClick={() => void template()}>
         <Download size={11} className="inline" /> Download the template
       </button>
       <div className="flex items-center gap-2">
@@ -101,7 +101,7 @@ export function MeasuredFileTab({
         <DisabledReason reason={file ? null : 'Choose a measured file to read.'} />
       </div>
       {read.isError && (
-        <p className="text-[11px] text-red-600" data-testid="measured-file-error">
+        <p className="text-[11px] text-danger" data-testid="measured-file-error">
           {sentence(errorText(read.error))}
         </p>
       )}
@@ -129,7 +129,7 @@ export function SeriesStateLink({
     <div className="flex items-center gap-2 text-[11px]" data-testid="series-state">
       <span className="text-muted">Profile:</span>
       <span>{state}{data?.exists ? `, ${data.rows} h` : ''}</span>
-      <button type="button" className="text-link hover:underline"
+      <button type="button" className="text-link underline underline-offset-2"
         onClick={() => openTimeSeriesFor(componentType === 'links' ? 'Link' : 'Generator', component,
           { field: attribute })}>
         Upload in Time Series ›
@@ -173,7 +173,7 @@ export function CurrentSeriesLine({
       <span className="text-muted">Current {fieldLabel(attribute)}:</span>
       <span>{[what, `${data.rows} h`, data.refinements ? `refined ×${data.refinements}` : null, data.peak != null ? `peak ${Number(data.peak.toFixed(2))} ${data.unit ?? 'MW'}` : null].filter(Boolean).join(' · ')}</span>
       <Btn onClick={() => take.mutate()} disabled={take.isPending}><Wand2 size={12} /> Refine this series</Btn>
-      {take.isError && <span className="text-red-600" data-testid="current-error">{errorText(take.error)}</span>}
+      {take.isError && <span className="text-danger" data-testid="current-error">{errorText(take.error)}</span>}
     </div>
   )
 }
@@ -240,11 +240,11 @@ export function GenerateError({ error, onRetryWithoutOps }: {
 }) {
   if (!error) return null
   if (errorKind(error) !== 'replay_refused') {
-    return <p className="text-[11px] text-red-600 mt-1" data-testid="editor-error">{errorText(error)}</p>
+    return <p className="text-[11px] text-danger mt-1" data-testid="editor-error">{errorText(error)}</p>
   }
   return (
     <div className="flex items-center gap-2 text-[11px] mt-1" data-testid="replay-refused">
-      <span className="text-red-600">{replayRefusalText(error)}</span>
+      <span className="text-danger">{replayRefusalText(error)}</span>
       <Btn onClick={onRetryWithoutOps}>Preview without the refinements</Btn>
     </div>
   )
@@ -281,7 +281,7 @@ function splitWarning(w: string): { code: string | null; text: string } {
 export function WarningList({ warnings, testId }: { warnings: string[]; testId?: string }) {
   if (!warnings.length) return null
   return (
-    <ul className="mt-1 text-[11px] text-amber-700 space-y-0.5" data-testid={testId}>
+    <ul className="mt-1 text-[11px] text-warn space-y-0.5" data-testid={testId}>
       {warnings.map(w => {
         const { code, text } = splitWarning(w)
         // An unmapped code shows its sentence alone; the code stays in the
@@ -435,7 +435,7 @@ export function PendingCard({
         </dl>
       )}
       {power && stats.peak_share_of_connection != null && (
-        <div className={`text-[11px] mt-1 ${stats.peak_share_of_connection > 1 ? 'text-amber-700 font-medium' : 'text-muted'}`}
+        <div className={`text-[11px] mt-1 ${stats.peak_share_of_connection > 1 ? 'text-warn font-medium' : 'text-muted'}`}
              data-testid="stat-connection-share"
              title={stats.connection_link ? `Peak ÷ the rated power of ${stats.connection_link}` : undefined}>
           {fmt(stats.peak_share_of_connection * 100, 0)} % of the grid connection{stats.peak_share_of_connection > 1 ? ': above it' : ''}
@@ -456,10 +456,10 @@ export function PendingCard({
             This network cannot take the series: the reason is above.
           </span>
         )}
-        {apply.isError && <span className="text-[11px] text-red-600" data-testid="apply-error">{errorText(apply.error)}</span>}
+        {apply.isError && <span className="text-[11px] text-danger" data-testid="apply-error">{errorText(apply.error)}</span>}
       </div>}
       {applied && (
-        <div className="text-[11px] text-green-700 mt-1" data-testid="applied">
+        <div className="text-[11px] text-success mt-1" data-testid="applied">
           Applied to {applied.component}&apos;s {fieldLabel(applied.attribute ?? attribute ?? '')}:
           {' '}{power ? 'peak' : 'max'} {applied.before ? `${fmt(applied.before.peak, 3)} → ` : ''}{fmt(applied.peak, 3)}{u}
           {!power && <>, min {applied.before ? `${fmt(applied.before.min, 3)} → ` : ''}{fmt(applied.min, 3)}{u}</>}.
@@ -640,7 +640,7 @@ export function RefinePanel({
             </span>
           )}
           {undo.isError && (
-            <span className="text-[11px] text-red-600" data-testid="refine-undo-error">
+            <span className="text-[11px] text-danger" data-testid="refine-undo-error">
               {removalRefusalText(undo.error, undo.variables ?? 0)}
             </span>
           )}
@@ -705,7 +705,7 @@ export function RefinePanel({
           <Wand2 size={12} /> Refine
         </Btn>
         {!ops.length && <span className="text-[11px] text-muted">Add an edit above to refine.</span>}
-        {refine.isError && <span className="text-[11px] text-red-600" data-testid="refine-error">{errorText(refine.error)}</span>}
+        {refine.isError && <span className="text-[11px] text-danger" data-testid="refine-error">{errorText(refine.error)}</span>}
       </div>
     </div>
   )

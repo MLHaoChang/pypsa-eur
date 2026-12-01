@@ -51,6 +51,7 @@ def update_dc_load(
         _write_meta,
         project_spec,
     )
+    from services.dc_assumed import drop_changed, stored_list
     from services.dc_load_profile import DcLoadError
     from services.template_marker import write_lock
 
@@ -139,6 +140,12 @@ def update_dc_load(
             else:
                 block.pop("network_backup_mode", None)
             meta["dc_load"] = {**old, **block}
+            stored = stored_list(old)
+            # te 20 S2: a field the patch names is no longer the template's,
+            # even at the same value. A project without a readable list (made
+            # before it) keeps none: its marks are worked out at read time.
+            if stored is not None:
+                meta["dc_load"]["assumed"] = drop_changed(stored, patch)
             _write_meta(project_dir, meta)
     except Exception:
         if saved is not None:

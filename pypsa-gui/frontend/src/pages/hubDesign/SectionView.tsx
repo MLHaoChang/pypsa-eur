@@ -42,13 +42,13 @@ function ItemRow({ item }: { item: FlowItem }) {
       <button type="button" data-testid="section-item-open"
         onClick={() => openFlowTargetInPlace(item.target)}
         title={`Open ${field ?? 'this field'} here`}
-        className="shrink-0 inline-flex items-center gap-1 text-[11px] text-link hover:underline">
+        className="shrink-0 inline-flex items-center gap-1 text-[11px] text-link underline underline-offset-2">
         Open here ›
       </button>
       <button type="button" data-testid="section-item-expert"
         onClick={() => openFlowTarget(item.target)}
         title="Open this section in Expert"
-        className="shrink-0 text-[11px] text-muted hover:text-link hover:underline">
+        className="shrink-0 text-[11px] text-muted hover:text-link underline underline-offset-2">
         Open in Expert
       </button>
     </li>
@@ -135,12 +135,12 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
             {gate.blocker && (<>
               <button type="button" data-testid="readiness-open"
                 onClick={() => openFlowTargetInPlace(gate.blocker!.target)}
-                className="inline-flex items-center gap-1 text-link hover:underline">
+                className="inline-flex items-center gap-1 text-link underline underline-offset-2">
                 Open here ›
               </button>
               <button type="button" data-testid="readiness-open-expert"
                 onClick={() => openFlowTarget(gate.blocker!.target)}
-                className="text-muted hover:text-link hover:underline">
+                className="text-muted hover:text-link underline underline-offset-2">
                 Open in Expert
               </button>
             </>)}

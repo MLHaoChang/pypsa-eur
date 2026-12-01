@@ -45,10 +45,20 @@ describe('DcLoadForm', () => {
     expect(create.mutate).toHaveBeenCalledTimes(1)
     const arg = create.mutate.mock.calls[0][0]
     expect(arg.templateId).toBe('eh_datacenter')
-    expect(arg.params).toEqual({ dc_load: {
-      pue_at_design: 1.3, architecture: 'ac', backup: { mode: 'genset' },
-      phases: [{ cod: '2030-01-01', it_mw: 36 }],
-    } })
+    // te 20 S2: the defaults are left to the template, which marks them assumed.
+    expect(arg.params).toEqual({ dc_load: {} })
+  })
+
+  it.each([
+    ['IT load', async () => { await userEvent.clear(screen.getByTestId('dc-form-it')); await userEvent.type(screen.getByTestId('dc-form-it'), '36') }, { phases: [{ it_mw: 36 }] }],
+    ['PUE', async () => { await userEvent.clear(screen.getByTestId('dc-form-pue')); await userEvent.type(screen.getByTestId('dc-form-pue'), '1.3') }, { pue_at_design: 1.3 }],
+    ['backup', async () => { await userEvent.selectOptions(screen.getByLabelText(BACKUP_MODE_FIELD), 'hybrid') }, { backup: { mode: 'hybrid' } }],
+    ['architecture', async () => { await userEvent.selectOptions(screen.getByLabelText(ARCH_FIELD), 'sst') }, { architecture: 'sst' }],
+  ])('sends only the touched %s, even at its default value (te 20 S2)', async (_f, touch, body) => {
+    const create = mount()
+    await touch()
+    await userEvent.click(screen.getByTestId('dc-form-create'))
+    expect(create.mutate.mock.calls[0][0].params).toEqual({ dc_load: body })
   })
 
   it('sends the chosen architecture, backup mode, PUE and IT load', async () => {
@@ -61,6 +71,8 @@ describe('DcLoadForm', () => {
     const dc = create.mutate.mock.calls[0][0].params.dc_load
     expect(dc).toMatchObject({ architecture: 'sst', backup: { mode: 'hybrid' }, pue_at_design: 1.4,
       phases: [{ it_mw: 20 }] })
+    // No fixed COD: the server takes the modelled week's year (GK A 41 D2).
+    expect(dc.phases[0]).not.toHaveProperty('cod')
   })
 
   it('staged: no typed IT load, the plan keeps its phases', async () => {

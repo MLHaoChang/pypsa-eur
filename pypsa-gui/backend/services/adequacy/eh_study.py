@@ -195,6 +195,27 @@ class _Study:
 
     def __init__(self, **kw: Any) -> None:
         self.__dict__.update(kw)
+        self._publish_solves()
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        object.__setattr__(self, name, value)
+        if name == "solves":
+            self._publish_solves()
+
+    def _publish_solves(self) -> None:
+        """Hand the live step count to ``on_solves`` (template-e2e 69): at
+        start, then on every charge, so no stage has to publish it. The count
+        is display-only and the report stays the authority, so a failing
+        callback never reaches the study; it is logged once per study."""
+        on_solves = self.__dict__.get("on_solves")
+        if on_solves is None:
+            return
+        try:
+            on_solves(self.solves)
+        except Exception:  # noqa: BLE001 — display only
+            if not self.__dict__.get("_on_solves_failed"):
+                self.__dict__["_on_solves_failed"] = True
+                logger.warning("live step count not published", exc_info=True)
 
     def mark(self, stage: str, status: str, *, note: str | None = None,
              solves_charged: int = 0) -> None:
@@ -1367,6 +1388,7 @@ def run_eh_study(
     mc_seed: int | None = None,
     mc_cov_target: float | None = None,
     on_private_copy=None,
+    on_solves=None,
 ) -> ReferenceDesignReport:
     """Synchronous EH study driver (HTTP worker: ``eh_study_runner``).
 
@@ -1374,6 +1396,13 @@ def run_eh_study(
     right after it is made, outside the shared network lock (the runner
     records the run's assumed inputs from it, template-e2e 08); it must not
     change it.
+
+    ``on_solves(n)``, when given, receives the solves charged so far: 0 when
+    the study starts, then the new total each time a stage charges solves
+    (template-e2e 69: the runner's live "N of M calculation steps"). It runs
+    on the study's thread, holding none of the study's locks; it must be
+    quick and must not touch the network. An exception from it is logged and
+    never changes the study.
 
     Stages execute in spec decision-18 order (``EH_PIPELINE_STAGES``) from
     the stage table ``_STAGE_HANDLERS``.
@@ -1481,7 +1510,7 @@ def run_eh_study(
         achieved_ens_permyriad=None, achieved_shed_hours=None,
         cost_at_target=None, period_basis=None, valued_to_year=None, adequacy_report=None,
         mc_lole_h=None, certified=None, executed=[], ens_met=None,
-        fixed_plan=None,
+        fixed_plan=None, on_solves=on_solves,
     )
     sections = st.sections
     gates_obj = None

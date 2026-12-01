@@ -172,7 +172,7 @@ export default function StatusBar() {
         <span
           aria-hidden
           className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-          style={{ background: dirtyUnknown ? '#94a3b8' : dirty ? '#d97706' : '#16a34a' }}
+          style={{ background: dirtyUnknown ? 'var(--color-muted)' : dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
           title={dirtyUnknown
             ? 'Unknown save state — could not reach the backend to check for unsaved edits'
             : dirty ? `${dirtyCount} unsaved edit${dirtyCount === 1 ? '' : 's'}` : 'Project is up-to-date'}

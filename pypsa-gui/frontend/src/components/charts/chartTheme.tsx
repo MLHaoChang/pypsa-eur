@@ -265,7 +265,7 @@ export function ChartFrame({
     <section
       data-testid={testId}
       data-chart-frame=""
-      className={`rounded-[10px] border border-border bg-bg overflow-hidden
+      className={`rounded-card border border-border bg-bg overflow-hidden
         shadow-[0_1px_0_rgba(10,14,20,0.04)] ${className ?? ''}`}
     >
       <header className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-border bg-bg-2">

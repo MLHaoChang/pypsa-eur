@@ -51,7 +51,7 @@ export function ReliabilityGoalSummary({ items, testId, requireTarget = false, m
   ranDraws?: number | null
 }) {
   const { goal, target, isPending, isError } = useReliabilityGoal()
-  const link = 'text-link hover:underline'
+  const link = 'text-link underline underline-offset-2'
   if (requireTarget && goal && !hasTarget(target)) {
     return (
       <div data-testid={testId} className="flex flex-wrap items-center gap-x-2 text-[10px]">

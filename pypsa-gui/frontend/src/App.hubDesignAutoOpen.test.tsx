@@ -116,7 +116,7 @@ describe('the hubDesign panel slot', () => {
     // P24 replaced the P23 placeholder with the step rail and cards (§3.6).
     expect(panel.querySelector('[data-testid="hub-rail"]')).not.toBeNull()
     const container = screen.getByTestId('panel-container')
-    expect(container.textContent).toContain('GUIDED')
+    expect(container.textContent).not.toContain('GUIDED')
     expect(container.textContent).toContain('Hub design')
     // Full-screen: the panel takes the whole area (FULL_SCREEN_TABS).
     expect(container.className).toContain('flex-1')

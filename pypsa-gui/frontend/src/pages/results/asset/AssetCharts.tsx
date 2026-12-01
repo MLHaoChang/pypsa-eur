@@ -168,7 +168,7 @@ export default function AssetCharts(
       <p className="p-4 text-[11px] text-muted">
         No time series selected.{' '}
         {onShowAll && (
-          <button onClick={onShowAll} className="text-link hover:underline">
+          <button onClick={onShowAll} className="text-link underline underline-offset-2">
             Show all
           </button>
         )}

@@ -26,7 +26,7 @@ export default function SwitchgearRatingTable() {
   const rows = q.data.rows.filter(r => r.kind === 'switchgear')
   return (
     <div className="mt-4" data-testid="switchgear-chosen">
-      <h3 className="text-[12px] font-semibold mb-1">Switchgear rating chosen</h3>
+      <h3 className="text-h3 font-semibold mb-1">Switchgear rating chosen</h3>
       {rows.length === 0 ? (
         <p className="text-[11px] text-muted" data-testid="switchgear-chosen-none">
           No switchgear rating is chosen yet: run the DC Grid study again.
@@ -61,7 +61,7 @@ export default function SwitchgearRatingTable() {
           </ScheduleScroll>
         </>
       )}
-      <button type="button" data-testid="switchgear-open-schedule" className="text-link hover:underline text-[11px] mt-2"
+      <button type="button" data-testid="switchgear-open-schedule" className="text-link underline underline-offset-2 text-[11px] mt-2"
         onClick={() => showResultsTab('equipment_schedule', {
           from: 'Campus electrical', back: { tab: 'electrical_design' } })}>
         View the equipment schedule ›

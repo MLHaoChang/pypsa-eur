@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A running Energy Hub study record now carries `solves_consumed`, the calculation steps used so far (0 at start, rising as each stage charges solves), so the Guided wait line can show a live "N of M calculation steps" before the study ends.

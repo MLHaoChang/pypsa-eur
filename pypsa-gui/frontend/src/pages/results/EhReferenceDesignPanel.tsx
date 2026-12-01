@@ -895,7 +895,7 @@ function CsvButton({
 }
 
 /** `value`, settled for `ms` (the latest value wins). */
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value)
   useEffect(() => {
     const t = setTimeout(() => setSettled(value), ms)

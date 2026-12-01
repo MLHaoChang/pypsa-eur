@@ -127,8 +127,10 @@ def test_an_unknown_component_class_is_rejected_before_the_prompt(net):
 
     events = [e for e, _ in frames]
     assert "tool_pending_confirmation" not in events
+    # Issue 11 S1 (GK B (77)): the required schema guard now runs before this
+    # courtesy validator, so its enum check refuses the unknown class first.
     assert [p.get("error_kind") for e, p in frames if e == "tool_error"] == [
-        "invalid_tool_args"
+        "required_guard_failed"
     ]
 
 

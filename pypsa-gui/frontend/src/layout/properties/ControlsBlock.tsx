@@ -277,7 +277,7 @@ export default function ControlsBlock({ name }: { name: string }) {
           ? (
             <details open={open} onToggle={e => setFoldOpen((e.target as HTMLDetailsElement).open)}
               data-testid="controls-fold">
-              <summary className="cursor-pointer text-[12px] text-link mb-1">More control settings</summary>
+              <summary className="cursor-pointer text-[12px] text-link underline mb-1">More control settings</summary>
               {settings}
             </details>
           )

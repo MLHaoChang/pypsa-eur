@@ -7,6 +7,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DcBackupArchFields, DcLoadFields } from './DcSetupFields'
+import DcArchitectureSection from '../../DcArchitectureSection'
 import { nk } from '../../../utils/queryKeys'
 
 const campus = vi.hoisted(() => ({ setDcLoad: vi.fn() }))
@@ -227,5 +228,78 @@ describe('DC set-up fields: the IT load (te 20)', () => {
     results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: ONE } } })
     renderIt(<DcLoadFields />)
     expect((await screen.findByLabelText('IT load')).hasAttribute('disabled')).toBe(true)
+  })
+})
+
+// te 20 S2: a value still at the template's reads as assumed, a bare chip after
+// it, with one key per panel; the server's `dc_load.assumed` decides (UX 36 U1–U5).
+describe('DC set-up fields: the assumed marks (te 20 S2)', () => {
+  const STAGED = [{ cod: '2027-01-01', it_mw: 12 }, { cod: '2030-01-01', it_mw: 24 }, { cod: '2035-01-01', it_mw: 36 }]
+  const ALL = ['phases', 'pue_at_design', 'critical_share', 'backup.mode', 'architecture']
+  const chips = () => screen.queryAllByTestId(/^dc-assumed-/).map(el => el.getAttribute('data-testid'))
+
+  it('marks every phase row of a fresh staged project, every field, and keys each panel once', async () => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: STAGED }, assumed: ALL } })
+    renderIt(<><DcLoadFields /><DcBackupArchFields /></>)
+    await screen.findByLabelText('IT load from 2030')
+    expect(chips()).toEqual(['dc-assumed-phases', 'dc-assumed-phases', 'dc-assumed-phases',
+      'dc-assumed-pue_at_design', 'dc-assumed-critical_share', 'dc-assumed-backup.mode', 'dc-assumed-architecture'])
+    for (const el of screen.getAllByTestId(/^dc-assumed-/)) expect(el.textContent).toBe('Assumed')
+    expect(screen.getAllByTestId('dc-load-assumed-key')).toHaveLength(1)
+    expect(screen.getAllByTestId('dc-backup-arch-assumed-key')).toHaveLength(1)
+    expect(screen.getByTestId('dc-load-assumed-key').textContent).toBe('Assumed a default value, used until you set your own.')
+  })
+
+  it('puts the chip after the value, so the input keeps its column', async () => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: STAGED }, assumed: ALL } })
+    renderIt(<DcLoadFields />)
+    const row = (await screen.findByLabelText('IT load from 2027')).closest('label') as HTMLElement
+    const kids = [...row.children].map(el => el.tagName === 'INPUT' ? 'input' : el.getAttribute('data-testid') ?? el.textContent)
+    expect(kids).toEqual(['IT load from 2027', 'input', 'MW', 'dc-assumed-phases'])
+    const pue = screen.getByLabelText('PUE at design').closest('label') as HTMLElement
+    expect(pue.lastElementChild?.getAttribute('data-testid')).toBe('dc-assumed-pue_at_design')
+  })
+
+  it('shows no chip or key for a field the user changed', async () => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: STAGED }, assumed: ['backup.mode'] } })
+    renderIt(<><DcLoadFields /><DcBackupArchFields /></>)
+    await screen.findByLabelText('IT load from 2030')
+    expect(chips()).toEqual(['dc-assumed-backup.mode'])
+    expect(screen.queryByTestId('dc-load-assumed-key')).toBeNull()
+    expect(screen.getByTestId('dc-backup-arch-assumed-key')).toBeTruthy()
+  })
+
+  it('keeps the chips and the key on a read-only project', async () => {
+    ui.readOnly = true
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...SPEC, phases: STAGED }, assumed: ALL } })
+    renderIt(<DcLoadFields />)
+    await screen.findByLabelText('IT load from 2030')
+    expect(chips()).toHaveLength(5)
+    expect(screen.getByTestId('dc-load-assumed-key')).toBeTruthy()
+  })
+
+  it('marks only the architecture in the Expert Grid study, with one key for it and the comparison below', async () => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: SPEC, assumed: ALL } })
+    renderIt(<><DcBackupArchFields only="architecture" /><DcArchitectureSection name="Site A" /></>)
+    await screen.findByTestId('dc-architecture-own-assumed')
+    expect(chips()).toEqual(['dc-assumed-architecture'])
+    expect(screen.queryByTestId('dc-backup-arch-assumed-key')).toBeNull()
+    expect(screen.getAllByTestId(/assumed-key$/).map(el => el.getAttribute('data-testid'))).toEqual(['dc-architecture-assumed-key'])
+  })
+
+  it('keeps the backup and architecture chips and their key on a read-only project', async () => {
+    ui.readOnly = true
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: SPEC, assumed: ALL } })
+    renderIt(<DcBackupArchFields />)
+    await screen.findByLabelText('Power architecture')
+    expect(chips()).toEqual(['dc-assumed-backup.mode', 'dc-assumed-architecture'])
+    expect(screen.getByTestId('dc-backup-arch-assumed-key')).toBeTruthy()
+  })
+
+  it('sends no backup patch when the shown mode is clicked again', async () => {
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: SPEC, assumed: ALL } })
+    renderIt(<DcBackupArchFields />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Gensets/ }))
+    expect(campus.setDcLoad).not.toHaveBeenCalled()
   })
 })

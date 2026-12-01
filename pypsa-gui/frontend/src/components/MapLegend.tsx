@@ -36,13 +36,13 @@ export default function MapLegend({ linkCarriers, assetRows }: Props) {
         onClick={() => setOpen(true)}
         aria-expanded={false}
         data-testid="map-legend-toggle"
-        className="flex items-center gap-1 border border-border rounded-[10px] shadow-md px-2.5 py-1.5 text-[10px] font-bold text-muted uppercase tracking-[0.14em] hover:text-text"
+        className="flex items-center gap-1 border border-border rounded-card shadow-md px-2.5 py-1.5 text-[10px] font-bold text-muted uppercase tracking-[0.14em] hover:text-text"
         style={frosted}
       ><ChevronRight size={10} className="shrink-0" />Legend</button>
     )
   }
   return (
-    <div className="border border-border rounded-[10px] shadow-md w-[164px] p-3 max-h-[50vh] overflow-auto" style={frosted} data-testid="map-legend">
+    <div className="border border-border rounded-card shadow-md w-[164px] p-3 max-h-[50vh] overflow-auto" style={frosted} data-testid="map-legend">
       <button
         type="button"
         onClick={() => setOpen(false)}
