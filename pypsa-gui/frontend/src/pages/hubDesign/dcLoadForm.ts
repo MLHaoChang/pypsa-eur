@@ -75,9 +75,16 @@ export function computeMismatch(derived: number, typed: number, staged = false):
   return `Compute gives ${derived.toFixed(1)} MW. The ${itWord(staged).noun} IT load is ${typed.toFixed(1)} MW and is the one used.`
 }
 
+/** The fields the template fills when the create body leaves them out (te 20 S2). */
+export type DcTemplateField = 'it_load' | 'pue' | 'backup' | 'architecture'
+export const DC_TEMPLATE_FIELDS: DcTemplateField[] = ['it_load', 'pue', 'backup', 'architecture']
+
 export interface DcDraft {
   it_load: string; pue: string; backup: DcBackupMode; architecture: DcArchitecture
   utilisation: DcUtilisation; mix: Record<MixKey, string>; compute: ComputeDraft
+  /** The template fields the user changed: only these go in the create body, so
+   *  the rest stay the template's value and read as assumed (te 20 S2). */
+  touched?: Partial<Record<DcTemplateField, true>>
 }
 export const initialDcDraft = (staged = false): DcDraft => ({
   utilisation: 'ai_training', mix: { ...MIX_DEFAULTS }, compute: emptyCompute(staged),
@@ -153,9 +160,13 @@ export function validateDc(d: DcDraft, templateId: string): Partial<Record<DcFie
 export function dcLoadBody(
   d: DcDraft, templateId: string, site?: { lat: number | null; ambient: AmbientDraft },
 ): Record<string, unknown> {
-  const dc: Record<string, unknown> = {
-    pue_at_design: Number(d.pue), architecture: d.architecture, backup: { mode: d.backup },
-  }
+  // Only the fields the user changed: an untouched one is the template's value,
+  // assumed until changed (te 20 S2, GK A 41 P3).
+  const touched = d.touched ?? {}
+  const dc: Record<string, unknown> = {}
+  if (touched.pue) dc.pue_at_design = Number(d.pue)
+  if (touched.architecture) dc.architecture = d.architecture
+  if (touched.backup) dc.backup = { mode: d.backup }
   // The site latitude picks the ambient climate zone; a stated ambient field wins.
   if (site?.lat != null) dc.site_latitude = site.lat
   for (const [k, key] of AMBIENT_KEYS) {
@@ -174,8 +185,9 @@ export function dcLoadBody(
     dc.compute = { kw_per_accelerator: Number(d.compute.kw), utilisation: Number(d.compute.util),
       accelerator_counts: d.compute.counts.map(Number) }
   }
-  if (templateId !== 'eh_datacenter_staged') {
-    dc.phases = [{ cod: `${DC_DEFAULTS.singleYear}-01-01`, it_mw: Number(d.it_load) }]
+  if (templateId !== 'eh_datacenter_staged' && touched.it_load) {
+    // No COD: the server puts the phase in service from the modelled week's year (GK A 41 D2).
+    dc.phases = [{ it_mw: Number(d.it_load) }]
   }
   return { dc_load: dc }
 }

@@ -135,7 +135,7 @@ export default function EquipmentScheduleTab() {
           <p className="text-[12px] text-muted" data-testid="schedule-empty">
             The equipment schedule lists the assets of a finished DC Grid study, and this project has none yet.{' '}
             <button type="button" data-testid="schedule-empty-open" onClick={openGridStudy}
-              className="text-link hover:underline">Open the Grid study ›</button>
+              className="text-link underline underline-offset-2">Open the Grid study ›</button>
           </p>
         </PageSection>
       </PageBody>

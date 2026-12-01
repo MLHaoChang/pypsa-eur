@@ -415,7 +415,7 @@ function AssetRowEditor({
           <>
             <button
               onClick={onOpenModal}
-              className="text-[10.5px] text-link hover:underline mr-2"
+              className="text-[10.5px] text-link underline underline-offset-2 mr-2"
             >Edit</button>
             <button
               onClick={() => clearVintageMut.mutate()}
@@ -428,7 +428,7 @@ function AssetRowEditor({
           <button
             onClick={onOpenModal}
             disabled={!hasPeriods}
-            className="text-[10.5px] text-link hover:underline disabled:opacity-40 disabled:no-underline"
+            className="text-[10.5px] text-link underline underline-offset-2 disabled:opacity-40 disabled:no-underline"
             title={hasPeriods
               ? 'Configure per-period bounds for this asset'
               : 'Enable multi-period planning first (Model Horizon → Mode → Multi-period)'}

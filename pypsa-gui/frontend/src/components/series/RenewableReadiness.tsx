@@ -35,7 +35,7 @@ export function readinessBadge(row: ReadinessRow): { text: string; tone: 'ok' | 
 
 export function ReadinessBadge({ row }: { row: ReadinessRow }) {
   const b = readinessBadge(row)
-  const color = b.tone === 'ok' ? 'text-success' : b.tone === 'warn' ? 'text-amber-600' : 'text-muted'
+  const color = b.tone === 'ok' ? 'text-success' : b.tone === 'warn' ? 'text-warn' : 'text-muted'
   return (
     <span data-testid={`readiness-${row.generator}`} className={`text-[10px] ${color}`}>{b.text}</span>
   )
@@ -72,7 +72,7 @@ function InlineCoordinates({ bus, onSave, onDone }: {
         data-testid={`coord-x-${bus}`} className={field} /></label>
       <label>Latitude (°N) <input type="number" step="any" value={y} onChange={e => setY(e.target.value)}
         data-testid={`coord-y-${bus}`} className={field} /></label>
-      <button type="button" className="text-link hover:underline disabled:opacity-40"
+      <button type="button" className="text-link underline underline-offset-2 disabled:opacity-40"
         disabled={!valid || saving} data-testid={`coord-save-${bus}`} onClick={() => { void save() }}>
         {saving ? 'Saving…' : 'Save'}
       </button>
@@ -119,7 +119,7 @@ export function UnrecordedSourceBanner({ rows, onConfirm }: {
   const visible = folded ? shown.slice(0, SHOWN_AT_FIRST) : shown
   return (
     <div data-testid="unrecorded-source-banner"
-      className="px-3 py-2 border-b border-border/40 bg-amber-500/10 text-[11px]">
+      className="px-3 py-2 border-b border-border/40 bg-warn/10 text-[11px]">
       <p className="font-medium text-text">
         {shown.length === 1 ? 'One series has' : `${shown.length} series have`} no record of where {shown.length === 1 ? 'it' : 'they'} came from.
         They are kept as they are: a default never replaces them.
@@ -133,7 +133,7 @@ export function UnrecordedSourceBanner({ rows, onConfirm }: {
         ))}
       </ul>
       {shown.length > SHOWN_AT_FIRST && (
-        <button type="button" className="mt-0.5 text-link hover:underline" data-testid="unrecorded-toggle"
+        <button type="button" className="mt-0.5 text-link underline underline-offset-2" data-testid="unrecorded-toggle"
           onClick={() => setOpen(o => !o)}>
           {open ? 'Show fewer' : `(${shown.length - SHOWN_AT_FIRST} more) Show all`}
         </button>
@@ -143,7 +143,7 @@ export function UnrecordedSourceBanner({ rows, onConfirm }: {
         This changes only the record. Undo reverts it.
       </p>
       <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
-        <button type="button" className="text-link hover:underline disabled:opacity-40"
+        <button type="button" className="text-link underline underline-offset-2 disabled:opacity-40"
           disabled={!!why || busy} data-testid="confirm-unrecorded" onClick={() => { void go() }}>
           {busy ? 'Saving…' : shown.length === 1 ? 'Mark this one as the network’s own' : `Mark these ${shown.length} as the network’s own`}
         </button>
@@ -163,7 +163,7 @@ export function MissingCoordinatesBanner({ rows, onUploadInstead, onSetCoordinat
   if (missing.length === 0) return null
   return (
     <div data-testid="missing-coordinates-banner"
-      className="px-3 py-2 border-b border-border/40 bg-amber-500/10 text-[11px]">
+      className="px-3 py-2 border-b border-border/40 bg-warn/10 text-[11px]">
       <p className="font-medium text-text">
         {missing.length === 1 ? 'One generator has' : `${missing.length} generators have`} no location: a weather profile needs to know where it is.
       </p>
@@ -175,7 +175,7 @@ export function MissingCoordinatesBanner({ rows, onUploadInstead, onSetCoordinat
             {onSetCoordinates && editing === r.generator
               ? <InlineCoordinates bus={r.bus} onSave={onSetCoordinates} onDone={() => setEditing(null)} />
               : (
-                <button type="button" className="text-link hover:underline"
+                <button type="button" className="text-link underline underline-offset-2"
                   data-testid={`set-coordinates-${r.generator}`}
                   onClick={() => onSetCoordinates ? setEditing(r.generator) : openBusCoordinates(r.bus)}>
                   {onSetCoordinates ? 'Set coordinates' : 'Set the bus coordinates ›'}
@@ -185,7 +185,7 @@ export function MissingCoordinatesBanner({ rows, onUploadInstead, onSetCoordinat
         ))}
       </ul>
       {onUploadInstead && (
-        <button type="button" className="mt-1 text-link hover:underline"
+        <button type="button" className="mt-1 text-link underline underline-offset-2"
           data-testid="upload-instead" onClick={onUploadInstead}>
           Upload a measured file instead ›
         </button>

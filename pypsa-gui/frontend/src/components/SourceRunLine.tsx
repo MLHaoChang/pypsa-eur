@@ -77,7 +77,7 @@ export default function SourceRunLine({ source, at, outOfDate = false, missing, 
                 <Btn type="button" onClick={missing.action.onClick} disabled={missing.action.disabled}
                   data-testid={`${testId}-action`}>{missing.action.label}</Btn>
               ) : (
-                <button type="button" onClick={missing.action.onClick} className="text-link hover:underline"
+                <button type="button" onClick={missing.action.onClick} className="text-link underline underline-offset-2"
                   data-testid={`${testId}-action`}>{missing.action.label} ›</button>
               )}
             </Sep>

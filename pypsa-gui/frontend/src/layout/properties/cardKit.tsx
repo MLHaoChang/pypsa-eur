@@ -138,7 +138,7 @@ export function InfoTip({ text, children }: { text?: string; children: React.Rea
         <span
           ref={tipRef}
           role="tooltip"
-          className="fixed z-[1000] max-w-[14rem] rounded-md bg-text px-2 py-1.5 text-[10px] leading-snug text-white shadow-lg whitespace-normal pointer-events-none"
+          className="fixed z-[1000] max-w-[14rem] rounded-md bg-text px-2 py-1.5 text-[10px] leading-snug text-bg shadow-lg whitespace-normal pointer-events-none"
           style={{ top: pos.top, left: pos.left }}
         >
           {text}
@@ -175,7 +175,7 @@ export function Row({ label, value, unit, tip, badge, note, action }: {
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mb-3">
-      <p className="text-[10px] font-bold text-accent uppercase tracking-wider mb-1">{title}</p>
+      <p className="text-[10px] font-bold text-eyebrow uppercase tracking-wider mb-1">{title}</p>
       {children}
     </div>
   )
@@ -742,7 +742,7 @@ export function CarrierGroupSelect({ k, fs, set, carriers, tip }: { k: string; f
 }
 
 export function SectionHdr({ title }: { title: string }) {
-  return <p className="text-[9px] font-bold text-accent/70 uppercase tracking-wider pt-2 pb-0.5 col-span-2 border-t border-border/40 mt-1">{title}</p>
+  return <p className="text-[9px] font-bold text-eyebrow/70 uppercase tracking-wider pt-2 pb-0.5 col-span-2 border-t border-border/40 mt-1">{title}</p>
 }
 
 // Bus selector — same shape as CarrierGroupSelect. Used by Load / Generator /
@@ -901,7 +901,7 @@ export function EditShell({ title, onSave, onCancel, saving, saveDisabled, child
       <div className="flex gap-2 mt-3">
         <button onClick={onSave} disabled={saving || saveDisabled}
         title={saveDisabled ? 'The fields are loading' : undefined}
-          className="flex-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
+          className="flex-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50">
           {saving ? 'Saving…' : 'Save'}
         </button>
         <button onClick={onCancel}
@@ -998,7 +998,7 @@ export function ExtrasSection({ componentClass, fs, set, curated }: {
         </select>
       ) : (
         <button type="button" onClick={() => setPicking(true)}
-                className="text-[9px] text-link hover:underline">+ Add parameter</button>
+                className="text-[9px] text-link underline underline-offset-2">+ Add parameter</button>
       )}
     </div>
   )

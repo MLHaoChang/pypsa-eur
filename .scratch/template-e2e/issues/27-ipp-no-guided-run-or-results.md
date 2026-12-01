@@ -3,7 +3,7 @@
 
 # 27 — IPP: Guided has no run path and the results hand-off is a dead end
 
-Status: ready-for-agent
+Status: done; merged in #2158 (TE2E-27-RUN-1 option 1); follow-ups filed as issues 63 and 64
 Source: decide-report-journeys.md (walk 2026-11-17, master 0ab07339)
 Severity: blocks decision
 Journey fit: run → results for a generation-only site.

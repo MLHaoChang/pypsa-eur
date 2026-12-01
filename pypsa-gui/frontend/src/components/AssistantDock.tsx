@@ -245,7 +245,7 @@ export default function AssistantDock() {
       >
         {assistantDockOpen ? (
           <div className="flex items-center gap-2 px-3 h-9 border-b border-border bg-bg-2 shrink-0">
-            <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-accent">
+            <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-eyebrow">
               ASSISTANT
             </span>
             <button type="button" aria-pressed={surface === 'chat'} onClick={() => setSurface('chat')}

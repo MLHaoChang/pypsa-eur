@@ -66,8 +66,8 @@ describe('index.css design tokens', () => {
     expect(['micro', 'small', 'body', 'lead', 'h3', 'h2', 'h1'].map(px)).toEqual(['9', '10', '11', '12', '13', '15', '16'])
     expect(theme).toMatch(/--radius-control:\s*4px/)
     expect(theme).toMatch(/--radius-card:\s*8px/)
-    expect(theme).toMatch(/--color-link:\s*var\(--color-accent\)/)
-    expect(theme).toMatch(/--color-eyebrow:\s*var\(--color-accent\)/)
+    expect(theme).toMatch(/--color-link:\s*var\(--color-text\)/)
+    expect(theme).toMatch(/--color-eyebrow:\s*var\(--color-text\)/)
   })
   it('keeps the canvas asset labels at 9 px or more', () => {
     const canvas = readFileSync(resolve(here, 'pages/TopologyCanvas.tsx'), 'utf8')

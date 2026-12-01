@@ -102,7 +102,7 @@ export default function SiteDraftPanel({ boundary, existing, buses, onDone }: Pr
           onClick={submit}
           disabled={readOnly}
           title={blocked}
-          className="flex-1 py-1 bg-accent text-white rounded text-[12px] font-semibold hover:bg-accent/90 disabled:opacity-50"
+          className="flex-1 py-1 bg-accent text-on-accent rounded text-[12px] font-semibold hover:bg-accent/90 disabled:opacity-50"
         >
           {existing ? 'Save' : 'Create'}
         </button>

@@ -261,7 +261,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           {unpricedNote(unpricedCount, studyRows)}{' '}
           <button type="button" data-testid="fmea-unpriced-set-voll"
             onClick={() => openVollField(FMEA_RETURN_LABEL)}
-            className="text-link hover:underline">
+            className="text-link underline underline-offset-2">
             {setVollText(guided)} ›
           </button>
           {repriceNote && <span data-testid="fmea-study-reprice">{' '}{repriceNote}</span>}

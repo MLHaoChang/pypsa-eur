@@ -165,7 +165,7 @@ export default function VintagePeriodBoundsModal({ componentClass, name, onClose
         </p>
 
         {periods.length === 0 ? (
-          <div className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-amber-600 text-[11.5px]">
+          <div className="rounded-md border border-amber-500/40 bg-warn/5 px-3 py-2 text-warn text-[11.5px]">
             No investment periods configured. Enable multi-period planning
             under <span className="font-semibold">Solver settings → Periods</span> first.
           </div>
@@ -229,7 +229,7 @@ export default function VintagePeriodBoundsModal({ componentClass, name, onClose
         <button
           onClick={() => saveMut.mutate()}
           disabled={saveMut.isPending || periods.length === 0}
-          className="px-3 py-1.5 text-[12px] bg-accent text-white rounded font-medium hover:opacity-90 disabled:opacity-40"
+          className="px-3 py-1.5 text-[12px] bg-accent text-on-accent rounded font-medium hover:opacity-90 disabled:opacity-40"
         >
           {saveMut.isPending ? 'Saving…' : 'Save'}
         </button>

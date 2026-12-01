@@ -117,7 +117,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
 
   return (
     <section data-testid="hub-chapters" className="flex flex-col gap-2">
-      <h3 className="text-[12px] font-semibold text-text">The whole picture</h3>
+      <h3 className="text-h3 font-semibold text-text">The whole picture</h3>
       <div className="grid grid-cols-2 gap-2">
         {tiles.map(t => (
           <div key={t.id} className="flex flex-col gap-1.5 rounded-card border border-border/70 p-2" data-testid={`hub-chapter-${t.id}`}>
@@ -139,7 +139,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
                 {t.control.resolve && (
                   <button type="button" data-testid={`hub-chapter-${t.id}-solve`}
                     onClick={() => useUIStore.getState().requestRunSolve()}
-                    className="text-link hover:underline">Solve</button>
+                    className="text-link underline underline-offset-2">Solve</button>
                 )}
               </p>
             )}
@@ -154,7 +154,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
             {/* A headlined figure's way in is its link in the headline: one entry point per destination. */}
             {!headlined.includes(t.id) && (
               <button type="button" data-testid={`hub-chapter-${t.id}-open`} onClick={() => open(t.open)}
-                className="self-start text-[11.5px] text-link hover:underline">
+                className="self-start text-[11.5px] text-link underline underline-offset-2">
                 {OPEN_LABEL(t.open)}
               </button>
             )}

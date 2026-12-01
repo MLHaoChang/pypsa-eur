@@ -24,7 +24,7 @@ describe('Guided way back from the grid checks', () => {
 
   it('shows the hub-design crumb and a Back to Results that returns to the Results step', () => {
     renderTab('campusElectrical')
-    expect(screen.getByText('HUB DESIGN · GRID PLAN')).toBeTruthy()
+    expect(screen.getByText('Hub design · grid plan')).toBeTruthy()
     expect(screen.queryByText('STUDIES')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Back to Results/ }))
     expect(useUIStore.getState().activeSlidePanel).toBe('hubDesign')
@@ -41,7 +41,7 @@ describe('Guided way back from the grid checks', () => {
   it('Expert keeps the section crumb and has no Back control', () => {
     useUIStore.setState({ uiMode: 'expert' })
     renderTab('campusElectrical')
-    expect(screen.getByText('CONNECTION & GRID')).toBeTruthy()
+    expect(screen.getByText('Connection & grid')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Back to Results/ })).toBeNull()
   })
 

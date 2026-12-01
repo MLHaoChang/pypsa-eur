@@ -245,7 +245,7 @@ describe('GoalStudyRun study states (from the study record, N2)', () => {
     vi.mocked(resultsApi.abortEhStudy).mockResolvedValue({ status: 'running', aborting: true })
     const user = mount()
     const t = await screen.findByTestId('hub-run-running')
-    expect(t.textContent).toBe('Studying… (up to 40 calculation steps) · 0:00 elapsed')
+    expect(t.textContent).toBe('Running study… (up to 40 calculation steps) · 0:00 elapsed')
     expect(t.textContent).not.toMatch(/poll|get_adequacy_results|solves/)
     expect((screen.getByTestId('hub-run-start') as HTMLButtonElement).disabled).toBe(true)
     await user.click(screen.getByTestId('hub-run-abort'))
@@ -258,7 +258,7 @@ describe('GoalStudyRun study states (from the study record, N2)', () => {
         pipeline: { budget_solves: 40 } } })
     mount()
     const t = await screen.findByTestId('hub-run-running')
-    expect(t.textContent).toBe('Studying… (up to 40 calculation steps) · 0:00 elapsed')
+    expect(t.textContent).toBe('Running study… (up to 40 calculation steps) · 0:00 elapsed')
   })
 
   it('running text with a count: "n of N calculation steps"', async () => {
@@ -267,7 +267,7 @@ describe('GoalStudyRun study states (from the study record, N2)', () => {
         pipeline: { budget_solves: 40, solves_consumed: 12 } } })
     mount()
     expect((await screen.findByTestId('hub-run-running')).textContent)
-      .toBe('Studying… 12 of 40 calculation steps · 0:00 elapsed')
+      .toBe('Running study… 12 of 40 calculation steps · 0:00 elapsed')
   })
 
   it('failed: the error and Run again', async () => {

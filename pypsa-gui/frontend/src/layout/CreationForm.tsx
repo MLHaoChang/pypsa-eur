@@ -734,7 +734,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-border shrink-0">
         <div>
-          <p className="text-[9px] font-bold text-accent uppercase tracking-widest">ADD</p>
+          <p className="text-[9px] font-bold text-eyebrow uppercase tracking-widest">ADD</p>
           <p className="text-sm font-semibold text-text">{item.label}</p>
         </div>
         <button
@@ -922,7 +922,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
                 </select>
               ) : (
                 <button type="button" onClick={() => setPicking(true)}
-                        className="text-[10px] text-link hover:underline">+ Add parameter</button>
+                        className="text-[10px] text-link underline underline-offset-2">+ Add parameter</button>
               )}
             </div>
           )}
@@ -945,7 +945,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
         <button
           onClick={() => createMut.mutate()}
           disabled={createMut.isPending || !unitsReady}
-          className="flex-1 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50"
+          className="flex-1 py-1.5 bg-accent text-on-accent rounded text-xs font-semibold hover:bg-accent/90 transition-colors disabled:opacity-50"
         >
           {createMut.isPending ? 'Adding…' : 'Add to Network'}
         </button>

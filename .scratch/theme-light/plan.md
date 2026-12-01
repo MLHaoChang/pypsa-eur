@@ -86,7 +86,7 @@ The existing chart guard (`chartThemeTokens.test.ts`) keeps the 3:1 and ΔE ≥ 
 - **(a)** tokens in `index.css` + `brand.css`, selection order, boot scripts,
   contrast tests, sign-in page (`index.html`, `public/login.html`,
   `pages/auth/*`, 28 literals).
-- **(b)** workbench shell and panels: `layout/`, `components/` (≈253 literals),
+- **(b)** (done, PR #2187) workbench shell and panels: `layout/`, `components/` (≈253 literals),
   band header on the top bar, tinted properties panel. `PropertiesPanel.tsx` and
   `AssetFields.tsx` only after the ui-modern 05d+11 PR merges; `ChatPanel.tsx`
   after #1556; `SolveQueuePanel.tsx` after #1561.

@@ -48,7 +48,7 @@ function Row({ m, checked, onToggle, onRemedy }: {
           {m.status === 'blocked' && m.remedy && (
             <button
               onClick={() => onRemedy(m.remedy!)}
-              className="text-link hover:underline"
+              className="text-link underline underline-offset-2"
             >{m.remedy.label} →</button>
           )}
         </span>

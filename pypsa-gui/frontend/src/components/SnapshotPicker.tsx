@@ -200,7 +200,7 @@ export default function SnapshotPicker() {
         title={resultsOverlayEnabled ? 'Hide results overlay' : 'Show results overlay'}
         disabled={!hasResults}
         className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors disabled:opacity-40 ${
-          resultsOverlayEnabled ? 'bg-accent text-white' : 'text-muted hover:text-text hover:bg-panel'
+          resultsOverlayEnabled ? 'bg-accent text-on-accent' : 'text-muted hover:text-text hover:bg-panel'
         }`}
       >
         {resultsOverlayEnabled ? <Eye size={10} /> : <EyeOff size={10} />}
@@ -252,7 +252,7 @@ export default function SnapshotPicker() {
             onClick={togglePlay}
             title={playing ? 'Pause' : 'Play through snapshots'}
             className={`flex items-center justify-center w-5 h-5 rounded-full transition-colors ${
-              playing ? 'bg-warn text-on-status' : 'bg-accent text-white hover:bg-accent/90'
+              playing ? 'bg-warn text-on-status' : 'bg-accent text-on-accent hover:bg-accent/90'
             }`}
           >
             {playing ? <Pause size={10} /> : <Play size={10} />}

@@ -363,7 +363,7 @@ export function PickCard({ chip, spec, target, onClose, onApplied }: {
               {state.at === 'card' ? 'Cancel' : 'Close'}</button>
             {state.at === 'card' && (
               <button type="button" disabled={busy} onClick={apply} data-testid="memory-pick-apply"
-                className="px-2 py-0.5 rounded bg-accent text-white font-semibold disabled:opacity-50">Apply</button>
+                className="px-2 py-0.5 rounded bg-accent text-on-accent font-semibold disabled:opacity-50">Apply</button>
             )}
           </>
         )}

@@ -75,7 +75,7 @@ function Card({ title, testId, link, linkLabel, onOpen, hint, children }: {
     <section data-testid={testId} title={hint}
       className="rounded-[10px] border border-border bg-bg-2 px-4 py-3 flex flex-col gap-2 min-w-0">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[12px] font-semibold text-muted">{title}</h3>
+        <h3 className="text-h3 font-semibold text-muted">{title}</h3>
         <button type="button" onClick={() => onOpen(link)}
           className="text-[10.5px] text-accent hover:underline inline-flex items-center gap-1">
           {linkLabel} <ArrowRight size={10} />
