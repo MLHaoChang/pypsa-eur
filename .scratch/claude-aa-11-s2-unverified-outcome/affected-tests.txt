@@ -17,3 +17,5 @@ tests/test_asset_results_preconditions.py  PASS  13p 0f  22s
 tests/test_asset_results_registry.py  PASS  44p 0f  22s
 tests/test_assistant_task_outcomes.py  PASS  4p 0f  19s
 tests/test_asset_results_all_classes.py  PASS  44p 0f  136s
+tests/assurance_acceptance/test_p3_file_outcomes.py  PASS  162p 0f  297s
+tests/test_assistant_capabilities.py  PASS  37p 0f  82s
