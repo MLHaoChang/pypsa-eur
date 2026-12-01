@@ -3,9 +3,12 @@
 
 # Mutant survivors on campus_judgment.py
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-sonnet-5-5
 Review: GK A
+Blocked by: none
+Size: S
+Type: task
 Source: GC-22 (2), #2094 (comment 7224795478) (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left

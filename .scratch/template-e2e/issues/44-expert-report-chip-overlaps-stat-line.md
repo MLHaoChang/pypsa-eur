@@ -3,7 +3,11 @@
 
 # 44 Expert: the "Study finished — view report" chip overlaps the report stat line
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Source: template-e2e 11 builder (session_01G7qCuic1ojSXRNM6zEx24j), seen while taking #1948's shots; predates #1948.
 
 ## What

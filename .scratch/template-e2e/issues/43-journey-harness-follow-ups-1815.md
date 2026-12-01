@@ -3,7 +3,11 @@
 
 # 43 Journey harness follow-ups from #1815 (G5)
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: te 30 (workbook re-measure item only)
+Size: S
 Source: GK B3 (6) carry-forwards on #1815 (template-e2e G5, merged); its builder is no longer active. Non-blocking.
 
 ## What

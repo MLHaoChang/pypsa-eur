@@ -3,7 +3,11 @@
 
 # A stopped effectful step in a plan without a brief can be re-run at once
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK B
+Blocked by: none
+Size: S
 Type: task
 Found by: live-voice 16 (`16-cancelled-plan-step-status.md`), GK B (64) on the 16 plan.
 
@@ -21,3 +25,5 @@ the same step read `failed`.
 - `_gate_brief` and `_view`'s `next_step`, with tests for both plan kinds.
 
 ## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: require resolve_task_step(retry) as in brief plans.

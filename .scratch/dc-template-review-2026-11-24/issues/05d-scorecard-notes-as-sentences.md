@@ -3,8 +3,11 @@
 
 # 05d Scorecard row notes read as one clause chain, not sentences
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK A
 Blocked by: none
+Size: M
 Source: UX review of the DC 05 tail (load wording by workload kind).
 Severity: minor
 

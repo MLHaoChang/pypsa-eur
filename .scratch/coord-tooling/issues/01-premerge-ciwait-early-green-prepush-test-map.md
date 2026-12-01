@@ -3,7 +3,11 @@
 
 # 01 Coordinator scripts: early green in `premerge.sh` and `ciwait.sh`, and a missed test in `prepush.sh`
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Source: coordinator, #1947 and #1949 (2026-11-24)
 
 ## What

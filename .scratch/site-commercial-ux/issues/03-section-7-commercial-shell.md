@@ -3,7 +3,7 @@
 
 # 03 Section 7 does not yet hold every commercial input: the participants designer still edits from Results (K1)
 
-Status: needs-triage
+Status: needs-info
 Blocked by: none (#533, W3b-1, moved the investment inputs out of Results)
 Design: `.scratch/project-workflow/commercial-finance.md` §2, §4 and §7 row K1; design.md §2.1 row 7 ("Results edits none"). Owner decisions: D5 (Package C order).
 Source: gap review 2026-11-21 (`.scratch/gap-review-2026-11-21/README.md`), design map.
@@ -36,3 +36,5 @@ Which commercial slice opens next?
 `pypsa-gui/frontend/src/pages/results/investment/ParticipantsDesigner.tsx`, the section-7 view under `pypsa-gui/frontend/src/pages/hubDesign/`, `pypsa-gui/frontend/src/layout/flowSections.ts`, `pypsa-gui/backend/services/flow_scope.py`.
 
 ## Comments
+
+Triage 2026-12-01: no K-slice issues exist; needs a slice plan split into issues before any session.

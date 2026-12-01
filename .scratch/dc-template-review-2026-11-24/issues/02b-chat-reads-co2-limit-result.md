@@ -3,11 +3,13 @@
 
 # 02b Chat does not read the CO₂ limit goal's result
 
-Status: needs-triage
-Blocked by: none (02, #1987 and #2007, built the route and the UI)
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Source: issue 02's Comments (PR 2). Issue 02 is done; this issue now holds the route in route parity.
 Severity: minor
-Model: sonnet. Review: GK B.
 
 ## Problem
 

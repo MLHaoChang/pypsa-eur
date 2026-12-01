@@ -3,8 +3,11 @@
 
 # 05a Three DC spec fields are accepted and read by no code
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK A
 Blocked by: none
+Size: S
 Source: found by `tests/test_dc_spec_fields_read.py` (DC review 05, AC3).
 Severity: minor
 

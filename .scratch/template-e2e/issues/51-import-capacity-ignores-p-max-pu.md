@@ -3,11 +3,14 @@
 
 # 51 — The connection limit reads the import link's p_nom and ignores its p_max_pu
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: none
+Size: M
 Source: te 20 PR A (GK A 40, 2026-11-28); found by te 18
 Severity: wrong figure
 Area: GK A (engine: `flow_service.import_capacity`)
-Blocked by: none
 
 ## What
 

@@ -28,3 +28,5 @@ A deployment that never set `SECRET_KEY` runs with a key that is public in this 
 - The deployment docs say how to set the key.
 
 ## Comments
+
+Triage 2026-12-01: the default is now empty with a validator that refuses a public key (services/secret_key.py).

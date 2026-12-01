@@ -3,7 +3,11 @@
 
 # Chat tool row shows tool_not_offered raw
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Type: task
 Source: UX 35 review of #2151 (issue 05)
 

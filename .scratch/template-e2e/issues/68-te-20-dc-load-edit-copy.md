@@ -3,7 +3,11 @@
 
 # 68 — DC IT-load edit: two wording nits
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK B
+Blocked by: none
+Size: S
 Impact: low
 Templates: eh_datacenter(+staged) (DC set-up, IT load edit)
 Found by: UX 36 review of #2162 (te 20 slice 1), 2026-11-30; not blocking

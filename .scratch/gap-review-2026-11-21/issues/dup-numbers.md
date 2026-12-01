@@ -3,7 +3,11 @@
 
 # Duplicate issue numbers in four feature folders (backlog hygiene)
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-haiku-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Source: docs sweep 2026-11-21. Do not renumber: file names and PR bodies already cite these numbers. Triage decides which
 file keeps the number or whether a suffix (`13a`, `13b`) is added.
 
@@ -32,3 +36,7 @@ Two files share one number in each case below (`.scratch/<folder>/issues/<file>`
 
 - Each duplicate pair is resolved by the owner's chosen rule, and every in-repo reference (`Blocked by:`, PR bodies, the
   README of the feature) is checked before any rename.
+
+## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: add an a/b suffix to the later file of each pair, grepping references first.

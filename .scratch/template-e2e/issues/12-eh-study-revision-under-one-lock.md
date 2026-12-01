@@ -3,9 +3,12 @@
 
 # 12 — The study's network revision is read under a separate lock hold from its copy
 
-Status: needs-triage
-Owner: unassigned (GK B non-blocking note on #1645; predates it)
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B
+Blocked by: none
 Size: S
+Owner: unassigned (GK B non-blocking note on #1645; predates it)
 Gated: GK B
 Likely files: pypsa-gui/backend/services/adequacy/eh_study_runner.py (~l.458, `network_revision` capture); pypsa-gui/backend/services/adequacy/eh_study.py (~l.1205, the copy)
 Journey fit: run → results (the "edited since" marker).

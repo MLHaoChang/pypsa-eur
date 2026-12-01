@@ -3,8 +3,11 @@
 
 # 05b Hall, PDU and rack breakdown of the IT load
 
-Status: needs-triage
-Blocked by: 05 (compute block)
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK A
+Blocked by: none
+Size: M
 Source: owner goal 2026-11-24 ("point of interconnection to the compute rack level"); split from DC review 05.
 Severity: major
 

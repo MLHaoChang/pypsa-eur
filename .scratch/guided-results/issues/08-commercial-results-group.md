@@ -3,11 +3,13 @@
 
 # 08 Results › Commercial & finance holds only the investment case: add Bill and Contracts & revenue (R5)
 
-Status: needs-triage
-Blocked by: none (#533 merged); the Parties tab waits on `site-commercial-ux/04` (party board)
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none (Parties waits on the party board)
+Size: M
 Design: `.scratch/project-workflow/card-workspaces.md` §3.5 and §8 row R5. Owner decisions: RES-CARDS, CARD-WS.
 Source: gap review 2026-11-21, design map.
-Model: sonnet. Review: UX.
 
 ## Problem
 
@@ -34,3 +36,5 @@ A user who set tariffs and PPAs in section 7 cannot see the bill or the contract
 `pypsa-gui/frontend/src/pages/results/groups.ts`, new `pypsa-gui/frontend/src/pages/results/BillTab.tsx` and `ContractsRevenueTab.tsx`, the value-flow read routes in `pypsa-gui/backend/routers/results.py` (read only).
 
 ## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: Bill + Contracts now, Parties after the party board.

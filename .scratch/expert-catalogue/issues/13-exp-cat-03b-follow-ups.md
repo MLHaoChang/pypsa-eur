@@ -3,9 +3,12 @@
 
 # Catalogue follow-ups from exp-cat 03b
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: M
 Type: task
-Review: UX 37 + GK B
 Source: UX 37's review of #2197 (exp-cat 03b), from the 03b builder's hand-off
 
 ## What is left

@@ -3,7 +3,11 @@
 
 # 63 — Guided Operation tile: "Not run yet" while the optimisation runs, "Solved" after an edit
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Source: UX 35's review of #2158 (template-e2e 27), follow-up, not blocking.
 Severity: misleading state
 Journey fit: run → results, every template.

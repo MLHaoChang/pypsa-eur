@@ -3,9 +3,12 @@
 
 # Energization follow-ups from te 02 (a)–(f)
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-sonnet-5-5
 Review: GK B + UX
+Blocked by: none
+Size: M
+Type: task
 Source: te 02 hand-off (#2121) (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left

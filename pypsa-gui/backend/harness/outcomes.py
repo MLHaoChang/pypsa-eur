@@ -1564,6 +1564,18 @@ def _same_frame(a, b, rtol: float) -> bool:
     return bool(_eq_rows(a, b.sort_index().loc[a.index], rtol).all())
 
 
+def _with_default_columns(a, b, default):
+    """`a` and `b` with each column only the other holds added at `default`.
+
+    Both keep their own index: pypsa keys every series by the snapshots, and a
+    snapshot difference is `_match`'s own check."""
+    for col in set(b.columns) - set(a.columns):
+        a = a.assign(**{col: default})
+    for col in set(a.columns) - set(b.columns):
+        b = b.assign(**{col: default})
+    return a, b
+
+
 def _match(
     live, expected, *, rtol: float = 0.0, drop=(), meta: bool = True
 ) -> bool | _Uncomparable:
@@ -1600,12 +1612,18 @@ def _match(
             if not _same_frame(a, b, rtol):
                 return False
             series_a, series_b = live.dynamic(cls), expected.dynamic(cls)
+            defaults = live.components[cls].defaults["default"]
             for attr in sorted(set(series_a) | set(series_b)):
                 da = series_a.get(attr, pd.DataFrame())
                 da = da.drop(columns=[x for x in gone if x in da.columns])
                 db = series_b.get(attr, pd.DataFrame())
                 if da.empty and db.empty:
                     continue
+                # A file does not write a series at its attribute's default (a
+                # solved bus's all-zero `p`), and a load fills it back with that
+                # default: a column one side lacks holds the default, not missing.
+                if attr in defaults.index:
+                    da, db = _with_default_columns(da, db, defaults[attr])
                 if not _same_frame(da, db, rtol):
                     return False
     except (TypeError, ValueError):

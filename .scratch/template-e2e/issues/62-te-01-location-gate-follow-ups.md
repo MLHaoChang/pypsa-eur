@@ -3,7 +3,7 @@
 
 # Location gate follow-ups from te 01
 
-Status: needs-triage
+Status: needs-info
 Type: task
 Review: UX + GK B
 Source: te 01 (2) hand-off (#2082, #2099) (filed 2026-11-28 from the coordinator's follow-up lists)
@@ -15,3 +15,5 @@ Source: te 01 (2) hand-off (#2082, #2099) (filed 2026-11-28 from the coordinator
 - A scratch network with no project directory is not gated.
 
 ## Comments
+
+Triage 2026-12-01: unscoped: real-app walk, readiness link, scratch network gate.

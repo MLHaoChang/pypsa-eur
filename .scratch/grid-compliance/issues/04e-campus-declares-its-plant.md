@@ -3,7 +3,11 @@
 
 # GC-04e: a campus declares its plant
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: none
+Size: L
 Type: task
 Parent: `.scratch/grid-compliance/issues/04d-campus-study-passes-plant.md`
 Gated: yes (GK A2, gridspine)

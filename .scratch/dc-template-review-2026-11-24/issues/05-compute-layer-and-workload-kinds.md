@@ -3,7 +3,7 @@
 
 # 05 Compute load to IT power: workload kinds refused, no compute inputs, a dead field
 
-Status: needs-triage
+Status: done (#2111)
 Blocked by: none
 Source: DC template review 2026-11-24 (`../README.md`). Stage 1.
 Severity: major
@@ -29,3 +29,5 @@ The owner's chain starts from "assume the compute load". The template starts one
 `models/flex_archetypes.py`, `services/dc_load_profile.py`, `services/dc_it_energy.py`, `project_templates/eh_templates.py`, `frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`.
 
 ## Comments
+
+Triage 2026-12-01: compute spec, workload shapes and the unread-field guard test are on master (oldest visible merge #2111); waste_heat_export is only flagged ignored, followed up in 05a.

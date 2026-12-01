@@ -3,7 +3,11 @@
 
 # 13 `process_view` committable-branch weighting has no multi-period test
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK A
+Blocked by: none
+Size: S
 Source: #1939 review (GK nit)
 
 ## What

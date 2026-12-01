@@ -3,7 +3,11 @@
 
 # 227 `experiments.py` reads both fingerprint forms back to back outside `one_input_walk()`
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Source: #1949 hand-off
 
 ## What

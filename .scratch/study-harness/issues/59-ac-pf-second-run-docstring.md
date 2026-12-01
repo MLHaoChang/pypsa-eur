@@ -3,7 +3,11 @@
 
 # 59 — `test_ac_pf_second_run.py` describes the pre-PF-SAVE-1 flow
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK A
+Blocked by: none
+Size: S
 Gated: GK
 Type: docs
 

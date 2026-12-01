@@ -3,7 +3,11 @@
 
 # 02e — The energization check does not say why its limit is below the schedule
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B + UX
+Blocked by: none
+Size: S
 
 Raised on #1778 (02b-2); UX 26 accepted it as a backend follow-up.
 
