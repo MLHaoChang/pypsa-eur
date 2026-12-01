@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { PageHeader, PanelChromeContext, PanelHeaderRow } from './PageKit'
@@ -28,5 +29,16 @@ describe('PanelHeaderRow', () => {
     const { container } = render(<PanelHeaderRow eyebrow="X" title="A very long panel title" onClose={() => {}} next={<button>Next</button>} />)
     expect(container.querySelector('h1')!.className).not.toContain('truncate')
     expect(container.querySelector('header')!.className).toContain('flex-wrap')
+  })
+  it('takes its background from the one --panel-header-bg token, set for light and dark', () => {
+    const css = readFileSync('src/index.css', 'utf8')
+    expect(css.match(/--panel-header-bg:/g)?.length).toBe(2)
+    const { container } = render(<PanelHeaderRow eyebrow="X" title="T" onClose={() => {}} />)
+    expect(container.querySelector('header')!.getAttribute('style')).toContain('var(--panel-header-bg)')
+    expect(container.querySelector('header')!.getAttribute('style')).not.toContain('gradient')
+  })
+  it('drops the eyebrow and its slash when there is none', () => {
+    const { container } = render(<PanelHeaderRow eyebrow="" title="Hub design" onClose={() => {}} />)
+    expect(container.textContent).not.toContain('/')
   })
 })

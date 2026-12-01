@@ -114,15 +114,19 @@ export function PanelHeaderRow({
   return (
     <header
       className="relative flex flex-wrap items-center gap-x-4 gap-y-1 px-6 py-2.5 border-b border-border shrink-0"
-      style={{ background: 'var(--panel-header-bg, linear-gradient(180deg, var(--color-bg) 0%, var(--color-bg-2) 100%))' }}
+      style={{ background: 'var(--panel-header-bg)' }}
       data-testid={testId}
     >
       <div className="flex-1 min-w-[14rem]">
         <div className="flex items-baseline gap-2">
-          <span className="font-mono text-micro font-bold uppercase tracking-[0.14em] text-eyebrow shrink-0">
-            {eyebrow}
-          </span>
-          <span className="text-border-3 shrink-0">/</span>
+          {eyebrow && (
+            <>
+              <span className="font-mono text-micro font-bold uppercase tracking-[0.14em] text-eyebrow shrink-0">
+                {eyebrow}
+              </span>
+              <span className="text-border-3 shrink-0">/</span>
+            </>
+          )}
           <PanelTitle>{title}</PanelTitle>
         </div>
         {subtitle && <p className="text-[12px] text-muted leading-snug max-w-[720px] m-0 mt-0.5">{subtitle}</p>}

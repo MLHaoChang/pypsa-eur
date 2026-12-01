@@ -29,10 +29,10 @@ const PANEL_FLOW_SECTION: Partial<Record<SlidePanel, FlowSectionId>> = {
   gridspine: 'results',
 }
 
-/** Panels whose eyebrow is not a flow section name, with the word they use. */
+/** Panels whose eyebrow is not a flow section name, with the word they use ('' = no eyebrow). */
 export const EYEBROW_EXCEPTIONS: Partial<Record<SlidePanel, string>> = {
   settings: 'Application',
-  hubDesign: 'Hub design',
+  hubDesign: '', // the title says it; no eyebrow, and no mode word
 }
 
 const TITLES: Record<SlidePanel, string> = {
@@ -64,6 +64,6 @@ const TITLES: Record<SlidePanel, string> = {
 export const PANEL_META: Record<SlidePanel, { eyebrow: string; title: string }> = Object.fromEntries(
   (Object.keys(TITLES) as SlidePanel[]).map(p => {
     const section = PANEL_FLOW_SECTION[p]
-    return [p, { eyebrow: section ? sectionMeta(section).label : (EYEBROW_EXCEPTIONS[p] as string), title: TITLES[p] }]
+    return [p, { eyebrow: section ? sectionMeta(section).label : (EYEBROW_EXCEPTIONS[p] ?? ''), title: TITLES[p] }]
   }),
 ) as Record<SlidePanel, { eyebrow: string; title: string }>

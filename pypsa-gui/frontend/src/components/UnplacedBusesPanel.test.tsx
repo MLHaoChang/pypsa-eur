@@ -75,4 +75,15 @@ describe('UnplacedBusesPanel', () => {
     expect(screen.queryByText(/place your campus/i)).toBeNull()
     expect(screen.queryByRole('button', { name: /around this point/i })).toBeNull()
   })
+
+  it('place case: one status region, one action, one sentence of reason (UI-COHESION-1)', async () => {
+    const onStartPlacing = vi.fn()
+    render(<UnplacedBusesPanel unplacedCount={3} totalCount={3} placing={false} onStartPlacing={onStartPlacing} />)
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByText('No bus has a location yet')).toBeDefined()
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByText(/paste a lat, lng pair/i)).toBeDefined()
+    await userEvent.click(screen.getByRole('button', { name: /place buses on the map/i }))
+    expect(onStartPlacing).toHaveBeenCalledTimes(1)
+  })
 })

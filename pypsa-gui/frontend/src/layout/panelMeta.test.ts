@@ -8,9 +8,12 @@ describe('PANEL_META eyebrows (one name per section)', () => {
   it('is a flow section name unless the panel is a listed exception', () => {
     for (const [panel, meta] of Object.entries(PANEL_META)) {
       const exception = EYEBROW_EXCEPTIONS[panel as SlidePanel]
-      if (exception) expect(meta.eyebrow).toBe(exception)
+      if (exception !== undefined) expect(meta.eyebrow).toBe(exception)
       else expect(names, `${panel}: ${meta.eyebrow}`).toContain(meta.eyebrow)
     }
+  })
+  it('never repeats the title as its own eyebrow', () => {
+    for (const meta of Object.values(PANEL_META)) expect(meta.eyebrow.toLowerCase()).not.toBe(meta.title.toLowerCase())
   })
   it('never names a mode', () => {
     for (const meta of Object.values(PANEL_META)) expect(meta.eyebrow).not.toMatch(/guided|expert/i)
