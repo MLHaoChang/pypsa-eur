@@ -9,7 +9,8 @@
 import { useId, type ReactNode } from 'react'
 import type { ReliabilityGoal } from '../../api/flow'
 import {
-  assumedLole, CO2_LIMIT, CO2_LIMIT_UNIT, goalPatchFromEdits, goalText, goalWords, GOAL_UNSET, MAX_GOAL_DRAWS,
+  assumedLole, CO2_LIMIT, CO2_LIMIT_UNIT, GOAL_DEFAULT_KEY, goalIsDefault, goalPatchFromEdits, goalText, goalWords,
+  GOAL_UNSET, MAX_GOAL_DRAWS,
   type GoalEdits, type GoalNumberField,
 } from '../../hooks/useReliabilityGoal'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
@@ -17,7 +18,7 @@ import { isAssumedItem } from '../../pages/hubDesign/AssumptionsCard'
 import {
   GOAL_KEY_KEPT, GOAL_KEY_SITE_TYPE, GOAL_KEY_TEMPLATE, GOAL_KEY_TYPED,
 } from '../../pages/hubDesign/cards/goalCardWords'
-import { AssumedChip } from '../AssumedChip'
+import { AssumedChip, AssumedOnlyKey } from '../AssumedChip'
 import { Term } from '../../pages/hubDesign/shared/Term'
 import { useGuide } from '../GuidedTour'
 import { InfoTip } from '../../layout/properties/cardKit'
@@ -26,6 +27,10 @@ import { fmtCo2Tonnes } from '../../utils/format'
 /** The ENS target's hint, as Solver settings has always worded it. */
 export const ENS_HINT = "Caps unserved ELECTRICAL energy per investment period at this share (parts per ten thousand) of the period's demand. 0 = off. Adequate systems run ~0.1–1‱; GB's standard is 3 loss-of-load hours/yr. Requires a VOLL > 0."
 export const ENS_UNIT = '‱ of demand'
+
+/** The allowed shortfall's one label, in Guided and Expert alike
+ *  (template-e2e 20, TE2E-20-EDIT-1). */
+export const SHORTFALL_LABEL = 'Allowed shortfall (hours per year)'
 
 const ALL_FIELDS: GoalNumberField[] = ['target_lole_h', 'ens_cap_permyriad', 'mc_draws']
 
@@ -61,11 +66,11 @@ export function ReliabilityGoalEditor({
   const lole = useLoleStanding(goal, edits)
 
   const label: Record<GoalNumberField, ReactNode> = guided ? {
-    target_lole_h: <Term k="shortfall_hours">Allowed shortfall (hours per year)</Term>,
+    target_lole_h: <Term k="shortfall_hours">{SHORTFALL_LABEL}</Term>,
     ens_cap_permyriad: <><Term k="energy_strictness">Energy strictness</Term> ({ENS_UNIT})</>,
     mc_draws: <InfoTip text={fieldTip('mc_draws')}>Simulation runs per check</InfoTip>,
   } : {
-    target_lole_h: <InfoTip text={fieldTip('target_lole_h')}>Allowed shortfall (h/yr)</InfoTip>,
+    target_lole_h: <InfoTip text={fieldTip('target_lole_h')}>{SHORTFALL_LABEL}</InfoTip>,
     ens_cap_permyriad: <InfoTip text={fieldTip('ens_cap_permyriad')}>{`ENS target (${ENS_UNIT})`}</InfoTip>,
     mc_draws: <InfoTip text={fieldTip('mc_draws')}>MC draws</InfoTip>,
   }
@@ -83,6 +88,8 @@ export function ReliabilityGoalEditor({
     value: edits[k] ?? shown(k),
     // The allowed shortfall says where its value comes from with the chip.
     fromTemplate: k !== 'target_lole_h' && !(k in edits) && goal?.[k].source === 'template',
+    // An untouched default reads as assumed, with its key (template-e2e 20).
+    fromDefault: k !== 'target_lole_h' && !(k in edits) && goalIsDefault(goal, k),
     standing: k === 'target_lole_h' ? lole : null,
     onChange: (v: string) => onChange({ ...edits, [k]: v }),
   })
@@ -150,7 +157,7 @@ function LoleChip({ testId, standing }: { testId: string; standing: LoleStanding
   )
 }
 
-function GoalInput({ k, mode, testId, label, placeholder, value, disabled, fromTemplate, standing, onChange }: {
+function GoalInput({ k, mode, testId, label, placeholder, value, disabled, fromTemplate, fromDefault, standing, onChange }: {
   k: GoalNumberField
   mode: 'guided' | 'expert'
   testId: string
@@ -159,6 +166,7 @@ function GoalInput({ k, mode, testId, label, placeholder, value, disabled, fromT
   value: string
   disabled: boolean
   fromTemplate: boolean
+  fromDefault: boolean
   standing: LoleStanding | null
   onChange: (v: string) => void
 }) {
@@ -182,6 +190,9 @@ function GoalInput({ k, mode, testId, label, placeholder, value, disabled, fromT
         <span data-testid={`${testId}-template`} className="text-[10px] text-muted">
           From the project template
         </span>
+      )}
+      {fromDefault && (
+        <span className="text-[10px]"><AssumedOnlyKey words={GOAL_DEFAULT_KEY} testId={`${testId}-assumed`} /></span>
       )}
       {standing && <LoleChip testId={testId} standing={standing} />}
     </label>

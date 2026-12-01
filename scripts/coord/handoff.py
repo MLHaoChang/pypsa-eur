@@ -14,7 +14,10 @@ Of every string in the transcripts (``~/.claude/projects/<repo path>/*.jsonl``,
 or the folder in ``HANDOFF_TRANSCRIPTS``) that holds both markers, the shortest
 one is taken, which is the message itself rather than a wrapper around it. It is
 cut from the start marker to the end of the last end marker, a 4-space indent is
-removed from each line and HTML entities are unescaped. Prints the character
+removed from each line, HTML entities are unescaped and the cross-session message
+framing is dropped (the ``<cross-session-message ...>`` and closing lines, "The
+following was sent ..." and "To reply ..." lines, ``--- Notification ...`` headers),
+so two consecutive notes join cleanly. Prints the character
 count; exits 1 when no string holds both markers. Pick markers that occur only
 in the note, such as its first heading and its last line.
 """
@@ -41,6 +44,19 @@ def walk(value):
             yield from walk(item)
 
 
+FRAMING = re.compile(
+    r"^[ \t]*(</?cross-session-message\b.*|The following was sent\b.*|To reply\b.*|--- Notification\b.*)\n?",
+    re.M,
+)
+
+
+def clean(text):
+    """Drop the 4-space indent, HTML entities and message framing; squeeze the blank lines left behind."""
+    text = html.unescape(re.sub(r"^ {4}", "", text, flags=re.M))
+    text = FRAMING.sub("", text)
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
 def extract(lines, start, end):
     """The shortest string holding both markers, cut and cleaned; None when there is none."""
     # This script's own source and its own command line hold the markers too.
@@ -63,7 +79,7 @@ def extract(lines, start, end):
     if best is None:
         return None
     best = best[best.find(start) : best.rfind(end) + len(end)]
-    return html.unescape(re.sub(r"^ {4}", "", best, flags=re.M))
+    return clean(best)
 
 
 def main(argv):

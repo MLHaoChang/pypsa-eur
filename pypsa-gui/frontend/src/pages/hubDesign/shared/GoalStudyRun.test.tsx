@@ -63,6 +63,15 @@ function mount() {
 
 
 describe('GoalStudyRun run', () => {
+  it('a run-block scroll request scrolls the Run block into view once, then clears (UX 35 #1)', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    useUIStore.setState({ runBlockScrollRequest: true })
+    mount()
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1))
+    expect(useUIStore.getState().runBlockScrollRequest).toBe(false)
+  })
+
   it('posts the Expert panel\'s body for the same inputs, without the goal fields', async () => {
     getReliabilityGoal.mockResolvedValue(goal({ target_lole_h: [3, 'stored'],
       ens_cap_permyriad: [5, 'stored'], mc_draws: [800, 'stored'], site_archetype: ['weak_flexible', 'stored'] }))

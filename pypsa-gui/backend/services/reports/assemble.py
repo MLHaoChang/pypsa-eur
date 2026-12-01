@@ -283,7 +283,7 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
     status = "ok"
     if "headline" in evidence.tables:
         blocks.append(TableRef(table_id="headline"))
-    else:
+    elif not evidence.no_reliability:
         status = "not_established"
         blocks.append(Callout(kind="not_established",
                               text=f"no headline results: "
@@ -454,14 +454,19 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
 
     # D8's order: the summary, the investment case, the reliability case, then
     # the island and its control, and the pipeline last.
-    sections: list[Section] = [_executive_summary(evidence, figure_pngs, figures)]
+    # A plant with no load (template-e2e 27) has no reliability case and no study.
+    reliability = not evidence.no_reliability
+    summary = _executive_summary(evidence, figure_pngs, figures)
+    # With no reliability case the summary holds only the disclosures: none, no summary.
+    sections: list[Section] = [summary] if reliability or summary.blocks else []
     if (inv := _chapter_section(evidence, C.INVESTMENT)) is not None:
         sections.append(inv)
     if option_ranking is not None:
         sections.append(_option_ranking_section(option_ranking, extra_tables))
-    for name in REPORT_SECTIONS:
-        sections.append(_eh_section(evidence, name, figure_pngs, figures, extra_tables))
-    sections.extend(_adequacy_sections(evidence, extra_tables))
+    if reliability:
+        for name in REPORT_SECTIONS:
+            sections.append(_eh_section(evidence, name, figure_pngs, figures, extra_tables))
+        sections.extend(_adequacy_sections(evidence, extra_tables))
     worksheet = _worksheet_section(evidence)
     if worksheet is not None:
         sections.append(worksheet)
@@ -481,7 +486,8 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
                     for sid, sec in evidence.sections.items() if sec.kind in ("network", "harness_run"))
     if (charts := _charts_section(list(getattr(figure_pngs, "charts", ())), figures)) is not None:
         sections.append(charts)
-    sections.append(_pipeline_section(evidence))
+    if reliability:
+        sections.append(_pipeline_section(evidence))
     sections = _grouped(sections)
 
     tables = {

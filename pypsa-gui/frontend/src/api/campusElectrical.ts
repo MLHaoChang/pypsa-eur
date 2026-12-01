@@ -1086,7 +1086,7 @@ export interface DcBackupAssessment {
 /** The assessment re-dispatches the campus twice over the outage window. */
 export const DC_BACKUP_ASSESS_TIMEOUT_MS = 300_000
 
-/** The data-centre power architecture (DC 05): set when the project is created. */
+/** The data-centre power architecture (DC 05): editable after creation (te 04). */
 export type DcArchitecture = 'ac' | 'mv_ups' | 'dc_800v' | 'sst'
 export interface DcArchitectureStage {
   stage: string; label: string; efficiency: number; range: [number, number] | null; source: string
@@ -1168,6 +1168,8 @@ const base = (project: string) => `/campus-electrical/${encodeURIComponent(proje
 const codes = (project: string) => `${base(project)}/grid-codes`
 
 export interface DcLoadPatch {
+  /** Each phase's IT load, in the stored order (te 20); the COD dates stay. */
+  phases?: { it_mw: number }[]
   pue_at_design?: number
   critical_share?: number
   backup?: { mode: DcBackupMode }

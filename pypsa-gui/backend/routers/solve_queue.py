@@ -484,22 +484,12 @@ def job_estimate(
     may see the job may ask, whoever holds the project's edit lock. Same
     visibility and the same byte-for-byte 404 as `/log_history`.
     """
-    from services import project_registry, run_estimate, solve_job_store
-    from services.solve_queue import KIND_SOLVE, KINDS
+    from services import project_registry, run_estimate
 
     project_registry.require_user(user)
     job = _visible_job_or_404(db, user, job_id)
-    kind = job.get("kind") or KIND_SOLVE
-    project_key = job.get("project_key")
-    if kind not in KINDS or not project_key:
-        return {"kind": kind, **run_estimate.unknown()}
-    row = solve_job_store.load_job(_parse_job_id(job_id))
-    if row is None:
-        # No stored row means no settings snapshot to compare on. Reading that
-        # as "no snapshot" would match the project's snapshot-less runs, which
-        # is a different mode, so the estimate is unknown (GK B 63, R1).
-        return {"kind": kind, **run_estimate.unknown()}
-    return run_estimate.for_job(job_id, project_key, kind, row.get("solver_config"))
+    # One source with the assistant's status tools (run progress slice 6).
+    return run_estimate.for_queue_job(job_id, job)
 
 
 @router.get("/{job_id}/log_stream")

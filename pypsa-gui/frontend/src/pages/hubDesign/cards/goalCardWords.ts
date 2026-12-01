@@ -9,3 +9,6 @@ export const GOAL_KEY_TEMPLATE = 'From the template. Type a value to set your ow
 export const GOAL_KEY_SITE_TYPE = 'Assumed for this site type. Type a value to set your own.'
 export const GOAL_KEY_KEPT = 'You kept this default. Type a value to set your own.'
 export const GOAL_KEY_TYPED = 'Typed by you.'
+
+/** The Goal card's intro on a plant with no load (template-e2e 27): no shortfall to accept, only the optimisation. */
+export const NO_LOAD_INTRO = 'Set a CO₂ limit if the plant has one, then run the optimisation.'

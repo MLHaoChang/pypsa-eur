@@ -15,13 +15,14 @@ import { useUIStore } from '../../../store/uiStore'
 import { assumedLole, CO2_LIMIT, goalPatchFromEdits, useReliabilityGoal, type GoalEdits } from '../../../hooks/useReliabilityGoal'
 import { Co2LimitField, ReliabilityGoalEditor } from '../../../components/reliabilityGoal/ReliabilityGoalEditor'
 import { VOLL_TEXT } from '../delegate'
-import { GOAL_VOLL_LABEL } from './goalCardWords'
+import { GOAL_VOLL_LABEL, NO_LOAD_INTRO } from './goalCardWords'
 import { CardShell, DelegateButton } from '../shared/CardShell'
 import { LIVE_STUDY_EDIT, useLiveStudyRunning } from '../../../hooks/useLiveStudyRunning'
 import { Term } from '../shared/Term'
 import { useGoalStudy } from '../useGoalStudy'
 import { ScopeCards } from '../../../components/flowScope/ScopeCards'
 import { useInScope } from '../../../components/flowScope/useFlowScope'
+import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 
 export function GoalCard() {
@@ -34,6 +35,8 @@ export function GoalCard() {
   // hides and the study is not run. "Save goal" then saves the CO₂ limit only:
   // a hidden field is never sent, and its error never blocks the save (UX 29).
   const reliabilityOn = useInScope('reliability', 'goal_study')
+  // A plant with no load (template-e2e 27): no shortfall to price and no study, only the optimisation.
+  const noLoad = useNoLoadPlant()
   const saved: GoalEdits = reliabilityOn ? edits : (CO2_LIMIT in edits ? { [CO2_LIMIT]: edits[CO2_LIMIT] } : {})
   const { patch, error: editError } = goalPatchFromEdits(saved)
   const edited = Object.keys(patch).length > 0
@@ -65,7 +68,7 @@ export function GoalCard() {
     ? String(goal?.target_lole_h.value ?? '') : String(assumedLole(goal) ?? ''))
 
   return (
-    <CardShell step="goal" testId="hub-card-goal" title="Goal">
+    <CardShell step="goal" testId="hub-card-goal" title="Goal" intro={noLoad ? NO_LOAD_INTRO : undefined}>
       <ScopeCards testId="hub-scope-cards" collapsed />
       {!reliabilityOn && (
         <ScopeGate card="reliability" option="goal_study" testId="hub-goal-out-of-scope">{null}</ScopeGate>
@@ -128,7 +131,7 @@ export function GoalCard() {
 
       {/* A set price is a "More settings" item; one that is missing blocks the run, so it stays in view
           (UX review L3). */}
-      {(advanced || voll == null || vollMissing) && (
+      {!noLoad && (advanced || voll == null || vollMissing) && (
       <div data-testid="hub-goal-voll" className="flex flex-wrap items-center gap-2 text-[12px]">
         <span><Term k="voll_plain">{GOAL_VOLL_LABEL}</Term>:</span>
         {voll == null ? <span className="text-muted">…</span>
@@ -146,7 +149,7 @@ export function GoalCard() {
       )}
 
       <p data-testid="hub-goal-run-hint" className="text-[12px] text-muted">
-        The study runs from Readiness and run, once the checks pass; the button below goes there.
+        {noLoad ? 'The optimisation' : 'The study'} runs from Readiness and run, once the checks pass; the button below goes there.
       </p>
     </CardShell>
   )

@@ -349,3 +349,481 @@ def test_a_failed_marker_write_puts_the_series_back(
     with pytest.raises(OSError):
         update_dc_load(d, _Tpl(real, write), {"architecture": "dc_800v"}, n)
     assert n.loads_t.p_set.equals(before)
+
+
+# ── te 20 slice 1: the IT load (each phase's it_mw) after creation ─────────
+
+
+def _period(df, year):
+    return df.xs(year, level=0)
+
+
+def _phases_put(client, name, it_mws, **extra):
+    return client.put(
+        f"/api/campus-electrical/{name}/dc-load",
+        json={"phases": [{"it_mw": v} for v in it_mws], **extra},
+    )
+
+
+def _state(client, ctx, name):
+    """Everything a refused update must leave as it was (GK A E3)."""
+    from services import dirty_state
+
+    return (
+        _loads(ctx),
+        _marker(client, name),
+        dirty_state.revision(ctx),
+        len(ctx.undo.stack),
+    )
+
+
+def _same(a, b):
+    return a[0].equals(b[0]) and a[1:] == b[1:]
+
+
+def test_an_it_load_change_scales_the_single_year_load_by_the_ratio(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it")
+    ctx = session_ctx(client)
+    before = _loads(ctx)
+    old_it = _marker(client, name)["spec"]["phases"][0]["it_mw"]
+    depth = len(ctx.undo.stack)
+    r = _phases_put(client, name, [old_it * 0.5])
+    assert r.status_code == 200, r.text
+    assert r.json()["series_changed"] is True
+    # The facility load is linear in the IT load: every hour of both series
+    # halves, not only the peak (a non-flat series, so a write without the
+    # scaling fails).
+    assert before["it_load"].std() > 0
+    assert np.allclose(_loads(ctx).to_numpy(), before.to_numpy() * 0.5)
+    assert _marker(client, name)["spec"]["phases"][0]["it_mw"] == old_it * 0.5
+    assert len(ctx.undo.stack) == depth + 1
+
+
+@pytest.mark.parametrize("i", [0, 1, 2])
+def test_a_phase_change_moves_exactly_the_periods_it_is_in_service(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, i
+):
+    """Phases are totals in service from their COD; a period takes the phase
+    in service by its year end. The staged template's create check asks one
+    phase per period, so phase i is in service in period i only (GK A E1)."""
+    from services.dc_it_energy import phase_in_service
+    from services.adequacy.dc_backup import project_spec
+    from routers.campus_electrical import _eh_templates
+    from services import project_registry
+    from datetime import date
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter_staged", f"dc_ph{i}")
+    ctx = session_ctx(client)
+    before = _loads(ctx)
+    years = list(ctx.network.investment_periods)
+    old = [p["it_mw"] for p in _marker(client, name)["spec"]["phases"]]
+    new = list(old)
+    new[i] = old[i] * 1.25
+    r = _phases_put(client, name, new)
+    assert r.status_code == 200, r.text
+    after = _loads(ctx)
+    _tid, spec, _pl = project_spec(
+        project_registry.project_dir(project_row(name)), _eh_templates()
+    )
+    moved = [
+        y for y in years if phase_in_service(spec, date(y, 12, 31)) is spec.phases[i]
+    ]
+    assert moved == [years[i]]
+    for y in years:
+        if y in moved:
+            assert np.allclose(
+                _period(after, y).to_numpy(), _period(before, y).to_numpy() * 1.25
+            )
+        else:
+            assert _period(after, y).equals(_period(before, y))
+    stored = _marker(client, name)["spec"]["phases"]
+    assert [p["it_mw"] for p in stored] == new
+    assert [p["cod"][:4] for p in stored] == [str(y) for y in years]
+
+
+@pytest.mark.parametrize(
+    "phases, field",
+    [
+        ([{"it_mw": float("nan")}], "dc_load.phases[0].it_mw"),
+        ([{"it_mw": float("inf")}], "dc_load.phases[0].it_mw"),
+        ([{"it_mw": 0}], "dc_load.phases[0].it_mw"),
+        ([{"it_mw": -3}], "dc_load.phases[0].it_mw"),
+        ([{"it_mw": "12"}], "dc_load.phases[0].it_mw"),
+        ([{"it_mw": True}], "dc_load.phases[0].it_mw"),
+        ([{"it_mw": 10**400}], "dc_load.phases[0].it_mw"),
+        ([{"cod": "2031-01-01", "it_mw": 12}], "dc_load.phases[0].cod"),
+        ([{"it_mw": 12, "rack_kw": 40}], "dc_load.phases[0]"),
+        ([{"it_mw": 12}, {"it_mw": 12}], "dc_load.phases"),
+        ([], "dc_load.phases"),
+        ({"it_mw": 12}, "dc_load.phases"),
+    ],
+)
+def test_an_invalid_it_load_is_refused_naming_the_field(
+    client,
+    tmp_path,
+    monkeypatch,
+    tmp_projects_dir,
+    project_row,
+    session_ctx,
+    phases,
+    field,
+):
+    from services.dc_load_update import DcLoadUpdateError, _phases
+
+    stored = [{"cod": "2027-01-01", "it_mw": 36.0, "rack_kw": None}]
+    with pytest.raises(DcLoadUpdateError) as exc:
+        _phases(stored, phases)
+    assert exc.value.field == field
+    assert exc.value.kind == "dc_load_invalid"
+    assert str(exc.value).startswith(field)
+
+
+def test_a_non_finite_it_load_is_refused_over_http_and_changes_nothing(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_inf")
+    ctx = session_ctx(client)
+    before = _state(client, ctx, name)
+    # JSON has no inf: a huge literal parses to inf server-side.
+    r = client.put(
+        f"/api/campus-electrical/{name}/dc-load",
+        content='{"phases": [{"it_mw": 1e999}]}',
+        headers={"content-type": "application/json"},
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["field"] == "dc_load.phases[0].it_mw"
+    assert _same(_state(client, ctx, name), before)
+
+
+def test_an_it_load_over_the_connection_is_refused_and_changes_nothing(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_cap")
+    ctx = session_ctx(client)
+    before = _state(client, ctx, name)
+    r = _phases_put(client, name, [500.0])
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["error_kind"] == "dc_load_invalid"
+    assert r.json()["detail"]["field"].startswith("dc_load.phases")
+    assert _same(_state(client, ctx, name), before)
+
+
+def test_the_cap_check_alone_refuses_an_it_load_over_the_connection(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """The refusal above is the create body's cap check (not the field
+    checks): with the check stubbed to pass, the same request is stored."""
+    import routers.campus_electrical as ce
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_cap2")
+    tpl = ce._eh_templates()
+    monkeypatch.setattr(tpl, "_peak_over", lambda *a, **k: (None, None))
+    monkeypatch.setattr(ce, "_eh_templates", lambda: tpl)
+    r = _phases_put(client, name, [500.0])
+    assert r.status_code == 200, r.text
+
+
+def test_an_edited_series_is_not_overwritten_by_an_it_load_change(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_ed")
+    ctx = session_ctx(client)
+    ctx.network.loads_t.p_set["it_load"] = ctx.network.loads_t.p_set["it_load"] * 0.5
+    before = _state(client, ctx, name)
+    r = _phases_put(client, name, [20.0])
+    assert (
+        r.status_code == 409 and r.json()["detail"]["error_kind"] == "dc_series_edited"
+    )
+    assert _same(_state(client, ctx, name), before)
+    r = _phases_put(client, name, [20.0], overwrite_series=True)
+    assert r.status_code == 200, r.text
+    assert _marker(client, name)["spec"]["phases"][0]["it_mw"] == 20.0
+    assert not _loads(ctx).equals(before[0])
+
+
+def test_an_it_load_change_never_rewrites_another_foreground_network(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_fg")
+    ctx = session_ctx(client)
+    before = _state(client, ctx, name)
+    monkeypatch.setattr(ctx, "loaded_project", name + "_other")
+    r = _phases_put(client, name, [20.0])
+    assert (
+        r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_not_open"
+    )
+    assert _same(_state(client, ctx, name), before)
+
+
+def test_an_it_load_change_refuses_while_the_projects_own_study_runs(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from fastapi import HTTPException
+
+    from services.pypsa_service import PyPSAService
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_own")
+    ctx = session_ctx(client)
+    before = _state(client, ctx, name)
+
+    def refuse(cls, action="", *, ctx=None):
+        if ctx is not None:
+            raise HTTPException(409, {"error_kind": "study_running"})
+
+    monkeypatch.setattr(PyPSAService, "refuse_if_study_running", classmethod(refuse))
+    r = _phases_put(client, name, [20.0])
+    assert r.status_code == 409
+    assert _same(_state(client, ctx, name), before)
+
+
+def test_an_it_load_change_needs_the_open_network(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from routers.campus_electrical import _eh_templates
+    from services import project_registry
+    from services.dc_load_update import DcLoadUpdateError, update_dc_load
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_closed")
+    marker = _marker(client, name)
+    project_dir = project_registry.project_dir(project_row(name))
+    with pytest.raises(DcLoadUpdateError) as exc:
+        update_dc_load(
+            project_dir, _eh_templates(), {"phases": [{"it_mw": 20.0}]}, None
+        )
+    assert exc.value.kind == "project_not_open"
+    assert _marker(client, name) == marker
+
+
+def test_the_same_it_load_changes_nothing_and_leaves_no_undo_step(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_same")
+    ctx = session_ctx(client)
+    it = _marker(client, name)["spec"]["phases"][0]["it_mw"]
+    before = _state(client, ctx, name)
+    r = _phases_put(client, name, [it])
+    assert r.status_code == 200 and r.json()["series_changed"] is False
+    assert _same(_state(client, ctx, name), before)
+
+
+def test_undo_restores_an_it_load_change(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_undo")
+    ctx = session_ctx(client)
+    before, marker = _loads(ctx), _marker(client, name)
+    assert _phases_put(client, name, [20.0]).status_code == 200
+    assert client.post("/api/network/undo").status_code == 200
+    ctx = session_ctx(client)
+    assert np.allclose(_loads(ctx).to_numpy(), before.to_numpy())
+    assert _marker(client, name) == marker
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [{"pue_at_design": None}, {"backup": {"mode": "genset"}}, {"phases": None}],
+)
+def test_an_update_keeps_what_was_assumed_assumed(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, patch
+):
+    """Re-checking the stored spec does not turn its defaults into entered
+    values: an unset architecture stays unset and the ambient provenance
+    stays as created, whatever field the update names."""
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_keep")
+    session_ctx(client)
+    before = _marker(client, name)
+    assert "architecture" not in before["spec"]
+    assert before["spec"]["ambient_source"] == "default"
+    if "pue_at_design" in patch:
+        patch = {"pue_at_design": before["spec"]["pue_at_design"]}
+    if "phases" in patch:
+        patch = {"phases": [{"it_mw": p["it_mw"]} for p in before["spec"]["phases"]]}
+    r = client.put(f"/api/campus-electrical/{name}/dc-load", json=patch)
+    assert r.status_code == 200, r.text
+    assert _marker(client, name) == before
+
+
+def _fake_dispatch(n):
+    """A dispatch on the DC network (no solve in this file): what a solve leaves."""
+    import pandas as pd
+
+    n.generators_t.p = pd.DataFrame(1.0, index=n.snapshots, columns=n.generators.index)
+
+
+def test_an_it_load_change_moves_the_input_fingerprint(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """Results read "Out of date": the fingerprint walks the rewritten series."""
+    from services.provenance_graph.runs import input_fingerprint
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_fp")
+    ctx = session_ctx(client)
+    before = input_fingerprint(ctx)
+    it = _marker(client, name)["spec"]["phases"][0]["it_mw"]
+    assert _phases_put(client, name, [it * 0.9]).status_code == 200
+    assert input_fingerprint(ctx) != before
+
+
+def test_an_it_load_change_makes_the_business_case_read_stale(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from tests.test_business_case_routes import BC_URL, _bc, _bc_poll, _put
+    from tests.test_investment_case_routes import (
+        STUDY_URL,
+        _fake_build,
+        _poll,
+        _put_fin,
+        _s2_inputs,
+    )
+
+    import routers.results as R
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_bc")
+    ctx = session_ctx(client)
+    _fake_dispatch(ctx.network)
+    # No solve in this file: a dispatch counts as ready while it is there. The
+    # update's clear_dispatch is what the business case must see.
+    monkeypatch.setattr(R, "_dispatch_ready", lambda n: not n.generators_t.p.empty)
+    _fake_build(monkeypatch)
+    assert _put_fin(client, _s2_inputs()).status_code == 200
+    r = client.post(STUDY_URL, json={})
+    assert r.status_code == 200, r.text
+    assert _poll(client)["status"] == "done"
+    assert _put(client, _bc()).status_code == 200
+    assert client.post(BC_URL).status_code == 200
+    assert _bc_poll(client)["status"] == "done"
+    assert client.get(BC_URL).json()["staleness"]["stale"] is False
+    it = _marker(client, name)["spec"]["phases"][0]["it_mw"]
+    assert _phases_put(client, name, [it * 0.9]).status_code == 200
+    st = client.get(BC_URL).json()["staleness"]
+    assert st["stale"] is True, st
+
+
+@pytest.mark.parametrize("patch", ["phases", "pue_at_design"])
+def test_an_update_keeps_an_architecture_the_user_set(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, patch
+):
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_arch",
+        {"architecture": "dc_800v"},
+    )
+    session_ctx(client)
+    spec = _marker(client, name)["spec"]
+    assert spec["architecture"] == "dc_800v"
+    body = (
+        {"phases": [{"it_mw": spec["phases"][0]["it_mw"] * 0.9}]}
+        if patch == "phases"
+        else {"pue_at_design": spec["pue_at_design"] + 0.1}
+    )
+    r = client.put(f"/api/campus-electrical/{name}/dc-load", json=body)
+    assert r.status_code == 200, r.text
+    assert _marker(client, name)["spec"]["architecture"] == "dc_800v"
+
+
+# ── GK A (41) review of #2162: F1, F2, T1–T3 ──────────────────────────────
+
+
+@pytest.mark.parametrize("fail", ["busy", "write"])
+def test_any_failure_after_the_undo_push_leaves_the_undo_depth(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, fail
+):
+    """F1: a busy marker (409 dc_load_busy) or a failed write pops the step."""
+    import contextlib
+
+    from services import template_marker
+    from services.adequacy import dc_backup
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", f"dc_fail_{fail}")
+    ctx = session_ctx(client)
+    before = _state(client, ctx, name)
+    if fail == "busy":
+
+        @contextlib.contextmanager
+        def busy(_d):
+            raise TimeoutError("busy")
+            yield
+
+        monkeypatch.setattr(template_marker, "write_lock", busy)
+        r = _phases_put(client, name, [20.0])
+        assert (
+            r.status_code == 409 and r.json()["detail"]["error_kind"] == "dc_load_busy"
+        )
+    else:
+
+        def broken(*_a, **_k):
+            raise OSError("disk")
+
+        monkeypatch.setattr(dc_backup, "_write_meta", broken)
+        with pytest.raises(OSError):
+            _phases_put(client, name, [20.0])
+    assert _same(_state(client, ctx, name), before)
+
+
+def test_a_phase_not_in_service_in_the_week_moves_only_the_spec(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """F2: a single-year phase from 2045 is not in the modelled week; its IT
+    load is stored, and the series, undo depth, revision and dispatch stay."""
+    body = {
+        "phases": [
+            {"cod": "2030-01-01", "it_mw": 36},
+            {"cod": "2045-01-01", "it_mw": 40},
+        ]
+    }
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_later", body)
+    ctx = session_ctx(client)
+    loads, depth = _loads(ctx), len(ctx.undo.stack)
+    from services import dirty_state
+
+    revision = dirty_state.revision(ctx)
+    r = _phases_put(client, name, [36, 50])
+    assert r.status_code == 200, r.text
+    assert r.json()["series_changed"] is False
+    assert [p["it_mw"] for p in _marker(client, name)["spec"]["phases"]] == [36, 50]
+    assert _loads(ctx).equals(loads)
+    assert len(ctx.undo.stack) == depth and dirty_state.revision(ctx) == revision
+
+
+def test_a_phases_put_keeps_the_rack_density(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """T1."""
+    body = {"phases": [{"cod": "2030-01-01", "it_mw": 36, "rack_kw": 80}]}
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_rack", body)
+    session_ctx(client)
+    assert _phases_put(client, name, [30]).status_code == 200
+    assert _marker(client, name)["spec"]["phases"][0]["rack_kw"] == 80
+
+
+def test_an_empty_phase_keeps_the_stored_it_load(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """T2: ``[{}]`` names no it_mw, so the stored one stays and nothing moves."""
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_empty_phase")
+    ctx = session_ctx(client)
+    loads, it = _loads(ctx), _marker(client, name)["spec"]["phases"][0]["it_mw"]
+    r = client.put(f"/api/campus-electrical/{name}/dc-load", json={"phases": [{}]})
+    assert r.status_code == 200 and r.json()["series_changed"] is False
+    assert _marker(client, name)["spec"]["phases"][0]["it_mw"] == it
+    assert _loads(ctx).equals(loads)
+
+
+def test_a_phases_put_never_rewrites_an_unsaved_foreground_network(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """T3: the write guard's phases variant, with no project loaded."""
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_it_draft")
+    ctx = session_ctx(client)
+    before = _state(client, ctx, name)
+    monkeypatch.setattr(ctx, "loaded_project", None)
+    r = _phases_put(client, name, [20.0])
+    assert (
+        r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_not_open"
+    )
+    assert _same(_state(client, ctx, name), before)

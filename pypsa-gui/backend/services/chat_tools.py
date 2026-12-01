@@ -4675,7 +4675,17 @@ def solve_queue_list() -> dict:
     # so a direct call would hand `user` the raw `Depends` sentinel — and before
     # they did, this tool read every org's queued project names.
     from routers.solve_queue import list_queue as _h
-    return _route(_h)
+    import time
+
+    from services.workflow_tools import queue_estimate
+    out = _route(_h)
+    # Run progress slice 6: each job carries its estimate in plain words, the
+    # open project's history read once per (project, kind).
+    history: dict = {}
+    now = time.time()
+    for job in out.get("jobs") or []:
+        job["estimate"] = queue_estimate(job.get("id"), job, now=now, history=history)
+    return out
 
 
 def solve_queue_abort(job_id: str) -> dict:

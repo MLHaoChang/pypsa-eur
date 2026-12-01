@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import math
 import re
 import threading
@@ -66,6 +67,9 @@ def use_toolset(domain: str) -> dict:
             "note": "Project eligibility and the exact offered-tool allowlist still apply."}
 
 
+_LOG = logging.getLogger(__name__)
+
+
 def wait_for_job(job_id: str, timeout_seconds: float = 20) -> dict:
     from routers.solve_queue import _visible_job_or_404
     from services import chat_tools
@@ -116,6 +120,10 @@ def wait_for_job(job_id: str, timeout_seconds: float = 20) -> dict:
         # must not turn a terminal result into a disclosure.
         with chat_tools._acting() as (db, user):
             job = _visible_job_or_404(db, user, job_id)
+        # live-voice 11e: a session waiting on a queue job watches it (its
+        # progress snapshot lists it; its end is logged once). Bound only once
+        # the queue's ACL let this actor see it.
+        ja.watch_queue_job(session, job_id)
         terminal = job["status"] in _TERMINAL
         cancelled = stop.is_set()
         if session is not None:
@@ -127,8 +135,33 @@ def wait_for_job(job_id: str, timeout_seconds: float = 20) -> dict:
                     "outcome": outcome, "warnings": warnings,
                     "timed_out": not terminal and not cancelled,
                     "wait_cancelled": cancelled, "waited_seconds": round(time.monotonic() - started, 3),
-                    "note": "Cancelling this wait does not abort the job; use solve_queue_abort to stop it."}, job_id)
+                    "note": "Cancelling this wait does not abort the job; use solve_queue_abort to stop it.",
+                    "estimate": queue_estimate(job_id, job)}, job_id)
         stop.wait(min(0.25, max(0, deadline - time.monotonic())))
+
+
+def queue_estimate(job_id: str, job: dict, *, now: float | None = None, history: dict | None = None) -> dict:
+    """
+    The run estimate of a solve-queue job (`job`, its public view) in plain
+    words, for `wait_for_job` and `solve_queue_list` (run progress slice 6).
+    The same source as `GET /api/simulation/queue/{job_id}/estimate`
+    (`run_estimate.for_queue_job`), only for a job of the open project. It
+    only reads: it never moves a deadline, a poll or the job. A failing read
+    is logged and reads as unknown, with the reason in its words.
+    """
+    from services import run_estimate
+    from services.pypsa_service import PyPSAService
+
+    try:
+        open_key = getattr(PyPSAService.get_active_context(), "registry_key", None)
+        if (blocked := run_estimate.scope_block(job, open_key)) is not None:
+            return blocked
+        est = run_estimate.for_queue_job(job_id, job, history)
+        return run_estimate.words_block(est, job, now=time.time() if now is None else now)
+    except Exception:
+        # A status tool must still answer: the estimate is unknown, with its reason.
+        _LOG.exception("run estimate for job %s could not be read", job_id)
+        return run_estimate.unreadable_block()
 
 
 def _read_json(path):

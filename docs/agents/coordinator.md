@@ -1,12 +1,12 @@
 # Coordinator
 
-Current coordinator session: `session_01G7qCumurwi2z4Vb5XnUUE9`
+Current coordinator session: `session_01G7qCujVNjjBXs45wDJkM5c`
 
 Engine gatekeeper A (41; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCuko87JMow49fBUh39Z`
 
-Engine gatekeeper B (76; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCukjQ7Z2vcztvw6MSKi`
+Engine gatekeeper B (77; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCukuQ86oyyoDyQGDsnN`
 
-Engine gatekeeper B2 (8; finance and business case, ui-modern, other app fixes, GC-09 and app-backend packages opened from 2026-11-17 04:00Z; owner decision GKB2-1): `session_01G7qCukxjo12ciTo5EWk1Hb`
+Engine gatekeeper B2 (9; finance and business case, ui-modern, other app fixes, GC-09 and app-backend packages opened from 2026-11-17 04:00Z; owner decision GKB2-1): `session_01G7qCuk4Bwcx2gJQLXw35oQ`
 
 Engine gatekeeper A2 (9; grid-compliance packages GC-01..GC-08 and the PowerFactory DGS import; owner decisions GC-PACE-1, IMPORTS-1): `session_01G7qCunnr36Ygr5q1bExx6t`
 
@@ -16,7 +16,7 @@ UX reviewer (36; UI coherence gate, owner decision 2026-10-20): `session_01G7qCu
 
 UX reviewer 2 (area routed to UX (28) from 2026-11-24 08:50Z, UX (29) from 18:44Z, UX (30) from 2026-11-25 06:17Z, UX (31) from 2026-11-26 13:04Z, UX (32) from 2026-11-27 00:24Z, UX (33) from 16:47Z, UX (34) from 2026-11-28 08:28Z, UX (35) from 2026-11-28 15:27Z, UX (36) from 2026-11-30 19:45Z, after UX 2 (6) rotated out; template-e2e, ux-next, ui-cohesion, CS-B and guided-results UI reviews; owner decisions SCALE-1, SCALE-4): `session_01G7qCuifwhC8V9WXNiR5FBs`
 
-Engine gatekeeper B4 (area routed to GK B2 (5) from 2026-11-24 00:41Z, GK B2 (6) from 17:37Z, GK B2 (7) from 2026-11-26 13:58Z, GK B2 (8) from 2026-11-27 03:38Z, after B4 (4) rotated out; owner decision SCALE-4): `session_01G7qCukxjo12ciTo5EWk1Hb`
+Engine gatekeeper B4 (area routed to GK B2 (5) from 2026-11-24 00:41Z, GK B2 (6) from 17:37Z, GK B2 (7) from 2026-11-26 13:58Z, GK B2 (8) from 2026-11-27 03:38Z, GK B2 (9) from 2026-11-30 20:24Z, after B4 (4) rotated out; owner decision SCALE-4): `session_01G7qCuk4Bwcx2gJQLXw35oQ`
 
 UX reviewer 3 (area routed to UX (28) from 2026-11-24 00:48Z, UX (29) from 18:44Z, UX (30) from 2026-11-25 06:17Z, UX (31) from 2026-11-26 13:04Z, UX (32) from 2026-11-27 00:24Z, UX (33) from 16:47Z, UX (34) from 2026-11-28 08:28Z, UX (35) from 2026-11-28 15:27Z, UX (36) from 2026-11-30 19:45Z, after UX 3 (3) rotated out; UI reviews from 2026-11-20 11:30Z and template walkthroughs; owner decisions SCALE-4, WALK-CADENCE-1): `session_01G7qCuifwhC8V9WXNiR5FBs`
 

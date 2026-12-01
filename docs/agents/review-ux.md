@@ -112,7 +112,7 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - No raw axios or Python exception text in a toast (UX-RULES-1122).
 - A table header suffix is computed from the filtered rows, with a shot of a mixed table (UX-RULES-1122).
 
-- (aa) EmptyState wording: "Not run yet" means the study exists but has not run; "Not yet available" means a precondition is missing. The sentence names the precondition or the action, and each tab gives one next step (#1837).
+- (aa) EmptyState wording (look-alike labels and the two labels' mix-ups are source-scanned in `uiCopyGuard.test.ts`, as are (al) and (am)'s "could not be read" beside "has not run"): "Not run yet" means the study exists but has not run; "Not yet available" means a precondition is missing. The sentence names the precondition or the action, and each tab gives one next step (#1837).
 - (ab) A verdict key line is not repeated by a tile sentence. A tile with no number shows no "Why this number" (#1948).
 - (ac) A text control with the sentence colour and no underline is not a control: use the shared `Btn` or an ink underlined link (#1913).
 - (ad) Euro amounts put the minus before the euro sign, "-€16.31 M", through the one shared helper `signFirstEuro` in `utils/format.ts` (#1836).
@@ -126,6 +126,9 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (al) A failed results fetch keeps its existing error toast. The surface shows the shared ResultState `unavailable` state with "The <x> could not be read. Try again in a moment." It never falls through to `not_run` ("Not run yet") (AA-06, #2045, #2046).
 - (am) A missing run step that the user can start, such as no AC power flow, is ResultState `not_run`, with one sentence naming the step and the next action, e.g. "The AC power flow has not run yet. Run it, or show the LP dispatch." It raises no toast and never says "could not be read". A missing input still follows (aa) "Not yet available" (#2046).
 - (an) Screen-reader announcements never read raw ids or indices. A run is named through `runWhen`, a time window through `readableWindow`, or the name is left out (AA-06).
+- (ao) A greyed or disabled run control states the true state as text, e.g. "The optimisation is running…", and never "has not run" (#2140). Source-scanned in `uiCopyGuard.test.ts`: "has not run" beside a disabled control.
+- (ap) Sentence cells in a figure table are left-aligned in the text font. Figure cells are right-aligned in mono; in a .docx, right-aligned in the body font is enough (#2139, #2148).
+- (aq) A chat transcript line about a run carries no action button. The toast holds the one action (run-progress 06).
 
 ## Master merges
 

@@ -471,3 +471,86 @@ describe('UI copy guard: the scan', () => {
     }
   })
 })
+
+// Copy rulings of docs/agents/review-ux.md that a source scan can decide: (aa)
+// the two state labels, (al) a failed fetch never reads as "not run", (am) a
+// missing step never reads as unreadable, (ao) "has not run" never sits beside a
+// greyed control. Rulings that need judgement (is the next step the right one?)
+// stay in review-ux.md.
+const NOT_RUN_WORDS = /\bnot run yet\b|\bhas not run\b|\bhave not run\b/i
+
+/** Copy findings for the (aa), (al), (am) rulings in one file's copy strings. */
+export function rulingFindings(file: string, text: string): string[] {
+  const out: string[] = []
+  for (const c of copyStrings(file, text)) {
+    const t = c.text.trim()
+    const at = `${file}:${c.line}`
+    // (aa) The labels are "Not run yet" (the study exists but has not run) and
+    // "Not yet available" (a precondition is missing): no look-alike label.
+    if (/^(?:Not run[:,.]|Not yet run\b|Not available yet\b)/.test(t)) {
+      out.push(`${at}: (aa) "${t.slice(0, 40)}": the label is "Not run yet" or "Not yet available"`)
+    }
+    // (aa) "Not yet available" names a missing precondition, never a run that has not happened.
+    if (/^Not yet available/.test(t) && NOT_RUN_WORDS.test(t)) {
+      out.push(`${at}: (aa) "Not yet available" says the run has not run: use "Not run yet"`)
+    }
+    // (aa) "Not run yet" is for a study that exists, not for a missing input.
+    if (/^Not run yet/.test(t) && /\b(?:is missing|are missing|no \w+ (?:has|have) been)\b/i.test(t)) {
+      out.push(`${at}: (aa) "Not run yet" names a missing input: use "Not yet available"`)
+    }
+    // (al) A failed fetch never reads as not_run; (am) a missing step never reads as unreadable.
+    if (/could not be read/i.test(t) && NOT_RUN_WORDS.test(t)) {
+      out.push(`${at}: (al)/(am) one sentence says both "could not be read" and "has not run"`)
+    }
+  }
+  return out
+}
+
+/** (ao): the element holding "has not run" text, or its parent, holds no disabled control. */
+export function disabledBesideNotRun(file: string, text: string): string[] {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const out: string[] = []
+  const isDisabled = (n: ts.Node): boolean =>
+    ts.isJsxAttribute(n) && /^(?:disabled|aria-disabled)$/.test(n.name.getText(sf)) &&
+    !(n.initializer && ts.isJsxExpression(n.initializer) && n.initializer.expression?.kind === ts.SyntaxKind.FalseKeyword)
+  const hasDisabled = (n: ts.Node): boolean => isDisabled(n) || ts.forEachChild(n, (c) => hasDisabled(c) || undefined) === true
+  const visit = (n: ts.Node) => {
+    if (ts.isJsxText(n) && /has not run/i.test(n.text)) {
+      const el = n.parent
+      const scope = ts.isJsxElement(el.parent) ? el.parent : el
+      if (hasDisabled(scope)) {
+        out.push(`${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: (ao) "has not run" beside a disabled control: state the true state as text`)
+      }
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return out
+}
+
+describe('UI copy guard: copy rulings (review-ux.md aa, al, am, ao)', () => {
+  const jsx = (body: string) => `export const A = () => (${body})`
+  it('(aa) finds a look-alike label and a mixed-up label', () => {
+    expect(rulingFindings('a.tsx', jsx('<p>Not run: set the levels.</p>'))).toHaveLength(1)
+    expect(rulingFindings('a.tsx', jsx('<p>Not yet run</p>'))).toHaveLength(1)
+    expect(rulingFindings('a.tsx', jsx('<p>Not yet available: the study has not run yet.</p>'))).toHaveLength(1)
+    expect(rulingFindings('a.tsx', jsx('<p>Not run yet: an input is missing.</p>'))).toHaveLength(1)
+    expect(rulingFindings('a.tsx', jsx('<p>Not run yet: set the levels and run the study.</p>'))).toEqual([])
+    expect(rulingFindings('a.tsx', jsx('<p>Not yet available: this run is from before the screen.</p>'))).toEqual([])
+  })
+  it('(al)/(am) finds "could not be read" beside "has not run"', () => {
+    expect(rulingFindings('a.tsx', jsx('<p>The AC power flow has not run yet; it could not be read.</p>'))).toHaveLength(1)
+    expect(rulingFindings('a.tsx', jsx('<p>The packet could not be read. Try again in a moment.</p>'))).toEqual([])
+    expect(rulingFindings('a.tsx', jsx('<p>The AC power flow has not run yet. Run it, or show the LP dispatch.</p>'))).toEqual([])
+  })
+  it('(ao) finds a disabled control beside "has not run"', () => {
+    expect(disabledBesideNotRun('a.tsx', jsx('<p>The study has not run <button disabled>Run</button></p>'))).toHaveLength(1)
+    expect(disabledBesideNotRun('a.tsx', jsx('<p>The study has not run <Btn disabled={busy}>Run</Btn></p>'))).toHaveLength(1)
+    expect(disabledBesideNotRun('a.tsx', jsx('<p>The study has not run <button disabled={false}>Run</button></p>'))).toEqual([])
+    expect(disabledBesideNotRun('a.tsx', jsx('<p>The optimisation is running… <button disabled>Run</button></p>'))).toEqual([])
+  })
+  it('the copy of every file follows the mechanical rulings', () => {
+    const hits = scannedFiles().flatMap((rel) => [...rulingFindings(rel, read(rel)), ...disabledBesideNotRun(rel, read(rel))])
+    expect(hits).toEqual([])
+  })
+})

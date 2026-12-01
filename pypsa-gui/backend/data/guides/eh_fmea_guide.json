@@ -28,7 +28,7 @@
         {
           "target": "eh-pack-settings-toggle",
           "title": "4 · Pack settings",
-          "body": "Blank fields keep the pack's own values. Everything you set here is validated before the study starts — nothing is silently ignored.",
+          "body": "Blank fields keep the pack's own values, marked assumed. Everything you set here is validated before the study starts — nothing is silently ignored.",
           "enter": "Open it to adjust targets, the budget, MC draws, DSR buses, the energy import budget, levers and stages."
         },
         {
@@ -49,14 +49,14 @@
           "target": "eh-pack-levers",
           "reveal": "eh-pack-settings-toggle",
           "title": "7 · Levers",
-          "body": "The levers stage compares design options at the same target: storage duration, import cap, energy import budget, redundancy. 'pack' keeps the archetype's own choice.",
+          "body": "The levers stage compares design options at the same target: storage duration, import cap, energy import budget, redundancy. 'pack value' keeps the archetype's own choice, marked assumed.",
           "enter": "Turn on the levers you want priced; each option costs one solve."
         },
         {
           "target": "eh-pack-stages-default",
           "reveal": "eh-pack-settings-toggle",
           "title": "8 · Stages",
-          "body": "apply_pack → ens_solve → frontier → mc_certify → fmea_top → redundancy → levers → dtc_stress → dtc_planning → assemble. Untick 'pack's default stages' to choose; the required ones always run.",
+          "body": "apply_pack → ens_solve → frontier → mc_certify → fmea_top → redundancy → levers → dtc_stress → dtc_planning → assemble. Untick 'pack's own stages' to choose; the required ones always run.",
           "enter": "Readiness updates as you change stages, so you see the solve cost first."
         },
         {
@@ -268,7 +268,7 @@
     "budget_solves": "Ceiling on LP solves across all stages. Stages that would exceed it are skipped with a reason.",
     "mc_draws": "Monte-Carlo sample years for certification; more draws narrow the confidence interval.",
     "dsr_buses": "weak_flexible only: buses whose demand may be curtailed at a DSR price. Never applied globally.",
-    "dtc_attribution": "By bus (default): a critical Load makes its whole bus critical. Per Load: each critical Load is reported, non-critical Loads are shed first (5 % VOLL priority, exact on loss-free paths).",
+    "dtc_attribution": "By bus (assumed until you choose): a critical Load makes its whole bus critical. Per Load: each critical Load is reported, non-critical Loads are shed first (5 % VOLL priority, exact on loss-free paths).",
     "levers": "Design options priced at the same target: storage_duration, import_cap, import_energy, redundancy.",
     "stages": "apply_pack, ens_solve, frontier, mc_certify, fmea_top, redundancy, levers, dtc_stress, dtc_planning, assemble.",
     "frontier": "Cost vs availability: re-optimises the plan at several ENS targets around the pack's; the knee is where extra reliability stops paying at your VOLL.",
