@@ -302,3 +302,35 @@ def test_the_guard_denies_before_task_admission(monkeypatch, baseline, handler_c
     )
     assert calls == [] and admitted == []
     assert _kinds(frames) == [guards.GUARD_FAILED]
+
+
+def test_a_backed_stronger_row_is_accepted():
+    """A fragment may claim `read_back` for a tool its adapter really reads back."""
+    mod = _fragment(["bulk_update_components"], {"bulk_update_components": "read_back"})
+    built = effect_map.build(mod.TOOLS, [mod], _tiers(bulk_update_components="write"))
+    assert built == {"bulk_update_components": "read_back"}
+
+
+def test_an_unmapped_name_of_an_effect_tier_still_needs_the_guard():
+    assert effect_map.is_effect("no_such_tool", "destructive") is True
+    assert effect_map.is_effect("no_such_tool", "execution") is True
+    assert effect_map.is_effect("no_such_tool", "read") is False
+    assert effect_map.is_effect("export_excel", "read") is True
+
+
+def test_the_report_script_prints_every_operation():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    backend = Path(__file__).resolve().parents[2]
+    out = subprocess.run(
+        [sys.executable, "-m", "harness.effect_map"],
+        cwd=backend,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    ).stdout.splitlines()
+    assert out[-1].startswith(f"# {len(effect_map.EFFECTS)} effectful operations")
+    assert len(out) == len(effect_map.EFFECTS) + 1
