@@ -175,7 +175,7 @@ export function Row({ label, value, unit, tip, badge, note, action }: {
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mb-3">
-      <p className="text-[10px] font-bold text-accent uppercase tracking-wider mb-1">{title}</p>
+      <p className="text-[10px] font-bold text-eyebrow uppercase tracking-wider mb-1">{title}</p>
       {children}
     </div>
   )
@@ -742,7 +742,7 @@ export function CarrierGroupSelect({ k, fs, set, carriers, tip }: { k: string; f
 }
 
 export function SectionHdr({ title }: { title: string }) {
-  return <p className="text-[9px] font-bold text-accent/70 uppercase tracking-wider pt-2 pb-0.5 col-span-2 border-t border-border/40 mt-1">{title}</p>
+  return <p className="text-[9px] font-bold text-eyebrow/70 uppercase tracking-wider pt-2 pb-0.5 col-span-2 border-t border-border/40 mt-1">{title}</p>
 }
 
 // Bus selector — same shape as CarrierGroupSelect. Used by Load / Generator /

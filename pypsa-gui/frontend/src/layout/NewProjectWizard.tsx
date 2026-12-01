@@ -352,7 +352,7 @@ function TemplateTab({ onClose }: { onClose: () => void }) {
                   </span>
                 )}
                 {loading && (
-                  <span className="text-[9px] uppercase tracking-wide bg-accent/15 text-accent px-1.5 py-px rounded animate-pulse">
+                  <span className="text-[9px] uppercase tracking-wide bg-accent/15 text-eyebrow px-1.5 py-px rounded animate-pulse">
                     creating…
                   </span>
                 )}

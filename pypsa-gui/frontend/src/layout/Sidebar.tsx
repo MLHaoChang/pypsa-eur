@@ -94,7 +94,7 @@ function IoModal({ onClose }: { onClose: () => void }) {
       <div className="bg-bg rounded-xl shadow-2xl w-[480px] max-w-[95vw] max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
           <div>
-            <p className="text-[9px] font-bold text-accent uppercase tracking-widest">NETWORK</p>
+            <p className="text-[9px] font-bold text-eyebrow uppercase tracking-widest">NETWORK</p>
             <p className="text-sm font-semibold text-text">Import</p>
           </div>
           <button onClick={onClose} aria-label="Close" className="p-1 text-muted hover:text-text transition-colors"><X size={16} /></button>

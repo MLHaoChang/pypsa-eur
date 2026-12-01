@@ -99,7 +99,7 @@ export default function MemoryCard({
   return (
     <div className="mb-2" data-testid="memory-card">
       <div className="flex items-center gap-1.5 mb-1">
-        <span className="px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase tracking-wide border bg-accent-50 text-accent border-accent-100"
+        <span className="px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase tracking-wide border bg-accent-50 text-eyebrow border-accent-100"
           data-testid="memory-card-kind">
           {KIND_WORDS[proposal.kind]}
         </span>

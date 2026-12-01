@@ -601,7 +601,7 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
       aria-labelledby="chat-choice-title"
     >
       {planReview && (
-        <div className="text-[10px] uppercase tracking-wide text-accent mb-1"
+        <div className="text-[10px] uppercase tracking-wide text-eyebrow mb-1"
           data-testid="chat-choice-intent">Plan review</div>
       )}
       <div id="chat-choice-title" className="text-sm font-medium mb-1 text-text"
@@ -650,7 +650,7 @@ export function ChoiceCard({ companion = false, target = null, inputOpen = false
             )}
             <span className="font-medium text-text">{o.label}</span>
             {o.recommended && (
-              <span className="ml-2 text-[10px] uppercase tracking-wide text-accent"
+              <span className="ml-2 text-[10px] uppercase tracking-wide text-eyebrow"
                 data-testid="chat-choice-recommended">Recommended</span>
             )}
             {o.description && (

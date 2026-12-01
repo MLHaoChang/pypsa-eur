@@ -734,7 +734,7 @@ function CreationFormBody({ item, schema }: { item: CreationRequest; schema: Ass
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-border shrink-0">
         <div>
-          <p className="text-[9px] font-bold text-accent uppercase tracking-widest">ADD</p>
+          <p className="text-[9px] font-bold text-eyebrow uppercase tracking-widest">ADD</p>
           <p className="text-sm font-semibold text-text">{item.label}</p>
         </div>
         <button
