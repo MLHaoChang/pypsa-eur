@@ -1,0 +1,23 @@
+# affected-tests 2026-12-01 06:49:02 114 files, 3 jobs
+tests/assurance_acceptance/test_p3_effect_map.py  PASS  35p 0f  14s
+tests/assurance_acceptance/test_p3_job_hold_records.py  PASS  50p 0f  16s
+tests/assurance_acceptance/test_p3_job_outcomes.py  PASS  110p 0f  37s
+tests/assurance_acceptance/test_p3_raise_and_extra.py  FAIL  92p 5f  52s
+tests/assurance_acceptance/test_p3_required_guards.py  FAIL  46p 2f  25s
+tests/assurance_acceptance/test_p3_unverified_outcomes.py  PASS  25p 0f  14s
+tests/assurance_acceptance/test_p3_snapshot_outcomes.py  PASS  45p 0f  48s
+tests/assurance_acceptance/test_p3_write_outcomes.py  PASS  54p 0f  30s
+tests/test_answer_assurance.py  PASS  27p 0f  21s
+tests/test_asset_results_compute_dispatch.py  PASS  15p 0f  14s
+tests/test_asset_results_compute_economics.py  PASS  14p 0f  15s
+tests/assurance_acceptance/test_p3_file_outcomes.py  PASS  162p 0f  174s
+tests/test_asset_results_endpoint.py  PASS  24p 0f  21s
+tests/test_asset_results_export.py  PASS  13p 0f  15s
+tests/test_asset_results_all_classes.py  PASS  44p 0f  75s
+tests/test_asset_results_preconditions.py  PASS  13p 0f  13s
+tests/test_asset_results_registry.py  PASS  44p 0f  12s
+tests/test_assistant_task_outcomes.py  PASS  4p 0f  10s
+tests/test_assistant_capabilities.py  PASS  37p 0f  55s
+tests/test_campus_electrical_file_digest.py  PASS  16p 0f  48s
+tests/test_assistant_tasks_study_brief.py  PASS  58p 0f  69s
+tests/test_campus_electrical_router.py  PASS  29p 0f  15s
