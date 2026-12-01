@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 import importlib.util
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -204,10 +205,10 @@ def test_admin_create_user_survives_email_failure(
     assert body["status"] == "invited"
     assert body["email_sent"] is False
     assert "warning" in body and body["warning"]
-    assert body["set_password_link"].startswith(("http://", "https://"))
-    assert "/set-password?token=" in body["set_password_link"]
-    assert response.headers["cache-control"] == "no-store"
-    assert body["set_password_link"] not in body["warning"]
+    # TRIAGE-1201: the hand-over link is for super-admins only.
+    assert "set_password_link" not in body
+    assert "set_password_expires_at" not in body
+    assert "super-admin" in body["warning"]
 
     # The user + set-password token must still be persisted so resend works.
     with auth_session_local() as db:
@@ -432,3 +433,326 @@ def test_bootstrap_super_admin_script_creates_active_super_admin(tmp_path, monke
             assert created_user.password_hash is not None
     finally:
         engine.dispose()
+
+
+# ── TRIAGE-1201: a one-time hand-over link when no email goes out ────────────
+
+
+def _failing_email(_envelope):
+    raise email_service.EmailDeliveryError("SMTP delivery failed: connection refused")
+
+
+@pytest.fixture
+def email_down(mail_outbox):
+    email_service.set_delivery_hook_for_tests(_failing_email)
+    yield mail_outbox
+    email_service.set_delivery_hook_for_tests(None)
+
+
+def _invite_as_super_admin(client: TestClient, org_id, email: str):
+    return client.post(
+        "/api/admin/users",
+        json={"email": email, "role": "member", "org_id": str(org_id)},
+    )
+
+
+def _token_from_link(link: str) -> str:
+    return link.split("/set-password?token=", 1)[1]
+
+
+def _set_password(link_or_token: str, password: str = "brand-new-pass-1"):
+    token = _token_from_link(link_or_token) if "?token=" in link_or_token else link_or_token
+    with TestClient(main.app) as fresh:
+        return fresh.post("/api/auth/set-password", json={"token": token, "password": password})
+
+
+def test_super_admin_gets_a_one_time_link_when_email_fails(
+    super_admin_client, auth_session_local, email_down
+) -> None:
+    org = _create_org(auth_session_local)
+    response = _invite_as_super_admin(super_admin_client, org.id, "handover@example.com")
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["email_sent"] is False
+    assert response.headers["cache-control"] == "no-store"
+    link = body["set_password_link"]
+    assert link.startswith("http://localhost:5173/set-password?token=")
+    assert link not in body["warning"]
+    expires_at = datetime.fromisoformat(body["set_password_expires_at"])
+    ttl = get_settings().password_token_ttl_hours
+    remaining = (expires_at - datetime.now(tz=timezone.utc)).total_seconds() / 3600
+    assert ttl - 0.1 < remaining <= ttl
+
+    # Stored hashed only: the raw token is nowhere in the token table.
+    raw = _token_from_link(link)
+    with auth_session_local() as db:
+        hashes = db.scalars(select(AuthToken.token_hash)).all()
+    assert raw not in hashes
+
+
+def test_the_shown_expiry_is_the_new_links_own_not_a_decoys(
+    super_admin_client, auth_session_local, email_down
+) -> None:
+    """Three far-future decoys: another user's unused set_password token, the
+    invitee's own token for another purpose, and the invitee's used
+    set_password token. Only the link just issued may set the expiry shown."""
+    org = _create_org(auth_session_local)
+    bystander = _create_user(auth_session_local)
+    far = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    with auth_session_local() as db:
+        db.add(
+            AuthToken(
+                user_id=bystander.id,
+                token_hash="decoy-other-user",
+                purpose="set_password",
+                expires_at=far,
+                used_at=None,
+            )
+        )
+        db.commit()
+
+    # Invite once with email up, so the invitee exists; then plant decoys on
+    # the invitee and ask for a fresh link through resend with email down.
+    email_service.set_delivery_hook_for_tests(None)
+    created = _invite_as_super_admin(super_admin_client, org.id, "decoy@example.com").json()
+    email_service.set_delivery_hook_for_tests(_failing_email)
+    invitee_id = uuid.UUID(created["id"])
+    with auth_session_local() as db:
+        db.add_all(
+            [
+                AuthToken(
+                    user_id=invitee_id,
+                    token_hash="decoy-other-purpose",
+                    purpose="reset_password",
+                    expires_at=far,
+                    used_at=None,
+                ),
+                AuthToken(
+                    user_id=invitee_id,
+                    token_hash="decoy-used",
+                    purpose="set_password",
+                    expires_at=far,
+                    used_at=datetime.now(tz=timezone.utc),
+                ),
+            ]
+        )
+        db.commit()
+
+    response = super_admin_client.post(f"/api/admin/users/{created['id']}/resend-set-password")
+
+    assert response.status_code == 200, response.text
+    expires_at = datetime.fromisoformat(response.json()["set_password_expires_at"])
+    ttl = get_settings().password_token_ttl_hours
+    remaining = (expires_at - datetime.now(tz=timezone.utc)).total_seconds() / 3600
+    assert ttl - 0.1 < remaining <= ttl
+
+
+def test_super_admin_gets_no_link_when_the_email_went_out(
+    super_admin_client, auth_session_local, mail_outbox
+) -> None:
+    org = _create_org(auth_session_local)
+    response = _invite_as_super_admin(super_admin_client, org.id, "mailed@example.com")
+
+    assert response.status_code == 201, response.text
+    assert response.json()["email_sent"] is True
+    assert "set_password_link" not in response.json()
+    assert "set_password_expires_at" not in response.json()
+
+
+def test_the_link_works_once_and_binds_to_the_invited_user_and_org(
+    super_admin_client, auth_session_local, email_down
+) -> None:
+    org = _create_org(auth_session_local)
+    other_org = _create_org(auth_session_local)
+    bystander = _create_user(auth_session_local)
+    _add_membership(auth_session_local, user_id=bystander.id, org_id=other_org.id, role="member")
+    link = _invite_as_super_admin(super_admin_client, org.id, "once@example.com").json()[
+        "set_password_link"
+    ]
+
+    first = _set_password(link)
+    assert first.status_code == 200, first.text
+    reuse = _set_password(link, "another-pass-22")
+    assert reuse.status_code == 400
+
+    with auth_session_local() as db:
+        invited = db.scalar(select(User).where(User.email == "once@example.com"))
+        membership = db.scalar(select(OrgMembership).where(OrgMembership.user_id == invited.id))
+        other = db.get(User, bystander.id)
+        assert invited.status == "active"
+        assert membership.org_id == org.id
+        assert other.password_hash == bystander.password_hash
+
+    with TestClient(main.app) as fresh:
+        _login(fresh, email="once@example.com", password="brand-new-pass-1")
+
+
+def test_an_expired_link_is_refused(super_admin_client, auth_session_local, email_down) -> None:
+    org = _create_org(auth_session_local)
+    link = _invite_as_super_admin(super_admin_client, org.id, "late@example.com").json()[
+        "set_password_link"
+    ]
+    with auth_session_local() as db:
+        invited = db.scalar(select(User).where(User.email == "late@example.com"))
+        token = db.scalar(select(AuthToken).where(AuthToken.user_id == invited.id))
+        token.expires_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
+        db.commit()
+
+    assert _set_password(link).status_code == 400
+
+
+def test_resend_with_email_down_gives_a_super_admin_a_fresh_link_and_kills_the_old(
+    super_admin_client, auth_session_local, email_down
+) -> None:
+    org = _create_org(auth_session_local)
+    created = _invite_as_super_admin(super_admin_client, org.id, "again@example.com").json()
+
+    response = super_admin_client.post(f"/api/admin/users/{created['id']}/resend-set-password")
+
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert body["email_sent"] is False
+    assert body["set_password_link"] != created["set_password_link"]
+    assert body["set_password_expires_at"]
+    assert _set_password(created["set_password_link"]).status_code == 400
+    assert _set_password(body["set_password_link"]).status_code == 200
+
+
+def test_a_revoked_link_stops_working(super_admin_client, auth_session_local, email_down) -> None:
+    org = _create_org(auth_session_local)
+    created = _invite_as_super_admin(super_admin_client, org.id, "revoke@example.com").json()
+
+    response = super_admin_client.post(f"/api/admin/users/{created['id']}/revoke-set-password")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"ok": True, "revoked": 1}
+    assert _set_password(created["set_password_link"]).status_code == 400
+
+
+def test_org_admin_resend_with_email_down_gets_no_link(
+    admin_client, auth_session_local, email_down
+) -> None:
+    created = admin_client.post(
+        "/api/admin/users", json={"email": "orgmember@example.com", "role": "member"}
+    ).json()
+
+    response = admin_client.post(f"/api/admin/users/{created['id']}/resend-set-password")
+
+    assert response.status_code == 503
+    assert "set-password?token=" not in response.text
+
+
+def test_another_orgs_admin_cannot_resend_or_revoke(
+    super_admin_client, admin_client, auth_session_local, email_down
+) -> None:
+    org = _create_org(auth_session_local)
+    created = _invite_as_super_admin(super_admin_client, org.id, "tenant@example.com").json()
+
+    for action in ("resend-set-password", "revoke-set-password"):
+        response = admin_client.post(f"/api/admin/users/{created['id']}/{action}")
+        assert response.status_code == 404, (action, response.text)
+    # The org admin's attempts revoked nothing.
+    assert _set_password(created["set_password_link"]).status_code == 200
+
+
+def test_member_cannot_revoke(member_client, auth_session_local) -> None:
+    target = _create_user(auth_session_local)
+    response = member_client.post(f"/api/admin/users/{target.id}/revoke-set-password")
+    assert response.status_code == 403
+
+
+def test_the_link_is_never_logged_or_kept(
+    super_admin_client, auth_session_local, email_down, caplog
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    org = _create_org(auth_session_local)
+    created = _invite_as_super_admin(super_admin_client, org.id, "quiet@example.com").json()
+    resent = super_admin_client.post(
+        f"/api/admin/users/{created['id']}/resend-set-password"
+    ).json()
+
+    revoked = super_admin_client.post(f"/api/admin/users/{created['id']}/revoke-set-password")
+    assert revoked.status_code == 200
+
+    # An org admin's failed resend issues (and revokes) a token nobody sees.
+    with auth_session_local() as db:
+        before = set(db.scalars(select(AuthToken.token_hash)).all())
+    org_admin = _create_user(auth_session_local)
+    _add_membership(auth_session_local, user_id=org_admin.id, org_id=org.id, role="admin")
+    with TestClient(main.app) as org_admin_client:
+        _login(org_admin_client, email=org_admin.email)
+        failed = org_admin_client.post(f"/api/admin/users/{created['id']}/resend-set-password")
+    assert failed.status_code == 503
+    with auth_session_local() as db:
+        assert set(db.scalars(select(AuthToken.token_hash)).all()) - before
+    assert "set-password?token=" not in caplog.text
+
+    for link in (created["set_password_link"], resent["set_password_link"]):
+        assert _token_from_link(link) not in caplog.text
+
+
+def test_the_default_build_keeps_no_copy_of_an_email(monkeypatch, mail_outbox) -> None:
+    monkeypatch.delenv("EMAIL_OUTBOX")
+    get_settings.cache_clear()
+    try:
+        assert get_settings().email_outbox is False
+        email_service.send_email(to="x@example.com", subject="s", body_text="token=secret")
+        assert mail_outbox == []
+    finally:
+        monkeypatch.setenv("EMAIL_OUTBOX", "true")
+        get_settings.cache_clear()
+
+
+def test_the_link_ignores_a_spoofed_host_header(
+    super_admin_client, auth_session_local, email_down
+) -> None:
+    org = _create_org(auth_session_local)
+    response = super_admin_client.post(
+        "/api/admin/users",
+        json={"email": "host@example.com", "role": "member", "org_id": str(org.id)},
+        headers={"Host": "evil.example", "X-Forwarded-Host": "evil.example"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["set_password_link"].startswith(
+        "http://localhost:5173/set-password?token="
+    )
+
+
+def test_org_admin_resend_with_email_down_leaves_no_usable_token(
+    admin_client, auth_session_local, email_down
+) -> None:
+    created = admin_client.post(
+        "/api/admin/users", json={"email": "nolive@example.com", "role": "member"}
+    ).json()
+    assert admin_client.post(
+        f"/api/admin/users/{created['id']}/resend-set-password"
+    ).status_code == 503
+
+    with auth_session_local() as db:
+        tokens = db.scalars(
+            select(AuthToken).where(AuthToken.user_id == uuid.UUID(created["id"]))
+        ).all()
+    assert len(tokens) == 2
+    assert all(token.used_at is not None for token in tokens)
+
+
+def test_revoking_with_no_live_link_is_a_quiet_200(
+    super_admin_client, auth_session_local, email_down
+) -> None:
+    org = _create_org(auth_session_local)
+    created = _invite_as_super_admin(super_admin_client, org.id, "twice@example.com").json()
+    url = f"/api/admin/users/{created['id']}/revoke-set-password"
+
+    assert super_admin_client.post(url).json() == {"ok": True, "revoked": 1}
+    second = super_admin_client.post(url)
+    assert second.status_code == 200
+    assert second.json() == {"ok": True, "revoked": 0}
+
+
+def test_revoke_needs_a_signed_in_admin(auth_session_local) -> None:
+    target = _create_user(auth_session_local)
+    with TestClient(main.app) as anonymous:
+        response = anonymous.post(f"/api/admin/users/{target.id}/revoke-set-password")
+    assert response.status_code in (401, 403)

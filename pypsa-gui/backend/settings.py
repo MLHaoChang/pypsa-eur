@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     login_attempt_window_seconds: int = 300
     login_block_seconds: int = 900
     password_token_ttl_hours: int = 24
+    # Keep a copy of every email in `email_service.OUTBOX`. Test config turns
+    # it on; off by default, since a body can carry a raw set-password link.
+    email_outbox: bool = False
     smtp_host: str = "localhost"
     smtp_port: int = 1025
     smtp_user: str = ""

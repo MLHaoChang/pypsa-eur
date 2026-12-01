@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import { submitPasswordToken, type PasswordTokenMode } from '../../auth/requests'
@@ -21,8 +21,23 @@ export default function PasswordTokenPage({
   successMessage: string
 }) {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const token = searchParams.get('token') ?? ''
+  const [searchParams, setSearchParams] = useSearchParams()
+  // Read the token once, then take it out of the address bar so history,
+  // Referer headers and static-host logs never keep it.
+  const [token] = useState(() => searchParams.get('token') ?? '')
+  useEffect(() => {
+    if (!searchParams.has('token')) return
+    const rest = new URLSearchParams(searchParams)
+    rest.delete('token')
+    setSearchParams(rest, { replace: true })
+  }, [searchParams, setSearchParams])
+  useEffect(() => {
+    const meta = document.createElement('meta')
+    meta.name = 'referrer'
+    meta.content = 'no-referrer'
+    document.head.appendChild(meta)
+    return () => meta.remove()
+  }, [])
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [message, setMessage] = useState<string | null>(null)
