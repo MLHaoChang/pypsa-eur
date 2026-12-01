@@ -471,7 +471,7 @@ def test_a_slow_write_that_changed_nothing_still_reads_uncertain_on_timeout(
         "It ran longer than 0.2 s and was stopped; it may have changed the project."
     )
     assert error["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "uncertain",
         "reason": "tool_timeout",
     }
@@ -499,7 +499,7 @@ def test_a_write_that_never_started_reads_uncertain(
         "tool slots were busy for 0.3 s, so it was cancelled rather than queued."
     )
     assert error["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "uncertain",
         "reason": "tool_not_started",
     }
@@ -641,7 +641,7 @@ def test_a_lock_refusal_before_any_effect_reads_denied(monkeypatch, spies, held)
     error = _error(frames)
     assert error["error_kind"] == "project_locked"
     assert error["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "denied",
         "reason": "project_locked",
     }
@@ -790,7 +790,7 @@ def test_a_real_lock_check_that_breaks_reads_denied_unavailable(
     error = _error(_frames(monkeypatch, "bulk_update_components", UPDATE)[0])
     assert error["error_kind"] == "project_lock_unavailable"
     assert error["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "denied",
         "reason": "project_lock_unavailable",
     }
@@ -955,7 +955,7 @@ def test_timeout_outcome_by_tier():
 
     assert _timeout_outcome(False, "tool_timeout") == {}
     assert _timeout_outcome(True, "tool_not_started")["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "uncertain",
         "reason": "tool_not_started",
     }

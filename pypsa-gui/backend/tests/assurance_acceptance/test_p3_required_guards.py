@@ -334,7 +334,7 @@ def test_args_changed_during_the_confirmation_wait_are_denied(monkeypatch, spies
     (error,) = _errors(frames)
     assert error["error_kind"] == "confirmation_args_changed"
     assert error["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "denied",
         "reason": "confirmation_args_changed",
     }
@@ -487,7 +487,7 @@ def test_a_no_progress_stop_runs_no_effect_seam(monkeypatch, spies):
     (error,) = _errors(frames)
     assert error["error_kind"] == "no_progress_stop"
     assert error["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "denied",
         "reason": "no_progress_stop",
     }
