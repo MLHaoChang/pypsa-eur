@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
 import { ReactFlowProvider, type NodeProps } from '@xyflow/react'
-import { AssetNode } from './TopologyCanvas'
+import { AssetNode, AssetStateLegend } from './TopologyCanvas'
 import { CanvasResultsContext, type AssetOverlay, type OverlayData } from '../components/CanvasResultsContext'
 import type { AssetNodeDescriptor } from './topologyAssets'
 
@@ -89,5 +89,32 @@ describe('AssetNode', () => {
     const { container } = renderNode(chp)
     const ids = [...container.querySelectorAll('[data-handleid]')].map(h => h.getAttribute('data-handleid')).filter(Boolean)
     expect(ids.sort()).toEqual(['bus0', 'bus1', 'bus2'])
+  })
+})
+
+// UX 37 (04a condition 4): the legend never disagrees with the nodes. Each
+// canvas below is drawn node by node; a dashed node needs the Candidate row and
+// a hatched one the Out of service row, and a row with no such node is absent.
+describe('AssetStateLegend', () => {
+  const canvases: AssetNodeDescriptor[][] = [
+    [BESS],
+    [BESS, { ...BESS, id: 'asset-StorageUnit:new', name: 'new', candidate: true }],
+    [BESS, { ...BESS, id: 'asset-StorageUnit:off', name: 'off', outOfService: true }],
+    [{ ...BESS, candidate: true, outOfService: true }],
+    [],
+  ]
+  it.each(canvases.map((c, i) => [i, c] as const))('canvas %i: a row for each state a node draws', (_i, descs) => {
+    const drawn = descs.map(d => (renderNode(d).container.querySelector('[data-asset-node]') as HTMLElement).style)
+    const dashed = drawn.some(st => st.borderStyle === 'dashed')
+    const hatched = drawn.some(st => st.backgroundImage.includes('var(--color-state-hatch)'))
+    const { queryByTestId } = render(<AssetStateLegend descs={descs} />)
+    expect(queryByTestId('legend-state-candidate') !== null).toBe(dashed)
+    expect(queryByTestId('legend-state-out-of-service') !== null).toBe(hatched)
+    if (dashed) expect(queryByTestId('legend-state-candidate')?.textContent).toBe('Candidate: sized by the study')
+    if (hatched) expect(queryByTestId('legend-state-out-of-service')?.textContent).toBe('Out of service')
+  })
+  it('the canvases cover both states', () => {
+    expect(canvases.some(c => c.some(d => d.candidate))).toBe(true)
+    expect(canvases.some(c => c.some(d => d.outOfService))).toBe(true)
   })
 })

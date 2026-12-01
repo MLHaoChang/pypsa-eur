@@ -702,6 +702,30 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
 // the period-effective capacity in place of the installed figure.
 const ASSET_NODE_W = 84
 
+/**
+ * The legend's state rows: one per state some node on the canvas draws. It
+ * reads the same descriptor flags as AssetNode, so a dashed or hatched node
+ * always has its row (UX 37, 04a condition 4).
+ */
+export function AssetStateLegend({ descs }: { descs: readonly AssetNodeDescriptor[] }) {
+  return (
+    <>
+      {descs.some(d => d.candidate) && (
+        <div className="flex items-center gap-2 mb-1 mt-1" data-testid="legend-state-candidate">
+          <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px dashed var(--color-text)' }} />
+          <span className="text-[10.5px] text-ink-700">{CANDIDATE_WORDS}</span>
+        </div>
+      )}
+      {descs.some(d => d.outOfService) && (
+        <div className="flex items-center gap-2 mb-1" data-testid="legend-state-out-of-service">
+          <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px solid var(--color-text)', backgroundImage: HATCH }} />
+          <span className="text-[10.5px] text-ink-700">{OUT_OF_SERVICE_WORDS}</span>
+        </div>
+      )}
+    </>
+  )
+}
+
 export function AssetNode({ id, data, selected }: NodeProps) {
   useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   const d = data as unknown as AssetNodeDescriptor
@@ -3306,18 +3330,7 @@ export default function TopologyCanvas() {
                     </div>
                   ))}
                   {assetDescs.length === 0 && <p className="text-[9.5px] text-muted">No assets</p>}
-                  {assetDescs.some(d => d.candidate) && (
-                    <div className="flex items-center gap-2 mb-1 mt-1" data-testid="legend-state-candidate">
-                      <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px dashed var(--color-text)' }} />
-                      <span className="text-[10.5px] text-ink-700">{CANDIDATE_WORDS}</span>
-                    </div>
-                  )}
-                  {assetDescs.some(d => d.outOfService) && (
-                    <div className="flex items-center gap-2 mb-1" data-testid="legend-state-out-of-service">
-                      <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px solid var(--color-text)', backgroundImage: HATCH }} />
-                      <span className="text-[10.5px] text-ink-700">{OUT_OF_SERVICE_WORDS}</span>
-                    </div>
-                  )}
+                  <AssetStateLegend descs={assetDescs} />
                 </>
               ) : (
                 <>

@@ -15,13 +15,19 @@ GLYPH_IDS = BACKEND.parent / "frontend" / "src" / "canvas" / "glyphs" / "glyphId
 
 def test_every_asset_type_glyph_is_drawn():
     ids = set(json.loads(GLYPH_IDS.read_text("utf-8"))["ids"])
-    missing = [
-        f"{t.id}: {view} {g}"
+    named = [
+        (t.id, view, g)
         for t in ASSET_TYPES
         for view, g in [
             ("icon", t.icon),
             *((v, t.symbols.get(v)) for v in ("sld", "map")),
         ]
-        if g is not None and g not in ids
+        if g is not None
     ]
+    # A floor, so an empty catalogue or glyph list cannot pass vacuously: every
+    # type names an icon, and the set has more glyphs than the palette alone.
+    assert len(ASSET_TYPES) >= 20 and len(ids) >= 20
+    assert all(t.icon for t in ASSET_TYPES)
+    assert len(named) >= len(ASSET_TYPES)
+    missing = [f"{tid}: {view} {g}" for tid, view, g in named if g not in ids]
     assert missing == []
