@@ -133,7 +133,8 @@ try {
         await drawer.waitFor()
         await p.waitForTimeout(1500)
         await p.evaluate(() => document.activeElement?.blur?.())
-        await p.evaluate(() => document.querySelector('[data-testid="field-drawer"] [data-testid="panel-view"]')?.scrollIntoView({ block: 'start' }))
+        // From the drawer's own top: its header (title, link) and the asset's head.
+        await p.evaluate(() => { const d = document.querySelector('[data-testid="field-drawer"]'); d?.querySelectorAll('*').forEach(e => { if (e.scrollTop) e.scrollTop = 0 }) })
         await p.waitForTimeout(200)
         await shot('1-drawer-essentials', drawer)
         if (theme === 'light') {
@@ -171,6 +172,12 @@ try {
         const backShown = await back.isVisible().catch(() => false)
         report.push(`${theme} Back pill: ${backShown ? await text(back) : '(not shown)'}`)
         if (backShown) await shot('3b-back-pill', back)
+        report.push(`${theme} Overnight cost in view: ${await panel.locator('[data-field="overnight_cost"] > *').first().isVisible().catch(() => false)}`)
+        // The read-only read-out (Cancel the form): its chips on default-pack values.
+        await panel.getByRole('button', { name: 'Cancel', exact: true }).click().catch(() => {})
+        await p.waitForTimeout(800)
+        await shot('3c-expert-readout', panel)
+        report.push(`${theme} read-out chips: Assumed ${await panel.getByText('Assumed', { exact: true }).count()}, Default ${await panel.getByText('Default', { exact: true }).count()}`)
         report.push(`${theme} expert panel asset: ${(await text(panel)).split('\n').slice(0, 3).join(' / ')}`)
         // 4: the unit-commitment label in the Expert panel and in the drawer.
         await openParam(p, 'Generator', 'committable', ASSET)
@@ -213,6 +220,7 @@ try {
             const r = l.getBoundingClientRect(), d = document.querySelector('[data-testid="field-drawer"]').getBoundingClientRect()
             return { clipped: l.scrollWidth > l.clientWidth, height: Math.round(r.height), lineHeight: getComputedStyle(l).lineHeight, right: Math.round(r.right), drawerRight: Math.round(d.right) }
           })
+          report.push(`${theme} drawer title (committable): ${(await text(drawer.locator('span').first())).replace(/\s+/g, ' ')}`)
           report.push(`${theme} drawer committable: ${(await text(drow)).replace(/\s+/g, ' ')} label box ${JSON.stringify(box)}`)
         } else failures.push(`${theme}: no committable row in drawer`)
       } catch (e) {
