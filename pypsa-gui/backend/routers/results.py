@@ -3242,6 +3242,8 @@ def get_results_workbook_views(user: User = Depends(require_user)):
     from services import study_solve
 
     from_study = None if solved or study_solve.fallback() is None else _study_workbook_views(user)
+    if from_study is not None:
+        study_solve.note_study_read()  # the chooser lists the study solve's tabs (te 58)
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(str(user.id))  # the probes read through the chat tools
     try:
@@ -3361,6 +3363,7 @@ def get_results_workbook(views: str = "", all_views: bool = Query(False, alias="
                 "error_kind": "results_workbook_no_run",
                 "message": WORKBOOK_NO_RUN_MESSAGE})
         n = study["network"]
+        study_solve.note_study_read()  # the workbook exports the study's solve (te 58)
     if _solver_in_flight():  # the network carries the LP's transient transforms
         raise HTTPException(409, {
             "error_kind": "results_workbook_stale",
@@ -3661,13 +3664,14 @@ def get_lost_load(
     return Response(status_code=204) if payload is None else payload
 
 
-def _headline_cards() -> dict:
+def _headline_cards(run: ResultsRun | None = None) -> dict:
     """The strip for the request's bound context: the open project's, or the
-    base case's while `get_headline_kpis` binds it."""
+    base case's while `get_headline_kpis` binds it. ``run``: the run the caller already resolved,
+    so one response reads one run (te 58)."""
     from services.results.headline_kpis import headline_kpis
     from services.results.lost_load import lost_load_payload
 
-    run = _results_run()
+    run = run or _results_run()
     if run is None:  # the caller gated it; a live read of the bound context keeps the old answer
         run = ResultsRun(PyPSAService.get_network(), _state, _state.get("solver_config"), "live")
     n = run.network
@@ -3746,9 +3750,10 @@ def get_headline_kpis(request: Request, compare: bool = Query(default=False)):
     The strip asks for that after it has painted, so a slow or busy base never
     holds the figures back; without it `comparison` and every `delta` are null.
     """
-    if _results_run() is None:
+    run = _results_run()
+    if run is None:
         return _not_solved()
-    payload = _headline_cards()
+    payload = _headline_cards(run)
     payload["comparison"] = _headline_comparison(
         payload["cards"], getattr(getattr(request.state, "auth_user", None), "id", None)
     ) if compare else None
@@ -4101,7 +4106,7 @@ def get_process_uc_check():
     a non-finite number is null and its path is in ``non_finite_paths``."""
     from services.solver.process_uc import sanitize_check_payload
 
-    payload = _state.get("last_process_uc_check")
+    payload = _side_results().state.get("last_process_uc_check")
     if not payload:
         return Response(status_code=204)
     return sanitize_check_payload(payload)

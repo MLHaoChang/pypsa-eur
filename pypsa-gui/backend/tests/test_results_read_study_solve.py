@@ -47,6 +47,8 @@ ROUTES = [
     "/api/results/energy_flows",
     "/api/results/load_shape",
     "/api/results/displayed/overview",
+    "/api/results/co2_limit",
+    "/api/results/process_uc_check",
 ]
 SOURCE = study_solve.SOURCE_HEADER
 after_study = (
@@ -366,3 +368,159 @@ def test_withheld_state_without_solver_state():
     from types import SimpleNamespace
 
     assert study_solve.withheld_state(SimpleNamespace(solver_state=None)) is None
+
+
+# The side-results stashes a study and an earlier live solve each leave: every one differs (T1).
+_STASHES = {
+    "last_reserve_margin": lambda v: {
+        "configured": True,
+        "margin": v,
+        "required_mw": v,
+    },
+    "last_co2_cap": lambda v: {"limit_t": v, "periods": {}},
+    "last_process_uc_check": lambda v: {"periods": {"2030": {"extra_cost_eur": v}}},
+}
+
+
+@pytest.mark.parametrize(
+    ("url", "key"),
+    [
+        ("/api/results/reserve_margin", "last_reserve_margin"),
+        ("/api/results/co2_limit", "last_co2_cap"),
+        ("/api/results/process_uc_check", "last_process_uc_check"),
+    ],
+)
+def test_side_results_read_the_study_solves_stash(
+    client, after_study, monkeypatch, url, key
+):
+    from routers import results as R
+
+    held = after_study.solver_state[study_solve.KEY]
+    for k, make in _STASHES.items():
+        monkeypatch.setitem(R._state, k, make(111.0))
+        held["state"][k] = make(222.0)
+    r = client.get(url)
+    assert r.status_code == 200 and r.headers.get(SOURCE) == "study", (
+        url,
+        r.text[:200],
+    )
+    assert "222" in r.text and "111" not in r.text, r.text[:200]
+
+
+def test_process_view_reads_the_study_solves_capture(client, after_study, monkeypatch):
+    """The process view is handed the held lost-load capture, not the live one (T1)."""
+    from routers import results as R
+
+    seen = {}
+
+    def fake(n, lost_load=None):
+        seen["lost_load"] = lost_load
+        return {"units": []}
+
+    monkeypatch.setattr(R, "compute_process_view", fake)
+    assert client.get("/api/results/process_view").status_code == 200
+    held = after_study.solver_state[study_solve.KEY]
+    assert seen["lost_load"] is held["state"]["last_lost_load"]
+
+
+def test_a_204_carries_no_study_header(client, after_study):
+    """F4: a route that resolved the study run but had nothing to serve says no source."""
+    r = client.get("/api/results/co2_limit")  # the held state has no CO2 goal
+    assert r.status_code == 204 and SOURCE not in r.headers
+
+
+def test_the_workbook_says_it_is_the_studys(client, after_study):
+    """F3: the workbook and its chooser serve the study's solve, and say so."""
+    r = client.get("/api/results/workbook/views")
+    assert r.status_code == 200 and r.headers.get(SOURCE) == "study"
+    r = client.get("/api/results/workbook.xlsx", params={"views": "dispatch"})
+    assert r.status_code == 200 and r.headers.get(SOURCE) == "study"
+
+
+def test_headline_kpis_resolve_one_run(client, after_study, monkeypatch):
+    """F1: one response resolves its run once."""
+    from routers import results as R
+
+    calls = []
+    real = R._results_run
+    monkeypatch.setattr(R, "_results_run", lambda: calls.append(1) or real())
+    assert client.get("/api/results/headline_kpis").status_code == 200
+    assert len(calls) == 1
+
+
+def test_a_study_start_drops_the_previous_held_solve():
+    """T2 / R3: `run_eh_study` pops the held solve before anything else can fail, so a later done
+    record never sits over an earlier study's solve."""
+    import threading
+
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy import eh_study as S
+
+    store = {study_solve.KEY: {"network": object()}}
+
+    def stop(_network):
+        raise RuntimeError("stop after the private copy")
+
+    with pytest.raises(RuntimeError, match="stop after"):
+        S.run_eh_study(
+            _network(),
+            default_strong_grid_pack(),
+            None,
+            lock=threading.RLock(),
+            stop_event=threading.Event(),
+            store=store,
+            on_private_copy=stop,
+        )
+    assert study_solve.KEY not in store
+
+
+def test_the_summary_figure_with_an_objective_constant(client, after_study):
+    """T3: with a non-zero objective constant the Summary's figure is still the study's
+    cost_at_target (objective less shortfall), which is NOT the LP total less shortfall."""
+    from services.adequacy.report import build_adequacy_report
+
+    # A single-period solve whose extendable unit starts from existing capacity: PyPSA 1.x puts that
+    # capacity's fixed cost in the objective constant (not in a multi-period solve). Non-unit
+    # weightings, as R9.
+    import pypsa
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="h"))
+    n.snapshot_weightings.loc[:, :] = 2190.0
+    n.add("Bus", "A", carrier="AC")
+    n.add("Load", "L", bus="A", p_set=[50.0, 60.0, 70.0, 55.0])
+    n.add(
+        "Generator",
+        "gas",
+        bus="A",
+        p_nom_extendable=True,
+        p_nom=20.0,
+        capital_cost=60_000.0,
+        marginal_cost=45.0,
+    )
+    n.optimize(solver_name="highs")
+    constant = float(n.objective_constant)
+    assert constant > 0
+    held = after_study.solver_state[study_solve.KEY]
+    ll = pd.DataFrame({"A": [0.0, 3.0, 0.0, 0.0]}, index=n.snapshots)
+    capture = {
+        "lost_load_t": ll,
+        "lost_load_total_mwh": 3.0 * 2190.0,
+        "lost_load_cost_eur": 3.0 * 2190.0 * 2220.0,
+        "voll_eur_per_mwh": 2220.0,
+    }
+    study_solve.keep(
+        after_study.solver_state, n, held["cfg"], {"last_lost_load": capture}
+    )
+    held = after_study.solver_state[study_solve.KEY]
+    n = held["network"]
+    capture = held["state"]["last_lost_load"]
+    cost_at_target = build_adequacy_report(n, held["cfg"], {}, capture)["cost"][
+        "total_system_cost_eur"
+    ]
+    dec = client.get("/api/results/objective_decomposition").json()
+    assert dec["n_objective_constant"] == pytest.approx(constant)
+    assert dec["cost_before_shortfall_eur"] == pytest.approx(cost_at_target, abs=1.0)
+    assert dec["lp_total"] - capture["lost_load_cost_eur"] == pytest.approx(
+        cost_at_target + constant, abs=1.0
+    )

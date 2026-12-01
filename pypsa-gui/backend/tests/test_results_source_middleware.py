@@ -100,3 +100,13 @@ def test_cost_before_shortfall(captured, expected):
 @pytest.mark.parametrize("objective", [None, float("nan"), float("inf"), "x"])
 def test_cost_before_shortfall_without_a_finite_objective(objective):
     assert cost_before_shortfall(SimpleNamespace(objective=objective), {}) is None
+
+
+@pytest.mark.parametrize("status", [204, 304, 404, 409, 500])
+def test_a_reply_that_served_nothing_gets_no_header(status):
+    """F4: only a 2xx with a body says it is the study's."""
+    sent, _ = _run(
+        {"type": "http", "path": "/api/results/x"},
+        [{"type": "http.response.start", "status": status, "headers": []}],
+    )
+    assert sent[0]["headers"] == []

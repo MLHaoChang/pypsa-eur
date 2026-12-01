@@ -28,9 +28,15 @@ class ResultsSourceMiddleware:
         served, token = study_solve.open_served()
 
         async def send_with_source(message):
+            # Only a response that served the study's figures says so: a 204 (nothing to serve) or
+            # a refusal carries no source, whatever the route resolved on the way (GK A F4).
+            status = message.get("status")
             if (
                 message.get("type") == "http.response.start"
                 and served.get("source") == "study"
+                and isinstance(status, int)
+                and 200 <= status < 300
+                and status != 204
             ):
                 headers = list(message.get("headers") or [])
                 headers.append(
