@@ -21,7 +21,7 @@ import {
 import { displayValue, visibleUnit } from '../utils/assetForm'
 import type { CatalogueDepth, CatalogueEntry } from './api'
 import { openGuide } from './guideStore'
-import { depthRank } from './panelPlan'
+import { depthRank, isBlankValue } from './panelPlan'
 
 /** A field's provenance stamps (S1a, U3); none renders no chip. */
 export type Stamps = Record<string, ProvenanceEntry> | undefined
@@ -31,15 +31,12 @@ export function chipOf(stamps: Stamps, key: string) {
   return entry ? <ProvenanceChip entry={entry} testId={`asset-prov-${key}`} /> : null
 }
 
-/** The Assumed key, one line per panel: what the chip beside a value means. */
-export const ASSUMED_KEY = 'value not set by you, from a Generic default'
-
 /** A value is Assumed when its stamp says it came from a default pack, not from the user. */
 export const isAssumed = (stamp: ProvenanceEntry | undefined): boolean => stamp?.status === 'default'
 
 /**
- * The field's chip: Assumed for a default-pack value (its source in the hover, the
- * panel's key line saying what it means), else the provenance chip.
+ * The field's chip: a bare Assumed chip for a default-pack value (its source in the hover,
+ * the panel's one key line saying what it means), else the provenance chip.
  */
 function stampChip(stamps: Stamps, key: string, entry: CatalogueEntry | undefined) {
   const stamp = stamps?.[key]
@@ -80,7 +77,7 @@ export function rangeNote(entry: CatalogueEntry, raw: string | undefined, typeNa
   const lo = r.soft_min, hi = r.soft_max
   if ((lo != null && v < lo) || (hi != null && v > hi)) {
     const unit = visibleUnit(units.unit_display)
-    const span = [lo, hi].map(b => b == null ? '…' : String(b * scale)).join('–')
+    const span = [lo, hi].map(b => b == null ? '…' : String(Number((b * scale).toPrecision(12)))).join('–')
     return { tone: 'warn', text: `Unusual for ${typeName ?? 'this asset'}: typical ${span}${unit ? ` ${unit}` : ''}` }
   }
   return null
@@ -205,6 +202,14 @@ export function CatalogueField({
   const s = series?.[k]
   const range = entry && !spec.derived && !s?.set ? rangeNote(entry, fs[k], typeName, spec) : null
   const showHelp = entry && entry.short_help && depth && depthRank(depth) >= depthRank('advanced')
+  // Full detail says what an unset entry stands for (§4.2): the model's built-in default.
+  const d = entry?.default
+  const builtIn = depth === 'detail' && d?.source === 'engine' && d.value !== null && d.value !== undefined
+    && !spec.derived && !s?.set && isBlankValue(fs[k])
+    ? (typeof d.value === 'boolean' ? (d.value ? 'on' : 'off')
+      : typeof d.value === 'number' ? `${Number((d.value * (spec.scale || 1)).toPrecision(12))}${visibleUnit(spec.unit_display) ? ` ${visibleUnit(spec.unit_display)}` : ''}`
+      : String(d.value))
+    : null
   const input = s?.set ? <SeriesSetRow label={label} field={s} k={k} />
     : spec.derived ? <DerivedRow spec={spec} label={label} help={help} value={derivedValue} chip={badge} />
     : spec.kind === 'bool' ? <ChkInput label={label} k={k} fs={fs} set={set} tip={help} onCheck={onCheck} badge={badge} />
@@ -228,6 +233,10 @@ export function CatalogueField({
           role={range.tone === 'refuse' ? 'alert' : 'note'} data-testid={`param-${entry?.id}-range`}>
           {range.text}
         </div>
+      )}
+      {builtIn !== null && (
+        <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`param-${entry?.id}-built-in`}>
+          Built-in default: {builtIn}</div>
       )}
       {showHelp && (
         <div className="col-span-2 -mt-0.5 text-[9px] text-muted" data-testid={`param-${entry?.id}-help`}>{entry?.short_help}</div>

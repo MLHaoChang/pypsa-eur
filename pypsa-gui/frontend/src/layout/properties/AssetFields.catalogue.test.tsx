@@ -52,6 +52,7 @@ const CATALOGUE: Catalogue = {
     functions: f.key === 'efficiency' ? { load_flow: 'needs', dispatch: 'uses' }
       : f.key === 'p_nom' ? { dispatch: 'needs' } : f.key === 'p_min_pu' ? { load_flow: 'needs' } : {},
     range: f.key === 'p_nom' ? { min: 0, max: null, soft_min: null, soft_max: null } : null,
+    default: f.key === 'dc_ac_ratio' ? { value: 1.2, source: 'engine' } : null,
   }))),
 }
 
@@ -114,7 +115,7 @@ describe('one CatalogueField per entry', () => {
     mount({ provenance: { marginal_cost: stamp, efficiency: stamp } })
     expect(screen.getByTestId('param-generator.marginal_cost-assumed').textContent).toBe('Assumed')
     expect(screen.getAllByTestId('panel-assumed-key')).toHaveLength(1)
-    expect(screen.getByTestId('panel-assumed-key').textContent).toContain('value not set by you, from a Generic default')
+    expect(screen.getByTestId('panel-assumed-key').textContent).toBe('Assumed a default value, used until you set your own.')
   })
 
   it('shows the short help only at Advanced and Full detail', () => {
@@ -166,6 +167,11 @@ describe('depth', () => {
     expect(usePanelView.getState().depth).toBe('basic')
   })
 
+  it('says how many values a fold holds, so an edit is never hidden silently', () => {
+    mount({ fs: { p_min_pu: '0.3' } })
+    expect(screen.getByTestId('panel-group-operation-advanced').textContent).toMatch(/^▸ Advanced \(\d+ · 1 set\)$/)
+  })
+
   it('is saved per user, not per project', () => {
     mount()
     fireEvent.click(screen.getByTestId('panel-depth-detail'))
@@ -203,7 +209,7 @@ describe('groups', () => {
     fireEvent.click(head)
     expect(head.textContent).toContain('▸')
     expect(has('p_nom')).toBe(false)
-    expect(screen.getByTestId('panel-group-size_limits-summary').textContent).toBe('Capacity: 10 MW')
+    expect(screen.getByTestId('panel-group-size_limits-summary').textContent).toBe('Capacity: 10 MW · 1 set')
   })
 
   it('count Assumed values in the group header', () => {
@@ -211,6 +217,26 @@ describe('groups', () => {
       range: null, illustrative: false }
     mount({ provenance: { marginal_cost: stamp } })
     expect(screen.getByTestId('panel-group-running_cost-assumed').textContent).toBe('Assumed 1')
+  })
+
+  it('give the reason for a deeper field too, so a fold never hides one silently', () => {
+    mount()
+    const ramp = CATALOGUE.entries.find(e => e.model_name === 'ramp_limit_up')!.plain_name
+    expect(screen.getAllByTestId('panel-reason-operation').some(p => p.textContent?.includes(ramp))).toBe(true)
+  })
+
+  it('give reasons on the fallback path while the catalogue loads', () => {
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>
+      <div className="grid grid-cols-2"><AssetFieldsEdit schema={GEN} fs={BASE} set={() => {}} current={BASE} carriers={[]} buses={[]} /></div>
+    </QueryClientProvider>)
+    expect(screen.getAllByTestId(/^asset-reason-/).some(p => /shown when the energy type is wind/.test(p.textContent ?? ''))).toBe(true)
+  })
+
+  it('show the built-in default of an unset field at Full detail only', () => {
+    mount()
+    expect(screen.queryByTestId('param-generator.dc_ac_ratio-built-in')).toBeNull()
+    fireEvent.click(screen.getByTestId('panel-depth-detail'))
+    expect(screen.getByTestId('param-generator.dc_ac_ratio-built-in').textContent).toBe('Built-in default: 1.2')
   })
 
   it('say on one line why a field is out of view (UX DGS-EXTRAS-1)', () => {
@@ -258,7 +284,7 @@ describe('lens', () => {
     usePanelView.setState({ lens: 'load_flow' })
     mount()
     fireEvent.click(screen.getByTestId('panel-group-operation'))
-    expect(screen.getByTestId('panel-group-operation-needs').textContent).toBe('Load flow needs 2')
+    expect(screen.getByTestId('panel-group-operation-needs').textContent).toBe('2 needed for Load flow')
   })
 
   it('is never saved', () => {

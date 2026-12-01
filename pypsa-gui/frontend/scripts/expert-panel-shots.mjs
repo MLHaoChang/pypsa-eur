@@ -19,7 +19,7 @@ import { devCredentials } from './dev-credentials.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const here = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.BASE || 'http://127.0.0.1:5173'
-const OUT = path.resolve(process.argv[2] || path.join(here, '..', '..', '..', '.scratch', 'expert-catalogue', 'shots-03a'))
+const OUT = path.resolve(process.argv[2] || path.join(here, '..', '..', '..', '.scratch', 'expert-catalogue', 'shots', '03a'))
 const TEMPLATE = process.env.TEMPLATE || 'Island Microgrid'
 const QUERY = process.env.QUERY || 'capacity'
 await fs.mkdir(OUT, { recursive: true })
@@ -107,6 +107,20 @@ try {
       await shot('2-folded-summary', panel)
       report.push(`${key} folded summary: ${await p.getByTestId('panel-group-size_limits-summary').innerText().catch(() => '(none)')}`)
       await size.click()
+      // A value set inside a folded Advanced group: the fold counts it ("Advanced (8 · 1 set)").
+      const adv = p.getByTestId('panel-group-operation-advanced')
+      if (await adv.isVisible().catch(() => false)) {
+        await adv.click()
+        const input = p.locator('[data-testid="asset-group-operation"] [data-field] input[type="number"]').last()
+        await input.fill('0.5')
+        await adv.click()
+        await p.waitForTimeout(200)
+        await shot('2b-set-in-fold', panel)
+        report.push(`${key} fold with a set value: ${await adv.innerText()}`)
+        await adv.click()
+        await input.fill('')
+        await adv.click()
+      } else failures.push(`${key}: no Advanced fold in Operation`)
       // The lens on Load flow: "Showing for · Clear" and the "needs" line.
       await p.getByTestId('panel-lens').selectOption({ label: 'Load flow' })
       await p.waitForTimeout(200)

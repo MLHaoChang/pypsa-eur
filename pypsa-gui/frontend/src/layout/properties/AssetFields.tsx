@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AssetFieldSpec, AssetSchema, ProvenanceEntry } from '../../api/assetSchema'
 import { staleNote } from '../../components/ProvenanceChip'
-import { AssumedChip } from '../../components/AssumedChip'
+import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { fuelSlopeHint } from './fuelSlopeHint'
 import type { Bus, Carrier } from '../../api/types'
 import { ReferenceApplyDrawer } from '../../pages/results/investment/ReferenceApplyDrawer'
@@ -9,7 +9,7 @@ import { SuggestionChips, useParameterSuggestions } from '../../components/memor
 import { derivedStored, displayValue, isRevealed, tidy, unitLabel, visibleUnit } from '../../utils/assetForm'
 import type { SeriesField } from '../../components/series/useSeriesFields'
 import type { Catalogue, CatalogueDepth, CatalogueEntry } from '../../catalogue/api'
-import { ASSUMED_KEY, CatalogueField, chipOf, isAssumed, type Stamps } from '../../catalogue/CatalogueField'
+import { CatalogueField, chipOf, isAssumed, type Stamps } from '../../catalogue/CatalogueField'
 import { outOfView } from '../../catalogue/fieldConditions'
 import { canOpenParameter, openParameter } from '../../catalogue/openParameter'
 import { DEPTH_NAMES, DEPTHS, isBlankValue, lensNeeds, needsHeadline, planGroups } from '../../catalogue/panelPlan'
@@ -374,11 +374,14 @@ export function AssetFieldsEdit(props: FieldProps) {
           provenance={provenance} assetName={assetName} focusField={focusField ?? null} field={field} />
       ) : schema.groups.map(g => {
         const shown = g.fields.filter(f => !away.has(f.key) && listed(f))
-        if (!shown.length) return null
+        const reasons = reasonLines(g.fields.filter(f => listed(f) && typeof away.get(f.key) === 'string')
+          .map(f => [f.label, away.get(f.key) as string]))
+        if (!shown.length && !reasons.length) return null
         return (
           <div key={g.id} className="contents" data-testid={`asset-group-${g.id}`}>
             {g.id !== 'identity' && <SectionHdr title={g.label} />}
             {shown.map(f => field(f))}
+            {reasons.map((line, i) => <ReasonLine key={i} text={line} testId={`asset-reason-${g.id}`} />)}
           </div>
         )
       })}
@@ -389,13 +392,25 @@ export function AssetFieldsEdit(props: FieldProps) {
 const SEGMENT = 'px-1.5 py-0.5 text-[9px] leading-tight focus:outline-none focus-visible:ring-1 focus-visible:ring-accent'
 
 /** A folded group's one-line summary: its first field's value. */
-function summaryOf(e: CatalogueEntry, fs: FS): string {
+/** One line per reason, naming the fields it keeps out ("Smallest size, Largest size: shown when …"). */
+function reasonLines(fields: [string, string][]): string[] {
+  const byReason = new Map<string, string[]>()
+  for (const [name, why] of fields) byReason.set(why, [...(byReason.get(why) ?? []), name])
+  return [...byReason].map(([why, names]) => `${names.join(', ')}: ${why.charAt(0).toLowerCase()}${why.slice(1)}.`)
+}
+
+/** A field out of view says why: one muted line in its group, no input and no tab stop (UX DGS-EXTRAS-1). */
+function ReasonLine({ text, testId }: { text: string; testId: string }) {
+  return <p className="col-span-2 text-[9px] text-muted italic" data-testid={testId}>{text}</p>
+}
+
+function summaryOf(e: CatalogueEntry, fs: FS, unitDisplay: string): string {
   const raw = (fs[e.model_name] ?? '').trim()
   if (e.kind === 'bool') return `${e.plain_name}: ${raw === 'true' ? 'on' : 'off'}`
   if (isBlankValue(raw)) return `${e.plain_name}: —`
   const i = e.options.indexOf(raw)
   const value = i >= 0 && e.options_plain[i] ? e.options_plain[i] : raw
-  const unit = e.kind === 'number' || e.kind === 'int' ? visibleUnit(e.unit_display) : ''
+  const unit = e.kind === 'number' || e.kind === 'int' ? visibleUnit(unitDisplay) : ''
   return `${e.plain_name}: ${value}${unit ? ` ${unit}` : ''}`
 }
 
@@ -458,11 +473,18 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
   const plans = planGroups(catalogue.groups, entries, { depth, lens, filter, reveal })
   // Fields out of view with a reason, planned the same way so the reason sits in the field's group.
   const reasoned = specs.filter(f => typeof away.get(f.key) === 'string')
-  const reasonPlans = planGroups(catalogue.groups, reasoned.map(entryOf), { depth, lens, filter })
+  // Every depth: a reason line is one muted line, and a field in a fold must not vanish silently either.
+  const reasonPlans = planGroups(catalogue.groups, reasoned.map(entryOf), { depth: 'detail', lens, filter })
   const valueOf = (e: CatalogueEntry) => fs[e.model_name]
   const needs = lensNeeds(entries, lens, valueOf)
   const fn = catalogue.functions.find(x => x.id === lens)
-  const assumedIn = (es: CatalogueEntry[]) => es.filter(e => isAssumed(provenance?.[e.model_name])).length
+  // Only catalogued fields show the Assumed chip, so only they count.
+  const assumedIn = (es: CatalogueEntry[]) => es.filter(e => byKey.get(e.model_name) === e
+    && isAssumed(provenance?.[e.model_name])).length
+  // A fold never hides a value silently (UX 36): it counts the values set in it (held, not an Assumed default).
+  const setIn = (es: CatalogueEntry[]) => es.filter(e => e.kind !== 'bool' ? !isBlankValue(fs[e.model_name]) && !isAssumed(provenance?.[e.model_name])
+    : fs[e.model_name] === 'true').length
+  const withSet = (n: number) => n > 0 ? ` · ${n} set` : ''
   const anyAssumed = assumedIn(entries) > 0
   const toggle = (set: typeof setFolded, key: string) =>
     set(prev => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next })
@@ -509,9 +531,12 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
                 {needs.map((e, i) => (
                   <Fragment key={e.id}>
                     {i > 0 && ', '}
-                    <button type="button" data-testid={`panel-needs-${e.id}`}
-                      onClick={() => { if (assetName) openParameter({ entry: e, asset: assetName }) }}
-                      className="text-accent hover:underline">{e.plain_name} ›</button>
+                    {/* A link only where it can land: a new asset (no name yet) lists the names as text. */}
+                    {assetName ? (
+                      <button type="button" data-testid={`panel-needs-${e.id}`}
+                        onClick={() => openParameter({ entry: e, asset: assetName })}
+                        className="text-accent hover:underline">{e.plain_name} ›</button>
+                    ) : <span data-testid={`panel-needs-${e.id}`}>{e.plain_name}</span>}
                   </Fragment>
                 ))}
               </>
@@ -519,9 +544,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
           </p>
         )}
         {anyAssumed && (
-          <p className="text-[9px] text-muted" data-testid="panel-assumed-key">
-            <AssumedChip bare /> {ASSUMED_KEY}
-          </p>
+          <span className="text-[9px]"><AssumedOnlyKey words={DEFAULT_VALUE_KEY} testId="panel-assumed-key" /></span>
         )}
       </div>
       {plans.length === 0 && reasonPlans.length === 0 && (
@@ -536,12 +559,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
         const all = plan ? [...plan.shown, ...plan.folded.flatMap(x => x.entries)] : []
         const assumed = assumedIn(all)
         const groupNeeds = needs.filter(e => e.group === g.id).length
-        // One line per reason, naming the fields it keeps out ("Smallest size, Largest size: shown when …").
-        const byReason = new Map<string, string[]>()
-        for (const e of reasons) {
-          const why = away.get(e.model_name) as string
-          byReason.set(why, [...(byReason.get(why) ?? []), e.plain_name])
-        }
+        const lines = reasonLines(reasons.map(e => [e.plain_name, away.get(e.model_name) as string]))
         return (
           <div key={g.id} className="contents" data-testid={`asset-group-${g.id}`}>
             <button type="button" aria-expanded={!isFolded} onClick={() => toggle(setFolded, g.id)}
@@ -551,7 +569,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
               <span className="shrink-0">{g.plain_name}</span>
               {isFolded && plan?.shown[0] && (
                 <span className="truncate normal-case tracking-normal font-normal" data-testid={`panel-group-${g.id}-summary`}>
-                  {summaryOf(plan.shown[0], fs)}</span>
+                  {summaryOf(plan.shown[0], fs, specOf.get(plan.shown[0].id)?.unit_display ?? plan.shown[0].unit_display)}{withSet(setIn(all))}</span>
               )}
               {assumed > 0 && (
                 <span className="normal-case tracking-normal font-normal" data-testid={`panel-group-${g.id}-assumed`}>
@@ -559,7 +577,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
               )}
               {groupNeeds > 0 && fn && (
                 <span className="normal-case tracking-normal font-normal text-warn" data-testid={`panel-group-${g.id}-needs`}>
-                  {fn.plain_name} needs {groupNeeds}</span>
+                  {groupNeeds} needed for {fn.plain_name}</span>
               )}
             </button>
             {!isFolded && plan?.shown.map(e => <Fragment key={e.id}>{field(specOf.get(e.id)!, depth)}</Fragment>)}
@@ -571,16 +589,13 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
                   <button type="button" aria-expanded={open} onClick={() => toggle(setOpenedDeeper, key)}
                     data-testid={`panel-group-${g.id}-${d}`}
                     className="col-span-2 text-left text-[9px] text-muted hover:text-text pl-3">
-                    <span aria-hidden>{open ? '▾' : '▸'}</span> {DEPTH_NAMES[d]} ({deeper.length})
+                    <span aria-hidden>{open ? '▾' : '▸'}</span> {DEPTH_NAMES[d]} ({deeper.length}{withSet(setIn(deeper))})
                   </button>
                   {open && deeper.map(e => <Fragment key={e.id}>{field(specOf.get(e.id)!, d)}</Fragment>)}
                 </Fragment>
               )
             })}
-            {!isFolded && [...byReason].map(([why, names]) => (
-              <p key={why} className="col-span-2 text-[9px] text-muted italic" data-testid={`panel-reason-${g.id}`}>
-                {names.join(', ')}: {why.charAt(0).toLowerCase()}{why.slice(1)}.</p>
-            ))}
+            {!isFolded && lines.map((line, i) => <ReasonLine key={i} text={line} testId={`panel-reason-${g.id}`} />)}
           </div>
         )
       })}
