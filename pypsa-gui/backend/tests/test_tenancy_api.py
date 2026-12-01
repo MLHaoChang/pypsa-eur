@@ -491,6 +491,63 @@ def test_super_admin_gets_a_one_time_link_when_email_fails(
     assert raw not in hashes
 
 
+def test_the_shown_expiry_is_the_new_links_own_not_a_decoys(
+    super_admin_client, auth_session_local, email_down
+) -> None:
+    """Three far-future decoys: another user's unused set_password token, the
+    invitee's own token for another purpose, and the invitee's used
+    set_password token. Only the link just issued may set the expiry shown."""
+    org = _create_org(auth_session_local)
+    bystander = _create_user(auth_session_local)
+    far = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    with auth_session_local() as db:
+        db.add(
+            AuthToken(
+                user_id=bystander.id,
+                token_hash="decoy-other-user",
+                purpose="set_password",
+                expires_at=far,
+                used_at=None,
+            )
+        )
+        db.commit()
+
+    # Invite once with email up, so the invitee exists; then plant decoys on
+    # the invitee and ask for a fresh link through resend with email down.
+    email_service.set_delivery_hook_for_tests(None)
+    created = _invite_as_super_admin(super_admin_client, org.id, "decoy@example.com").json()
+    email_service.set_delivery_hook_for_tests(_failing_email)
+    invitee_id = uuid.UUID(created["id"])
+    with auth_session_local() as db:
+        db.add_all(
+            [
+                AuthToken(
+                    user_id=invitee_id,
+                    token_hash="decoy-other-purpose",
+                    purpose="reset_password",
+                    expires_at=far,
+                    used_at=None,
+                ),
+                AuthToken(
+                    user_id=invitee_id,
+                    token_hash="decoy-used",
+                    purpose="set_password",
+                    expires_at=far,
+                    used_at=datetime.now(tz=timezone.utc),
+                ),
+            ]
+        )
+        db.commit()
+
+    response = super_admin_client.post(f"/api/admin/users/{created['id']}/resend-set-password")
+
+    assert response.status_code == 200, response.text
+    expires_at = datetime.fromisoformat(response.json()["set_password_expires_at"])
+    ttl = get_settings().password_token_ttl_hours
+    remaining = (expires_at - datetime.now(tz=timezone.utc)).total_seconds() / 3600
+    assert ttl - 0.1 < remaining <= ttl
+
+
 def test_super_admin_gets_no_link_when_the_email_went_out(
     super_admin_client, auth_session_local, mail_outbox
 ) -> None:
