@@ -3,7 +3,11 @@
 
 # 67 — DC set-up: the Assumed chip after "MW" sits out of line
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Impact: low
 Templates: eh_datacenter(+staged) (DC set-up IT load, PUE and critical share rows)
 Found by: UX 36 review of #2176 (te 20 slice 2), 2026-12-01; not blocking

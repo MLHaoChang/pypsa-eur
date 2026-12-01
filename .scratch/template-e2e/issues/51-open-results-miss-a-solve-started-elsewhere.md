@@ -3,7 +3,7 @@
 
 # 51 — Open Results pages miss a solve started elsewhere; "No results yet" after a backend restart
 
-Status: needs-triage
+Status: needs-info
 Impact: medium
 Templates: DC staged (seen there; likely all)
 Found by: te 18 shot run and its diagnosis, 2026-11-28 (#2140)
@@ -17,3 +17,7 @@ The Summary's "No cost breakdown / No capacities for this solve" next to an "Out
 
 ## Next
 Reproduce the restart case first (diagnosing-bugs skill): restart the API with a solved project open on Expert Results, then read `/simulation/status`, the flow's results freshness and the results routes. A solve started through the API needs the page to learn of jobs it did not start, e.g. by polling the job queue.
+
+## Comments
+
+Triage 2026-12-01: restart case unreproduced; reproduce first with diagnosing-bugs; duplicate id 51.

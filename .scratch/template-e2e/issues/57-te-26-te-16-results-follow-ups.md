@@ -3,9 +3,12 @@
 
 # Results follow-ups from te 26 and te 16
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-sonnet-5-5
 Review: UX
+Blocked by: none
+Size: M
+Type: task
 Source: te 26 hand-off (#2127), te 16 (#2129) (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left

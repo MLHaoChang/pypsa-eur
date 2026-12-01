@@ -3,7 +3,11 @@
 
 # 42 The `certification_verdict` note can run past the 2000-character cap
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: none
+Size: S
 Source: GK A nit on #1927
 
 ## What

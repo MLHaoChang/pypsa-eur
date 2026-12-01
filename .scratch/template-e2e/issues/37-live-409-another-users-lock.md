@@ -3,7 +3,11 @@
 
 # 37 — no live test for another user's lock (409)
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 
 Open item from the template-e2e 02 stack hand-off.
 
