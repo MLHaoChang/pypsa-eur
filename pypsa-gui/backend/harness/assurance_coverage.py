@@ -170,6 +170,8 @@ FRAME_PROJECTIONS = {
     "goal_state": "software_state",
     "model_fallback": "software_state",
     "project_rebound": "software_state",
+    # Live-voice 20: the /progress stream's last frame; a reason, no tool values.
+    "progress_end": "software_state",
     "session_done": "software_state",
     "turn_done": "software_state",
     "thinking": "dropped",
