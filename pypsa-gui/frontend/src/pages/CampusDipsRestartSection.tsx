@@ -12,7 +12,7 @@ import { StatePill } from '../components/ResultState'
 import { VerdictChip } from '../components/gridReadiness/GridReadinessScorecard'
 import { openFlowTarget, openFlowTargetInPlace } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
-import { FIELD_LABELS } from '../utils/fieldLabels'
+import { fieldWord } from '../catalogue/fieldWords'
 import { TableScroll } from './CampusInvestmentSection'
 
 export const DIPS_TITLE = 'Dips and restarts'
@@ -28,7 +28,7 @@ const RESTART_FIELDS: DipsRestartField[] = ['restart_time_h', 'motor_kw', 'start
 
 /** The link's label: the form's own word for the field, then ›. */
 export function fieldLinkLabel(field: DipsRestartField): string {
-  return `${FIELD_LABELS[field]} ›`
+  return `${fieldWord(field, 'Link')} ›`
 }
 
 /** The first of `fields` the run read as not set, or null. */
@@ -110,7 +110,7 @@ function FixLink({ unit, field, mode }: { unit: string; field: DipsRestartField;
   return (
     <button type="button" data-testid={`dips-fix-${unit}-${field}`}
       onClick={() => (mode === 'guided' ? openFlowTargetInPlace(target) : openFlowTarget(target))}
-      title={`Open ${unit}, where its ${FIELD_LABELS[field].toLowerCase()} is set`}
+      title={`Open ${unit}, where its ${fieldWord(field, 'Link')!.toLowerCase()} is set`}
       className="text-[11px] text-link underline underline-offset-2 whitespace-nowrap">
       {fieldLinkLabel(field)}
     </button>

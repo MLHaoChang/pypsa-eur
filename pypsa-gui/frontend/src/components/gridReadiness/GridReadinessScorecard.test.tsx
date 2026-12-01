@@ -10,6 +10,7 @@ import { useChatStore } from '../../store/chatStore'
 import { useUIStore } from '../../store/uiStore'
 import { returnToOrigin } from '../../layout/flowNavigation'
 import { fmt, GridReadinessScorecard, summaryText, useScorecardOpen } from './GridReadinessScorecard'
+import { withLedgerWords } from '../../catalogue/fieldWords'
 
 const readiness = vi.hoisted(() => ({ ready: true as boolean | undefined }))
 vi.mock('../../hooks/useChatProfiles', () => ({
@@ -162,7 +163,7 @@ describe('GridReadinessScorecard', () => {
   it('Guided: no jump; Ask prefills the assistant and the detail names the Expert field', async () => {
     const user = userEvent.setup()
     render(<GridReadinessScorecard data={DATA} mode="guided"
-      fieldLabels={{ eh_sk_mva: 'Fault level at the PoC', target_lole_h: 'Reliability goal (LOLE)' }} />)
+      fieldWords={withLedgerWords([{ field: 'eh_sk_mva', label: 'Fault level at the PoC' }])} />)
     expect(screen.queryByTestId('gr-jump-ramp_rate')).toBeNull()
     await user.click(screen.getByTestId('gr-ask-scr'))
     expect(useChatStore.getState().composerSeed).toContain('Short-circuit ratio at the PoC')
@@ -172,7 +173,7 @@ describe('GridReadinessScorecard', () => {
       .toContain('It is not known yet (no reliability study for this project in this session)')
     await user.click(screen.getByTestId('gr-more-scr'))
     expect(screen.getByTestId('gr-editable-scr').textContent)
-      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the PoC')
+      .toBe('Editable in Expert: Connection & grid › grid › Short-circuit level at the connection')
     // a ledger item that is not yet an Expert field gets no such line
     await user.click(screen.getByTestId('gr-more-ramp_rate'))
     expect(screen.queryByTestId('gr-editable-ramp_rate')).toBeNull()
@@ -297,7 +298,7 @@ describe('GridReadinessScorecard', () => {
       target: target('assets', 'Link', 'compressor', 'harmonic_spectrum'),
       harmonics: { sk_mva: 1400, thd_pct: 3.21, worst_order: 5, worst_u_h_pct: 2.14, failing_orders: [5],
         no_input_units: [], demo_spectrum_units: ['compressor'] } })
-    render(<GridReadinessScorecard data={{ ...DATA, rows: [harmonic] }} mode="guided" fieldLabels={{}} />)
+    render(<GridReadinessScorecard data={{ ...DATA, rows: [harmonic] }} mode="guided" />)
     await user.click(screen.getByTestId('gr-more-harmonic_distortion'))
     expect(screen.getByTestId('gr-editable-harmonic_distortion').textContent)
       .toBe('Editable in Expert: Assets & sizing › compressor › Harmonic spectrum')
@@ -310,7 +311,7 @@ describe('GridReadinessScorecard', () => {
       note: 'heater: Largest power step is not set', target: target('assets', 'Link', 'heater', 'flicker_step_mva'),
       flicker: { sk_mva: 1000, pst: null, plt: null, pst_limit: 0.8, plt_limit: 0.6, no_input_units: ['heater'],
         outside_range_units: [] } })
-    render(<GridReadinessScorecard data={{ ...DATA, rows: [flicker] }} mode="guided" fieldLabels={{}} />)
+    render(<GridReadinessScorecard data={{ ...DATA, rows: [flicker] }} mode="guided" />)
     await user.click(screen.getByTestId('gr-more-flicker'))
     expect(screen.getByTestId('gr-editable-flicker').textContent)
       .toBe('Editable in Expert: Assets & sizing › heater › Largest power step')

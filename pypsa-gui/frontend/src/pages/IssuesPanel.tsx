@@ -18,7 +18,7 @@ import { FLOW_SECTIONS, type FlowSectionId } from '../api/flow'
 import { useProjectFlow } from '../hooks/useProjectFlow'
 import { AssumptionsCard, isAssumedItem } from './hubDesign/AssumptionsCard'
 import { fieldWords, isOpenItem } from '../utils/flowItems'
-import { useFieldLabels } from '../hooks/useFieldLabels'
+import { useFieldWord } from '../hooks/useFieldWord'
 import type { FlowItem } from '../api/flow'
 import { sectionForComponent, sectionMeta } from '../layout/flowSections'
 import { openFlowTarget, openOffGridConstraints, openOperatingReserve } from '../layout/flowNavigation'
@@ -513,8 +513,8 @@ function TopologyFindingRow({ finding, onJumpTo }: { finding: TopologyFinding; o
 // An open item only the flow lists, in the words Guided's section shows it,
 // opening its field in Expert.
 function FlowItemRow({ item }: { item: FlowItem }) {
-  const labels = useFieldLabels()
-  const field = fieldWords(item.target, labels, item.message)
+  const words = useFieldWord()
+  const field = fieldWords(item.target, words, item.message)
   const tone = item.severity === 'error' ? 'text-danger' : 'text-warn'
   const Icon = item.severity === 'error' ? XCircle : AlertTriangle
   return (

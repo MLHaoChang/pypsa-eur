@@ -41,10 +41,10 @@ describe('EnvelopeSection', () => {
     open()
     await waitFor(() => expect(screen.getByTestId('envelope-budgets').textContent).toContain('Cost cap €5.00'))
     expect(screen.getAllByTestId('envelope-edit').map(e => e.textContent)).toEqual([
-      "New gensets · Maximum capacity: 0 MW or more, within ±50 % of today's value",
-      "New PV · Maximum capacity: 0 MW or more, within ±50 % of today's value",
-      "New batteries · Maximum capacity: 0 MW or more, within ±50 % of today's value",
-      'New batteries · Storage hours: 1 h to 8 h',
+      "New gensets · Largest size: 0 MW or more, within ±50 % of today's value",
+      "New PV · Largest size: 0 MW or more, within ±50 % of today's value",
+      "New batteries · Largest size: 0 MW or more, within ±50 % of today's value",
+      'New batteries · Duration: 1 h to 8 h',
     ])
     expect(screen.getByTestId('envelope-run').textContent).toBe('Queued solves')
     expect(screen.getByTestId('envelope-research').textContent).toBe('No research')
@@ -110,7 +110,7 @@ describe('EnvelopeSection', () => {
     const box = screen.getAllByTestId('envelope-edit')[1].querySelector('input')!
     fireEvent.click(box)
     expect(screen.getAllByTestId('envelope-edit')).toHaveLength(4)
-    expect(screen.getAllByTestId('envelope-edit')[1].textContent).toMatch(/^New PV · Maximum capacity: .* · removed$/)
+    expect(screen.getAllByTestId('envelope-edit')[1].textContent).toMatch(/^New PV · Largest size: .* · removed$/)
     expect(screen.getAllByTestId('envelope-removed')).toHaveLength(1)
     // The strikethrough stops at the edit: its "· removed" is a box of its own, never struck.
     expect(screen.getByTestId('envelope-removed').closest('.line-through')).toBeNull()

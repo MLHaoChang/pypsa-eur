@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { useUIStore } from '../store/uiStore'
 import { FieldDrawer } from './FieldDrawer'
-import { openFlowTargetInPlace } from '../layout/flowNavigation'
+import { openFlowTargetInPlace, returnToOrigin } from '../layout/flowNavigation'
 import { useGuideStore } from '../catalogue/guideStore'
 import * as catalogueApi from '../catalogue/api'
 import { CATALOGUE } from '../catalogue/guideFixture'
@@ -34,13 +34,31 @@ describe('FieldDrawer', () => {
     expect(screen.queryByTestId('field-drawer')).toBeNull()
   })
 
-  it('"Open in Expert" switches mode, keeps the section and closes the drawer', () => {
+  it('"Also in Expert ›" opens the same asset in Expert on click, and Back returns to the drawer', () => {
     render(<FieldDrawer>{() => <p>editor</p>}</FieldDrawer>)
     act(() => openFlowTargetInPlace(target))
+    // Guided never switches on its own: only the click does.
+    expect(useUIStore.getState().uiMode).toBe('guided')
+    expect(screen.getByTestId('field-drawer-expert').textContent).toBe('Also in Expert ›')
     fireEvent.click(screen.getByTestId('field-drawer-expert'))
     expect(useUIStore.getState().uiMode).toBe('expert')
     expect(useUIStore.getState().activeSection).toBe('connection')
+    expect(useUIStore.getState().selectedComponent).toEqual({ type: 'Link', name: 'grid_import' })
     expect(useUIStore.getState().fieldDrawer).toBeNull()
+    expect(useUIStore.getState().flowReturn?.label).toBe("Connection & grid › Link “grid_import” › Capacity")
+    act(() => returnToOrigin())
+    expect(useUIStore.getState().uiMode).toBe('guided')
+    expect(useUIStore.getState().fieldDrawer).toMatchObject(target)
+  })
+
+  it('"Also in Expert ›" opens the edit form at the field, for any asset class', () => {
+    render(<FieldDrawer>{() => <p>editor</p>}</FieldDrawer>)
+    const gen = { section: 'assets', panel: null, component: 'Generator', entity: 'genset', field: 'committable' } as const
+    act(() => openFlowTargetInPlace(gen))
+    // The title wraps rather than cutting a long plain name off.
+    expect(screen.getByTestId('field-drawer-title').className).not.toContain('truncate')
+    fireEvent.click(screen.getByTestId('field-drawer-expert'))
+    expect(useUIStore.getState().propertiesEditRequest).toMatchObject({ type: 'Generator', name: 'genset', field: 'committable' })
   })
 
   it('a target with no field opens its section in Expert (the only way to reach it)', () => {

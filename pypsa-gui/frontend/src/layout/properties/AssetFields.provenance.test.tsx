@@ -116,7 +116,7 @@ describe('the collapsed read-out', () => {
   })
 
   it.each([
-    ['default', 'inv_power_overnight', 'Default'],
+    ['default', 'inv_power_overnight', 'Assumed'],
     ['customised', 'efficiency_store', 'Customised'],
     ['measured', 'max_hours', 'Measured'],
   ] as const)('a %s stamp shows its chip on the %s row', (status, key, label) => {
@@ -156,7 +156,7 @@ describe('the collapsed read-out with an out-of-date cost (TCU-05)', () => {
     const items = assetReadoutItems(SCHEMA, BESS, undefined, { inv_power_overnight: stale, inv_energy_overnight: entry('default') })
     const note = (key: string) => items.find(i => i.label.startsWith(
       schemaFields(SCHEMA).find(f => f.key === key)!.label))?.note
-    expect(note('inv_power_overnight')).toContain('Out of date: Efficiency changed. Priced with Efficiency 0.9, now 0.8.')
+    expect(note('inv_power_overnight')).toContain('Out of date: Efficiency changed. Priced with efficiency 0.9, now 0.8.')
     expect(note('inv_power_overnight')).toContain('Edit the asset, then compare with references')
     expect(note('inv_energy_overnight')).toBeUndefined()
   })

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AssetFieldSpec, AssetSchema, ProvenanceEntry } from '../../api/assetSchema'
-import { staleNote } from '../../components/ProvenanceChip'
+import { provenanceTitle, staleNote } from '../../components/ProvenanceChip'
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../components/AssumedChip'
 import { fuelSlopeHint } from './fuelSlopeHint'
 import type { Bus, Carrier } from '../../api/types'
@@ -14,6 +14,8 @@ import { outOfView } from '../../catalogue/fieldConditions'
 import { canOpenParameter, openParameter } from '../../catalogue/openParameter'
 import { DEPTH_NAMES, DEPTHS, isBlankValue, lensNeeds, needsHeadline, planGroups } from '../../catalogue/panelPlan'
 import { usePanelView } from '../../catalogue/panelStore'
+import { ownerWord } from '../../catalogue/fieldWords'
+import { useUIStore } from '../../store/uiStore'
 import { useCatalogue } from '../../catalogue/useCatalogue'
 import {
   InfoTip, LifetimeInherit, SectionHdr,
@@ -69,12 +71,18 @@ export function assetReadoutItems(schema: AssetSchema | undefined, asset: Record
   hidden ??= readoutHidden(schema, asset, fs)
   const out: ExpandedItem[] = []
   const push = (f: AssetFieldSpec, item: ExpandedItem) => {
-    const badge = chipOf(stamps, f.key)
+    // A default-pack value reads Assumed here too, as on the edit form (mode parity).
+    const stamp = stamps?.[f.key]
+    const badge = stamp && isAssumed(stamp)
+      ? <span title={provenanceTitle(stamp)} data-testid={`asset-prov-${f.key}`} data-status="default"><AssumedChip bare /></span>
+      : chipOf(stamps, f.key)
     const note = staleNote(stamps?.[f.key], 'readout')
     const withField = { ...item, field: f.key }
     out.push(badge ? { ...withField, badge, ...(note ? { note } : {}) } : withField)
   }
-  for (const f of schemaFields(schema)) {
+  for (const spec of schemaFields(schema)) {
+    // The catalogue's plain name, as the edit form shows it (mode parity, spec §4.1).
+    const f = { ...spec, label: (schema && ownerWord(spec.key, schema.component)) || spec.label }
     if (f.group === 'identity' || hidden.has(f.key) || !isRevealed(f, fs)) continue
     const v = f.derived ? derivedStored(f.key, asset) : asset[f.key]
     if (series?.[f.key]?.set) {
@@ -426,7 +434,11 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
   focusField: string | null
   field: (f: AssetFieldSpec, depth?: CatalogueDepth) => ReactNode
 }) {
-  const { depth, lens, setDepth, setLens } = usePanelView()
+  const { depth: savedDepth, lens, setDepth, setLens } = usePanelView()
+  // Guided shows the Essentials (spec §4.1); every deeper entry stays behind its group's folds.
+  // The saved Expert depth is left as it is.
+  const guided = useUIStore(s => s.uiMode === 'guided')
+  const depth: CatalogueDepth = guided ? 'essentials' : savedDepth
   // A jump's field (`openParameter`) on this asset, as well as a card's own fix-link field.
   const jumped = usePanelView(s => s.reveal?.scope === component && s.reveal.asset === assetName ? s.reveal.key : null)
   const focusKey = focusField ?? jumped
@@ -506,7 +518,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
               data-testid="panel-lens-clear">Clear</button></>
           )}
         </span>
-        <div role="group" aria-label="Depth" className="flex rounded border border-border overflow-hidden" data-testid="panel-depth">
+        {!guided && <div role="group" aria-label="Depth" className="flex rounded border border-border overflow-hidden" data-testid="panel-depth">
           {DEPTHS.map(d => (
             <button key={d} type="button" aria-pressed={depth === d} onClick={() => setDepth(d)}
               data-testid={`panel-depth-${d}`}
@@ -514,7 +526,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
               {DEPTH_NAMES[d]}
             </button>
           ))}
-        </div>
+        </div>}
         <label className="relative flex items-center">
           <span className="sr-only">Filter fields</span>
           <input ref={filterRef} type="search" value={filter} onChange={e => setFilter(e.target.value)}

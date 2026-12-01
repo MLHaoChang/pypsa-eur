@@ -370,7 +370,7 @@ describe('SiteCard grid readiness', () => {
     expect(screen.getByTestId('gr-ask-scr')).toBeTruthy()
     await user.click(screen.getByTestId('gr-more-scr'))
     expect(screen.getByTestId('gr-editable-scr').textContent)
-      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the PoC')
+      .toBe('Editable in Expert: Connection & grid › grid › Short-circuit level at the connection')
   })
 
   it('is paused while the study runs, like the Site rows', async () => {

@@ -1336,8 +1336,8 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
         </select>
       </label>
       {(type === 'Generator' || type === 'StorageUnit') && inp('Capacity (MW)', 'p_nom', '0', 'number')}
-      {type === 'Generator' && inp('Marginal cost (€/MWh)', 'mc', '0', 'number')}
-      {type === 'Generator' && inp('Capital cost (€/MW/yr)', 'cc', '0', 'number')}
+      {type === 'Generator' && inp('Running cost (€/MWh)', 'mc', '0', 'number')}
+      {type === 'Generator' && inp('Yearly capital cost (€/MW/yr)', 'cc', '0', 'number')}
       {type === 'Load' && inp('Demand (MW)', 'p_set', '0', 'number')}
       {type === 'StorageUnit' && inp('Max hours (h)', 'max_hours', '6', 'number')}
       {type === 'Store' && inp('Energy capacity (MWh)', 'e_nom', '0', 'number')}
@@ -1720,8 +1720,8 @@ export function LinePanel({ name }: { name: string }) {
   return (
     <div className="p-3">
       <Section title="Topology">
-        <Row label="From bus" value={line.bus0} tip={fieldHelp(schema, 'bus0')} />
-        <Row label="To bus"   value={line.bus1} tip={fieldHelp(schema, 'bus1')} />
+        <Row label="From"     value={line.bus0} tip={fieldHelp(schema, 'bus0')} />
+        <Row label="To"       value={line.bus1} tip={fieldHelp(schema, 'bus1')} />
         <Row label="Carrier"  value={line.carrier} tip={fieldHelp(schema, 'carrier')} />
       </Section>
       {editing ? (
@@ -1875,8 +1875,8 @@ export function TransformerPanel({ name }: { name: string }) {
   return (
     <div className="p-3">
       <Section title="Topology">
-        <Row label="HV bus (bus0)" value={tr.bus0} />
-        <Row label="LV bus (bus1)" value={tr.bus1} />
+        <Row label="High-voltage side" value={tr.bus0} />
+        <Row label="Low-voltage side" value={tr.bus1} />
         {tr.type && <Row label="Type" value={tr.type} />}
       </Section>
       <Section title="Voltage step">

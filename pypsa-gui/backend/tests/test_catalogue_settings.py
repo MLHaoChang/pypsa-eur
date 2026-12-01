@@ -22,7 +22,10 @@ from services.asset_schema import catalogue as C
 from services.asset_schema import settings as S
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
-FIELD_LABELS_TS = BACKEND.parent / "frontend" / "src" / "utils" / "fieldLabels.ts"
+FIELD_WORDS_TS = BACKEND.parent / "frontend" / "src" / "catalogue" / "fieldWords.ts"
+MODEL_NAMES_JSON = (
+    BACKEND.parent / "frontend" / "src" / "catalogue" / "modelNames.generated.json"
+)
 GAPS_FILE = BACKEND / "services" / "asset_schema" / "settings_known_gaps.txt"
 
 #: Fail-closed floors (E3): a parse that finds less than this is broken, never vacuously green.
@@ -37,23 +40,34 @@ KNOWN_GAPS_CEILING = 213
 
 
 def field_label_keys(text: str) -> list[str]:
-    body = re.search(r"FIELD_LABELS\s*:[^=]*=\s*\{(.*?)\n\}", text, flags=re.S)
+    """Keys of FLOW_TARGET_WORDS: the flow targets that are not parameters."""
+    body = re.search(r"FLOW_TARGET_WORDS\s*:[^=]*=\s*\{(.*?)\n\}", text, flags=re.S)
     if not body:
         return []
     return re.findall(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:", body.group(1), flags=re.M)
 
 
+def _word_keys() -> list[str]:
+    """Every field the frontend has a word for: the catalogue's names plus the flow targets."""
+    import json
+
+    names = json.loads(MODEL_NAMES_JSON.read_text("utf-8"))
+    return sorted({k for owner in names.values() for k in owner}) + field_label_keys(
+        FIELD_WORDS_TS.read_text("utf-8")
+    )
+
+
 def test_field_labels_parse_finds_its_floor():
-    keys = field_label_keys(FIELD_LABELS_TS.read_text("utf-8"))
-    assert len(keys) >= FIELD_LABELS_FLOOR, keys
+    assert len(_word_keys()) >= FIELD_LABELS_FLOOR, _word_keys()
+    assert len(field_label_keys(FIELD_WORDS_TS.read_text("utf-8"))) >= 1
     assert field_label_keys("export const OTHER = {}") == []
 
 
 def test_every_field_label_key_is_an_entry_or_a_named_exception():
-    keys = set(field_label_keys(FIELD_LABELS_TS.read_text("utf-8")))
+    keys = set(_word_keys())
     models = {e.model_name for e in C.entries()}
     missing = sorted(keys - models - set(S.FIELD_LABEL_KEYS_NOT_ENTRIES))
-    assert not missing, f"FIELD_LABELS keys with no catalogue entry: {missing}"
+    assert not missing, f"frontend field words with no catalogue entry: {missing}"
     stale = sorted(
         set(S.FIELD_LABEL_KEYS_NOT_ENTRIES)
         & (models | (set(S.FIELD_LABEL_KEYS_NOT_ENTRIES) - keys))
