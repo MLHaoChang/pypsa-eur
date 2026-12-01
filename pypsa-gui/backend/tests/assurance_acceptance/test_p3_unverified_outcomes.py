@@ -306,3 +306,18 @@ def test_only_live_completed_steps_count_as_unchecked(session):
     entries = {s["id"]: s for s in view["steps"]}
     assert entries["old"]["verified"] is False  # it ran, unchecked; the rollup skips it
     assert "verified" not in entries["open"]  # it never completed
+
+
+def test_a_read_back_step_without_a_late_receipt_uses_its_re_read(session, monkeypatch):
+    """No late return: the step falls through to its independent evidence."""
+    from harness import edit_card
+
+    task = chat_tools.start_task(
+        title="Edit", request_id="s2-no-late", steps=[{"id": "edit", "tool": READ_BACK, "args": UPDATE}]
+    )
+    path, stored = tasks._read(task["task_id"])
+    step = stored["steps"][0]
+    step.update(status="uncertain", receipt={"rows": []})
+    read = {"verified": True, "rows": []}
+    monkeypatch.setattr(edit_card, "reread", lambda tool_name, args, earlier: read)
+    assert tasks._native_evidence(path, stored, step) == (True, {"_edit_receipt": read})
