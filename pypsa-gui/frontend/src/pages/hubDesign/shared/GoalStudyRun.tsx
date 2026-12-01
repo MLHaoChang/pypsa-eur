@@ -48,7 +48,9 @@ export function GoalStudyRun() {
   // Plain words, and a count only when the record has one — never "0 of N".
   const budget = pipeline?.budget_solves ?? study?.budget_solves
   const elapsed = formatElapsed(useElapsed(running))
-  const runningText = (pipeline?.budget_solves && typeof pipeline.solves_consumed === 'number'
+  // Names the run in the words of the button that started it ("Run study");
+  // the Expert header pill says the same for its own Run.
+  const runningText = 'Run study · ' + (pipeline?.budget_solves && typeof pipeline.solves_consumed === 'number'
     ? `Studying… ${pipeline.solves_consumed} of ${pipeline.budget_solves} calculation steps`
     : budget ? `Studying… (up to ${budget} calculation steps)` : 'Studying…')
     + ` · ${elapsed} elapsed`
