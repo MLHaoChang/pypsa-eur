@@ -81,7 +81,7 @@ function wrap(node: React.ReactNode, seed: Array<[string, unknown]>) {
 
 // The read-out of a schema-rendered card (S1b, S1c).
 function expectSchemaBadges(unit: 'kW' | 'kWh') {
-  expect(rowText('Capital cost (annualised)')).toContain(`€/${unit}/yr`)
+  expect(rowText('Yearly capital cost')).toContain(`€/${unit}/yr`)
   expect(rowText('Fixed O&M')).toContain(`€/${unit}/yr`)
   const overnight = rowText('Overnight cost')
   expect(overnight).toContain(`€/${unit}`)
@@ -96,7 +96,7 @@ describe('capital-cost badges name the annuity per year', () => {
   // annualised capital cost derived (overnight × annuity + fixed O&M).
   it('Generator card', () => {
     wrap(<GeneratorCard gen={GEN} onRename={() => {}} />, [['generators', [GEN]]])
-    expect(rowText('Capital cost (annualised)')).toContain('€/kW/yr')
+    expect(rowText('Yearly capital cost')).toContain('€/kW/yr')
     expect(rowText('Fixed O&M')).toContain('€/kW/yr')
     const overnight = rowText('Overnight cost')
     expect(overnight).toContain('€/kW')
@@ -107,7 +107,7 @@ describe('capital-cost badges name the annuity per year', () => {
   // is derived and says so; the battery's investment is its two parts.
   it('StorageUnit card', () => {
     wrap(<StorageUnitCard su={SU_PARTS} onRename={() => {}} />, [['storage_units', [SU_PARTS]]])
-    const cc = rowText('Capital cost (annualised)')
+    const cc = rowText('Yearly capital cost')
     expect(cc).toContain('€/kW/yr')
     expect(cc).toContain('95.71')
     expect(rowText('Power part: overnight cost')).toContain('€/kW')
@@ -128,14 +128,14 @@ describe('capital-cost badges name the annuity per year', () => {
   // investment is typed per km, so its read-out shows the derived totals.
   it('Line panel', async () => {
     wrap(<LinePanel name="L1" />, [['lines', [LINE]]])
-    await screen.findByText('Capital cost (annualised)')
-    expect(rowText('Capital cost (annualised)')).toContain('€/MVA/yr')
+    await screen.findByText('Yearly capital cost')
+    expect(rowText('Yearly capital cost')).toContain('€/MVA/yr')
     expect(rowText('Fixed O&M (total)')).toContain('€/MVA/yr')
   })
   it('Transformer panel', async () => {
     wrap(<TransformerPanel name="T1" />, [['transformers', [TR]]])
-    await screen.findByText('Capital cost (annualised)')
-    expect(rowText('Capital cost (annualised)')).toContain('€/MVA/yr')
+    await screen.findByText('Yearly capital cost')
+    expect(rowText('Yearly capital cost')).toContain('€/MVA/yr')
     expect(rowText('Fixed O&M')).toContain('€/MVA/yr')
     const overnight = rowText('Overnight cost')
     expect(overnight).toContain('€/MVA')

@@ -40,12 +40,16 @@ async function signIn() {
   await page.locator('#password').fill(password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.waitForURL(/\/projects/)
+  // The store keeps the project's id; the env names it by its name.
+  const projects = await page.evaluate(async () => (await import('/src/api/projects.ts')).projectsApi.list())
+  const hit = projects.filter(x => x.name === PROJECT)
+  if (!hit.length) throw new Error(`no project named ${PROJECT}: ${projects.map(x => x.name).join(', ')}`)
   const state = await ctx.storageState()
   await ctx.close()
-  return state
+  return { state, id: hit[0].id ?? hit[0].name, count: hit.length }
 }
 
-async function openApp(state, theme, mode, project = PROJECT) {
+async function openApp(state, theme, mode, project = PROJECT_ID) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2,
     reducedMotion: 'reduce', storageState: state })
   await ctx.addInitScript(({ mode, project, theme }) => {
@@ -77,7 +81,8 @@ const openParam = (p, scope, field, asset) => p.evaluate(async ({ scope, field, 
 
 const text = loc => loc.innerText().catch(() => '(none)')
 
-const state = await signIn()
+const { state, id: PROJECT_ID, count } = await signIn()
+report.push(`project id: ${PROJECT_ID} (${count} with that name)`)
 try {
   for (const theme of ['light', 'dark']) {
     const shot = async (name, el) => {
