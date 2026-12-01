@@ -89,8 +89,9 @@ def _tiers(**tiers):
     return lambda n: tiers.get(n, "read")
 
 
-def test_the_appended_fragments_declare_their_effect_tools():
-    for mod in catalogue._FRAGMENTS.appended():
+def test_every_fragment_spliced_or_appended_declares_its_effect_tools():
+    assert catalogue._FRAGMENTS.spliced  # the spliced families are included
+    for mod in catalogue._FRAGMENTS.modules.values():
         effect = {t["name"] for t in mod.TOOLS if _tier(t["name"]) in EFFECT_TIERS}
         assert effect <= set(getattr(mod, "EFFECTS", {})), mod.__name__
 
@@ -285,6 +286,19 @@ def test_the_guard_checks_the_schema_each_provider_is_sent():
         # (the provider-switch path) are sent the same object as `parameters`.
         assert guards.schema_for(name) is by_name[name]["input_schema"]
         assert sent[name] is by_name[name]["input_schema"]
+
+
+def test_a_turn_offers_the_very_schema_objects_the_guard_checks():
+    """The offer is a filter over catalogue entries (loop._offer_for_role), so
+    the schema sent this turn is the object the guard validates against."""
+    from harness import loop
+
+    offered = loop._offer_for_role(ChatSession(), list(catalogue.TOOLS), None)
+    by_name = {t["name"]: t for t in offered}
+    assert set(effect_map.EFFECTS) <= set(by_name)  # an owner is offered them all
+    for name in effect_map.EFFECTS:
+        if name in by_name:
+            assert by_name[name]["input_schema"] is guards.schema_for(name), name
 
 
 def test_the_guard_denies_before_task_admission(monkeypatch, baseline, handler_calls):

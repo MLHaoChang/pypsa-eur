@@ -20,11 +20,11 @@ calls the required guard checks.
 The map is total, not inferred from a list someone keeps:
 
 - a tool of an effect tier (write, destructive, execution,
-  execution_long_running) in the monolith or a spliced family gets its
-  default from the outcome sets above;
+  execution_long_running) still in the monolith `harness/catalogue.py` gets
+  its default from the outcome sets above;
 - the read-tier tools that still have effects are the explicit override
   `READ_TIER_EFFECTS` (the four legacy exports);
-- a tool appended by a fragment with ``ORDER`` (harness/tool_fragments.py)
+- a tool of any fragment, spliced or appended (harness/tool_fragments.py),
   declares its rows itself as ``EFFECTS = {name: postcondition}``. One with an
   effect tier and no row, a row for another fragment's tool, an unknown
   postcondition or a stronger one with no adapter refuses the import and names
@@ -43,7 +43,9 @@ from typing import Any
 from harness import catalogue, outcomes
 
 POSTCONDITIONS = ("read_back", "snapshot", "job", "unverified")
-EFFECT_TIERS = frozenset(
+# The tiers whose calls the required guard checks; `guards.EFFECT_TIERS`
+# (write, destructive) stays the narrower set loop.py's timeout outcome uses.
+GUARDED_TIERS = frozenset(
     {"write", "destructive", "execution", "execution_long_running"}
 )
 # Read-tier tools whose calls still write something (a file under the project
@@ -87,7 +89,7 @@ def _check_kind(where: str, name: str, kind: Any) -> None:
 def declared(
     fragments: Iterable[ModuleType], tier_for: Callable[[str], str]
 ) -> dict[str, str]:
-    """The rows the appended fragments declare, checked."""
+    """The rows the fragments declare, checked."""
     rows: dict[str, str] = {}
     for mod in fragments:
         where = mod.__name__
@@ -99,7 +101,7 @@ def declared(
                 f"{where}: EFFECTS names {foreign}, which are not its TOOLS"
             )
         missing = sorted(
-            n for n in names if tier_for(n) in EFFECT_TIERS and n not in effects
+            n for n in names if tier_for(n) in GUARDED_TIERS and n not in effects
         )
         if missing:
             raise EffectMapError(
@@ -124,20 +126,20 @@ def build(
         name = tool["name"]
         if name in rows:
             out[name] = rows[name]
-        elif tier_for(name) in EFFECT_TIERS or name in READ_TIER_EFFECTS:
+        elif tier_for(name) in GUARDED_TIERS or name in READ_TIER_EFFECTS:
             out[name] = default(name)
     return out
 
 
 EFFECTS: dict[str, str] = build(
-    catalogue.TOOLS, catalogue._FRAGMENTS.appended(), catalogue.safety_tier_for
+    catalogue.TOOLS, catalogue._FRAGMENTS.modules.values(), catalogue.safety_tier_for
 )
 
 
 def is_effect(name: str, tier: str) -> bool:
     """Whether a call needs the required guard: a mapped tool, or an effect
     tier (an unknown name reads destructive, so it is denied, not passed)."""
-    return name in EFFECTS or tier in EFFECT_TIERS
+    return name in EFFECTS or tier in GUARDED_TIERS
 
 
 def report() -> list[tuple[str, str, str]]:

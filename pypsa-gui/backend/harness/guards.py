@@ -39,10 +39,12 @@ import re
 from collections.abc import Callable, Generator
 from typing import Any
 
-from harness import budget, catalogue
+from harness import budget, catalogue, effect_map
 
 logger = logging.getLogger(__name__)
 
+# Write and destructive only: what a timed-out call reads uncertain for
+# (loop.py). The guarded set is wider: `effect_map.GUARDED_TIERS`.
 EFFECT_TIERS = frozenset({"write", "destructive"})
 GUARD_FAILED = "required_guard_failed"
 ARGS_CHANGED = "confirmation_args_changed"
@@ -224,8 +226,6 @@ def schema_guards(schema: dict) -> tuple[Guard, ...]:
 def _build() -> dict[str, tuple[Guard, ...]]:
     # Issue 11 S1: every operation the effect map names, not the tier alone,
     # so the legacy read-tier exports and the execution tiers are guarded too.
-    from harness import effect_map
-
     return {
         tool["name"]: schema_guards(tool["input_schema"])
         for tool in catalogue.TOOLS
@@ -241,8 +241,6 @@ def check(tool_name: str, args: Any, tier: str) -> tuple[str, str] | None:
     (`effect_map.is_effect`: a mapped tool or an effect tier) with no entry, a
     guard that reports a problem and a guard that raises are all denied;
     nothing here ever passes a call it could not check."""
-    from harness import effect_map
-
     if not effect_map.is_effect(tool_name, tier):
         return None
     entry = REQUIRED_GUARDS.get(tool_name)

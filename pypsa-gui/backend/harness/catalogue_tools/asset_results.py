@@ -125,3 +125,10 @@ ROUTES = {
 # `_SERVICE_CALL` writes that do NOT touch the live network (moved from
 # catalogue's `_SERVICE_CALL_NON_NETWORK_WRITES`): the export file under uploads/.
 NON_NETWORK_WRITES = frozenset({"export_asset_results"})
+
+
+# AA issue 11 (harness/effect_map.py): every effect-tier tool of this fragment
+# declares its postcondition; none has a read-back adapter yet.
+EFFECTS = {
+    "export_asset_results": "unverified",
+}
