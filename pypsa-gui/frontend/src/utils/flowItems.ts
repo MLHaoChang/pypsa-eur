@@ -1,7 +1,7 @@
 import type { FlowItem } from '../api/flow'
 import { componentLabel } from './componentLabels'
 import { sectionMeta } from '../layout/flowSections'
-import { FIELD_LABELS } from './fieldLabels'
+import { fieldWord, type FieldWord } from '../catalogue/fieldWords'
 
 /** An item that counts: not acknowledged, in scope, and a to-do or to-check
  *  (not an info line). The one filter for the rail, the sidebar badge, the
@@ -27,15 +27,15 @@ const plain = (x: string) => x.trim().replace(/:\s*$/, '').toLowerCase()
 const startsWithLabel = (message: string, label: string) => plain(message).startsWith(plain(label))
 
 /** The field an item points at, in words: "Connection & grid › Link 'grid_import' › Efficiency".
- *  The field's own label is added only when `labels` has one: an unlabelled
+ *  The field's catalogue plain name is added only when `words` has one: an unlabelled
  *  field shows the entity alone rather than a made-up name. With `message`,
  *  a label the message already opens with is left out. */
 export function fieldWords(
   t: Pick<FlowItem['target'], 'section' | 'component' | 'entity' | 'entityLabel'> & { field?: string | null },
-  labels: Record<string, string> = FIELD_LABELS,
+  words: FieldWord = fieldWord,
   message?: string,
 ): string | null {
-  const label = t.field ? labels[t.field] : null
+  const label = t.field ? words(t.field, t.component) ?? null : null
   // A message that already opens with the label ("Connection ramp limit: 4 …")
   // does not need it said again.
   const field = label && message && startsWithLabel(message, label) ? null : label

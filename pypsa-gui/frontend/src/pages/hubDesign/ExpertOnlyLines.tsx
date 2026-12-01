@@ -8,10 +8,9 @@ import { businessCaseApi } from '../../api/businessCase'
 import { commercialApi } from '../../api/commercial'
 import { campusApi } from '../../api/campusElectrical'
 import { projectsApi } from '../../api/projects'
-import { useAssetSchema } from '../../hooks/useAssetSchema'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
-import { FIELD_LABELS } from '../../utils/fieldLabels'
+import { fieldWord } from '../../catalogue/fieldWords'
 import { displayName } from '../../utils/displayName'
 import { STEP_LABELS } from '../modelHorizon/StepShell'
 import { CAMPUS_KEY } from '../CampusElectricalPanel'
@@ -148,23 +147,23 @@ function useConnectionLines(): ExpertOnlyLine[] {
   const noStudy = [campus, codes].some(q => statusOf(q.error) === 409)
   if (noStudy) {
     return [
-      { key: 'grid_code_profile', label: FIELD_LABELS.grid_code_profile, home: null,
+      { key: 'grid_code_profile', label: fieldWord('grid_code_profile', 'grid_code')!, home: null,
         value: NOT_APPLICABLE },
-      { key: 'grid_code_document', label: FIELD_LABELS.grid_code_document, home: null,
+      { key: 'grid_code_document', label: fieldWord('grid_code_document', 'grid_code')!, home: null,
         value: NOT_APPLICABLE },
-      { key: 'timezone', label: FIELD_LABELS.timezone, home,
+      { key: 'timezone', label: fieldWord('timezone', 'site')!, home,
         value: read(config, d => (poc ? d?.timezone ?? null : null)) },
     ]
   }
   return [
-    { key: 'grid_code_profile', label: FIELD_LABELS.grid_code_profile, home,
+    { key: 'grid_code_profile', label: fieldWord('grid_code_profile', 'grid_code')!, home,
       value: read(campus, d => {
         const p = d?.settings?.profile
         return p ? (d.profiles[p] ?? p) : null
       }) },
-    { key: 'grid_code_document', label: FIELD_LABELS.grid_code_document, home,
+    { key: 'grid_code_document', label: fieldWord('grid_code_document', 'grid_code')!, home,
       value: read(codes, d => names((d?.documents ?? []).map(doc => doc.filename))) },
-    { key: 'timezone', label: FIELD_LABELS.timezone, home,
+    { key: 'timezone', label: fieldWord('timezone', 'site')!, home,
       value: read(config, d => (poc ? d?.timezone ?? null : null)) },
   ]
 }
@@ -176,10 +175,10 @@ function useLoadsLines(): ExpertOnlyLine[] {
   const home: Home = { place: 'simparams', open: inExpert('loads', () => useUIStore.getState().setSlidePanel('simparams')) }
   const on = (d: typeof cfg.data) => (d?.dsr_share_of_load ?? 0) > 0 && (d?.dsr_buses ?? []).length > 0
   return [
-    { key: 'dsr_share_of_load', label: FIELD_LABELS.dsr_share_of_load, home,
+    { key: 'dsr_share_of_load', label: fieldWord('dsr_share_of_load', 'demand_response')!, home,
       value: read(cfg, d => (on(d)
         ? `${+((d!.dsr_share_of_load ?? 0) * 100).toFixed(1)}% of bus peak · ${names(d!.dsr_buses ?? [])}` : null)) },
-    { key: 'dsr_price_eur_per_mwh', label: FIELD_LABELS.dsr_price_eur_per_mwh, home,
+    { key: 'dsr_price_eur_per_mwh', label: fieldWord('dsr_price_eur_per_mwh', 'demand_response')!, home,
       value: read(cfg, d => (on(d) && (d!.dsr_price_eur_per_mwh ?? 0) > 0 ? `${d!.dsr_price_eur_per_mwh} €/MWh` : null)) },
   ]
 }
@@ -191,8 +190,6 @@ function useAssetsLines(): ExpertOnlyLine[] {
   const project = useProject()
   const gens = useQuery({ queryKey: nk(project, 'generators'), queryFn: networkApi.getGenerators })
   const links = useQuery({ queryKey: nk(project, 'links'), queryFn: networkApi.getLinks })
-  const genSchema = useAssetSchema('Generator')
-  const linkSchema = useAssetSchema('Link')
   return useMemo(() => {
     const units = [
       ...(gens.data ?? []).map(u => ({ cls: 'Generator', u: u as Generator & Committable })),
@@ -201,30 +198,26 @@ function useAssetsLines(): ExpertOnlyLine[] {
     const pending = gens.isPending || links.isPending
     const failed = gens.isError || links.isError
     if (!pending && !failed && units.length === 0) return []
-    const labelOf = (cls: string, key: string): string | undefined =>
-      (cls === 'Link' ? linkSchema : genSchema).data?.groups.flatMap(g => g.fields).find(f => f.key === key)?.label
-    const schemaRead = { isPending: genSchema.isPending || linkSchema.isPending,
-                         isError: genSchema.isError || linkSchema.isError, data: true }
-    const value = failed ? FAILED : pending ? LOADING : read(schemaRead, () => names(units.map(({ cls, u }) => {
+    // The catalogue's plain names: the words the unit's Properties panel shows.
+    const labelOf = (cls: string, key: string): string | undefined => fieldWord(key, cls)
+    const value = failed ? FAILED : pending ? LOADING : names(units.map(({ cls, u }) => {
       const fields = [
         [labelOf(cls, 'p_min_pu'), `${+((u.p_min_pu ?? 0) * 100).toFixed(1)}%`],
         [labelOf(cls, 'min_up_time'), `${u.min_up_time ?? 0} h`],
         [labelOf(cls, 'min_down_time'), `${u.min_down_time ?? 0} h`],
       ].filter(([l]) => !!l).map(([l, v]) => `${l} ${v}`)
       return [displayName(u.name), ...fields].join(' · ')
-    })))
+    })) || NOT_SET
     const first = units[0]
-    const label = genSchema.data ? labelOf('Generator', 'committable') : labelOf('Link', 'committable')
     return [{
-      key: 'committable', label: label ?? FIELD_LABELS.committable, value,
+      key: 'committable', label: fieldWord('committable', first?.cls ?? 'Generator')!, value,
       home: first ? {
         place: `unit:${first.cls}:${first.u.name}`, label: `Open ${displayName(first.u.name)} in Expert`,
         open: () => openFlowTarget({ section: 'assets', panel: null, component: first.cls, entity: first.u.name,
                                      field: 'committable' }),
       } : { place: 'assets', open: inExpert('assets') },
     }]
-  }, [gens.data, gens.isPending, gens.isError, links.data, links.isPending, links.isError,
-      genSchema.data, genSchema.isPending, genSchema.isError, linkSchema.data, linkSchema.isPending, linkSchema.isError])
+  }, [gens.data, gens.isPending, gens.isError, links.data, links.isPending, links.isError])
 }
 
 // ── 8 Scenarios: the project's variants (Expert: Scenarios panel) ────────────
@@ -233,7 +226,7 @@ function useScenariosLines(): ExpertOnlyLine[] {
   const projects = useQuery({ queryKey: ['projects'], queryFn: projectsApi.list, staleTime: 5_000 })
   const home: Home = { place: 'scenarios', open: inExpert('scenarios', () => useUIStore.getState().setSlidePanel('scenarios')) }
   return [{
-    key: 'variants', label: FIELD_LABELS.variants, home,
+    key: 'variants', label: fieldWord('variants')!, home,
     value: read(projects, d => {
       const tree = buildScenarioForest(d ?? []).map(collectSubtree).find(t => t.some(p => p.name === project))
       return names((tree ?? []).map(p => p.name).filter(n => n !== project))
@@ -251,7 +244,7 @@ function useResultsLines(): ExpertOnlyLine[] {
                             queryFn: () => businessCaseApi.getInputs() })
   const home: Home = { place: 'investment', open: inExpert('results', () => useUIStore.getState().requestResultsTab('investment')) }
   return [
-    { key: 'business_case', label: FIELD_LABELS.business_case, home,
+    { key: 'business_case', label: fieldWord('business_case')!, home,
       value: read(inputs, d => {
         const bc = d?.status === 'not_set' ? null : d?.business_case
         const lines = names((bc?.inputs?.lines ?? []).map(l => l.name))

@@ -782,7 +782,7 @@ export default function LoadFlow() {
       {ucResults && ucResults.n_committable > 0 && ucResults.generators.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-h3 font-semibold text-text">Unit Commitment ({ucResults.n_committable})</h3>
+            <h3 className="text-h3 font-semibold text-text">Must start and stop (unit commitment) · {ucResults.n_committable}</h3>
             <button
               onClick={() => {
                 if (!ucResults) return

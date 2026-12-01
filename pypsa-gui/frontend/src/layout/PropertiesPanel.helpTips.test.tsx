@@ -71,7 +71,7 @@ describe('the Link panel', () => {
 describe('panel rows read their tooltip from the asset schema', () => {
   it('a line’s topology rows', async () => {
     renderWith(<LinePanel name="L1" />, [['lines', [LINE]]])
-    expect(await tipOf('From bus')).toContain('A positive flow in the results runs from this bus to the other.')
+    expect(await tipOf('From')).toContain('A positive flow in the results runs from this bus to the other.')
     expect(await tipOf('Carrier')).toContain('join buses of different carriers with a Link')
   })
 

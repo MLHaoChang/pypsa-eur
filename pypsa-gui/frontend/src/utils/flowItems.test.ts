@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fieldWords } from './flowItems'
-import { ledgerFieldLabels } from './fieldLabels'
+import { withLedgerWords } from '../catalogue/fieldWords'
 
 const link = { section: 'connection' as const, component: 'Link', entity: 'grid_import' }
 
@@ -12,17 +12,19 @@ describe('fieldWords', () => {
     expect(fieldWords({ ...link, field: 'connection_ramp' })).toBe("Connection & grid › Link “grid_import”")
     expect(fieldWords(link)).toBe("Connection & grid › Link “grid_import”")
   })
-  it("takes the template ledger's labels over the shell's", () => {
-    const labels = ledgerFieldLabels({ ledger: [
-      { item: 'ramp', value: 4, source: 'assumed', label: 'Connection ramp limit', field: 'connection_ramp' },
-      { item: 'x', value: 1, source: 'assumed', label: 'No field here' },
-    ] })
-    expect(fieldWords({ ...link, field: 'connection_ramp' }, labels))
+  it("takes the template ledger's label for a field the catalogue does not hold, never over the catalogue's", () => {
+    const words = withLedgerWords([
+      { label: 'Connection ramp limit', field: 'connection_ramp' },
+      { label: 'Import efficiency', field: 'efficiency' },
+      { label: 'No field here' },
+    ])
+    expect(fieldWords({ ...link, field: 'connection_ramp' }, words))
       .toBe("Connection & grid › Link “grid_import” › Connection ramp limit")
-    expect(labels.efficiency).toBe('Efficiency')
+    expect(words('efficiency', 'Link')).toBe('Efficiency')
   })
   it('leaves the label out when the message already opens with it', () => {
-    const labels = { connection_ramp: 'Connection ramp limit', target_lole_h: 'Reliability goal (LOLE):' }
+    const own: Record<string, string> = { connection_ramp: 'Connection ramp limit', target_lole_h: 'Allowed shortfall:' }
+    const labels = (f: string) => own[f]
     expect(fieldWords({ ...link, field: 'connection_ramp' }, labels, 'Connection ramp limit: 4 MW/min (assumed)'))
       .toBe("Connection & grid › Link “grid_import”")
     expect(fieldWords({ ...link, field: 'connection_ramp' }, labels, 'connection ramp LIMIT is not set'))
@@ -31,11 +33,11 @@ describe('fieldWords', () => {
       .toBe("Connection & grid › Link “grid_import” › Connection ramp limit")
     // Nothing to add when the label was all there was.
     expect(fieldWords({ section: 'scenarios', component: null, entity: null, field: 'target_lole_h' }, labels,
-      'Reliability goal (LOLE): 3 h/yr')).toBeNull()
+      'Allowed shortfall: 3 h/yr')).toBeNull()
   })
   it('names a labelled field that has no entity, and nothing otherwise', () => {
     expect(fieldWords({ section: 'scenarios', component: null, entity: null, field: 'target_lole_h' }))
-      .toBe('Scenarios & optimisation › LOLE target')
+      .toBe('Scenarios & optimisation › Allowed shortfall')
     expect(fieldWords({ section: 'scenarios', component: null, entity: null, field: 'no_label' })).toBeNull()
   })
 })

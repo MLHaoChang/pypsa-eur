@@ -13,6 +13,7 @@ import { CATALOGUE_KEY } from '../../catalogue/useCatalogue'
 import { DEPTH_STORAGE_KEY, usePanelView } from '../../catalogue/panelStore'
 import { entry } from '../../catalogue/testEntries'
 import { AssetFieldsEdit } from './AssetFields'
+import { useUIStore } from '../../store/uiStore'
 import type { FS } from './cardKit'
 
 const openParameter = vi.fn()
@@ -170,6 +171,20 @@ describe('depth', () => {
   it('says how many values a fold holds, so an edit is never hidden silently', () => {
     mount({ fs: { p_min_pu: '0.3' } })
     expect(screen.getByTestId('panel-group-operation-advanced').textContent).toMatch(/^▸ Advanced \(\d+ · 1 set\)$/)
+  })
+
+  it('in Guided (the field drawer) shows the Essentials, the rest behind folds, and leaves the saved depth', () => {
+    useUIStore.setState({ uiMode: 'guided' })
+    try {
+      usePanelView.setState({ depth: 'advanced' })
+      mount()
+      expect(screen.queryByTestId('panel-depth')).toBeNull()
+      expect(['name', 'p_nom', 'marginal_cost'].every(has)).toBe(true)
+      expect(has('efficiency')).toBe(false)
+      fireEvent.click(screen.getByTestId('panel-group-operation-basic'))
+      expect(has('efficiency')).toBe(true)
+      expect(usePanelView.getState().depth).toBe('advanced')
+    } finally { useUIStore.setState({ uiMode: 'expert' }) }
   })
 
   it('is saved per user, not per project', () => {

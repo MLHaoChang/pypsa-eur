@@ -53,7 +53,7 @@ vi.mock('../../layout/flowNavigation', async orig => {
 })
 
 const UC_SCHEMA = (cls: string) => ({ component: cls, groups: [{ id: 'performance', label: 'Performance', fields: [
-  { key: 'committable', label: 'Unit commitment' },
+  { key: 'committable', label: 'Must start and stop (unit commitment)' },
   { key: 'p_min_pu', label: cls === 'Link' ? 'Minimum flow' : 'Minimum output' },
   { key: 'min_up_time', label: 'Minimum up time' },
   { key: 'min_down_time', label: 'Minimum down time' },
@@ -127,9 +127,9 @@ const FILLED: Record<string, Record<string, string>> = {
     grid_code_profile: 'Grid code: EU RfG DCC', grid_code_document: 'Grid-code document: code.pdf',
     timezone: 'Site time zone: Europe/Berlin',
   },
-  loads: { dsr_share_of_load: 'DSR volume: 20% of bus peak · b1, b2',
+  loads: { dsr_share_of_load: 'Demand-response volume: 20% of bus peak · b1, b2',
            dsr_price_eur_per_mwh: 'Demand-response price: 150 €/MWh' },
-  assets: { committable: 'Unit commitment: Haber-Bosch · Minimum flow 30% · Minimum up time 4 h · Minimum down time 2 h' },
+  assets: { committable: 'Must start and stop (unit commitment): Haber-Bosch · Minimum flow 30% · Minimum up time 4 h · Minimum down time 2 h' },
   scenarios: { variants: 'Project variants: Demo high, Demo low' },
   results: { business_case: 'Business case: Compute revenue, Staff · break-even on Compute revenue' },
 }
@@ -190,7 +190,7 @@ describe('ExpertOnlyLines', () => {
     cleanup()
     api.solver.mockRejectedValue(new Error('down'))
     mount('loads')
-    await waitFor(() => expect(lineText('dsr_share_of_load')).toContain('DSR volume: could not be read'))
+    await waitFor(() => expect(lineText('dsr_share_of_load')).toContain('Demand-response volume: could not be read'))
   })
 
   it('does not name the point of connection or export link: the section 3 card shows them', async () => {

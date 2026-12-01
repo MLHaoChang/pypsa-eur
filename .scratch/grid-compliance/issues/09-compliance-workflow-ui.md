@@ -3,7 +3,7 @@
 
 # GC-09 Compliance workflow: deliverable tracker, data list, TSO revision log, report pack
 
-Status: ready-for-agent; audit 2026-11-25: backend (#1577) and Grid compliance UI section (#1854) merged; left: item 6, the DGS export download, which lands in the PR of branch `claude/gc09-powerfactory-pack`; the background-harmonics upload moved to `29-campus-harmonic-emission-screen.md` (owner decision GC09-HARMONICS-1)
+Status: done (#1577, #1854, #2115); background-harmonics upload moved to `29-campus-harmonic-emission-screen.md` (owner decision GC09-HARMONICS-1)
 Type: task
 Parent: `.scratch/grid-compliance/spec.md`
 Blocked by: none (tracker, data list and revision log start at once; pack rows light up as 01–08 land)

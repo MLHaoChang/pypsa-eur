@@ -10,7 +10,7 @@
 //
 // Nothing here blocks Run (project workflow R1). A row's verdict is a word and
 // an icon, never a colour alone; an unknown row says first what is missing.
-import { FIELD_LABELS } from '../../utils/fieldLabels'
+import { fieldWord, type FieldWord } from '../../catalogue/fieldWords'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { networkApi } from '../../api/network'
 import { nk } from '../../utils/queryKeys'
@@ -200,22 +200,23 @@ function AfterLine({ row }: { row: GridReadinessRow }) {
   )
 }
 
-function editableIn(row: GridReadinessRow, labels: Record<string, string>): string | null {
+function editableIn(row: GridReadinessRow, words: FieldWord): string | null {
   const t = row.target
-  if (!t.field || !(t.field in FIELD_LABELS)) return null
-  const field = labels[t.field] ?? FIELD_LABELS[t.field]
+  // Only a field a panel edits: a catalogue entry or a flow target.
+  if (!t.field || fieldWord(t.field, t.component) === undefined) return null
+  const field = words(t.field, t.component)
   return [SECTION_LABELS[t.section] ?? t.section, t.entity, field].filter(Boolean).join(' › ')
 }
 
-function ScoreRow({ row, mode, onJump, fieldLabels, noAssistant }: {
+function ScoreRow({ row, mode, onJump, fieldWords, noAssistant }: {
   row: GridReadinessRow; mode: ScorecardMode
   onJump: (type: string, name: string) => void
-  fieldLabels: Record<string, string>; noAssistant: boolean
+  fieldWords: FieldWord; noAssistant: boolean
 }) {
   const key = `row:${mode}:${row.id}`
   const open = useScorecardOpen(s => s.open[key] ?? false)
   const toggle = useScorecardOpen(s => s.toggle)
-  const where = editableIn(row, fieldLabels)
+  const where = editableIn(row, fieldWords)
   const t = row.target
   const missing = row.verdict === 'unknown' && row.note
   return (
@@ -298,9 +299,9 @@ function ScoreRow({ row, mode, onJump, fieldLabels, noAssistant }: {
   )
 }
 
-function Group({ id, title, rows, mode, onJump, fieldLabels, noAssistant, defaultOpen }: {
+function Group({ id, title, rows, mode, onJump, fieldWords, noAssistant, defaultOpen }: {
   id: string; title: string; rows: GridReadinessRow[]; mode: ScorecardMode
-  onJump: (type: string, name: string) => void; fieldLabels: Record<string, string>
+  onJump: (type: string, name: string) => void; fieldWords: FieldWord
   noAssistant: boolean; defaultOpen: boolean
 }) {
   const key = `group:${mode}:${id}`
@@ -317,7 +318,7 @@ function Group({ id, title, rows, mode, onJump, fieldLabels, noAssistant, defaul
       {open && (
         <ul className="flex flex-col">
           {rows.map(r => <ScoreRow key={r.id} row={r} mode={mode} onJump={onJump}
-            fieldLabels={fieldLabels} noAssistant={noAssistant} />)}
+            fieldWords={fieldWords} noAssistant={noAssistant} />)}
         </ul>
       )}
     </div>
@@ -341,12 +342,12 @@ function Excluded({ rows }: { rows: NonNullable<GridReadiness['excluded']> }) {
   )
 }
 
-/** The scorecard body. `fieldLabels` maps a target field to the template
- *  ledger's label (Guided's "Editable in Expert" line), so no item id shows. */
-export function GridReadinessScorecard({ data, mode, onJump = () => {}, fieldLabels = {} }: {
+/** The scorecard body. `fieldWords` names a target field (Guided's "Editable in
+ *  Expert" line) by its catalogue plain name, so no item id shows. */
+export function GridReadinessScorecard({ data, mode, onJump = () => {}, fieldWords = fieldWord }: {
   data: GridReadiness; mode: ScorecardMode
   onJump?: (type: string, name: string) => void
-  fieldLabels?: Record<string, string>
+  fieldWords?: FieldWord
 }) {
   const noAssistant = useChatReadiness().ready === false
   const screening = data.rows.filter(r => !r.id.startsWith('dynamic:'))
@@ -378,11 +379,11 @@ export function GridReadinessScorecard({ data, mode, onJump = () => {}, fieldLab
       </div>
       {sections.map(s => (
         <Group key={s} id={s} title={SECTION_LABELS[s] ?? s} mode={mode} onJump={onJump}
-          rows={screening.filter(r => r.section === s)} fieldLabels={fieldLabels}
+          rows={screening.filter(r => r.section === s)} fieldWords={fieldWords}
           noAssistant={noAssistant} defaultOpen />
       ))}
       <Group id="dynamic" title="Needs a dynamic (EMT) study" rows={dynamic} mode={mode} onJump={onJump}
-        fieldLabels={fieldLabels} noAssistant={noAssistant} defaultOpen={false} />
+        fieldWords={fieldWords} noAssistant={noAssistant} defaultOpen={false} />
       <Excluded rows={data.excluded ?? []} />
     </div>
   )

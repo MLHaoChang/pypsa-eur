@@ -102,7 +102,8 @@ describe('a row in words', () => {
   it('a time series names its slot; a carrier has no figure', () => {
     expect(heldFigure('profiles', held({ field: 'p_max_pu', value: null, unit: null })))
       .toBe('Availability time series')
-    expect(heldFigure('profiles', held({ field: 'inflow', value: null, unit: null }))).toBe('Time series')
+    expect(heldFigure('profiles', held({ field: 'inflow', value: null, unit: null }))).toBe('Inflow time series')
+    expect(heldFigure('profiles', held({ field: 'no_such_series', value: null, unit: null }))).toBe('Time series')
     expect(heldFigure('carriers', held({ component: 'Carrier', field: null, value: null, unit: null }))).toBeNull()
   })
 })
