@@ -636,3 +636,24 @@ def test_the_late_reader_reads_nothing_for_none_and_dumps_a_model(monkeypatch):
 
     assert read(Result()) == {"outcome": "completed"}
     assert seen == [{"updated": 1}] and released == [note, note]
+
+
+def test_a_late_return_of_a_tool_outside_the_write_read_back_needs_no_block(session):
+    """`_late_receipt`: fail-closed applies only to tools the write read-back
+    covers; another verified tool's late return still leaves its receipt."""
+    from harness import effect_map, outcomes
+
+    tool = next(
+        t
+        for t in sorted(effect_map.EFFECTS)
+        if effect_map.verified(t) and t not in outcomes.WRITE_TOOLS
+    )
+    task = _plan("aa45-other-tool")
+    with tasks._LOCK:
+        path, stored = tasks._read(task["task_id"])
+        stored["steps"][0].update(tool=tool, status="uncertain", attempt_id="a1")
+        tasks._save(path, stored)
+    tasks._late_receipt(path, (task["task_id"], "edit", "a1"), {"updated": 1}, None)
+    _, stored = tasks._read(task["task_id"])
+    assert stored["steps"][0]["late_receipt"] == {"result": {"updated": 1}}
+
