@@ -149,7 +149,7 @@ export function WorkbookImportDialog({ initialFile, onClose }: { initialFile: Fi
             Close and discard this preview? Nothing has been created.
           </span>
           <button type="button" className={BTN} onClick={() => setConfirmDiscard(false)}>Keep</button>
-          <button type="button" className="px-3 py-1.5 text-xs rounded bg-accent text-white hover:opacity-90" onClick={onClose}>Discard</button>
+          <button type="button" className="px-3 py-1.5 text-xs rounded bg-accent text-on-accent hover:opacity-90" onClick={onClose}>Discard</button>
         </>) : phase.step === 'not-opened' ? (
           <button type="button" className={BTN} onClick={onClose}>Close</button>
         ) : (<>
@@ -168,7 +168,7 @@ export function WorkbookImportDialog({ initialFile, onClose }: { initialFile: Fi
             <button type="button" data-testid="workbook-import-btn"
               disabled={busy || problem !== null || clashNow}
               onClick={() => { void importAs(name) }}
-              className="px-3 py-1.5 text-xs rounded bg-accent text-white hover:opacity-90 disabled:opacity-40">
+              className="px-3 py-1.5 text-xs rounded bg-accent text-on-accent hover:opacity-90 disabled:opacity-40">
               {phase.step === 'importing' ? 'Importing…' : 'Import'}
             </button>
           )}

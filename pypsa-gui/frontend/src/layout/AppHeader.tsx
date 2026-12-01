@@ -41,8 +41,8 @@ import { signFirstEuro } from '../utils/format'
 
 // ── Status indicators ──────────────────────────────────────────────────────────
 const STATUS_DOT: Record<string, string> = {
-  idle: 'bg-[#9ca3af]', running: 'bg-[#d97706] animate-pulse',
-  completed: 'bg-[#16a34a]', aborted: 'bg-[#9ca3af]', failed: 'bg-[#f85149]',
+  idle: 'bg-muted', running: 'bg-warn animate-pulse',
+  completed: 'bg-success', aborted: 'bg-muted', failed: 'bg-danger',
 }
 const STATUS_LABEL: Record<string, string> = {
   idle: 'Idle', running: 'Running…', completed: 'Optimal', aborted: 'Aborted', failed: 'Failed',
@@ -1006,7 +1006,7 @@ export default function AppHeader() {
   }, [runSolveRequest, jobRunning, isRunning, jobQueued, studyRunning, isStudy])
 
   return (
-    <header data-no-panel-close className="h-11 max-xl:h-auto max-xl:min-h-11 max-xl:flex-wrap max-xl:gap-y-1 max-xl:py-1 flex items-center gap-2 px-3 bg-bg border-b border-border shrink-0 z-10">
+    <header data-no-panel-close className="h-11 max-xl:h-auto max-xl:min-h-11 max-xl:flex-wrap max-xl:gap-y-1 max-xl:py-1 flex items-center gap-2 px-3 border-b border-border shrink-0 z-10" style={{ background: 'var(--band-gradient)' }}>
       {/* S8: when a watched decision-study run ends, open its verdict and toast
           the class. Renders nothing; polls the run status route only. */}
       <DecisionRunWatcher />
@@ -1237,21 +1237,14 @@ export default function AppHeader() {
                 : verdictRun
                 ? 'Run study: the reliability study for the goal set on this project'
                 : `${runLabel}: ${MODE_DESC[mode] ?? ''} — queues the solve; runs now if the queue is free${staleText ? ` ${staleText}` : ''}`}
-            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 h-8 rounded-lg text-[11px] font-semibold text-white transition-all select-none hover:brightness-110 active:translate-y-px disabled:opacity-60 disabled:cursor-wait"
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 h-8 rounded-lg text-[11px] font-semibold transition-all select-none hover:brightness-110 active:translate-y-px disabled:opacity-60 disabled:cursor-wait"
             style={{
-              // Design system: 3-stop gradient with layered + inset shadows.
-              // Idle is the brand red (this is the primary CTA and was the last
-              // green surface in the chrome); amber still marks queued/running,
-              // so the state change stays a HUE change, not just a label swap.
-              // The ramp is deliberately deeper than --brand-red: this button
-              // keeps `text-white`, and white on #ff5252 is only 3.2:1 — on the
-              // #c81e26 midpoint it is 6.3:1.
-              background: amber
-                ? 'linear-gradient(180deg, #f59e0b 0%, #d97706 50%, #b45309 100%)'
-                : 'linear-gradient(180deg, #e5484d 0%, #c81e26 50%, #a5161d 100%)',
-              boxShadow: amber
-                ? '0 1px 0 rgba(180,80,0,0.35), 0 1px 3px rgba(180,80,0,0.2), inset 0 1px 0 rgba(255,255,255,0.22)'
-                : '0 1px 0 rgba(120,20,25,0.45), 0 1px 3px rgba(120,20,25,0.3), inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1px 0 rgba(0,0,0,0.08)',
+              // Primary CTA: the accent token, white (dark: ink) on it via
+              // --color-on-accent. Queued/running turns amber (--color-warn with
+              // --color-on-status), so the state change stays a HUE change.
+              background: amber ? 'var(--color-warn)' : 'var(--color-accent)',
+              color: amber ? 'var(--color-on-status)' : 'var(--color-on-accent)',
+              boxShadow: 'var(--shadow-sm)',
             }}
           >
             {jobRunning || isRunning || studyRunning
@@ -1355,7 +1348,7 @@ function UiModeSwitch() {
             title={UI_MODE_TITLES[m]}
             onClick={() => pick(m)}
             className={`h-full px-2 rounded text-[10px] font-semibold transition-colors ${
-              on ? 'bg-accent text-white' : 'text-muted hover:text-text'
+              on ? 'bg-accent text-on-accent' : 'text-muted hover:text-text'
             }`}
           >
             {m === 'guided' ? 'Guided' : 'Expert'}

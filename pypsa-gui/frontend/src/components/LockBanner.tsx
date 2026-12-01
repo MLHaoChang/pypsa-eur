@@ -29,11 +29,11 @@ export default function LockBanner() {
   return (
     <div
       role="status"
-      className="flex items-center gap-2 px-3 h-8 shrink-0 border-b border-amber-500/30 bg-amber-500/10 text-[11.5px] text-amber-700 dark:text-amber-300"
+      className="flex items-center gap-2 px-3 h-8 shrink-0 border-b border-amber-500/30 bg-warn/10 text-[11.5px] text-warn dark:text-amber-300"
     >
       <Lock size={12} className="shrink-0" />
       <span className="font-semibold">Read-only</span>
-      <span className="text-amber-700/80 dark:text-amber-300/80">
+      <span className="text-warn/80 dark:text-amber-300/80">
         {readOnlyBannerMessage(reason, holder, owner)}
       </span>
     </div>

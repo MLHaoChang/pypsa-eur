@@ -297,7 +297,7 @@ export default function CampusIslandSection({ name }: { name: string }) {
             })}
             <p className="text-[11px] text-muted" data-testid="island-backup-home">
               The backup numbers are edited in Assets &amp; sizing.{' '}
-              <button type="button" className="text-link hover:underline" data-testid="island-backup-open"
+              <button type="button" className="text-link underline underline-offset-2" data-testid="island-backup-open"
                 onClick={() => openBackupInputs('Grid study')}>Edit them there ›</button>
             </p>
             <label className="flex gap-2 items-center text-[12px]">
@@ -341,7 +341,7 @@ export default function CampusIslandSection({ name }: { name: string }) {
             live in Results › Control (W10 R3). The cuts' loop is started here. */}
         <p className="text-[12px] text-muted mt-3" data-testid="island-results-link">
           The island report, the frequency cuts and the grid-forming settings are in Results › Control.{' '}
-          <button type="button" className="text-link hover:underline" data-testid="island-results-open"
+          <button type="button" className="text-link underline underline-offset-2" data-testid="island-results-open"
             onClick={() => showResultsTab('island')}>Open Island & ride-through ›</button>
         </p>
         {saved && <CampusIslandCutsSection name={name} mode="actions" />}
@@ -367,7 +367,7 @@ function UnitControlRows({ units, lists }: {
           <p key={unit} className="text-[12px]" data-testid={`island-unit-control-${unit}`}>
             {displayName(unit)}: {mode}
             {type
-              ? <> · <button type="button" className="text-link hover:underline" data-testid={`island-unit-edit-${unit}`}
+              ? <> · <button type="button" className="text-link underline underline-offset-2" data-testid={`island-unit-edit-${unit}`}
                   onClick={() => openAssetControls(type, unit)}>Edit in asset ›</button></>
               : <span className="text-muted"> · no asset of this name in the network, so there is no form to open</span>}
           </p>

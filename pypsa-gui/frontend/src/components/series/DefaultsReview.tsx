@@ -87,7 +87,7 @@ export default function DefaultsReview({ project, onOpenEditor }: {
         Also replace series generated earlier
       </label>
       {preview.isPending && <p className="text-muted">Generating defaults…</p>}
-      {preview.isError && <p className="text-red-600" data-testid="defaults-error">{errorText(preview.error)}</p>}
+      {preview.isError && <p className="text-danger" data-testid="defaults-error">{errorText(preview.error)}</p>}
 
       <div className="mb-2 border border-border rounded p-2" data-testid="defaults-renewables">
         <p className="text-[10px] uppercase text-muted">Wind and solar</p>
@@ -153,20 +153,20 @@ export default function DefaultsReview({ project, onOpenEditor }: {
             {planned.length || renewables.length ? 'Tick a row to apply its default.' : 'Every component already has a series, or is skipped for the reason shown.'}
           </span>
         )}
-        {apply.isError && <span className="text-red-600">{errorText(apply.error)}</span>}
+        {apply.isError && <span className="text-danger">{errorText(apply.error)}</span>}
       </div>
       {renewResult && (
         <ul className="mt-2 text-[11px] list-disc pl-4" data-testid="defaults-renewables-result">
           {renewResult.map(o => o.error
-            ? <li key={o.technology} className="text-amber-700">{o.technology}: {o.error}</li>
-            : <li key={o.technology} className="text-green-700">
+            ? <li key={o.technology} className="text-warn">{o.technology}: {o.error}</li>
+            : <li key={o.technology} className="text-success">
                 {o.technology}: {o.applied} profile{o.applied === 1 ? '' : 's'} applied. One undo (Ctrl+Z) reverts them.
               </li>)}
         </ul>
       )}
       {result && (
         <div className="mt-2 text-[11px]" data-testid="defaults-result">
-          <p className="text-green-700">Applied {result.applied}. One undo (Ctrl+Z) reverts them all.</p>
+          <p className="text-success">Applied {result.applied}. One undo (Ctrl+Z) reverts them all.</p>
           <ul className="list-disc pl-4">
             {result.results.filter(x => x.applied).map(x => (
               <li key={x.job_id} data-testid={`defaults-applied-${x.component}`}>
@@ -176,7 +176,7 @@ export default function DefaultsReview({ project, onOpenEditor }: {
             {result.results.filter(x => !x.applied).map(x => {
               const row = x.component ? planned.find(r => r.component === x.component) : undefined
               return (
-                <li key={x.job_id} className="text-amber-700" data-testid={`defaults-failed-${x.component ?? x.job_id}`}>
+                <li key={x.job_id} className="text-warn" data-testid={`defaults-failed-${x.component ?? x.job_id}`}>
                   {x.component ?? 'A default'}: {x.message}
                   {x.component && row && (
                     <EditorLink component={x.component} family={row.family} onOpenEditor={onOpenEditor} />
@@ -201,7 +201,7 @@ function EditorLink({ component, family, onOpenEditor }: {
 }) {
   if (!onOpenEditor?.families.has(family)) return null
   return (
-    <button type="button" className="ml-1 text-link hover:underline"
+    <button type="button" className="ml-1 text-link underline underline-offset-2"
       onClick={() => onOpenEditor.open(component, family)}>
       Open its editor ›
     </button>

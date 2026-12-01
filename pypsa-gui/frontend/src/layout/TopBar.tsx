@@ -57,7 +57,7 @@ export default function TopBar() {
             <div className="flex items-center gap-3">
               <span>Previous simulation still running.</span>
               <button
-                className="px-2 py-0.5 rounded bg-accent text-white text-xs hover:opacity-90"
+                className="px-2 py-0.5 rounded bg-accent text-on-accent text-xs hover:opacity-90"
                 onClick={async () => {
                   toast.dismiss(t.id)
                   try {
