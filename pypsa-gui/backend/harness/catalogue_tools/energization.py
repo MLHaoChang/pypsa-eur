@@ -19,6 +19,9 @@ from harness.catalogue_base import _t
 
 ORDER = 2026112801
 
+# AA issue 11 (harness/effect_map.py): no read-back adapter yet.
+EFFECTS = {"set_energization_period": "unverified"}
+
 TOOLS = [
     _t(
         "set_energization_period",

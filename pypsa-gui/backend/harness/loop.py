@@ -3379,6 +3379,19 @@ def _dispatch_real_tool_call(
             )
             return
 
+    # Issue 04 S4a (G1/G2): the REQUIRED guards, unlike the advisory validator
+    # below: a missing or raising guard denies, before the courtesy validator
+    # (issue 11 S1, GK B (77): no courtesy pass can override it), restrictions,
+    # admission, cards, the confirmation and every effect seam
+    # (harness/guards.py, harness/effect_map.py).
+    # External MCP tools are out of scope: their schema is a third party's.
+    from harness import guards
+
+    refusal = None if external else guards.check(tool_name, args, tier)
+    if refusal:
+        yield from guards.denied(tool_use_id, tool_name, *refusal, tool_results_collector)
+        return
+
     # #19 — argument validation BEFORE the confirmation gate. The gate below
     # takes the user's authorisation for an operation the dispatcher may then
     # refuse outright ("delete Solar_typo" → 404), and for the typed-
@@ -3439,17 +3452,6 @@ def _dispatch_real_tool_call(
                 }
             )
             return
-
-    # Issue 04 S4a (G1/G2): the REQUIRED guards, unlike the advisory validator
-    # above: a missing or raising guard denies, before restrictions, admission,
-    # cards, the confirmation and every effect seam (harness/guards.py).
-    # External MCP tools are out of scope: their schema is a third party's.
-    from harness import guards
-
-    refusal = None if external else guards.check(tool_name, args, tier)
-    if refusal:
-        yield from guards.denied(tool_use_id, tool_name, *refusal, tool_results_collector)
-        return
 
     # #18 — per-tier auto-approve policy. The tool_request frame already fired
     # above (audit trail intact), so an auto-approved destructive tool is still
