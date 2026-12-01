@@ -33,6 +33,10 @@ The affected-tests run gave 113 pass and 2 fail (`.scratch/claude-aa-11-s2-unver
 - `test_harness_provider_parity.py` is environmental. The stub connection fails through the container proxy, the same way on master.
 - `test_tool_fragments.py` came from S1 and was fixed on #2188, now merged.
 
+**GK B (77) NOT OK @ff9f83ea, both asks fixed:**
+1. The loop passes `receipted` (the edit card attached the receipt) to `outcomes.unverified`. It no longer tests for an `_edit_receipt` key. On the card path, the merge drops the handler's own `_edit_receipt`, so the harness's receipt always wins. Tests: `test_a_handlers_own_receipt_key_off_the_card_path_reads_unverified`, `test_on_the_card_path_the_harness_receipt_replaces_the_handlers` and `test_a_call_the_edit_card_receipted_gets_no_block`.
+2. A string or list result is wrapped as `{"_outcome", "result"}`. Test: `test_a_string_or_list_result_is_wrapped_with_its_block`.
+
 **Mutants** (`scripts/coord/mutants.py`, base S1 head, target `test_p3_unverified_outcomes.py`):
 - `outcomes.py`: 20/20 killed.
 - `effect_map.py`: 1/1 killed.
