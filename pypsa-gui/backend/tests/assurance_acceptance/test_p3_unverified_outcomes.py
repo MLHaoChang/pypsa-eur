@@ -229,3 +229,80 @@ def test_an_unverified_tools_independent_re_read_still_reconciles(session, monke
     assert tasks._native_evidence(path, stored, step) == (True, {"_edit_receipt": read})
     monkeypatch.setattr(edit_card, "reread", lambda tool_name, args, earlier: None)
     assert tasks._native_evidence(path, stored, step) == (False, None)
+
+
+# ── Calls the S2 block skips (mutant survivors, issue 11 S2) ─────────────────
+
+
+def _dispatch(monkeypatch, session, tool, args):
+    from harness.loop import dispatch_tool_call
+
+    monkeypatch.setenv("PYPSA_GUI_ANSWER_ASSURANCE_MODE", "disabled")
+    frames = []
+    for event, data in dispatch_tool_call(
+        session, {"id": uuid.uuid4().hex, "name": tool, "input": args}, [], guided=True
+    ):
+        frames.append((event, data))
+        if event == "tool_pending_confirmation":
+            session.record_decision(data["confirmation_token"], "approve")
+    (result,) = [d["result"] for e, d in frames if e == "tool_result"]
+    return result
+
+
+def test_a_checked_turn_gets_its_own_projection_not_the_block(monkeypatch, baseline):
+    from types import SimpleNamespace
+
+    monkeypatch.setitem(chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: {"ok": True})
+    session = ChatSession()
+    session.assurance_turn = SimpleNamespace(
+        tool_guard=lambda *_a: True,
+        capture=lambda *_a, **_k: None,
+        result_projection=lambda tool, result, tuid: {"_assurance": {"checked": True}},
+    )
+    result = _dispatch(monkeypatch, session, UNVERIFIED, {"title": "Evidence"})
+    assert result["_assurance"] == {"checked": True}
+    assert "_outcome" not in result
+
+
+def test_an_external_call_gets_no_block(monkeypatch, baseline):
+    from harness import mcp_client
+
+    monkeypatch.setitem(chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: {"ok": True})
+    monkeypatch.setattr(
+        mcp_client, "server_for", lambda session, tool: "srv" if tool == UNVERIFIED else None
+    )
+    result = _dispatch(monkeypatch, ChatSession(), UNVERIFIED, {"title": "Evidence"})
+    assert "_outcome" not in result
+
+
+def test_a_model_object_result_is_read_as_a_dict_and_blocked(monkeypatch, baseline):
+    from pydantic import BaseModel
+
+    class Made(BaseModel):
+        report_id: str
+
+    monkeypatch.setitem(chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: Made(report_id="r1"))
+    result = _dispatch(monkeypatch, ChatSession(), UNVERIFIED, {"title": "Evidence"})
+    assert result["report_id"] == "r1"
+    assert result["_outcome"]["outcome"] == "unverified"
+
+
+def test_only_live_completed_steps_count_as_unchecked(session):
+    task = chat_tools.start_task(
+        title="Reports",
+        request_id="s2-live-only",
+        steps=[
+            {"id": "old", "tool": UNVERIFIED, "args": {"title": "Old"}},
+            {"id": "open", "tool": UNVERIFIED, "args": {"title": "Open"}},
+        ],
+    )
+    with tasks._LOCK:
+        path, stored = tasks._read(task["task_id"])
+        stored["steps"][0].update(status="completed", superseded=True)
+        stored["steps"][1].update(status="failed")
+        tasks._save(path, stored)
+    view = tasks._view(stored)
+    assert "verified" not in view and "unverified_steps" not in view
+    entries = {s["id"]: s for s in view["steps"]}
+    assert entries["old"]["verified"] is False  # it ran, unchecked; the rollup skips it
+    assert "verified" not in entries["open"]  # it never completed
