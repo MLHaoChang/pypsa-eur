@@ -29,7 +29,9 @@ def _tier(name):
 
 
 def test_the_map_is_exactly_the_effect_tiers_plus_the_legacy_exports():
-    effect_tier = {t["name"] for t in catalogue.TOOLS if _tier(t["name"]) in EFFECT_TIERS}
+    effect_tier = {
+        t["name"] for t in catalogue.TOOLS if _tier(t["name"]) in EFFECT_TIERS
+    }
     assert set(effect_map.EFFECTS) == effect_tier | effect_map.READ_TIER_EFFECTS
 
 
@@ -98,7 +100,9 @@ def test_every_fragment_spliced_or_appended_declares_its_effect_tools():
 
 def test_a_fragment_effect_tool_without_a_row_refuses_the_import():
     mod = _fragment(["new_write"])
-    with pytest.raises(effect_map.EffectMapError, match="fake.*new_write.*no EFFECTS row"):
+    with pytest.raises(
+        effect_map.EffectMapError, match="fake.*new_write.*no EFFECTS row"
+    ):
         effect_map.build(mod.TOOLS, [mod], _tiers(new_write="write"))
 
 
@@ -130,9 +134,15 @@ def test_a_declared_row_is_used_and_a_read_tool_may_opt_in():
 def test_a_monolith_tool_gets_its_default_from_the_tier():
     tools = [{"name": n} for n in ("w", "x", "r", "bulk_update_components")]
     built = effect_map.build(
-        tools, [], _tiers(w="destructive", x="execution", bulk_update_components="write")
+        tools,
+        [],
+        _tiers(w="destructive", x="execution", bulk_update_components="write"),
     )
-    assert built == {"w": "unverified", "x": "unverified", "bulk_update_components": "read_back"}
+    assert built == {
+        "w": "unverified",
+        "x": "unverified",
+        "bulk_update_components": "read_back",
+    }
 
 
 # ── The guard runs on the map (A3.5) ─────────────────────────────────────────
@@ -145,7 +155,10 @@ def _call(monkeypatch, tool, args, *, session=None):
     session = session or ChatSession()
     frames, collector = [], []
     for event, data in dispatch_tool_call(
-        session, {"id": uuid.uuid4().hex, "name": tool, "input": args}, collector, guided=True
+        session,
+        {"id": uuid.uuid4().hex, "name": tool, "input": args},
+        collector,
+        guided=True,
     ):
         frames.append((event, data))
         if event == "tool_pending_confirmation":
@@ -240,7 +253,9 @@ def test_no_courtesy_validator_overrides_a_required_denial(
             raise RuntimeError("courtesy broke")
         return None
 
-    monkeypatch.setitem(chat_tools.PRE_DISPATCH_VALIDATORS, "bulk_update_components", validator)
+    monkeypatch.setitem(
+        chat_tools.PRE_DISPATCH_VALIDATORS, "bulk_update_components", validator
+    )
     frames, _ = _call(
         monkeypatch,
         "bulk_update_components",
@@ -259,7 +274,9 @@ def test_the_required_guard_runs_before_the_courtesy_validator(
     calls, stub = handler_calls
     stub("bulk_update_components")
     monkeypatch.setitem(
-        chat_tools.PRE_DISPATCH_VALIDATORS, "bulk_update_components", lambda a: "courtesy no"
+        chat_tools.PRE_DISPATCH_VALIDATORS,
+        "bulk_update_components",
+        lambda a: "courtesy no",
     )
     frames, _ = _call(
         monkeypatch,
@@ -308,7 +325,9 @@ def test_the_guard_denies_before_task_admission(monkeypatch, baseline, handler_c
     calls, stub = handler_calls
     stub("bulk_update_components")
     admitted = []
-    monkeypatch.setattr(assistant_tasks, "governs", lambda *a, **k: admitted.append(a) or True)
+    monkeypatch.setattr(
+        assistant_tasks, "governs", lambda *a, **k: admitted.append(a) or True
+    )
     frames, _ = _call(
         monkeypatch,
         "bulk_update_components",

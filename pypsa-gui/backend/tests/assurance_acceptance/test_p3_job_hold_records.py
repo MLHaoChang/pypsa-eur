@@ -489,7 +489,10 @@ POOL_FAMILIES = [
     ("run_mc_study", {}),  # adequacy studies (ad:)
     ("run_fmea_sweep", {}),  # sweeps
     ("generate_report", {}),  # reports (rpt:)
-    ("generate_renewable_profile", {"project_id": "alpha", "technology": "solar"}),  # profile generation
+    (
+        "generate_renewable_profile",
+        {"project_id": "alpha", "technology": "solar"},
+    ),  # profile generation
     ("run_investment_case", {}),  # investment (execution_long_running)
     ("campus_run_study", {"project_id": "alpha"}),  # campus (execution_long_running)
     ("gridspine_run_pipeline", {"project_id": "alpha"}),  # gridspine (queue-backed)

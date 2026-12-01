@@ -119,7 +119,7 @@ def build(
     fragments: Iterable[ModuleType],
     tier_for: Callable[[str], str],
 ) -> dict[str, str]:
-    """name -> postcondition for every effectful tool in `tools`."""
+    """Map each effectful tool in `tools` to its postcondition."""
     rows = declared(fragments, tier_for)
     out: dict[str, str] = {}
     for tool in tools:
