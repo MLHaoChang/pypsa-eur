@@ -326,6 +326,24 @@ def _assumptions_recorder(record: dict, cfg, body, goal_sources: dict):
 VOLL_FIELD_LABEL = "Value of Lost Load (VOLL)"
 
 
+def _solves_publisher(record: dict, study_ctx):
+    """``on_solves`` for one study (template-e2e 69): write the live step
+    count onto THIS study's record, and only while it is still the study's
+    project's current record (a late call from a replaced study changes
+    nothing; #1038). The slot and its lock are the ones captured when the
+    study started, never re-resolved from the active project, which a
+    project switch mid-study would change. The study calls this holding none
+    of its own locks, so the state lock is never taken in reverse order."""
+    slot, state_lock = study_ctx.solver_state, study_ctx.solver_state_lock
+
+    def publish(n: int) -> None:
+        with state_lock:
+            if slot.get("eh_study") is record:
+                record["solves_consumed"] = int(n)
+
+    return publish
+
+
 def voll_refusal(study: str) -> str:
     """The refusal every study that needs VOLL > 0 gives at VOLL 0, in one form:
     the panel's label, what it would run, where to set it (RAW-NAMES-1)."""
@@ -511,6 +529,10 @@ def start_eh_study(
         "archetype": archetype,
         "stages": list(stages) if stages is not None else None,
         "budget_solves": budget,
+        # Template-e2e 69: solves charged so far, live while the study runs
+        # (the report is None until it ends). Present from the start, so the
+        # lock-free GET copy never sees the dict grow mid-copy.
+        "solves_consumed": 0,
         "pack_overrides": normalised_overrides(body.pack_overrides),
         "dtc_attribution": dtc_attribution,
         # Where each goal field came from: stored / template / default / override.
@@ -537,6 +559,7 @@ def start_eh_study(
     # The project's template is read here, on the request thread, for the
     # project this request started on.
     record_assumptions = _assumptions_recorder(record, cfg, body, plan["goal_sources"])
+    publish_solves = _solves_publisher(record, study_ctx)
 
     def worker():
         try:
@@ -572,6 +595,7 @@ def start_eh_study(
                 dtc_attribution=dtc_attribution,
                 dsr_buses=dsr_buses,
                 on_private_copy=record_assumptions,
+                on_solves=publish_solves,
                 **mc_kwargs,
             )
             pipeline = getattr(report, "pipeline", None)
