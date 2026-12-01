@@ -278,6 +278,10 @@ function splitProgressId(id: string): [string, number] | null {
  * replays only what follows or answers with a `job_snapshot`. Frames at or
  * below the highest seq seen for their epoch are dropped, so a replayed
  * overlap is never shown twice; a `job_snapshot` sets that mark to its own seq.
+ * Live-voice 11e: a `job_terminal` whose job view carries a lower cursor than
+ * one already shown for that job in the same epoch is older news and is dropped
+ * (the server never serves one; this is the second guard). Its seq still moves
+ * the mark, so a reconnect does not ask for it again.
  *
  * It stops, without reconnecting, when the server closes the stream (the
  * monitor is gone), on a `job_snapshot` with `monitor_active: false`, and on a
@@ -297,6 +301,7 @@ export function createResumableProgressStream(
   let tries = 0
   let foreignRetried = false
   const hwm = new Map<string, number>()
+  const jobTop = new Map<string, number>() // `${epoch} ${job id}` -> highest cursor shown
 
   const shut = () => {
     closed = true
@@ -310,8 +315,28 @@ export function createResumableProgressStream(
     onEnd?.(end)
   }
 
+  /** Whether a frame's job views are older than ones shown; records the rest. */
+  const staleJob = (frame: ChatFrame, epoch: string | null): boolean => {
+    if (epoch === null) return false
+    const data = frame.data as { job?: unknown; jobs?: unknown }
+    const views = frame.event === 'job_terminal' ? [data.job]
+      : frame.event === 'job_snapshot' && Array.isArray(data.jobs) ? data.jobs : []
+    const seen: Array<[string, number]> = []
+    for (const view of views) {
+      const v = view as { id?: unknown; cursor?: unknown } | null
+      if (!v || typeof v.id !== 'string' || typeof v.cursor !== 'number') continue
+      const key = `${epoch} ${v.id}`
+      const top = jobTop.get(key)
+      if (frame.event === 'job_terminal' && top !== undefined && v.cursor < top) return true
+      seen.push([key, Math.max(v.cursor, top ?? v.cursor)])
+    }
+    for (const [key, cursor] of seen) jobTop.set(key, cursor)
+    return false
+  }
+
   const accept = (frame: ChatFrame) => {
     const parsed = frame.id ? splitProgressId(frame.id) : null
+    let stale = false
     if (parsed) {
       const [epoch, seq] = parsed
       if (frame.event !== 'job_snapshot') {
@@ -320,7 +345,9 @@ export function createResumableProgressStream(
       }
       hwm.set(epoch, seq)
       lastId = frame.id as string
+      stale = staleJob(frame, epoch)
     }
+    if (stale) return
     // Only a frame that is shown proves progress: a replayed duplicate does not
     // restart the try count, or duplicates-then-drop would reconnect forever.
     tries = 0

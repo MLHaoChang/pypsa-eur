@@ -11,6 +11,8 @@ included, through one neutral view with a verified cancel.
 """
 from __future__ import annotations
 
+import contextvars
+import itertools
 import math
 import threading
 import time
@@ -708,10 +710,17 @@ class _Cursor:
     seen: tuple | None = None  # (status, phase, progress)
     updated_at: float = 0.0
     finished_at: float | None = None
+    born: int = 0  # which entry this is: a new one after an eviction (11e)
 
 
 _CURSORS: OrderedDict[str, _Cursor] = OrderedDict()
 _CURSORS_MAX = 512  # as many as the activity bindings keep
+_CURSOR_BIRTHS = itertools.count(1)
+# 11e (GK B NOT OK 1): while `job_status_after` reads a view, which cursor
+# entry each job's view came from, so the floor names that entry and not one
+# re-created since the read. Context-local: concurrent readers never mix.
+_BORN_SINK: contextvars.ContextVar[dict[str, int] | None] = contextvars.ContextVar(
+    '_BORN_SINK', default=None)
 
 
 def _family_of(job_id: str) -> str:
@@ -756,7 +765,7 @@ def _advance_cursor(job_id: str, status, phase, progress, terminal: bool) -> _Cu
     with _LOCK:
         cur = _CURSORS.get(job_id)
         if cur is None:
-            cur = _CURSORS[job_id] = _Cursor(updated_at=now)
+            cur = _CURSORS[job_id] = _Cursor(updated_at=now, born=next(_CURSOR_BIRTHS))
         if cur.seen != seen:
             cur.seq += 1
             cur.seen = seen
@@ -764,6 +773,9 @@ def _advance_cursor(job_id: str, status, phase, progress, terminal: bool) -> _Cu
             if terminal and cur.finished_at is None:
                 cur.finished_at = now
         _CURSORS.move_to_end(job_id)
+        sink = _BORN_SINK.get()
+        if sink is not None:
+            sink[job_id] = cur.born
         while len(_CURSORS) > _CURSORS_MAX:
             _CURSORS.popitem(last=False)
         return _Cursor(cur.seq, cur.seen, cur.updated_at, cur.finished_at)
@@ -1072,3 +1084,147 @@ def _reset_for_tests() -> None:
         _REPORTS.clear()
         _ACTIVITY_BINDINGS.clear()
         _CURSORS.clear()
+        _QUEUE_WATCHES.clear()
+        _SERVED.clear()
+
+
+# ── live-voice 11e (D-I2 across families): queue watches and served cursors ──
+#
+# A chat session that is handed a queue job (any enqueue in its turn, a
+# duplicate's existing job included) or waits on one watches it: the job is in
+# that session's progress snapshot, and its end is one `job_terminal` item in
+# the session's progress log, as a detached foreground solve's is. Both are
+# candidates only: the progress route reads each job's view as the reader and
+# shows it only for the open project.
+
+_QUEUE_WATCHES: OrderedDict[tuple[str, str], dict] = OrderedDict()
+_SERVED: OrderedDict[tuple[str, str], tuple[int, int]] = OrderedDict()
+_WATCHES_MAX = 512  # as many as the activity bindings keep
+# One session's share: a session handed many jobs evicts only its own oldest,
+# never another session's watches or floors.
+_WATCHES_PER_SESSION = 64
+
+
+def _session_key(session) -> str | None:
+    return getattr(session, 'session_id', None)
+
+
+def _bounded_put(table: OrderedDict, key: tuple[str, str], value) -> None:
+    """Insert or refresh `key` = (session, job) as the newest entry. Past the
+    session's share its own oldest entry goes; past the whole bound, the oldest."""
+    table.pop(key, None)
+    table[key] = value
+    mine = [k for k in table if k[0] == key[0]]
+    for old in mine[: max(0, len(mine) - _WATCHES_PER_SESSION)]:
+        del table[old]
+    while len(table) > _WATCHES_MAX:
+        table.popitem(last=False)
+
+
+def watch_queue_job(session, job_id: Any) -> None:
+    """`session` watches queue job `job_id` (newest last; the oldest evicted first)."""
+    sid = _session_key(session)
+    if sid is None or not isinstance(job_id, str) or _family_of(job_id) != QUEUE_FAMILY:
+        return
+    with _LOCK:
+        entry = _QUEUE_WATCHES.get((sid, job_id)) or {'ended': False}
+        _bounded_put(_QUEUE_WATCHES, (sid, job_id), entry)
+
+
+def watched_queue_jobs(session) -> list[str]:
+    """The queue jobs `session` watches, oldest first."""
+    sid = _session_key(session)
+    with _LOCK:
+        return [job_id for (s, job_id) in _QUEUE_WATCHES if s == sid]
+
+
+def _on_queue_job(event: str, job) -> None:
+    """The solve queue's listener: bind a handed job, log one end per watcher."""
+    job_id = str(getattr(job, 'id', ''))
+    if event == 'handed':
+        # Only a job of the project open in this turn: a study runner the
+        # turn started enqueues its cases under other projects, which the
+        # session's stream would never show (outcomes.in_open_project).
+        from services import chat_tools
+        from services.pypsa_service import PyPSAService
+        open_key = getattr(PyPSAService.get_active_context(), 'registry_key', None)
+        if open_key is not None and getattr(job, 'project_key', None) == open_key:
+            watch_queue_job(chat_tools.chat_session(), job_id)
+        return
+    if event != 'terminal':
+        return
+    with _LOCK:
+        ends = []
+        for (sid, watched), entry in _QUEUE_WATCHES.items():
+            if watched == job_id and not entry['ended']:
+                entry['ended'] = True  # one end per watcher: a re-mirror logs nothing
+                ends.append(sid)
+    from harness.session import get_session
+    for sid in ends:
+        session = get_session(sid)
+        if session is not None:
+            # No tool_use_id: a queue job outlives the tool call that queued it.
+            session.append_detached_progress(
+                {'frame': 'job_terminal', 'job_id': job_id, 'tool_use_id': None})
+
+
+def served_cursor(session, job_id: str) -> tuple[int, int] | None:
+    """`(cursor, born)`: the highest cursor of `job_id` this session's stream was
+    served, and which cursor entry it came from."""
+    sid = _session_key(session)
+    with _LOCK:
+        return None if sid is None else _SERVED.get((sid, job_id))
+
+
+def note_served(session, job_id: str, served: tuple[int, int]) -> None:
+    """Record that `session` was served `served`, the `(cursor, born)` that
+    `job_status_after` returned with the view; the floor never goes down."""
+    sid = _session_key(session)
+    if sid is None:
+        return
+    with _LOCK:
+        prior = _SERVED.get((sid, job_id), served)
+        _bounded_put(_SERVED, (sid, job_id), max(prior, served))
+
+
+def job_status_after(
+    job_id: str, *, actor_id: str | None, floor: tuple[int, int] | None
+) -> tuple[dict[str, Any], tuple[int, int]]:
+    """`job_status`, with a cursor that never goes back for a reader.
+
+    A job's cursor restarts at 1 when its entry is evicted from `_CURSORS`, so
+    a reader served cursor 7, or even 1 of the old entry, could be served 1 of
+    the new one: an older-looking view of a newer state, which a reader drops.
+    `floor` is what the reader was served, `(cursor, born)`; a view from a newer
+    entry at or below that cursor is lifted past it. Returns the view and the
+    `(cursor, born)` it was served at, `born` being the entry that produced the
+    view (0 when none did), for `note_served`.
+    """
+    sink: dict[str, int] = {}
+    token = _BORN_SINK.set(sink)
+    try:
+        view = job_status(job_id, actor_id=actor_id)
+    finally:
+        _BORN_SINK.reset(token)
+    born = sink.get(job_id, 0)
+    if floor is None:
+        return view, (view['cursor'], born)
+    served, floor_born = floor
+    if born == floor_born or view['cursor'] > served:
+        return view, (view['cursor'], born)
+    # A newer entry at or below the floor, or none (evicted again since the
+    # read): either way the reader is served past the floor, and whichever
+    # entry is current now starts past it too.
+    with _LOCK:
+        cur = _CURSORS.get(job_id)
+        if cur is not None:
+            cur.seq = max(cur.seq, served + 1)  # shared by every reader; only ever up
+    return {**view, 'cursor': served + 1}, (served + 1, born)
+
+
+def _register_queue_listener() -> None:
+    from services import solve_queue
+    solve_queue.add_job_listener(_on_queue_job)
+
+
+_register_queue_listener()
