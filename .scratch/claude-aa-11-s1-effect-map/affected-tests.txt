@@ -1,0 +1,8 @@
+# affected-tests 2026-12-01 04:35:07 48 files, 6 jobs
+tests/assurance_acceptance/test_p3_effect_map.py  PASS  31p 0f  19s
+tests/test_chat_parameter_tools.py  PASS  48p 0f  23s
+tests/test_answer_assurance.py  PASS  27p 0f  34s
+tests/test_chat_tools_endpoint_map.py  PASS  15p 0f  12s
+tests/test_chat_tools_lock_gate_parity.py  PASS  4p 0f  11s
+tests/test_chat_tools_schema_match.py  PASS  6p 0f  10s
+tests/test_chat_bound_confirmations.py  PASS  18p 0f  47s

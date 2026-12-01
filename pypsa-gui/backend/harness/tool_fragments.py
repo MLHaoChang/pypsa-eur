@@ -7,7 +7,8 @@ a tool touch no common file:
 - ``harness/catalogue_tools/<stem>.py``: data only. ``TOOLS`` (entries built
   with ``harness.catalogue_base._t``), ``ROUTES`` (name -> the TOOL_ROUTES
   value), optionally ``NETWORK_WRITES`` / ``NON_NETWORK_WRITES`` (service-call
-  tools, see ``catalogue.tool_edits_network``) and ``ORDER``.
+  tools, see ``catalogue.tool_edits_network``), ``ORDER`` and, for an appended
+  fragment's effect-tier tools, ``EFFECTS`` (``harness.effect_map``).
 - ``services/chat_dispatchers/<stem>.py``: ``DISPATCHERS`` (name -> callable)
   and optionally ``PRE_DISPATCH_VALIDATORS`` and ``LOCK_GATED`` (routeless
   tools that write the project folder).
