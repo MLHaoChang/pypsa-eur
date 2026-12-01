@@ -1594,7 +1594,7 @@ function BusEditor({ busName, anchorX, anchorY, bus, allBuses, getConnectedCount
         >Cancel</button>
         <button
           onClick={handleApply}
-          className="px-3 py-1 text-xs rounded bg-info text-on-accent hover:bg-info/90 transition-colors"
+          className="px-3 py-1 text-xs rounded bg-info text-on-status hover:bg-info/90 transition-colors"
         >Apply</button>
       </div>
     </div>
@@ -1835,7 +1835,7 @@ function NewConnectionDialog({
           <button
             onClick={submit}
             disabled={trDisableSubmit}
-            className="flex-1 py-1.5 bg-info text-on-accent rounded text-xs font-semibold hover:bg-info/90 disabled:opacity-50 disabled:hover:bg-info transition-colors"
+            className="flex-1 py-1.5 bg-info text-on-status rounded text-xs font-semibold hover:bg-info/90 disabled:opacity-50 disabled:hover:bg-info transition-colors"
           >
             {kind === 'line' ? 'Add Line' : 'Add Transformer'}
           </button>
