@@ -309,7 +309,9 @@ def _bus_p(n, value):
     n.buses_t.p = pd.DataFrame(value, index=n.snapshots, columns=n.buses.index)
 
 
-def test_an_export_of_a_series_at_its_default_is_completed(template_in_project, harness):
+def test_an_export_of_a_series_at_its_default_is_completed(
+    template_in_project, harness
+):
     # AA 11 S4 (#2202): a solved network's all-zero Bus `p` is not written to
     # the file (it is the attribute's default), and must not read as unlike it.
     _bus_p(template_in_project.network, 0.0)
@@ -317,7 +319,9 @@ def test_an_export_of_a_series_at_its_default_is_completed(template_in_project, 
     assert out == {"version": 2, "outcome": "completed", "reason": None}
 
 
-def test_outcomes_match_fills_only_a_missing_series_with_its_default(template_in_project):
+def test_outcomes_match_fills_only_a_missing_series_with_its_default(
+    template_in_project,
+):
     import copy
 
     live = template_in_project.network
