@@ -109,3 +109,9 @@ tests/test_solve_queue_config_conflict.py  PASS  11p 0f  13s
 tests/test_task_solver_outcome.py  PASS  9p 0f  17s
 tests/test_sensitivity_chat.py  PASS  17p 0f  46s
 tests/test_uncatalogued_tool_tier.py  PASS  5p 0f  14s
+tests/test_viewer_role_chat.py  PASS  20p 0f  26s
+tests/test_tool_fragments.py  FAIL  116p 1f  87s
+tests/test_trajectory_evaluation.py  PASS  70p 0f  104s
+tests/test_viewer_role_gate.py  PASS  69p 0f  44s
+tests/test_oj07_edit_relaunch_walk_journey.py  PASS  20p 0f  429s
+DONE 113 pass, 2 fail, 2062s
