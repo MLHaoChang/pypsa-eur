@@ -63,7 +63,7 @@ export default function AdminLayout() {
           </div>
           <div className="space-y-3">
             <Link
-              className="inline-flex w-full items-center justify-center rounded-2xl bg-[var(--brand-accent)] px-4 py-3 text-sm font-medium text-[var(--brand-on-accent)] transition hover:brightness-110"
+              className="inline-flex w-full items-center justify-center rounded-2xl border border-[var(--brand-line)] px-4 py-3 text-sm font-medium text-[var(--brand-ink)] transition hover:bg-[var(--brand-surface-2)]"
               to="/projects"
             >
               Back to projects

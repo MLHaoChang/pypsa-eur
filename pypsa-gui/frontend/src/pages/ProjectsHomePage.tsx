@@ -542,7 +542,7 @@ export default function ProjectsHomePage() {
               <div className="rounded-[20px] border border-dashed border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-surface)_50%,transparent)] px-5 py-8 text-sm text-[var(--brand-ink-dim)]">
                 No saved root projects yet.{' '}
                 <button
-                  className={`font-medium text-[var(--brand-accent-soft)] underline underline-offset-4 hover:text-[var(--brand-ink)] ${FOCUS_RING} rounded-sm`}
+                  className={`font-medium text-[var(--brand-ink)] underline underline-offset-4 hover:text-[var(--brand-accent)] ${FOCUS_RING} rounded-sm`}
                   onClick={() => setWizardTab('blank')}
                   type="button"
                 >
