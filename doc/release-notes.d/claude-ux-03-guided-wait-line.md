@@ -1,1 +1,1 @@
-* Fix(pypsa-gui): The Guided wait line names its run in the Run button's words: "Run study · Studying… (up to N calculation steps)".
+* Fix(pypsa-gui): The Guided wait line says "Running study…", matching the header pill: "Running study… (up to N calculation steps) · 0:08 elapsed".

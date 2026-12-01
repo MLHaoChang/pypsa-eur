@@ -48,11 +48,10 @@ export function GoalStudyRun() {
   // Plain words, and a count only when the record has one — never "0 of N".
   const budget = pipeline?.budget_solves ?? study?.budget_solves
   const elapsed = formatElapsed(useElapsed(running))
-  // Names the run in the words of the button that started it ("Run study");
-  // the Expert header pill says the same for its own Run.
-  const runningText = 'Run study · ' + (pipeline?.budget_solves && typeof pipeline.solves_consumed === 'number'
-    ? `Studying… ${pipeline.solves_consumed} of ${pipeline.budget_solves} calculation steps`
-    : budget ? `Studying… (up to ${budget} calculation steps)` : 'Studying…')
+  // The pill's words (#2130): "Running study…", then the count when there is one.
+  const runningText = (pipeline?.budget_solves && typeof pipeline.solves_consumed === 'number'
+    ? `Running study… ${pipeline.solves_consumed} of ${pipeline.budget_solves} calculation steps`
+    : budget ? `Running study… (up to ${budget} calculation steps)` : 'Running study…')
     + ` · ${elapsed} elapsed`
 
   // "Go to Readiness and run ›" in section 10 asks for the Run block: scroll to it once it is on screen.
