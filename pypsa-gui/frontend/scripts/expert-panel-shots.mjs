@@ -64,6 +64,8 @@ try {
     const p = await ctx.newPage()
     p.setDefaultTimeout(20000)
     p.on('pageerror', e => failures.push(`${key}: page error: ${e.message}`))
+    // The panel's head (depth, lens chip, needs line, Assumed key) in frame.
+    const toTop = () => p.evaluate(() => document.querySelector('[data-testid="panel-view"]')?.scrollIntoView({ block: 'start' }))
     const shot = async (name, el) => {
       const file = path.join(OUT, `${key}-${name}.png`)
       if (el) await el.screenshot({ path: file })
@@ -124,7 +126,9 @@ try {
       // The lens on Load flow: "Showing for · Clear" and the "needs" line.
       await p.getByTestId('panel-lens').selectOption({ label: 'Load flow' })
       await p.waitForTimeout(200)
-      await shot('3-lens-load-flow', panel)
+      await toTop()
+        await p.waitForTimeout(150)
+        await shot('3-lens-load-flow', panel)
       report.push(`${key} needs line: ${await p.getByTestId('panel-needs').innerText().catch(() => '(none)')}`)
       // A "needs" line with items: the first function this asset leaves an input missing for.
       for (const fn of ['Short circuit', 'Grid compliance', 'Adequacy', 'Dispatch', 'Capacity expansion', 'Finance']) {
@@ -133,7 +137,9 @@ try {
         await p.waitForTimeout(200)
         const line = await p.getByTestId('panel-needs').innerText().catch(() => '')
         if (/needs \d+ more/.test(line)) {
-          await shot('3b-lens-needs', panel)
+          await toTop()
+        await p.waitForTimeout(150)
+        await shot('3b-lens-needs', panel)
           report.push(`${key} needs line (${fn}): ${line}`)
           break
         }
@@ -148,8 +154,11 @@ try {
         await p.waitForTimeout(1200)
         const assumed = await p.getByTestId('panel-assumed-key').isVisible().catch(() => false)
         report.push(`${key} Assumed key shown: ${assumed}`)
-        if (assumed) await shot('5-assumed-key', panel)
-        else failures.push(`${key}: no Assumed key on ${process.env.ASSUMED_ASSET}`)
+        if (assumed) {
+          await toTop()
+          await p.waitForTimeout(150)
+          await shot('5-assumed-key', panel)
+        } else failures.push(`${key}: no Assumed key on ${process.env.ASSUMED_ASSET}`)
       }
       // A field refusal: a bus's nominal voltage of 0 (the catalogue's hard range: more than 0).
       await p.evaluate(() => document.activeElement?.blur?.())

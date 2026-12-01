@@ -502,7 +502,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
             </select>
           </label>
           {lens !== 'all' && (
-            <>· <button type="button" onClick={() => setLens('all')} className="text-accent hover:underline"
+            <>· <button type="button" onClick={() => setLens('all')} className="text-link underline underline-offset-2"
               data-testid="panel-lens-clear">Clear</button></>
           )}
         </span>
@@ -535,7 +535,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
                     {assetName ? (
                       <button type="button" data-testid={`panel-needs-${e.id}`}
                         onClick={() => openParameter({ entry: e, asset: assetName })}
-                        className="text-accent hover:underline">{e.plain_name} ›</button>
+                        className="text-link underline underline-offset-2">{e.plain_name} ›</button>
                     ) : <span data-testid={`panel-needs-${e.id}`}>{e.plain_name}</span>}
                   </Fragment>
                 ))}
