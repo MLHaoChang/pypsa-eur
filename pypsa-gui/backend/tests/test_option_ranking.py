@@ -221,7 +221,9 @@ def test_report_variants_are_served_by_a_chat_tool_not_declared_unbuilt():
     from harness.catalogue import TOOL_ROUTES
 
     assert "report_variants" not in {e["id"] for e in N.NOT_VIA_CHAT}
-    assert TOOL_ROUTES["list_report_variants"] == [("GET", "/api/projects/{name}/report-variants")]
+    assert TOOL_ROUTES["list_report_variants"] == [
+        ("GET", "/api/projects/{name}/report-variants")
+    ]
 
 
 def test_a_tie_over_the_cut_off_is_said_and_unranked_columns_carry_their_own_reason():
