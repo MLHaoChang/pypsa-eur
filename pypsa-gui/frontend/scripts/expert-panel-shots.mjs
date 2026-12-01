@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+// SPDX-License-Identifier: MIT
+/**
+ * expert-catalogue 03a screenshot harness: the Expert Properties panel on the catalogue,
+ * on the real app with a template project (no mocked routes), light and dark. States:
+ * each depth, a folded group with its summary, the lens on Load flow with its "needs"
+ * line, a field refusal, the Assumed chip with its key (when the asset has one), and the
+ * Guided field drawer for the same field. Lands with the ⌘K palette, as a user does.
+ * Needs the API on :8000 and Vite on :5173 (dev admin, scripts/dev-credentials.mjs).
+ *
+ * Usage: node scripts/expert-panel-shots.mjs [outDir]   env: BASE, TEMPLATE, QUERY, PROJECT
+ */
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import { devCredentials } from './dev-credentials.mjs'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const here = path.dirname(fileURLToPath(import.meta.url))
+const BASE = process.env.BASE || 'http://127.0.0.1:5173'
+const OUT = path.resolve(process.argv[2] || path.join(here, '..', '..', '..', '.scratch', 'expert-catalogue', 'shots-03a'))
+const TEMPLATE = process.env.TEMPLATE || 'Island Microgrid'
+const QUERY = process.env.QUERY || 'capacity'
+await fs.mkdir(OUT, { recursive: true })
+
+const browser = await chromium.launch()
+const failures = []
+const report = []
+try {
+  const setup = await browser.newContext({ viewport: { width: 1600, height: 1000 } })
+  const page = await setup.newPage()
+  const { email, password } = devCredentials()
+  await page.goto(BASE)
+  await page.locator('#email').fill(email)
+  await page.locator('#password').fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.waitForURL(/\/projects/)
+  let project = process.env.PROJECT || null
+  if (!project) {
+    await page.getByRole('button', { name: 'New project' }).first().click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'From template', exact: true }).click()
+    await dialog.getByRole('button', { name: new RegExp(`^${TEMPLATE}(?! \\(staged)`) }).first().click()
+    await page.getByText(/Created '.+' from template/).first().waitFor({ timeout: 180000 })
+    await page.waitForURL(/\/app/, { timeout: 60000 })
+    project = await page.evaluate(() => localStorage.getItem('network-diagram:current-project'))
+  }
+  const state = await setup.storageState()
+  await setup.close()
+
+  for (const mode of ['expert', 'guided']) for (const theme of ['light', 'dark']) {
+    const key = `${mode}-${theme}`
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2,
+      reducedMotion: 'reduce', storageState: state })
+    await ctx.addInitScript(({ mode, project, theme }) => {
+      localStorage.setItem('network-diagram:current-project', project)
+      localStorage.setItem('network-diagram:assistant-dock', 'closed')
+      localStorage.setItem('network-diagram:ui-mode', mode)
+      localStorage.setItem('network-diagram:ui-mode-explicit', '1')
+      localStorage.setItem('network-diagram:theme', theme)
+      localStorage.setItem('network-diagram:theme-schema', '2')
+    }, { mode, project, theme })
+    const p = await ctx.newPage()
+    p.setDefaultTimeout(20000)
+    p.on('pageerror', e => failures.push(`${key}: page error: ${e.message}`))
+    const shot = async (name, el) => {
+      const file = path.join(OUT, `${key}-${name}.png`)
+      if (el) await el.screenshot({ path: file })
+      else await p.screenshot({ path: file })
+      report.push(file)
+    }
+    try {
+      await p.goto(`${BASE}/app`)
+      await p.getByRole('group', { name: 'Interface mode' }).waitFor()
+      await p.waitForTimeout(1500)
+      const skipTour = p.getByRole('button', { name: 'Skip tour' })
+      if (await skipTour.isVisible().catch(() => false)) await skipTour.click()
+      const palette = p.getByRole('dialog', { name: 'Command palette' })
+      await p.keyboard.press('Control+k')
+      await palette.waitFor()
+      await palette.getByRole('textbox').fill(QUERY)
+      await p.waitForTimeout(400)
+      await palette.getByRole('textbox').press('Enter')
+      await palette.waitFor({ state: 'detached' })
+      await p.waitForFunction(() => document.activeElement?.closest('[data-field]'), null, { timeout: 8000 }).catch(() => {})
+      await p.waitForTimeout(600)
+      if (mode === 'guided') {
+        await shot('0-field-drawer')
+        await ctx.close()
+        continue
+      }
+      const panel = p.locator('aside').filter({ has: p.getByTestId('panel-view') }).first()
+      await panel.waitFor()
+      for (const depth of ['basic', 'essentials', 'advanced', 'detail']) {
+        await p.getByTestId(`panel-depth-${depth}`).click()
+        await p.waitForTimeout(200)
+        await shot(`1-depth-${depth}`, panel)
+      }
+      await p.getByTestId('panel-depth-basic').click()
+      // A folded group with its one-line summary.
+      const groups = p.locator('[data-testid^="panel-group-"][aria-expanded="true"]:not([data-testid*="-basic"]):not([data-testid*="-advanced"]):not([data-testid*="-detail"])')
+      await groups.first().click()
+      await p.waitForTimeout(200)
+      await shot('2-folded-summary', panel)
+      await groups.first().click().catch(() => {})
+      const folded = p.locator('[data-testid^="panel-group-"][aria-expanded="false"]').first()
+      if (await folded.isVisible().catch(() => false)) await folded.click()
+      // The lens on Load flow: "Showing for · Clear" and the "needs" line.
+      await p.getByTestId('panel-lens').selectOption({ label: 'Load flow' })
+      await p.waitForTimeout(200)
+      await shot('3-lens-load-flow', panel)
+      report.push(`${key} needs line: ${await p.getByTestId('panel-needs').innerText().catch(() => '(none)')}`)
+      await p.getByTestId('panel-lens-clear').click()
+      // A field refusal: a negative capacity.
+      const cap = p.locator('[data-testid$=".p_nom"] input').first()
+      if (await cap.isVisible().catch(() => false)) {
+        await cap.fill('-5')
+        await p.waitForTimeout(200)
+        await shot('4-refusal', panel)
+        report.push(`${key} refusal: ${await p.locator('[data-testid$=".p_nom-range"]').innerText().catch(() => '(none)')}`)
+        await cap.fill('')
+      } else failures.push(`${key}: no capacity input to refuse`)
+      const assumed = await p.getByTestId('panel-assumed-key').isVisible().catch(() => false)
+      report.push(`${key} Assumed key shown: ${assumed}`)
+      if (assumed) await shot('5-assumed-key', panel)
+    } catch (e) {
+      failures.push(`${key}: ${e.message}`)
+      await p.screenshot({ path: path.join(OUT, `${key}-error.png`) }).catch(() => {})
+    }
+    await ctx.close()
+  }
+} finally {
+  await browser.close()
+}
+for (const r of report) console.log(r)
+if (failures.length) {
+  console.error(failures.join('\n'))
+  process.exit(1)
+}

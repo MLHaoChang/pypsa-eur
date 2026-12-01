@@ -25,7 +25,6 @@ import { useEditBase } from '../hooks/useEditBase'
 // the backend's sentence, not axios' "Request failed with status code 409".
 import { blockerMessage } from '../utils/blockerMessage'
 import { isRenewableCarrier } from '../utils/carriers'
-import { hiddenLevelFields } from '../utils/busCarriers'
 import FieldsPending from './properties/FieldsPending'
 import { ingestRescale } from '../utils/rescaleActions'
 import type { RescalePreview } from '../utils/rescale'
@@ -163,9 +162,6 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
   const asset = gen as unknown as Record<string, unknown>
   // Save for reuse in the read-out rows (slice 03b; Expert only).
   const saveAction = useSaveAction('Generator', gen.name, asset)
-  // Curtailment cost prices spilled wind and solar; a thermal unit has none to spill.
-  const hidden: ReadonlySet<string> = isRenewableCarrier((form.carrier || gen.carrier) ?? '')
-    ? new Set() : new Set(['curtailment_cost'])
 
   const delMut = useMutation({
     mutationFn: () => networkApi.deleteGenerator(gen.name),
@@ -225,7 +221,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editRequest, mode, gen.name])
 
-  const items: ExpandedItem[] = assetReadoutItems(schema, asset, hidden, provenance, series)
+  const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance, series)
   const visibleItems = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
 
   if (!open && mode === 'detail') {
@@ -298,7 +294,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
       {schema ? (
         <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset}
-          carriers={carriers as Carrier[]} buses={buses as Bus[]} hidden={hidden} provenance={provenance} series={series}
+          carriers={carriers as Carrier[]} buses={buses as Bus[]} provenance={provenance} series={series}
           onCheck={{ p_nom_extendable: autofillNomMin('p_nom', 'p_nom_min') }}
           after={{
             p_nom_max: (
@@ -1116,9 +1112,6 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
           schema={schema} fs={form} set={setForm} current={asset} provenance={provenance} series={series}
           focusField={focusField}
           carriers={carriers as Carrier[]} buses={buses as Bus[]}
-          // Issue 15: a device's reach shows where one of its buses carries heat or steam (or it is set).
-          hidden={hiddenLevelFields(['bus0', 'bus1', 'bus2', 'bus3', 'bus4'].map(k =>
-            (buses as Bus[]).find(b => b.name === form[k])?.carrier ?? ''), form, 'max_supply_temp_c', 'max_pressure_bar')}
           onCheck={{ p_nom_extendable: autofillNomMin('p_nom', 'p_nom_min') }}
           after={{
             // template-e2e 02: one value, two views.
@@ -1513,8 +1506,6 @@ function BusPanel({ name }: { name: string }) {
             <AssetFieldsEdit
               schema={schema} fs={form} set={setForm} current={bus as unknown as Record<string, unknown>}
               provenance={provenance} carriers={carriers as Carrier[]} buses={[]}
-              // Issue 15: the supply temperature shows on a heat bus, the header pressure on a steam bus (or when set).
-              hidden={hiddenLevelFields([form.carrier ?? ''], form, 'temperature_c', 'pressure_bar')}
               // A "lat, lng" pair fills both coordinates at once, before the two fields.
               after={{ sub_network: <CoordPairInput fs={form} set={setForm} tip={docTip('bus.coordinates')} /> }}
             />
@@ -1729,7 +1720,6 @@ export function LinePanel({ name }: { name: string }) {
             {schema ? (
               <AssetFieldsEdit suggestions
                 schema={schema} fs={form} set={setForm} current={asset} carriers={[]} buses={[]} provenance={provenance}
-                hidden={LINE_TOPOLOGY}
                 onCheck={{ s_nom_extendable: autofillNomMin('s_nom', 's_nom_min') }}
                 after={{
                   length: impedanceInputs(),
@@ -1799,8 +1789,6 @@ export function LinePanel({ name }: { name: string }) {
   )
 }
 
-// The Line panel shows its ends and carrier read-only in "Topology".
-const LINE_TOPOLOGY: ReadonlySet<string> = new Set(['bus0', 'bus1', 'carrier'])
 
 // ── Transformer panel ──────────────────────────────────────────────────────────
 export function TransformerPanel({ name }: { name: string }) {
@@ -1890,7 +1878,6 @@ export function TransformerPanel({ name }: { name: string }) {
             {schema ? (
               <AssetFieldsEdit suggestions
                 schema={schema} fs={form} set={setForm} current={asset} carriers={[]} buses={[]} provenance={provenance}
-                hidden={TRANSFORMER_TOPOLOGY}
                 onCheck={{ s_nom_extendable: autofillNomMin('s_nom', 's_nom_min') }}
                 after={{
                   s_nom_max: (
@@ -1944,9 +1931,7 @@ export function TransformerPanel({ name }: { name: string }) {
   )
 }
 
-// The Transformer panel shows its windings' buses read-only in "Topology",
-// and their declared voltages in "Voltage step" (the read-out skips them).
-const TRANSFORMER_TOPOLOGY: ReadonlySet<string> = new Set(['bus0', 'bus1'])
+// The Transformer panel shows its windings' declared voltages in "Voltage step" (the read-out skips them).
 const TRANSFORMER_VOLTAGES: ReadonlySet<string> = new Set(['v_nom_0', 'v_nom_1'])
 
 // ── Link panel ─────────────────────────────────────────────────────────────────
