@@ -818,11 +818,11 @@ export function MiniProfileChart({ component, attribute, name, unit = 'MW' }: {
           <AreaChart data={chartData} margin={{ top: 2, right: 2, bottom: 0, left: 2 }}>
             <defs>
               <linearGradient id="mpg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#2f81f7" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="#2f81f7" stopOpacity={0.02} />
+                <stop offset="5%" stopColor="var(--color-chart-key)" stopOpacity={0.3} />
+                <stop offset="95%" stopColor="var(--color-chart-key)" stopOpacity={0.02} />
               </linearGradient>
             </defs>
-            <Area type="monotone" dataKey="v" stroke="#2f81f7" strokeWidth={1.2} fill="url(#mpg)" dot={false} isAnimationActive={false} />
+            <Area type="monotone" dataKey="v" stroke="var(--color-chart-key)" strokeWidth={1.2} fill="url(#mpg)" dot={false} isAnimationActive={false} />
             <Tooltip
               contentStyle={{ fontSize: 10, padding: '2px 6px', background: 'var(--color-panel)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
               formatter={(v: number) => [fmt(v), '']}

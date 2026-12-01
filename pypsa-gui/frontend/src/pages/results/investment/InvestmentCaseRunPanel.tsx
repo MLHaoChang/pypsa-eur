@@ -61,7 +61,7 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
             {needs.map(need => (
               <li key={need} data-testid={`ic-need-${need}`}>
                 {NEED_TEXT[need].item} —{' '}
-                <button type="button" className="underline text-accent" onClick={OPEN[need]}>
+                <button type="button" className="underline text-link" onClick={OPEN[need]}>
                   {linkLabel(need)}</button>
               </li>
             ))}

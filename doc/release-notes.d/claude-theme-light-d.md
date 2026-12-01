@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Light theme slice (d): the projects home and admin console follow the workspace theme on the neutral `--brand-accent*` names, remaining chart pages and links read theme tokens, the cost build-up chart uses grey bars with red for new-build CAPEX, no two canvas colours share a dark partner, and a guard test fails on a new raw colour literal in `src/`.

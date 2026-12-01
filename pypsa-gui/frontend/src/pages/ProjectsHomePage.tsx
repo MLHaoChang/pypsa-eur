@@ -44,8 +44,8 @@ const PROJECTS_KEY = ['projects']
 const UNCLAIMED_KEY = ['projects', 'unclaimed']
 
 const FOCUS_RING
-  = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-red-soft)] '
-  + 'focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--brand-black)]'
+  = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-accent-soft)] '
+  + 'focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--brand-bg)]'
 
 const PRIMARY_BUTTON
   = 'inline-flex items-center justify-center gap-2 rounded-[14px] '
@@ -53,8 +53,8 @@ const PRIMARY_BUTTON
   // background-COLOR, and a gradient is not a valid colour — so the button
   // rendered with no fill at all (near-black label on transparent, plus the
   // shadow glow). The hint forces background-image.
-  + 'bg-[image:var(--brand-red-gradient)] px-4 py-2.5 text-sm font-bold '
-  + 'text-[var(--brand-on-red)] shadow-[0_14px_34px_rgba(255,82,82,0.28)] transition '
+  + 'bg-[image:var(--brand-accent-gradient)] px-4 py-2.5 text-sm font-bold '
+  + 'text-[var(--brand-on-accent)] shadow-[var(--brand-accent-glow)] transition '
   + 'hover:brightness-105 motion-safe:hover:-translate-y-px '
   + 'disabled:cursor-not-allowed disabled:opacity-60 disabled:shadow-none '
   + `disabled:hover:translate-y-0 ${FOCUS_RING}`
@@ -62,11 +62,11 @@ const PRIMARY_BUTTON
 const GHOST_BUTTON
   = 'inline-flex items-center justify-center gap-2 rounded-[14px] border border-[var(--brand-line)] '
   + 'bg-[color-mix(in_srgb,var(--brand-surface)_60%,transparent)] px-4 py-2.5 text-sm font-medium text-[var(--brand-ink)] transition '
-  + `hover:border-[rgba(255,82,82,0.45)] hover:bg-[color-mix(in_srgb,var(--brand-surface-2)_85%,transparent)] ${FOCUS_RING}`
+  + `hover:border-[color-mix(in_srgb,var(--brand-accent)_45%,transparent)] hover:bg-[color-mix(in_srgb,var(--brand-surface-2)_85%,transparent)] ${FOCUS_RING}`
 
 const GLASS_PANEL
   = 'rounded-[24px] border border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-surface)_78%,transparent)] '
-  + 'shadow-[0_30px_80px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.08)] '
+  + 'shadow-[var(--brand-card-shadow)] '
   + 'backdrop-blur-[26px]'
 
 // The four "Workspace" actions, moved here from the workbench sidebar. They
@@ -135,7 +135,7 @@ function Eyebrow({ children, pulse = false }: { children: ReactNode; pulse?: boo
       {pulse && (
         <span
           aria-hidden="true"
-          className="h-[7px] w-[7px] rounded-full bg-[var(--brand-red)] shadow-[0_0_10px_rgba(255,82,82,0.9)] motion-safe:animate-pulse"
+          className="h-[7px] w-[7px] rounded-full bg-[var(--brand-accent)] shadow-[0_0_10px_color-mix(in_srgb,var(--brand-accent)_90%,transparent)] motion-safe:animate-pulse"
         />
       )}
       {children}
@@ -154,8 +154,8 @@ function Badge({
 }) {
   const tones = {
     neutral: 'border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-ink)_5%,transparent)] text-[var(--brand-ink-dim)]',
-    mint: 'border-[rgba(255,82,82,0.35)] bg-[rgba(255,82,82,0.12)] text-[var(--brand-red-soft)]',
-    warn: 'border-[rgba(246,198,138,0.35)] bg-[rgba(246,198,138,0.12)] text-[var(--brand-warn)]',
+    mint: 'border-[color-mix(in_srgb,var(--brand-accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--brand-accent)_12%,transparent)] text-[var(--brand-accent-soft)]',
+    warn: 'border-[color-mix(in_srgb,var(--brand-warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--brand-warn)_12%,transparent)] text-[var(--brand-warn)]',
   }
   return (
     <span
@@ -177,7 +177,7 @@ function StatChips({ project, scenarios }: { project: ProjectInfo; scenarios: nu
           a brand-new project reports. */}
       {project.missing && (
         <span
-          className="inline-flex items-center rounded-full border border-[rgba(255,82,82,0.45)] bg-[rgba(255,82,82,0.12)] px-2.5 py-1 font-medium text-[var(--brand-red-soft)]"
+          className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--brand-accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--brand-accent)_12%,transparent)] px-2.5 py-1 font-medium text-[var(--brand-accent-soft)]"
           title="This project's folder is no longer on disk. It was probably deleted or moved outside the app."
         >
           Files missing
@@ -397,7 +397,7 @@ export default function ProjectsHomePage() {
     // the dock is token-driven, so mounting it outside would render a
     // panel in the wrong theme. See ProjectsHomePage.assistant.test.tsx.
     <div
-      className={`flex h-dvh overflow-hidden bg-[var(--brand-black)] text-[var(--brand-ink)] ${dark ? '[color-scheme:dark]' : '[color-scheme:light]'}`}
+      className={`flex h-dvh overflow-hidden bg-[var(--brand-bg)] text-[var(--brand-ink)] ${dark ? '[color-scheme:dark]' : '[color-scheme:light]'}`}
       data-pypsa-surface={dark ? 'brand-dark' : 'brand-light'}
     >
     <div className="relative flex-1 min-w-0 overflow-y-auto">
@@ -413,8 +413,8 @@ export default function ProjectsHomePage() {
 
       <div aria-hidden="true" className="pointer-events-none fixed inset-0">
         <div className={`absolute inset-0 bg-[url('/img/login-bg.jpg')] bg-cover ${dark ? '' : 'hidden'} bg-[center_55%] opacity-[0.34] blur-[1px] brightness-[1.25] saturate-[1.15]`} />
-        <div className="absolute inset-0 bg-[radial-gradient(1100px_700px_at_10%_-10%,rgba(255,82,82,0.12),transparent_62%),linear-gradient(180deg,color-mix(in_srgb,var(--brand-black)_82%,transparent)_0%,color-mix(in_srgb,var(--brand-black)_62%,transparent)_42%,color-mix(in_srgb,var(--brand-black)_90%,transparent)_100%)]" />
-        <div className="absolute inset-0 [background-image:linear-gradient(rgba(255,82,82,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(255,82,82,0.05)_1px,transparent_1px)] [background-size:64px_64px] [mask-image:radial-gradient(900px_620px_at_18%_0%,#000_0%,transparent_78%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(1100px_700px_at_10%_-10%,color-mix(in_srgb,var(--brand-accent)_12%,transparent),transparent_62%),linear-gradient(180deg,color-mix(in_srgb,var(--brand-bg)_82%,transparent)_0%,color-mix(in_srgb,var(--brand-bg)_62%,transparent)_42%,color-mix(in_srgb,var(--brand-bg)_90%,transparent)_100%)]" />
+        <div className="absolute inset-0 [background-image:linear-gradient(color-mix(in_srgb,var(--brand-accent)_5%,transparent)_1px,transparent_1px),linear-gradient(90deg,color-mix(in_srgb,var(--brand-accent)_5%,transparent)_1px,transparent_1px)] [background-size:64px_64px] [mask-image:radial-gradient(900px_620px_at_18%_0%,#000_0%,transparent_78%)]" />
       </div>
 
       <div className="relative mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 pb-20 pt-6 sm:px-6 sm:pt-8 lg:px-8">
@@ -422,13 +422,13 @@ export default function ProjectsHomePage() {
           <div className="flex items-center gap-3">
             <span
               aria-hidden="true"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[linear-gradient(140deg,var(--brand-red),var(--brand-red-deeper)_70%)] text-sm font-black text-[var(--brand-on-red)] shadow-[0_8px_28px_rgba(255,82,82,0.35)]"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[linear-gradient(140deg,var(--brand-accent),var(--brand-accent-deeper)_70%)] text-sm font-black text-[var(--brand-on-accent)] shadow-[0_8px_28px_color-mix(in_srgb,var(--brand-accent)_35%,transparent)]"
             >
               P
             </span>
             <div className="min-w-0 leading-tight">
               <div className="text-[15px] font-bold tracking-[-0.01em]">
-                <span className="text-[var(--brand-red)]">PyPSA</span> Studio
+                <span className="text-[var(--brand-accent)]">PyPSA</span> Studio
               </div>
               <div className="truncate text-xs text-[var(--brand-ink-dim)]">
                 {user?.email ?? 'Local session'}
@@ -480,7 +480,7 @@ export default function ProjectsHomePage() {
           >
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -right-24 -top-28 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(255,82,82,0.20),transparent_70%)]"
+              className="pointer-events-none absolute -right-24 -top-28 h-64 w-64 rounded-full bg-[radial-gradient(circle,color-mix(in_srgb,var(--brand-accent)_20%,transparent),transparent_70%)]"
             />
             <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
               <div className="min-w-0 space-y-3">
@@ -542,7 +542,7 @@ export default function ProjectsHomePage() {
               <div className="rounded-[20px] border border-dashed border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-surface)_50%,transparent)] px-5 py-8 text-sm text-[var(--brand-ink-dim)]">
                 No saved root projects yet.{' '}
                 <button
-                  className={`font-medium text-[var(--brand-red-soft)] underline underline-offset-4 hover:text-[var(--brand-ink)] ${FOCUS_RING} rounded-sm`}
+                  className={`font-medium text-[var(--brand-accent-soft)] underline underline-offset-4 hover:text-[var(--brand-ink)] ${FOCUS_RING} rounded-sm`}
                   onClick={() => setWizardTab('blank')}
                   type="button"
                 >
@@ -560,8 +560,8 @@ export default function ProjectsHomePage() {
                       <article
                         className={`group relative flex h-full flex-col justify-between gap-4 rounded-[20px] border p-5 backdrop-blur-[18px] transition duration-200 ${
                           isLaunching
-                            ? 'border-[rgba(255,82,82,0.55)] bg-[color-mix(in_srgb,var(--brand-surface-2)_90%,transparent)] shadow-[0_0_0_1px_rgba(255,82,82,0.35),0_30px_70px_rgba(0,0,0,0.55)] motion-safe:-translate-y-1 motion-safe:scale-[1.015]'
-                            : 'border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-surface)_70%,transparent)] shadow-[0_18px_50px_rgba(0,0,0,0.35)] hover:border-[rgba(255,82,82,0.4)] hover:bg-[color-mix(in_srgb,var(--brand-surface-2)_82%,transparent)] motion-safe:hover:-translate-y-0.5'
+                            ? 'border-[color-mix(in_srgb,var(--brand-accent)_55%,transparent)] bg-[color-mix(in_srgb,var(--brand-surface-2)_90%,transparent)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--brand-accent)_35%,transparent),var(--brand-card-shadow)] motion-safe:-translate-y-1 motion-safe:scale-[1.015]'
+                            : 'border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-surface)_70%,transparent)] shadow-[0_18px_50px_color-mix(in_srgb,var(--brand-ink)_14%,transparent)] hover:border-[color-mix(in_srgb,var(--brand-accent)_40%,transparent)] hover:bg-[color-mix(in_srgb,var(--brand-surface-2)_82%,transparent)] motion-safe:hover:-translate-y-0.5'
                         }`}
                       >
                         <div className="space-y-3">
@@ -605,7 +605,7 @@ export default function ProjectsHomePage() {
                           <>
                             <span
                               aria-hidden="true"
-                              className="inline-flex items-center gap-2 text-sm font-medium text-[var(--brand-red-soft)] transition group-hover:gap-3"
+                              className="inline-flex items-center gap-2 text-sm font-medium text-[var(--brand-accent-soft)] transition group-hover:gap-3"
                             >
                               {isLaunching ? 'Opening…' : 'Open project'}
                               <span>→</span>
@@ -648,11 +648,11 @@ export default function ProjectsHomePage() {
               <li key={tab}>
                 <button
                   disabled={desktopOnly}
-                  className={`group flex h-full w-full flex-col items-start gap-2 rounded-[18px] border border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-surface)_70%,transparent)] p-4 text-left backdrop-blur-[18px] transition duration-200 hover:border-[rgba(255,82,82,0.4)] hover:bg-[color-mix(in_srgb,var(--brand-surface-2)_85%,transparent)] motion-safe:hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 ${FOCUS_RING}`}
+                  className={`group flex h-full w-full flex-col items-start gap-2 rounded-[18px] border border-[var(--brand-line)] bg-[color-mix(in_srgb,var(--brand-surface)_70%,transparent)] p-4 text-left backdrop-blur-[18px] transition duration-200 hover:border-[color-mix(in_srgb,var(--brand-accent)_40%,transparent)] hover:bg-[color-mix(in_srgb,var(--brand-surface-2)_85%,transparent)] motion-safe:hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 ${FOCUS_RING}`}
                   onClick={() => setWizardTab(tab)}
                   type="button"
                 >
-                  <Icon aria-hidden="true" className="text-[var(--brand-red)]" size={18} />
+                  <Icon aria-hidden="true" className="text-[var(--brand-accent)]" size={18} />
                   <span className="text-sm font-semibold tracking-[-0.01em]">{label}</span>
                   <span className="text-xs leading-5 text-[var(--brand-ink-dim)]">
                     {desktopOnly ? DECISION_DESKTOP_ONLY : hint}
@@ -680,7 +680,7 @@ export default function ProjectsHomePage() {
             <div aria-live="polite">
               {imported.map(([name, result]) => (
                 <div
-                  className="mt-4 rounded-[13px] border border-[rgba(255,82,82,0.45)] bg-[color-mix(in_srgb,var(--brand-ink)_6%,transparent)] px-4 py-3 text-sm leading-6 text-[var(--brand-red-soft)]"
+                  className="mt-4 rounded-[13px] border border-[color-mix(in_srgb,var(--brand-accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--brand-ink)_6%,transparent)] px-4 py-3 text-sm leading-6 text-[var(--brand-accent-soft)]"
                   key={name}
                 >
                   <p>{result.message}</p>
@@ -758,7 +758,7 @@ export default function ProjectsHomePage() {
 
                     {failure && (
                       <p
-                        className="mt-3 rounded-[13px] border border-[rgba(255,139,139,0.4)] bg-[rgba(90,20,22,0.3)] px-3 py-2.5 text-sm leading-6 text-[var(--brand-danger)]"
+                        className="mt-3 rounded-[13px] border border-[var(--brand-error-line)] bg-[var(--brand-error-bg)] px-3 py-2.5 text-sm leading-6 text-[var(--brand-danger)]"
                         role="alert"
                       >
                         {failure.message}
@@ -775,13 +775,13 @@ export default function ProjectsHomePage() {
       {launching && (
         <div
           aria-live="polite"
-          className="pypsa-fade-in fixed inset-0 z-50 grid place-items-center bg-[rgba(16,13,14,0.74)] backdrop-blur-[6px]"
+          className="pypsa-fade-in fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--brand-bg)_74%,transparent)] backdrop-blur-[6px]"
           role="status"
         >
           <div className="flex flex-col items-center gap-4 px-6 text-center">
             <span
               aria-hidden="true"
-              className="h-9 w-9 rounded-full border-2 border-[rgba(255,82,82,0.25)] border-t-[var(--brand-red)] motion-safe:animate-spin"
+              className="h-9 w-9 rounded-full border-2 border-[color-mix(in_srgb,var(--brand-accent)_25%,transparent)] border-t-[var(--brand-accent)] motion-safe:animate-spin"
             />
             <span className="text-[11px] uppercase tracking-[0.18em] text-[var(--brand-ink-dim)]">Opening</span>
             <span className="max-w-[24ch] break-words text-2xl font-semibold tracking-[-0.02em]">

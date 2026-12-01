@@ -246,7 +246,7 @@ export default function StorageHeatmap({
                   style={{
                     width: cellW, height: cellH,
                     background: colourForValue(mw, grid.maxAbs, effMode),
-                    border: '1px solid rgba(0,0,0,0.04)',
+                    border: '1px solid color-mix(in srgb, var(--color-text) 4%, transparent)',
                   }}
                   title={`${grid.dayDates[d]} ${String(h).padStart(2, '0')}:00 · ${
                     Number.isFinite(mw)

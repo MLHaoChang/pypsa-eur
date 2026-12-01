@@ -889,10 +889,10 @@ const H2_CAT_ICONS: Partial<Record<AssetCategory, React.FC<{ size: number; style
   Load:    ({ size, style }) => <H2Icon size={size} style={style} />,
 }
 const CAT_COLORS: Record<AssetCategory, string> = {
-  Thermal: '#dc2626', Renewables: '#16a34a', Storage: '#7c3aed', Load: '#d97706', Links: '#0891b2',
+  Thermal: 'var(--color-carrier-gas)', Renewables: 'var(--color-carrier-solar)', Storage: 'var(--color-carrier-storage)', Load: 'var(--color-carrier-load)', Links: 'var(--color-carrier-grid)',
 }
 const H2_CAT_COLORS: Partial<Record<AssetCategory, string>> = {
-  Storage: '#7c3aed', Load: '#6d28d9',
+  Storage: 'var(--color-carrier-h2)', Load: 'var(--color-carrier-h2)',
 }
 const CAT_DISPLAY_LABELS: Record<AssetCategory, string> = {
   Thermal: 'Conventional', Renewables: 'Renewables', Storage: 'Storage', Load: 'Load', Links: 'Links',

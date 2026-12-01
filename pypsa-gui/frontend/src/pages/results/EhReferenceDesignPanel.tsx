@@ -1686,7 +1686,7 @@ export function EhReferenceDesignPanel() {
                   {(cert.next === CERTIFICATION_NEXT.inconclusive
                     || cert.next === CERTIFICATION_NEXT.noTarget) && (
                     <button type="button" data-testid="eh-certification-next-goal"
-                      className="text-accent hover:underline ml-2 whitespace-nowrap"
+                      className="text-link underline underline-offset-2 hover:text-accent ml-2 whitespace-nowrap"
                       onClick={openReliabilityGoal}>Change in Scenarios &amp; optimisation ›</button>
                   )}
                 </p>

@@ -783,14 +783,14 @@ export default function CapacityExpansion() {
     // existing and new build is unknown, so CAPEX stays one unsplit step.
     const expansion = cost.capex_expansion
     const capexSteps = expansion == null
-      ? [{ name: 'CAPEX', value: capex, color: carrierColour('gas') }]
+      ? [{ name: 'CAPEX', value: capex, color: 'var(--color-chart-3)' }]
       : [
-          { name: 'Existing CAPEX', value: Math.max(capex - expansion, 0), color: carrierColour('gas') },
-          { name: 'New-build CAPEX', value: expansion, color: carrierColour('wind') },
+          { name: 'Existing CAPEX', value: Math.max(capex - expansion, 0), color: 'var(--color-chart-3)' },
+          { name: 'New-build CAPEX', value: expansion, color: 'var(--color-chart-key)' },
         ]
     const steps = [
       ...capexSteps,
-      { name: 'OPEX', value: opex, color: carrierColour('load') },
+      { name: 'OPEX', value: opex, color: 'var(--color-chart-2)' },
     ]
     let cum = 0
     const rows: Row[] = steps

@@ -389,7 +389,7 @@ export function IslandReportView({ report }: { report: IslandReport | undefined 
           {tables.length > 0 && <>Ran: {tables.map(t => inSentence(t.title)).join('; ')}. </>}
           Not run yet: {report.missing.join(', ')}.{' '}
           They need the campus file (drafted in Grid connection) and a grid study run.{' '}
-          <button type="button" className="text-accent underline" data-testid="island-missing-link"
+          <button type="button" className="text-link underline" data-testid="island-missing-link"
             onClick={openCampusFile}>
             Open Grid connection ›
           </button>

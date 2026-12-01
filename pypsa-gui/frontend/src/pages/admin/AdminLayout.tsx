@@ -5,6 +5,7 @@ import EmailSettingsPage from './EmailSettingsPage'
 import LegacyMigratePage from './LegacyMigratePage'
 import OrgsPage from './OrgsPage'
 import UsersPage from './UsersPage'
+import { useUIStore } from '../../store/uiStore'
 
 const NAV_ITEMS = [
   { to: '/admin/users', label: 'Users' },
@@ -16,16 +17,17 @@ const NAV_ITEMS = [
 export default function AdminLayout() {
   const { user } = useAuth()
   const defaultPath = getAdminDefaultPath(user)
+  const dark = useUIStore(st => st.theme) === 'dark'
 
   return (
-    // The admin console is part of the always-dark workspace surface, like
-    // the projects home — see index.css for what data-pypsa-surface pins.
+    // The admin console follows the workspace theme, like the projects home —
+    // see index.css for what data-pypsa-surface pins.
     <div
-      className="min-h-screen bg-[var(--brand-black)] text-[var(--brand-ink)] [color-scheme:dark]"
-      data-pypsa-surface="brand-dark"
+      className={`min-h-screen bg-[var(--brand-bg)] text-[var(--brand-ink)] ${dark ? '[color-scheme:dark]' : '[color-scheme:light]'}`}
+      data-pypsa-surface={dark ? 'brand-dark' : 'brand-light'}
     >
       <div className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-6 py-6 lg:flex-row lg:px-8 lg:py-8">
-        <aside className="flex w-full flex-col justify-between gap-8 rounded-[32px] bg-gradient-to-br from-[#14090a] via-[#4a1418] to-[#8c1d22] p-8 text-white shadow-[0_24px_80px_rgba(0,0,0,0.55)] lg:max-w-[320px]">
+        <aside className="flex w-full flex-col justify-between gap-8 rounded-[32px] border border-[var(--brand-line)] bg-[var(--brand-band)] p-8 text-[var(--brand-ink)] shadow-[var(--brand-card-shadow)] lg:max-w-[320px]">
           <div className="space-y-6">
             <div className="space-y-3">
               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand-ink)]">PyPSA Studio</p>
@@ -34,9 +36,9 @@ export default function AdminLayout() {
                 Manage organizations, onboard users, migrate legacy projects, and verify outbound email delivery.
               </p>
             </div>
-            <div className="rounded-3xl border border-white/12 bg-white/8 p-5 backdrop-blur-sm">
+            <div className="rounded-3xl border border-[var(--brand-line)] bg-[var(--brand-surface-2)] p-5">
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--brand-ink)]">Signed in as</p>
-              <p className="mt-2 break-all text-sm font-medium text-white">{user?.email ?? 'unknown user'}</p>
+              <p className="mt-2 break-all text-sm font-medium text-[var(--brand-ink)]">{user?.email ?? 'unknown user'}</p>
               <p className="mt-2 text-xs text-[var(--brand-ink-dim)]">
                 {user?.is_super_admin ? 'Super-admin' : 'Organization admin'}
               </p>
@@ -49,8 +51,8 @@ export default function AdminLayout() {
                   className={({ isActive }) => (
                     `flex items-center justify-between rounded-2xl px-4 py-3 text-sm font-medium transition ${
                       isActive
-                        ? 'bg-[var(--brand-red)] text-[var(--brand-on-red)]'
-                        : 'border border-white/12 text-white hover:bg-white/8'
+                        ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)]'
+                        : 'border border-[var(--brand-line)] text-[var(--brand-ink)] hover:bg-[var(--brand-surface-2)]'
                     }`
                   )}
                 >
@@ -61,7 +63,7 @@ export default function AdminLayout() {
           </div>
           <div className="space-y-3">
             <Link
-              className="inline-flex w-full items-center justify-center rounded-2xl bg-[var(--brand-red)] px-4 py-3 text-sm font-medium text-[var(--brand-on-red)] transition hover:brightness-110"
+              className="inline-flex w-full items-center justify-center rounded-2xl bg-[var(--brand-accent)] px-4 py-3 text-sm font-medium text-[var(--brand-on-accent)] transition hover:brightness-110"
               to="/projects"
             >
               Back to projects
@@ -69,7 +71,7 @@ export default function AdminLayout() {
           </div>
         </aside>
 
-        <main className="flex min-h-[70vh] flex-1 overflow-hidden rounded-[32px] border border-[var(--brand-line)] bg-[var(--brand-surface)] shadow-[0_20px_60px_rgba(0,0,0,0.45)]">
+        <main className="flex min-h-[70vh] flex-1 overflow-hidden rounded-[32px] border border-[var(--brand-line)] bg-[var(--brand-surface)] shadow-[var(--brand-card-shadow)]">
           <Routes>
             <Route element={<Navigate replace to={defaultPath} />} index />
             <Route element={<UsersPage />} path="users" />

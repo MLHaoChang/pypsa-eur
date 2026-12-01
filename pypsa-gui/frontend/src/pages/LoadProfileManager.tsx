@@ -14,7 +14,7 @@ import { safeMax, safeMin } from '../utils/numeric'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-const ACCENT = '#2f81f7'
+const ACCENT = 'var(--color-chart-key)'
 
 function fmtMW(v: number) {
   return v >= 1000 ? `${(v / 1000).toFixed(2)} GW` : `${v.toFixed(1)} MW`
@@ -153,14 +153,14 @@ function ProfileChart({ loadName }: { loadName: string }) {
                 <stop offset="95%" stopColor={ACCENT} stopOpacity={0.03} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
             <XAxis
               dataKey="ts"
-              tick={{ fill: '#9ca3af', fontSize: 9 }}
+              tick={{ fill: 'var(--color-axis)', fontSize: 9 }}
               interval="preserveStartEnd"
             />
             <YAxis
-              tick={{ fill: '#9ca3af', fontSize: 10 }}
+              tick={{ fill: 'var(--color-axis)', fontSize: 10 }}
               tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(1)}G` : `${v}`}
               width={40}
             />

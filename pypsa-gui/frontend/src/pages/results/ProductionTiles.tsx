@@ -126,7 +126,7 @@ export default function ProductionTiles({ view }: { view: ProcessView | null | u
             <p data-testid={`production-${p.bus}-fix`} className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-muted">
               {REASON.tonne_factor_missing}
               <button type="button" onClick={() => openComponentField({ section: 'carriers', panel: null, component: 'Bus', entity: p.bus, field: 'mwh_per_t' })}
-                className="text-accent hover:underline">Set it on {p.bus} ›</button>
+                className="text-link underline underline-offset-2 hover:text-accent">Set it on {p.bus} ›</button>
             </p>
           )}
         </div>

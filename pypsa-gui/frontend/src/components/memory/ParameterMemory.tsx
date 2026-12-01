@@ -355,7 +355,7 @@ export function PickCard({ chip, spec, target, onClose, onApplied }: {
       {card && <EditCardTable card={card} guided={false} labels={{ header: '', caption: 'Change to apply' }} />}
       <div className="flex gap-2 justify-end">
         {state.at === 'refused' && state.stale ? (
-          <button type="button" className="text-accent underline" onClick={again} data-testid="memory-pick-again">
+          <button type="button" className="text-link underline" onClick={again} data-testid="memory-pick-again">
             Preview again</button>
         ) : (
           <>

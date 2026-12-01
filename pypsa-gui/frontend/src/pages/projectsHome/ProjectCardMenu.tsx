@@ -77,7 +77,7 @@ export function ProjectCardMenu({ project, onOpen, onRename, onDuplicate, onDele
       <button ref={button} type="button" data-testid={`project-menu-button-${project.name}`}
         aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${project.name}`}
         onClick={() => setOpen(o => !o)}
-        className="rounded-md p-1 text-[var(--brand-ink-dim)] hover:text-[var(--brand-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand-red-soft)]">
+        className="rounded-md p-1 text-[var(--brand-ink-dim)] hover:text-[var(--brand-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand-accent-soft)]">
         <MoreHorizontal size={18} aria-hidden="true" />
       </button>
       {open && (

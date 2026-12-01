@@ -156,7 +156,7 @@ export default function StatusBar() {
       <span
         aria-hidden
         className="absolute inset-x-0 top-0 h-px pointer-events-none"
-        style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.5) 50%, transparent)' }}
+        style={{ background: 'linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-on-accent) 50%, transparent) 50%, transparent)' }}
       />
       {/* Solver status */}
       <span className={`flex items-center gap-1 ${color}`}>
