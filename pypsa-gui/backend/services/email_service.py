@@ -97,14 +97,16 @@ def send_email(
         "body_html": body_html,
         "metadata": dict(metadata or {}),
     }
-    OUTBOX.append(envelope)
-
     if _DELIVERY_HOOK is not None:
+        OUTBOX.append(envelope)
         _DELIVERY_HOOK(envelope)
         return
 
     if _running_under_pytest():
+        OUTBOX.append(envelope)
         return
+
+    # SMTP mode keeps no copy: a body can carry a raw set-password link.
 
     _send_via_smtp(
         _build_message(

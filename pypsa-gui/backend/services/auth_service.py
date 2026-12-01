@@ -129,14 +129,10 @@ def revoke_all_sessions_for_user(
         db.commit()
 
 
-def issue_password_token(db: DBSession, user_id: uuid.UUID, purpose: str) -> str:
-    now = _now_utc()
-    # NOTE (spec G6): SQLAlchemy's SQLite dialect renders `.with_for_update()`
-    # as nothing — no error, no lock. On SQLite this row lock silently does not
-    # exist. Harmless in local mode (one user, no concurrent password change);
-    # load-bearing on Postgres, where it works. Do not "simplify" it away.
-    db.scalar(select(User.id).where(User.id == user_id).with_for_update())
-    db.execute(
+def _mark_unused_password_tokens_used(
+    db: DBSession, user_id: uuid.UUID, purpose: str, now: datetime
+) -> int:
+    result = db.execute(
         update(AuthToken)
         .where(
             AuthToken.user_id == user_id,
@@ -146,6 +142,34 @@ def issue_password_token(db: DBSession, user_id: uuid.UUID, purpose: str) -> str
         .values(used_at=now)
         .execution_options(synchronize_session=False)
     )
+    return result.rowcount
+
+
+def revoke_password_tokens(db: DBSession, user_id: uuid.UUID, purpose: str) -> int:
+    """Invalidate every unused `purpose` token of `user_id`; returns how many."""
+    revoked = _mark_unused_password_tokens_used(db, user_id, purpose, _now_utc())
+    db.commit()
+    return revoked
+
+
+def password_token_expires_at(db: DBSession, raw_token: str, purpose: str) -> datetime | None:
+    auth_token = db.scalar(
+        select(AuthToken).where(
+            AuthToken.token_hash == _hash_token(raw_token),
+            AuthToken.purpose == purpose,
+        )
+    )
+    return None if auth_token is None else _ensure_utc(auth_token.expires_at)
+
+
+def issue_password_token(db: DBSession, user_id: uuid.UUID, purpose: str) -> str:
+    now = _now_utc()
+    # NOTE (spec G6): SQLAlchemy's SQLite dialect renders `.with_for_update()`
+    # as nothing — no error, no lock. On SQLite this row lock silently does not
+    # exist. Harmless in local mode (one user, no concurrent password change);
+    # load-bearing on Postgres, where it works. Do not "simplify" it away.
+    db.scalar(select(User.id).where(User.id == user_id).with_for_update())
+    _mark_unused_password_tokens_used(db, user_id, purpose, now)
 
     raw_token = _new_raw_token()
     auth_token = AuthToken(

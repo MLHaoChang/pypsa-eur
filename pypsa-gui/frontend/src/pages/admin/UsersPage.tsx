@@ -19,6 +19,16 @@ const USERS_QUERY_KEY = ['admin', 'users']
 const ORGS_QUERY_KEY = ['admin', 'organizations']
 const INPUT_CLASS_NAME = 'w-full rounded-xl border border-[var(--brand-line)] bg-[var(--brand-surface-2)] px-3 py-2 text-sm text-[var(--brand-ink)] outline-none transition focus:border-[var(--brand-accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--brand-accent)_28%,transparent)]'
 
+interface ManualInvite {
+  userId: string
+  email: string
+  /** Null for an org admin: the hand-over link is for super-admins only. */
+  link: string | null
+  expiresAt: string | null
+  /** Set when a resend replaced an earlier link, which no longer works. */
+  replacedEarlier: boolean
+}
+
 function roleTone(role: string | null): 'accent' | 'purple' | 'neutral' {
   if (role === 'admin') return 'purple'
   if (role === 'member') return 'accent'
@@ -70,7 +80,8 @@ export default function UsersPage() {
   const orgAdminCount = sortedUsers.filter(row => row.role === 'admin').length
   const representedOrgCount = new Set(sortedUsers.map(row => row.org_id).filter(Boolean)).size
 
-  const [manualInvite, setManualInvite] = useState<{ email: string; link: string } | null>(null)
+  // Held in memory only: once dismissed (or the page reloads) the link is gone.
+  const [manualInvite, setManualInvite] = useState<ManualInvite | null>(null)
 
   const [copied, setCopied] = useState(false)
 
@@ -103,10 +114,14 @@ export default function UsersPage() {
         toast.success(`Invitation sent to ${createdUser.email}.`)
       } else {
         // No email went out: say so in a notice that stays until dismissed,
-        // and hand the admin the link instead of claiming an invitation went.
-        setManualInvite(createdUser.set_password_link
-          ? { email: createdUser.email, link: createdUser.set_password_link }
-          : null)
+        // and hand a super-admin the link instead of claiming an invitation went.
+        setManualInvite({
+          userId: createdUser.id,
+          email: createdUser.email,
+          link: createdUser.set_password_link ?? null,
+          expiresAt: createdUser.set_password_expires_at ?? null,
+          replacedEarlier: false,
+        })
       }
       setEmail('')
       setRole('member')
@@ -116,8 +131,27 @@ export default function UsersPage() {
 
   const resendInvite = useMutation({
     mutationFn: (userId: string) => adminApi.resendSetPassword(userId),
+    onSuccess: (result, userId) => {
+      if (result.email_sent || !result.set_password_link) {
+        toast.success('Set-password email re-sent.')
+        return
+      }
+      setCopied(false)
+      setManualInvite({
+        userId,
+        email: sortedUsers.find(row => row.id === userId)?.email ?? 'this user',
+        link: result.set_password_link,
+        expiresAt: result.set_password_expires_at ?? null,
+        replacedEarlier: true,
+      })
+    },
+  })
+
+  const revokeInvite = useMutation({
+    mutationFn: (userId: string) => adminApi.revokeSetPassword(userId),
     onSuccess: () => {
-      toast.success('Set-password email re-sent.')
+      setManualInvite(null)
+      toast.success('Link revoked. It no longer works.')
     },
   })
 
@@ -189,7 +223,13 @@ export default function UsersPage() {
               </Btn>
             </div>
           </form>
-          {manualInvite && (
+          {manualInvite && !manualInvite.link && (
+            <p className="mt-4 text-sm text-[var(--brand-warn)]" role="status">
+              No email was sent to {manualInvite.email}: email is not set up on this server.
+              Ask a super-admin to share a set-password link, or set up email.
+            </p>
+          )}
+          {manualInvite?.link && (
             <div
               className="mt-4 rounded-xl border border-[var(--brand-warn)] bg-[var(--brand-surface-2)] p-3"
               role="status"
@@ -210,17 +250,29 @@ export default function UsersPage() {
                 />
                 <Btn
                   aria-label="Copy set-password link"
-                  onClick={() => void copyInviteLink(manualInvite.link)}
+                  onClick={() => void copyInviteLink(manualInvite.link ?? '')}
                   type="button"
                 >
                   {copied ? 'Copied' : 'Copy link'}
+                </Btn>
+                <Btn
+                  disabled={revokeInvite.isPending}
+                  onClick={() => revokeInvite.mutate(manualInvite.userId)}
+                  type="button"
+                >
+                  {revokeInvite.isPending ? 'Revoking…' : 'Revoke link'}
                 </Btn>
                 <Btn onClick={() => setManualInvite(null)} type="button">
                   Dismiss
                 </Btn>
               </div>
               <p className="mt-2 text-xs text-[var(--brand-ink-dim)]">
-                Anyone with this link can set {manualInvite.email}&apos;s password. It works once.
+                Anyone with this link can set {manualInvite.email}&apos;s password. It works once
+                {manualInvite.expiresAt
+                  ? `, until ${new Date(manualInvite.expiresAt).toLocaleString()}`
+                  : ''}
+                . It is shown only now.
+                {manualInvite.replacedEarlier ? ' Any earlier link for this user no longer works.' : ''}
               </p>
             </div>
           )}

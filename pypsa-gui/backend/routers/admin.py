@@ -11,7 +11,11 @@ from db.session import get_db
 from db.models import OrgMembership, Organization, Project, User
 from deps import require_user
 from services import email_service
-from services.auth_service import issue_password_token
+from services.auth_service import (
+    issue_password_token,
+    password_token_expires_at,
+    revoke_password_tokens,
+)
 from services.legacy_migrate import claim_legacy_project, list_legacy_projects
 from services.reports import store as _report_store
 from services.tenancy_service import (
@@ -72,6 +76,37 @@ def _send_set_password_email(*, email: str, raw_token: str) -> None:
         body_text=f"Use this link to set your password: {_set_password_link(raw_token)}",
         metadata={"purpose": "set_password"},
     )
+
+
+def _manual_set_password_link(
+    db: DBSession, actor: User, raw_token: str, response_obj: Response
+) -> dict[str, str]:
+    """The link for an admin to hand over by hand when no email went out.
+
+    Super-admins only (owner decision TRIAGE-1201). It travels in this one
+    response and nowhere else: never logged, never stored raw (only its hash
+    is), single-use and expiring like the emailed link.
+    """
+    if not actor.is_super_admin:
+        return {}
+    expires_at = password_token_expires_at(db, raw_token, "set_password")
+    response_obj.headers["Cache-Control"] = "no-store"
+    return {
+        "set_password_link": _set_password_link(raw_token),
+        "set_password_expires_at": expires_at.isoformat() if expires_at else None,
+    }
+
+
+def _scoped_user(db: DBSession, actor: User, user_id: uuid.UUID) -> User:
+    try:
+        user_rows = {user.id: (user, membership) for user, membership in list_users(db, actor)}
+    except (PermissionDenied, ConflictError, ValidationError) as exc:
+        _raise_http_error(exc)
+
+    row = user_rows.get(user_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return row[0]
 
 
 def _raise_email_http_error(exc: email_service.EmailServiceError) -> None:
@@ -199,13 +234,14 @@ def create_user_endpoint(
         response["email_sent"] = True
     except email_service.EmailServiceError as exc:
         response["email_sent"] = False
-        # Only the admin who just created the invite sees this, and only when
-        # no email went out; the token stays single-use and expiring.
-        response["set_password_link"] = _set_password_link(raw_token)
-        response_obj.headers["Cache-Control"] = "no-store"
+        response.update(_manual_set_password_link(db, actor, raw_token, response_obj))
         response["warning"] = (
             f"User created, but the set-password email was not sent: {exc}. "
-            "Use the resend set-password action once email is configured."
+            + (
+                "Copy the set-password link and send it to them yourself."
+                if actor.is_super_admin
+                else "Ask a super-admin for a set-password link, or set up email and resend."
+            )
         )
     return response
 
@@ -226,25 +262,30 @@ def list_users_endpoint(
 @router.post("/users/{user_id}/resend-set-password")
 def resend_set_password_endpoint(
     user_id: uuid.UUID,
+    response_obj: Response,
     actor: User = Depends(require_user),
     db: DBSession = Depends(get_db),
-) -> dict[str, bool]:
-    try:
-        user_rows = {user.id: (user, membership) for user, membership in list_users(db, actor)}
-    except (PermissionDenied, ConflictError, ValidationError) as exc:
-        _raise_http_error(exc)
-
-    row = user_rows.get(user_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    user, _membership = row
+) -> dict[str, str | bool | None]:
+    user = _scoped_user(db, actor, user_id)
     raw_token = issue_password_token(db, user.id, "set_password")
     try:
         _send_set_password_email(email=user.email, raw_token=raw_token)
     except email_service.EmailServiceError as exc:
-        _raise_email_http_error(exc)
-    return {"ok": True}
+        manual = _manual_set_password_link(db, actor, raw_token, response_obj)
+        if not manual:
+            _raise_email_http_error(exc)
+        return {"ok": True, "email_sent": False, **manual}
+    return {"ok": True, "email_sent": True}
+
+
+@router.post("/users/{user_id}/revoke-set-password")
+def revoke_set_password_endpoint(
+    user_id: uuid.UUID,
+    actor: User = Depends(require_user),
+    db: DBSession = Depends(get_db),
+) -> dict[str, bool | int]:
+    user = _scoped_user(db, actor, user_id)
+    return {"ok": True, "revoked": revoke_password_tokens(db, user.id, "set_password")}
 
 
 # The same two `legacy_migrate` functions `routers/projects.py` exposes under
