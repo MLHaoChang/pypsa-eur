@@ -236,6 +236,10 @@ const CENTER_HANDLE: React.CSSProperties = {
 const PORT_HANDLE: React.CSSProperties = { opacity: 0, width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0, pointerEvents: 'none' }
 const SIDE_POSITION: Record<PortSide, Position> = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom }
 
+// The words that go with the candidate dash and the out-of-service hatch, so neither state is pattern alone.
+const CANDIDATE_WORDS = 'Candidate: sized by the study'
+const OUT_OF_SERVICE_WORDS = 'Out of service'
+
 const CANDIDATE_BADGE: React.CSSProperties = {
   position: 'absolute', top: -7, right: -7, width: 14, height: 14, borderRadius: 999,
   display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -497,6 +501,7 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
   const isH2 = (d.category === 'Load' || d.category === 'Storage') && isH2BusCarrier(d.busCarrier ?? '')
   useAssetTypesVersion()
   const v = groupVisual(d.category, d.carriers, d.busCarrier ?? '', { selected })
+  const groupLabel = (isH2 ? H2_CAT_LABELS[d.category] : undefined) ?? CAT_DISPLAY_LABELS[d.category] ?? d.category
   const color = v.colour
   const [hovered, setHovered] = useState(false)
   const overlapping = useContext(OverlapContext)
@@ -572,12 +577,12 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
         color,
         transition: 'background-color 120ms',
       }}>
-        {glyph(v.glyph)}
+        <span role="img" aria-label={groupLabel} style={{ display: 'inline-flex' }}>{glyph(v.glyph)}</span>
       </div>
 
       {/* Type label */}
       <div style={{ fontSize: 9, fontWeight: 600, color: 'var(--color-text)', textAlign: 'center', lineHeight: 1.15 }}>
-        {(isH2 && H2_CAT_LABELS[d.category]) ?? CAT_DISPLAY_LABELS[d.category] ?? d.category}
+        {groupLabel}
       </div>
 
       {/* Count · capacity. When the results overlay is on, show the
@@ -748,7 +753,7 @@ export function AssetNode({ id, data, selected }: NodeProps) {
       className="select-none cursor-pointer"
       data-candidate={d.candidate || undefined}
       data-out-of-service={d.outOfService || undefined}
-      title={`${d.typeLabel} · ${d.name}${d.carrier ? ` · ${d.carrier}` : ''}${d.candidate ? ' · expansion option' : ''}${d.outOfService ? ' · out of service' : ''}`}
+      title={[d.typeLabel, d.name, d.carrier, d.candidate && CANDIDATE_WORDS, d.outOfService && OUT_OF_SERVICE_WORDS].filter(Boolean).join(' · ')}
       style={{
         position: 'relative',
         width: ASSET_NODE_W,
@@ -777,7 +782,7 @@ export function AssetNode({ id, data, selected }: NodeProps) {
         <Handle key={h.id} id={h.id} type="target" position={SIDE_POSITION[h.side]} style={PORT_HANDLE} />
       ))}
       {v.candidateBadge && (
-        <span data-testid="candidate-badge" title="Expansion option: the solve decides whether to build it" style={CANDIDATE_BADGE}>+</span>
+        <span data-testid="candidate-badge" title={CANDIDATE_WORDS} aria-label={CANDIDATE_WORDS} style={CANDIDATE_BADGE}>+</span>
       )}
 
       <div style={{
@@ -786,7 +791,7 @@ export function AssetNode({ id, data, selected }: NodeProps) {
         backgroundColor: tint(color, hovered || selected ? 13 : 7),
         borderRadius: 5, color, transition: 'background-color 120ms',
       }}>
-        {glyph(v.glyph)}
+        <span role="img" aria-label={d.typeLabel} style={{ display: 'inline-flex' }}>{glyph(v.glyph)}</span>
       </div>
 
       {/* Name — the thing the user designs; the type is the tooltip and the legend. */}
@@ -3296,18 +3301,30 @@ export default function TopologyCanvas() {
                   <p className="text-[9px] font-bold text-muted uppercase tracking-[0.14em] mb-2 mt-3">Assets · type</p>
                   {assetLegend(assetDescs).map(row => (
                     <div key={row.id} className="flex items-center gap-2 mb-1" data-testid="legend-asset-type">
-                      <span style={{ color: row.color, display: 'inline-flex', flexShrink: 0 }}>{glyph(row.icon)}</span>
+                      <span aria-hidden style={{ color: row.color, display: 'inline-flex', flexShrink: 0 }}>{glyph(row.icon)}</span>
                       <span className="text-[10.5px] text-ink-700 truncate" title={row.label}>{row.label}</span>
                     </div>
                   ))}
                   {assetDescs.length === 0 && <p className="text-[9.5px] text-muted">No assets</p>}
+                  {assetDescs.some(d => d.candidate) && (
+                    <div className="flex items-center gap-2 mb-1 mt-1" data-testid="legend-state-candidate">
+                      <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px dashed var(--color-text)' }} />
+                      <span className="text-[10.5px] text-ink-700">{CANDIDATE_WORDS}</span>
+                    </div>
+                  )}
+                  {assetDescs.some(d => d.outOfService) && (
+                    <div className="flex items-center gap-2 mb-1" data-testid="legend-state-out-of-service">
+                      <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px solid var(--color-text)', backgroundImage: HATCH }} />
+                      <span className="text-[10.5px] text-ink-700">{OUT_OF_SERVICE_WORDS}</span>
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
                   <p className="text-[9px] font-bold text-muted uppercase tracking-[0.14em] mb-2 mt-3">Asset groups</p>
                   {(Object.keys(CAT_DISPLAY_LABELS) as AssetCategory[]).map(cat => (
                     <div key={cat} className="flex items-center gap-2 mb-1">
-                      <span style={{ color: groupVisual(cat).colour, display: 'inline-flex', flexShrink: 0 }}>{glyph(groupVisual(cat).glyph)}</span>
+                      <span aria-hidden style={{ color: groupVisual(cat).colour, display: 'inline-flex', flexShrink: 0 }}>{glyph(groupVisual(cat).glyph)}</span>
                       <span className="text-[10.5px] text-ink-700">{cat}</span>
                     </div>
                   ))}
@@ -3398,7 +3415,7 @@ export default function TopologyCanvas() {
                   ${count > 0 ? 'hover:bg-border/30 cursor-pointer' : 'opacity-35 cursor-not-allowed'}
                   ${isVisible ? 'text-accent font-medium' : 'text-text'}`}
               >
-                <span style={{ color: count > 0 ? gv.colour : undefined, display: 'inline-flex' }}>{glyph(gv.glyph)}</span>
+                <span aria-hidden style={{ color: count > 0 ? gv.colour : undefined, display: 'inline-flex' }}>{glyph(gv.glyph)}</span>
                 <span>{isVisible ? 'Hide' : 'Show'} {LABELS[cat]}</span>
                 <span className="ml-auto text-muted font-mono">{count}</span>
               </button>

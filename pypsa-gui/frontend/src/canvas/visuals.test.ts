@@ -110,3 +110,36 @@ describe('readToken', () => {
     expect(readToken('--color-test')).toBe('#abcdef')
   })
 })
+
+// UX 37 condition 1: the schematic's colours are var() tokens, so a theme
+// toggle repaints node and edge colours in the same frame with no re-derive;
+// every token it draws with resolves to a different value in each theme.
+describe('a theme toggle repaints the schematic colours', () => {
+  const css = readFileSync(resolve(__dirname, '../index.css'), 'utf8')
+  const darkStart = css.indexOf(':root[data-theme="dark"],')
+  const blocks = { light: css.slice(0, darkStart), dark: css.slice(darkStart, css.indexOf('\n}', darkStart)) }
+  const last = (src: string, name: string) => [...src.matchAll(new RegExp(`${name}:\\s*([^;]+);`, 'g'))].map(m => m[1].trim()).pop()
+  const resolveIn = (theme: 'light' | 'dark', name: string, depth = 0): string | undefined => {
+    const v = (theme === 'dark' ? last(blocks.dark, name) : undefined) ?? last(blocks.light, name)
+    const alias = v && /^var\((--[\w-]+)\)$/.exec(v)
+    return alias && depth < 5 ? resolveIn(theme, alias[1], depth + 1) : v
+  }
+  const tokens = [
+    ...ASSET_TYPES.map(t => assetColourToken(t.id)),
+    '--color-voltage-ehv', '--color-voltage-hv', '--color-voltage-mv', '--color-voltage-lv',
+    '--color-flow-out', '--color-flow-in', '--color-flow-load', '--color-state-overlap', '--color-link-ac', '--color-link-bev',
+  ]
+  // A carrier token kept the same in both themes is held to 3:1 on both surfaces
+  // by components/charts/chartThemeTokens.test.ts; every other token has a dark value.
+  const carrierAlias = (t: string) => /^var\(--color-carrier-[\w-]+\)$/.test(last(blocks.light, t) ?? '')
+  it.each(tokens)('%s resolves in both themes, with a dark value unless it is a carrier token', t => {
+    const [l, d] = [resolveIn('light', t), resolveIn('dark', t)]
+    expect(l).toMatch(/^#[0-9a-f]{6}$/i)
+    expect(d).toMatch(/^#[0-9a-f]{6}$/i)
+    if (!carrierAlias(t)) expect(d).not.toBe(l)
+  })
+  it('node and edge colours are theme-free var() strings', () => {
+    expect(assetVisual('pv', 'sld').colour).toBe('var(--color-asset-pv)')
+    expect(assetVisual('pv', 'sld', { selected: true }).ring).toContain('var(--color-state-halo)')
+  })
+})

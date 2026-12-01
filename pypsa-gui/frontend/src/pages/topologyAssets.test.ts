@@ -216,3 +216,43 @@ describe('canvas visual language', () => {
     expect(groupTypeId('Load', [], false)).toBe('load')
   })
 })
+
+// UX 37 condition 5: across the shipped templates every asset edge lands on a
+// port the catalogue declares for that type, and no edge is doubled.
+import templateFixture from '../test/fixtures/templateParity.generated.json'
+import { assetVisual, setAssetTypes } from '../canvas/visuals'
+import type { CatalogueAssetType } from '../catalogue/api'
+
+describe('asset edges land on declared port handles in every template', () => {
+  type Row = { component: string; name: string; values: Record<string, unknown> }
+  const templates = (templateFixture as unknown as { templates: Record<string, Row[]>; catalogue: { asset_types: CatalogueAssetType[] } })
+  it.each(Object.keys(templates.templates))('%s', id => {
+    setAssetTypes(templates.catalogue.asset_types)
+    try {
+      const rows = templates.templates[id]
+      const of = (cls: string) => rows.filter(r => r.component === cls).map(r => ({ ...r.values, name: r.name }))
+      const busCarrier = Object.fromEntries(of('Bus').map(b => [b.name, String((b as Record<string, unknown>).carrier ?? '')]))
+      const ctx: MatchContext = { members: Object.keys(busCarrier), busCarrier: b => busCarrier[b] }
+      const descs = buildAssetNodes({
+        generators: of('Generator') as unknown as Generator[], loads: of('Load') as unknown as Load[],
+        storageUnits: of('StorageUnit') as unknown as StorageUnit[], stores: of('Store') as unknown as Store[],
+        links: of('Link') as unknown as Link[],
+      }, ctx)
+      expect(descs.length).toBeGreaterThan(0)
+      const edges = buildAssetEdges(descs)
+      expect(new Set(edges.map(e => e.id)).size).toBe(edges.length)
+      const bad: string[] = []
+      for (const d of descs) {
+        const declared = assetVisual(d.typeId, 'sld', {}, d.cls).ports.map(p => p.model_name)
+        const handles = portSides(assetVisual(d.typeId, 'sld', {}, d.cls).ports, d.buses).map(h => h.id)
+        for (const e of edges.filter(x => x.target === d.id)) {
+          if (!(e.source in busCarrier)) bad.push(`${d.name}: edge from unknown bus ${e.source}`)
+          if (d.buses.length > 1 && (!e.targetHandle || !declared.includes(e.targetHandle) || !handles.includes(e.targetHandle))) bad.push(`${d.name} (${d.typeId}): ${e.targetHandle} not in ${declared.join('/')}`)
+        }
+      }
+      expect(bad).toEqual([])
+    } finally {
+      setAssetTypes([])
+    }
+  })
+})

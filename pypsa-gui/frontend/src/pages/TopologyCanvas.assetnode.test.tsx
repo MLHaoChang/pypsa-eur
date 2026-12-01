@@ -58,6 +58,9 @@ describe('AssetNode', () => {
 
   // Expert-catalogue 04 (spec §5.1): the states draw the same on every type.
   const style = (c: HTMLElement) => (c.querySelector('[data-asset-node]') as HTMLElement).style
+  it('names its glyph with the type for assistive tech', () => {
+    renderNode(BESS).getByRole('img', { name: 'Battery storage' })
+  })
   it('colours the node by its type token and selects with the ink ring', () => {
     const { container } = renderNode(BESS, undefined, true)
     expect(style(container).borderColor).toBe('var(--color-asset-bess)')
@@ -68,6 +71,7 @@ describe('AssetNode', () => {
     const open = renderNode(opt)
     expect(style(open.container).borderStyle).toBe('dashed')
     expect(open.container.querySelector('[data-testid="candidate-badge"]')).not.toBeNull()
+    expect(open.container.querySelector('[data-asset-node]')?.getAttribute('title')).toContain('Candidate: sized by the study')
     const built = renderNode(opt, overlay({ 'StorageUnit:BESS': { cls: 'StorageUnit', dispatchMW: 0, socPct: null, capacity: 5 } }))
     expect(style(built.container).borderStyle).toBe('solid')
     expect(built.container.querySelector('[data-testid="candidate-badge"]')).toBeNull()
@@ -77,7 +81,7 @@ describe('AssetNode', () => {
   it('an out-of-service asset is hatched', () => {
     const { container } = renderNode({ ...BESS, outOfService: true })
     expect(style(container).backgroundImage).toContain('var(--color-state-hatch)')
-    expect(container.querySelector('[data-asset-node]')?.getAttribute('title')).toContain('out of service')
+    expect(container.querySelector('[data-asset-node]')?.getAttribute('title')).toContain('Out of service')
   })
   it('a multi-port node has one handle per port', () => {
     const chp: AssetNodeDescriptor = { ...BESS, id: 'asset-Link:CHP', cls: 'Link', name: 'CHP', typeId: 'chp', icon: 'chp',
