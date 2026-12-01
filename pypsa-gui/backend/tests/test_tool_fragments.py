@@ -637,7 +637,10 @@ def test_s5_constants_are_every_upper_case_name_of_the_fragment():
         own = {
             n
             for n in vars(mod)
-            if n.isupper() and not n.startswith("_") and n not in {"TOOLS", "ROUTES"}
+            if n.isupper()
+            and not n.startswith("_")
+            # Contract keys every fragment may declare (EFFECTS: issue 11 S1).
+            and n not in {"TOOLS", "ROUTES", "EFFECTS"}
         }
         assert own - {"NON_NETWORK_WRITES"} == set(names), stem
 
