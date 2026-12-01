@@ -107,7 +107,7 @@ export function AssumptionsCard({ items, waiting = false }: { items: FlowItem[];
     <section data-testid="assumptions-card" aria-label="Assumptions"
       className="flex flex-col gap-2 rounded border border-border bg-panel px-3 py-2">
       <div className="flex items-center gap-2">
-        <h3 className="flex-1 text-[12px] font-semibold text-text">
+        <h3 className="flex-1 text-h3 font-semibold text-text">
           <button type="button" data-testid="assumptions-toggle" aria-expanded={open} aria-controls="assumptions-rows"
             onClick={toggle} className="text-left hover:text-accent">
             {open ? '▾' : '▸'} Assumed <span className="font-normal text-muted">· {items.length} not yet confirmed</span>

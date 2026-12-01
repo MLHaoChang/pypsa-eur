@@ -344,7 +344,7 @@ export function Btn({
   variant = 'ghost', children, className, style, ...props
 }: { variant?: 'ghost' | 'primary' } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const base =
-    'inline-flex items-center gap-1.5 h-[30px] px-3 text-[11.5px] rounded-[7px] ' +
+    'inline-flex items-center gap-1.5 h-[30px] px-3 text-[11.5px] rounded-control ' +
     'transition-all active:scale-[0.97] whitespace-nowrap tracking-[-0.005em] ' +
     'disabled:opacity-40 disabled:cursor-not-allowed'
   if (variant === 'primary') {
@@ -390,7 +390,7 @@ export function Seg<T extends string>({
   return (
     <div
       title={title}
-      className={`inline-flex items-center rounded-[7px] bg-panel border border-border p-0.5 text-[10.5px] ${className ?? ''}`}
+      className={`inline-flex items-center rounded-control bg-panel border border-border p-0.5 text-[10.5px] ${className ?? ''}`}
     >
       {options.map(o => (
         <button

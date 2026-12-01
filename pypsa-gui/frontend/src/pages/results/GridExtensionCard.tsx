@@ -261,7 +261,7 @@ export default function GridExtensionCard() {
   const shell = (body: ReactNode) => (
     <section data-testid="grid-extension-card" aria-label={W.title}
       className="flex w-full max-w-3xl flex-col gap-2 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
-      <h3 className="text-[12px] font-semibold text-text">{W.title}</h3>
+      <h3 className="text-h3 font-semibold text-text">{W.title}</h3>
       <p className="text-[11px] text-muted">{W.lead}</p>
       {body}
     </section>

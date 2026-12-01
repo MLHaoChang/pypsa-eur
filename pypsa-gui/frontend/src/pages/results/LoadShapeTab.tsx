@@ -262,7 +262,7 @@ export default function LoadShapeTab() {
 
       <section className="space-y-2" data-testid="ls-annual">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[12px] font-semibold">Annual site energy</h3>
+          <h3 className="text-h3 font-semibold">Annual site energy</h3>
           {annual.length > 1 && (
             <label className="text-[11px]">
               Year{' '}

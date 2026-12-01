@@ -89,7 +89,7 @@ export default function MapConnectDialog({
     <div
       role="dialog"
       aria-label={kind === 'line' ? 'New Line' : 'New Transformer'}
-      className="fixed z-[9999] bg-bg rounded-[10px] shadow-xl select-none border border-border"
+      className="fixed z-[9999] bg-bg rounded-card shadow-xl select-none border border-border"
       style={{ width: W, left, top, padding: 14 }}
       onMouseDown={e => e.stopPropagation()}
     >

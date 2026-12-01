@@ -140,7 +140,7 @@ export function StepPeriodEconomics({
   if (periods.length === 0) {
     return (
       <section>
-        <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Economics</h3>
+        <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Economics</h3>
         {noPeriodsFallback}
       </section>
     )
@@ -148,7 +148,7 @@ export function StepPeriodEconomics({
 
   return (
     <section>
-      <h3 className="text-[12.5px] font-semibold text-text tracking-[-0.005em] mb-2.5">Economics</h3>
+      <h3 className="text-h3 font-semibold text-text tracking-[-0.005em] mb-2.5">Economics</h3>
       <div className="border border-border rounded mb-3">
         <div className="px-2.5 py-1.5 border-b border-border bg-bg-2 text-[9px] font-bold uppercase tracking-[0.14em] text-muted flex items-center justify-between">
           <span>Period weightings</span>
