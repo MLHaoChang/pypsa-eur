@@ -187,12 +187,6 @@ export function portSides(ports: readonly { model_name: string; side: string }[]
 /** The grouped-mode bubble categories (the canvas's own grouping, not the catalogue's). */
 export type AssetGroupCategory = 'Thermal' | 'Renewables' | 'Storage' | 'Load'
 
-/**
- * The asset type a grouped bubble draws as: the type its members match in
- * individual mode, so the bubble takes that type's glyph and colour token. A
- * renewables bubble of solar only is PV (rooftop only: rooftop PV), else wind;
- * storage and load on a hydrogen bus are H₂ storage and offtake.
- */
 const H2_BUS_CARRIERS = ['h2', 'hydrogen', 'h₂']
 
 /** A hydrogen bus (its bubbles draw as the H₂ store / offtake types). */
@@ -201,6 +195,12 @@ export function isH2BusCarrier(carrier: string): boolean {
   return H2_BUS_CARRIERS.some(k => c === k || c.startsWith(k))
 }
 
+/**
+ * The asset type a grouped bubble draws as: the type its members match in
+ * individual mode, so the bubble takes that type's glyph and colour token. A
+ * renewables bubble of solar only is PV (rooftop only: rooftop PV), else wind;
+ * storage and load on a hydrogen bus are H₂ storage and offtake.
+ */
 export function groupTypeId(cat: AssetGroupCategory, carriers: readonly string[], h2Bus: boolean): string {
   if (cat === 'Thermal') return 'thermal'
   if (cat === 'Storage') return h2Bus ? 'h2store' : 'bess'

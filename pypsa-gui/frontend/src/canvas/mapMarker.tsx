@@ -15,11 +15,12 @@ const escapeHtml = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<'
 /** The bubble's HTML: glyph, count and, while results are on, `extraHtml` (the dispatch). */
 export function assetMarkerHtml(typeId: string, count: number, extraHtml = ''): string {
   const v = assetVisual(typeId, 'map')
+  const colour = escapeHtml(v.colour)
   const name = assetTypeRow(typeId)?.plain_name ?? typeId
   const iconSvg = ReactDOMServer.renderToStaticMarkup(
     <span role="img" aria-label={name} style={{ color: v.colour, display: 'inline-flex' }}>{glyph(v.glyph)}</span>,
   )
-  return `<div data-asset-type="${escapeHtml(typeId)}" style="display:flex;align-items:center;gap:4px;padding:3px 7px;background:var(--color-surface);border:1.5px solid ${v.colour};border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.15);cursor:pointer;font-size:10px;font-weight:600;color:${v.colour};white-space:nowrap;">
+  return `<div data-asset-type="${escapeHtml(typeId)}" style="display:flex;align-items:center;gap:4px;padding:3px 7px;background:var(--color-surface);border:1.5px solid ${colour};border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.15);cursor:pointer;font-size:10px;font-weight:600;color:${colour};white-space:nowrap;">
       ${iconSvg}
       <span>${count}</span>
       ${extraHtml}

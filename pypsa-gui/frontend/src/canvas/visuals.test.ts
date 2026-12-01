@@ -102,6 +102,8 @@ describe('readToken', () => {
   it('reads the root value, falls back when unset, and refreshes on a theme change', () => {
     expect(readToken('--color-test', 'fb')).toBe('fb')
     document.documentElement.style.setProperty('--color-test', '#123456')
+    // An unset read is not cached: the stylesheet can arrive after the first read.
+    expect(readToken('--color-test', 'fb')).toBe('#123456')
     document.documentElement.dataset.theme = 'light'
     expect(readToken('--color-test')).toBe('#123456')
     document.documentElement.style.setProperty('--color-test', '#abcdef')

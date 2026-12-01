@@ -23,7 +23,7 @@ const tokenCache = new Map<string, string>()
  * that cannot use var() (three.js materials, canvas fills). Cached per theme:
  * a theme toggle changes `<html data-theme>`, which empties the cache, so
  * callers that re-render on `useThemeTick()` read the new value. `fallback`
- * when the token is unset (tests, no stylesheet).
+ * when the token is unset (tests, no stylesheet yet); that is never cached.
  */
 export function readToken(token: string, fallback = ''): string {
   if (typeof document === 'undefined') return fallback
@@ -32,7 +32,9 @@ export function readToken(token: string, fallback = ''): string {
   let v = tokenCache.get(token)
   if (v === undefined) {
     v = getComputedStyle(document.documentElement).getPropertyValue(token).trim()
-    tokenCache.set(token, v)
+    // An unset token is not cached: a read before the stylesheet arrives (the
+    // taxonomy is imported ahead of index.css) must not stick for the theme.
+    if (v) tokenCache.set(token, v)
   }
   return v || fallback
 }
