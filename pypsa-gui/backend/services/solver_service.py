@@ -555,7 +555,9 @@ def _run_process_uc_check(network, config, merged_solver_options, phase) -> dict
                                dict(merged_solver_options or {}))
     phase(f"Binary operational check: {len(_process_uc.process_committable(network))} "
           "committable process unit(s), "
-          + ("one week per season of each period" if _process_uc.is_year_base(network) else "one window per period")
+          + ("one week per season of each period" if _process_uc.is_year_base(network)
+             else "two weeks of each period's window" if _process_uc.is_window_base(network)
+             else "one window per period")
           + f", capacities fixed, up to {_process_uc.check_workers()} at once")
     t0 = time.monotonic()
     try:

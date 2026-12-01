@@ -1,7 +1,8 @@
 """
 `eh_concentrator_staged` (grid-to-process ticket 10, design §3.B "Acceptance checks (B)").
 
-A mining concentrator on the hourly `year` time base (ticket 09): the mine, crusher, coarse-ore stockpile, mill lines and
+A mining concentrator on the hourly `year` time base (ticket 09; a builder option since its default became the
+window, template-e2e 09 (b), tested in `test_eh_concentrator_window.py`): the mine, crusher, coarse-ore stockpile, mill lines and
 flotation feed a concentrate shed that loads a vessel every 21 days. Everything here is template data, except the year
 base's unit commitment (`services.solver.process_uc`: a plain-LP plan, then the binary check on one week per season).
 
@@ -50,7 +51,7 @@ def _plan(key: str, years=YEARS, edit=None):
         import routers.simulation as sim_router
         from tests.conftest import install_network_into_backend
 
-        n = T.BUILDERS[TID]() if tuple(years) == YEARS else C.build_eh_concentrator_staged(T, years=years)
+        n = C.build_eh_concentrator_staged(T, years=years, time_base="year")
         if edit is not None:
             edit(n)
         install_network_into_backend(n)
@@ -83,7 +84,7 @@ def _bess_installed(n):
 
 @pytest.fixture(scope="module")
 def n0():
-    return T.BUILDERS[TID]()
+    return C.build_eh_concentrator_staged(T, time_base="year")
 
 
 def _by_period(series: pd.Series) -> pd.Series:
@@ -249,8 +250,12 @@ def test_create_project_from_template_creates_it(client, tmp_projects_dir, bound
     with bound_ctx(client):
         d = network_lengths.active_project_dir()
     n = pypsa.Network(str(d / "network.nc"))
-    assert list(n.investment_periods) == list(YEARS) and len(n.snapshots) == 3 * 8760
-    assert json.loads((d / T.META_FILE).read_text())["id"] == TID
+    # The project is the template's default build: the window (template-e2e 09 (b)).
+    assert list(n.investment_periods) == list(YEARS) and len(n.snapshots) == 3 * C.WINDOW_HOURS
+    assert n.meta["time_base"] == "window"  # GK A (41) N2: the saved network keeps its marker
+    meta = json.loads((d / T.META_FILE).read_text())
+    assert meta["id"] == TID
+    assert "non-firm envelope in the window" in [r["item"] for r in meta["ledger"]]
 
 
 # ── the year base's unit commitment ──────────────────────────────────────────

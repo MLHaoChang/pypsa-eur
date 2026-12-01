@@ -112,20 +112,29 @@ def test_the_poc_meter_is_untyped_and_skipped_as_a_meter():
 # ── the connection envelope the network carries but the agreement does not ──────────────────────────────────────────
 
 def test_the_envelope_flag_fires_for_2027_only():
-    """2027's PoC `p_max_pu` dips to the 15 MW envelope (it varies within the period); 2030 and 2035 sit at 1."""
+    """2027's PoC `p_max_pu` dips to the 15 MW envelope (it varies within the period); 2030 and 2035 sit at 1.
+    On the year build: the default window holds no envelope event (template-e2e 09 (b))."""
     from services.results.finance_case import _envelope_flags
 
-    n = T.BUILDERS[TID]()
+    n = C.build_eh_concentrator_staged(T, time_base="year")
     parsed = types.SimpleNamespace(poc_link="grid_import", connection=None)
     assert _envelope_flags(n, parsed) == [f"connection_envelope_network_only:{YEAR}"]
     firm = types.SimpleNamespace(poc_link="grid_import", connection=types.SimpleNamespace(kind="firm"))
     assert _envelope_flags(n, firm) == [f"connection_envelope_network_only:{YEAR}"]
 
 
+def test_the_window_default_raises_no_envelope_flag():
+    """The default window holds no 2027 envelope hour, so the case raises no envelope flag."""
+    from services.results.finance_case import _envelope_flags
+
+    parsed = types.SimpleNamespace(poc_link="grid_import", connection=None)
+    assert _envelope_flags(T.BUILDERS[TID](), parsed) == []
+
+
 def test_the_envelope_flag_is_quiet_for_a_constant_cap_or_a_non_firm_agreement():
     from services.results.finance_case import _envelope_flags
 
-    n = T.BUILDERS[TID]()
+    n = C.build_eh_concentrator_staged(T, time_base="year")
     non_firm = types.SimpleNamespace(poc_link="grid_import",
                                      connection=types.SimpleNamespace(kind="non_firm_dynamic"))
     assert _envelope_flags(n, non_firm) == []

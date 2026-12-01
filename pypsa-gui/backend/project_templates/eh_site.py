@@ -386,9 +386,10 @@ def period_years(years: list[int], horizon_end: int) -> dict[int, int]:
 
 
 #: What one period's snapshots stand for: one representative week repeated
-#: 8760/168 times (every staged template today), or one chronological year of
-#: hours (grid-to-process 09).
-TIME_BASES = ("week", "year")
+#: 8760/168 times (every staged template today), one chronological year of
+#: hours (grid-to-process 09), or one chronological window of hours weighted to
+#: the year (template-e2e 09 (b), owner decision TE0912-HORIZON-1).
+TIME_BASES = ("week", "year", "window")
 
 
 def year_snapshots(snapshots: pd.Index) -> pd.DatetimeIndex:
@@ -407,6 +408,18 @@ def year_snapshots(snapshots: pd.Index) -> pd.DatetimeIndex:
                          "without a leap day")
     if not (idx[1:] - idx[:-1] == pd.Timedelta(hours=1)).all():
         raise ValueError("time_base='year' needs consecutive hourly snapshots (1 h apart); "
+                         f"the network's step is {pd.infer_freq(idx) or 'irregular'}")
+    return idx
+
+
+def window_snapshots(snapshots: pd.Index) -> pd.DatetimeIndex:
+    """The ``window`` base's timesteps: consecutive hourly timestamps, fewer than a year. One snapshot is one
+    hour, as on the ``year`` base (min up and down times and a delivery interval are in hours)."""
+    idx = pd.DatetimeIndex(snapshots)
+    if not 1 < len(idx) < 8760:
+        raise ValueError(f"time_base='window' needs 2 to 8,759 hourly snapshots, the network has {len(idx)}")
+    if not (idx[1:] - idx[:-1] == pd.Timedelta(hours=1)).all():
+        raise ValueError("time_base='window' needs consecutive hourly snapshots (1 h apart); "
                          f"the network's step is {pd.infer_freq(idx) or 'irregular'}")
     return idx
 
@@ -467,17 +480,27 @@ def stage_network(n: pypsa.Network, years: list[int], *, load_scale: dict[int, d
     ``time_base="year"`` (grid-to-process 09, design §4.2, D4): ``n`` holds one
     chronological year of 8,760 hourly snapshots instead, repeated per period
     with every weighting 1 (one snapshot is one hour), so an inventory carries
-    product across weeks (``year_snapshots`` says what it accepts)."""
+    product across weeks (``year_snapshots`` says what it accepts).
+
+    ``time_base="window"`` (template-e2e 09 (b)): ``n`` holds one chronological window of consecutive hours
+    (``window_snapshots``), repeated per period with the objective and generator weightings 8,760 / its
+    hours (weighted to the year) and the store weighting 1 (one snapshot is one hour). It writes
+    ``n.meta["time_base"] = "window"``: the solve's process-unit commitment reads that marker
+    (``services/solver/process_uc.is_window_base``), never the weightings. ``n.meta["window"]`` holds the
+    window it built, ``{"start_hour": <hour of its year>, "hours": <length>}``, read from the snapshots, for
+    a report that cites the window it judged (GK A (41) A2)."""
     if time_base not in TIME_BASES:
         raise ValueError(f"time_base: {time_base!r} is not one of {TIME_BASES}")
-    timesteps = SNAPSHOTS.copy() if time_base == "week" else year_snapshots(n.snapshots)
+    timesteps = (SNAPSHOTS.copy() if time_base == "week" else year_snapshots(n.snapshots) if time_base == "year"
+                 else window_snapshots(n.snapshots))
     flat = {(frame, attr): getattr(n, frame)[attr].copy()
             for frame, attr in (("generators_t", "p_max_pu"), ("generators_t", "marginal_cost"),
                                 ("loads_t", "p_set"))}
     snaps = pd.MultiIndex.from_product([years, timesteps], names=["period", "timestep"])
     n.set_snapshots(snaps)
     n.investment_periods = years
-    n.snapshot_weightings.loc[:, ["objective", "generators"]] = WEIGHT if time_base == "week" else 1.0
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = (
+        WEIGHT if time_base == "week" else 1.0 if time_base == "year" else 8760.0 / len(timesteps))
     n.snapshot_weightings.loc[:, "stores"] = 1.0                    # hours per snapshot (S0)
     n.investment_period_weightings["years"] = [float(weights[y]) for y in years]
     n.investment_period_weightings["objective"] = [float(weights[y]) for y in years]
@@ -500,6 +523,12 @@ def stage_network(n: pypsa.Network, years: list[int], *, load_scale: dict[int, d
     for y in years:
         candidates(n, y)
     cyclic_per_period(n)
+    if time_base == "window":
+        first = timesteps[0]
+        n.meta["time_base"] = "window"
+        n.meta["window"] = {"start_hour": int((first - first.normalize().replace(month=1, day=1))
+                                              // pd.Timedelta(hours=1)),
+                            "hours": len(timesteps)}
     return n
 
 
