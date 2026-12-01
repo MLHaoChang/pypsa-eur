@@ -195,6 +195,8 @@
   /* Focus and selection ring: solid, so it reaches 3 : 1 on every surface and
      band (WCAG 1.4.11, theme.contrast.test.ts). */
   --ring-accent: 0 0 0 2px var(--color-focus);
+  /* The one expert panel header background (PanelHeaderRow); THEME-LIGHT (b) restyles it here. */
+  --panel-header-bg: linear-gradient(180deg, var(--color-bg) 0%, var(--color-bg-2) 100%);
   /* Canvas signature — soft ambient red radial gradients. */
   --ambient:
     radial-gradient(ellipse 800px 600px at 18% -10%, rgba(208, 2, 27, 0.04), transparent 60%),
@@ -253,6 +255,7 @@
   --color-bg: #151112;
   --color-info: #7aa7ff; /* 7.1 : 1 on panel; #2563eb is only 3.3 : 1 here */
   --color-bg-2: #1b1617;
+  --panel-header-bg: linear-gradient(180deg, var(--color-bg) 0%, var(--color-bg-2) 100%);
   --color-panel: #211b1c;
   --color-panel-2: #282122;
   --color-canvas: #100d0e;

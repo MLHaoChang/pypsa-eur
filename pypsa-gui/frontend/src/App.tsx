@@ -74,9 +74,10 @@ import { simulationApi, createLogStream } from './api/simulation'
 import { acquireProjectLock, invalidateNetworkQueries, stopLockHeartbeat, switchToProject } from './utils/projectActions'
 import { nk } from './utils/queryKeys'
 import { appLog, useSimulationStore } from './store/simulationStore'
-import { PanelChromeContext, type PanelChrome } from './components/PageKit'
+import { PanelChromeContext, PanelHeaderRow, type PanelChrome } from './components/PageKit'
 import { NextSectionButton } from './components/NextSectionButton'
 import { PANEL_SECTION } from './layout/flowSections'
+import { PANEL_META } from './layout/panelMeta'
 import { POC_XR_TARGET, SITE_ANCHOR_TARGET, openSectionInExpert } from './layout/flowNavigation'
 import BackToHubResults from './components/BackToHubResults'
 import SiteAnchorField from './site3d/SiteAnchorField'
@@ -135,33 +136,7 @@ class AppErrorBoundary extends React.Component<
 // Properties + Bottom panels hide while a tab panel is active. A slim
 // breadcrumb header carries a Close affordance; Esc also closes (handled in
 // App's global key handler).
-// The eyebrow names the sidebar step the panel opens from (M2: BUILD, TIME,
-// ECONOMICS, RUN, RESULTS, STUDIES, REPORTS; the project's own panels say PROJECT).
-const PANEL_META: Record<SlidePanel, { eyebrow: string; title: string }> = {
-  overview:   { eyebrow: 'PROJECT',    title: 'Project info' },
-  snapshots:  { eyebrow: 'REPORTS',    title: 'Network snapshots' },
-  scenarios:  { eyebrow: 'REPORTS',    title: 'Scenarios' },
-  compare:    { eyebrow: 'REPORTS',    title: 'Compare scenarios' },
-  timeseries: { eyebrow: 'TIME',       title: 'Time series' },
-  simparams:  { eyebrow: 'RUN',        title: 'Solver settings' },
-  horizon:    { eyebrow: 'TIME',       title: 'Model horizon' },
-  economics:  { eyebrow: 'ECONOMICS',  title: 'Economics' },
-  capacityBounds: { eyebrow: 'BUILD',  title: 'Capacity bounds' },
-  issues:     { eyebrow: 'RUN',        title: 'Issues' },
-  results:    { eyebrow: 'RESULTS',    title: 'Results' },
-  solveQueue: { eyebrow: 'RUN',        title: 'Solve queue' },
-  gridspine:  { eyebrow: 'STUDIES',    title: 'Planning → dynamics' },
-  reports:    { eyebrow: 'REPORTS',    title: 'Reports' },
-  campusElectrical: { eyebrow: 'CONNECTION & GRID', title: 'Grid connection' },
-  campusStudy: { eyebrow: 'SCENARIOS & OPTIMISATION', title: 'Grid study' },
-  campusResults: { eyebrow: 'RESULTS', title: 'Grid study results' },
-  profiles:   { eyebrow: 'BUILD',     title: 'Profile studio' },
-  decision:   { eyebrow: 'STUDIES',    title: 'Decision study' },
-  workspace:  { eyebrow: 'PROJECT',    title: 'Workspace' },
-  library:    { eyebrow: 'PROJECT',    title: 'Commercial library' },
-  settings:   { eyebrow: 'APPLICATION', title: 'Settings' },
-  hubDesign:  { eyebrow: 'GUIDED',     title: 'Hub design' },
-}
+// The eyebrow is the flow section name (layout/panelMeta.ts).
 
 /** The flow items whose Guided drawer shows a grid-readiness limit line: item field → row kind. */
 const LIMIT_FIELDS: Record<string, string[]> = { connection_ramp: ['ramp_rate'], oscillation: ['oscillation'], eh_sk_mva: ['scr'],
@@ -211,7 +186,7 @@ export function FullPageTab({ panel, onClose }: { panel: SlidePanel; onClose: ()
   // Guided reaches the grid checks from the hub design's Results step, so the
   // header names that step and offers the way back (UX template audit N5).
   const fromHub = uiMode === 'guided' && (panel === 'campusElectrical' || panel === 'campusStudy' || panel === 'campusResults')
-  const meta = fromHub ? { ...PANEL_META[panel], eyebrow: 'HUB DESIGN · GRID PLAN' } : PANEL_META[panel]
+  const meta = fromHub ? { ...PANEL_META[panel], eyebrow: 'Hub design · grid plan' } : PANEL_META[panel]
   // A page that draws its own PageHeader claims the header row: it renders
   // ONE compact row with the Close button, and this breadcrumb steps aside
   // (UX assessment Q12; see PanelChromeContext in PageKit).
@@ -235,24 +210,15 @@ export function FullPageTab({ panel, onClose }: { panel: SlidePanel; onClose: ()
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-bg">
       {/* Slim breadcrumb header — eyebrow / title + Close. */}
-      {!headerClaimed && <div className="flex items-center gap-2 px-5 h-9 border-b border-border bg-bg-2 shrink-0">
-        <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-accent">
-          {meta.eyebrow}
-        </span>
-        <span className="text-border-3">/</span>
-        <h1 className="m-0 text-[12px] font-semibold text-text tracking-[-0.005em]">{meta.title}</h1>
-        <span className="flex-1" />
-        {fromHub && !hasFlowReturn && <BackToHubResults />}
-        {next}
-        <button
-          onClick={onClose}
-          title="Close (Esc)"
-          className="flex items-center gap-1.5 text-[11px] text-muted hover:text-text px-2 py-1 rounded hover:bg-panel transition-colors"
-        >
-          Close
-          <span className="text-[15px] leading-none">×</span>
-        </button>
-      </div>}
+      {!headerClaimed && (
+        <PanelHeaderRow
+          eyebrow={meta.eyebrow}
+          title={meta.title}
+          leading={fromHub && !hasFlowReturn ? <BackToHubResults /> : undefined}
+          next={next}
+          onClose={onClose}
+        />
+      )}
       <div className="flex-1 min-h-0 overflow-hidden">
         <PanelChromeContext.Provider value={chrome}>
           {fullPageContent(panel)}

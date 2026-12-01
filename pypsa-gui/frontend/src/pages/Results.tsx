@@ -783,7 +783,7 @@ export default function Results() {
       data-assurance-tab={effectiveTab}
     >
       <PageHeader
-        eyebrow={discussedRun ? 'RESULTS · RETAINED EVIDENCE' : uiMode === 'guided' ? 'HUB DESIGN · RESULTS' : 'RESULTS · OPTIMIZATION'}
+        eyebrow={uiMode === 'guided' && !discussedRun ? 'Hub design · results' : undefined}
         title={discussedRun ? 'Retained run results' : uiMode === 'guided' ? guidedTitle : 'Optimization results'}
         subtitle={discussedRun ? `Recorded evidence for run ${discussedRun.runId}. Live inputs remain unchanged.` : uiMode === 'guided'
           ? guidedSubtitle
