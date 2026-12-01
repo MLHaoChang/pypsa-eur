@@ -656,4 +656,3 @@ def test_a_late_return_of_a_tool_outside_the_write_read_back_needs_no_block(sess
     tasks._late_receipt(path, (task["task_id"], "edit", "a1"), {"updated": 1}, None)
     _, stored = tasks._read(task["task_id"])
     assert stored["steps"][0]["late_receipt"] == {"result": {"updated": 1}}
-
