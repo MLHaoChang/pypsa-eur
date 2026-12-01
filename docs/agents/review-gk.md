@@ -483,3 +483,10 @@ Pydantic `Field(ge=…)` refuses NaN but accepts inf. Check every unbounded floa
 - A per-call cache (history read once per call) needs a test that changes the data between two calls. A cache hoisted to module level must fail that test (PER-CALL-CACHE-1, #2167).
 - A missing or public SECRET_KEY refuses to start. Only an explicit flag (PYPSAGUI_DEV / PYPSAGUI_LOCAL_MODE) gets a per-install key, created with O_EXCL/link semantics so that concurrent boots share one key. A bad key file refuses and names its path. The value is never logged or echoed (`hide_input_in_errors`) (SECRET-FAIL-CLOSED-1, #2170).
 - A non-equivalent mutant that survives on the very line that fixes a blocker gets a NOT OK asking for one killing test, even when the failure case is currently unreachable. The test pins the wiring in case a pre-flight loosens later (SURVIVOR-ON-THE-FIX-1, #2135 M9).
+
+## Standing rulings (GK B (77), recorded 2026-12-01)
+
+- Verification never keys on a key's presence in a handler result (`_edit_receipt`). The harness passes what it attached itself, and in a merge the harness's own key wins over the handler's (RESULT-KEY-NOT-EVIDENCE-1, #2193).
+- A late write result is stamped with the turn it landed in, and served once to the first same-args call of that turn. A note never says the effect "landed" on the handler's word alone (LATE-RESULT-TURN-1, #2200).
+- A numeric range stated in a tool description belongs in the offered schema (minimum/maximum), so the required guard enforces it (SCHEMA-BOUNDS-1, #2211).
+- A non-dict handler result is wrapped `{_outcome, result}`, never left unlabelled (NONDICT-RESULT-1, #2193).
