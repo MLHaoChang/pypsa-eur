@@ -175,29 +175,117 @@ try {
         // 4: the unit-commitment label in the Expert panel and in the drawer.
         await openParam(p, 'Generator', 'committable', ASSET)
         await p.waitForTimeout(1500)
-        const row = p.locator('[data-field="committable"]').first()
+        // The field's wrapper is display: contents; its first child is the drawn row.
+        // openParameter does not reveal it (it lands at the panel's depth): show Advanced.
+        report.push(`${theme} committable after the jump, Expert: ${await p.locator('[data-field="committable"]').count()} rows`)
+        await p.getByTestId('panel-depth-advanced').click().catch(() => {})
+        await p.waitForTimeout(300)
+        const row = p.locator('[data-field="committable"] > *').first()
         if (await row.isVisible().catch(() => false)) {
           await p.evaluate(() => document.activeElement?.blur?.())
           await row.scrollIntoViewIfNeeded()
           await shot('4a-expert-committable', panel)
-          report.push(`${theme} expert committable: ${await text(row)}`)
-        } else failures.push(`${theme}: no committable row in Expert`)
+          report.push(`${theme} expert committable: ${(await text(row)).replace(/\s+/g, ' ')}`)
+        } else failures.push(`${theme}: no committable row in Expert (${await p.evaluate(() => [...document.querySelectorAll('[data-field]')].map(e => e.dataset.field).join(','))}; text: ${(await text(panel)).replace(/\s+/g, ' ').slice(0, 300)})`)
         await p.getByRole('group', { name: 'Interface mode' }).getByRole('button', { name: /Guided/ }).click()
         await p.waitForTimeout(1500)
         await openParam(p, 'Generator', 'committable', ASSET)
         await drawer.waitFor()
         await p.waitForTimeout(1500)
-        const drow = drawer.locator('[data-field="committable"]').first()
+        report.push(`${theme} committable after the jump, drawer: ${await drawer.locator('[data-field="committable"]').count()} rows`)
+        if (!await drawer.locator('[data-field="committable"]').count()) {
+          for (const id of await drawer.locator('[data-testid^="panel-group-"][data-testid$="-advanced"]').evaluateAll(es => es.map(e => e.dataset.testid))) {
+            await drawer.getByTestId(id).click()
+            await p.waitForTimeout(200)
+            if (await drawer.locator('[data-field="committable"]').count()) { report.push(`${theme} committable is in fold ${id}`); break }
+            await drawer.getByTestId(id).click()
+          }
+        }
+        const drow = drawer.locator('[data-field="committable"] > *').first()
         if (await drow.isVisible().catch(() => false)) {
           await p.evaluate(() => document.activeElement?.blur?.())
           await drow.scrollIntoViewIfNeeded()
           await shot('4b-drawer-committable', drawer)
-          const box = await drow.evaluate(e => { const l = e.querySelector('label, span'); return l ? { sw: l.scrollWidth, cw: l.clientWidth, h: l.getBoundingClientRect().height } : null })
-          report.push(`${theme} drawer committable: ${await text(drow)} label box ${JSON.stringify(box)}`)
+          const box = await drow.evaluate(e => {
+            const all = [e, ...e.querySelectorAll('*')].filter(x => x.childElementCount === 0 && /unit commitment/.test(x.textContent))
+            const l = all[0]
+            if (!l) return null
+            const r = l.getBoundingClientRect(), d = document.querySelector('[data-testid="field-drawer"]').getBoundingClientRect()
+            return { clipped: l.scrollWidth > l.clientWidth, height: Math.round(r.height), lineHeight: getComputedStyle(l).lineHeight, right: Math.round(r.right), drawerRight: Math.round(d.right) }
+          })
+          report.push(`${theme} drawer committable: ${(await text(drow)).replace(/\s+/g, ' ')} label box ${JSON.stringify(box)}`)
         } else failures.push(`${theme}: no committable row in drawer`)
       } catch (e) {
         failures.push(`${theme} drawer: ${e.message}`)
         await p.screenshot({ path: path.join(OUT, `${theme}-drawer-error.png`) }).catch(() => {})
+      }
+      await ctx.close()
+    }
+    // 6: the renamed words in place: a flow item naming a field, a grid-readiness
+    // "Editable in Expert:" line, and a hold line ("what this section holds").
+    if (want('words')) {
+      const { ctx, p } = await openApp(state, theme, 'guided')
+      const goTo = id => p.evaluate(async id => {
+        const { openSectionInGuided } = await import('/src/layout/flowNavigation.ts')
+        openSectionInGuided(id)
+      }, id)
+      try {
+        await ready(p)
+        let item = null, held = null
+        for (const id of ['project', 'connection', 'loads', 'assets', 'profiles', 'carriers', 'commercial', 'scenarios', 'readiness']) {
+          await goTo(id)
+          await p.waitForTimeout(1500)
+          const items = await p.getByTestId('section-item').allInnerTexts()
+          const helds = await p.getByTestId('section-held').allInnerTexts()
+          if (theme === 'light') report.push(`[${id}] items: ${items.map(t => t.replace(/\s+/g, ' ')).join(' || ') || '-'}\n[${id}] held: ${helds.slice(0, 6).map(t => t.replace(/\s+/g, ' ')).join(' || ') || '-'}`)
+          if (!item) {
+            const i = await p.getByTestId('section-item').evaluateAll(es => es.findIndex(e => e.querySelector('span.text-muted')))
+            if (i >= 0) {
+              item = p.getByTestId('section-item').nth(i)
+              await item.scrollIntoViewIfNeeded()
+              await shot(`6a-flow-item-${id}`, p.getByTestId(`section-view-${id}`).locator('[data-testid="section-items"]'))
+              report.push(`${theme} flow item (${id}): ${(await text(item)).replace(/\s+/g, ' ')}`)
+            }
+          }
+          // A size word from the catalogue (Capacity), not a load's fixed "Peak load".
+          if (!held && id === 'assets') {
+            const i = await p.getByTestId('section-held').evaluateAll(es => es.findIndex(e => /:|time series/.test(e.innerText)))
+            if (i >= 0) {
+              held = p.getByTestId('section-held').nth(i)
+              const group = held.locator('xpath=ancestor::*[@data-testid="section-held-group"][1]')
+              await group.scrollIntoViewIfNeeded()
+              await shot(`6c-hold-line-${id}`, group)
+              report.push(`${theme} hold line (${id}): ${(await text(held)).replace(/\s+/g, ' ')}`)
+            }
+          }
+        }
+        // Grid readiness on the Site card (Connection & grid): open it, then a row's "more".
+        await goTo('connection')
+        const gr = p.getByTestId('hub-site-grid-readiness')
+        await gr.waitFor({ timeout: 20000 }).catch(() => {})
+        if (await gr.isVisible().catch(() => false)) {
+          if (await p.getByTestId('hub-site-grid-readiness-toggle').getAttribute('aria-expanded') !== 'true')
+            await p.getByTestId('hub-site-grid-readiness-toggle').click()
+          await p.waitForTimeout(800)
+          let found = null
+          for (const more of await p.locator('[data-testid^="gr-more-"]').all()) {
+            await more.click()
+            await p.waitForTimeout(150)
+            const ed = p.locator('[data-testid^="gr-editable-"]').first()
+            if (await ed.isVisible().catch(() => false)) { found = ed; break }
+            await more.click()
+          }
+          if (found) {
+            const row = found.locator('xpath=ancestor::li[1]')
+            await row.scrollIntoViewIfNeeded()
+            await shot('6b-grid-readiness-editable', row)
+            report.push(`${theme} grid readiness: ${(await text(found)).replace(/\s+/g, ' ')}`)
+            if (theme === 'light') report.push(`all editable lines: ${(await p.locator('[data-testid^="gr-more-"]').count())} rows with more`)
+          } else failures.push(`${theme}: no "Editable in Expert:" line in any row`)
+        } else failures.push(`${theme}: no grid readiness on the Site card`)
+      } catch (e) {
+        failures.push(`${theme} words: ${e.message}`)
+        await p.screenshot({ path: path.join(OUT, `${theme}-words-error.png`) }).catch(() => {})
       }
       await ctx.close()
     }

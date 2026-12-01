@@ -1,8 +1,6 @@
 // The capacity-bounds editor's empty state (expert-catalogue 02c, RAW-NAMES-1):
 // it names the Extendable setting with the Properties panel's own word, taken
 // from that panel's word map, and shows no model name.
-import fs from 'node:fs'
-import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -24,6 +22,7 @@ vi.mock('../api/network', async (importOriginal) => {
 
 import CapacityBoundsEditor, { EXTENDABLE_LABEL } from './CapacityBoundsEditor'
 import { FIELD_MAP } from '../layout/CreationForm'
+import { ownerWord } from '../catalogue/fieldWords'
 
 afterEach(cleanup)
 
@@ -32,11 +31,11 @@ describe('CapacityBoundsEditor empty state', () => {
     const ext = Object.values(FIELD_MAP).flat().filter(f => /^(p|e)_nom_extendable$/.test(f.key))
     expect(ext.length).toBeGreaterThan(5)
     for (const f of ext) expect(f.label, f.key).toBe(EXTENDABLE_LABEL)
-    // The edit form takes its label from the asset schema: the same word.
-    const fields = fs.readFileSync(path.resolve(__dirname, '../../../backend/services/asset_schema/fields.py'), 'utf8')
-    const schema = [...fields.matchAll(/FieldSpec\("[pse]_nom_extendable", "size", "([^"]+)"/g)].map(m => m[1])
-    expect(schema.length).toBeGreaterThanOrEqual(3)
-    for (const label of schema) expect(label).toBe(EXTENDABLE_LABEL)
+    // The edit form takes its label from the Parameter catalogue: the same word.
+    for (const [key, owner] of [['p_nom_extendable', 'Generator'], ['p_nom_extendable', 'Link'],
+      ['p_nom_extendable', 'StorageUnit'], ['e_nom_extendable', 'Store'], ['s_nom_extendable', 'Line']]) {
+      expect(ownerWord(key, owner), `${owner}.${key}`).toBe(EXTENDABLE_LABEL)
+    }
   })
 
   it('says the cause first, in plain words, with no model name and no link', async () => {
