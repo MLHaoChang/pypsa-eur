@@ -31,4 +31,7 @@ Both need the user's destructive confirmation (`resolve_task_step`), so the mode
 
 - Late worker: at a tasked write's timeout the loop hands `assistant_tasks.read_late_write` a reader over the call's own write note, run in the worker's context. The done-callback reads the late return back outside the task lock, releases the note, and stores a late receipt only when that read-back reads completed. A write the read-back covers stores none without a block (fail closed).
 - Re-read: `finish_step` keeps the write read-back's verdict (`write_outcome`); a step whose write changed paths it did not name (`extra_edits`, `not_as_requested`) never completes by re-reading its rows, and the refusal names those paths for the user. Retry clears it.
+- An uncertain read-back (it cannot tell what else the write changed) also blocks the re-read. A partial write with rows not done and no extra paths still re-reads.
+- While a late return is being read back, the step's worker still counts as running, so a reconcile then is refused (`task_step_running`) and never re-runs the write.
+- Out of scope: edit-card write tools that take no write note (`update_component`, `apply_*`, any call in a checked turn) keep today's late receipt and re-read; their read-back is issues 40–43.
 - Tests: `tests/assurance_acceptance/test_p3_late_write_reconcile.py`.

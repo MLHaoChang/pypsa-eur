@@ -3057,19 +3057,29 @@ def _forget_turn_undo(session: ChatSession) -> None:
 
 def _late_write_reader(note: dict, ctx: contextvars.Context):
     """Issue 45: the late read of a timed-out plan-step write. `read(result)`
-    runs the note's read-back in the worker's own context (its project
-    binding) and returns the `_outcome` block; `read(None)` reads nothing.
-    Either way the note's watch is released."""
+    runs the note's read-back in a copy of the worker's own context and
+    returns the `_outcome` block; `read(None)` reads nothing. A row write's
+    note names the project it went to, so a chat that switched project since
+    still reads that one (GK B (77) L1). Either way the note's watch is
+    released."""
 
     def read(result):
         from harness import outcomes
+        from services.pypsa_service import PyPSAService
+
+        def pinned():
+            if note.get("ctx") is not None:
+                # A fresh turn cell, so the chat's own (shared) cell is untouched.
+                PyPSAService.bind_request_context(note["ctx"])
+                PyPSAService.bind_turn_cell()
+            return outcomes.project_write(note, result)
 
         try:
             if result is None:
                 return None
             if hasattr(result, "model_dump"):
                 result = result.model_dump(mode="json")
-            return ctx.run(outcomes.project_write, note, result)
+            return ctx.copy().run(pinned)
         finally:
             outcomes.release_note(note)
 

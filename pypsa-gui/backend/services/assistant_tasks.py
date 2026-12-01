@@ -21,6 +21,7 @@ _LOCK = threading.RLock()
 logger = logging.getLogger(__name__)
 _WORKERS = {}
 _LATE_READS = {}  # issue 45: ticket -> the late read of a timed-out tasked write
+_READING = set()  # issue 45: tickets whose late return is being read back
 _UNNAMED_REASONS = ("extra_edits", "not_as_requested")  # read-backs that changed unnamed paths
 TASK_STEP_RETRIES_MAX = 2
 
@@ -1971,6 +1972,7 @@ def finish_step(ticket, result=None, error=None, error_kind=None, outcome=None):
                 "outcome": str(outcome.get("outcome"))[:32],
                 "reason": str(outcome.get("reason"))[:32],
                 "paths_extra": [str(p)[:200] for p in (outcome.get("paths_extra") or [])[:20]],
+                "extra_count": _count(outcome),
             }
         from harness import run_eh
         if task.get("run") and run_eh.is_eh_step(step):
@@ -2070,8 +2072,10 @@ def register_worker(ticket, future):
         _WORKERS[ticket] = future
     def finished(done):
         with _LOCK:
-            _WORKERS.pop(ticket, None)
+            # The ticket stays in `_WORKERS` until the receipt is written, so a
+            # reconcile during the read below still reads "running" (issue 45).
             reader = _LATE_READS.pop(ticket, None)
+            _READING.add(ticket)
         landed = not done.cancelled() and done.exception() is None
         block = None
         if reader is not None:
@@ -2081,12 +2085,15 @@ def register_worker(ticket, future):
                 block = reader(done.result() if landed else None)
             except Exception:  # noqa: BLE001 — an unreadable write is no evidence
                 block = None
-        if path is not None and landed:
-            with _LOCK:
-                try:
+        with _LOCK:
+            try:
+                if path is not None and landed:
                     _late_receipt(path, ticket, done.result(), block)
-                except Exception:  # noqa: BLE001 — no receipt: the step stays to review
-                    pass
+            except Exception:  # noqa: BLE001 — no receipt: the step stays to review
+                pass
+            finally:
+                _READING.discard(ticket)
+                _WORKERS.pop(ticket, None)
     future.add_done_callback(finished)
 
 
@@ -2097,7 +2104,7 @@ def read_late_write(ticket, reader) -> None:
     if ticket is None:
         return
     with _LOCK:
-        if ticket in _WORKERS:
+        if ticket in _WORKERS and ticket not in _READING:
             _LATE_READS[ticket] = reader
             return
     reader(None)
@@ -2112,15 +2119,29 @@ def _reads_back_writes(tool) -> bool:
 
 
 def _wrote_unnamed(step) -> bool:
-    return (step.get("write_outcome") or {}).get("reason") in _UNNAMED_REASONS
+    """Whether the step's write changed, or may have changed, paths it did not
+    name: then a re-read of its own rows is no evidence (fail closed)."""
+    kept = step.get("write_outcome") or {}
+    return kept.get("reason") in _UNNAMED_REASONS or kept.get("outcome") == "uncertain"
 
 
 def _unnamed_paths(step) -> str:
     if not _wrote_unnamed(step):
         return ""
+    if step["write_outcome"].get("reason") not in _UNNAMED_REASONS:
+        return "its write's own read-back could not tell what else it changed; tell the user, then "
     paths = step["write_outcome"].get("paths_extra") or []
+    more = (step["write_outcome"].get("extra_count") or 0) - len(paths)
+    named = ", ".join(paths) + (f" and {more} more" if more > 0 else "")
     return ("its write also changed what it did not name"
-            + (f" ({', '.join(paths)})" if paths else "") + "; tell the user, then ")
+            + (f" ({named})" if named else "") + "; tell the user, then ")
+
+
+def _count(block) -> int:
+    """How many unnamed paths the write changed: the block's own count, else its list."""
+    count = (block.get("counts") or {}).get("extra") if isinstance(block.get("counts"), dict) else None
+    return count if isinstance(count, int) and not isinstance(count, bool) \
+        else len(block.get("paths_extra") or [])
 
 
 def _late_receipt(path, ticket, result, block=None):

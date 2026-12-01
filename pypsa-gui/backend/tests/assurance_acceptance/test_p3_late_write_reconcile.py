@@ -52,7 +52,10 @@ def _call(session, monkeypatch):
     monkeypatch.setenv("PYPSA_GUI_ANSWER_ASSURANCE_MODE", "disabled")
     frames = []
     for event, data in dispatch_tool_call(
-        session, {"id": uuid.uuid4().hex, "name": WRITE, "input": UPDATE}, [], guided=True
+        session,
+        {"id": uuid.uuid4().hex, "name": WRITE, "input": UPDATE},
+        [],
+        guided=True,
     ):
         if event == "tool_pending_confirmation":
             session.record_decision(data["confirmation_token"], "approve")
@@ -77,6 +80,8 @@ def slow(monkeypatch):
         out = real(**kw)
         if late.get("extra"):
             _set_bus_v_nom()
+        if late.get("after"):
+            late["after"]()
         return out
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, WRITE, handler)
@@ -163,7 +168,9 @@ def test_the_late_notes_watch_is_released_once(session, monkeypatch, slow):
 
     released = []
     real = outcomes.release_note
-    monkeypatch.setattr(outcomes, "release_note", lambda note: (released.append(note), real(note)))
+    monkeypatch.setattr(
+        outcomes, "release_note", lambda note: (released.append(note), real(note))
+    )
     release, late = slow
     task = _plan("aa45-release")
     _time_out_and_land(session, monkeypatch, release, task["task_id"])
@@ -175,7 +182,9 @@ def test_a_late_raise_releases_the_note_and_stores_nothing(session, monkeypatch,
 
     released = []
     real = outcomes.release_note
-    monkeypatch.setattr(outcomes, "release_note", lambda note: (released.append(note), real(note)))
+    monkeypatch.setattr(
+        outcomes, "release_note", lambda note: (released.append(note), real(note))
+    )
     release, late = slow
     late["raise"] = RuntimeError("late failure")
     task = _plan("aa45-raise")
@@ -198,26 +207,100 @@ def test_a_write_tool_late_return_with_no_read_back_stores_no_receipt(session):
     assert "late_receipt" not in stored["steps"][0]
 
 
-def test_the_late_read_runs_outside_the_task_lock(session, monkeypatch, slow):
-    """The read-back takes the network lock, so it never runs while the
-    callback holds `assistant_tasks._LOCK`."""
+def _free_elsewhere(lock) -> bool:
+    """Whether another thread can take `lock` within a bound: an RLock held
+    by the reading thread itself would re-enter, so test from outside."""
+    got = []
+
+    def take():
+        acquired = lock.acquire(timeout=2)
+        got.append(acquired)
+        if acquired:
+            lock.release()
+
+    thread = threading.Thread(target=take)
+    thread.start()
+    thread.join(5)
+    return got == [True]
+
+
+def test_the_late_read_runs_outside_the_task_and_session_locks(
+    session, monkeypatch, slow
+):
+    """LISTENER-OUTSIDE-LOCK-1: the read-back takes the network lock, so it
+    never runs while the callback holds `assistant_tasks._LOCK` or the chat
+    session's lock; a bounded acquire fails instead of hanging."""
     from harness import outcomes
 
-    held = []
+    free = []
     real = outcomes.project_write
 
     def spy(*a, **k):
-        acquired = tasks._LOCK.acquire(blocking=False)
-        held.append(not acquired)
-        if acquired:
-            tasks._LOCK.release()
+        free.append((_free_elsewhere(tasks._LOCK), _free_elsewhere(session._lock)))
         return real(*a, **k)
 
     monkeypatch.setattr(outcomes, "project_write", spy)
     release, _ = slow
     task = _plan("aa45-lock")
     _time_out_and_land(session, monkeypatch, release, task["task_id"])
-    assert held == [False]
+    assert free == [(True, True)]
+
+
+def test_a_project_switch_before_the_late_read_still_reads_the_write(
+    session, monkeypatch, slow
+):
+    """GK B (77) L1: the chat moves to another project after the late write
+    landed; the read-back still reads the project the write went to."""
+    from services.pypsa_service import PyPSAService
+    from services.project_context import ProjectContext
+
+    release, late = slow
+    original = PyPSAService.get_active_context()
+    other = ProjectContext(network=original.network.copy(), loaded_project="other")
+    other.network.generators.at["G1", "marginal_cost"] = 1.0
+    late["after"] = lambda: (
+        PyPSAService.bind_request_context(other),
+        monkeypatch.setattr(PyPSAService, "_active", other),
+    )
+    task = _plan("aa45-switch")
+    step = _time_out_and_land(session, monkeypatch, release, task["task_id"])
+    assert original.network.generators.at["G1", "marginal_cost"] == 61.5
+    assert "late_receipt" in step
+
+
+def test_a_late_return_with_no_registered_reader_stores_no_receipt(
+    session, monkeypatch, slow
+):
+    """Fail closed: a loop path that registered no late read leaves no receipt."""
+    monkeypatch.setattr(tasks, "read_late_write", lambda *a, **k: None)
+    release, _ = slow
+    task = _plan("aa45-no-reader")
+    step = _time_out_and_land(session, monkeypatch, release, task["task_id"])
+    assert "late_receipt" not in step
+
+
+def test_an_untasked_write_hold_is_unaffected(monkeypatch, slow, baseline):  # noqa: F811
+    """Issue 11 S3: an untasked timed-out write opens its own hold, registers
+    no late read, and only the hold owns its note."""
+    from harness import job_holds, outcomes
+
+    released = []
+    real = outcomes.release_note
+    monkeypatch.setattr(
+        outcomes, "release_note", lambda note: (released.append(note), real(note))
+    )
+    release, _ = slow
+    session = chat_service.ChatSession()
+    frames = _call(session, monkeypatch)
+    assert [d["error_kind"] for e, d in frames if e == "tool_error"] == ["tool_timeout"]
+    with session._lock:
+        (hold,) = job_holds._holds(session).values()
+    assert tasks._LATE_READS == {}
+    release.set()
+    assert hold.settled.wait(10)
+    # The hold keeps its note until the late result is served or dropped (S3);
+    # no issue-45 late read released it as well.
+    assert released == []
 
 
 # ── Re-read ──────────────────────────────────────────────────────────────────
@@ -236,7 +319,9 @@ def _uncertain_with(session, monkeypatch, block_extra):
     return task, stored["steps"][0]
 
 
-def test_a_reread_never_completes_a_step_whose_write_had_extra_edits(session, monkeypatch):
+def test_a_reread_never_completes_a_step_whose_write_had_extra_edits(
+    session, monkeypatch
+):
     """`_native_evidence`: the card's rows still read right, but the step's
     write changed a path it did not name; the confirmed reconcile is refused
     and the refusal names that path for the user."""
@@ -264,7 +349,11 @@ def test_a_partial_write_with_no_extra_paths_still_rereads(session, monkeypatch)
         stored["steps"][0].update(
             status="uncertain",
             receipt=receipt,
-            write_outcome={"outcome": "partial", "reason": "not_done", "paths_extra": []},
+            write_outcome={
+                "outcome": "partial",
+                "reason": "not_done",
+                "paths_extra": [],
+            },
         )
         stored["status"] = "needs_review"
         tasks._save(path, stored)
@@ -279,3 +368,111 @@ def test_a_retry_clears_the_write_outcome(session, monkeypatch):
     chat_tools.resolve_task_step(task["task_id"], "retry")
     _, stored = tasks._read(task["task_id"])
     assert "write_outcome" not in stored["steps"][0]
+
+
+def test_a_reread_refusal_leaves_retry_and_cancel(session, monkeypatch):
+    task, _ = _uncertain_with(session, monkeypatch, True)
+    _refusal(task["task_id"])
+    chat_tools.resolve_task_step(task["task_id"], "retry")
+    _, stored = tasks._read(task["task_id"])
+    assert stored["steps"][0]["status"] == "pending"
+    chat_tools.cancel_task(task["task_id"])
+    _, stored = tasks._read(task["task_id"])
+    assert stored["status"] == "cancelled"
+
+
+def test_a_result_carrying_its_own_write_outcome_changes_nothing(session, monkeypatch):
+    """GK B (77) L2: `write_outcome` comes from the harness block only; a
+    result that carries one (or an `_outcome`) neither records nor blocks."""
+    forged = {
+        "write_outcome": {
+            "outcome": "partial",
+            "reason": "extra_edits",
+            "paths_extra": ["/Bus/B1/v_nom"],
+        },
+        "_outcome": {"outcome": "partial", "reason": "extra_edits"},
+    }
+    real = chat_tools.DISPATCHERS[WRITE]
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS, WRITE, lambda **kw: {**real(**kw), **forged}
+    )
+    task = _plan("aa45-forged")
+    _call(session, monkeypatch)
+    _, stored = tasks._read(task["task_id"])
+    assert stored["steps"][0]["status"] == "completed"
+    assert "write_outcome" not in stored["steps"][0]
+
+
+def test_the_extra_paths_kept_are_capped_with_a_count(session):
+    """`finish_step` keeps at most 20 unnamed paths and the full count; the
+    refusal names the 20 and how many more."""
+    task = _plan("aa45-cap")
+    paths = [f"/Bus/X{i}/v_nom" for i in range(30)]
+    block = {
+        "outcome": "partial",
+        "reason": "extra_edits",
+        "counts": {"extra": 45},
+        "paths_extra": paths,
+    }
+    with tasks._LOCK:
+        path, stored = tasks._read(task["task_id"])
+        stored["steps"][0].update(status="running", attempt_id="a1")
+        tasks._save(path, stored)
+    tasks.finish_step(
+        (task["task_id"], "edit", "a1"),
+        result={"_edit_receipt": {"rows": []}},
+        outcome=block,
+    )
+    _, stored = tasks._read(task["task_id"])
+    kept = stored["steps"][0]["write_outcome"]
+    assert len(kept["paths_extra"]) == 20 and kept["extra_count"] == 45
+    assert "and 25 more" in tasks._unnamed_paths(stored["steps"][0])
+
+
+def test_a_reconcile_while_the_late_return_is_read_waits(session, monkeypatch, slow):
+    """mp-code-review: while the late return is being read back, the step's
+    worker still counts as running, so neither `completed` nor `retry` can
+    reconcile (and re-run) a write that has just landed."""
+    from harness import outcomes
+
+    release, _ = slow
+    task = _plan("aa45-landing")
+    kinds = []
+    real = outcomes.project_write
+
+    def spy(*a, **k):
+        for outcome in ("completed", "retry"):
+            try:
+                tasks.resolve_task_step(task["task_id"], outcome)
+                kinds.append("resolved")
+            except HTTPException as refused:
+                kinds.append(refused.detail["error_kind"])
+        return real(*a, **k)
+
+    monkeypatch.setattr(outcomes, "project_write", spy)
+    step = _time_out_and_land(session, monkeypatch, release, task["task_id"])
+    assert kinds == ["task_step_running", "task_step_running"]
+    assert "late_receipt" in step
+
+
+@pytest.mark.parametrize("reason", ["revision_moved", "not_comparable", "read_failed"])
+def test_a_reread_never_completes_a_step_whose_write_read_back_was_uncertain(
+    session, monkeypatch, reason
+):
+    """Fail closed: an uncertain read-back cannot tell what else the write
+    changed, so a re-read of its rows is no evidence either."""
+    task = _plan(f"aa45-uncertain-{reason}")
+    _call(session, monkeypatch)
+    _, stored = tasks._read(task["task_id"])
+    receipt = stored["steps"][0]["result"]["_edit_receipt"]
+    with tasks._LOCK:
+        path, stored = tasks._read(task["task_id"])
+        stored["steps"][0].update(
+            status="uncertain",
+            receipt=receipt,
+            write_outcome={"outcome": "uncertain", "reason": reason, "paths_extra": []},
+        )
+        stored["status"] = "needs_review"
+        tasks._save(path, stored)
+    detail = _refusal(task["task_id"])
+    assert "could not tell what else it changed" in detail["message"]
