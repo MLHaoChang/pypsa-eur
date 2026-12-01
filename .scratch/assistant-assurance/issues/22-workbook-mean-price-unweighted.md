@@ -3,7 +3,7 @@
 
 # Results workbook "Mean price" is the unweighted mean; the checked mean price is weighted
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none
@@ -27,3 +27,5 @@ Decide which mean the workbook shows (the weighted one, as the checked answer an
 ## Comments
 
 Triage 2026-12-01: Owner decision TRIAGE-1201: the workbook mean price is weighted, like the checked answer.
+
+Done 2026-12-01: `_prices` shows the snapshot-weighted mean (generator weights, the checked answer's validity rule; an empty cell where the checked answer has no mean), labels unchanged, note reworded (UX 37).
