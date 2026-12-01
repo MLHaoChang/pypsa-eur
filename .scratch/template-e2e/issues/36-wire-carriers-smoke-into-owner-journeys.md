@@ -3,7 +3,7 @@
 
 # 36 — smoke-template-journey-carriers.mjs is not wired into CI
 
-Status: needs-triage
+Status: done (#2157)
 
 Open item from the template-e2e 02 stack hand-off.
 
@@ -14,3 +14,7 @@ Open item from the template-e2e 02 stack hand-off.
 ## Wanted
 
 Run it in owner-journeys after the tour line, next to `smoke-template-journey-connection.mjs`.
+
+## Comments
+
+Triage 2026-12-01: test.yaml runs smoke-template-journey-carriers.mjs in owner-journeys.

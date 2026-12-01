@@ -3,7 +3,11 @@
 
 # 49 A lever row above the pack's cap reads only "meets"
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A + UX
+Blocked by: none
+Size: M
 Source: template-e2e 22 S3 shots (PR #2095), UX 32 asked for it to be filed.
 Severity: misleads
 

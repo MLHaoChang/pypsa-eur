@@ -3,9 +3,12 @@
 
 # Project delete and Capacity-bounds writes during a study
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-opus-5-5
 Review: GK A + GK B
+Blocked by: none
+Size: M
+Type: task
 Source: te 25 hand-off (#2114); GK A (40) rules in `docs/agents/review-gk.md` (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left
