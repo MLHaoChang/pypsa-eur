@@ -1,16 +1,15 @@
 // Palette guards for the chart tokens (ui-modern issue 02 slice 1, T1): every
 // --color-carrier-* / --color-series-* reaches 3:1 on the surface and no two
-// distinct colours are closer than ΔE 10, in both themes; the canvas, which
-// cannot read CSS variables (Leaflet), keeps literal hex that equals the light
-// tokens.
-import { readFileSync } from 'node:fs'
+// distinct colours are closer than ΔE 10, in both themes; the schematic reads
+// the same tokens and holds no hex of its own (expert-catalogue 04); the
+// canvases still on hex tables keep light hex that equals the light tokens.
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CARRIER_LINK_COLORS } from '../../pages/topologyEdges'
 import { SOURCE_COLORS } from '../../pages/results/energyFlows'
 
 const css = readFileSync(resolve(__dirname, '../../index.css'), 'utf8')
-const canvasSrc = readFileSync(resolve(__dirname, '../../pages/TopologyCanvas.tsx'), 'utf8')
 
 const darkStart = css.indexOf(':root[data-theme="dark"],')
 const darkEnd = css.indexOf('\n}', darkStart)
@@ -65,33 +64,36 @@ describe.each([['light', light], ['dark', dark]] as const)('chart palette, %s th
   })
 })
 
-describe('canvas and Sankey hex parity with the light tokens', () => {
-  const tok = (k: string) => light.get(`--color-carrier-${k}`)
-  const busColours = Object.fromEntries(
-    [...(/CARRIER_BUS_COLORS[^=]*=\s*\{([^}]*)\}/.exec(canvasSrc)?.[1] ?? '').matchAll(/(\w+):\s*'(#[0-9a-fA-F]{6})'/g)]
-      .map(m => [m[1], m[2].toLowerCase()]),
-  )
-  // AC is the brand red, heat_pump and BEV have no chart token.
-  const exempt = new Set(['AC', 'heat_pump', 'BEV'])
+describe('canvas and Sankey colours read the tokens', () => {
+  const tok = (k: string) => `--color-carrier-${k}`
   const tokenKey: Record<string, string> = {
     H2: 'h2', electrolysis: 'h2', 'H2 electrolysis': 'h2', heat: 'heat', gas: 'gas', CCGT: 'ccgt',
     OCGT: 'gas', battery: 'storage', DC: 'dc', HVDC: 'dc',
-    'Grid import': 'grid', solar: 'solar', wind: 'wind', hydro: 'hydro',
   }
-  const check = (table: Record<string, string>) => {
-    const bad = Object.entries(table).filter(([k]) => !exempt.has(k) && tokenKey[k])
-      .filter(([k, v]) => v.toLowerCase() !== tok(tokenKey[k])).map(([k, v]) => `${k} ${v}`)
+  it('topologyEdges.CARRIER_LINK_COLORS: a chart carrier is its carrier token; every value is a declared token', () => {
+    const bad = Object.entries(CARRIER_LINK_COLORS)
+      .filter(([k, v]) => (tokenKey[k] && v !== tok(tokenKey[k])) || !css.includes(`${v}:`)).map(([k, v]) => `${k} ${v}`)
     expect(bad).toEqual([])
-  }
-
-  it('topologyEdges.CARRIER_LINK_COLORS', () => check(CARRIER_LINK_COLORS))
+  })
   // Slice (c): the Sankey is greys + the red key, not carrier hues (K2).
   it('energyFlows.SOURCE_COLORS read the chart-grey tokens', () => {
     expect(Object.values(SOURCE_COLORS).filter(v => !/^var\(--color-chart-[1-4]\)$/.test(v))).toEqual([])
   })
-  it('TopologyCanvas CARRIER_BUS_COLORS', () => {
-    expect(Object.keys(busColours).length).toBeGreaterThan(3)
-    check(busColours)
+})
+
+// Expert-catalogue 04 (spec §5.1): the schematic's files hold no colour
+// literal; colours come from index.css tokens through canvas/visuals.ts.
+// Comments are stripped first so a PR reference ("#1598") does not count.
+describe('no hex literal in the canvas files', () => {
+  const pages = resolve(__dirname, '../../pages')
+  const files = readdirSync(pages)
+    .filter(f => /^(TopologyCanvas\.tsx|topology\w*\.ts)$/.test(f))
+    .map(f => `pages/${f}`)
+  const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
+  it('scans the schematic files', () => expect(files).toContain('pages/TopologyCanvas.tsx'))
+  it.each(files)('%s', f => {
+    const hex = [...code(readFileSync(resolve(__dirname, '../..', f), 'utf8')).matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map(m => m[0])
+    expect(hex).toEqual([])
   })
 })
 

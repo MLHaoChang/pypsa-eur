@@ -13,7 +13,7 @@ import type { AssetNodeDescriptor } from './topologyAssets'
 const BESS: AssetNodeDescriptor = {
   id: 'asset-StorageUnit:BESS', cls: 'StorageUnit', name: 'BESS', bus: 'B', buses: [{ bus: 'B', port: 'bus' }],
   typeId: 'bess', typeLabel: 'Battery storage', color: '#7c3aed', icon: 'battery', carrier: 'battery',
-  sizing: { amount: 40, unit: 'MWh' }, maxHours: 4,
+  sizing: { amount: 40, unit: 'MWh' }, maxHours: 4, candidate: false, outOfService: false,
 }
 
 const overlay = (byAsset: Record<string, AssetOverlay>): OverlayData => ({
@@ -22,8 +22,8 @@ const overlay = (byAsset: Record<string, AssetOverlay>): OverlayData => ({
   byAssetGroupCapacity: new Map(), byAsset: new Map(Object.entries(byAsset)),
 } as OverlayData)
 
-function renderNode(d: AssetNodeDescriptor, results?: OverlayData) {
-  const node = <AssetNode {...({ id: d.id, data: d, selected: false } as unknown as NodeProps)} />
+function renderNode(d: AssetNodeDescriptor, results?: OverlayData, selected = false) {
+  const node = <AssetNode {...({ id: d.id, data: d, selected } as unknown as NodeProps)} />
   return render(
     <ReactFlowProvider>
       {results ? <CanvasResultsContext.Provider value={results}>{node}</CanvasResultsContext.Provider> : node}
@@ -54,5 +54,36 @@ describe('AssetNode', () => {
     renderNode(pv, overlay({ 'Generator:PV': { cls: 'Generator', dispatchMW: 7.5, socPct: null, capacity: 12 } })).getByText('▲ 7.5 MW')
     const hall: AssetNodeDescriptor = { ...pv, id: 'asset-Load:Hall', cls: 'Load', name: 'Hall', typeId: 'load', icon: 'load_elec', sizing: { amount: 8, unit: 'MW' } }
     renderNode(hall, overlay({ 'Load:Hall': { cls: 'Load', dispatchMW: 4, socPct: null, capacity: null } })).getByText('▼ 4.0 MW')
+  })
+
+  // Expert-catalogue 04 (spec §5.1): the states draw the same on every type.
+  const style = (c: HTMLElement) => (c.querySelector('[data-asset-node]') as HTMLElement).style
+  it('colours the node by its type token and selects with the ink ring', () => {
+    const { container } = renderNode(BESS, undefined, true)
+    expect(style(container).borderColor).toBe('var(--color-asset-bess)')
+    expect(style(container).boxShadow).toContain('var(--color-state-halo)')
+  })
+  it('a candidate is dashed with a "+" badge until a solve builds it', () => {
+    const opt = { ...BESS, candidate: true }
+    const open = renderNode(opt)
+    expect(style(open.container).borderStyle).toBe('dashed')
+    expect(open.container.querySelector('[data-testid="candidate-badge"]')).not.toBeNull()
+    const built = renderNode(opt, overlay({ 'StorageUnit:BESS': { cls: 'StorageUnit', dispatchMW: 0, socPct: null, capacity: 5 } }))
+    expect(style(built.container).borderStyle).toBe('solid')
+    expect(built.container.querySelector('[data-testid="candidate-badge"]')).toBeNull()
+    const unbuilt = renderNode(opt, overlay({ 'StorageUnit:BESS': { cls: 'StorageUnit', dispatchMW: 0, socPct: null, capacity: 0 } }))
+    expect(style(unbuilt.container).borderColor).toBe('var(--color-state-unbuilt)')
+  })
+  it('an out-of-service asset is hatched', () => {
+    const { container } = renderNode({ ...BESS, outOfService: true })
+    expect(style(container).backgroundImage).toContain('var(--color-state-hatch)')
+    expect(container.querySelector('[data-asset-node]')?.getAttribute('title')).toContain('out of service')
+  })
+  it('a multi-port node has one handle per port', () => {
+    const chp: AssetNodeDescriptor = { ...BESS, id: 'asset-Link:CHP', cls: 'Link', name: 'CHP', typeId: 'chp', icon: 'chp',
+      buses: [{ bus: 'B_el', port: 'bus1' }, { bus: 'B_gas', port: 'bus0' }, { bus: 'B_heat', port: 'bus2' }] }
+    const { container } = renderNode(chp)
+    const ids = [...container.querySelectorAll('[data-handleid]')].map(h => h.getAttribute('data-handleid')).filter(Boolean)
+    expect(ids.sort()).toEqual(['bus0', 'bus1', 'bus2'])
   })
 })
