@@ -57,6 +57,8 @@ trap cleanup INT TERM EXIT
 # negative-PID kill above reaches its children too.
 (
   cd "$BACKEND" || exit 1
+  # A local development run: a per-install SECRET_KEY unless one is set.
+  export PYPSAGUI_DEV=1
   exec "$PYTHON" -m uvicorn main:app --host 127.0.0.1 --reload --port 8000
 ) 2>&1 | sed $'s/^/\033[36m[backend] \033[0m/' &
 BACKEND_PID=$!

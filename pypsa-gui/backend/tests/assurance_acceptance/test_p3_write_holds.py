@@ -188,18 +188,48 @@ def test_after_a_new_user_message_the_same_args_run_again(monkeypatch, slow):
     assert len(calls) == 2
 
 
-def test_a_result_landing_after_the_next_user_message_is_noted_not_served(
+def test_a_result_landing_after_the_next_user_message_is_served_in_that_turn(
     monkeypatch, slow
 ):
+    """GK B (77) S3 ask 1: a write that lands during turn N+1 is served once,
+    with late_result, to the first same-args call of N+1, never rerun blind;
+    nothing is left to note at N+2."""
     release, calls, _, _ = slow
     session = ChatSession()
     hold = _time_out(monkeypatch, session)
     assert job_holds.new_user_turn(session) == []  # still running: nothing landed
     _land(release, hold)
+    served = _result(_call(monkeypatch, session, UNVERIFIED, ARGS))
+    assert served["late_result"] is True
+    assert len(calls) == 1  # never replayed
+    assert job_holds.new_user_turn(session) == []
+
+
+def test_after_serving_in_the_landing_turn_a_second_call_runs(monkeypatch, slow):
+    release, calls, _, _ = slow
+    session = ChatSession()
+    hold = _time_out(monkeypatch, session)
+    job_holds.new_user_turn(session)
+    _land(release, hold)
+    assert _result(_call(monkeypatch, session, UNVERIFIED, ARGS))["late_result"] is True
+    again = _result(_call(monkeypatch, session, UNVERIFIED, ARGS))
+    assert again["report_id"] == "fresh-2" and "late_result" not in again
+    assert len(calls) == 2
+
+
+def test_a_result_landing_in_one_turn_is_not_served_in_the_next(monkeypatch, slow):
+    """It landed in turn N+1 and was not asked for there: at N+2 it is noted
+    once and the same args run as a new operation."""
+    release, calls, _, _ = slow
+    session = ChatSession()
+    hold = _time_out(monkeypatch, session)
+    job_holds.new_user_turn(session)
+    _land(release, hold)
+    assert len(job_holds.new_user_turn(session)) == 1
     assert (
         _result(_call(monkeypatch, session, UNVERIFIED, ARGS))["report_id"] == "fresh-2"
     )
-    assert len(job_holds.new_user_turn(session)) == 1
+    assert len(calls) == 2
 
 
 def test_a_late_exception_clears_the_hold_and_is_never_completed(monkeypatch, slow):
@@ -516,7 +546,11 @@ def test_the_note_says_whether_the_late_call_ended_in_an_error():
     _landed(session, WRITE, {"updated": 1})
     notes = {n.split()[2]: n for n in job_holds.new_user_turn(session)}
     assert "with an error" in notes[UNVERIFIED]
-    assert "effect has landed" in notes[WRITE]
+    assert "it returned a result" in notes[WRITE]
+    assert (
+        "landed" not in notes[WRITE]
+    )  # the handler's return is no evidence (GK B ask 2)
+    assert all("check the current state" in n for n in notes.values())
 
 
 def test_a_checked_turn_opens_no_write_hold(monkeypatch, slow):

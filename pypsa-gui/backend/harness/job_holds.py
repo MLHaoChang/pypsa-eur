@@ -472,7 +472,13 @@ def _settle(session, hold: Hold, future) -> None:
                     del holds[key]
                 if kept:
                     replaced = _late(session).pop((hold.binding, hold.tool), None)
-                    _late(session)[(hold.binding, hold.tool)] = {**record, "hold": hold}
+                    # The turn it landed in (GK B (77) S3): served once to the first
+                    # same-args call of that turn, never rerun blind there.
+                    _late(session)[(hold.binding, hold.tool)] = {
+                        **record,
+                        "hold": hold,
+                        "turn": _turn(session),
+                    }
         finally:
             hold.settled.set()
         # Outside the lock: nothing is called while it is held.
@@ -510,9 +516,10 @@ def _served_outcome(hold: Hold, record: dict) -> dict:
 
 
 def serve_late(session, tool, fingerprint) -> dict | None:
-    """The late result of this chat's timed-out `tool` call, once, for a
-    same-args call in the same user turn (a model retry); else None and the
-    call runs. Its outcome is read here, never in the callback."""
+    """The late result of this chat's timed-out `tool` call, once, for the
+    first same-args call in the user turn it landed in (a model retry, or the
+    next turn's repeat when it landed there); else None and the call runs. Its
+    outcome is read here, never in the callback."""
     binding = _current_binding()
     with session._lock:
         late = _late(session)
@@ -520,7 +527,7 @@ def serve_late(session, tool, fingerprint) -> dict | None:
         if (
             record is None
             or record["hold"].fingerprint != fingerprint
-            or record["hold"].turn != _turn(session)
+            or record["turn"] != _turn(session)
         ):
             return None
         del late[(binding, tool)]
@@ -561,7 +568,7 @@ def new_user_turn(session) -> list[str]:
         ended = (
             "with an error"
             if record["ended"] == "exception"
-            else "and its effect has landed"
+            else "and it returned a result"
         )
         notes.append(
             f"An earlier {record['hold'].tool} call that timed out finished after "

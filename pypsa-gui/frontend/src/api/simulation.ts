@@ -1186,6 +1186,8 @@ export interface EhStudyPayload {
   archetype?: EhArchetype
   stages?: string[] | null
   budget_solves?: number
+  /** Calculation steps used so far: 0 at start, live while running (template-e2e 69). */
+  solves_consumed?: number
   report?: EhReferenceDesignReport | null
   error?: string | null
   started_at?: number

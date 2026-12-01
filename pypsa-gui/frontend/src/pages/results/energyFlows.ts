@@ -15,20 +15,21 @@ export interface FlowLink {
 }
 export interface FlowSankey { nodes: FlowNode[]; links: FlowLink[] }
 
-// Literal hex on purpose: `var(--…)` does not resolve inside SVG attributes.
-// Shared carriers match the charts' light-theme tokens (--color-carrier-*;
-// pinned by components/charts/chartThemeTokens.test.ts).
+// Greys for the series, red for the one that matters (losses): theme tokens,
+// so the Sankey follows light and dark. Recharts writes these into SVG
+// `fill`/`stroke`, where `var(--…)` resolves; the PNG/SVG export resolves them
+// to literals (shared.tsx).
+const c = (n: number) => `var(--color-chart-${n})`
 export const SOURCE_COLORS: Record<string, string> = {
-  'Grid import': '#475569', solar: '#b45309', wind: '#16a34a', gas: '#0369a1',
-  diesel: '#7c2d12', hydro: '#1e40af',
+  'Grid import': c(2), solar: c(3), wind: c(4), gas: c(1), diesel: c(1), hydro: c(2),
 }
-const PALETTE = ['#16a34a', '#9333ea', '#db2777', '#0d9488', '#ca8a04', '#4f46e5', '#ea580c']
-const VIA_COLOR = '#475569'
-const LOSS_COLOR = '#dc2626'
-const EXPORT_COLOR = '#0891b2'
-const DEST_COLOR = '#2563eb'
+const PALETTE = [c(3), c(4), c(2), c(3), c(4), c(2), c(3)]
+const VIA_COLOR = c(3)
+const LOSS_COLOR = 'var(--color-chart-key)'
+const EXPORT_COLOR = c(4)
+const DEST_COLOR = c(2)
 /** A process unit's node, either side: its own colour so it never reads as a load. */
-export const PROCESS_COLOR = '#7c3aed'
+export const PROCESS_COLOR = c(1)
 
 export function sourceColor(name: string, index: number): string {
   if (isProcessNode(name)) return PROCESS_COLOR
