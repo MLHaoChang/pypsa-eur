@@ -261,6 +261,23 @@ def test_undo_puts_the_marks_back(
     assert _marker(client, name)["assumed"] == list(FIELDS)
 
 
+@pytest.mark.parametrize("bad", [[{"pue_at_design": 1}], [["phases"]], "all"])
+def test_undo_over_a_malformed_stored_list_restores_the_spec_and_leaves_the_list(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, bad
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_bad_undo")
+    session_ctx(client)
+    _restore(project_row, name, lambda b: b.update(assumed=bad))
+    before = _stored(project_row, name)["dc_load"]["spec"]["pue_at_design"]
+    assert _put(client, name, {"pue_at_design": 1.5}).status_code == 200
+    assert _stored(project_row, name)["dc_load"]["assumed"] == bad
+    r = client.post("/api/network/undo")
+    assert r.status_code == 200, r.text
+    stored = _stored(project_row, name)["dc_load"]
+    assert stored["spec"]["pue_at_design"] == before
+    assert stored["assumed"] == bad
+
+
 # ── a project made before the list (C3, P4, P5) ───────────────────────────
 
 

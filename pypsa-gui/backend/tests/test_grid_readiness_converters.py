@@ -112,6 +112,27 @@ def test_an_ac_lv_ups_site_on_gensets_gets_no_frequency_support_from_its_ups_sid
     assert "BESS new" in row["note"] and "UPS battery" in row["note"]
 
 
+def test_a_create_without_an_architecture_gets_the_ac_offer(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row
+):
+    # te 20 S2 (GK A N1): an API or chat create that omits the architecture now
+    # stores "ac", so the UPS side is behind it, as on the form's create.
+    d, n = _dc_project(tmp_path, monkeypatch, client, project_row, "dc_omit", {})
+    meta = json.loads((d / "eh_template.json").read_text())
+    assert meta["dc_load"]["spec"]["architecture"] == "ac"
+    assert "architecture" in meta["dc_load"]["assumed"]
+    offer = G.grid_facing_offer(
+        n, json.loads((d / "island_config.json").read_text()), "ac"
+    )
+    assert set(offer["behind"]) >= {"ups_battery"}
+    got = _rows(d, n)
+    d2, n2 = _dc_project(
+        tmp_path, monkeypatch, client, project_row, "dc_set", {"architecture": "ac"}
+    )
+    assert got["frequency_support"] == _rows(d2, n2)["frequency_support"]
+    assert "UPS battery" in got["frequency_support"]["note"]
+
+
 def test_a_grid_facing_battery_string_still_offers_frequency_support_and_is_named(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row
 ):

@@ -330,11 +330,14 @@ def _dc_load_of(now, then):
             holder.pop(key, None)
     # te 20 S2: the marks go back with the values, except the backup mode's,
     # which follows the backup setting kept from now.
-    if isinstance(then.get("assumed"), list) and isinstance(now.get("assumed"), list):
-        from services.dc_assumed import FIELDS
+    # A malformed list on either side (not a list of field names) is left as
+    # ``then`` has it, never read: the reader falls back for it (P5).
+    from services.dc_assumed import FIELDS, stored_list
 
-        kept = set(then["assumed"]) - {"backup.mode"}
-        if "backup.mode" in now["assumed"]:
+    then_list, now_list = stored_list(then), stored_list(now)
+    if then_list is not None and now_list is not None:
+        kept = set(then_list) - {"backup.mode"}
+        if "backup.mode" in now_list:
             kept.add("backup.mode")
         out["assumed"] = [f for f in FIELDS if f in kept] + sorted(kept - set(FIELDS))
     return out
