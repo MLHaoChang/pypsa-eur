@@ -3,7 +3,7 @@
 
 # Nonblocking domain jobs, recoverable monitoring and results refresh
 
-Status: ready-for-agent; audit 2026-11-28: 11a, 11b, 11c-1, 11c-2 merged (#1543, #1548, #1550, #1556); `fg:`, `ad:` (study) and `rpt:` (report) wait adapters are on master (`harness/job_adapters.py`); left: queue/GridSpine/other families in the D-C1 matrix, D-I2 cursor recovery across families
+Status: done (#1543, #1548, #1550, #1556, #2155, #2166; follow-ups 18, 19, 20 done; 11e known limits filed as 23)
 Type: task
 Blocked by: 02, 08, 09 (all done); nothing else
 
@@ -187,3 +187,5 @@ again" is a follow-up if UX wants it. Conditions:
 - 2026-11-28 audit: `job_adapters.py` carries ForegroundJob, StudyJob and ReportJobHandle with `wait_foreground_job`, `wait_study_job`, `wait_report_job` and `_Cursor`; AA 04 S7 maps `wait_for_job` on `ad:`, `rpt:` and queue jobs. The Status line of 2026-11-19 listed wait_for_job as left; that part is done. Left: (1) put solve-queue and GridSpine in the D-C1 multi-family matrix, (2) D-I2 cursor recovery across families (gaps, duplicates, reordering), (3) the follow-ups filed from #1556 (18 secret key, 19 Expert Progress block twice, 20 clean proxy close). The next step is a plan to GK B, so the session starts with a plan. Model: opus. Nothing blocks it.
 
 - 2026-11-30, 11e (#2166), known limits GK B accepted at review: (1) `_SERVED`, the per-session cursor floor table, is bounded across all sessions, so one session's churn can evict another's floor; that reader may then be served a cursor at or below one it was served before, which the client's per-job guard drops. (2) A session's watch and floor slots are not cleaned when the chat session ends; they age out of the bounded tables.
+
+- 2026-12-01 close-out: the three parts the 2026-11-28 audit left are on master. (1) Solve-queue and GridSpine in the D-C1 matrix: 11d (#2155, `tests/test_nonblocking_queue_family_d_c1.py`, the queue's real dispatcher threads). (2) D-I2 cursor recovery across families (gaps, duplicates, reordering): 11e (#2166, `tests/test_nonblocking_cursor_recovery_cross_family_d_i2.py`). (3) Follow-ups 18 (#2170), 19 (#2172), 20 (#2173). The two known limits GK B accepted at the 11e review are filed as `23-progress-cursor-tables-shared-and-not-released.md`.
