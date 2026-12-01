@@ -293,7 +293,8 @@
   --color-state-unbuilt: var(--color-muted);
 }
 
-:root {
+:root,
+[data-pypsa-surface="brand-light"] {
   --color-asset-flywheel: #a855f7;
   --color-asset-caes: #64748b;
   --color-asset-store: #6d28d9;

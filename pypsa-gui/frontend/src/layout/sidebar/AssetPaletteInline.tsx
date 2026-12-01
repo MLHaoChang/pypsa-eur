@@ -7,7 +7,7 @@ import { glyph } from '../../canvas/glyphs'
 
 // ── Asset palette sections ─────────────────────────────────────────────────────
 // The data (ids, labels, sections) lives in `paletteData.ts`, the icons in
-// `paletteIcons.tsx`, keyed by item id.
+// the closed glyph set (`canvas/glyphs`), keyed by item id.
 interface PaletteItem { id: string; label: string; subtitle: string; icon: React.ReactNode }
 interface PaletteSection { id: string; label: string; items: PaletteItem[] }
 

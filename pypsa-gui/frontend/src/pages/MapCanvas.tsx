@@ -56,6 +56,7 @@ import {
   useMapLayoutStore, type LatLngTuple,
 } from './mapLayoutStore'
 import type { RouteSource } from '../api/mapLayout'
+import { tint } from '../canvas/visuals'
 
 /** The user-facing message of an API failure: the backend's `detail` (which names the setting to change) when there is one. */
 function apiErrorMessage(err: unknown, fallback: string): string {
@@ -178,7 +179,7 @@ type AssetOffsets = Record<string, MapBubble>
 function waypointDivIcon(color: string): L.DivIcon {
   return L.divIcon({
     className: 'pypsa-line-waypoint',
-    html: `<div style="width:10px;height:10px;background:${color};border:2px solid #fff;border-radius:50%;box-sizing:border-box;cursor:grab;box-shadow:0 0 0 1px ${color}66;"></div>`,
+    html: `<div style="width:10px;height:10px;background:${color};border:2px solid #fff;border-radius:50%;box-sizing:border-box;cursor:grab;box-shadow:0 0 0 1px ${tint(color, 40)};"></div>`,
     iconSize: [10, 10], iconAnchor: [5, 5],
   })
 }

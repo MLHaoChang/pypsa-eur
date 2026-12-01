@@ -6,7 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState,
   Handle, Position, type NodeProps, type EdgeProps, type Connection,
-  BackgroundVariant, Panel, useReactFlow, EdgeLabelRenderer,
+  BackgroundVariant, Panel, useReactFlow, useUpdateNodeInternals, EdgeLabelRenderer,
   type Node, type Edge, type NodeChange, type FitViewOptions,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -715,6 +715,9 @@ export function AssetNode({ id, data, selected }: NodeProps) {
   const built = d.candidate && ov?.capacity != null && Number.isFinite(ov.capacity) ? ov.capacity > 1e-6 : null
   const v = assetVisual(d.typeId, 'sld', { selected, hovered, candidate: d.candidate, built, outOfService: d.outOfService }, d.cls)
   const color = v.colour
+  const portKey = d.buses.length > 1 ? portSides(v.ports, d.buses).map(h => `${h.id}:${h.side}`).join(',') : ''
+  const updateNodeInternals = useUpdateNodeInternals()
+  useEffect(() => { updateNodeInternals(id) }, [id, portKey, updateNodeInternals]) // re-measure when the port handles change
   const socTint = socPct == null ? color : socColor(socPct)
   // Sign convention by class, as the group bubble: generators inject (▲);
   // a load consumes (▼); storage ▲ discharge / ▼ charge; a conversion Link
@@ -1815,6 +1818,7 @@ function writeLegendOpen(open: boolean) {
 export default function TopologyCanvas() {
   const theme = useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   useAssetTypes() // the catalogue's asset types feed assetVisual (canvas/visuals.ts)
+  const assetTypesVersion = useAssetTypesVersion() // re-derive node, edge and legend colours when they load
   const {
     setSelectedComponent, resultsOverlayEnabled, setResultsOverlay, canvasMode, setCanvasMode,
     highlightedComponent, setHighlightedComponent,
@@ -2192,7 +2196,7 @@ export default function TopologyCanvas() {
   const allAssetDescs = useMemo(() => buildAssetNodes({
     generators: generators as Generator[], loads: loads as Load[],
     storageUnits: sus as StorageUnit[], stores: stores as Store[], links: links as import('../api/types').Link[],
-  }, matchCtx), [generators, loads, sus, stores, links, matchCtx])
+  }, matchCtx), [generators, loads, sus, stores, links, matchCtx, assetTypesVersion]) // eslint-disable-line react-hooks/exhaustive-deps
   const nonBusCount = countNonBusComponents({
     generators: generators.length, loads: loads.length, storageUnits: sus.length, stores: stores.length,
     links: links.length, lines: lines.length, transformers: transformers.length,
@@ -2375,7 +2379,7 @@ export default function TopologyCanvas() {
       })
     })
     return edges.filter(e => visibleGroups.has(e.target))
-  }, [buses, generators, loads, sus, stores, visibleGroups, assetMode, assetDescs])
+  }, [buses, generators, loads, sus, stores, visibleGroups, assetMode, assetDescs, assetTypesVersion]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleEdgeUndo = useCallback(() => {
     if (!edgeCtxMenu) return
