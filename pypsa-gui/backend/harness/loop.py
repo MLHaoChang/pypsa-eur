@@ -4033,11 +4033,13 @@ def _dispatch_real_tool_call(
                             out = invoke(session, tool_name, args or {}, handler)
                         if isinstance(out, dict):
                             # First, so a result the chat spills or truncates keeps its receipt.
+                            # The harness's receipt always wins over a key the
+                            # handler returned itself (issue 11 S2, GK B ask 1).
                             out = {
                                 "_edit_receipt": edit_cards.receipt(
                                     edit_card, args or {}
                                 ),
-                                **out,
+                                **{k: v for k, v in out.items() if k != "_edit_receipt"},
                             }
                             from harness import change_set
 
@@ -4843,12 +4845,21 @@ def _dispatch_real_tool_call(
         # "unverified", never completed: its own return value is no evidence.
         if hasattr(result_for_model, "model_dump"):
             result_for_model = result_for_model.model_dump(mode="json")
-        unchecked = outcomes.unverified(tool_name, result_for_model)
+        # Only the card path attaches a harness receipt; a handler's own
+        # `_edit_receipt` key elsewhere is no check (GK B ask 1).
+        unchecked = outcomes.unverified(
+            tool_name, result_for_model, receipted=edit_card is not None
+        )
         if unchecked is not None:
-            result_for_model = {
-                "_outcome": unchecked,
-                **{k: v for k, v in (result_for_model or {}).items() if k != "_outcome"},
-            }
+            result_for_model = (
+                {
+                    "_outcome": unchecked,
+                    **{k: v for k, v in (result_for_model or {}).items() if k != "_outcome"},
+                }
+                if isinstance(result_for_model, dict) or result_for_model is None
+                # A string or list result keeps its value under `result` (GK B ask 2).
+                else {"_outcome": unchecked, "result": result_for_model}
+            )
     if session.assurance_turn is not None:
         projection = session.assurance_turn.result_projection(
             tool_name, result_for_model, tool_use_id

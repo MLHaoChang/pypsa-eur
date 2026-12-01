@@ -946,19 +946,21 @@ RAISE_REASONS = (
 _NOT_DONE_STATUS = frozenset({"failed", "error", "aborted", "partial"})
 
 
-def unverified(tool: str, result: Any) -> dict | None:
+def unverified(tool: str, result: Any, receipted: bool = False) -> dict | None:
     """The `_outcome` of an effectful call with no read-back adapter
     (`effect_map.EFFECTS[tool] == "unverified"`): it ran, and nothing
     independent checked its effect, so it never reads completed. None for a
     tool with a stronger adapter or none at all, a result that reports its own
-    failure, and one carrying its own verified edit receipt."""
+    failure, and a call the harness's edit card receipted (`receipted`; a
+    `_edit_receipt` key in the result alone is the handler's word). A string
+    or list result is unverified too."""
     from harness import effect_map
 
     if effect_map.EFFECTS.get(tool) != "unverified":
         return None
+    if receipted:
+        return None  # the edit card's own read-back (harness.edit_card)
     if isinstance(result, dict):
-        if "_edit_receipt" in result:
-            return None  # the edit card's own read-back (harness.edit_card)
         if (
             result.get("status") in _NOT_DONE_STATUS
             or result.get("ok") is False
@@ -966,8 +968,6 @@ def unverified(tool: str, result: Any) -> dict | None:
             or result.get("error")
         ):
             return None
-    elif result is not None:
-        return None
     return {"version": VERSION, "outcome": "unverified", "reason": "no_read_back"}
 
 
