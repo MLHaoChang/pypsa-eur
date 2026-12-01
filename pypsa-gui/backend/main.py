@@ -126,6 +126,7 @@ from services.commercial import stamp_currency
 from services.pypsa_service import PyPSAService
 from services.site_scene.contract import SceneError
 from services.study.body_limit import StudyBodyLimitMiddleware
+from services.results_source_middleware import ResultsSourceMiddleware
 from settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -878,6 +879,7 @@ def _csrf_rejection(request: Request) -> JSONResponse | None:
 # it, and leaves every other route alone. Inside the auth gate, so an
 # unauthenticated request is still answered 401 first.
 app.add_middleware(StudyBodyLimitMiddleware)
+app.add_middleware(ResultsSourceMiddleware)  # X-Results-Source on a study-solve read (template-e2e 58)
 
 
 @app.middleware("http")
@@ -1401,7 +1403,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=[security.REPLICA_HEADER],
+    # The results pages read which solve they show and whether it is out of date (template-e2e 58).
+    expose_headers=[security.REPLICA_HEADER, "X-Results-Source", "X-Results-State"],
 )
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])

@@ -15,10 +15,34 @@ whenever the live network holds dispatch, fresh or stale.
 from __future__ import annotations
 
 import math
+from contextvars import ContextVar
 from typing import Any
 
 KEY = "eh_study_solve"
 PREFERRED = "live"  # "live": the study's solve only when the live network has none
+SOURCE_HEADER = "X-Results-Source"  # "study" on a results read served from this solve (template-e2e 58)
+
+# What the current request's results reads were served from. The results-source middleware opens a
+# fresh dict per request; `note_study_read` marks it. A copied context (the threadpool a sync route
+# runs in) shares the same dict, so the mark reaches the middleware that writes the header.
+_SERVED: ContextVar[dict | None] = ContextVar("results_served", default=None)
+
+
+def open_served() -> tuple[dict, Any]:
+    """A fresh per-request record of what results reads were served from, and the token to close it."""
+    served: dict = {}
+    return served, _SERVED.set(served)
+
+
+def close_served(token: Any) -> None:
+    _SERVED.reset(token)
+
+
+def note_study_read() -> None:
+    """Mark the current request as answered from the study's solve (no-op outside a request)."""
+    served = _SERVED.get()
+    if served is not None:
+        served["source"] = "study"
 
 
 def keep(

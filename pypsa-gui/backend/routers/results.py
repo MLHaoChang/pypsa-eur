@@ -225,7 +225,29 @@ def _not_solved():
 
     if runs.kept_run_stale():
         return Response(status_code=204, headers={"X-Results-State": "out_of_date"})
+    # A finished study's solve that is no longer served (template-e2e 58): edited since → out of date;
+    # its freshness cannot be told (no captured revision) → unknown, never "never solved".
+    study = _study_solve_state()
+    if study is not None:
+        return Response(status_code=204, headers={"X-Results-State": study})
     return Response(status_code=204)
+
+
+def _study_solve_state() -> str | None:
+    """"out_of_date" / "unknown" for a finished study's held solve that `study_solve.fallback` withholds
+    because the network was edited since (or that cannot be told); None otherwise."""
+    from services import study_solve
+
+    ctx = PyPSAService.get_active_context()
+    state = getattr(ctx, "solver_state", None) or {}
+    record = state.get("eh_study")
+    if (not isinstance(state.get(study_solve.KEY), dict) or not isinstance(record, dict)
+            or record.get("status") != "done"):
+        return None
+    edited = _study_state.edited_since(record)
+    if edited is True:
+        return "out_of_date"
+    return "unknown" if edited is None else None
 
 
 def _solved_settings(state=None, n=None) -> dict | None:
@@ -243,6 +265,10 @@ def _solved_settings(state=None, n=None) -> dict | None:
     `state` / `n` read another run's solver state and network (a scenario's
     own context, in the results workbook) instead of the active ones.
     """
+    if state is None and n is None:
+        run = _results_run()  # the served run: a study read reads the study solve's settings (te 58)
+        if run is not None:
+            state, n = run.state, run.network
     if state is None:
         state = _state
     settings = state.get("last_solve_settings")
@@ -286,6 +312,71 @@ def _dispatch_ready(n) -> bool:
     # static inputs have moved on; serving it would recombine the two into figures no run produced. Only the
     # active network has a run verdict here; another run's network (a scenario) is gated by its own read.
     return not _kept_run_withheld(n)
+
+
+@dataclasses.dataclass(frozen=True)
+class ResultsRun:
+    """The solve a results read serves (template-e2e 58): the live network's own, or the finished
+    Guided study's (`services/study_solve.py`) when the live network has none. ``state`` and ``cfg``
+    are THAT solve's: the live `_state` and Solver Settings, or the study's held side-results and its
+    solver config. A reader never mixes the live state with the study's network."""
+
+    network: Any
+    state: Any
+    cfg: Any
+    source: str  # "live" | "study"
+
+    def result_df(self, n, accessor_name: str, attr: str, source: str = "lopf"):
+        """`_result_df` over THIS run's result snapshots (a study read never takes the live ones)."""
+        return _result_df(n, accessor_name, attr, source, state=self.state)
+
+    def solved_settings(self):
+        """`_solved_settings` of THIS run (the callable `lost_load_payload` takes)."""
+        return _solved_settings(self.state, self.network)
+
+    def context(self, ctx):
+        """``ctx`` as a reader of this run sees it: the run's network and state, every other attribute
+        (project id, name, template) the project's own. The live context for a live read."""
+        return ctx if self.source == "live" else _RunContext(ctx, self.network, self.state)
+
+
+def _side_results():
+    """(state, solved_settings) a side-results route reads: the study solve's on a study read, the live
+    `_state` otherwise (unchanged: these routes answer from the stash, gated by `_solved_settings`)."""
+    run = _results_run()
+    if run is not None and run.source == "study":
+        return run.state, run.solved_settings
+    return _state, _solved_settings
+
+
+class _RunContext:
+    """A read-only view of a project context with another run's network and solver state."""
+
+    def __init__(self, ctx, network, state):
+        self._ctx, self.network, self.solver_state = ctx, network, state
+
+    def __getattr__(self, name):
+        return getattr(self._ctx, name)
+
+
+def _results_run() -> ResultsRun | None:
+    """The run a results route reads, or None (the route answers `_not_solved()`).
+
+    The live network's solve wins whenever its dispatch is ready (`study_solve.PREFERRED`); otherwise
+    the active project's study solve, through `study_solve.fallback` as it is (done, unedited, fresh).
+    A study read marks the request so the response says `X-Results-Source: study`."""
+    from services import study_solve
+
+    n = PyPSAService.get_network()
+    if _dispatch_ready(n):
+        return ResultsRun(n, _state, _state.get("solver_config"), "live")
+    held = study_solve.fallback()
+    if held is None:
+        return None
+    study_solve.note_study_read()
+    # A new dict: the held state is never written through this view (R4).
+    state = {**(held.get("state") or {}), "solver_config": held.get("cfg")}
+    return ResultsRun(held["network"], state, held.get("cfg"), "study")
 
 
 def _kept_run_withheld(n) -> bool:
@@ -371,11 +462,12 @@ def _serve_ts(
     `@results_router.get` defs (greppable routes, per-endpoint docstrings +
     operationIds preserved). Endpoints with non-trivial bodies keep their own.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = run.network if run is not None else None
+    if run is None:
         return _not_solved()
     try:
-        df = _result_df(n, accessor, attr, source)
+        df = _result_df(n, accessor, attr, source, state=run.state)
         if df is None or df.empty:
             return _not_solved()
         # See `_wants_slice` for why this isn't `from_ is not None or to_ is
@@ -407,12 +499,13 @@ def get_cost_breakdown():
     LOPF objective value alone is inferior because it can include additional
     penalty terms or omit certain costs depending on solver config.
     """
-    n = PyPSAService.get_network()
+    run = _results_run()
+    n = None if run is None else run.network
     # Tighter gate than n.is_solved alone: also reject stale dispatch (column-
     # set mismatch with current topology — typical when user added/removed a
     # bus after solving without re-running). Without this, capital_cost ×
     # p_nom on phantom-empty dispatch tables surfaces as misleading numbers.
-    if not _dispatch_ready(n):
+    if run is None:
         return _not_solved()
     # PyPSA's n.statistics() reads capital_cost via comp.capital_cost, which
     # is periodized_cost(capital_cost, overnight_cost, discount_rate, lifetime).
@@ -422,7 +515,7 @@ def get_cost_breakdown():
     # annuity factor becomes NaN and statistics returns 0 / drops the row.
     # Re-apply the same fill here, just for the duration of the calculation.
     try:
-        payload = compute_cost_breakdown(n, _state['solver_config'])
+        payload = compute_cost_breakdown(n, run.cfg)
     except Exception:  # the service logged it; the route keeps its 204
         return _not_solved()
     return _not_solved() if payload is None else payload
@@ -452,7 +545,8 @@ def get_objective_decomposition():
 
     Intended use: one-shot diagnosis, not a routine endpoint. Safe on any state.
     """
-    n = PyPSAService.get_network()
+    run = _results_run()
+    n = PyPSAService.get_network() if run is None else run.network
     # `get_cost_breakdown()` keeps its own dispatch gate and 204; the wrapping
     # try mirrors the one that used to surround this call inside the body, so a
     # raising cost breakdown still yields a partial payload rather than a 500.
@@ -460,7 +554,14 @@ def get_objective_decomposition():
         cb = get_cost_breakdown()
     except Exception:
         cb = None
-    return compute_objective_decomposition(n, cb, _state.get('solver_config'))
+    out = compute_objective_decomposition(n, cb, _state.get('solver_config') if run is None else run.cfg)
+    # The study's figure (template-e2e 58): the objective less the shortfall cost this run captured,
+    # the same function the study's `cost_at_target` is (`report.cost_before_shortfall`).
+    from services.adequacy.report import cost_before_shortfall
+
+    out["cost_before_shortfall_eur"] = (
+        None if run is None else cost_before_shortfall(n, run.state.get("last_lost_load")))
+    return out
 
 
 @results_router.get("/economics_by_carrier")
@@ -478,8 +579,9 @@ def get_economics_by_carrier():
     curtailment_cost_meur / lost_load_cost_meur / capex_meur / dispatch_gwh /
     lcoe_eur_per_mwh, all with `total` and `by_period`.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = run.network if run is not None else None
+    if run is None:
         # MERGE NOTE (2026-09-10): a bare `{}` was indistinguishable from
         # "solved, and this network genuinely rolls up to no carriers" — the
         # wider of this endpoint's two availability holes, and the one a user
@@ -492,8 +594,8 @@ def get_economics_by_carrier():
     # the same one cost_breakdown / asset_economics resolve their `cfg` from.
     from harness.solve_validity import solved_price_limit
     return compute_economics_by_carrier(
-        n, _state.get("solver_config"), _state.get("last_lost_load"),
-        result_df=_result_df, price_limit=solved_price_limit(_state, n),
+        n, run.cfg, run.state.get("last_lost_load"),
+        result_df=run.result_df, price_limit=solved_price_limit(run.state, n),
     )
 
 
@@ -506,10 +608,11 @@ def get_process_view():
     `eh_process`), running hours and starts. Unresolvable figures are null
     with a flag beside them (ADR-0001); see `services.results.process_view`.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = run.network if run is not None else None
+    if run is None:
         return {"available": False, "products": [], "process_units": []}
-    return {"available": True, **compute_process_view(n, _state.get("last_lost_load"))}
+    return {"available": True, **compute_process_view(n, run.state.get("last_lost_load"))}
 
 
 def grid_risk_production_payload(project_id: str | None = None) -> dict:
@@ -550,10 +653,11 @@ def grid_risk_production_of(project, project_id: str) -> dict:
     the report's chapter source in `routers.reports`)."""
     from services.results.grid_risk_production import campus_run_of, grid_risk_production
 
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = run.network if run is not None else None
+    if run is None:
         return {"available": False, "project_id": project_id, "omitted": None}
-    out = grid_risk_production(n, _state.get("last_lost_load"), campus=campus_run_of(project))
+    out = grid_risk_production(n, run.state.get("last_lost_load"), campus=campus_run_of(project))
     if out is None:
         return {"available": False, "project_id": project_id, "omitted": "no_process_unit"}
     return {"available": True, "project_id": project_id, "omitted": None, **out}
@@ -570,11 +674,12 @@ def get_grid_risk_production(project_id: str | None = Query(default=None), actor
 
 @results_router.get("/statistics")
 def get_statistics():
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = run.network if run is not None else None
+    if run is None:
         return _not_solved()
     # Same periodized_cost trap as /cost_breakdown — see comment there.
-    payload = compute_statistics(n, _state['solver_config'])
+    payload = compute_statistics(n, run.cfg)
     return _not_solved() if payload is None else payload
 
 
@@ -699,13 +804,14 @@ def get_lcoh():
     summary (all links combined). Empty list when no qualifying links
     exist or the LP hasn't been solved.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
     # Effective capital_cost via the same fill PyPSA uses for n.statistics().
     from harness.solve_validity import solved_price_limit
-    payload = compute_lcoh(n, _state.get('solver_config') or SolverConfig(), result_df=_result_df,
-                           price_limit=solved_price_limit(_state, n))
+    payload = compute_lcoh(n, run.cfg or SolverConfig(), result_df=run.result_df,
+                           price_limit=solved_price_limit(run.state, n))
     return _not_solved() if payload is None else payload
 
 
@@ -788,11 +894,12 @@ def get_losses_summary(source: str = "lopf"):
     under-reported by ~1/Σyears (a [2030(years=5), 2040(years=10)] horizon
     reported ~1/15 of the true loss MWh).
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
     payload = compute_losses_summary(
-        n, source, _state.get("ac_pf_results") is not None, result_df=_result_df,
+        n, source, run.state.get("ac_pf_results") is not None, result_df=run.result_df,
     )
     return _not_solved() if payload is None else payload
 
@@ -819,11 +926,12 @@ def get_carrier_kpis():
         Generator/StorageUnit rows this is the LP's revenue from
         marginal-price-weighted dispatch.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
     from harness.solve_validity import solved_price_limit
-    payload = compute_carrier_kpis(n, result_df=_result_df, price_limit=solved_price_limit(_state, n))
+    payload = compute_carrier_kpis(n, result_df=run.result_df, price_limit=solved_price_limit(run.state, n))
     return _not_solved() if payload is None else payload
 
 
@@ -839,11 +947,12 @@ def get_renewable_fraction():
     lost-load capture) is not served. `fraction` is None, with `reason`,
     when nothing was served.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
-    settings = _solved_settings() or {}
-    return renewable_fraction_result(n, _state.get("last_lost_load"),
+    settings = _solved_settings(run.state, n) or {}
+    return renewable_fraction_result(n, run.state.get("last_lost_load"),
                                      settings.get("min_renewable_fraction"))
 
 
@@ -858,10 +967,11 @@ def get_operating_reserve():
     """
     from services.solver.operating_reserve import operating_reserve_result, shares_of
 
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
-    return operating_reserve_result(n, shares_of(_solved_settings() or {}))
+    return operating_reserve_result(n, shares_of(_solved_settings(run.state, n) or {}))
 
 
 @results_router.get("/emissions")
@@ -892,11 +1002,12 @@ def get_emissions(source: str = "lopf"):
 
     Returns 204-equivalent when no dispatch is available.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
-    payload = compute_emissions(n, source, result_df=_result_df,
-                                goal_cap=_state.get("last_co2_cap") if source == "lopf" else None)
+    payload = compute_emissions(n, source, result_df=run.result_df,
+                                goal_cap=run.state.get("last_co2_cap") if source == "lopf" else None)
     return _not_solved() if payload is None else payload
 
 
@@ -934,10 +1045,11 @@ def get_unit_commitment(
     — the operational CF *given the unit was committed*, distinct from the
     grid-wide CF that includes off-hours.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
-    payload = compute_unit_commitment(n, from_, to_, result_df=_result_df)
+    payload = compute_unit_commitment(n, from_, to_, result_df=run.result_df)
     return _not_solved() if payload is None else payload
 
 
@@ -967,10 +1079,11 @@ def get_line_duals():
     empty `rows` list rather than 204 so the UI can render the section
     placeholder instead of disappearing.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
-    payload = compute_line_duals(n, result_df=_result_df)
+    payload = compute_line_duals(n, result_df=run.result_df)
     return _not_solved() if payload is None else payload
 
 
@@ -1038,14 +1151,15 @@ def get_prices(
     values are typically zero (PyPSA's pf() does not produce duals). The
     frontend handles this by falling back to LOPF prices when displaying AC.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
     try:
         from harness.solve_validity import solved_price_limit
 
-        payload = compute_prices(n, source, from_, to_, result_df=_result_df,
-                                 price_limit=solved_price_limit(_state, n))
+        payload = compute_prices(n, source, from_, to_, result_df=run.result_df,
+                                 price_limit=solved_price_limit(run.state, n))
     except Exception:  # the service logged it; the route keeps its 204
         return _not_solved()
     return _not_solved() if payload is None else payload
@@ -1070,13 +1184,14 @@ def get_price_drivers(threshold: float = 2000.0, limit: int = 200):
     1000-bus run there could be tens of thousands of cells above threshold
     and shipping them all would jam the frontend.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
     from harness.solve_validity import solved_price_limit
 
     payload = compute_price_drivers(n, threshold, limit,
-                                    price_limit=solved_price_limit(_state, n))
+                                    price_limit=solved_price_limit(run.state, n))
     return _not_solved() if payload is None else payload
 
 
@@ -1085,8 +1200,9 @@ def get_curtailment(
     from_: int | None = Query(None, alias="from", description="Inclusive start index into the snapshot axis."),
     to_: int | None = Query(None, alias="to", description="Inclusive end index into the snapshot axis."),
 ):
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
     try:
         payload = compute_curtailment(n, from_, to_)
@@ -1101,10 +1217,11 @@ def get_curtailment_by_cause():
     price, both, or other (IPP ticket 05). The causes sum to the curtailment total."""
     from services.results.curtailment import curtailment_by_cause
 
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
-    commercial = getattr(_state.get("solver_config"), "commercial", None)
+    commercial = getattr(run.cfg, "commercial", None)
     try:
         payload = curtailment_by_cause(n, commercial)
     except Exception:                                   # noqa: BLE001 — as /curtailment does
@@ -1718,7 +1835,7 @@ def get_adequacy():
     """
     from services.adequacy.report import adequacy_payload
     # S2b: solved without a target is not "not solved" (`configured: false`).
-    out = adequacy_payload(_state, _solved_settings)
+    out = adequacy_payload(*_side_results())
     return Response(status_code=204) if out is None else out
 
 
@@ -3519,10 +3636,11 @@ def get_reserve_margin():
     """
     from services.adequacy.report import sanitize_reserve_margin_payload
 
-    payload = _state.get("last_reserve_margin")
+    state, solved_settings = _side_results()
+    payload = state.get("last_reserve_margin")
     if not payload:
         # S2b: a solve that set no margin answers `configured: false`.
-        if _solved_settings() is None:
+        if solved_settings() is None:
             return Response(status_code=204)
         return {"configured": False}
     # `max_achievable_mw` is `inf` whenever an active extendable has an
@@ -3550,8 +3668,11 @@ def get_lost_load(
     voll=0 answers `voll_applied: false` with null totals.
     """
     from services.results.lost_load import lost_load_payload
-    payload = lost_load_payload(PyPSAService.get_network(), _state.get("last_lost_load"),
-                                _solved_settings, from_, to_)
+    run = _results_run()
+    if run is None:  # nothing solved: the payload's own 204 (no `X-Results-State`, as before)
+        return Response(status_code=204)
+    payload = lost_load_payload(run.network, run.state.get("last_lost_load"),
+                                run.solved_settings, from_, to_)
     return Response(status_code=204) if payload is None else payload
 
 
@@ -3561,24 +3682,27 @@ def _headline_cards() -> dict:
     from services.results.headline_kpis import headline_kpis
     from services.results.lost_load import lost_load_payload
 
-    n = PyPSAService.get_network()
+    run = _results_run()
+    if run is None:  # the caller gated it; a live read of the bound context keeps the old answer
+        run = ResultsRun(PyPSAService.get_network(), _state, _state.get("solver_config"), "live")
+    n = run.network
     try:
-        cost = compute_cost_breakdown(n, _state['solver_config'])
+        cost = compute_cost_breakdown(n, run.cfg)
     except Exception:  # the service logged it; its cards say there is no breakdown
         cost = None
-    lost_load = lost_load_payload(n, _state.get("last_lost_load"), _solved_settings)
-    return headline_kpis(PyPSAService.get_active_context(), template=_workbook_template(),
-                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(n))
+    lost_load = lost_load_payload(n, run.state.get("last_lost_load"), run.solved_settings)
+    return headline_kpis(run.context(PyPSAService.get_active_context()), template=_workbook_template(),
+                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run))
 
 
-def _co2_goal_headline(n) -> dict | None:
+def _co2_goal_headline(run) -> dict | None:
     """The CO2 limit goal's headline figures (DC review 02), None without one."""
     from services.solver.co2_cap import annual
 
-    goal = _state.get("last_co2_cap")
+    goal = run.state.get("last_co2_cap")
     if not goal or goal.get("refusal"):
         return None
-    e = compute_emissions(n, "lopf", result_df=_result_df)
+    e = compute_emissions(run.network, "lopf", result_df=run.result_df)
     if e is None:  # nothing counted: the card reads not available, never 0 t
         return annual(goal, None, {})
     totals = {r["period"]: r["total_tCO2"] for r in e.get("by_period") or []}
@@ -3637,7 +3761,7 @@ def get_headline_kpis(request: Request, compare: bool = Query(default=False)):
     The strip asks for that after it has painted, so a slow or busy base never
     holds the figures back; without it `comparison` and every `delta` are null.
     """
-    if not _dispatch_ready(PyPSAService.get_network()):
+    if _results_run() is None:
         return _not_solved()
     payload = _headline_cards()
     payload["comparison"] = _headline_comparison(
@@ -3697,12 +3821,13 @@ def get_load_results(
     when AC PF later overwrites it), then live ``loads_t.p``, then live
     ``p_set``. Scaling is applied to every branch.
     """
-    n = PyPSAService.get_network()
+    run = _results_run()
+    n = None if run is None else run.network
     # Same dispatch-freshness gate as cost_breakdown — refuse to return p_set
     # masquerading as a result on an unsolved or stale-dispatch network.
-    if not _dispatch_ready(n):
+    if run is None:
         return _not_solved()
-    payload = compute_load_results(n, _state.get("solver_config"), source, from_, to_, result_df=_result_df)
+    payload = compute_load_results(n, run.cfg, source, from_, to_, result_df=run.result_df)
     return _not_solved() if payload is None else payload
 
 
@@ -3763,12 +3888,13 @@ def get_asset_economics():
     the frontend can show both the horizon-wide total AND a per-period view
     without re-running the same arithmetic on the client.
     """
-    n = PyPSAService.get_network()
-    if not _dispatch_ready(n):
+    run = _results_run()
+    n = None if run is None else run.network
+    if run is None:
         return _not_solved()
     from harness.solve_validity import solved_price_limit
-    payload = compute_asset_economics(n, _state['solver_config'], result_df=_result_df,
-                                      price_limit=solved_price_limit(_state, n))
+    payload = compute_asset_economics(n, run.cfg, result_df=run.result_df,
+                                      price_limit=solved_price_limit(run.state, n))
     return _not_solved() if payload is None else payload
 
 
@@ -3780,14 +3906,15 @@ def get_billing():
     or without a commercial config."""
     from services.results.billing import compute_billing
 
-    n = PyPSAService.get_network()
+    run = _results_run()
+    n = None if run is None else run.network
     if _solver_in_flight():
         # The network carries the LP transforms mid-solve (review F9).
         raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
                                   "message": "a solve is running; read the bill after it ends"})
-    if not _dispatch_ready(n):
+    if run is None:
         return _not_solved()
-    payload = compute_billing(n, _state["solver_config"], state=_state, result_df=_result_df)
+    payload = compute_billing(n, run.cfg, state=run.state, result_df=run.result_df)
     return _not_solved() if payload is None else payload
 
 
@@ -3858,14 +3985,15 @@ def get_cfe_score():
     commercial config."""
     from services.results.cfe_score import compute_cfe_score
 
-    n = PyPSAService.get_network()
+    run = _results_run()
+    n = None if run is None else run.network
     if _solver_in_flight():
         # The network carries the LP transforms mid-solve (review F9).
         raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
                                   "message": "a solve is running; read the score after it ends"})
-    if not _dispatch_ready(n):
+    if run is None:
         return _not_solved()
-    payload = compute_cfe_score(n, _state["solver_config"], result_df=_result_df)
+    payload = compute_cfe_score(n, run.cfg, result_df=run.result_df)
     return _not_solved() if payload is None else payload
 
 
@@ -3878,15 +4006,16 @@ def get_value_flows():
     without a value-flows config."""
     from services.results.value_flows import compute_value_flows
 
-    n = PyPSAService.get_network()
+    run = _results_run()
+    n = None if run is None else run.network
     if _solver_in_flight():
         raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
                                   "message": "a solve is running; read the value flows after it "
                                              "ends"})
-    if not _dispatch_ready(n):
+    if run is None:
         return _not_solved()
-    payload = compute_value_flows(n, _state["solver_config"], result_df=_result_df,
-                                  lost_load=_state.get("last_lost_load"))
+    payload = compute_value_flows(n, run.cfg, result_df=run.result_df,
+                                  lost_load=run.state.get("last_lost_load"))
     return _not_solved() if payload is None else payload
 
 
@@ -3894,16 +4023,17 @@ def _energy_flows_payload(period: int | None, from_: int | None, to_: int | None
     """The attribution for the solved network, or a Response (409 / 204)."""
     from services.results.energy_flows import energy_flows
 
-    n = PyPSAService.get_network()
+    run = _results_run()
+    n = None if run is None else run.network
     if _solver_in_flight():
         raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
                                   "message": "a solve is running; read the energy flows after it "
                                              "ends"})
-    if not _dispatch_ready(n):
+    if run is None:
         return _not_solved()
     window = None if from_ is None and to_ is None else (from_ or 0, to_ if to_ is not None else 10 ** 9)
-    return energy_flows(n, period, window, result_df=_result_df,
-                        lost_load=_state.get("last_lost_load"))
+    return energy_flows(n, period, window, result_df=run.result_df,
+                        lost_load=run.state.get("last_lost_load"))
 
 
 @results_router.get("/energy_flows")
@@ -3943,15 +4073,16 @@ def _load_shape_payload(period: int | None, from_: int | None, to_: int | None, 
     """The load shape of the solved network, or a Response (204) / 409."""
     from services.results.load_shape import load_shape
 
-    n = PyPSAService.get_network()
+    run = _results_run()
+    n = None if run is None else run.network
     if _solver_in_flight():
         raise HTTPException(409, {"code": "solver_in_flight", "error_kind": "solver_in_flight",
                                   "message": "a solve is running; read the load shape after it ends"})
-    if not _dispatch_ready(n):
+    if run is None:
         return _not_solved()
     window = None if from_ is None and to_ is None else (from_ or 0, to_ if to_ is not None else 10 ** 9)
-    return load_shape(n, period, window, week, result_df=_result_df,
-                      lost_load=_state.get("last_lost_load"))
+    return load_shape(n, period, window, week, result_df=run.result_df,
+                      lost_load=run.state.get("last_lost_load"))
 
 
 @results_router.get("/load_shape")
