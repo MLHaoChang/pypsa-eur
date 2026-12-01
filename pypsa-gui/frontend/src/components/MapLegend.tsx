@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useThemeTick } from '../utils/useThemeTick'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { VOLTAGE_TIERS } from '../utils/voltageTiers'
 import { getCarrierBadge } from '../utils/carrierBadges'
@@ -26,6 +27,7 @@ interface Props {
 }
 
 export default function MapLegend({ linkCarriers, assetRows }: Props) {
+  useThemeTick()
   const [open, setOpenState] = useState<boolean>(() => readOpen())
   const setOpen = (v: boolean) => { setOpenState(v); writeOpen(v) }
   const frosted = { background: 'color-mix(in srgb, var(--color-bg) 92%, transparent)', backdropFilter: 'blur(8px)' } as const
@@ -67,7 +69,7 @@ export default function MapLegend({ linkCarriers, assetRows }: Props) {
             const { Icon, label } = getCarrierBadge(carrier)
             return (
               <div key={carrier} className="flex items-center gap-1.5 mb-1.5" data-testid="legend-carrier">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 2, backgroundColor: getLinkColor(carrier, i), color: '#fff', padding: '1px 5px', borderRadius: 6, fontSize: 8, fontWeight: 700, fontFamily: 'var(--font-mono)', border: '1px solid #fff', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 2, backgroundColor: getLinkColor(carrier, i), color: 'var(--color-on-accent)', padding: '1px 5px', borderRadius: 6, fontSize: 8, fontWeight: 700, fontFamily: 'var(--font-mono)', border: '1px solid var(--color-bg)', flexShrink: 0 }}>
                   <Icon size={8} strokeWidth={2.5} />
                   <span style={{ marginLeft: 1 }}>{label}</span>
                 </div>

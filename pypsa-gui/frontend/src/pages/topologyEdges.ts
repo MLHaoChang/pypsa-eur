@@ -10,6 +10,7 @@
 // keys its waypoints `link:<name>#<port>` the same way. Every place that
 // recovers a component from an edge id goes through `componentNameFromEdgeId`
 // so the `#<port>` suffix never leaks into an API path or a selection.
+import { canvasHex } from '../utils/themeColour'
 import type { Link } from '../api/types'
 import type { WP } from './topologyLayoutStore'
 
@@ -30,12 +31,13 @@ export const CARRIER_LINK_COLORS: Record<string, string> = {
 }
 export const FALLBACK_COLORS = ['#7c3aed', '#ea580c', '#0369a1', '#16a34a', '#d97706', '#ec4899', '#06b6d4', '#84cc16', '#f43f5e']
 
+// The tables above hold the light hex; this returns the current theme's (utils/themeColour.ts).
 export function getLinkColor(carrier: string, fallbackIdx: number): string {
-  if (CARRIER_LINK_COLORS[carrier]) return CARRIER_LINK_COLORS[carrier]
+  if (CARRIER_LINK_COLORS[carrier]) return canvasHex(CARRIER_LINK_COLORS[carrier])
   for (const [key, col] of Object.entries(CARRIER_LINK_COLORS)) {
-    if (carrier.toLowerCase().includes(key.toLowerCase())) return col
+    if (carrier.toLowerCase().includes(key.toLowerCase())) return canvasHex(col)
   }
-  return FALLBACK_COLORS[fallbackIdx % FALLBACK_COLORS.length]
+  return canvasHex(FALLBACK_COLORS[fallbackIdx % FALLBACK_COLORS.length])
 }
 
 // ── Ports ─────────────────────────────────────────────────────────────────────

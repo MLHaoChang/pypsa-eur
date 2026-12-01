@@ -1122,7 +1122,7 @@ export default function CapacityExpansion() {
                 <YAxis {...CHART_AXIS} width={72} tickFormatter={fmtAxisCurrency}
                   label={yAxisLabel('€ per year')} />
                 <RTooltip
-                  cursor={{ fill: 'rgba(0,0,0,0.04)' }}
+                  cursor={{ fill: 'var(--color-tint)' }}
                   content={(props: { active?: boolean; payload?: Array<{ payload?: { name: string; abs: number } }> }) => {
                     const row = props.active ? props.payload?.[0]?.payload : undefined
                     if (!row) return null
@@ -1513,7 +1513,7 @@ function GenerationTable({ rows, costMode }: { rows: SizedRowBase[]; costMode: C
               </Td>
               <Td><span className="text-muted">{r.carrier}</span></Td>
               <Td align="right" mono>{fmtPower(r.initial, 1)}</Td>
-              <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1)}</Td>
+              <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1)}</Td>
               <Td align="right" mono>{fmtPower(r.optimal, 1)}</Td>
               <Td align="right" mono>{r.build_year || '—'}</Td>
               <Td align="right" mono>{fmtCapexCell(r.capital_cost)}</Td>
@@ -1553,7 +1553,7 @@ function LinesTable({ rows }: { rows: SizedLineRow[] }) {
             <Td mono>{r.name}</Td>
             <Td align="right" mono>{r.length ? `${r.length.toFixed(1)} km` : '—'}</Td>
             <Td align="right" mono>{fmtPower(r.initial, 1).replace('MW', 'MVA')}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1).replace('MW', 'MVA')}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1).replace('MW', 'MVA')}</Td>
             <Td align="right" mono>{fmtPower(r.optimal, 1).replace('MW', 'MVA')}</Td>
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
@@ -1589,7 +1589,7 @@ function TransformersTable({ rows }: { rows: SizedRowBase[] }) {
           <RowBg i={i} key={`${r.name}@${r.build_year}`}>
             <Td mono>{r.name}</Td>
             <Td align="right" mono>{fmtPower(r.initial, 1).replace('MW', 'MVA')}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1).replace('MW', 'MVA')}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1).replace('MW', 'MVA')}</Td>
             <Td align="right" mono>{fmtPower(r.optimal, 1).replace('MW', 'MVA')}</Td>
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
@@ -1648,7 +1648,7 @@ function StorageTable({ rows }: { rows: SizedStorageRow[] }) {
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtPower(r.initial, 1)}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1)}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1)}</Td>
             <Td align="right" mono>{fmtPower(r.optimal, 1)}</Td>
             <Td align="right" mono>{r.max_hours ? r.max_hours.toFixed(1) : '—'}</Td>
             <Td align="right" mono>{fmtEnergy(r.optimal_energy, 1)}</Td>
@@ -1687,7 +1687,7 @@ function StoresTable({ rows }: { rows: SizedRowBase[] }) {
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtEnergy(r.initial, 1)}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtEnergy(r.delta, 1)}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtEnergy(r.delta, 1)}</Td>
             <Td align="right" mono>{fmtEnergy(r.optimal, 1)}</Td>
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
@@ -1735,7 +1735,7 @@ function LinksTable({ rows }: { rows: SizedRowBase[] }) {
             <Td mono>{r.name}</Td>
             <Td><span className="text-muted">{r.carrier ?? ''}</span></Td>
             <Td align="right" mono>{fmtPower(r.initial, 1)}</Td>
-            <Td align="right" mono color="#16a34a">+{fmtPower(r.delta, 1)}</Td>
+            <Td align="right" mono color="var(--color-success)">+{fmtPower(r.delta, 1)}</Td>
             <Td align="right" mono>{fmtPower(r.optimal, 1)}</Td>
             <Td align="right" mono>{r.build_year || '—'}</Td>
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
@@ -1755,7 +1755,7 @@ function LinksTable({ rows }: { rows: SizedRowBase[] }) {
 // inspection.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const RETIRED_COLOR = '#dc2626'  // danger red — applies to all retirement table headers
+const RETIRED_COLOR = 'var(--color-danger)'  // danger red — applies to all retirement table headers
 
 function RetirementGenerationTable({ rows, costMode }: { rows: RetiredRowBase[]; costMode: CostMode }) {
   const exportCSV = () => downloadCSV(

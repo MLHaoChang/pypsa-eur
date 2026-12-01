@@ -96,6 +96,12 @@ const RESULTS_OVERLAY_KEY = 'network-diagram:results-overlay'
 const LAST_SAVED_KEY = 'network-diagram:last-saved'
 const RECENTS_KEY = 'network-diagram:recents'
 const THEME_KEY = 'network-diagram:theme'
+// Set <html data-theme> in the same tick as the store change, so canvas hex
+// pairs (utils/themeColour.ts) read the NEW theme in the render the change
+// triggers; App.tsx's effect still mirrors it (idempotent).
+function applyThemeAttr(t: string): void {
+  if (typeof document !== 'undefined') document.documentElement.dataset.theme = t
+}
 // Generation marker for the persisted theme preference. The store predates
 // zustand's `persist` middleware (every preference is written to its own
 // localStorage key by hand), so there is no `version`/`migrate` pair to bump —
@@ -1006,6 +1012,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   releaseGuidedTour: () => set(s => ({ guidedTourHolds: Math.max(0, s.guidedTourHolds - 1) })),
   setTheme: (t) => {
     try { localStorage.setItem(THEME_KEY, t) } catch { /* noop */ }
+    applyThemeAttr(t)
     set({ theme: t })
   },
   setBrowserNotify: (on) => {
@@ -1019,6 +1026,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   toggleTheme: () => set(s => {
     const next: Theme = s.theme === 'light' ? 'dark' : 'light'
     try { localStorage.setItem(THEME_KEY, next) } catch { /* noop */ }
+    applyThemeAttr(next)
     return { theme: next }
   }),
   toggleDensity: () => set(s => {
