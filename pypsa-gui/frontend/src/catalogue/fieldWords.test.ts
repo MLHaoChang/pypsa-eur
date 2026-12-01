@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fieldWord, isCatalogued, withLedgerWords } from './fieldWords'
+import { fieldWord, isCatalogued, midSentence, withLedgerWords } from './fieldWords'
 
 describe('fieldWord', () => {
   it("reads the catalogue's plain name for the owner", () => {
@@ -31,5 +31,13 @@ describe('withLedgerWords', () => {
     expect(words('connection_ramp')).toBe('Connection ramp limit')
     expect(words('oscillation')).toBeUndefined()
     expect(withLedgerWords(null)('p_nom', 'Generator')).toBe('Capacity')
+  })
+})
+
+describe('midSentence', () => {
+  it('lowers the first letter inside a sentence, but keeps an acronym', () => {
+    expect(midSentence('Smallest size')).toBe('smallest size')
+    expect(midSentence('DC/AC ratio')).toBe('DC/AC ratio')
+    expect(midSentence('LOLE target')).toBe('LOLE target')
   })
 })

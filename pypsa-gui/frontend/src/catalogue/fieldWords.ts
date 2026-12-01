@@ -38,6 +38,10 @@ export function fieldWord(field: string, owner?: string | null): string | undefi
 /** The plain name of `field` on exactly `owner`, with no fallback to another owner's word. */
 export const ownerWord = (field: string, owner: string): string | undefined => NAMES[owner]?.[field]
 
+/** A plain name inside a sentence: "priced with overnight cost", keeping an acronym ("DC/AC ratio"). */
+export const midSentence = (word: string): string =>
+  /^[A-Z][A-Z/]/.test(word) ? word : word.charAt(0).toLowerCase() + word.slice(1)
+
 /** Whether the catalogue holds `field` for any owner. */
 export const isCatalogued = (field: string): boolean => Object.values(NAMES).some(n => field in n)
 

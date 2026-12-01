@@ -95,7 +95,7 @@ describe('out of date (TCU-05)', () => {
     expect(staleNote(stale({}), 'card')).toBe(
       'Out of date: DC/AC ratio changed. Priced with DC/AC ratio 1.3, now 1.5. Compare with references to re-price.')
     expect(staleNote(stale({ field: 'efficiency', current_field: 'efficiency', recorded: 0.9, current: 0.8 }), 'table'))
-      .toBe('Out of date: Efficiency changed. Priced with Efficiency 0.9, now 0.8. '
+      .toBe('Out of date: Efficiency changed. Priced with efficiency 0.9, now 0.8. '
         + 'Open the asset and compare with references to re-price.')
   })
 

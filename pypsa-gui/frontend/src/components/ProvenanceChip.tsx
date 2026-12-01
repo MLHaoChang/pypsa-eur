@@ -3,7 +3,7 @@
 // both faces). Nothing recorded renders nothing: unknown is not "default"
 // (ADR-0001).
 import type { ProvenanceEntry } from '../api/assetSchema'
-import { fieldWord } from '../catalogue/fieldWords'
+import { fieldWord, midSentence } from '../catalogue/fieldWords'
 
 export const PROVENANCE_CHIP_LABELS = {
   default: 'Default',
@@ -90,12 +90,12 @@ export function staleBody(e: Pick<ProvenanceEntry, 'stale'> | undefined, where: 
       : `the input it was priced with was not recorded${detail ? ` (${detail})` : ''}`
     return `${why}. ${hint}`
   }
-  const priced = `Priced with ${field} ${num(s.recorded)}`
+  const priced = `Priced with ${midSentence(field)} ${num(s.recorded)}`
   if (s.current == null || !now) {
     return `${field} is no longer available. ${priced}. ${hint}`
   }
-  const changed = now === field ? `${field} changed` : `the price now reads ${now}`
-  return `${changed}. ${priced}, now ${now === field ? '' : `${now} `}${num(s.current)}. ${hint}`
+  const changed = now === field ? `${field} changed` : `the price now reads ${midSentence(now)}`
+  return `${changed}. ${priced}, now ${now === field ? '' : `${midSentence(now)} `}${num(s.current)}. ${hint}`
 }
 
 /** The "out of date" chip; its key is the note line next to it (`staleNote`). */
