@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import AssistantResultCard, { CHECK_START_MS, SCENE_UNKNOWN_KEY } from './AssistantResultCard'
 import { useUIStore } from '../store/uiStore'
-import { TOOL_OUTCOME_TITLES } from './activityWords'
+import { ACTIVITY_STATUS_WORDS, TOOL_OUTCOME_TITLES } from './activityWords'
 afterEach(cleanup)
 const task = { task_id: '0ba037fe-bc46-43d3-a9c2-9b587c9cd50e', title: 'Refine grid', status: 'ready',
   completed_steps: 2, total_steps: 4, next_step: { tool: 'wait_for_job', status: 'pending' } }
@@ -129,13 +129,14 @@ it('AA 44: a completed step with verified:false carries the chat line\'s words a
   useUIStore.setState({ uiMode: 'expert' })
   render(<AssistantResultCard result={{ _task: plan }} disabled={false} onRequest={vi.fn()} />)
   expect(screen.getAllByTestId('assistant-task-step').map(s => s.textContent)).toEqual([
-    'set_component_attribute · done (done, not checked)', 'solve_network · done'])
+    'set_component_attribute · done, not checked', 'solve_network · done'])
+  expect(screen.getByTestId('assistant-task-step-unchecked').textContent?.toLowerCase()).toBe(ACTIVITY_STATUS_WORDS.unverified.toLowerCase())
   expect(screen.getByTestId('assistant-task-step-unchecked').getAttribute('title')).toBe(TOOL_OUTCOME_TITLES.unverified)
   cleanup()
   useUIStore.setState({ uiMode: 'guided' })
   render(<AssistantResultCard result={{ _task: plan }} disabled={false} onRequest={vi.fn()} />)
   expect(screen.getAllByTestId('assistant-task-step').map(s => s.textContent)).toEqual([
-    'set_component_attribute · Done, not checked', 'solve_network · done'])
+    'set_component_attribute · done, not checked', 'solve_network · done'])
   useUIStore.setState({ uiMode: 'expert' })
 })
 it('LC-02: names steps in words when given, shows the brief phase and says when steps are left out', () => {

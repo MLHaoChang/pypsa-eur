@@ -7,7 +7,7 @@ import { CARD_GROUPS } from '../pages/results/groups'
 import RunMonitor from './runMonitor/RunMonitor'
 import { PartialMappingLine, partialMapping } from '../site3d/partialMapping'
 import { approvedChatHref } from '../utils/chatLinks'
-import { ACTIVITY_STATUS_WORDS, TOOL_OUTCOME_TITLES } from './activityWords'
+import { TOOL_OUTCOME_TITLES } from './activityWords'
 
 /** LC-12: where a plan's waiting job stands in this view. */
 export type ContinuationLine =
@@ -25,6 +25,8 @@ function object(value: unknown): Record<string, unknown> | null {
 /** LC-02: a plan step's state in words; an unknown state shows as stored. */
 const STEP_WORDS: Record<string, string> = {
   pending: 'to do', running: 'running', waiting: 'waiting for a job', completed: 'done', failed: 'failed', cancelled: 'stopped', uncertain: 'needs review',
+  // AA 44: the chat line's "Done, not checked" (ACTIVITY_STATUS_WORDS.unverified), in a step's lower case.
+  unverified: 'done, not checked',
 }
 
 /** LC-02: a plan's state in Guided's words; Expert shows the stored state. */
@@ -69,9 +71,8 @@ function PlanSteps({ task, next, guided, toolWords }: {
         const unchecked = s.status === 'completed' && s.verified === false
         return <li key={typeof s.id === 'string' ? s.id : i} data-testid="assistant-task-step" data-status={String(s.status)}
           aria-current={current ? 'step' : undefined} className={current ? 'font-medium' : 'text-muted'}>
-          <ToolName tool={tool} guided={guided} toolWords={toolWords} /> · {unchecked && guided ? '' : state}
-          {unchecked && <span data-testid="assistant-task-step-unchecked" title={TOOL_OUTCOME_TITLES.unverified}>
-            {guided ? ACTIVITY_STATUS_WORDS.unverified : ` (${ACTIVITY_STATUS_WORDS.unverified.toLowerCase()})`}</span>}
+          <ToolName tool={tool} guided={guided} toolWords={toolWords} /> · {unchecked
+            ? <span data-testid="assistant-task-step-unchecked" title={TOOL_OUTCOME_TITLES.unverified}>{STEP_WORDS.unverified}</span> : state}
         </li>
       })}
     </ol>}
