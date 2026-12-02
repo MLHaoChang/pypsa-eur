@@ -3,7 +3,7 @@
 
 # Focus drops when the assistant opens Results with the dock unpinned
 
-Status: needs-triage
+Status: done
 Type: bug
 
 ## Problem
