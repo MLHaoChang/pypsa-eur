@@ -1,0 +1,3 @@
+{"kinds": {
+  "invalid_discount_rate": {"surface": "inline", "why": "The project's stored discount rate is null or one the annuity cannot take (services/network_crud.py `_global_discount_rate`). Nothing was written; the assistant tells the user to correct the rate in the solver settings."}
+}}

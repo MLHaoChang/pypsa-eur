@@ -1,6 +1,7 @@
 # ruff: noqa: F811 -- imported pytest fixtures are used as arguments.
 """TCU 12-14: one reader of a stored discount rate, the solver-settings PUT's rate rule, and the typed
 refusal of a part the annuity cannot take."""
+
 from __future__ import annotations
 
 import copy
@@ -25,7 +26,9 @@ def test_rate_in_force_is_the_one_reader_and_refuses_a_null():
             pc.rate_in_force(bad)
 
 
-def test_the_rate_in_force_with_no_project_config_is_the_solver_config_default(monkeypatch):
+def test_the_rate_in_force_with_no_project_config_is_the_solver_config_default(
+    monkeypatch,
+):
     from services.solver_service import SolverConfig
     from services.pypsa_service import PyPSAService
 
@@ -40,22 +43,35 @@ def test_a_stored_null_rate_refuses_a_writer_not_reads_as_a_default(monkeypatch)
 
     cfg = SolverConfig()
     cfg.discount_rate = None
-    monkeypatch.setattr(PyPSAService, "get_solver_state", staticmethod(lambda: {"solver_config": cfg}))
+    monkeypatch.setattr(
+        PyPSAService, "get_solver_state", staticmethod(lambda: {"solver_config": cfg})
+    )
     with pytest.raises(HTTPException) as e:
         network_crud._global_discount_rate()
-    assert e.value.status_code == 422 and e.value.detail["error_kind"] == "invalid_discount_rate"
+    assert (
+        e.value.status_code == 422
+        and e.value.detail["error_kind"] == "invalid_discount_rate"
+    )
 
 
-def test_a_bundle_with_a_null_rate_is_refused(client, install_network, session_ctx, project_row):
-    data = _with_member(_bundle_of(client, install_network, _network()), "solver_config.json",
-                        b'{"discount_rate": null}')
+def test_a_bundle_with_a_null_rate_is_refused(
+    client, install_network, session_ctx, project_row
+):
+    data = _with_member(
+        _bundle_of(client, install_network, _network()),
+        "solver_config.json",
+        b'{"discount_rate": null}',
+    )
     r = _import_bundle(client, data, "tcu12_nullrate")
-    assert r.status_code == 422 and r.json()["detail"]["error_kind"] == "import_unreadable"
+    assert (
+        r.status_code == 422 and r.json()["detail"]["error_kind"] == "import_unreadable"
+    )
     assert project_row("tcu12_nullrate") is None
 
 
 def test_loading_a_project_with_a_null_rate_is_refused_and_the_open_project_stays(
-        client, install_network, session_ctx, project_row):
+    client, install_network, session_ctx, project_row
+):
     from services import project_registry
 
     _bundle_of(client, install_network, _network(), name="tcu12_bad")
@@ -63,7 +79,9 @@ def test_loading_a_project_with_a_null_rate_is_refused_and_the_open_project_stay
     r = client.post("/api/projects/tcu12_open", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     row = project_row("tcu12_bad")
-    (project_registry.project_dir(row) / "solver_config.json").write_text('{"discount_rate": null}')
+    (project_registry.project_dir(row) / "solver_config.json").write_text(
+        '{"discount_rate": null}'
+    )
     before = copy.deepcopy(vars(session_ctx(client).solver_state.get("solver_config")))
     r = client.get("/api/projects/tcu12_bad")
     assert r.status_code == 422, r.text
@@ -108,7 +126,10 @@ def _stored(n, name="bess"):
 
 
 def _same(a, b):
-    return all(x == y or (isinstance(x, float) and math.isnan(x) and math.isnan(y)) for x, y in zip(a.values(), b.values()))
+    return all(
+        x == y or (isinstance(x, float) and math.isnan(x) and math.isnan(y))
+        for x, y in zip(a.values(), b.values())
+    )
 
 
 def _assert_typed(r, row="bess"):
@@ -123,47 +144,83 @@ def test_the_single_edit_names_the_part():
 
     with pytest.raises(HTTPException) as e:
         network_crud._check_investment_parts(
-            "StorageUnit", {**BATTERY, "inv_power_lifetime": HUGE_LIFE}, row={"max_hours": 2.0}, name="bess")
+            "StorageUnit",
+            {**BATTERY, "inv_power_lifetime": HUGE_LIFE},
+            row={"max_hours": 2.0},
+            name="bess",
+        )
     assert "power part 1e+06 years" in e.value.detail["message"]
 
 
-def test_a_single_edit_of_an_overflowing_lifetime_is_refused_and_writes_nothing(client, install_network):
+def test_a_single_edit_of_an_overflowing_lifetime_is_refused_and_writes_nothing(
+    client, install_network
+):
     n = install_network(_network())
     before = _stored(n)
-    r = client.put("/api/network/storage_units/bess", json={"name": "bess", "bus": "B1", "inv_power_lifetime": HUGE_LIFE})
+    r = client.put(
+        "/api/network/storage_units/bess",
+        json={"name": "bess", "bus": "B1", "inv_power_lifetime": HUGE_LIFE},
+    )
     _assert_typed(r)
     assert _same(_stored(n), before)
 
 
-def test_a_single_edit_with_an_own_rate_of_minus_two_is_refused(client, install_network):
+def test_a_single_edit_with_an_own_rate_of_minus_two_is_refused(
+    client, install_network
+):
     n = install_network(_network())
     before = _stored(n)
-    r = client.put("/api/network/storage_units/bess", json={"name": "bess", "bus": "B1", "discount_rate": -2.0})
+    r = client.put(
+        "/api/network/storage_units/bess",
+        json={"name": "bess", "bus": "B1", "discount_rate": -2.0},
+    )
     assert r.status_code == 422, r.text
     d = r.json()["detail"]
-    assert d["error_kind"] == "invalid_edit_value" and "“bess”" in d["message"] and "discount rate" in d["message"]
+    assert (
+        d["error_kind"] == "invalid_edit_value"
+        and "“bess”" in d["message"]
+        and "discount rate" in d["message"]
+    )
     assert _same(_stored(n), before)
 
 
 def test_a_create_of_an_overflowing_lifetime_is_refused(client, install_network):
     n = install_network(_network())
-    r = client.post("/api/network/storage_units", json={
-        "name": "new", "bus": "B1", "p_nom": 1.0, "max_hours": 2.0, **{**BATTERY, "inv_power_lifetime": HUGE_LIFE}})
+    r = client.post(
+        "/api/network/storage_units",
+        json={
+            "name": "new",
+            "bus": "B1",
+            "p_nom": 1.0,
+            "max_hours": 2.0,
+            **{**BATTERY, "inv_power_lifetime": HUGE_LIFE},
+        },
+    )
     _assert_typed(r, "new")
     assert "new" not in n.storage_units.index
 
 
-def test_a_bulk_edit_of_an_overflowing_lifetime_is_refused_and_writes_nothing(client, install_network):
+def test_a_bulk_edit_of_an_overflowing_lifetime_is_refused_and_writes_nothing(
+    client, install_network
+):
     n = install_network(_network())
     before = {k: _stored(n, k) for k in ("bess", "bess2")}
-    r = client.patch(BULK, json={"component_class": "StorageUnit", "names": ["bess", "bess2"],
-                                 "updates": {"inv_power_lifetime": HUGE_LIFE}})
+    r = client.patch(
+        BULK,
+        json={
+            "component_class": "StorageUnit",
+            "names": ["bess", "bess2"],
+            "updates": {"inv_power_lifetime": HUGE_LIFE},
+        },
+    )
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["error_kind"] == "invalid_edit_value"
     assert all(_same(_stored(n, k), before[k]) for k in before)
 
 
-def test_a_bundle_import_of_an_overflowing_lifetime_is_refused(client, install_network, project_row):
+def test_a_bundle_import_of_an_overflowing_lifetime_is_refused(
+    client, install_network, project_row
+):
     n = _network()
     n.storage_units.at["bess2", "inv_power_lifetime"] = HUGE_LIFE
     data = _bundle_of(client, install_network, n)
@@ -185,27 +242,43 @@ def test_check_investment_parts_refuses_each_caller_shape():
     from fastapi import HTTPException
 
     row = {"max_hours": 2.0}
-    for parts, extra in (({**BATTERY, "inv_power_lifetime": HUGE_LIFE}, {}), (dict(BATTERY), {"discount_rate": -2.0})):
+    for parts, extra in (
+        ({**BATTERY, "inv_power_lifetime": HUGE_LIFE}, {}),
+        (dict(BATTERY), {"discount_rate": -2.0}),
+    ):
         with pytest.raises(HTTPException) as e:
-            network_crud._check_investment_parts("StorageUnit", parts, row={**row, **extra}, name="bess")
-        assert e.value.detail["error_kind"] == "invalid_edit_value" and "“bess”" in e.value.detail["message"]
+            network_crud._check_investment_parts(
+                "StorageUnit", parts, row={**row, **extra}, name="bess"
+            )
+        assert (
+            e.value.detail["error_kind"] == "invalid_edit_value"
+            and "“bess”" in e.value.detail["message"]
+        )
 
 
 def test_refusal_text_reads_only_a_dict_that_has_a_message():
     from fastapi import HTTPException
 
-    assert network_crud.refusal_text(HTTPException(422, {"code": "x"})) == str({"code": "x"})
-    assert network_crud.refusal_text(HTTPException(422, "has a message in it")) == "has a message in it"
+    assert network_crud.refusal_text(HTTPException(422, {"code": "x"})) == str(
+        {"code": "x"}
+    )
+    assert (
+        network_crud.refusal_text(HTTPException(422, "has a message in it"))
+        == "has a message in it"
+    )
 
 
 @pytest.mark.parametrize("body", ['{"voll": 5000.0}', None])
 def test_a_project_without_a_stored_rate_or_file_still_loads_at_the_default(
-        client, install_network, project_row, body):
+    client, install_network, project_row, body
+):
     from services import project_registry
     from services.solver_service import SolverConfig
 
     _bundle_of(client, install_network, _network(), name="tcu12_norate")
-    path = project_registry.project_dir(project_row("tcu12_norate")) / "solver_config.json"
+    path = (
+        project_registry.project_dir(project_row("tcu12_norate")) / "solver_config.json"
+    )
     if body is None:
         path.unlink()
     else:
@@ -222,15 +295,26 @@ def test_a_length_change_rederive_of_an_unusable_own_rate_is_typed_not_raw():
     n.storage_units.at["bess", "discount_rate"] = -2.0
     with pytest.raises(HTTPException) as e:
         network_crud.rederive_scaled_parts(n, "StorageUnit", "bess", global_rate=0.07)
-    assert e.value.detail["error_kind"] == "invalid_edit_value" and "“bess”" in e.value.detail["message"]
+    assert (
+        e.value.detail["error_kind"] == "invalid_edit_value"
+        and "“bess”" in e.value.detail["message"]
+    )
 
 
-def test_an_unusable_project_rate_does_not_refuse_an_asset_with_its_own_rate(monkeypatch):
+def test_an_unusable_project_rate_does_not_refuse_an_asset_with_its_own_rate(
+    monkeypatch,
+):
     from services.pypsa_service import PyPSAService
     from services.solver_service import SolverConfig
 
     cfg = SolverConfig()
     cfg.discount_rate = None
-    monkeypatch.setattr(PyPSAService, "get_solver_state", staticmethod(lambda: {"solver_config": cfg}))
-    network_crud._check_investment_parts("StorageUnit", dict(BATTERY), row={"max_hours": 2.0, "discount_rate": 0.05},
-                                         name="bess")
+    monkeypatch.setattr(
+        PyPSAService, "get_solver_state", staticmethod(lambda: {"solver_config": cfg})
+    )
+    network_crud._check_investment_parts(
+        "StorageUnit",
+        dict(BATTERY),
+        row={"max_hours": 2.0, "discount_rate": 0.05},
+        name="bess",
+    )
