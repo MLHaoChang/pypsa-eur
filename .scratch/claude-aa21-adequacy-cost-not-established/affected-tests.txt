@@ -207,3 +207,5 @@ tests/test_chat_tools_schema_panels.py  PASS  5p 0f  13s
 tests/test_chat_tools_schema_solve_queue.py  PASS  2p 0f  13s
 tests/test_chat_tools_profiles.py  PASS  26p 0f  32s
 tests/test_chat_track_a_e2e.py  PASS  5p 0f  17s
+tests/test_chat_undo_snapshot.py  PASS  8p 0f  24s
+tests/test_chat_upload_tools.py  PASS  34p 0f  23s
