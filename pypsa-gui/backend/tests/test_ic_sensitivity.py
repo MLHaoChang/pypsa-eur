@@ -536,3 +536,81 @@ def test_a_start_the_queue_refuses_leaves_the_earlier_record(tmp_path, monkeypat
         )
     assert exc.value.detail["error_kind"] == "ic_sensitivity_project_busy"
     assert S.read_record(str(tmp_path)) == before
+
+
+# ── the step and queue edges the second mutant run found ─────────────────────
+
+
+def test_the_opex_step_scales_a_marginal_cost_series_and_skips_absent_assets():
+    import pandas as pd
+
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", p_nom=1.0)
+    n.generators_t.marginal_cost["g"] = pd.Series([10.0, 0.0], index=n.snapshots)
+    owned = [("Generator", "g"), ("Generator", "gone")]
+    assert ics.opex_step(n, owned, 0.85, 0.07) == ["g"]
+    assert list(n.generators_t.marginal_cost["g"]) == pytest.approx([8.5, 0.0])
+
+
+def test_an_owner_without_operating_costs_is_refused():
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", p_nom=1.0)
+    with pytest.raises(S.StepRefused) as exc:
+        ics.opex_step(n, [("Generator", "g")], 1.15, 0.07)
+    assert exc.value.code == "no_owner_opex"
+
+
+def _job(sd, run_id, key="capex:low"):
+    return types.SimpleNamespace(
+        id=uuid.uuid4(),
+        project_id="P",
+        project_key="o:u",
+        storage_dir=str(sd),
+        enqueued_by_user_id=None,
+        kind=ics.KIND,
+        status="running",
+        solver_config_json=json.dumps({"run_id": run_id, "step": key}),
+    )
+
+
+@pytest.mark.parametrize("state", ["other_run", "stopped"])
+def test_a_job_of_a_run_that_is_not_running_does_nothing(tmp_path, monkeypatch, state):
+    monkeypatch.setattr(ics, "evaluate", lambda *a, **k: pytest.fail("evaluated"))
+    rid = S.new_record(str(tmp_path), BASE)["run_id"]
+    if state == "stopped":
+        S.stop(str(tmp_path), rid, status="aborted")
+    job = _job(tmp_path, rid if state == "stopped" else "other")
+    before = S.read_record(str(tmp_path))
+    assert ics.run_queued(job, threading.Event()) == "aborted"
+    assert S.read_record(str(tmp_path)) == before
+
+
+def test_start_records_its_job_and_abort_needs_a_running_run(chain, monkeypatch):
+    from services import solve_queue as sq
+
+    q, _calls, rec, sd = chain
+    assert S.read_record(str(sd))["job_id"] == str(q.jobs[0].id)
+    aborted = []
+    monkeypatch.setattr(sq.solve_queue, "abort", lambda jid: aborted.append(jid))
+    assert ics.abort(str(sd))["status"] == "aborted" and aborted == [q.jobs[0].id]
+    assert ics.abort(str(sd)) is None and len(aborted) == 1
+    assert ics.abort(str(sd / "none")) is None
+
+
+def test_the_queue_job_carries_its_run_and_step(monkeypatch):
+    from services import solve_queue as sq
+
+    got = {}
+    monkeypatch.setattr(
+        sq.solve_queue,
+        "enqueue_unique",
+        lambda name, **kw: got.update(kw, name=name) or ("job", True),
+    )
+    assert ics._enqueue(
+        "P", project_key="o:u", storage_dir="/x", run_id="r", key="capex:low"
+    ) == ("job", True)
+    assert json.loads(got["solver_config_json"]) == {"run_id": "r", "step": "capex:low"}
+    assert got["kind"] == ics.KIND == "ic_sensitivity" and got["name"] == "P"
