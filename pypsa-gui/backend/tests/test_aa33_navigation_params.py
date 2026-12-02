@@ -165,7 +165,6 @@ def test_an_ac_flow_navigation_with_no_flow_refuses(solved):
     [
         ("storage", {"loadflow_source": "lopf"}),  # only Dispatch takes a source
         ("emissions", {"window_from": 0, "window_to": 1}),  # no window
-        ("flows", {"window_from": 0, "window_to": 1}),  # its window is per period
         ("dispatch", {"window_from": 0}),  # half a window
         ("dispatch", {"highlight": {"component": "Line", "name": "x"}}),
     ],

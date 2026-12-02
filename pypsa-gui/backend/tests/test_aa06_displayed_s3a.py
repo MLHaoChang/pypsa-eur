@@ -220,12 +220,17 @@ def test_the_binding_records_the_arguments_the_route_was_called_with(
     assert displayed_adapters.ADAPTERS[tab].reread(binding)["binding"] == binding
 
 
+# AA 33 PR 2: LoadShapeTab always sends its week (0 on open), so the default
+# view the browser renders, and a no-param navigation binds, is week 0.
+_RENDERED = {"loadshape": {"week": 0}}
+
+
 @pytest.mark.parametrize("tab", TABS)
 def test_ack_of_the_rendered_default_binding_is_displayed_data(client, solved, tab):
     _, ack = _issue(solved, tab)
     assert (
         ack["source_binding"]
-        == client.get(f"/api/results/displayed/{tab}").json()["binding"]
+        == client.get(f"/api/results/displayed/{tab}", params=_RENDERED.get(tab)).json()["binding"]
     )
     response = client.post("/api/chat/ui-ack", json=_ack_body(ack))
     assert response.status_code == 200, response.text
@@ -492,7 +497,7 @@ def test_a_non_finite_value_is_null_in_the_data_its_hash_and_the_ack(
         "peak": float("-inf"),
     }
     monkeypatch.setattr(results, route, lambda *_a: payload)
-    body = client.get(f"/api/results/displayed/{tab}").json()
+    body = client.get(f"/api/results/displayed/{tab}", params=_RENDERED.get(tab)).json()
     data = body["data"][tab] if tab == "curtailment" else body["data"]
     assert data["total"] is None and data["peak"] is None
     encoded = canonical(body["data"])
