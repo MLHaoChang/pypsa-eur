@@ -39,6 +39,10 @@ class NetworkBusy(HTTPException):
 def ctx_read[T](ctx: Any, fn: Callable[[Any], T]) -> T:
     """`fn(ctx.network)`, read while no gated write ran on `ctx`."""
     epoch = ctx.write_epoch
+    if epoch.held_here():
+        # The gated write's own thread (a handler that reads durably): waiting
+        # would wait on itself, and what it would read may yet be rolled back.
+        raise NetworkBusy()
     for _ in range(ATTEMPTS):
         e0 = epoch.wait_even(WAIT_S)
         if e0 is None:
