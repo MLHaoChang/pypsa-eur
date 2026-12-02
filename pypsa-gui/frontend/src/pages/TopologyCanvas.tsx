@@ -51,7 +51,7 @@ import { runLayout, BUS_R, ASSET_R, type LayoutSatellite } from './topologyLayou
 import {
   buildAssetNodes, buildAssetEdges, assetNodeLinkNames, assetSatellites, ringOffsets, liveAssetPositions,
   componentFromAssetNodeId, isAssetNodeId, defaultAssetMode, countNonBusComponents, assetLegend,
-  INDIVIDUAL_MAX_COMPONENTS, groupTypeId, portSides, type AssetMode, type AssetNodeDescriptor, type PortSide,
+  INDIVIDUAL_MAX_COMPONENTS, groupTypeId, isH2BusCarrier, portSides, type AssetMode, type AssetNodeDescriptor, type PortSide,
 } from './topologyAssets'
 import { formatSizing, type MatchContext } from '../utils/assetTypes'
 import {
@@ -482,12 +482,6 @@ export function BusNode({ id, data, selected }: NodeProps) {
   )
 }
 
-const H2_BUS_CARRIERS = ['h2', 'hydrogen', 'h₂']
-
-function isH2BusCarrier(carrier: string): boolean {
-  const c = carrier.toLowerCase()
-  return H2_BUS_CARRIERS.some(k => c === k || c.startsWith(k))
-}
 
 const H2_CAT_LABELS: Partial<Record<AssetCategory, string>> = {
   Load:    'H₂ Demand',

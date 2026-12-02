@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { DEFAULT_LIBRARY, PACKING, validateLibrary, matchType, legendFor, type AssetType, type MatchContext, type MatchComponent } from './assetLibrary'
 import { PLACEABLE_CLASSES } from './types'
+import { cssVar } from '../utils/cssTokens'
 import { PALETTE_ITEM_IDS, paletteDefaults, type PortFilter } from '../layout/paletteData'
 
 const clone = (lib: readonly AssetType[]): AssetType[] => lib.map(t => ({ ...t, match: t.match.map(m => ({ ...m })), geometry: { ...t.geometry, params: { ...t.geometry.params } } }))
@@ -205,7 +206,7 @@ describe('legendFor', () => {
     const legend = legendFor(objs)
     const order = DEFAULT_LIBRARY.map(t => t.id)
     expect(legend.map(e => e.id)).toEqual(['wind', 'bess', 'thermal'].sort((a, b) => order.indexOf(a) - order.indexOf(b)))
-    for (const e of legend) expect(e.color).toBe(DEFAULT_LIBRARY.find(t => t.id === e.id)!.color)
+    for (const e of legend) expect(e.color).toBe(cssVar(DEFAULT_LIBRARY.find(t => t.id === e.id)!.colourToken))
     expect(legend.find(e => e.id === 'thermal')!.label).toMatch(/coal/)
   })
 })

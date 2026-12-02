@@ -6,6 +6,7 @@ import {
   ASSET_ICON_NAMES, ASSET_TYPES, ASSET_TYPE_IDS, PYPSA_CLASSES, assetTypeOf, iconNameOf, isFallbackRule, isGenericMatch, labelOf, legendFor, matchType, validateAssetTypes,
   type AssetTypeSpec, type MatchComponent, type MatchContext,
 } from './assetTypes'
+import { assetColourToken } from './cssTokens'
 import { PALETTE_ITEM_IDS, paletteDefaults, type PortFilter } from '../layout/paletteData'
 
 describe('isGenericMatch (plan 3 S4)', () => {
@@ -76,10 +77,10 @@ describe('ASSET_TYPES', () => {
     }
   })
 
-  it('each type has a known icon name and a hex colour', () => {
+  it('each type has a known icon name and its catalogue colour token', () => {
     for (const t of ASSET_TYPES) {
       expect(ASSET_ICON_NAMES, t.id).toContain(t.icon)
-      expect(t.color, t.id).toMatch(/^#[0-9a-f]{6}$/i)
+      expect(t.colourToken, t.id).toBe(assetColourToken(t.id))
       expect(iconNameOf(t.id)).toBe(t.icon)
     }
   })
@@ -90,7 +91,12 @@ describe('ASSET_TYPES', () => {
   })
 
   it('looks a type up by id, and labels it', () => {
-    expect(assetTypeOf('bess')?.color).toBe('#7c3aed')
+    expect(assetTypeOf('bess')?.colourToken).toBe('--color-asset-bess')
+    document.documentElement.style.setProperty('--color-asset-bess', '#7c3aed')
+    document.documentElement.dataset.theme = 'assetTypes-test'
+    expect(assetTypeOf('bess')?.color).toBe('#7c3aed') // resolved for three.js
+    document.documentElement.style.removeProperty('--color-asset-bess')
+    delete document.documentElement.dataset.theme
     expect(assetTypeOf('teapot')).toBeUndefined()
     expect(iconNameOf('teapot')).toBeUndefined()
     expect(labelOf(assetTypeOf('wind')!, 'onwind')).toBe('Wind turbines')
@@ -211,7 +217,7 @@ describe('legendFor', () => {
     const legend = legendFor(objs)
     expect(legend.map(e => e.id)).toEqual(['wind', 'thermal', 'bess'])
     expect(legend.map(e => e.icon)).toEqual(['renewable', 'thermal', 'battery'])
-    for (const e of legend) expect(e.color).toBe(assetTypeOf(e.id)!.color)
+    for (const e of legend) expect(e.color).toBe(`var(${assetTypeOf(e.id)!.colourToken})`)
     expect(legend.find(e => e.id === 'thermal')!.label).toMatch(/coal/)
   })
 })

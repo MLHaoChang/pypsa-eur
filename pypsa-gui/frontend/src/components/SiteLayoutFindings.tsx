@@ -7,6 +7,7 @@ import { useUIStore } from '../store/uiStore'
 import { findingColor, nativeFindingColor, type NativeFinding, type PlacementFinding } from '../site3d/placementCheck'
 import { componentOfKey } from '../site3d/placementFindingsStore'
 import { OUTSIDE_COLOR, WARN_COLOR } from '../site3d/resultStyle'
+import { colourOf } from '../utils/cssTokens'
 
 interface Props {
   findings: readonly PlacementFinding[]
@@ -45,7 +46,7 @@ export default function SiteLayoutFindings({ findings, unresolved = [], native =
         <ul className="mt-1 space-y-0.5 text-muted" aria-label="Site layout findings">
           {findings.map((f, i) => (
             <li key={`${f.key}:${f.kind}:${f.other ?? ''}:${i}`} className="flex items-start gap-1.5">
-              <span aria-hidden className="mt-1 inline-block h-2 w-2 shrink-0 rounded-sm" style={{ background: findingColor(f.kind) === 'red' ? OUTSIDE_COLOR : WARN_COLOR }} />
+              <span aria-hidden className="mt-1 inline-block h-2 w-2 shrink-0 rounded-sm" style={{ background: colourOf(findingColor(f.kind) === 'red' ? OUTSIDE_COLOR : WARN_COLOR) }} />
               <button
                 type="button"
                 className="text-left hover:text-text hover:underline"
@@ -61,7 +62,7 @@ export default function SiteLayoutFindings({ findings, unresolved = [], native =
             return (
               <li key={`native:${f.key}:${f.kind}:${f.other ?? ''}:${i}`} className="flex items-start gap-1.5" data-testid="site-native-finding">
                 <span aria-hidden className="mt-1 inline-block h-2 w-2 shrink-0 rounded-sm border border-border"
-                  style={color ? { background: color === 'red' ? OUTSIDE_COLOR : WARN_COLOR } : undefined} />
+                  style={color ? { background: colourOf(color === 'red' ? OUTSIDE_COLOR : WARN_COLOR) } : undefined} />
                 <button type="button" className="text-left hover:text-text hover:underline" onClick={() => selectNative(f)}>
                   {f.message}
                 </button>

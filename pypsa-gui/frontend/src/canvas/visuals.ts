@@ -8,8 +8,11 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { CatalogueAssetType, CataloguePort } from '../catalogue/api'
 import { useCatalogue } from '../catalogue/useCatalogue'
-import { iconNameOf } from '../utils/assetTypes'
+import { ASSET_TYPES, iconNameOf } from '../utils/assetTypes'
 import { FALLBACK_GLYPH, isGlyphId, type GlyphId } from './glyphs'
+import { assetColourToken, categoryColourToken, cssVar } from '../utils/cssTokens'
+
+export { assetColourToken, categoryColourToken, colourOf, cssVar, readToken, tint } from '../utils/cssTokens'
 
 export type CanvasView = 'sld' | 'map' | 'site3d' | 'palette'
 
@@ -59,18 +62,6 @@ export const SELECTED_RING = '0 0 0 2px var(--color-text), 0 0 0 5px var(--color
 export const CANDIDATE_DASH = '4 3'
 /** The out-of-service hatch, as a CSS background. */
 export const HATCH = 'repeating-linear-gradient(135deg, var(--color-state-hatch) 0 1.5px, transparent 1.5px 5px)'
-
-/** `--color-asset-<kebab id>`: the backend's rule for an asset type's colour token. */
-export const assetColourToken = (typeId: string): string =>
-  `--color-asset-${typeId.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()}`
-
-export const categoryColourToken = (category: string): string => `--color-asset-category-${category || 'site'}`
-
-/** `var(--token)`. */
-export const cssVar = (token: string): string => `var(${token})`
-
-/** A colour at `pct` % over transparent, for tints and halos (replaces the `${hex}22` suffix). */
-export const tint = (colour: string, pct: number): string => `color-mix(in srgb, ${colour} ${pct}%, transparent)`
 
 // ── The catalogue's asset types ───────────────────────────────────────────────
 let TYPES_BY_ID: ReadonlyMap<string, CatalogueAssetType> = new Map()
@@ -141,25 +132,13 @@ export function assetVisual(typeId: string, view: CanvasView, state: AssetState 
   }
 }
 
-// ── Tokens outside CSS ────────────────────────────────────────────────────────
-let tokenTheme: string | undefined
-const tokenCache = new Map<string, string>()
-
 /**
- * The resolved value of a CSS custom property on the document root, for code
- * that cannot use var() (three.js materials, leaflet divIcon HTML, canvas
- * fills). Cached per theme: a theme toggle changes `<html data-theme>`, which
- * empties the cache, so callers that re-render on `useThemeTick()` read the new
- * value. `fallback` when the token is unset (tests, no stylesheet).
+ * The asset type a palette tile stands for: the catalogue type with that id,
+ * else the first whose glyph is the tile's (`battery` → bess), else the
+ * frontend taxonomy's. Undefined for a tile that is no one type (a load of H₂).
  */
-export function readToken(token: string, fallback = ''): string {
-  if (typeof document === 'undefined') return fallback
-  const theme = document.documentElement.dataset.theme ?? ''
-  if (theme !== tokenTheme) { tokenCache.clear(); tokenTheme = theme }
-  let v = tokenCache.get(token)
-  if (v === undefined) {
-    v = getComputedStyle(document.documentElement).getPropertyValue(token).trim()
-    tokenCache.set(token, v)
-  }
-  return v || fallback
+export function paletteTypeId(paletteId: string): string | undefined {
+  if (TYPES_BY_ID.has(paletteId)) return paletteId
+  for (const t of TYPES_BY_ID.values()) if (!t.internal && t.icon === paletteId) return t.id
+  return ASSET_TYPES.find(t => t.id === paletteId)?.id ?? ASSET_TYPES.find(t => t.icon === paletteId)?.id
 }

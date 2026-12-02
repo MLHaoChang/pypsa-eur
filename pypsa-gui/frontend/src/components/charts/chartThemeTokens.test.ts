@@ -81,18 +81,25 @@ describe('canvas and Sankey colours read the tokens', () => {
   })
 })
 
-// Expert-catalogue 04 (spec §5.1): the schematic's files hold no colour
-// literal; colours come from index.css tokens through canvas/visuals.ts.
-// Comments are stripped first so a PR reference ("#1598") does not count.
+// Expert-catalogue 04 (spec §5.1): the canvas files hold no colour literal;
+// colours come from index.css tokens through canvas/visuals.ts and
+// utils/cssTokens.ts. That covers `pages/*Canvas.tsx`, `pages/topology*.ts` and
+// all of `site3d/` (tests excepted). Comments are stripped first so a PR
+// reference ("#1598") does not count.
 describe('no hex literal in the canvas files', () => {
-  const pages = resolve(__dirname, '../../pages')
-  const files = readdirSync(pages)
-    .filter(f => /^(TopologyCanvas\.tsx|topology\w*\.ts)$/.test(f))
-    .map(f => `pages/${f}`)
-  const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
-  it('scans the schematic files', () => expect(files).toContain('pages/TopologyCanvas.tsx'))
+  const src = resolve(__dirname, '../..')
+  const walk = (dir: string): string[] => readdirSync(resolve(src, dir), { withFileTypes: true })
+    .flatMap(e => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]))
+  const files = [
+    ...readdirSync(resolve(src, 'pages')).filter(f => /^(\w*Canvas\.tsx|topology\w*\.ts)$/.test(f)).map(f => `pages/${f}`),
+    ...walk('site3d').filter(f => /\.tsx?$/.test(f) && !/\.test\.tsx?$|__fixtures__/.test(f)),
+  ]
+  const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
+  it('scans the schematic, the map, the 3D site and site3d/', () => {
+    for (const f of ['pages/TopologyCanvas.tsx', 'pages/MapCanvas.tsx', 'pages/SiteCanvas.tsx', 'site3d/assetLibrary.ts']) expect(files).toContain(f)
+  })
   it.each(files)('%s', f => {
-    const hex = [...code(readFileSync(resolve(__dirname, '../..', f), 'utf8')).matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map(m => m[0])
+    const hex = [...code(readFileSync(resolve(src, f), 'utf8')).matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map(m => m[0])
     expect(hex).toEqual([])
   })
 })
@@ -102,6 +109,7 @@ describe('no hex literal in the canvas files', () => {
 // is that token's dark value, so a chart and the canvas agree in both themes.
 import { DARK_HEX } from '../../utils/themeColour'
 import { ASSET_TYPES } from '../../utils/assetTypes'
+import { assetColourToken } from '../../utils/cssTokens'
 
 describe('canvas dark pairs', () => {
   const pairs: Array<[string, string]> = [
@@ -112,8 +120,8 @@ describe('canvas dark pairs', () => {
     expect(lightHex).toBe(light.get(`--color-carrier-${key}`))
     expect(DARK_HEX[lightHex]).toBe(dark.get(`--color-carrier-${key}`))
   })
-  it('every asset type colour has a dark partner', () => {
-    const missing = ASSET_TYPES.filter(t => !DARK_HEX[t.color.toLowerCase()]).map(t => `${t.id} ${t.color}`)
+  it('every asset type colour is its catalogue token, declared in index.css', () => {
+    const missing = ASSET_TYPES.filter(t => t.colourToken !== assetColourToken(t.id) || !css.includes(`${t.colourToken}:`)).map(t => `${t.id} ${t.colourToken}`)
     expect(missing).toEqual([])
   })
   it('every dark partner reaches 3:1 on the dark surface', () => {

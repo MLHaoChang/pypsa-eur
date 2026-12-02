@@ -187,6 +187,14 @@ export function portSides(ports: readonly { model_name: string; side: string }[]
 /** The grouped-mode bubble categories (the canvas's own grouping, not the catalogue's). */
 export type AssetGroupCategory = 'Thermal' | 'Renewables' | 'Storage' | 'Load'
 
+const H2_BUS_CARRIERS = ['h2', 'hydrogen', 'h₂']
+
+/** A hydrogen bus (its bubbles draw as the H₂ store / offtake types). */
+export function isH2BusCarrier(carrier: string): boolean {
+  const c = carrier.toLowerCase()
+  return H2_BUS_CARRIERS.some(k => c === k || c.startsWith(k))
+}
+
 /**
  * The asset type a grouped bubble draws as: the type its members match in
  * individual mode, so the bubble takes that type's glyph and colour token. A

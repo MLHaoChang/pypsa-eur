@@ -79,7 +79,7 @@ function Blocker({ action, where, ask = true }: { action: SceneAction | undefine
           {action.blocker.link} {SECTION_WORDS[section] ?? section}
         </button></>
       )}
-      {/* Its own line under the reason (UX #1226): the button never fits beside it at the panel's width. */}
+      {/* Its own line under the reason (UX issue 1226): the button never fits beside it at the panel's width. */}
       {ask && <span className="block mt-1"><BlockerAsk where={where} reason={action.blocker.reason} /></span>}
     </span>
   )
