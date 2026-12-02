@@ -1,0 +1,1 @@
+* Fix(coord): `premerge.sh` and `ciwait.sh` no longer report green before the main Test workflow has created its "Changes" and GUI check runs, and `prepush.sh` maps `workflow_tools.py` to `test_exact_frame_json_parity.py`.

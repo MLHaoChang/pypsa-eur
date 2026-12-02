@@ -7,6 +7,7 @@ import { CARD_GROUPS } from '../pages/results/groups'
 import RunMonitor from './runMonitor/RunMonitor'
 import { PartialMappingLine, partialMapping } from '../site3d/partialMapping'
 import { approvedChatHref } from '../utils/chatLinks'
+import { TOOL_OUTCOME_TITLES } from './activityWords'
 
 /** LC-12: where a plan's waiting job stands in this view. */
 export type ContinuationLine =
@@ -24,12 +25,19 @@ function object(value: unknown): Record<string, unknown> | null {
 /** LC-02: a plan step's state in words; an unknown state shows as stored. */
 const STEP_WORDS: Record<string, string> = {
   pending: 'to do', running: 'running', waiting: 'waiting for a job', completed: 'done', failed: 'failed', cancelled: 'stopped', uncertain: 'needs review',
+  // AA 44: the chat line's "Done, not checked" (ACTIVITY_STATUS_WORDS.unverified), in a step's lower case.
+  unverified: 'done, not checked',
 }
 
 /** LC-02: a plan's state in Guided's words; Expert shows the stored state. */
 const TASK_WORDS: Record<string, string> = {
   ready: 'Ready', waiting_job: 'Waiting for a background job', paused_at_card: 'Paused before the next card',
   needs_review: 'Needs review', completed: 'Done', cancelled: 'Cancelled',
+}
+
+/** RAW-NAMES-1: Guided names a step's tool in words; Expert shows the stored id in mono (UX 38, #2257). */
+function ToolName({ tool, guided, toolWords }: { tool: string; guided: boolean; toolWords?: (tool: string) => string }) {
+  return toolWords ? <>{toolWords(tool)}</> : guided ? <>{tool}</> : <span className="font-mono">{tool}</span>
 }
 
 /** A brief's card in the results' words; the backend's 'hand-off' is the 'handoff' group. */
@@ -59,9 +67,12 @@ function PlanSteps({ task, next, guided, toolWords }: {
         const state = s.status === 'waiting' && guided ? 'waiting for a background job'
           : job ? `waiting for job ${job}` : STEP_WORDS[String(s.status)] ?? String(s.status)
         const tool = String(s.tool)
+        // AA 44: a completed step nothing independent read back says so, in the chat line's words and tooltip.
+        const unchecked = s.status === 'completed' && s.verified === false
         return <li key={typeof s.id === 'string' ? s.id : i} data-testid="assistant-task-step" data-status={String(s.status)}
           aria-current={current ? 'step' : undefined} className={current ? 'font-medium' : 'text-muted'}>
-          {toolWords ? toolWords(tool) : tool} · {state}
+          <ToolName tool={tool} guided={guided} toolWords={toolWords} /> · {unchecked
+            ? <span data-testid="assistant-task-step-unchecked" title={TOOL_OUTCOME_TITLES.unverified}>{STEP_WORDS.unverified}</span> : state}
         </li>
       })}
     </ol>}
@@ -165,12 +176,9 @@ export default function AssistantResultCard({ result, disabled, disabledReason, 
     {taskId && object(task?.run) && <RunMonitor task={task!} disabled={disabled} disabledReason={disabledReason} onRequest={onRequest} />}
     {taskId && !object(task?.run) && <div data-testid="assistant-task-card">
       <div className="font-medium">{String(task?.title ?? 'Task')}</div>
-      <div>{(guided && TASK_WORDS[status]) || status} · {Number(task?.completed_steps ?? 0)} / {Number(task?.total_steps ?? 0)} steps</div>
-      {next && (guided
-        ? <div>Next: {toolWords ? toolWords(String(next.tool ?? '')) : String(next.tool ?? '')} ({
-          next.status === 'waiting' ? 'waiting for a background job' : STEP_WORDS[String(next.status)] ?? String(next.status ?? '')})</div>
-        // Expert keeps the stored id, except a stopped step: "cancelled" beside Cancel task would contradict its row (UX, live-voice 16).
-        : <div>Next: {String(next.tool ?? '')} ({next.status === 'cancelled' ? STEP_WORDS.cancelled : String(next.status ?? '')})</div>)}
+      <div>{TASK_WORDS[status] ?? status.replace(/_/g, ' ')} · {Number(task?.completed_steps ?? 0)} / {Number(task?.total_steps ?? 0)} steps</div>
+      {next && <div data-testid="assistant-task-next">Next: <ToolName tool={String(next.tool ?? '')} guided={guided} toolWords={toolWords} /> ({
+        next.status === 'waiting' ? 'waiting for a background job' : STEP_WORDS[String(next.status)] ?? String(next.status ?? '')})</div>}
       <PlanSteps task={task!} next={next} guided={guided} toolWords={toolWords} />
       <PartialMappingLine task={task!} taskId={taskId} disabled={disabled} onRequest={onRequest} />
       {status === 'waiting_job' && continuation && <WaitingLine line={continuation} />}

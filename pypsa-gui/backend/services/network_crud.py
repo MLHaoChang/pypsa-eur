@@ -967,7 +967,14 @@ def purge_component_side_data(n, component_class: str, attr: str, name: str) -> 
     from services import site_service
 
     storage_dir = getattr(PyPSAService.get_active_context(), "storage_dir", None)
-    site_service.remove_asset_footprint_on_disk(storage_dir, component_class, name)
+    # AA 39 (b): under the chat write gate the disk half waits for its commit,
+    # so a rolled-back delete leaves the footprint and 3D placement in place.
+    from harness import write_gate
+
+    if not write_gate.defer_disk(
+        site_service.remove_asset_footprint_on_disk, storage_dir, component_class, name
+    ):
+        site_service.remove_asset_footprint_on_disk(storage_dir, component_class, name)
 
 
 

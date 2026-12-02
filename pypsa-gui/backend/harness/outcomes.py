@@ -541,6 +541,8 @@ def read_write(note: dict | None) -> dict:
                         if item["attr"] in df.columns
                         else UNCOMPARABLE
                     )
+                    if item["attr"] == "carrier" and "carrier" in df.columns:
+                        row["carrier"] = str(df.at[name, "carrier"])
                 elif present and item["kind"] == "create":
                     if "carrier" in df.columns:
                         row["carrier"] = str(df.at[name, "carrier"])
@@ -601,13 +603,24 @@ def _path(cls: str, item: dict) -> str:
 
 
 def classify_write(note: dict | None, read: dict | None) -> dict:
-    """Pure: completed / partial / failed / uncertain for one write call."""
+    """Pure: completed / partial / failed / uncertain / denied for one write call."""
 
     def out(outcome, reason=None, **extra):
         return {"outcome": outcome, "reason": reason, **extra}
 
     if not note or note.get("error"):
         return out("uncertain", "no_submission")
+    gate = note.get("gate") or {}
+    if gate.get("rolled_back"):
+        # AA 39 (b): the gate found paths the call did not name and restored the
+        # state from before it (`harness.write_gate`): nothing it asked stands.
+        extra = gate.get("paths_extra") or []
+        return out(
+            "denied",
+            "extra_edits",
+            counts={"requested": len(note["items"]), "extra": len(extra)},
+            paths_extra=extra[:_MAX_PATHS],
+        )
     if not isinstance(read, dict) or "error" in read:
         return out("uncertain", "readback_failed")
     if (
@@ -679,7 +692,9 @@ def classify_write(note: dict | None, read: dict | None) -> dict:
     if extra:
         return out(
             "partial",
-            "extra_edits",
+            # A staged write with an extra edit is rolled back above; one the
+            # gate could not back up (over its size cap) says so (AA 39 (b)).
+            "unstaged_size_cap" if gate and not gate.get("staged") else "extra_edits",
             counts={**counts, "extra": len(extra)},
             paths_not_done=paths,
             paths_extra=extra[:_MAX_PATHS],
@@ -785,7 +800,12 @@ def state_map(n, user_ts: dict | None) -> dict | _Uncomparable:
         out["/investment_period_weightings"] = frame_hash(
             n.investment_period_weightings
         )
-        _tree_paths(out, "/meta", n.meta or {}, 3)
+        meta = dict(n.meta or {})
+        # The identity store nests one level deeper (uids/<class>/<name>): by
+        # row, so a create or delete owns only its own uid (AA 39 (b)).
+        ids = meta.pop(_IDENTITY_STORE, None)
+        _tree_paths(out, "/meta", meta, 3)
+        _tree_paths(out, f"/meta/{_IDENTITY_STORE}", ids, 3)
         for cls in sorted(set(n.all_components) - DERIVED_CLASSES):
             static = n.static(cls)
             names = [str(x) for x in static.index]
@@ -834,8 +854,9 @@ def changed_paths(before, after) -> list[str] | _Uncomparable:
 
 
 def _new_carriers(note: dict, read: dict) -> set[str]:
-    """Carriers a create added for its own rows: absent before, named after by a
-    created row (pypsa adds a Bus's "AC" carrier). The only implied rows (G6)."""
+    """Carriers the call added for its own rows: absent before, named after by a
+    created row (pypsa adds a Bus's "AC" carrier) or by a row whose `carrier`
+    cell the call wrote (`ensure_carrier`). The only implied rows (G6)."""
     named = {
         row["carrier"]
         for row in (read.get("rows") or {}).values()
@@ -845,11 +866,12 @@ def _new_carriers(note: dict, read: dict) -> set[str]:
 
 
 _PROVENANCE_STORE = "asset_params"  # services.asset_schema.provenance._KEY
+_IDENTITY_STORE = "component_ids"  # services.component_identity._KEY
 
 
 def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
     """A path the call named: a cell write its cell, a create/delete its rows,
-    and a create's new carriers (`_new_carriers`)."""
+    and the new carriers its rows name (`_new_carriers`)."""
     cls = note["cls"]
     for carrier in carriers:
         head = f"/Carrier/{carrier}/"
@@ -865,6 +887,11 @@ def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
             and (item["kind"] != "cell" or store == _PROVENANCE_STORE)
         ):
             return True
+        if (
+            item["kind"] != "cell"
+            and path == f"/meta/{_IDENTITY_STORE}/uids/{cls}/{item['name']}"
+        ):
+            return True  # the row's own uid, minted or dropped with it
         if item["kind"] == "cell":
             if path == f"/{cls}/{item['name']}/{item['attr']}":
                 return True
@@ -896,6 +923,18 @@ def _own_series(note: dict, item: dict, path: str) -> bool:
         and parts[0] == note.get("list_name")
         and parts[2] == item["name"]
     )
+
+
+def extra_paths(note: dict, before, read: dict) -> list[str] | _Uncomparable:
+    """The changed paths the call did not name, between `before` and `read`'s
+    state (`read_write`'s shape): what the write gate rolls back (AA 39 (b))."""
+    if not isinstance(read, dict) or "error" in read:
+        return UNCOMPARABLE
+    diff = changed_paths(before, read.get("state", UNCOMPARABLE))
+    if isinstance(diff, _Uncomparable):
+        return diff
+    carriers = _new_carriers(note, read)
+    return [p for p in diff if not _allowed(note, p, carriers)]
 
 
 def _live_state(ctx) -> dict | _Uncomparable:
