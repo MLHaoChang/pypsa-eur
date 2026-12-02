@@ -557,7 +557,7 @@ def _lifetime(what: str) -> FieldSpec:
 def _branch_rating_use(what: str) -> tuple[FieldSpec, ...]:
     return (
         FieldSpec("s_max_pu", "performance", "Usable share of rating", f"The share of the {what}'s rating the "
-                  "solve may load (a thermal margin; 0.7 keeps 30 % spare). 1 uses the full rating.", "pu", "pu"),
+                  "solve may load (a thermal margin; 0.7 keeps 30 % spare). 1 uses the full rating.", "per unit", "per unit"),
         FieldSpec("num_parallel", "performance", "Parallel circuits", f"How many identical circuits of the {what}'s type "
                   "run in parallel. The load flow divides the type's impedances by it; it is read only when a type "
                   "is set. 1 is a single circuit.", kind="number"),
@@ -583,13 +583,13 @@ LINE: tuple[FieldSpec, ...] = (
     FieldSpec("fom_cost", "fom", "Fixed O&M (total)", "Derived: the overnight cost per km × length × the fixed "
               "O&M share, per MVA of capacity per year.", "EUR/MVA/yr", "EUR/MVA/yr", derived=True),
     FieldSpec("r", "performance", "Resistance", "Series resistance of the whole line, in ohm, for the load flow.",
-              "ohm", "ohm"),
+              "Ohm", "Ohm"),
     FieldSpec("x", "performance", "Reactance", "Series reactance of the whole line, in ohm, for the load flow.",
-              "ohm", "ohm"),
+              "Ohm", "Ohm"),
     FieldSpec("b", "performance", "Shunt susceptance", "Shunt susceptance of the whole line, in siemens, for the "
-              "load flow.", "S", "S"),
+              "load flow.", "Siemens", "Siemens"),
     FieldSpec("g", "performance", "Shunt conductance", "Shunt conductance of the whole line, in siemens, for the "
-              "load flow.", "S", "S"),
+              "load flow.", "Siemens", "Siemens"),
     FieldSpec("type", "performance", "Line type", "A standard PyPSA line type (such as Al/St 240/40 4-bundle 380.0) "
               "whose per-km impedances replace the entered ones in the load flow. Empty: the entered values.",
               kind="text"),
@@ -621,15 +621,15 @@ TRANSFORMER: tuple[FieldSpec, ...] = (
     FieldSpec("tap_ratio", "performance", "Tap ratio", "Off-nominal turns ratio (1 = nominal)."),
     FieldSpec("phase_shift", "performance", "Phase shift", "Phase shift between the windings.", "°", "°"),
     FieldSpec("b", "performance", "Magnetising susceptance", "Magnetising susceptance in per unit of the rating, "
-              "for the load flow.", "pu", "pu"),
+              "for the load flow.", "per unit", "per unit"),
     FieldSpec("g", "performance", "Magnetising conductance", "Magnetising conductance in per unit of the rating, "
-              "for the load flow.", "pu", "pu"),
+              "for the load flow.", "per unit", "per unit"),
     FieldSpec("type", "performance", "Transformer type", "A standard PyPSA transformer type. Its impedances, rating, "
               "tap ratio, tap side and phase shift replace the entered ones in the load flow. Empty: the entered values.", kind="text"),
     FieldSpec("tap_position", "performance", "Tap position", "The tap step in use, for a transformer with a type. "
-              "0 is the neutral step.", kind="int"),
+              "0 is the neutral step.", kind="int", depth="detail"),
     FieldSpec("tap_side", "performance", "Tap side", "Which winding carries the tap: 0 the HV side, 1 the LV side.",
-              kind="int"),
+              kind="int", depth="detail"),
     *_branch_rating_use("transformer"),
 )
 
@@ -677,11 +677,11 @@ BUS: tuple[FieldSpec, ...] = (
     FieldSpec("v_nom", "performance", "Nominal voltage", "The bus's nominal voltage. Lines are coloured by voltage "
               "class; a transformer's declared voltages are checked against it.", "kV", "kV", depth="essentials"),
     FieldSpec("v_mag_pu_set", "performance", "Voltage set point", "Voltage magnitude the load flow holds at this bus "
-              "when it is a PV or Slack bus, in per unit of the nominal voltage.", "pu", "pu"),
+              "when it is a PV or Slack bus, in per unit of the nominal voltage.", "per unit", "per unit"),
     FieldSpec("v_mag_pu_min", "performance", "Minimum voltage", "Lowest voltage magnitude allowed at this bus, in "
-              "per unit of the nominal voltage. Recorded with the network; PyPSA's own solves do not read it.", "pu", "pu"),
+              "per unit of the nominal voltage. Recorded with the network; PyPSA's own solves do not read it.", "per unit", "per unit"),
     FieldSpec("v_mag_pu_max", "performance", "Maximum voltage", "Highest voltage magnitude allowed at this bus, in "
-              "per unit of the nominal voltage. Recorded with the network; PyPSA's own solves do not read it.", "pu", "pu"),
+              "per unit of the nominal voltage. Recorded with the network; PyPSA's own solves do not read it.", "per unit", "per unit"),
 )
 
 CARRIER: tuple[FieldSpec, ...] = (

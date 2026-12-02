@@ -45,15 +45,15 @@ LOAD = {
 
 # Bus, Line and Transformer re-recorded on purpose by expert-catalogue 10 (the load-flow inputs became entries).
 PRE_DGS_EXTRAS_SHA256 = {
-    "Bus": "6ae4e1db5d672a2bea9b42ddf9a25d1000c96c5fbe26915f8457da3817fc0903",
+    "Bus": "f7add5e34fdec675866a5b09ec87246d0b3efb22f2c938bc2756807f9915c86c",
     "Carrier": "a1285884064f19c0e275e8aa3d07e9ef2cb6e8924d4f50c79c22bf725dcd962d",
     "GlobalConstraint": "0ce876213a5b687d73814bfb9ae47be96be6bce48c5e92b90ab106f423894a17",
-    "Line": "7c7cd51151c869c29a309e018169fe69b62546f585542665fa30456784025147",
+    "Line": "e5dfa2b361fd4ac305c2dfe10c54f2a8fdd44a68959088c7af55d1a804ab43d5",
     "Link": "5f2d6bb286c637254baeff134d32e74d3c8d727da15e8b6f8254e7c1221b83e0",
     "ShuntImpedance": "cfe3cac8aa4bd4593c2b65fd4c0583e8c2524fa5663d21f6f9016a008d033097",
     "StorageUnit": "b1c244222129e35e87f29e25e36e487161bcf8018acf88de0d70767b96a040ba",
     "Store": "52f631a4f0341c8c625463fcdd807cb64f0f038cd80a8ac9992f04c2904e3e09",
-    "Transformer": "02feb04bc42d12fa29c7b0f13cecc793e52225aa0f8824613dccff2df431f14f",
+    "Transformer": "d6a0ef41f56e1cddbf98425b3ead8b3095a7ce9767b18b2d6c25ad964c0c78fa",
 }
 
 

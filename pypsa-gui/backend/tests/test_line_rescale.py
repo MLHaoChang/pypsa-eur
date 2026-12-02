@@ -28,6 +28,19 @@ def _line(client, name, bus0, bus1, length, r_ohm, x_ohm, b_s):
     assert resp.status_code == 201, resp.text
 
 
+def _zero_impedance_line(client, session_ctx, name, bus0, bus1, length):
+    """A zero-impedance line: stored as the engine's own default, which the API no longer accepts as a new
+    reactance (expert-catalogue 10), so it is made as a legacy row."""
+    from services.pypsa_service import PyPSAService
+
+    _line(client, name, bus0, bus1, length, 1.0, 1.0, 1.0)
+    binding = PyPSAService.bind_request_context(session_ctx(client))
+    try:
+        PyPSAService.get_network().lines.loc[name, ["r", "x", "b"]] = 0.0
+    finally:
+        PyPSAService.reset_request_context(binding)
+
+
 def _lines(client):
     return {ln["name"]: ln for ln in client.get("/api/network/lines").json()}
 
@@ -107,11 +120,11 @@ def test_a_zero_length_line_is_reported_not_guessed(client):
     assert prev["new"] == prev["old"]
 
 
-def test_an_all_zero_impedance_line_produces_no_preview(client):
+def test_an_all_zero_impedance_line_produces_no_preview(client, session_ctx):
     # Scaling zero by anything is zero — there is no choice to offer.
     _bus(client, "COLOGNE", 6.960, 50.938)
     _bus(client, "BERLIN", 13.405, 52.520)
-    _line(client, "L1", "COLOGNE", "BERLIN", 1.0, 0.0, 0.0, 0.0)
+    _zero_impedance_line(client, session_ctx, "L1", "COLOGNE", "BERLIN", 1.0)
 
     body = client.post("/api/network/lines/recalculate_lengths").json()
     assert body["rescale"] == []
@@ -176,7 +189,7 @@ def test_shrinking_a_line_reports_the_positive_magnitude(client):
     assert prev["rel_change"] > 0.05
 
 
-def test_moving_a_bus_logs_the_true_rewrite_count_even_for_a_zero_impedance_line(client):
+def test_moving_a_bus_logs_the_true_rewrite_count_even_for_a_zero_impedance_line(client, session_ctx):
     # _recompute_lengths_for_bus rewrites `length` for every line it touches,
     # but _impedance_preview only returns an entry when the line's impedance
     # is non-zero (an all-zero line has nothing to rescale). The changelog
@@ -193,7 +206,7 @@ def test_moving_a_bus_logs_the_true_rewrite_count_even_for_a_zero_impedance_line
     # satisfy this assertion regardless of whether THIS fix is present.
     _bus(client, "COLOGNE", 6.960, 50.938)
     _bus(client, "ZURICH", 8.541, 47.377)
-    _line(client, "L1", "COLOGNE", "ZURICH", 1.0, 0.0, 0.0, 0.0)
+    _zero_impedance_line(client, session_ctx, "L1", "COLOGNE", "ZURICH", 1.0)
 
     # Precondition: the line really is zero-impedance -- that's the whole
     # point of the scenario. If a future edit gave it non-zero r/x/b, a
