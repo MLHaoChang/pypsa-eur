@@ -243,6 +243,13 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                     points.append({"target_permyriad": e, "status": "no_report",
                                    "point": None})
                     continue
+                if rep["cost"].get("total_system_cost_eur") is None:
+                    # AA 21: no established cost, so no place on the cost axis.
+                    # Kept with its reason, never plotted at 0 or fed to the knee.
+                    points.append({"target_permyriad": e, "status": "cost_not_established",
+                                   "point": None,
+                                   "reason": rep["cost"].get("total_system_cost_reason")})
+                    continue
                 sysblk = rep["target"]["system"]
                 points.append({
                     "target_permyriad": e,

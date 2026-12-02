@@ -418,3 +418,29 @@ def test_every_chart_reads_number_cells_on_its_own_sheet(active, view):
                     assert np.isfinite(v)
             if s.cat is not None:
                 assert _cells((s.cat.numRef or s.cat.strRef).f)[0] == ws.title
+
+
+# ── AA 21: a cost that was not established reads as not established, never 0 ──
+
+def _no_cost(report: dict) -> dict:
+    report["cost"].update(total_system_cost_eur=None,
+                          total_system_cost_reason="objective_not_finite")
+    return report
+
+
+def test_the_route_serves_a_cost_that_was_not_established_as_null_with_its_reason(
+        client, active):
+    _no_cost(PyPSAService.get_solver_state()["adequacy_report"])
+    body = client.get("/api/results/adequacy").json()
+    assert body["cost"]["total_system_cost_eur"] is None
+    assert body["cost"]["total_system_cost_reason"] == "objective_not_finite"
+
+
+def test_the_sheet_shows_a_cost_that_was_not_established_as_not_established(active):
+    from services.results_workbook.cells import NOT_ESTABLISHED
+
+    _no_cost(PyPSAService.get_solver_state()["adequacy_report"])
+    ws = _wb(_build(active, ["adequacy"]))[TITLES["adequacy"]]
+    cell = _key(ws, "System cost excluding shed, discounted over the plan", HORIZON)
+    assert cell == NOT_ESTABLISHED and cell not in (0, 0.0)
+    assert "no finite objective" in _text(ws)

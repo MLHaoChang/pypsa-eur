@@ -520,7 +520,10 @@ def start_margin_loop(
 
         out.update(
             report=rep,
-            cost_eur=float(rep["cost"]["total_system_cost_eur"]),
+            # AA 21: a cost that was not established stays None, never 0;
+            # the controller ranks a None cost last.
+            cost_eur=(None if rep["cost"].get("total_system_cost_eur") is None
+                      else float(rep["cost"]["total_system_cost_eur"])),
             ens_mwh=ens,
             # §2.2, and it is LOAD-BEARING. The controller ends the search
             # with `unreachable` when `cap_mwh is not None and cap_mwh <
