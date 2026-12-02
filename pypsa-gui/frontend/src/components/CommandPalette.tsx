@@ -227,7 +227,7 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
       </div>
 
       {/* Results body */}
-      <div id={listId} role="listbox" aria-label="Results" className="flex-1 min-h-0 overflow-y-auto">
+      <div id={listId} role="listbox" aria-label={mode === 'projects' ? 'Projects' : 'Commands'} className="flex-1 min-h-0 overflow-y-auto">
         {filtered.length === 0 && (
           <div className="text-xs text-muted text-center py-8 px-6">
             No matches. Try a different query.
