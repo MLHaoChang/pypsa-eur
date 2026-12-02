@@ -53,17 +53,22 @@ def export_asset_results_xlsx(
     if source not in ("lopf", "ac_pf"):
         source = "lopf"  # fail soft, matching every other results endpoint
 
-    n = PyPSAService.get_network()
-    df = getattr(n, svc.C.attr_for(component_class))
-    if name not in df.index:
-        raise HTTPException(404, f"No {component_class} named '{name}'")
+    from services.network_read import ctx_read
 
     metric_ids = [m for m in (metrics.split(",") if metrics else []) if m]
-    blob = xls.build_workbook(
-        n, component_class, name, scope=scope, category=category,
-        metric_ids=metric_ids, source=source, from_iso=from_, to_iso=to,
-        period=period, mode=mode, project=PyPSAService.get_loaded_project(),
-    )
+
+    def build(n) -> bytes:
+        df = getattr(n, svc.C.attr_for(component_class))
+        if name not in df.index:
+            raise HTTPException(404, f"No {component_class} named '{name}'")
+        return xls.build_workbook(
+            n, component_class, name, scope=scope, category=category,
+            metric_ids=metric_ids, source=source, from_iso=from_, to_iso=to,
+            period=period, mode=mode, project=PyPSAService.get_loaded_project(),
+        )
+
+    # AA 39: a durable file, so read through the context's write epoch.
+    blob = ctx_read(PyPSAService.get_active_context(), build)
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
     fname = f"{safe}_{category}.xlsx"
     return Response(

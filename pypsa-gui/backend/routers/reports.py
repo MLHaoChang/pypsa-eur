@@ -641,9 +641,13 @@ def _refuse_stale(project: AuthorizedProject, doc) -> None:
         raise _stale(doc, "project_not_open",
                      f"Version {doc.version} is checked against the open project's study, "
                      f"and {project.name} is not the open project; open it, then export.")
+    from services.network_read import NetworkBusy
+
     try:
         evidence, _eh_report = _current_evidence(project)
         now = evidence_hash(evidence)
+    except NetworkBusy:
+        raise                                               # AA 39: busy, not stale; try again
     except Exception as exc:                                # noqa: BLE001 - stated, never a 500
         logger.warning("reports: evidence not read for the stale check: %s", exc, exc_info=True)
         raise _stale(doc, "evidence_unreadable",

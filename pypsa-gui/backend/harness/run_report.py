@@ -25,7 +25,7 @@ import time
 import uuid
 from pathlib import Path
 
-from services.network_read import ctx_read
+from services.network_read import NetworkBusy, ctx_read
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +141,19 @@ def start(
             summaries=summaries,
             run_binding=(path, instance),
         )
+    except NetworkBusy:
+        # AA 39: a chat write that may be rolled back overlapped the read.
+        # Transient: the step goes back to pending, and the runner's next scan
+        # (the run is still driven) starts it again. Never a failed stage.
+        def unclaim(t):
+            s = next(x for x in t["steps"] if x["id"] == step["id"])
+            if s["status"] != "running" or s.get("attempt_id") != attempt:
+                return False
+            s["status"] = "pending"
+            s.pop("attempt_id", None)
+
+        runner._update(path, unclaim)
+        return "network_busy"
     except HTTPException as exc:
         detail = (
             exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}

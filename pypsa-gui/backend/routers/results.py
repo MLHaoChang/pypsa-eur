@@ -3249,7 +3249,7 @@ def _get_results_workbook_views(n, user: User):
     # network, so which tabs the workbook would fill is read off a build from the study's solve.
     from services import study_solve
 
-    from_study = None if solved or study_solve.fallback() is None else _study_workbook_views(user)
+    from_study = None if solved or study_solve.fallback() is None else _study_workbook_views(n, user)
     if from_study is not None:
         study_solve.note_study_read()  # the chooser lists the study solve's tabs (te 58)
     previous = chat_tools.acting_user_id()
@@ -3273,15 +3273,18 @@ def _get_results_workbook_views(n, user: User):
         "run_id": run.get("run_id"), "started_at": run.get("started_at")}}
 
 
-def _study_workbook_views(user: User) -> set[str]:
+def _study_workbook_views(n, user: User) -> set[str]:
     """The labels of the views a workbook built from the study's solve fills (About's "In this
     workbook" column reads "sheets: ..." for them); empty when that build is refused or fails."""
     import io
 
     from openpyxl import load_workbook
 
+    if _solver_in_flight():  # the workbook would be refused: every tab reads empty
+        return set()
     try:
-        resp = get_results_workbook(views="", all_views=True, stored=False, run_id=None, user=user)
+        # AA 39: built on the `n` this read resolved, inside its window (no nested read).
+        resp = _get_results_workbook(n, "", True, False, None, user)
         if resp.status_code != 200:
             return set()
         about = load_workbook(io.BytesIO(resp.body))["About"]
@@ -3343,6 +3346,11 @@ def get_results_workbook(views: str = "", all_views: bool = Query(False, alias="
     `run_id` names the run the caller is looking at: any run but the latest
     completed one is refused, 409 `results_workbook_past_run` (or
     `run_not_found` when this project has no such run)."""
+    if _solver_in_flight():  # the network carries the LP's transient transforms
+        # AA 39 (GK B condition 6): first, so a running solve is refused with no wait.
+        raise HTTPException(409, {
+            "error_kind": "results_workbook_stale",
+            "message": "A solve is running; export once it finishes."})
     # AA 39: the whole read goes through the context's write epoch, so it
     # never sees a chat write that is rolled back.
     from services.network_read import ctx_read
@@ -3381,10 +3389,6 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
                 "message": WORKBOOK_NO_RUN_MESSAGE})
         n = study["network"]
         study_solve.note_study_read()  # the workbook exports the study's solve (te 58)
-    if _solver_in_flight():  # the network carries the LP's transient transforms
-        raise HTTPException(409, {
-            "error_kind": "results_workbook_stale",
-            "message": "A solve is running; export once it finishes."})
     latest = _workbook_run(user)
     if run_id is not None:
         _refuse_other_run(run_id, latest, user)
@@ -4063,9 +4067,12 @@ def get_energy_flows_csv(
     to_: int | None = Query(None, alias="to"),
 ):
     """The rows of `/energy_flows` as CSV (Source, Via, Destination, MWh)."""
+    from services.network_read import ctx_read
     from services.results.energy_flows import csv_text
 
-    payload = _energy_flows_payload(period, from_, to_)
+    # AA 39: a durable file, so read through the context's write epoch.
+    payload = ctx_read(PyPSAService.get_active_context(),
+                       lambda n: _energy_flows_payload(period, from_, to_))
     if isinstance(payload, Response):
         return payload
     if payload.get("status") != "ok":
