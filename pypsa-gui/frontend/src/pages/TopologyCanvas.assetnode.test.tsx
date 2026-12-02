@@ -10,7 +10,8 @@ import { AssetNode, AssetStateLegend } from './TopologyCanvas'
 import { CanvasResultsContext, type AssetOverlay, type OverlayData } from '../components/CanvasResultsContext'
 import type { AssetNodeDescriptor } from './topologyAssets'
 import { CanvasMarksContext, type AssetMark } from '../canvas/CanvasStates'
-import { LENS_DIM_OPACITY } from '../canvas/assetStates'
+import { LENS_DIM_OPACITY, lensDims } from '../canvas/assetStates'
+import { assetMarkerHtml } from '../canvas/mapMarker'
 
 const BESS: AssetNodeDescriptor = {
   id: 'asset-StorageUnit:BESS', cls: 'StorageUnit', name: 'BESS', bus: 'B', buses: [{ bus: 'B', port: 'bus' }],
@@ -145,5 +146,33 @@ describe('AssetNode marks', () => {
     unmount()
     const block = marked({ needs: { ...lensNeed, blocking: true }, dimmed: false })
     expect(block.getByTestId('asset-needs').querySelector('path')?.getAttribute('fill')).toBe('var(--color-state-blocks)')
+  })
+})
+
+// UX 37 GO 1: a lens never hides a placed asset. Under no lens and under every
+// lens, each asset still draws (SLD node, map marker), at worst dimmed.
+describe('the lens never hides an asset', () => {
+  const types = [
+    { id: 'bess', functions: ['dispatch', 'load_flow'], only_for: [] },
+    { id: 'load', functions: ['dispatch'], only_for: [] },
+    { id: 'shunt', functions: [], only_for: ['load_flow'] },
+  ]
+  const assets = types.map(t => ({ ...BESS, id: `asset-StorageUnit:${t.id}`, name: t.id, typeId: t.id }))
+  it.each(['all', 'dispatch', 'load_flow', 'adequacy'])('lens %s', lens => {
+    const byAsset = new Map(types.map(t => [`StorageUnit:${t.id}`, { needs: null, dimmed: lensDims(t, lens) }]))
+    for (const d of assets) {
+      const { container, unmount } = render(
+        <ReactFlowProvider>
+          <CanvasMarksContext.Provider value={{ byAsset, lensName: lens, shown: {} }}>
+            <AssetNode {...({ id: d.id, data: d, selected: false } as unknown as NodeProps)} />
+          </CanvasMarksContext.Provider>
+        </ReactFlowProvider>,
+      )
+      const el = container.querySelector('[data-asset-node]') as HTMLElement
+      expect(el).not.toBeNull()
+      expect(Number(el.style.opacity || 1)).toBeGreaterThanOrEqual(LENS_DIM_OPACITY)
+      unmount()
+      expect(assetMarkerHtml(d.typeId, 1, '', byAsset.get(`StorageUnit:${d.typeId}`))).toContain(`data-asset-type="${d.typeId}"`)
+    }
   })
 })

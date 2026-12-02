@@ -28,7 +28,7 @@ describe('assetNeeds', () => {
   it('a missing required value blocks a run, under any lens, and names it', () => {
     for (const lens of ['all', 'load_flow']) {
       const m = assetNeeds(catalogue, 'Line', { name: 'L1', bus0: '', x: 0.1 }, lens)
-      expect(m).toEqual({ blocking: true, names: ['From bus'], kind: NEEDS_WORDS.blocking, words: 'Missing a value every run needs: From bus' })
+      expect(m).toEqual({ blocking: true, names: ['From bus'], kind: NEEDS_WORDS.blocking, words: 'Needs input (blocks a run): From bus' })
     }
   })
 
@@ -37,7 +37,7 @@ describe('assetNeeds', () => {
     expect(assetNeeds(catalogue, 'Line', row, 'all')).toBeNull()
     expect(assetNeeds(catalogue, 'Line', row, 'adequacy')).toBeNull()
     expect(assetNeeds(catalogue, 'Line', row, 'load_flow')).toEqual({
-      blocking: false, names: ['Reactance'], kind: 'Missing a value Load flow needs', words: 'Load flow needs 1 more: Reactance',
+      blocking: false, names: ['Reactance'], kind: NEEDS_WORDS.lens, words: 'Load flow needs 1 more: Reactance',
     })
   })
 
@@ -67,15 +67,15 @@ describe('lensDims', () => {
 })
 
 describe('mergeNeeds', () => {
-  const lens = { blocking: false, names: ['Reactance'], kind: 'Missing a value Load flow needs', words: 'w1' }
+  const lens = { blocking: false, names: ['Reactance'], kind: NEEDS_WORDS.lens, words: 'w1' }
   const block = { blocking: true, names: ['Bus'], kind: NEEDS_WORDS.blocking, words: 'w2' }
   it('a group is red when any member blocks, and names each missing value once', () => {
     expect(mergeNeeds([null, null])).toBeNull()
     expect(mergeNeeds([lens, null])).toBe(lens)
     expect(mergeNeeds([lens, block, block])).toEqual({
-      blocking: true, names: ['Bus'], kind: NEEDS_WORDS.blocking, words: '2 assets: Missing a value every run needs: Bus',
+      blocking: true, names: ['Bus'], kind: NEEDS_WORDS.blocking, words: '2 assets: Needs input (blocks a run): Bus',
     })
-    expect(mergeNeeds([lens, lens])?.words).toBe('2 assets: Missing a value Load flow needs: Reactance')
+    expect(mergeNeeds([lens, lens])?.words).toBe('2 assets: Needs input: Reactance')
   })
 })
 

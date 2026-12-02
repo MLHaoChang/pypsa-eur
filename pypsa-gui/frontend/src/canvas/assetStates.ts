@@ -24,16 +24,16 @@ export const LENS_DIM_OPACITY = 0.5
 export interface NeedsMark {
   blocking: boolean
   names: string[]
-  /** The legend row's words: `NEEDS_WORDS.blocking` or `NEEDS_WORDS.lens(fn)`. */
+  /** The legend row's words: `NEEDS_WORDS.blocking` or `NEEDS_WORDS.lens`. */
   kind: string
-  /** "Missing a value every run needs: Bus" or "Load flow needs 2 more: Reactance, Resistance". */
+  /** "Needs input (blocks a run): Bus" or "Load flow needs 2 more: Reactance, Resistance". */
   words: string
 }
 
 /** The legend and tooltip words for the triangle, by kind. */
 export const NEEDS_WORDS = {
-  blocking: 'Missing a value every run needs',
-  lens: (fn: string) => `Missing a value ${fn} needs`,
+  blocking: 'Needs input (blocks a run)',
+  lens: 'Needs input',
 } as const
 
 type Row = Readonly<Record<string, unknown>>
@@ -67,7 +67,7 @@ export function assetNeeds(
   if (!needs.length) return null
   const fn = catalogue.functions.find(f => f.id === lens)
   const names = needs.map(e => e.plain_name)
-  return { blocking: false, names, kind: NEEDS_WORDS.lens(lensName(fn, lens)), words: `${lensName(fn, lens)} needs ${names.length} more: ${names.join(', ')}` }
+  return { blocking: false, names, kind: NEEDS_WORDS.lens, words: `${lensName(fn, lens)} needs ${names.length} more: ${names.join(', ')}` }
 }
 
 const lensName = (fn: Pick<CatalogueFunction, 'plain_name'> | undefined, lens: string) => fn?.plain_name ?? lens

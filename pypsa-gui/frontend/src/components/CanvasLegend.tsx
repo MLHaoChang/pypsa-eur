@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { glyph } from '../canvas/glyphs'
-import { HATCH } from '../canvas/visuals'
+import { HATCH, assetTypeRow, useAssetTypesVersion } from '../canvas/visuals'
 import { LENS_DIM_OPACITY, NEEDS_WORDS } from '../canvas/assetStates'
 import { NeedsTriangle } from '../canvas/StateMarks'
 import type { LegendEntry } from '../utils/assetTypes'
@@ -75,13 +75,15 @@ export const LegendHeading = ({ children }: { children: ReactNode }) =>
 
 /** One row per asset type present: the shared glyph, colour and plain name (`legendFor`). */
 export function AssetTypeRows({ rows, heading = true }: { rows: readonly LegendEntry[]; heading?: boolean }) {
+  useAssetTypesVersion()
   return (
     <>
       {heading && <LegendHeading>Assets · type</LegendHeading>}
       {rows.map(row => (
         <div key={row.id} className="flex items-center gap-2 mb-1" data-testid="legend-asset-type">
           <span aria-hidden style={{ color: row.color, display: 'inline-flex', flexShrink: 0 }}>{glyph(row.icon)}</span>
-          <span className={`${ROW} leading-tight break-words min-w-0`}>{row.label}</span>
+          {/* The catalogue's plain name (UX 04a, UX 37 GO 3); the carrier detail in the tooltip. */}
+          <span className={`${ROW} leading-tight break-words min-w-0`} title={row.label}>{assetTypeRow(row.id)?.plain_name ?? row.label}</span>
         </div>
       ))}
       {rows.length === 0 && <p className="text-[9.5px] text-muted">No assets</p>}
@@ -125,7 +127,7 @@ export function StateRows({ shown }: { shown: StatesShown }) {
       {shown.needsFor && (
         <div className="flex items-center gap-2 mb-1" data-testid="legend-state-needs">
           <span className="inline-flex w-[14px] justify-center"><NeedsTriangle blocking={false} /></span>
-          <span className={ROW}>{NEEDS_WORDS.lens(shown.needsFor)}</span>
+          <span className={ROW}>{NEEDS_WORDS.lens}</span>
         </div>
       )}
       {shown.dimmedFor && (

@@ -43,6 +43,29 @@ def get(n, component_class: str, name: str) -> dict[str, dict[str, Any]]:
     return {k: dict(v) for k, v in meta.get(_KEY, {}).get(component_class, {}).get(name, {}).items()}
 
 
+def assumed_fields(n) -> dict[str, dict[str, list[str]]]:
+    """The fields holding an Assumed value (a "default" stamp), `{class: {name: [field, …]}}`, for every asset
+    still in the network (the canvases' Assumed dot, exp-cat 04c). Reads only: never adds the meta key."""
+    from services.asset_schema.schema import CLASS_ATTR
+
+    meta = getattr(n, "meta", None)
+    if not isinstance(meta, dict):
+        return {}
+    out: dict[str, dict[str, list[str]]] = {}
+    for component_class, assets in (meta.get(_KEY) or {}).items():
+        attr = CLASS_ATTR.get(component_class)
+        if attr is None or not isinstance(assets, dict):
+            continue
+        index = getattr(n, attr).index
+        for name, fields in assets.items():
+            if name not in index or not isinstance(fields, dict):
+                continue
+            assumed = sorted(f for f, e in fields.items() if isinstance(e, dict) and e.get("status") == "default")
+            if assumed:
+                out.setdefault(component_class, {})[name] = assumed
+    return out
+
+
 def record(n, component_class: str, name: str, field: str, *, status: str, source: str | None = None,
            source_year: int | None = None, currency_year: int | None = None,
            range: tuple[float, float] | None = None, illustrative: bool = False,

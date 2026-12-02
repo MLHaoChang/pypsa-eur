@@ -928,3 +928,14 @@ def get_asset_provenance_why(
 
 
 
+# ── Assumed values, network-wide (exp-cat 04c) ───────────────────────────────
+
+
+@router.get("/assumed_fields")
+def get_assumed_fields() -> dict:
+    """The assets holding Assumed values (a "default" provenance stamp), `{class: {name: [field, …]}}`, so the
+    SLD, map and 3D mark them as the panel's Assumed chip does. Read-only. Not under `/asset_schema/`, where
+    `/asset_schema/{component}` would capture it."""
+    from services.asset_schema.provenance import assumed_fields
+
+    return {"assets": assumed_fields(PyPSAService.get_network())}
