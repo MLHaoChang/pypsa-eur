@@ -277,9 +277,9 @@ def test_investment_case_2_stays_frozen_beside_3():
         assert {k: v for k, v in old.items() if k != "label"} == {
             k: v for k, v in new.items() if k != "label"
         }
-    assert calculations.definition_hash("investment-case/2") != calculations.definition_hash(
-        "investment-case/3"
-    )
+    assert calculations.definition_hash(
+        "investment-case/2"
+    ) != calculations.definition_hash("investment-case/3")
 
 
 def test_a_v3_profile_runs_when_its_v1_or_v2_is_listed(monkeypatch):
