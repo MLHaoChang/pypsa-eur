@@ -141,9 +141,7 @@ def _refuse_bus_couplers(work) -> None:
     switch: a closed one (a bus coupler, a series capacitor's bypass) would
     leave its buses unjoined and every flow wrong, silently (probed: 0.07 pu on
     a four-bus ring). Refuse such a net, naming the switches."""
-    sw = getattr(work, "switch", None)
-    if sw is None or sw.empty:
-        return
+    sw = work.switch
     closed = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
     if not closed.empty:
         names = sorted(str(n) if isinstance(n, str) and n else f"switch {i}" for i, n in closed["name"].items())
