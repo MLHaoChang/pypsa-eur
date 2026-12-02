@@ -273,6 +273,28 @@ def test_a_tariff_that_cannot_bind_is_the_rounds_error_in_its_own_words():
     pd.testing.assert_frame_equal(n.links_t.marginal_cost, before)
 
 
+@pytest.mark.parametrize(
+    "error", [ValueError("not a binding"), RuntimeError("not a binding")]
+)
+def test_only_a_binding_error_carries_the_commercial_kind(monkeypatch, error):
+    """Fail-closed at the catching site: the base class (ValueError) and any other error keep their type name."""
+
+    def apply(n, commercial, **kw):
+        raise error
+
+    monkeypatch.setattr(C, "apply_commercial_for_solve", apply)
+    n = _campus()
+    res = slr.solve_once(
+        n,
+        SolverConfig(commercial=_block(n, tariff=True)),
+        _inputs(),
+        copy.deepcopy(NO_CUTS),
+        reduce=False,
+    )
+    assert res["status"] == "error" and "kind" not in res
+    assert res["condition"] == f"{type(error).__name__}: not a binding"
+
+
 def test_the_loop_passes_the_projects_multi_period_flag(monkeypatch):
     seen = {}
     real_apply = C.apply_commercial_for_solve

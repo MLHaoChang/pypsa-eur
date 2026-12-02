@@ -10,7 +10,8 @@ Wires `services.adequacy.sizing_loop.run_sizing_loop` to real solves and the for
   record, a DSR commit, commercial terms and solve state for the open project, and the loop must leave the
   project as it found it. The runner writes nothing of the caller's network or config; applying a result is
   AS-10's job. Settings whose pre-solve step the copy does not reproduce are refused by name (`refusals`): island
-  ride-through, commercial terms other than a per-hour energy tariff, Capacity > sizing off. What the loop does not follow is named in `basis_note`:
+  ride-through, commercial terms other than a per-hour energy tariff, Capacity > sizing off. What the loop
+  does not follow is named in `basis_note`:
   a rolling, myopic or SCLOPF solve (the loop sizes one full-horizon LP), unit commitment and the project's
   solver options, and a missing tsam (the inner rounds then solve, and are labelled, full year). The transforms'
   restores run once that round's forward checks are done (the last round's after the sheet), so one solved copy is
