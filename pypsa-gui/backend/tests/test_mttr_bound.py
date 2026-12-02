@@ -136,3 +136,19 @@ def test_a_legacy_negative_mttr_still_loads(net):
 
     assert "mttr_hours" in _declared_attributes("Generator")
     assert net.generators.at["gas", "mttr_hours"] == -1.0
+
+
+@pytest.mark.parametrize("bad", [-1.0, float("inf")])
+def test_the_chat_bulk_preview_refuses_a_bad_mttr_and_writes_nothing(net, bad):
+    from harness import edit_card
+
+    with pytest.raises(Exception) as exc:
+        edit_card._bulk_preview(
+            {"component_class": "Generator", "names": ["gas"], "updates": {"mttr_hours": bad}}
+        )
+    assert exc.value.status_code == 422, exc.value
+    assert (
+        f"Repair time (MTTR) must be a whole or decimal number of hours, 0 or more: got {bad}. "
+        "Send null to unset it."
+    ) in str(exc.value.detail)
+    assert net.generators.at["gas", "mttr_hours"] != bad
