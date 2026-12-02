@@ -3,7 +3,7 @@
 
 # 18 — Cost and capacity headline figures disagree or are missing
 
-Status: done (#2135 backend, #2140 UI; follow-ups below stay open)
+Status: done (#2135 backend, #2140 UI; option B, the results routes read the study solve: te 58, #2217 backend, #2226 UI; follow-ups below stay open)
 Impact: high (raised 2026-11-20, UX 3 review of #1777)
 Templates: DC staged, H2 staged, microgrid (both), ammonia, DC
 Found by: Expert-mode walk, 2026-11-17 (master 0ab07339)
