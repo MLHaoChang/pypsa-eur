@@ -77,6 +77,16 @@ describe('plug-in contract: catalogue-only asset types draw with no code change'
     expect(assetMarkerHtml(FIXTURE[1].id, 1)).not.toContain('asset-needs')
   })
 
+  it('an Assumed value draws the round dot in the Assumed tone at the bubble\'s bottom-right (exp-cat 04c)', () => {
+    setAssetTypes(FIXTURE)
+    const assumed = { names: ['Marginal cost'], words: 'Assumed: Marginal cost' }
+    const html = assetMarkerHtml(FIXTURE[1].id, 1, '', { needs: null, dimmed: false, assumed })
+    expect(html).toContain('data-testid="asset-assumed"')
+    expect(html).toContain('var(--color-state-assumed)')
+    expect(html).not.toContain('asset-needs')
+    expect(assetMarkerHtml(FIXTURE[1].id, 1, '', { needs: null, dimmed: false })).not.toContain('asset-assumed')
+  })
+
   it('a candidate draws dashed with the "+" badge until a solve builds it', () => {
     setAssetTypes(FIXTURE)
     expect(assetVisual('candidateLine', 'map', { candidate: true }).stroke.dash).not.toBeNull()

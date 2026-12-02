@@ -415,6 +415,7 @@ function AssetGroupLayer({
             <Tooltip direction="top" offset={[0, -10]}>
               {busName} · {CATEGORY_LABELS[cat]} ({count})
               {mark?.needs && <span style={{ display: 'block' }}>{mark.needs.words}</span>}
+              {mark?.assumed && <span style={{ display: 'block' }}>{mark.assumed.words}</span>}
               {mark?.dimmed && marks.lensName && <span style={{ display: 'block' }}>Not used by {marks.lensName}</span>}
               {results.enabled && dispatchMw != null && (
                 <span style={{ display: 'block', opacity: 0.85 }}>

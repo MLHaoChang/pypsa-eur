@@ -5,6 +5,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import CanvasLegend, { StateRows, useLegendOpen } from './CanvasLegend'
 import CanvasEmptyState from './CanvasEmptyState'
+import { DEFAULT_VALUE_KEY } from './AssumedChip'
 
 beforeEach(() => { localStorage.clear() })
 
@@ -36,6 +37,15 @@ describe('CanvasLegend', () => {
     expect(screen.getByTestId('legend-state-needs').textContent).toBe('Needs input')
     expect(screen.getByTestId('legend-state-needs').querySelector('[data-needs]')?.getAttribute('data-needs')).toBe('lens')
     expect(screen.getByTestId('legend-state-dimmed').textContent).toBe('Not used by Load flow')
+    expect(screen.queryByTestId('legend-state-assumed')).toBeNull()
+  })
+
+  it('keys the Assumed dot with the panel\'s Assumed chip and its one key sentence (exp-cat 04c)', () => {
+    render(<StateRows shown={{ assumed: true }} />)
+    const row = screen.getByTestId('legend-state-assumed')
+    expect(row.textContent).toBe(`Assumed ${DEFAULT_VALUE_KEY}`)
+    expect(row.querySelector('[data-assumed-dot]')).not.toBeNull()
+    expect(row.querySelector('[data-state="assumed"]')).not.toBeNull()
   })
 })
 

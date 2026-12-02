@@ -8,7 +8,8 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { glyph } from '../canvas/glyphs'
 import { HATCH, assetTypeRow, useAssetTypesVersion } from '../canvas/visuals'
 import { LENS_DIM_OPACITY, NEEDS_WORDS } from '../canvas/assetStates'
-import { NeedsTriangle } from '../canvas/StateMarks'
+import { AssumedDot, NeedsTriangle } from '../canvas/StateMarks'
+import { AssumedChip, DEFAULT_VALUE_KEY } from './AssumedChip'
 import type { LegendEntry } from '../utils/assetTypes'
 
 const FROSTED = { background: 'color-mix(in srgb, var(--color-bg) 92%, transparent)', backdropFilter: 'blur(8px)' } as const
@@ -101,6 +102,8 @@ export interface StatesShown {
   needsFor?: string | null
   /** Some assets are dimmed by the lens (its plain name). */
   dimmedFor?: string | null
+  /** An Assumed dot is drawn (an asset holds a default value). */
+  assumed?: boolean
 }
 
 export function StateRows({ shown }: { shown: StatesShown }) {
@@ -128,6 +131,12 @@ export function StateRows({ shown }: { shown: StatesShown }) {
         <div className="flex items-center gap-2 mb-1" data-testid="legend-state-needs">
           <span className="inline-flex w-[14px] justify-center"><NeedsTriangle blocking={false} /></span>
           <span className={ROW}>{NEEDS_WORDS.lens}</span>
+        </div>
+      )}
+      {shown.assumed && (
+        <div className="flex items-center gap-2 mb-1" data-testid="legend-state-assumed">
+          <span className="inline-flex w-[14px] justify-center"><AssumedDot /></span>
+          <span className={ROW}><AssumedChip bare /> {DEFAULT_VALUE_KEY}</span>
         </div>
       )}
       {shown.dimmedFor && (

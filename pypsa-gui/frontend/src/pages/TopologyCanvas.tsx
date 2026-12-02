@@ -61,7 +61,7 @@ import {
 import { glyph } from '../canvas/glyphs'
 import { CanvasMarksContext, groupMark, useAssetMark, useCanvasMarks, type MarkedAsset } from '../canvas/CanvasStates'
 import { LENS_DIM_OPACITY } from '../canvas/assetStates'
-import { NeedsBadge } from '../canvas/StateMarks'
+import { AssumedBadge, NeedsBadge } from '../canvas/StateMarks'
 import CanvasLegend, { AssetTypeRows, CANDIDATE_WORDS, LegendHeading, OUT_OF_SERVICE_WORDS, StateRows, type StatesShown } from '../components/CanvasLegend'
 import CanvasLensChip from '../components/CanvasLensChip'
 import CanvasEmptyState from '../components/CanvasEmptyState'
@@ -247,8 +247,9 @@ const SIDE_POSITION: Record<PortSide, Position> = { left: Position.Left, right: 
 // The words that go with the candidate dash and the out-of-service hatch (CANDIDATE_WORDS,
 // OUT_OF_SERVICE_WORDS) live with the shared legend, so neither state is pattern alone.
 
-/** The needs-input triangle sits at the top-left corner, the candidate "+" at the top-right. */
+/** The needs-input triangle sits at the top-left corner, the candidate "+" at the top-right, the Assumed dot at the bottom-right. */
 const NEEDS_BADGE: React.CSSProperties = { position: 'absolute', top: -7, left: -6 }
+const ASSUMED_BADGE: React.CSSProperties = { position: 'absolute', bottom: -4, right: -4 }
 
 const CANDIDATE_BADGE: React.CSSProperties = {
   position: 'absolute', top: -7, right: -7, width: 14, height: 14, borderRadius: 999,
@@ -556,7 +557,7 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
       onMouseLeave={() => setHovered(false)}
       className="select-none cursor-pointer"
       data-lens-dimmed={mark?.dimmed || undefined}
-      title={mark?.needs?.words}
+      title={[mark?.needs?.words, mark?.assumed?.words].filter(Boolean).join(' · ') || undefined}
       style={{
         position: 'relative',
         width: 68,
@@ -577,6 +578,7 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
       <Handle type="source" position={Position.Left} style={CENTER_HANDLE} />
       <Handle type="target" position={Position.Left} style={CENTER_HANDLE} />
       {mark?.needs && <NeedsBadge needs={mark.needs} size={13} style={NEEDS_BADGE} />}
+      {mark?.assumed && <AssumedBadge words={mark.assumed.words} size={9} style={ASSUMED_BADGE} />}
 
       {/* Icon */}
       <div style={{
@@ -774,7 +776,7 @@ export function AssetNode({ id, data, selected }: NodeProps) {
       data-candidate={d.candidate || undefined}
       data-out-of-service={d.outOfService || undefined}
       data-lens-dimmed={mark?.dimmed || undefined}
-      title={[d.typeLabel, d.name, d.carrier, d.candidate && CANDIDATE_WORDS, d.outOfService && OUT_OF_SERVICE_WORDS, mark?.needs?.words].filter(Boolean).join(' · ')}
+      title={[d.typeLabel, d.name, d.carrier, d.candidate && CANDIDATE_WORDS, d.outOfService && OUT_OF_SERVICE_WORDS, mark?.needs?.words, mark?.assumed?.words].filter(Boolean).join(' · ')}
       style={{
         position: 'relative',
         width: ASSET_NODE_W,
@@ -807,6 +809,7 @@ export function AssetNode({ id, data, selected }: NodeProps) {
         <span data-testid="candidate-badge" title={CANDIDATE_WORDS} aria-label={CANDIDATE_WORDS} style={CANDIDATE_BADGE}>+</span>
       )}
       {mark?.needs && <NeedsBadge needs={mark.needs} size={13} style={NEEDS_BADGE} />}
+      {mark?.assumed && <AssumedBadge words={mark.assumed.words} size={9} style={ASSUMED_BADGE} />}
 
       <div style={{
         width: v.size, height: v.size, margin: '0 auto 3px',

@@ -98,7 +98,7 @@ import CanvasEmptyState from '../components/CanvasEmptyState'
 import CanvasLensChip from '../components/CanvasLensChip'
 import { useCanvasMarks, type MarkedAsset } from '../canvas/CanvasStates'
 import { LENS_DIM_OPACITY } from '../canvas/assetStates'
-import { NeedsBadge, NeedsTriangle } from '../canvas/StateMarks'
+import { AssumedDot, NeedsBadge, NeedsTriangle } from '../canvas/StateMarks'
 import type { Bus, ProjectInfo } from '../api/types'
 import type { Site, SiteContext } from '../site3d/types'
 import { queueLengthFromGeometry, setLengthsDerivedSink, useMapLayoutLifecycle, useMapLayoutStore } from './mapLayoutStore'
@@ -1250,11 +1250,12 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
               {sceneFindings.filter(f => f.key === key).map(f => (
                 <div key={`native:${f.kind}:${f.other ?? ''}`} className="text-[10px] text-accent">{f.message}</div>
               ))}
-              {/* The needs-input triangle and the lens, in words (UX GO 6, 7). */}
+              {/* The needs-input triangle, the Assumed dot and the lens, in words (UX GO 6, 7). */}
               {(() => {
                 const m = marks.byAsset.get(key)
                 return <>
                   {m?.needs && <div data-testid="site-label-needs" className="flex items-center gap-1 text-[10px] text-text"><NeedsTriangle blocking={m.needs.blocking} />{m.needs.words}</div>}
+                  {m?.assumed && <div data-testid="site-label-assumed" className="flex items-center gap-1 text-[10px] text-text"><AssumedDot />{m.assumed.words}</div>}
                   {m?.dimmed && marks.lensName && <div className="text-[10px] text-muted">Not used by {marks.lensName}</div>}
                 </>
               })()}

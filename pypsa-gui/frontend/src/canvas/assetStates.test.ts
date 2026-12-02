@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { entry } from '../catalogue/testEntries'
-import { assetNeeds, lensDims, LENS_DIM_OPACITY, mergeNeeds, NEEDS_WORDS } from './assetStates'
+import { assetNeeds, assumedMark, assumedNames, lensDims, LENS_DIM_OPACITY, mergeNeeds, NEEDS_WORDS } from './assetStates'
 
 const functions = [
   { id: 'load_flow', plain_name: 'Load flow', short_help: '', guide: null },
@@ -98,5 +98,20 @@ describe('LENS_DIM_OPACITY', () => {
     const blended = ink.map((v, i) => v * LENS_DIM_OPACITY + bg[i] * (1 - LENS_DIM_OPACITY))
     const [hi, lo] = [lum(blended), lum(bg)].sort((a, b) => b - a)
     expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(3)
+  })
+})
+
+// exp-cat 04c: the Assumed dot names the fields by their catalogue plain name, as the panel's chip does.
+describe('assumedNames and assumedMark', () => {
+  it('maps each field to its own class\'s plain name, in the route\'s order; an unknown field keeps its name', () => {
+    expect(assumedNames(catalogue, 'Line', ['x', 'bus0', 'gone'])).toEqual(['Reactance', 'From bus', 'gone'])
+    expect(assumedNames(catalogue, 'Generator', ['x'])).toEqual(['x'])
+    expect(assumedNames(catalogue, 'Line', undefined)).toEqual([])
+  })
+  it('words the tooltip, names each field once, and is null with none', () => {
+    expect(assumedMark([])).toBeNull()
+    expect(assumedMark(['Reactance', 'Rating', 'Reactance'])).toEqual({
+      names: ['Reactance', 'Rating'], words: 'Assumed: Reactance, Rating',
+    })
   })
 })

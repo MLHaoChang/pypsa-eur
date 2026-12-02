@@ -89,3 +89,30 @@ export function mergeNeeds(marks: readonly (NeedsMark | null)[]): NeedsMark | nu
   const names = [...new Set(pick.flatMap(m => m.names))]
   return { blocking, names, kind: pick[0].kind, words: `${pick.length} assets: ${pick[0].kind}: ${names.join(', ')}` }
 }
+
+/** The legend chip's words and the tooltip's lead for the Assumed dot (the panel's Assumed chip). */
+export const ASSUMED_WORDS = 'Assumed'
+
+/**
+ * The plain names of an asset's Assumed fields (`GET /network/assumed_fields` lists model names, only those
+ * with a catalogue entry for the class), in the order the route sends them; a name the catalogue no longer
+ * knows falls back to the field itself rather than vanishing.
+ */
+export function assumedNames(catalogue: Pick<Catalogue, 'entries'>, component: string,
+  fields: readonly string[] | undefined): string[] {
+  if (!fields?.length) return []
+  return fields.map(f => catalogue.entries.find(e => e.scope === component && e.model_name === f)?.plain_name ?? f)
+}
+
+/** An asset's (or a group's) Assumed dot: its fields' plain names, each once. */
+export interface AssumedMark {
+  names: string[]
+  /** The dot's tooltip and accessible name: "Assumed: Marginal cost, Capital cost". */
+  words: string
+}
+
+/** The Assumed mark of these names (a group passes its members' names), null when there are none. */
+export function assumedMark(names: readonly string[]): AssumedMark | null {
+  const once = [...new Set(names)]
+  return once.length ? { names: once, words: `${ASSUMED_WORDS}: ${once.join(', ')}` } : null
+}

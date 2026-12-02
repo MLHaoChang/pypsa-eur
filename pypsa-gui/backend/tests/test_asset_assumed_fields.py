@@ -9,7 +9,7 @@ changes.
 
 from __future__ import annotations
 
-import json
+import copy
 
 import pypsa
 
@@ -60,13 +60,46 @@ def test_an_asset_gone_from_the_network_is_not_listed():
     assert P.assumed_fields(n) == {}
 
 
+def test_a_field_without_a_catalogue_entry_is_not_listed():
+    # The panel's chip rule (CatalogueField.stampChip): an Assumed chip needs the field's catalogue entry, so
+    # a default stamp on a field the class's catalogue does not know dots no canvas either.
+    n = _net()
+    P.record(n, "Generator", "g1", "not_a_catalogue_field", status="default")
+    P.record(n, "Generator", "g2", "max_hours", status="default")  # a StorageUnit field, not a Generator one
+    P.record(n, "Generator", "g2", "marginal_cost", status="default")
+    assert P.assumed_fields(n) == {"Generator": {"g2": ["marginal_cost"]}}
+
+
+def test_malformed_meta_entries_are_skipped_not_raised_on():
+    n = _net()
+    P.record(n, "Generator", "g1", "marginal_cost", status="default")
+    root = n.meta["asset_params"]
+    root["StorageUnit"] = ["not", "a", "dict"]
+    root["Generator"]["g2"] = "garbage"
+    root["Generator"]["g1"]["capital_cost"] = None
+    root["Generator"]["g1"]["p_nom"] = {"no_status": True}
+    assert P.assumed_fields(n) == {"Generator": {"g1": ["marginal_cost"]}}
+    n.meta["asset_params"] = "not a dict"
+    assert P.assumed_fields(n) == {}
+
+
 def test_the_route_answers_the_same_and_writes_nothing(client, install_network):
     # The request runs in the test client's own session context, so it is the network it read (`n`) that is
     # compared, as in test_provenance_graph_why.
     n = install_network(_net())
     P.record(n, "Generator", "g1", "marginal_cost", status="default")
-    before = json.dumps(n.meta, sort_keys=True, default=str)
+    before = copy.deepcopy(n.meta)
     r = client.get(URL)
     assert r.status_code == 200, r.text
     assert r.json() == {"assets": {"Generator": {"g1": ["marginal_cost"]}}}
-    assert json.dumps(n.meta, sort_keys=True, default=str) == before
+    assert n.meta == before
+
+
+def test_the_route_creates_no_meta_key_when_there_are_no_stamps(client, install_network):
+    n = install_network(_net())
+    before = copy.deepcopy(n.meta)
+    r = client.get(URL)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"assets": {}}
+    assert n.meta == before
+    assert "asset_params" not in n.meta

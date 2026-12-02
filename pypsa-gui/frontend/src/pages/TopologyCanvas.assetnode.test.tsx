@@ -147,6 +147,15 @@ describe('AssetNode marks', () => {
     const block = marked({ needs: { ...lensNeed, blocking: true }, dimmed: false })
     expect(block.getByTestId('asset-needs').querySelector('path')?.getAttribute('fill')).toBe('var(--color-state-blocks)')
   })
+  it('an Assumed value draws the round dot, its field names in its name and the node tooltip (exp-cat 04c)', () => {
+    const assumed = { names: ['Energy capacity', 'Round-trip efficiency'], words: 'Assumed: Energy capacity, Round-trip efficiency' }
+    const { container, getByTestId, unmount } = marked({ needs: null, dimmed: false, assumed })
+    expect(getByTestId('asset-assumed').getAttribute('aria-label')).toBe(assumed.words)
+    expect(getByTestId('asset-assumed').querySelector('circle')?.getAttribute('fill')).toBe('var(--color-state-assumed)')
+    expect((container.querySelector('[data-asset-node]') as HTMLElement).title).toContain(assumed.words)
+    unmount()
+    expect(marked({ needs: null, dimmed: true }).queryByTestId('asset-assumed')).toBeNull()
+  })
 })
 
 // UX 37 GO 1: a lens never hides a placed asset. Under no lens and under every

@@ -29,3 +29,21 @@ export function NeedsBadge({ needs, size, style }: { needs: NeedsMark; size?: nu
     </span>
   )
 }
+
+/** The Assumed dot: round, in the Assumed chip's warn tone, ringed in the canvas colour (decorative alone). */
+export function AssumedDot({ size = 8 }: { size?: number }) {
+  return (
+    <svg aria-hidden width={size} height={size} viewBox="0 0 10 10" style={{ flexShrink: 0, display: 'block' }} data-assumed-dot="">
+      <circle cx="5" cy="5" r="4.2" fill="var(--color-state-assumed)" stroke="var(--color-bg)" strokeWidth="1.2" />
+    </svg>
+  )
+}
+
+/** A node's Assumed dot with its words ("Assumed: Marginal cost, …") as the accessible name and tooltip. */
+export function AssumedBadge({ words, size, style }: { words: string; size?: number; style?: CSSProperties }) {
+  return (
+    <span role="img" aria-label={words} title={words} data-testid="asset-assumed" style={{ display: 'inline-flex', ...style }}>
+      <AssumedDot size={size} />
+    </span>
+  )
+}
