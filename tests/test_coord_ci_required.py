@@ -35,7 +35,10 @@ def test_quick_checks_only_is_missing_changes():
 
 
 def test_changes_running_requires_gui_checks():
-    assert ci.missing(run("Changes", status="in_progress")) == ["GUI backend", "GUI frontend"]
+    assert ci.missing(run("Changes", status="in_progress")) == [
+        "GUI backend",
+        "GUI frontend",
+    ]
 
 
 def test_changes_done_without_gui_checks():
@@ -49,13 +52,18 @@ def test_all_present():
 def test_cli_reads_tsv():
     out = subprocess.run(
         ["python3", str(COORD / "ci_required.py")],
-        input="completed\tsuccess\treuse\n", capture_output=True, text=True, check=True,
+        input="completed\tsuccess\treuse\n",
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     assert out == "Changes\n"
 
 
 def test_workflow_tools_maps_exact_frame_parity():
     root = Path(__file__).parents[1]
-    runner, tests = overlap.tests_for(root, "pypsa-gui/backend/services/workflow_tools.py")
+    runner, tests = overlap.tests_for(
+        root, "pypsa-gui/backend/services/workflow_tools.py"
+    )
     assert runner == "pytest"
     assert "tests/test_exact_frame_json_parity.py" in tests
