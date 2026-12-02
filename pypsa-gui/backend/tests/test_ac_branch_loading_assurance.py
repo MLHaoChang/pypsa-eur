@@ -718,9 +718,11 @@ def test_the_load_flow_tab_reads_a_missing_flow_as_unavailable_like_the_profile(
     assert [s["reason"] for s in skipped] == ["no_flow_data"]
 
 
-def test_the_load_flow_tab_gives_no_loading_for_a_branch_without_reactive_flow(
+def test_the_load_flow_tab_keeps_its_labelled_proxy_for_a_branch_without_reactive_flow(
     ac_grid,
 ):
+    # Owner call pending (issue 26 ask 2): the profile answers the rating only; the
+    # tab keeps its labelled active-power proxy, so the two differ here by design.
     ctx = ac_grid((True, False))
     n = ctx.network
     for attr in ("q0", "q1"):
@@ -729,5 +731,5 @@ def test_the_load_flow_tab_gives_no_loading_for_a_branch_without_reactive_flow(
         )
     facts, _ = _slots(_raw(ctx), ctx)
     assert {f["metric"] for f in facts} == {"ac_branch_rating"}
-    rows, skipped = _tab_row(ctx)
-    assert rows == [] and [s["reason"] for s in skipped] == ["no_flow_data"]
+    rows, _ = _tab_row(ctx)
+    assert [r["basis"] for r in rows] == ["active_power_proxy"]

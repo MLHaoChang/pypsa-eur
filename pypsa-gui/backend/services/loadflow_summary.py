@@ -317,12 +317,10 @@ def _summarise_class(n: Any, cls: str, comp: str, t_accessor: str, source: str,
             # the other terminal's value (KPI rule A1-A5, as ac-branch-loading/1).
             flow = pd.Series(np.maximum(a0.abs().to_numpy(), p1[name].where(mask & np.isfinite(p1[name])).abs().to_numpy()),
                              index=win_index)
-        if source == "ac_pf":
-            # An AC solve answers apparent power from all four flows; one missing
-            # at a converged snapshot, or no reactive flow at all, is unavailable.
-            have_q = (q0 is not None and name in q0.columns
-                      and bool(q0[name].where(mask).notna().any()))
-            if have_q and two_terminals and q1 is not None and name in q1.columns:
+        if q0 is not None and name in q0.columns and bool(q0[name].where(mask).notna().any()):
+            # With reactive flow, apparent power needs all four flows: one missing at
+            # a converged snapshot is unavailable there, never the other terminal's.
+            if two_terminals and q1 is not None and name in q1.columns:
                 s0 = np.hypot(a0.to_numpy(), q0[name].to_numpy())
                 s1 = np.hypot(p1[name].to_numpy(), q1[name].to_numpy())
                 flow = pd.Series(np.where(mask.to_numpy(), np.maximum(s0, s1), np.nan), index=win_index)
