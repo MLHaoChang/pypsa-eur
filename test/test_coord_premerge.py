@@ -64,7 +64,13 @@ def publish_pr(remote, files, msg="pr"):
     return sha
 
 
-GREEN = [("completed", "success", "Unit"), ("completed", "skipped", "Docs")]
+GREEN = [
+    ("completed", "success", "Unit"),
+    ("completed", "skipped", "Docs"),
+    ("completed", "success", "Changes"),
+    ("completed", "skipped", "GUI backend"),
+    ("completed", "skipped", "GUI frontend"),
+]
 WORKFLOWS_DONE = [("Test", "completed", "success"), ("CodeQL", "completed", "success")]
 # Required GK/UX reviews are tested on their own below; elsewhere they are waived.
 WAIVE_REVIEWS = "GK: fixture; UX: fixture"
@@ -412,7 +418,7 @@ def test_green_checks_are_counted(repos):
     publish_pr(remote, {"a.py": "a2\n"})
     res = run(clone)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "2 check run(s)" in res.stdout
+    assert "5 check run(s)" in res.stdout
     assert "all success or skipped" in res.stdout
 
 
@@ -427,10 +433,10 @@ def test_green_checks_are_counted(repos):
 def test_a_run_not_success_or_skipped_blocks_and_is_named(repos, row):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
-    res = run(clone, runs=[("completed", "success", "Unit"), row])
+    res = run(clone, runs=[("completed", "success", "Unit"), row, *GREEN[2:]])
     assert res.returncode == 1
     checks = res.stdout.split("== checks")[1]
-    assert "2 check run(s)" in checks
+    assert "5 check run(s)" in checks
     assert row[2] in checks
     assert "Unit" not in checks
     assert "RESULT: blocked" in res.stdout
@@ -575,3 +581,12 @@ def test_an_ok_carries_over_commits_that_change_no_gated_file(repos):
     assert f"UX OK @{old}: carries (no UX-gated file changed)" in res.stdout, res.stdout
     res = run(clone, comments=[f"GK OK @{old}: checked"])
     assert f"GK OK @{old}: stale" in res.stdout, res.stdout
+
+
+def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):
+    remote, clone = repos
+    publish_pr(remote, {"a.py": "a2\n"})
+    res = run(clone, runs=[("completed", "success", "Unit")])
+    assert res.returncode == 1
+    assert "not created yet: Changes" in res.stdout
+    assert "RESULT: blocked" in res.stdout

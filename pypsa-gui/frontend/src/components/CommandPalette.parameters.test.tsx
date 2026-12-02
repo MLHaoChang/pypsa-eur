@@ -70,7 +70,7 @@ describe('CommandPalette — Parameters', () => {
     fireEvent.change(screen.getByPlaceholderText(/Type a command/), { target: { value: 'p_nom' } })
     expect(await screen.findByText(/matches the model-file name/)).toBeTruthy()
     const body = container.ownerDocument.body
-    const rows = Array.from(body.querySelectorAll('button')).filter(b => b.textContent?.includes('Capacity'))
+    const rows = Array.from(body.querySelectorAll('[role="option"]')).filter(b => b.textContent?.includes('Capacity'))
     expect(rows.length).toBeGreaterThan(0)
     for (const r of rows) {
       expect(r.textContent).not.toMatch(/p_nom/)
@@ -83,7 +83,7 @@ describe('CommandPalette — Parameters', () => {
     renderPalette()
     const input = screen.getByPlaceholderText(/Type a command/)
     fireEvent.change(input, { target: { value: 'capacity' } })
-    const row = (await screen.findByText(/None in this project/)).closest('button')!
+    const row = (await screen.findByText(/None in this project/)).closest('[role="option"]')!
     expect(row.getAttribute('aria-disabled')).toBe('true')
     expect(screen.queryByText('⏎ select')).toBeNull()
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -102,8 +102,8 @@ describe('CommandPalette — Parameters', () => {
     renderPalette()
     const input = screen.getByPlaceholderText(/Type a command/)
     fireEvent.change(input, { target: { value: 'capacity' } })
-    const none = (await screen.findByText(/None in this project/)).closest('button')!
-    const battery = (await screen.findByText('Battery: Peak capacity')).closest('button')!
+    const none = (await screen.findByText(/None in this project/)).closest('[role="option"]')!
+    const battery = (await screen.findByText('Battery: Peak capacity')).closest('[role="option"]')!
     expect(none.compareDocumentPosition(battery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(battery.className).toContain('bg-accent/10')
     expect(none.className).not.toContain('bg-accent/10')
@@ -164,7 +164,7 @@ describe('CommandPalette — Parameters in the guide', () => {
     renderPalette()
     const input = screen.getByPlaceholderText(/Type a command/)
     fireEvent.change(input, { target: { value: 'emission limit' } })
-    const row = (await screen.findByText('Emission limit')).closest('button')!
+    const row = (await screen.findByText('Emission limit')).closest('[role="option"]')!
     expect(row.textContent).toContain('Opens in the guide')
     expect(row.getAttribute('aria-disabled')).toBeNull()
     expect(screen.getByText('⏎ open guide')).toBeTruthy()

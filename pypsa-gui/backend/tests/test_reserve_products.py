@@ -1091,6 +1091,13 @@ def test_the_sizing_loop_names_reserve_products_and_its_chain_carries_the_rows(
         "project_backup",
         lambda _n, _cfg=None: ({STRING: 20.0}, frozenset({STRING})),
     )
+    # The block has no PoC link, so the commercial layer `_prepare` applies (AS-20) cannot
+    # bind it; the run refuses it above, and this test reads the chain alone.
+    from services.commercial import connection
+
+    monkeypatch.setattr(
+        connection, "apply_commercial_for_solve", lambda *a, **k: connection.Applied()
+    )
     undo: list = []
     status, _ = n.optimize(solver_name="highs", **slr._prepare(n, cfg, undo))
     slr._restore(undo)

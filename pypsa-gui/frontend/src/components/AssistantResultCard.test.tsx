@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import AssistantResultCard, { CHECK_START_MS, SCENE_UNKNOWN_KEY } from './AssistantResultCard'
 import { useUIStore } from '../store/uiStore'
+import { ACTIVITY_STATUS_WORDS, TOOL_OUTCOME_TITLES } from './activityWords'
 afterEach(cleanup)
 const task = { task_id: '0ba037fe-bc46-43d3-a9c2-9b587c9cd50e', title: 'Refine grid', status: 'ready',
   completed_steps: 2, total_steps: 4, next_step: { tool: 'wait_for_job', status: 'pending' } }
@@ -9,7 +10,9 @@ it('shows durable progress and sends ordinary resume/cancel requests', () => {
   useUIStore.setState({ uiMode: 'expert' })
   const onRequest = vi.fn()
   render(<AssistantResultCard result={{ _task: task }} disabled={false} onRequest={onRequest} />)
-  expect(screen.getByText('ready · 2 / 4 steps')).toBeTruthy()
+  expect(screen.getByText('Ready · 2 / 4 steps')).toBeTruthy()
+  expect(screen.getByTestId('assistant-task-next').textContent).toBe('Next: wait_for_job (to do)')
+  expect(screen.getByTestId('assistant-task-next').querySelector('.font-mono')!.textContent).toBe('wait_for_job')
   fireEvent.click(screen.getByText('Resume task'))
   expect(onRequest.mock.calls[0][0]).toContain(`resume_task with task_id ${task.task_id}`)
   fireEvent.click(screen.getByText('Cancel task'))
@@ -120,6 +123,22 @@ it('LC-02: lists the plan steps with their states, the applied changes, and the 
   expect(screen.getByText('Next: make a chart (to do)')).toBeTruthy()
   useUIStore.setState({ uiMode: 'expert' })
 })
+it('AA 44: a completed step with verified:false carries the chat line\'s words and tooltip', () => {
+  const plan = { ...task, steps: [{ id: 'a', tool: 'set_component_attribute', status: 'completed', verified: false },
+    { id: 'b', tool: 'solve_network', status: 'completed' }], next_step: null }
+  useUIStore.setState({ uiMode: 'expert' })
+  render(<AssistantResultCard result={{ _task: plan }} disabled={false} onRequest={vi.fn()} />)
+  expect(screen.getAllByTestId('assistant-task-step').map(s => s.textContent)).toEqual([
+    'set_component_attribute · done, not checked', 'solve_network · done'])
+  expect(screen.getByTestId('assistant-task-step-unchecked').textContent?.toLowerCase()).toBe(ACTIVITY_STATUS_WORDS.unverified.toLowerCase())
+  expect(screen.getByTestId('assistant-task-step-unchecked').getAttribute('title')).toBe(TOOL_OUTCOME_TITLES.unverified)
+  cleanup()
+  useUIStore.setState({ uiMode: 'guided' })
+  render(<AssistantResultCard result={{ _task: plan }} disabled={false} onRequest={vi.fn()} />)
+  expect(screen.getAllByTestId('assistant-task-step').map(s => s.textContent)).toEqual([
+    'set_component_attribute · done, not checked', 'solve_network · done'])
+  useUIStore.setState({ uiMode: 'expert' })
+})
 it('LC-02: names steps in words when given, shows the brief phase and says when steps are left out', () => {
   const plan = { ...task, steps: [{ id: 'a', tool: 'generate_report', status: 'failed' }], step_details_truncated: true,
     next_step: { id: 'a', tool: 'generate_report', status: 'failed' },
@@ -189,7 +208,7 @@ it('live-voice 16: a step whose job was stopped reads stopped, not failed, and t
   cleanup()
   useUIStore.setState({ uiMode: 'expert' })
   render(<AssistantResultCard result={{ _task: plan }} disabled={false} onRequest={vi.fn()} />)
-  expect(screen.getByText('Next: run_simulation (stopped)')).toBeTruthy()
+  expect(screen.getByTestId('assistant-task-next').textContent).toBe('Next: run_simulation (stopped)')
   expect(screen.queryByText(/cancelled/)).toBeNull()
   expect(screen.getAllByTestId('assistant-task-step')[1].textContent).toBe('run_simulation · stopped')
 })
