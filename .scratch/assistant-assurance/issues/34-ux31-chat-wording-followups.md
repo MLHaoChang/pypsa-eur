@@ -3,7 +3,7 @@
 
 # Chat wording follow-ups from UX 31's review of #2032
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
