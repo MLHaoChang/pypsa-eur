@@ -498,3 +498,10 @@ Pydantic `Field(ge=…)` refuses NaN but accepts inf. Check every unbounded floa
 - A value shown as "assumed" is recorded at write (the omitted fields), never inferred at read by equality with the current preset, which drifts. A legacy record with no list uses the named equality fallback and is never written back (#2176).
 - A live-progress callback from a worker writes only to the record captured at start, under the lock captured from the study's own context (never re-resolved from the active project), and only while that record is still the slot's current one (#2186 L1/L2).
 - A response that serves an alternate source resolves the run once per response, and labels the source only on a 2xx other than 204 that actually served that source (#2217 F1/F4).
+
+## Standing rulings (GK B (78), recorded 2026-12-02)
+
+- The chat loop types a tool_error only from `error_kind`. A REST refusal that chat can reach carries `error_kind`, keeping any REST `code` alongside. Test it through `dispatch_tool_call`, and classify the kind in `tool-error-kinds.d` (ERROR-KIND-KEY-1, #2225).
+- To see a raw request value, use a `field_validator(mode="before")`; never loosen the declared field type. Show that `app.openapi()` is unchanged (NO-SCHEMA-LOOSEN-1, #2225).
+- A durable reader that must not capture a rolled-back gated write reads under the per-ctx write epoch (a seqlock: bounded wait, retry once, then 409 `network_busy`), never a blocking `mutation_lock` acquire, because solves hold that lock for minutes (READ-EPOCH-1, AA 39).
+- When two OK'd PRs fix the same lines, the second takes the first's version verbatim at merge, and both OKs carry: `git diff origin/master -- <file>` is empty (SAME-LINES-1, #2227/#2230).
