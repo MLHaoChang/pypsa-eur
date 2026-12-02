@@ -3188,11 +3188,14 @@ def _role_kept_off(session: ChatSession, tool_name) -> bool:
     from harness.catalogue import TOOLS
 
     try:
-        if (not isinstance(tool_name, str) and (not (mcp_client.tier_for(session, tool_name) is not None or any((t['name'] == tool_name for t in TOOLS))))):
+        if not (
+            mcp_client.tier_for(session, tool_name) is not None
+            or any(t["name"] == tool_name for t in TOOLS)
+        ):
             return False
-        snapshot = _role_snapshot(session)
-        return snapshot is not None and not restrictions.role_admits(
-            snapshot, _tool_tier(session, tool_name)
+        # No snapshot (an unsaved draft) has no role: `role_admits` admits it.
+        return not restrictions.role_admits(
+            _role_snapshot(session), _tool_tier(session, tool_name)
         )
     except Exception:  # noqa: BLE001 - the call is refused either way
         return False

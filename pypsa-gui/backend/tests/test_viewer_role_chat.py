@@ -440,6 +440,19 @@ def test_other_unoffered_calls_still_read_tool_not_offered(world, as_user, who, 
     ]
 
 
+def test_a_viewers_mcp_write_tool_reads_the_view_only_sentence(world, as_user, monkeypatch):
+    """An admin-listed MCP tool the role keeps off the offer is a known tool too."""
+    from harness import mcp_client
+
+    monkeypatch.setattr(
+        mcp_client, "tier_for", lambda _s, name: "write" if name == "mcp__srv__push" else None
+    )
+    as_user(world["viewer"])
+    frames, results = _dispatch_unoffered(world, "viewer", "mcp__srv__push")
+    assert [(d["error_kind"], d["message"]) for _, d in frames] == [(KIND, MESSAGE)]
+    assert results[0]["content"] == REFUSAL
+
+
 def test_a_role_that_cannot_be_read_keeps_tool_not_offered(world, as_user, monkeypatch):
     """Fail closed: a raising role read never turns the refusal into a role claim."""
     from harness import loop
