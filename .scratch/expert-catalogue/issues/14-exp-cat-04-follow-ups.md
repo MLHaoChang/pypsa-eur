@@ -28,3 +28,4 @@ From 04c:
 10. The lens chip on each legend only clears the lens. The lens is chosen in the panel; there is no picker on the canvas.
 11. The Assumed dot reads `GET /network/assumed_fields` on every edit-counter move; a very large network re-reads the whole list on each edit. Fine at today's sizes; batch or diff it if a network grows past a few thousand stamped assets.
 12. Chat cannot list every asset holding Assumed values at once (it reads one asset's provenance at a time). `GET /api/network/assumed_fields` is held here (`held-by-spec` in the route-parity fragment `claude-exp-cat-04c-legend-empty-lens.json`) until a read tool serves it, with the not-via-chat entry `assumed_values_network_wide`.
+13. Issue 04 item 8, not built in 04c: result overlays do not declare their function, so a lens neither picks nor hides an overlay; and snapshot captions (canvas exports) do not name the lens in force.

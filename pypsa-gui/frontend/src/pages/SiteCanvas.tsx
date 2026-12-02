@@ -98,7 +98,7 @@ import CanvasEmptyState from '../components/CanvasEmptyState'
 import CanvasLensChip from '../components/CanvasLensChip'
 import { useCanvasMarks, type MarkedAsset } from '../canvas/CanvasStates'
 import { LENS_DIM_OPACITY } from '../canvas/assetStates'
-import { AssumedDot, NeedsBadge, NeedsTriangle } from '../canvas/StateMarks'
+import { AssumedBadge, AssumedDot, NeedsBadge, NeedsTriangle } from '../canvas/StateMarks'
 import type { Bus, ProjectInfo } from '../api/types'
 import type { Site, SiteContext } from '../site3d/types'
 import { queueLengthFromGeometry, setLengthsDerivedSink, useMapLayoutLifecycle, useMapLayoutStore } from './mapLayoutStore'
@@ -1116,7 +1116,11 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
   const selectedObj = objects.find(o => objectKey(o) === selectedKey) ?? null
   const selectedPlacedKey = selectedKey && layout.placed.includes(selectedKey) ? selectedKey : null
   const labelObjects = objects.filter(o => { const k = objectKey(o); return k === selectedKey || k === hovered })
-  const needsObjects = objects.filter(o => { const k = objectKey(o); return !!marks.byAsset.get(k)?.needs && k !== selectedKey && k !== hovered })
+  // The at-rest badges: the needs triangle and the Assumed dot (the open label says both in words instead).
+  const needsObjects = objects.filter(o => {
+    const k = objectKey(o), m = marks.byAsset.get(k)
+    return !!(m?.needs || m?.assumed) && k !== selectedKey && k !== hovered
+  })
 
   return (
     // tabIndex -1: a click gives the view focus, so Esc here clears the picks (never stopping another Esc handler).
@@ -1225,11 +1229,12 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
       {/* Hover / selection labels (LabelTracker positions them every frame). */}
       <div className="pointer-events-none absolute inset-0 z-[300] overflow-hidden">
         {needsObjects.map(o => {
-          const key = objectKey(o), needs = marks.byAsset.get(key)!.needs!
+          const key = objectKey(o), { needs, assumed } = marks.byAsset.get(key)!
           return (
             <div key={`needs:${key}`} ref={el => { needsRefs.current[key] = el }} data-testid="site-needs"
-              className="absolute left-0 top-0" style={{ visibility: 'hidden' }}>
-              <NeedsBadge needs={needs} size={14} />
+              className="absolute left-0 top-0 flex items-center gap-0.5" style={{ visibility: 'hidden' }}>
+              {needs && <NeedsBadge needs={needs} size={14} />}
+              {assumed && <AssumedBadge words={assumed.words} size={9} />}
             </div>
           )
         })}

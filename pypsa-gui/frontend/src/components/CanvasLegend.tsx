@@ -48,7 +48,7 @@ export default function CanvasLegend({ testId, open, onOpenChange, title, childr
   if (!open) {
     return (
       <button type="button" onClick={() => onOpenChange(true)} aria-expanded={false} data-testid={`${testId}-toggle`}
-        className={`flex items-center gap-1 border border-border rounded-card shadow-md px-2.5 py-1.5 ${HEAD} text-[10px] hover:text-text`}
+        className={`flex items-center gap-1 border border-border rounded-card shadow-md px-2.5 py-1.5 ${HEAD} hover:text-text`}
         style={FROSTED}
       ><ChevronRight size={10} className="shrink-0" />Legend</button>
     )

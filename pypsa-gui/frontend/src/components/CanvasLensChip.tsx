@@ -11,10 +11,10 @@ export default function CanvasLensChip() {
   const name = useCatalogue()?.functions.find(f => f.id === lens)?.plain_name ?? lens
   if (lens === 'all') return null
   return (
-    <span data-testid="canvas-lens-chip" role="status"
+    <span data-testid="canvas-lens-chip"
       className="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[10px] text-muted shadow-sm"
       style={{ background: 'color-mix(in srgb, var(--color-bg) 92%, transparent)', backdropFilter: 'blur(8px)' }}>
-      Showing for: <span className="font-semibold text-text">{name}</span>
+      <span role="status">Showing for: <span className="font-semibold text-text">{name}</span></span>
       · <button type="button" onClick={() => setLens('all')} className="text-link underline underline-offset-2"
         data-testid="canvas-lens-clear">Clear</button>
     </span>
