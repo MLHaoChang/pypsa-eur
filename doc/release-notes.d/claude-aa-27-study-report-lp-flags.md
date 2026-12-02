@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A decision study's cash flow no longer shows an LP's unestablished market revenue at the model's prices as 0 in each operating year. The figure is now empty, with its reason, and the workbook's "Not available" lines explain each reason in words. The report's LP "not available" flags for LCOS and market revenue are now covered by tests.

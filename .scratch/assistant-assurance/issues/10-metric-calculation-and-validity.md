@@ -132,7 +132,7 @@ Branch `claude/aa-10-s4-metric-parity`, plan GK B GO. `tests/assurance_acceptanc
 | AA10-S4-5 carrier-energy/1 peak and StorageUnit energies | `_pending` (no surface to compare; not a disagreement) | no route or workbook figure per carrier; hand and metamorphic checks only |
 | AA10-S4-6 curtailment/1 curtailed and available energy, share | `_covered` | `/results/curtailment/by_cause`, `/results/carrier_kpis` curtailment_pct, the Curtailment sheet (no share cell) |
 | AA10-S4-7 network-emissions/1 total_emissions, static efficiency | `_covered` | `/results/emissions` total_tCO2 and the Emissions sheet's "Total emissions"; no_co2_cap ↔ route cap inactive |
-| AA10-S4-8 network-emissions/1 with a time-varying efficiency | `_pending` (ticket 23) | route and sheet divide by the static efficiency (37.5), the checked answer and the LP by the per-snapshot one (57.5) |
+| AA10-S4-8 network-emissions/1 with a time-varying efficiency | `_covered` | `/results/emissions` total, by-generator and by-carrier rows, a CO2 cap's used and slack, and the Emissions sheet's "Total emissions" equal the checked 57.5, `test_a_time_varying_efficiency_is_checked_as_the_lp_counts_it` (ticket 23, done) |
 | AA10-S4-9 network-emissions/1 co2_cap_shadow_price on the workbook | `_pending` (no surface to compare; not a disagreement) | the Emissions sheet has no shadow-price cell |
 | AA10-S4-10 lost-load/1 energy, cost, shed hours, peak | `_covered` | `/results/lost_load` and the Lost load sheet (peak from the route series only) |
 

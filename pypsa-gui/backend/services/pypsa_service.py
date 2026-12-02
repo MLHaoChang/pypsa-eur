@@ -695,6 +695,7 @@ class PyPSAService:
                 # background ctx built via build_context() gets a FRESH lock, so
                 # it runs concurrently with the foreground.
                 mutation_lock=prev.mutation_lock,
+                write_epoch=prev.write_epoch,  # AA 39: travels with the lock
                 # Carry chat_state forward (chatbot integration v6 Phase 0).
                 # Same-project network swap (reset is a no-op on identity for
                 # New/Reset; load_project rebinds at the end) must preserve the
@@ -787,6 +788,7 @@ class PyPSAService:
             solver_state_lock=prev.solver_state_lock,
             undo=prev.undo,
             mutation_lock=prev.mutation_lock,  # carry forward (B4 Inc 2) — same project
+            write_epoch=prev.write_epoch,  # AA 39: travels with the lock
             # Chatbot v6 Phase 0 — same project, same chat session. Clustering
             # is an explicit user op the chat may have just triggered; killing
             # its session here would lose the very conversation that drove it.

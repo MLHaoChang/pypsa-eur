@@ -440,6 +440,39 @@ def test_the_helper_reads_the_snapshots_it_is_asked_for_and_fills_the_default():
     )  # no figure: the default
 
 
+def test_the_per_snapshot_rule_reads_efficiency_t_and_lets_the_override_win():
+    """AA 23 / DC 02a: fuel 0.5 t/MWh, static efficiency 0.5. efficiency(t)
+    = [0.25, NaN, 0, 0.5] reads [0.25, 0.5 (static), 1 (guard), 0.5]: 0.5 / those
+    = [2, 1, 0.5, 1]. An override [NaN, 0.3, NaN, NaN] wins at snapshot 1 only."""
+    import pypsa
+
+    from services import fuel_curve
+    from services.co2_override import OVERRIDE_ATTR, intensity_series, t_per_mwh_series
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(4))
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", efficiency=0.5)
+    n.add("Generator", "h", bus="b", efficiency=0.5)
+    assert t_per_mwh_series(n, "g", 0.5) is None  # no efficiency(t): the flat figure
+    assert intensity_series(n, "g", 0.5, 1.0) is None
+    n.generators_t.efficiency["g"] = [0.25, float("nan"), 0.0, 0.5]
+    assert t_per_mwh_series(n, "g", 0.5).tolist() == [2.0, 1.0, 0.5, 1.0]
+    assert t_per_mwh_series(n, "g", 0.0) is None  # a non-emitting carrier
+    assert intensity_series(n, "g", 0.5, 1.0).tolist() == [2.0, 1.0, 0.5, 1.0]
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame(
+        {"g": [float("nan"), 0.3, float("nan"), float("nan")], "h": 0.3},
+        index=n.snapshots,
+    )
+    assert intensity_series(n, "g", 0.5, 1.0).tolist() == [2.0, 0.3, 0.5, 1.0]
+    assert intensity_series(n, "h", 0.5, 1.0).tolist() == [0.3] * 4  # override only
+    sub = n.snapshots[1:3]
+    assert intensity_series(n, "g", 0.5, 1.0, sub).tolist() == [0.3, 0.5]
+    n.generators.loc["g", fuel_curve.SLOPE] = 2.5
+    assert t_per_mwh_series(n, "g", 0.5) is None  # a curve keeps its slope
+    assert intensity_series(n, "g", 0.5, 1.25).tolist() == [1.25, 0.3, 1.25, 1.25]
+
+
 def test_the_results_view_counts_a_plain_generator_at_its_carrier_per_period():
     n, _ = _hand_net()
     n.generators_t.p["genset_1"] = 10.0

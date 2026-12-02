@@ -1,0 +1,1 @@
+{"kinds": {"study_not_solvable_by_queue": {"surface": "inline", "why": "solve_queue_enqueue refuses a Study project (planning to dynamics): it has no network for the queue; the assistant tells the user to Run study instead."}}}

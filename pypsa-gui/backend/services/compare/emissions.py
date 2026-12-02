@@ -16,7 +16,7 @@ from models.schemas import (
     CarrierPeriodValue,
     EmissionsComparison,
 )
-from services.co2_override import has_override, override_series
+from services.co2_override import has_override, intensity_series
 from services.compare.support import (
     _build_snapshot_weights,
     _co2_intensity_map,
@@ -103,8 +103,8 @@ def _compute_emissions_summary(n, periods, is_multi, has_solve) -> EmissionsComp
         # CO2 mass in tons → /1000 for kt.
         co2_total_kt = mwh_total * out_intensity / 1000.0
         co2_pp_kt = {p: v * out_intensity / 1000.0 for p, v in mwh_pp.items()}
-        ovr = override_series(n, g, out_intensity, sns)
-        if ovr is not None:  # a snapshot with no figure reads the carrier's own t/MWh el
+        ovr = intensity_series(n, g, intensity, out_intensity, sns)
+        if ovr is not None:  # per snapshot: the override, else the carrier's own t/MWh el at efficiency(t)
             by_t = weighted * ovr
             co2_total_kt = float(by_t.sum()) / 1000.0
             co2_pp_kt = {p: v / 1000.0 for p, v in _per_period_groupby(by_t, sns, is_multi).items()}

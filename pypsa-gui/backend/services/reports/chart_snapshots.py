@@ -279,12 +279,17 @@ def validate_png(data: bytes) -> None:
 
 def active_solve_fingerprint() -> str | None:
     """The input fingerprint of the active context's solve, None when there is none."""
+    from services.network_read import NetworkBusy, ctx_read
+
     try:
         from services.pypsa_service import PyPSAService
 
-        value = PyPSAService.get_active_context().network.meta.get(
-            "assistant_solve_input_fingerprint"
+        value = ctx_read(  # AA 39: through the context's write epoch
+            PyPSAService.get_active_context(),
+            lambda n: n.meta.get("assistant_solve_input_fingerprint"),
         )
+    except NetworkBusy:
+        raise  # busy is not "no solve": the caller answers 409
     except Exception:  # noqa: BLE001 -- no context or no solve: the chart just has no fingerprint
         return None
     return value if isinstance(value, str) else None

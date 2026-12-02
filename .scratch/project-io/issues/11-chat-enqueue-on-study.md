@@ -3,7 +3,7 @@
 
 # 11 The chat tool `solve_queue_enqueue` is not refused on a Study project
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

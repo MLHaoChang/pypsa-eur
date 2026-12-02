@@ -279,25 +279,29 @@ def export_asset_results(
     from services.asset_results import export as xls
     from services.asset_results import service as svc
 
-    n = PyPSAService.get_network()
-    df = getattr(n, svc.C.attr_for(component_class))
-    if name not in df.index:
-        raise ValueError(f"No {component_class} named '{name}'")
+    from services.network_read import ctx_read
 
-    blob = xls.build_workbook(
-        n,
-        component_class,
-        name,
-        scope=scope,
-        category=category,
-        metric_ids=[str(m) for m in (metrics or [])],
-        source=source,
-        from_iso=None,
-        to_iso=None,
-        period=None,
-        mode=mode,
-        project=PyPSAService.get_loaded_project(),
-    )
+    def build(n) -> bytes:
+        df = getattr(n, svc.C.attr_for(component_class))
+        if name not in df.index:
+            raise ValueError(f"No {component_class} named '{name}'")
+        return xls.build_workbook(
+            n,
+            component_class,
+            name,
+            scope=scope,
+            category=category,
+            metric_ids=[str(m) for m in (metrics or [])],
+            source=source,
+            from_iso=None,
+            to_iso=None,
+            period=None,
+            mode=mode,
+            project=PyPSAService.get_loaded_project(),
+        )
+
+    # AA 39: a durable file, so read through the context's write epoch.
+    blob = ctx_read(PyPSAService.get_active_context(), build)
     # Same 25 MB pre-check export_to_excel applies before handing bytes to
     # the shared writer — see the note on `_save_agent_export` below for why
     # this isn't inside that helper itself.

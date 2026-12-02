@@ -25,6 +25,8 @@ import time
 import uuid
 from pathlib import Path
 
+from services.network_read import NetworkBusy, ctx_read
+
 logger = logging.getLogger(__name__)
 
 KIND = "report"
@@ -120,8 +122,11 @@ def start(
         provider = report_jobs._provider_or_400(llm)
         evidence, figures = report_jobs._evidence_for(
             project,
-            harness_run=harness_source(
-                path, task, profile, getattr(ctx, "network", None)
+            # AA 39: the fuel-price read goes through the context's write epoch.
+            harness_run=(
+                harness_source(path, task, profile, None)
+                if getattr(ctx, "write_epoch", None) is None  # not a project context
+                else ctx_read(ctx, lambda n: harness_source(path, task, profile, n))
             ),
         )
         report_id = report_jobs._start(
@@ -136,6 +141,19 @@ def start(
             summaries=summaries,
             run_binding=(path, instance),
         )
+    except NetworkBusy:
+        # AA 39: a chat write that may be rolled back overlapped the read.
+        # Transient: the step goes back to pending, and the runner's next scan
+        # (the run is still driven) starts it again. Never a failed stage.
+        def unclaim(t):
+            s = next(x for x in t["steps"] if x["id"] == step["id"])
+            if s["status"] != "running" or s.get("attempt_id") != attempt:
+                return False
+            s["status"] = "pending"
+            s.pop("attempt_id", None)
+
+        runner._update(path, unclaim)
+        return "network_busy"
     except HTTPException as exc:
         detail = (
             exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
