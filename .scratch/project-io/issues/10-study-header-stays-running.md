@@ -3,7 +3,7 @@
 
 # 10 After a Study run completes, the header still shows Abort and "Running · Solving…"
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B + UX
 Blocked by: none

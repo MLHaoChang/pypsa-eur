@@ -3,7 +3,7 @@
 
 # 12 The Expert header shows bus/line/asset chips and component search on a Study project
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
