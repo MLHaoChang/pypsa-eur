@@ -1,3 +1,4 @@
+# ruff: noqa: F811 -- imported pytest fixtures are used as arguments.
 """TCU 12-13 on the chat path: the assistant's refusals are typed frames, and nothing changes."""
 
 import json
