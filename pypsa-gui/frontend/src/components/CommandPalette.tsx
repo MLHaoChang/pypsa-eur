@@ -19,6 +19,7 @@ import { invalidateNetworkQueries, saveProjectQuietly, formatRelativeTime, switc
 import { nk } from '../utils/queryKeys'
 import { useLocalSettingsAvailable } from '../hooks/useLocalSettings'
 import { useLLMSettingsAvailable } from '../hooks/useLLMSettings'
+import { useOpenProjectIsStudy } from '../hooks/useOpenProjectKind'
 import { useCatalogue } from '../catalogue/useCatalogue'
 import { buildParameterIndex } from '../catalogue/searchIndex'
 import { parameterRows, type PaletteAsset } from '../catalogue/parameterRows'
@@ -392,6 +393,7 @@ function useCommands(mode: PaletteMode): Command[] {
   })
 
   const { buses, generators, loads, lines, links, storageUnits, stores, transformers } = usePaletteAssets(mode, currentProject)
+  const isStudy = useOpenProjectIsStudy()
 
   return useMemo(() => {
     const cmds: Command[] = []
@@ -469,6 +471,8 @@ function useCommands(mode: PaletteMode): Command[] {
           icon: <TrendingUp size={14} />,
           run: () => setSlidePanel('results'),
         },
+        // A Study has no network: these four act on one (pio/12).
+        ...(isStudy ? [] : [
         {
           id: 'act-solvequeue',
           kind: 'action',
@@ -499,6 +503,7 @@ function useCommands(mode: PaletteMode): Command[] {
           icon: <Zap size={14} />,
           run: () => setSlidePanel('issues'),
         },
+        ] as Command[]),
         {
           id: 'act-projects-home',
           kind: 'action',
@@ -718,7 +723,7 @@ function useCommands(mode: PaletteMode): Command[] {
     setProjectSwitchInProgress,
     theme, density, toggleTheme, toggleDensity,
     uiMode, setUiMode,
-    settingsAvailable,
+    settingsAvailable, isStudy,
   ])
 }
 

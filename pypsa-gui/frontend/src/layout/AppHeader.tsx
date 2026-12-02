@@ -8,6 +8,7 @@ import { simulationApi, resultsApi, createLogStream } from '../api/simulation'
 import { projectsApi } from '../api/projects'
 import { downloadProjectBundle, saveProjectQuietly, type BundleSaveResult } from '../utils/projectActions'
 import { useSolveQueue, useEnqueueSolve, useAbortJob, activeJobForProject } from '../hooks/useSolveQueue'
+import { isActive as isActiveJob } from '../api/solveQueue'
 import { useProjectRun } from '../hooks/useProjectRun'
 import { useHubStudy } from '../pages/hubDesign/useHubData'
 import { finishedStudyLabel } from '../utils/runStatus'
@@ -865,6 +866,28 @@ export default function AppHeader() {
     }
   }, [myJob, status, runLabel, openLogStream, clearLog, setStatus, requestBottomTab])
 
+  // The queue is the truth for "this job is over" (pio/10). A study job has no
+  // solver log queue on the shared state, so `/log_stream` answers "No simulation
+  // running" and closes; the browser re-opens it every ~3 s and a `done` never
+  // arrives, which left the header on Abort and the footer counting. When the
+  // job we attached is terminal in the queue listing, close that stream and
+  // settle the status here, once; the `done` handler stays the path for a stream
+  // that does deliver it.
+  const attachedId = attachRetryRef.current.id
+  const endedJob = attachedId == null ? undefined
+    : solveQueue?.jobs.find(j => j.id === attachedId && !isActiveJob(j))
+  useEffect(() => {
+    if (!endedJob || status !== 'running' || finishedJobId === endedJob.id) return
+    esCleanupRef.current?.()
+    esCleanupRef.current = null
+    attachedJobRef.current = endedJob.id
+    setFinishedJobId(endedJob.id)
+    const final = endedJob.status === 'completed' ? 'completed'
+      : endedJob.status === 'aborted' ? 'aborted' : 'failed'
+    setStatus(final === 'completed' && (endedJob.kind ?? 'solve') !== 'solve' ? 'idle' : final)
+    qcRef.invalidateQueries({ queryKey: ['solveQueue'] })
+  }, [endedJob, status, finishedJobId, setStatus, qcRef])
+
   // The current project is actively solving (its job runs, or a legacy direct
   // /run set status='running'). Drives the Abort affordance.
   const jobRunning = myJob?.status === 'running' && myJob.id !== finishedJobId
@@ -1058,8 +1081,10 @@ export default function AppHeader() {
 
       {/* Mini stat chips — buses · lines · assets (design system). Rounded
           bg-2 container with 1px dividers; coloured LED per metric. Expert
-          chrome: not in Guided (UX M7, U3), nor the component search below. */}
-      {uiMode !== 'guided' && <>
+          chrome: not in Guided (UX M7, U3), nor the component search below.
+          A Study has no network canvas, so neither shows there, nor while the
+          project kind is still loading (pio/12). */}
+      {uiMode !== 'guided' && !isStudy && !kindPending && <>
       <div className="inline-flex items-center bg-bg-2 border border-border rounded-lg p-0.5 shrink-0">
         {([
           ['buses',  buses.length,                                      'var(--color-v-red)'],
