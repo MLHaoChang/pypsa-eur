@@ -377,3 +377,33 @@ def test_params_outside_view_params_are_refused(solved):
             "results", results_tab="emissions", window_from=0, window_to=0
         )
     assert refused.value.detail["error_kind"] == "invalid_navigation"
+
+
+@pytest.mark.parametrize("week", [False, True, 0.0, 1.5])
+def test_a_non_integer_week_is_refused_where_weeks_exist(solved, session, week):
+    """GK B (80) G4: on `solved` (one calendar week) the week type guard is
+    reached; a bool or float week is refused as results_week, never taken as 0."""
+    with pytest.raises(HTTPException) as refused:
+        chat_tools.ui_open_panel("results", results_tab="loadshape", results_week=week)
+    assert refused.value.detail["error_kind"] == "invalid_navigation"
+    assert refused.value.detail["field"] == "results_week"
+    assert refused.value.detail["message"].startswith("Load shape offers weeks ")
+    frames = _dispatch(
+        session,
+        {"panel_id": "results", "results_tab": "loadshape", "results_week": week},
+    )
+    assert _refused(frames) in (["invalid_navigation"], ["invalid_arguments"]), frames
+
+
+@pytest.mark.parametrize("tab,tool", TABS)
+def test_an_unconfirmed_no_param_navigation_never_says_showing(periods, tab, tool):
+    """GK B (80) ask 3, the server half: a no-param navigation binds the first
+    period. When the tab renders another (a kept Horizon pin, or a period picked
+    in the tab), the browser's ACK watcher finds a different rendered binding and
+    sends no ACK (vitest `keeps a pinned Horizon period…`), so display() settles
+    on "opened" even after a matching summary read."""
+    turn = _turn(periods)
+    turn.note_read(tool, chat_tools.DISPATCHERS[tool]())
+    ack = _navigate(turn, tab)
+    out = navigation.display(turn, ack, wait=0)
+    assert out["say"] == "opened", out
