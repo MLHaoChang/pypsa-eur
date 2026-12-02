@@ -33,6 +33,8 @@ import {
   totalCostBasis,
 } from './costBasis'
 import { getObjectiveDecomposition } from '../../api/results'
+import { networkApi } from '../../api/network'
+import { costTileLabel } from '../hubDesign/plainWords'
 import { NOT_RECORDED, NotRecordedDash, NotRecordedNote } from './NotRecorded'
 import { StatePill } from '../../components/ResultState'
 import { ScopeGate } from '../../components/flowScope/ScopeGate'
@@ -131,7 +133,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const { selectedPeriod } = useResultsFilter()
   const { scope: flowScope, isSuccess: scopeRead } = useFlowScope()
   const { data: status } = useQuery({ queryKey: nk(project, 'simulationStatus'), queryFn: simulationApi.getStatus })
-  const { data: cost } = useQuery({ queryKey: nk(project, 'results', 'cost_breakdown'), queryFn: resultsApi.getCostBreakdown })
+  const { data: cost, isPending: costPending } = useQuery({ queryKey: nk(project, 'results', 'cost_breakdown'), queryFn: resultsApi.getCostBreakdown })
   const { data: emissions } = useQuery({ queryKey: nk(project, 'results', 'emissions'), queryFn: resultsApi.getEmissions })
   const { data: lostLoad, isSuccess: lostLoadRead } = useQuery({
     queryKey: nk(project, 'results', 'lost_load'), queryFn: () => resultsApi.getLostLoad(),
@@ -161,10 +163,19 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const c = costView(cost, selectedPeriod)
   const multiPeriod = (cost?.by_period?.length ?? 0) >= 2
   // Why the LP objective is not the total (template-e2e 18); only an LP objective has a gap to explain.
-  const { data: decomposition, isError: decompositionFailed } = useQuery({
+  // Read whenever there is a status: it also says which solve the figures came from (template-e2e 58).
+  const { data: decompositionRead, isError: decompositionReadFailed, isPending: decompositionPending } = useQuery({
     queryKey: nk(project, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
-    enabled: status?.objective != null && status?.objective_basis !== 'system_cost', retry: false,
+    enabled: status != null, retry: false,
   })
+  const explainGap = status?.objective != null && status?.objective_basis !== 'system_cost'
+  const decomposition = explainGap ? decompositionRead : undefined
+  const decompositionFailed = explainGap && decompositionReadFailed
+  // The figures below are the Guided study's own solve (template-e2e 58): the line names it, and the cost is
+  // Guided's own figure in Guided's own words, the same number as its cost tile.
+  const fromStudy = decompositionRead?.served_from === 'study'
+  // Which solve answered is not known until that read settles: name none before then, never the wrong one.
+  const sourceKnown = status != null && !decompositionPending
   // Every part of the line in the objective's own scale, so they visibly add up (UX 34 on #2140).
   const lineMoney = currencyInScaleOf(status?.objective)
   const gapReasons = objectiveGapReasons(decomposition, lineMoney)
@@ -187,6 +198,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const { study } = useHubStudy()
   const { review } = useHubReview(studyHasResults(study))
   const report = useHubReport(study, false)
+  const studyPeriods = useQuery({
+    queryKey: nk(project, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
+    enabled: !!project && fromStudy && report?.period_basis === 'npv_multi_period',
+  })
+  const studyCost = fromStudy ? decompositionRead?.cost_before_shortfall_eur ?? null : null
   const studyKind = flow?.sections.find(sec => sec.section === 'results')?.freshness_by_kind?.study
   const requestDispatchSolve = useUIStore(st => st.requestDispatchSolve)
   const projectRun = useProjectRun()
@@ -200,6 +216,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const target = (adequacy ?? null) as AdequacyReportPayload | null
 
   if (!c && !e && !caps.length) {
+    // Still reading the figures: no verdict yet, so a study's solve is never briefly called missing.
+    if (costPending) return <div className="p-6" data-testid="summary-loading" />
     // A Guided study with no solve (control-strategy 06 / #1618-01): Guided's verdict, from the study, and
     // that the dispatch solve has not run, with one link to run it, never a bare "No results yet".
     if (studyHasResults(study) && review?.status === 'ok') {
@@ -212,7 +230,15 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
         </div>
       )
     }
-    if (resultsOutOfDate) return <div className="p-6" data-testid="summary-empty"><ResultsOutOfDate /></div>
+    // The stale solve stays named (UX 37 on te 58), so the user knows which one to re-run.
+    if (resultsOutOfDate) {
+      return (
+        <div className="p-6 flex flex-col gap-2" data-testid="summary-empty">
+          <ResultsOutOfDate />
+          {run?.solved && <SourceRunLine testId="summary-source" source="dispatch" at={run.at} outOfDate />}
+        </div>
+      )
+    }
     return (
       <div className="p-6 text-[12px] text-muted" data-testid="summary-empty">
         No results yet: run the model, and its cost, emissions, reliability and capacities are summarised here.
@@ -230,7 +256,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   return (
     <div className="p-4 flex flex-col gap-3" data-testid="results-summary">
       <HeadlineStrip />
-      {run?.solved && (
+      {!sourceKnown ? null : fromStudy ? (
+        // The study's own solve when the project has no dispatch solve of its own (template-e2e 58).
+        <SourceRunLine testId="summary-source" source="study_solve" at={study?.finished_at ?? null}
+          outOfDate={study?.edited_since_study === true} />
+      ) : run?.solved && (
         // Which run the figures come from (control-strategy improvement 2); the study offered by name when the
         // project has one that has not run.
         <SourceRunLine testId="summary-source" source="dispatch" at={run.at} outOfDate={!run.current}
@@ -244,7 +274,14 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
           {/* Template-e2e 18: the run's figure (the solve toast's and the status bar's) with its basis, and
               why it is not the total system cost above, so the two never read as a contradiction. Where it is
               the strip's figure under another name (no gap to explain), it is not repeated (K1). */}
-          {status.objective != null && (!inStrip('system_cost') || objectiveExplains) && (
+          {studyCost != null && (
+            // Guided's cost tile, word for word and the same number (UX 37 on te 58).
+            <span data-testid="summary-study-cost">
+              {costTileLabel(report?.period_basis, studyPeriods.data?.periods, report?.valued_to_year)}{' '}
+              <span className="font-mono text-text">{fmtCurrency(studyCost)}</span>
+            </span>
+          )}
+          {!fromStudy && status.objective != null && (!inStrip('system_cost') || objectiveExplains) && (
             <span data-testid="summary-objective"
               title="The solve's own figure, as in the solve message and the status bar. The total system cost is every asset's annualised fixed cost plus operating cost, summed over the periods' years and not discounted; shed load is in neither.">
               {objectiveName(status)} <span className="font-mono text-text">{lineMoney(status.objective)}</span>
