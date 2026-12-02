@@ -204,7 +204,20 @@ describe('the Summary tab (M3)', () => {
   it('before any solve it says there is nothing yet', async () => {
     for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockResolvedValue(null)
     renderTab()
-    expect(await screen.findByTestId('summary-empty')).toBeTruthy()
+    const empty = await screen.findByTestId('summary-empty')
+    expect(empty.textContent).toMatch(/^No results yet/)
+    expect(screen.queryByTestId('results-out-of-date')).toBeNull()
+  })
+
+  it('a flag left from a repeated run, with the flow no longer stale, still says there is nothing yet', async () => {
+    for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockResolvedValue(null)
+    flowApi.getProjectFlow.mockResolvedValue({ deferred: false, run_request: { optimisation: true, study: false, loadflow: false },
+      sections: [{ section: 'results', freshness_by_kind: { optimisation: 'fresh' } }] })
+    useResultsOutOfDateFlag.setState({ project: 'Demo' })
+    renderTab()
+    const empty = await screen.findByTestId('summary-empty')
+    expect(empty.textContent).toMatch(/^No results yet/)
+    useResultsOutOfDateFlag.setState({ project: null })
   })
 })
 
@@ -586,6 +599,8 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     const empty = await screen.findByTestId('summary-empty')
     await waitFor(() => expect(within(empty).getByTestId('summary-source-from').textContent).toMatch(/^From the dispatch solve, /))
     expect(within(empty).getByTestId('summary-source-stale').textContent).toContain('Out of date')
+    expect(empty.textContent).toContain(OUT_OF_DATE_TEXT)
+    expect(empty.textContent).not.toMatch(/No results yet/)
     useResultsOutOfDateFlag.setState({ project: null })
   })
 })

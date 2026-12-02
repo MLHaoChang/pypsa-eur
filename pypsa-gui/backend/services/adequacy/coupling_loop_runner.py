@@ -354,7 +354,10 @@ def start_coupling_loop(
         sysblk = rep["target"]["system"]
         out.update(
             report=rep,
-            cost_eur=float(rep["cost"]["total_system_cost_eur"]),
+            # AA 21: a cost that was not established stays None, never 0;
+            # the controller ranks a None cost last.
+            cost_eur=(None if rep["cost"].get("total_system_cost_eur") is None
+                      else float(rep["cost"]["total_system_cost_eur"])),
             ens_mwh=float(sysblk["achieved_ens_mwh"]),
             cap_mwh=float(sysblk["cap_mwh"]),
             binding=rep["target"]["binding"],

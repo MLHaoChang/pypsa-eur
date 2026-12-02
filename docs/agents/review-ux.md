@@ -8,6 +8,7 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 
 - Read a PR with `git diff --stat` first, then one hunk or file at a time, each capped with `| head -c 6000`. Whole-file or cross-file reads go to an Explore subagent that returns file:line findings only.
 - Open screenshots downscaled: resize to at most 1000 px wide before `Read` (13 full PNGs cost ~15k tokens).
+- A PNG added under `.scratch/` that is not a `.small.png` (longest side at most 800 px, from `scripts/coord/shots.sh`) is NOT OK: ask the builder to commit the `.small` copy and keep the full-size image in its own scratch (SHOTS-SMALL-1). The Guards job fails it too; full-size PNGs already on master are left alone.
 - Harness temp files (`*.tmp.tsx`) are never committed under `src/`; a shot script removes them in a `finally` block (#1195, UX-RULES-1107).
 
 ## Navigation

@@ -3,7 +3,7 @@
 
 # Adequacy report: a non-finite objective reads as a total system cost of 0
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK B
 Blocked by: none

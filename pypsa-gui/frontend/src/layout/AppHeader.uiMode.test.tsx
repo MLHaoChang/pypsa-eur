@@ -220,10 +220,11 @@ describe('AppHeader — the Expert chrome per mode', () => {
     expect(screen.queryByText('buses')).toBeNull()
   })
 
-  it('Expert: both are there', () => {
+  it('Expert: both are there', async () => {
     useUIStore.setState({ uiMode: 'expert' })
     renderHeader()
-    expect(screen.getByPlaceholderText('Search components…')).toBeTruthy()
+    // They wait for the project kind (pio/12), so a Study never flashes them.
+    expect(await screen.findByPlaceholderText('Search components…')).toBeTruthy()
     expect(screen.getByText('buses')).toBeTruthy()
   })
 })

@@ -322,10 +322,17 @@ def _stage_ens_solve(st: _Study) -> None:
     st.cost_at_target = cost.get("total_system_cost_eur")
     st.period_basis = cost.get("period_basis")
     st.valued_to_year = cost.get("valued_to_year")
-    st.sections["cost"] = (
-        "ok", {"total_system_cost_eur": st.cost_at_target,
-               "period_basis": st.period_basis,
-               "excludes_shed_cost": True}, None)
+    cost_payload = {"total_system_cost_eur": st.cost_at_target,
+                    "period_basis": st.period_basis,
+                    "excludes_shed_cost": True}
+    if st.cost_at_target is None:
+        # AA 21: no established cost is never an "ok" section at 0.
+        # The report's only reason today is `objective_not_finite` (CostBlock).
+        st.sections["cost"] = (
+            "not_established", cost_payload,
+            "Total system cost not established: the solve recorded no finite objective")
+    else:
+        st.sections["cost"] = ("ok", cost_payload, None)
     # P5: sizing from the solved network (installed p_nom).
     st.sections["sizing"] = (
         "ok", report_mod.sizing_summary_from_network(network), None)

@@ -1428,3 +1428,33 @@ def test_the_clamped_midpoint_is_never_solved_twice(
     # …and the answer is unchanged — the skipped coordinate stood for the
     # ceiling, which is what the verdict names.
     assert float(body["lever_star"]) == pytest.approx(ceiling)
+
+
+# ── ★ AA 21 — a cost that was not established reaches the row as None ─────
+
+class _NoCostStubs(_Stubs):
+    """Every solve's report says its cost was not established."""
+
+    def solve_once(self, cfg, n, lock, log_queue, sink):
+        super().solve_once(cfg, n, lock, log_queue, sink)
+        rep = sink.get("adequacy_report")
+        if rep is not None:
+            rep["cost"].update(total_system_cost_eur=None,
+                               total_system_cost_reason="objective_not_finite")
+
+
+def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
+        client, install_network, monkeypatch):
+    """★ Bite: `float()` the null cost (the run dies) or read it as 0.0."""
+    stubs = _NoCostStubs(lole_fn=lambda m: 9.0)          # never meets
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network, reserve_margin=0.10)
+
+    _start(client, max_solves=2)
+    body = _poll(client)
+
+    rows = body["iterations"]
+    assert len(rows) == 2, body
+    assert all(r["solve_status"] == "ok" for r in rows), rows
+    assert all(r["cost_eur"] is None for r in rows), rows
+    assert body["final"] is None, body

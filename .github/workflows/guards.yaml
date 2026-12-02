@@ -17,6 +17,9 @@ name: Guards
 #   add a fragment under doc/release-notes.d/ instead; only a collate run (which
 #   deletes fragments) may touch the collated file. See
 #   doc/release-notes.d/README.md.
+# - Screenshots: fails a PR that adds or changes a PNG under .scratch/ that is
+#   not a `.small.png` or has a side over 800 px (SHOTS-SMALL-1). Existing
+#   full-size PNGs on master are exempt. See .github/scripts/shots_guard.py.
 
 on:
   pull_request:
@@ -70,3 +73,7 @@ jobs:
         fi
         echo "::error file=doc/release_notes.md::Add a fragment file under doc/release-notes.d/ instead of editing doc/release_notes.md. See doc/release-notes.d/README.md."
         exit 1
+
+    - name: Screenshot guard - only .small.png images under .scratch/
+      if: ${{ !cancelled() }}
+      run: python .github/scripts/shots_guard.py "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"

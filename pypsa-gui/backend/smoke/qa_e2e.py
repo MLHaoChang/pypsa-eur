@@ -1978,17 +1978,24 @@ def suite_S15():
         # The identity that must hold: objective - reported cost == ENS x VOLL.
         if good:
             ens = float(rep["target"]["system"]["achieved_ens_mwh"])
-            cost = float(rep["cost"]["total_system_cost_eur"])
-            obj = float(status.get("objective") or 0.0)
-            voll = float((rep.get("inputs") or {}).get("voll_eur_per_mwh") or 3000.0)
-            gap, want = obj - cost, ens * voll
-            record("S15.7", ens > 0.0
-                   and abs(gap - want) <= max(1e-6, 1e-9 * abs(obj))
-                   and rep["cost"]["excludes_shed_cost"] is True,
-                   f"objective {obj:.4f} - cost {cost:.4f} = {gap:.6f}; "
-                   f"ENS {ens:.6f} x VOLL {voll:g} = {want:.6f}; "
-                   f"excludes_shed_cost={rep['cost']['excludes_shed_cost']}; "
-                   f"non-vacuous(ENS>0)={ens > 0.0}")
+            cost_raw = rep["cost"].get("total_system_cost_eur")
+            if cost_raw is None:
+                # AA 21: a cost that was not established fails the identity
+                # by name, never as a TypeError and never read as 0.
+                record("S15.7", False, "cost not established: " + str(
+                    rep["cost"].get("total_system_cost_reason") or "no reason given"))
+            else:
+                cost = float(cost_raw)
+                obj = float(status.get("objective") or 0.0)
+                voll = float((rep.get("inputs") or {}).get("voll_eur_per_mwh") or 3000.0)
+                gap, want = obj - cost, ens * voll
+                record("S15.7", ens > 0.0
+                       and abs(gap - want) <= max(1e-6, 1e-9 * abs(obj))
+                       and rep["cost"]["excludes_shed_cost"] is True,
+                       f"objective {obj:.4f} - cost {cost:.4f} = {gap:.6f}; "
+                       f"ENS {ens:.6f} x VOLL {voll:g} = {want:.6f}; "
+                       f"excludes_shed_cost={rep['cost']['excludes_shed_cost']}; "
+                       f"non-vacuous(ENS>0)={ens > 0.0}")
 
             # Shed-hours is a NEW metric; it must reach the Lost Load tab,
             # not just the adequacy report, or the two surfaces disagree.

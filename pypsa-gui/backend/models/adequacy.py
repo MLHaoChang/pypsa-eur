@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # "expert" / "expert_judgement": worksheet rows a person entered by hand
 # (class D, and any manual annotation). Honest provenance, not a loophole —
@@ -285,13 +285,20 @@ class MetricsBlock(BaseModel):
     horizon_years: float | None = None
 
 
+# Why the cost axis has no value: the objective was missing, NaN or infinite.
+CostNotEstablishedReason = Literal["objective_not_finite"]
+
+
 class CostBlock(BaseModel):
     """The cost axis of the trade-off (spec §5.2): CapEx + FOM + variable
     OpEx + CO2, EXCLUDING load-shedding cost. Including VoLL x ENS puts the
     x-axis inside the y-axis and makes the frontier self-referential — so
     the exclusion is a ``Literal[True]``: a consumer can never receive a
     report where it is false."""
-    total_system_cost_eur: float
+    # None when the solve recorded no finite objective (AA 21, never 0):
+    # the reason says why, and is set if and only if the cost is None.
+    total_system_cost_eur: float | None
+    total_system_cost_reason: CostNotEstablishedReason | None = None
     excludes_shed_cost: Literal[True] = True
     # Multi-period runs discount via investment_period_weightings.objective,
     # making the figure an NPV — not the annualised number a reliability
@@ -301,6 +308,13 @@ class CostBlock(BaseModel):
     # one's weighting years (template-e2e 28); recorded at solve time so the
     # label "valued to 2045" holds still when the inputs are edited later.
     valued_to_year: int | None = None
+
+    @model_validator(mode="after")
+    def _reason_iff_no_cost(self) -> CostBlock:
+        if (self.total_system_cost_eur is None) != (self.total_system_cost_reason is not None):
+            raise ValueError("total_system_cost_reason is set if and only if "
+                             "total_system_cost_eur is None")
+        return self
 
 
 class VollBlock(BaseModel):
