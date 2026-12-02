@@ -217,10 +217,19 @@ V2_LABELS = {
     "project_irr": "Unlevered project IRR, post-tax",
 }
 
+# investment-case/3 says "after tax" throughout (AA 35).
+V3_LABELS = {
+    **V2_LABELS,
+    "equity_npv": "Equity NPV, after tax (at cost of equity)", "equity_irr": "Equity IRR, after tax",
+    "project_irr": "Project IRR, after tax (unlevered)",
+}
+
 
 def public_label(case, metric):
     if metric == "total_cost" and case.profile == "storage-unit-cost/1":
         return "Total direct StorageUnit cost on the declared basis"
+    if case.profile == "investment-case/3" and metric in V3_LABELS:
+        return V3_LABELS[metric]
     if case.profile.endswith("/2") and metric in V2_LABELS:
         return V2_LABELS[metric]
     return LABELS.get(metric, metric)
