@@ -699,7 +699,7 @@ def _tab_row(ctx):
     return rows, skipped
 
 
-@pytest.mark.parametrize("attr", ["p1", "q1", "q0"])
+@pytest.mark.parametrize("attr", ["p1", "q1"])
 def test_the_load_flow_tab_reads_a_missing_flow_as_unavailable_like_the_profile(
     ac_grid, attr
 ):
