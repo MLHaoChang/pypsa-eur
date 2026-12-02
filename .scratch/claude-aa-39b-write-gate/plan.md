@@ -49,3 +49,13 @@ Proposed cap: `write_gate.MAX_BACKUP_CELLS = 1.5e7`, about 120 MB and 25% of `un
 - The turn undo snapshot is pushed once per turn: `loop._snapshot_for_turn_undo` → `network_undo.push_undo_snapshot` (netcdf + user_ts, under `get_lock`) → `undo_service.push`, which appends `(payload, size)`. `session._undo_snapshotted` tracks the push.
 - Entries have no id. `peek_entry()` gives the payload sha256, which can serve as an identity token if `push` returns it. Otherwise add a token to the entry.
 - Why not restore through undo: it is per turn (state before the turn's FIRST write, not this call), and a netcdf round trip drops `n.meta`/custom attributes and costs a full export. That is the answer to condition 3.
+
+## Cap: GK B (79) GO at 1.5e7 cells (10:45Z)
+
+The PR body carries three things:
+- the table;
+- a solved-network point with a live `_model` (time and peak MB). If it is well off the line, either the cap counts it or the size check handles the solved case; say which;
+- a many-dynamic-frames point (a few p_max_pu/p_set series on the 500-bus case).
+
+Pin the cap with a test that reads `undo_service.MAX_BYTES`, e.g. `MAX_BACKUP_CELLS * 8 <= MAX_BYTES * 0.25`, or a named ratio constant.
+Measurement script: the previous session's scratchpad m.py (not durable). Re-create it from the method in the table above.
