@@ -1320,6 +1320,43 @@ def _attribute_default_is_finite(component: str, attribute: str) -> bool:
         return True
 
 
+def _reject_out_of_range_timeseries(df, component: str, attribute: str, stored=None) -> None:
+    """Refuse (422 ``value_out_of_range``) a series cell the catalogue's hard
+    range (``asset_schema.ranges.problem``) refuses, with the same kind and text
+    as a static write. ``component`` is the list name or the class name.
+
+    ``stored`` is the DataFrame the write replaces. A cell equal to the stored
+    cell at the same timestamp is no change and is never refused (C8, R4).
+    Restores (``_restore_user_ts``) never call this (R5)."""
+    from services.asset_schema import ranges
+
+    if df is None or not len(getattr(df, "columns", [])) or not df.columns.is_unique:
+        return
+    cls = next((c for c, lst in ranges._LISTS.items() if component in (c, lst)), None)
+    if cls is None:
+        return
+    for col in df.columns:
+        try:
+            vals = df[col].to_numpy(dtype=float)
+        except (TypeError, ValueError):
+            continue
+        if stored is not None and col in getattr(stored, "columns", []):
+            old = stored[col].reindex(df.index)
+            old_v = old.to_numpy(dtype=float)
+            same = _np.isclose(vals, old_v, rtol=1e-9, atol=1e-12) | (
+                _np.isnan(vals) & _np.isnan(old_v))
+            vals = vals[~same]
+        seen = set()
+        for v in vals:
+            key = "nan" if v != v else float(v)
+            if key in seen:
+                continue
+            seen.add(key)
+            message = ranges.problem(cls, attribute, float(v))
+            if message is not None:
+                raise ranges.refuse(cls, attribute, float(v), message)
+
+
 def _reject_nonfinite_timeseries(df, component: str, attribute: str) -> None:
     """Phase 12f: a time series with a non-finite cell is corrupt input, and it
     is refused here rather than repaired later.
