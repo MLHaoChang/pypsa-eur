@@ -51,3 +51,8 @@ Done: `pypsa-gui/backend/tests/test_no_stored_value_served.py` pins that
 `evidence()`, `capture_scoped()`, `remember()` and `calculations._comparison`
 recalculate from raw and refuse a forged stored facts/slots value or a changed
 unit/formula_id. Nothing is cached, so nothing needed keying.
+
+Out of scope: the `run`, `run_section` and `run_comparison` branches of
+`evidence()` re-derive facts from the run's manifest through
+`_require_current_facts`; the pin test has no forged-record case for them
+(GK B 79, not blocking).
