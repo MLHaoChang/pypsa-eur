@@ -20,6 +20,7 @@ import { networkApi } from '../api/network'
 import { resultsApi } from '../api/simulation'
 import { projectsApi } from '../api/projects'
 import { useUIStore } from '../store/uiStore'
+import { READ_ONLY_MUTATION_MESSAGE, readOnlyMessage } from '../utils/mutationGuard'
 import { nk } from '../utils/queryKeys'
 import { acPfConvergenceText } from '../utils/acPfConvergence'
 import { updateAsset } from '../utils/assetWrite'
@@ -1850,6 +1851,9 @@ export default function TopologyCanvas() {
   const theme = useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   useAssetTypes() // the catalogue's asset types feed assetVisual (canvas/visuals.ts)
   const assetTypesVersion = useAssetTypesVersion() // re-derive node, edge and legend colours when they load
+  // A viewer, a locked or a solving project: the empty state's "Add a bus" is disabled with the reason (pvr 07+08).
+  const readOnly = useUIStore(s => s.readOnly)
+  const readOnlyReason = useUIStore(s => s.readOnlyReason)
   const {
     setSelectedComponent, resultsOverlayEnabled, setResultsOverlay, canvasMode, setCanvasMode,
     highlightedComponent, setHighlightedComponent,
@@ -3335,7 +3339,10 @@ export default function TopologyCanvas() {
 
       {buses.length === 0 && (
         <CanvasEmptyState title="No buses yet" testId="sld-empty-state" actionTestId="sld-empty-add-bus"
-          action={{ label: 'Add a bus', onClick: () => useUIStore.getState().setCreationItem({ id: 'bus', label: 'Bus (Node)' }) }}>
+          action={{
+            label: 'Add a bus', onClick: () => useUIStore.getState().setCreationItem({ id: 'bus', label: 'Bus (Node)' }),
+            disabledReason: readOnly ? readOnlyMessage(readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE : undefined,
+          }}>
           Add a bus to start the network, or import a network from the Project menu.
         </CanvasEmptyState>
       )}

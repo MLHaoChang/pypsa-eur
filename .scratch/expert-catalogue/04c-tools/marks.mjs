@@ -81,7 +81,8 @@ const overlap = (l, z) => page.evaluate(([l, z]) => {
   if (!a || !b) return `missing ${a ? '' : l} ${b ? '' : z}`
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom ? 'OVERLAP' : 'clear'
 }, [l, z])
-const shoot = async (s, extra = '') => { await page.screenshot({ path: out(s) }); console.log(s, JSON.stringify(await probe()), extra) }
+const unscroll = () => page.evaluate(() => { window.scrollTo(0, 0); for (const e of document.querySelectorAll('*')) if (e.scrollLeft && !e.closest('[data-testid$="legend"]')) e.scrollLeft = 0 })
+const shoot = async (s, extra = '') => { await unscroll(); await page.waitForTimeout(150); await page.screenshot({ path: out(s) }); console.log(s, JSON.stringify(await probe()), extra) }
 
 if (SHOT === 'marks') {
   const name = '04c marks'
@@ -104,20 +105,22 @@ if (SHOT === 'marks') {
   const roomy = () => ui(s => { if (s.rightPanelOpen) s.toggleRightPanel(); s.setBottomPanelHeight(60) })
   const normal = () => ui(s => { if (!s.rightPanelOpen) s.toggleRightPanel(); s.setBottomPanelHeight(200) })
   const select = (type, name) => page.evaluate(async ([type, name]) => { const { useUIStore } = await import('/src/store/uiStore.ts'); useUIStore.getState().setSelectedComponent(type ? { type, name } : null) }, [type, name])
-  const nodeBox = async text => page.locator('.react-flow__node').filter({ hasText: new RegExp(`^\\s*${text}\\b`) }).first().boundingBox()
+  const nodeBox = async text => page.locator('.react-flow__node').filter({ hasText: text }).first().boundingBox({ timeout: 5000 }).catch(() => null)
 
   // ── SLD ──
   await view('blank'); await page.waitForTimeout(2500)
   const indiv = page.getByRole('button', { name: /^Individual/i }).first()
   if (await indiv.count()) { await indiv.click().catch(() => {}); await page.waitForTimeout(800) }
   await shoot('sld-legend-open', await overlap('[data-testid="canvas-legend"]', '.react-flow__controls'))
-  await roomy(); await page.waitForTimeout(600)
   await page.locator('.react-flow__controls-fitview').click().catch(() => {}); await page.waitForTimeout(600)
   // Move hp_blocker off dc_mv (the layout seeds it under the bus, hiding its triangle), then zoom on dc_mv.
-  const hp = await nodeBox('hp_blocker')
-  if (hp) { await page.mouse.move(hp.x + hp.width / 2, hp.y + hp.height / 2); await page.mouse.down(); await page.mouse.move(hp.x + hp.width / 2 - 40, hp.y + hp.height / 2 + 60, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(400) }
   const dc = await nodeBox('dc_mv')
   if (dc) { await page.mouse.move(dc.x + dc.width / 2 - 60, dc.y - 20); for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(250) } }
+  await unscroll(); await page.waitForTimeout(300)
+  // Put hp_blocker in the clear space right of the dc_mv–it_bus edge (the layout can seed it under a bus or the Results pill).
+  const hp = await nodeBox('hp_blocker')
+  if (hp) { await page.mouse.move(hp.x + hp.width / 2, hp.y + hp.height / 2); await page.mouse.down(); await page.mouse.move(830, 330, { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(400) }
+  await select(null); await page.waitForTimeout(400)
   await page.mouse.move(5, 400); await page.waitForTimeout(600)
   await shoot('sld-assumed')
   await lens(LENS); await page.waitForTimeout(700)
@@ -132,7 +135,7 @@ if (SHOT === 'marks') {
       await select(null)
     } else console.log('no dimmed SLD asset for lens', DIM_LENS)
   }
-  await lens('all'); await normal()
+  await lens('all')
 
   // ── Map ──
   await view('satellite'); await page.waitForTimeout(2500)

@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import CanvasLegend, { StateRows, useLegendOpen } from './CanvasLegend'
 import CanvasEmptyState from './CanvasEmptyState'
 import { DEFAULT_VALUE_KEY } from './AssumedChip'
+import { VIEWER_MUTATION_MESSAGE } from '../utils/viewerAccess'
 
 beforeEach(() => { localStorage.clear() })
 
@@ -50,6 +51,17 @@ describe('CanvasLegend', () => {
 })
 
 describe('CanvasEmptyState', () => {
+  it('a read-only project (a viewer) gets the action disabled, its reason as the hint (pvr 07+08)', async () => {
+    let clicked = 0
+    render(<CanvasEmptyState title="No buses yet" actionTestId="add"
+      action={{ label: 'Add a bus', onClick: () => { clicked += 1 }, disabledReason: VIEWER_MUTATION_MESSAGE }}>Add a bus.</CanvasEmptyState>)
+    const button = screen.getByTestId('add')
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(button.getAttribute('title')).toBe(VIEWER_MUTATION_MESSAGE)
+    await userEvent.click(button)
+    expect(clicked).toBe(0)
+  })
+
   it('one status: what is missing, one sentence, one action', async () => {
     let clicked = 0
     render(<CanvasEmptyState title="No buses yet" action={{ label: 'Add a bus', onClick: () => { clicked += 1 } }}>
