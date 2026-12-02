@@ -1193,3 +1193,32 @@ def test_the_background_upload_reads_at_most_the_cap_plus_one_byte(
     )
     assert got.status_code == 200, got.text
     assert seen == [1024 * 1024 + 1]
+
+
+# ── pvr 04: the sibling imports carry the same row as /import/excel ──────────
+
+
+@pytest.mark.parametrize(
+    "route, upload",
+    [
+        (
+            "/api/io/import/csv",
+            ("n.zip", b"PK\x05\x06" + b"\0" * 18, "application/zip"),
+        ),
+        ("/api/io/import/netcdf", ("n.nc", b"CDF\x01", "application/x-netcdf")),
+        ("/api/io/import/matpower", ("n.m", b"function mpc = n\n", "text/plain")),
+        (
+            "/api/io/import/excel",
+            ("n.xlsx", b"PK\x05\x06" + b"\0" * 18, "application/octet-stream"),
+        ),
+    ],
+)
+def test_a_viewer_cannot_import_over_the_open_network(world, as_user, route, upload):
+    assert RULES[("POST", route)].kind == "write"
+    viewer = as_user(world["viewer"])
+    assert viewer.post(f"/api/projects/{world['project']}/activate").status_code == 200
+    before = _state(world)
+    response = viewer.post(route, files={"file": upload})
+    assert response.status_code == 403, response.text
+    assert _kind(response) == KIND
+    assert _state(world) == before

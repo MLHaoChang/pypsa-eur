@@ -119,10 +119,10 @@ POST   /api/gridspine/{name}/dispatch-source/external  write path:name
 POST   /api/gridspine/{name}/readback/{hour}  write path:name
 POST   /api/gridspine/{name}/run  write path:name
 PUT    /api/gridspine/{name}/templates/{unit_id}/{param}  write path:name
-POST   /api/io/import/csv  none replaces the open network with an unsaved scratch copy; writes no project
+POST   /api/io/import/csv  write active
 POST   /api/io/import/excel  write active
-POST   /api/io/import/matpower  none replaces the open network with an unsaved scratch copy; writes no project
-POST   /api/io/import/netcdf  none replaces the open network with an unsaved scratch copy; writes no project
+POST   /api/io/import/matpower  write active
+POST   /api/io/import/netcdf  write active
 POST   /api/library/items/tariff/import_urdb  none the org library, not a project
 PUT    /api/library/items/{kind}/{name}  none the org library, not a project
 POST   /api/library/meter_data  none the org library, not a project
