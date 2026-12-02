@@ -1,6 +1,6 @@
 # import_bundle's project-name checks run late
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none
