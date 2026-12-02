@@ -541,6 +541,8 @@ def read_write(note: dict | None) -> dict:
                         if item["attr"] in df.columns
                         else UNCOMPARABLE
                     )
+                    if item["attr"] == "carrier" and "carrier" in df.columns:
+                        row["carrier"] = str(df.at[name, "carrier"])
                 elif present and item["kind"] == "create":
                     if "carrier" in df.columns:
                         row["carrier"] = str(df.at[name, "carrier"])
@@ -852,8 +854,9 @@ def changed_paths(before, after) -> list[str] | _Uncomparable:
 
 
 def _new_carriers(note: dict, read: dict) -> set[str]:
-    """Carriers a create added for its own rows: absent before, named after by a
-    created row (pypsa adds a Bus's "AC" carrier). The only implied rows (G6)."""
+    """Carriers the call added for its own rows: absent before, named after by a
+    created row (pypsa adds a Bus's "AC" carrier) or by a row whose `carrier`
+    cell the call wrote (`ensure_carrier`). The only implied rows (G6)."""
     named = {
         row["carrier"]
         for row in (read.get("rows") or {}).values()
@@ -868,7 +871,7 @@ _IDENTITY_STORE = "component_ids"  # services.component_identity._KEY
 
 def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
     """A path the call named: a cell write its cell, a create/delete its rows,
-    and a create's new carriers (`_new_carriers`)."""
+    and the new carriers its rows name (`_new_carriers`)."""
     cls = note["cls"]
     for carrier in carriers:
         head = f"/Carrier/{carrier}/"

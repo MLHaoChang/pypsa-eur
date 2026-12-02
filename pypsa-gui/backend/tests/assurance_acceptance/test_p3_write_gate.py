@@ -178,6 +178,23 @@ def test_a_clean_write_is_kept_and_marks_dirty(baseline, monkeypatch):
     assert _ctx().write_epoch.value % 2 == 0
 
 
+def test_a_write_naming_a_new_carrier_keeps_the_carrier_it_creates(
+    baseline, monkeypatch
+):
+    # Setting `carrier` to a name the network lacks adds that Carrier row
+    # (carrier_catalog.ensure_carrier): implied by the call, not an extra edit.
+    args = {
+        "component_class": "Generator",
+        "names": ["G1"],
+        "updates": {"carrier": "biogas2"},
+    }
+    assert "biogas2" not in _net().carriers.index
+    block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
+    assert block["outcome"] == "completed"
+    assert _net().generators.at["G1", "carrier"] == "biogas2"
+    assert "biogas2" in _net().carriers.index
+
+
 def test_a_rollback_keeps_the_dirty_flag_when_already_dirty(baseline, monkeypatch):
     dirty_state.mark_dirty()
     _wrap(monkeypatch, "bulk_update_components", after=_set_bus_v_nom)
