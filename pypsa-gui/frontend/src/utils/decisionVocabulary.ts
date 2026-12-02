@@ -593,6 +593,8 @@ export const HELP: Record<string, string> = {
   "currency_year_unknown": "No case states a currency year, so the money figure is not shown.",
   "fidelity_unknown": "The run that produced the figure is not recorded, so it is not shown.",
   "not_computed": "The figure was not computed.",
+  "asset_economics_unavailable": "The run did not record the option's per-asset economics, so the figures priced at the model's prices are not established.",
+  "asset_economics_row_missing": "The run did not record the battery's per-asset economics, so its levelised cost at the model's prices is not established.",
   "mip_duals_not_marginal": "Not available. An integer (MIP) solve has no marginal prices.",
   "ledger_changed_since_findings": "The assumptions ledger changed after the findings were computed; re-run the study.",
   "fork_changed_since_findings": "An option's network changed, or is gone, since the findings were computed; re-run the study.",

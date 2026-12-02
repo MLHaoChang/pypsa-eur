@@ -781,13 +781,17 @@ def _view(ctx: Mapping[str, Any], case, result, *, centre: bool,
             flags = {"bill_baseline": "build_year", "bill_option": "build_year"}
         else:
             # assistant-assurance 17: a MIP's market revenue is withheld, so its excluded
-            # cash-flow column is None with the reason, never 0.
-            limit = (ctx.get("econ_price_limit") if ctx["market"].annual_value is None else None)
+            # cash-flow column is None with the reason, never 0. assistant-assurance 27:
+            # so is an LP's that was not established (GK B4 ruling 4), with `_market`'s
+            # own reason. The price limit outranks it.
+            mkt = ctx["market"]
+            reason = None if mkt.annual_value is not None else (
+                ctx.get("econ_price_limit") or mkt.unavailable.get("annual_value")
+                or "not_computed")
             row.update(bill_baseline=float(base.annual_bill), bill_option=float(opt.annual_bill),
                        savings=savings,
-                       market_revenue_at_duals=None if limit else
-                       float(ctx["market"].annual_value or 0.0))
-            flags = {"market_revenue_at_duals": limit} if limit else {}
+                       market_revenue_at_duals=None if reason else float(mkt.annual_value))
+            flags = {"market_revenue_at_duals": reason} if reason else {}
             want = savings - fom - vom
             if inc is None or abs(float(inc[t]) - want) > _RECONCILE_TOL * max(1.0, abs(want)):
                 return InvestmentCase(
