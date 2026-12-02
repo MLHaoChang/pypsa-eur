@@ -4079,7 +4079,7 @@ def _dispatch_real_tool_call(
             if (
                 tool_name in _write_outcomes.ROW_WRITE_TOOLS
                 and write_note is not None
-                and not write_note.get("error")
+                and write_note.get("ctx") is not None  # an error note names none
             ):
                 # AA 39 (b): back up, write, diff, restore on an extra edit or
                 # a raise, on the worker that runs the handler.
