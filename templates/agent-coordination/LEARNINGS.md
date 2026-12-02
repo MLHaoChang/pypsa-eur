@@ -389,3 +389,12 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Coordinator tooling cost tokens.** "Stay out of" named top-level folders, `handoff.py` kept message framing so joined notes read badly, and retiring a session took a `get_session` and a retitle.
   - Fix: `brief.py` names each open PR's files (first 6, then "+N") and no longer warns about a missing stream block; `handoff.py` strips the framing and indent; retiring a session is one `archive_session` call (the board row holds the title).
   - Lives in: `scripts/coord/brief.py`, `scripts/coord/handoff.py`, coordinator "Tool hygiene".
+
+## 2 Dec 2026: "all success" before the main workflow has created its checks
+
+- **`premerge.sh` and `ciwait.sh` reported green on a head whose main Test workflow had created only the quick checks** (#1947, #1949, 24 Nov 2026). A matrix of later jobs appears in stages, so "no check pending" held for a while.
+  - Fix: `ci_required.py` names the check runs a head must have: "Changes", then "GUI backend" and "GUI frontend" once Changes exists (a skipped job still has a check run). Both scripts treat a missing one as not ready and print `not created yet: ...`; the READY/FAIL/RESULT lines are unchanged. Adapt the names in `ci_required.py` to the project's workflow.
+  - Lives in: `scripts/coord/ci_required.py`, `premerge.sh`, `ciwait.sh`.
+- **Pre-push did not run a test that imports a module under another name.** `workflow_tools.py` maps only to `test_workflow_tools*.py`, so `test_exact_frame_json_parity.py` was skipped.
+  - Fix: an explicit `EXTRA_TESTS` table in `overlap_tests.py` (reference repo; the template has no `overlap_tests.py`), covered by `tests/test_coord_ci_required.py`.
+  - Lives in: reference repo `scripts/coord/overlap_tests.py`.
