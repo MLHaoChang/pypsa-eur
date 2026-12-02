@@ -311,3 +311,20 @@ def test_a_series_capacitor_across_voltages_or_without_a_rating_is_refused():
     net.impedance.loc[0, "sn_mva"] = 0.0
     with pytest.raises(ContractError, match=r"series capacitor SC1 needs sn_mva > 0"):
         SC.series_branches(net)
+
+
+def test_a_series_capacitor_off_the_pocs_network_is_left_out():
+    # one capacitor each way to an out-of-service bus, and one joining two live buses the PoC does not
+    # reach: none of them changes Z_poc
+    xg = 4.0 / math.sqrt(1.01)
+    net, poc = _cap_net(25.0 * xg)
+    orders = np.array([1.0, 5.0, 11.0])
+    want = hs.z_poc(net, poc, 100.0, 0.1, {}, hs.switched_shunts(net), orders)
+    dead = pp.create_bus(net, vn_kv=20.0, name="dead", in_service=False)
+    i1, i2 = (pp.create_bus(net, vn_kv=20.0, name=n) for n in ("i1", "i2"))
+    for k, (a, b) in enumerate([(poc, dead), (dead, poc), (i1, i2)]):
+        i = pp.create_impedance(net, a, b, rft_pu=0.0, xft_pu=-0.01, rtf_pu=0.0, xtf_pu=-0.01, sn_mva=1.0,
+                                name=f"SX{k}")
+        net.impedance.loc[i, ["series_cap", "protection"]] = [True, "none"]
+    got = hs.z_poc(net, poc, 100.0, 0.1, {}, hs.switched_shunts(net), orders)
+    assert np.allclose(got, want, rtol=1e-12, atol=1e-12)
