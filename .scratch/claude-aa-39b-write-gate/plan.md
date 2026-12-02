@@ -38,3 +38,14 @@ _snapshots_data, _ic_link_limits, _objective, _objective_constant, _pypsa_gui_ob
 user_ts stores ctx.user_ts/user_ts_meta (project_context); _serialize_user_ts :412, _restore_user_ts :490.
 Tests to extend: tests/assurance_acceptance/test_p3_raise_and_extra.py, test_p3_late_write_reconcile.py,
 test_p3_denied_words.py.
+
+## Size measurements (sent to GK B (79) 2026-12-02, awaiting its word on the cap)
+
+Linear, about 4.4 ns and 8 bytes per cell, plus 4 ms fixed. Bundled networks are tiny: the baseline has 744 cells and `tests/fixtures/pre_u2_fork/fork` 8,985, each 0.005 s. Synthetic points: 4.4e6 cells take 0.02 s and 36 MB; 1.77e7 cells take 0.078 s and 143 MB.
+Proposed cap: `write_gate.MAX_BACKUP_CELLS = 1.5e7`, about 120 MB and 25% of `undo_service.MAX_BYTES`. Still to measure: a solved network with `_model`.
+
+## Undo facts for condition 4
+
+- The turn undo snapshot is pushed once per turn: `loop._snapshot_for_turn_undo` → `network_undo.push_undo_snapshot` (netcdf + user_ts, under `get_lock`) → `undo_service.push`, which appends `(payload, size)`. `session._undo_snapshotted` tracks the push.
+- Entries have no id. `peek_entry()` gives the payload sha256, which can serve as an identity token if `push` returns it. Otherwise add a token to the entry.
+- Why not restore through undo: it is per turn (state before the turn's FIRST write, not this call), and a netcdf round trip drops `n.meta`/custom attributes and costs a full export. That is the answer to condition 3.
