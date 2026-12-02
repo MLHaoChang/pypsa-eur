@@ -13,17 +13,17 @@ evidence ids. Browser publication is armed before dispatch and refuses
 an omitted/downgraded acknowledgement. Retries, edits and clarification choices
 preserve checked policy, including a conservative history hint when an earlier
 answer is unavailable. That hint is never approval. Read the
-[pilot activation and rollback guide](../../../.scratch/assistant-assurance/checked-opt-in-runbook.md).
+[pilot activation and rollback guide](../../../../.scratch/assistant-assurance/checked-opt-in-runbook.md).
 The repeatable CI pilot evaluation runs 292 independent positive/adversarial cases
 and rejects missing coverage or nonzero errors. `pixi run gui-pilot-evaluation`
 writes a versioned report; optional live generation has fixed pre-send ceilings.
-See the [evaluation runbook](../../../.scratch/assistant-assurance/pilot-evaluation-runbook.md).
+See the [evaluation runbook](../../../../.scratch/assistant-assurance/pilot-evaluation-runbook.md).
 This finite-suite result does not confer production or independent domain approval.
 Offline `review_calibration.py` prepares blind interpretation judgments and
 reconciles two independently attested domain reviewers. Incomplete/disputed
 labels and provider errors prevent complete measurement. Synthetic cases cannot
 produce population error estimates; identity and sampling attestations require
-external verification. See the [calibration and review guide](../../../.scratch/assistant-assurance/calibration-runbook.md).
+external verification. See the [calibration and review guide](../../../../.scratch/assistant-assurance/calibration-runbook.md).
 Shared scope and calculation modules own project/entity/window/metric constraints, required-slot dispositions, units,
 formulas and coverage. Five bounded profiles support generator dispatch,
 declared-basis generator costs, a linear network subset, StorageUnit dispatch
@@ -201,9 +201,9 @@ approval. Unmapped strict tools fail closed: a checked turn runs only
 every other catalogue tool is refused before its handler runs. Each result view
 declares `checked_profiles` and a `checked_gap` (`services/result_views.py`; plan in
 `.scratch/checked-results/audit.md`). Deployment remains opt-in. Read the
-[implemented API and settings](../../../.scratch/assistant-assurance/harness-contracts.md),
-[implementation boundary](../../../.scratch/assistant-assurance/implementation-status.md)
-and [reliability design](../../../.scratch/assistant-assurance/reliability-contract.md)
+[implemented API and settings](../../../../.scratch/assistant-assurance/harness-contracts.md),
+[implementation boundary](../../../../.scratch/assistant-assurance/implementation-status.md)
+and [reliability design](../../../../.scratch/assistant-assurance/reliability-contract.md)
 before extending adapters.
 
 ### Existing workflow controls
@@ -287,4 +287,4 @@ terminal job success, exact saved/solver input identities and intact run evidenc
 before returning the recorded objective. `cancel_experiment` stops advancement,
 not jobs. Explicit case activation and native evidence export remain ordinary
 tools. Strict checked policy stays unchanged. See the
-[case contract](../../../.scratch/live-voice/experiment-case-advancement.md).
+[case contract](../../../../.scratch/live-voice/experiment-case-advancement.md).

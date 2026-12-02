@@ -47,7 +47,7 @@ input preflight digest. Corrupt checkpoints and changed-payload request retries
 refuse. Legacy plans remain readable; unsupported domains stay persistence-only.
 Preparation is not execution approval: `execution_available` remains false and
 Guided write confirmation still applies. See the
-[prerequisite contract](../../../.scratch/live-voice/experiment-prerequisites.md).
+[prerequisite contract](../../../../.scratch/live-voice/experiment-prerequisites.md).
 
 `start_task(title, steps, request_id)` persists an owner/project-scoped plan
 with 1–12 ordinary calls (1–24 with a study brief, below). Create/activate/import a project first: rebinding

@@ -171,7 +171,7 @@ The source-bound current walkthrough adapter covers branch loading in Expert;
 historical walks use available sections and explicit Next. Other current tabs and
 historical harness completion ACKs need their own source adapters. Guided tours
 report that gap without switching modes. See the
-[CP-03 implementation boundary](../../../.scratch/chat-companion/issues/03-source-navigation.md).
+[CP-03 implementation boundary](../../../../.scratch/chat-companion/issues/03-source-navigation.md).
 
 Peak utilisation is the larger terminal flow divided by `rating * s_max_pu`.
 `source=lopf` (the default) is an active-power proxy: the larger of `|p0|`
