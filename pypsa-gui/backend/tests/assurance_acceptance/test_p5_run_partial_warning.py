@@ -465,3 +465,33 @@ def test_a_converged_run_reads_no_labels(baseline):
     publish(baseline, counts(8, 8), section())
     _project, manifest, excluded, status = run_evidence.checked_run_metrics("run-old")
     assert manifest is not None and excluded is None and status == "completed"
+
+
+def test_a_flow_where_no_snapshot_converged_is_sealed_whole():
+    rows = [{"snapshot": label, "ok": False} for label in LABELS]
+    assert run_evidence.ac_pf_convergence_section(state(rows, 0, 8), LABELS) == section(
+        LABELS, 0, 8
+    )
+
+
+def test_multi_period_labels_are_the_timesteps():
+    import pandas as pd
+
+    steps = pd.date_range("2030-01-01", periods=2, freq="h")
+    index = pd.MultiIndex.from_product([[2030], steps])
+
+    class Ctx:
+        network = type("N", (), {"snapshots": index})()
+
+    assert run_evidence._snapshot_labels(Ctx()) == [s.isoformat() for s in steps]
+    flat = type("C", (), {"network": type("N", (), {"snapshots": steps})()})()
+    assert run_evidence._snapshot_labels(flat) == [s.isoformat() for s in steps]
+
+
+def test_a_section_that_is_not_an_object_stays_refused(baseline, harness, monkeypatch):
+    publish(baseline, counts(5, 8), 5)
+    refused_read(
+        harness,
+        monkeypatch,
+        "this run is partly converged (5 of 8 snapshots converged)",
+    )
