@@ -389,3 +389,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Coordinator tooling cost tokens.** "Stay out of" named top-level folders, `handoff.py` kept message framing so joined notes read badly, and retiring a session took a `get_session` and a retitle.
   - Fix: `brief.py` names each open PR's files (first 6, then "+N") and no longer warns about a missing stream block; `handoff.py` strips the framing and indent; retiring a session is one `archive_session` call (the board row holds the title).
   - Lives in: `scripts/coord/brief.py`, `scripts/coord/handoff.py`, coordinator "Tool hygiene".
+
+## 2 Dec 2026: screenshot size
+
+- **Full-size screenshots committed under `.scratch/` bloated the repo and cost context every time a session loaded one.**
+  - Fix: builders commit only the `.small` copy (longest side 800 px); the full-size image stays in the builder's scratch. A guard fails a PR that adds or changes any other PNG under `.scratch/`, checking only the PR's own files so old images stay. It reads the PNG header, so it needs no image library; a byte cap fails because a `.small` copy of a small image can be larger in bytes than its source.
+  - Lives in: steward step 2, UX reviewer rules, `.github/scripts/shots_guard.py` in the Guards job (reference repo; owner decision SHOTS-SMALL-1).
