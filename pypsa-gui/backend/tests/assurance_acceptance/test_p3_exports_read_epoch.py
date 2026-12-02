@@ -38,11 +38,38 @@ from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 
 
 class _Overlaps:
-    """How many reads of `network` a simulated gated write overlaps."""
+    """How many reads of `network` a simulated gated write overlaps, and how
+    many reads fell outside a `ctx_read` window."""
 
     def __init__(self):
         self.left = 0  # -1: every read
         self.reads = 0
+        self.outside = 0
+
+
+class _WindowEpoch(WriteEpoch):
+    """Tracks this thread's open read windows. Each attempt of `ctx_read`
+    opens one when `wait_even` returns and closes it at its one re-check
+    (`value`), so a `network` read at depth 0 is outside every window."""
+
+    def __init__(self, value):
+        super().__init__()
+        self._value = value
+        self.depth = threading.local()
+
+    def _depth(self):
+        return getattr(self.depth, "n", 0)
+
+    def wait_even(self, timeout):
+        e0 = super().wait_even(timeout)
+        if e0 is not None:
+            self.depth.n = self._depth() + 1
+        return e0
+
+    @property
+    def value(self):
+        self.depth.n = max(self._depth() - 1, 0)
+        return self._value
 
 
 @pytest.fixture
@@ -53,6 +80,8 @@ def overlaps(baseline):  # noqa: F811 — the imported fixture
 
     def get(self):
         state.reads += 1
+        if not self.write_epoch._depth():
+            state.outside += 1
         if state.left:
             self.write_epoch.begin()
             self.write_epoch.end()
@@ -62,6 +91,8 @@ def overlaps(baseline):  # noqa: F811 — the imported fixture
     def put(self, value):
         self.__dict__["network"] = value
 
+    epoch = ctx.write_epoch
+    ctx.write_epoch = _WindowEpoch(epoch.value)
     ctx.__class__ = type(
         "EpochSpyContext", (original,), {"network": property(get, put)}
     )
@@ -69,6 +100,7 @@ def overlaps(baseline):  # noqa: F811 — the imported fixture
         yield state
     finally:
         ctx.__class__ = original
+        ctx.write_epoch = epoch
 
 
 def _user():
@@ -223,6 +255,18 @@ def test_a_write_overlapping_once_is_read_again(name, overlaps, tmp_path, monkey
     assert _outcome(name, tmp_path, monkeypatch) != "busy"
     assert overlaps.left == 0, "the reader never read the network"
     assert overlaps.reads >= 2, "the overlapped read was not read again"
+    assert overlaps.outside == 0, "the network was read outside the window"
+
+
+@pytest.mark.parametrize("name", sorted(READERS))
+def test_the_network_is_resolved_inside_the_window(
+    name, overlaps, tmp_path, monkeypatch
+):
+    """GK B condition 2: `n` is resolved after the epoch is recorded and
+    before it is re-checked; a reader that read it first is caught here."""
+    _outcome(name, tmp_path, monkeypatch)
+    assert overlaps.reads, "the reader never read the network"
+    assert overlaps.outside == 0, f"{overlaps.outside} read(s) outside the window"
 
 
 @pytest.mark.parametrize("name", sorted(READERS))
