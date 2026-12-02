@@ -1201,10 +1201,16 @@ def test_the_background_upload_reads_at_most_the_cap_plus_one_byte(
 @pytest.mark.parametrize(
     "route, upload",
     [
-        ("/api/io/import/csv", ("n.zip", b"PK\x05\x06" + b"\0" * 18, "application/zip")),
+        (
+            "/api/io/import/csv",
+            ("n.zip", b"PK\x05\x06" + b"\0" * 18, "application/zip"),
+        ),
         ("/api/io/import/netcdf", ("n.nc", b"CDF\x01", "application/x-netcdf")),
         ("/api/io/import/matpower", ("n.m", b"function mpc = n\n", "text/plain")),
-        ("/api/io/import/excel", ("n.xlsx", b"PK\x05\x06" + b"\0" * 18, "application/octet-stream")),
+        (
+            "/api/io/import/excel",
+            ("n.xlsx", b"PK\x05\x06" + b"\0" * 18, "application/octet-stream"),
+        ),
     ],
 )
 def test_a_viewer_cannot_import_over_the_open_network(world, as_user, route, upload):
