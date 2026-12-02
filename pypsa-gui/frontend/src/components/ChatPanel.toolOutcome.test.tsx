@@ -330,7 +330,7 @@ describe('chat tool-line outcome marks', () => {
       // UX 37: Guided mirrors "Done: <label>", Expert mirrors "<tool> (done)"; the ✗ mark is hidden from readers.
       const row = rows().at(-1)!
       expect(within(row).getByTestId('chat-tool-label').textContent).toBe(mode === 'guided'
-        ? `Not run: change a setting — ${words}` : `update_component (not run) — ${words}`)
+        ? `Did not run: change a setting — ${words}` : `update_component (not run) — ${words}`)
       expect(within(row).getByTestId('chat-tool-glyph').getAttribute('aria-hidden')).toBe('true')
       if (mode === 'guided') expect(row.textContent).not.toContain('update_component')
       expect(row.textContent).not.toContain(kind)

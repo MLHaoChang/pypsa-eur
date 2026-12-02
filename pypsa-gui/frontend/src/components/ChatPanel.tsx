@@ -300,14 +300,15 @@ const ERROR_LINE = /^✗ (\S+)(?: — [^:\s]+(?:: ([\s\S]*))?)?$/
 
 /**
  * pvr 10 (UX #1213, UX 37): a refusal whose kind has fixed words is stored as
- * `✗ <tool> — <words>`, never the kind. Guided reads "Not run: <plain tool label> —
- * <words>" as its Done line reads "Done: <label>"; Expert reads "<tool> (not run) —
- * <words>" as its outcome line reads "<tool> (done)" (UX 37). Null for any other line.
+ * `✗ <tool> — <words>`, never the kind. Guided reads "Did not run: <plain tool label>
+ * — <words>" as its Done line reads "Done: <label>" ("Not run" alone is the study
+ * label, ruling (aa)); Expert reads "<tool> (not run) — <words>" as its outcome line
+ * reads "<tool> (done)" (UX 37). Null for any other line.
  */
-export function notRunToolLine(content: string, guided: boolean): string | null {
+export function notRunToolLine(content: string, guided: boolean): { lead: string; words: string } | null {
   const m = /^✗ (\S+) — ([\s\S]+)$/.exec(content)
   if (!m || !Object.values(TOOL_OUTCOME_DENIED_DETAIL_WORDS).includes(m[2])) return null
-  return guided ? `Not run: ${guidedToolPhrase(m[1])} — ${m[2]}` : `${m[1]} (not run) — ${m[2]}`
+  return { lead: guided ? `Did not run: ${guidedToolPhrase(m[1])}` : `${m[1]} (not run)`, words: m[2] }
 }
 
 // A tool call whose outcome line has arrived (✓, ✗ or "denied:"): in Guided
@@ -3965,8 +3966,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                 <>
                   {/* The words carry the meaning; the mark is hidden from readers (UX 37). */}
                   <span aria-hidden="true" className="text-warn mr-1" data-testid="chat-tool-glyph" data-outcome="not_run">✗</span>
+                  {/* Expert: only the tool name is monospace; the sentence reads in sans (UX 37 nit). */}
                   <span className={uiMode === 'guided' ? 'font-sans text-[12px] text-text' : 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]'}
-                    data-testid="chat-tool-label">{notRun}</span>
+                    data-testid="chat-tool-label">{notRun.lead}<span className="font-sans text-[12px] text-text">{` — ${notRun.words}`}</span></span>
                 </>
               )
               : toolLabel ? (
