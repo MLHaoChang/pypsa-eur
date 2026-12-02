@@ -26,6 +26,7 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session as DBSession
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.responses import Response
 
@@ -122,13 +123,15 @@ async def add_report_chart(
             f"The chart spec is over the {cs.MAX_SPEC_BYTES // (1024 * 1024)} MB cap.",
         )
     png = await upload.read(site_service.MAX_THUMB_BYTES + 1)
+    # AA 39: the fingerprint read takes the network lock, so off the event loop.
+    fingerprint = await run_in_threadpool(cs.active_solve_fingerprint)
     try:
         spec = cs.ChartSpec.model_validate(json.loads(spec_text))
         snapshot = cs.add(
             project.directory,
             spec,
             png,
-            solve_fingerprint=cs.active_solve_fingerprint(),
+            solve_fingerprint=fingerprint,
         )
     except store.ReportProjectGone:
         raise _not_found() from None

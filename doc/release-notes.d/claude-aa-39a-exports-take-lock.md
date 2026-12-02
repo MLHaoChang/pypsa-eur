@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): File exports (NetCDF, CSV, Excel, MATPOWER), the results workbook and report evidence now read the network under its lock, so they never capture a half-applied change from a running write.

@@ -53,11 +53,13 @@ def _build_summary(n, flagged: dict | None = None) -> ImportSummary:
 
 
 def _export_netcdf_bytes() -> bytes:
-    n = PyPSAService.get_network()
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
-    with PyPSAService.get_netcdf_io_lock():
-        PyPSAService.export_network_to_netcdf(n, tmp)
+    # AA 39: the network is read under its context's lock, resolved inside it,
+    # so an export never captures a chat write that is then rolled back.
+    ctx = PyPSAService.get_active_context()
+    with ctx.mutation_lock, PyPSAService.get_netcdf_io_lock():
+        PyPSAService.export_network_to_netcdf(ctx.network, tmp)
     data = tmp.read_bytes()
     tmp.unlink(missing_ok=True)
     change_log_service.log("export", "Network", "network.nc", "Exported network as NetCDF (.nc)")
@@ -127,10 +129,11 @@ def _map_xlsx_strings(path, fn, data_only: bool = False) -> None:
 
 
 def _export_csv_zip_bytes() -> bytes:
-    n = PyPSAService.get_network()
     buf = io.BytesIO()
     with tempfile.TemporaryDirectory() as tmpdir:
-        n.export_to_csv_folder(tmpdir)
+        ctx = PyPSAService.get_active_context()
+        with ctx.mutation_lock:  # AA 39: read under the lock, the zip after
+            ctx.network.export_to_csv_folder(tmpdir)
         _map_csv_folder(tmpdir, _escape_formula)
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for f in pathlib.Path(tmpdir).rglob("*"):
@@ -197,11 +200,12 @@ def _export_excel_bytes() -> bytes:
     child a .nc file and waits at most `EXCEL_EXPORT_SECONDS`."""
     import multiprocessing
 
-    n = PyPSAService.get_network()
     with tempfile.TemporaryDirectory(prefix="excel-export-") as d:
         nc, tmp = str(pathlib.Path(d) / "network.nc"), str(pathlib.Path(d) / "network.xlsx")
-        with PyPSAService.get_netcdf_io_lock():
-            PyPSAService.export_network_to_netcdf(n, nc)
+        ctx = PyPSAService.get_active_context()
+        # AA 39: only the .nc dump holds the lock; the child works on the file.
+        with ctx.mutation_lock, PyPSAService.get_netcdf_io_lock():
+            PyPSAService.export_network_to_netcdf(ctx.network, nc)
         ctx = multiprocessing.get_context("spawn")
         recv, send = ctx.Pipe(duplex=False)
         child = ctx.Process(target=_excel_child, args=(nc, tmp, send), daemon=True, name="excel-export")
@@ -248,8 +252,16 @@ def export_excel():
 
 
 def _export_matpower_text() -> str:
+    ctx = PyPSAService.get_active_context()
+    with ctx.mutation_lock:  # AA 39: the whole read, resolved inside the lock
+        content = _matpower_text(ctx.network)
+    change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)")
+    return content
+
+
+def _matpower_text(n) -> str:
     from jinja2 import Environment, FileSystemLoader
-    n = PyPSAService.get_network()
+
     bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
     control_map = {"Slack": 3, "PV": 2, "PQ": 1}
 
@@ -298,7 +310,6 @@ def _export_matpower_text() -> str:
         gens=gens,
         branches=branches,
     )
-    change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)")
     return content
 
 

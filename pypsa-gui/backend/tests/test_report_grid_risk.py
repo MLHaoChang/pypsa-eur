@@ -8,6 +8,7 @@ every other report keeps its evidence hash.
 """
 
 import json
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -223,7 +224,12 @@ def _open(monkeypatch, n, uuid="p1"):
     monkeypatch.setattr(
         PyPSAService,
         "get_active_context",
-        classmethod(lambda cls: SimpleNamespace(project_uuid=uuid)),
+        # AA 39: the reader reads the network of the context it locked.
+        classmethod(
+            lambda cls: SimpleNamespace(
+                project_uuid=uuid, network=n, mutation_lock=threading.RLock()
+            )
+        ),
     )
     monkeypatch.setattr(PyPSAService, "get_network", classmethod(lambda cls: n))
 

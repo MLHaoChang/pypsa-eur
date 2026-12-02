@@ -506,9 +506,12 @@ def _grid_risk_source(project: AuthorizedProject, d: pathlib.Path) -> dict | Non
     from services.solver.process_uc import process_mask
 
     try:
-        if str(PyPSAService.get_active_context().project_uuid or "") != str(project.uuid):
+        ctx = PyPSAService.get_active_context()
+        if str(ctx.project_uuid or "") != str(project.uuid):
             return None
-        links = getattr(PyPSAService.get_network(), "links", None)
+        with ctx.mutation_lock:  # AA 39: read under the context's own lock
+            links = getattr(ctx.network, "links", None)
+            links = None if links is None else links.copy()
     except Exception:                                       # noqa: BLE001 - no open project: no chapter
         return None
     if links is None or links.empty or not process_mask(links).any():

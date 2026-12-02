@@ -3229,6 +3229,14 @@ def get_results_workbook_views(user: User = Depends(require_user)):
     chooser pre-ticks those). `available` false with a plain-words `reason`:
     the view has no data in this solve (the same probe `list_result_views`
     runs), so the chooser shows it disabled."""
+    # AA 39: the whole read holds the active context's lock and resolves the
+    # network inside it, so it never sees a chat write that is rolled back.
+    ctx = PyPSAService.get_active_context()
+    with ctx.mutation_lock:
+        return _get_results_workbook_views(user)
+
+
+def _get_results_workbook_views(user: User):
     from services import chat_tools
     from services.flow_scope import CARD_BY_ID
     from services.result_views import _probe
@@ -3335,6 +3343,15 @@ def get_results_workbook(views: str = "", all_views: bool = Query(False, alias="
     `run_id` names the run the caller is looking at: any run but the latest
     completed one is refused, 409 `results_workbook_past_run` (or
     `run_not_found` when this project has no such run)."""
+    # AA 39: the whole read holds the active context's lock and resolves the
+    # network inside it, so it never sees a chat write that is rolled back.
+    ctx = PyPSAService.get_active_context()
+    with ctx.mutation_lock:
+        return _get_results_workbook(views, all_views, stored, run_id, user)
+
+
+def _get_results_workbook(views: str, all_views: bool, stored: bool, run_id: str | None,
+                          user: User):
     from services import chat_tools
     from services import results_workbook as RW
     from services.finance.report import load_ic_report

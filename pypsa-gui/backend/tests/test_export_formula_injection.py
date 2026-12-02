@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import csv
 import io
+import threading
 import zipfile
+from types import SimpleNamespace
 
 import openpyxl
 import pandas as pd
@@ -227,6 +229,9 @@ def _client(monkeypatch):
 
 def _use_network(monkeypatch, rio, n):
     monkeypatch.setattr(rio.PyPSAService, "get_network", staticmethod(lambda: n))
+    # AA 39: the exports read the network of the context they locked.
+    ctx = SimpleNamespace(network=n, mutation_lock=threading.RLock())
+    monkeypatch.setattr(rio.PyPSAService, "get_active_context", staticmethod(lambda: ctx))
     monkeypatch.setattr(rio.change_log_service, "log", lambda *a, **k: None)
 
 

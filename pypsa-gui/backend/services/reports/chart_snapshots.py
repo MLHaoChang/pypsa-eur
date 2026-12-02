@@ -282,9 +282,9 @@ def active_solve_fingerprint() -> str | None:
     try:
         from services.pypsa_service import PyPSAService
 
-        value = PyPSAService.get_active_context().network.meta.get(
-            "assistant_solve_input_fingerprint"
-        )
+        ctx = PyPSAService.get_active_context()
+        with ctx.mutation_lock:  # AA 39: read under the context's own lock
+            value = ctx.network.meta.get("assistant_solve_input_fingerprint")
     except Exception:  # noqa: BLE001 -- no context or no solve: the chart just has no fingerprint
         return None
     return value if isinstance(value, str) else None

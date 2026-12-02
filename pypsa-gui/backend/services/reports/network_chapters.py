@@ -93,47 +93,55 @@ def read_sources(project_root: Any = None) -> dict | None:
     from services.workflow_tools import solve_freshness
 
     ctx = PyPSAService.get_active_context()
-    meta = getattr(ctx.network, "meta", None) or {}
-    if not meta.get("assistant_solve_input_fingerprint"):
-        return None
-    current = solve_freshness().get("results_current") is True
-    summary = None
-    failed: dict[str, str] = {}
-    try:
-        summary = (
-            project_summary.summarise(
-                ctx.network,
-                solver_config=(ctx.solver_state or {}).get("solver_config"),
-                project_id=str(getattr(ctx, "project_uuid", "") or ""),
-                project_name="",
-                root=project_root,
-                live_ctx=ctx,
-            )
-            if project_root is not None
-            else None
-        )
-    except Exception as exc:  # noqa: BLE001 - stated as not established
-        logger.info("reports: model summary not read: %s", exc)
-        failed[MODEL_SUMMARY] = _why(exc)
-    reads: dict[str, dict | None] = {}
-    if current:
-        flow = _flow_token(ctx)
-        for a in retained_results.ADAPTERS:
-            try:
-                out = a.capture(flow) if a.section == "loadflow" and flow else None
-                # No flow for the current inputs, or its read did not answer:
-                # the LP's proxy, disclosed as such (`LOADFLOW_PROXY`).
-                out = out if out is not None else a.capture({})
-            except Exception as exc:  # noqa: BLE001 - stated as not established
-                logger.info("reports: %s not read: %s", a.section, exc)
-                failed[a.section] = _why(exc)
-                out = None
-            reads[a.section] = (
-                out
-                if isinstance(out, dict) and out.get("status") != "not_kept"
+    # AA 39: every read below holds this context's lock, so a report never
+    # captures a chat write that is then rolled back.
+    with ctx.mutation_lock:
+        meta = getattr(ctx.network, "meta", None) or {}
+        if not meta.get("assistant_solve_input_fingerprint"):
+            return None
+        current = solve_freshness().get("results_current") is True
+        summary = None
+        failed: dict[str, str] = {}
+        try:
+            summary = (
+                project_summary.summarise(
+                    ctx.network,
+                    solver_config=(ctx.solver_state or {}).get("solver_config"),
+                    project_id=str(getattr(ctx, "project_uuid", "") or ""),
+                    project_name="",
+                    root=project_root,
+                    live_ctx=ctx,
+                )
+                if project_root is not None
                 else None
             )
-    return {"current": current, "summary": summary, "reads": reads, "failed": failed}
+        except Exception as exc:  # noqa: BLE001 - stated as not established
+            logger.info("reports: model summary not read: %s", exc)
+            failed[MODEL_SUMMARY] = _why(exc)
+        reads: dict[str, dict | None] = {}
+        if current:
+            flow = _flow_token(ctx)
+            for a in retained_results.ADAPTERS:
+                try:
+                    out = a.capture(flow) if a.section == "loadflow" and flow else None
+                    # No flow for the current inputs, or its read did not answer:
+                    # the LP's proxy, disclosed as such (`LOADFLOW_PROXY`).
+                    out = out if out is not None else a.capture({})
+                except Exception as exc:  # noqa: BLE001 - stated as not established
+                    logger.info("reports: %s not read: %s", a.section, exc)
+                    failed[a.section] = _why(exc)
+                    out = None
+                reads[a.section] = (
+                    out
+                    if isinstance(out, dict) and out.get("status") != "not_kept"
+                    else None
+                )
+        return {
+            "current": current,
+            "summary": summary,
+            "reads": reads,
+            "failed": failed,
+        }
 
 
 def _flow_token(ctx) -> dict:
