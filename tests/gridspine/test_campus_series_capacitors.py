@@ -708,17 +708,30 @@ def test_a_capacitor_in_a_ring_with_unequal_distances_is_refused_too(
         _screens(tmp_path, monkeypatch, spec)
 
 
-def test_the_harmonic_scan_refuses_a_campus_with_a_series_capacitor_naming_it():
+def test_the_harmonic_scan_carries_a_campus_series_capacitor():
     from gridspine.static import harmonic_scan as hs
 
     campus = build_campus(cap_spec())
     bus, cases, _ = hs.campus_cases(campus)
-    _refuses(
-        lambda: hs.impedance_scan(campus.net, bus, cases), "harmonic impedance scan"
+    from gridspine.static import series_caps as SC
+
+    # one Xc for both scans: the harmonic scan's pu branch, back in ohm at its from bus, is the
+    # campus's xc_ohm, which the sub-synchronous scan reads (Campus.series_caps)
+    net = campus.net
+    ((a, b, r, x, name),) = SC.series_branches(net)
+    zbase = float(net.bus.at[a, "vn_kv"]) ** 2 / float(net.sn_mva)
+    assert (name, r) == ("SC1", 0.0)
+    assert -x * zbase == pytest.approx(
+        campus.series_capacitors.at["SC1", "xc_ohm"], rel=1e-12
     )
-    plain = build_campus(campus_spec())
-    bus, cases, _ = hs.campus_cases(plain)
-    assert not hs.impedance_scan(plain.net, bus, cases).envelope.empty
+    assert [(a, b, -x * zbase)] == [
+        (fa, fb, pytest.approx(xc, rel=1e-12)) for fa, fb, xc in campus.series_caps
+    ]
+    with_cap = hs.impedance_scan(campus.net, bus, cases).scan
+    plain = build_campus(campus_spec())  # the cable straight from MV1, no capacitor
+    without = hs.impedance_scan(plain.net, *hs.campus_cases(plain)[:2]).scan
+    assert not with_cap.empty and len(with_cap) == len(without)
+    assert (with_cap["z_ohm"] - without["z_ohm"]).abs().max() > 1e-6
 
 
 def test_a_line_that_is_not_a_name_is_refused():
