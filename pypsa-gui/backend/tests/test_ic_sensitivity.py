@@ -15,7 +15,7 @@ import pypsa
 import pytest
 
 from services.finance import sensitivity as S
-from services.results import ic_sensitivity as ics
+from services import ic_sensitivity as ics
 
 SENS = "/api/results/investment_case/sensitivities"
 

@@ -4,13 +4,13 @@ TRIAGE-1201: a re-solve per step).
 
 Five drivers, each stepped low and high from the base case, one driver at a
 time; every step re-solves the dispatch of a copy of the saved project and
-re-prices the investment case on it (`services.results.ic_sensitivity`, one
+re-prices the investment case on it (`services.ic_sensitivity`, one
 run-queue job per step, chained). This module holds what needs no network:
 
 * `DRIVERS` — the drivers and their step sizes, stated on the record;
 * the finance-input and contract steps (`ppa_step`, `discount_rate_step`,
   `degradation_step`) — the network steps (capex, opex) are in
-  `services.results.ic_sensitivity`, which may read the solver;
+  `services.ic_sensitivity`, which may read the solver;
 * the record store, `<project>/investment_sensitivity.json`, read-modify-write
   under one lock and replaced atomically. A write names its run: a job of an
   older run never writes over a newer one (GK B (80) condition 4).

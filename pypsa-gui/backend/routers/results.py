@@ -2401,7 +2401,7 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
     while unknown) into the runner's per-call `BUILD_STATS`, which the runner
     keeps on the case's record (study-harness issue 52).
 
-    A sensitivity step (business-case 20, `services.results.ic_sensitivity`)
+    A sensitivity step (business-case 20, `services.ic_sensitivity`)
     builds on an off-to-the-side copy: it passes the copy's ``result_df``
     reader, its ``project_dir`` and a private ``lock`` in place of the active
     project's."""
@@ -2678,7 +2678,7 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
     Start the investment case's sensitivities (business-case 20, TRIAGE-1201):
     five drivers stepped low and high, each step re-solving a copy of the
     SAVED project through the run queue, one step at a time
-    (`services.results.ic_sensitivity`). Results land in
+    (`services.ic_sensitivity`). Results land in
     `GET /results/investment_case/sensitivities`. 409 (`error_kind`) while a
     solve runs, without a current investment case with an NPV, with unsaved
     edits, with campus equipment in the case, or with another job of the
@@ -2686,7 +2686,7 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
     """
     from services import dirty_state
     from services.finance.investment_case_runner import staleness
-    from services.results import ic_sensitivity as ics
+    from services import ic_sensitivity as ics
     from services.workflow_tools import _network_input_fingerprint
 
     if _solver_in_flight():
@@ -2780,7 +2780,7 @@ def get_investment_case_sensitivities():
 def post_investment_case_sensitivities_abort():
     """Stop the running sensitivities: every unfinished step reads stopped and
     no partial result is written. 409 when none runs."""
-    from services.results import ic_sensitivity as ics
+    from services import ic_sensitivity as ics
 
     ctx = PyPSAService.get_active_context()
     got = ics.abort(str(ctx.storage_dir)) if ctx.storage_dir else None

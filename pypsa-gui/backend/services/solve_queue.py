@@ -151,7 +151,7 @@ KIND_PROFILE_GEN = "profile_gen"
 # touches a network or the scene. The site id rides as `solver_config_json`.
 KIND_BLENDER_SCENE = "blender_scene"
 # One step of the investment case's sensitivities (business-case 20,
-# TRIAGE-1201): `services/results/ic_sensitivity.py` re-solves a copy of the
+# TRIAGE-1201): `services/ic_sensitivity.py` re-solves a copy of the
 # SAVED project with one driver changed and prices the case on it; it writes
 # only `investment_sensitivity.json`, never the network or a run record. The
 # step (run id, step key) rides as `solver_config_json`; the next step is
@@ -1350,7 +1350,7 @@ class SolveQueue:
         ``storage_dir`` names, then queue the run's next step (`chain`) once
         this job is terminal, so the queue holds at most one of them."""
         from routers import simulation as sim
-        from services.results import ic_sensitivity as ics
+        from services import ic_sensitivity as ics
 
         stop_event = threading.Event()
         log_queue = sim.BufferedLogQueue()

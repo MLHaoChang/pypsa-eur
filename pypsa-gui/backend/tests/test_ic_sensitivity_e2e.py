@@ -165,7 +165,7 @@ def test_ten_chained_steps_write_only_their_record(ipp, session_ctx):
 # ── the oracle: each bar against the investment case re-run by hand ─────────
 #
 # The oracle never calls `services.finance.sensitivity` or the step functions
-# of `services.results.ic_sensitivity`: it makes the step's change through the
+# of `services.ic_sensitivity`: it makes the step's change through the
 # app's own write routes (the component PUTs, which re-derive a composite
 # asset's columns; the solver config; the finance inputs), solves, runs the
 # investment case and reads its report, then puts the inputs back.
@@ -322,7 +322,7 @@ def test_an_unchanged_copy_re_solved_gives_the_reports_npv(ipp, monkeypatch):
     import threading
 
     from services.finance import sensitivity as S
-    from services.results import ic_sensitivity as ics
+    from services import ic_sensitivity as ics
 
     client, report, root = ipp
     got: dict = {}

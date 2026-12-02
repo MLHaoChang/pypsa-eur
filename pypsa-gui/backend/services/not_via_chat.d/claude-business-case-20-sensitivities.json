@@ -6,15 +6,27 @@
    "disposition": "manual",
    "reason": "Ten queued re-solves of the saved project; started, followed and stopped from the Sensitivities section of the investment case.",
    "page": "Results",
-   "panel": "Investment case",
+   "panel": "results",
    "keywords": [
     "sensitivities",
-    "tornado"
+    "sensitivity",
+    "tornado",
+    "npv",
+    "ppa"
    ],
    "routes": [
-    ["POST", "/api/results/investment_case/sensitivities"],
-    ["GET", "/api/results/investment_case/sensitivities"],
-    ["POST", "/api/results/investment_case/sensitivities/abort"]
+    [
+     "POST",
+     "/api/results/investment_case/sensitivities"
+    ],
+    [
+     "GET",
+     "/api/results/investment_case/sensitivities"
+    ],
+    [
+     "POST",
+     "/api/results/investment_case/sensitivities/abort"
+    ]
    ]
   }
  ],
