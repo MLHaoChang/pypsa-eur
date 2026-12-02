@@ -6,8 +6,8 @@ Series capacitors in a pandapower net (GC-01b).
 
 A campus series capacitor is a pandapower ``impedance`` of -Xc, marked by the
 extra columns ``series_cap`` (True) and ``protection`` (``bypassed`` or
-``none``) that ``ingest/campus.py`` writes. Load flow and the sub-synchronous
-scan keep Xc. Two kinds of path need more than that:
+``none``) that ``ingest/campus.py`` writes. Load flow and the harmonic and
+sub-synchronous scans keep Xc. Two kinds of path need more than that:
 
 * **Fault levels** (IEC 60909, grid strength). IEC 60909-0 lets a series
   capacitor with a voltage-limiting device in parallel (MOV, spark gap,
@@ -64,6 +64,51 @@ def refuse(net, what: str) -> None:
             f"{what}: series capacitor(s) {names} not modelled here; it walks only lines and "
             f"transformers and would see their far side cut off"
         )
+
+
+def series_branches(net) -> list:
+    """
+    ``[(from bus, to bus, r pu, x pu, name)]``, each in-service series
+    capacitor on ``net.sn_mva`` and its bus voltage, x being -Xc at the
+    fundamental: the harmonic scan's branch (-j Xc / h at order h). A
+    bypassed one (out of service, ``bypass_for_faults``) is refused, naming
+    it: its bus-bus switch is no branch here, so its far side would look cut off.
+    An in-service one keeps its Xc whatever its ``protection``. A row that is
+    not symmetric, joins buses of different voltages, or has x >= 0 or r < 0
+    or sn_mva <= 0 is refused, naming it. Unmarked ``impedance`` rows are
+    not returned (the harmonic scan leaves them out, as it always has).
+    """
+    dead = series_caps(net, live_only=False)
+    if not dead.empty:
+        dead = dead[~dead["in_service"].astype(bool)]
+    if not dead.empty:
+        raise ContractError(
+            f"harmonic impedance scan: series capacitor(s) {sorted(map(str, dead['name']))} are out of "
+            f"service (bypassed for faults or switched out); this scan walks no bus-bus switch, so "
+            f"scan the net with them in service"
+        )
+    vn = net.bus["vn_kv"].astype(float)
+    out = []
+    for _, sc in series_caps(net).iterrows():
+        name, a, b = str(sc["name"]), int(sc["from_bus"]), int(sc["to_bus"])
+        r, x = float(sc["rft_pu"]), float(sc["xft_pu"])
+        where = f"harmonic impedance scan: series capacitor {name}"
+        if (r, x) != (float(sc["rtf_pu"]), float(sc["xtf_pu"])):
+            raise ContractError(
+                f"{where} is not symmetric (ft {r}+j{x} pu, tf {sc['rtf_pu']}+j{sc['xtf_pu']} pu)"
+            )
+        if vn[a] != vn[b]:
+            raise ContractError(
+                f"{where} joins buses of different voltages ({vn[a]} and {vn[b]} kV)"
+            )
+        if not (x < 0 and r >= 0):
+            raise ContractError(f"{where} needs x < 0 and r >= 0, got r {r}, x {x} pu")
+        sn = float(sc["sn_mva"])
+        if not sn > 0:
+            raise ContractError(f"{where} needs sn_mva > 0, got {sn}")
+        scale = float(net.sn_mva) / sn
+        out.append((a, b, r * scale, x * scale, name))
+    return out
 
 
 def bypass_for_faults(net):

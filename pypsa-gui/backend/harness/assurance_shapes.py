@@ -230,6 +230,10 @@ EVIDENCE = {
     "series-input/2": _input("series-input/2", SeriesScope),
     "aggregate-load/1": _input("aggregate-load/1", AggregateLoadScope),
     "run-metrics/1": _input("run-metrics/1", RunScope, "run_manifest"),
+    # AA-25: a partly converged run's key results; the public record is the
+    # `/1` shape, and AA-13's required warning slots stay hidden like
+    # `scoped_result`'s (`records.IDENTITY_KEYS`): the receipt shows them.
+    "run-metrics/2": _input("run-metrics/2", RunScope, "run_manifest"),
     "run-section/1": _input("run-section/1", RunSectionScope, "run_section"),
     "run-compare/1": _input("run-compare/1", RunComparisonScope, "run_comparison"),
     "calculated_result": CalculatedEvidence,

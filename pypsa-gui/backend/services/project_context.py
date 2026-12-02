@@ -59,18 +59,31 @@ class WriteEpoch:
     def __init__(self) -> None:
         self._cond = threading.Condition(threading.Lock())
         self._value = 0
+        self._owner: int | None = None
 
     @property
     def value(self) -> int:
         return self._value
 
+    def held_here(self) -> bool:
+        """Whether this thread began the write in flight (AA 39 (b)): a read on
+        it would wait for its own `end()`, so `ctx_read` refuses at once."""
+        return self._owner == threading.get_ident()
+
+    def held_elsewhere(self) -> bool:
+        """Whether another thread began the write in flight (AA 39 (b))."""
+        owner = self._owner
+        return owner is not None and owner != threading.get_ident()
+
     def begin(self) -> None:
         with self._cond:
             self._value += 1
+            self._owner = threading.get_ident()
 
     def end(self) -> None:
         with self._cond:
             self._value += 1
+            self._owner = None
             self._cond.notify_all()
 
     def wait_even(self, timeout: float) -> int | None:

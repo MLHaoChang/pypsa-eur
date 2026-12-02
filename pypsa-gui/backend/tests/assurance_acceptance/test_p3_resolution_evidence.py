@@ -87,7 +87,11 @@ def test_a_tasked_write_with_an_extra_edit_never_completes_its_step(
     """`assistant_tasks.finish_step` with the loop's `outcomes.project_write`
     block: the handler also edits Bus B1 and returns a claim of success; the
     edit card's rows read back, but the write's own read-back reads
-    partial/extra_edits, so the step is uncertain and the plan needs review."""
+    partial, so the step is uncertain and the plan needs review. Over the
+    write gate's size cap (AA 39 (b)): under it the write is undone instead."""
+    from harness import write_gate
+
+    monkeypatch.setattr(write_gate, "MAX_BACKUP_CELLS", 0)
     task = _plan("s4-extra")
     _wrap(monkeypatch, "bulk_update_components", after=_set_bus_v_nom)
     real = chat_tools.DISPATCHERS["bulk_update_components"]
@@ -99,7 +103,7 @@ def test_a_tasked_write_with_an_extra_edit_never_completes_its_step(
     result = _dispatch(session, monkeypatch, "bulk_update_components", UPDATE)
     assert (result["_outcome"]["outcome"], result["_outcome"]["reason"]) == (
         "partial",
-        "extra_edits",
+        "unstaged_size_cap",
     )
     assert result["_edit_receipt"]["outcome"] == "verified"
     _, stored = tasks._read(task["task_id"])
@@ -220,9 +224,10 @@ def test_the_write_read_back_runs_once_and_the_step_agrees(session, monkeypatch)
     assert finished == [seen[1]] and result["_outcome"] is not None
     assert result["_outcome"] == seen[1]
     _, stored = tasks._read(task["task_id"])
+    # AA 39 (b): the gate undid the write; the step agrees (failed, not done).
     assert (result["_outcome"]["outcome"], stored["steps"][0]["status"]) == (
-        "partial",
-        "uncertain",
+        "denied",
+        "failed",
     )
 
 

@@ -4910,6 +4910,198 @@
    ],
    "type": "object"
   },
+  "run-metrics/2": {
+   "$defs": {
+    "Fact": {
+     "additionalProperties": false,
+     "properties": {
+      "entity_id": {
+       "type": "string"
+      },
+      "formula_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "metric": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "unit": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "value": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        },
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "path",
+      "entity_id",
+      "metric",
+      "value",
+      "unit"
+     ],
+     "type": "object"
+    },
+    "RunScope": {
+     "additionalProperties": false,
+     "properties": {
+      "entity_id": {
+       "type": "string"
+      },
+      "finished_at": {
+       "type": "string"
+      },
+      "kind": {
+       "const": "run",
+       "type": "string"
+      },
+      "mode": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "run_kind": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "unsaved_inputs": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "kind",
+      "entity_id",
+      "run_kind",
+      "mode",
+      "finished_at",
+      "unsaved_inputs"
+     ],
+     "type": "object"
+    },
+    "Validity": {
+     "additionalProperties": false,
+     "properties": {
+      "as_of": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "coverage": {
+       "type": "string"
+      },
+      "outcome": {
+       "const": "completed",
+       "type": "string"
+      },
+      "warnings": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "outcome",
+      "as_of",
+      "coverage",
+      "warnings"
+     ],
+     "type": "object"
+    }
+   },
+   "additionalProperties": false,
+   "properties": {
+    "adapter_version": {
+     "const": "run-metrics/2",
+     "type": "string"
+    },
+    "evidence_id": {
+     "type": "string"
+    },
+    "facts": {
+     "items": {
+      "$ref": "#/$defs/Fact"
+     },
+     "type": "array"
+    },
+    "project_id": {
+     "type": "string"
+    },
+    "scope": {
+     "$ref": "#/$defs/RunScope"
+    },
+    "source_kind": {
+     "const": "run_manifest",
+     "type": "string"
+    },
+    "validity": {
+     "$ref": "#/$defs/Validity"
+    },
+    "version": {
+     "const": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "version",
+    "evidence_id",
+    "project_id",
+    "facts",
+    "validity",
+    "source_kind",
+    "adapter_version",
+    "scope"
+   ],
+   "type": "object"
+  },
   "run-section/1": {
    "$defs": {
     "Fact": {

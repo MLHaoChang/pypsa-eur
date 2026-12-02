@@ -2980,7 +2980,7 @@ def _run_turn_body(
             offered_tool_names = {t["name"] for t in tools}
 
 
-def _snapshot_for_turn_undo(session: ChatSession, tool_name: str) -> None:
+def _snapshot_for_turn_undo(session: ChatSession, tool_name: str) -> tuple | None:
     """
     CH-3 — push ONE undo snapshot per turn, per project, before the turn's
     first network-changing tool.
@@ -3036,8 +3036,9 @@ def _snapshot_for_turn_undo(session: ChatSession, tool_name: str) -> None:
         pass
     from services.network_undo import push_undo_snapshot
 
-    push_undo_snapshot()  # logs and swallows its own failures
+    token = push_undo_snapshot()  # logs and swallows its own failures
     session._undo_snapshotted.append(stack)
+    return token  # AA 39 (b): the write gate drops this step on a rollback
 
 
 def _forget_turn_undo(session: ChatSession) -> None:
@@ -3895,6 +3896,7 @@ def _dispatch_real_tool_call(
 
     task_ticket = None
     write_note = None
+    dirty_before = None
     hold_prior = None
     handler_started = False
     try:
@@ -4043,6 +4045,8 @@ def _dispatch_real_tool_call(
         ):
             from services import dirty_state
 
+            # AA 39 (b): the flag before this mark, for a rolled-back write.
+            dirty_before = dirty_state.is_dirty()
             dirty_state.mark_dirty()
             # ★ P33b B2: the chat seam of the edit counter. Same placement and
             # same rationale as the mark above — before the handler, so a
@@ -4063,14 +4067,31 @@ def _dispatch_real_tool_call(
         # Same seam, same reason: the HTTP middleware's undo snapshot never runs
         # for an in-process call either. After the confirmation gate, so a refused
         # tool costs no snapshot. See `_snapshot_for_turn_undo`.
+        undo_token = None
         if effect_fresh and not external:  # an MCP tool edits no project
-            _snapshot_for_turn_undo(session, tool_name)
+            undo_token = _snapshot_for_turn_undo(session, tool_name)
         # Issue 04 S2: the call's own request and each row's prior presence,
         # after the edit counter's bump, so a later bump is another writer.
         if effect_fresh and not external and session.assurance_turn is None:
             from harness import outcomes as _write_outcomes
 
             write_note = _write_outcomes.note_write(tool_name, args or {})
+            if (
+                tool_name in _write_outcomes.ROW_WRITE_TOOLS
+                and write_note is not None
+                and write_note.get("ctx") is not None  # an error note names none
+            ):
+                # AA 39 (b): back up, write, diff, restore on an extra edit or
+                # a raise, on the worker that runs the handler.
+                from harness import write_gate
+
+                handler = write_gate.wrap(
+                    handler,
+                    write_note,
+                    session=session,
+                    undo_token=undo_token,
+                    dirty_before=dirty_before,
+                )
         timeout_effect = tier in guards.EFFECT_TIERS and session.assurance_turn is None
 
         # Execute via the chat_tools dispatcher. `handler` was resolved above the
