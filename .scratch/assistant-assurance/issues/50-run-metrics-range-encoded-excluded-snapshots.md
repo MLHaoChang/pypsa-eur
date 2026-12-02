@@ -28,3 +28,6 @@ year of hourly snapshots cannot be cited as checked at all.
   labels; decide with GK B whether ranges need a new slot shape and policy
   version, or are expanded on read under a bound.
 - Keep the refusal for what still does not fit; never truncate.
+- Multi-period runs: the labels are timestep ISO only (as AC branch loading
+  names them), so a run whose timesteps repeat across periods is not sealed
+  and stays refused as partly converged. Decide whether labels name the period.

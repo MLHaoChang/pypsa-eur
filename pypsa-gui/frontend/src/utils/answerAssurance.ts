@@ -206,7 +206,7 @@ export function hasWarning(receipt: Pick<AnswerReceipt, 'result_slots'>): boolea
 
 type ResultSlot = NonNullable<AnswerReceipt['result_slots']>[number]
 
-/** Plain text per warning reason code (the code before " (k of n …)", `ac_branch_calculations` and `assurance_records.RUN_WARNING_STATE`). */
+/** Plain text per warning reason code (the code before " (k of n …)", `ac_branch_calculations` and `run_evidence.PARTLY_CONVERGED`). */
 const WARNING_TEXT: Record<string, (excluded: number, total: number) => string> = {
   ac_pf_not_converged: (x, n) => `AC power flow did not converge for ${x} of ${n} snapshots in the window.`,
   ac_pf_convergence_unknown: (x, n) => `AC power flow convergence is unknown for ${x} of ${n} snapshots in the window.`,

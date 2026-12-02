@@ -23,7 +23,12 @@ from harness import assurance_shapes
 from services import run_evidence
 from tests.assurance_acceptance import test_p1_run_as_of as as_of
 from tests.assurance_acceptance import test_p1_run_sections as sections
-from tests.assurance_acceptance.support import approval, public_text
+from tests.assurance_acceptance.support import (
+    approval,
+    public_text,
+    text_turn,
+    tool_turn,
+)
 from tests.assurance_acceptance.test_p1_run_convergence import (
     counts,
     refused_read,
@@ -41,13 +46,13 @@ WARNING = {
 }
 
 
-def publish(baseline, extra, convergence=None, *, kind="ac_pf"):
+def publish(baseline, extra, convergence=None, *, kind="ac_pf", run_id="run-old"):
     _ctx, project_id, root = baseline
     extra_sections = {} if convergence is None else {"ac_pf_convergence": convergence}
     run_evidence.publish_run(
         root,
         project_id,
-        run_id="run-old",
+        run_id=run_id,
         kind=kind,
         status="completed",
         started_at="2026-10-02T10:00:00+00:00",
@@ -495,3 +500,60 @@ def test_a_section_that_is_not_an_object_stays_refused(baseline, harness, monkey
         monkeypatch,
         "this run is partly converged (5 of 8 snapshots converged)",
     )
+
+
+def read_two_runs(harness):
+    """One turn reads run-old then run-new and cites a metric of each."""
+    draft = json.dumps(
+        {
+            "schema_version": 1,
+            "blocks": [
+                {
+                    "id": f"{call}-objective",
+                    "kind": "observed",
+                    "entity_id": run_id,
+                    "metric": "objective",
+                    "value": 1250.5,
+                    "unit": "EUR",
+                    "source": {"tool_use_id": call, "path": "/objective"},
+                }
+                for call, run_id in (("read-a", "run-old"), ("read-b", "run-new"))
+            ],
+        }
+    )
+    frames = harness.run(
+        [
+            tool_turn("get_run_evidence", {"run_id": "run-old"}, call_id="read-a"),
+            tool_turn("get_run_evidence", {"run_id": "run-new"}, call_id="read-b"),
+            text_turn(draft),
+            text_turn(draft),
+        ]
+    )
+    return approval(frames)["receipt"]
+
+
+def test_a_partial_run_read_before_a_converged_one_keeps_its_warning(baseline, harness):
+    """GK B (80): every captured run's warnings, not the last record's."""
+    publish(baseline, counts(5, 8), section())
+    publish(baseline, counts(8, 8), run_id="run-new")
+    receipt = read_two_runs(harness)
+    assert len(receipt["evidence_ids"]) == 2
+    assert receipt["policy_version"] == "5"
+    assert receipt["result_slots"] == [WARNING]
+    assert receipt["request_complete"] is False
+
+
+def test_two_partial_runs_keep_both_warnings(baseline, harness):
+    publish(baseline, counts(5, 8), section())
+    other = [LABELS[0], LABELS[3]]
+    publish(baseline, counts(6, 8), section(other, 6, 8), run_id="run-new")
+    receipt = read_two_runs(harness)
+    second = {
+        **WARNING,
+        "reason": "partly_converged (6 of 8 snapshots converged)",
+        "valid_snapshots": 6,
+        "excluded_indices": other,
+    }
+    assert receipt["policy_version"] == "5"
+    assert receipt["result_slots"] == [WARNING, second]
+    assert receipt["request_complete"] is False
