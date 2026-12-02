@@ -1365,7 +1365,7 @@ class SolveQueue:
             if not job.storage_dir:
                 error = "sensitivity job has no authorized storage directory"
                 return
-            log_queue.put(f"investment case sensitivity step starting for {job.project_id!r}")
+            log_queue.put(f"investment case sensitivity step starting for {job.project_id}")
             status = ics.run_queued(job, stop_event)
             log_queue.put(f"investment case sensitivity step {status}")
         except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised

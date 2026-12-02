@@ -71,7 +71,7 @@ class StepRefused(ValueError):
 def split_key(key: str) -> tuple[Driver, str]:
     driver, _, side = key.partition(":")
     if driver not in DRIVER_BY_KEY or side not in SIDES:
-        raise ValueError(f"unknown sensitivity step {key!r}")
+        raise ValueError(f"unknown sensitivity step: {key}")
     return DRIVER_BY_KEY[driver], side
 
 
