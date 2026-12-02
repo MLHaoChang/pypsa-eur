@@ -189,3 +189,27 @@ def test_check_investment_parts_refuses_each_caller_shape():
         with pytest.raises(HTTPException) as e:
             network_crud._check_investment_parts("StorageUnit", parts, row={**row, **extra}, name="bess")
         assert e.value.detail["error_kind"] == "invalid_edit_value" and "“bess”" in e.value.detail["message"]
+
+
+def test_refusal_text_reads_only_a_dict_that_has_a_message():
+    from fastapi import HTTPException
+
+    assert network_crud.refusal_text(HTTPException(422, {"code": "x"})) == str({"code": "x"})
+    assert network_crud.refusal_text(HTTPException(422, "has a message in it")) == "has a message in it"
+
+
+@pytest.mark.parametrize("body", ['{"voll": 5000.0}', None])
+def test_a_project_without_a_stored_rate_or_file_still_loads_at_the_default(
+        client, install_network, project_row, body):
+    from services import project_registry
+    from services.solver_service import SolverConfig
+
+    _bundle_of(client, install_network, _network(), name="tcu12_norate")
+    path = project_registry.project_dir(project_row("tcu12_norate")) / "solver_config.json"
+    if body is None:
+        path.unlink()
+    else:
+        path.write_text(body)
+    r = client.get("/api/projects/tcu12_norate")
+    assert r.status_code == 200, r.text
+    assert network_crud._global_discount_rate() == SolverConfig().discount_rate
