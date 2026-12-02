@@ -48,6 +48,10 @@ SHARED_JSON = {
         "tests/test_family_manifest.py", "tests/test_registry_fragments.py"],
     "pypsa-gui/backend/tests/golden_route_surfaces": ["tests/test_golden_coverage.py"],
 }
+# Backend modules with tests that import them under another name.
+EXTRA_TESTS = {
+    BACKEND / "services/workflow_tools.py": ["tests/test_exact_frame_json_parity.py"],
+}
 # The chat tool registry fragments (RETRO-FRAG-1): a fragment is held by the
 # tests that read the merged TOOLS / TOOL_ROUTES / DISPATCHERS.
 TOOL_FRAGMENT_DIRS = (BACKEND / "harness/catalogue_tools", BACKEND / "services/chat_dispatchers")
@@ -80,6 +84,7 @@ def tests_for(root, path):
             return "pytest", []
         tests = sorted((root / BACKEND / "tests").glob(f"test_{p.stem}*.py"))
         own = [str(PurePosixPath(t.relative_to(root / BACKEND))) for t in tests]
+        own += [t for t in EXTRA_TESTS.get(p, []) if t not in own and (root / BACKEND / t).is_file()]
         if registry:
             return "pytest", TOOL_REGISTRY_TESTS + [t for t in own if t not in TOOL_REGISTRY_TESTS]
         return "pytest", own

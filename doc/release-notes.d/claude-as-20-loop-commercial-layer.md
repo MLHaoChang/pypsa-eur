@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The sizing loop and the design-intent comparison apply the project's import tariff per solve, as the project solve does (undone after each round, never committed), so a project with an energy-only tariff can be sized; demand, tiered and capacity tariff items and every other commercial setting are still refused by name (AS-20).

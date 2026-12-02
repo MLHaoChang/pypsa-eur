@@ -3,7 +3,7 @@
 
 # 01 Coordinator scripts: early green in `premerge.sh` and `ciwait.sh`, and a missed test in `prepush.sh`
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

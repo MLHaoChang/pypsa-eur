@@ -373,6 +373,11 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
+  elif [[ -z $bad && -n $(python3 "$(dirname "$0")/ci_required.py" <<<"$runs") ]]; then
+    # Quick checks green, but the main Test workflow has not created its check runs.
+    echo "  not created yet: $(python3 "$(dirname "$0")/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
+    fail=1
+    reasons+=("checks: Test workflow checks not created yet")
   elif [[ -n $bad ]]; then
     awk -F'\t' '{ printf "  %-11s %-15s %s\n", $1, $2, $3 }' <<<"$bad"
     fail=1
