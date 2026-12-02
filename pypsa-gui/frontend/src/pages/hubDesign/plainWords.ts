@@ -3,8 +3,6 @@
 // in the finding's "Why" evidence list; the card itself shows this version.
 import { SECTION_LABEL } from './sectionLabels'
 import { displayName } from '../../utils/displayName'
-import { fmtCurrency } from '../results/shared'
-import { kpiFigure, splitValueUnit } from '../../utils/format'
 import { GROUP_TITLES } from './holdWords'
 
 /** Links as the Guided assets list names them (UX: one word per concept). */
@@ -81,14 +79,6 @@ export function feederAdvice(f: { id: string; evidence?: Record<string, unknown>
  *  (UX audit M5): any snake_case word; other words are left as written. */
 export function plainIds(text: string): string {
   return text.replace(/\b[a-z0-9]+(?:_[a-z0-9]+)+\b/g, id => displayName(id))
-}
-
-/** Money in a sentence at the KPI tile's rounding (UX audit M8):
- *  "€657 k", never "€657.00 k". */
-export function kpiMoney(eur: number): string {
-  const raw = splitValueUnit(fmtCurrency(eur))
-  const p = kpiFigure(raw.value, raw.unit)
-  return p.unit ? `${p.value} ${p.unit}` : p.value
 }
 
 /** Evidence values for reading: long decimals rounded to four significant

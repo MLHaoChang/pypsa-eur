@@ -1,6 +1,6 @@
 # One money notation: `kpiMoney` and `money()`
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
