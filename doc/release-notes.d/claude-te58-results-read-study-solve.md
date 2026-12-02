@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): After a Guided study, the Results pages read the study's own solve when there is no dispatch solve, so Results and the study show the same figures. A later dispatch solve still takes precedence. Responses served from the study say so in an `X-Results-Source: study` header. An edit after the study reads as out of date rather than "never solved".

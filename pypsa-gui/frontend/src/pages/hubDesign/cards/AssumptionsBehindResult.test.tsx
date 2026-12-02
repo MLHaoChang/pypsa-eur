@@ -68,4 +68,12 @@ describe('AssumptionsBehindResult', () => {
   it('skips stated ledger rows', () => {
     expect(assumptionRows([{ item: 'x', value: 1, source: 'entered' }], [])).toEqual([])
   })
+
+  it('writes a euro ledger value in the one money notation, a loss with its minus', () => {
+    const shown = (value: number) =>
+      assumptionRows([{ item: 'capex', value, unit: 'EUR', source: 'assumed' }], [])[0].shown
+    expect(shown(1234.5)).toBe('€\u00a01.23\u00a0k')
+    expect(shown(7_890_000)).toBe('€\u00a07.9\u00a0m')
+    expect(shown(-4_550_000)).toBe('-€\u00a04.6\u00a0m')
+  })
 })

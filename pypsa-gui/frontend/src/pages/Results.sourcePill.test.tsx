@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+// SPDX-License-Identifier: MIT
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useUIStore } from '../store/uiStore'
+
+const { stub, status, decomposition } = vi.hoisted(() => ({
+  decomposition: { current: null as Record<string, unknown> | null },
+  stub: (testid: string) => ({ default: () => <div data-testid={testid} /> }),
+  status: { current: { running: false, status: 'ok', condition: 'optimal', objective: 100, solve_time: 1.5 } as Record<string, unknown> },
+}))
+
+vi.mock('./results/SummaryTab', () => stub('summary-stub'))
+vi.mock('./results/CapacityExpansion', () => stub('capex-stub'))
+vi.mock('./results/Dispatch', () => stub('dispatch-stub'))
+vi.mock('./results/LoadFlow', () => stub('loadflow-stub'))
+vi.mock('./results/Prices', () => stub('prices-stub'))
+vi.mock('./results/Emissions', () => stub('emissions-stub'))
+vi.mock('./results/Economics', () => stub('economics-stub'))
+vi.mock('./results/AggregatedOverview', () => stub('aggregated-stub'))
+vi.mock('./results/Curtailment', () => stub('curtailment-stub'))
+vi.mock('./results/LostLoadTab', () => stub('lostload-stub'))
+vi.mock('./results/AdequacyTab', () => stub('adequacy-stub'))
+vi.mock('./results/FmeaTab', () => stub('fmea-stub'))
+vi.mock('./results/StorageCycling', () => stub('storage-stub'))
+vi.mock('./results/asset/AssetDetail', () => stub('asset-stub'))
+vi.mock('./results/InvestmentTab', () => stub('investment-stub'))
+vi.mock('./CompareView', () => stub('compare-stub'))
+vi.mock('../api/simulation', () => ({
+  simulationApi: { getStatus: vi.fn(async () => status.current) },
+  resultsApi: { getGeneratorResults: vi.fn().mockResolvedValue({}) },
+}))
+vi.mock('../api/network', () => ({
+  networkApi: {
+    getSnapshots: vi.fn(async () => ({ snapshots: [], count: 0 })),
+    getInvestmentPeriods: vi.fn().mockResolvedValue({ periods: [] }),
+  },
+}))
+vi.mock('../api/results', () => ({ getObjectiveDecomposition: vi.fn(async () => decomposition.current) }))
+
+import Results from './Results'
+
+async function renderResults() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><Results /></QueryClientProvider>)
+  await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  useUIStore.setState({ currentProject: 'Demo', compareRailOpen: false, resultsTabRequest: null, uiMode: 'expert' })
+})
+
+// Template-e2e 58 (UX 38 ask 1): the header names the solve the results answer from, never "not run yet"
+// beside the study's figures.
+describe('the Results header names the solve (template-e2e 58)', () => {
+  it('names the study\'s solve when the results are the study\'s', async () => {
+    status.current = { running: false, status: 'idle', condition: null, objective: 7.7e6, solve_time: null }
+    decomposition.current = { n_objective: 7.7e6, served_from: 'study' }
+    await renderResults()
+    expect(screen.getByTestId('results-solve-pill').textContent).toBe("the reliability study's solve")
+  })
+
+  it('keeps "not run yet" when nothing answered', async () => {
+    status.current = { running: false, status: 'idle', condition: null, objective: null, solve_time: null }
+    decomposition.current = null
+    await renderResults()
+    expect(screen.getByTestId('results-solve-pill').textContent).toBe('not run yet')
+  })
+
+  it('names the dispatch solve\'s condition when the live solve answered', async () => {
+    status.current = { running: false, status: 'ok', condition: 'optimal', objective: 100, solve_time: 1.5 }
+    decomposition.current = { n_objective: 100, served_from: 'live' }
+    await renderResults()
+    expect(screen.getByTestId('results-solve-pill').textContent).not.toMatch(/study|not run yet/)
+  })
+})

@@ -3,7 +3,7 @@
 
 # Results routes read the study solve (te 18 option B)
 
-Status: ready-for-agent
+Status: done (#2217 backend, #2226 UI; follow-ups 70, 71, 72; solve order waits on the owner, question B)
 Model: claude-opus-5-5
 Review: GK A + UX
 Blocked by: none

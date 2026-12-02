@@ -490,3 +490,11 @@ Pydantic `Field(ge=…)` refuses NaN but accepts inf. Check every unbounded floa
 - A late write result is stamped with the turn it landed in, and served once to the first same-args call of that turn. A note never says the effect "landed" on the handler's word alone (LATE-RESULT-TURN-1, #2200).
 - A numeric range stated in a tool description belongs in the offered schema (minimum/maximum), so the required guard enforces it (SCHEMA-BOUNDS-1, #2211).
 - A non-dict handler result is wrapped `{_outcome, result}`, never left unlabelled (NONDICT-RESULT-1, #2193).
+
+## Standing rulings (GK A (41), recorded 2026-12-02)
+
+- A non-LP setting (a marker field the LP never reads) never enters `_network_input_fingerprint`. Its staleness goes on the stamp of the reader kind that consumes it (#2136 plan).
+- A create path that fills an omitted field builds the same project as the old prefilled form. A distinct "unset" state that readers treat differently (architecture: `behind_architecture(None)`) is a behaviour change, not provenance; the server fills the declared default as set (#2176 option C).
+- A value shown as "assumed" is recorded at write (the omitted fields), never inferred at read by equality with the current preset, which drifts. A legacy record with no list uses the named equality fallback and is never written back (#2176).
+- A live-progress callback from a worker writes only to the record captured at start, under the lock captured from the study's own context (never re-resolved from the active project), and only while that record is still the slot's current one (#2186 L1/L2).
+- A response that serves an alternate source resolves the run once per response, and labels the source only on a 2xx other than 204 that actually served that source (#2217 F1/F4).
