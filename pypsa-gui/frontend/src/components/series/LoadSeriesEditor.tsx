@@ -155,11 +155,20 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
     enabled: !!dcBlock?.ambient && DC_OWNED_LOADS.includes(component), staleTime: 30_000,
   })
   const anchorLat = anchorDoc?.anchor?.lat ?? null
+  // Compare the rounded values the card prints, so two latitudes that read the
+  // same never offer a re-derive.
+  const round2 = (x: number) => Math.round(x * 100) / 100
+  const storedLat = dcSpec?.site_latitude ?? null
+  const siteMoved = dcBlock?.ambient != null && dcBlock.ambient.source !== 'entered' && anchorLat != null
+    && (storedLat == null || round2(anchorLat) !== round2(storedLat))
   const rederive = useMutation({
     mutationFn: (lat: number) => campusApi.setDcLoad(project, { site_latitude: lat }),
     onSuccess: () => refresh(),
   })
   const undo = useMutation({ mutationFn: () => networkApi.undo(), onSuccess: () => { rederive.reset(); refresh() } })
+  // The "re-derived" notice lasts while the site is where it was re-derived for.
+  const rederiveShown = rederive.isSuccess && anchorLat != null && rederive.variables != null
+    && round2(rederive.variables) === round2(anchorLat)
   function refresh() {
     for (const queryKey of [['eh-template', project], ['series-current', project], ['loads']]) void qc.invalidateQueries({ queryKey })
   }
@@ -177,28 +186,31 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
         {dcBlock?.ambient && (
           <div className="mt-1 text-muted" data-testid="dc-ambient-fixed">
             <p>
-              The ambient was fixed when the project was created; moving the site does not change it.
-              {dcBlock.ambient.source !== 'entered' && anchorLat != null && anchorLat !== (dcSpec?.site_latitude ?? null)
-                ? ` The site is now at latitude ${anchorLat.toFixed(2)}°${dcSpec?.site_latitude != null ? `, the ambient came from ${dcSpec.site_latitude.toFixed(2)}°` : ''}.`
+              The ambient was fixed when the project was created. Moving the site does not change it.
+              {siteMoved
+                ? ` The site is now at latitude ${anchorLat.toFixed(2)}°${storedLat != null ? `. The ambient came from ${storedLat.toFixed(2)}°` : ''}.`
                 : ''}
             </p>
-            {dcBlock.ambient.source !== 'entered' && anchorLat != null && anchorLat !== (dcSpec?.site_latitude ?? null) && (
+            {siteMoved && (
               <>
                 <button type="button" className="text-link underline underline-offset-2 disabled:opacity-50"
                   disabled={rederive.isPending} onClick={() => rederive.mutate(anchorLat)}>
-                  Re-derive from the site location
+                  {rederive.isPending ? 'Re-deriving…' : 'Re-derive from the site location'}
                 </button>
                 <span className="ml-2">Rebuilds the facility load; undo restores it. Fields you entered stay.</span>
               </>
             )}
-            {rederive.isSuccess && (
-              <p data-testid="dc-ambient-rederived">
+            {rederiveShown && (
+              <p role="status" data-testid="dc-ambient-rederived">
                 The ambient and the facility load were re-derived from the site location.{' '}
                 <button type="button" className="text-link underline underline-offset-2 disabled:opacity-50"
-                  disabled={undo.isPending} onClick={() => undo.mutate()}>Undo</button>
+                  disabled={undo.isPending} onClick={() => undo.mutate()}>
+                  {undo.isPending ? 'Undoing…' : 'Undo'}
+                </button>
               </p>
             )}
             {rederive.isError && <p role="alert" className="text-danger">{errorText(rederive.error)}</p>}
+            {undo.isError && <p role="alert" className="text-danger">{errorText(undo.error)}</p>}
           </div>
         )}
       </div>

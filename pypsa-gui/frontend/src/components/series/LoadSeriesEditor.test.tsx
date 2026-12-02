@@ -105,9 +105,30 @@ describe('LoadSeriesEditor', () => {
     expect(fixed.textContent).toContain('fixed when the project was created')
     await userEvent.click(await screen.findByRole('button', { name: 'Re-derive from the site location' }))
     await waitFor(() => expect(site.setDcLoad).toHaveBeenCalledWith('Site A', { site_latitude: 24.7 }))
-    expect(await screen.findByTestId('dc-ambient-rederived')).toBeTruthy()
+    expect((await screen.findByTestId('dc-ambient-rederived')).getAttribute('role')).toBe('status')
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(site.undo).toHaveBeenCalled())
+  })
+
+  it('offers no re-derive for a latitude that reads the same as the stored one', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52.101, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 52.104, lng: 5, source: 'manual', confirmed: true } })
+    renderEditor('guided', undefined, 'it_load')
+    await screen.findByTestId('dc-ambient-fixed')
+    expect(screen.queryByRole('button', { name: 'Re-derive from the site location' })).toBeNull()
+  })
+
+  it('shows the undo refusal', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 24.7, lng: 46.7, source: 'manual', confirmed: true } })
+    site.setDcLoad.mockResolvedValue({ spec: {}, series_changed: true })
+    site.undo.mockRejectedValue(new Error('Nothing to undo'))
+    renderEditor('guided', undefined, 'it_load')
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-derive from the site location' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0)
   })
 
   it('offers no re-derive while the site matches the ambient', async () => {

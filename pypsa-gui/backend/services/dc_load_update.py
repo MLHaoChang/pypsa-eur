@@ -189,7 +189,9 @@ def _rederive_ambient(tpl, raw: dict, latitude) -> dict:
     try:
         tpl._apply_ambient_source(merged, {**stated, "site_latitude": latitude})
     except DcLoadError as exc:
-        raise DcLoadUpdateError(str(exc), exc.field) from None
+        raise DcLoadUpdateError(
+            "Site latitude: must be a number from -90 to 90", exc.field
+        ) from None
     provenance = {k: merged.pop(k) for k in ("ambient_source", "ambient_entered")}
     raw.update(merged)
     return provenance

@@ -923,6 +923,7 @@ def test_a_bad_site_latitude_is_refused_and_changes_nothing(
     )
     assert r.status_code == 422
     assert r.json()["detail"]["field"] == "dc_load.site_latitude"
+    assert r.json()["detail"]["message"].startswith("Site latitude:")
     assert _loads(ctx).equals(before)
 
 
