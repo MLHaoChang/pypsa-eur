@@ -85,6 +85,9 @@ GRID = "GRID"
 #: refuses the capacitors (series resonance; ``_resonance_guard``). 0.2: a
 #: capacitor may cancel up to 80 % of the reactance in front of a bus.
 RESONANCE_X_FLOOR = 0.2
+#: The condition number above which a part's positive-sequence admittance
+#: counts as singular (no shunt to earth) in ``_resonance_guard``.
+SINGULAR_COND = 1e12
 METHOD = "sequence networks (IEC 60909 equivalent source; converters as in I5)"
 NO_EARTH = "no earth reference"
 NO_NEG = ("not determinable: no negative-sequence path, so the fault current is set by the converters' "
@@ -453,8 +456,8 @@ def _resonance_guard(sn):
         comp = _component(sn, br.i)
         done.update(comp)
         sub = sn.y1[np.ix_(comp, comp)]
-        if abs(sub.sum()) <= 1e-9 * np.abs(sub).max():
-            continue                                    # no shunt: current sources only
+        if np.linalg.cond(sub) > SINGULAR_COND:
+            continue                                    # no shunt to earth: current sources only
         fcomp = sorted({keys.index(rep.get(k, k)) for k in comp})
         z = np.diag(np.linalg.inv(sub)).imag
         zs = np.linalg.inv(shorted[np.ix_(fcomp, fcomp)])

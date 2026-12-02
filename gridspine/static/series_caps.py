@@ -117,13 +117,11 @@ def fault_branches(net, sbase: float, what: str = "fault solver") -> list:
     A row ``_checked`` refuses is refused, naming it and ``what``.
     """
     vn = net.bus["vn_kv"].astype(float)
-    sw = getattr(net, "switch", None)
-    shorted = set()
-    if sw is not None and not sw.empty:
-        live = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
-        shorted = {
-            frozenset((int(p), int(q))) for p, q in zip(live["bus"], live["element"])
-        }
+    sw = net.switch
+    live = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
+    shorted = {
+        frozenset((int(p), int(q))) for p, q in zip(live["bus"], live["element"])
+    }
     out = []
     for _, sc in series_caps(net, live_only=False).iterrows():
         name, a, b = str(sc["name"]), int(sc["from_bus"]), int(sc["to_bus"])

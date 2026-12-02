@@ -1031,3 +1031,69 @@ def test_a_capacitor_cancelling_the_reactance_in_front_of_a_bus_is_refused_as_se
         ALL_UNITS,
         island=False,
     )
+
+
+def test_the_resonance_floor_is_a_fifth_of_the_reactance_with_the_capacitor_shorted():
+    import numpy as np
+
+    from gridspine.static import island_sc_seq as SEQ
+
+    # grid only: the feeder is radial, so MV1C sees X(MV1) - Xc and the floor binds there
+    sn = SEQ.sequence_net(build_campus(campus_spec()), {}, island=False)
+    k = sn.node["MV1"]
+    x_mv1 = float(np.linalg.inv(sn.y1)[k, k].imag) * 20.0**2 / sn.sbase
+    for share, refused in (
+        (0.79, False),
+        (0.81, True),
+    ):  # X left: 0.21 and 0.19 of X(MV1)
+        campus = build_campus(cap_spec(xc_ohm=t(share * x_mv1), protection="none"))
+        if refused:
+            with pytest.raises(ContractError, match=r"bus MV1C .*series resonance"):
+                SEQ.sequence_net(campus, {}, island=False)
+        else:
+            SEQ.sequence_net(campus, {}, island=False)
+
+
+def test_an_inverter_only_island_is_not_judged_for_series_resonance():
+    from gridspine.static import island_sc as ISC
+    from gridspine.static import island_sc_seq as SEQ
+
+    # 4.5 ohm resonates with GEN1 online (see above); without a machine there is no source impedance
+    campus = build_campus(cap_spec(xc_ohm=t(4.5), protection="none"))
+    SEQ.unbalanced_fault_levels(campus, GRID_UNITS)
+    ISC.island_fault_levels(campus, GRID_UNITS)
+
+
+@pytest.mark.parametrize(
+    "column, value, match",
+    [
+        ("xft_pu", float("nan"), "non-finite"),
+        ("xtf_pu", -0.5, "not symmetric"),
+        ("xft_pu", 0.0, r"x < 0 and r >= 0"),
+        ("rft_pu", -0.01, r"x < 0 and r >= 0"),
+        ("sn_mva", 0.0, "sn_mva > 0"),
+    ],
+)
+def test_fault_branches_refuses_a_bad_row_naming_it(column, value, match):
+    from gridspine.static import series_caps as SC
+
+    net = copy.deepcopy(build_campus(cap_spec(protection="none")).net)
+    if column in ("xft_pu", "rft_pu"):  # keep it symmetric
+        net.impedance[column.replace("ft", "tf")] = value
+    net.impedance[column] = value
+    with pytest.raises(
+        ContractError, match=rf"island fault levels: series capacitor SC1 .*{match}"
+    ):
+        SC.fault_branches(net, 1.0, "island fault levels")
+
+
+def test_fault_branches_refuses_buses_of_different_voltages_and_scales_to_sbase():
+    from gridspine.static import series_caps as SC
+
+    net = copy.deepcopy(build_campus(cap_spec(protection="none")).net)
+    ((_, _, _, z1),) = SC.fault_branches(net, 1.0)
+    ((_, _, _, z10),) = SC.fault_branches(net, 10.0)
+    assert z10 == pytest.approx(10.0 * z1)
+    net.bus.loc[net.bus["name"] == "MV1C", "vn_kv"] = 10.0
+    with pytest.raises(ContractError, match="different voltages"):
+        SC.fault_branches(net, 1.0)
