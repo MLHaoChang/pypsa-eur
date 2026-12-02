@@ -38,6 +38,8 @@ from tests.test_grid_readiness_voltage_stability import _template
 UIF_CSV = "campus_electrical/run/campus_ssti_uif.csv"
 RES_CSV = "campus_electrical/run/campus_subsync_resonance.csv"
 UIF_HEAD = ["Bus", "Case", "Machine", "UIF", "Threshold", "Verdict", "Note"]
+#: GC-08c item 11: each GC-08 caption ends by saying the pack read the saved project
+SAVED = "Read from the saved project; the scorecard screen also shows unsaved edits."
 RES_HEAD = [
     "Case",
     "Machine",
@@ -60,6 +62,20 @@ def _project(monkeypatch, d, n=None, profile=PROFILE, dirs=()):
         lambda project, p, source: (d, net, profile, codes, "saved"),
     )
     return object()
+
+
+def _saved(note: str) -> str:
+    """A GC-08 caption: the scorecard row's note, then the line saying the pack read the saved project."""
+    return f"{note} {SAVED}"
+
+
+def _shared_plant_note(table, note: str) -> None:
+    """A real run's UIF table: the plant note every row carries prints once, in the caption (GC-08c item 6)."""
+    from gridspine.static.ssti_uif import PLANT_NOTE
+
+    assert table.caption.startswith(f"{note} Every row: ")
+    assert table.caption.count(PLANT_NOTE) == 1 and table.caption.endswith(f" {SAVED}")
+    assert all(PLANT_NOTE not in c for r in table.rows for c in r)
 
 
 def _pack(project):
@@ -95,11 +111,20 @@ def test_a_judged_run_gives_both_tables_cell_for_cell(tmp_path, monkeypatch):
 
     assert state == "present" and list(t) == ["ssti_uif", "subsync_series_resonance"]
     assert t["ssti_uif"].columns == UIF_HEAD
+    # GC-08c item 10: the threshold the run judged on (the meta's); a row whose own differs says so
     assert t["ssti_uif"].rows == [
-        ["MV", "max", "GAS", "0.25", "", "warn", ""],
-        ["MV", "min", "", "0.125", "—", "warn", ""],
+        ["MV", "max", "GAS", "0.25", "0.1", "warn", "the run's table gives no threshold"],
+        [
+            "MV",
+            "min",
+            "",
+            "0.125",
+            "0.1",
+            "warn",
+            "the run's table gives a threshold that is not a finite number",
+        ],
     ]
-    assert t["ssti_uif"].caption == rows["ssti_uif"]["note"]
+    assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     assert t["ssti_uif"].caption.startswith(
         "Worst UIF 0.25 at bus MV (max fault level, machine GAS), above the assumed "
         "screening threshold 0.1: an EMT SSTI study is warranted (grid-connected state only)."
@@ -110,9 +135,8 @@ def test_a_judged_run_gives_both_tables_cell_for_cell(tmp_path, monkeypatch):
         ["max", "GAS", "30", "20.4", "20", "0.4", "warn", ""],
         ["max", "GAS", "30", "23", "20", "3", "pass", "an unreadable note"],
     ]
-    assert (
-        t["subsync_series_resonance"].caption
-        == rows["subsync_series_resonance"]["note"]
+    assert t["subsync_series_resonance"].caption == _saved(
+        rows["subsync_series_resonance"]["note"]
     )
     assert t["subsync_series_resonance"].source_path == RES_CSV
     _no_repr(t)
@@ -186,7 +210,7 @@ def test_a_missing_or_malformed_table_gives_empty_tables_with_the_reason(
     rows, _ = _card(tmp_path)
     _, t = _pack(_project(monkeypatch, tmp_path))
     for rid in ("ssti_uif", "subsync_series_resonance"):
-        assert t[rid].rows == [] and t[rid].caption == rows[rid]["note"]
+        assert t[rid].rows == [] and t[rid].caption == _saved(rows[rid]["note"])
 
 
 def test_numeric_ids_print_whole_as_the_caption_prints_them(tmp_path, monkeypatch):
@@ -199,10 +223,10 @@ def test_numeric_ids_print_whole_as_the_caption_prints_them(tmp_path, monkeypatc
     rows, _ = _card(tmp_path)
     _, t = _pack(_project(monkeypatch, tmp_path))
     assert "bus 110012" in t["ssti_uif"].caption
-    assert t["ssti_uif"].caption == rows["ssti_uif"]["note"]
+    assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     assert t["ssti_uif"].rows == [
-        ["110012", "max", "123456", "0.25", "0.1", "warn", ""],
-        ["110012", "min", "—", "0.125", "0.1", "warn", ""],
+        ["110012", "max", "123456", "0.25", "0.1", "warn"],
+        ["110012", "min", "—", "0.125", "0.1", "warn"],
     ]
 
 
@@ -219,8 +243,8 @@ def test_a_uif_just_over_its_threshold_never_prints_equal_to_it(tmp_path, monkey
     assert rows["ssti_uif"]["verdict"] == "warn"
     _, t = _pack(_project(monkeypatch, tmp_path))
     assert t["ssti_uif"].rows == [
-        ["MV", "max", "GAS", "0.10004", "0.1", "warn", ""],
-        ["MV", "min", "GAS", "0.05002", "0.1", "pass", ""],
+        ["MV", "max", "GAS", "0.10004", "0.1", "warn"],
+        ["MV", "min", "GAS", "0.05002", "0.1", "pass"],
     ]
     # the least margin against the run's 1 Hz clearance, which the caption states
     assert [r[5:7] for r in t["subsync_series_resonance"].rows] == [
@@ -254,11 +278,11 @@ def test_a_damaged_uif_table_states_the_scorecards_reason_and_judges_nothing(
     rows, _ = _card(tmp_path)
     assert rows["ssti_uif"]["verdict"] == "unknown"
     _, t = _pack(_project(monkeypatch, tmp_path))
-    assert t["ssti_uif"].caption == rows["ssti_uif"]["note"]
+    assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     assert "not a finite number (x)" in t["ssti_uif"].caption
     assert t["ssti_uif"].rows == [
-        ["MV", "max", "GAS", "—", "0.1", "not judged", ""],
-        ["MV", "min", "GAS", "0.125", "0.1", "not judged", ""],
+        ["MV", "max", "GAS", "—", "0.1", "not judged"],
+        ["MV", "min", "GAS", "0.125", "0.1", "not judged"],
     ]
 
 
@@ -272,7 +296,7 @@ def test_a_profile_moved_since_the_run_states_the_reason_and_judges_nothing(
     rows, _ = _card(tmp_path, "gc08_card", dirs)
     assert rows["ssti_uif"]["verdict"] == "unknown"
     _, t = _pack(_project(monkeypatch, tmp_path, profile="gc08_card", dirs=dirs))
-    assert t["ssti_uif"].caption == rows["ssti_uif"]["note"]
+    assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     assert "changed since the run" in t["ssti_uif"].caption
     assert {r[5] for r in t["ssti_uif"].rows} == {"not judged"}
 
@@ -284,7 +308,7 @@ def test_an_undecided_scan_lists_its_rows_unjudged_with_the_engines_reason(
     rows, _ = _card(tmp_path)
     _, t = _pack(_project(monkeypatch, tmp_path))
     table = t["subsync_series_resonance"]
-    assert table.caption == rows["subsync_series_resonance"]["note"]
+    assert table.caption == _saved(rows["subsync_series_resonance"]["note"])
     assert {r[6] for r in table.rows} == {"not judged"}
 
 
@@ -300,15 +324,15 @@ def test_off_grid_with_an_open_tie_marks_each_bus_islanded_and_drops_the_scan(
     rows, _ = _card(tmp_path, n=n)
     _, t = _pack(_project(monkeypatch, tmp_path, n=n))
     assert list(t) == ["ssti_uif"]
-    assert t["ssti_uif"].caption == (
+    assert t["ssti_uif"].caption == _saved(
         "The screen counts the grid's infeed; the islanded case is not evaluated. "
         "Screening; the binding answer is the EMT study."
     )
-    assert t["ssti_uif"].caption == rows["ssti_uif"]["note"]
+    assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     # islanded, the grid-counted UIF is no answer: its cell reads "—" (GK A2 Q2)
     assert t["ssti_uif"].rows == [
-        ["MV", "max", "GAS", "—", "0.1", "not evaluated (islanded)", ""],
-        ["MV", "min", "GAS", "—", "0.1", "not evaluated (islanded)", ""],
+        ["MV", "max", "GAS", "—", "0.1", "not evaluated (islanded)"],
+        ["MV", "min", "GAS", "—", "0.1", "not evaluated (islanded)"],
     ]
 
 
@@ -323,7 +347,7 @@ def test_an_islanded_project_with_a_damaged_table_gives_the_damage_and_judges_no
     n = _open_tie(_site())
     rows, _ = _card(tmp_path, n=n)
     _, t = _pack(_project(monkeypatch, tmp_path, n=n))
-    assert t["ssti_uif"].caption == rows["ssti_uif"]["note"]
+    assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     assert "not a finite number (x)" in t["ssti_uif"].caption
     assert [r[3:6] for r in t["ssti_uif"].rows] == [
         ["—", "0.1", "not evaluated (islanded)"]
@@ -405,7 +429,8 @@ def test_a_real_two_genset_stage_is_present_with_the_scorecards_worst_uif(
         max((r for r in t["ssti_uif"].rows), key=lambda r: float(r[3]))[3]
         == f"{worst:.4g}"
     )
-    assert t["ssti_uif"].caption == rows["ssti_uif"]["note"]
+    # GC-08c item 6: the engine's plant note sits on every row, so it prints once, in the caption
+    _shared_plant_note(t["ssti_uif"], rows["ssti_uif"]["note"])
     _no_repr(t)
 
 
@@ -440,3 +465,127 @@ def test_a_failed_stage_or_unreadable_record_is_unavailable(
     with pytest.raises(S.SstiSourceUnavailable) as caught:
         S.gc08_tables(project)
     assert str(caught.value) == reason
+
+
+# ── GC-08c: the pack's note texts and its unreadable inputs ───────────────────
+
+PLANT = "S_plant is the sum at the bus (conservative)"
+
+
+def test_a_note_every_uif_row_shares_prints_once_in_the_caption(tmp_path, monkeypatch):
+    # GC-08c item 6 (GK A2 on #1879, Q1 (A)): the shared clause leaves the Note column for the caption
+    uif = [{**r, "note": PLANT} for r in _uif_table()]
+    _write(tmp_path, uif_rows=uif)
+    rows, _ = _card(tmp_path)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    assert t["ssti_uif"].columns == UIF_HEAD[:-1]
+    assert t["ssti_uif"].rows == [
+        ["MV", "max", "GAS", "0.25", "0.1", "warn"],
+        ["MV", "min", "GAS", "0.125", "0.1", "warn"],
+    ]
+    assert t["ssti_uif"].caption == (
+        f"{rows['ssti_uif']['note']} Every row: {PLANT}. {SAVED}"
+    )
+
+
+def test_a_note_only_some_uif_rows_carry_stays_in_the_note_column(tmp_path, monkeypatch):
+    # GC-08c item 6: the shared clause goes to the caption once; a row's own clause stays on its row
+    uif = [{**r, "note": PLANT} for r in _uif_table()]
+    uif[1] = {**uif[1], "note": f"{PLANT}; SC_i above SC_tot: taken as SC_tot"}
+    _write(tmp_path, uif_rows=uif)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    assert t["ssti_uif"].columns == UIF_HEAD
+    assert [r[-1] for r in t["ssti_uif"].rows] == ["", "SC_i above SC_tot: taken as SC_tot"]
+    assert t["ssti_uif"].caption.count(PLANT) == 1
+
+
+def test_the_threshold_column_shows_the_limit_the_run_judged_on(tmp_path, monkeypatch):
+    # GC-08c item 10 (GK A2 N4): the meta's limit, with the row whose own threshold differs flagged
+    uif = _uif_table()
+    uif[1] = {**uif[1], "threshold": 0.2}
+    _write(tmp_path, uif_rows=uif)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    assert [r[4] for r in t["ssti_uif"].rows] == ["0.1", "0.1"]
+    assert [r[-1] for r in t["ssti_uif"].rows] == ["", "the run's table gives threshold 0.2"]
+
+
+def test_each_gc08_caption_says_it_read_the_saved_project(tmp_path, monkeypatch):
+    # GC-08c item 11 (GK A2 N5): the pack reads the saved project and says so
+    _write(tmp_path, subsync=_sub_meta("flag"))
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    assert [x.caption.endswith(f" {SAVED}") for x in t.values()] == [True, True]
+
+
+@pytest.mark.parametrize(
+    "files", [{"uif": [1]}, {"uif": "x"}, {"subsync": [1]}], ids=["uif_list", "uif_text", "subsync_list"]
+)
+def test_a_screen_record_that_is_not_a_record_is_unavailable(tmp_path, monkeypatch, files):
+    # GC-08c item 9 (GK A2 N3): never "present" with every row "not judged"
+    _write(tmp_path, **files)
+    project = _project(monkeypatch, tmp_path)
+    assert sources.read(project, "GC-08") == ("unavailable", None)
+    with pytest.raises(S.SstiSourceUnavailable) as caught:
+        S.gc08_tables(project)
+    assert str(caught.value) == "The SSTI screens' record is unreadable: rerun the grid study"
+
+
+def test_a_record_path_that_is_a_directory_is_unavailable(tmp_path, monkeypatch):
+    # GC-08c item 8 (GK A2 N2)
+    from services import campus_electrical_service as ce
+
+    _write(tmp_path)
+    meta = tmp_path / "campus_electrical" / "run" / ce.SSTI_SCREENS_META
+    meta.unlink()
+    meta.mkdir()
+    project = _project(monkeypatch, tmp_path)
+    assert sources.read(project, "GC-08") == ("unavailable", None)
+
+
+def _damage(hub, damage):  # noqa: F811
+    import json
+
+    from services import campus_electrical_service as ce
+    from services import project_registry
+
+    d = project_registry.project_dir(hub)
+    (d / ce.SUBDIR).mkdir(exist_ok=True)
+    if damage == "settings_list":
+        (d / ce.SUBDIR / ce.SETTINGS_FILE).write_text("[1]")
+    elif damage == "unknown_profile":
+        (d / ce.SUBDIR / ce.SETTINGS_FILE).write_text(json.dumps({"profile": "no-such-code"}))
+    else:
+        (d / ce.NETWORK_FILE).write_bytes(b"not a netcdf file")
+    return d
+
+
+DAMAGE = ["settings_list", "unknown_profile", "corrupt_network"]
+
+
+@pytest.mark.parametrize("damage", DAMAGE)
+def test_unreadable_inputs_before_the_stage_read_pending(hub, damage):  # noqa: F811
+    # GC-08c item 7 (GK A2 N1): no stage has run, so GC-08 is pending, never unavailable with a traceback
+    _damage(hub, damage)
+    assert sources.read(hub, "GC-08") == ("pending", None)
+
+
+@pytest.mark.parametrize(
+    "damage, reason",
+    [
+        (
+            "settings_list",
+            "the saved project's settings or network could not be read (AttributeError)",
+        ),
+        ("unknown_profile", "unknown grid-code profile 'no-such-code'; known "),
+        ("corrupt_network", "the saved project's settings or network could not be read ("),
+    ],
+    ids=DAMAGE,
+)
+def test_unreadable_inputs_after_the_stage_give_a_plain_reason(hub, damage, reason):  # noqa: F811
+    # GC-08c item 7: after a run, the pack names what it could not read
+    _write(_damage(hub, damage))
+    assert sources.read(hub, "GC-08") == ("unavailable", None)
+    with pytest.raises(S.SstiSourceUnavailable) as caught:
+        S.gc08_tables(hub)
+    said = str(caught.value)
+    assert said.startswith(f"The SSTI screens cannot be judged: {reason}")
+    assert "Traceback" not in said

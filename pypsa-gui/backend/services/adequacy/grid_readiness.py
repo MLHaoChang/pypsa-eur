@@ -1482,8 +1482,9 @@ def _finite_number(v) -> float | None:
 
 
 def _ssti_shown(v) -> str:
-    """A value the run wrote, as a note shows it: plainly, with an empty cell named."""
-    if v is None or (isinstance(v, float) and math.isnan(v)):
+    """A value the run wrote, as a note shows it: plainly, with an empty or blank cell named (GC-08c: never
+    "( )")."""
+    if v is None or (isinstance(v, float) and math.isnan(v)) or (isinstance(v, str) and not v.strip()):
         return "an empty value"
     if not isinstance(v, (str, int, float)):
         return "an unreadable value"
@@ -1504,15 +1505,16 @@ def _ssti_verdict(screen: dict, verdicts: dict) -> tuple[str | None, str | None]
 
 
 def _ssti_notes(notes) -> str:
-    """The engine's notes as one reason: a string is one note; a list joins its string entries; anything
-    else reads unreadable (B4)."""
+    """The engine's notes as one reason: a string is one note; a list joins its string entries, skipping
+    blank ones as ``_subsync_reasons`` does (GC-08c); anything else reads unreadable (B4)."""
     if notes is None:
         return ""
     if isinstance(notes, str):
-        return notes
+        return notes.strip()
     if not isinstance(notes, list):
         return "the screen's notes are unreadable"
-    return "; ".join(x if isinstance(x, str) else "an unreadable note" for x in notes)
+    return "; ".join(x.strip() if isinstance(x, str) else "an unreadable note"
+                     for x in notes if not isinstance(x, str) or x.strip())
 
 
 def _subsync_reasons(resonance, series: str, verdict: str) -> str:
@@ -1904,7 +1906,7 @@ def _assumed_modes(series) -> str:
     return ""
 
 
-def _ssti_read(inp: _Inputs) -> dict:
+def _ssti_read(project_dir: pathlib.Path) -> dict:
     """The campus run's SSTI files, read once for the scorecard rows and the report pack (GC-08 slice B, GK A2
     S1). ``state`` is ``read`` (with ``meta``, a dict, and the ``uif`` and ``resonance`` tables, each a frame or
     None when unreadable), ``pending`` (no run with the screens yet), ``error`` (the stage failed or gridspine
@@ -1918,7 +1920,7 @@ def _ssti_read(inp: _Inputs) -> dict:
         return {"state": "error", "reason": f"The SSTI screens need gridspine ({exc})"}
     from services import campus_electrical_service as ce
 
-    run = inp.dir / ce.SUBDIR / "run"
+    run = pathlib.Path(project_dir) / ce.SUBDIR / "run"
     error = _read_json(run / ce.SSTI_SCREENS_ERROR)
     if isinstance(error, dict) or (run / ce.SSTI_SCREENS_ERROR).exists():
         reason = error.get("error") if isinstance(error, dict) else None
@@ -1927,6 +1929,9 @@ def _ssti_read(inp: _Inputs) -> dict:
                 else "no reason given" if reason is None else "its error is unreadable")
         return {"state": "error", "reason": f"The SSTI screens could not run: {text}"}
     meta = _read_json(run / ce.SSTI_SCREENS_META)
+    # a meta path that is there but not a file (a directory) is unreadable, as an error path is (GC-08c, N2)
+    if (run / ce.SSTI_SCREENS_META).exists() and not (run / ce.SSTI_SCREENS_META).is_file():
+        return {"state": "unreadable", "reason": SSTI_RECORD_UNREADABLE}
     if not (run / ce.SSTI_SCREENS_META).is_file():
         ran = run.is_dir() and any(run.iterdir())
         return {"state": "pending",
@@ -1947,7 +1952,7 @@ def _ssti_read(inp: _Inputs) -> dict:
 
 def _ssti_rows(inp: _Inputs) -> list[dict]:
     """The three SSTI screening rows of the campus run (see ``_ssti_judged``)."""
-    return _ssti_judged(inp, _ssti_read(inp))
+    return _ssti_judged(inp, _ssti_read(inp.dir))
 
 
 def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
@@ -2964,12 +2969,38 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
 def ssti_screens_for(project) -> dict:
     """The SSTI screens of a registered project as its saved scorecard reads them, for the report pack
     (GC-08 slice B, GK A2 S1, S2): ``read`` (the run's files, ``_ssti_read``), ``rows`` (the scorecard's three
-    SSTI rows, before the off-grid exclusions) and ``case`` (``grid_case``)."""
-    d, n, profile, codes, _ = _project_inputs(project, None, "saved")
+    SSTI rows, before the off-grid exclusions) and ``case`` (``grid_case``).
+
+    A project whose inputs cannot be read (settings that are not a record, an unknown profile, a network file
+    that does not load) reads ``pending`` while the run has no SSTI screens yet, else ``unreadable`` with a
+    plain reason; ``rows`` is then empty and ``case`` None (GC-08c, GK A2 N1)."""
+    from services import project_registry
+
+    try:
+        d, n, profile, codes, _ = _project_inputs(project, None, "saved")
+    except Exception as exc:  # noqa: BLE001 — every failure reads pending or a plain reason, never a traceback
+        logger.warning("GC-08: the project's inputs could not be read", exc_info=True)
+        read = _ssti_read(project_registry.project_dir(project))
+        if read["state"] == "read":
+            read = {"state": "unreadable", "reason": _inputs_reason(exc)}
+        return {"read": read, "rows": [], "case": None}
     loaded, error = _load_profile(profile, (codes,))
     inp = _Inputs(d, n, loaded, error, None, None)
-    read = _ssti_read(inp)
+    read = _ssti_read(d)
     return {"read": read, "rows": _ssti_judged(inp, read), "case": grid_case(inp)}
+
+
+def _inputs_reason(exc: Exception) -> str:
+    """The plain reason a project's unreadable inputs give in the pack: an HTTP error's own message (an
+    unknown grid-code profile), else what could not be read and the error's kind."""
+    from fastapi import HTTPException
+
+    detail = exc.detail if isinstance(exc, HTTPException) else None
+    message = detail.get("message") if isinstance(detail, dict) else detail
+    if isinstance(message, str) and message.strip():
+        return f"The SSTI screens cannot be judged: {message.strip()}"
+    return (f"The SSTI screens cannot be judged: the saved project's settings or network could not be read "
+            f"({type(exc).__name__})")
 
 
 def _project_inputs(project, profile: str | None, source: str):

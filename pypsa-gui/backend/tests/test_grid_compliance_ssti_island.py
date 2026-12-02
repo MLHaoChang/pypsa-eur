@@ -17,7 +17,7 @@ from gridspine.static import ssti_uif as su
 from services import campus_electrical_service as ce
 from services.adequacy import grid_readiness as G
 from services.grid_compliance import ssti_source as S
-from tests.test_grid_compliance_ssti_source import _pack, _project
+from tests.test_grid_compliance_ssti_source import _pack, _project, _saved, _shared_plant_note
 from tests.test_grid_readiness_motor_start import _site
 from tests.test_grid_readiness_off_grid import _open_tie
 from tests.test_grid_readiness_ssti import (
@@ -93,7 +93,7 @@ def test_the_pack_judges_the_island_rows_and_holds_the_cards_worst_row(
     card = _card(tmp_path, n=n)[0]["ssti_uif"]
     _, pack = _pack(_project(monkeypatch, tmp_path, n=n))
     t = pack["ssti_uif"]
-    assert t.caption == card["note"]
+    _shared_plant_note(t, card["note"])
     printed = [r for r in t.rows if r[1] in ISLANDED]
     assert [(r[1], r[2], r[3], r[5]) for r in printed] == [
         ("islanded max", "GAS_A", "0.788", "warn"),
@@ -289,12 +289,12 @@ def test_an_islanded_project_is_judged_on_its_island_rows_alone(tmp_path, monkey
     t = pack["ssti_uif"]
     # the grid rows leave the pack, and the caption says why; the island rows print judged under the card's limit
     assert [r[1:] for r in t.rows] == [
-        ["islanded max", "GAS", "0.06", "0.1", "pass", ""],
-        ["islanded min", "GAS", "0.03", "0.1", "pass", ""],
+        ["islanded max", "GAS", "0.06", "0.1", "pass"],
+        ["islanded min", "GAS", "0.03", "0.1", "pass"],
     ]
     assert (
         t.caption
-        == f"{row['note']} Grid-connected rows are left out: the project has no grid connection."
+        == _saved(f"{row['note']} Grid-connected rows are left out: the project has no grid connection.")
     )
 
 
@@ -561,7 +561,7 @@ def test_a_worst_just_above_the_limit_never_prints_like_it(tmp_path, monkeypatch
         "screening threshold 0.1, so"
     )
     _, pack = _pack(_project(monkeypatch, tmp_path))
-    assert pack["ssti_uif"].caption == row["note"]
+    assert pack["ssti_uif"].caption == _saved(row["note"])
     cell = next(r for r in pack["ssti_uif"].rows if r[1] == "islanded max")
     assert (cell[3], cell[4], cell[5]) == ("0.10004", "0.1", "warn")
 

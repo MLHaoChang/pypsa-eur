@@ -47,6 +47,15 @@ GRID_ROWS_LEFT_OUT = (
 )
 NON_FINITE = "—"
 UNREADABLE_NOTE = "an unreadable note"
+#: The caption line that holds the note clauses every UIF row shares, printed once (GC-08c, GK A2 on #1879 Q1).
+EVERY_ROW = "Every row: {}."
+#: The caption's last line: the pack reads the saved project, as every report chapter does; the scorecard
+#: screen reads the loaded network, unsaved edits included (GC-08c, GK A2 N5).
+SAVED_READ = "Read from the saved project; the scorecard screen also shows unsaved edits."
+#: A UIF row whose own threshold is not the limit the run judged on (the meta's), GC-08c (GK A2 N4).
+OWN_THRESHOLD = "the run's table gives threshold {}"
+OWN_THRESHOLD_NON_FINITE = "the run's table gives a threshold that is not a finite number"
+NO_OWN_THRESHOLD = "the run's table gives no threshold"
 
 
 class SstiSourceUnavailable(RuntimeError):
@@ -106,6 +115,24 @@ def _note(v) -> str:
     return v.strip() if isinstance(v, str) else UNREADABLE_NOTE
 
 
+def _clauses(note: str) -> list[str]:
+    """A note cell's clauses: the engine joins them with "; "."""
+    return [c.strip() for c in note.split("; ") if c.strip()]
+
+
+def _own_threshold(v, limit) -> str:
+    """The clause a UIF row adds when its own threshold is not ``limit``, the one the run judged on; ``""``
+    when they agree or no limit was read."""
+    from services.adequacy.grid_readiness import _ssti_hz
+
+    if _missing(v):
+        return "" if limit is None else NO_OWN_THRESHOLD
+    x = _ssti_hz(v)
+    if limit is None or x == limit:
+        return ""
+    return OWN_THRESHOLD_NON_FINITE if x is None else OWN_THRESHOLD.format(_apart(v, limit)[0])
+
+
 def _judged(value, row: dict) -> str:
     """One run row's verdict under the scorecard row's own limit and rule (a judged row's values are all
     finite: the scorecard refused the table otherwise)."""
@@ -130,9 +157,10 @@ def _uif_table(row: dict, frame, case: str, path: str) -> Table:
     row's own limit and rule when the row is judged, else "not judged" (GC-08e)."""
     from services.adequacy.grid_readiness import uif_island, uif_islanded, uif_judged
 
-    rows = []
+    rows, notes = [], []
     shown = []
     caption = row["note"]
+    limit = row.get("limit")
     if frame is not None and "role" in frame:
         judged, island = uif_judged(frame, case), uif_island(frame)
         shown = [frame[judged & ~island], frame[judged & island]]
@@ -143,8 +171,9 @@ def _uif_table(row: dict, frame, case: str, path: str) -> Table:
             caption = f"{caption} {GRID_ROWS_LEFT_OUT}"
     for part in shown:
         for _, r in part.iterrows():
-            uif, threshold = _apart(r.get("uif"), r.get("threshold"))
-            note = _cell(r, "note", _note)
+            # the limit the row was judged on (the meta's), never the table's own copy of it (N4)
+            uif, threshold = _apart(r.get("uif"), limit)
+            note = _clauses(_cell(r, "note", _note))
             if unscreened:
                 verdict, uif = ISLANDED, NON_FINITE
             elif row["verdict"] not in ("pass", "warn"):
@@ -152,9 +181,12 @@ def _uif_table(row: dict, frame, case: str, path: str) -> Table:
             elif _missing(r.get("uif")):
                 # an island bus no machine feeds: the scorecard checked it reads "not evaluated"
                 verdict, uif = NOT_EVALUATED, NON_FINITE
-                note = "; ".join(x for x in (UNFED_NOTE, note) if x)
+                note = [UNFED_NOTE, *note]
             else:
                 verdict = _judged(r["uif"], row)
+            if own := _own_threshold(r.get("threshold"), limit):
+                note.append(own)
+            notes.append(note)
             rows.append(
                 [
                     _cell(r, "bus", _text),
@@ -163,14 +195,21 @@ def _uif_table(row: dict, frame, case: str, path: str) -> Table:
                     uif,
                     threshold,
                     verdict,
-                    note,
                 ]
             )
+    # a clause every row carries prints once, in the caption; the Note column keeps what differs (Q1)
+    shared = [c for c in (notes[0] if notes else ()) if all(c in n for n in notes)]
+    if shared:
+        caption = f"{caption} {EVERY_ROW.format('; '.join(shared))}"
+    own = [[c for c in n if c not in shared] for n in notes]
+    columns = UIF_COLUMNS if any(own) else UIF_COLUMNS[:-1]
+    if any(own):
+        rows = [[*r, "; ".join(n)] for r, n in zip(rows, own)]
     return Table(
         table_id="ssti_uif",
-        columns=UIF_COLUMNS,
+        columns=columns,
         rows=rows,
-        caption=caption,
+        caption=f"{caption} {SAVED_READ}",
         source_path=path,
     )
 
@@ -213,7 +252,7 @@ def _resonance_table(row: dict, frame, path: str) -> Table:
         table_id="subsync_series_resonance",
         columns=RESONANCE_COLUMNS,
         rows=rows,
-        caption=row["note"],
+        caption=f"{row['note']} {SAVED_READ}",
         source_path=path,
     )
 
@@ -228,6 +267,11 @@ def gc08_tables(project) -> list[Table] | None:
         return None
     if read["state"] != "read":
         raise SstiSourceUnavailable(read["reason"])
+    # a screen's record that is not a record leaves its table nothing to show: unavailable, never a table of
+    # rows all "not judged" (GC-08c, GK A2 N3)
+    screens_shown = ("uif", "subsync") if screens["case"] == "grid" else ("uif",)
+    if not all(isinstance(read["meta"].get(k), dict) for k in screens_shown):
+        raise SstiSourceUnavailable(G.SSTI_RECORD_UNREADABLE)
     rows = {r["id"]: r for r in screens["rows"]}
     tables = [
         _uif_table(rows[G.SSTI_UIF], read["uif"], screens["case"], read["files"]["uif"])

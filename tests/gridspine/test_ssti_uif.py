@@ -45,7 +45,8 @@ def test_no_threshold_takes_default_assumed():
     rows = su.screen(100.0, {"G": (50.0, 750.0)}, 1000.0)
     assert rows["threshold"].iloc[0] == 0.1
     assert bool(rows["assumed"].iloc[0])
-    assert "the grid code sets no UIF threshold; demo default" in rows["note"].iloc[0]
+    assert "the grid code sets no UIF threshold: 0.1 is an assumed screening value" in rows["note"].iloc[0]
+    assert "demo default" not in rows["note"].iloc[0]
     assert rows["verdict"].iloc[0] == "flag"
     coded = su.screen(100.0, {"G": (50.0, 750.0)}, 1000.0, 0.2)
     assert not bool(coded["assumed"].iloc[0])

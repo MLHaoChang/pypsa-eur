@@ -611,6 +611,13 @@ def _undecided(verdict, notes):
         ),
         ("not evaluated", ["first", None], [], "First"),
         ("not evaluated", [], [], "The scan was not evaluated"),
+        # GC-08c item 3: a blank meta note is no clause
+        ("not evaluated", [], ["first", "", "  ", "second"], "First; second"),
+        ("not evaluated", [], ["", " "], "The scan was not evaluated"),
+        # GC-08c item 4: the "check" fallback only when the run gave no reason of its own
+        ("check", [], ["", " "], "No torsional modes given"),
+        ("check", [], ["the run's own reason"], "The run's own reason"),
+        ("check", ["the table's reason", " "], ["the meta's reason"], "The table's reason"),
     ],
     ids=[
         "check_note",
@@ -620,6 +627,11 @@ def _undecided(verdict, notes):
         "unknown_reason",
         "blank_note",
         "nothing",
+        "blank_meta_notes",
+        "only_blank_meta_notes",
+        "check_only_blank_meta_notes",
+        "check_meta_reason",
+        "check_table_reason",
     ],
 )
 def test_a_series_resonance_the_scan_could_not_judge_gives_the_engines_reason(
@@ -674,6 +686,9 @@ def test_a_real_run_says_why_its_scan_was_not_evaluated(tmp_path):
     assert row["note"] == f"{engine[0].upper()}{engine[1:]}. {SCREENING}"
     assert "(pcc.sk_normal_mva)" in row["note"]
     assert "synchronous machine impedance is not in the scan" in row["note"]
+    # GC-08c item 1: the input the user can supply leads, before the TSP's data
+    assert row["note"].startswith(f"{_NO_NORMAL[0].upper()}{_NO_NORMAL[1:]}; ")
+    assert row["note"].index("(pcc.sk_normal_mva)") < row["note"].index("TSP's data")
 
 
 def test_a_series_resonance_without_a_margin_reads_unknown(tmp_path):
@@ -761,6 +776,37 @@ def test_an_unreadable_record_reads_unknown(tmp_path, raw):
             row["note"]
             == f"The SSTI screens' record is unreadable: rerun the grid study. {SCREENING}"
         )
+
+
+def test_a_record_path_that_is_a_directory_reads_unknown(tmp_path):
+    # GC-08c item 8 (GK A2 N2): a meta that is not a file is unreadable, never "no run yet"
+    _write(tmp_path)
+    meta = _run_dir(tmp_path) / ce.SSTI_SCREENS_META
+    meta.unlink()
+    meta.mkdir()
+    for row in _three(_card(tmp_path)[0]):
+        assert row["verdict"] == "unknown"
+        assert (
+            row["note"]
+            == f"The SSTI screens' record is unreadable: rerun the grid study. {SCREENING}"
+        )
+
+
+@pytest.mark.parametrize("blank", ["", " "])
+def test_a_blank_value_in_a_note_is_named_never_empty_brackets(blank):
+    # GC-08c item 5: a blank margin (or any blank value) prints "an empty value", never "( )"
+    assert G._ssti_shown(blank) == "an empty value"
+
+
+def test_a_blank_margin_reads_unknown_with_the_value_named(tmp_path):
+    # GC-08c item 5: the note a blank least margin gives names it, never "( )"
+    res = _resonance((0.4, 3.0), "flag")
+    res[0] = {**res[0], "margin_hz": " "}
+    _write(tmp_path, subsync=_sub_meta("flag"), resonance=res)
+    row = _card(tmp_path)[0]["subsync_series_resonance"]
+    assert row["verdict"] == "unknown"
+    assert "()" not in row["note"] and "( )" not in row["note"]
+    assert "not a finite number (an empty value)" in row["note"]
 
 
 # ── off-grid (R4) ─────────────────────────────────────────────────────────────
