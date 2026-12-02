@@ -197,6 +197,7 @@ def _drop_undo_step(ctx, session, token) -> None:
 def wrap(handler, note: dict, *, session=None, undo_token=None, dirty_before=None):
     """`handler` behind the gate. The verdict goes on `note["gate"]`, which
     `outcomes.classify_write` reads (the return path and the late read alike)."""
+
     @functools.wraps(handler)
     def gated(*args, **kwargs):
         return run(handler, note, args, kwargs, session, undo_token, dirty_before)
