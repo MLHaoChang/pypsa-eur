@@ -3,7 +3,7 @@
 
 # Emissions route and workbook ignore a time-varying generator efficiency
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK B
 Blocked by: none
@@ -22,3 +22,7 @@ The by-generator and by-carrier rows, the CO2 cap's `used_tCO2` and slack, and e
 ## Scope
 
 Use the time-varying efficiency in `compute_emissions` as the LP does, then flip S4's `_pending` row in issue 10 to `_covered` with the route and workbook asserted equal to the checked 57.5. Needs a GK B plan; check the fuel-curve branch (curve slope) keeps its own rule.
+
+## Resolution
+
+2026-12-02: `compute_emissions` counts a generator with a `generators_t.efficiency` column at its per-snapshot value (`co2_override.t_per_mwh_series`, the `get_switchable_as_dense` rule); an `eh_co2_t_per_mwh` override still wins where it has a figure, and a fuel-curve genset keeps its slope (`test_a_curve_genset_keeps_its_slope_under_a_time_varying_efficiency`). S4-8 in issue 10 is `_covered`. Not changed: `compare/emissions.py`, `solver/diagnostics.py`, `asset_results/compute.py` and `co2_cap.target_coefficients` still divide by the static efficiency.

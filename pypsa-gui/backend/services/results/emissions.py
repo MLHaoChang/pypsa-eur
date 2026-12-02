@@ -55,7 +55,7 @@ def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
 
     import pandas as _pd
 
-    from services.co2_override import flat_t_per_mwh, override_series
+    from services.co2_override import flat_t_per_mwh, override_series, t_per_mwh_series
     src = source if source in ("lopf", "ac_pf") else "lopf"
     p = result_df(n, "generators_t", "p", src)
     if p is None or p.empty:
@@ -179,7 +179,12 @@ def compute_emissions(n, source, *, result_df, goal_cap: dict | None = None):
         tCO2_horizon = mwh_horizon * out_intensity
         # A per-snapshot intensity (`services.co2_override`, e.g. the grid's by
         # period) counts each snapshot's own MWh el: sum of w x p x intensity.
-        ovr = override_series(n, name, out_intensity, p.index)
+        # Ticket 23: a per-snapshot efficiency counts each snapshot at its own
+        # value, as PyPSA's CO2 constraint does; an override figure still wins.
+        varying = t_per_mwh_series(n, name, intensity, p.index)
+        ovr = override_series(n, name, out_intensity if varying is None else varying, p.index)
+        if ovr is None:
+            ovr = varying
         ovr_per_period = _energy_by_period(_pd.DataFrame({name: p[name] * ovr})) if ovr is not None else None
         if ovr_per_period is not None:
             tCO2_horizon = sum(float(e.get(name, 0.0)) for e in ovr_per_period.values())
