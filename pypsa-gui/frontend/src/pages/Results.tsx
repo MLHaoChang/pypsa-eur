@@ -7,6 +7,7 @@ import { TABS, ALL_TABS, GUIDED_TABS, tabShown } from './results/resultTabs'
 import { simulationApi, resultsApi } from '../api/simulation'
 import { displayedResultsApi } from '../api/displayedResults'
 import { networkApi } from '../api/network'
+import { getObjectiveDecomposition } from '../api/results'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { readableWindow } from '../utils/readableTime'
@@ -411,6 +412,13 @@ export default function Results() {
     queryFn: simulationApi.getStatus,
     refetchInterval: (q) => (q.state.data?.running ? 1500 : false),
   })
+  // Which solve the results answer from (template-e2e 58): the Summary's own read, shared by its key, so
+  // the header names the study's solve when the results are the study's, never "not run yet" beside them.
+  const { data: decomposition } = useQuery({
+    queryKey: nk(currentProject, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
+    enabled: status != null, retry: false,
+  })
+  const fromStudySolve = decomposition?.served_from === 'study'
 
   // A solve not seen on this page yet opens Summary, unless a tab was asked
   // for explicitly (the assistant's results_tab, an asset link): that wins.
@@ -795,8 +803,8 @@ export default function Results() {
                 template audit M10, owner decision D2). */}
             {uiMode === 'guided' && <BackToHubResults />}
             {status && !discussedRun && (
-              <span className="font-mono text-[11px] text-muted">
-                {status.condition ? solved : 'not run yet'}
+              <span className="font-mono text-[11px] text-muted" data-testid="results-solve-pill">
+                {fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
                 {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
               </span>
             )}

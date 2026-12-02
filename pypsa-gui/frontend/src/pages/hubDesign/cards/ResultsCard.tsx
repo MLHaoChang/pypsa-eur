@@ -9,7 +9,6 @@ import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
 import { certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
-import { fmtCurrency } from '../../results/shared'
 import { studyHasResults } from '../flow'
 import { headline, riskName } from '../headline'
 import { useHubDesignStore } from '../hubDesignStore'
@@ -20,7 +19,7 @@ import { cheaperDuration, leversFinding } from '../cheaperDuration'
 import { showResultsTab } from '../../../layout/flowNavigation'
 import { FROM_STUDY_HINT } from '../chapters'
 import { SECTION_LABEL } from '../sectionLabels'
-import { costTileLabel, kpiMoney, plainReason } from '../plainWords'
+import { costTileLabel, plainReason } from '../plainWords'
 import { SizedDesignTable } from '../../results/SizedDesignTable'
 import { useQuery } from '@tanstack/react-query'
 import { uncheckedKindsSentence, useUncheckedRunKinds } from '../../../hooks/useStaleRunKinds'
@@ -34,7 +33,7 @@ import SourceRunLine from '../../../components/SourceRunLine'
 import { useDispatchRun } from '../../../hooks/useDispatchRun'
 import { useProjectRun } from '../../../hooks/useProjectRun'
 import { RUN_NAME } from '../../../utils/runStatus'
-import { money, unitPrice } from '../../../utils/money'
+import { money, signedMoney, unitPrice } from '../../../utils/money'
 import GridExtensionCard from '../../results/GridExtensionCard'
 import { FrontTile } from './FrontTile'
 import { genericCritical } from './SiteCard'
@@ -281,7 +280,7 @@ export function ResultsCard() {
         // The shared KPI tile (UX S6, G-item 2), the glossary text on hover.
         <Kpi testId="hub-results-cost" headline
           label={costTileLabel(report?.period_basis, periods.data?.periods, report?.valued_to_year)}
-          value={fmtCurrency(cost)} fromStudy={solved === false && !stale && !freshnessUnknown}
+          value={cost != null ? signedMoney(cost, 'EUR') : '—'} fromStudy={solved === false && !stale && !freshnessUnknown}
           hint={solved === false && !stale && !freshnessUnknown ? `${TERM_FALLBACK.cost_at_target} ${FROM_STUDY_HINT}` : TERM_FALLBACK.cost_at_target}
           // The banner above says "Out of date" once for the card; the tile only dims.
           state="ready" dimmed={stale || freshnessUnknown} />
@@ -331,7 +330,7 @@ export function ResultsCard() {
                 {r.criticality_eur_per_year != null && (
                   <span className="text-muted">
                     {' · '}{r.criticality_eur_per_year > 0
-                      ? `about ${kpiMoney(r.criticality_eur_per_year)} per year`
+                      ? `about ${money(r.criticality_eur_per_year, 'EUR')} per year`
                       // P29 (B3): the same reason text as the FMEA tab.
                       : (zeroReasonText(r.zero_reason) ?? 'no measurable cost')}
                   </span>

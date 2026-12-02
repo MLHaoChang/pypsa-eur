@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): after a Guided study, Expert Results › Summary names the solve its figures come from ("From the reliability study's solve, <time>") and shows the study's cost in the Guided cost tile's own words and number ("before any shortfall costs"); an out-of-date result keeps the stale solve named.
