@@ -504,3 +504,74 @@ describe('Key capacities leaves out the grid supply (template-e2e 18)', () => {
     expect(screen.queryByTestId('summary-cap-grid-note')).toBeNull()
   })
 })
+
+// Template-e2e 58 (te 18 option B, UX 37): after a Guided study the Results pages read the study's own solve;
+// the line names that solve and the cost is Guided's own figure, in Guided's own words.
+describe('SummaryTab from the study solve (template-e2e 58)', () => {
+  const STUDY_COST = 7_654_321
+  const studyDone = () => {
+    api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 7.7e6, solve_time: 3.4,
+      dispatch: 'none' })
+    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', edited_since_study: false,
+      report: { cost_at_target_eur: STUDY_COST, period_basis: 'annualised_single_period' },
+      finished_at: Date.parse('2026-11-17T15:42:00Z') / 1000 })
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 7.7e6, lp_total: 7.7e6, cost_breakdown_total: 1e7,
+      cost_before_shortfall_eur: STUDY_COST, served_from: 'study' })
+  }
+
+  it('names the study\'s solve and shows Guided\'s cost tile, word for word and the same number', async () => {
+    studyDone()
+    renderTab()
+    const line = await screen.findByTestId('summary-source-from')
+    expect(line.textContent).toMatch(/^From the reliability study's solve, 2026-11-1[78] \d\d:\d\d$/)
+    const cost = await screen.findByTestId('summary-study-cost')
+    // The Guided tile's label (costTileLabel) and value (fmtCurrency of cost_at_target_eur).
+    const { costTileLabel } = await import('../hubDesign/plainWords')
+    const { fmtCurrency } = await import('./shared')
+    expect(cost.textContent).toBe(`${costTileLabel('annualised_single_period', undefined, undefined)} ${fmtCurrency(STUDY_COST)}`)
+    expect(cost.textContent).toContain('(before any shortfall costs)')
+    // The study's objective (with its shortfall cost) is not shown beside it as a second figure.
+    expect(screen.queryByTestId('summary-objective')).toBeNull()
+  })
+
+  it('an edit since the study marks the study\'s solve out of date', async () => {
+    studyDone()
+    api.getEhStudy.mockResolvedValue({ status: 'done', edited_since_study: true, report: null,
+      finished_at: Date.parse('2026-11-17T15:42:00Z') / 1000 })
+    renderTab()
+    await waitFor(() => expect(screen.getByTestId('summary-source-stale').textContent).toContain('Out of date'))
+    expect(screen.getByTestId('summary-source-from').textContent).toMatch(/^From the reliability study's solve/)
+  })
+
+  it('whichever solve answered is the one named, in either order', async () => {
+    // A study after a solve: the backend serves the study's solve, and the line says so.
+    studyDone()
+    renderTab()
+    expect((await screen.findByTestId('summary-source-from')).textContent).toMatch(/^From the reliability study's solve/)
+    cleanup()
+    // A solve after the study: the live solve answers (no header), and the line names the dispatch solve.
+    api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 1.2e7, solve_time: 3.4,
+      dispatch: 'fresh', solved_at: '2026-11-17T16:00:00Z' })
+    api.getObjectiveDecomposition.mockResolvedValue({ n_objective: 1.2e7, lp_total: 1.2e7, cost_breakdown_total: 1.2e7,
+      cost_before_shortfall_eur: 1.2e7, served_from: 'live' })
+    flowApi.getProjectFlow.mockResolvedValue({ deferred: false, run_request: { optimisation: true, study: true, loadflow: false },
+      sections: [{ section: 'results', freshness_by_kind: { optimisation: 'fresh', study: 'fresh' } }] })
+    renderTab()
+    await waitFor(() => expect(screen.getByTestId('summary-source-from').textContent).toMatch(/^From the dispatch solve, /))
+    expect(screen.queryByTestId('summary-study-cost')).toBeNull()
+  })
+
+  it('the out-of-date state keeps the stale solve named', async () => {
+    for (const f of [api.getCostBreakdown, api.getEmissions, api.getStatistics, api.getLostLoad]) f.mockResolvedValue(null)
+    api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 1.2e7, solve_time: 3.4,
+      dispatch: 'stale', solved_at: '2026-11-17T15:42:00Z' })
+    flowApi.getProjectFlow.mockResolvedValue({ deferred: false, run_request: { optimisation: true, study: false, loadflow: false },
+      sections: [{ section: 'results', freshness_by_kind: { optimisation: 'stale' } }] })
+    useResultsOutOfDateFlag.setState({ project: 'Demo' })
+    renderTab()
+    const empty = await screen.findByTestId('summary-empty')
+    await waitFor(() => expect(within(empty).getByTestId('summary-source-from').textContent).toMatch(/^From the dispatch solve, /))
+    expect(within(empty).getByTestId('summary-source-stale').textContent).toContain('Out of date')
+    useResultsOutOfDateFlag.setState({ project: null })
+  })
+})
