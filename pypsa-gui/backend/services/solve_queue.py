@@ -1381,8 +1381,12 @@ class SolveQueue:
             if status != "aborted":
                 try:
                     ics.chain(job)
-                except Exception:  # noqa: BLE001 - the run then reads as not finished
+                except Exception:  # noqa: BLE001 - the run is stopped, never left running
                     logger.exception("solve_queue: ic_sensitivity chain after %s failed", job.id)
+                    try:
+                        ics.chain_failed(job)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("solve_queue: ic_sensitivity stop after %s failed", job.id)
 
     def _run_blender_scene_job(self, job: SolveJob) -> None:
         """Run one site-scene Blender job (`site_scene.blender_job.run_queued`).

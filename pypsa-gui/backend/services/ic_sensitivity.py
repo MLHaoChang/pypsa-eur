@@ -563,6 +563,19 @@ def job_cancelled(job) -> None:
         S.stop(job.storage_dir, spec["run_id"], status="aborted", reason=_GONE_REASON)
 
 
+def chain_failed(job) -> None:
+    """`chain` raised after this step's job finished: no next step will be
+    queued, so stop the run rather than leave it running (GK B (80) #2280)."""
+    spec = json.loads(job.solver_config_json or "{}")
+    if job.storage_dir and spec.get("run_id"):
+        S.stop(
+            job.storage_dir,
+            spec["run_id"],
+            status="aborted",
+            reason="the next step could not be queued",
+        )
+
+
 def start(
     *, project_name: str, project_key, storage_dir: str, base: dict, user_id=None
 ) -> dict:

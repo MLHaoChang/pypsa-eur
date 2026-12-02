@@ -795,3 +795,43 @@ def test_the_queue_stops_the_run_of_a_step_cancelled_before_it_ran(chain, monkey
     monkeypatch.setattr(ics, "evaluate", lambda *a, **k: pytest.fail("evaluated"))
     sq.solve_queue._run_ic_sensitivity_job(q.jobs[0])
     assert S.read_record(str(sd))["status"] == "aborted"
+
+
+def test_a_chain_that_raises_stops_the_run_and_frees_the_start(chain, monkeypatch):
+    from services import solve_queue as sq
+
+    q, _calls, rec, sd = chain
+    monkeypatch.setattr(sq.solve_queue, "_claim", lambda job, ev, lq: "claimed")
+    monkeypatch.setattr(sq.solve_queue, "_finish", lambda job, status, **kw: None)
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda jid: {"status": "completed"})
+
+    def broken(*a, **k):
+        raise RuntimeError("queue down")
+
+    monkeypatch.setattr(ics, "_enqueue", broken)
+    sq.solve_queue._run_ic_sensitivity_job(q.jobs[0])
+    got = S.read_record(str(sd))
+    assert got["status"] == "aborted"
+    assert got["stale_reason"] == "the next step could not be queued"
+    assert got["steps"][S.STEP_KEYS[0]]["status"] == "done"
+    monkeypatch.setattr(ics, "_enqueue", q.enqueue)
+    assert (
+        ics.start(project_name="P", project_key="o:u", storage_dir=str(sd), base=BASE)[
+            "status"
+        ]
+        == "running"
+    )
+
+
+def test_the_route_reads_a_run_whose_step_job_is_gone_as_stopped(
+    client, session_ctx, monkeypatch, tmp_path
+):
+    ctx = session_ctx(client)
+    monkeypatch.setattr(ctx, "storage_dir", str(tmp_path), raising=False)
+    rid = S.new_record(str(tmp_path), BASE)["run_id"]
+    S.update(str(tmp_path), rid, lambda r: r.__setitem__("job_id", str(uuid.uuid4())))
+    r = client.get(SENS)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "aborted" and body["stale_reason"] == ics._GONE_REASON
+    assert S.read_record(str(tmp_path))["status"] == "aborted"
