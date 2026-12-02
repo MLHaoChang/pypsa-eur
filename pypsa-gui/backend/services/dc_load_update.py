@@ -110,11 +110,10 @@ def update_dc_load(
         raise DcLoadUpdateError(str(exc), exc.field) from None
     checked = checked.model_copy(update=provenance)
 
-    series_changed = any(
-        getattr(checked, k) != getattr(spec, k)
-        for k in (*SERIES_KEYS, *_AMBIENT_SPEC_KEYS)
-        if k in patch or ("site_latitude" in patch and k in _AMBIENT_SPEC_KEYS)
-    )
+    moved = [k for k in SERIES_KEYS if k in patch]
+    if "site_latitude" in patch:
+        moved += _AMBIENT_SPEC_KEYS
+    series_changed = any(getattr(checked, k) != getattr(spec, k) for k in moved)
     saved = None
     if series_changed:
         if (
