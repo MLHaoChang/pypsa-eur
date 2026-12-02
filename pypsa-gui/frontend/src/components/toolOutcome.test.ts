@@ -288,6 +288,13 @@ describe('import and export outcomes (issue 04 S3)', () => {
   it('gives no partial word for a reason without one', () => {
     expect(toolOutcomeReasonWord('partial', 'rows_missing', 'import_network_nc')).toBeNull()
   })
+
+  it('says a gated row write with an extra edit was undone, or too large to undo (AA 39 (b))', () => {
+    expect(toolOutcomeReasonWord('denied', 'extra_edits', 'bulk_update_components'))
+      .toBe('it also changed things it was not asked to, so it was undone')
+    expect(toolOutcomeReasonWord('partial', 'unstaged_size_cap', 'bulk_update_components'))
+      .toBe('it also changed things it was not asked to; the model is too large to undo that automatically')
+  })
 })
 
 describe('denied outcomes (issue 04 S4a)', () => {
