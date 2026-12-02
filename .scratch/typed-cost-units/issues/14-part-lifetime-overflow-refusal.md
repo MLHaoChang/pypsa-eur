@@ -1,6 +1,6 @@
 # A part lifetime that overflows the annuity escapes as an OverflowError
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none
