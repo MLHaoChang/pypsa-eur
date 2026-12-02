@@ -324,9 +324,10 @@ function apply(d: NavigationRequest, modelTurn: number | null = null) {
     }
   } else if (d.results_tab === 'flows' || d.results_tab === 'loadshape') {
     // AA 33: these tabs hold their own period, window and week; the tab opens on
-    // the ones the ACK was bound to (no params: the tab is left as it is).
+    // the ones the ACK was bound to. With no params, Energy flow is left as it
+    // is (as on master); Load shape opens on week 0, which its ACK binds.
     const hasWindow = typeof d.window_from === 'number' && typeof d.window_to === 'number'
-    if (hasWindow || typeof d.results_period === 'number' || typeof d.results_week === 'number') {
+    if (d.results_tab === 'loadshape' || hasWindow || typeof d.results_period === 'number' || typeof d.results_week === 'number') {
       ui.requestResultsView({
         tab: d.results_tab,
         period: typeof d.results_period === 'number' ? d.results_period : null,

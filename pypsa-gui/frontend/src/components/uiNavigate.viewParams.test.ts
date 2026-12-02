@@ -41,8 +41,32 @@ it.each(['flows', 'loadshape'])('%s opens on the named period, window and week',
   expect(useUIStore.getState().resultsWindowRequest).toBeNull()  // never the shared Horizon window
 })
 
-it.each(['flows', 'loadshape'])('%s with no view params is left as it is', tab => {
+it('flows with no view params is left as it is (as on master)', () => {
   useUIStore.setState({ resultsViewRequest: null })
-  applyUiNavigate({ kind: 'navigate', panel_id: 'results', results_tab: tab })
+  applyUiNavigate({ kind: 'navigate', panel_id: 'results', results_tab: 'flows' })
+  expect(useUIStore.getState().resultsViewRequest).toBeNull()
+})
+
+it('loadshape with no view params opens on week 0, the view its ACK binds', () => {
+  useUIStore.setState({ resultsViewRequest: null })
+  applyUiNavigate({ kind: 'navigate', panel_id: 'results', results_tab: 'loadshape' })
+  expect(useUIStore.getState().resultsViewRequest).toEqual({ tab: 'loadshape', period: null, window: null, week: 0 })
+})
+
+// GK B (80) (5): a pending view request is dropped on a project or run change.
+const PENDING = { tab: 'loadshape' as const, period: 2040, window: null, week: 3 }
+
+it('a project change drops a pending view request', () => {
+  useUIStore.setState({ resultsViewRequest: PENDING })
+  useUIStore.getState().setCurrentProject('Other')
+  expect(useUIStore.getState().resultsViewRequest).toBeNull()
+})
+
+it('a run change drops a pending view request', () => {
+  useUIStore.setState({ resultsViewRequest: PENDING })
+  useUIStore.getState().requestRunResult({ runId: 'r2' } as Parameters<ReturnType<typeof useUIStore.getState>['requestRunResult']>[0])
+  expect(useUIStore.getState().resultsViewRequest).toBeNull()
+  useUIStore.setState({ resultsViewRequest: PENDING })
+  useUIStore.getState().clearDiscussedRun()
   expect(useUIStore.getState().resultsViewRequest).toBeNull()
 })

@@ -16,6 +16,7 @@ from tests.test_aa06_displayed_s3a import _ack_body, _turn
 from tests.test_aa06_displayed_s3a import solved  # noqa: F401
 from tests.test_aa06_displayed_s3b2 import periods  # noqa: F401
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
+from tests.test_assistant_capabilities import session  # noqa: F401
 
 TABS = [("flows", "get_energy_flows"), ("loadshape", "get_load_shape")]
 
@@ -187,3 +188,145 @@ def test_a_view_the_tab_does_not_offer_is_refused_in_its_words(
 )
 def test_issue_binds_no_view_a_tab_does_not_take(solved, tab, params):
     assert _navigate(_turn(solved), tab, **params) is None
+
+
+# ── GK B (80) conditions on the PR 2 plan ──────────────────────────────────────
+
+
+def _dispatch(session, args):
+    """One ui_open_panel call through THE per-call path, `loop.dispatch_tool_call`."""
+    import uuid
+
+    from harness.loop import dispatch_tool_call
+
+    tu = {"id": uuid.uuid4().hex, "name": "ui_open_panel", "input": args}
+    collector: list = []
+    frames = list(dispatch_tool_call(session, tu, collector))
+    return frames + [("tool_result", c) for c in collector]
+
+
+def _refused(frames):
+    assert not [d for e, d in frames if e == "ui_event"], frames  # the screen never moves
+    return [d["error_kind"] for e, d in frames if e == "tool_error"]
+
+
+WINDOW_REFUSALS = [
+    # from > to
+    ({"window_from": 1, "window_to": 0}, "Use 0 <= window_from <= window_to."),
+    # out of range inside period 2040 (2 snapshots), and past the whole horizon
+    ({"window_from": 0, "window_to": 2}, "Energy flow shows 2 snapshots in period 2040"),
+    ({"window_from": 0, "window_to": 9}, "Use 0 <= window_from <= window_to < 4."),
+    ({"window_from": -1, "window_to": 1}, "Use 0 <= window_from <= window_to."),
+    # non-integer: bool and float
+    ({"window_from": True, "window_to": 1}, None),
+    ({"window_from": 0, "window_to": 1.0}, None),
+    ({"window_from": 0.5, "window_to": 1}, None),
+    # one bound only
+    ({"window_from": 0}, "Give window_from and window_to together, or neither."),
+    ({"window_to": 1}, "Give window_from and window_to together, or neither."),
+]
+
+
+@pytest.mark.parametrize("window,message", WINDOW_REFUSALS)
+def test_a_window_refusal_comes_through_the_dispatch_path(periods, session, window, message):
+    frames = _dispatch(
+        session, {"panel_id": "results", "results_tab": "flows", "results_period": 2040, **window}
+    )
+    refused = _refused(frames)
+    assert len(refused) == 1, frames
+    if message is None:  # a schema refusal may answer before the tool does
+        assert refused[0] in {"invalid_navigation", "invalid_arguments"}, frames
+    else:
+        assert refused == ["invalid_navigation"]
+        (error,) = [d for e, d in frames if e == "tool_error"]
+        assert message in error["message"], error
+        # the model reads the same words in its tool result
+        assert message in str([d for e, d in frames if e == "tool_result"]), frames
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"results_tab": "flows", "results_period": True},
+        {"results_tab": "flows", "results_period": 2040.0},
+        {"results_tab": "loadshape", "results_week": False},
+        {"results_tab": "loadshape", "results_week": 0.0},
+    ],
+)
+def test_a_non_integer_period_or_week_is_refused_through_dispatch(periods, session, args):
+    refused = _refused(_dispatch(session, {"panel_id": "results", **args}))
+    assert len(refused) == 1 and refused[0] in {
+        "invalid_navigation",
+        "invalid_arguments",
+    }, refused
+
+
+def test_window_to_is_inclusive_as_the_route_takes_it(client, periods, session):
+    """`to` is the last position shown: 1..1 in period 2040 (2 snapshots) is
+    accepted and binds as the route's from=1&to=1; 0..2 is one past the end."""
+    frames = _dispatch(
+        session,
+        {"panel_id": "results", "results_tab": "flows", "results_period": 2040,
+         "window_from": 1, "window_to": 1},
+    )
+    assert not [d for e, d in frames if e == "tool_error"], frames
+    ack = _navigate(_turn(periods), "flows", results_period=2040, window_from=1, window_to=1)
+    assert ack["source_binding"] == _shown(client, "flows", period=2040, **{"from": 1, "to": 1})
+
+
+def test_the_offer_is_the_routes_periods_of_and_weeks(monkeypatch, periods):
+    """The tool checks against the very functions the routes read, so a project
+    whose periods differ from the default is offered its own."""
+    from services.results import energy_flows, load_shape
+
+    monkeypatch.setattr(energy_flows, "periods_of", lambda network: [2025, 2045])
+    with pytest.raises(HTTPException) as refused:
+        chat_tools.ui_open_panel("results", results_tab="flows", results_period=2040)
+    assert refused.value.detail["message"] == "Energy flow offers periods 2025, 2045; pick one of them."
+
+    monkeypatch.undo()
+    weeks = [{"key": "2031-W05"}, {"key": "2031-W06"}]
+    monkeypatch.setattr(load_shape, "_stamps", lambda network, mask: object())
+    monkeypatch.setattr(load_shape, "_weeks", lambda stamps: weeks)
+    with pytest.raises(HTTPException) as refused:
+        chat_tools.ui_open_panel("results", results_tab="loadshape", results_week=2)
+    assert refused.value.detail["message"] == (
+        "Load shape offers weeks 2031-W05 to 2031-W06 in period 2030 (week 0 to 1); "
+        "pick one of them."
+    )
+    event = chat_tools.ui_open_panel("results", results_tab="loadshape", results_week=1)
+    assert event["results_week"] == 1
+
+
+def test_a_no_param_load_shape_navigation_says_showing(client, solved):
+    turn = _turn(solved)
+    turn.note_read("get_load_shape", chat_tools.DISPATCHERS["get_load_shape"](week=0))
+    ack = _navigate(turn, "loadshape")
+    _ack_ok(client, ack)
+    out = navigation.display(turn, ack, wait=0)
+    assert out["say"] == "showing"
+    assert out["read_scope"] == displayed_adapters.SUMMARY_SCOPE
+
+
+@pytest.mark.parametrize("fixture", ["solved", "periods"])
+def test_energy_flow_with_no_params_binds_as_on_master(request, fixture):
+    """Master bound a no-param Energy flow navigation through the generic
+    adapter path, `adapter.current()` with no arguments; this PR's period path
+    must give the same bytes."""
+    import json
+
+    ctx = request.getfixturevalue(fixture)
+    target = {"panel_id": "results", "results_tab": "flows"}
+    master = displayed_adapters.for_target(target).current()
+    ack = _navigate(_turn(ctx), "flows")
+    assert master["status"] == "ok"
+    assert json.dumps(ack["source_binding"], sort_keys=True) == json.dumps(
+        master["binding"], sort_keys=True
+    )
+
+
+def test_params_outside_view_params_are_refused(solved):
+    """A view param the named tab does not take binds nothing (VIEW_PARAMS)."""
+    with pytest.raises(HTTPException) as refused:
+        chat_tools.ui_open_panel("results", results_tab="emissions", window_from=0, window_to=0)
+    assert refused.value.detail["error_kind"] == "invalid_navigation"

@@ -331,10 +331,34 @@ describe('EnergyFlowsTab chat view request', () => {
           <EnergyFlowsTab sankeyWidth={700} />
         </ResultsFilterProvider>)
     }
+    // GK B (80) (1): the pin move is browser state only, never a write.
+    const { client: http } = await import('../../api/client')
+    const methods: string[] = []
+    const tap = http.interceptors.request.use(config => { methods.push(String(config.method)); return config })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
     useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: 2040, window: null, week: 0 } })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
-    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalledWith({ period: 2040, from: undefined, to: undefined }))
-    expect(shown).toBe(2040)
+    try {
+      render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
+      await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalledWith({ period: 2040, from: undefined, to: undefined }))
+      expect(shown).toBe(2040)
+      expect(methods.filter(m => m.toLowerCase() !== 'get')).toEqual([])
+      expect(fetchSpy.mock.calls.filter(([, init]) => (init?.method ?? 'GET').toUpperCase() !== 'GET')).toEqual([])
+    } finally {
+      http.interceptors.request.eject(tap)
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('a remount does not replay a request it applied', async () => {
+    useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: 2040, window: [2, 5], week: 0 } })
+    const first = mount()
+    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalledWith({ period: 2040, from: 2, to: 5 }))
+    first.unmount()
+    vi.mocked(energyFlowsApi.get).mockClear()
+    mount()
+    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalled())
+    expect(energyFlowsApi.get).not.toHaveBeenCalledWith({ period: 2040, from: 2, to: 5 })
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
   })
 })
