@@ -94,7 +94,7 @@ def z2_transfer(sn: SEQ.SeqNet, pocs) -> pd.DataFrame:
     A PoC in a part with no negative-sequence path is NaN; two PoCs in
     different parts do not couple (0)."""
     pocs = [str(p) for p in pocs]
-    at = {b: i for i, b in enumerate(sn.buses)}
+    at = sn.node
     unknown = [p for p in pocs if p not in at]
     if unknown:
         raise ContractError(f"PoC bus(es) not in the network: {unknown}")
