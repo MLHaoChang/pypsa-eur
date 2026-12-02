@@ -1359,6 +1359,10 @@ class SolveQueue:
             return
         if claim == "cancelled":
             self._finish(job, "aborted")
+            try:
+                ics.job_cancelled(job)
+            except Exception:  # noqa: BLE001 - `settle` stops the run on its next read
+                logger.exception("solve_queue: ic_sensitivity cancel of %s not recorded", job.id)
             return
         status, error = "failed", None
         try:

@@ -528,6 +528,41 @@ def chain(job) -> None:
     S.update(sd, run_id, lambda r: r.__setitem__("job_id", str(nxt.id)))
 
 
+# A step's queue job in one of these states will never run or chain: a
+# queue-level cancel (`aborted`) or a restart under it (`interrupted`, or the
+# job gone from the in-memory queue).
+_JOB_GONE = ("aborted", "interrupted")
+_GONE_REASON = "the step's run-queue job was stopped or the app restarted"
+
+
+def settle(storage_dir: str) -> dict | None:
+    """The record, after stopping a running run whose current step's queue
+    job is gone (GK B (80) #2280 ask 3): otherwise it would read running for
+    ever and refuse every start until Stop. A job that has finished is the
+    gap before `chain` queues the next step, and stays running."""
+    from services import solve_queue as sq
+
+    rec = S.read_record(storage_dir)
+    if not rec or rec.get("status") != "running":
+        return rec
+    try:
+        job = sq.solve_queue.get_job(uuid.UUID(rec.get("job_id") or ""))
+    except ValueError:
+        job = None
+    if job is not None and job.get("status") not in _JOB_GONE:
+        return rec
+    return S.stop(
+        storage_dir, rec["run_id"], status="aborted", reason=_GONE_REASON
+    ) or S.read_record(storage_dir)
+
+
+def job_cancelled(job) -> None:
+    """The queue cancelled this step's job before it ran: stop its run."""
+    spec = json.loads(job.solver_config_json or "{}")
+    if job.storage_dir and spec.get("run_id"):
+        S.stop(job.storage_dir, spec["run_id"], status="aborted", reason=_GONE_REASON)
+
+
 def start(
     *, project_name: str, project_key, storage_dir: str, base: dict, user_id=None
 ) -> dict:
@@ -539,7 +574,7 @@ def start(
     from fastapi import HTTPException
 
     with S._LOCK:
-        prev = S.read_record(storage_dir)
+        prev = settle(storage_dir)
         if prev and prev.get("status") == "running":
             raise HTTPException(
                 409,

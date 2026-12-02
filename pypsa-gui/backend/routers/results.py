@@ -2759,11 +2759,12 @@ def get_investment_case_sensitivities():
     (its report's assumptions hash differs, or the report is stale). 204 when
     no run is recorded.
     """
-    from services.finance import sensitivity as S
     from services.finance.investment_case_runner import staleness
 
+    from services import ic_sensitivity as ics
+
     ctx = PyPSAService.get_active_context()
-    rec = S.read_record(ctx.storage_dir) if ctx.storage_dir else None
+    rec = ics.settle(str(ctx.storage_dir)) if ctx.storage_dir else None
     if not rec:
         return Response(status_code=204)
     stored = _ics_stored_report()

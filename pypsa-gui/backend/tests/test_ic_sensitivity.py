@@ -501,10 +501,14 @@ def test_a_finished_run_cannot_be_stopped(tmp_path):
     assert rec["status"] == "done" and rec["steps"]["capex:low"]["npv"] == 1.0
 
 
-def test_a_second_start_while_a_run_is_recorded_running_is_refused(chain):
+def test_a_second_start_while_a_run_is_recorded_running_is_refused(chain, monkeypatch):
     from fastapi import HTTPException
 
+    from services import solve_queue as sq
+
     q, _calls, rec, sd = chain
+    # The step's job has finished and `chain` has not queued the next one yet.
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda jid: {"status": "completed"})
     S.update(
         str(sd),
         rec["run_id"],
@@ -614,3 +618,180 @@ def test_the_queue_job_carries_its_run_and_step(monkeypatch):
     ) == ("job", True)
     assert json.loads(got["solver_config_json"]) == {"run_id": "r", "step": "capex:low"}
     assert got["kind"] == ics.KIND == "ic_sensitivity" and got["name"] == "P"
+
+
+# ── GK B (80) #2280: the stale checks, a refused chain, a job gone from the queue
+
+
+def _fake_saved(monkeypatch, *, h="h", fp="f", parts=None, dispatch_same=True):
+    monkeypatch.setattr(
+        ics, "_load_saved", lambda sd, name: types.SimpleNamespace(network="n")
+    )
+    monkeypatch.setattr(
+        ics, "_saved_key", lambda ctx, digest: (h, parts or {"a": 1}, fp)
+    )
+    monkeypatch.setattr(ics, "same_dispatch", lambda live, saved: dispatch_same)
+
+
+@pytest.mark.parametrize(
+    "saved, why",
+    [({"fp": "other"}, "saved project changed"), ({"h": "other"}, "inputs changed")],
+)
+def test_a_step_on_a_changed_saved_project_is_stale_and_solves_nothing(
+    monkeypatch, saved, why
+):
+    _fake_saved(monkeypatch, **saved)
+    with pytest.raises(ics.StepStale, match=why):
+        ics.evaluate(
+            "/x",
+            "P",
+            {"fingerprint": "f", "assumptions_hash": "h"},
+            "capex:low",
+            threading.Event(),
+            solve=lambda *a, **k: pytest.fail("solved"),
+        )
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [
+        {"fp": "other"},
+        {"parts": {"a": 2}},
+        {"parts": {"a": 1, "b": 0}},
+        {"dispatch_same": False},
+    ],
+)
+def test_a_saved_project_unlike_the_open_one_is_no_base(monkeypatch, saved):
+    _fake_saved(monkeypatch, **saved)
+    with pytest.raises(ics.StepStale, match="save it first"):
+        ics.saved_base(
+            "/x",
+            "P",
+            live_network="n",
+            live_parts={"a": 1, "dispatch": "x"},
+            live_fingerprint="f",
+            campus_digest=None,
+        )
+
+
+def test_the_saved_project_is_the_base_whatever_its_dispatch_digest(monkeypatch):
+    _fake_saved(monkeypatch, parts={"a": 1, "dispatch": "y"})
+    assert ics.saved_base(
+        "/x",
+        "P",
+        live_network="n",
+        live_parts={"a": 1, "dispatch": "x"},
+        live_fingerprint="f",
+        campus_digest=None,
+    ) == ("h", "f")
+
+
+def test_the_route_refuses_a_saved_project_unlike_the_open_one(
+    client, session_ctx, monkeypatch, tmp_path
+):
+    from routers import results as R
+    from services import dirty_state, workflow_tools
+    from services.finance import investment_case_runner
+
+    ctx = session_ctx(client)
+    monkeypatch.setattr(ctx, "storage_dir", str(tmp_path), raising=False)
+    monkeypatch.setattr(ctx, "loaded_project", "P", raising=False)
+    monkeypatch.setattr(
+        R, "_ics_stored_report", lambda: {"npv_at_wacc": 1.0, "assumptions_hash": "h"}
+    )
+    monkeypatch.setattr(R, "_ic_current_assumptions", lambda: (("h", {}), None))
+    monkeypatch.setattr(
+        investment_case_runner, "staleness", lambda *a, **k: {"stale": False}
+    )
+    monkeypatch.setattr(dirty_state, "is_dirty", lambda c: False)
+    monkeypatch.setattr(
+        R,
+        "_ic_read_campus",
+        lambda fin: types.SimpleNamespace(extras=None, digest=None),
+    )
+    monkeypatch.setattr(workflow_tools, "_network_copy", lambda n: n)
+    monkeypatch.setattr(
+        workflow_tools, "_network_input_fingerprint", lambda c, **k: "f"
+    )
+
+    def differs(*a, **k):
+        raise ics.StepStale(
+            "the saved project differs from the open one: save it first"
+        )
+
+    monkeypatch.setattr(ics, "saved_base", differs)
+    r = client.post(SENS)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == {
+        "error_kind": "ic_sensitivity_unsaved",
+        "message": "the saved project differs from the open one: save it first",
+    }
+    assert S.read_record(str(tmp_path)) is None
+
+
+def test_a_next_step_the_queue_refuses_makes_the_run_stale(chain, monkeypatch):
+    q, calls, rec, sd = chain
+    busy = types.SimpleNamespace(id=uuid.uuid4(), kind="solve", status="queued")
+    monkeypatch.setattr(ics, "_enqueue", lambda *a, **k: (busy, False))
+    job = q.jobs[0]
+    assert ics.run_queued(job, threading.Event()) == "completed"
+    ics.chain(job)
+    got = S.read_record(str(sd))
+    assert (
+        got["status"] == "stale"
+        and "another run of this project" in got["stale_reason"]
+    )
+    assert got["steps"][S.STEP_KEYS[0]]["status"] == "done"
+    assert all(got["steps"][k]["status"] == "stale" for k in S.STEP_KEYS[1:])
+
+
+@pytest.mark.parametrize(
+    "job", [None, {"status": "aborted"}, {"status": "interrupted"}]
+)
+def test_a_run_whose_step_job_is_gone_reads_stopped_and_frees_the_start(
+    chain, monkeypatch, job
+):
+    from services import solve_queue as sq
+
+    q, _calls, rec, sd = chain
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda jid: job)
+    got = ics.settle(str(sd))
+    assert got["status"] == "aborted" and got["stale_reason"] == ics._GONE_REASON
+    assert all(s["status"] == "stopped" for s in got["steps"].values())
+    assert (
+        ics.start(project_name="P", project_key="o:u", storage_dir=str(sd), base=BASE)[
+            "status"
+        ]
+        == "running"
+    )
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "completed", "failed"])
+def test_a_run_whose_step_job_is_live_or_just_done_stays_running(
+    chain, monkeypatch, status
+):
+    from services import solve_queue as sq
+
+    q, _calls, rec, sd = chain
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda jid: {"status": status})
+    assert ics.settle(str(sd))["status"] == "running"
+
+
+def test_a_cancelled_step_job_stops_its_run_only(chain):
+    q, _calls, rec, sd = chain
+    ics.job_cancelled(_job(sd, "another-run"))
+    assert S.read_record(str(sd))["status"] == "running"
+    ics.job_cancelled(q.jobs[0])
+    got = S.read_record(str(sd))
+    assert got["status"] == "aborted" and got["stale_reason"] == ics._GONE_REASON
+
+
+def test_the_queue_stops_the_run_of_a_step_cancelled_before_it_ran(chain, monkeypatch):
+    from services import solve_queue as sq
+
+    q, _calls, rec, sd = chain
+    monkeypatch.setattr(sq.solve_queue, "_claim", lambda job, ev, lq: "cancelled")
+    monkeypatch.setattr(sq.solve_queue, "_finish", lambda job, status, **kw: None)
+    monkeypatch.setattr(ics, "evaluate", lambda *a, **k: pytest.fail("evaluated"))
+    sq.solve_queue._run_ic_sensitivity_job(q.jobs[0])
+    assert S.read_record(str(sd))["status"] == "aborted"
