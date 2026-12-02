@@ -426,3 +426,76 @@ def test_every_refusal_kind_is_in_the_manifest():
         ).read_text()
     )["kinds"]
     assert kinds and kinds == set(frag)
+
+
+# ── the edges the mutant run found untested ─────────────────────────────────
+
+
+def test_an_unknown_step_is_refused():
+    for key in ("foo:low", "capex:middle", "capex"):
+        with pytest.raises(ValueError):
+            S.split_key(key)
+
+
+def test_a_priced_contract_that_is_not_a_ppa_is_left_alone():
+    com = {
+        "contracts": [
+            {"id": "e", "type": "cfd", "seller": "ipp", "buyer": "z", "price": 70.0}
+        ]
+    }
+    with pytest.raises(S.StepRefused):
+        S.ppa_step(com, "ipp", 0.9)
+    for empty in ({}, {"contracts": None}):
+        with pytest.raises(S.StepRefused):
+            S.ppa_step(empty, "ipp", 0.9)
+
+
+def test_the_steps_reach_zero_exactly_without_a_refusal_or_floor():
+    assert S.discount_rate_step({"wacc_nominal": 0.01}, -0.01)["wacc_nominal"] == 0.0
+    got, floored = S.degradation_step({"degradation_by_asset": {"pv": 0.0025}}, -0.0025)
+    assert got["degradation_by_asset"]["pv"] == 0.0 and floored == []
+    with pytest.raises(S.StepRefused):
+        S.degradation_step({"degradation_by_asset": None}, 0.0025)
+
+
+def test_a_new_record_starts_running_with_every_step_queued(tmp_path):
+    S.new_record(tmp_path, {"npv": 1.0})
+    rec = S.read_record(tmp_path)
+    assert rec["status"] == "running" and rec["finished_at"] is None
+    assert rec["stale_reason"] is None and isinstance(rec["started_at"], float)
+    assert rec["drivers"] == S.steps_stated() and rec["base"] == {"npv": 1.0}
+    assert set(rec["steps"]) == set(S.STEP_KEYS)
+
+
+def test_no_record_takes_no_update(tmp_path):
+    assert S.update(tmp_path, "x", lambda rec: None) is None
+    assert S.read_record(tmp_path) is None
+
+
+def test_a_run_finishes_only_when_running_and_no_step_is_left(tmp_path):
+    rid = S.new_record(tmp_path, {})["run_id"]
+    assert S.finish_if_done(tmp_path, rid) is None  # steps still queued
+    assert S.read_record(tmp_path)["status"] == "running"
+    S.update(
+        tmp_path,
+        rid,
+        lambda rec: rec["steps"].update({k: {"status": "done"} for k in S.STEP_KEYS}),
+    )
+    S.stop(tmp_path, rid, status="aborted")
+    assert S.finish_if_done(tmp_path, rid) is None  # a stopped run stays stopped
+    assert S.read_record(tmp_path)["status"] == "aborted"
+
+
+def test_a_finished_run_cannot_be_stopped(tmp_path):
+    rid = S.new_record(tmp_path, {})["run_id"]
+    S.update(
+        tmp_path,
+        rid,
+        lambda rec: rec["steps"].update(
+            {k: {"status": "done", "npv": 1.0} for k in S.STEP_KEYS}
+        ),
+    )
+    assert S.finish_if_done(tmp_path, rid)["status"] == "done"
+    assert S.stop(tmp_path, rid, status="aborted") is None
+    rec = S.read_record(tmp_path)
+    assert rec["status"] == "done" and rec["steps"]["capex:low"]["npv"] == 1.0
