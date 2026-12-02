@@ -391,3 +391,77 @@ def test_the_snapshot_keeps_run_metrics_1_byte_equal_and_adds_run_metrics_2():
         .replace("run_metrics_v2", "run_metrics_v1")
         == one.decode()
     )
+
+
+# Each clause of the label guard has its own killing case (review-gk.md).
+@pytest.mark.parametrize(
+    ("converged", "total", "excluded", "kept"),
+    [
+        (5, 8, EXCLUDED, True),
+        (0, 3, LABELS[:3], True),  # nothing converged is still partly converged
+        (5.0, 8, EXCLUDED, False),
+        (5, 8.0, EXCLUDED, False),
+        (5, 8, tuple(EXCLUDED), False),
+        (8, 8, [], False),
+        (-1, 2, LABELS[:3], False),
+        (5, 8, EXCLUDED[:2] + [""], False),
+        (5, 8, EXCLUDED[:2] + ["x" * run_evidence.LABEL_WIDTH], True),
+        (5, 8, EXCLUDED[:2] + ["x" * (run_evidence.LABEL_WIDTH + 1)], False),
+    ],
+    ids=[
+        "valid",
+        "none_converged",
+        "float_converged",
+        "float_total",
+        "tuple",
+        "fully_converged",
+        "negative",
+        "empty_label",
+        "widest_label",
+        "too_wide",
+    ],
+)
+def test_each_clause_of_the_label_guard(converged, total, excluded, kept):
+    result = run_evidence._valid_excluded(converged, total, excluded)
+    assert (result is not None) is kept
+    if kept:
+        assert result == list(excluded)
+
+
+def test_the_label_guard_holds_at_most_the_cap():
+    cap = run_evidence.EXCLUDED_LABELS_PER_SECTION
+    assert run_evidence._valid_excluded(0, cap, labels(cap)) == labels(cap)
+    assert run_evidence._valid_excluded(0, cap + 1, labels(cap + 1)) is None
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "not a list",
+        [["2026-01-01T00:00:00", True]]
+        + [{"snapshot": x, "ok": True} for x in LABELS[1:]],
+    ],
+    ids=["rows_not_list", "row_not_dict"],
+)
+def test_malformed_rows_are_not_sealed(rows):
+    assert run_evidence.ac_pf_convergence_section(state(rows, 7, 8), LABELS) is None
+
+
+@pytest.mark.parametrize(
+    "convergence",
+    [["not", "a", "dict"], {"converged": 5.0, "total": 8, "excluded": EXCLUDED}],
+    ids=["not_a_dict", "float_counts"],
+)
+def test_a_malformed_section_stays_refused(baseline, harness, monkeypatch, convergence):
+    publish(baseline, counts(5, 8), convergence)
+    refused_read(
+        harness,
+        monkeypatch,
+        "this run is partly converged (5 of 8 snapshots converged)",
+    )
+
+
+def test_a_converged_run_reads_no_labels(baseline):
+    publish(baseline, counts(8, 8), section())
+    _project, manifest, excluded, status = run_evidence.checked_run_metrics("run-old")
+    assert manifest is not None and excluded is None and status == "completed"

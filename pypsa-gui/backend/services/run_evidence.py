@@ -749,7 +749,7 @@ def _excluded_snapshots(root: Path, record: dict) -> list[str] | None:
         return None
     if (not isinstance(data, dict) or set(data) != {'converged', 'total', 'excluded'}
             or [data['converged'], data['total']] != values
-            or any(type(v) is not int for v in values)):
+            or any(type(v) is not int for v in (data['converged'], data['total']))):
         return None
     return _valid_excluded(*values, data['excluded'])
 
