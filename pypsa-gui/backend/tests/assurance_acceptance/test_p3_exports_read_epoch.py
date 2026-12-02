@@ -217,12 +217,48 @@ def _run_report(tmp_path, monkeypatch):
     monkeypatch.setattr(report_jobs, "_evidence_for", lambda *a, **k: ({}, {}))
     monkeypatch.setattr(report_jobs, "_start", lambda *a, **k: "r1")
     step = json.loads(path.read_text())["steps"][0]
-    run_report.start(path, ctx, step, instance="a")
+    out = run_report.start(path, ctx, step, instance="a")
     record = json.loads(path.read_text())["steps"][0]
-    if "network_busy" in json.dumps(record):
-        raise NetworkBusy()  # the step failed on the refusal
+    if out == "network_busy":
+        assert record["status"] == "pending" and "attempt_id" not in record, record
+        raise NetworkBusy()  # re-pended for the runner's next scan
     assert read and read[-1] is ctx.__dict__["network"], "no network was read"
     return record
+
+
+def _raw_network():
+    return PyPSAService.get_active_context().__dict__["network"]
+
+
+def _energy_flows_csv(tmp_path, monkeypatch):
+    from routers import results
+
+    return results.get_energy_flows_csv(period=None, from_=None, to_=None)
+
+
+def _asset_xlsx_route(tmp_path, monkeypatch):
+    from routers import asset_results
+
+    name = _raw_network().generators.index[0]  # not through the spy
+    return asset_results.export_asset_results_xlsx(
+        "Generator",
+        name,
+        scope="view",
+        category="summary",
+        metrics="",
+        source="lopf",
+        from_=None,
+        to=None,
+        period=None,
+        mode="chronological",
+    )
+
+
+def _asset_xlsx_chat(tmp_path, monkeypatch):
+    from services.chat_dispatchers import asset_results
+
+    name = _raw_network().generators.index[0]  # not through the spy
+    return asset_results.export_asset_results("Generator", name)
 
 
 READERS = {
@@ -236,6 +272,9 @@ READERS = {
     "chart_fingerprint": _chart_fingerprint,
     "grid_risk": _grid_risk,
     "run_report": _run_report,
+    "energy_flows_csv": _energy_flows_csv,
+    "asset_xlsx_route": _asset_xlsx_route,
+    "asset_xlsx_chat": _asset_xlsx_chat,
 }
 
 
@@ -429,3 +468,134 @@ def test_the_exports_are_unchanged_without_contention(baseline):  # noqa: F811
     with zipfile.ZipFile(io.BytesIO(io_routes._export_csv_zip_bytes())) as zf:
         got = {name: zf.read(name) for name in zf.namelist()}
     assert got == expected
+
+
+def test_the_epoch_travels_with_the_context_across_a_reset(baseline):  # noqa: F811
+    """A gated write that spans a reset (New, Reset, load_project) ends the
+    epoch it began, and readers wait on that same epoch."""
+    epoch = PyPSAService.get_active_context().write_epoch
+    PyPSAService.reset_network()
+    assert PyPSAService.get_active_context().write_epoch is epoch
+
+
+# ── Review asks on #2248 (GK B (79)) ─────────────────────────────────────────
+
+
+def test_a_running_solve_refuses_the_workbook_without_waiting(baseline, monkeypatch):  # noqa: F811
+    """Condition 6: the quick `_solver_in_flight` 409 comes before the read
+    window, so an odd epoch adds no wait to it."""
+    from fastapi import HTTPException
+
+    from routers import results
+
+    monkeypatch.setattr(results, "_solver_in_flight", lambda: True)
+    epoch = PyPSAService.get_active_context().write_epoch
+    epoch.begin()
+    try:
+        t0 = time.monotonic()
+        with pytest.raises(HTTPException) as ei:
+            results.get_results_workbook(user=_user())
+        assert time.monotonic() - t0 < 1
+    finally:
+        epoch.end()
+    assert ei.value.status_code == 409
+    assert ei.value.detail["error_kind"] == "results_workbook_stale"
+
+
+def test_the_study_views_build_on_the_read_network_without_a_nested_read(monkeypatch):
+    """Condition 1: the views' study probe builds the workbook from the `n`
+    the outer read resolved; it opens no second read window."""
+    from fastapi.responses import Response
+
+    from routers import results
+
+    built = []
+    monkeypatch.setattr(results, "_solver_in_flight", lambda: False)
+    monkeypatch.setattr(
+        results,
+        "_get_results_workbook",
+        lambda n, *a: built.append(n) or Response(status_code=409),
+    )
+    monkeypatch.setattr(
+        network_read, "ctx_read", lambda *a: pytest.fail("a nested ctx_read")
+    )
+    sentinel = object()
+    assert results._study_workbook_views(sentinel, _user()) == set()
+    assert built == [sentinel]
+
+
+def test_the_stale_check_passes_busy_through(baseline, monkeypatch):  # noqa: F811
+    """`_refuse_stale` answers busy, never `report_stale`, when the evidence
+    read overlapped a gated write."""
+    from routers import reports
+
+    def busy(project):
+        raise NetworkBusy()
+
+    monkeypatch.setattr(reports, "_current_evidence", busy)
+    ctx = PyPSAService.get_active_context()
+    project = SimpleNamespace(uuid=ctx.project_uuid, name="P")
+    doc = SimpleNamespace(evidence_hash="h", version=1)
+    with pytest.raises(NetworkBusy):
+        reports._refuse_stale(project, doc)
+
+
+def test_a_busy_report_step_goes_back_to_pending(overlaps, tmp_path, monkeypatch):
+    """A transient overlap re-pends the run's report step for the next scan;
+    the stage never fails on it."""
+    overlaps.left = -1
+    with pytest.raises(NetworkBusy):
+        _run_report(tmp_path, monkeypatch)
+    task = json.loads((tmp_path / "task.json").read_text())
+    assert task["steps"][0]["status"] == "pending"
+    assert task["run"]["stages"]["report"]["status"] == "running"
+
+
+def test_an_export_tool_reports_network_busy_through_dispatch(overlaps, monkeypatch):
+    """ERROR-KIND-KEY-1: through `loop.dispatch_tool_call`, an export that
+    overlaps a gated write on every read reaches the tool_error frame and the
+    collector as `network_busy`."""
+    from harness import restrictions
+    from harness.loop import dispatch_tool_call
+    from harness.session import ChatSession
+    from services import chat_service, chat_tools, dirty_state
+
+    chat_service._reset_sessions_for_tests()
+    monkeypatch.setattr(dirty_state, "mark_dirty", lambda: None)
+    monkeypatch.setattr(dirty_state, "bump_revision", lambda: None)
+    # No database user here: the org restriction read is not what this checks.
+    monkeypatch.setattr(restrictions, "capture", lambda session: None)
+    monkeypatch.setattr(restrictions, "require_allowed", lambda r, tier: None)
+    overlaps.left = -1
+    session = ChatSession(model="m", owner_user_id=_user().id)
+    frames, collector = [], []
+
+    ctx = PyPSAService.get_active_context()
+
+    def run():
+        # The spied context and the session's owner, as the chat route binds them.
+        PyPSAService.bind_request_context(ctx)
+        chat_tools.set_acting_user(_user().id)
+        for f in dispatch_tool_call(
+            session,
+            {"id": "tu_1", "name": "export_matpower", "input": {}},
+            collector,
+            offered_tool_names={"export_matpower"},
+        ):
+            frames.append(f)
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    deadline = time.monotonic() + 20
+    decided = False
+    while t.is_alive() and time.monotonic() < deadline:
+        card = next((p for e, p in frames if e == "tool_pending_confirmation"), None)
+        if card is not None and not decided:
+            session.record_decision(card["confirmation_token"], "approve")
+            decided = True
+        time.sleep(0.01)
+    t.join(5)
+    assert not t.is_alive(), frames
+    kinds = [p.get("error_kind") for e, p in frames if e == "tool_error"]
+    assert "network_busy" in kinds, frames
+    assert "network_busy" in json.dumps(collector)
