@@ -454,7 +454,7 @@ def test_the_ac_power_flow_view_rereads_at_its_source_and_a_flow_change_moves_it
         ("dispatch", {"week": 0}),
         ("overview", {"source": "lopf"}),  # no source choice at all
         ("overview", {"window_from": 0}),
-        ("overview", {"generators_sha256": "0" * 64}),
+        ("overview", {"store_energy_sha256": "0" * 64}),  # a Dispatch part, not its own
     ],
 )
 def test_a_malformed_or_foreign_binding_is_refused_422(client, ctx_for, tab, change):
@@ -904,25 +904,30 @@ def test_a_vintage_read_alone_leaves_the_overview_opened(client, periods):
     assert out["verification"] == "browser_displayed_data" and out["say"] == "opened"
 
 
-def test_the_overview_says_showing_the_parts_the_turn_read(client, periods):
+@pytest.mark.parametrize(
+    "kind", ["generators", "loads", "curtailment", "cost_breakdown"]
+)
+def test_the_overview_says_showing_the_part_the_turn_read(client, periods, kind):
     """AA 33: each Overview part is the whole-horizon LP payload of its
-    get_results kind, so a read of a part names that part and no other."""
+    get_results kind, so a read of a part names that part and no other (the
+    turn keeps its last read per tab, as Dispatch does)."""
     turn, ack = _issue(periods, "overview")
-    for kind in ("generators", "cost_breakdown"):
-        _read(turn, kind)
+    _read(turn, kind)
     _read(turn, "prices")  # not an Overview part: never replaces its ref
+    assert set(turn.reads["overview"]) == {f"{kind}_sha256"}
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
-    assert out["say"] == "showing generators, cost_breakdown"
-    assert out["parts"] == ["generators", "cost_breakdown"]
+    assert (out["say"], out["parts"]) == (f"showing {kind}", [kind])
 
 
-def test_the_overview_says_showing_after_a_read_of_every_part(client, periods):
+def test_an_overview_read_of_one_part_does_not_claim_another(client, periods):
     turn, ack = _issue(periods, "overview")
-    for kind in OVERVIEW_PARTS:
-        _read(turn, kind)
+    _read(turn, "generators")
+    turn.reads["overview"] = {
+        "loads_sha256": turn.reads["overview"]["generators_sha256"]
+    }
     _ack_ok(client, ack)
-    assert navigation.display(turn, ack, wait=0)["say"] == "showing"
+    assert navigation.display(turn, ack, wait=0)["say"] == "opened"
 
 
 def test_an_overview_part_binds_the_hash_of_its_old_route(client, periods):

@@ -860,11 +860,12 @@ def test_the_s3b1_views_are_listed_as_displayed_data():
     }
     assert set(TABS) <= claimed
     displayed_adapters.check_registry(result_views.RESULT_VIEWS)
-    # The storage view's reads stay the state of charge (follow-up: its dispatch).
+    # AA 33: the storage view also reads the dispatch the tab renders.
     storage = result_views.for_results_tab("storage")
     assert [r.call() for r in storage.reads] == [
-        {"tool": "get_results", "args": {"result_kind": "storage"}}
-    ] or all("storage_dispatch" not in str(r.call()) for r in storage.reads)
+        {"tool": "get_results", "args": {"result_kind": "storage"}},
+        {"tool": "get_results", "args": {"result_kind": "storage_dispatch"}},
+    ]
 
 
 # ── The real loop path passes the call's args to note_read (GK B 72) ────────
