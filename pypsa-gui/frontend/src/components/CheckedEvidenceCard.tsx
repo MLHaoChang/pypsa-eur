@@ -52,18 +52,18 @@ export function CheckedEvidenceCard({ answerId, receipt, sourceLabel }: { answer
       ]} />
       {receipt.navigation?.map(n => loadflowLine(n)).filter(Boolean).map((line, i) =>
         <p key={i} data-testid="checked-loadflow-view">{line}</p>)}
-      {scope?.cost_basis && <p>Cost basis: {scope.cost_basis.currency}, price year {scope.cost_basis.price_year};
+      {scope?.cost_basis && <p>Cost basis: {scope.cost_basis.currency}, price year {scope.cost_basis.price_year},
         {' '}annual fixed cost fraction {scope.cost_basis.annual_fixed_cost_fraction}</p>}
       {receipt.result_slots && <ul>{receipt.result_slots.map(s => s.disposition === 'warning'
         ? <li key={s.metric} className="text-warn" data-testid="checked-warning-slot">{warningText(s)}</li>
         : <li key={s.metric}>
-        {s.metric.replace(/_/g, ' ')}: {s.disposition.replace(/_/g, ' ')}
+        {s.metric.replace(/_/g, ' ')}: {s.disposition === 'answered' ? 'checked and answered' : s.disposition.replace(/_/g, ' ')}
         {s.valid_snapshots !== undefined && ` (${s.valid_snapshots}/${s.requested_snapshots} snapshots)`}
         {s.reason && ` — ${s.reason.replace(/_/g, ' ')}`}
       </li>)}</ul>}
       {limitations.length > 0 && <ul aria-label="Answer limitations">{limitations.map((text, i) => <li key={i}>{`Limitation: ${text}`}</li>)}</ul>}
       {clarifying ? <p>No result has been checked. Answer the clarification to continue.</p>
-        : <p>{receipt.checked_block_ids.length} facts checked against evidence. This does not certify the engineering model.</p>}
+        : <p>{receipt.checked_block_ids.length === 1 ? '1 fact' : `${receipt.checked_block_ids.length} facts`} checked against evidence. This does not certify the engineering model.</p>}
       {receipt.reviewer_status !== 'not_required' && <p>Interpretation review: {receipt.reviewer_status.replace(/_/g, ' ')}</p>}
       <div className="flex flex-wrap gap-2">
         {!clarifying && exportHref && <a className="underline" href={exportHref} download>Download checked values and evidence</a>}

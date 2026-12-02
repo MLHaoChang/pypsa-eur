@@ -9,7 +9,8 @@ it('shows durable progress and sends ordinary resume/cancel requests', () => {
   useUIStore.setState({ uiMode: 'expert' })
   const onRequest = vi.fn()
   render(<AssistantResultCard result={{ _task: task }} disabled={false} onRequest={onRequest} />)
-  expect(screen.getByText('ready · 2 / 4 steps')).toBeTruthy()
+  expect(screen.getByText('Ready · 2 / 4 steps')).toBeTruthy()
+  expect(screen.getByText('Next: wait for job (to do)')).toBeTruthy()
   fireEvent.click(screen.getByText('Resume task'))
   expect(onRequest.mock.calls[0][0]).toContain(`resume_task with task_id ${task.task_id}`)
   fireEvent.click(screen.getByText('Cancel task'))
@@ -96,23 +97,23 @@ it('LC-02: lists the plan steps with their states, the applied changes, and the 
   render(<AssistantResultCard result={{ _task: plan }} disabled={false} onRequest={vi.fn()} />)
   const steps = screen.getAllByTestId('assistant-task-step')
   expect(steps.map(s => [s.dataset.status, s.textContent])).toEqual([
-    ['completed', 'set_component_attribute · done'], ['waiting', 'solve_network · waiting for job job-42'],
-    ['pending', 'create_chart · to do']])
+    ['completed', 'set component attribute · done'], ['waiting', 'solve network · waiting for job job-42'],
+    ['pending', 'create chart · to do']])
   expect(steps[1].getAttribute('aria-current')).toBe('step')
   const applied = screen.getByTestId('assistant-task-applied')
   expect([...applied.querySelectorAll('li')].map(li => li.textContent)).toEqual(['Set G1 marginal cost 10 → 20 currency/MWh'])
   cleanup()
   // A waiting step that is not the next one has no job to name.
   render(<AssistantResultCard result={{ _task: { ...plan, next_step: plan.steps[2] } }} disabled={false} onRequest={vi.fn()} />)
-  expect(screen.getAllByTestId('assistant-task-step')[1].textContent).toBe('solve_network · waiting for a job')
+  expect(screen.getAllByTestId('assistant-task-step')[1].textContent).toBe('solve network · waiting for a job')
   cleanup()
   // Guided says what waits, without the job ID.
   useUIStore.setState({ uiMode: 'guided' })
   render(<AssistantResultCard result={{ _task: plan }} disabled={false} onRequest={vi.fn()} />)
-  expect(screen.getAllByTestId('assistant-task-step')[1].textContent).toBe('solve_network · waiting for a background job')
+  expect(screen.getAllByTestId('assistant-task-step')[1].textContent).toBe('solve network · waiting for a background job')
   // Guided words the status and Next lines too; Expert keeps the stored ids (above).
   expect(screen.getByText('Waiting for a background job · 1 / 3 steps')).toBeTruthy()
-  expect(screen.getByText('Next: solve_network (waiting for a background job)')).toBeTruthy()
+  expect(screen.getByText('Next: solve network (waiting for a background job)')).toBeTruthy()
   cleanup()
   render(<AssistantResultCard result={{ _task: { ...plan, status: 'ready', next_step: plan.steps[2] } }} disabled={false}
     onRequest={vi.fn()} toolWords={() => 'make a chart'} />)
@@ -189,9 +190,9 @@ it('live-voice 16: a step whose job was stopped reads stopped, not failed, and t
   cleanup()
   useUIStore.setState({ uiMode: 'expert' })
   render(<AssistantResultCard result={{ _task: plan }} disabled={false} onRequest={vi.fn()} />)
-  expect(screen.getByText('Next: run_simulation (stopped)')).toBeTruthy()
+  expect(screen.getByText('Next: run simulation (stopped)')).toBeTruthy()
   expect(screen.queryByText(/cancelled/)).toBeNull()
-  expect(screen.getAllByTestId('assistant-task-step')[1].textContent).toBe('run_simulation · stopped')
+  expect(screen.getAllByTestId('assistant-task-step')[1].textContent).toBe('run simulation · stopped')
 })
 
 it('issue 07: "Check the 3D site" keeps keyboard focus after the click', () => {
