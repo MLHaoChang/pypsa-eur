@@ -154,7 +154,7 @@ async def add_report_chart(
         raise _err(
             422, "chart_snapshot_invalid", f"The chart is not a valid snapshot: {exc}"
         ) from exc
-    return _row(snapshot, cs.active_solve_fingerprint())
+    return _row(snapshot, fingerprint)
 
 
 @router.delete("/{name}/report-charts/{chart_id}", status_code=204)

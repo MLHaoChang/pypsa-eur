@@ -206,9 +206,9 @@ def _export_excel_bytes() -> bytes:
         # AA 39: only the .nc dump holds the lock; the child works on the file.
         with ctx.mutation_lock, PyPSAService.get_netcdf_io_lock():
             PyPSAService.export_network_to_netcdf(ctx.network, nc)
-        ctx = multiprocessing.get_context("spawn")
-        recv, send = ctx.Pipe(duplex=False)
-        child = ctx.Process(target=_excel_child, args=(nc, tmp, send), daemon=True, name="excel-export")
+        spawn = multiprocessing.get_context("spawn")
+        recv, send = spawn.Pipe(duplex=False)
+        child = spawn.Process(target=_excel_child, args=(nc, tmp, send), daemon=True, name="excel-export")
         child.start()
         send.close()
         err = None
