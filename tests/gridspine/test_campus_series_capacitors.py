@@ -1353,6 +1353,17 @@ def test_a_strength_n1_of_a_capacitor_is_a_no_op_once_bypassed_for_faults(
         net, d, l, HOUR, reg, load_unit_templates(), ["BUS_05"], cap=1
     )
     assert cid in few.outages.index and len(few.outages) == 2
+    if protection == "none":
+        from gridspine.static.contingency_set import branch_contingencies
+
+        # exactly as many lines and transformers as the cap: all solved, the capacitor not counted
+        n_branches = int(
+            (branch_contingencies(net)["element_type"] != "series_cap").sum()
+        )
+        full = SO.outage_fault_levels(
+            net, d, l, HOUR, reg, load_unit_templates(), ["BUS_05"], cap=n_branches
+        )
+        assert full.method == SO.FULL_N1 and len(full.outages) == n_branches + 1
     moved = abs(float(out.outages.at[cid, "BUS_05"]) - float(out.intact["BUS_05"]))
     assert (moved > 1e-6 * float(out.intact["BUS_05"])) is changes
 
