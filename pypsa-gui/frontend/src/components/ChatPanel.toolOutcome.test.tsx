@@ -327,11 +327,12 @@ describe('chat tool-line outcome marks', () => {
       expect(text).toBe(`✗ update_component — ${words}`)
       expect(text).not.toContain(kind)
       expect(text).not.toContain(message)
-      // UX 37: "Not run: <plain label> — <words>" in both modes; the ✗ mark is hidden from readers.
+      // UX 37: Guided mirrors "Done: <label>", Expert mirrors "<tool> (done)"; the ✗ mark is hidden from readers.
       const row = rows().at(-1)!
-      expect(within(row).getByTestId('chat-tool-label').textContent).toBe(`Not run: change a setting — ${words}`)
+      expect(within(row).getByTestId('chat-tool-label').textContent).toBe(mode === 'guided'
+        ? `Not run: change a setting — ${words}` : `update_component (not run) — ${words}`)
       expect(within(row).getByTestId('chat-tool-glyph').getAttribute('aria-hidden')).toBe('true')
-      expect(row.textContent).not.toContain('update_component')
+      if (mode === 'guided') expect(row.textContent).not.toContain('update_component')
       expect(row.textContent).not.toContain(kind)
       cleanup()
     }

@@ -300,13 +300,14 @@ const ERROR_LINE = /^✗ (\S+)(?: — [^:\s]+(?:: ([\s\S]*))?)?$/
 
 /**
  * pvr 10 (UX #1213, UX 37): a refusal whose kind has fixed words is stored as
- * `✗ <tool> — <words>`; both modes show "Not run: <plain tool label> — <words>",
- * never the kind. Null for any other line.
+ * `✗ <tool> — <words>`, never the kind. Guided reads "Not run: <plain tool label> —
+ * <words>" as its Done line reads "Done: <label>"; Expert reads "<tool> (not run) —
+ * <words>" as its outcome line reads "<tool> (done)" (UX 37). Null for any other line.
  */
-export function notRunToolLine(content: string): string | null {
+export function notRunToolLine(content: string, guided: boolean): string | null {
   const m = /^✗ (\S+) — ([\s\S]+)$/.exec(content)
   if (!m || !Object.values(TOOL_OUTCOME_DENIED_DETAIL_WORDS).includes(m[2])) return null
-  return `Not run: ${guidedToolPhrase(m[1])} — ${m[2]}`
+  return guided ? `Not run: ${guidedToolPhrase(m[1])} — ${m[2]}` : `${m[1]} (not run) — ${m[2]}`
 }
 
 // A tool call whose outcome line has arrived (✓, ✗ or "denied:"): in Guided
@@ -3895,7 +3896,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           const outcomeNow = m.role === 'tool' ? currentToolOutcome(messages, index) : null
           // P26 item 6: Guided renders a declined card as one plain line.
           const setReceipt = changeSetReceiptOf(m.change_set_receipt?.receipt)
-          const notRun = m.role === 'tool' && !outcomeNow && !setReceipt ? notRunToolLine(m.content) : null
+          const notRun = m.role === 'tool' && !outcomeNow && !setReceipt ? notRunToolLine(m.content, uiMode === 'guided') : null
           const toolLine = m.role === 'tool' && uiMode === 'guided' && !setReceipt && !notRun
             ? (outcomeNow && m.tool_name ? guidedOutcomeLine(m.tool_name, outcomeNow) : guidedToolLine(m.content)) : null
           if (toolLine?.hidden) return null
@@ -3964,7 +3965,8 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                 <>
                   {/* The words carry the meaning; the mark is hidden from readers (UX 37). */}
                   <span aria-hidden="true" className="text-warn mr-1" data-testid="chat-tool-glyph" data-outcome="not_run">✗</span>
-                  <span className="font-sans text-[12px] text-text" data-testid="chat-tool-label">{notRun}</span>
+                  <span className={uiMode === 'guided' ? 'font-sans text-[12px] text-text' : 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]'}
+                    data-testid="chat-tool-label">{notRun}</span>
                 </>
               )
               : toolLabel ? (
