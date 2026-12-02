@@ -16,8 +16,10 @@ vi.mock('../../api/energyFlows', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/energyFlows')>()
   const get = vi.fn()
   // The tab reads the bound view (A5.2); it carries the same payload `get` returns.
-  const displayed = (q?: unknown) => Promise.resolve(get(q))
-    .then((d: unknown) => d && { status: 'ok', data: d, binding: { version: 1, project_id: 'p', scope: 'current', view: 'flows', data_sha256: 'a'.repeat(64) } })
+  // AA 33: a fetched period rides on the binding, as the route records it.
+  const displayed = (q?: { period?: number | null }) => Promise.resolve(get(q))
+    .then((d: unknown) => d && { status: 'ok', data: d, binding: { version: 1, project_id: 'p', scope: 'current', view: 'flows', data_sha256: 'a'.repeat(64),
+      ...(typeof q?.period === 'number' ? { period: q.period } : {}) } })
   return { ...actual, energyFlowsApi: { get, csv: vi.fn(), displayed } }
 })
 
@@ -298,5 +300,116 @@ describe('FlowTip on a link into a process node', () => {
     expect(tip.textContent).toContain('Process nh3')
     expect(tip.textContent).toContain('wind')
     expect(tip.textContent).toContain('60')
+  })
+})
+
+// AA 33: a chat navigation opens the period and window its ACK was bound to.
+describe('EnergyFlowsTab chat view request', () => {
+  it('opens on the named period and window, then clears the request', async () => {
+    useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: 2040, window: [2, 5], week: 0 } })
+    mount()
+    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalledWith({ period: 2040, from: 2, to: 5 }))
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
+  })
+
+  it("leaves another tab's request alone", () => {
+    const request = { tab: 'loadshape' as const, period: 2040, window: null, week: 3 }
+    useUIStore.setState({ resultsViewRequest: request })
+    mount()
+    expect(useUIStore.getState().resultsViewRequest).toEqual(request)
+    useUIStore.setState({ resultsViewRequest: null })
+  })
+
+  it('moves a pinned Horizon period, so the shell and the tab show one period', async () => {
+    const { ResultsFilterProvider } = await import('./filterContext')
+    const { useState } = await import('react')
+    let shown: number | string | 'all' = 2030
+    function Shell() {
+      const [selected, setSelected] = useState<number | string | 'all'>(2030)
+      shown = selected
+      const controls = { setSelectedPeriod: setSelected } as unknown as NonNullable<import('./filterContext').ResultsFilter['controls']>
+      return (
+        <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: selected === 'all' ? null : selected, controls }}>
+          <EnergyFlowsTab sankeyWidth={700} />
+        </ResultsFilterProvider>)
+    }
+    // GK B (80) (1): the pin move is browser state only, never a write.
+    const { client: http } = await import('../../api/client')
+    const methods: string[] = []
+    const tap = http.interceptors.request.use(config => { methods.push(String(config.method)); return config })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: 2040, window: null, week: 0 } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    try {
+      render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
+      await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalledWith({ period: 2040, from: undefined, to: undefined }))
+      expect(shown).toBe(2040)
+      expect(methods.filter(m => m.toLowerCase() !== 'get')).toEqual([])
+      expect(fetchSpy.mock.calls.filter(([, init]) => (init?.method ?? 'GET').toUpperCase() !== 'GET')).toEqual([])
+    } finally {
+      http.interceptors.request.eject(tap)
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('keeps a pinned Horizon period when the request names none (UX 38)', async () => {
+    const { ResultsFilterProvider } = await import('./filterContext')
+    const { useState } = await import('react')
+    let shown: number | string | 'all' = 2040
+    function Shell() {
+      const [selected, setSelected] = useState<number | string | 'all'>(2040)
+      shown = selected
+      const controls = { setSelectedPeriod: setSelected } as unknown as NonNullable<import('./filterContext').ResultsFilter['controls']>
+      return (
+        <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: selected === 'all' ? null : selected, controls }}>
+          <div data-assurance-panel="results" data-assurance-project="Demo"><div data-assurance-tab="flows">
+            <EnergyFlowsTab sankeyWidth={700} />
+          </div></div>
+        </ResultsFilterProvider>)
+    }
+    useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: null, window: [1, 2], week: 0 } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
+    // The tab fetches the pinned period, so its rendered binding is not the
+    // ACK's first period: the browser sends no ACK and the chat says "opened".
+    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenLastCalledWith({ period: 2040, from: 1, to: 2 }))
+    expect(shown).toBe(2040)
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
+    // GK B (80) ask 3: the mechanism that makes the chat say "opened". The
+    // server bound the first period (no period named); the tab rendered the
+    // pinned 2040, so the browser's ACK watcher never confirms that binding.
+    const { client: http } = await import('../../api/client')
+    const { acknowledgeMountedView } = await import('../../utils/verifiedNavigation')
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { outcome: 'completed' } })
+    try {
+      const marker = document.querySelector<HTMLElement>('[data-result-tab="flows"][data-result-binding]')
+      await waitFor(() => expect(JSON.parse(marker?.dataset.resultBinding ?? 'null')?.period).toBe(2040))
+      const rendered = JSON.parse(document.querySelector<HTMLElement>('[data-result-tab="flows"][data-result-binding]')!.dataset.resultBinding!)
+      const ack = (binding: typeof rendered) => ({
+        version: 2 as const, action_id: 'a-1', turn_id: 't-1', binding_generation: 1, project_id: 'p',
+        project_name: 'Demo', input_sha256: 'a'.repeat(64),
+        target: { panel_id: 'results', results_tab: 'flows' }, source_binding: binding })
+      const stop = acknowledgeMountedView(ack({ ...rendered, period: null }), () => true)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(post).not.toHaveBeenCalled()
+      stop()
+      // Control: the binding the tab did render is confirmed.
+      acknowledgeMountedView(ack(rendered), () => true)
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/chat/ui-ack', expect.objectContaining({ source_binding: rendered }), { skipErrorToast: true }))
+    } finally {
+      post.mockRestore()
+    }
+  })
+
+  it('a remount does not replay a request it applied', async () => {
+    useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: 2040, window: [2, 5], week: 0 } })
+    const first = mount()
+    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalledWith({ period: 2040, from: 2, to: 5 }))
+    first.unmount()
+    vi.mocked(energyFlowsApi.get).mockClear()
+    mount()
+    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalled())
+    expect(energyFlowsApi.get).not.toHaveBeenCalledWith({ period: 2040, from: 2, to: 5 })
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
   })
 })

@@ -15,6 +15,7 @@ import { loadShapeApi, type HeatmapState, type LoadShapePayload } from '../../ap
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { useResultsFilter } from './filterContext'
+import { useResultsViewRequest } from './useResultsViewRequest'
 import WindowSlider, { useWindowRange } from './WindowSlider'
 import {
   CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_GRID, CHART_TOOLTIP, shortStamp, yAxisLabel,
@@ -98,6 +99,17 @@ export default function LoadShapeTab() {
   const [week, setWeek] = useState(0)
   const [annualPeriod, setAnnualPeriod] = useState<number | null | undefined>(undefined)
   const { drag, range, setDrag, clear, whole } = useWindowRange()
+  // AA 33: a chat navigation opens the period, window and week it names. A pinned
+  // Horizon period is moved to it, so the shell and the tab show one period.
+  useResultsViewRequest('loadshape', request => {
+    // No period named: a pin is kept (UX 38) and the tab opens on it; its view
+    // then differs from the ACK's first period, so the chat says "opened".
+    if (request.period != null && shellPeriod != null && filter.controls) filter.controls.setSelectedPeriod(request.period)
+    setLocalPeriod(request.period)
+    if (request.window) setDrag(request.window)
+    else clear()
+    setWeek(request.week)
+  })
 
   // A5.2: the bound view, so a chat navigation can prove the load shape shown.
   const { data: displayed, isFetched, isError } = useQuery({
