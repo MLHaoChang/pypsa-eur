@@ -4,6 +4,7 @@ Each tab keeps these in its own state. A chat navigation names them (the tool
 checks each against what the tab offers), the browser opens on them, and the
 ACK binds that view. A summary read at the same view then says "showing".
 """
+
 # ruff: noqa: F811 -- imported pytest fixtures
 from __future__ import annotations
 
@@ -52,7 +53,11 @@ def test_a_period_and_window_bind_and_a_read_of_them_says_showing(
     turn.note_read(tool, read)
     ack = _navigate(turn, tab, results_period=2040, window_from=1, window_to=1)
     binding = ack["source_binding"]
-    assert (binding["period"], binding["window_from"], binding["window_to"]) == (2040, 1, 1)
+    assert (binding["period"], binding["window_from"], binding["window_to"]) == (
+        2040,
+        1,
+        1,
+    )
     assert binding == _shown(client, tab, period=2040, **{"from": 1, "to": 1})
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
@@ -81,7 +86,9 @@ def test_the_tool_drops_a_whole_period_window(periods, tab, _tool):
 
 
 @pytest.mark.parametrize("tab,_tool", TABS)
-def test_no_window_binds_as_the_browser_fetches_the_whole_period(client, periods, tab, _tool):
+def test_no_window_binds_as_the_browser_fetches_the_whole_period(
+    client, periods, tab, _tool
+):
     ack = _navigate(_turn(periods), tab, results_period=2040)
     assert ack["source_binding"] == _shown(client, tab, period=2040)
     assert ack["source_binding"]["window_from"] is None
@@ -99,7 +106,9 @@ def test_load_shape_binds_week_0_as_the_tab_opens_on_it(client, solved):
 
 def test_a_named_week_binds_and_a_read_of_it_says_showing(client, solved):
     turn = _turn(solved)
-    turn.note_read("get_load_shape", chat_tools.DISPATCHERS["get_load_shape"](view="week", week=0))
+    turn.note_read(
+        "get_load_shape", chat_tools.DISPATCHERS["get_load_shape"](view="week", week=0)
+    )
     ack = _navigate(turn, "loadshape", results_week=0)
     assert ack["source_binding"] == _shown(client, "loadshape", week=0)
     _ack_ok(client, ack)
@@ -108,7 +117,11 @@ def test_a_named_week_binds_and_a_read_of_it_says_showing(client, solved):
 
 def test_the_events_carry_the_view_to_the_browser(periods):
     event = chat_tools.ui_open_panel(
-        "results", results_tab="loadshape", results_period=2030, window_from=1, window_to=1
+        "results",
+        results_tab="loadshape",
+        results_period=2030,
+        window_from=1,
+        window_to=1,
     )
     assert {k: event[k] for k in ("results_period", "window_from", "window_to")} == {
         "results_period": 2030,
@@ -134,7 +147,12 @@ def test_the_events_carry_the_view_to_the_browser(periods):
         ),
         (
             "periods",
-            {"results_tab": "flows", "results_period": 2040, "window_from": 0, "window_to": 2},
+            {
+                "results_tab": "flows",
+                "results_period": 2040,
+                "window_from": 0,
+                "window_to": 2,
+            },
             "window_from",
             "Energy flow shows 2 snapshots in period 2040; use positions 0 to 1.",
         ),
@@ -206,7 +224,9 @@ def _dispatch(session, args):
 
 
 def _refused(frames):
-    assert not [d for e, d in frames if e == "ui_event"], frames  # the screen never moves
+    assert not [d for e, d in frames if e == "ui_event"], (
+        frames
+    )  # the screen never moves
     return [d["error_kind"] for e, d in frames if e == "tool_error"]
 
 
@@ -214,7 +234,10 @@ WINDOW_REFUSALS = [
     # from > to
     ({"window_from": 1, "window_to": 0}, "Use 0 <= window_from <= window_to."),
     # out of range inside period 2040 (2 snapshots), and past the whole horizon
-    ({"window_from": 0, "window_to": 2}, "Energy flow shows 2 snapshots in period 2040"),
+    (
+        {"window_from": 0, "window_to": 2},
+        "Energy flow shows 2 snapshots in period 2040",
+    ),
     ({"window_from": 0, "window_to": 9}, "Use 0 <= window_from <= window_to < 4."),
     ({"window_from": -1, "window_to": 1}, "Use 0 <= window_from <= window_to."),
     # non-integer: bool and float
@@ -228,9 +251,17 @@ WINDOW_REFUSALS = [
 
 
 @pytest.mark.parametrize("window,message", WINDOW_REFUSALS)
-def test_a_window_refusal_comes_through_the_dispatch_path(periods, session, window, message):
+def test_a_window_refusal_comes_through_the_dispatch_path(
+    periods, session, window, message
+):
     frames = _dispatch(
-        session, {"panel_id": "results", "results_tab": "flows", "results_period": 2040, **window}
+        session,
+        {
+            "panel_id": "results",
+            "results_tab": "flows",
+            "results_period": 2040,
+            **window,
+        },
     )
     refused = _refused(frames)
     assert len(refused) == 1, frames
@@ -253,7 +284,9 @@ def test_a_window_refusal_comes_through_the_dispatch_path(periods, session, wind
         {"results_tab": "loadshape", "results_week": 0.0},
     ],
 )
-def test_a_non_integer_period_or_week_is_refused_through_dispatch(periods, session, args):
+def test_a_non_integer_period_or_week_is_refused_through_dispatch(
+    periods, session, args
+):
     refused = _refused(_dispatch(session, {"panel_id": "results", **args}))
     assert len(refused) == 1 and refused[0] in {
         "invalid_navigation",
@@ -266,12 +299,21 @@ def test_window_to_is_inclusive_as_the_route_takes_it(client, periods, session):
     accepted and binds as the route's from=1&to=1; 0..2 is one past the end."""
     frames = _dispatch(
         session,
-        {"panel_id": "results", "results_tab": "flows", "results_period": 2040,
-         "window_from": 1, "window_to": 1},
+        {
+            "panel_id": "results",
+            "results_tab": "flows",
+            "results_period": 2040,
+            "window_from": 1,
+            "window_to": 1,
+        },
     )
     assert not [d for e, d in frames if e == "tool_error"], frames
-    ack = _navigate(_turn(periods), "flows", results_period=2040, window_from=1, window_to=1)
-    assert ack["source_binding"] == _shown(client, "flows", period=2040, **{"from": 1, "to": 1})
+    ack = _navigate(
+        _turn(periods), "flows", results_period=2040, window_from=1, window_to=1
+    )
+    assert ack["source_binding"] == _shown(
+        client, "flows", period=2040, **{"from": 1, "to": 1}
+    )
 
 
 def test_the_offer_is_the_routes_periods_of_and_weeks(monkeypatch, periods):
@@ -282,7 +324,10 @@ def test_the_offer_is_the_routes_periods_of_and_weeks(monkeypatch, periods):
     monkeypatch.setattr(energy_flows, "periods_of", lambda network: [2025, 2045])
     with pytest.raises(HTTPException) as refused:
         chat_tools.ui_open_panel("results", results_tab="flows", results_period=2040)
-    assert refused.value.detail["message"] == "Energy flow offers periods 2025, 2045; pick one of them."
+    assert (
+        refused.value.detail["message"]
+        == "Energy flow offers periods 2025, 2045; pick one of them."
+    )
 
     monkeypatch.undo()
     weeks = [{"key": "2031-W05"}, {"key": "2031-W06"}]
@@ -328,5 +373,7 @@ def test_energy_flow_with_no_params_binds_as_on_master(request, fixture):
 def test_params_outside_view_params_are_refused(solved):
     """A view param the named tab does not take binds nothing (VIEW_PARAMS)."""
     with pytest.raises(HTTPException) as refused:
-        chat_tools.ui_open_panel("results", results_tab="emissions", window_from=0, window_to=0)
+        chat_tools.ui_open_panel(
+            "results", results_tab="emissions", window_from=0, window_to=0
+        )
     assert refused.value.detail["error_kind"] == "invalid_navigation"

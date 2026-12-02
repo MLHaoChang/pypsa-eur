@@ -230,7 +230,9 @@ def test_ack_of_the_rendered_default_binding_is_displayed_data(client, solved, t
     _, ack = _issue(solved, tab)
     assert (
         ack["source_binding"]
-        == client.get(f"/api/results/displayed/{tab}", params=_RENDERED.get(tab)).json()["binding"]
+        == client.get(
+            f"/api/results/displayed/{tab}", params=_RENDERED.get(tab)
+        ).json()["binding"]
     )
     response = client.post("/api/chat/ui-ack", json=_ack_body(ack))
     assert response.status_code == 200, response.text

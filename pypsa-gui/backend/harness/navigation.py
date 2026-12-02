@@ -345,9 +345,12 @@ def issue(turn, payload):
             ):
                 # The axis can shrink between the tool's check and this read.
                 return None
-            if spans_periods(ctx.network, loadflow):
+            # A whole-horizon window is no window (GK B (80) carry-forward):
+            # normalise first, so it binds as no window does, never "spans".
+            args = view_args(loadflow, len(ctx.network.snapshots))
+            if spans_periods(ctx.network, args):
                 return None
-            view = adapter.current(**view_args(loadflow, len(ctx.network.snapshots)))
+            view = adapter.current(**args)
             if view.get("status") != "ok":
                 return None
             record.update(version=2, source_binding=view["binding"])
