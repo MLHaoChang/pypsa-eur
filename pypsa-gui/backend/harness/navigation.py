@@ -42,6 +42,28 @@ SITE3D_TARGET = {"panel_id": "map", "canvas_view": "site"}
 # the ACK target.
 LOADFLOW_KEYS = ("loadflow_source", "window_from", "window_to", "highlight")
 
+# AA 33: the navigate arguments the Results tabs on the shared window take
+# (the window is a snapshot position, as Load flow's; Dispatch follows the same
+# LP / AC power flow source). They bind through the tab's own view at issue
+# time, so the ACK names the view the browser opens, not the tab's default.
+VIEW_PARAMS = {
+    "curtailment": frozenset({"window_from", "window_to"}),
+    "storage": frozenset({"window_from", "window_to"}),
+    "prices": frozenset({"window_from", "window_to"}),
+    "dispatch": frozenset({"loadflow_source", "window_from", "window_to"}),
+}
+
+
+def view_args(params, n_snapshots):
+    """The view arguments a navigate's params name. A window over the whole
+    horizon binds as no window: the tab then fetches with no bounds."""
+    args = {}
+    if "loadflow_source" in params:
+        args["source"] = params["loadflow_source"]
+    if "window_from" in params and (params["window_from"], params["window_to"]) != (0, n_snapshots - 1):
+        args.update(window_from=params["window_from"], window_to=params["window_to"])
+    return args
+
 
 def loadflow_target(source, window_from, window_to, highlight):
     """Read the Load flow view once and place the requested branch in it.
@@ -158,7 +180,12 @@ def issue(turn, payload):
         or target.get("panel_id") not in PANELS
         or set(payload) - {"kind", "panel_id", "results_tab", "tool_use_id", *LOADFLOW_KEYS}
         or ("results_tab" in target and target["panel_id"] != "results")
-        or (loadflow and target != {"panel_id": "results", "results_tab": "loadflow"})
+        or (
+            loadflow
+            and target != {"panel_id": "results", "results_tab": "loadflow"}
+            and not set(loadflow) <= VIEW_PARAMS.get(target.get("results_tab"), set())
+        )
+        or (("window_from" in loadflow) != ("window_to" in loadflow))
     ):
         return None
     if "highlight" in loadflow:
@@ -196,14 +223,14 @@ def issue(turn, payload):
         # version-1 actions retain their explicit mounted-view meaning.
         facts = None
         adapter = displayed_adapters.for_target(target) if "highlight" not in target else None
-        if loadflow:
+        if loadflow and target.get("results_tab") == "loadflow":
             view, facts = loadflow_target(loadflow.get("loadflow_source"),
                                           loadflow.get("window_from"),
                                           loadflow.get("window_to"),
                                           loadflow.get("highlight"))
             record.update(version=2, source_binding=view["binding"])
         elif adapter is not None:
-            view = adapter.current()
+            view = adapter.current(**view_args(loadflow, len(ctx.network.snapshots)))
             if view.get("status") != "ok":
                 return None
             record.update(version=2, source_binding=view["binding"])
@@ -241,7 +268,7 @@ def issue(turn, payload):
         }
         if record["version"] == 2:
             issued["source_binding"] = record["source_binding"]
-        if loadflow:
+        if loadflow and target.get("results_tab") == "loadflow":
             issued["loadflow"] = {"source_binding": record["source_binding"],
                                   "highlight": facts}
         return issued

@@ -149,6 +149,9 @@ export function navigationAnnouncement(d: NavigationRequest, startedAt?: string 
   return label ? `Showing ${label}` : null
 }
 
+/** The Results tabs, besides Load flow, a navigate may name a window for (backend navigation.VIEW_PARAMS). */
+const SHARED_WINDOW_TABS = new Set(['dispatch', 'storage', 'curtailment', 'prices'])
+
 export function applyUiNavigate(d: NavigationRequest, expectedEpoch?: number,
   opts?: { fromModelTurn?: boolean }): boolean {
   if (expectedEpoch !== undefined && expectedEpoch !== navigationEpoch()) return false
@@ -315,6 +318,15 @@ function apply(d: NavigationRequest, modelTurn: number | null = null) {
     }
     if (d.highlight?.component && d.highlight.name) {
       ui.setResultsHighlight({ component: d.highlight.component, name: d.highlight.name })
+    }
+  } else if (d.results_tab && SHARED_WINDOW_TABS.has(d.results_tab)) {
+    // AA 33: these tabs read the shared Results window (Dispatch also the
+    // LP / AC power flow source), so they open on the view the ACK was bound to.
+    if (d.results_tab === 'dispatch' && (d.loadflow_source === 'lopf' || d.loadflow_source === 'ac_pf')) {
+      ui.setResultSource(d.loadflow_source)
+    }
+    if (typeof d.window_from === 'number' && typeof d.window_to === 'number') {
+      ui.requestResultsWindow({ fromIndex: d.window_from, toIndex: d.window_to })
     }
   }
   if (panel === 'scenarios' && Array.isArray(d.highlight_projects) && d.highlight_projects.length) {

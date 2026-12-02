@@ -703,18 +703,52 @@ def test_a_capex_read_of_an_unknown_part_key_is_opened(client, solved):
     assert navigation.display(turn, ack, wait=0)["say"] == "opened"
 
 
-def test_a_storage_read_never_makes_the_words_say_showing(client, solved):
+def test_a_state_of_charge_read_leaves_storage_opened(client, solved):
+    """The tab renders storage_dispatch; get_results storage is the state of
+    charge, another payload, so it claims nothing: the words stay "opened"."""
     turn, ack = _issue(solved, "storage")
-    for kind in ("storage", "storage_dispatch"):
-        turn.note_read(
-            "get_results",
-            chat_tools.get_results(result_kind=kind),
-            {"result_kind": kind},
-        )
+    _note(turn, "storage")
     assert "storage" not in turn.reads
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
     assert out["verification"] == "browser_displayed_data" and out["say"] == "opened"
+
+
+def test_a_storage_dispatch_read_makes_storage_say_showing(client, solved):
+    """AA 33: the read of the payload the tab renders, at the view shown."""
+    turn, ack = _issue(solved, "storage")
+    _note(turn, "storage_dispatch")
+    _note(turn, "storage")  # a read of another kind never replaces the ref
+    assert turn.reads["storage"] == {"data_sha256": ack["source_binding"]["data_sha256"]}
+    _ack_ok(client, ack)
+    assert navigation.display(turn, ack, wait=0) == {
+        "verification": "browser_displayed_data",
+        "say": "showing",
+    }
+
+
+def test_a_storage_dispatch_read_of_the_horizon_is_opened_at_a_window(client, solved):
+    """The read is the whole horizon; a navigation to a window shows other data."""
+    turn = _turn(solved)
+    _note(turn, "storage_dispatch")
+    ack = navigation.issue(turn, {"kind": "navigate", "panel_id": "results",
+                                  "results_tab": "storage", "window_from": 1, "window_to": 1})
+    assert (ack["source_binding"]["window_from"], ack["source_binding"]["window_to"]) == (1, 1)
+    _ack_ok(client, ack)
+    out = navigation.display(turn, ack, wait=0)
+    assert out["say"] == "opened" and "differs_from_read" in out
+
+
+def test_a_storage_dispatch_no_data_answer_claims_nothing():
+    ref = displayed_adapters.ADAPTERS["storage"].kind_read_ref
+    assert ref({"status": "no_data"}, "storage_dispatch") is None
+    assert ref({"index": []}, "storage") is None
+    assert ref(None, "storage_dispatch") is None
+
+
+def _note(turn, kind):
+    turn.note_read("get_results", chat_tools.get_results(result_kind=kind),
+                   {"result_kind": kind})
 
 
 def test_a_prices_read_of_another_window_is_opened(client, solved):

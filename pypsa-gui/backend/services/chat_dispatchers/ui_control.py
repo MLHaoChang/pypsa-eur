@@ -324,7 +324,7 @@ def ui_open_panel(
         panel_id, results_tab, loadflow_source, window_from, window_to, highlight_branch
     )
     facts = None
-    if loadflow:
+    if loadflow and results_tab == "loadflow":
         from harness.navigation import loadflow_target
 
         _view, facts = loadflow_target(
@@ -367,7 +367,10 @@ def ui_open_panel(
 def _loadflow_navigation_args(
     panel_id, results_tab, source, window_from, window_to, highlight
 ) -> dict:
-    """Validate the optional Load flow navigation arguments (shape only)."""
+    """Validate the optional Load flow navigation arguments (shape only). The
+    Results tabs on the same window take its window too, and Dispatch its source
+    (AA 33, `navigation.VIEW_PARAMS`); only Load flow takes a highlight."""
+    from harness.navigation import VIEW_PARAMS
 
     def refuse(field: str, message: str) -> None:
         raise HTTPException(
@@ -391,10 +394,15 @@ def _loadflow_navigation_args(
     }
     if not given:
         return {}
-    if panel_id != "results" or results_tab != "loadflow":
+    taken = VIEW_PARAMS.get(results_tab, frozenset())
+    if panel_id != "results" or (
+        results_tab != "loadflow" and not set(given) <= taken
+    ):
         refuse(
-            next(iter(given)),
-            "Load flow arguments need panel_id results and results_tab loadflow.",
+            next(k for k in given if panel_id != "results" or k not in taken),
+            "loadflow_source and highlight_branch need panel_id results and results_tab "
+            "loadflow (loadflow_source also dispatch); window_from/window_to need loadflow, "
+            "dispatch, storage, curtailment or prices.",
         )
     if source is not None and source not in ("lopf", "ac_pf"):
         refuse("loadflow_source", "Choose lopf or ac_pf.")

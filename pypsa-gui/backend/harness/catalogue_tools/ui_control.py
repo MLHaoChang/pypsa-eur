@@ -215,7 +215,10 @@ TOOLS = [
         "highlight_branch from get_loadflow_summary's ui_reference to open the same source and "
         "window and highlight one line or transformer. Only when one of these is given, an "
         "unavailable view or an unknown branch refuses with no navigation; the result's highlight "
-        "says whether the branch is ranked and shown. With panel_id scenarios, highlight_projects "
+        "says whether the branch is ranked and shown. With results_tab dispatch, storage, curtailment or "
+        "prices, window_from/window_to (snapshot positions) open that window, and with dispatch "
+        "loadflow_source that source, so the tab shows the view a get_results read of it names. "
+        "With panel_id scenarios, highlight_projects "
         "(1–4 project ids, e.g. a sweep's new cases) highlights them in the scenario tree. Safety: read.",
         {
             "panel_id": {"type": "string", "enum": SAFETY_PANEL_ENUM},

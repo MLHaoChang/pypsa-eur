@@ -588,20 +588,45 @@ def _resolve_curtailment(ctx):
     ctx.network.generators_t.p.loc[:, "grid_supply"] += 1.0
 
 
-@pytest.mark.parametrize(
-    "tab,tool", [("flows", "get_energy_flows"), ("loadshape", "get_load_shape")]
-)
-def test_a_bounded_summary_read_never_makes_the_words_say_showing(
+_SUMMARIES = [("flows", "get_energy_flows"), ("loadshape", "get_load_shape")]
+
+
+@pytest.mark.parametrize("tab,tool", _SUMMARIES)
+def test_a_summary_of_the_payload_shown_makes_the_words_say_showing(
     client, solved, tab, tool
 ):
-    """The flows and load-shape reads are bounded summaries, not the payload the
-    tab hashed, so the ACK proves the data shown but the words stay "opened"."""
+    """AA 33: the flows and load-shape reads are bounded summaries, but each
+    names the hash of the whole route payload it was cut from; when the tab
+    shows that payload, the words say "showing"."""
     turn, ack = _issue(solved, tab)
-    turn.note_read(tool, chat_tools.DISPATCHERS[tool]())
-    assert tab not in turn.reads
+    read = chat_tools.DISPATCHERS[tool]()
+    turn.note_read(tool, read)
+    assert read["ui_reference"]["data_sha256"] == ack["source_binding"]["data_sha256"]
+    assert turn.reads[tab] == {"data_sha256": ack["source_binding"]["data_sha256"]}
+    assert client.post("/api/chat/ui-ack", json=_ack_body(ack)).status_code == 200
+    assert navigation.display(turn, ack, wait=0) == {
+        "verification": "browser_displayed_data",
+        "say": "showing",
+    }
+
+
+@pytest.mark.parametrize("tab,tool", _SUMMARIES)
+def test_a_summary_of_another_window_is_opened(client, solved, tab, tool):
+    """The read summarized a window; the tab shows its default view."""
+    turn, ack = _issue(solved, tab)
+    turn.note_read(tool, chat_tools.DISPATCHERS[tool](window_from=0, window_to=0))
     assert client.post("/api/chat/ui-ack", json=_ack_body(ack)).status_code == 200
     out = navigation.display(turn, ack, wait=0)
-    assert out["verification"] == "browser_displayed_data" and out["say"] == "opened"
+    assert out["say"] == "opened" and "differs_from_read" in out
+
+
+@pytest.mark.parametrize("tab,tool", _SUMMARIES)
+def test_a_summary_with_no_payload_hash_claims_nothing(tab, tool):
+    """A not-solved or not-established answer names no payload: no ref."""
+    ref = displayed_adapters.ADAPTERS[tab].read_ref
+    assert ref({"status": "unavailable", "unavailable_kind": "not_solved"}) is None
+    assert ref({"status": "ok", "ui_reference": {"results_tab": tab}}) is None
+    assert ref(None) is None
 
 
 @pytest.mark.parametrize(

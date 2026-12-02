@@ -893,15 +893,54 @@ def test_a_dispatch_read_of_the_horizon_is_not_a_windowed_view(client, solved):
     assert turn.reads["dispatch"] != {"generators_sha256": shown["generators_sha256"]}
 
 
-def test_the_overview_says_opened_whatever_the_turn_read(client, periods):
+def test_a_vintage_read_alone_leaves_the_overview_opened(client, periods):
+    """get_vintage_results is the build per vintage, none of the payloads the
+    Overview hashes, so it claims nothing there: the words stay "opened"."""
     turn, ack = _issue(periods, "overview")
     turn.note_read("get_vintage_results", chat_tools.get_vintage_results(), {})
-    for kind in ("generators", "cost_breakdown", "loads"):
-        _read(turn, kind)
     assert "overview" not in turn.reads
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
     assert out["verification"] == "browser_displayed_data" and out["say"] == "opened"
+
+
+def test_the_overview_says_showing_the_parts_the_turn_read(client, periods):
+    """AA 33: each Overview part is the whole-horizon LP payload of its
+    get_results kind, so a read of a part names that part and no other."""
+    turn, ack = _issue(periods, "overview")
+    for kind in ("generators", "cost_breakdown"):
+        _read(turn, kind)
+    _read(turn, "prices")  # not an Overview part: never replaces its ref
+    _ack_ok(client, ack)
+    out = navigation.display(turn, ack, wait=0)
+    assert out["say"] == "showing generators, cost_breakdown"
+    assert out["parts"] == ["generators", "cost_breakdown"]
+
+
+def test_the_overview_says_showing_after_a_read_of_every_part(client, periods):
+    turn, ack = _issue(periods, "overview")
+    for kind in OVERVIEW_PARTS:
+        _read(turn, kind)
+    _ack_ok(client, ack)
+    assert navigation.display(turn, ack, wait=0)["say"] == "showing"
+
+
+def test_an_overview_part_binds_the_hash_of_its_old_route(client, periods):
+    binding = _get(client, "overview").json()["binding"]
+    for part in OVERVIEW_PARTS:
+        assert binding[f"{part}_sha256"] == _sha(_old(client, part))
+
+
+def test_an_overview_read_before_a_resolve_is_opened(client, periods):
+    turn = _turn(periods)
+    _read(turn, "generators")
+    _resolve_periods(periods)
+    ack = navigation.issue(
+        turn, {"kind": "navigate", "panel_id": "results", "results_tab": "overview"}
+    )
+    _ack_ok(client, ack)
+    out = navigation.display(turn, ack, wait=0)
+    assert out["say"] == "opened" and "differs_from_read" in out
 
 
 def test_the_s3b2_views_are_listed_as_displayed_data():
@@ -916,4 +955,6 @@ def test_the_s3b2_views_are_listed_as_displayed_data():
     kinds = {r.call()["args"].get("result_kind") for r in dispatch.reads}
     assert kinds <= set(PARTS)
     overview = result_views.for_results_tab("overview")
-    assert [r.call()["tool"] for r in overview.reads] == ["get_vintage_results"]
+    assert overview.reads[0].call()["tool"] == "get_vintage_results"
+    kinds = {r.call()["args"].get("result_kind") for r in overview.reads[1:]}
+    assert kinds <= set(OVERVIEW_PARTS) and kinds
