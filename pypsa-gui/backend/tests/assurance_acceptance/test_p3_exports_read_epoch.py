@@ -301,7 +301,10 @@ def test_a_stable_epoch_reads_once_without_waiting():
 
 def test_the_reader_waits_for_an_odd_epoch_to_end():
     ctx = _ctx()
-    ctx.write_epoch.begin()
+    # Begun on another thread: on its own thread a read refuses at once (39 (b)).
+    writer = threading.Thread(target=ctx.write_epoch.begin)
+    writer.start()
+    writer.join()
     threading.Timer(0.05, ctx.write_epoch.end).start()
     t0 = time.monotonic()
     assert ctx_read(ctx, lambda n: "x") == "x"

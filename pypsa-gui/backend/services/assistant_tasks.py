@@ -1907,6 +1907,11 @@ def _outcome(tool, result, error, run=False, block=None):
     receipt = result.get("_edit_receipt") if isinstance(result, dict) else None
     if error:
         return ("failed" if _retryable_read(tool) else "uncertain"), str(error)[:300]
+    if isinstance(block, dict) and block.get("outcome") == "denied":
+        # AA 39 (b): the write gate undid the whole call, so nothing changed.
+        return "failed", ("The write was undone: it also changed what it was not asked to "
+                          f"({block.get('reason')}), so nothing changed. Tell the user; "
+                          "do not repeat the same call.")
     if isinstance(block, dict) and block.get("outcome") not in _WRITE_SETTLED:
         # Issue 11 S4: the edit card's rows can read back while the write also
         # changed other paths (extra_edits) or missed some; the step needs review.
@@ -2121,6 +2126,8 @@ def _wrote_unnamed(step) -> bool:
     """Whether the step's write changed, or may have changed, paths it did not
     name: then a re-read of its own rows is no evidence (fail closed)."""
     kept = step.get("write_outcome") or {}
+    if kept.get("outcome") == "denied":
+        return False  # AA 39 (b): rolled back, nothing it named or not stands
     return kept.get("reason") in _UNNAMED_REASONS or kept.get("outcome") == "uncertain"
 
 

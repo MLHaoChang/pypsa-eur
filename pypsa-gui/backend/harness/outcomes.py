@@ -601,13 +601,24 @@ def _path(cls: str, item: dict) -> str:
 
 
 def classify_write(note: dict | None, read: dict | None) -> dict:
-    """Pure: completed / partial / failed / uncertain for one write call."""
+    """Pure: completed / partial / failed / uncertain / denied for one write call."""
 
     def out(outcome, reason=None, **extra):
         return {"outcome": outcome, "reason": reason, **extra}
 
     if not note or note.get("error"):
         return out("uncertain", "no_submission")
+    gate = note.get("gate") or {}
+    if gate.get("rolled_back"):
+        # AA 39 (b): the gate found paths the call did not name and restored the
+        # state from before it (`harness.write_gate`): nothing it asked stands.
+        extra = gate.get("paths_extra") or []
+        return out(
+            "denied",
+            "extra_edits",
+            counts={"requested": len(note["items"]), "extra": len(extra)},
+            paths_extra=extra[:_MAX_PATHS],
+        )
     if not isinstance(read, dict) or "error" in read:
         return out("uncertain", "readback_failed")
     if (
@@ -679,7 +690,9 @@ def classify_write(note: dict | None, read: dict | None) -> dict:
     if extra:
         return out(
             "partial",
-            "extra_edits",
+            # A staged write with an extra edit is rolled back above; one the
+            # gate could not back up (over its size cap) says so (AA 39 (b)).
+            "unstaged_size_cap" if gate and not gate.get("staged") else "extra_edits",
             counts={**counts, "extra": len(extra)},
             paths_not_done=paths,
             paths_extra=extra[:_MAX_PATHS],
@@ -896,6 +909,18 @@ def _own_series(note: dict, item: dict, path: str) -> bool:
         and parts[0] == note.get("list_name")
         and parts[2] == item["name"]
     )
+
+
+def extra_paths(note: dict, before, read: dict) -> list[str] | _Uncomparable:
+    """The changed paths the call did not name, between `before` and `read`'s
+    state (`read_write`'s shape): what the write gate rolls back (AA 39 (b))."""
+    if not isinstance(read, dict) or "error" in read:
+        return UNCOMPARABLE
+    diff = changed_paths(before, read.get("state", UNCOMPARABLE))
+    if isinstance(diff, _Uncomparable):
+        return diff
+    carriers = _new_carriers(note, read)
+    return [p for p in diff if not _allowed(note, p, carriers)]
 
 
 def _live_state(ctx) -> dict | _Uncomparable:

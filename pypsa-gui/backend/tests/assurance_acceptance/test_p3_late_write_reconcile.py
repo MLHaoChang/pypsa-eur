@@ -123,13 +123,23 @@ def _refusal(task_id):
 
 def test_a_late_return_with_an_extra_edit_stores_no_receipt(session, monkeypatch, slow):
     """`_late_receipt` with the write's own read-back: the late worker also
-    edited Bus B1, so its return reads partial/extra_edits and leaves no
-    receipt; a confirmed `resolve_task_step(completed)` is refused."""
+    edited Bus B1, so the write gate rolls it back (AA 39 (b)): its return
+    reads denied/extra_edits, never landed on the handler's word, and leaves
+    no receipt; a confirmed `resolve_task_step(completed)` is refused."""
     release, late = slow
     late["extra"] = True
     task = _plan("aa45-late-extra")
+    blocks = []
+    real = tasks._late_receipt
+
+    def spy(path, ticket, result, block=None):
+        blocks.append(block)
+        return real(path, ticket, result, block)
+
+    monkeypatch.setattr(tasks, "_late_receipt", spy)
     step = _time_out_and_land(session, monkeypatch, release, task["task_id"])
-    assert _net().buses.at["B1", "v_nom"] == 220.0  # the late write did land
+    assert _net().buses.at["B1", "v_nom"] != 220.0  # rolled back on the worker
+    assert [(b["outcome"], b["reason"]) for b in blocks] == [("denied", "extra_edits")]
     assert "late_receipt" not in step
     assert _refusal(task["task_id"])["error_kind"] == "task_resolution_unverifiable"
 
