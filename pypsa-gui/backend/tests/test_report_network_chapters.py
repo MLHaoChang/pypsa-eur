@@ -13,6 +13,7 @@ import tempfile
 
 import pytest
 
+from services.project_context import WriteEpoch
 from services.reports import network_chapters as NC
 from services.reports.evidence import collect_evidence, flatten_numbers
 
@@ -413,6 +414,7 @@ def _read_with(monkeypatch, failing: str | None, how: str):
 
     good = _sources()
     ctx = SimpleNamespace(
+        write_epoch=WriteEpoch(),  # AA 39: read through ctx_read
         network=SimpleNamespace(meta={"assistant_solve_input_fingerprint": "f"}),
         solver_state={},
         project_uuid="p",
@@ -542,6 +544,7 @@ def test_the_load_flow_chapter_reads_the_flow_of_the_current_inputs(
     from services.pypsa_service import PyPSAService
 
     ctx = SimpleNamespace(
+        write_epoch=WriteEpoch(),  # AA 39: read through ctx_read
         network=SimpleNamespace(meta={"assistant_solve_input_fingerprint": "f"}),
         solver_state=state,
         network_revision=revision,

@@ -88,12 +88,20 @@ def read_sources(project_root: Any = None) -> dict | None:
     not current (every results chapter is then stated not established).
     `failed` names each read that raised (`"404 kind"` for an HTTP error,
     else the exception's type), so its chapter says why with a hint."""
-    from services import project_summary, retained_results
+    from services.network_read import ctx_read
     from services.pypsa_service import PyPSAService
-    from services.workflow_tools import solve_freshness
 
     ctx = PyPSAService.get_active_context()
-    meta = getattr(ctx.network, "meta", None) or {}
+    # AA 39: the whole read goes through this context's write epoch, so a
+    # report never captures a chat write that is then rolled back.
+    return ctx_read(ctx, lambda n: _read_sources(ctx, n, project_root))
+
+
+def _read_sources(ctx, n, project_root: Any) -> dict | None:
+    from services import project_summary, retained_results
+    from services.workflow_tools import solve_freshness
+
+    meta = getattr(n, "meta", None) or {}
     if not meta.get("assistant_solve_input_fingerprint"):
         return None
     current = solve_freshness().get("results_current") is True
@@ -102,7 +110,7 @@ def read_sources(project_root: Any = None) -> dict | None:
     try:
         summary = (
             project_summary.summarise(
-                ctx.network,
+                n,
                 solver_config=(ctx.solver_state or {}).get("solver_config"),
                 project_id=str(getattr(ctx, "project_uuid", "") or ""),
                 project_name="",

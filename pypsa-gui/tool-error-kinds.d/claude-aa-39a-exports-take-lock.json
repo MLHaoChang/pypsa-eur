@@ -1,0 +1,3 @@
+{"kinds": {
+  "network_busy": {"surface": "inline", "why": "A durable read of the network (a file export, the results workbook, a report's evidence; services/network_read.py) overlapped a chat write that could still be rolled back, twice, or waited 5 s for one to end. Nothing was exported; the result reads 409 and the assistant tries again in a moment."}
+}}
