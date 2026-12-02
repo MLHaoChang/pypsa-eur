@@ -216,6 +216,8 @@ const DENIED_ERROR_LINE = /^✗ \S+ — confirmation_denied\b/
 // reliability study" stays true while the study runs.
 const GUIDED_TOOL_PHRASE: Record<string, string> = {
   update_component: 'change a setting',
+  // UX 36 → pvr 10: the fallback read "use set report template".
+  set_report_template: 'choose the report template',
   suggest_eh_setup: 'look at how the site is set up',
   get_adequacy_results: 'read the study results',
   list_components: 'list what is in the network',
@@ -295,6 +297,19 @@ const RESULT_LINE = /^✓ (\S+)$/
 // `✗ X`, `✗ X — kind` or `✗ X — kind: message` (ChatPanel's tool_error line).
 const REBOUND_LINE = /^🔀 active project: .* → (.+)$/
 const ERROR_LINE = /^✗ (\S+)(?: — [^:\s]+(?:: ([\s\S]*))?)?$/
+
+/**
+ * pvr 10 (UX #1213, UX 37): a refusal whose kind has fixed words is stored as
+ * `✗ <tool> — <words>`, never the kind. Guided reads "Did not run: <plain tool label>
+ * — <words>" as its Done line reads "Done: <label>" ("Not run" alone is the study
+ * label, ruling (aa)); Expert reads "<tool> (not run) — <words>" as its outcome line
+ * reads "<tool> (done)" (UX 37). Null for any other line.
+ */
+export function notRunToolLine(content: string, guided: boolean): { lead: string; words: string } | null {
+  const m = /^✗ (\S+) — ([\s\S]+)$/.exec(content)
+  if (!m || !Object.values(TOOL_OUTCOME_DENIED_DETAIL_WORDS).includes(m[2])) return null
+  return { lead: guided ? `Did not run: ${guidedToolPhrase(m[1])}` : `${m[1]} (not run)`, words: m[2] }
+}
 
 // A tool call whose outcome line has arrived (✓, ✗ or "denied:"): in Guided
 // its "Working: …" line gives way to that outcome, so a finished or declined
@@ -2648,6 +2663,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
               ? `${toolOutcomeLine(d.tool_name, outcome)}${why ? `\n${why}` : ''}`
               : sceneUnknown
               ? `✗ ${TOOL_OUTCOME_DENIED_DETAIL_WORDS[SCENE_APPLY_OUTCOME_UNKNOWN]}`
+              // pvr 10 (UX #1213): a kind with fixed words never shows its kind or the model's message.
+              : Object.prototype.hasOwnProperty.call(TOOL_OUTCOME_DENIED_DETAIL_WORDS, d.error_kind)
+              ? `✗ ${d.tool_name ?? '?'} — ${TOOL_OUTCOME_DENIED_DETAIL_WORDS[d.error_kind]}`
               : short
               ? `✗ ${d.tool_name ?? '?'} — ${d.error_kind}: ${short}`
               : `✗ ${d.tool_name ?? '?'} — ${d.error_kind}`,
@@ -3879,7 +3897,8 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           const outcomeNow = m.role === 'tool' ? currentToolOutcome(messages, index) : null
           // P26 item 6: Guided renders a declined card as one plain line.
           const setReceipt = changeSetReceiptOf(m.change_set_receipt?.receipt)
-          const toolLine = m.role === 'tool' && uiMode === 'guided' && !setReceipt
+          const notRun = m.role === 'tool' && !outcomeNow && !setReceipt ? notRunToolLine(m.content, uiMode === 'guided') : null
+          const toolLine = m.role === 'tool' && uiMode === 'guided' && !setReceipt && !notRun
             ? (outcomeNow && m.tool_name ? guidedOutcomeLine(m.tool_name, outcomeNow) : guidedToolLine(m.content)) : null
           if (toolLine?.hidden) return null
           if (toolLine && m.tool_use_id && REQUEST_LINE.test(m.content)
@@ -3943,6 +3962,15 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
               // SC-07 S5b R6: a Site 3D open's row says only what the ACK has shown (UX (14) ask 1).
               : m.role === 'tool' && m.tool_use_id && site3dOpen[m.tool_use_id]
                 ? <Site3dOpenHeader state={site3dOpen[m.tool_use_id]} guided={uiMode === 'guided'} />
+              : notRun ? (
+                <>
+                  {/* The words carry the meaning; the mark is hidden from readers (UX 37). */}
+                  <span aria-hidden="true" className="text-warn mr-1" data-testid="chat-tool-glyph" data-outcome="not_run">✗</span>
+                  {/* Expert: only the tool name is monospace; the sentence reads in sans (UX 37 nit). */}
+                  <span className={uiMode === 'guided' ? 'font-sans text-[12px] text-text' : 'whitespace-pre-wrap break-words [overflow-wrap:anywhere]'}
+                    data-testid="chat-tool-label">{notRun.lead}<span className="font-sans text-[12px] text-text">{` — ${notRun.words}`}</span></span>
+                </>
+              )
               : toolLabel ? (
                 <>
                   {outcomeNow && <OutcomeGlyph mark={outcomeNow.mark} />}

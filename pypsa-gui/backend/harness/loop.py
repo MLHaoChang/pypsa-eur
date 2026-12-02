@@ -3127,24 +3127,40 @@ def dispatch_tool_call(
     tests/test_harness_dispatch_entry.py.
     """
     if offered_tool_names is not None and tu.get("name") not in offered_tool_names:
-        yield (
-            "tool_error",
-            {
-                "tool_use_id": tu.get("id"),
-                "tool_name": tu.get("name"),
-                "error_kind": "tool_not_offered",
-                "message": (
-                    "the endpoint requested a tool that was not offered "
-                    "for this turn; refusing to run it."
-                ),
-            },
-        )
+        if _role_kept_off(session, tu.get("name")):
+            # project-viewer-role 09: the plain, unnamed view-only reason.
+            from services import project_write_gate
+
+            yield (
+                "tool_error",
+                {
+                    "tool_use_id": tu.get("id"),
+                    "tool_name": tu.get("name"),
+                    "error_kind": "project_view_only",
+                    "message": project_write_gate.MESSAGE,
+                },
+            )
+            content = project_write_gate.REFUSAL
+        else:
+            yield (
+                "tool_error",
+                {
+                    "tool_use_id": tu.get("id"),
+                    "tool_name": tu.get("name"),
+                    "error_kind": "tool_not_offered",
+                    "message": (
+                        "the endpoint requested a tool that was not offered "
+                        "for this turn; refusing to run it."
+                    ),
+                },
+            )
+            content = "tool_not_offered"
         tool_results_collector.append(
             {
                 "type": "tool_result",
                 "tool_use_id": tu.get("id"),
                 "is_error": True,
-                "content": "tool_not_offered",
+                "content": content,
             }
         )
         return False
@@ -3157,6 +3173,32 @@ def dispatch_tool_call(
         guided=guided,
     )
     return True
+
+
+def _role_kept_off(session: ChatSession, tool_name) -> bool:
+    """Whether a call outside the offer is a known tool the caller's role kept off it.
+
+    True only for a viewer's call to a catalogue or session MCP tool their role
+    does not admit (project-viewer-role 09): that refusal reads the plain view-only
+    reason, unnamed, since it goes to the model provider. An unknown name, a tool
+    the role admits but the toolset left out, an editor, or a role that cannot be
+    read here keeps `tool_not_offered`; either way nothing runs.
+    """
+    from harness import mcp_client, restrictions
+    from harness.catalogue import TOOLS
+
+    try:
+        if not (
+            mcp_client.tier_for(session, tool_name) is not None
+            or any(t["name"] == tool_name for t in TOOLS)
+        ):
+            return False
+        # No snapshot (an unsaved draft) has no role: `role_admits` admits it.
+        return not restrictions.role_admits(
+            _role_snapshot(session), _tool_tier(session, tool_name)
+        )
+    except Exception:  # noqa: BLE001 - the call is refused either way
+        return False
 
 
 def _role_snapshot(session: ChatSession):

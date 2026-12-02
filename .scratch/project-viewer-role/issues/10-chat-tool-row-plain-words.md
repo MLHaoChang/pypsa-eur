@@ -3,7 +3,7 @@
 
 # Chat tool row shows tool_not_offered raw
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
@@ -17,5 +17,5 @@ Pre-existing: the chat tool row reads "update_component â€” tool_not_offered: â€
 
 ## Acceptance criteria
 
-- [ ] A not-offered tool row shows plain words, not the error kind.
-- [ ] A shot in Guided and Expert.
+- [x] A not-offered tool row shows plain words, not the error kind.
+- [x] A shot in Guided and Expert.
