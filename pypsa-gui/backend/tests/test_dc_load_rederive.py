@@ -189,3 +189,29 @@ def test_a_hemisphere_flip_moves_the_peak_day_and_rewrites_the_series(
     assert _marker(client, name)["spec"]["ambient_peak_day"] == 17
     assert r.json()["series_changed"] is True
     assert not _loads(ctx).equals(before)
+
+
+def test_a_default_ambient_becomes_site_location_on_the_first_latitude(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from project_templates import eh_templates as T
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_def")
+    before = _marker(client, name)["spec"]
+    assert before["ambient_source"] == "default"
+    r = client.put(
+        f"/api/campus-electrical/{name}/dc-load", json={"site_latitude": 24.7}
+    )
+    assert r.status_code == 200, r.text
+    got = _marker(client, name)["spec"]
+    fresh = T.dc_load_spec("eh_datacenter", {"site_latitude": 24.7})
+    assert got["ambient_source"] == "site_location"
+    assert got["ambient_entered"] == before["ambient_entered"] == []
+    for k in (
+        *_AMB,
+        "ambient_peak_day",
+        "site_latitude",
+        "ambient_source",
+        "ambient_entered",
+    ):
+        assert got[k] == getattr(fresh, k), k
