@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { INITIAL_DOCK_AUTO, nextDockAuto, shouldAutoCollapse } from './dockAutoCollapse'
+import { INITIAL_DOCK_AUTO, focusAfterDockCollapse, nextDockAuto, shouldAutoCollapse } from './dockAutoCollapse'
 
 describe('when the assistant dock collapses by itself (owner decision Q5a)', () => {
   it.each([
@@ -44,5 +44,25 @@ describe('nextDockAuto', () => {
     s = r.state
     r = nextDockAuto(s, { should: false, open: true })
     expect(r.action).toBeNull()                                             // nothing to restore
+  })
+})
+
+describe('focusAfterDockCollapse (assistant-assurance 31)', () => {
+  const html = '<main id="main-content" tabindex="-1"></main>'
+  it('focuses the active Results tab button when focus fell to the page', () => {
+    document.body.innerHTML = `${html}<button data-testid="results-tab-a"></button><button data-testid="results-tab-b" aria-current="true"></button>`
+    focusAfterDockCollapse()
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('results-tab-b')
+  })
+  it('falls back to #main-content when no tab button is current', () => {
+    document.body.innerHTML = `${html}<button data-testid="results-tab-a"></button>`
+    focusAfterDockCollapse()
+    expect(document.activeElement?.id).toBe('main-content')
+  })
+  it('leaves focus alone when something already has it', () => {
+    document.body.innerHTML = `${html}<button id="other"></button><button data-testid="results-tab-b" aria-current="true"></button>`
+    document.getElementById('other')!.focus()
+    focusAfterDockCollapse()
+    expect(document.activeElement?.id).toBe('other')
   })
 })

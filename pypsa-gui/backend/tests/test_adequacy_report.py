@@ -118,3 +118,53 @@ def test_endpoint_serves_204_then_200():
         assert r.target.binding == "system_cap"
     finally:
         _state["adequacy_report"] = old
+
+
+# ── AA 21: a cost that was not established is None with a reason, never 0 ──
+
+def _bare_network(objective) -> pypsa.Network:
+    """A one-bus network with no solve: `objective` is planted, not solved."""
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=1.0)
+    if objective is not None:
+        n._objective = objective
+    return n
+
+
+@pytest.mark.parametrize("objective", [None, float("nan"), float("inf"), float("-inf")])
+def test_a_non_finite_objective_reports_no_cost_and_says_why(objective):
+    """★ G3 (never 0): a missing or non-finite objective is not a zero cost.
+    Bite: bring back `total_system_cost = 0.0`, or drop the reason."""
+    from services.adequacy.report import build_adequacy_report
+
+    rep = build_adequacy_report(_bare_network(objective), SolverConfig(), {}, {})
+    assert rep["cost"]["total_system_cost_eur"] is None
+    assert rep["cost"]["total_system_cost_reason"] == "objective_not_finite"
+    AdequacyReport.model_validate(rep)
+
+
+def test_a_finite_objective_reports_its_cost_and_no_reason():
+    """The other half of the invariant: a reason is set iff the cost is None."""
+    from services.adequacy.report import build_adequacy_report
+
+    rep = build_adequacy_report(_bare_network(1234.5), SolverConfig(), {},
+                                {"lost_load_cost_eur": 34.5})
+    assert rep["cost"]["total_system_cost_eur"] == pytest.approx(1200.0)
+    assert rep["cost"]["total_system_cost_reason"] is None
+
+
+def test_the_cost_block_refuses_a_reason_without_a_missing_cost_and_vice_versa():
+    from pydantic import ValidationError
+
+    from models.adequacy import CostBlock
+
+    with pytest.raises(ValidationError):
+        CostBlock(total_system_cost_eur=None, period_basis="single_period")
+    with pytest.raises(ValidationError):
+        CostBlock(total_system_cost_eur=1.0, total_system_cost_reason="objective_not_finite",
+                  period_basis="single_period")
+    with pytest.raises(ValidationError):
+        CostBlock(total_system_cost_eur=None, total_system_cost_reason="something_else",
+                  period_basis="single_period")

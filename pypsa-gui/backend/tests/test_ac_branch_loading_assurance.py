@@ -685,3 +685,92 @@ def test_a_flow_exactly_at_the_tolerance_is_not_above_the_rating(ac_grid):
     facts, _ = _slots(raw, ctx)
     values = {f["metric"]: f["value"] for f in facts}
     assert values["ac_hours_above_rating"] == 0
+
+
+def _tab_row(ctx):
+    n = ctx.network
+    index = n.snapshots
+    mask, _ = lf._ac_convergence(n, index, 0, len(index) - 1, ctx.solver_state)
+    rows, skipped = lf._summarise_class(
+        n,
+        "Line",
+        "lines",
+        "lines_t",
+        "ac_pf",
+        index,
+        period_utils.snapshot_weights(n, "generators"),
+        mask,
+        [],
+        series_names={"L12"},
+        state=ctx.solver_state,
+    )
+    return rows, skipped
+
+
+@pytest.mark.parametrize("attr", ["p1", "q1"])
+def test_the_load_flow_tab_reads_a_missing_flow_as_unavailable_like_the_profile(
+    ac_grid, attr
+):
+    ctx = ac_grid((True, False))
+    n = ctx.network
+    key = f"lines_t.{attr}"
+    frame = ctx.solver_state["ac_pf_results"][key].copy()
+    frame.loc[n.snapshots[0], "L12"] = float("nan")
+    ctx.solver_state["ac_pf_results"][key] = frame
+    facts, reasons = _slots(_raw(ctx), ctx)
+    assert facts == []
+    assert set(reasons.values()) == {"invalid_or_missing_branch_data"}
+    # The tab never reads terminal 0 alone: no value at the only converged snapshot.
+    rows, skipped = _tab_row(ctx)
+    assert rows == []
+    assert [s["reason"] for s in skipped] == ["no_flow_data"]
+
+
+def test_the_load_flow_tab_keeps_its_labelled_proxy_for_a_branch_without_reactive_flow(
+    ac_grid,
+):
+    # Owner call pending (issue 26 ask 2): the profile answers the rating only; the
+    # tab keeps its labelled active-power proxy, so the two differ here by design.
+    ctx = ac_grid((True, False))
+    n = ctx.network
+    for attr in ("q0", "q1"):
+        ctx.solver_state["ac_pf_results"][f"lines_t.{attr}"] = pd.DataFrame(
+            {"L12": [float("nan")] * len(n.snapshots)}, index=n.snapshots
+        )
+    facts, _ = _slots(_raw(ctx), ctx)
+    assert {f["metric"] for f in facts} == {"ac_branch_rating"}
+    rows, _ = _tab_row(ctx)
+    assert [r["basis"] for r in rows] == ["active_power_proxy"]
+
+
+def _set_results(ctx, **frames):
+    n = ctx.network
+    for attr, values in frames.items():
+        ctx.solver_state["ac_pf_results"][f"lines_t.{attr}"] = pd.DataFrame(
+            {"L12": values}, index=n.snapshots
+        )
+
+
+def test_the_tab_proxy_path_reads_a_missing_p1_as_unavailable(ac_grid):
+    ctx = ac_grid((True, False))
+    nan = float("nan")
+    _set_results(ctx, q0=[nan, nan], q1=[nan, nan], p1=[nan, nan])
+    rows, skipped = _tab_row(ctx)
+    # Not |p0| alone: terminal 1 has no flow at the only converged snapshot.
+    assert rows == [] and [s["reason"] for s in skipped] == ["no_flow_data"]
+
+
+def test_the_tab_reads_a_branch_with_q0_but_no_q1_as_unavailable(ac_grid):
+    ctx = ac_grid((True, False))
+    ctx.solver_state["ac_pf_results"].pop("lines_t.q1", None)
+    _set_results(ctx, q0=[1.0, 1.0])
+    rows, skipped = _tab_row(ctx)
+    assert rows == [] and [s["reason"] for s in skipped] == ["no_flow_data"]
+
+
+def test_reactive_flow_only_at_an_unconverged_snapshot_keeps_the_proxy_basis(ac_grid):
+    ctx = ac_grid((True, False))
+    nan = float("nan")
+    _set_results(ctx, q0=[nan, 5.0], q1=[nan, -5.0])
+    rows, _ = _tab_row(ctx)
+    assert [r["basis"] for r in rows] == ["active_power_proxy"]

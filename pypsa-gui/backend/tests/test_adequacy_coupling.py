@@ -969,3 +969,21 @@ def test_nearest_is_the_cheapest_not_confident_iterate():
     res = _run(fake, target=3.0, eps0=100.0, max_solves=3)
     assert res["status"] == "not_confident"
     assert res["nearest"]["cost_eur"] == 100.0
+
+
+def test_a_met_iterate_whose_cost_was_not_established_never_beats_a_priced_one():
+    """★ AA 21: a runner hands the controller `cost_eur=None` when the report's
+    cost was not established. That iterate is never the cheapest: a priced met
+    plan is `final` ahead of it, and its own cost stays None, never 0.
+
+    BROKEN VARIANT (bite): read the null cost as 0.0 — B would win as `final`."""
+    fake = Fake(
+        [{"hash": "A", "lole": 5.0, "cost_eur": 1000.0},
+         {"hash": "B", "lole": 2.0, "cost_eur": None}],
+        tail={"hash": "C", "lole": 2.5, "cost_eur": 2000.0})
+    res = _run(fake, target=3.0, eps0=100.0, max_solves=3)
+    rows = res["iterations"]
+
+    assert rows[1]["cost_eur"] is None
+    assert res["status"] == "met"
+    assert res["final"] is rows[2] and res["final"]["cost_eur"] == 2000.0

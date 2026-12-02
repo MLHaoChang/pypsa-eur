@@ -3,7 +3,7 @@
 
 # SC-07 — integrated AI guidance and project-flow continuity
 
-Status: ready-for-agent; S1-S6 confirmed on master and the S7 journey shots taken (sc-07/record.md, PR pending); left: the adopt route's hold (owner question 2026-12-01), V95 untested and the partial V rows listed in the record, issue 11, the real-provider evaluation
+Status: ready-for-agent; S1-S6 confirmed on master and the S7 journey shots taken (sc-07/record.md, PR pending); adopt stays in Site 3D with chat pointing there (SC07-ADOPT-1, no longer held); left: V95 untested and the partial V rows listed in the record, issue 11, the real-provider evaluation
 Model: Opus
 Type: task
 Dependencies: accepted SC-00 N contracts; develop native adapters with SC-01–SC-03, optional adapters only when their respective engine gates pass
@@ -36,7 +36,6 @@ is still held, or when a held route is no longer named below.
 
 - GET /api/projects/{name}/sites/{site_id}/scene
 - GET /api/projects/{name}/sites/{site_id}/scene/results (SC-03 overlay; its chat read is the SC-07 results unit)
-- POST /api/projects/{name}/sites/{site_id}/scene/adopt
 - POST /api/projects/{name}/sites/{site_id}/scene/proposals
 - POST /api/projects/{name}/sites/{site_id}/scene/proposals/{proposal_id}/apply
 - POST /api/projects/{name}/sites/{site_id}/scene/proposals/{proposal_id}/cancel
@@ -197,5 +196,5 @@ S1-S6 merges are ancestors of master e6517eb2 and `tests/test_sc07_*.py` passes 
 journey is shot in Expert and Guided (`sc-07/evidence/s7/`, `scripts/sc07-s7-journey-shots.mjs`): chat
 mapping and card, receipt, a denied card, no provider with the manual mapping, and "Explain these results"
 after an ordinary solve. Route parity: `POST …/scene/proposals` is served by `site_scene_prepare`
-(`non_mutating_routes`); `POST …/scene/adopt` stays held here until the owner answers. The V-row map in
+(`non_mutating_routes`); `POST …/scene/adopt` stays in Site 3D and chat points there (a `ui-pointer`, owner decision SC07-ADOPT-1). The V-row map in
 `sc-07/record.md` leaves V95 with no test and most rows partial, so this issue stays open. Found: issue 11.

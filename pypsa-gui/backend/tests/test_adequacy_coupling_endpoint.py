@@ -1065,3 +1065,33 @@ def test_the_verdict_names_the_cap_the_panel_tells_you_to_type(
     assert f"ens_cap_permyriad = {panel}" in body["verdict"], (
         "the verdict names a different number from the one the panel tells "
         f"the user to type: verdict={body['verdict']!r} panel={panel!r}")
+
+
+# ── ★ AA 21 — a cost that was not established reaches the row as None ─────
+
+class _NoCostStubs(_Stubs):
+    """Every solve's report says its cost was not established."""
+
+    def solve_once(self, cfg, n, lock, log_queue, sink):
+        super().solve_once(cfg, n, lock, log_queue, sink)
+        sink["adequacy_report"]["cost"].update(
+            total_system_cost_eur=None, total_system_cost_reason="objective_not_finite")
+
+
+def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
+        client, install_network, monkeypatch):
+    """★ Bite: `float()` the null cost (the run dies) or read it as 0.0."""
+    stubs = _NoCostStubs(lole_seq=[9.0])                  # never meets
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network)
+
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
+                                    "seed": SEED, "max_solves": 2})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+
+    rows = body["iterations"]
+    assert len(rows) == 2, body
+    assert all(row["solve_status"] == "ok" for row in rows), rows
+    assert all(row["cost_eur"] is None for row in rows), rows
+    assert body["final"] is None, body

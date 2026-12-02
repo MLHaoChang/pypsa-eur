@@ -15,7 +15,7 @@ vi.mock('./results/CapacityExpansion', () => stub('capex-stub'))
 vi.mock('./results/Dispatch', () => stub('dispatch-stub'))
 vi.mock('./results/LoadFlow', async () => {
   const { useResultsFilter } = await import('./results/filterContext')
-  return { default: () => { const f = useResultsFilter(); return <div data-testid="loadflow-window">{f.fromIso}|{f.toIso}</div> } }
+  return { default: () => { const f = useResultsFilter(); return <><div data-testid="loadflow-window">{f.fromIso}|{f.toIso}</div><div data-testid="loadflow-period">{String(f.selectedPeriod)}</div></> } }
 })
 vi.mock('./results/Prices', () => stub('prices-stub'))
 vi.mock('./results/Emissions', () => stub('emissions-stub'))
@@ -45,6 +45,7 @@ vi.mock('../api/network', () => ({
 }))
 
 import Results from './Results'
+import { networkApi } from '../api/network'
 
 describe('the checked window request', () => {
   it('opens the Horizon filter on the requested window, once', async () => {
@@ -112,5 +113,26 @@ describe('the checked window request', () => {
     const from = screen.getByText('From').closest('label')!.querySelector('input')!
     fireEvent.change(from, { target: { value: SNAPSHOTS[5].slice(0, 16) } })
     expect(screen.queryByTestId('results-window-note')).toBeNull()
+  })
+
+  it('keeps an assistant window by position on a multi-period network', async () => {
+    // Two periods of 24 hourly snapshots: the timestamps repeat in each period.
+    const day = Array.from({ length: 24 }, (_, i) => new Date(Date.UTC(2026, 0, 1, i)).toISOString().slice(0, 19))
+    const multi = [...day, ...day]
+    const periods = [...day.map(() => 2030), ...day.map(() => 2040)]
+    vi.mocked(networkApi.getSnapshots).mockResolvedValue({ snapshots: multi, count: multi.length, periods } as never)
+    useUIStore.setState({ uiMode: 'expert', currentProject: 'Demo', compareRailOpen: false, activeSlidePanel: 'results' })
+    useUIStore.getState().requestResultsTab('loadflow')
+    // Positions 26-29 are hours 2-5 of the second period.
+    useUIStore.getState().requestResultsWindow({ fromIndex: 26, toIndex: 29 })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><Results /></QueryClientProvider>)
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(screen.getByTestId('loadflow-window').textContent).toBe(`${day[2].slice(0, 16)}:00|${day[5].slice(0, 16)}:00`)
+    expect(screen.getByTestId('loadflow-period').textContent).toBe('2040')
+    // A window across two periods cannot be one Horizon window; it says so.
+    act(() => useUIStore.getState().requestResultsWindow({ fromIndex: 20, toIndex: 30 }))
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(screen.getByTestId('results-window-note').textContent).toMatch(/spans more than one investment period/)
   })
 })

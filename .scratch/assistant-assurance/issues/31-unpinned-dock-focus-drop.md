@@ -3,7 +3,7 @@
 
 # Focus drops when the assistant opens Results with the dock unpinned
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none

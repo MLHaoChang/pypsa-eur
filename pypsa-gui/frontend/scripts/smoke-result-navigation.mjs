@@ -99,7 +99,7 @@ const expectedRefusals = new Set()
 const visited = {}
 const frame = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 
-async function journey(mode, kind) {
+async function journey(mode, kind, pinned = true) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
   const page = await context.newPage()
   page.setDefaultTimeout(15000)
@@ -117,21 +117,22 @@ async function journey(mode, kind) {
     errors.push(`${tab}: console: ${m.text().slice(0, 300)}`)
   })
   await context.route(u => ['http:', 'https:'].includes(u.protocol) && u.hostname !== '127.0.0.1', r => r.abort())
-  await page.addInitScript(([project, uiMode]) => {
+  await page.addInitScript(([project, uiMode, pinned]) => {
     localStorage.setItem('network-diagram:current-project', project)
     localStorage.setItem('network-diagram:open-tabs', JSON.stringify([project]))
     localStorage.setItem('network-diagram:ui-mode', uiMode)
     localStorage.setItem('network-diagram:ui-mode-explicit', '1')
     localStorage.setItem('network-diagram:assistant-dock', 'open')
     // Pinned: an unpinned dock steps aside over Results (owner decision Q5a) and its input with it.
-    localStorage.setItem('network-diagram:assistant-dock-pinned', 'pinned')
+    // The unpinned journey below covers that case (assistant-assurance 31).
+    localStorage.setItem('network-diagram:assistant-dock-pinned', pinned ? 'pinned' : 'unpinned')
     // Every change of the polite region's line, in order (A5.5).
     window.__announced = []
     new MutationObserver(() => {
       const text = document.querySelector('[data-testid="chat-announcer"]')?.textContent ?? ''
       if (text && text !== window.__announced.at(-1)) window.__announced.push(text)
     }).observe(document, { subtree: true, childList: true, characterData: true })
-  }, [PROJECT, mode])
+  }, [PROJECT, mode, pinned])
 
   await page.route(u => u.pathname.startsWith('/api/'), async route => {
     const request = route.request(), url = new URL(request.url()), p = url.pathname
@@ -212,6 +213,29 @@ async function journey(mode, kind) {
   await page.goto(`${base}/app`)
   await input.waitFor()
   const tabs = tabsFor(mode, kind, FLAGS)
+  if (!pinned) {
+    // Unpinned: the dock steps aside over Results and its input goes with it. After the turn,
+    // focus lands on the active Results tab button, else #main-content (UX 31).
+    const id = tabs.find(t => t !== tabs[0]) ?? tabs[0]
+    tab = id
+    await say(`Open the ${label(id)} results.`, [navigateFrame({ panel_id: 'results', results_tab: id })])
+    await shows(id)
+    await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body)
+    const own = page.getByTestId(`results-tab-${id}`)
+    const want = (await own.count()) ? `results-tab-${id}` : null
+    const got = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.id)
+    assert.equal(got, want ?? 'main-content', `${id}: unpinned, focus is on ${got}`)
+    // SMOKE_SHOT_DIR: a screenshot of the focused tab, light and dark (for the PR).
+    if (process.env.SMOKE_SHOT_DIR && mode === 'expert') {
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
+        await page.screenshot({ path: path.join(process.env.SMOKE_SHOT_DIR, `unpinned-focus-${theme}.png`), clip: { x: 0, y: 0, width: 1440, height: 200 } })
+      }
+    }
+    assert.deepEqual(errors, [], `${mode}/${kind} unpinned: page or console errors`)
+    await context.close()
+    return { tabs: 1 }
+  }
   visited[`${mode}/${kind}`] = []
   const presses = []
   for (const id of tabs) {
@@ -229,10 +253,9 @@ async function journey(mode, kind) {
   // G8: every mapped tab was visited, and nothing else.
   assert.deepEqual(visited[`${mode}/${kind}`], tabs)
 
-  // A Load flow window (live-voice 07), from a different tab so the line is new. Single-period
-  // only: on a multi-period network a timestep repeats in each period, and Results maps the
-  // window's positions to timestamps and back, so snapshots 2–5 come back as 2–29 (S5 finding).
-  if (kind === 'single') {
+  // A Load flow window (live-voice 07), from a different tab so the line is new. On a
+  // multi-period network a timestep repeats in each period; Results pins the period too (AA 32).
+  {
     tab = 'loadflow'
     const before = (await announced()).length
     await say('Show load flow for hours 2 to 5.', [navigateFrame({ panel_id: 'results', results_tab: 'loadflow', loadflow_source: 'lopf', window_from: 2, window_to: 5 })])
@@ -271,6 +294,7 @@ const runs = {}
 try {
   for (const mode of ['expert', 'guided']) {
     for (const kind of ['single', 'multi']) runs[`${mode}/${kind}`] = await journey(mode, kind)
+    runs[`${mode}/single/unpinned`] = await journey(mode, 'single', false)
   }
   const stale = Object.entries(TAB_ROUTES).filter(([t]) => Object.values(visited).some(v => v.includes(t)))
     .flatMap(([t, ps]) => ps.filter(p => !requested.has(p)).map(p => `${t}: ${p}`))
