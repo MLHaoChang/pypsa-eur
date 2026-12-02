@@ -116,7 +116,9 @@ LEDGER = (
     "(its duty) is not reported",
     "island_sc_seq: a series capacitor with protection none is r - jXc in the positive, negative and zero "
     "sequence; one that leaves a bus less than RESONANCE_X_FLOOR (0.2) of its reactance with the capacitor "
-    "shorted is refused as a series resonance (a part with no shunt to earth is not checked: current-limited)",
+    "shorted, in the positive or the zero sequence, is refused as a series resonance (a part whose admittance "
+    "matrix, or positive-sequence one, has a condition number above SINGULAR_COND, 1e12, counts as having no "
+    "shunt to earth or only current sources and is not checked: current-limited)",
 )
 
 
@@ -423,54 +425,62 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
 
 def _resonance_guard(sn):
     """Refuse a series capacitor with protection none that (nearly) cancels
-    the reactance in front of a bus: where a part with a source behind an
-    impedance holds one, each bus's Thevenin reactance with the capacitors as
-    built must be at least ``RESONANCE_X_FLOOR`` times the one with them
-    shorted (their buses fused, exact). Below that, or negative, the fault
-    level runs away (series resonance at the fundamental), so the capacitor
-    is named. A part with no shunt to earth (an inverter-only island) is
-    current-limited and left alone."""
+    the reactance in front of a bus, in the positive or the zero sequence:
+    in each part of that sequence's network holding one, each bus's
+    Thevenin reactance with the capacitors as built must be at least
+    ``RESONANCE_X_FLOOR`` times the one with them shorted (their buses fused,
+    exact). Below that, or negative, the fault level runs away (series
+    resonance at the fundamental), so the capacitor is named. A part whose
+    admittance matrix, or whose positive-sequence one, is singular
+    (condition number above ``SINGULAR_COND``: no shunt to earth, or only
+    current sources such as an inverter-only island) is current-limited and
+    left alone."""
     caps = [br for br in sn.branches if br.kind == "series_cap"]
     if not caps:
         return
     n = len(sn.vn)
-    rep = SC.fused([(br.name, br.i, br.j, None) for br in caps])
-    keys = sorted({rep.get(k, k) for k in range(n)})
-    p = np.zeros((n, len(keys)))
+    node_of = SC.fused([(br.name, br.i, br.j, None) for br in caps])   # node -> its shorted node
+    merged = sorted({node_of.get(k, k) for k in range(n)})
+    col = {k: merged.index(node_of.get(k, k)) for k in range(n)}
+    fuse = np.zeros((n, len(merged)))
     for k in range(n):
-        p[k, keys.index(rep.get(k, k))] = 1.0
-    y = sn.y1.copy()
-    for br in caps:
-        y[br.i, br.i] -= br.y1
-        y[br.j, br.j] -= br.y1
-        y[br.i, br.j] += br.y1
-        y[br.j, br.i] += br.y1
-    shorted = p.T @ y @ p
+        fuse[k, col[k]] = 1.0
     name_of = {}
     for nm, k in sn.node.items():
         name_of.setdefault(k, nm)
-    done = set()
-    for br in caps:
-        if br.i in done:
-            continue
-        comp = _component(sn, br.i)
-        done.update(comp)
-        sub = sn.y1[np.ix_(comp, comp)]
-        if np.linalg.cond(sub) > SINGULAR_COND:
-            continue                                    # no shunt to earth: current sources only
-        fcomp = sorted({keys.index(rep.get(k, k)) for k in comp})
-        z = np.diag(np.linalg.inv(sub)).imag
-        zs = np.linalg.inv(shorted[np.ix_(fcomp, fcomp)])
-        zs = {f: zs[m, m].imag for m, f in enumerate(fcomp)}
-        for m, k in enumerate(comp):
-            ref = zs[keys.index(rep.get(k, k))]
-            if ref > 0 and z[m] < RESONANCE_X_FLOOR * ref:
-                names = sorted(c.name for c in caps if c.i in comp)
-                raise ContractError(
-                    f"sequence networks: series capacitor(s) {names} cancel the reactance in front of bus "
-                    f"{name_of[k]} (X {z[m]:.4g} pu with them, {ref:.4g} pu with them shorted, below "
-                    f"{RESONANCE_X_FLOOR} x): series resonance at the fundamental, fault level not judged"
-                )
+    for seq, y_built, zero in (("positive", sn.y1, False), ("zero", sn.y0, True)):
+        y_open = y_built.copy()
+        for br in caps:
+            yb = br.y0 if zero else br.y1
+            y_open[br.i, br.i] -= yb
+            y_open[br.j, br.j] -= yb
+            y_open[br.i, br.j] += yb
+            y_open[br.j, br.i] += yb
+        y_shorted = fuse.T @ y_open @ fuse
+        done = set()
+        for br in caps:
+            if br.i in done:
+                continue
+            part = _component(sn, br.i, zero=zero)
+            done.update(part)
+            y_part = y_built[np.ix_(part, part)]
+            pos = _component(sn, br.i)
+            if max(np.linalg.cond(y_part), np.linalg.cond(sn.y1[np.ix_(pos, pos)])) > SINGULAR_COND:
+                continue                                    # current sources only, or no earth: current-limited
+            x_built = np.diag(np.linalg.inv(y_part)).imag
+            cols = sorted({col[k] for k in part})
+            z_shorted = np.linalg.inv(y_shorted[np.ix_(cols, cols)])
+            x_shorted = {c: z_shorted[m, m].imag for m, c in enumerate(cols)}
+            for m, k in enumerate(part):
+                ref = x_shorted[col[k]]
+                if ref > 0 and x_built[m] < RESONANCE_X_FLOOR * ref:
+                    names = sorted(c.name for c in caps if c.i in part)
+                    raise ContractError(
+                        f"sequence networks: series capacitor(s) {names} cancel the {seq}-sequence reactance in "
+                        f"front of bus {name_of[k]} (X {x_built[m]:.4g} pu with them, {ref:.4g} pu with them "
+                        f"shorted, below {RESONANCE_X_FLOOR} x): series resonance at the fundamental, fault "
+                        f"level not judged"
+                    )
 
 
 def _component(sn, start, zero=False):

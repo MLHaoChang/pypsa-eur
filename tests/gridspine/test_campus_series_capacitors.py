@@ -1010,45 +1010,65 @@ def test_a_capacitor_cancelling_the_reactance_in_front_of_a_bus_is_refused_as_se
     from gridspine.static import island_sc as ISC
     from gridspine.static import island_sc_seq as SEQ
 
-    # MV2's Thevenin reactance, grid-connected, with the capacitor shorted: about 1.03 ohm
+    # MV2's positive-sequence Thevenin reactance, grid-connected, with the capacitor shorted:
+    # about 1.03 ohm (0.86 ohm zero-sequence)
     near = build_campus(cap_spec(xc_ohm=t(1.0), protection="none"))
     with pytest.raises(
         ContractError,
-        match=r"series capacitor\(s\) \['SC1'\] cancel .* bus MV2 .*series resonance",
+        match=r"series capacitor\(s\) \['SC1'\] cancel .* bus MV.*series resonance",
     ):
         SEQ.unbalanced_fault_levels(near, ALL_UNITS, island=False)
     # islanded, MV1 sees GEN1 behind the cable and the capacitor: about 5.06 ohm shorted
-    with pytest.raises(ContractError, match=r"bus MV1 .*series resonance"):
+    with pytest.raises(ContractError, match="series resonance"):
         ISC.island_fault_levels(
             build_campus(cap_spec(xc_ohm=t(4.5), protection="none")), ALL_UNITS
         )
-    ISC.island_fault_levels(
-        build_campus(cap_spec(xc_ohm=t(3.5), protection="none")), ALL_UNITS
-    )
-    # 0.5 ohm of 1.03 leaves half the reactance, above the floor: judged
-    SEQ.unbalanced_fault_levels(
-        build_campus(cap_spec(xc_ohm=t(0.5), protection="none")),
-        ALL_UNITS,
-        island=False,
-    )
+    with pytest.raises(ContractError, match="series resonance"):
+        ISC.island_fault_levels(
+            build_campus(_unearthed(cap_spec(xc_ohm=t(4.5), protection="none"))),
+            ALL_UNITS,
+        )
+    # 0.3 ohm of 0.64 or more leaves over half the reactance, above the floor: judged
+    small = build_campus(cap_spec(xc_ohm=t(0.3), protection="none"))
+    SEQ.unbalanced_fault_levels(small, ALL_UNITS, island=False)
+    ISC.island_fault_levels(small, ALL_UNITS)
 
 
-def test_the_resonance_floor_is_a_fifth_of_the_reactance_with_the_capacitor_shorted():
+def _unearthed(spec):
+    """``spec`` with both transformers Dd0: MV1 has no zero-sequence earth."""
+    for tr in spec["campus"]["transformers"].values():
+        tr["vector_group"] = "Dd0"
+    return spec
+
+
+@pytest.mark.parametrize("seq", ["positive", "zero"])
+def test_the_resonance_floor_is_a_fifth_of_the_reactance_with_the_capacitor_shorted(
+    seq,
+):
     import numpy as np
 
     from gridspine.static import island_sc_seq as SEQ
 
-    # grid only: the feeder is radial, so MV1C sees X(MV1) - Xc and the floor binds there
-    sn = SEQ.sequence_net(build_campus(campus_spec()), {}, island=False)
+    # grid only: the feeder is radial, so MV1C sees X(MV1) - Xc and the floor binds there. X0 at
+    # MV1 is below X1, so the zero sequence binds; with Dd0 transformers it has no earth and the
+    # positive sequence binds.
+    shape = _unearthed if seq == "positive" else (lambda spec: spec)
+    sn = SEQ.sequence_net(build_campus(shape(campus_spec())), {}, island=False)
     k = sn.node["MV1"]
-    x_mv1 = float(np.linalg.inv(sn.y1)[k, k].imag) * 20.0**2 / sn.sbase
+    y = sn.y1 if seq == "positive" else sn.y0
+    x_mv1 = float(np.linalg.inv(y)[k, k].imag) * 20.0**2 / sn.sbase
     for share, refused in (
         (0.79, False),
         (0.81, True),
     ):  # X left: 0.21 and 0.19 of X(MV1)
-        campus = build_campus(cap_spec(xc_ohm=t(share * x_mv1), protection="none"))
+        campus = build_campus(
+            shape(cap_spec(xc_ohm=t(share * x_mv1), protection="none"))
+        )
         if refused:
-            with pytest.raises(ContractError, match=r"bus MV1C .*series resonance"):
+            with pytest.raises(
+                ContractError,
+                match=rf"{seq}-sequence reactance in front of bus MV1C .*series resonance",
+            ):
                 SEQ.sequence_net(campus, {}, island=False)
         else:
             SEQ.sequence_net(campus, {}, island=False)

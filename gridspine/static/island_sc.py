@@ -334,7 +334,8 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
     if not SC.series_caps(campus.net).empty:
         from gridspine.static import island_sc_seq as SEQ   # its series-resonance guard (no cycle at import)
 
-        SEQ.sequence_net(campus, sources, island=True, case="max")
+        for case in ("max", "min"):
+            SEQ.sequence_net(campus, sources, island=True, case=case)
     net = machine_net(campus, sources, island=True, case="max", gfm_override=None)
     names = list(net.bus["name"].astype(str))
     if net.gen["in_service"].astype(bool).any():
