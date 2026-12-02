@@ -87,6 +87,10 @@ def update_dc_load(
     # ambient provenance stays as created (te 20).
     if "architecture" not in spec.model_fields_set:
         raw.pop("architecture", None)
+    provenance = {
+        "ambient_source": spec.ambient_source,
+        "ambient_entered": list(spec.ambient_entered),
+    }
     for key, value in patch.items():
         if key == "backup":
             if not isinstance(value, dict):
@@ -97,21 +101,14 @@ def update_dc_load(
         elif key == "phases":
             raw["phases"] = _phases(raw["phases"], value)
         elif key == "site_latitude":
-            _rederive_ambient(raw, value)
+            provenance = _rederive_ambient(tpl, raw, value)
         else:
             raw[key] = value
     try:
         checked = tpl.dc_load_spec(tid, raw, planning)
     except DcLoadError as exc:
         raise DcLoadUpdateError(str(exc), exc.field) from None
-    entered = list(spec.ambient_entered)
-    source = spec.ambient_source
-    if "site_latitude" in patch:
-        # The fields the user did not enter now come from the site's zone.
-        source = "entered" if len(entered) == 3 else "site_location"
-    checked = checked.model_copy(
-        update={"ambient_source": source, "ambient_entered": entered}
-    )
+    checked = checked.model_copy(update=provenance)
 
     series_changed = any(
         getattr(checked, k) != getattr(spec, k)
@@ -175,26 +172,27 @@ def update_dc_load(
     return {"spec": meta["dc_load"]["spec"], "series_changed": series_changed}
 
 
-def _rederive_ambient(raw: dict, latitude) -> None:
+def _rederive_ambient(tpl, raw: dict, latitude) -> dict:
     """Set ``raw``'s site latitude and re-draw the ambient fields the user did
     not enter from that latitude's climate zone (04b): the ambient is fixed at
-    create, and this is the one way it follows a moved site."""
-    from services.dc_load_profile import climate_preset
+    create, and this is the one way it follows a moved site. The rule is
+    create's own (``_apply_ambient_source``), fed the fields the user entered,
+    so a re-derive gives the spec a create with the same entries would.
 
-    if (
-        isinstance(latitude, bool)
-        or not isinstance(latitude, (int, float))
-        or not -90 <= latitude <= 90  # NaN fails this too
-    ):
-        raise DcLoadUpdateError(
-            "dc_load.site_latitude: must be a number from -90 to 90",
-            "dc_load.site_latitude",
-        )
-    raw["site_latitude"] = float(latitude)
-    entered = set(raw.get("ambient_entered", []))
-    for k, v in climate_preset(latitude).items():
-        if k != "zone" and k not in entered:
-            raw[k] = v
+    ``ambient_peak_day`` is never recorded as entered, so a peak day stated in
+    an API create body is re-drawn from the hemisphere. Returns the provenance
+    (``ambient_source``, ``ambient_entered``) to store."""
+    from services.dc_load_profile import DcLoadError
+
+    stated = {k: raw[k] for k in raw.get("ambient_entered", []) if k in raw}
+    merged: dict = {}
+    try:
+        tpl._apply_ambient_source(merged, {**stated, "site_latitude": latitude})
+    except DcLoadError as exc:
+        raise DcLoadUpdateError(str(exc), exc.field) from None
+    provenance = {k: merged.pop(k) for k in ("ambient_source", "ambient_entered")}
+    raw.update(merged)
+    return provenance
 
 
 def _phases(stored: list, value) -> list:

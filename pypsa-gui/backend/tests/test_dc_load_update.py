@@ -944,3 +944,97 @@ def test_undo_restores_the_ambient_rederive(
     assert client.post("/api/network/undo").status_code == 200
     ctx = session_ctx(client)
     assert np.allclose(_loads(ctx).to_numpy(), before.to_numpy())
+
+
+_AMB = (
+    "ambient_annual_mean_c",
+    "ambient_seasonal_amplitude_k",
+    "ambient_diurnal_amplitude_k",
+)
+_ENTERED_SETS = [
+    {},
+    {"ambient_annual_mean_c": 12.0},
+    {
+        "ambient_annual_mean_c": 12.0,
+        "ambient_seasonal_amplitude_k": 8.0,
+        "ambient_diurnal_amplitude_k": 4.0,
+    },
+]
+
+
+@pytest.mark.parametrize("stated", _ENTERED_SETS)
+def test_a_rederive_gives_the_spec_a_fresh_create_would(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, stated
+):
+    from project_templates import eh_templates as T
+
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        f"dc_par{len(stated)}",
+        {"site_latitude": 52.0, **stated},
+    )
+    r = client.put(
+        f"/api/campus-electrical/{name}/dc-load", json={"site_latitude": -30.0}
+    )
+    assert r.status_code == 200, r.text
+    got = _marker(client, name)["spec"]
+    fresh = T.dc_load_spec("eh_datacenter", {"site_latitude": -30.0, **stated})
+    for k in (
+        *_AMB,
+        "ambient_peak_day",
+        "site_latitude",
+        "ambient_source",
+        "ambient_entered",
+    ):
+        assert got[k] == getattr(fresh, k), k
+
+
+def test_with_every_ambient_field_entered_a_same_hemisphere_move_changes_nothing(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    stated = dict(zip(_AMB, (12.0, 8.0, 4.0)))
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_all",
+        {"site_latitude": 52.0, **stated},
+    )
+    ctx = session_ctx(client)
+    before = _loads(ctx)
+    r = client.put(
+        f"/api/campus-electrical/{name}/dc-load", json={"site_latitude": 24.7}
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["series_changed"] is False
+    spec = _marker(client, name)["spec"]
+    assert spec["ambient_source"] == "entered"
+    assert {k: spec[k] for k in _AMB} == stated
+    assert _loads(ctx).equals(before)
+
+
+def test_a_hemisphere_flip_moves_the_peak_day_and_rewrites_the_series(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_flip",
+        {"site_latitude": 50.0},
+    )
+    ctx = session_ctx(client)
+    before = _loads(ctx)
+    assert _marker(client, name)["spec"]["ambient_peak_day"] == 200
+    r = client.put(
+        f"/api/campus-electrical/{name}/dc-load", json={"site_latitude": -30.0}
+    )
+    assert r.status_code == 200, r.text
+    assert _marker(client, name)["spec"]["ambient_peak_day"] == 17
+    assert r.json()["series_changed"] is True
+    assert not _loads(ctx).equals(before)
