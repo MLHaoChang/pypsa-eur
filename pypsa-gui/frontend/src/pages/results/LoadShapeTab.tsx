@@ -102,8 +102,9 @@ export default function LoadShapeTab() {
   // AA 33: a chat navigation opens the period, window and week it names. A pinned
   // Horizon period is moved to it, so the shell and the tab show one period.
   useResultsViewRequest('loadshape', request => {
-    // No period named: the ACK binds the first period, so a pin is lifted.
-    if (shellPeriod != null && filter.controls) filter.controls.setSelectedPeriod(request.period ?? 'all')
+    // No period named: a pin is kept (UX 38) and the tab opens on it; its view
+    // then differs from the ACK's first period, so the chat says "opened".
+    if (request.period != null && shellPeriod != null && filter.controls) filter.controls.setSelectedPeriod(request.period)
     setLocalPeriod(request.period)
     if (request.window) setDrag(request.window)
     else clear()

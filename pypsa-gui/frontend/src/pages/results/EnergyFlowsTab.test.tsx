@@ -350,7 +350,7 @@ describe('EnergyFlowsTab chat view request', () => {
     }
   })
 
-  it('lifts a pinned Horizon period when the request names none, as the ACK binds the first period', async () => {
+  it('keeps a pinned Horizon period when the request names none (UX 38): the tab opens on the pin', async () => {
     const { ResultsFilterProvider } = await import('./filterContext')
     const { useState } = await import('react')
     let shown: number | string | 'all' = 2040
@@ -366,9 +366,11 @@ describe('EnergyFlowsTab chat view request', () => {
     useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: null, window: [1, 2], week: 0 } })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
-    await waitFor(() => expect(shown).toBe('all'))
-    await waitFor(() => expect(vi.mocked(energyFlowsApi.get).mock.calls.at(-1)?.[0]).toMatchObject({ from: 1, to: 2 }))
-    expect(vi.mocked(energyFlowsApi.get).mock.calls.at(-1)?.[0]?.period ?? null).toBeNull()
+    // The tab fetches the pinned period, so its rendered binding is not the
+    // ACK's first period: the browser sends no ACK and the chat says "opened".
+    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenLastCalledWith({ period: 2040, from: 1, to: 2 }))
+    expect(shown).toBe(2040)
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
   })
 
   it('a remount does not replay a request it applied', async () => {

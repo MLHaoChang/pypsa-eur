@@ -154,6 +154,27 @@ describe('LoadShapeTab chat view request', () => {
     expect(useUIStore.getState().resultsViewRequest).toBeNull()
   })
 
+  it('keeps a pinned Horizon period when the request names none (UX 38)', async () => {
+    const { ResultsFilterProvider } = await import('./filterContext')
+    const { useState } = await import('react')
+    let shown: number | string | 'all' = 2040
+    function Shell() {
+      const [selected, setSelected] = useState<number | string | 'all'>(2040)
+      shown = selected
+      const controls = { setSelectedPeriod: setSelected } as unknown as NonNullable<import('./filterContext').ResultsFilter['controls']>
+      return (
+        <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: selected === 'all' ? null : selected, controls }}>
+          <LoadShapeTab />
+        </ResultsFilterProvider>)
+    }
+    useUIStore.setState({ resultsViewRequest: { tab: 'loadshape', period: null, window: null, week: 0 } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
+    await waitFor(() => expect(loadShapeApi.get).toHaveBeenLastCalledWith(expect.objectContaining({ period: 2040, week: 0 })))
+    expect(shown).toBe(2040)
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
+  })
+
   it('a request with no window or week opens the whole period on week 0', async () => {
     useUIStore.setState({ resultsViewRequest: { tab: 'loadshape', period: null, window: null, week: 0 } })
     mount()
