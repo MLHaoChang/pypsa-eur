@@ -47,8 +47,9 @@ def _tampered(owner, record, field):
 
 def test_the_untampered_record_is_served(snapshot):
     owner, record = snapshot
-    assert assurance_records.evidence(owner, record["evidence_id"])["facts"] == (
-        record["facts"]
+    assert (
+        assurance_records.evidence(owner, record["evidence_id"])["facts"]
+        == (record["facts"])
     )
 
 
