@@ -390,6 +390,12 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
   - Fix: `brief.py` names each open PR's files (first 6, then "+N") and no longer warns about a missing stream block; `handoff.py` strips the framing and indent; retiring a session is one `archive_session` call (the board row holds the title).
   - Lives in: `scripts/coord/brief.py`, `scripts/coord/handoff.py`, coordinator "Tool hygiene".
 
+## 2 Dec 2026: the new coordinator rebinds the routines itself (ROUTINE-AUTO-1)
+
+- **The owner rebound the sweep routine by hand at rotations.** `update_trigger` cannot repoint a routine to a new session, a `create_trigger` copy was sometimes refused, and coordinators fell back to asking the owner.
+  - Fix: Rotation step 3 makes the new coordinator recreate both routines and disable the old ones as part of taking over; it tells the owner only when a create is refused.
+  - Lives in: coordinator skill, Rotation.
+
 ## 2 Dec 2026: screenshot size
 
 - **Full-size screenshots committed under `.scratch/` bloated the repo and cost context every time a session loaded one.**
