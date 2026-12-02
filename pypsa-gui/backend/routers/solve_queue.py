@@ -155,6 +155,14 @@ def enqueue_solve(
         if _detail:
             raise HTTPException(409, _detail)
     project_dir = project_registry.project_dir(project)
+    # A planning -> dynamics Study has no network to solve; its solve is Run study
+    # (project-io 11). The UI hides Run LOPF; this refuses the chat tool's path too.
+    if project.project_kind == "planning_dynamics":
+        raise HTTPException(409, {
+            "error_kind": "study_not_solvable_by_queue",
+            "message": f"'{project.name}' is a Study: it has no network for the solve "
+                       "queue. Use Run study instead.",
+        })
     if not (project_dir / "network.nc").exists():
         raise HTTPException(
             404,
