@@ -3,7 +3,7 @@
 
 # 08 A viewer still sees an enabled "Run again", and is told "another user is editing"
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none

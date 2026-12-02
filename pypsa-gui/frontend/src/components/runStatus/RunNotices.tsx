@@ -6,6 +6,7 @@ import { solveQueueApi } from '../../api/solveQueue'
 import { QUEUE_KEY } from '../../hooks/useSolveQueue'
 import { useRunNotifications } from '../../hooks/useRunNotifications'
 import { useUIStore } from '../../store/uiStore'
+import { readOnlyMessage } from '../../utils/mutationGuard'
 import { runAgainError } from '../../utils/runNotify'
 import { openNoticeResults, openNoticeWhy } from './noticeActions'
 import { useRunNotices, type RunNotice } from './runNotices'
@@ -118,6 +119,7 @@ function RunAgain({ notice: n }: { notice: RunNotice }) {
   const dismiss = useRunNotices(s => s.dismiss)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const viewOnly = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer' && s.currentProject === n.project)
   const inFlight = useRef(false)
   const run = async () => {
     if (inFlight.current || !n.jobId) return
@@ -137,7 +139,8 @@ function RunAgain({ notice: n }: { notice: RunNotice }) {
   }
   return (
     <>
-      <button type="button" data-testid="run-notice-again" className={link} disabled={busy} onClick={run}>
+      <button type="button" data-testid="run-notice-again" className={link} disabled={busy || viewOnly}
+        title={viewOnly ? readOnlyMessage('viewer') ?? undefined : undefined} onClick={run}>
         {busy ? 'Starting…' : `Run again: ${n.runName}`}
       </button>
       {error && <span data-testid="run-notice-error" className="basis-full text-warn">{error}</span>}
