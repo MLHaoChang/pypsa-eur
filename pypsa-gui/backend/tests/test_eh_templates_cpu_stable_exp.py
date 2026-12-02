@@ -6,6 +6,7 @@ Array ``np.exp``/``np.sin``/``np.cos`` differ in the last bit between CPUs. Repl
 scalar ``math`` loop reproduces that difference on any machine; every profile is rounded right
 after the call (``eh_templates._cpu_stable``, #1881), so the exact fingerprint must not move.
 """
+
 import importlib.util
 import math
 import pathlib
@@ -35,6 +36,7 @@ def _scalar(fn):
     def swapped(a):
         arr = np.asarray(a, dtype=float)
         return np.array([fn(v) for v in arr.ravel()]).reshape(arr.shape)
+
     return swapped
 
 
@@ -52,8 +54,9 @@ def _exact(n):
     from services.solver_service import SolverConfig
     from services.workflow_tools import _network_input_fingerprint
 
-    ctx = SimpleNamespace(network=n, solver_state={"solver_config": SolverConfig()}, user_ts={},
-                          name="t")
+    ctx = SimpleNamespace(
+        network=n, solver_state={"solver_config": SolverConfig()}, user_ts={}, name="t"
+    )
     return _network_input_fingerprint(ctx, exact=True)
 
 
