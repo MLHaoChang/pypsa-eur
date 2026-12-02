@@ -211,7 +211,7 @@ const WARNING_TEXT: Record<string, (excluded: number, total: number) => string> 
   ac_pf_not_converged: (x, n) => `AC power flow did not converge for ${x} of ${n} snapshots in the window.`,
   ac_pf_convergence_unknown: (x, n) => `AC power flow convergence is unknown for ${x} of ${n} snapshots in the window.`,
   // AA-25: a run's key results (`run-metrics/2`), the run's AC power flow after LOPF.
-  partly_converged: (x, n) => `The run's AC power flow did not converge for ${x} of ${n} snapshots.`,
+  partly_converged: (x, n) => `the run's AC power flow did not converge for ${x} of ${n} snapshots.`,
 }
 export const WARNING_REASON_CODES = Object.keys(WARNING_TEXT)
 

@@ -135,7 +135,7 @@ it("keeps a partly converged run's warning row on its key results (AA-25)", () =
   const rows = screen.getAllByTestId('checked-warning-slot')
   expect(rows).toHaveLength(1)
   expect(rows[0].textContent).toBe(
-    "Warning: The run's AC power flow did not converge for 3 of 8 snapshots. Results from the AC power flow cover 5 of 8 snapshots.")
+    "Warning: the run's AC power flow did not converge for 3 of 8 snapshots. Results from the AC power flow cover 5 of 8 snapshots.")
   // The run's key results are not a window, and its LOPF numbers cover every snapshot.
   expect(rows[0].textContent).not.toContain('window')
   expect(rows[0].textContent).not.toContain('The values cover')
