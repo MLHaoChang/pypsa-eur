@@ -36,6 +36,10 @@ StrictFinite = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 # input (12g); `null` is still "unset → carrier default".
 OutageRate = Annotated[float, Field(ge=0.0, lt=1.0, allow_inf_nan=False)]
 
+# The mean time to repair is a duration in hours: finite and >= 0 (0 is a valid
+# instant repair). Same boundary rule as OutageRate; `null` stays "unset".
+MttrHours = Annotated[float, Field(ge=0.0, allow_inf_nan=False)]
+
 
 def _blank_basis_is_none(v):
     # An unset basis reloads from netCDF as "" in a mixed column (the
@@ -135,7 +139,7 @@ class LineCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus0: str
     bus1: str
     length: Finite = 1.0
@@ -228,7 +232,7 @@ class LinkCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus0: str
     bus1: str
     bus2: str = ""
@@ -337,7 +341,7 @@ class GeneratorCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     # Phase 12h. "The availability I gave this asset ALREADY includes forced
     # outages" — PyPSA-Eur's nuclear capacity-factor table is the case. Set,
     # the adequacy engines and the reserve margin alike credit the unit at
@@ -446,7 +450,7 @@ class StorageUnitCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus: str
     carrier: str = ""
     p_nom: Finite = 0.0
@@ -505,7 +509,7 @@ class StoreCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus: str
     carrier: str = ""
     e_nom: Finite = 0.0
