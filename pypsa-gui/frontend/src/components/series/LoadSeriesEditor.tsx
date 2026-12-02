@@ -15,6 +15,7 @@ import { archetypeLabel, paramLabel } from '../../plainNames'
 import { seriesApi, type PendingSeries } from '../../api/profiles'
 import { resultsApi } from '../../api/simulation'
 import { siteSceneApi } from '../../api/siteScene'
+import { networkApi } from '../../api/network'
 import { campusApi, errorText } from '../../api/campusElectrical'
 import {
   CurrentSeriesLine, DisabledReason, INPUT, PendingCard, RefinePanel, GenerateError, ReplayToggle, useReplay,
@@ -156,10 +157,12 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
   const anchorLat = anchorDoc?.anchor?.lat ?? null
   const rederive = useMutation({
     mutationFn: (lat: number) => campusApi.setDcLoad(project, { site_latitude: lat }),
-    onSuccess: () => {
-      for (const queryKey of [['eh-template', project], ['series-current', project], ['loads']]) void qc.invalidateQueries({ queryKey })
-    },
+    onSuccess: () => refresh(),
   })
+  const undo = useMutation({ mutationFn: () => networkApi.undo(), onSuccess: () => { rederive.reset(); refresh() } })
+  function refresh() {
+    for (const queryKey of [['eh-template', project], ['series-current', project], ['loads']]) void qc.invalidateQueries({ queryKey })
+  }
   if (dcSpec && DC_OWNED_LOADS.includes(component)) {
     const it = dcSpec.phases?.map(p => p.it_mw).filter((v): v is number => typeof v === 'number').pop()
     const detail = [it != null ? `IT ${it} MW` : null, dcSpec.pue_at_design != null ? `PUE ${dcSpec.pue_at_design}` : null]
@@ -181,11 +184,19 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
             </p>
             {dcBlock.ambient.source !== 'entered' && anchorLat != null && anchorLat !== (dcSpec?.site_latitude ?? null) && (
               <>
-                <Btn onClick={() => rederive.mutate(anchorLat)} disabled={rederive.isPending}>
+                <button type="button" className="text-link underline underline-offset-2 disabled:opacity-50"
+                  disabled={rederive.isPending} onClick={() => rederive.mutate(anchorLat)}>
                   Re-derive from the site location
-                </Btn>
+                </button>
                 <span className="ml-2">Rebuilds the facility load; undo restores it. Fields you entered stay.</span>
               </>
+            )}
+            {rederive.isSuccess && (
+              <p data-testid="dc-ambient-rederived">
+                The ambient and the facility load were re-derived from the site location.{' '}
+                <button type="button" className="text-link underline underline-offset-2 disabled:opacity-50"
+                  disabled={undo.isPending} onClick={() => undo.mutate()}>Undo</button>
+              </p>
             )}
             {rederive.isError && <p role="alert" className="text-danger">{errorText(rederive.error)}</p>}
           </div>

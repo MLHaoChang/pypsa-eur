@@ -29,7 +29,11 @@ vi.mock('../../api/simulation', async () => {
   return { ...real, resultsApi: { ...real.resultsApi, getEhTemplate: eh.getEhTemplate } }
 })
 
-const site = vi.hoisted(() => ({ getAnchor: vi.fn(), setDcLoad: vi.fn() }))
+const site = vi.hoisted(() => ({ getAnchor: vi.fn(), setDcLoad: vi.fn(), undo: vi.fn() }))
+vi.mock('../../api/network', async () => {
+  const real = await vi.importActual<typeof import('../../api/network')>('../../api/network')
+  return { ...real, networkApi: { ...real.networkApi, undo: site.undo } }
+})
 vi.mock('../../api/siteScene', async () => {
   const real = await vi.importActual<typeof import('../../api/siteScene')>('../../api/siteScene')
   return { ...real, siteSceneApi: { ...real.siteSceneApi, getAnchor: site.getAnchor } }
@@ -95,11 +99,15 @@ describe('LoadSeriesEditor', () => {
     eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52, phases: [{ it_mw: 36 }] }, ambient } })
     site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 24.7, lng: 46.7, source: 'manual', confirmed: true } })
     site.setDcLoad.mockResolvedValue({ spec: {}, series_changed: true })
+    site.undo.mockResolvedValue({ undone: true, remaining: 0 })
     renderEditor('guided', undefined, 'it_load')
     const fixed = await screen.findByTestId('dc-ambient-fixed')
     expect(fixed.textContent).toContain('fixed when the project was created')
     await userEvent.click(await screen.findByRole('button', { name: 'Re-derive from the site location' }))
     await waitFor(() => expect(site.setDcLoad).toHaveBeenCalledWith('Site A', { site_latitude: 24.7 }))
+    expect(await screen.findByTestId('dc-ambient-rederived')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(site.undo).toHaveBeenCalled())
   })
 
   it('offers no re-derive while the site matches the ambient', async () => {
