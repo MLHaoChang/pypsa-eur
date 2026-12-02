@@ -111,6 +111,7 @@ def enqueue_solve(
     no request and no user and cannot authorize anything itself.
     """
     from services import project_registry
+    from services.gridspine_service import PLANNING_DYNAMICS
 
     project_registry.require_user(user)
     project = project_registry.resolve_project(db, user, req.project_id)
@@ -157,7 +158,7 @@ def enqueue_solve(
     project_dir = project_registry.project_dir(project)
     # A planning -> dynamics Study has no network to solve; its solve is Run study
     # (project-io 11). The UI hides Run LOPF; this refuses the chat tool's path too.
-    if project.project_kind == "planning_dynamics":
+    if project.project_kind == PLANNING_DYNAMICS:
         raise HTTPException(409, {
             "error_kind": "study_not_solvable_by_queue",
             "message": f"'{project.name}' is a Study: it has no network for the solve "
