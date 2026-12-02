@@ -35,7 +35,7 @@ from tests.test_grid_readiness_ssti import (
 )
 from tests.test_grid_readiness_voltage_stability import _template
 
-SCREENING = "Screening; the binding answer is the EMT study."
+SCREENING = "Screening only. The binding answer is the EMT study."
 #: The pack's Case cells of the island rows.
 ISLANDED = {"islanded max", "islanded min"}
 UNCHECKED = (
@@ -322,7 +322,7 @@ def test_an_islanded_project_without_island_rows_keeps_its_override(
     assert row["verdict"] == "unknown"
     assert (
         row["note"]
-        == f"The screen counts the grid's infeed; the islanded case is not evaluated. {SCREENING}"
+        == f"The screen counts the grid's infeed. The islanded case is not evaluated. {SCREENING}"
     )
     _, pack = _pack(_project(monkeypatch, tmp_path, n=_open_tie(_site())))
     assert {r[5] for r in pack["ssti_uif"].rows} == {S.ISLANDED}

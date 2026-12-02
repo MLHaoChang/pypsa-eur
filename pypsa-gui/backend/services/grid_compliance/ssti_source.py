@@ -48,7 +48,7 @@ GRID_ROWS_LEFT_OUT = (
 NON_FINITE = "—"
 UNREADABLE_NOTE = "an unreadable note"
 #: The caption line that holds the note clauses every UIF row shares, printed once (GC-08c, GK A2 on #1879 Q1).
-EVERY_ROW = "Every row: {}."
+EVERY_ROW = "Every row: {}"
 #: The caption's last line: the pack reads the saved project, as every report chapter does; the scorecard
 #: screen reads the loaded network, unsaved edits included (GC-08c, GK A2 N5).
 SAVED_READ = "Read from the saved project. The scorecard also shows unsaved edits."
@@ -141,6 +141,29 @@ def _own_threshold(v, limit) -> str:
     )
 
 
+def _sentence(clause: str) -> str:
+    clause = clause.rstrip(".")
+    return f"{clause[:1].upper()}{clause[1:]}."
+
+
+def _shared_notes(
+    caption: str, columns: list, rows: list, notes: list
+) -> tuple[str, list, list]:
+    """(caption, columns, rows) with each row's note clauses placed once: a clause every row carries prints
+    in the caption, as its own "Every row:" sentence unless the caption already says it; the Note column
+    (the last of ``columns``) keeps the clauses that differ between rows, and is left out when none do.
+    The caption ends with ``SAVED_READ`` (GC-08c items 6 and 11, GK A2 on #1879 Q1, UX)."""
+    shared = [c for c in (notes[0] if notes else ()) if all(c in n for n in notes)]
+    said = caption.lower()
+    extra = [EVERY_ROW.format(_sentence(c)) for c in shared if c.lower() not in said]
+    own = [[c for c in n if c not in shared] for n in notes]
+    if any(own):
+        rows = [[*r, "; ".join(n)] for r, n in zip(rows, own)]
+    else:
+        columns = columns[:-1]
+    return " ".join([caption, *extra, SAVED_READ]), columns, rows
+
+
 def _judged(value, row: dict) -> str:
     """One run row's verdict under the scorecard row's own limit and rule (a judged row's values are all
     finite: the scorecard refused the table otherwise)."""
@@ -205,19 +228,12 @@ def _uif_table(row: dict, frame, case: str, path: str) -> Table:
                     verdict,
                 ]
             )
-    # a clause every row carries prints once, in the caption; the Note column keeps what differs (Q1)
-    shared = [c for c in (notes[0] if notes else ()) if all(c in n for n in notes)]
-    if shared:
-        caption = f"{caption} {EVERY_ROW.format('; '.join(shared))}"
-    own = [[c for c in n if c not in shared] for n in notes]
-    columns = UIF_COLUMNS if any(own) else UIF_COLUMNS[:-1]
-    if any(own):
-        rows = [[*r, "; ".join(n)] for r, n in zip(rows, own)]
+    caption, columns, rows = _shared_notes(caption, UIF_COLUMNS, rows, notes)
     return Table(
         table_id="ssti_uif",
         columns=columns,
         rows=rows,
-        caption=f"{caption} {SAVED_READ}",
+        caption=caption,
         source_path=path,
     )
 
@@ -230,7 +246,7 @@ def _resonance_table(row: dict, frame, path: str) -> Table:
 
     from services.adequacy.grid_readiness import subsync_judged
 
-    rows = []
+    rows, notes = [], []
     series = (
         frame[frame["kind"].astype(str) == SERIES]
         if frame is not None and "kind" in frame
@@ -253,14 +269,15 @@ def _resonance_table(row: dict, frame, path: str) -> Table:
                 _cell(r, "mode_hz", _number),
                 _apart(r.get("margin_hz"), row["limit"])[0],
                 verdict,
-                _cell(r, "note", _note),
             ]
         )
+        notes.append(_clauses(_cell(r, "note", _note)))
+    caption, columns, rows = _shared_notes(row["note"], RESONANCE_COLUMNS, rows, notes)
     return Table(
         table_id="subsync_series_resonance",
-        columns=RESONANCE_COLUMNS,
+        columns=columns,
         rows=rows,
-        caption=f"{row['note']} {SAVED_READ}",
+        caption=caption,
         source_path=path,
     )
 
@@ -275,19 +292,50 @@ def gc08_tables(project) -> list[Table] | None:
         return None
     if read["state"] != "read":
         raise SstiSourceUnavailable(read["reason"])
-    # a screen's record that is not a record leaves its table nothing to show: unavailable, never a table of
-    # rows all "not judged" (GC-08c, GK A2 N3)
-    screens_shown = ("uif", "subsync") if screens["case"] == "grid" else ("uif",)
-    if not all(isinstance(read["meta"].get(k), dict) for k in screens_shown):
-        raise SstiSourceUnavailable(G.SSTI_RECORD_UNREADABLE)
     rows = {r["id"]: r for r in screens["rows"]}
-    tables = [
-        _uif_table(rows[G.SSTI_UIF], read["uif"], screens["case"], read["files"]["uif"])
+    shown = [
+        (
+            "uif",
+            G.SSTI_UIF,
+            UIF_COLUMNS,
+            lambda: _uif_table(
+                rows[G.SSTI_UIF], read["uif"], screens["case"], read["files"]["uif"]
+            ),
+        ),
     ]
     if screens["case"] == "grid":
-        tables.append(
-            _resonance_table(
-                rows[G.SUBSYNC_SR], read["resonance"], read["files"]["resonance"]
+        shown.append(
+            (
+                "subsync",
+                G.SUBSYNC_SR,
+                RESONANCE_COLUMNS,
+                lambda: _resonance_table(
+                    rows[G.SUBSYNC_SR], read["resonance"], read["files"]["resonance"]
+                ),
             )
         )
-    return tables
+    # a screen whose record is not a record (``grid_readiness.ssti_record``, the card's own test) has no rows
+    # to show: its table is empty, with the card's reason, never rows all "not judged"; with no readable
+    # record at all GC-08 is unavailable (GC-08c, GK A2 N3, ruling (7))
+    if all(G.ssti_record(read["meta"], key) is None for key, *_ in shown):
+        raise SstiSourceUnavailable(G.SSTI_RECORD_UNREADABLE)
+    return [
+        build()
+        if G.ssti_record(read["meta"], key) is not None
+        else _unreadable_table(
+            rows[rid], columns, read["files"][key if key == "uif" else "resonance"]
+        )
+        for key, rid, columns, build in shown
+    ]
+
+
+def _unreadable_table(row: dict, columns: list, path: str) -> Table:
+    """A screen's table when its record is unreadable: no rows, the card's reason as the caption."""
+    table_id = "ssti_uif" if columns is UIF_COLUMNS else "subsync_series_resonance"
+    return Table(
+        table_id=table_id,
+        columns=columns,
+        rows=[],
+        caption=f"{row['note']} {SAVED_READ}",
+        source_path=path,
+    )

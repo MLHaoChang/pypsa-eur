@@ -28,7 +28,7 @@ from tests.test_grid_readiness_voltage_stability import _template
 from tests.test_grid_readiness_voltage_stability import _write as _write_vs
 
 IDS = ("ssti_uif", "subsync_series_resonance", "ssci")
-SCREENING = "Screening; the binding answer is the EMT study."
+SCREENING = "Screening only. The binding answer is the EMT study."
 SERIES = "series resonance"
 
 
@@ -616,7 +616,7 @@ def _undecided(verdict, notes):
         ("not evaluated", ["first", None], [], "First"),
         ("not evaluated", [], [], "The scan was not evaluated"),
         # GC-08c item 3: a blank meta note is no clause
-        ("not evaluated", [], ["first", "", "  ", "second"], "First; second"),
+        ("not evaluated", [], ["first", "", "  ", "second"], "First. Second"),
         ("not evaluated", [], ["", " "], "The scan was not evaluated"),
         # GC-08c item 4: the "check" fallback only when the run gave no reason of its own
         ("check", [], ["", " "], "No torsional modes given"),
@@ -697,11 +697,14 @@ def test_a_real_run_says_why_its_scan_was_not_evaluated(tmp_path):
     assert engine.startswith(
         f"{_NO_NORMAL}; not evaluated: grid-side series compensation"
     )
-    said = engine.replace(_NO_NORMAL, _NO_NORMAL_SAID[0].lower() + _NO_NORMAL_SAID[1:])
-    assert row["note"] == f"{said[0].upper()}{said[1:]}. {SCREENING}"
-    assert "pcc.sk_normal_mva" not in row["note"]
-    assert "synchronous machine impedance is not in the scan" in row["note"]
-    assert row["note"].startswith(f"{_NO_NORMAL_SAID}; ")
+    # (UX) one short sentence per clause, cause first, no field key, no bracketed scope
+    assert row["note"].startswith(
+        f"{_NO_NORMAL_SAID}. Not evaluated: grid-side series compensation needs the TSP's data. "
+    )
+    assert row["note"].endswith(f"not synchronous machine impedance. {SCREENING}")
+    assert (
+        "; " not in row["note"] and "pcc." not in row["note"] and "(" not in row["note"]
+    )
 
 
 def test_a_series_resonance_without_a_margin_reads_unknown(tmp_path):
@@ -838,7 +841,7 @@ def test_off_grid_with_an_open_tie_keeps_the_uif_row_unknown_and_drops_the_pcc_r
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert (
         row["note"]
-        == f"The screen counts the grid's infeed; the islanded case is not evaluated. {SCREENING}"
+        == f"The screen counts the grid's infeed. The islanded case is not evaluated. {SCREENING}"
     )
     excluded = {e["id"]: e["reason"] for e in out["excluded"]}
     assert {i: excluded.get(i) for i in G.SUBSYNC_PCC_ROWS} == {
@@ -1020,7 +1023,7 @@ def test_a_clear_on_one_genset_reads_unknown_while_the_other_has_no_modes(tmp_pa
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert row["note"].startswith(
-        "No torsional modes given for genset(s) GAS_B; the screen does not pass on the others alone; "
+        "No torsional modes given for genset(s) GAS_B. The screen does not pass on the others alone. "
     )
 
 
@@ -1643,7 +1646,7 @@ def test_an_error_that_is_not_text_never_shows_its_repr(tmp_path, error, why):
     "notes, why",
     [
         ("one note", "One note"),
-        ([{"k": None}, "no genset"], "An unreadable note; no genset"),
+        ([{"k": None}, "no genset"], "An unreadable note. No genset"),
         ({"k": 1}, "The screen's notes are unreadable"),
         (7, "The screen's notes are unreadable"),
     ],

@@ -1421,7 +1421,7 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
 
 # ── the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ──
 
-SSTI_SCREENING = "Screening; the binding answer is the EMT study."
+SSTI_SCREENING = "Screening only. The binding answer is the EMT study."
 #: The engine's own comparisons, exactly (tolerance 0): UIF above the threshold flags (equal clears); a torsional
 #: margin below the clearance flags. The row takes the engine's verdict; the rule lets a checker recompute it.
 RULE_UIF = {"comparator": "<=", "otherwise": "warn", "tolerance": 0.0}
@@ -1520,15 +1520,20 @@ def _ssti_notes(notes) -> str:
 #: The engine's note for a normal case not given names its input field (``pcc.sk_normal_mva``); the app names
 #: none, so the scorecard and the pack say it in words (GC-08c, UX; the harmonic panel's ``_scan_note``).
 SSTI_NO_NORMAL = "no normal short-circuit level is entered, so the normal case is not scanned"
+#: The engine's scope note, said without its bracketed clause (GC-08c, UX).
+SSTI_NO_MACHINES = "the scan covers the network's branches, banks and grid only, not synchronous machine impedance"
 
 
 def ssti_words(note: str) -> str:
-    """An engine note in the app's words: each "; " clause that names an input field is said plainly."""
+    """An engine note in the app's words: each "; " clause that names an input field, or brackets its
+    scope, is said plainly."""
     try:
         from gridspine.static.harmonic_scan import NO_NORMAL
+        from gridspine.static.subsync_scan import NO_MACHINES
     except ImportError:  # pragma: no cover - build-shape branch
         return note
-    return "; ".join(SSTI_NO_NORMAL if c == NO_NORMAL else c for c in note.split("; "))
+    said = {NO_NORMAL: SSTI_NO_NORMAL, NO_MACHINES: SSTI_NO_MACHINES}
+    return "; ".join(said.get(c, c) for c in note.split("; "))
 
 
 def _subsync_reasons(resonance, series: str, verdict: str) -> str:
@@ -1555,9 +1560,11 @@ def _ssti_hz(v) -> float | None:
 
 
 def _ssti_say(text: str) -> str:
-    """A screening row's note: ``text`` as a sentence, then the screening caveat."""
-    text = text.strip().rstrip(".") or "no reason given"
-    return f"{text[0].upper()}{text[1:]}. {SSTI_SCREENING}"
+    """A screening row's note: each "; " clause of ``text`` as its own sentence, then the screening caveat
+    (GC-08c, UX: short sentences, never a "; " chain)."""
+    clauses = [c.strip().rstrip(".").strip() for c in text.split("; ")]
+    clauses = [c for c in clauses if c] or ["no reason given"]
+    return " ".join(f"{c[0].upper()}{c[1:]}." for c in clauses) + f" {SSTI_SCREENING}"
 
 
 def _ssti_limit_source(screen: dict, what: str) -> tuple[str, bool]:
@@ -1964,6 +1971,14 @@ def _ssti_read(project_dir: pathlib.Path) -> dict:
             "files": {"uif": f"{ce.SUBDIR}/run/{SSTI_UIF_CSV}", "resonance": f"{ce.SUBDIR}/run/{SUBSYNC_RESONANCE_CSV}"}}
 
 
+def ssti_record(meta: dict, screen: str) -> dict | None:
+    """The run's record of one SSTI screen (``"uif"`` or ``"subsync"``), or None when it is not a record:
+    the one test the card and the report pack both use, so a defect in one screen's record blanks that
+    screen alone in both (GK A2 N1, N3; GC-08c)."""
+    record = meta.get(screen)
+    return record if isinstance(record, dict) else None
+
+
 def _ssti_rows(inp: _Inputs) -> list[dict]:
     """The three SSTI screening rows of the campus run (see ``_ssti_judged``)."""
     return _ssti_judged(inp, _ssti_read(inp.dir))
@@ -1994,14 +2009,14 @@ def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
                     note=_ssti_say(SSTI_RECORD_UNREADABLE), **common)
 
     case = grid_case(inp)
-    uif = (_uif_row(inp, meta["uif"], read["uif"], common, case) if isinstance(meta.get("uif"), dict)
+    uif = (_uif_row(inp, meta["uif"], read["uif"], common, case) if ssti_record(meta, "uif") is not None
            else unreadable(SSTI_UIF))
     # an islanded project the run did not screen islanded: its grid rows count an infeed the island lacks
     if uif["verdict"] in ("pass", "warn") and uif_islanded(read["uif"], case) == "unscreened":
         uif.update(verdict="unknown", project_value=None,
                    note=_ssti_say(SSTI_ISLAND))
     sub = (_subsync_row(inp, meta["subsync"], read["resonance"], common)
-           if isinstance(meta.get("subsync"), dict) else unreadable(SUBSYNC_SR))
+           if ssti_record(meta, "subsync") is not None else unreadable(SUBSYNC_SR))
     ssci = _row(SSCI, _SSTI_REQ[SSCI], project_value=None, verdict="unknown",
                 note=_ssti_say(SSCI_REASON), **common)
     return [uif, sub, ssci]

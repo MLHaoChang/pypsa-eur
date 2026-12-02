@@ -70,11 +70,15 @@ def _saved(note: str) -> str:
 
 
 def _shared_plant_note(table, note: str) -> None:
-    """A real run's UIF table: the plant note every row carries prints once, in the caption (GC-08c item 6)."""
-    from gridspine.static.ssti_uif import PLANT_NOTE
+    """A real run's UIF table (GC-08c item 6, GK A2 C1): the caption is exactly the card's note, then the
+    plant note and the assumed-threshold note every row carries, each once, then the saved-project line;
+    no row repeats them."""
+    from gridspine.static.ssti_uif import NO_THRESHOLD, PLANT_NOTE
 
-    assert table.caption.startswith(f"{note} Every row: ")
-    assert table.caption.count(PLANT_NOTE) == 1 and table.caption.endswith(f" {SAVED}")
+    assert table.caption == (
+        f"{note} Every row: {PLANT_NOTE}. "
+        f"Every row: {NO_THRESHOLD[0].upper()}{NO_THRESHOLD[1:]}. {SAVED}"
+    )
     assert all(PLANT_NOTE not in c for r in table.rows for c in r)
 
 
@@ -333,8 +337,8 @@ def test_off_grid_with_an_open_tie_marks_each_bus_islanded_and_drops_the_scan(
     _, t = _pack(_project(monkeypatch, tmp_path, n=n))
     assert list(t) == ["ssti_uif"]
     assert t["ssti_uif"].caption == _saved(
-        "The screen counts the grid's infeed; the islanded case is not evaluated. "
-        "Screening; the binding answer is the EMT study."
+        "The screen counts the grid's infeed. The islanded case is not evaluated. "
+        "Screening only. The binding answer is the EMT study."
     )
     assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     # islanded, the grid-counted UIF is no answer: its cell reads "—" (GK A2 Q2)
@@ -548,7 +552,9 @@ def test_the_assumed_threshold_shows_on_every_row_that_uses_it(
     _, t = _pack(_project(monkeypatch, tmp_path))
     table = t["ssti_uif"]
     if on == (0, 1):
-        assert f"Every row: {NO_THRESHOLD}." in table.caption
+        assert (
+            f"Every row: {NO_THRESHOLD[0].upper()}{NO_THRESHOLD[1:]}." in table.caption
+        )
         assert table.columns == UIF_HEAD[:-1]
     else:
         assert NO_THRESHOLD not in table.caption
@@ -567,27 +573,53 @@ def test_each_gc08_caption_says_it_read_the_saved_project(tmp_path, monkeypatch)
     # GC-08c item 11 (GK A2 N5): the pack reads the saved project and says so
     _write(tmp_path, subsync=_sub_meta("flag"))
     _, t = _pack(_project(monkeypatch, tmp_path))
-    assert [x.caption.endswith(f" {SAVED}") for x in t.values()] == [True, True]
+    rows, _ = _card(tmp_path)
+    assert [x.caption for x in t.values()] == [
+        f"{rows['ssti_uif']['note']} {SAVED}",
+        f"{rows['subsync_series_resonance']['note']} {SAVED}",
+    ]
+
+
+UNREADABLE = "The SSTI screens' record is unreadable: rerun the grid study"
 
 
 @pytest.mark.parametrize(
-    "files",
-    [{"uif": [1]}, {"uif": "x"}, {"subsync": [1]}],
-    ids=["uif_list", "uif_text", "subsync_list"],
+    "bad, good, ids",
+    [
+        ("uif", "subsync", ("ssti_uif", "subsync_series_resonance")),
+        ("subsync", "uif", ("subsync_series_resonance", "ssti_uif")),
+    ],
+    ids=["uif_bad", "subsync_bad"],
 )
-def test_a_screen_record_that_is_not_a_record_is_unavailable(
-    tmp_path, monkeypatch, files
+@pytest.mark.parametrize("raw", [[1], "x"], ids=["list", "text"])
+def test_one_screen_record_that_is_not_a_record_blanks_that_table_alone(
+    tmp_path, monkeypatch, bad, good, ids, raw
 ):
-    # GC-08c item 9 (GK A2 N3): never "present" with every row "not judged"
-    _write(tmp_path, **files)
+    # GC-08c item 9 (GK A2 N3, ruling (7)): the card and the pack read one predicate
+    # (``grid_readiness.ssti_record``); the bad screen's table is empty with the card's reason, never rows
+    # all "not judged", and the other screen stays judged in both
+    _write(tmp_path, **{"subsync": _sub_meta("flag"), bad: raw})
+    rows, _ = _card(tmp_path)
+    state, t = _pack(_project(monkeypatch, tmp_path))
+    bad_id, good_id = ids
+    assert rows[bad_id]["verdict"] == "unknown"
+    assert rows[bad_id]["note"].startswith(UNREADABLE)
+    assert rows[good_id]["verdict"] == "warn"
+    assert state == "present"
+    assert t[bad_id].rows == [] and t[bad_id].caption == _saved(rows[bad_id]["note"])
+    assert t[good_id].rows and t[good_id].caption.startswith(rows[good_id]["note"])
+    verdicts = {r[5 if good_id == "ssti_uif" else 6] for r in t[good_id].rows}
+    assert "warn" in verdicts and "not judged" not in verdicts
+
+
+def test_both_screen_records_unreadable_is_unavailable(tmp_path, monkeypatch):
+    # GC-08c item 9: nothing readable at all reads unavailable
+    _write(tmp_path, uif=[1], subsync=[1])
     project = _project(monkeypatch, tmp_path)
     assert sources.read(project, "GC-08") == ("unavailable", None)
     with pytest.raises(S.SstiSourceUnavailable) as caught:
         S.gc08_tables(project)
-    assert (
-        str(caught.value)
-        == "The SSTI screens' record is unreadable: rerun the grid study"
-    )
+    assert str(caught.value) == UNREADABLE
 
 
 def test_a_record_path_that_is_a_directory_is_unavailable(tmp_path, monkeypatch):
@@ -679,18 +711,48 @@ def test_a_blank_http_message_falls_back_to_the_plain_reason():
 
 
 def test_the_resonance_note_column_names_no_engine_field_key(tmp_path, monkeypatch):
-    # GC-08c (UX): the pack says the missing normal case in words, as the scorecard does
+    # GC-08c (UX): the pack says the missing normal case in words, as the scorecard does; the clause every
+    # row shares and the caption already says is not repeated
     from gridspine.static.harmonic_scan import NO_NORMAL
 
-    res = _undecided_rows(f"{NO_NORMAL}; the TSP's data")
+    res = _undecided_rows(f"{NO_NORMAL}; the TSP's data") + _undecided_rows(
+        "the TSP's data"
+    )
+    _write(tmp_path, subsync=_sub_meta("not evaluated"), resonance=res)
+    rows, _ = _card(tmp_path)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    table = t["subsync_series_resonance"]
+    assert table.columns == RES_HEAD
+    assert [r[-1] for r in table.rows] == [
+        "no normal short-circuit level is entered, so the normal case is not scanned",
+        "",
+    ]
+    assert table.caption == _saved(rows["subsync_series_resonance"]["note"])
+    assert "pcc." not in table.caption
+
+
+def test_a_resonance_note_every_row_shares_prints_once(tmp_path, monkeypatch):
+    # GC-08c (UX 39): the resonance table follows the UIF table's shared-clause rule
+    res = _undecided_rows("the TSP's data") * 2
+    res[1] = {**res[1], "case": "min"}
+    _write(tmp_path, subsync=_sub_meta("not evaluated"), resonance=res)
+    rows, _ = _card(tmp_path)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    table = t["subsync_series_resonance"]
+    # the caption (the card's note) already says it, so no "Every row:" line repeats it, and no Note column
+    assert table.columns == RES_HEAD[:-1]
+    assert table.caption == _saved(rows["subsync_series_resonance"]["note"])
+    assert "Every row" not in table.caption
+
+
+def test_no_gc08_caption_chains_clauses_with_semicolons(tmp_path, monkeypatch):
+    # GC-08c (UX 39): captions are short sentences
+    from gridspine.static.harmonic_scan import NO_NORMAL
+
+    res = _undecided_rows(f"{NO_NORMAL}; the TSP's data; a third reason")
     _write(tmp_path, subsync=_sub_meta("not evaluated"), resonance=res)
     _, t = _pack(_project(monkeypatch, tmp_path))
-    cells = [r[-1] for r in t["subsync_series_resonance"].rows]
-    assert cells == [
-        "no normal short-circuit level is entered, so the normal case is not scanned; "
-        "the TSP's data"
-    ]
-    assert "pcc." not in t["subsync_series_resonance"].caption
+    assert all("; " not in x.caption for x in t.values())
 
 
 def _undecided_rows(note):
