@@ -47,7 +47,7 @@ export default function BranchLoading({ from, to, enabled }: { from: number; to:
   return <section data-testid="branch-loading" data-result-tab="loadflow"
     data-result-binding={data.binding ? JSON.stringify(data.binding) : undefined}>
     <p className="text-xs text-muted mb-2">{source === 'lopf' ? 'Active-power proxy (MW)' : 'Apparent power where reactive evidence exists (MVA); other branches use the active-power proxy'}.
-      {' '}Larger terminal magnitude; configured rating, or optimized rating for extendable branches; snapshot-weighted means and hours; time-varying s_max_pu limits.</p>
+      {' '}Larger terminal magnitude; configured rating, or optimized rating for extendable branches; snapshot-weighted means and hours; time-varying usable-share-of-rating limits.</p>
     <p className="text-xs text-muted mb-2">Window {data.window?.from}–{data.window?.to} · {data.window?.snapshots} snapshots · {number(data.window?.weighted_hours, ' weighted h')}. {data.claims?.reason}</p>
     <div className="grid grid-cols-2 gap-2 mb-3">
       <KPI label={data.rows_truncated ? 'Peak flow (shown branches)' : 'Peak flow'} value={source === 'lopf' ? fmtPower(flow.length ? Math.max(...flow) : null) : 'See each branch basis below'} hint="Larger terminal magnitude over the shown ranked lines and transformers in this window. MW proxies and MVA apparent powers are not combined." />

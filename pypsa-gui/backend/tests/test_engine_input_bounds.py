@@ -144,8 +144,6 @@ def _refusal(out) -> str:
 @pytest.mark.parametrize("case", sorted(BAD))
 def test_every_write_path_refuses_a_bad_engine_input(client, world, case, path):
     cls, name, collection, attrs, text = BAD[case]
-    if case == "v_min above v_max" and "bulk" in path:
-        pytest.skip("a bulk column write sees no row to compare the band with")
     call = _call(client, path, cls, name, collection, attrs)
     from pydantic import ValidationError
 
@@ -258,3 +256,51 @@ def test_an_unknown_transformer_type_is_dropped_the_same_way_on_every_path(
     )
     call()
     assert PyPSAService.get_network().transformers.at["T1", "type"] == ""
+
+
+def test_a_custom_line_type_of_the_edited_network_is_accepted(client, world):
+    n = PyPSAService.get_network()
+    n.line_types.loc["Studio 132"] = n.line_types.iloc[0]
+    r = client.put(
+        "/api/network/lines/L1",
+        json={"name": "L1", "bus0": "B1", "bus1": "B2", "type": "Studio 132"},
+    )
+    assert r.status_code == 200, r.text
+
+
+def test_a_stored_unknown_line_type_resent_by_a_form_save_is_no_change(client, world):
+    n = PyPSAService.get_network()
+    n.lines.at["L1", "type"] = "legacy cable"
+    r = client.put(
+        "/api/network/lines/L1",
+        json={
+            "name": "L1",
+            "bus0": "B1",
+            "bus1": "B2",
+            "type": "legacy cable",
+            "s_nom": 120,
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert PyPSAService.get_network().lines.at["L1", "s_nom"] == 120
+    assert R.check("Line", {"type": "legacy cable"}, {"type": "legacy cable"}) is None
+
+
+def test_a_missing_line_type_and_a_nan_are_no_type():
+    assert R.problem("Line", "type", None) is None
+    assert R.problem("Line", "type", float("nan")) is None
+
+
+def test_a_nan_or_infinite_reactance_is_left_to_the_finite_check():
+    assert "must be a number" in R.problem("Line", "x", float("nan"))
+    assert "finite" in R.problem("Line", "x", float("inf"))
+
+
+@pytest.mark.parametrize("path", ["chat bulk", "rest bulk", "rest bulk rows"])
+def test_a_known_type_survives_a_bulk_write(client, world, path):
+    for cls, name, collection, label in (
+        ("Line", "L1", "lines", "Al/St 240/40 4-bundle 380.0"),
+        ("Transformer", "T1", "transformers", "25 MVA 110/20 kV"),
+    ):
+        _call(client, path, cls, name, collection, {"type": label})()
+        assert getattr(PyPSAService.get_network(), collection).at[name, "type"] == label

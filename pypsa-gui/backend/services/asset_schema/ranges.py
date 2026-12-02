@@ -190,12 +190,22 @@ _BRANCHES = ("Line", "Transformer")
 
 
 @lru_cache(maxsize=1)
-def _type_names() -> dict[str, frozenset[str]]:
-    """The standard line type names PyPSA ships (``n.line_types``). A transformer's unknown ``type`` is a GUI
-    preset label, which ``transformer_rules._sanitise_transformer_type`` drops instead of refusing."""
+def _shipped_line_types() -> frozenset[str]:
     import pypsa
 
-    return {"Line": frozenset(map(str, pypsa.Network().line_types.index))}
+    return frozenset(map(str, pypsa.Network().line_types.index))
+
+
+def _line_types() -> frozenset[str]:
+    """The line types of the network being edited (``n.line_types``, which a project may extend); PyPSA's
+    shipped list when no network is open. A transformer's unknown ``type`` is a GUI preset label, which
+    ``transformer_rules._sanitise_transformer_type`` drops instead of refusing."""
+    try:
+        from services.pypsa_service import PyPSAService
+
+        return frozenset(map(str, PyPSAService.get_network().line_types.index))
+    except Exception:  # noqa: BLE001 - no open network: judge by PyPSA's own list
+        return _shipped_line_types()
 
 
 def _whole(v: float) -> bool:
@@ -212,7 +222,7 @@ def _extra_problem(
         if value is None or (isinstance(value, float) and math.isnan(value)):
             return None
         name = str(value).strip()
-        if name and name not in _type_names()[component_class]:
+        if name and name not in _line_types():
             return (
                 f"Type must be empty or a standard {component_class.lower()} type PyPSA "
                 f'knows; got "{name}".'
@@ -298,7 +308,10 @@ def same_value(new: Any, old: Any) -> bool:
     a number sent as a string count as the same value (R4)."""
     a, b = _as_number(new), _as_number(old)
     if a is None or b is None:
-        return False
+        # A text value (a line type) is unchanged when it reads the same.
+        return (
+            isinstance(new, str) and isinstance(old, str) and new.strip() == old.strip()
+        )
     if math.isnan(a) or math.isnan(b):
         return math.isnan(a) and math.isnan(b)
     if math.isinf(a) or math.isinf(b):
