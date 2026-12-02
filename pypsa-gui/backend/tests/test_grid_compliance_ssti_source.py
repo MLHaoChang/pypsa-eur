@@ -113,7 +113,15 @@ def test_a_judged_run_gives_both_tables_cell_for_cell(tmp_path, monkeypatch):
     assert t["ssti_uif"].columns == UIF_HEAD
     # GC-08c item 10: the threshold the run judged on (the meta's); a row whose own differs says so
     assert t["ssti_uif"].rows == [
-        ["MV", "max", "GAS", "0.25", "0.1", "warn", "the run's table gives no threshold"],
+        [
+            "MV",
+            "max",
+            "GAS",
+            "0.25",
+            "0.1",
+            "warn",
+            "the run's table gives no threshold",
+        ],
         [
             "MV",
             "min",
@@ -488,14 +496,19 @@ def test_a_note_every_uif_row_shares_prints_once_in_the_caption(tmp_path, monkey
     )
 
 
-def test_a_note_only_some_uif_rows_carry_stays_in_the_note_column(tmp_path, monkeypatch):
+def test_a_note_only_some_uif_rows_carry_stays_in_the_note_column(
+    tmp_path, monkeypatch
+):
     # GC-08c item 6: the shared clause goes to the caption once; a row's own clause stays on its row
     uif = [{**r, "note": PLANT} for r in _uif_table()]
     uif[1] = {**uif[1], "note": f"{PLANT}; SC_i above SC_tot: taken as SC_tot"}
     _write(tmp_path, uif_rows=uif)
     _, t = _pack(_project(monkeypatch, tmp_path))
     assert t["ssti_uif"].columns == UIF_HEAD
-    assert [r[-1] for r in t["ssti_uif"].rows] == ["", "SC_i above SC_tot: taken as SC_tot"]
+    assert [r[-1] for r in t["ssti_uif"].rows] == [
+        "",
+        "SC_i above SC_tot: taken as SC_tot",
+    ]
     assert t["ssti_uif"].caption.count(PLANT) == 1
 
 
@@ -506,7 +519,10 @@ def test_the_threshold_column_shows_the_limit_the_run_judged_on(tmp_path, monkey
     _write(tmp_path, uif_rows=uif)
     _, t = _pack(_project(monkeypatch, tmp_path))
     assert [r[4] for r in t["ssti_uif"].rows] == ["0.1", "0.1"]
-    assert [r[-1] for r in t["ssti_uif"].rows] == ["", "the run's table gives threshold 0.2"]
+    assert [r[-1] for r in t["ssti_uif"].rows] == [
+        "",
+        "the run's table gives threshold 0.2",
+    ]
 
 
 def test_each_gc08_caption_says_it_read_the_saved_project(tmp_path, monkeypatch):
@@ -517,16 +533,23 @@ def test_each_gc08_caption_says_it_read_the_saved_project(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize(
-    "files", [{"uif": [1]}, {"uif": "x"}, {"subsync": [1]}], ids=["uif_list", "uif_text", "subsync_list"]
+    "files",
+    [{"uif": [1]}, {"uif": "x"}, {"subsync": [1]}],
+    ids=["uif_list", "uif_text", "subsync_list"],
 )
-def test_a_screen_record_that_is_not_a_record_is_unavailable(tmp_path, monkeypatch, files):
+def test_a_screen_record_that_is_not_a_record_is_unavailable(
+    tmp_path, monkeypatch, files
+):
     # GC-08c item 9 (GK A2 N3): never "present" with every row "not judged"
     _write(tmp_path, **files)
     project = _project(monkeypatch, tmp_path)
     assert sources.read(project, "GC-08") == ("unavailable", None)
     with pytest.raises(S.SstiSourceUnavailable) as caught:
         S.gc08_tables(project)
-    assert str(caught.value) == "The SSTI screens' record is unreadable: rerun the grid study"
+    assert (
+        str(caught.value)
+        == "The SSTI screens' record is unreadable: rerun the grid study"
+    )
 
 
 def test_a_record_path_that_is_a_directory_is_unavailable(tmp_path, monkeypatch):
@@ -552,7 +575,9 @@ def _damage(hub, damage):  # noqa: F811
     if damage == "settings_list":
         (d / ce.SUBDIR / ce.SETTINGS_FILE).write_text("[1]")
     elif damage == "unknown_profile":
-        (d / ce.SUBDIR / ce.SETTINGS_FILE).write_text(json.dumps({"profile": "no-such-code"}))
+        (d / ce.SUBDIR / ce.SETTINGS_FILE).write_text(
+            json.dumps({"profile": "no-such-code"})
+        )
     else:
         (d / ce.NETWORK_FILE).write_bytes(b"not a netcdf file")
     return d
@@ -576,7 +601,10 @@ def test_unreadable_inputs_before_the_stage_read_pending(hub, damage):  # noqa: 
             "the saved project's settings or network could not be read (AttributeError)",
         ),
         ("unknown_profile", "unknown grid-code profile 'no-such-code'; known "),
-        ("corrupt_network", "the saved project's settings or network could not be read ("),
+        (
+            "corrupt_network",
+            "the saved project's settings or network could not be read (",
+        ),
     ],
     ids=DAMAGE,
 )

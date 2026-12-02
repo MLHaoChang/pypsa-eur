@@ -450,7 +450,11 @@ def test_a_missing_normal_case_leads_the_series_note():
     )
     note = _series(study.resonance)["note"].iloc[0]
     assert note.startswith(hs.NO_NORMAL + "; " + ss.NO_SERIES_CAP)
-    assert note.index(ss.NO_SERIES_CAP) < note.index(ss.NO_CLEARANCE) < note.index(ss.NO_MACHINES)
+    assert (
+        note.index(ss.NO_SERIES_CAP)
+        < note.index(ss.NO_CLEARANCE)
+        < note.index(ss.NO_MACHINES)
+    )
 
 
 def test_no_clearance_says_the_assumed_screening_value():

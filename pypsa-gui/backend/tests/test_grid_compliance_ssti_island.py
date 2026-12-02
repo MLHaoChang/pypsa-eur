@@ -17,7 +17,12 @@ from gridspine.static import ssti_uif as su
 from services import campus_electrical_service as ce
 from services.adequacy import grid_readiness as G
 from services.grid_compliance import ssti_source as S
-from tests.test_grid_compliance_ssti_source import _pack, _project, _saved, _shared_plant_note
+from tests.test_grid_compliance_ssti_source import (
+    _pack,
+    _project,
+    _saved,
+    _shared_plant_note,
+)
 from tests.test_grid_readiness_motor_start import _site
 from tests.test_grid_readiness_off_grid import _open_tie
 from tests.test_grid_readiness_ssti import (
@@ -292,9 +297,8 @@ def test_an_islanded_project_is_judged_on_its_island_rows_alone(tmp_path, monkey
         ["islanded max", "GAS", "0.06", "0.1", "pass"],
         ["islanded min", "GAS", "0.03", "0.1", "pass"],
     ]
-    assert (
-        t.caption
-        == _saved(f"{row['note']} Grid-connected rows are left out: the project has no grid connection.")
+    assert t.caption == _saved(
+        f"{row['note']} Grid-connected rows are left out: the project has no grid connection."
     )
 
 

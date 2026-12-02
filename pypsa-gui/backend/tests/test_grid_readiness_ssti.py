@@ -617,7 +617,12 @@ def _undecided(verdict, notes):
         # GC-08c item 4: the "check" fallback only when the run gave no reason of its own
         ("check", [], ["", " "], "No torsional modes given"),
         ("check", [], ["the run's own reason"], "The run's own reason"),
-        ("check", ["the table's reason", " "], ["the meta's reason"], "The table's reason"),
+        (
+            "check",
+            ["the table's reason", " "],
+            ["the meta's reason"],
+            "The table's reason",
+        ),
     ],
     ids=[
         "check_note",

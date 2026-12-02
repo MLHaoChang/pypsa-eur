@@ -51,10 +51,14 @@ UNREADABLE_NOTE = "an unreadable note"
 EVERY_ROW = "Every row: {}."
 #: The caption's last line: the pack reads the saved project, as every report chapter does; the scorecard
 #: screen reads the loaded network, unsaved edits included (GC-08c, GK A2 N5).
-SAVED_READ = "Read from the saved project; the scorecard screen also shows unsaved edits."
+SAVED_READ = (
+    "Read from the saved project; the scorecard screen also shows unsaved edits."
+)
 #: A UIF row whose own threshold is not the limit the run judged on (the meta's), GC-08c (GK A2 N4).
 OWN_THRESHOLD = "the run's table gives threshold {}"
-OWN_THRESHOLD_NON_FINITE = "the run's table gives a threshold that is not a finite number"
+OWN_THRESHOLD_NON_FINITE = (
+    "the run's table gives a threshold that is not a finite number"
+)
 NO_OWN_THRESHOLD = "the run's table gives no threshold"
 
 
@@ -130,7 +134,11 @@ def _own_threshold(v, limit) -> str:
     x = _ssti_hz(v)
     if limit is None or x == limit:
         return ""
-    return OWN_THRESHOLD_NON_FINITE if x is None else OWN_THRESHOLD.format(_apart(v, limit)[0])
+    return (
+        OWN_THRESHOLD_NON_FINITE
+        if x is None
+        else OWN_THRESHOLD.format(_apart(v, limit)[0])
+    )
 
 
 def _judged(value, row: dict) -> str:
