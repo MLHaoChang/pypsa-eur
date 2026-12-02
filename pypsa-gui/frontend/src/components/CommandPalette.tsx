@@ -246,14 +246,11 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
                 const idx = runningIdx++
                 const active = idx === selectedIdx
                 return (
-                  <div
+                  <button
                     key={cmd.id}
                     id={optionId(idx)}
                     role="option"
                     aria-selected={active}
-                    aria-disabled={cmd.disabled || undefined}
-                  >
-                  <button
                     tabIndex={-1}
                     onClick={() => runCommand(cmd)}
                     onMouseEnter={() => { if (!cmd.disabled) setSelectedIdx(idx) }}
@@ -277,7 +274,6 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
                       </span>
                     )}
                   </button>
-                  </div>
                 )
               })}
             </div>

@@ -22,4 +22,4 @@ Every ⌘K palette group renders its rows as plain buttons, and the highlight is
 ## Acceptance
 
 - Arrowing through rows announces each row and whether it can run (screen reader check, plus a vitest on the roles and `aria-activedescendant`).
-- Mouse, Enter and Esc behave as today; the existing CommandPalette tests pass unchanged.
+- Mouse, Enter and Esc behave as today; the existing CommandPalette tests pass with only their row queries changed from role button to role option.

@@ -128,7 +128,7 @@ describe('CommandPalette on Dialog', () => {
     // adjacent — so adding any command between them failed a test that is
     // about arrow-key navigation and has no opinion on the catalogue. Adding
     // a command is not a regression; the test saying otherwise was.
-    const rows = () => screen.getAllByRole('button')
+    const rows = () => screen.getAllByRole('option')
       .filter(b => b.className.includes('w-full flex items-center gap-2.5'))
     const before = rows()
     expect(before.length).toBeGreaterThan(1)
@@ -177,15 +177,15 @@ describe('act-settings entry (⌘K) tracks local-settings availability', () => {
     // chance to settle) before asserting the gated entry never appeared —
     // an always-present row is the anchor, same idiom as the ArrowDown test
     // above that keys off "Save project".
-    await screen.findByRole('button', { name: /Save project/i })
-    expect(screen.queryByRole('button', { name: /Open settings/i })).toBeNull()
+    await screen.findByRole('option', { name: /Save project/i })
+    expect(screen.queryByRole('option', { name: /Open settings/i })).toBeNull()
   })
 
   it('is present once local settings resolve to a real state (desktop app)', async () => {
     vi.mocked(fetchLocalSettings).mockResolvedValue(SETTINGS_STATE)
     renderPalette()
 
-    expect(await screen.findByRole('button', { name: /Open settings/i })).toBeTruthy()
+    expect(await screen.findByRole('option', { name: /Open settings/i })).toBeTruthy()
   })
 
   // Fix round 1, item (3): the branch nothing previously covered. Every test
@@ -198,7 +198,7 @@ describe('act-settings entry (⌘K) tracks local-settings availability', () => {
     vi.mocked(fetchLLMSettingsOrNull).mockResolvedValue(LLM_PAYLOAD)
     renderPalette()
 
-    expect(await screen.findByRole('button', { name: /Open settings/i })).toBeTruthy()
+    expect(await screen.findByRole('option', { name: /Open settings/i })).toBeTruthy()
   })
 })
 

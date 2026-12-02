@@ -47,6 +47,8 @@ describe('CommandPalette listbox semantics', () => {
     const options = within(list).getAllByRole('option')
     expect(options.filter(o => o.getAttribute('aria-selected') === 'true')).toHaveLength(1)
     expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id)
+    // No nested interactive content: the option is itself the row control.
+    options.forEach(o => expect(o.querySelector('button, a, input, [tabindex]')).toBeNull())
   })
 
   it('moves aria-activedescendant and aria-selected on ArrowDown', async () => {
