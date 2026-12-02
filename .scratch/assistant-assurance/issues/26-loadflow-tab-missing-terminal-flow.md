@@ -3,7 +3,7 @@
 
 # Load flow tab reads one terminal when the other is missing
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none
