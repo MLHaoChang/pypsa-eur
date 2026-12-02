@@ -150,7 +150,15 @@ KIND_PROFILE_GEN = "profile_gen"
 # stores a download-only artifact under the project directory. It never
 # touches a network or the scene. The site id rides as `solver_config_json`.
 KIND_BLENDER_SCENE = "blender_scene"
-KINDS = (KIND_SOLVE, KIND_GRIDSPINE, KIND_CAMPUS, KIND_PROFILE_GEN, KIND_BLENDER_SCENE)
+# One step of the investment case's sensitivities (business-case 20,
+# TRIAGE-1201): `services/results/ic_sensitivity.py` re-solves a copy of the
+# SAVED project with one driver changed and prices the case on it; it writes
+# only `investment_sensitivity.json`, never the network or a run record. The
+# step (run id, step key) rides as `solver_config_json`; the next step is
+# queued when this one has finished (GK B (80): chained, never all at once).
+KIND_IC_SENSITIVITY = "ic_sensitivity"
+KINDS = (KIND_SOLVE, KIND_GRIDSPINE, KIND_CAMPUS, KIND_PROFILE_GEN, KIND_BLENDER_SCENE,
+         KIND_IC_SENSITIVITY)
 
 # Any other kind is refused, never run as a solve (SC-00 N, decision D04): a
 # kind added by a later build, or a corrupt row, must not fall through to
@@ -1112,6 +1120,8 @@ class SolveQueue:
             self._run_profile_gen_job(job)
         elif job.kind == KIND_BLENDER_SCENE:
             self._run_blender_scene_job(job)
+        elif job.kind == KIND_IC_SENSITIVITY:
+            self._run_ic_sensitivity_job(job)
         elif job.kind == KIND_SOLVE:
             self._run_solve_job(job)
         else:
@@ -1152,10 +1162,13 @@ class SolveQueue:
             solve_job_store.record_status(job)
         except Exception:  # noqa: BLE001
             logger.exception("solve_queue: could not persist job %s", job.id)
-        # Issue 06 — running marker under the project's storage_dir.
+        # Issue 06 — running marker under the project's storage_dir. A
+        # sensitivity step is not a run of the project: it records none
+        # (business-case 20, GK B (80) C1).
         try:
             from services import run_evidence as _re
-            _re.start_queue_run(job)
+            if job.kind != KIND_IC_SENSITIVITY:
+                _re.start_queue_run(job)
         except Exception:  # noqa: BLE001 — evidence must never stall the queue
             logger.exception("solve_queue: run evidence start failed for %s", job.id)
         return "claimed"
@@ -1168,7 +1181,8 @@ class SolveQueue:
         # the status is terminal, and its caller reads the evidence next.
         try:
             from services import run_evidence as _re
-            _re.publish_queue_run(job, status=status)
+            if job.kind != KIND_IC_SENSITIVITY:
+                _re.publish_queue_run(job, status=status)
         except Exception:  # noqa: BLE001
             logger.exception("solve_queue: run evidence publish failed for %s", job.id)
         with self._lock:
@@ -1329,6 +1343,42 @@ class SolveQueue:
         finally:
             log_queue.put(None)
             self._finish(job, status, error=error)
+
+    def _run_ic_sensitivity_job(self, job: SolveJob) -> None:
+        """Run one step of the investment case's sensitivities
+        (`ic_sensitivity.run_queued`) on the project the job's authorized
+        ``storage_dir`` names, then queue the run's next step (`chain`) once
+        this job is terminal, so the queue holds at most one of them."""
+        from routers import simulation as sim
+        from services.results import ic_sensitivity as ics
+
+        stop_event = threading.Event()
+        log_queue = sim.BufferedLogQueue()
+        claim = self._claim(job, stop_event, log_queue)
+        if claim == "parked":
+            return
+        if claim == "cancelled":
+            self._finish(job, "aborted")
+            return
+        status, error = "failed", None
+        try:
+            if not job.storage_dir:
+                error = "sensitivity job has no authorized storage directory"
+                return
+            log_queue.put(f"investment case sensitivity step starting for {job.project_id!r}")
+            status = ics.run_queued(job, stop_event)
+            log_queue.put(f"investment case sensitivity step {status}")
+        except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
+            error = f"{type(exc).__name__}: {exc}"
+            logger.exception("solve_queue: ic_sensitivity job %s failed", job.id)
+        finally:
+            log_queue.put(None)
+            self._finish(job, status, error=error)
+            if status != "aborted":
+                try:
+                    ics.chain(job)
+                except Exception:  # noqa: BLE001 - the run then reads as not finished
+                    logger.exception("solve_queue: ic_sensitivity chain after %s failed", job.id)
 
     def _run_blender_scene_job(self, job: SolveJob) -> None:
         """Run one site-scene Blender job (`site_scene.blender_job.run_queued`).

@@ -1,0 +1,24 @@
+{
+ "entries": [
+  {
+   "id": "investment_case_sensitivities",
+   "title": "Run the investment case's sensitivities",
+   "disposition": "manual",
+   "reason": "Ten queued re-solves of the saved project; started, followed and stopped from the Sensitivities section of the investment case.",
+   "page": "Results",
+   "panel": "Investment case",
+   "keywords": [
+    "sensitivities",
+    "tornado"
+   ],
+   "routes": [
+    ["POST", "/api/results/investment_case/sensitivities"],
+    ["GET", "/api/results/investment_case/sensitivities"],
+    ["POST", "/api/results/investment_case/sensitivities/abort"]
+   ]
+  }
+ ],
+ "goals": {
+  "Show how NPV moves when the PPA price is 10 % lower": "investment_case_sensitivities"
+ }
+}
