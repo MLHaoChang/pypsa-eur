@@ -1581,3 +1581,20 @@ _CAP_FREE_MASTER = (  # master 261213f9's output on test_planning_criteria._net,
     ('pair', 0, True, [0.0, 77.1719255393, 0.0, 10.9258137395, 5.57309332554, 12.5749119634, 34.6752166214, 46.6758595476], [1.0, 0.956213556746, 1.0, 0.955050159792, 0.95095645638, 0.976023742382]),
     ('pair', 1, True, [45.6530177291, 45.6530177291, 10.5421322975, 0.0, 5.54499550931, 56.7769064637, 89.6596774141, 0.0], [1.0, 0.960997228117, 1.0, 0.959840235801, 0.91770222566, 0.833418101846]),
 )
+
+
+def test_a_capacitor_flow_row_round_trips_the_bundle_csv_with_an_empty_loading(tmp_path):
+    """GK A2 on 2a: ``lf_branch_flow.csv`` (handoff/bundle.py) writes a cap row's NaN
+    loading as an empty cell; readback reads it back as NaN and compares p/q only."""
+    from gridspine.static.loadflow import _branch_flow
+
+    net, _, _ = _ls_net()
+    flow = _branch_flow(net)
+    path = tmp_path / "lf_branch_flow.csv"
+    flow.to_csv(path, index=False)
+    assert "BUS_C,BUS_CB,1," in path.read_text() and path.read_text().count(",\n") == 1
+    back = pd.read_csv(path, dtype={"ckt": str}).set_index(["from_bus", "to_bus", "ckt"])
+    row = back.loc[("BUS_C", "BUS_CB", "1")]
+    assert math.isnan(row["loading_percent"])
+    assert row["p_from_mw"] == pytest.approx(float(net.res_impedance.at[0, "p_from_mw"]), abs=1e-6)
+    assert back.drop(index=("BUS_C", "BUS_CB", "1"))["loading_percent"].notna().all()

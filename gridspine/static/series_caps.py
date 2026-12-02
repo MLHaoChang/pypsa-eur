@@ -175,7 +175,8 @@ def series_branches(net) -> list:
     fundamental: the harmonic scan's branch (-j Xc / h at order h). A
     bypassed one (out of service, ``bypass_for_faults``) is refused, naming
     it: its bus-bus switch is no branch here, so its far side would look cut off.
-    An in-service one keeps its Xc whatever its ``protection``. A row that is
+    So is an in-service one with a closed bus-bus switch across it, which
+    shorts it: this scan walks no switch. An in-service one keeps its Xc whatever its ``protection``. A row that is
     not symmetric, joins buses of different voltages, or has x >= 0 or r < 0
     or sn_mva <= 0 is refused, naming it. Unmarked ``impedance`` rows are
     not returned (the harmonic scan leaves them out, as it always has).
