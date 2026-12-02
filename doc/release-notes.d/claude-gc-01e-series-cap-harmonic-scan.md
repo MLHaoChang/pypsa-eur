@@ -1,1 +1,1 @@
-* Feat(gridspine): The harmonic impedance scan now carries a campus's series capacitors as -j·Xc/h at order h instead of refusing the campus; a capacitor bypassed for fault studies is still refused, naming it.
+* Feat(gridspine): The harmonic impedance scan now carries a campus's series capacitors as -j·Xc/h at order h instead of refusing the campus, and notes each series resonance (|Z| minimum) they make with the capacitor's name and order; a capacitor out of service (bypassed for faults) is still refused, naming it.
