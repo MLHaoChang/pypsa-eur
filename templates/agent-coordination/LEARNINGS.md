@@ -395,3 +395,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **The owner rebound the sweep routine by hand at rotations.** `update_trigger` cannot repoint a routine to a new session, a `create_trigger` copy was sometimes refused, and coordinators fell back to asking the owner.
   - Fix: Rotation step 3 makes the new coordinator recreate both routines and disable the old ones as part of taking over; it tells the owner only when a create is refused.
   - Lives in: coordinator skill, Rotation.
+
+## 2 Dec 2026: screenshot size
+
+- **Full-size screenshots committed under `.scratch/` bloated the repo and cost context every time a session loaded one.**
+  - Fix: builders commit only the `.small` copy (longest side 800 px); the full-size image stays in the builder's scratch. A guard fails a PR that adds or changes any other PNG under `.scratch/`, checking only the PR's own files so old images stay. It reads the PNG header, so it needs no image library; a byte cap fails because a `.small` copy of a small image can be larger in bytes than its source.
+  - Lives in: steward step 2, UX reviewer rules, `.github/scripts/shots_guard.py` in the Guards job (reference repo; owner decision SHOTS-SMALL-1).

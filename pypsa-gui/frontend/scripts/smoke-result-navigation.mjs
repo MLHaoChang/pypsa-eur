@@ -253,10 +253,9 @@ async function journey(mode, kind, pinned = true) {
   // G8: every mapped tab was visited, and nothing else.
   assert.deepEqual(visited[`${mode}/${kind}`], tabs)
 
-  // A Load flow window (live-voice 07), from a different tab so the line is new. Single-period
-  // only: on a multi-period network a timestep repeats in each period, and Results maps the
-  // window's positions to timestamps and back, so snapshots 2–5 come back as 2–29 (S5 finding).
-  if (kind === 'single') {
+  // A Load flow window (live-voice 07), from a different tab so the line is new. On a
+  // multi-period network a timestep repeats in each period; Results pins the period too (AA 32).
+  {
     tab = 'loadflow'
     const before = (await announced()).length
     await say('Show load flow for hours 2 to 5.', [navigateFrame({ panel_id: 'results', results_tab: 'loadflow', loadflow_source: 'lopf', window_from: 2, window_to: 5 })])
