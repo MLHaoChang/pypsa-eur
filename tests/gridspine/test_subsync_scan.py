@@ -449,12 +449,27 @@ def test_a_missing_normal_case_leads_the_series_note():
         net, b1, CASE, torsional_modes={"G": [20.0]}, notes=[hs.NO_NORMAL]
     )
     note = _series(study.resonance)["note"].iloc[0]
-    assert note.startswith(hs.NO_NORMAL + "; " + ss.NO_SERIES_CAP)
-    assert (
-        note.index(ss.NO_SERIES_CAP)
-        < note.index(ss.NO_CLEARANCE)
-        < note.index(ss.NO_MACHINES)
-    )
+    # the whole ordered list (GK A2 C5): the caller's note, the row's own, the limit, the scan's scope
+    assert note.split("; ") == [
+        hs.NO_NORMAL,
+        ss.NO_SERIES_CAP,
+        ss.NO_CLEARANCE,
+        ss.NO_MACHINES,
+    ]
+
+
+def test_splitting_a_note_on_its_separator_never_cuts_the_assumed_value_notes():
+    """GC-08c (GK A2 C2): the pack splits notes on "; ", so the limit notes are one clause each."""
+    from gridspine.static import ssti_uif as su
+
+    assert "; " not in ss.NO_CLEARANCE and "; " not in su.NO_THRESHOLD
+    net, b1, b2 = _radial()
+    note = _series(
+        ss.subsync_scan(net, b2, CASE, series_caps=[(b1, b2, 25.0)]).resonance
+    )["note"].iloc[0]
+    assert ss.NO_CLEARANCE in note.split("; ")
+    rows = su.screen(100.0, {"G": (50.0, 750.0)}, 1000.0)
+    assert su.NO_THRESHOLD in rows["note"].iloc[0].split("; ")
 
 
 def test_no_clearance_says_the_assumed_screening_value():

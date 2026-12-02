@@ -39,7 +39,7 @@ UIF_CSV = "campus_electrical/run/campus_ssti_uif.csv"
 RES_CSV = "campus_electrical/run/campus_subsync_resonance.csv"
 UIF_HEAD = ["Bus", "Case", "Machine", "UIF", "Threshold", "Verdict", "Note"]
 #: GC-08c item 11: each GC-08 caption ends by saying the pack read the saved project
-SAVED = "Read from the saved project; the scorecard screen also shows unsaved edits."
+SAVED = S.SAVED_READ
 RES_HEAD = [
     "Case",
     "Machine",
@@ -519,10 +519,48 @@ def test_the_threshold_column_shows_the_limit_the_run_judged_on(tmp_path, monkey
     _write(tmp_path, uif_rows=uif)
     _, t = _pack(_project(monkeypatch, tmp_path))
     assert [r[4] for r in t["ssti_uif"].rows] == ["0.1", "0.1"]
+    # GK A2 C4: the verdict follows the shown limit: 0.125 is over 0.1, though under the table's 0.2
+    assert [r[5] for r in t["ssti_uif"].rows] == ["warn", "warn"]
     assert [r[-1] for r in t["ssti_uif"].rows] == [
         "",
         "the run's table gives threshold 0.2",
     ]
+
+
+@pytest.mark.parametrize("own", [0.1, 0.2, " "])
+def test_with_no_limit_read_a_row_adds_no_threshold_clause(own):
+    # GC-08c item 10: no limit to compare against, so nothing to flag
+    assert S._own_threshold(own, None) == ""
+
+
+@pytest.mark.parametrize("on", [(0, 1), (1,)], ids=["every_row", "some_rows"])
+def test_the_assumed_threshold_shows_on_every_row_that_uses_it(
+    tmp_path, monkeypatch, on
+):
+    # GC-08c item 2 (UX): "assumed screening value" stays visible: once in the caption when every row
+    # uses it, else on each row that does, never folded into the caption
+    from gridspine.static.ssti_uif import NO_THRESHOLD
+
+    uif = _uif_table()
+    for i in on:
+        uif[i] = {**uif[i], "note": NO_THRESHOLD}
+    _write(tmp_path, uif_rows=uif)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    table = t["ssti_uif"]
+    if on == (0, 1):
+        assert f"Every row: {NO_THRESHOLD}." in table.caption
+        assert table.columns == UIF_HEAD[:-1]
+    else:
+        assert NO_THRESHOLD not in table.caption
+        assert [r[-1] for r in table.rows] == ["", NO_THRESHOLD]
+
+
+def test_the_saved_project_line_reads_as_two_sentences():
+    # GC-08c item 11 (UX): two sentences, no "; " chain. The pack builder renders a table from its
+    # caption alone, so the line is the caption's last sentence (GK A2 C1, fallback path)
+    assert S.SAVED_READ == (
+        "Read from the saved project. The scorecard also shows unsaved edits."
+    )
 
 
 def test_each_gc08_caption_says_it_read_the_saved_project(tmp_path, monkeypatch):
@@ -591,6 +629,17 @@ def test_unreadable_inputs_before_the_stage_read_pending(hub, damage):  # noqa: 
     # GC-08c item 7 (GK A2 N1): no stage has run, so GC-08 is pending, never unavailable with a traceback
     _damage(hub, damage)
     assert sources.read(hub, "GC-08") == ("pending", None)
+    # the pending reason still names what could not be read (GK A2 C3)
+    reason = G.ssti_screens_for(hub)["read"]["reason"]
+    assert reason.startswith(
+        "No grid study with the SSTI screens yet: run the grid study. "
+    )
+    assert (
+        "Unknown grid-code profile 'no-such-code'" in reason
+        if damage == "unknown_profile"
+        else "The saved project's settings or network could not be read (" in reason
+    )
+    assert "Traceback" not in reason and "/" not in reason
 
 
 @pytest.mark.parametrize(
@@ -616,4 +665,41 @@ def test_unreadable_inputs_after_the_stage_give_a_plain_reason(hub, damage, reas
         S.gc08_tables(hub)
     said = str(caught.value)
     assert said.startswith(f"The SSTI screens cannot be judged: {reason}")
-    assert "Traceback" not in said
+    assert "Traceback" not in said and "/" not in said
+
+
+def test_a_blank_http_message_falls_back_to_the_plain_reason():
+    # mutants.py survivor grid_readiness.py:3000: a blank message is no reason
+    from fastapi import HTTPException
+
+    exc = HTTPException(status_code=422, detail={"message": "  "})
+    assert G._inputs_reason(exc) == (
+        "the saved project's settings or network could not be read (HTTPException)"
+    )
+
+
+def test_the_resonance_note_column_names_no_engine_field_key(tmp_path, monkeypatch):
+    # GC-08c (UX): the pack says the missing normal case in words, as the scorecard does
+    from gridspine.static.harmonic_scan import NO_NORMAL
+
+    res = _undecided_rows(f"{NO_NORMAL}; the TSP's data")
+    _write(tmp_path, subsync=_sub_meta("not evaluated"), resonance=res)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    cells = [r[-1] for r in t["subsync_series_resonance"].rows]
+    assert cells == [
+        "no normal short-circuit level is entered, so the normal case is not scanned; "
+        "the TSP's data"
+    ]
+    assert "pcc." not in t["subsync_series_resonance"].caption
+
+
+def _undecided_rows(note):
+    return [
+        {
+            "case": "max",
+            "kind": "series resonance",
+            "verdict": "not evaluated",
+            "note": note,
+            "margin_hz": float("nan"),
+        }
+    ]

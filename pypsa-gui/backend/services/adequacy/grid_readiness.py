@@ -1510,11 +1510,25 @@ def _ssti_notes(notes) -> str:
     if notes is None:
         return ""
     if isinstance(notes, str):
-        return notes.strip()
+        return ssti_words(notes.strip())
     if not isinstance(notes, list):
         return "the screen's notes are unreadable"
-    return "; ".join(x.strip() if isinstance(x, str) else "an unreadable note"
+    return "; ".join(ssti_words(x.strip()) if isinstance(x, str) else "an unreadable note"
                      for x in notes if not isinstance(x, str) or x.strip())
+
+
+#: The engine's note for a normal case not given names its input field (``pcc.sk_normal_mva``); the app names
+#: none, so the scorecard and the pack say it in words (GC-08c, UX; the harmonic panel's ``_scan_note``).
+SSTI_NO_NORMAL = "no normal short-circuit level is entered, so the normal case is not scanned"
+
+
+def ssti_words(note: str) -> str:
+    """An engine note in the app's words: each "; " clause that names an input field is said plainly."""
+    try:
+        from gridspine.static.harmonic_scan import NO_NORMAL
+    except ImportError:  # pragma: no cover - build-shape branch
+        return note
+    return "; ".join(SSTI_NO_NORMAL if c == NO_NORMAL else c for c in note.split("; "))
 
 
 def _subsync_reasons(resonance, series: str, verdict: str) -> str:
@@ -1527,7 +1541,7 @@ def _subsync_reasons(resonance, series: str, verdict: str) -> str:
     rows = resonance[(resonance["kind"].astype(str) == series) & (resonance["verdict"].astype(str) == verdict)]
     seen: list[str] = []
     for v in rows["note"]:
-        text = "" if pd.isna(v) else v.strip() if isinstance(v, str) else "an unreadable note"
+        text = "" if pd.isna(v) else ssti_words(v.strip()) if isinstance(v, str) else "an unreadable note"
         if text and text not in seen:
             seen.append(text)
     return "; ".join(seen)
@@ -2981,8 +2995,12 @@ def ssti_screens_for(project) -> dict:
     except Exception as exc:  # noqa: BLE001 — every failure reads pending or a plain reason, never a traceback
         logger.warning("GC-08: the project's inputs could not be read", exc_info=True)
         read = _ssti_read(project_registry.project_dir(project))
+        why = _inputs_reason(exc)
         if read["state"] == "read":
-            read = {"state": "unreadable", "reason": _inputs_reason(exc)}
+            read = {"state": "unreadable", "reason": f"The SSTI screens cannot be judged: {why}"}
+        elif read["state"] == "pending":
+            # a broken settings file is never hidden behind "not run yet" (GK A2 C3)
+            read = dict(read, reason=f"{read['reason']}. {why[0].upper()}{why[1:]}")
         return {"read": read, "rows": [], "case": None}
     loaded, error = _load_profile(profile, (codes,))
     inp = _Inputs(d, n, loaded, error, None, None)
@@ -2991,16 +3009,16 @@ def ssti_screens_for(project) -> dict:
 
 
 def _inputs_reason(exc: Exception) -> str:
-    """The plain reason a project's unreadable inputs give in the pack: an HTTP error's own message (an
-    unknown grid-code profile), else what could not be read and the error's kind."""
+    """The plain reason a project's unreadable inputs give in the pack, as a clause: an HTTP error's own
+    message (an unknown grid-code profile), else what could not be read and the error's kind; never a path
+    or a traceback."""
     from fastapi import HTTPException
 
     detail = exc.detail if isinstance(exc, HTTPException) else None
     message = detail.get("message") if isinstance(detail, dict) else detail
     if isinstance(message, str) and message.strip():
-        return f"The SSTI screens cannot be judged: {message.strip()}"
-    return (f"The SSTI screens cannot be judged: the saved project's settings or network could not be read "
-            f"({type(exc).__name__})")
+        return message.strip()
+    return f"the saved project's settings or network could not be read ({type(exc).__name__})"
 
 
 def _project_inputs(project, profile: str | None, source: str):

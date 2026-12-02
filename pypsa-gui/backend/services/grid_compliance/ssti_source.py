@@ -51,9 +51,7 @@ UNREADABLE_NOTE = "an unreadable note"
 EVERY_ROW = "Every row: {}."
 #: The caption's last line: the pack reads the saved project, as every report chapter does; the scorecard
 #: screen reads the loaded network, unsaved edits included (GC-08c, GK A2 N5).
-SAVED_READ = (
-    "Read from the saved project; the scorecard screen also shows unsaved edits."
-)
+SAVED_READ = "Read from the saved project. The scorecard also shows unsaved edits."
 #: A UIF row whose own threshold is not the limit the run judged on (the meta's), GC-08c (GK A2 N4).
 OWN_THRESHOLD = "the run's table gives threshold {}"
 OWN_THRESHOLD_NON_FINITE = (
@@ -114,9 +112,11 @@ def _text(v) -> str:
 
 def _note(v) -> str:
     """A note cell as the scorecard reads one: a string, else an unreadable note (S4)."""
+    from services.adequacy.grid_readiness import ssti_words
+
     if _missing(v):
         return ""
-    return v.strip() if isinstance(v, str) else UNREADABLE_NOTE
+    return ssti_words(v.strip()) if isinstance(v, str) else UNREADABLE_NOTE
 
 
 def _clauses(note: str) -> list[str]:

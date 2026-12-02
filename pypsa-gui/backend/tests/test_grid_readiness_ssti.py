@@ -580,6 +580,10 @@ def test_a_pass_on_given_modes_adds_no_assumed_sentence(tmp_path):
 
 _TSP = "not evaluated: grid-side series compensation needs the TSP's data"
 _NO_NORMAL = "no normal case given (pcc.sk_normal_mva), so it is not scanned"
+#: GC-08c (UX): the scorecard says it without the engine's field key
+_NO_NORMAL_SAID = (
+    "No normal short-circuit level is entered, so the normal case is not scanned"
+)
 
 
 def _undecided(verdict, notes):
@@ -602,7 +606,7 @@ def _undecided(verdict, notes):
         ("check", ["no torsional modes given"] * 2, [], "No torsional modes given"),
         ("check", [], [], "No torsional modes given"),
         ("not evaluated", [_TSP, _TSP], [], _TSP[0].upper() + _TSP[1:]),
-        ("not evaluated", [], [_NO_NORMAL], _NO_NORMAL[0].upper() + _NO_NORMAL[1:]),
+        ("not evaluated", [], [_NO_NORMAL], _NO_NORMAL_SAID),
         (
             "not evaluated",
             ["a reason the reader has never seen"] * 2,
@@ -663,7 +667,7 @@ def test_an_undecided_scan_with_no_resonance_table_gives_the_meta_reason(tmp_pat
     (_run_dir(tmp_path) / SUBSYNC_RESONANCE_CSV).unlink()
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"] == f"{_NO_NORMAL[0].upper()}{_NO_NORMAL[1:]}. {SCREENING}"
+    assert row["note"] == f"{_NO_NORMAL_SAID}. {SCREENING}"
 
 
 def test_a_resonance_table_with_only_the_reason_columns_gives_its_reason(tmp_path):
@@ -688,12 +692,16 @@ def test_a_real_run_says_why_its_scan_was_not_evaluated(tmp_path):
     engine = notes.iloc[0]
     assert set(notes) == {engine} and "TSP's data" in engine
     row = _card(tmp_path)[0]["subsync_series_resonance"]
-    assert row["note"] == f"{engine[0].upper()}{engine[1:]}. {SCREENING}"
-    assert "(pcc.sk_normal_mva)" in row["note"]
+    # GC-08c item 1: the engine's note leads with the input the user can supply, before the TSP's data;
+    # the scorecard says that input without its field key (UX)
+    assert engine.startswith(
+        f"{_NO_NORMAL}; not evaluated: grid-side series compensation"
+    )
+    said = engine.replace(_NO_NORMAL, _NO_NORMAL_SAID[0].lower() + _NO_NORMAL_SAID[1:])
+    assert row["note"] == f"{said[0].upper()}{said[1:]}. {SCREENING}"
+    assert "pcc.sk_normal_mva" not in row["note"]
     assert "synchronous machine impedance is not in the scan" in row["note"]
-    # GC-08c item 1: the input the user can supply leads, before the TSP's data
-    assert row["note"].startswith(f"{_NO_NORMAL[0].upper()}{_NO_NORMAL[1:]}; ")
-    assert row["note"].index("(pcc.sk_normal_mva)") < row["note"].index("TSP's data")
+    assert row["note"].startswith(f"{_NO_NORMAL_SAID}; ")
 
 
 def test_a_series_resonance_without_a_margin_reads_unknown(tmp_path):
