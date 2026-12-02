@@ -189,8 +189,9 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
   // AA 33: a chat navigation opens the period, window it names. A pinned
   // Horizon period is moved to it, so the shell and the tab show one period.
   useResultsViewRequest('flows', request => {
-    if (request.period != null && shellPeriod != null && filter.controls) filter.controls.setSelectedPeriod(request.period)
-    else setLocalPeriod(request.period)
+    // No period named: the ACK binds the first period, so a pin is lifted.
+    if (shellPeriod != null && filter.controls) filter.controls.setSelectedPeriod(request.period ?? 'all')
+    setLocalPeriod(request.period)
     if (request.window) setDrag(request.window)
     else clear()
   })

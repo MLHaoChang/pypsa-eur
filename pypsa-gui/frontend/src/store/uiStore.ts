@@ -17,10 +17,6 @@ import { RAIL_MIN_W } from '../pages/results/railWidth'
 import { appLog } from './simulationStore'
 import type { ProjectMismatch } from '../utils/projectMismatch'
 
-interface SelectedComponent { type: string; name: string }
-// The classes whose Properties card can be asked to open its editor: the
-// tagging tour (Bus, Link) and the schematic's asset-node double-click
-// (plan 1 A2: Generator, StorageUnit, Store, Load, Link).
 /** AA 33: the view a chat navigation opens Energy flow or Load shape on. */
 export interface ResultsViewRequest {
   tab: 'flows' | 'loadshape'
@@ -32,6 +28,10 @@ export interface ResultsViewRequest {
   week: number
 }
 
+interface SelectedComponent { type: string; name: string }
+// The classes whose Properties card can be asked to open its editor: the
+// tagging tour (Bus, Link) and the schematic's asset-node double-click
+// (plan 1 A2: Generator, StorageUnit, Store, Load, Link).
 export interface PropertiesEditRequest { type: 'Bus' | 'Line' | 'Transformer' | 'Link' | 'Generator' | 'StorageUnit' | 'Store' | 'Load'; name: string; field?: string }
 // CreationRequest is set when the user wants to add a new asset to the network.
 // Two entry points:

@@ -350,6 +350,27 @@ describe('EnergyFlowsTab chat view request', () => {
     }
   })
 
+  it('lifts a pinned Horizon period when the request names none, as the ACK binds the first period', async () => {
+    const { ResultsFilterProvider } = await import('./filterContext')
+    const { useState } = await import('react')
+    let shown: number | string | 'all' = 2040
+    function Shell() {
+      const [selected, setSelected] = useState<number | string | 'all'>(2040)
+      shown = selected
+      const controls = { setSelectedPeriod: setSelected } as unknown as NonNullable<import('./filterContext').ResultsFilter['controls']>
+      return (
+        <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: selected === 'all' ? null : selected, controls }}>
+          <EnergyFlowsTab sankeyWidth={700} />
+        </ResultsFilterProvider>)
+    }
+    useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: null, window: [1, 2], week: 0 } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
+    await waitFor(() => expect(shown).toBe('all'))
+    await waitFor(() => expect(vi.mocked(energyFlowsApi.get).mock.calls.at(-1)?.[0]).toMatchObject({ from: 1, to: 2 }))
+    expect(vi.mocked(energyFlowsApi.get).mock.calls.at(-1)?.[0].period ?? null).toBeNull()
+  })
+
   it('a remount does not replay a request it applied', async () => {
     useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: 2040, window: [2, 5], week: 0 } })
     const first = mount()
