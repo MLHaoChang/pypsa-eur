@@ -72,7 +72,9 @@ def test_view_only_reads_the_role_not_the_saved_rule():
 def test_the_view_only_fragment_names_no_tool():
     words = set(_VIEW_ONLY.replace(",", " ").replace(".", " ").split())
     assert not words & {t["name"] for t in catalogue.TOOLS}
-    assert MESSAGE in _VIEW_ONLY, "pvr 09: the model relays the viewer sentence verbatim"
+    assert MESSAGE in _VIEW_ONLY, (
+        "pvr 09: the model relays the viewer sentence verbatim"
+    )
     assert "@" not in _VIEW_ONLY
 
 
@@ -130,8 +132,12 @@ def _turn(world, as_user, who, wire, first_call=None, out=None, every=False):
 
     def respond(request):
         sent.append(json.loads(request.content))
-        name, args = first_call if (first_call and (every or len(sent) == 1)) else (None, {})
-        if every:  # a fresh request each time, so the no-progress stop does not end it first
+        name, args = (
+            first_call if (first_call and (every or len(sent) == 1)) else (None, {})
+        )
+        if (
+            every
+        ):  # a fresh request each time, so the no-progress stop does not end it first
             args = {**args, "updates": {"marginal_cost": len(sent)}}
         stream = (
             _anthropic_stream(model, f"c{len(sent)}", name, args)
@@ -369,7 +375,9 @@ def _model_saw(body, anthropic) -> list:
     for m in body["messages"]:
         content = m.get("content")
         if anthropic and isinstance(content, list):
-            seen += [str(b.get("content")) for b in content if b.get("type") == "tool_result"]
+            seen += [
+                str(b.get("content")) for b in content if b.get("type") == "tool_result"
+            ]
         elif not anthropic and m.get("role") == "tool":
             seen.append(str(content))
     return seen
@@ -390,14 +398,17 @@ def test_a_viewers_edit_reads_the_view_only_sentence_not_tool_not_offered(
     errors = [d for e, d in out["frames"] if e == "tool_error"]
     assert [(d["error_kind"], d["message"]) for d in errors] == [(KIND, MESSAGE)]
     assert not any(
-        e in {"tool_result", "tool_pending_confirmation", "tool_running"} for e, _ in out["frames"]
+        e in {"tool_result", "tool_pending_confirmation", "tool_running"}
+        for e, _ in out["frames"]
     ), "refused before the card and the handler"
     assert lc43_gates.state(world["path"]) == before, "the network is unchanged"
     assert len(world["ctx"].undo.stack) == undo_before, "nothing was pushed onto undo"
     assert _model_saw(out["bodies"][1], anthropic) == [REFUSAL]
     raw = json.dumps(out["bodies"])
     assert "tool_not_offered" not in raw
-    assert seeded_identity["email"] not in raw, "the owner's email never reaches the provider"
+    assert seeded_identity["email"] not in raw, (
+        "the owner's email never reaches the provider"
+    )
 
 
 def _dispatch_unoffered(world, who, name, offered=frozenset({"get_network_summary"})):
@@ -426,7 +437,10 @@ def _dispatch_unoffered(world, who, name, offered=frozenset({"get_network_summar
     [
         ("editor", "update_component"),  # an editor: the C-1 refusal
         ("viewer", "no_such_tool_xyz"),  # an unknown name: no tier lookup decides
-        ("viewer", "list_components"),  # a read the role admits, left out of the toolset
+        (
+            "viewer",
+            "list_components",
+        ),  # a read the role admits, left out of the toolset
     ],
 )
 def test_other_unoffered_calls_still_read_tool_not_offered(world, as_user, who, name):
@@ -434,18 +448,29 @@ def test_other_unoffered_calls_still_read_tool_not_offered(world, as_user, who, 
     assert name != "list_components" or catalogue.safety_tier_for(name) == "read"
     as_user(world[who])
     frames, results = _dispatch_unoffered(world, who, name)
-    assert [(e, d["error_kind"]) for e, d in frames] == [("tool_error", "tool_not_offered")]
+    assert [(e, d["error_kind"]) for e, d in frames] == [
+        ("tool_error", "tool_not_offered")
+    ]
     assert results == [
-        {"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "tool_not_offered"}
+        {
+            "type": "tool_result",
+            "tool_use_id": "t1",
+            "is_error": True,
+            "content": "tool_not_offered",
+        }
     ]
 
 
-def test_a_viewers_mcp_write_tool_reads_the_view_only_sentence(world, as_user, monkeypatch):
+def test_a_viewers_mcp_write_tool_reads_the_view_only_sentence(
+    world, as_user, monkeypatch
+):
     """An admin-listed MCP tool the role keeps off the offer is a known tool too."""
     from harness import mcp_client
 
     monkeypatch.setattr(
-        mcp_client, "tier_for", lambda _s, name: "write" if name == "mcp__srv__push" else None
+        mcp_client,
+        "tier_for",
+        lambda _s, name: "write" if name == "mcp__srv__push" else None,
     )
     as_user(world["viewer"])
     frames, results = _dispatch_unoffered(world, "viewer", "mcp__srv__push")
@@ -467,7 +492,9 @@ def test_a_role_that_cannot_be_read_keeps_tool_not_offered(world, as_user, monke
     assert results[0]["content"] == "tool_not_offered"
 
 
-def test_a_viewers_repeated_edits_count_toward_the_turn_cap(world, as_user, monkeypatch):
+def test_a_viewers_repeated_edits_count_toward_the_turn_cap(
+    world, as_user, monkeypatch
+):
     """GK B (78) 2: the view-only refusal is counted like tool_not_offered, so a
     model that keeps asking to edit meets the per-turn cap and the turn ends."""
     from harness import budget
