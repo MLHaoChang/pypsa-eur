@@ -3127,16 +3127,14 @@ def dispatch_tool_call(
     tests/test_harness_dispatch_entry.py.
     """
     if offered_tool_names is not None and tu.get("name") not in offered_tool_names:
+        error_kind, message, content = _not_offered_refusal(session, tu.get("name"))
         yield (
             "tool_error",
             {
                 "tool_use_id": tu.get("id"),
                 "tool_name": tu.get("name"),
-                "error_kind": "tool_not_offered",
-                "message": (
-                    "the endpoint requested a tool that was not offered "
-                    "for this turn; refusing to run it."
-                ),
+                "error_kind": error_kind,
+                "message": message,
             },
         )
         tool_results_collector.append(
@@ -3144,7 +3142,7 @@ def dispatch_tool_call(
                 "type": "tool_result",
                 "tool_use_id": tu.get("id"),
                 "is_error": True,
-                "content": "tool_not_offered",
+                "content": content,
             }
         )
         return False
@@ -3157,6 +3155,40 @@ def dispatch_tool_call(
         guided=guided,
     )
     return True
+
+
+def _not_offered_refusal(session: ChatSession, tool_name) -> tuple[str, str, str]:
+    """The C-1 refusal of a call outside the offer: (error_kind, message, model content).
+
+    A viewer's call to a tool their role kept off the offer reads the plain
+    view-only reason (project-viewer-role 09), so the model can relay "You can
+    view this project. Ask its owner for edit access." It stays unnamed: the
+    content goes to the model provider, and the owner's email must not. Any
+    other call, or a role that cannot be read here, keeps `tool_not_offered`;
+    either way nothing runs.
+    """
+    from harness import restrictions
+    from services import project_write_gate
+
+    try:
+        snapshot = _role_snapshot(session)
+        role_refuses = snapshot is not None and not restrictions.role_admits(
+            snapshot, _tool_tier(session, tool_name or "")
+        )
+    except Exception:  # noqa: BLE001 - the call is refused either way
+        role_refuses = False
+    if role_refuses:
+        return (
+            project_write_gate.KIND,
+            project_write_gate.MESSAGE,
+            project_write_gate.REFUSAL,
+        )
+    return (
+        "tool_not_offered",
+        "the endpoint requested a tool that was not offered for this turn; "
+        "refusing to run it.",
+        "tool_not_offered",
+    )
 
 
 def _role_snapshot(session: ChatSession):

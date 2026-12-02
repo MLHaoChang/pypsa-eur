@@ -314,6 +314,23 @@ describe('chat tool-line outcome marks', () => {
     expect(useChatStore.getState().messages.at(-1)!.tool_result).toBeUndefined()
   })
 
+  it.each([
+    ['tool_not_offered', 'the endpoint requested a tool that was not offered for this turn; refusing to run it.',
+      'The assistant asked for a tool this chat does not offer, so nothing ran.'],
+    ['project_view_only', 'You can view this project. Ask its owner for edit access.',
+      'View only: ask the project owner for edit access.'],
+  ])('pvr 10: a refusal kind with fixed words reads them on its ✗ line, never the kind, in both modes (%s)', async (kind, message, words) => {
+    for (const mode of ['guided', 'expert'] as const) {
+      await turn(mode)
+      emit('tool_error', { tool_use_id: `n-${mode}`, tool_name: 'update_component', error_kind: kind, message })
+      const text = useChatStore.getState().messages.at(-1)!.content
+      expect(text).toBe(`✗ update_component — ${words}`)
+      expect(text).not.toContain(kind)
+      expect(text).not.toContain(message)
+      cleanup()
+    }
+  })
+
   it('issue 04 S4b: a write that raised with nothing changed reads failed, with its message', async () => {
     await turn('expert')
     emit('tool_request', { tool_use_id: 'f', tool_name: 'bulk_update_components', safety_tier: 'write' })

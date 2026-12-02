@@ -21,6 +21,7 @@ from fastapi import HTTPException
 
 from harness import catalogue, restrictions
 from harness.compose import _VIEW_ONLY
+from services.project_write_gate import KIND, MESSAGE, REFUSAL
 from harness.providers.anthropic import AnthropicProvider
 from harness.providers.openai_compat import OpenAICompatProvider
 from services import chat_service, chat_tools, llm_config
@@ -71,9 +72,8 @@ def test_view_only_reads_the_role_not_the_saved_rule():
 def test_the_view_only_fragment_names_no_tool():
     words = set(_VIEW_ONLY.replace(",", " ").replace(".", " ").split())
     assert not words & {t["name"] for t in catalogue.TOOLS}
-    assert (
-        "This project is view only for you, so I can only look things up" in _VIEW_ONLY
-    )
+    assert MESSAGE in _VIEW_ONLY, "pvr 09: the model relays the viewer sentence verbatim"
+    assert "@" not in _VIEW_ONLY
 
 
 def _system_text(body, anthropic) -> str:
@@ -86,11 +86,12 @@ def _system_text(body, anthropic) -> str:
     return first["content"] if first.get("role") == "system" else ""
 
 
-def _turn(world, as_user, who, wire, first_call=None):
+def _turn(world, as_user, who, wire, first_call=None, out=None):
     """One turn as `who`; returns every request body the provider got.
 
     With `first_call` (name, args) the model's first answer calls that tool,
-    so the second body shows the offer rebuilt mid-turn.
+    so the second body shows the offer rebuilt mid-turn. With `out` (a dict)
+    the turn's frames and raw request bodies are kept there too.
     """
     anthropic = wire == "anthropic"
     base_url = "https://api.anthropic.com" if anthropic else "https://api.openai.com/v1"
@@ -167,6 +168,8 @@ def _turn(world, as_user, who, wire, first_call=None):
     finally:
         PyPSAService.reset_request_context(binding)
     assert frames[-1][0] == "turn_done", frames[-3:]
+    if out is not None:
+        out.update(frames=frames, bodies=sent)
     return [
         (
             {
@@ -345,3 +348,59 @@ def test_route_applies_both_boundary_rules(world):
     with pytest.raises(HTTPException) as caught:
         chat_tools._route(refuses)
     assert caught.value.detail["message"] == MESSAGE
+
+
+# ── pvr 09: a viewer's chat knows its role ───────────────────────────────────
+
+
+def _model_saw(body, anthropic) -> list:
+    """Every tool_result content the provider was sent, as text."""
+    seen = []
+    for m in body["messages"]:
+        content = m.get("content")
+        if anthropic and isinstance(content, list):
+            seen += [str(b.get("content")) for b in content if b.get("type") == "tool_result"]
+        elif not anthropic and m.get("role") == "tool":
+            seen.append(str(content))
+    return seen
+
+
+@pytest.mark.parametrize("wire", ["anthropic", "openai"])
+def test_a_viewers_edit_reads_the_view_only_sentence_not_tool_not_offered(
+    world, as_user, wire, seeded_identity
+):
+    """Asked to edit, the model meets the plain unnamed reason, never `tool_not_offered`."""
+    anthropic = wire == "anthropic"
+    out: dict = {}
+    _turn(world, as_user, "viewer", wire, ("update_component", {"component_class": "Generator", "name": "G1", "updates": {"marginal_cost": 99}}), out)
+    errors = [d for e, d in out["frames"] if e == "tool_error"]
+    assert [(d["error_kind"], d["message"]) for d in errors] == [(KIND, MESSAGE)]
+    assert not any(e == "tool_result" for e, _ in out["frames"]), "nothing ran"
+    assert _model_saw(out["bodies"][1], anthropic) == [REFUSAL]
+    raw = json.dumps(out["bodies"])
+    assert "tool_not_offered" not in raw
+    assert seeded_identity["email"] not in raw, "the owner's email never reaches the provider"
+
+
+def test_an_editors_unoffered_call_still_reads_tool_not_offered(world, as_user):
+    """Only a role refusal changes words: an editor's call outside the offer is the C-1 refusal."""
+    from harness.loop import dispatch_tool_call
+    from harness.session import ChatSession
+
+    as_user(world["editor"])
+    binding = PyPSAService.bind_request_context(world["ctx"])
+    chat_tools.set_acting_user(world["editor"])
+    results: list = []
+    try:
+        frames = list(
+            dispatch_tool_call(
+                ChatSession(model="m"),
+                {"id": "t1", "name": "update_component", "input": {}},
+                results,
+                offered_tool_names={"get_network_summary"},
+            )
+        )
+    finally:
+        PyPSAService.reset_request_context(binding)
+    assert [d["error_kind"] for _, d in frames] == ["tool_not_offered"]
+    assert results[0]["content"] == "tool_not_offered"

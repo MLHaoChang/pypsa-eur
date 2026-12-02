@@ -2648,6 +2648,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
               ? `${toolOutcomeLine(d.tool_name, outcome)}${why ? `\n${why}` : ''}`
               : sceneUnknown
               ? `✗ ${TOOL_OUTCOME_DENIED_DETAIL_WORDS[SCENE_APPLY_OUTCOME_UNKNOWN]}`
+              // pvr 10 (UX #1213): a kind with fixed words never shows its kind or the model's message.
+              : Object.prototype.hasOwnProperty.call(TOOL_OUTCOME_DENIED_DETAIL_WORDS, d.error_kind)
+              ? `✗ ${d.tool_name ?? '?'} — ${TOOL_OUTCOME_DENIED_DETAIL_WORDS[d.error_kind]}`
               : short
               ? `✗ ${d.tool_name ?? '?'} — ${d.error_kind}: ${short}`
               : `✗ ${d.tool_name ?? '?'} — ${d.error_kind}`,

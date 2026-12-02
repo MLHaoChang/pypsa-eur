@@ -1,3 +1,5 @@
+import { DRAFT_REFUSAL_WORDS } from './runMonitor/runWords'
+
 /** Plain words for the status and family an Activity row reports. */
 export const ACTIVITY_STATUS_WORDS: Record<string, string> = {
   running: 'Running', queued: 'Queued', paused: 'Paused', completed: 'Done', failed: 'Failed',
@@ -92,6 +94,10 @@ export const TOOL_OUTCOME_DENIED_DETAIL_WORDS: Record<string, string> = {
   // LC-47: the backend message tells the model not to propose the row again; the user reads why it was not made.
   change_unticked: 'You left this change unticked, so it was not made.',
   scene_apply_outcome_unknown: 'The 3D site change may not have landed. Check before trying again.',
+  // pvr 10 (UX #1213): an allowlist refusal reads plain words, never its kind; the backend message stays for the model.
+  tool_not_offered: 'The assistant asked for a tool this chat does not offer, so nothing ran.',
+  // pvr 09: a viewer's write the role kept off the offer; the run monitor's own view-only words.
+  project_view_only: DRAFT_REFUSAL_WORDS.project_view_only,
 }
 
 /** Why a write reads "partly done" when its count alone would mislead (issue 04 S3). */
