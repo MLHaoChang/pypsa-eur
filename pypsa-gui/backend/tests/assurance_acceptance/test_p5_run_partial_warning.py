@@ -15,7 +15,7 @@ converged run without a matching section stays refused.
 
 import hashlib
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -110,14 +110,28 @@ def test_a_partly_converged_run_keeps_its_warning_whatever_metric_is_shown(
 
 def test_one_answer_citing_every_metric_keeps_the_warning_first(baseline, harness):
     publish(baseline, counts(5, 8), section())
-    shown = [("objective", 1250.5, "EUR"), ("ac_pf_converged_count", 5, "snapshots"),
-             ("ac_pf_total_snapshots", 8, "snapshots")]
-    draft = json.dumps({"schema_version": 1, "blocks": [
-        {"id": f"run-{metric}", "kind": "observed", "entity_id": "run-old",
-         "metric": metric, "value": value, "unit": unit,
-         "source": {"tool_use_id": "read-run", "path": f"/{metric}"}}
-        for metric, value, unit in shown
-    ]})
+    shown = [
+        ("objective", 1250.5, "EUR"),
+        ("ac_pf_converged_count", 5, "snapshots"),
+        ("ac_pf_total_snapshots", 8, "snapshots"),
+    ]
+    draft = json.dumps(
+        {
+            "schema_version": 1,
+            "blocks": [
+                {
+                    "id": f"run-{metric}",
+                    "kind": "observed",
+                    "entity_id": "run-old",
+                    "metric": metric,
+                    "value": value,
+                    "unit": unit,
+                    "source": {"tool_use_id": "read-run", "path": f"/{metric}"},
+                }
+                for metric, value, unit in shown
+            ],
+        }
+    )
     approved = approval(as_of.read_run(harness, draft))
     receipt = approved["receipt"]
     assert len(receipt["checked_block_ids"]) == 3
@@ -203,7 +217,9 @@ def test_a_rewritten_convergence_section_makes_the_run_unavailable(
     publish(baseline, counts(5, 8), section())
     _frames, approved = read(harness)
     (evidence_id,) = approved["receipt"]["evidence_ids"]
-    path = baseline[2] / "run_evidence" / "run-old" / "sections" / "ac_pf_convergence.json"
+    path = (
+        baseline[2] / "run_evidence" / "run-old" / "sections" / "ac_pf_convergence.json"
+    )
     path.write_text(json.dumps(section(LABELS[:3])), encoding="utf-8")
     response = harness.client.get(f"/api/chat/evidence/{evidence_id}")
     assert response.status_code == 409, response.text
@@ -220,8 +236,11 @@ def test_the_warning_survives_a_failed_draft(baseline, harness):
 
 
 def state(rows, converged=5, total=8):
-    return {"ac_pf_converged_count": converged, "ac_pf_total_snapshots": total,
-            "ac_pf_convergence_list": rows}
+    return {
+        "ac_pf_converged_count": converged,
+        "ac_pf_total_snapshots": total,
+        "ac_pf_convergence_list": rows,
+    }
 
 
 def test_the_foreground_publish_seals_the_excluded_snapshots():
@@ -275,13 +294,12 @@ def test_a_forged_section_resealed_without_the_key_is_refused(
     """GK B (79) 5: the MAC binds the section through its digest."""
     publish(baseline, counts(5, 8), section())
     root = baseline[2] / "run_evidence" / "run-old"
-    blob = json.dumps(
-        section(EXCLUDED[:2] + [LABELS[7]]), sort_keys=True
-    ).encode()
+    blob = json.dumps(section(EXCLUDED[:2] + [LABELS[7]]), sort_keys=True).encode()
     (root / "sections" / "ac_pf_convergence.json").write_bytes(blob)
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     manifest["sections"]["ac_pf_convergence"] = {
-        "sha256": hashlib.sha256(blob).hexdigest(), "bytes": len(blob),
+        "sha256": hashlib.sha256(blob).hexdigest(),
+        "bytes": len(blob),
     }
     (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert run_evidence.checked_run_metrics("run-old")[1:] == (None, None, "unverified")
@@ -289,7 +307,7 @@ def test_a_forged_section_resealed_without_the_key_is_refused(
 
 
 def labels(count):
-    start = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    start = datetime(2030, 1, 1, tzinfo=UTC)
     return [(start + timedelta(hours=h)).isoformat() for h in range(count)]
 
 
@@ -311,7 +329,10 @@ def test_a_run_at_the_cap_is_checked_and_its_records_save(baseline, harness):
     receipt = approved["receipt"]
     assert receipt["policy_version"] == "5"
     assert receipt["result_slots"][0]["excluded_indices"] == labels(cap)
-    assert harness.client.get(f"/api/chat/answers/{approved['answer_id']}").status_code == 200
+    assert (
+        harness.client.get(f"/api/chat/answers/{approved['answer_id']}").status_code
+        == 200
+    )
     assert evidence(harness, approved)["adapter_version"] == "run-metrics/2"
 
 
@@ -320,9 +341,10 @@ def test_a_run_over_the_cap_is_refused_never_truncated(baseline, harness, monkey
     total = cap + 2
     # Not sealed with its labels: the section would pass MAX_SECTION_BYTES.
     rows = [{"snapshot": x, "ok": i == 0} for i, x in enumerate(labels(total))]
-    assert run_evidence.ac_pf_convergence_section(
-        state(rows, 1, total), labels(total)
-    ) is None
+    assert (
+        run_evidence.ac_pf_convergence_section(state(rows, 1, total), labels(total))
+        is None
+    )
     publish(baseline, counts(1, total))
     calls = as_of.wrap_handler(monkeypatch)
     frames = as_of.read_run(harness)
@@ -351,7 +373,9 @@ def test_run_metrics_2_is_the_run_metrics_1_shape_under_its_own_id():
 
 # sha256 of the snapshot's `run-metrics/1` entry (sort_keys JSON) on master
 # 9623fae, before AA-25: the contract change is additive only (GK B (79) 3).
-RUN_METRICS_1_SHA256 = "6b005f9e8f4e94756dcb58bf4381c143cbbdf383ad1b38672d1c440056e70df0"
+RUN_METRICS_1_SHA256 = (
+    "6b005f9e8f4e94756dcb58bf4381c143cbbdf383ad1b38672d1c440056e70df0"
+)
 
 
 def test_the_snapshot_keeps_run_metrics_1_byte_equal_and_adds_run_metrics_2():
@@ -361,6 +385,9 @@ def test_the_snapshot_keeps_run_metrics_1_byte_equal_and_adds_run_metrics_2():
     one = json.dumps(identity["run-metrics/1"], sort_keys=True).encode()
     assert hashlib.sha256(one).hexdigest() == RUN_METRICS_1_SHA256
     # The /2 entry is the /1 entry under its own adapter id, nothing more.
-    assert json.dumps(identity["run-metrics/2"], sort_keys=True).replace(
-        "run-metrics/2", "run-metrics/1"
-    ).replace("run_metrics_v2", "run_metrics_v1") == one.decode()
+    assert (
+        json.dumps(identity["run-metrics/2"], sort_keys=True)
+        .replace("run-metrics/2", "run-metrics/1")
+        .replace("run_metrics_v2", "run_metrics_v1")
+        == one.decode()
+    )
