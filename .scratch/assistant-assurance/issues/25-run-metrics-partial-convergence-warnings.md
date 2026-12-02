@@ -41,10 +41,14 @@ reviewed contract, so it needs a new `run-metrics/2` input and profile version.
   converged" stays refused: it has no snapshot labels to name.
 - `publish_foreground_run` seals an `ac_pf_convergence` section (counts + the
   labels of the snapshots that did not converge) for a partly converged run.
-- `get_run_evidence` on such a run (section matching its counts, at most 2,000
-  labels) is captured as `run-metrics/2`; every other run stays `run-metrics/1`
+- `get_run_evidence` on such a run (section matching its counts) is captured
+  as `run-metrics/2`; one that leaves out more than
+  `EXCLUDED_LABELS_PER_SECTION` (562, the widest labels the 16 KiB section
+  holds) is refused as `too_many_excluded_snapshots`, never truncated
+  (follow-up: issue 48); every other run stays `run-metrics/1`
   byte for byte, and section/compare reads stay strict. The receipt is policy
   "5" with the `ac_pf_convergence` warning slot alone in `result_slots` and
   `request_complete` false.
 - Tests: `tests/assurance_acceptance/test_p5_run_partial_warning.py`;
-  browser: `CheckedEvidenceCard.test.tsx` (AA-25 case).
+  browser: `CheckedEvidenceCard.test.tsx` (AA-25 case); shots in
+  `.scratch/assistant-assurance/shots/aa25/`.

@@ -652,18 +652,43 @@ def _checked_manifest(root: Path, project_id: str, run_id: Any,
         return None, 'unverified'
     # After the MAC, so the reason a user reads comes only from a sealed run.
     convergence = _convergence(record)
-    if convergence is not None and not (
-            partial and _excluded_snapshots(root, record) is not None):
+    if convergence is not None and partial:
+        counts = _partial_counts(record)
+        if counts is not None and counts[1] - counts[0] > EXCLUDED_LABELS_PER_SECTION:
+            return None, TOO_MANY_EXCLUDED
+        if _excluded_snapshots(root, record) is not None:
+            return copy.deepcopy(record), 'completed'
+    if convergence is not None:
         return None, convergence
     return copy.deepcopy(record), 'completed'
 
 
 # AA-25: the snapshots a partly converged AC power flow left out, sealed as a
 # section beside the counts, so a checked answer can name them (AA-13's
-# required warning slot). Past this many labels the run is not sealed with
-# them, and so stays refused as partly converged.
+# required warning slot).
 AC_PF_CONVERGENCE_SECTION = 'ac_pf_convergence'
-MAX_EXCLUDED_SNAPSHOTS = 2000
+# The widest label written: a timestep's ISO form with its UTC offset
+# (`ac_pf_service._iso`); a wider one is not sealed.
+LABEL_WIDTH = len('2030-01-01T00:00:00+00:00')
+# The labels one section holds within MAX_SECTION_BYTES (the binding budget:
+# the evidence and answer records hold them once each, well inside save()'s
+# 128 KiB), at LABEL_WIDTH plus quotes and the ", " separator. A run leaving
+# out more is not sealed with them, and its checked read is refused as
+# TOO_MANY_EXCLUDED, never truncated.
+_SECTION_OVERHEAD = len(_json_bytes({'converged': 10 ** 12, 'excluded': [], 'total': 10 ** 12}))
+EXCLUDED_LABELS_PER_SECTION = (MAX_SECTION_BYTES - _SECTION_OVERHEAD) // (LABEL_WIDTH + 4)
+TOO_MANY_EXCLUDED = 'too_many_excluded_snapshots'
+
+
+def _partial_counts(record: dict) -> tuple[int, int] | None:
+    """(converged, total) of a partly converged run, else None."""
+    values = [
+        e.get('value') if isinstance(e, dict) and e.get('unit') == 'snapshots' else None
+        for e in (record['metrics'].get(key) for key in _PF_COUNTS)
+    ]
+    if all(type(v) is int for v in values) and 0 <= values[0] < values[1]:
+        return values[0], values[1]
+    return None
 
 
 def _excluded(converged: Any, total: Any, excluded: Any) -> list[str] | None:
@@ -672,30 +697,45 @@ def _excluded(converged: Any, total: Any, excluded: Any) -> list[str] | None:
     if (type(converged) is not int or type(total) is not int
             or not 0 <= converged < total or not isinstance(excluded, list)
             or len(excluded) != total - converged
-            or len(excluded) > MAX_EXCLUDED_SNAPSHOTS
-            or not all(isinstance(s, str) and 0 < len(s) <= 64 for s in excluded)
+            or len(excluded) > EXCLUDED_LABELS_PER_SECTION
+            or not all(isinstance(s, str) and 0 < len(s) <= LABEL_WIDTH for s in excluded)
             or len(set(excluded)) != len(excluded)):
         return None
     return list(excluded)
 
 
-def ac_pf_convergence_section(state: dict) -> dict | None:
+def ac_pf_convergence_section(state: dict, snapshots: Any) -> dict | None:
     """The `ac_pf_convergence` section for a partly converged AC power flow:
     its counts and the labels (timestep ISO, as AC branch loading names them)
-    of the snapshots that did not converge, in run order. None when every
-    snapshot converged, a count is missing, or the per-snapshot rows do not
-    give exactly the snapshots the counts leave out."""
+    of the snapshots that did not converge, in run order. `state` is one read
+    of the solver state, so the counts and rows come from the same flow;
+    `snapshots` are the run's snapshot labels. None when every snapshot
+    converged, a count is missing, the rows do not give exactly the snapshots
+    the counts leave out (n rows, k converged), or a label is not one of the
+    run's snapshots."""
     converged = state.get('ac_pf_converged_count')
     total = state.get('ac_pf_total_snapshots')
     rows = state.get('ac_pf_convergence_list')
     if (not isinstance(rows, list) or len(rows) != total
-            or not all(isinstance(r, dict) for r in rows)):
+            or not all(isinstance(r, dict) for r in rows)
+            or sum(1 for r in rows if r.get('ok') is True) != converged):
         return None
     excluded = _excluded(converged, total,
                          [r.get('snapshot') for r in rows if r.get('ok') is not True])
-    if excluded is None:
+    if excluded is None or not set(excluded) <= set(snapshots):
         return None
     return {'converged': converged, 'total': total, 'excluded': excluded}
+
+
+def _snapshot_labels(ctx: Any) -> list[str]:
+    """The run's snapshot labels as `ac_pf_service._iso` writes them (the
+    timestep of a multi-period snapshot); [] when they cannot be read."""
+    try:
+        index = ctx.network.snapshots
+        steps = index.get_level_values(-1) if getattr(index, 'nlevels', 1) > 1 else index
+        return [v.isoformat() if hasattr(v, 'isoformat') else str(v) for v in steps]
+    except (AttributeError, TypeError, ValueError):
+        return []
 
 
 def _excluded_snapshots(root: Path, record: dict) -> list[str] | None:
@@ -1011,7 +1051,7 @@ def publish_foreground_run(token: dict | None, ctx: Any) -> dict | None:
     warnings: list[str] = []
     if run_status == 'completed':
         sections = {'summary': summary}
-        convergence = ac_pf_convergence_section(state)
+        convergence = ac_pf_convergence_section(state, _snapshot_labels(ctx))
         if convergence is not None:
             sections[AC_PF_CONVERGENCE_SECTION] = convergence
         kept, fingerprint, warnings = _capture_retained(ctx, token)

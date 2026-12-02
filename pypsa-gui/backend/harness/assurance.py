@@ -222,7 +222,12 @@ def _fold_limitations(limitations, keep=20, units=4096):
 # tool_guard refusals the stream names by kind; any other guard failure is
 # the generic capability_unsupported.
 GUARD_REFUSAL_KINDS = frozenset(
-    {"series_too_long_to_check", "run_not_checkable", "aggregate_not_checkable"}
+    {
+        "series_too_long_to_check",
+        "run_not_checkable",
+        "aggregate_not_checkable",
+        "too_many_excluded_snapshots",  # AA-25
+    }
 )
 
 CHECKED_TOOLS = frozenset(
@@ -995,6 +1000,23 @@ class Turn:
             if set(args) != {"run_id"}:
                 return False
             _project, manifest, _excluded, status = records.run_source(run_id)
+            from services import run_evidence
+
+            if status == run_evidence.TOO_MANY_EXCLUDED:
+                # AA-25: its warning could not name every snapshot it leaves
+                # out, so it is refused, never truncated.
+                raise HTTPException(
+                    409,
+                    {
+                        "error_kind": "too_many_excluded_snapshots",
+                        "message": (
+                            "This run's AC power flow did not converge at more than "
+                            f"{run_evidence.EXCLUDED_LABELS_PER_SECTION} snapshots, "
+                            "too many for a checked answer to name. Ask without "
+                            "checking to see it as unchecked data."
+                        ),
+                    },
+                )
             if manifest is None:
                 raise HTTPException(
                     409,

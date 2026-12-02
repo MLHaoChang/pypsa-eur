@@ -13,7 +13,9 @@ converged run without a matching section stays refused.
 
 # ruff: noqa: F811 -- imported shared fixtures.
 
+import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -199,22 +201,115 @@ def test_the_warning_survives_a_failed_draft(baseline, harness):
     assert receipt["request_complete"] is False
 
 
-def test_the_foreground_publish_seals_the_excluded_snapshots(monkeypatch):
+def state(rows, converged=5, total=8):
+    return {"ac_pf_converged_count": converged, "ac_pf_total_snapshots": total,
+            "ac_pf_convergence_list": rows}
+
+
+def test_the_foreground_publish_seals_the_excluded_snapshots():
     rows = [{"snapshot": label, "ok": label not in EXCLUDED} for label in LABELS]
-    rows[6]["ok"] = None
-    assert run_evidence.ac_pf_convergence_section(
-        {"ac_pf_converged_count": 5, "ac_pf_total_snapshots": 8,
-         "ac_pf_convergence_list": rows}
-    ) == section()
+    seal = run_evidence.ac_pf_convergence_section
+    assert seal(state(rows), LABELS) == section()
     full = [{"snapshot": label, "ok": True} for label in LABELS]
+    assert seal(state(full, 8), LABELS) is None
+    assert seal(state(rows[:7]), LABELS) is None
+
+
+def test_rows_from_another_flow_are_not_sealed():
+    """GK B (79) 1: the counts and rows come from one read of one flow."""
+    rows = [{"snapshot": label, "ok": label not in EXCLUDED} for label in LABELS]
+    seal = run_evidence.ac_pf_convergence_section
+    # Same n, a different k: three rows left out but the counts say two.
+    assert seal(state(rows, converged=6), LABELS) is None
+    other = [{**r, "ok": True} if r["snapshot"] == EXCLUDED[0] else r for r in rows]
+    assert seal(state(other), LABELS) is None
+    # A label that is not one of the run's snapshots.
+    assert seal(state(rows), [x for x in LABELS if x != EXCLUDED[1]]) is None
+
+
+def test_a_follow_up_read_keeps_the_warning_and_the_first_evidence(baseline, harness):
+    publish(baseline, counts(5, 8), section())
+    _frames, first = read(harness)
+    _frames, again = read(harness, "ac_pf_total_snapshots", 8, "snapshots")
+    for approved in (first, again):
+        assert approved["receipt"]["policy_version"] == "5"
+        assert approved["receipt"]["result_slots"][0] == WARNING
+        assert approved["receipt"]["request_complete"] is False
+    (evidence_id,) = first["receipt"]["evidence_ids"]
+    response = harness.client.get(f"/api/chat/evidence/{evidence_id}")
+    assert response.status_code == 200
+    assert response.json()["adapter_version"] == "run-metrics/2"
+    answer = harness.client.get(f"/api/chat/answers/{first['answer_id']}")
+    assert answer.status_code == 200, answer.text
+
+
+def test_a_forged_section_resealed_without_the_key_is_refused(
+    baseline, harness, monkeypatch
+):
+    """GK B (79) 5: the MAC binds the section through its digest."""
+    publish(baseline, counts(5, 8), section())
+    root = baseline[2] / "run_evidence" / "run-old"
+    blob = json.dumps(
+        section(EXCLUDED[:2] + [LABELS[7]]), sort_keys=True
+    ).encode()
+    (root / "sections" / "ac_pf_convergence.json").write_bytes(blob)
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    manifest["sections"]["ac_pf_convergence"] = {
+        "sha256": hashlib.sha256(blob).hexdigest(), "bytes": len(blob),
+    }
+    (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert run_evidence.checked_run_metrics("run-old")[1:] == (None, None, "unverified")
+    refused_read(harness, monkeypatch, "this run is unverified")
+
+
+def labels(count):
+    start = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    return [(start + timedelta(hours=h)).isoformat() for h in range(count)]
+
+
+def test_the_cap_is_the_widest_labels_one_section_holds():
+    cap = run_evidence.EXCLUDED_LABELS_PER_SECTION
+    widest = labels(cap)
+    assert {len(x) for x in widest} == {run_evidence.LABEL_WIDTH}
+    data = {"converged": 10**12, "excluded": widest, "total": 10**12}
+    assert len(run_evidence._json_bytes(data)) <= run_evidence.MAX_SECTION_BYTES
+    data["excluded"] = labels(cap + 1)
+    assert len(run_evidence._json_bytes(data)) > run_evidence.MAX_SECTION_BYTES
+
+
+def test_a_run_at_the_cap_is_checked_and_its_records_save(baseline, harness):
+    cap = run_evidence.EXCLUDED_LABELS_PER_SECTION
+    total = cap + 1
+    publish(baseline, counts(1, total), section(labels(cap), 1, total))
+    _frames, approved = read(harness)
+    receipt = approved["receipt"]
+    assert receipt["policy_version"] == "5"
+    assert receipt["result_slots"][0]["excluded_indices"] == labels(cap)
+    assert harness.client.get(f"/api/chat/answers/{approved['answer_id']}").status_code == 200
+    assert evidence(harness, approved)["adapter_version"] == "run-metrics/2"
+
+
+def test_a_run_over_the_cap_is_refused_never_truncated(baseline, harness, monkeypatch):
+    cap = run_evidence.EXCLUDED_LABELS_PER_SECTION
+    total = cap + 2
+    # Not sealed with its labels: the section would pass MAX_SECTION_BYTES.
+    rows = [{"snapshot": x, "ok": i == 0} for i, x in enumerate(labels(total))]
     assert run_evidence.ac_pf_convergence_section(
-        {"ac_pf_converged_count": 8, "ac_pf_total_snapshots": 8,
-         "ac_pf_convergence_list": full}
+        state(rows, 1, total), labels(total)
     ) is None
-    assert run_evidence.ac_pf_convergence_section(
-        {"ac_pf_converged_count": 5, "ac_pf_total_snapshots": 8,
-         "ac_pf_convergence_list": rows[:7]}
-    ) is None
+    publish(baseline, counts(1, total))
+    calls = as_of.wrap_handler(monkeypatch)
+    frames = as_of.read_run(harness)
+    assert not calls
+    result = as_of.run_result(frames)
+    assert result["error_kind"] == "too_many_excluded_snapshots"
+    assert str(cap) in result["message"]
+    assert not approval(frames)["receipt"]["evidence_ids"]
+    # The other checked reads still name it partly converged.
+    assert run_evidence.checked_run_manifest("run-old")[1:] == (
+        None,
+        f"partly_converged (1 of {total} snapshots converged)",
+    )
 
 
 def test_run_metrics_2_is_the_run_metrics_1_shape_under_its_own_id():
@@ -226,3 +321,17 @@ def test_run_metrics_2_is_the_run_metrics_1_shape_under_its_own_id():
     for schema in (one, two):
         del schema["properties"]["adapter_version"], schema["title"]
     assert one == two
+
+
+# sha256 of the snapshot's `run-metrics/1` entry (sort_keys JSON) on master
+# 9623fae, before AA-25: the contract change is additive only (GK B (79) 3).
+RUN_METRICS_1_SHA256 = "6b005f9e8f4e94756dcb58bf4381c143cbbdf383ad1b38672d1c440056e70df0"
+
+
+def test_the_snapshot_keeps_run_metrics_1_byte_equal_and_adds_run_metrics_2():
+    from harness.assurance_contracts import SNAPSHOT
+
+    identity = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["evidence_identity"]
+    one = json.dumps(identity["run-metrics/1"], sort_keys=True).encode()
+    assert hashlib.sha256(one).hexdigest() == RUN_METRICS_1_SHA256
+    assert "run-metrics/2" in identity

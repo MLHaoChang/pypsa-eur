@@ -39,7 +39,7 @@ def evidence_root(tmp_path, monkeypatch):
 
 
 def _start_solve(install_network, monkeypatch, *, final: dict, hold: float = 0.3,
-                 kind: str = 'lopf'):
+                 kind: str = 'lopf', snapshots: list[str] | None = None):
     import pypsa
     from routers.simulation import BufferedLogQueue
     import harness.confirm as harness_confirm
@@ -49,6 +49,10 @@ def _start_solve(install_network, monkeypatch, *, final: dict, hold: float = 0.3
     n.add('Bus', 'B1')
     n.add('Generator', 'G1', bus='B1', p_nom=10, marginal_cost=1)
     n.add('Load', 'L1', bus='B1', p_set=5)
+    if snapshots is not None:
+        import pandas as pd
+
+        n.set_snapshots(pd.DatetimeIndex(snapshots))
     install_network(n, name=None)
     ctx = PyPSAService.get_active_context()
     log_queue = BufferedLogQueue(maxlen=100)
@@ -160,10 +164,11 @@ def test_a_partly_converged_ac_pf_seals_the_snapshots_it_left_out(
     tmp_projects_dir, install_network, monkeypatch, evidence_root,
 ):
     """AA-25: the labels a checked answer's warning slot names, sealed with the run."""
-    rows = [{'snapshot': f'2030-01-01T0{i}:00:00', 'period': None, 'ok': ok}
+    rows = [{'snapshot': f'2025-01-01T0{i}:00:00', 'period': None, 'ok': ok}
             for i, ok in enumerate((True, False, True, False))]
     _ctx, _session, result = _start_solve(
         install_network, monkeypatch, kind='ac_pf',
+        snapshots=[r['snapshot'] for r in rows],
         final={'status': 'completed', 'condition': 'ac_pf_ok', 'solve_time': 1.0,
                'ac_pf_convergence_list': rows,
                'ac_pf_converged_count': 2, 'ac_pf_unknown_count': 0,
@@ -174,7 +179,7 @@ def test_a_partly_converged_ac_pf_seals_the_snapshots_it_left_out(
     section = re_.get_run_evidence(run_id, section=re_.AC_PF_CONVERGENCE_SECTION)
     assert section['data'] == {
         'converged': 2, 'total': 4,
-        'excluded': ['2030-01-01T01:00:00', '2030-01-01T03:00:00'],
+        'excluded': ['2025-01-01T01:00:00', '2025-01-01T03:00:00'],
     }
 
 
