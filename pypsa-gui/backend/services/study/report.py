@@ -283,6 +283,13 @@ HELP: dict[str, str] = {
     "currency_year_unknown": "No case states a currency year, so the money figure is not shown.",
     "fidelity_unknown": "The run that produced the figure is not recorded, so it is not shown.",
     "not_computed": "The figure was not computed.",
+    # assistant-assurance 27: the LP's figures priced at the bus duals, missing.
+    "asset_economics_unavailable": (
+        "The run did not record the option's per-asset economics, so the figures priced at "
+        "the model's prices are not established."),
+    "asset_economics_row_missing": (
+        "The run did not record the battery's per-asset economics, so its levelised cost at "
+        "the model's prices is not established."),
     solve_validity.DUALS_NOT_MARGINAL: solve_validity.MIP_PRICES_TEXT,
     # stale reasons
     "ledger_changed_since_findings": (
