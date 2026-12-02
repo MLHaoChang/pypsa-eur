@@ -1226,17 +1226,25 @@ def test_bypass_is_idempotent_and_refuses_an_unmarked_impedance():
 
 def test_an_in_service_capacitor_with_a_closed_switch_across_it_is_shorted():
     from gridspine.static import harmonic_scan as HS
+    from gridspine.static import island_sc_seq as SEQ
     from gridspine.static import series_caps as SC
 
-    net = copy.deepcopy(build_campus(cap_spec(protection="none")).net)
+    campus = build_campus(cap_spec(protection="none"))
+    net = copy.deepcopy(campus.net)
     bus = {n: k for k, n in net.bus["name"].items()}
     pp.create_switch(net, bus["MV1C"], bus["MV1"], et="b", closed=True, name="coupler")
     assert SC.fault_branches(net, 1.0) == [("SC1", bus["MV1"], bus["MV1C"], None)]
+    # the fault solvers: the same levels as the capacitor bypassed
+    coupled = _with_net(campus, net)
+    pd.testing.assert_frame_equal(
+        SEQ.unbalanced_fault_levels(coupled, ALL_UNITS, island=False),
+        SEQ.unbalanced_fault_levels(build_campus(cap_spec()), ALL_UNITS, island=False),
+    )
+    # the harmonic scan walks no switch: refused by name
     with pytest.raises(
         ContractError, match=r"\['SC1'\] have a closed bus-bus switch across them"
     ):
-        SC.series_branches(net)
-    assert HS  # the scan reads series_branches (GC-01e)
+        HS.impedance_scan(net, bus["MV2"], {"max": (1000.0, 0.05)})
 
 
 def _planning_net():
@@ -1340,6 +1348,11 @@ def test_a_strength_n1_of_a_capacitor_is_a_no_op_once_bypassed_for_faults(
         )
     cid = "BUS_04-CX-1"
     assert seen[f"outage {cid}"] == 1  # one bypass switch: shorted once, never twice
+    # the prescreen ranks lines and transformers only: a capacitor's N-1 is solved past it
+    few = SO.outage_fault_levels(
+        net, d, l, HOUR, reg, load_unit_templates(), ["BUS_05"], cap=1
+    )
+    assert cid in few.outages.index and len(few.outages) == 2
     moved = abs(float(out.outages.at[cid, "BUS_05"]) - float(out.intact["BUS_05"]))
     assert (moved > 1e-6 * float(out.intact["BUS_05"])) is changes
 

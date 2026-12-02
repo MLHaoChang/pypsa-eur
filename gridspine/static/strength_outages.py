@@ -34,7 +34,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
-from gridspine.static.contingency_set import branch_contingencies, n2_candidates
+from gridspine.static.contingency_set import branch_contingencies, n2_candidates, take_out
 from gridspine.static.shortcircuit import apply_fault_state
 
 CASE = "min"
@@ -102,6 +102,10 @@ def _top_branches(faulted, bus_idx, n1, k):
     picked = []
     for b in bus_idx:
         work = copy.deepcopy(faulted)
+        # pandapower 3.1.2 computes a switch loading from res_switch_sc.ikss_ka whenever
+        # net.switch has in_ka, and that column is missing with only bus-bus switches (a
+        # bypassed series capacitor's): a KeyError. The prescreen reads no switch result.
+        work.switch = work.switch.drop(columns=["in_ka"], errors="ignore")
         try:
             sc.calc_sc(work, fault="3ph", case=CASE, bus=b, branch_results=True)
         except Exception as exc:  # noqa: BLE001
@@ -115,7 +119,9 @@ def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
                         *, cap: int, n2: bool = False) -> OutageFaultLevels:
     """IEC 60909 minimum-case S_sc at ``buses`` (PoC bus names), intact and
     under the N-1 branch outages (and the N-2 pairs when ``n2``), each order
-    pre-screened above ``cap``. The caller's net is not changed."""
+    pre-screened above ``cap``. A series capacitor's N-1 (its bypass) is
+    always solved and does not count towards ``cap``: the prescreen ranks
+    lines and transformers only. The caller's net is not changed."""
     if not isinstance(cap, int) or isinstance(cap, bool) or cap < 1:
         raise ContractError(f"cap must be a whole number >= 1, got {cap!r}")
     buses = list(dict.fromkeys(buses))
@@ -133,14 +139,19 @@ def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
     handle = {c: (t, int(i)) for c, t, i in
               zip(n1["contingency_id"], n1["element_type"], n1["element_index"])}
 
+    # A series capacitor's N-1 (its bypass) is always solved: the IEC 60909 branch-contribution
+    # prescreen ranks lines and transformers only, and caps are few. They do not count towards `cap`.
+    is_cap = n1["element_type"] == "series_cap"
+    branches = n1[~is_cap]
     outages, methods = [], []
-    if len(n1) <= cap:
-        outages += [(c, [c]) for c in n1["contingency_id"]]
+    if len(branches) <= cap:
+        outages += [(c, [c]) for c in branches["contingency_id"]]
         methods.append(FULL_N1)
     else:
-        tops = _top_branches(faulted, bus_idx, n1, 1)
+        tops = _top_branches(faulted, bus_idx, branches, 1)
         outages += [(c, [c]) for c in dict.fromkeys(t[0] for t in tops if t)]
         methods.append(PRESCREEN_N1)
+    outages += [(c, [c]) for c in n1.loc[is_cap, "contingency_id"]]
     if n2:
         pairs = n2_candidates(n1)
         if len(pairs) <= cap:
@@ -161,11 +172,7 @@ def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
         for e in elements:
             if e not in handle:
                 raise ContractError(f"outage {cid}: element {e!r} is not an N-1 branch contingency")
-            etype, eidx = handle[e]
-            if etype == "series_cap":
-                SC.bypass(work, eidx)  # its outage is its bypass; a no-op once bypassed for faults
-            else:
-                getattr(work, etype).at[eidx, "in_service"] = False
+            take_out(work, *handle[e])  # a capacitor's is its bypass: a no-op once bypassed for faults
         rows[cid] = _solve(work, bus_idx, buses, f"outage {cid}")
     # Solved after the outages: equal to fault_levels' minimum case only if no
     # outage leaked into the shared faulted net (pinned by the tests).
