@@ -3229,20 +3229,20 @@ def get_results_workbook_views(user: User = Depends(require_user)):
     chooser pre-ticks those). `available` false with a plain-words `reason`:
     the view has no data in this solve (the same probe `list_result_views`
     runs), so the chooser shows it disabled."""
-    # AA 39: the whole read holds the active context's lock and resolves the
-    # network inside it, so it never sees a chat write that is rolled back.
-    ctx = PyPSAService.get_active_context()
-    with ctx.mutation_lock:
-        return _get_results_workbook_views(user)
+    # AA 39: the whole read goes through the context's write epoch, so it
+    # never sees a chat write that is rolled back.
+    from services.network_read import ctx_read
+
+    return ctx_read(PyPSAService.get_active_context(),
+                    lambda n: _get_results_workbook_views(n, user))
 
 
-def _get_results_workbook_views(user: User):
+def _get_results_workbook_views(n, user: User):
     from services import chat_tools
     from services.flow_scope import CARD_BY_ID
     from services.result_views import _probe
     from services.results_workbook.registry import resolve_views, workbook_views
 
-    n = PyPSAService.get_network()
     default = set(resolve_views(_workbook_scope(n, _workbook_template())))
     solved = _dispatch_ready(n)  # before a solve every tab is empty, whatever its probe reads
     # After a Guided study only the study's solve exists (template-e2e 30): the probes read the live
@@ -3343,14 +3343,15 @@ def get_results_workbook(views: str = "", all_views: bool = Query(False, alias="
     `run_id` names the run the caller is looking at: any run but the latest
     completed one is refused, 409 `results_workbook_past_run` (or
     `run_not_found` when this project has no such run)."""
-    # AA 39: the whole read holds the active context's lock and resolves the
-    # network inside it, so it never sees a chat write that is rolled back.
-    ctx = PyPSAService.get_active_context()
-    with ctx.mutation_lock:
-        return _get_results_workbook(views, all_views, stored, run_id, user)
+    # AA 39: the whole read goes through the context's write epoch, so it
+    # never sees a chat write that is rolled back.
+    from services.network_read import ctx_read
+
+    return ctx_read(PyPSAService.get_active_context(),
+                    lambda n: _get_results_workbook(n, views, all_views, stored, run_id, user))
 
 
-def _get_results_workbook(views: str, all_views: bool, stored: bool, run_id: str | None,
+def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: str | None,
                           user: User):
     from services import chat_tools
     from services import results_workbook as RW
@@ -3359,7 +3360,6 @@ def _get_results_workbook(views: str, all_views: bool, stored: bool, run_id: str
     from services.results_workbook.registry import UnknownView, resolve_views
     from services.workflow_tools import solve_freshness
 
-    n = PyPSAService.get_network()
     from services import study_solve
 
     study = None

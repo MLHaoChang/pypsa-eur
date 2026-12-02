@@ -41,6 +41,46 @@ import pypsa
 from services.undo_service import _UndoState
 
 
+class WriteEpoch:
+    """A context's write epoch: a seqlock counter for durable readers (AA 39).
+
+    Even means no gated write is in flight; odd means one is. A gated write
+    (issue 39 (b)'s backup/restore gate, the only writer that can be rolled
+    back) calls `begin()` before it takes the backup and runs the handler,
+    and `end()` in a `finally` after it commits or restores, so a raise can
+    never leave the epoch odd. `services.network_read.ctx_read` waits for an
+    even epoch, reads, and discards the read if the epoch moved meanwhile.
+    Readers never block a writer: they hold nothing while they read.
+
+    Until (b) lands nothing in production calls `begin`/`end`, so the epoch
+    stays 0 and every read passes on the first attempt.
+    """
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition(threading.Lock())
+        self._value = 0
+
+    @property
+    def value(self) -> int:
+        return self._value
+
+    def begin(self) -> None:
+        with self._cond:
+            self._value += 1
+
+    def end(self) -> None:
+        with self._cond:
+            self._value += 1
+            self._cond.notify_all()
+
+    def wait_even(self, timeout: float) -> int | None:
+        """The epoch once it is even, or None when `timeout` s pass first."""
+        with self._cond:
+            if not self._cond.wait_for(lambda: self._value % 2 == 0, timeout):
+                return None
+            return self._value
+
+
 @dataclass
 class ChatState:
     """
@@ -197,6 +237,11 @@ class ProjectContext:
     # that ctx's lock. RLock: save_project / the /run claim nest helpers that
     # re-acquire it. Unused until B4 Increment 2.
     mutation_lock: threading.RLock = field(default_factory=threading.RLock)
+
+    # Seqlock epoch for durable readers (AA 39, `WriteEpoch`). Carried forward
+    # with `mutation_lock` across reset/set, so a gated write that swaps the
+    # network ends the epoch it began; a background ctx gets its own.
+    write_epoch: WriteEpoch = field(default_factory=WriteEpoch)
 
     # Per-project chatbot conversation state (chatbot integration v6 Phase 0).
     # Lifecycle mirrors `solver_state` / `undo` — carried forward by

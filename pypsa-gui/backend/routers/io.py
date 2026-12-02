@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from models.schemas import ExcelImportSummary, ImportSummary
 from services import active_project, change_log_service
 from services.asset_schema import ranges
+from services.network_read import ctx_read
 from sqlalchemy.orm import Session as DBSession
 from services.pypsa_service import PyPSAService
 from services.upload_guard import read_capped, safe_extract
@@ -52,14 +53,22 @@ def _build_summary(n, flagged: dict | None = None) -> ImportSummary:
 # as a chat-tool result (json.dumps stringifies it to "<StreamingResponse ...>").
 
 
+def _dump_netcdf(n, path) -> None:
+    with PyPSAService.get_netcdf_io_lock():
+        PyPSAService.export_network_to_netcdf(n, path)
+
+
+def _csv_folder(n, folder: str) -> str:
+    n.export_to_csv_folder(folder)
+    return folder
+
+
 def _export_netcdf_bytes() -> bytes:
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
-    # AA 39: the network is read under its context's lock, resolved inside it,
-    # so an export never captures a chat write that is then rolled back.
-    ctx = PyPSAService.get_active_context()
-    with ctx.mutation_lock, PyPSAService.get_netcdf_io_lock():
-        PyPSAService.export_network_to_netcdf(ctx.network, tmp)
+    # AA 39: read through the context's write epoch, so an export never
+    # captures a chat write that is then rolled back.
+    ctx_read(PyPSAService.get_active_context(), lambda n: _dump_netcdf(n, tmp))
     data = tmp.read_bytes()
     tmp.unlink(missing_ok=True)
     change_log_service.log("export", "Network", "network.nc", "Exported network as NetCDF (.nc)")
@@ -131,14 +140,15 @@ def _map_xlsx_strings(path, fn, data_only: bool = False) -> None:
 def _export_csv_zip_bytes() -> bytes:
     buf = io.BytesIO()
     with tempfile.TemporaryDirectory() as tmpdir:
-        ctx = PyPSAService.get_active_context()
-        with ctx.mutation_lock:  # AA 39: read under the lock, the zip after
-            ctx.network.export_to_csv_folder(tmpdir)
-        _map_csv_folder(tmpdir, _escape_formula)
+        # AA 39: read through the context's write epoch, into a fresh folder
+        # per attempt so a discarded read leaves no file behind; the zip after.
+        out = ctx_read(PyPSAService.get_active_context(),
+                       lambda n: _csv_folder(n, tempfile.mkdtemp(dir=tmpdir)))
+        _map_csv_folder(out, _escape_formula)
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for f in pathlib.Path(tmpdir).rglob("*"):
+            for f in pathlib.Path(out).rglob("*"):
                 if f.is_file():
-                    zf.write(f, f.relative_to(tmpdir))
+                    zf.write(f, f.relative_to(out))
     change_log_service.log("export", "Network", "network_csv.zip", "Exported network as CSV (zip)")
     return buf.getvalue()
 
@@ -202,10 +212,8 @@ def _export_excel_bytes() -> bytes:
 
     with tempfile.TemporaryDirectory(prefix="excel-export-") as d:
         nc, tmp = str(pathlib.Path(d) / "network.nc"), str(pathlib.Path(d) / "network.xlsx")
-        ctx = PyPSAService.get_active_context()
-        # AA 39: only the .nc dump holds the lock; the child works on the file.
-        with ctx.mutation_lock, PyPSAService.get_netcdf_io_lock():
-            PyPSAService.export_network_to_netcdf(ctx.network, nc)
+        # AA 39: only the .nc dump reads the network; the child works on the file.
+        ctx_read(PyPSAService.get_active_context(), lambda n: _dump_netcdf(n, nc))
         spawn = multiprocessing.get_context("spawn")
         recv, send = spawn.Pipe(duplex=False)
         child = spawn.Process(target=_excel_child, args=(nc, tmp, send), daemon=True, name="excel-export")
@@ -252,9 +260,8 @@ def export_excel():
 
 
 def _export_matpower_text() -> str:
-    ctx = PyPSAService.get_active_context()
-    with ctx.mutation_lock:  # AA 39: the whole read, resolved inside the lock
-        content = _matpower_text(ctx.network)
+    # AA 39: the whole read goes through the context's write epoch.
+    content = ctx_read(PyPSAService.get_active_context(), _matpower_text)
     change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)")
     return content
 

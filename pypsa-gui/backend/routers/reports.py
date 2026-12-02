@@ -483,10 +483,13 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     risk = _grid_risk_source(project, d)
     if risk is not None:
         out["grid_risk"] = risk
+    from services.network_read import NetworkBusy
     from services.reports import network_chapters
 
     try:
         network = network_chapters.read_sources(d)
+    except NetworkBusy:
+        raise                                               # AA 39: busy is not "not established"
     except Exception as exc:                                # noqa: BLE001 - stated as not established
         logger.info("reports: network chapters not read: %s", exc)
         network = None
@@ -502,16 +505,21 @@ def _grid_risk_source(project: AuthorizedProject, d: pathlib.Path) -> dict | Non
     from types import SimpleNamespace
 
     from routers.results import grid_risk_production_of
+    from services.network_read import NetworkBusy, ctx_read
     from services.pypsa_service import PyPSAService
     from services.solver.process_uc import process_mask
+
+    def read_links(n):
+        links = getattr(n, "links", None)
+        return None if links is None else links.copy()
 
     try:
         ctx = PyPSAService.get_active_context()
         if str(ctx.project_uuid or "") != str(project.uuid):
             return None
-        with ctx.mutation_lock:  # AA 39: read under the context's own lock
-            links = getattr(ctx.network, "links", None)
-            links = None if links is None else links.copy()
+        links = ctx_read(ctx, read_links)  # AA 39: through the context's write epoch
+    except NetworkBusy:
+        raise                                               # busy is not "no chapter"
     except Exception:                                       # noqa: BLE001 - no open project: no chapter
         return None
     if links is None or links.empty or not process_mask(links).any():

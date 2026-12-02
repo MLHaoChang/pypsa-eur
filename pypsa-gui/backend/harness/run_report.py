@@ -25,6 +25,8 @@ import time
 import uuid
 from pathlib import Path
 
+from services.network_read import ctx_read
+
 logger = logging.getLogger(__name__)
 
 KIND = "report"
@@ -120,8 +122,11 @@ def start(
         provider = report_jobs._provider_or_400(llm)
         evidence, figures = report_jobs._evidence_for(
             project,
-            harness_run=harness_source(
-                path, task, profile, getattr(ctx, "network", None)
+            # AA 39: the fuel-price read goes through the context's write epoch.
+            harness_run=(
+                harness_source(path, task, profile, None)
+                if getattr(ctx, "write_epoch", None) is None  # not a project context
+                else ctx_read(ctx, lambda n: harness_source(path, task, profile, n))
             ),
         )
         report_id = report_jobs._start(
