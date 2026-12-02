@@ -144,7 +144,11 @@ def test_the_chat_bulk_preview_refuses_a_bad_mttr_and_writes_nothing(net, bad):
 
     with pytest.raises(Exception) as exc:
         edit_card._bulk_preview(
-            {"component_class": "Generator", "names": ["gas"], "updates": {"mttr_hours": bad}}
+            {
+                "component_class": "Generator",
+                "names": ["gas"],
+                "updates": {"mttr_hours": bad},
+            }
         )
     assert exc.value.status_code == 422, exc.value
     assert (
