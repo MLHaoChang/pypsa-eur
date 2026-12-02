@@ -3127,16 +3127,34 @@ def dispatch_tool_call(
     tests/test_harness_dispatch_entry.py.
     """
     if offered_tool_names is not None and tu.get("name") not in offered_tool_names:
-        error_kind, message, content = _not_offered_refusal(session, tu.get("name"))
-        yield (
-            "tool_error",
-            {
-                "tool_use_id": tu.get("id"),
-                "tool_name": tu.get("name"),
-                "error_kind": error_kind,
-                "message": message,
-            },
-        )
+        if _role_kept_off(session, tu.get("name")):
+            # project-viewer-role 09: the plain, unnamed view-only reason.
+            from services import project_write_gate
+
+            yield (
+                "tool_error",
+                {
+                    "tool_use_id": tu.get("id"),
+                    "tool_name": tu.get("name"),
+                    "error_kind": "project_view_only",
+                    "message": project_write_gate.MESSAGE,
+                },
+            )
+            content = project_write_gate.REFUSAL
+        else:
+            yield (
+                "tool_error",
+                {
+                    "tool_use_id": tu.get("id"),
+                    "tool_name": tu.get("name"),
+                    "error_kind": "tool_not_offered",
+                    "message": (
+                        "the endpoint requested a tool that was not offered "
+                        "for this turn; refusing to run it."
+                    ),
+                },
+            )
+            content = "tool_not_offered"
         tool_results_collector.append(
             {
                 "type": "tool_result",
@@ -3157,38 +3175,30 @@ def dispatch_tool_call(
     return True
 
 
-def _not_offered_refusal(session: ChatSession, tool_name) -> tuple[str, str, str]:
-    """The C-1 refusal of a call outside the offer: (error_kind, message, model content).
+def _role_kept_off(session: ChatSession, tool_name) -> bool:
+    """Whether a call outside the offer is a known tool the caller's role kept off it.
 
-    A viewer's call to a tool their role kept off the offer reads the plain
-    view-only reason (project-viewer-role 09), so the model can relay "You can
-    view this project. Ask its owner for edit access." It stays unnamed: the
-    content goes to the model provider, and the owner's email must not. Any
-    other call, or a role that cannot be read here, keeps `tool_not_offered`;
-    either way nothing runs.
+    True only for a viewer's call to a catalogue or session MCP tool their role
+    does not admit (project-viewer-role 09): that refusal reads the plain view-only
+    reason, unnamed, since it goes to the model provider. An unknown name, a tool
+    the role admits but the toolset left out, an editor, or a role that cannot be
+    read here keeps `tool_not_offered`; either way nothing runs.
     """
-    from harness import restrictions
-    from services import project_write_gate
+    from harness import mcp_client, restrictions
+    from harness.catalogue import TOOLS
 
     try:
+        if not isinstance(tool_name, str) or not (
+            mcp_client.tier_for(session, tool_name) is not None
+            or any(t["name"] == tool_name for t in TOOLS)
+        ):
+            return False
         snapshot = _role_snapshot(session)
-        role_refuses = snapshot is not None and not restrictions.role_admits(
-            snapshot, _tool_tier(session, tool_name or "")
+        return snapshot is not None and not restrictions.role_admits(
+            snapshot, _tool_tier(session, tool_name)
         )
     except Exception:  # noqa: BLE001 - the call is refused either way
-        role_refuses = False
-    if role_refuses:
-        return (
-            project_write_gate.KIND,
-            project_write_gate.MESSAGE,
-            project_write_gate.REFUSAL,
-        )
-    return (
-        "tool_not_offered",
-        "the endpoint requested a tool that was not offered for this turn; "
-        "refusing to run it.",
-        "tool_not_offered",
-    )
+        return False
 
 
 def _role_snapshot(session: ChatSession):
