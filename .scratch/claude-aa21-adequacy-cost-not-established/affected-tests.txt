@@ -833,3 +833,6 @@ tests/test_worksheet_foreign_lock.py  PASS  7p 0f  13s
 tests/test_write_surface_lock_policy.py  PASS  9p 0f  14s
 tests/test_workflow_provider_parity.py  FAIL  7p 2f  34s
 tests/test_workflow_tools.py  PASS  45p 0f  49s
+tests/test_viewer_role_runners.py  PASS  32p 0f  136s
+tests/test_vs2_results_walk_journey.py  PASS  14p 0f  177s
+DONE 833 pass, 3 fail, 7763s
