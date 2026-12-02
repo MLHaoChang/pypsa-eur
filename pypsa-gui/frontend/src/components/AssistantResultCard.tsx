@@ -7,6 +7,7 @@ import { CARD_GROUPS } from '../pages/results/groups'
 import RunMonitor from './runMonitor/RunMonitor'
 import { PartialMappingLine, partialMapping } from '../site3d/partialMapping'
 import { approvedChatHref } from '../utils/chatLinks'
+import { ACTIVITY_STATUS_WORDS, TOOL_OUTCOME_TITLES } from './activityWords'
 
 /** LC-12: where a plan's waiting job stands in this view. */
 export type ContinuationLine =
@@ -64,9 +65,13 @@ function PlanSteps({ task, next, guided, toolWords }: {
         const state = s.status === 'waiting' && guided ? 'waiting for a background job'
           : job ? `waiting for job ${job}` : STEP_WORDS[String(s.status)] ?? String(s.status)
         const tool = String(s.tool)
+        // AA 44: a completed step nothing independent read back says so, in the chat line's words and tooltip.
+        const unchecked = s.status === 'completed' && s.verified === false
         return <li key={typeof s.id === 'string' ? s.id : i} data-testid="assistant-task-step" data-status={String(s.status)}
           aria-current={current ? 'step' : undefined} className={current ? 'font-medium' : 'text-muted'}>
-          <ToolName tool={tool} guided={guided} toolWords={toolWords} /> · {state}
+          <ToolName tool={tool} guided={guided} toolWords={toolWords} /> · {unchecked && guided ? '' : state}
+          {unchecked && <span data-testid="assistant-task-step-unchecked" title={TOOL_OUTCOME_TITLES.unverified}>
+            {guided ? ACTIVITY_STATUS_WORDS.unverified : ` (${ACTIVITY_STATUS_WORDS.unverified.toLowerCase()})`}</span>}
         </li>
       })}
     </ol>}
