@@ -8,12 +8,12 @@ every other report keeps its evidence hash.
 """
 
 import json
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from services.project_context import WriteEpoch
 from services.reports import assemble, chapters as C, evidence as E
 from services.results import grid_risk_production as G
 from tests.test_grid_risk_production import _network, _ts_map, _write_campus
@@ -224,10 +224,10 @@ def _open(monkeypatch, n, uuid="p1"):
     monkeypatch.setattr(
         PyPSAService,
         "get_active_context",
-        # AA 39: the reader reads the network of the context it locked.
+        # AA 39: the reader reads the network through the context's write epoch.
         classmethod(
             lambda cls: SimpleNamespace(
-                project_uuid=uuid, network=n, mutation_lock=threading.RLock()
+                project_uuid=uuid, network=n, write_epoch=WriteEpoch()
             )
         ),
     )

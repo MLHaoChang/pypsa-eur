@@ -62,7 +62,9 @@ def overlaps(baseline):  # noqa: F811 — the imported fixture
     def put(self, value):
         self.__dict__["network"] = value
 
-    ctx.__class__ = type("EpochSpyContext", (original,), {"network": property(get, put)})
+    ctx.__class__ = type(
+        "EpochSpyContext", (original,), {"network": property(get, put)}
+    )
     try:
         yield state
     finally:
@@ -147,17 +149,37 @@ def _run_report(tmp_path, monkeypatch):
     ctx = PyPSAService.get_active_context()
     pid = str(ctx.project_uuid)
     path = tmp_path / "task.json"
-    path.write_text(json.dumps({
-        "task_id": "t1", "project_id": pid, "status": "running",
-        "run": {"profile": "eh_site@1", "status": "running",
-                "stages": {"report": {"status": "running"}},
-                "runner": {"lease_owner": "a"}},
-        "steps": [{"id": "report.1", "tool": "generate_report", "args": {},
-                   "native": "report", "status": "pending"}],
-    }))
+    path.write_text(
+        json.dumps(
+            {
+                "task_id": "t1",
+                "project_id": pid,
+                "status": "running",
+                "run": {
+                    "profile": "eh_site@1",
+                    "status": "running",
+                    "stages": {"report": {"status": "running"}},
+                    "runner": {"lease_owner": "a"},
+                },
+                "steps": [
+                    {
+                        "id": "report.1",
+                        "tool": "generate_report",
+                        "args": {},
+                        "native": "report",
+                        "status": "pending",
+                    }
+                ],
+            }
+        )
+    )
     read = []
-    monkeypatch.setattr(chat_tools, "_report_project", lambda: SimpleNamespace(uuid=pid))
-    monkeypatch.setattr(run_report, "harness_source", lambda *a: read.append(a[3]) or {})
+    monkeypatch.setattr(
+        chat_tools, "_report_project", lambda: SimpleNamespace(uuid=pid)
+    )
+    monkeypatch.setattr(
+        run_report, "harness_source", lambda *a: read.append(a[3]) or {}
+    )
     monkeypatch.setattr(report_jobs, "_resolve_profile", lambda: {})
     monkeypatch.setattr(report_jobs, "_provider_or_400", lambda profile: None)
     monkeypatch.setattr(report_jobs, "_evidence_for", lambda *a, **k: ({}, {}))
@@ -204,7 +226,9 @@ def test_a_write_overlapping_once_is_read_again(name, overlaps, tmp_path, monkey
 
 
 @pytest.mark.parametrize("name", sorted(READERS))
-def test_a_write_overlapping_every_read_is_refused(name, overlaps, tmp_path, monkeypatch):
+def test_a_write_overlapping_every_read_is_refused(
+    name, overlaps, tmp_path, monkeypatch
+):
     overlaps.left = -1
     assert _outcome(name, tmp_path, monkeypatch) == "busy"
 

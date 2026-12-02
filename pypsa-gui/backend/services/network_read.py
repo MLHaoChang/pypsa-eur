@@ -19,11 +19,10 @@ The wait blocks: never call this from an `async def` (use a threadpool).
 
 from __future__ import annotations
 
-from typing import Any, Callable, TypeVar
+from typing import Any
+from collections.abc import Callable
 
 from fastapi import HTTPException
-
-T = TypeVar("T")
 
 WAIT_S = 5.0
 ATTEMPTS = 2
@@ -38,7 +37,7 @@ class NetworkBusy(HTTPException):
         super().__init__(409, {"error_kind": BUSY_KIND, "message": BUSY_MESSAGE})
 
 
-def ctx_read(ctx: Any, fn: Callable[[Any], T]) -> T:
+def ctx_read[T](ctx: Any, fn: Callable[[Any], T]) -> T:
     """`fn(ctx.network)`, read while no gated write ran on `ctx`."""
     epoch = ctx.write_epoch
     for _ in range(ATTEMPTS):

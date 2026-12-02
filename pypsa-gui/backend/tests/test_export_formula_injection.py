@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import csv
 import io
-import threading
 import zipfile
 from types import SimpleNamespace
 
@@ -23,6 +22,7 @@ import pypsa
 import pytest
 
 from routers.io import _escape_formula, _unescape_formula
+from services.project_context import WriteEpoch
 
 BAD = "=HYPERLINK(1)"
 
@@ -229,8 +229,8 @@ def _client(monkeypatch):
 
 def _use_network(monkeypatch, rio, n):
     monkeypatch.setattr(rio.PyPSAService, "get_network", staticmethod(lambda: n))
-    # AA 39: the exports read the network of the context they locked.
-    ctx = SimpleNamespace(network=n, mutation_lock=threading.RLock())
+    # AA 39: the exports read the network through the context's write epoch.
+    ctx = SimpleNamespace(network=n, write_epoch=WriteEpoch())
     monkeypatch.setattr(rio.PyPSAService, "get_active_context", staticmethod(lambda: ctx))
     monkeypatch.setattr(rio.change_log_service, "log", lambda *a, **k: None)
 
