@@ -39,7 +39,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from services.co2_override import flat_t_per_mwh, has_override, override_series
+from services.co2_override import flat_t_per_mwh, has_override, intensity_series
 
 logger = logging.getLogger(__name__)
 
@@ -246,22 +246,27 @@ def _period_snapshots(sns, period):
     return sns[sns.get_level_values(0) == period]
 
 
+def _fuel_t_per_mwh(n, g) -> float:
+    """``g``'s carrier t CO2 per MWh of fuel (0 when unset or non-finite)."""
+    co2 = n.c.carriers.static[CARRIER_ATTRIBUTE].get(n.generators.at[g, "carrier"])
+    return float(co2) if co2 is not None and math.isfinite(float(co2)) else 0.0
+
+
 def _flat_t_per_mwh(n, g) -> float:
     """``g``'s t CO2 per MWh el without an override figure, by the fallback the
     Emissions views count (`co2_override.flat_t_per_mwh`)."""
-    co2 = n.c.carriers.static[CARRIER_ATTRIBUTE].get(n.generators.at[g, "carrier"])
-    co2 = float(co2) if co2 is not None and math.isfinite(float(co2)) else 0.0
-    return flat_t_per_mwh(n.generators.loc[g], co2)
+    return flat_t_per_mwh(n.generators.loc[g], _fuel_t_per_mwh(n, g))
 
 
 def target_coefficients(n, g, period, sns_p) -> pd.Series:
     """The cap row's coefficient on ``p[g, t]`` for every t of the period:
     weight(t) × years(p) × intensity(t), the intensity from the shared helper,
-    a snapshot it has no figure for at the carrier's own t/MWh el."""
+    a snapshot it has no figure for at the carrier's own t/MWh el, at that
+    snapshot's efficiency as PyPSA's own row counts it (DC 02a)."""
     w = n.snapshot_weightings.generators.loc[sns_p].astype(float)
     if period is not None:
         w = w * _years(n, period)
-    return w * override_series(n, g, _flat_t_per_mwh(n, g), index=sns_p)
+    return w * intensity_series(n, g, _fuel_t_per_mwh(n, g), _flat_t_per_mwh(n, g), index=sns_p)
 
 
 def _row_coefficients(lhs, labels: np.ndarray) -> np.ndarray:

@@ -73,3 +73,15 @@ def override_series(n, name, default: float, index=None) -> pd.Series | None:
     return (
         s.reindex(n.snapshots if index is None else index).fillna(default).astype(float)
     )
+
+
+def intensity_series(n, name, t_per_mwh_fuel: float, flat: float, index=None) -> pd.Series | None:
+    """Tonnes CO2 per MWh el of generator ``name`` at each snapshot of ``index``:
+    the override figure where it has one, else the carrier's ``t_per_mwh_fuel``
+    over the snapshot's efficiency (`t_per_mwh_series`), else ``flat``. None when
+    neither an override nor a time-varying efficiency applies, so the caller
+    keeps its single ``flat`` figure. The one per-snapshot rule every CO2 reader
+    shares (AA 23, DC 02a)."""
+    varying = t_per_mwh_series(n, name, t_per_mwh_fuel, index)
+    ovr = override_series(n, name, flat if varying is None else varying, index)
+    return varying if ovr is None else ovr

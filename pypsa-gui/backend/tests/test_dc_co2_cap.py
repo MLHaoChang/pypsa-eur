@@ -414,6 +414,38 @@ def _live(n, accessor, attr, source="lopf", **_kw):
     return getattr(getattr(n, accessor), attr)
 
 
+def test_a_binding_cap_on_a_time_varying_efficiency_counts_what_the_lp_enforced():
+    """AA 23 / DC 02a. The grid: fuel 0.5 t/MWh, override [0.1, NaN], static
+    efficiency 0.5, efficiency(t) [0.5, 0.25], so snapshot 1 counts 0.5 / 0.25
+    = 2 t/MWh (the static rule says 1). Generator weights [1, 3], objective
+    [1, 1]. Uncapped the grid runs 10 + 10 MW: 1*10*0.1 + 3*10*2 = 61 t. A 25 t
+    row binds: 1 + 3*2*g1 = 25, so g1 = 4 MW and clean serves 6 MW at
+    snapshot 1. Every surface reads 1*10*0.1 + 3*4*2 = 25 t."""
+    from services.compare.emissions import _compute_emissions_summary
+    from services.results.emissions import compute_emissions
+
+    n = _hand(grid_ovr=[0.1, np.nan])
+    n.generators.loc["grid", "efficiency"] = 0.5
+    n.generators_t.efficiency["grid"] = [0.5, 0.25]
+    n.snapshot_weightings["generators"] = [1.0, 3.0]
+    n.snapshot_weightings["objective"] = [1.0, 1.0]
+    status, _, sink, _ = _solve(n, co2_limit_t_per_yr=25.0 * 8760.0 / 4.0)
+    assert status == "ok"
+    assert n.generators_t.p["grid"].tolist() == pytest.approx([10.0, 4.0], abs=1e-6)
+    assert n.generators_t.p["clean"].tolist() == pytest.approx([0.0, 6.0], abs=1e-6)
+    (row,) = sink["last_co2_cap"]["rows"]
+    assert row["cap_t"] == pytest.approx(25.0, rel=1e-12)
+    assert row["mu"] is not None and row["mu"] != 0
+    out = compute_emissions(n, "lopf", result_df=_live, goal_cap=sink["last_co2_cap"])
+    assert out["total_tCO2"] == pytest.approx(25.0, abs=1e-6)
+    (cap,) = out["caps"]
+    assert cap["used_tCO2"] == pytest.approx(25.0, abs=1e-6)
+    assert cap["slack_tCO2"] == pytest.approx(0.0, abs=1e-6)
+    assert cap["binding"] is True
+    cmp_ = _compute_emissions_summary(n, [], False, True)
+    assert cmp_.total_kt.total * 1000.0 == pytest.approx(25.0, abs=1e-6)
+
+
 def test_on_the_staged_template_the_cap_and_the_emissions_view_count_the_same_tonnes():
     # The grid counts at 0.35 / 0.30 / 0.22 in the cap row, the figure the
     # Emissions view reports: at the flat 0.35 the 2030 and 2035 rows would

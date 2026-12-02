@@ -1057,7 +1057,7 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
         pass
 
     from services import fuel_curve as _fuel_curve
-    from services.co2_override import has_override, override_series
+    from services.co2_override import has_override, intensity_series
 
     no_load_t = _fuel_curve.no_load_fuel_t(network)
 
@@ -1110,7 +1110,7 @@ def _log_cost_decomposition_post_solve(network, cfg, sns, current_period, phase)
                 slope = _fuel_curve.curve_slope(gens.loc[g])
                 out_intensity = intensity * slope if slope is not None else intensity / eff
                 # A per-snapshot intensity (`services.co2_override`) counts each snapshot's own MWh el.
-                ovr = override_series(network, g, out_intensity, p_series.index)
+                ovr = intensity_series(network, g, intensity, out_intensity, p_series.index)
                 co2_series = p_series * (out_intensity if ovr is None else ovr)
                 if g in no_load_t.columns:
                     co2_series = co2_series + no_load_t[g].reindex(sns).fillna(0.0) * intensity
