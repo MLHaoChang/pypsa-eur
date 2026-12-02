@@ -3188,10 +3188,7 @@ def _role_kept_off(session: ChatSession, tool_name) -> bool:
     from harness.catalogue import TOOLS
 
     try:
-        if not isinstance(tool_name, str) or not (
-            mcp_client.tier_for(session, tool_name) is not None
-            or any(t["name"] == tool_name for t in TOOLS)
-        ):
+        if (not isinstance(tool_name, str) and (not (mcp_client.tier_for(session, tool_name) is not None or any((t['name'] == tool_name for t in TOOLS))))):
             return False
         snapshot = _role_snapshot(session)
         return snapshot is not None and not restrictions.role_admits(

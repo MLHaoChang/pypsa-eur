@@ -3,7 +3,8 @@
 /** Dev-only UX-review shots for project-viewer-role 09 + 10: a viewer asks for
  * an edit; the refused tool row reads plain words (never `tool_not_offered` or
  * `project_view_only`) and the assistant relays the unnamed viewer sentence. A
- * second row shows an editor's tool_not_offered in words. Component-level
+ * second row shows an editor's tool_not_offered in words, under one existing
+ * Done line for comparison. Component-level
  * harness (as scripts/chat-plain-names-shots.mjs), rows built by the same
  * TOOL_OUTCOME_DENIED_DETAIL_WORDS lookup ChatPanel uses, API mocked, no model
  * calls. Guided and Expert, dark and light.
@@ -43,6 +44,7 @@ const t0 = new Date(2026, 10, 28, 14, 2).getTime()
 const row = (kind: string) => '✗ update_component — ' + TOOL_OUTCOME_DENIED_DETAIL_WORDS[kind]
 const messages: any[] = [
   { id: 'u', role: 'user', content: 'Raise G1 marginal cost to 99', ts: t0 },
+  { id: 't0', role: 'tool', content: '✓ bulk_update_components', tool_use_id: 'tu0', tool_name: 'bulk_update_components', tool_result: { _outcome: { version: 1, outcome: 'completed' } }, ts: t0 },
   { id: 't1', role: 'tool', content: row('project_view_only'), tool_use_id: 'tu1', tool_name: 'update_component', ts: t0 },
   { id: 'a', role: 'assistant', content: 'You can view this project. Ask its owner for edit access.', ts: t0 },
   { id: 't2', role: 'tool', content: row('tool_not_offered'), tool_use_id: 'tu2', tool_name: 'update_component', ts: t0 },

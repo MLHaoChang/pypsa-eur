@@ -327,6 +327,12 @@ describe('chat tool-line outcome marks', () => {
       expect(text).toBe(`✗ update_component — ${words}`)
       expect(text).not.toContain(kind)
       expect(text).not.toContain(message)
+      // UX 37: "Not run: <plain label> — <words>" in both modes; the ✗ mark is hidden from readers.
+      const row = rows().at(-1)!
+      expect(within(row).getByTestId('chat-tool-label').textContent).toBe(`Not run: change a setting — ${words}`)
+      expect(within(row).getByTestId('chat-tool-glyph').getAttribute('aria-hidden')).toBe('true')
+      expect(row.textContent).not.toContain('update_component')
+      expect(row.textContent).not.toContain(kind)
       cleanup()
     }
   })
