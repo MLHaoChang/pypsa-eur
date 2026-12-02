@@ -456,8 +456,12 @@ def test_a_time_varying_efficiency_is_checked_as_the_lp_counts_it(solved, client
     assert cell == values["total_emissions"]
     # A slack CO2 cap on the same dispatch counts the same tonnes.
     ctx.network.add(
-        "GlobalConstraint", "co2_limit", type="primary_energy",
-        carrier_attribute="co2_emissions", sense="<=", constant=100.0,
+        "GlobalConstraint",
+        "co2_limit",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=100.0,
     )
     (cap,) = _get(client, "emissions")["caps"]
     assert (cap["used_tCO2"], cap["slack_tCO2"]) == (57.5, 42.5)

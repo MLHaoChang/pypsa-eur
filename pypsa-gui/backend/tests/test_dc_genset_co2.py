@@ -461,7 +461,8 @@ def test_the_per_snapshot_rule_reads_efficiency_t_and_lets_the_override_win():
     assert t_per_mwh_series(n, "g", 0.0) is None  # a non-emitting carrier
     assert intensity_series(n, "g", 0.5, 1.0).tolist() == [2.0, 1.0, 0.5, 1.0]
     n.generators_t[OVERRIDE_ATTR] = pd.DataFrame(
-        {"g": [float("nan"), 0.3, float("nan"), float("nan")], "h": 0.3}, index=n.snapshots
+        {"g": [float("nan"), 0.3, float("nan"), float("nan")], "h": 0.3},
+        index=n.snapshots,
     )
     assert intensity_series(n, "g", 0.5, 1.0).tolist() == [2.0, 0.3, 0.5, 1.0]
     assert intensity_series(n, "h", 0.5, 1.0).tolist() == [0.3] * 4  # override only

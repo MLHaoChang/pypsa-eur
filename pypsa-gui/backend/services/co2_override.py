@@ -56,9 +56,11 @@ def t_per_mwh_series(n, name, t_per_mwh_fuel: float, index=None) -> pd.Series | 
     if fuel_curve.curve_slope(gen) is not None:
         return None
     static = pd.to_numeric(gen.get("efficiency", 1.0), errors="coerce")
-    eff = pd.to_numeric(eff_t[name], errors="coerce").reindex(
-        n.snapshots if index is None else index
-    ).fillna(static)
+    eff = (
+        pd.to_numeric(eff_t[name], errors="coerce")
+        .reindex(n.snapshots if index is None else index)
+        .fillna(static)
+    )
     eff = eff.where(eff.map(math.isfinite) & (eff > 0), 1.0)
     return (t_per_mwh_fuel / eff).astype(float)
 
@@ -75,7 +77,9 @@ def override_series(n, name, default: float, index=None) -> pd.Series | None:
     )
 
 
-def intensity_series(n, name, t_per_mwh_fuel: float, flat: float, index=None) -> pd.Series | None:
+def intensity_series(
+    n, name, t_per_mwh_fuel: float, flat: float, index=None
+) -> pd.Series | None:
     """Tonnes CO2 per MWh el of generator ``name`` at each snapshot of ``index``:
     the override figure where it has one, else the carrier's ``t_per_mwh_fuel``
     over the snapshot's efficiency (`t_per_mwh_series`), else ``flat``. None when

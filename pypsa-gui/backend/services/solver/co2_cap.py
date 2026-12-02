@@ -266,7 +266,9 @@ def target_coefficients(n, g, period, sns_p) -> pd.Series:
     w = n.snapshot_weightings.generators.loc[sns_p].astype(float)
     if period is not None:
         w = w * _years(n, period)
-    return w * intensity_series(n, g, _fuel_t_per_mwh(n, g), _flat_t_per_mwh(n, g), index=sns_p)
+    return w * intensity_series(
+        n, g, _fuel_t_per_mwh(n, g), _flat_t_per_mwh(n, g), index=sns_p
+    )
 
 
 def _row_coefficients(lhs, labels: np.ndarray) -> np.ndarray:
