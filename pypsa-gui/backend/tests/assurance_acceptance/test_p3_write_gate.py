@@ -464,3 +464,36 @@ def test_a_delete_owns_its_own_uid_but_not_a_siblings(baseline):
     block = outcomes.project_write(note)
     assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
     assert block["paths_extra"] == ["/meta/component_ids/uids/Generator/G2"]
+
+
+def test_a_disk_step_off_the_gates_thread_is_refused(baseline):
+    """GK B (79): the queue is a ContextVar; a purge on another thread while a
+    gated write is in flight must not run before the verdict."""
+    epoch = _ctx().write_epoch
+    began = threading.Thread(target=epoch.begin)
+    began.start()
+    began.join()
+    try:
+        with pytest.raises(RuntimeError, match="off the gate's thread"):
+            write_gate.defer_disk(pytest.fail, "ran early")
+    finally:
+        epoch.end()
+    assert write_gate.defer_disk(lambda: None) is False  # no gate: run it now
+
+
+def test_a_create_owns_its_new_uid_but_not_a_siblings(baseline):
+    from services import component_identity
+
+    args = {"component_class": "Generator", "components": [{"name": "G9", "bus": "B1"}]}
+    note = outcomes.note_write("batch_create_components", args)
+    chat_tools.batch_create_components("Generator", [{"name": "G9", "bus": "B1"}])
+    component_identity.uid_for(_net(), "Generator", "G9")
+    assert outcomes.project_write(note)["outcome"] == "completed"
+
+    args = {"component_class": "Generator", "components": [{"name": "G8", "bus": "B1"}]}
+    note = outcomes.note_write("batch_create_components", args)
+    chat_tools.batch_create_components("Generator", [{"name": "G8", "bus": "B1"}])
+    component_identity.uid_for(_net(), "Generator", "G1")  # another row's uid
+    block = outcomes.project_write(note)
+    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
+    assert block["paths_extra"] == ["/meta/component_ids/uids/Generator/G1"]

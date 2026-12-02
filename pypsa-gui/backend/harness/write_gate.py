@@ -71,9 +71,27 @@ def defer_disk(fn, *args) -> bool:
     write runs on this context: the caller runs it now."""
     queued = _DEFERRED_DISK.get()
     if queued is None:
+        _refuse_a_thread_hop()
         return False
     queued.append((fn, args))
     return True
+
+
+def _refuse_a_thread_hop() -> None:
+    """No queue here, yet a gated write is in flight on another thread: the
+    disk step left the gate's thread (the ContextVar does not cross it), and
+    running it now would land before the verdict. Refuse instead."""
+    import threading
+
+    from services.pypsa_service import PyPSAService
+
+    try:
+        epoch = PyPSAService.get_active_context().write_epoch
+    except Exception:  # noqa: BLE001 - no project, no gate
+        return
+    owner = getattr(epoch, "_owner", None)
+    if owner is not None and owner != threading.get_ident():
+        raise RuntimeError("write gate: a deferred disk step ran off the gate's thread")
 
 
 def _run_deferred(queued: list) -> None:
