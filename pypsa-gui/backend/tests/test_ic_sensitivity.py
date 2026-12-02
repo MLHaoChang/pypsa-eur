@@ -3,6 +3,7 @@ steps' signs and sizes, the record (one run at a time, no write after a stop,
 concurrent steps), the chain (one job at a time, stopped by an abort or a
 stale base) and the routes' refusals. The bars themselves are checked against
 the investment case re-run by hand in `test_ic_sensitivity_e2e.py`."""
+
 from __future__ import annotations
 
 import json
@@ -21,11 +22,19 @@ SENS = "/api/results/investment_case/sensitivities"
 
 # ── the drivers and steps ──────────────────────────────────────────────────
 
+
 def test_the_steps_are_stated_with_their_sizes():
     assert [(d.key, d.step, d.unit) for d in S.DRIVERS] == [
-        ("ppa_price", 0.10, "%"), ("capex", 0.15, "%"), ("opex", 0.15, "%"),
-        ("discount_rate", 0.01, "pp"), ("degradation", 0.0025, "pp/yr")]
-    assert len(S.STEP_KEYS) == 10 and S.STEP_KEYS[:2] == ("ppa_price:low", "ppa_price:high")
+        ("ppa_price", 0.10, "%"),
+        ("capex", 0.15, "%"),
+        ("opex", 0.15, "%"),
+        ("discount_rate", 0.01, "pp"),
+        ("degradation", 0.0025, "pp/yr"),
+    ]
+    assert len(S.STEP_KEYS) == 10 and S.STEP_KEYS[:2] == (
+        "ppa_price:low",
+        "ppa_price:high",
+    )
     assert S.signed_step("capex:low") == -0.15 and S.signed_step("capex:high") == 0.15
     assert S.factor("ppa_price:low") == pytest.approx(0.9)
     with pytest.raises(ValueError):
@@ -35,13 +44,22 @@ def test_the_steps_are_stated_with_their_sizes():
 
 
 def _com():
-    return {"contracts": [
-        {"id": "a", "type": "ppa", "seller": "IPP ", "buyer": "x", "price": 60.0},
-        {"id": "b", "type": "ppa", "seller": "y", "buyer": "ipp", "price": 40.0,
-         "pricing": "market_plus_premium", "premium_eur_per_mwh": 5.0},
-        {"id": "c", "type": "ppa", "seller": "other", "buyer": "z", "price": 99.0},
-        {"id": "d", "type": "cfd", "seller": "ipp", "buyer": "z", "strike": 70.0},
-    ]}
+    return {
+        "contracts": [
+            {"id": "a", "type": "ppa", "seller": "IPP ", "buyer": "x", "price": 60.0},
+            {
+                "id": "b",
+                "type": "ppa",
+                "seller": "y",
+                "buyer": "ipp",
+                "price": 40.0,
+                "pricing": "market_plus_premium",
+                "premium_eur_per_mwh": 5.0,
+            },
+            {"id": "c", "type": "ppa", "seller": "other", "buyer": "z", "price": 99.0},
+            {"id": "d", "type": "cfd", "seller": "ipp", "buyer": "z", "strike": 70.0},
+        ]
+    }
 
 
 def test_the_ppa_step_prices_only_the_owners_ppas_and_names_them():
@@ -49,17 +67,23 @@ def test_the_ppa_step_prices_only_the_owners_ppas_and_names_them():
     by = {c["id"]: c for c in got["contracts"]}
     assert touched == ["a", "b"]
     assert by["a"]["price"] == pytest.approx(54.0)
-    assert by["b"]["price"] == 40.0 and by["b"]["premium_eur_per_mwh"] == pytest.approx(4.5)
+    assert by["b"]["price"] == 40.0 and by["b"]["premium_eur_per_mwh"] == pytest.approx(
+        4.5
+    )
     assert by["c"]["price"] == 99.0 and by["d"]["strike"] == 70.0
-    assert _com()["contracts"][0]["price"] == 60.0          # the input is not mutated
+    assert _com()["contracts"][0]["price"] == 60.0  # the input is not mutated
     with pytest.raises(S.StepRefused) as exc:
         S.ppa_step(_com(), "nobody", 1.1)
     assert exc.value.code == "no_ppa_contract"
 
 
 def test_the_discount_rate_step_moves_the_wacc_by_a_point():
-    assert S.discount_rate_step({"wacc_nominal": 0.07}, -0.01)["wacc_nominal"] == pytest.approx(0.06)
-    assert S.discount_rate_step({"wacc_nominal": 0.07}, 0.01)["wacc_nominal"] == pytest.approx(0.08)
+    assert S.discount_rate_step({"wacc_nominal": 0.07}, -0.01)[
+        "wacc_nominal"
+    ] == pytest.approx(0.06)
+    assert S.discount_rate_step({"wacc_nominal": 0.07}, 0.01)[
+        "wacc_nominal"
+    ] == pytest.approx(0.08)
     with pytest.raises(S.StepRefused):
         S.discount_rate_step({"wacc_nominal": 0.005}, -0.01)
     with pytest.raises(S.StepRefused):
@@ -69,30 +93,61 @@ def test_the_discount_rate_step_moves_the_wacc_by_a_point():
 def test_the_degradation_step_floors_at_zero_and_says_so():
     fin = {"degradation_by_asset": {"pv": 0.005, "bess": 0.0, "w": [0.004, 0.001]}}
     got, floored = S.degradation_step(fin, -0.0025)
-    assert got["degradation_by_asset"] == {"pv": pytest.approx(0.0025), "bess": 0.0,
-                                           "w": [pytest.approx(0.0015), 0.0]}
+    assert got["degradation_by_asset"] == {
+        "pv": pytest.approx(0.0025),
+        "bess": 0.0,
+        "w": [pytest.approx(0.0015), 0.0],
+    }
     assert floored == ["bess", "w"]
     got, floored = S.degradation_step(fin, 0.0025)
-    assert got["degradation_by_asset"]["bess"] == pytest.approx(0.0025) and floored == []
+    assert (
+        got["degradation_by_asset"]["bess"] == pytest.approx(0.0025) and floored == []
+    )
     with pytest.raises(S.StepRefused):
         S.degradation_step({}, 0.0025)
 
 
 # ── the network steps ──────────────────────────────────────────────────────
 
+
 def _net():
     n = pypsa.Network()
     n.set_snapshots(range(2))
     n.add("Bus", "b")
-    n.add("Generator", "pv", bus="b", overnight_cost=1000.0, fom_cost=20.0, lifetime=25,
-          p_nom_extendable=True, marginal_cost=1.0)
-    n.add("Generator", "grid", bus="b", capital_cost=500.0, fom_cost=7.0, marginal_cost=50.0)
+    n.add(
+        "Generator",
+        "pv",
+        bus="b",
+        overnight_cost=1000.0,
+        fom_cost=20.0,
+        lifetime=25,
+        p_nom_extendable=True,
+        marginal_cost=1.0,
+    )
+    n.add(
+        "Generator",
+        "grid",
+        bus="b",
+        capital_cost=500.0,
+        fom_cost=7.0,
+        marginal_cost=50.0,
+    )
     n.add("StorageUnit", "bess", bus="b", max_hours=2.0, marginal_cost=2.0, lifetime=25)
     from services.asset_schema.derive import apply_parts
-    apply_parts(n, "StorageUnit", "bess", {"inv_power_overnight": 300.0, "inv_power_lifetime": 10.0,
-                                           "inv_power_fom_share": 0.02,
-                                           "inv_energy_overnight": 200.0,
-                                           "inv_energy_lifetime": 25.0}, discount_rate=0.07)
+
+    apply_parts(
+        n,
+        "StorageUnit",
+        "bess",
+        {
+            "inv_power_overnight": 300.0,
+            "inv_power_lifetime": 10.0,
+            "inv_power_fom_share": 0.02,
+            "inv_energy_overnight": 200.0,
+            "inv_energy_lifetime": 25.0,
+        },
+        discount_rate=0.07,
+    )
     return n
 
 
@@ -149,7 +204,9 @@ def test_a_stopped_run_takes_no_partial_result(tmp_path):
     S.set_step(tmp_path, rec["run_id"], "ppa_price:low", status="done", npv=2.0)
     S.set_step(tmp_path, rec["run_id"], "ppa_price:high", status="running")
     S.stop(tmp_path, rec["run_id"], status="aborted")
-    assert not S.set_step(tmp_path, rec["run_id"], "ppa_price:high", status="done", npv=3.0)
+    assert not S.set_step(
+        tmp_path, rec["run_id"], "ppa_price:high", status="done", npv=3.0
+    )
     got = S.read_record(tmp_path)
     assert got["status"] == "aborted"
     assert got["steps"]["ppa_price:low"] == {"status": "done", "npv": 2.0}
@@ -159,30 +216,44 @@ def test_a_stopped_run_takes_no_partial_result(tmp_path):
 
 def test_concurrent_steps_all_land(tmp_path):
     rec = S.new_record(tmp_path, BASE)
-    threads = [threading.Thread(target=S.set_step, args=(tmp_path, rec["run_id"], k),
-                                kwargs={"status": "done", "npv": float(i)})
-               for i, k in enumerate(S.STEP_KEYS)]
+    threads = [
+        threading.Thread(
+            target=S.set_step,
+            args=(tmp_path, rec["run_id"], k),
+            kwargs={"status": "done", "npv": float(i)},
+        )
+        for i, k in enumerate(S.STEP_KEYS)
+    ]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
     got = S.read_record(tmp_path)
-    assert [got["steps"][k]["npv"] for k in S.STEP_KEYS] == [float(i) for i in range(10)]
+    assert [got["steps"][k]["npv"] for k in S.STEP_KEYS] == [
+        float(i) for i in range(10)
+    ]
     assert S.next_step(got) is None
     assert S.finish_if_done(tmp_path, rec["run_id"])["status"] == "done"
 
 
 # ── the chain ──────────────────────────────────────────────────────────────
 
+
 class _Queue:
     def __init__(self):
         self.jobs = []
 
     def enqueue(self, name, *, project_key, storage_dir, run_id, key, user_id=None):
-        job = types.SimpleNamespace(id=uuid.uuid4(), project_id=name, project_key=project_key,
-                                    storage_dir=storage_dir, enqueued_by_user_id=user_id,
-                                    solver_config_json=json.dumps({"run_id": run_id, "step": key}),
-                                    kind=ics.KIND, status="queued")
+        job = types.SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=name,
+            project_key=project_key,
+            storage_dir=storage_dir,
+            enqueued_by_user_id=user_id,
+            solver_config_json=json.dumps({"run_id": run_id, "step": key}),
+            kind=ics.KIND,
+            status="queued",
+        )
         self.jobs.append(job)
         return job, True
 
@@ -196,8 +267,11 @@ def chain(tmp_path, monkeypatch):
     def fake_eval(sd, name, base, key, stop_event, *, solve=None):
         calls.append(key)
         return {"npv": float(len(calls)), "irr": 0.1, "flags": []}
+
     monkeypatch.setattr(ics, "evaluate", fake_eval)
-    rec = ics.start(project_name="P", project_key="o:u", storage_dir=str(tmp_path), base=BASE)
+    rec = ics.start(
+        project_name="P", project_key="o:u", storage_dir=str(tmp_path), base=BASE
+    )
     return q, calls, rec, tmp_path
 
 
@@ -214,12 +288,46 @@ def _drain(q, *, after=None):
             ics.chain(job)
 
 
+def _fake_hydrate(monkeypatch, saves_while_reading: int):
+    """A load that a save lands on during its first `saves_while_reading` reads."""
+    import os
+
+    from routers import projects
+
+    calls = []
+
+    def hydrate(ctx, src, name, **_kw):
+        calls.append(name)
+        if len(calls) <= saves_while_reading:
+            tmp = src / "network.nc.tmp"
+            tmp.write_bytes(os.urandom(8))
+            os.replace(tmp, src / "network.nc")
+
+    monkeypatch.setattr(projects, "_hydrate_context_from_disk", hydrate)
+    return calls
+
+
+def test_a_save_landing_during_the_load_is_read_again(tmp_path, monkeypatch):
+    (tmp_path / "network.nc").write_bytes(b"saved")
+    calls = _fake_hydrate(monkeypatch, saves_while_reading=1)
+    ctx = ics._load_saved(str(tmp_path), "p")
+    assert len(calls) == 2 and ctx.storage_dir == str(tmp_path)
+
+
+def test_a_load_that_never_settles_is_stale(tmp_path, monkeypatch):
+    (tmp_path / "network.nc").write_bytes(b"saved")
+    calls = _fake_hydrate(monkeypatch, saves_while_reading=99)
+    with pytest.raises(ics.StepStale, match="being saved"):
+        ics._load_saved(str(tmp_path), "p")
+    assert len(calls) == ics._LOAD_TRIES
+
+
 def test_the_chain_queues_one_step_at_a_time_in_order(chain):
     q, calls, rec, sd = chain
-    assert len(q.jobs) == 1                      # never all ten at once
+    assert len(q.jobs) == 1  # never all ten at once
     seen = []
     _drain(q, after=lambda i: seen.append(len(q.jobs)))
-    assert seen == list(range(1, 11))            # the next is queued only after a job ran
+    assert seen == list(range(1, 11))  # the next is queued only after a job ran
     assert calls == list(S.STEP_KEYS)
     got = S.read_record(sd)
     assert got["status"] == "done" and got["job_id"] == str(q.jobs[-1].id)
@@ -230,6 +338,7 @@ def test_an_abort_stops_the_chain(chain, monkeypatch):
     q, calls, rec, sd = chain
     aborted = []
     from services import solve_queue as sq
+
     monkeypatch.setattr(sq.solve_queue, "abort", lambda jid: aborted.append(jid))
     _drain(q, after=lambda i: ics.abort(str(sd)) if i == 3 else None)
     got = S.read_record(sd)
@@ -243,6 +352,7 @@ def test_a_stale_base_stops_the_chain(chain, monkeypatch):
 
     def stale(*a, **k):
         raise ics.StepStale("the saved project changed since the sensitivities started")
+
     monkeypatch.setattr(ics, "evaluate", stale)
     _drain(q)
     got = S.read_record(sd)
@@ -256,14 +366,20 @@ def test_a_failed_step_says_why_and_the_chain_goes_on(chain, monkeypatch):
 
     def one_fails(sd_, name, base, key, stop_event, *, solve=None):
         if key == "ppa_price:low":
-            raise S.StepRefused("no_ppa_contract", "the owner has no PPA with a price to change")
+            raise S.StepRefused(
+                "no_ppa_contract", "the owner has no PPA with a price to change"
+            )
         return real(sd_, name, base, key, stop_event)
+
     monkeypatch.setattr(ics, "evaluate", one_fails)
     _drain(q)
     got = S.read_record(sd)
     assert got["status"] == "done"
     assert got["steps"]["ppa_price:low"]["status"] == "failed"
-    assert got["steps"]["ppa_price:low"]["reason"] == "the owner has no PPA with a price to change"
+    assert (
+        got["steps"]["ppa_price:low"]["reason"]
+        == "the owner has no PPA with a price to change"
+    )
     assert got["steps"]["ppa_price:high"]["status"] == "done"
 
 
@@ -278,20 +394,35 @@ def test_a_job_of_a_replaced_run_writes_nothing(chain):
 
 # ── the routes' refusals ───────────────────────────────────────────────────
 
+
 def test_the_routes_refuse_with_an_error_kind(client):
     assert client.get(SENS).status_code == 204
     r = client.post(SENS)
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "ic_sensitivity_no_case"
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "ic_sensitivity_no_case"
+    )
     r = client.post(f"{SENS}/abort")
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "ic_sensitivity_not_running"
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "ic_sensitivity_not_running"
+    )
 
 
 def test_every_refusal_kind_is_in_the_manifest():
     import re
     from pathlib import Path
 
-    src = Path(ics.__file__).read_text() + Path(__import__("routers.results").results.__file__).read_text()
+    src = (
+        Path(ics.__file__).read_text()
+        + Path(__import__("routers.results").results.__file__).read_text()
+    )
     kinds = set(re.findall(r'"(ic_sensitivity_[a-z_]+)"', src))
-    frag = json.loads((Path(__file__).resolve().parents[2] / "tool-error-kinds.d"
-                       / "claude-business-case-20-sensitivities.json").read_text())["kinds"]
+    frag = json.loads(
+        (
+            Path(__file__).resolve().parents[2]
+            / "tool-error-kinds.d"
+            / "claude-business-case-20-sensitivities.json"
+        ).read_text()
+    )["kinds"]
     assert kinds and kinds == set(frag)

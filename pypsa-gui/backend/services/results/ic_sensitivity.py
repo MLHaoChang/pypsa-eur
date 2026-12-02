@@ -23,6 +23,7 @@ waits behind at most one sensitivity solve. A step:
 Only `investment_sensitivity.json` is written, and only while its run is the
 one running (`services.finance.sensitivity.set_step`).
 """
+
 from __future__ import annotations
 
 import copy
@@ -61,6 +62,7 @@ class StepAborted(Exception):
 
 
 # ── the network steps ──────────────────────────────────────────────────────
+
 
 def _frame(n, comp: str):
     return getattr(n, CLASS_ATTR[comp])
@@ -104,7 +106,9 @@ def capex_step(n, owned, f: float, global_rate: float) -> list[str]:
         if moved:
             touched.append(name)
     if not touched:
-        raise S.StepRefused("no_owner_capex", "the owner's assets carry no purchase cost")
+        raise S.StepRefused(
+            "no_owner_capex", "the owner's assets carry no purchase cost"
+        )
     return touched
 
 
@@ -146,19 +150,46 @@ def opex_step(n, owned, f: float, global_rate: float) -> list[str]:
         if moved:
             touched.append(name)
     if not touched:
-        raise S.StepRefused("no_owner_opex", "the owner's assets carry no operating cost")
+        raise S.StepRefused(
+            "no_owner_opex", "the owner's assets carry no operating cost"
+        )
     return touched
 
 
 # ── one step ───────────────────────────────────────────────────────────────
 
+# The files `_hydrate_context_from_disk` reads: a save rewrites them.
+_SAVED_FILES = ("network.nc", "solver_config.json", "results_state.pkl", "user_ts.json")
+_LOAD_TRIES = 3
+
+
+def _saved_stamp(storage_dir: str) -> tuple:
+    out = []
+    for f in _SAVED_FILES:
+        try:
+            st = (Path(storage_dir) / f).stat()
+        except FileNotFoundError:
+            out.append((f, None))
+            continue
+        out.append((f, st.st_ino, st.st_size, st.st_mtime_ns))
+    return tuple(out)
+
+
 def _load_saved(storage_dir: str, name: str):
+    """The saved project as a private context. A save that lands while the
+    files are read would mix two saves, so the files' stamps are compared
+    before and after the load (GK B (80) C2: re-check after loading, never
+    the live `mutation_lock`); a load that never sees them settle is stale."""
     from routers.projects import _hydrate_context_from_disk
 
-    ctx = PyPSAService.build_context()
-    ctx.storage_dir = str(storage_dir)
-    _hydrate_context_from_disk(ctx, Path(storage_dir), name)
-    return ctx
+    for _ in range(_LOAD_TRIES):
+        before = _saved_stamp(storage_dir)
+        ctx = PyPSAService.build_context()
+        ctx.storage_dir = str(storage_dir)
+        _hydrate_context_from_disk(ctx, Path(storage_dir), name)
+        if _saved_stamp(storage_dir) == before:
+            return ctx
+    raise StepStale("the saved project was being saved while it was read: run again")
 
 
 def _same_table(a, b) -> bool:
@@ -171,7 +202,11 @@ def _same_table(a, b) -> bool:
     if hasattr(a, "columns") and list(a.columns) != list(b.columns):
         return False
     try:
-        return bool(np.array_equal(a.to_numpy(dtype=float), b.to_numpy(dtype=float), equal_nan=True))
+        return bool(
+            np.array_equal(
+                a.to_numpy(dtype=float), b.to_numpy(dtype=float), equal_nan=True
+            )
+        )
     except (TypeError, ValueError):
         return bool(a.equals(b))
 
@@ -185,8 +220,10 @@ def same_dispatch(live, saved) -> bool:
     if getattr(live, "objective", None) != getattr(saved, "objective", None):
         return False
     for acc, attr in D._DIGEST_T_TABLES:
-        if not _same_table(getattr(getattr(live, acc, None), attr, None),
-                           getattr(getattr(saved, acc, None), attr, None)):
+        if not _same_table(
+            getattr(getattr(live, acc, None), attr, None),
+            getattr(getattr(saved, acc, None), attr, None),
+        ):
             return False
     for comp, col in D._DIGEST_STATIC:
         fa, fb = getattr(live, comp, None), getattr(saved, comp, None)
@@ -194,8 +231,10 @@ def same_dispatch(live, saved) -> bool:
         cb = fb[col] if fb is not None and col in fb.columns else None
         if not _same_table(ca, cb):
             return False
-    return _same_table(getattr(live, "snapshot_weightings", None),
-                       getattr(saved, "snapshot_weightings", None))
+    return _same_table(
+        getattr(live, "snapshot_weightings", None),
+        getattr(saved, "snapshot_weightings", None),
+    )
 
 
 def _saved_key(ctx, campus_digest) -> tuple[str, dict, str]:
@@ -203,14 +242,25 @@ def _saved_key(ctx, campus_digest) -> tuple[str, dict, str]:
     from routers import results as R
     from services.workflow_tools import _network_input_fingerprint
 
-    h, parts = R._ic_assumptions(ctx.solver_state.get("solver_config"), ctx.network,
-                                 lock=threading.Lock(), extra_assets=campus_digest,
-                                 result_df=partial(R._result_df, state=ctx.solver_state))
+    h, parts = R._ic_assumptions(
+        ctx.solver_state.get("solver_config"),
+        ctx.network,
+        lock=threading.Lock(),
+        extra_assets=campus_digest,
+        result_df=partial(R._result_df, state=ctx.solver_state),
+    )
     return h, parts, _network_input_fingerprint(ctx)
 
 
-def saved_base(storage_dir: str, project_name: str, *, live_network, live_parts: dict,
-               live_fingerprint: str, campus_digest) -> tuple[str, str]:
+def saved_base(
+    storage_dir: str,
+    project_name: str,
+    *,
+    live_network,
+    live_parts: dict,
+    live_fingerprint: str,
+    campus_digest,
+) -> tuple[str, str]:
     """(the saved project's assumptions hash, its input fingerprint) when the
     saved project is the live base the report was built on: the same input
     fingerprint, the same assumption parts but the dispatch digest, and the
@@ -220,8 +270,11 @@ def saved_base(storage_dir: str, project_name: str, *, live_network, live_parts:
     h, parts, fp = _saved_key(ctx, campus_digest)
     if fp != live_fingerprint:
         raise StepStale("the saved project differs from the open one: save it first")
-    differ = sorted(k for k in set(parts) | set(live_parts)
-                    if k != "dispatch" and parts.get(k) != live_parts.get(k))
+    differ = sorted(
+        k
+        for k in set(parts) | set(live_parts)
+        if k != "dispatch" and parts.get(k) != live_parts.get(k)
+    )
     if differ or not same_dispatch(live_network, ctx.network):
         raise StepStale("the saved project differs from the open one: save it first")
     return h, fp
@@ -234,12 +287,21 @@ def owner_assets(n, cfg, owner, *, result_df, lost_load):
 
     got = value_flow_ledger(n, cfg, result_df=result_df, lost_load=lost_load)
     if got is None:
-        raise S.StepRefused("value_flows_not_configured", "the project has no value flows")
+        raise S.StepRefused(
+            "value_flows_not_configured", "the project has no value flows"
+        )
     return _resolve_owner(got[1], owner)
 
 
-def evaluate(storage_dir: str, project_name: str, base: dict, key: str,
-             stop_event: threading.Event, *, solve=None) -> dict:
+def evaluate(
+    storage_dir: str,
+    project_name: str,
+    base: dict,
+    key: str,
+    stop_event: threading.Event,
+    *,
+    solve=None,
+) -> dict:
     """One step's NPV and IRR (see the module docstring). Raises `StepStale`,
     `StepAborted`, `S.StepRefused` or `FinanceRefused`."""
     from routers import results as R
@@ -252,7 +314,9 @@ def evaluate(storage_dir: str, project_name: str, base: dict, key: str,
     if fp != base["fingerprint"]:
         raise StepStale("the saved project changed since the sensitivities started")
     if a_hash != base["assumptions_hash"]:
-        raise StepStale("the investment case's inputs changed since the sensitivities started")
+        raise StepStale(
+            "the investment case's inputs changed since the sensitivities started"
+        )
     n0 = ctx.network
     cfg0 = ctx.solver_state.get("solver_config")
     rdf0 = partial(R._result_df, state=ctx.solver_state)
@@ -265,15 +329,31 @@ def evaluate(storage_dir: str, project_name: str, base: dict, key: str,
     cfg = copy.deepcopy(cfg0)
     detail: dict = {}
     if d.key == "ppa_price":
-        owner, _ = owner_assets(n0, cfg0, base.get("owner"), result_df=rdf0,
-                                lost_load=ctx.solver_state.get("last_lost_load"))
+        owner, _ = owner_assets(
+            n0,
+            cfg0,
+            base.get("owner"),
+            result_df=rdf0,
+            lost_load=ctx.solver_state.get("last_lost_load"),
+        )
         com = cfg0.commercial
-        raw = com.model_dump(mode="json") if hasattr(com, "model_dump") else copy.deepcopy(com or {})
+        raw = (
+            com.model_dump(mode="json")
+            if hasattr(com, "model_dump")
+            else copy.deepcopy(com or {})
+        )
         raw, detail["contracts"] = S.ppa_step(raw, owner, 1.0 + delta)
-        cfg.commercial = type(com).model_validate(raw) if hasattr(com, "model_validate") else raw
+        cfg.commercial = (
+            type(com).model_validate(raw) if hasattr(com, "model_validate") else raw
+        )
     elif d.key in ("capex", "opex"):
-        _, owned = owner_assets(n0, cfg0, base.get("owner"), result_df=rdf0,
-                                lost_load=ctx.solver_state.get("last_lost_load"))
+        _, owned = owner_assets(
+            n0,
+            cfg0,
+            base.get("owner"),
+            result_df=rdf0,
+            lost_load=ctx.solver_state.get("last_lost_load"),
+        )
         rate = rate_in_force(getattr(cfg0, "discount_rate", None))
         step = capex_step if d.key == "capex" else opex_step
         detail["assets"] = step(n, owned, 1.0 + delta, rate)
@@ -281,37 +361,59 @@ def evaluate(storage_dir: str, project_name: str, base: dict, key: str,
         cfg.finance = S.discount_rate_step(dict(cfg0.finance or {}), delta)
         detail["wacc"] = cfg.finance["wacc_nominal"]
     else:
-        cfg.finance, detail["floored"] = S.degradation_step(dict(cfg0.finance or {}), delta)
+        cfg.finance, detail["floored"] = S.degradation_step(
+            dict(cfg0.finance or {}), delta
+        )
 
     side = PyPSAService.build_context()
     side.network = n
     side.storage_dir = str(storage_dir)
     sink: dict = {}
     with PyPSAService.solving_context(side):
-        status, condition = solve(cfg, n, threading.Lock(), stop_event, queue.SimpleQueue(),
-                                  state_update=lambda **kw: sink.update(kw))
+        status, condition = solve(
+            cfg,
+            n,
+            threading.Lock(),
+            stop_event,
+            queue.SimpleQueue(),
+            state_update=lambda **kw: sink.update(kw),
+        )
     if stop_event.is_set():
         raise StepAborted()
     if status not in ("ok", "optimal"):
-        raise S.StepRefused("not_solved", f"the optimisation did not solve ({condition or status})")
+        raise S.StepRefused(
+            "not_solved", f"the optimisation did not solve ({condition or status})"
+        )
     with PyPSAService.solving_context(side):
-        case = R._ic_build_case(n, cfg, owner=base.get("owner"),
-                                lost_load=sink.get("last_lost_load"), campus=None,
-                                growth_flags=tuple(base.get("growth_flags") or ()),
-                                result_df=partial(R._result_df, state=sink),
-                                project_dir=Path(storage_dir), lock=threading.Lock())()
+        case = R._ic_build_case(
+            n,
+            cfg,
+            owner=base.get("owner"),
+            lost_load=sink.get("last_lost_load"),
+            campus=None,
+            growth_flags=tuple(base.get("growth_flags") or ()),
+            result_df=partial(R._result_df, state=sink),
+            project_dir=Path(storage_dir),
+            lock=threading.Lock(),
+        )()
     if stop_event.is_set():
         raise StepAborted()
     from services.finance.engine import run_case
     from services.finance.packs.base import load_pack
 
-    pack = (load_pack(case.inputs.tax_pack_id, as_of=case.inputs.financial_close)
-            if case.inputs.tax_pack_id else None)
+    pack = (
+        load_pack(case.inputs.tax_pack_id, as_of=case.inputs.financial_close)
+        if case.inputs.tax_pack_id
+        else None
+    )
     result = run_case(case, pack)
     m = result.metrics
-    return {"npv": _num(m.get("project_post_tax_npv")),
-            "irr": _num(m.get("project_post_tax_irr")),
-            "flags": list(result.flags), **detail}
+    return {
+        "npv": _num(m.get("project_post_tax_npv")),
+        "irr": _num(m.get("project_post_tax_irr")),
+        "flags": list(result.flags),
+        **detail,
+    }
 
 
 def _num(v):
@@ -331,7 +433,7 @@ def run_queued(job, stop_event: threading.Event, *, solve=None) -> str:
     run_id, key, sd = spec.get("run_id"), spec.get("step"), job.storage_dir
     rec = S.read_record(sd) if sd else None
     if not rec or rec.get("run_id") != run_id or rec.get("status") != "running":
-        return "aborted"                 # superseded or stopped: nothing to do
+        return "aborted"  # superseded or stopped: nothing to do
     if not S.set_step(sd, run_id, key, status="running", job_id=str(job.id)):
         return "aborted"
     try:
@@ -346,13 +448,25 @@ def run_queued(job, stop_event: threading.Event, *, solve=None) -> str:
         S.set_step(sd, run_id, key, status="failed", code=exc.code, reason=exc.reason)
         return "failed"
     except FinanceRefused as exc:
-        S.set_step(sd, run_id, key, status="failed", code=exc.code,
-                   reason="the investment case could not be priced on this step")
+        S.set_step(
+            sd,
+            run_id,
+            key,
+            status="failed",
+            code=exc.code,
+            reason="the investment case could not be priced on this step",
+        )
         return "failed"
     except Exception:  # noqa: BLE001 - recorded, the chain goes on
         logger.exception("ic_sensitivity: step %s failed", key)
-        S.set_step(sd, run_id, key, status="failed", code="internal_error",
-                   reason="the step stopped on an internal error")
+        S.set_step(
+            sd,
+            run_id,
+            key,
+            status="failed",
+            code="internal_error",
+            reason="the step stopped on an internal error",
+        )
         return "failed"
     S.set_step(sd, run_id, key, status="done", **vals)
     return "completed"
@@ -360,14 +474,26 @@ def run_queued(job, stop_event: threading.Event, *, solve=None) -> str:
 
 # ── the chain ──────────────────────────────────────────────────────────────
 
-def _enqueue(project_name: str, *, project_key, storage_dir: str, run_id: str, key: str,
-             user_id=None):
+
+def _enqueue(
+    project_name: str,
+    *,
+    project_key,
+    storage_dir: str,
+    run_id: str,
+    key: str,
+    user_id=None,
+):
     from services import solve_queue as sq
 
     return sq.solve_queue.enqueue_unique(
-        project_name, project_key=project_key, storage_dir=storage_dir,
+        project_name,
+        project_key=project_key,
+        storage_dir=storage_dir,
         solver_config_json=json.dumps({"run_id": run_id, "step": key}),
-        enqueued_by_user_id=user_id, kind=KIND)
+        enqueued_by_user_id=user_id,
+        kind=KIND,
+    )
 
 
 def chain(job) -> None:
@@ -382,29 +508,57 @@ def chain(job) -> None:
     if key is None:
         S.finish_if_done(sd, run_id)
         return
-    nxt, created = _enqueue(job.project_id, project_key=job.project_key, storage_dir=sd,
-                            run_id=run_id, key=key, user_id=job.enqueued_by_user_id)
+    nxt, created = _enqueue(
+        job.project_id,
+        project_key=job.project_key,
+        storage_dir=sd,
+        run_id=run_id,
+        key=key,
+        user_id=job.enqueued_by_user_id,
+    )
     if not created:
-        S.stop(sd, run_id, status="stale",
-               reason="another run of this project was queued while the sensitivities ran")
+        S.stop(
+            sd,
+            run_id,
+            status="stale",
+            reason="another run of this project was queued while the sensitivities ran",
+        )
         return
     S.update(sd, run_id, lambda r: r.__setitem__("job_id", str(nxt.id)))
 
 
-def start(*, project_name: str, project_key, storage_dir: str, base: dict, user_id=None) -> dict:
+def start(
+    *, project_name: str, project_key, storage_dir: str, base: dict, user_id=None
+) -> dict:
     """Record the run and queue its first step; the record. 409 when the
     project already has a queued or running job (the queue's one-job rule)."""
     from fastapi import HTTPException
 
     rec = S.new_record(storage_dir, base)
-    job, created = _enqueue(project_name, project_key=project_key, storage_dir=storage_dir,
-                            run_id=rec["run_id"], key=S.STEP_KEYS[0], user_id=user_id)
+    job, created = _enqueue(
+        project_name,
+        project_key=project_key,
+        storage_dir=storage_dir,
+        run_id=rec["run_id"],
+        key=S.STEP_KEYS[0],
+        user_id=user_id,
+    )
     if not created:
         S.stop(storage_dir, rec["run_id"], status="aborted")
-        raise HTTPException(409, {"error_kind": "ic_sensitivity_project_busy",
-                                  "message": f"the project already has a {job.kind} job {job.status}; "
-                                             "wait for it or stop it"})
-    return S.update(storage_dir, rec["run_id"], lambda r: r.__setitem__("job_id", str(job.id))) or rec
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "ic_sensitivity_project_busy",
+                "message": f"the project already has a {job.kind} job {job.status}; "
+                "wait for it or stop it",
+            },
+        )
+    return (
+        S.update(
+            storage_dir, rec["run_id"], lambda r: r.__setitem__("job_id", str(job.id))
+        )
+        or rec
+    )
 
 
 def abort(storage_dir: str) -> dict | None:
