@@ -127,9 +127,12 @@ if (SHOT === 'marks') {
   await shoot('sld-triangles-both', await overlap('[data-testid="canvas-legend"]', '.react-flow__controls'))
   if (THEME === 'light') {
     await lens(DIM_LENS); await page.waitForTimeout(700)
-    const dim = page.locator('.react-flow__node [data-lens-dimmed]').first()
+    // Pan the loads (dimmed by short circuit) up into view, then select one.
+    await page.mouse.move(896, 470); await page.mouse.down(); await page.mouse.move(896, 290, { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(500)
+    const dim = page.locator('.react-flow__node').filter({ hasText: 'cooling' }).first()
     if (await dim.count()) {
-      await dim.click({ force: true }); await page.waitForTimeout(1200); await hideToasts()
+      await dim.click(); await page.waitForTimeout(1200); await hideToasts()
+      console.log('selected dimmed', await dim.locator('[data-lens-dimmed]').count(), await page.evaluate(async () => JSON.stringify((await import('/src/store/uiStore.ts')).useUIStore.getState().selectedComponent)))
       await page.mouse.move(5, 400); await page.waitForTimeout(300)
       await shoot('sld-dimmed-selected')
       await select(null)

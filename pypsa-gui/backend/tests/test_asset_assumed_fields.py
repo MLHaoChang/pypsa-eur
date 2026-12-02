@@ -65,7 +65,9 @@ def test_a_field_without_a_catalogue_entry_is_not_listed():
     # a default stamp on a field the class's catalogue does not know dots no canvas either.
     n = _net()
     P.record(n, "Generator", "g1", "not_a_catalogue_field", status="default")
-    P.record(n, "Generator", "g2", "max_hours", status="default")  # a StorageUnit field, not a Generator one
+    P.record(
+        n, "Generator", "g2", "max_hours", status="default"
+    )  # a StorageUnit field, not a Generator one
     P.record(n, "Generator", "g2", "marginal_cost", status="default")
     assert P.assumed_fields(n) == {"Generator": {"g2": ["marginal_cost"]}}
 
@@ -95,7 +97,9 @@ def test_the_route_answers_the_same_and_writes_nothing(client, install_network):
     assert n.meta == before
 
 
-def test_the_route_creates_no_meta_key_when_there_are_no_stamps(client, install_network):
+def test_the_route_creates_no_meta_key_when_there_are_no_stamps(
+    client, install_network
+):
     n = install_network(_net())
     before = copy.deepcopy(n.meta)
     r = client.get(URL)
