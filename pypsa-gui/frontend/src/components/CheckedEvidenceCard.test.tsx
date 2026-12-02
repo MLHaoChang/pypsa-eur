@@ -16,7 +16,7 @@ it('displays the declared cost basis and rejects malformed basis metadata', () =
     currency: 'EUR' as const, price_year: 2026, annual_fixed_cost_fraction: 0.5,
   } } }
   render(<CheckedEvidenceCard answerId="answer-1" receipt={scoped} sourceLabel="Recorded evidence" />)
-  expect(screen.getByText(/Cost basis: EUR, price year 2026; annual fixed cost fraction 0.5/)).toBeTruthy()
+  expect(screen.getByText(/Cost basis: EUR, price year 2026, annual fixed cost fraction 0.5/)).toBeTruthy()
   expect(screen.getByText(/Recorded evidence/)).toBeTruthy()
   const frame = { version: 1, answer_id: 'a', turn_id: 't', verdict: 'limited', receipt: scoped }
   expect(parseApproval(frame)).not.toBeNull()
@@ -154,4 +154,16 @@ it('words each warning reason in plain text, with no slot key or dash (AA-13)', 
     const text = warningText({ ...slot, reason: `${code} (2 of 3)` })
     expect(text).not.toMatch(/[—_]|ac pf/)
   }
+})
+
+it('RAW-NAMES-1: a single fact reads "1 fact", an answered slot reads as words', () => {
+  const one: AnswerReceipt = { ...receipt, checked_block_ids: ['energy'],
+    result_slots: [{ metric: 'energy', disposition: 'answered' }] }
+  const { unmount } = render(<CheckedEvidenceCard answerId="answer-1" receipt={one} />)
+  expect(screen.getByText(/^1 fact checked against evidence/)).toBeTruthy()
+  expect(screen.getByText('energy: checked and answered')).toBeTruthy()
+  unmount()
+  render(<CheckedEvidenceCard answerId="answer-1" receipt={{ ...one, checked_block_ids: ['a', 'b'] }} />)
+  expect(screen.getByText(/^2 facts checked against evidence/)).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/;/)
 })

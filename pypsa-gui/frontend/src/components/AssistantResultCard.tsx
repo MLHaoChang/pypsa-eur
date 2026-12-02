@@ -32,6 +32,11 @@ const TASK_WORDS: Record<string, string> = {
   needs_review: 'Needs review', completed: 'Done', cancelled: 'Cancelled',
 }
 
+/** RAW-NAMES-1: Guided names a step's tool in words; Expert shows the stored id in mono (UX 38, #2257). */
+function ToolName({ tool, guided, toolWords }: { tool: string; guided: boolean; toolWords?: (tool: string) => string }) {
+  return toolWords ? <>{toolWords(tool)}</> : guided ? <>{tool}</> : <span className="font-mono">{tool}</span>
+}
+
 /** A brief's card in the results' words; the backend's 'hand-off' is the 'handoff' group. */
 function cardLabel(card: unknown): string {
   const id = card === 'hand-off' ? 'handoff' : String(card ?? '')
@@ -61,7 +66,7 @@ function PlanSteps({ task, next, guided, toolWords }: {
         const tool = String(s.tool)
         return <li key={typeof s.id === 'string' ? s.id : i} data-testid="assistant-task-step" data-status={String(s.status)}
           aria-current={current ? 'step' : undefined} className={current ? 'font-medium' : 'text-muted'}>
-          {toolWords ? toolWords(tool) : tool} · {state}
+          <ToolName tool={tool} guided={guided} toolWords={toolWords} /> · {state}
         </li>
       })}
     </ol>}
@@ -165,12 +170,9 @@ export default function AssistantResultCard({ result, disabled, disabledReason, 
     {taskId && object(task?.run) && <RunMonitor task={task!} disabled={disabled} disabledReason={disabledReason} onRequest={onRequest} />}
     {taskId && !object(task?.run) && <div data-testid="assistant-task-card">
       <div className="font-medium">{String(task?.title ?? 'Task')}</div>
-      <div>{(guided && TASK_WORDS[status]) || status} · {Number(task?.completed_steps ?? 0)} / {Number(task?.total_steps ?? 0)} steps</div>
-      {next && (guided
-        ? <div>Next: {toolWords ? toolWords(String(next.tool ?? '')) : String(next.tool ?? '')} ({
-          next.status === 'waiting' ? 'waiting for a background job' : STEP_WORDS[String(next.status)] ?? String(next.status ?? '')})</div>
-        // Expert keeps the stored id, except a stopped step: "cancelled" beside Cancel task would contradict its row (UX, live-voice 16).
-        : <div>Next: {String(next.tool ?? '')} ({next.status === 'cancelled' ? STEP_WORDS.cancelled : String(next.status ?? '')})</div>)}
+      <div>{TASK_WORDS[status] ?? status.replace(/_/g, ' ')} · {Number(task?.completed_steps ?? 0)} / {Number(task?.total_steps ?? 0)} steps</div>
+      {next && <div data-testid="assistant-task-next">Next: <ToolName tool={String(next.tool ?? '')} guided={guided} toolWords={toolWords} /> ({
+        next.status === 'waiting' ? 'waiting for a background job' : STEP_WORDS[String(next.status)] ?? String(next.status ?? '')})</div>}
       <PlanSteps task={task!} next={next} guided={guided} toolWords={toolWords} />
       <PartialMappingLine task={task!} taskId={taskId} disabled={disabled} onRequest={onRequest} />
       {status === 'waiting_job' && continuation && <WaitingLine line={continuation} />}

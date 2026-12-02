@@ -228,6 +228,28 @@ export function guidedCardSummary(tool: string, args: Record<string, unknown>): 
 }
 
 /** Issue 04 S5: the earlier job call a repeat card names (harness/job_holds.py `repeat_card`). */
+/** RAW-NAMES-1: Expert's argument rows read as words, never as a JSON dump. */
+export function argLabel(key: string): string {
+  const t = key.replace(/_/g, ' ')
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
+export function argValue(v: unknown): string {
+  if (v === null || v === undefined || v === '') return 'none'
+  if (typeof v === 'boolean') return v ? 'yes' : 'no'
+  if (Array.isArray(v)) {
+    if (v.length === 0) return 'none'
+    return v.length > 5 || v.some(x => typeof x === 'object' && x !== null) ? (v.length === 1 ? '1 item' : `${v.length} items`) : v.map(argValue).join(', ')
+  }
+  if (typeof v === 'object') { const n = Object.keys(v).length; return n === 1 ? '1 field' : `${n} fields` }
+  return String(v)
+}
+
+/** True when argValue leaves detail out of the row, so the card offers the full request. */
+export function argShortened(v: unknown): boolean {
+  if (Array.isArray(v)) return v.length > 5 || v.some(argShortened)
+  return typeof v === 'object' && v !== null
+}
+
 export interface RepeatCard { hold_id: string; opened: string; opened_at: number; job_id: string | null }
 
 const REPEAT_OPENED = new Set(['tool_timeout', 'uncertain_raise', 'uncertain_outcome'])
@@ -524,9 +546,15 @@ export function ConfirmationCard() {
           </div>
           {/* UX (#1332, #1575): a runner-issued native card's args are only its digest; a hash is never a user row. */}
           {!isChangeSet && edit?.kind !== 'native' && Object.keys(pending.args ?? {}).length > 0 && (
-            <pre className="text-[10px] text-muted bg-bg-2 p-2 rounded overflow-x-auto mb-2 whitespace-pre-wrap break-all">
-              {JSON.stringify(pending.args, null, 2)}
-            </pre>
+            <>
+            <ul className="text-[11px] text-muted mb-2 break-words" data-testid="chat-confirmation-args">
+              {Object.entries(pending.args).map(([k, v]) => <li key={k}>{argLabel(k)}: {argValue(v)}</li>)}
+            </ul>
+            {Object.values(pending.args).some(argShortened) && <details className="mb-2 text-[11px] text-muted" data-testid="chat-confirmation-full-request">
+              <summary className="cursor-pointer select-none">Full request</summary>
+              <pre className="text-[10px] bg-bg-2 p-2 rounded overflow-x-auto mt-1 whitespace-pre-wrap break-all">{JSON.stringify(pending.args, null, 2)}</pre>
+            </details>}
+            </>
           )}
         </>
       )}

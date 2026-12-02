@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -168,6 +168,9 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
     onClose()
   }, [onRequestConfirm, onClose])
 
+  const listId = useId()
+  const optionId = (idx: number) => `${listId}-opt-${idx}`
+
   const onKey = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
@@ -202,6 +205,13 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
           value={query}
           onChange={e => setQuery(e.target.value)}
           onKeyDown={onKey}
+          role="combobox"
+          aria-expanded
+          aria-haspopup="listbox"
+          aria-autocomplete="list"
+          aria-controls={listId}
+          aria-activedescendant={ordered[selectedIdx] ? optionId(selectedIdx) : undefined}
+          aria-label={mode === 'projects' ? 'Switch project' : 'Search commands'}
           placeholder={mode === 'projects'
             ? 'Switch project…'
             : 'Type a command, project, snapshot, or asset name…'}
@@ -217,7 +227,7 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
       </div>
 
       {/* Results body */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div id={listId} role="listbox" aria-label={mode === 'projects' ? 'Projects' : 'Commands'} className="flex-1 min-h-0 overflow-y-auto">
         {filtered.length === 0 && (
           <div className="text-xs text-muted text-center py-8 px-6">
             No matches. Try a different query.
@@ -228,8 +238,8 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
           // groups maps to the right row in the rendered list.
           let runningIdx = 0
           return groups.map(g => (
-            <div key={g.kind}>
-              <div className="text-[9px] font-semibold uppercase tracking-wide text-muted/70 px-3 pt-2 pb-1">
+            <div key={g.kind} role="group" aria-label={GROUP_LABELS[g.kind]}>
+              <div aria-hidden="true" className="text-[9px] font-semibold uppercase tracking-wide text-muted/70 px-3 pt-2 pb-1">
                 {GROUP_LABELS[g.kind]}
               </div>
               {g.rows.map(cmd => {
@@ -238,6 +248,10 @@ function PaletteShell({ mode, onClose, onRequestConfirm }: {
                 return (
                   <button
                     key={cmd.id}
+                    id={optionId(idx)}
+                    role="option"
+                    aria-selected={active}
+                    tabIndex={-1}
                     onClick={() => runCommand(cmd)}
                     onMouseEnter={() => { if (!cmd.disabled) setSelectedIdx(idx) }}
                     aria-disabled={cmd.disabled || undefined}

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Chat cards read as plain words: "1 fact" in the singular, Expert confirmation arguments as rows instead of JSON, answered result slots, a comma-separated cost basis, and task cards without tool names or status codes.
