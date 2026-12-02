@@ -208,9 +208,9 @@ function StudyView({ at, pollMs }: { at: StudyRef; pollMs: number }) {
   const [runError, setRunError] = useState<StudyError | null>(null)
   const startRun = useMutation({
     mutationFn: () => api.startRun(project, studyId, {}),
-    onSuccess: rec => {
+    onSuccess: () => {
       setRunError(null)
-      qc.setQueryData(dq.run(project, studyId).queryKey, rec)
+      // The 202 body is not a run record (no solved/pending); GET /run fills the cache.
       setWatch({ project, studyId })
       void qc.invalidateQueries({ queryKey: dq.run(project, studyId).queryKey })
     },
