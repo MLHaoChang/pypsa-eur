@@ -27,14 +27,6 @@ PATCH_KEYS = (
 )
 #: The keys whose change rewrites the IT and cooling series (one undo step).
 SERIES_KEYS = ("phases", "pue_at_design", "critical_share", "site_latitude")
-#: What a re-derive from the site latitude moves: the ambient fields it did not
-#: keep (04b). Compared with the series keys to see whether the load changed.
-_AMBIENT_SPEC_KEYS = (
-    "ambient_annual_mean_c",
-    "ambient_seasonal_amplitude_k",
-    "ambient_diurnal_amplitude_k",
-    "ambient_peak_day",
-)
 _LOADS = ["it_load", "cooling"]
 
 
@@ -110,10 +102,9 @@ def update_dc_load(
         raise DcLoadUpdateError(str(exc), exc.field) from None
     checked = checked.model_copy(update=provenance)
 
-    moved = [k for k in SERIES_KEYS if k in patch]
-    if "site_latitude" in patch:
-        moved += _AMBIENT_SPEC_KEYS
-    series_changed = any(getattr(checked, k) != getattr(spec, k) for k in moved)
+    series_changed = any(
+        getattr(checked, k) != getattr(spec, k) for k in SERIES_KEYS if k in patch
+    )
     saved = None
     if series_changed:
         if (
