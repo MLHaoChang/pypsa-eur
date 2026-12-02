@@ -18,6 +18,7 @@ voltage rises.
 import copy
 import math
 
+import numpy as np
 import pandapower as pp
 import pandas as pd
 import pytest
@@ -1368,20 +1369,215 @@ def test_a_strength_n1_of_a_capacitor_is_a_no_op_once_bypassed_for_faults(
     assert (moved > 1e-6 * float(out.intact["BUS_05"])) is changes
 
 
-def test_the_screens_waiting_for_slices_2b_and_2c_refuse_a_capacitor_by_name():
+def test_the_screens_waiting_for_slice_2c_refuse_a_capacitor_by_name():
     from gridspine.static import capacity as CAP
-    from gridspine.static import contingency as CON
     from gridspine.static import lodf as LODF
 
     net, _, _ = _planning_net()
     pp.runpp(net)
     where = r"series capacitor\(s\) \['SC1'\] not modelled here"
     for call, what in (
-        (lambda: CON.gridmodel_for(net), r"AC contingency screen \(lightsim2grid\)"),
         (lambda: LODF.dc_base(net), r"DC sensitivities \(PTDF/LODF\)"),
-        (lambda: CAP.capacity_dc(net, ["BUS_B"], "load"), "connection capacity"),
-        (lambda: CAP.dc_rows(net, 0), "connection capacity"),
-        (lambda: CAP.capacity_ac(net, "BUS_B", "load", None), "connection capacity"),
+        (lambda: CAP.capacity_dc(net, ["BUS_B"], "load"), r"connection capacity \(DC\)"),
+        (lambda: CAP.dc_rows(net, 0), r"connection capacity \(DC\)"),
     ):
         with pytest.raises(ContractError, match=rf"{what}: {where}"):
             call()
+
+
+# ---------------------------------------------------------------------------
+# GC-01f slice 2b: the lightsim2grid screens (GK A2 conditions L1-L4)
+# ---------------------------------------------------------------------------
+
+
+def _ls_net():
+    """The planning net with its capacitor SC1, base case solved. Its shunt is
+    at step 1: lightsim2grid 0.10.1 ignores the shunt step (reported to GK A2
+    separately), and these tests pin the capacitor path, not that."""
+    net, c, cb = _planning_net()
+    net.shunt.at[0, "step"] = 1
+    pp.runpp(net)
+    return net, c, cb
+
+
+def _hand_bypassed(net, c, cb):
+    """SC1 bypassed by hand: impedance out, a closed switch joining its buses."""
+    hand = copy.deepcopy(net)
+    hand.impedance.at[0, "in_service"] = False
+    pp.create_switch(hand, c, cb, et="b", closed=True, name="by hand")
+    return hand
+
+
+def _row_of(net, outage=None):
+    """(converged, islanded, loading, vm) of a pandapower run, as the screen returns it."""
+    from gridspine.static.contingency import branch_loading_pct
+
+    work = copy.deepcopy(net)
+    if outage is not None:
+        table, idx = outage
+        work[table].at[idx, "in_service"] = False
+    pp.runpp(work)
+    ld = branch_loading_pct(work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values)
+    return True, False, ld, work.res_bus["vm_pu"].to_numpy(dtype=float)
+
+
+def _same_row(got, want, tol):
+    assert got[:2] == want[:2]
+    assert len(got[2]) == len(want[2]) and len(got[3]) == len(want[3])
+    assert list(got[2]) == pytest.approx(list(want[2]), abs=tol)
+    assert list(got[3]) == pytest.approx(list(want[3]), abs=tol)
+
+
+def test_ls2g_order_maps_the_keys_onto_lines_caps_then_trafos():
+    from gridspine.static import contingency as CON
+
+    n = pp.create_empty_network(sn_mva=100)
+    b = [pp.create_bus(n, 110, name=f"B{i}") for i in range(4)]
+    lv = pp.create_bus(n, 20, name="LV")
+    pp.create_ext_grid(n, b[0])
+    lt = dict(r_ohm_per_km=0.05, x_ohm_per_km=0.4, c_nf_per_km=10, max_i_ka=1)
+    pp.create_line_from_parameters(n, b[0], b[1], 10, **lt)
+    pp.create_line_from_parameters(n, b[1], b[2], 10, **lt)
+    pp.create_transformer_from_parameters(
+        n, b[2], lv, sn_mva=40, vn_hv_kv=110, vn_lv_kv=20, vkr_percent=0.5, vk_percent=12,
+        pfe_kw=0, i0_percent=0,
+    )
+    pp.create_impedance(n, b[3], b[2], rft_pu=0.0, xft_pu=-0.05, sn_mva=100, name="SCX")
+    pp.create_impedance(n, b[0], b[3], rft_pu=0.0, xft_pu=-0.04, sn_mva=100, name="SCY", in_service=False)
+    _mark(n)
+    # keys: L0 L1 T0 SCX SCY; lightsim: L0 L1 SCX SCY T0 (a dead capacitor keeps its id)
+    assert list(CON.ls2g_order(n)) == [0, 1, 4, 2, 3]
+    gm = CON.gridmodel_for(n)
+    assert len(gm.get_lines()) == 4 and len(gm.get_trafos()) == 1
+
+
+def test_lightsim_base_flows_with_a_capacitor_match_pandapower():
+    from gridspine.static import contingency as CON
+
+    net, _, _ = _ls_net()
+    gm = CON.gridmodel_for(net)
+    v = np.asarray(gm.ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
+    assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
+    p_line = np.asarray(gm.get_lineor_res()[0])
+    nl = len(net.line)
+    assert p_line[:nl] == pytest.approx(net.res_line["p_from_mw"].to_numpy(), abs=1e-6)
+    assert p_line[nl] == pytest.approx(float(net.res_impedance.at[0, "p_from_mw"]), abs=1e-6)
+    assert np.asarray(gm.get_trafohv_res()[0]) == pytest.approx(net.res_trafo["p_hv_mw"].to_numpy(), abs=1e-6)
+    assert bool(net.impedance.at[0, "in_service"]) and len(net.line) == nl  # caller's net untouched
+
+
+def test_lightsim_n1_rows_on_a_capacitor_net_equal_pandapower_built_by_hand():
+    from gridspine.static import contingency as CON
+    from gridspine.static import contingency_set as CS
+
+    net, c, cb = _ls_net()
+    cset = CS.branch_contingencies(net)
+    gm = CON.gridmodel_for(net)
+    out = CON._branch_outcomes(net, gm, net._ppc["internal"]["V"], cset)
+    assert set(out) == set(cset["contingency_id"])
+    for r in cset.itertuples(index=False):
+        got = out[r.contingency_id]
+        if r.element_type == "series_cap":
+            _same_row(got, _row_of(_hand_bypassed(net, c, cb)), 1e-9)
+            opened = _row_of(net, ("impedance", 0))
+            assert np.nanmin(got[3]) != pytest.approx(np.nanmin(opened[3]), abs=1e-6)
+        elif r.contingency_id == "BUS_B-BUS_S-1":
+            assert got == (False, True, None, None)  # radial feeder: islands
+        else:
+            _same_row(got, _row_of(net, (r.element_type, r.element_index)), 1e-6)
+
+
+def test_a_unit_outage_on_a_capacitor_net_equals_pandapower():
+    from gridspine.static import contingency as CON
+
+    net, _, _ = _ls_net()
+    gm = CON.gridmodel_for(net)
+    units = pd.DataFrame({"contingency_id": ["G1"], "element_ids": [["G1"]]})
+    got = CON._unit_outcomes(net, gm, net._ppc["internal"]["V"], units)["G1"]
+    _same_row(got, _row_of(net, ("gen", 0)), 1e-6)
+
+
+def test_an_n2_pair_on_a_capacitor_net_is_read_in_key_order():
+    from gridspine.static import contingency as CON
+    from gridspine.static.loadflow import branch_keys
+
+    net, _, _ = _ls_net()
+    keys = branch_keys(net)
+    pos = {(k.element_type, k.element_index): i for i, k in enumerate(keys.itertuples(index=False))}
+    a, b = pos[("line", 0)], pos[("trafo", 1)]  # trafo 1 sits after the capacitor in lightsim
+    amps, volts, conn = CON._ac_pairs(net, [(a, b)])
+    hand = copy.deepcopy(net)
+    hand.line.at[0, "in_service"] = False
+    want = _row_of(hand, ("trafo", 1))
+    assert bool(conn[0])
+    _same_row((True, False, CON._keyed_loading(net, amps[0]), np.abs(volts[0])), want, 1e-6)
+
+
+def test_a_closed_bus_coupler_is_refused_by_name_in_the_lightsim_screens():
+    from gridspine.static import contingency as CON
+
+    net, c, cb = _ls_net()
+    pp.create_switch(net, c, cb, et="b", closed=False, name="open one")
+    CON.gridmodel_for(net)  # an open coupler joins nothing: fine
+    pp.create_switch(net, c, cb, et="b", closed=True, name="CPL1")
+    with pytest.raises(ContractError, match=r"closed bus-bus switch\(es\) \['CPL1'\]; the contingency screen can't model bus couplers yet"):
+        CON.gridmodel_for(net)
+
+
+def test_capacity_ac_takes_a_capacitor_net_and_its_n1_is_the_bypass(monkeypatch):
+    from gridspine.static import capacity as CAP
+    from gridspine.static import contingency as CON
+    from gridspine.static import contingency_set as CS
+
+    net, c, cb = _ls_net()
+    cset = CS.branch_contingencies(net)
+    cap = cset[cset["element_type"] == "series_cap"].reset_index(drop=True)
+    seen = []
+    real = CON._bypass_outcome
+    monkeypatch.setattr(CON, "_bypass_outcome", lambda w, i: seen.append(i) or real(w, i))
+    res = CAP.capacity_ac(net, "BUS_B", "load", cap)
+    assert seen and set(seen) == {0}
+    # expected: the same search on SC1's bypass fused by hand (lightsim takes no coupler):
+    # its line starts at BUS_C again, BUS_CB and SC1 are gone, and no outage is left to take
+    hand = copy.deepcopy(net)
+    hand.line.at[3, "from_bus"] = c
+    hand.impedance = hand.impedance.drop(index=0)
+    hand.bus.at[cb, "in_service"] = False
+    want = CAP.capacity_ac(hand, "BUS_B", "load", cap.iloc[0:0])
+    assert 0 < want["capacity_mw"] < CAP.DEFAULT_CRITERIA.cap_mw
+    assert res["capacity_mw"] == pytest.approx(want["capacity_mw"], abs=CAP.DEFAULT_CRITERIA.tol_mw)
+
+
+def test_cap_free_lightsim_outcomes_are_master_s_byte_for_byte():
+    """GK A2 L4 / GK A (32): pinned literal of master's output, not the same code re-run."""
+    from gridspine.static import contingency as CON
+    from gridspine.static import contingency_set as CS
+    from tests.gridspine.test_planning_criteria import _net
+
+    net = _net()
+    pp.runpp(net)
+    gm = CON.gridmodel_for(net)
+    v0 = net._ppc["internal"]["V"]
+    out = dict(CON._branch_outcomes(net, gm, v0, CS.branch_contingencies(net)))
+    units = pd.DataFrame({"contingency_id": ["G1"], "element_ids": [["G1"]]})
+    out.update(CON._unit_outcomes(net, gm, v0, units))
+    amps, volts, conn = CON._ac_pairs(net, [(0, 2), (3, 7)])
+    r = lambda a: None if a is None else [float(f"{x:.12g}") for x in a]  # noqa: E731
+    got = [(k, c, i, r(ld), r(vm)) for k, (c, i, ld, vm) in sorted(out.items())]
+    got += [("pair", i, bool(conn[i]), r(CON._keyed_loading(net, amps[i])), r(np.abs(volts[i]))) for i in range(2)]
+    assert tuple(got) == _CAP_FREE_MASTER
+
+
+_CAP_FREE_MASTER = (  # master 261213f9's output on test_planning_criteria._net, 12 significant digits
+    ('BUS_A-BUS_B-1', True, False, [0.0, 59.2151708704, 18.1435749599, 18.9275424752, 5.56092815374, 18.2867302418, 23.3916498361, 56.80788034], [1.0, 0.958278822901, 1.0, 0.957118198686, 0.948746714721, 0.979630983269]),
+    ('BUS_A-BUS_B-2', True, False, [59.2151708704, 0.0, 18.1435749599, 18.9275424752, 5.56092815374, 18.2867302418, 23.3916498361, 56.80788034], [1.0, 0.958278822901, 1.0, 0.957118198686, 0.948746714721, 0.979630983269]),
+    ('BUS_A-BUS_C-1', True, False, [38.061861602, 38.061861602, 0.0, 5.83208501646, 5.45888687361, 7.65966357756, 35.3014334483, 44.3157484186], [1.0, 0.975960188763, 1.0, 0.974822834571, 0.965914627018, 0.981299997074]),
+    ('BUS_B-BUS_D1-1', True, False, [31.7430142149, 31.7430142149, 13.0215274482, 8.16232449146, 5.443651205, 48.5403696653, 0.0, 83.5416134085], [1.0, 0.978656339974, 1.0, 0.977522462171, 0.884102124916, 0.963556917784]),
+    ('BUS_B-BUS_S-1', False, True, None, None),
+    ('BUS_C-BUS_B-1', True, False, [38.5425118115, 38.5425118115, 1.05010530981, 0.0, 5.49654668232, 17.4415608005, 23.838460401, 56.2754382712], [1.0, 0.969359132605, 1.0, 0.968213187647, 0.956952826782, 0.982698567163]),
+    ('BUS_C-BUS_D2-1', True, False, [37.1388033844, 37.1388033844, 4.46641827836, 15.8403534228, 5.49227748269, 55.932829546, 88.4829977846, 0.0], [1.0, 0.970102949851, 1.0, 0.968957978604, 0.927818053627, 0.845222540138]),
+    ('BUS_D1-BUS_D2-1', True, False, [33.992405744, 33.992405744, 8.81641112188, 11.6858437543, 5.46351857743, 0.0, 38.832939463, 40.9473960279], [1.0, 0.975143491445, 1.0, 0.974005080521, 0.957052759391, 0.989420104803]),
+    ('G1', True, False, [35.9279310101, 35.9279310101, 16.5143664773, 6.80509439893, 5.47950987877, 6.30430432807, 33.4071924062, 47.0850910809], [1.0, 0.972334264013, 0.983677730534, 0.971192205015, 0.957718549953, 0.96884369866]),
+    ('pair', 0, True, [0.0, 77.1719255393, 0.0, 10.9258137395, 5.57309332554, 12.5749119634, 34.6752166214, 46.6758595476], [1.0, 0.956213556746, 1.0, 0.955050159792, 0.95095645638, 0.976023742382]),
+    ('pair', 1, True, [45.6530177291, 45.6530177291, 10.5421322975, 0.0, 5.54499550931, 56.7769064637, 89.6596774141, 0.0], [1.0, 0.960997228117, 1.0, 0.959840235801, 0.91770222566, 0.833418101846]),
+)

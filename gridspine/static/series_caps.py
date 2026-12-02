@@ -70,7 +70,7 @@ def refuse(net, what: str) -> None:
         )
 
 
-def _checked(sc, vn, where):
+def checked_pu(sc, vn, where):
     """
     ``(r, x)`` pu on the row's own ``sn_mva``, refusing a row that has a
     non-finite value, is not symmetric, joins buses of different voltages, or has x >= 0, r < 0 or
@@ -125,14 +125,14 @@ def fault_branches(net, sbase: float, what: str = "fault solver") -> list:
     A bypassed capacitor's own current (the bypass device's duty) is not
     reported by the solvers: it is a fused node, not a branch.
 
-    A row ``_checked`` refuses is refused, naming it and ``what``.
+    A row ``checked_pu`` refuses is refused, naming it and ``what``.
     """
     vn = net.bus["vn_kv"].astype(float)
     shorted = _switched(net)
     out = []
     for _, sc in series_caps(net, live_only=False).iterrows():
         name, a, b = str(sc["name"]), int(sc["from_bus"]), int(sc["to_bus"])
-        r, x = _checked(sc, vn, f"{what}: series capacitor {name}")
+        r, x = checked_pu(sc, vn, f"{what}: series capacitor {name}")
         if bool(sc["in_service"]):
             if sc[PROTECTION] == "none" and frozenset((a, b)) not in shorted:
                 z = complex(r, x) * float(sbase) / float(sc["sn_mva"])
@@ -205,7 +205,7 @@ def series_branches(net) -> list:
     out = []
     for _, sc in series_caps(net).iterrows():
         name, a, b = str(sc["name"]), int(sc["from_bus"]), int(sc["to_bus"])
-        r, x = _checked(sc, vn, f"harmonic impedance scan: series capacitor {name}")
+        r, x = checked_pu(sc, vn, f"harmonic impedance scan: series capacitor {name}")
         scale = float(net.sn_mva) / float(sc["sn_mva"])
         out.append((a, b, r * scale, x * scale, name))
     return out
