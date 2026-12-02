@@ -2,5 +2,5 @@
  {"method": "POST", "path": "/api/projects/{name}/sites/{site_id}/scene/proposals", "reason": "site_scene_prepare: an in-memory, owner-capped preview (proposals._entries); writes no scene, binding or model state until the carded site_scene_apply"}
 ],
  "limitations": [
- {"method": "POST", "path": "/api/projects/{name}/sites/{site_id}/scene/adopt", "reason": "held-by-spec", "issue": ".scratch/site-scene-generation/issues/08-ai-guided-project-flow.md"}
+ {"method": "POST", "path": "/api/projects/{name}/sites/{site_id}/scene/adopt", "reason": "ui-pointer", "decision": "SC07-ADOPT-1"}
 ]}

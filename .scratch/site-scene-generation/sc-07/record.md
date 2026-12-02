@@ -86,9 +86,8 @@ the rest of the row; it may still hold.
 
 - `POST …/scene/proposals`: served by `site_scene_prepare` (read tier, no card). Declared in
   `non_mutating_routes`: it stores only an in-memory, owner-capped preview until the carded apply.
-- `POST …/scene/adopt`: still `held-by-spec` under issue 08. GK B ruled adopt route-only in S1. Owner
-  question sent to the coordinator (2026-12-01): an owner decision for a `ui-pointer`, a new issue to
-  hold it, or a carded tool. Issue 08 cannot read done while this hold stays.
+- `POST …/scene/adopt`: a `ui-pointer` limitation under owner decision SC07-ADOPT-1 (adopt stays in Site 3D;
+  chat points there). GK B ruled adopt route-only in S1.
 
 ## Found while capturing
 
