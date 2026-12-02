@@ -3,7 +3,7 @@
 
 # Study report's LP-path "not available" flags are untested
 
-Status: ready-for-agent
+Status: done — the report test, the engine_adapter fix and its tests are in the claude/aa-27-study-report-lp-flags PR
 Model: claude-opus-5-5
 Review: GK B
 Blocked by: none
