@@ -197,7 +197,7 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
                   disabled={rederive.isPending} onClick={() => rederive.mutate(anchorLat)}>
                   {rederive.isPending ? 'Re-deriving…' : 'Re-derive from the site location'}
                 </button>
-                <span className="ml-2">Rebuilds the facility load; undo restores it. Fields you entered stay.</span>
+                <span className="ml-2">Rebuilds the facility load. Undo restores it. Fields you entered stay.</span>
               </>
             )}
             {rederiveShown && (
