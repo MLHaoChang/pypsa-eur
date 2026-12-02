@@ -59,6 +59,12 @@ HARD: dict[tuple[str, str], Range] = {
         source=f"{_PYPSA} network/power_flow.py:748: x_pu = x / v_nom**2; "
         "a nominal voltage is a magnitude",
     ),
+    ("Line", "num_parallel"): Range(
+        min=0.0,
+        min_open=True,
+        source=f"{_PYPSA} network/power_flow.py:446: a typed line's r, x and b are "
+        "divided by num_parallel",
+    ),
     ("StorageUnit", "efficiency_dispatch"): Range(
         min=0.0,
         min_open=True,
@@ -80,6 +86,7 @@ HARD: dict[tuple[str, str], Range] = {
 #: (component class, column) → the infinity its engine default is (C11).
 #: Pinned in the tests against ``catalogue._engine_defaults``.
 INF_OK: dict[tuple[str, str], float] = {
+    ("Bus", "v_mag_pu_max"): math.inf,
     ("Generator", "e_sum_max"): math.inf,
     ("Generator", "e_sum_min"): -math.inf,
     ("Generator", "lifetime"): math.inf,

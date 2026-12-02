@@ -302,7 +302,7 @@
       "key": "v_mag_pu_min",
       "group": "performance",
       "label": "Minimum voltage",
-      "help": "Lowest voltage magnitude the load flow accepts at this bus, in per unit of the nominal voltage.",
+      "help": "Lowest voltage magnitude allowed at this bus, in per unit of the nominal voltage. Recorded with the network; PyPSA's own solves do not read it.",
       "unit_display": "pu",
       "unit_storage": "pu",
       "scale": 1.0,
@@ -320,7 +320,7 @@
       "key": "v_mag_pu_max",
       "group": "performance",
       "label": "Maximum voltage",
-      "help": "Highest voltage magnitude the load flow accepts at this bus, in per unit of the nominal voltage.",
+      "help": "Highest voltage magnitude allowed at this bus, in per unit of the nominal voltage. Recorded with the network; PyPSA's own solves do not read it.",
       "unit_display": "pu",
       "unit_storage": "pu",
       "scale": 1.0,
@@ -1709,24 +1709,6 @@
       "part": null,
       "blank": "keep",
       "technical_name": "length"
-     },
-     {
-      "key": "num_parallel",
-      "group": "size",
-      "label": "Parallel circuits",
-      "help": "How many identical circuits the line stands for. Impedances and rating are per circuit in the load flow. 1 is a single circuit.",
-      "unit_display": "",
-      "unit_storage": "",
-      "scale": 1.0,
-      "kind": "int",
-      "options": [],
-      "required": false,
-      "key_param": false,
-      "derived": false,
-      "reveal_when": null,
-      "part": null,
-      "blank": "keep",
-      "technical_name": "num_parallel"
      }
     ]
    },
@@ -1979,6 +1961,24 @@
       "part": null,
       "blank": "keep",
       "technical_name": "s_max_pu"
+     },
+     {
+      "key": "num_parallel",
+      "group": "performance",
+      "label": "Parallel circuits",
+      "help": "How many identical circuits of the line's type run in parallel. The load flow divides the type's impedances by it; it is read only when a type is set. 1 is a single circuit.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "keep",
+      "technical_name": "num_parallel"
      },
      {
       "key": "outage_rate_value",
@@ -4528,24 +4528,6 @@
       "part": null,
       "blank": "clear",
       "technical_name": "s_nom_max"
-     },
-     {
-      "key": "num_parallel",
-      "group": "size",
-      "label": "Parallel circuits",
-      "help": "How many identical circuits the transformer stands for. Impedances and rating are per circuit in the load flow. 1 is a single circuit.",
-      "unit_display": "",
-      "unit_storage": "",
-      "scale": 1.0,
-      "kind": "int",
-      "options": [],
-      "required": false,
-      "key_param": false,
-      "derived": false,
-      "reveal_when": null,
-      "part": null,
-      "blank": "keep",
-      "technical_name": "num_parallel"
      }
     ]
    },
@@ -4821,7 +4803,7 @@
       "key": "type",
       "group": "performance",
       "label": "Transformer type",
-      "help": "A standard PyPSA transformer type (such as 25 MVA 110/20 kV) whose impedances replace the entered ones in the load flow. Empty: the entered values.",
+      "help": "A standard PyPSA transformer type (such as 25 MVA 110/20 kV) whose impedances, rating, tap ratio, tap side and phase shift replace the entered ones in the load flow. Empty: the entered values.",
       "unit_display": "",
       "unit_storage": "",
       "scale": 1.0,
@@ -4888,6 +4870,24 @@
       "part": null,
       "blank": "keep",
       "technical_name": "s_max_pu"
+     },
+     {
+      "key": "num_parallel",
+      "group": "performance",
+      "label": "Parallel circuits",
+      "help": "How many identical circuits of the transformer's type run in parallel. The load flow divides the type's impedances by it; it is read only when a type is set. 1 is a single circuit.",
+      "unit_display": "",
+      "unit_storage": "",
+      "scale": 1.0,
+      "kind": "number",
+      "options": [],
+      "required": false,
+      "key_param": false,
+      "derived": false,
+      "reveal_when": null,
+      "part": null,
+      "blank": "keep",
+      "technical_name": "num_parallel"
      }
     ]
    }

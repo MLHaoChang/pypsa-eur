@@ -42,6 +42,7 @@ def test_every_hard_row_is_a_numeric_entry_with_a_source():
     numeric = R._numeric_entries()
     assert set(R.HARD) == {
         ("Bus", "v_nom"),
+        ("Line", "num_parallel"),
         ("StorageUnit", "efficiency_dispatch"),
         ("StorageUnit", "standing_loss"),
         ("Store", "standing_loss"),
@@ -82,6 +83,7 @@ def test_the_wire_serves_the_hard_range():
     [
         ("Bus", "v_nom", 0.0, "Nominal voltage must be more than 0; got 0.0."),
         ("Bus", "v_nom", -0.0001, "Nominal voltage must be more than 0; got -0.0001."),
+        ("Line", "num_parallel", 0.0, "Parallel circuits must be more than 0; got 0.0."),
         ("Store", "standing_loss", 1.5, "Standing loss must be at most 1; got 1.5."),
         ("Generator", "p_nom", float("nan"), "Capacity must be a number; got NaN."),
         (
