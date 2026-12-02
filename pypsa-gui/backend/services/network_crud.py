@@ -363,7 +363,10 @@ def _check_investment_parts(component_class: str, parts: dict, *, row: dict, nam
     if not has_parts(component_class, parts):
         return
     flat = {**row, **parts}
-    rate = effective_discount_rate(flat.get("discount_rate"), _global_discount_rate())
+    own = flat.get("discount_rate")
+    # The project rate is read only when the row has no rate of its own (a bad project rate must not
+    # refuse an asset that never uses it).
+    rate = effective_discount_rate(own, _global_discount_rate() if number(own) is None else 0.0)
     label = f"{class_label(component_class)} “{name}”" if name else class_label(component_class)
 
     def refuse(problem: str):
@@ -462,7 +465,13 @@ def rederive_scaled_parts(n, component_class: str, name: str, *, global_rate: fl
         return
     own_rate = df.at[name, "discount_rate"] if "discount_rate" in df.columns else None
     project_rate = _global_discount_rate() if global_rate is None else global_rate
-    apply_parts(n, component_class, name, {}, discount_rate=effective_discount_rate(own_rate, project_rate))
+    rate = effective_discount_rate(own_rate, project_rate)
+    # A row loaded or imported with a rate or lifetime the annuity cannot take is a typed refusal here too,
+    # not a raw ZeroDivisionError / OverflowError (TCU 14).
+    if problem := _imported_parts_problem(component_class, df.loc[name], project_rate):
+        raise HTTPException(422, {"error_kind": "invalid_edit_value",
+                                  "message": f"{class_label(component_class)} “{name}”: {problem}."})
+    apply_parts(n, component_class, name, {}, discount_rate=rate)
 
 
 def _imported_parts_problem(component_class: str, row, global_rate: float) -> str | None:

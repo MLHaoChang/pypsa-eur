@@ -213,3 +213,24 @@ def test_a_project_without_a_stored_rate_or_file_still_loads_at_the_default(
     r = client.get("/api/projects/tcu12_norate")
     assert r.status_code == 200, r.text
     assert network_crud._global_discount_rate() == SolverConfig().discount_rate
+
+
+def test_a_length_change_rederive_of_an_unusable_own_rate_is_typed_not_raw():
+    from fastapi import HTTPException
+
+    n = _network()
+    n.storage_units.at["bess", "discount_rate"] = -2.0
+    with pytest.raises(HTTPException) as e:
+        network_crud.rederive_scaled_parts(n, "StorageUnit", "bess", global_rate=0.07)
+    assert e.value.detail["error_kind"] == "invalid_edit_value" and "“bess”" in e.value.detail["message"]
+
+
+def test_an_unusable_project_rate_does_not_refuse_an_asset_with_its_own_rate(monkeypatch):
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    cfg = SolverConfig()
+    cfg.discount_rate = None
+    monkeypatch.setattr(PyPSAService, "get_solver_state", staticmethod(lambda: {"solver_config": cfg}))
+    network_crud._check_investment_parts("StorageUnit", dict(BATTERY), row={"max_hours": 2.0, "discount_rate": 0.05},
+                                         name="bess")
