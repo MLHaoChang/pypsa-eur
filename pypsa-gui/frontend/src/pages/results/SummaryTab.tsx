@@ -133,7 +133,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const { selectedPeriod } = useResultsFilter()
   const { scope: flowScope, isSuccess: scopeRead } = useFlowScope()
   const { data: status } = useQuery({ queryKey: nk(project, 'simulationStatus'), queryFn: simulationApi.getStatus })
-  const { data: cost } = useQuery({ queryKey: nk(project, 'results', 'cost_breakdown'), queryFn: resultsApi.getCostBreakdown })
+  const { data: cost, isPending: costPending } = useQuery({ queryKey: nk(project, 'results', 'cost_breakdown'), queryFn: resultsApi.getCostBreakdown })
   const { data: emissions } = useQuery({ queryKey: nk(project, 'results', 'emissions'), queryFn: resultsApi.getEmissions })
   const { data: lostLoad, isSuccess: lostLoadRead } = useQuery({
     queryKey: nk(project, 'results', 'lost_load'), queryFn: () => resultsApi.getLostLoad(),
@@ -164,7 +164,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const multiPeriod = (cost?.by_period?.length ?? 0) >= 2
   // Why the LP objective is not the total (template-e2e 18); only an LP objective has a gap to explain.
   // Read whenever there is a status: it also says which solve the figures came from (template-e2e 58).
-  const { data: decompositionRead, isError: decompositionReadFailed } = useQuery({
+  const { data: decompositionRead, isError: decompositionReadFailed, isPending: decompositionPending } = useQuery({
     queryKey: nk(project, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
     enabled: status != null, retry: false,
   })
@@ -174,6 +174,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // The figures below are the Guided study's own solve (template-e2e 58): the line names it, and the cost is
   // Guided's own figure in Guided's own words, the same number as its cost tile.
   const fromStudy = decompositionRead?.served_from === 'study'
+  // Which solve answered is not known until that read settles: name none before then, never the wrong one.
+  const sourceKnown = status != null && !decompositionPending
   // Every part of the line in the objective's own scale, so they visibly add up (UX 34 on #2140).
   const lineMoney = currencyInScaleOf(status?.objective)
   const gapReasons = objectiveGapReasons(decomposition, lineMoney)
@@ -214,6 +216,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const target = (adequacy ?? null) as AdequacyReportPayload | null
 
   if (!c && !e && !caps.length) {
+    // Still reading the figures: no verdict yet, so a study's solve is never briefly called missing.
+    if (costPending) return <div className="p-6" data-testid="summary-loading" />
     // A Guided study with no solve (control-strategy 06 / #1618-01): Guided's verdict, from the study, and
     // that the dispatch solve has not run, with one link to run it, never a bare "No results yet".
     if (studyHasResults(study) && review?.status === 'ok') {
@@ -252,7 +256,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   return (
     <div className="p-4 flex flex-col gap-3" data-testid="results-summary">
       <HeadlineStrip />
-      {fromStudy ? (
+      {!sourceKnown ? null : fromStudy ? (
         // The study's own solve when the project has no dispatch solve of its own (template-e2e 58).
         <SourceRunLine testId="summary-source" source="study_solve" at={study?.finished_at ?? null}
           outOfDate={study?.edited_since_study === true} />

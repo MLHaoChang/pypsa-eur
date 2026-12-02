@@ -534,6 +534,20 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     expect(screen.queryByTestId('summary-objective')).toBeNull()
   })
 
+  it('names no solve until the read that says which one answered has settled (walkthrough)', async () => {
+    studyDone()
+    api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 7.7e6, solve_time: 3.4,
+      dispatch: 'fresh', solved_at: '2026-11-17T15:42:00Z' })
+    let answer: (v: unknown) => void = () => {}
+    api.getObjectiveDecomposition.mockReturnValue(new Promise(r => { answer = r }))
+    renderTab()
+    await screen.findByTestId('results-summary')
+    await waitFor(() => expect(api.getObjectiveDecomposition).toHaveBeenCalled())
+    expect(screen.queryByTestId('summary-source-from')).toBeNull()
+    answer({ n_objective: 7.7e6, cost_before_shortfall_eur: STUDY_COST, served_from: 'study' })
+    await waitFor(() => expect(screen.getByTestId('summary-source-from').textContent).toMatch(/^From the reliability study's solve/))
+  })
+
   it('an edit since the study marks the study\'s solve out of date', async () => {
     studyDone()
     api.getEhStudy.mockResolvedValue({ status: 'done', edited_since_study: true, report: null,
