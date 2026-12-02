@@ -45,7 +45,7 @@ reviewed contract, so it needs a new `run-metrics/2` input and profile version.
   as `run-metrics/2`; one that leaves out more than
   `EXCLUDED_LABELS_PER_SECTION` (562, the widest labels the 16 KiB section
   holds) is refused as `too_many_excluded_snapshots`, never truncated
-  (follow-up: issue 48); every other run stays `run-metrics/1`
+  (follow-up: issue 50); every other run stays `run-metrics/1`
   byte for byte, and section/compare reads stay strict. The receipt is policy
   "5" with the `ac_pf_convergence` warning slot alone in `result_slots` and
   `request_complete` false.
