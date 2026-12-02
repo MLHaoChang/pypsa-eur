@@ -545,7 +545,7 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
     involuntary_mwh = float(captured.get("lost_load_total_mwh", 0.0) or 0.0)
     # Never 0 for a cost that was not established (AA 21): None with a reason.
     total_system_cost = cost_before_shortfall(n, captured)
-    total_system_cost_reason = None if total_system_cost is not None else "objective_not_finite"
+    total_system_cost_reason = "objective_not_finite" if total_system_cost is None else None
 
     # Zone field population — computed from the network, not from targets:
     # it must be reportable even when no zone ceiling was requested.

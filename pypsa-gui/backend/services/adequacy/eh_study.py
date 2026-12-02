@@ -327,12 +327,10 @@ def _stage_ens_solve(st: _Study) -> None:
                     "excludes_shed_cost": True}
     if st.cost_at_target is None:
         # AA 21: no established cost is never an "ok" section at 0.
-        reason = cost.get("total_system_cost_reason")
+        # The report's only reason today is `objective_not_finite` (CostBlock).
         st.sections["cost"] = (
             "not_established", cost_payload,
-            "Total system cost not established: "
-            + (f"the solve recorded no finite objective ({reason})" if reason
-               else "the adequacy report carries no cost"))
+            "Total system cost not established: the solve recorded no finite objective")
     else:
         st.sections["cost"] = ("ok", cost_payload, None)
     # P5: sizing from the solved network (installed p_nom).

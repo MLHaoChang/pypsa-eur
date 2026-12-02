@@ -85,7 +85,7 @@ def test_a_cost_that_was_not_established_is_a_not_established_cost_section(monke
     status, payload, note = st.sections["cost"]
     assert status == "not_established"
     assert payload["total_system_cost_eur"] is None
-    assert "objective_not_finite" in note
+    assert "no finite objective" in note
     assert st.cost_at_target is None
     assert st.sections["tea"][0] == "not_established"
 
