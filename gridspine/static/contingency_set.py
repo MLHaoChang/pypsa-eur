@@ -71,11 +71,12 @@ def _branch_element_id(from_bus: str, to_bus: str, ckt: str) -> str:
 
 
 def branch_contingencies(net) -> pd.DataFrame:
-    """One N-1 row per IN-SERVICE line and transformer, keyed as the RAW is."""
+    """One N-1 row per IN-SERVICE line, transformer and series capacitor,
+    keyed as the RAW is. A capacitor's N-1 is its bypass (GC-01f)."""
     keys = branch_keys(net)  # every branch, dead ones included — see module docstring
     in_service = []
     for etype, eidx in zip(keys["element_type"], keys["element_index"]):
-        table = net.line if etype == "line" else net.trafo
+        table = {"line": net.line, "trafo": net.trafo, "series_cap": net.impedance}[etype]
         in_service.append(bool(table.at[eidx, "in_service"]))
     keys = keys[pd.Series(in_service, index=keys.index)].reset_index(drop=True)
 

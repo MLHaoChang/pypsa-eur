@@ -162,7 +162,10 @@ def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
             if e not in handle:
                 raise ContractError(f"outage {cid}: element {e!r} is not an N-1 branch contingency")
             etype, eidx = handle[e]
-            getattr(work, etype).at[eidx, "in_service"] = False
+            if etype == "series_cap":
+                SC.bypass(work, eidx)  # its outage is its bypass; a no-op once bypassed for faults
+            else:
+                getattr(work, etype).at[eidx, "in_service"] = False
         rows[cid] = _solve(work, bus_idx, buses, f"outage {cid}")
     # Solved after the outages: equal to fault_levels' minimum case only if no
     # outage leaked into the shared faulted net (pinned by the tests).

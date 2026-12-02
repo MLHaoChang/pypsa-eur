@@ -59,6 +59,7 @@ from gridspine.static.contingency import (
     branch_loading_pct,
     gridmodel_for,
 )
+from gridspine.static import series_caps as SC
 from gridspine.static.loadflow import branch_keys
 from gridspine.static.lodf import dc_base
 
@@ -237,6 +238,7 @@ def capacity_ac(net, bus, kind, contingencies, criteria=DEFAULT_CRITERIA, start_
     number of AC evaluations. ``start_mw`` (the DC estimate, typically) only
     seeds the bracket; it never decides the answer.
     """
+    SC.refuse(net, "connection capacity")  # GC-01f slices 2b/2c
     _bus_index(net, bus)
     _check_kind(kind)
     cset = validate_contingency_set(contingencies)
@@ -307,6 +309,7 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
     ``dc_binding_element``, ``dc_binding_contingency`` (None when the intact
     case binds, and both None when nothing binds up to the cap).
     """
+    SC.refuse(net, "connection capacity")  # GC-01f slices 2b/2c
     _check_kind(kind)
     for b in buses:
         _bus_index(net, b)
@@ -357,6 +360,7 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
 
 def dc_rows(net, hour: int, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
     """The in-study screen: every bus, both kinds, DC only. ``net`` carries ``hour``."""
+    SC.refuse(net, "connection capacity")  # GC-01f slices 2b/2c
     buses = list(net.bus["name"])
     rows = []
     for kind in KINDS:

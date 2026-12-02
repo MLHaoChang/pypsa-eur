@@ -96,6 +96,7 @@ from gridspine.static.contingency import (
     BaseCaseNotConverged,
     branch_loading_pct,
 )
+from gridspine.static import series_caps as SC
 from gridspine.static.contingency_set import branch_contingencies
 from gridspine.static.loadflow import branch_keys, check_net_carries_hour
 from gridspine.templates.grid_codes import (
@@ -653,7 +654,10 @@ def _apply_branches(work, cid, elems, h: _Handles) -> None:
         if e not in h.branch:
             raise ContractError(f"contingency {cid} names a branch not on the net: {e}")
         etype, eidx = h.branch[e]
-        work[etype].at[eidx, "in_service"] = False
+        if etype == "series_cap":
+            SC.bypass(work, eidx)          # a capacitor's outage is its bypass, never opening (GC-01f)
+        else:
+            work[etype].at[eidx, "in_service"] = False
 
 
 def _apply_outage(work, r, h: _Handles) -> None:
@@ -748,9 +752,9 @@ def _angle_pairs(net, angle_limit: AngleLimit | None, keys, ids, h: _Handles) ->
     (bus, bus) pair."""
     ends = {}
     for bid, t, i in zip(ids, keys["element_type"], keys["element_index"]):
-        a, b = ("from_bus", "to_bus") if t == "line" else ("hv_bus", "lv_bus")
-        table = net.line if t == "line" else net.trafo
-        ends[bid] = (int(table.at[i, a]), int(table.at[i, b]), t, i)
+        a, b = ("hv_bus", "lv_bus") if t == "trafo" else ("from_bus", "to_bus")
+        t = "impedance" if t == "series_cap" else t   # the table its in_service lives in
+        ends[bid] = (int(net[t].at[i, a]), int(net[t].at[i, b]), t, i)
     default = angle_limit is None or not angle_limit.pairs
     named = tuple(ids) if default else angle_limit.pairs
     out = []

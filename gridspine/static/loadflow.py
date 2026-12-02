@@ -1,5 +1,6 @@
 """Stage 2 (minimal): snapshot AC load flow. Dispatch arrives as the
 validated table; results leave as plain frames keyed by canonical names."""
+import math
 from dataclasses import dataclass, field
 
 import pandapower as pp
@@ -268,11 +269,13 @@ def branch_keys(net) -> pd.DataFrame:
     .raw NAME field and every other gridspine frame use; the numbers only
     ever appear inside the counter key.
 
-    A series capacitor (GC-01b) is not a line or a transformer, so a net that
-    carries one is refused: every contingency, sensitivity and planning
-    screen keys its branches here.
+    A series capacitor (GC-01b, a marked ``net.impedance`` row) is a
+    non-transformer branch: its rows (``element_type`` ``series_cap``,
+    ``element_index`` its impedance index) follow the transformers, in
+    impedance order, and draw their CKT from the LINE counter after every
+    line, which is how the RAW writer must number them too (GC-01f). Dead
+    ones are listed, as dead lines are.
     """
-    SC.refuse(net, "branch keys (contingency, sensitivity and planning screens)")
     nums = _bus_numbers(net)
     name_of = net.bus["name"]
 
@@ -304,6 +307,16 @@ def branch_keys(net) -> pd.DataFrame:
             "to_bus": lv_name,
             "ckt": next_trafo_ckt(nums[hv_name], nums[lv_name]),
             "element_type": "trafo",
+            "element_index": i,
+        })
+    for i in SC.series_caps(net, live_only=False).index:
+        f_name = name_of.at[net.impedance.at[i, "from_bus"]]
+        t_name = name_of.at[net.impedance.at[i, "to_bus"]]
+        rows.append({
+            "from_bus": f_name,
+            "to_bus": t_name,
+            "ckt": next_line_ckt(nums[f_name], nums[t_name]),
+            "element_type": "series_cap",
             "element_index": i,
         })
     out = pd.DataFrame(
@@ -339,21 +352,25 @@ def _branch_flow(net) -> pd.DataFrame:
     # shortening the frame and breaking the key contract.
     res_line = net.res_line.reindex(net.line.index)
     res_trafo = net.res_trafo.reindex(net.trafo.index)
+    res_imp = net.res_impedance.reindex(net.impedance.index)
 
     keys = branch_keys(net)
     rows = []
     for key in keys.itertuples(index=False):
         if key.element_type == "line":
             res, p, q = res_line, "p_from_mw", "q_from_mvar"
-        else:
+        elif key.element_type == "trafo":
             res, p, q = res_trafo, "p_hv_mw", "q_hv_mvar"
+        else:  # series_cap: a bank's rating is not in the net, so its loading is NaN
+            res, p, q = res_imp, "p_from_mw", "q_from_mvar"
+        idx = key.element_index
         rows.append({
             "from_bus": key.from_bus,
             "to_bus": key.to_bus,
             "ckt": key.ckt,
-            "p_from_mw": float(res.at[key.element_index, p]),
-            "q_from_mvar": float(res.at[key.element_index, q]),
-            "loading_percent": float(res.at[key.element_index, "loading_percent"]),
+            "p_from_mw": float(res.at[idx, p]),
+            "q_from_mvar": float(res.at[idx, q]),
+            "loading_percent": float(res.at[idx, "loading_percent"]) if "loading_percent" in res else math.nan,
         })
     return pd.DataFrame(rows, columns=list(BRANCH_FLOW_COLUMNS))
 
