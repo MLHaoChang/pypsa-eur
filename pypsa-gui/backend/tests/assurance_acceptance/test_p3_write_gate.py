@@ -368,3 +368,99 @@ def test_the_cap_is_pinned_to_the_undo_budget():
         write_gate.MAX_BACKUP_CELLS * write_gate.BYTES_PER_CELL
         <= undo_service.MAX_BYTES * write_gate.UNDO_BUDGET_SHARE
     )
+
+
+# ── a delete's disk half waits for the commit (GK B (79), footprint 1a) ─────
+
+_FOOT = {"width_m": 4.0, "depth_m": 2.0, "height_m": 3.0}
+_SITE = {
+    "id": "campus",
+    "name": "Campus",
+    "buses": ["B1"],
+    "origin": {"lng": 11.58, "lat": 48.14},
+    "boundary": [[11.579, 48.139], [11.581, 48.139], [11.581, 48.141]],
+    "placements": {"Generator:G1": {"x": 5.0, "y": 5.0, "heading": 90}},
+}
+
+
+@pytest.fixture
+def site_project(baseline, client):
+    from services import site_service as ss
+    from services.site_scene import store
+
+    import pathlib
+
+    project = pathlib.Path(PyPSAService.get_active_context().storage_dir)
+    doc = {"version": 1, "sites": [_SITE], "asset_footprints": {"Generator:G1": _FOOT}}
+    name = "Tool Baseline"
+    assert client.put(f"/api/projects/{name}/sites", json=doc).status_code == 200
+    digest = store.legacy_site_digest(ss.read_sites(project), "campus")
+    adopt = client.post(
+        f"/api/projects/{name}/sites/campus/scene/adopt",
+        json={"expected_digest": digest},
+    )
+    assert adopt.status_code == 200, adopt.text
+
+    def disk():
+        scene = client.get(f"/api/projects/{name}/sites/campus/scene").json()
+        return (
+            (project / ss.SITES_FILE).read_bytes(),
+            scene["revision"],
+            scene["site"]["placements"],
+            scene["asset_footprints"],
+        )
+
+    return disk
+
+
+DELETE_G1 = {"component_class": "Generator", "name": "G1"}
+
+
+def test_a_denied_delete_keeps_its_footprint_and_placement(site_project, monkeypatch):
+    before = site_project()
+    assert before[2] and before[3]  # the placement and the footprint exist
+    _wrap(monkeypatch, "delete_component", after=_set_bus_v_nom)
+    block = _result(_frames(monkeypatch, "delete_component", DELETE_G1))["_outcome"]
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
+    assert "G1" in _net().generators.index
+    assert site_project() == before  # sites.json byte-equal, the scene unmoved
+
+
+def test_a_delete_that_raises_keeps_its_footprint_and_placement(
+    site_project, monkeypatch
+):
+    before = site_project()
+    _wrap(monkeypatch, "delete_component", raises=True)
+    _frames(monkeypatch, "delete_component", DELETE_G1)
+    assert "G1" in _net().generators.index
+    assert site_project() == before
+
+
+def test_a_committed_delete_still_drops_its_footprint_and_placement(
+    site_project, monkeypatch
+):
+    block = _result(_frames(monkeypatch, "delete_component", DELETE_G1))["_outcome"]
+    assert block["outcome"] == "completed", block.get("paths_extra")
+    _bytes, revision, placements, footprints = site_project()
+    assert placements == {} and footprints == {}
+    assert revision == 2
+
+
+def test_a_delete_owns_its_own_uid_but_not_a_siblings(baseline):
+    from services import component_identity
+
+    chat_tools.batch_create_components("Generator", [{"name": "G2", "bus": "B1"}])
+    for name in ("G1", "G2"):
+        component_identity.uid_for(_net(), "Generator", name)
+    note = outcomes.note_write("delete_component", DELETE_G1)
+    chat_tools.delete_component("Generator", "G1")
+    assert outcomes.project_write(note)["outcome"] == "completed"
+
+    chat_tools.batch_create_components("Generator", [{"name": "G3", "bus": "B1"}])
+    component_identity.uid_for(_net(), "Generator", "G3")
+    note = outcomes.note_write("delete_component", {**DELETE_G1, "name": "G3"})
+    chat_tools.delete_component("Generator", "G3")
+    component_identity.drop(_net(), "Generator", "G2")  # another row's uid
+    block = outcomes.project_write(note)
+    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
+    assert block["paths_extra"] == ["/meta/component_ids/uids/Generator/G2"]

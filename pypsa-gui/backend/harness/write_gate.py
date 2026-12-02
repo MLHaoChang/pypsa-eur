@@ -25,13 +25,17 @@ back-references and a live `_model` stay as they are. The edit counter and the
 input generation stay bumped (cache invalidation only). The turn's undo step
 is dropped only when this call pushed it, by identity (`undo_service.discard`).
 
-Not undone: the change log's entry and, for a delete, the site footprint the
-handler removed on disk.
+A delete's disk half (its site footprint and 3D placement,
+`network_crud.purge_component_side_data`) is deferred to the commit through
+`defer_disk`, so a rollback leaves the disk untouched. Not undone: the change
+log's entry.
 """
 
 from __future__ import annotations
 
+import contextvars
 import copy
+import logging
 from typing import Any
 
 from fastapi import HTTPException
@@ -51,6 +55,35 @@ SWITCHED_MESSAGE = (
 _NOT_DATA = frozenset(
     {"_components", "_model", "optimize", "cluster", "statistics", "plot"}
 )
+
+
+log = logging.getLogger(__name__)
+
+# The disk effects a staged write defers to its commit (a delete's footprint
+# purge); None outside a staged write, where they run at once.
+_DEFERRED_DISK: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "write_gate_deferred_disk", default=None
+)
+
+
+def defer_disk(fn, *args) -> bool:
+    """Queue `fn(*args)` for the staged write's commit. False when no staged
+    write runs on this context: the caller runs it now."""
+    queued = _DEFERRED_DISK.get()
+    if queued is None:
+        return False
+    queued.append((fn, args))
+    return True
+
+
+def _run_deferred(queued: list) -> None:
+    """After the commit, still under the lock. A raise orphans a footprint
+    (the row is gone, its record stays): logged, and the commit stands."""
+    for fn, args in queued:
+        try:
+            fn(*args)
+        except Exception:  # noqa: BLE001 - the network write is committed
+            log.exception("write gate: a deferred disk step failed for %r", args)
 
 
 class ProjectSwitched(HTTPException):
@@ -179,19 +212,24 @@ def run(handler, note, args, kwargs, session, undo_token, dirty_before):
                 saved = backup(ctx) if size <= MAX_BACKUP_CELLS else None
                 before = outcomes._live_state(ctx) if saved is not None else None
             gate["staged"] = saved is not None
+            if saved is None:
+                return handler(*args, **kwargs)
+            queued: list = []
+            token = _DEFERRED_DISK.set(queued)
             try:
                 result = handler(*args, **kwargs)
             except BaseException:
-                if saved is not None:
-                    _roll_back(ctx, saved, note, session, undo_token, dirty_before)
-                    gate["rolled_back_on_raise"] = True
+                _roll_back(ctx, saved, note, session, undo_token, dirty_before)
+                gate["rolled_back_on_raise"] = True
                 raise
-            if saved is None:
-                return result
+            finally:
+                _DEFERRED_DISK.reset(token)
             extra = outcomes.extra_paths(note, before, outcomes.read_write(note))
             if isinstance(extra, list) and extra:
                 _roll_back(ctx, saved, note, session, undo_token, dirty_before)
                 gate.update(rolled_back=True, paths_extra=extra)
+                return result
+            _run_deferred(queued)  # committed: the disk half now
             return result
         finally:
             epoch.end()

@@ -798,7 +798,12 @@ def state_map(n, user_ts: dict | None) -> dict | _Uncomparable:
         out["/investment_period_weightings"] = frame_hash(
             n.investment_period_weightings
         )
-        _tree_paths(out, "/meta", n.meta or {}, 3)
+        meta = dict(n.meta or {})
+        # The identity store nests one level deeper (uids/<class>/<name>): by
+        # row, so a create or delete owns only its own uid (AA 39 (b)).
+        ids = meta.pop(_IDENTITY_STORE, None)
+        _tree_paths(out, "/meta", meta, 3)
+        _tree_paths(out, f"/meta/{_IDENTITY_STORE}", ids, 3)
         for cls in sorted(set(n.all_components) - DERIVED_CLASSES):
             static = n.static(cls)
             names = [str(x) for x in static.index]
@@ -858,6 +863,7 @@ def _new_carriers(note: dict, read: dict) -> set[str]:
 
 
 _PROVENANCE_STORE = "asset_params"  # services.asset_schema.provenance._KEY
+_IDENTITY_STORE = "component_ids"  # services.component_identity._KEY
 
 
 def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
@@ -878,6 +884,11 @@ def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
             and (item["kind"] != "cell" or store == _PROVENANCE_STORE)
         ):
             return True
+        if (
+            item["kind"] != "cell"
+            and path == f"/meta/{_IDENTITY_STORE}/uids/{cls}/{item['name']}"
+        ):
+            return True  # the row's own uid, minted or dropped with it
         if item["kind"] == "cell":
             if path == f"/{cls}/{item['name']}/{item['attr']}":
                 return True
