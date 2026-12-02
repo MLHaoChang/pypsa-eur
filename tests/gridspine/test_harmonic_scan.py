@@ -206,8 +206,13 @@ def _cap_net(xc_ohm, rc_ohm=0.0, s_sc=100.0, rx=0.1):
 
 
 def test_a_series_capacitor_resonates_with_the_grid_as_by_hand():
-    # by hand: Zg = 20^2 / 100 = 4 ohm (normal case, c = 1); Xg = 4 / sqrt(1.01), Rg = 0.1 Xg.
+    # By hand, from the grid model in the module docstring (z_poc's ext_grid shunt): the equivalent
+    # source is c Un^2 / S_sc split by R/X, R sqrt(h) + j h X (R grows with sqrt(h), skin effect).
+    # Zg = 20^2 / 100 = 4 ohm (normal case, c = 1); Xg = 4 / sqrt(1 + 0.1^2), Rg = 0.1 Xg.
+    # The capacitor in series: Rc - j Xc / h (Rc constant). So Z_poc(h) = Rg sqrt(h) + Rc + j (h Xg - Xc / h).
     # Xc = 25 Xg puts the series resonance h_r = sqrt(Xc / Xg) at 5, where Z_poc = Rg sqrt(5) + Rc.
+    # The capacitor is protection "bypassed" and in service: steady state keeps its Xc (bypass is
+    # for faults only).
     xg = 4.0 / math.sqrt(1.01)
     rg, xc, rc = 0.1 * xg, 25.0 * xg, 0.05
     net, poc = _cap_net(xc, rc)
@@ -223,6 +228,28 @@ def test_a_series_capacitor_resonates_with_the_grid_as_by_hand():
     s = study.scan.set_index("h")
     assert s["z_ohm"].idxmin() == pytest.approx(5.0)
     assert s.at[5.0, "x_ohm"] == pytest.approx(0.0, abs=1e-9)
+    # a pure series path has no parallel peak, so no resonance row; the dip is a note, not a clean scan
+    assert study.resonance.empty
+    dip = [n for n in study.notes if n.startswith("series resonance")]
+    assert dip == ["series resonance with series capacitor(s) ['SC1'] at h 5.00 (normal, none): "
+                   f"|Z| {rg * math.sqrt(5.0) + rc:.3g} ohm, 0.00 from order 5; not judged"]
+    assert dip[0] in study.envelope["note"].iloc[0]
+
+
+def test_a_series_capacitor_and_a_bank_make_a_parallel_peak_above_the_dip():
+    # a 1 Mvar bank at the PoC behind the capacitor: Y = 1 / (Zg + Zc) + j h B. With Zg, Zc lossless
+    # the parallel resonance is where h X_g - Xc / h = 1 / (h B), i.e. h^2 = (1 / B + Xc) / Xg.
+    xg = 4.0 / math.sqrt(1.01)
+    xc = 25.0 * xg
+    net, poc = _cap_net(xc)
+    pp.create_shunt(net, poc, q_mvar=-1.0, p_mw=0.0, step=1, max_step=1, name="C1")
+    b = 1.0 / 400.0                                                 # 1 Mvar at 20 kV: B = Q / U^2
+    h_par = math.sqrt((1.0 / b + xc) / xg)                          # ~ 11.2
+    study = hs.impedance_scan(net, poc, {"normal": (100.0, 0.1)})
+    res = study.resonance[study.resonance["cap_state"] == "C1=1/1"]
+    assert len(res) == 1 and abs(res.iloc[0]["h_r"] - h_par) <= hs.DH + 1e-9
+    assert any("at h 5.00 (normal, C1=0/1)" in n for n in study.notes)
+    assert "series resonance with series capacitor(s) ['SC1'] at h 5.00 (normal, C1=0/1)" in res.iloc[0]["note"]
 
 
 def test_a_bus_behind_a_series_capacitor_is_reached():
@@ -244,18 +271,43 @@ def test_a_bypassed_series_capacitor_is_refused_naming_it():
 
     net, poc = _cap_net(10.0)
     SC.bypass_for_faults(net)
-    with pytest.raises(ContractError, match=r"harmonic impedance scan: series capacitor\(s\) \['SC1'\] are bypassed"):
+    with pytest.raises(ContractError, match=r"harmonic impedance scan: series capacitor\(s\) \['SC1'\] are out of service"):
+        hs.impedance_scan(net, poc, {"normal": (100.0, 0.1)})
+
+
+def test_an_unmarked_impedance_is_left_out_as_before():
+    # without the series_cap marker the row is not a capacitor: the scan does not walk it, so a PoC
+    # behind it has no path to the grid (today's behaviour)
+    net, poc = _cap_net(10.0)
+    net.impedance["series_cap"] = False
+    with pytest.raises(ContractError, match="the PoC has no path to the grid"):
         hs.impedance_scan(net, poc, {"normal": (100.0, 0.1)})
 
 
 @pytest.mark.parametrize("ft, tf, match", [
     ((0.0, -0.01), (0.0, -0.02), "is not symmetric"),
+    ((0.001, -0.01), (0.002, -0.01), "is not symmetric"),
     ((0.0, 0.01), (0.0, 0.01), "needs x < 0 and r >= 0"),
     ((0.0, 0.0), (0.0, 0.0), "needs x < 0 and r >= 0"),
     ((-0.001, -0.01), (-0.001, -0.01), "needs x < 0 and r >= 0"),
 ])
 def test_a_malformed_series_capacitor_is_refused(ft, tf, match):
+    from gridspine.static import series_caps as SC
+
     net, poc = _cap_net(10.0)
     net.impedance.loc[0, ["rft_pu", "xft_pu", "rtf_pu", "xtf_pu"]] = [*ft, *tf]
     with pytest.raises(ContractError, match=rf"series capacitor SC1 {match}"):
-        hs.series_capacitors(net)
+        SC.series_branches(net)
+
+
+def test_a_series_capacitor_across_voltages_or_without_a_rating_is_refused():
+    from gridspine.static import series_caps as SC
+
+    net, poc = _cap_net(10.0)
+    net.bus.loc[poc, "vn_kv"] = 10.0
+    with pytest.raises(ContractError, match=r"series capacitor SC1 joins buses of different voltages"):
+        SC.series_branches(net)
+    net, poc = _cap_net(10.0)
+    net.impedance.loc[0, "sn_mva"] = 0.0
+    with pytest.raises(ContractError, match=r"series capacitor SC1 needs sn_mva > 0"):
+        SC.series_branches(net)

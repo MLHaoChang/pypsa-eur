@@ -163,31 +163,6 @@ def branches(net, f0: float, h_max: float = H_MAX):
 _branches = branches
 
 
-def series_capacitors(net) -> list:
-    """``[(from bus, to bus, r pu, x pu, name)]``: each in-service series capacitor (``series_caps``) on
-    ``net.sn_mva`` and its bus voltage, x < 0 being -Xc at the fundamental. A bypassed one (out of
-    service, ``series_caps.bypass_for_faults``) is refused, naming it: its bus-bus switch is not walked
-    here, so its far side would look cut off."""
-    dead = SC.series_caps(net, live_only=False)
-    dead = dead[~dead["in_service"].astype(bool)] if not dead.empty else dead
-    if not dead.empty:
-        raise ContractError(f"harmonic impedance scan: series capacitor(s) {sorted(map(str, dead['name']))} "
-                            f"are bypassed (out of service); scan the net without bypass_for_faults")
-    out = []
-    for _, sc in SC.series_caps(net).iterrows():
-        name = str(sc["name"])
-        r, x = float(sc["rft_pu"]), float(sc["xft_pu"])
-        if (r, x) != (float(sc["rtf_pu"]), float(sc["xtf_pu"])):
-            raise ContractError(f"harmonic impedance scan: series capacitor {name} is not symmetric "
-                                f"(ft {r}+j{x} pu, tf {sc['rtf_pu']}+j{sc['xtf_pu']} pu)")
-        if not (x < 0 and r >= 0):
-            raise ContractError(f"harmonic impedance scan: series capacitor {name} needs x < 0 and r >= 0, "
-                                f"got r {r}, x {x} pu")
-        scale = float(net.sn_mva) / float(sc["sn_mva"])
-        out.append((int(sc["from_bus"]), int(sc["to_bus"]), r * scale, x * scale, name))
-    return out
-
-
 def switched_shunts(net) -> pd.DataFrame:
     """The in-service shunts (capacitor banks and reactors), index the shunt: ``name``, ``bus``,
     ``max_step``, ``q_step_pu`` (load convention: negative is capacitive) on ``net.sn_mva`` at the bus
@@ -260,12 +235,12 @@ def grid_c(vn_kv: float, case: str) -> float:
 def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd.DataFrame,
           hs: np.ndarray, series=None, case: str = "normal", caps=None) -> np.ndarray:
     """Complex Z seen from ``poc_bus`` (ohm at its voltage) at each order in ``hs``, for one grid case
-    and one capacitor state. ``series`` is ``branches``'s and ``caps`` ``series_capacitors``'s, when
+    and one capacitor state. ``series`` is ``branches``'s and ``caps`` ``series_caps.series_branches``'s, when
     already built. ``case`` sets the grid's voltage factor c (``grid_c``)."""
     if series is None:
         series, _ = branches(net, float(net.f_hz))
     if caps is None:
-        caps = series_capacitors(net)
+        caps = SC.series_branches(net)
     buses = list(_in_service(net.bus).index)
     at = {b: i for i, b in enumerate(buses)}
     if poc_bus not in at:
@@ -375,6 +350,21 @@ def envelope(scan: pd.DataFrame, f0: float, h_max: float = H_MAX) -> pd.DataFram
     return pd.DataFrame(rows, columns=[c for c in ENVELOPE_COLUMNS if c not in ("note", "label")])
 
 
+def series_dips(case: str, label: str, hs: np.ndarray, mag: np.ndarray, caps, spectrum_orders=(),
+                h_max: float = H_MAX, demo: bool = False) -> list:
+    """A note for each series resonance (a local minimum of ``mag`` as prominent as ``peaks`` asks of
+    a maximum) in a scan of a net with series capacitors ``caps``: the verdict judges parallel peaks
+    only, so the low-impedance dip a capacitor makes with the inductance ahead of it is named here."""
+    names = sorted({c[4] for c in caps})
+    out = []
+    for i, _ in peaks(1.0 / np.maximum(mag, 1e-300)):
+        h = float(hs[i])
+        order, _ = nearest_order(h, spectrum_orders, h_max, demo)
+        out.append(f"series resonance with series capacitor(s) {names} at h {h:.2f} ({case}, {label}): "
+                   f"|Z| {mag[i]:.3g} ohm, {abs(h - order):.2f} from order {order}; not judged")
+    return out
+
+
 def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectrum_demo: bool = False,
                    limit_h: float | None = None, limit_assumed: bool = False, notes=(), h_max: float = H_MAX,
                    dh: float = DH) -> ScanStudy:
@@ -383,7 +373,7 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
     and marks every resonance row ``assumed``, as does ``limit_assumed`` (a limit that is not the
     code's). A row whose nearest order is only in a demo spectrum (``spectrum_demo``) is ``assumed``
     too. ``notes`` are carried onto the envelope and resonance rows."""
-    caps = series_capacitors(net)
+    caps = SC.series_branches(net)
     f0 = float(net.f_hz)
     hs = orders(h_max, dh)
     shunts = switched_shunts(net)
@@ -394,7 +384,7 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
     limit = DEFAULT_CLEARANCE_H if limit_h is None else float(limit_h)
     assumed = limit_h is None or limit_assumed
 
-    frames, res = [], []
+    frames, res, dips = [], [], []
     for case, (s_sc, rx) in cases.items():
         if not (s_sc and s_sc > 0) or rx is None or rx < 0:
             raise ContractError(f"harmonic scan: case {case} needs S_sc > 0 and R/X >= 0, got {s_sc}, {rx}")
@@ -412,11 +402,14 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
                             "z_peak_ohm": float(mag[i]), "prominence": prom, "nearest_order": order,
                             "order_set": which, "margin_h": margin, "limit_h": limit,
                             "verdict": judge(margin, limit), "assumed": assumed or which == SPECTRUM_DEMO,
-                            "note": "; ".join(filter(None, [
-                                "the grid code sets no resonance clearance; demo default" if limit_h is None
-                                else "",
-                                note])),
                             "label": LABEL})
+            if caps:
+                dips.extend(series_dips(case, label, hs, mag, caps, spectrum_orders, h_max, spectrum_demo))
+    notes = [*notes, *dips]
+    note = "; ".join(notes)
+    for row in res:
+        row["note"] = "; ".join(filter(None, [
+            "the grid code sets no resonance clearance; demo default" if limit_h is None else "", note]))
     scan = pd.concat(frames, ignore_index=True).reindex(columns=list(SCAN_COLUMNS)) if frames \
         else pd.DataFrame(columns=list(SCAN_COLUMNS))
     env = envelope(scan, f0, h_max)
