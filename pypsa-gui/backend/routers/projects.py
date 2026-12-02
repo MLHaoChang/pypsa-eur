@@ -2128,6 +2128,7 @@ def _refuse_unusable_stored_rate(cfg_path: pathlib.Path, project_name: str) -> N
     except ValueError as exc:
         raise HTTPException(422, {
             "code": "invalid_solver_config_rate",
+            "error_kind": "invalid_solver_config_rate",
             "message": f"Project '{project_name}' was not opened: its solver_config.json discount_rate "
                        f"cannot be used ({exc}). Fix the file; the open project is unchanged.",
         }) from exc

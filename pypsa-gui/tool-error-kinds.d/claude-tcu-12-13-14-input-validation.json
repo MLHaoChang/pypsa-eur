@@ -1,3 +1,4 @@
 {"kinds": {
-  "invalid_discount_rate": {"surface": "inline", "why": "The project's stored discount rate is null or one the annuity cannot take (services/network_crud.py `_global_discount_rate`). Nothing was written; the assistant tells the user to correct the rate in the solver settings."}
+  "invalid_discount_rate": {"surface": "inline", "why": "A discount rate the annuity cannot take: the solver settings PUT refused it (models/schemas.py), or the project's stored rate is null or unusable (services/network_crud.py `_global_discount_rate`). Nothing was stored or written; the assistant tells the user to correct the rate."},
+  "invalid_solver_config_rate": {"surface": "inline", "why": "The project's solver_config.json holds a null or unusable discount_rate, so the load was refused before anything changed (routers/projects.py). The open project is unchanged; the assistant says the file needs fixing."}
 }}
