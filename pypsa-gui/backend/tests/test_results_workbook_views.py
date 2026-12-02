@@ -168,7 +168,8 @@ def test_each_views_key_figures_equal_its_routes_payload(client, install_network
                        sum(curt["data"][i][sol] * wi for i, wi in zip(_period_rows(curt, 2040), w2)))
         prices = get("prices")
         p2 = [prices["data"][i][0] for i in _period_rows(prices, 2040)]
-        assert _approx(_key(wb["Prices"], "Mean price — A", P2), sum(p2) / len(p2))
+        assert _approx(_key(wb["Prices"], "Mean price — A", P2),
+                       sum(p * wi for p, wi in zip(p2, w2)) / sum(w2))
         assert _approx(_key(wb["Prices"], "Max price — A", P2), max(p2))
 
         ae = get("asset_economics")
@@ -205,6 +206,40 @@ def test_derived_energy_is_weighted_not_a_plain_sum(solved):
     ws = _wb(_build(solved, ["dispatch"]))["Dispatch"]
     p = solved.generators_t.p.loc[2040, "gas"]
     assert _approx(_key(ws, "Generation — gas", P2), float(p.sum()) * 2190.0 * 10.0)
+
+
+NOT_ESTABLISHED = "not_established"  # how a key with no number reads in the sheet
+
+
+def _price_cells(n):
+    ws = _wb(_build(n, ["prices"]))["Prices"]
+    return {p: _key(ws, "Mean price — A", p) for p in (P2, HORIZON, str(2030))}
+
+
+def test_mean_price_is_weighted_per_period_and_overall():
+    """Unequal generator weights make the per-period mean differ from the plain one,
+    and objective weights (left unchanged) are not the weights used."""
+    n = _network()
+    n.snapshot_weightings.loc[:, "generators"] = [(3.0, 1.0, 1.0, 1.0)[i % 4] for i in range(len(n.snapshots))]
+    price = n.buses_t.marginal_price["A"]
+    w = snapshot_weights(n, "generators")
+    cells = _price_cells(n)
+    for period, key in ((2040, P2), (2030, "2030")):
+        p, wi = price.loc[period], w.loc[period]
+        assert _approx(cells[key], float((p * wi).sum() / wi.sum()))
+        assert not _approx(cells[key], float(p.mean()))
+    assert _approx(cells[HORIZON], float((price * w).sum() / w.sum()))
+
+
+def test_mean_price_is_an_empty_cell_for_a_nan_price_or_zero_weights():
+    nan = _network()
+    nan.buses_t.marginal_price.iloc[0, 0] = float("nan")
+    cells = _price_cells(nan)
+    assert cells[HORIZON] == cells["2030"] == NOT_ESTABLISHED and cells[P2] != NOT_ESTABLISHED
+    zero = _network()
+    zero.snapshot_weightings.loc[2040, "generators"] = 0.0
+    cells = _price_cells(zero)
+    assert cells[P2] == NOT_ESTABLISHED and cells["2030"] != NOT_ESTABLISHED
 
 
 # ── every period ─────────────────────────────────────────────────────────
