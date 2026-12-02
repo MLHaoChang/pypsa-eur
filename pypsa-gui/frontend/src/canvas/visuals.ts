@@ -61,7 +61,7 @@ export const SELECTED_RING = '0 0 0 2px var(--color-text), 0 0 0 5px var(--color
 /** The candidate dash, the same in SLD outlines and map strokes. */
 export const CANDIDATE_DASH = '4 3'
 /** The out-of-service hatch, as a CSS background. */
-export const HATCH = 'repeating-linear-gradient(135deg, var(--color-state-hatch) 0 1.5px, transparent 1.5px 5px)'
+export const HATCH = 'repeating-linear-gradient(135deg, var(--color-state-hatch) 0 1.5px, transparent 1.5px 3.5px)'
 
 // ── The catalogue's asset types ───────────────────────────────────────────────
 let TYPES_BY_ID: ReadonlyMap<string, CatalogueAssetType> = new Map()

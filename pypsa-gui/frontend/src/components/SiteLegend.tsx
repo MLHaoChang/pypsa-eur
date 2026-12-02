@@ -1,15 +1,20 @@
-// The 3D view's legend (Phase 2 plan Task 6.3): the asset types drawn, and —
-// only while results show — the loading and SoC bands with their thresholds
-// as numbers (never colour only). DOM, no three; it subscribes to "are
-// results showing" itself, so a snapshot step does not re-render it.
+// The 3D view's legend (Phase 2 plan Task 6.3) on the shared canvas legend
+// (components/CanvasLegend): the asset types drawn, the state marks drawn, and,
+// only while results show, the loading and SoC bands with their thresholds as
+// numbers (never colour only). DOM, no three; it subscribes to "are results
+// showing" itself, so a snapshot step does not re-render it.
 import { useCallback } from 'react'
 import { loadingColor, socColor } from './CanvasResultsContext'
 import { useResultsSelector, type ResultsStore } from '../site3d/resultsStore'
 import type { SiteResults } from '../site3d/useSiteResults'
+import type { LegendEntry } from '../utils/assetTypes'
+import CanvasLegend, { AssetTypeRows, LegendHeading, StateRows, useLegendOpen, type StatesShown } from './CanvasLegend'
 
 interface Props {
-  entries: readonly { id: string; label: string; color: string }[]
+  entries: readonly LegendEntry[]
   results: ResultsStore
+  /** The lens and needs-input rows (canvas/CanvasStates). */
+  shown?: StatesShown
 }
 
 const Swatch = ({ color }: { color: string }) => <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
@@ -21,24 +26,28 @@ const bandsOf = (r: SiteResults) => {
 }
 const sameBands = (a: { loading: boolean; soc: boolean }, b: { loading: boolean; soc: boolean }) => a.loading === b.loading && a.soc === b.soc
 
-export default function SiteLegend({ entries, results }: Props) {
+const LEGEND_KEY = 'pypsa.siteLegendOpen'
+
+export default function SiteLegend({ entries, results, shown = {} }: Props) {
   // Each band only while results of its kind show (branches, storage).
   const bands = useResultsSelector(results, useCallback(bandsOf, []), sameBands)
+  const [open, setOpen] = useLegendOpen(LEGEND_KEY)
   return (
-    <div className="flex max-w-[min(100%,36rem)] flex-wrap gap-x-3 gap-y-1 rounded-md border border-border bg-bg/95 px-2 py-1.5 text-[11px] shadow">
-      {entries.map(e => (
-        <span key={e.id} className="flex items-center gap-1 text-muted"><Swatch color={e.color} />{e.label}</span>
-      ))}
+    <CanvasLegend testId="site-legend" open={open} onOpenChange={setOpen} title="Assets · type" maxHeight="50vh">
+      <AssetTypeRows rows={entries} heading={false} />
+      <StateRows shown={shown} />
       {bands.loading && (
-          <span data-testid="legend-loading" className="flex basis-full items-center gap-1 text-muted">
-            Loading: <Swatch color={loadingColor(0)} /> &lt; 50 % <Swatch color={loadingColor(50)} /> 50–90 % <Swatch color={loadingColor(90)} /> ≥ 90 % of rating
-          </span>
+        <div data-testid="legend-loading" className="text-[10.5px] text-ink-700">
+          <LegendHeading>Loading · of rating</LegendHeading>
+          <span className="flex flex-wrap items-center gap-1"><Swatch color={loadingColor(0)} /> &lt; 50 % <Swatch color={loadingColor(50)} /> 50–90 % <Swatch color={loadingColor(90)} /> ≥ 90 %</span>
+        </div>
       )}
       {bands.soc && (
-          <span data-testid="legend-soc" className="flex basis-full items-center gap-1 text-muted">
-            SoC / fill: <Swatch color={socColor(0)} /> &lt; 20 % <Swatch color={socColor(20)} /> 20–80 % <Swatch color={socColor(80)} /> ≥ 80 %
-          </span>
+        <div data-testid="legend-soc" className="text-[10.5px] text-ink-700">
+          <LegendHeading>SoC / fill</LegendHeading>
+          <span className="flex flex-wrap items-center gap-1"><Swatch color={socColor(0)} /> &lt; 20 % <Swatch color={socColor(20)} /> 20–80 % <Swatch color={socColor(80)} /> ≥ 80 %</span>
+        </div>
       )}
-    </div>
+    </CanvasLegend>
   )
 }

@@ -10,6 +10,8 @@ import type { ReactNode } from 'react'
 export interface EmptyStateAction {
   label: string
   onClick: () => void
+  /** Why the action cannot run now (a viewer, a locked or solving project): the button is disabled with this as its hint. */
+  disabledReason?: string
 }
 
 export default function EmptyState({ title, children, action, testId, actionTestId }: {
@@ -29,7 +31,8 @@ export default function EmptyState({ title, children, action, testId, actionTest
       {children && <p className="text-lead leading-snug text-muted">{children}</p>}
       {action && (
         <button type="button" onClick={action.onClick} data-testid={actionTestId}
-          className="mt-0.5 rounded-control border border-border-2 bg-bg px-2 py-1 text-body font-semibold text-text hover:border-border-3">
+          disabled={!!action.disabledReason} title={action.disabledReason}
+          className="mt-0.5 rounded-control border border-border-2 bg-bg px-2 py-1 text-body font-semibold text-text hover:border-border-3 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-border-2">
           {action.label}
         </button>
       )}

@@ -20,6 +20,7 @@ import { networkApi } from '../api/network'
 import { resultsApi } from '../api/simulation'
 import { projectsApi } from '../api/projects'
 import { useUIStore } from '../store/uiStore'
+import { READ_ONLY_MUTATION_MESSAGE, readOnlyMessage } from '../utils/mutationGuard'
 import { nk } from '../utils/queryKeys'
 import { acPfConvergenceText } from '../utils/acPfConvergence'
 import { updateAsset } from '../utils/assetWrite'
@@ -59,6 +60,12 @@ import {
   pushHistory, removeWaypoint,
 } from './edgeWaypoints'
 import { glyph } from '../canvas/glyphs'
+import { CanvasMarksContext, groupMark, useAssetMark, useCanvasMarks, type MarkedAsset } from '../canvas/CanvasStates'
+import { LENS_DIM_OPACITY } from '../canvas/assetStates'
+import { AssumedBadge, NeedsBadge } from '../canvas/StateMarks'
+import CanvasLegend, { AssetTypeRows, CANDIDATE_WORDS, LegendHeading, OUT_OF_SERVICE_WORDS, StateRows, type StatesShown } from '../components/CanvasLegend'
+import CanvasLensChip from '../components/CanvasLensChip'
+import CanvasEmptyState from '../components/CanvasEmptyState'
 import { assetVisual, useAssetTypes, useAssetTypesVersion, tint, HATCH, SELECTED_RING, type AssetState } from '../canvas/visuals'
 import {
   FLOW_CYCLE_VAR, FLOW_DASH, flowAnimationCss, flowClass, flowCycleValue, flowDirection, flowShare, flowSpeedBucket, flowWidth,
@@ -158,6 +165,8 @@ interface AssetGroupData extends Record<string, unknown> {
   assetCount: number
   totalMW: number
   carriers: string[]
+  /** The members, for the lens and needs-input marks (canvas/CanvasStates). */
+  members: { cls: string; name: string }[]
 }
 
 // ── Blank-canvas layout: latent coordinates only ──────────────────────────────
@@ -236,9 +245,12 @@ const CENTER_HANDLE: React.CSSProperties = {
 const PORT_HANDLE: React.CSSProperties = { opacity: 0, width: 1, height: 1, minWidth: 0, minHeight: 0, border: 0, pointerEvents: 'none' }
 const SIDE_POSITION: Record<PortSide, Position> = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom }
 
-// The words that go with the candidate dash and the out-of-service hatch, so neither state is pattern alone.
-const CANDIDATE_WORDS = 'Candidate: sized by the study'
-const OUT_OF_SERVICE_WORDS = 'Out of service'
+// The words that go with the candidate dash and the out-of-service hatch (CANDIDATE_WORDS,
+// OUT_OF_SERVICE_WORDS) live with the shared legend, so neither state is pattern alone.
+
+/** The needs-input triangle sits at the top-left corner, the candidate "+" at the top-right, the Assumed dot at the bottom-right. */
+const NEEDS_BADGE: React.CSSProperties = { position: 'absolute', top: -7, left: -6 }
+const ASSUMED_BADGE: React.CSSProperties = { position: 'absolute', bottom: -4, right: -4 }
 
 const CANDIDATE_BADGE: React.CSSProperties = {
   position: 'absolute', top: -7, right: -7, width: 14, height: 14, borderRadius: 999,
@@ -500,6 +512,7 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
   const [hovered, setHovered] = useState(false)
   const overlapping = useContext(OverlapContext)
   const isOverlapping = overlapping.has(id)
+  const mark = groupMark(useContext(CanvasMarksContext), d.members ?? [])
 
   // Per-snapshot dispatch overlay for this asset group. When the results
   // overlay is enabled (after a successful solve, on the blank canvas), we
@@ -544,8 +557,12 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       className="select-none cursor-pointer"
+      data-lens-dimmed={mark?.dimmed || undefined}
+      title={[mark?.needs?.words, mark?.assumed?.words].filter(Boolean).join(' · ') || undefined}
       style={{
+        position: 'relative',
         width: 68,
+        opacity: mark?.dimmed ? LENS_DIM_OPACITY : undefined,
         backgroundColor: 'var(--color-bg)',
         border: `${v.stroke.width}px solid ${color}`,
         borderRadius: 7,
@@ -561,6 +578,8 @@ function AssetGroupNode({ id, data, selected }: NodeProps) {
     >
       <Handle type="source" position={Position.Left} style={CENTER_HANDLE} />
       <Handle type="target" position={Position.Left} style={CENTER_HANDLE} />
+      {mark?.needs && <NeedsBadge needs={mark.needs} size={13} style={NEEDS_BADGE} />}
+      {mark?.assumed && <AssumedBadge words={mark.assumed.words} size={9} style={ASSUMED_BADGE} />}
 
       {/* Icon */}
       <div style={{
@@ -701,29 +720,15 @@ const ASSET_NODE_W = 84
  * reads the same descriptor flags as AssetNode, so a dashed or hatched node
  * always has its row (UX 37, 04a condition 4).
  */
-export function AssetStateLegend({ descs }: { descs: readonly AssetNodeDescriptor[] }) {
-  return (
-    <>
-      {descs.some(d => d.candidate) && (
-        <div className="flex items-center gap-2 mb-1 mt-1" data-testid="legend-state-candidate">
-          <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px dashed var(--color-text)' }} />
-          <span className="text-[10.5px] text-ink-700">{CANDIDATE_WORDS}</span>
-        </div>
-      )}
-      {descs.some(d => d.outOfService) && (
-        <div className="flex items-center gap-2 mb-1" data-testid="legend-state-out-of-service">
-          <span aria-hidden style={{ width: 14, height: 10, flexShrink: 0, borderRadius: 3, border: '1.2px solid var(--color-text)', backgroundImage: HATCH }} />
-          <span className="text-[10.5px] text-ink-700">{OUT_OF_SERVICE_WORDS}</span>
-        </div>
-      )}
-    </>
-  )
+export function AssetStateLegend({ descs, marks }: { descs: readonly AssetNodeDescriptor[]; marks?: StatesShown }) {
+  return <StateRows shown={{ candidate: descs.some(d => d.candidate), outOfService: descs.some(d => d.outOfService), ...marks }} />
 }
 
 export function AssetNode({ id, data, selected }: NodeProps) {
   useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   const d = data as unknown as AssetNodeDescriptor
   useAssetTypesVersion()
+  const mark = useAssetMark(d.cls, d.name)
   const [hovered, setHovered] = useState(false)
   const overlapping = useContext(OverlapContext)
   const highlight = useContext(HighlightContext)
@@ -771,10 +776,12 @@ export function AssetNode({ id, data, selected }: NodeProps) {
       className="select-none cursor-pointer"
       data-candidate={d.candidate || undefined}
       data-out-of-service={d.outOfService || undefined}
-      title={[d.typeLabel, d.name, d.carrier, d.candidate && CANDIDATE_WORDS, d.outOfService && OUT_OF_SERVICE_WORDS].filter(Boolean).join(' · ')}
+      data-lens-dimmed={mark?.dimmed || undefined}
+      title={[d.typeLabel, d.name, d.carrier, d.candidate && CANDIDATE_WORDS, d.outOfService && OUT_OF_SERVICE_WORDS, mark?.needs?.words, mark?.assumed?.words].filter(Boolean).join(' · ')}
       style={{
         position: 'relative',
         width: ASSET_NODE_W,
+        opacity: mark?.dimmed ? LENS_DIM_OPACITY : undefined,
         backgroundColor: 'var(--color-bg)',
         backgroundImage: v.stroke.hatch ? HATCH : undefined,
         borderWidth: v.stroke.width,
@@ -802,6 +809,8 @@ export function AssetNode({ id, data, selected }: NodeProps) {
       {v.candidateBadge && (
         <span data-testid="candidate-badge" title={CANDIDATE_WORDS} aria-label={CANDIDATE_WORDS} style={CANDIDATE_BADGE}>+</span>
       )}
+      {mark?.needs && <NeedsBadge needs={mark.needs} size={13} style={NEEDS_BADGE} />}
+      {mark?.assumed && <AssumedBadge words={mark.assumed.words} size={9} style={ASSUMED_BADGE} />}
 
       <div style={{
         width: v.size, height: v.size, margin: '0 auto 3px',
@@ -1842,6 +1851,9 @@ export default function TopologyCanvas() {
   const theme = useThemeTick() // theme-paired hex colours repaint on a toggle (utils/themeColour.ts)
   useAssetTypes() // the catalogue's asset types feed assetVisual (canvas/visuals.ts)
   const assetTypesVersion = useAssetTypesVersion() // re-derive node, edge and legend colours when they load
+  // A viewer, a locked or a solving project: the empty state's "Add a bus" is disabled with the reason (pvr 07+08).
+  const readOnly = useUIStore(s => s.readOnly)
+  const readOnlyReason = useUIStore(s => s.readOnlyReason)
   const {
     setSelectedComponent, resultsOverlayEnabled, setResultsOverlay, canvasMode, setCanvasMode,
     highlightedComponent, setHighlightedComponent,
@@ -2226,6 +2238,15 @@ export default function TopologyCanvas() {
   })
   const assetMode: AssetMode = assetModeChoice ?? (listsReady ? defaultAssetMode(nonBusCount) : 'grouped')
   const assetDescs = useMemo(() => (assetMode === 'individual' ? allAssetDescs : []), [assetMode, allAssetDescs])
+  // The lens and needs-input marks of every asset, in both modes (a grouped bubble merges its members').
+  const markedAssets = useMemo<MarkedAsset[]>(() => {
+    const rowsOf = (list: readonly object[]) => new Map(list.map(r => [(r as { name: string }).name, r as Record<string, unknown>]))
+    const rows: Record<string, Map<string, Record<string, unknown>>> = {
+      Generator: rowsOf(generators), Load: rowsOf(loads), StorageUnit: rowsOf(sus), Store: rowsOf(stores), Link: rowsOf(links),
+    }
+    return allAssetDescs.map(d => ({ cls: d.cls, name: d.name, typeId: d.typeId, row: rows[d.cls]?.get(d.name) ?? {} }))
+  }, [allAssetDescs, generators, loads, sus, stores, links])
+  const canvasMarks = useCanvasMarks(markedAssets)
   // Links drawn as nodes draw no edge.
   const assetLinkNames = useMemo(() => assetNodeLinkNames(assetDescs), [assetDescs])
   const setAssetMode = useCallback((mode: AssetMode) => {
@@ -2313,7 +2334,8 @@ export default function TopologyCanvas() {
       const storageAssets = [...busSus, ...busStores]
 
       const addGroup = (
-        cat: AssetCategory, assets: unknown[], carriers: string[], totalMW: number,
+        cat: AssetCategory, assets: readonly { name: string }[], cls: (i: number) => string,
+        carriers: string[], totalMW: number,
       ) => {
         if (assets.length === 0) return
         const id = `assetgrp-${bus.name}-${cat}`
@@ -2325,14 +2347,15 @@ export default function TopologyCanvas() {
             category: cat, busName: bus.name, busCarrier: bus.carrier ?? '',
             assetCount: assets.length, totalMW,
             carriers: [...new Set(carriers)].slice(0, 4),
+            members: assets.map((a, i) => ({ cls: cls(i), name: a.name })),
           } satisfies AssetGroupData,
         })
       }
 
-      addGroup('Thermal',    thermalGens,   thermalGens.map(g => g.carrier),   thermalGens.reduce((s, g) => s + (g.p_nom ?? 0), 0))
-      addGroup('Renewables', renewableGens, renewableGens.map(g => g.carrier), renewableGens.reduce((s, g) => s + (g.p_nom ?? 0), 0))
-      addGroup('Storage',    storageAssets, storageAssets.map(a => a.carrier), busSus.reduce((s, su) => s + (su.p_nom ?? 0), 0))
-      addGroup('Load',       busLoads,      busLoads.map(l => l.carrier),      busLoads.reduce((s, l) => s + Math.abs(l.p_set ?? 0), 0))
+      addGroup('Thermal',    thermalGens,   () => 'Generator', thermalGens.map(g => g.carrier),   thermalGens.reduce((s, g) => s + (g.p_nom ?? 0), 0))
+      addGroup('Renewables', renewableGens, () => 'Generator', renewableGens.map(g => g.carrier), renewableGens.reduce((s, g) => s + (g.p_nom ?? 0), 0))
+      addGroup('Storage',    storageAssets, i => i < busSus.length ? 'StorageUnit' : 'Store', storageAssets.map(a => a.carrier), busSus.reduce((s, su) => s + (su.p_nom ?? 0), 0))
+      addGroup('Load',       busLoads,      () => 'Load', busLoads.map(l => l.carrier),      busLoads.reduce((s, l) => s + Math.abs(l.p_set ?? 0), 0))
     })
 
     // Grouped mode: the bubbles the user has shown. Individual mode: every asset.
@@ -2983,6 +3006,7 @@ export default function TopologyCanvas() {
     <OverlapContext.Provider value={overlappingNodes}>
     <EdgeMenuContext.Provider value={edgeMenuCtxValue}>
     <FlowStyleContext.Provider value={flowStyleCtxValue}>
+    <CanvasMarksContext.Provider value={canvasMarks}>
     <style>{`
       @keyframes highlightPulse { 0%,100%{opacity:1} 50%{opacity:0.55} }
       .highlight-ring { animation: highlightPulse 1s ease-in-out 4; }
@@ -3253,35 +3277,10 @@ export default function TopologyCanvas() {
 
             {/* Voltage / asset legend — frosted card, design-system sizing.
                 Collapsible, remembered per browser (UX assessment Q11). */}
-            {!legendOpen ? (
-              <button
-                type="button"
-                onClick={() => setLegendOpen(true)}
-                aria-expanded={false}
-                data-testid="canvas-legend-toggle"
-                className="flex items-center gap-1 border border-border rounded-card shadow-md px-2.5 py-1.5 text-[10px] font-bold text-muted uppercase tracking-[0.14em] hover:text-text"
-                style={{ background: 'color-mix(in srgb, var(--color-bg) 92%, transparent)', backdropFilter: 'blur(8px)' }}
-              ><ChevronRight size={10} className="shrink-0" />Legend</button>
-            ) : (
-            <div
-              className="border border-border rounded-card shadow-md w-[164px] p-3"
-              style={{ background: 'color-mix(in srgb, var(--color-bg) 92%, transparent)', backdropFilter: 'blur(8px)' }}
-              data-testid="canvas-legend"
-            >
-              {/* The fold control sits at the card's LEFT edge: on a narrow
-                  canvas the map-mode switcher overlaps the card's right side. */}
-              <button
-                type="button"
-                onClick={() => setLegendOpen(false)}
-                aria-label="Hide legend"
-                aria-expanded={true}
-                data-testid="canvas-legend-toggle"
-                title="Hide legend"
-                className="flex items-center gap-1 mb-2 -ml-0.5 text-left text-muted hover:text-text"
-              >
-                <ChevronDown size={10} className="shrink-0" />
-                <span className="text-[9px] font-bold uppercase tracking-[0.14em]"><VoltageKeyTitle /></span>
-              </button>
+            {/* The lens chip sits on the legend, in all three canvases. */}
+            <div className="flex flex-col items-start gap-1.5">
+            <CanvasLensChip />
+            <CanvasLegend testId="canvas-legend" open={legendOpen} onOpenChange={setLegendOpen} title={<VoltageKeyTitle />}>
               {[['> 300 kV', getLineColor(301)], ['200–300 kV', getLineColor(201)], ['100–200 kV', getLineColor(101)], ['< 100 kV', getLineColor(0)]].map(([label, color]) => (
                 <div key={label} className="flex items-center gap-2 mb-1">
                   <svg width="20" height="3" style={{ flexShrink: 0 }}><line x1="0" y1="1.5" x2="20" y2="1.5" stroke={color} strokeWidth="2.5" strokeLinecap="round" /></svg>
@@ -3290,7 +3289,7 @@ export default function TopologyCanvas() {
               ))}
               {linkCarrierLegend.length > 0 && (
                 <>
-                  <p className="text-[9px] font-bold text-muted uppercase tracking-[0.14em] mb-2 mt-3">Links · carrier</p>
+                  <LegendHeading>Links · carrier</LegendHeading>
                   {linkCarrierLegend.map(({ carrier, color }) => {
                     const { Icon, label } = getCarrierBadge(carrier)
                     return (
@@ -3316,40 +3315,36 @@ export default function TopologyCanvas() {
                 <>
                   {/* A5: one row per asset type present, the shared colour and icon
                       (the same rows the map and the 3D legend draw). */}
-                  <p className="text-[9px] font-bold text-muted uppercase tracking-[0.14em] mb-2 mt-3">Assets · type</p>
-                  {assetLegend(assetDescs).map(row => (
-                    <div key={row.id} className="flex items-center gap-2 mb-1" data-testid="legend-asset-type">
-                      <span aria-hidden style={{ color: row.color, display: 'inline-flex', flexShrink: 0 }}>{glyph(row.icon)}</span>
-                      <span className="text-[10.5px] text-ink-700 truncate" title={row.label}>{row.label}</span>
-                    </div>
-                  ))}
-                  {assetDescs.length === 0 && <p className="text-[9.5px] text-muted">No assets</p>}
-                  <AssetStateLegend descs={assetDescs} />
+                  <AssetTypeRows rows={assetLegend(assetDescs)} />
+                  <AssetStateLegend descs={assetDescs} marks={canvasMarks.shown} />
                 </>
               ) : (
                 <>
-                  <p className="text-[9px] font-bold text-muted uppercase tracking-[0.14em] mb-2 mt-3">Asset groups</p>
+                  <LegendHeading>Asset groups</LegendHeading>
                   {(Object.keys(CAT_DISPLAY_LABELS) as AssetCategory[]).map(cat => (
                     <div key={cat} className="flex items-center gap-2 mb-1">
                       <span aria-hidden style={{ color: groupVisual(cat).colour, display: 'inline-flex', flexShrink: 0 }}>{glyph(groupVisual(cat).glyph)}</span>
                       <span className="text-[10.5px] text-ink-700">{cat}</span>
                     </div>
                   ))}
+                  <StateRows shown={canvasMarks.shown} />
                 </>
               )}
               <LoadingKey />
+            </CanvasLegend>
             </div>
-            )}
           </div>
         </Panel>
       </ReactFlow>
 
       {buses.length === 0 && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <p className="text-muted text-sm bg-bg/90 px-4 py-2 rounded border border-border shadow-sm">
-            No buses — import a network or add buses using the toolbar
-          </p>
-        </div>
+        <CanvasEmptyState title="No buses yet" testId="sld-empty-state" actionTestId="sld-empty-add-bus"
+          action={{
+            label: 'Add a bus', onClick: () => useUIStore.getState().setCreationItem({ id: 'bus', label: 'Bus (Node)' }),
+            disabledReason: readOnly ? readOnlyMessage(readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE : undefined,
+          }}>
+          Add a bus to start the network, or import a network from the Project menu.
+        </CanvasEmptyState>
       )}
 
       {contextMenu && (
@@ -3611,6 +3606,7 @@ export default function TopologyCanvas() {
         )
       })()}
     </div>
+    </CanvasMarksContext.Provider>
     </FlowStyleContext.Provider>
     </EdgeMenuContext.Provider>
     </OverlapContext.Provider>

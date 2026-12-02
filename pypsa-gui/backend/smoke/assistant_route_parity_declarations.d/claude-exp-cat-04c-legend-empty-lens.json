@@ -1,0 +1,10 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/network/assumed_fields",
+   "reason": "held-by-spec",
+   "issue": ".scratch/expert-catalogue/issues/14-exp-cat-04-follow-ups.md"
+  }
+ ]
+}

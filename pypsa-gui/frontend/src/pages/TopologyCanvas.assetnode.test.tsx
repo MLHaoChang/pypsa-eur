@@ -9,6 +9,9 @@ import { ReactFlowProvider, type NodeProps } from '@xyflow/react'
 import { AssetNode, AssetStateLegend } from './TopologyCanvas'
 import { CanvasResultsContext, type AssetOverlay, type OverlayData } from '../components/CanvasResultsContext'
 import type { AssetNodeDescriptor } from './topologyAssets'
+import { CanvasMarksContext, type AssetMark } from '../canvas/CanvasStates'
+import { LENS_DIM_OPACITY, lensDims } from '../canvas/assetStates'
+import { assetMarkerHtml } from '../canvas/mapMarker'
 
 const BESS: AssetNodeDescriptor = {
   id: 'asset-StorageUnit:BESS', cls: 'StorageUnit', name: 'BESS', bus: 'B', buses: [{ bus: 'B', port: 'bus' }],
@@ -116,5 +119,69 @@ describe('AssetStateLegend', () => {
   it('the canvases cover both states', () => {
     expect(canvases.some(c => c.some(d => d.candidate))).toBe(true)
     expect(canvases.some(c => c.some(d => d.outOfService))).toBe(true)
+  })
+})
+
+// UX GO 6, 7: the lens dims (readable, still a node) and the needs-input triangle carries its words.
+describe('AssetNode marks', () => {
+  const marked = (mark: AssetMark) => render(
+    <ReactFlowProvider>
+      <CanvasMarksContext.Provider value={{ byAsset: new Map([['StorageUnit:BESS', mark]]), lensName: 'Load flow', shown: {} }}>
+        <AssetNode {...({ id: BESS.id, data: BESS, selected: false } as unknown as NodeProps)} />
+      </CanvasMarksContext.Provider>
+    </ReactFlowProvider>,
+  )
+  it('a dimmed node draws at the lens opacity and stays a node', () => {
+    const el = marked({ needs: null, dimmed: true }).container.querySelector('[data-asset-node]') as HTMLElement
+    expect(el.style.opacity).toBe(String(LENS_DIM_OPACITY))
+    expect(el.dataset.lensDimmed).toBe('true')
+  })
+  it('a need draws the triangle, red only when it blocks a run, its words in the tooltip', () => {
+    const lensNeed = { blocking: false, names: ['Reactance'], kind: 'k', words: 'Load flow needs 1 more: Reactance' }
+    const { container, getByTestId, unmount } = marked({ needs: lensNeed, dimmed: false })
+    expect(getByTestId('asset-needs').getAttribute('aria-label')).toBe(lensNeed.words)
+    expect(getByTestId('asset-needs').querySelector('[data-needs]')?.getAttribute('data-needs')).toBe('lens')
+    expect((container.querySelector('[data-asset-node]') as HTMLElement).title).toContain(lensNeed.words)
+    expect((container.querySelector('[data-asset-node]') as HTMLElement).style.opacity).toBe('')
+    unmount()
+    const block = marked({ needs: { ...lensNeed, blocking: true }, dimmed: false })
+    expect(block.getByTestId('asset-needs').querySelector('path')?.getAttribute('fill')).toBe('var(--color-state-blocks)')
+  })
+  it('an Assumed value draws the round dot, its field names in its name and the node tooltip (exp-cat 04c)', () => {
+    const assumed = { names: ['Energy capacity', 'Round-trip efficiency'], words: 'Assumed: Energy capacity, Round-trip efficiency' }
+    const { container, getByTestId, unmount } = marked({ needs: null, dimmed: false, assumed })
+    expect(getByTestId('asset-assumed').getAttribute('aria-label')).toBe(assumed.words)
+    expect(getByTestId('asset-assumed').querySelector('circle')?.getAttribute('fill')).toBe('var(--color-state-assumed)')
+    expect((container.querySelector('[data-asset-node]') as HTMLElement).title).toContain(assumed.words)
+    unmount()
+    expect(marked({ needs: null, dimmed: true }).queryByTestId('asset-assumed')).toBeNull()
+  })
+})
+
+// UX 37 GO 1: a lens never hides a placed asset. Under no lens and under every
+// lens, each asset still draws (SLD node, map marker), at worst dimmed.
+describe('the lens never hides an asset', () => {
+  const types = [
+    { id: 'bess', functions: ['dispatch', 'load_flow'], only_for: [] },
+    { id: 'load', functions: ['dispatch'], only_for: [] },
+    { id: 'shunt', functions: [], only_for: ['load_flow'] },
+  ]
+  const assets = types.map(t => ({ ...BESS, id: `asset-StorageUnit:${t.id}`, name: t.id, typeId: t.id }))
+  it.each(['all', 'dispatch', 'load_flow', 'adequacy'])('lens %s', lens => {
+    const byAsset = new Map(types.map(t => [`StorageUnit:${t.id}`, { needs: null, dimmed: lensDims(t, lens) }]))
+    for (const d of assets) {
+      const { container, unmount } = render(
+        <ReactFlowProvider>
+          <CanvasMarksContext.Provider value={{ byAsset, lensName: lens, shown: {} }}>
+            <AssetNode {...({ id: d.id, data: d, selected: false } as unknown as NodeProps)} />
+          </CanvasMarksContext.Provider>
+        </ReactFlowProvider>,
+      )
+      const el = container.querySelector('[data-asset-node]') as HTMLElement
+      expect(el).not.toBeNull()
+      expect(Number(el.style.opacity || 1)).toBeGreaterThanOrEqual(LENS_DIM_OPACITY)
+      unmount()
+      expect(assetMarkerHtml(d.typeId, 1, '', byAsset.get(`StorageUnit:${d.typeId}`))).toContain(`data-asset-type="${d.typeId}"`)
+    }
   })
 })
