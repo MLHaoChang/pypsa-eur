@@ -407,3 +407,21 @@ describe('abortRunningSim with a Guided study (template-e2e 25)', () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 })
+
+// project-viewer-role 08: the lock route refuses a viewer with 403
+// `project_view_only`; that is the viewer reason, not "another user".
+describe('acquire lock refused for a viewer', () => {
+  it('reads the 403 as view-only, not as a lock held by someone else', async () => {
+    vi.mocked(projectsApi.acquireLock).mockReset()
+    vi.mocked(projectsApi.acquireLock).mockRejectedValueOnce({
+      response: { status: 403, data: { detail: { error_kind: 'project_view_only', message: 'm' } } },
+    })
+    const readOnly = await acquireProjectLock('proj-v')
+    const ui = useUIStore.getState()
+    expect(readOnly).toBe(true)
+    expect(ui.readOnly).toBe(true)
+    expect(ui.readOnlyReason).toBe('viewer')
+    expect(ui.lockReadOnly).toBe(false)
+    ui.setProjectAccess({ my_access: 'edit' })
+  })
+})

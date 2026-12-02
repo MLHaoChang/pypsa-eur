@@ -5,6 +5,9 @@
 // lives in `decisionVocabulary.ERROR_COPY`.
 import type { DecisionStudy, RunRecord, StudyError } from '../../api/decisionStudies'
 import { FIDELITY_LABELS, OPTION_LABELS, RUN_STATUS_LABELS, STAGE_LABELS, VOCAB, budgetSentence } from '../../utils/decisionVocabulary'
+import { DRAFT_REFUSAL_WORDS, runErrorKind } from '../../components/runMonitor/runWords'
+import { readOnlyMessage } from '../../utils/mutationGuard'
+import { useUIStore } from '../../store/uiStore'
 import { optionsFor } from './decisionModel'
 import { Banner, Button, Card, Refusal } from './DecisionUi'
 
@@ -17,6 +20,8 @@ export default function RunStep({ study, run, error, onStart, onAbort, busy }: {
   busy: boolean
 }) {
   const running = run?.status === 'running'
+  const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
+  const viewOnlyFailure = runErrorKind(run?.error) === 'project_view_only'
   // Gate S8 [N1]: the sentence prices the NEXT run (the current answers), not the last one.
   const options = running ? run!.options : optionsFor(study.intake)
   const solves = options.length
@@ -31,7 +36,8 @@ export default function RunStep({ study, run, error, onStart, onAbort, busy }: {
     <div className="flex flex-col gap-4">
       <Card title={VOCAB.run.label} right={running
         ? <Button kind="danger" onClick={onAbort}>Stop the run</Button>
-        : <Button kind="primary" onClick={onStart} disabled={busy}>{run ? 'Run again' : VOCAB.run.label}</Button>}>
+        : <Button kind="primary" onClick={onStart} disabled={busy || viewer}
+            title={viewer ? readOnlyMessage('viewer') ?? undefined : undefined}>{run ? 'Run again' : VOCAB.run.label}</Button>}>
         <p data-testid="budget-sentence">{budgetSentence(solves, options.length)}</p>
         <p className="text-muted">
           Fidelity: {FIDELITY_LABELS.quick_screen}. Each option is solved on its own copy of the network;
@@ -50,7 +56,9 @@ export default function RunStep({ study, run, error, onStart, onAbort, busy }: {
           </ul>
           {run.status === 'failed' && run.error && (
             <Banner tone="danger" title="The run failed.">
-              <span>{run.error}</span><span>Check your answers and assumptions, then run again.</span>
+              {viewOnlyFailure
+                ? <span data-testid="run-failed-view-only">{DRAFT_REFUSAL_WORDS.project_view_only}</span>
+                : <><span>{run.error}</span><span>Check your answers and assumptions, then run again.</span></>}
             </Banner>
           )}
           {run.status === 'aborted' && (

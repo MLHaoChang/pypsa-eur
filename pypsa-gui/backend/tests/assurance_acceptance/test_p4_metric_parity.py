@@ -17,11 +17,10 @@ value and the results-workbook cell, and both equal hand arithmetic.
   fail. None of these surfaces has a runtime cross-check, so no refusal is
   claimed; the parity assertion is the guard.
 
-Known disagreements (S5), each left to a `_pending` row in issue 10's manifest:
-the workbook's "Mean price" is the plain mean over snapshots, the checked
-mean_price is generator-weighted (ticket 22); the Emissions route and sheet
-divide by the static efficiency, the checked answer by the time-varying one
-(ticket 23). Neither wrong value is asserted.
+Known disagreement (S5), left to a `_pending` row in issue 10's manifest: the
+Emissions route and sheet divide by the static efficiency, the checked answer
+by the time-varying one (ticket 23). Neither wrong value is asserted. The
+workbook mean price is the checked weighted mean (ticket 22, `_covered`).
 """
 
 # ruff: noqa: F811 -- imported shared fixtures.
@@ -404,13 +403,33 @@ def test_checked_answer_route_and_workbook_agree_with_hand_arithmetic(
         assert route == HAND[profile][metric]
 
 
-def test_the_workbook_mean_price_carries_the_checked_unit(solved, client):
-    """Ticket 22 (`_pending`): the cell's value is the plain mean, not the
-    checked weighted mean, so only the unit, which holds before and after the
-    fix, is asserted."""
-    solved("bus-price/1")
-    _value, unit = _key(_workbook(client, "bus-price/1"), "Mean price — B1")
+def test_the_workbook_mean_price_is_the_checked_weighted_mean(solved, client):
+    """Ticket 22: the Prices sheet's cell and its by-period table carry the
+    checked bus-price mean_price, 65 / 3.5, not the plain mean 40 / 3."""
+    ctx, entity = solved("bus-price/1")
+    _record, values, _reasons = _checked(ctx, "bus-price/1", entity)
+    ws = _workbook(client, "bus-price/1")
+    value, unit = _key(ws, f"Mean price — {entity}")
     assert unit == "EUR/MWh"
+    checked = values["mean_price"]
+    assert checked == HAND["bus-price/1"]["mean_price"]
+    # xlsx stores a float to 16 significant digits (xlsxwriter "%.16G"), so the file
+    # holds the checked number rounded the way the format writes it, nothing looser.
+    assert value == float(f"{checked:.16G}")
+    assert value != 40 / 3
+    assert _column(ws, "Mean price by bus and period", entity) == [value]
+
+
+def test_the_weighted_mean_follows_the_checked_validity_rule():
+    from services.results_workbook.views_network import _weighted_mean
+
+    assert _weighted_mean([0, 10, 30], [1, 0.5, 2]) == 65 / 3.5
+    assert _weighted_mean([0, 10, float("nan")], [1, 0.5, 2]) is None
+    assert _weighted_mean([0, 10, float("inf")], [1, 0.5, 2]) is None
+    assert _weighted_mean([0, 10, 30], [1, -0.5, 2]) is None
+    assert _weighted_mean([0, 10, 30], [0, 0, 0]) is None
+    assert _weighted_mean([0, 10, 30], [0, 0, 2]) == 30.0
+    assert _weighted_mean([], []) is None
 
 
 def test_a_time_varying_efficiency_is_checked_as_the_lp_counts_it(solved, client):
