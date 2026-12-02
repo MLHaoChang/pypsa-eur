@@ -380,3 +380,5 @@ tests/test_harness_eventlog_truth.py  PASS  10p 0f  20s
 tests/test_harness_envelope_atomic.py  PASS  26p 0f  77s
 tests/test_harness_envelope.py  PASS  56p 0f  93s
 tests/test_harness_goals.py  PASS  34p 0f  24s
+tests/test_harness_engine_card.py  PASS  21p 0f  122s
+tests/test_harness_gap_tools_atomic.py  PASS  12p 0f  61s
