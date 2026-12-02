@@ -1606,7 +1606,14 @@ export function LinePanel({ name }: { name: string }) {
   // capital cost and fixed O&M from it times the length. The topology stays
   // read-only here, and r/x/b keep their own per-km block (they scale with
   // the length too, but are stored as totals).
-  const { data: schema } = useAssetSchema('Line')
+  const { data: fullSchema } = useAssetSchema('Line')
+  // r/x/b are entered per km in the block below and saved as totals, so the
+  // catalogue's total-Ohm/Siemens rows stay out of this form (they would be
+  // ignored on save).
+  const schema = useMemo(() => fullSchema && ({
+    ...fullSchema,
+    groups: fullSchema.groups.map(g => ({ ...g, fields: g.fields.filter(f => !['r', 'x', 'b'].includes(f.key)) })),
+  }), [fullSchema])
   // U3: each field's provenance (default from the pack, customised, measured).
   const provenance = useAssetProvenance('Line', name)
   const specs = schemaFields(schema)

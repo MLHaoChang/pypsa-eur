@@ -111,6 +111,13 @@ describe('the Line panel', () => {
     expect(body.x).toBeCloseTo(20, 12)
   })
 
+  it('shows r, x and b once, per km, not also as total catalogue rows', async () => {
+    await openEdit(<LinePanel name="L1" />, [['lines', [LINE]]])
+    expect(screen.getAllByLabelText(/^Resistance/)).toHaveLength(1)
+    expect(screen.getAllByLabelText(/^Reactance/)).toHaveLength(1)
+    expect(screen.getAllByLabelText(/^(Shunt )?[Ss]usceptance/)).toHaveLength(1)
+  })
+
   it('keeps the topology read-only', async () => {
     await openEdit(<LinePanel name="L1" />, [['lines', [LINE]]])
     expect(screen.queryByLabelText(/^From bus/)).toBeNull()
