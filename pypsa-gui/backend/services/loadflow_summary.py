@@ -313,13 +313,19 @@ def _summarise_class(n: Any, cls: str, comp: str, t_accessor: str, source: str,
         flow = a0.abs()
         basis = "active_power_proxy"
         if two_terminals:
-            flow = pd.Series(np.fmax(a0.abs().to_numpy(), p1[name].where(mask & np.isfinite(p1[name])).abs().to_numpy()),
+            # np.maximum keeps NaN: a missing terminal flow is unavailable, never
+            # the other terminal's value (KPI rule A1-A5, as ac-branch-loading/1).
+            flow = pd.Series(np.maximum(a0.abs().to_numpy(), p1[name].where(mask & np.isfinite(p1[name])).abs().to_numpy()),
                              index=win_index)
-        if q0 is not None and name in q0.columns and q0[name].notna().any():
-            s0 = np.hypot(a0.to_numpy(), q0[name].to_numpy())
-            s1 = (np.hypot(p1[name].to_numpy(), q1[name].to_numpy())
-                  if two_terminals and q1 is not None and name in q1.columns else np.full(len(a0), np.nan))
-            flow = pd.Series(np.where(mask.to_numpy(), np.fmax(s0, s1), np.nan), index=win_index)
+        if q0 is not None and name in q0.columns and bool(q0[name].where(mask).notna().any()):
+            # With reactive flow, apparent power needs all four flows: one missing at
+            # a converged snapshot is unavailable there, never the other terminal's.
+            if two_terminals and q1 is not None and name in q1.columns:
+                s0 = np.hypot(a0.to_numpy(), q0[name].to_numpy())
+                s1 = np.hypot(p1[name].to_numpy(), q1[name].to_numpy())
+                flow = pd.Series(np.where(mask.to_numpy(), np.maximum(s0, s1), np.nan), index=win_index)
+            else:
+                flow = pd.Series(np.nan, index=win_index)
             basis = "ac_apparent_power"
         present = pd.Series(np.isfinite(flow), index=win_index)
         if not present.any():

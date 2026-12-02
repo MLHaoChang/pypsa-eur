@@ -3,7 +3,7 @@
 
 # Load flow tab reads one terminal when the other is missing
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none
@@ -36,3 +36,5 @@ every flow is present.
 ## Comments
 
 Triage 2026-12-01: Owner decision TRIAGE-1201: show "unavailable" like the profile.
+
+Done (PR #2242): the tab reads a missing p1/q0/q1 at a converged snapshot as unavailable (np.maximum, not np.fmax). Coordinator call: the tab keeps its labelled active_power_proxy for AC branches with no reactive flow, while ac-branch-loading/1 answers the rating only. The difference is deliberate and pinned by test_the_load_flow_tab_keeps_its_labelled_proxy_for_a_branch_without_reactive_flow.
