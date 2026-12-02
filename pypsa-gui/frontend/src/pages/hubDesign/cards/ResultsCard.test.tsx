@@ -3,7 +3,6 @@
 // stale banner from the review's `stale` boolean (never `source` — gate N8),
 // and "Open full report" into Results → Adequacy.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { kpiFigure, splitValueUnit } from '../../../utils/format'
 import { TERM_FALLBACK } from '../shared/Term'
 import { networkApi } from '../../../api/network'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -11,7 +10,6 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { resultsApi, simulationApi, type EhReferenceDesignReport } from '../../../api/simulation'
 import { useUIStore } from '../../../store/uiStore'
-import { fmtCurrency } from '../../results/shared'
 import { headline } from '../headline'
 import { money } from '../../../utils/money'
 import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
@@ -102,12 +100,8 @@ describe('ResultsCard headline (§5.5)', () => {
 // P24-FE gate B1: `cost_at_target_eur` is the cost of the planned design at
 // the pack's energy target, without shortfall costs — never the cost of
 // meeting the user's reliability goal.
-// The shared tile rounds to the KPI standard (utils/format.ts::kpiFigure).
-const KPI_COST = (() => {
-  const raw = splitValueUnit(fmtCurrency(12_345_678))
-  const p = kpiFigure(raw.value, raw.unit)
-  return p.unit ? `${p.value} ${p.unit}` : p.value
-})()
+// The tile writes the cost in the one money notation (UX-RULES-1107, issue 15).
+const KPI_COST = money(12_345_678, 'EUR')
 
 describe('ResultsCard cost label (gate B1)', () => {
   const LABEL = 'Yearly cost of this design (before any shortfall costs)'
@@ -189,7 +183,7 @@ describe('ResultsCard product cost (issue 28)', () => {
 })
 
 describe('ResultsCard body', () => {
-  it('cost via fmtCurrency, three risks, the gaps', async () => {
+  it('cost via money(), three risks, the gaps', async () => {
     mount()
     await screen.findByTestId('hub-results-verdict')
     expect(screen.getByTestId('hub-results-cost').querySelector('[data-kpi-value]')

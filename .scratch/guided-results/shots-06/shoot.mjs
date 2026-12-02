@@ -1,5 +1,7 @@
 // node shoot.mjs  -> three PNGs of the Guided Results card (needs Vite on :5173)
+import { readFileSync } from 'node:fs'
 import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs'
+const WHY = JSON.parse(readFileSync('../../../pypsa-gui/frontend/src/pages/hubDesign/cards/__fixtures__/ehStudyWhy.json', 'utf8')).current.design_cost.body
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })
 const proj = { id: 'p1', name: 'Demo', created_at: '2026-01-01T00:00:00', has_solver_config: true, bus_count: 0, snapshot_count: 4, objective: 1 }
 const SNAPS = Array.from({ length: 4 }, (_, i) => new Date(Date.UTC(2026, 0, 1, i)).toISOString().slice(0, 19))
@@ -33,6 +35,16 @@ async function shoot(file, report, theme) {
     '/api/network/meta': { name: 'Demo', bus_count: 0, snapshot_count: 4 },
     '/api/network/investment_periods': { periods: [2027, 2030, 2035], weightings: [] },
     '/api/results/eh_study': { status: 'done', archetype: 'weak_flexible', report, edited_since_study: false },
+    '/api/projects/Demo/flow': { sections: ['project','carriers','connection','loads','assets','profiles','commercial','scenarios','readiness','results'].map(id => ({ section: id, label: id, state: ['readiness','results'].includes(id) ? null : 'complete', required: true, items: [], summary: null })),
+      run_ready: true, run_blocker: null, run_request: { optimisation: true, study: true }, verdicts: { optimisation: { ready: true, blocker: null }, study: { ready: true, blocker: null } },
+      notes: [], scope: { version: 1, groups: [], options: {}, source: 'preset', preset_id: 'x' }, deferred: false, deferred_reason: null },
+    '/api/results/eh_readiness': { archetype: 'weak_flexible', import: { rule: 'x', links: [], applied: true }, critical_buses: [], dtc: { derivable: true, reason: null },
+      scr: { status: 'ok', note: null, min_scr: null }, storage_units: 0, class_b: { k: 0, closed_import_links: [], error: null }, mc_boundary: { ok: true, error: null },
+      budget_solves: 10, estimated_solves: 5, stages: [], warnings: [] },
+    '/api/results/eh_study/why/design_cost': WHY,
+    '/api/chat/profiles': { profiles: [{ id: 'p', label: 'Claude', wire: 'anthropic', chat_ready: true }], active_profile_id: 'p' },
+    '/api/chat/health': { chat_ready: true, active_profile: { id: 'p', label: 'Claude', wire: 'anthropic' } },
+    '/api/chat/reliability/capabilities': { version: 1, mode: 'disabled', profiles: {} },
     '/api/results/eh_review': review,
     '/api/results/eh_reference_design': report,
   }
@@ -60,6 +72,7 @@ async function shoot(file, report, theme) {
   await p.evaluate(() => { for (const e of document.querySelectorAll('body *')) {
     if (getComputedStyle(e).position === 'fixed' && /mock|could not be loaded/.test(e.textContent || '') && (e.textContent || '').length < 120) e.style.display = 'none' } })
   if (process.env.DBG) console.log(JSON.stringify(await p.evaluate(() => { const e=document.querySelector('[data-testid=hub-card-results]')||document.body; const r=e.getBoundingClientRect(); return [r.x,r.y,r.width,r.height, document.body.innerText.slice(0,300)] })))
+  await p.getByTestId('hub-results-cost').locator('xpath=..').getByRole('button', { name: /why this number/i }).click(); await p.waitForTimeout(800)
   await p.screenshot({ path: file })
 }
 await shoot('shots-06-light.png', lcohReport, 'light')

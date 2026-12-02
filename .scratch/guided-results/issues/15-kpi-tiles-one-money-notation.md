@@ -1,9 +1,9 @@
 # KPI tiles write money in the one notation
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
-Blocked by: 06
+Blocked by: none
 Size: S
 Type: task
 Spec: UX-RULES-1107 ("the one money notation", `pypsa-gui/frontend/src/utils/money.ts`); owner decision TRIAGE-1201.
