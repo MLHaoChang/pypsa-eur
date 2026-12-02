@@ -1,6 +1,6 @@
 # A null discount rate reads as 0.07 on load, but refuses a bundle import
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

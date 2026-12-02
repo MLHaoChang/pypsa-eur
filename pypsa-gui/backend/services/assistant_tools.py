@@ -325,7 +325,7 @@ def _candidate(ctx, changes):
     from services import chat_tools
     from services.asset_schema.schema import COMPOSITE
     from services.asset_schema.derive import class_label, split_parts
-    from services.network_crud import _check_investment_parts, rederive_scaled_parts
+    from services.network_crud import _check_investment_parts, refusal_text, rederive_scaled_parts
     candidate = PyPSAService.build_context()
     candidate.network = workflow._network_copy(ctx.network)
     candidate.user_ts = copy.deepcopy(ctx.user_ts)
@@ -353,10 +353,10 @@ def _candidate(ctx, changes):
                 row, parts = split_parts(change.component_class,
                                          {**component.static.loc[name].to_dict(), change.attribute: change.value})
                 try:
-                    _check_investment_parts(change.component_class, parts, row=row)
+                    _check_investment_parts(change.component_class, parts, row=row, name=name)
                 except HTTPException as exc:
                     workflow._refuse("invalid_edit_value",
-                                     f"{class_label(change.component_class)} '{name}': {exc.detail}")
+                                     f"{class_label(change.component_class)} '{name}': {refusal_text(exc)}")
         # Expert catalogue 01a-3: the single edit's hard range, before the copy changes (C8, R7).
         asset_ranges.check_column(change.component_class, change.attribute, change.value,
                                   [component.static.at[name, change.attribute] for name in change.names])
@@ -718,9 +718,9 @@ def _preview_candidate(ctx, parsed):
             merged, current = network_crud.split_parts(
                 klass, network_crud._merge_partial_update(ctx.network, attr, name, kwargs))
             try:
-                network_crud._check_investment_parts(klass, {**current, **submitted}, row=merged)
+                network_crud._check_investment_parts(klass, {**current, **submitted}, row=merged, name=name)
             except HTTPException as exc:
-                workflow._refuse("invalid_edit_value", f"{class_label(klass)} {name!r}: {exc.detail}")
+                workflow._refuse("invalid_edit_value", f"{class_label(klass)} {name!r}: {network_crud.refusal_text(exc)}")
 
     def run(klass):
         groups = {}

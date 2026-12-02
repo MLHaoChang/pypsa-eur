@@ -333,21 +333,56 @@ def _normalise_flag_column(n, attr: str) -> None:
 
 
 def _global_discount_rate() -> float:
+    """The rate in force: the open project's, else the `SolverConfig` default. A stored null or unusable rate
+    refuses (422) rather than reading as the default (TCU 12)."""
+    from services.solver.periodized_costs import rate_in_force
+    from services.solver_service import SolverConfig
+
     cfg = PyPSAService.get_solver_state().get("solver_config")
-    rate = cfg.get("discount_rate") if isinstance(cfg, dict) else getattr(cfg, "discount_rate", None)
-    return 0.07 if rate is None else float(rate)
+    if cfg is None:
+        return float(SolverConfig().discount_rate)
+    raw = cfg.get("discount_rate", SolverConfig().discount_rate) if isinstance(cfg, dict) \
+        else getattr(cfg, "discount_rate", SolverConfig().discount_rate)
+    try:
+        return rate_in_force(raw)
+    except ValueError as exc:
+        raise HTTPException(422, {"error_kind": "invalid_discount_rate",
+                                  "message": f"The project's discount rate is unusable: {exc}"}) from exc
 
 
-def _check_investment_parts(component_class: str, parts: dict, *, row: dict) -> None:
+def refusal_text(exc: HTTPException) -> str:
+    """A refusal's words: a typed refusal's `message`, else its plain detail."""
+    return str(exc.detail["message"]) if isinstance(exc.detail, dict) and "message" in exc.detail else str(exc.detail)
+
+
+def _check_investment_parts(component_class: str, parts: dict, *, row: dict, name: str | None = None) -> None:
     """Refuse a priced part without a lifetime BEFORE anything is mutated (422). `row`: the asset's other
-    columns as they will be written (they hold the parts' scales, `max_hours` or `length`)."""
+    columns as they will be written (they hold the parts' scales, `max_hours` or `length`). A rate or lifetime
+    the annuity cannot take (an own rate at or below -1, an overflowing lifetime) is the typed
+    `invalid_edit_value`, naming the row (`name`) and the part (TCU 14)."""
     if not has_parts(component_class, parts):
         return
+    flat = {**row, **parts}
+    rate = effective_discount_rate(flat.get("discount_rate"), _global_discount_rate())
+    label = f"{class_label(component_class)} “{name}”" if name else class_label(component_class)
+
+    def refuse(problem: str):
+        return HTTPException(422, {"error_kind": "invalid_edit_value", "message": f"{label}: {problem}."})
+
+    if why := discount_rate_problem(rate):
+        raise refuse(f"its discount rate {rate!r} cannot be used ({why})")
     try:
         derive_composite(component_class, parts, scales=part_scales(component_class, row),
-                         discount_rate=_global_discount_rate(), asset_lifetime=row.get("lifetime"))
+                         discount_rate=rate, asset_lifetime=row.get("lifetime"))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    except ArithmeticError as exc:  # (1 + r)^L overflows (an enormous lifetime), or divides by zero
+        named = ", ".join(
+            f"{spec.name} part {life:g} years" for spec in composite_parts(component_class)
+            if number(flat.get(spec.column("overnight"))) is not None
+            and (life := number(flat.get(spec.column("lifetime")) if spec.own_lifetime
+                                else flat.get("lifetime"))) is not None)
+        raise refuse(f"its investment parts cannot be annuitised at rate {rate:g} ({named})") from exc
 
 
 def _as_float(v) -> float | None:
@@ -553,7 +588,7 @@ def _create_component(component_class: str, attr: str, name: str, kwargs: dict,
             raise HTTPException(422, f"bus names starting 'ic:' are reserved (got {name!r})")
     kwargs, parts = split_parts(component_class, kwargs)
     kwargs = _drop_unknown_extras(component_class, attr, kwargs)
-    _check_investment_parts(component_class, parts, row=kwargs)
+    _check_investment_parts(component_class, parts, row=kwargs, name=name)
     _refuse_reversed_grid_strength(component_class, kwargs)
     asset_ranges.check(component_class, kwargs)
     notice = check_fuel_curve(component_class, kwargs)
@@ -792,7 +827,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         _refuse_cost_basis_mismatch(n, component_class, merged, cost_basis,
                                     stored_row=df.loc[name].to_dict() if cost_basis else None)
         parts = {**current_parts, **submitted_parts}
-        _check_investment_parts(component_class, parts, row=merged)
+        _check_investment_parts(component_class, parts, row=merged, name=name)
         _refuse_reversed_grid_strength(component_class, merged, submitted=kwargs)
         stored = df.loc[name].to_dict()
         asset_ranges.check(component_class, kwargs, stored=stored)

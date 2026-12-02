@@ -1,6 +1,6 @@
 # The solver settings route accepts any float discount rate
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

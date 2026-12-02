@@ -672,6 +672,20 @@ class SolverConfigSchema(BaseModel):
     # safe defaults that exactly reproduce the pre-feature behaviour (zero
     # surcharges, no slack, single period).
     discount_rate: float = 0.07
+
+    @field_validator("discount_rate", mode="before")
+    @classmethod
+    def _discount_rate_the_annuity_takes(cls, v):
+        """The raw value, before pydantic coerces a bool or a string to a float: held to
+        `periodized_costs.discount_rate_problem` (TCU 13). Raises the typed 422 itself (an HTTPException
+        passes through pydantic), so the route and an in-process caller refuse alike, before anything is stored."""
+        from fastapi import HTTPException
+
+        from services.solver.periodized_costs import discount_rate_problem
+        if problem := discount_rate_problem(v):
+            raise HTTPException(422, {"code": "invalid_discount_rate",
+                                      "message": f"Discount rate {v!r} refused: {problem}. Nothing was changed."})
+        return v
     # Expected inflation rate (decimal). Combined with `discount_rate` via the
     # Fisher relation `real = (1+nom)/(1+infl) − 1` to derive the real
     # discount used in the cross-period PV factor when `auto_discount_periods`
