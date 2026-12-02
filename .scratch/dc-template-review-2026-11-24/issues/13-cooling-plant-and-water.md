@@ -3,11 +3,13 @@
 
 # 13 Cooling as a plant (chillers, free cooling, thermal storage, water), not a load share
 
-Status: needs-triage
-Blocked by: 04 (the ambient series drives chiller COP and free-cooling hours)
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A + UX
+Blocked by: none
+Size: L
 Source: DC template review 2026-11-24 (`../README.md`). Stage 9.
 Severity: major
-Model: opus. Review: GK A + UX.
 
 ## Problem
 

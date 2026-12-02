@@ -2411,6 +2411,13 @@ def _run_turn_body(
         system_prompt += "\n" + session.assurance_turn.prompt()
     if restrictions.view_only(viewer_snapshot):
         system_prompt += "\n" + _VIEW_ONLY
+    if typed_by_user:
+        # Issue 11 S3: a new message from the person ends every late write
+        # result's same-turn retry; each one that landed is said once.
+        from harness import job_holds as _job_holds
+
+        for late_note in _job_holds.new_user_turn(session):
+            system_prompt += "\n" + late_note
 
     # A8 — at most one fallback-model downgrade after rate_limited retries
     # are exhausted, PER TURN (public cost/availability escape hatch).
@@ -3048,6 +3055,37 @@ def _forget_turn_undo(session: ChatSession) -> None:
     ]
 
 
+def _late_write_reader(note: dict, ctx: contextvars.Context):
+    """Issue 45: the late read of a timed-out plan-step write. `read(result)`
+    runs the note's read-back in a copy of the worker's own context and
+    returns the `_outcome` block; `read(None)` reads nothing. A row write's
+    note names the project it went to, so a chat that switched project since
+    still reads that one (GK B (77) L1). Either way the note's watch is
+    released."""
+
+    def read(result):
+        from harness import outcomes
+        from services.pypsa_service import PyPSAService
+
+        def pinned():
+            if note.get("ctx") is not None:
+                # A fresh turn cell, so the chat's own (shared) cell is untouched.
+                PyPSAService.bind_request_context(note["ctx"])
+                PyPSAService.bind_turn_cell()
+            return outcomes.project_write(note, result)
+
+        try:
+            if result is None:
+                return None
+            if hasattr(result, "model_dump"):
+                result = result.model_dump(mode="json")
+            return ctx.copy().run(pinned)
+        finally:
+            outcomes.release_note(note)
+
+    return read
+
+
 def _timeout_outcome(effect: bool, kind: str) -> dict:
     """Issue 04 S4b (G5, GK B (28) H6): a write- or destructive-tier call in an
     ordinary turn that timed out or never started reads uncertain, never read
@@ -3089,24 +3127,40 @@ def dispatch_tool_call(
     tests/test_harness_dispatch_entry.py.
     """
     if offered_tool_names is not None and tu.get("name") not in offered_tool_names:
-        yield (
-            "tool_error",
-            {
-                "tool_use_id": tu.get("id"),
-                "tool_name": tu.get("name"),
-                "error_kind": "tool_not_offered",
-                "message": (
-                    "the endpoint requested a tool that was not offered "
-                    "for this turn; refusing to run it."
-                ),
-            },
-        )
+        if _role_kept_off(session, tu.get("name")):
+            # project-viewer-role 09: the plain, unnamed view-only reason.
+            from services import project_write_gate
+
+            yield (
+                "tool_error",
+                {
+                    "tool_use_id": tu.get("id"),
+                    "tool_name": tu.get("name"),
+                    "error_kind": "project_view_only",
+                    "message": project_write_gate.MESSAGE,
+                },
+            )
+            content = project_write_gate.REFUSAL
+        else:
+            yield (
+                "tool_error",
+                {
+                    "tool_use_id": tu.get("id"),
+                    "tool_name": tu.get("name"),
+                    "error_kind": "tool_not_offered",
+                    "message": (
+                        "the endpoint requested a tool that was not offered "
+                        "for this turn; refusing to run it."
+                    ),
+                },
+            )
+            content = "tool_not_offered"
         tool_results_collector.append(
             {
                 "type": "tool_result",
                 "tool_use_id": tu.get("id"),
                 "is_error": True,
-                "content": "tool_not_offered",
+                "content": content,
             }
         )
         return False
@@ -3119,6 +3173,32 @@ def dispatch_tool_call(
         guided=guided,
     )
     return True
+
+
+def _role_kept_off(session: ChatSession, tool_name) -> bool:
+    """Whether a call outside the offer is a known tool the caller's role kept off it.
+
+    True only for a viewer's call to a catalogue or session MCP tool their role
+    does not admit (project-viewer-role 09): that refusal reads the plain view-only
+    reason, unnamed, since it goes to the model provider. An unknown name, a tool
+    the role admits but the toolset left out, an editor, or a role that cannot be
+    read here keeps `tool_not_offered`; either way nothing runs.
+    """
+    from harness import mcp_client, restrictions
+    from harness.catalogue import TOOLS
+
+    try:
+        if not (
+            mcp_client.tier_for(session, tool_name) is not None
+            or any(t["name"] == tool_name for t in TOOLS)
+        ):
+            return False
+        # No snapshot (an unsaved draft) has no role: `role_admits` admits it.
+        return not restrictions.role_admits(
+            _role_snapshot(session), _tool_tier(session, tool_name)
+        )
+    except Exception:  # noqa: BLE001 - the call is refused either way
+        return False
 
 
 def _role_snapshot(session: ChatSession):
@@ -3183,6 +3263,20 @@ def _bump_inputs_after(handler, ctx):
             dirty_state.bump_inputs(ctx)
 
     return run
+
+
+def _served_late(tool_use_id, tool_name, served, collector):
+    """Issue 11 S3: a timed-out write's late result, served once to a model
+    retry in the same user turn; its handler never runs again."""
+    yield (
+        "tool_result",
+        {"tool_use_id": tool_use_id, "tool_name": tool_name,
+         "result": _truncate_result(served)},
+    )
+    collector.append(
+        {"type": "tool_result", "tool_use_id": tool_use_id,
+         "content": _result_to_anthropic_content(served)}
+    )
 
 
 def _dispatch_real_tool_call(
@@ -3379,6 +3473,19 @@ def _dispatch_real_tool_call(
             )
             return
 
+    # Issue 04 S4a (G1/G2): the REQUIRED guards, unlike the advisory validator
+    # below: a missing or raising guard denies, before the courtesy validator
+    # (issue 11 S1, GK B (77): no courtesy pass can override it), restrictions,
+    # admission, cards, the confirmation and every effect seam
+    # (harness/guards.py, harness/effect_map.py).
+    # External MCP tools are out of scope: their schema is a third party's.
+    from harness import guards
+
+    refusal = None if external else guards.check(tool_name, args, tier)
+    if refusal:
+        yield from guards.denied(tool_use_id, tool_name, *refusal, tool_results_collector)
+        return
+
     # #19 — argument validation BEFORE the confirmation gate. The gate below
     # takes the user's authorisation for an operation the dispatcher may then
     # refuse outright ("delete Solar_typo" → 404), and for the typed-
@@ -3439,17 +3546,6 @@ def _dispatch_real_tool_call(
                 }
             )
             return
-
-    # Issue 04 S4a (G1/G2): the REQUIRED guards, unlike the advisory validator
-    # above: a missing or raising guard denies, before restrictions, admission,
-    # cards, the confirmation and every effect seam (harness/guards.py).
-    # External MCP tools are out of scope: their schema is a third party's.
-    from harness import guards
-
-    refusal = None if external else guards.check(tool_name, args, tier)
-    if refusal:
-        yield from guards.denied(tool_use_id, tool_name, *refusal, tool_results_collector)
-        return
 
     # #18 — per-tier auto-approve policy. The tool_request frame already fired
     # above (audit trail intact), so an auto-approved destructive tool is still
@@ -3764,6 +3860,14 @@ def _dispatch_real_tool_call(
         and job_holds.is_job_tool(tool_name)
         and not _tasks.governs(session, tool_name, args or {})
     )
+    # Issue 11 S3: an untasked effectful write is held the same way after a
+    # timeout, in this chat's memory (harness/job_holds.py, GK B (77)).
+    write_hold_scope = (
+        session.assurance_turn is None
+        and not external
+        and job_holds.is_write_tool(tool_name)
+        and not _tasks.governs(session, tool_name, args or {})
+    )
     # P4: a same-fingerprint repeat shows a card naming the hold it repeats.
     repeat_card = (
         job_holds.repeat_card(session, tool_name, args, bound_args) if hold_scope else None
@@ -3834,6 +3938,26 @@ def _dispatch_real_tool_call(
             return
         # Issue 04 S5 (N7): a held job call is denied here, before reserve,
         # begin_step and the handler. An approved repeat card admits it once.
+        if write_hold_scope:
+            # Issue 11 S3: a model retry in the same user turn gets the timed-out
+            # call's late result once, instead of a second handler run. Read
+            # again after a check that found no hold: the worker's callback may
+            # have stored its result (with the hold's drop) in between.
+            served = job_holds.serve_late(session, tool_name, bound_args)
+            write_refusal = None
+            if served is None:
+                write_refusal = job_holds.check(session, tool_name, args, bound_args)
+                if write_refusal is None:
+                    served = job_holds.serve_late(session, tool_name, bound_args)
+            if served is not None:
+                yield from _served_late(
+                    tool_use_id, tool_name, served, tool_results_collector
+                )
+                return
+            if write_refusal is not None:
+                yield from guards.denied(tool_use_id, tool_name, *write_refusal,
+                    tool_results_collector)
+                return
         if hold_scope:
             hold_refusal = job_holds.check(
                 session, tool_name, args, bound_args, card=repeat_card
@@ -4031,11 +4155,13 @@ def _dispatch_real_tool_call(
                             out = invoke(session, tool_name, args or {}, handler)
                         if isinstance(out, dict):
                             # First, so a result the chat spills or truncates keeps its receipt.
+                            # The harness's receipt always wins over a key the
+                            # handler returned itself (issue 11 S2, GK B ask 1).
                             out = {
                                 "_edit_receipt": edit_cards.receipt(
                                     edit_card, args or {}
                                 ),
-                                **out,
+                                **{k: v for k, v in out.items() if k != "_edit_receipt"},
                             }
                             from harness import change_set
 
@@ -4201,6 +4327,17 @@ def _dispatch_real_tool_call(
                         job_holds.open_on_timeout(
                             session, tool_name, bound_args, tool_use_id, future
                         )
+                    )
+                elif write_hold_scope and task_ticket is None:
+                    # Issue 11 S3: the orphaned worker may still land the write.
+                    job_holds.open_on_write_timeout(
+                        session, tool_name, bound_args, tool_use_id, future, write_note
+                    )
+                elif task_ticket is not None and write_note is not None:
+                    # Issue 45: a plan step's late return completes it only
+                    # when its own read-back (this note) reads completed.
+                    assistant_tasks.read_late_write(
+                        task_ticket, _late_write_reader(write_note, _ctx_snapshot)
                     )
                 try:
                     assistant_tasks.finish_step(task_ticket, error="tool_timeout")
@@ -4601,8 +4738,28 @@ def _dispatch_real_tool_call(
                 _redact_for_log(exc),
             )
 
+    # Issue 11 S4 (A3.6): a plan step settles from the write's own read-back
+    # too, not only its edit card's rows (extra edits read partial). One read:
+    # the projection below reuses this block.
+    write_block = step_block = None
+    if task_ticket is not None and write_note is not None:
+        from harness import outcomes as _write_outcomes
+
+        try:
+            write_block = step_block = _write_outcomes.project_write(
+                write_note,
+                result.model_dump(mode="json") if hasattr(result, "model_dump") else result,
+            )
+        except Exception:  # noqa: BLE001 — an unreadable write never completes its step
+            logger.exception("chat: plan step write read-back failed for %s", tool_name)
+            # One verdict: the projection below shows the same, never a second read.
+            write_block = step_block = {
+                "version": _write_outcomes.VERSION,
+                "outcome": "uncertain",
+                "reason": "read_failed",
+            }
     try:
-        task_state = assistant_tasks.finish_step(task_ticket, result=result)
+        task_state = assistant_tasks.finish_step(task_ticket, result=result, outcome=step_block)
     except Exception:
         # The action may have completed. Keep its running checkpoint uncertain,
         # pair the real tool ID, and forbid a silent automatic repeat.
@@ -4800,7 +4957,7 @@ def _dispatch_real_tool_call(
                 session.navigation_turn, acknowledgement
             )
 
-    from harness import outcomes
+    from harness import effect_map, outcomes
 
     if tool_name in outcomes.WRITE_TOOLS and hasattr(result_for_model, "model_dump"):
         # The import routes return an ImportSummary model; its outcome needs a dict.
@@ -4818,7 +4975,7 @@ def _dispatch_real_tool_call(
         # the handler's own fields (an export's file_id only picks its file, S6).
         # First, so a truncated preview keeps it.
         result_for_model = {
-            "_outcome": outcomes.project_write(write_note, result_for_model)
+            "_outcome": (write_block or outcomes.project_write(write_note, result_for_model))
             if tool_name in outcomes.WRITE_TOOLS
             else outcomes.project(tool_name, args or {}, tool_use_id),
             **{k: v for k, v in (result_for_model or {}).items() if k != "_outcome"},
@@ -4832,6 +4989,30 @@ def _dispatch_real_tool_call(
             )
             if hold_note:
                 result_for_model["hold_note"] = hold_note
+    elif (
+        session.assurance_turn is None
+        and not external
+        and not effect_map.verified(tool_name)
+    ):
+        # Issue 11 S2: an effectful call with no read-back adapter reads
+        # "unverified", never completed: its own return value is no evidence.
+        if hasattr(result_for_model, "model_dump"):
+            result_for_model = result_for_model.model_dump(mode="json")
+        # Only the card path attaches a harness receipt; a handler's own
+        # `_edit_receipt` key elsewhere is no check (GK B ask 1).
+        unchecked = outcomes.unverified(
+            tool_name, result_for_model, receipted=edit_card is not None
+        )
+        if unchecked is not None:
+            result_for_model = (
+                {
+                    "_outcome": unchecked,
+                    **{k: v for k, v in (result_for_model or {}).items() if k != "_outcome"},
+                }
+                if isinstance(result_for_model, dict) or result_for_model is None
+                # A string or list result keeps its value under `result` (GK B ask 2).
+                else {"_outcome": unchecked, "result": result_for_model}
+            )
     if session.assurance_turn is not None:
         projection = session.assurance_turn.result_projection(
             tool_name, result_for_model, tool_use_id

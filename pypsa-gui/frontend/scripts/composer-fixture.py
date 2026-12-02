@@ -30,7 +30,7 @@ def main():
     parser.add_argument("--storage", type=Path, required=True)
     parser.add_argument("--decisions", action="store_true")
     parser.add_argument("--no-model", action="store_true", help="configure no model profile (the no-key path)")
-    parser.add_argument("--journey", choices=["oj01", "oj05", "oj21", "oj22", "lc16c", "lc03h", "lc06d24", "sc07s5a", "sc07s5b"],
+    parser.add_argument("--journey", choices=["oj01", "oj05", "oj21", "oj22", "lc16c", "lc03h", "lc06d24", "sc07s5a", "sc07s5b", "sc07s7"],
                         help="script a finite owner journey on the loopback wire (LC-03 OJ-01)")
     args = parser.parse_args()
     storage = args.storage.resolve()
@@ -51,6 +51,9 @@ def main():
     # SC-07 S5b (sc07s5b): the shot script posts each turn's calls (marker -> {calls:
     # [{name, arguments}], say}); the wire plays them in order, then says `say`.
     sc07b = args.journey == "sc07s5b"
+    # SC-07 S7 (sc07s7): the whole journey on one wire. A plan with `calls` plays as
+    # sc07s5b does; any other plan (or the status check) plays as sc07s5a does.
+    sc07s7 = args.journey == "sc07s7"
 
     class LocalModelBoundary(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -81,6 +84,11 @@ def main():
                         results.append(json.JSONDecoder().raw_decode(text[text.index("{"):])[0])
                     except ValueError:
                         results.append({"unparsed": text[:200]})
+            if sc07s7:
+                marker = next((m for m in sc07_plans if m in said), None)
+                if marker is not None and "calls" in sc07_plans[marker]:
+                    return self._sc07s5b(said, results)
+                return self._sc07s5a(said, results)
             if sc07:
                 return self._sc07s5a(said, results)
             if sc07b:
@@ -301,7 +309,7 @@ def main():
             return True
 
         def do_POST(self):
-            if sc07b and self.path == "/fixture/sc07s5b-plan":
+            if (sc07b and self.path == "/fixture/sc07s5b-plan") or (sc07s7 and self.path == "/fixture/sc07s7-plan"):
                 sc07_plans.update(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
                 self.send_response(204)
                 self.end_headers()
@@ -479,7 +487,7 @@ with SessionLocal() as db:
             else:
                 raise RuntimeError("Backend readiness timeout")
             ready = {"base": f"http://127.0.0.1:{port}", "credentials_file": str(credentials)}
-            if args.journey in ("lc03h", "sc07s5a", "sc07s5b"):
+            if args.journey in ("lc03h", "sc07s5a", "sc07s5b", "sc07s7"):
                 ready["control"] = f"http://127.0.0.1:{model.server_port}/fixture"
             if args.journey in ("oj01", "oj05", "oj21", "oj22", "lc16c", "lc03h", "lc06d24"):
                 # The same oj-grid the Tier A tests use (tests/oj_grid.py), as NetCDF.
@@ -496,13 +504,16 @@ with SessionLocal() as db:
                                 f"n = build_oj_grid(); {more}n.export_to_netcdf(sys.argv[1])", str(network)],
                                cwd=backend_dir, env=env, check=True, capture_output=True)
                 ready["network_file"] = str(network)
-            if args.journey in ("sc07s5a", "sc07s5b"):
+            if args.journey in ("sc07s5a", "sc07s5b", "sc07s7"):
                 # The SC-07 test network (tests/test_site_scene_associations.py) without its heat
                 # load, so a heat request on a building is a gap the card marks unavailable.
                 network = storage / "sc07-assoc.nc"
                 subprocess.run([sys.executable, "-c", "import sys; from tests.test_site_scene_associations "
                                 "import _network; n = _network(); n.remove('Load', 'heat_demand'); "
-                                "n.export_to_netcdf(sys.argv[1])", str(network)],
+                                # SC-07 S7 solves it: an electrolyser feeds the hydrogen offtake's bus.
+                                + ("n.add('Link', 'electrolyser', bus0='B1', bus1='h2', p_nom=10.0, efficiency=0.7); "
+                                   if args.journey == "sc07s7" else "")
+                                + "n.export_to_netcdf(sys.argv[1])", str(network)],
                                cwd=backend_dir, env=env, check=True, capture_output=True)
                 ready["network_file"] = str(network)
             print(json.dumps(ready), flush=True)

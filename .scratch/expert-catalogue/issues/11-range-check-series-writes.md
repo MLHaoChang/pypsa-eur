@@ -3,7 +3,11 @@
 
 # 11 Run the catalogue range check on time-series writes
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Source: expert-catalogue 01a-3a (GK B2 R6). Follow-up, not blocking 01a-3.
 
 ## What

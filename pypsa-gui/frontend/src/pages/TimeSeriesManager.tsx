@@ -33,22 +33,16 @@ import RenewableTuner from '../components/series/RenewableTuner'
 import { generateAndApply, notReadyReason, readyRows } from '../components/series/renewableGeneration'
 import { MissingCoordinatesBanner, ReadinessBadge, UnrecordedSourceBanner } from '../components/series/RenewableReadiness'
 import { profilesApi, seriesApi, type ReadinessRow } from '../api/profiles'
+import { SERIES_COLOURS } from '../components/charts/chartTheme'
 
 const EDITOR_TITLE = { load: 'Profile', availability: 'Availability', price: 'Price', tune: 'Tune the profile' } as const
 
 // ── Config ─────────────────────────────────────────────────────────────────────
 
-const ACCENT = '#2f81f7'
+const ACCENT = 'var(--color-chart-key)'
 
-// Qualitative palette used when stacking many series in the aggregate view.
-// Each column index gets a distinct, visually-separable colour.
-const PALETTE = [
-  '#2f81f7', '#f97316', '#10b981', '#ec4899', '#a855f7', '#eab308',
-  '#06b6d4', '#ef4444', '#84cc16', '#6366f1', '#f43f5e', '#14b8a6',
-  '#0ea5e9', '#d946ef', '#22c55e', '#fb923c', '#8b5cf6', '#facc15',
-  '#0284c7', '#be123c', '#65a30d', '#7c3aed', '#dc2626', '#0d9488',
-]
-const colorFor = (i: number) => PALETTE[i % PALETTE.length]
+// Stacked series take the theme's series tokens in order (they repeat past the eighth).
+const colorFor = (i: number) => SERIES_COLOURS[i % SERIES_COLOURS.length]
 
 type TabId = 'loads' | 'renewable' | 'conventional' | 'dr' | 'links'
 
@@ -97,7 +91,7 @@ const CONV_ATTRS: ConvAttrConfig[] = [
     description: 'Time-varying upper bound on dispatch (e.g. nuclear refuelling, coal outages, hydro derating).' },
   { id: 'p_min_pu',      label: 'Must-run',     Icon: ArrowDownToLine, unit: 'pu',
     description: 'Time-varying minimum dispatch: forces the plant to produce at least this share of its capacity every hour.' },
-  { id: 'marginal_cost', label: 'Marginal cost', Icon: Coins, unit: '€/MWh',
+  { id: 'marginal_cost', label: 'Running cost', Icon: Coins, unit: '€/MWh',
     description: 'Hourly dispatch cost (€/MWh). Overrides the static price per hour: fuel-price traces, market scenarios. To clear it, upload a profile with empty cells.' },
 ]
 
@@ -125,7 +119,7 @@ const LINK_ATTRS: ConvAttrConfig[] = [
     description: 'Time-varying upper bound on |p0| ÷ p_nom_opt. Caps how much the Link can dispatch each hour.' },
   { id: 'p_min_pu',      label: 'Must-run', Icon: ArrowDownToLine, unit: 'pu',
     description: 'Time-varying minimum dispatch (forces the Link to dispatch at least this much). Pair with the same availability profile to make the Link follow an exact must-run schedule (e.g. fixed datacenter load).' },
-  { id: 'marginal_cost', label: 'Marginal cost', Icon: Coins, unit: '€/MWh',
+  { id: 'marginal_cost', label: 'Running cost', Icon: Coins, unit: '€/MWh',
     description: 'Per-MWh dispatch cost for the Link itself (in addition to bus0 input cost). Drives the LP’s decision on when to use this Link vs alternatives.' },
 ]
 
@@ -501,10 +495,10 @@ function ProfileChart({ name, component, attribute, unit, scale }: {
                 <stop offset="95%" stopColor={ACCENT} stopOpacity={0.03} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis dataKey="ts" tick={{ fill: '#9ca3af', fontSize: 9 }} interval="preserveStartEnd" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
+            <XAxis dataKey="ts" tick={{ fill: 'var(--color-axis)', fontSize: 9 }} interval="preserveStartEnd" />
             <YAxis
-              tick={{ fill: '#9ca3af', fontSize: 10 }}
+              tick={{ fill: 'var(--color-axis)', fontSize: 10 }}
               tickFormatter={
                 unit === 'MW' ? v => v >= 1000 ? `${(v / 1000).toFixed(1)}G` : `${v}`
                 : unit === '€/MWh' ? v => Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v.toFixed(0)}`
@@ -662,10 +656,10 @@ function AggregateChart({ component, attribute, names, unit, label, scaleByName 
         )}
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={visibleData} margin={{ top: 4, right: 8, bottom: 20, left: 44 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis dataKey="ts" tick={{ fill: '#9ca3af', fontSize: 9 }} interval="preserveStartEnd" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--color-grid)" />
+            <XAxis dataKey="ts" tick={{ fill: 'var(--color-axis)', fontSize: 9 }} interval="preserveStartEnd" />
             <YAxis
-              tick={{ fill: '#9ca3af', fontSize: 10 }}
+              tick={{ fill: 'var(--color-axis)', fontSize: 10 }}
               tickFormatter={
                 unit === 'MW' ? v => v >= 1000 ? `${(v / 1000).toFixed(1)}G` : `${v}`
                 : unit === '€/MWh' ? v => Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v.toFixed(0)}`

@@ -3,13 +3,15 @@
 
 # GC-08c Sub-synchronous scan: the reason order and the screens' note texts
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A + UX
+Blocked by: none
+Size: M
 Type: task
 Parent: `.scratch/grid-compliance/spec.md`
-Blocked by: none (follows GC-08 slice B)
 Gated: **yes** (GK A2, gridspine)
 Model tier: opus
-Size: S
 Owner decision: GC-TEXT-1
 TRGC: 19, 20 (screening; binding studies stay in PSCAD)
 Likely files: `gridspine/static/subsync_scan.py`, `gridspine/static/ssti_uif.py`, `pypsa-gui/backend/services/adequacy/grid_readiness.py` (`_subsync_reasons`, `_ssti_notes`, `_subsync_row`), `tests/gridspine/test_subsync_scan.py`, `pypsa-gui/backend/tests/test_grid_readiness_ssti.py`

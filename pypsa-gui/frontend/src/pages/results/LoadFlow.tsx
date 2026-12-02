@@ -19,6 +19,7 @@ import { NOT_RECORDED_KPI, NotRecordedNote } from './NotRecorded'
 import { useResultsFilter, resolveRange } from './filterContext'
 import { useResultsWindow } from '../../hooks/useResultsWindow'
 import { useUIStore } from '../../store/uiStore'
+import { readOnlyMessage } from '../../utils/mutationGuard'
 import ResultState, { StatePill } from '../../components/ResultState'
 import { nk } from '../../utils/queryKeys'
 import { acPfConvergenceText } from '../../utils/acPfConvergence'
@@ -46,6 +47,7 @@ const SHOW_RETIRED_SECTIONS = false as boolean
  *  Hub points to Grid study. */
 function RunAgain({ acPfAvailable, from, to, enabled }: { acPfAvailable: boolean, from: number, to: number, enabled: boolean }) {
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
+  const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const project = useUIStore(s => s.currentProject)
   const source = useUIStore(s => s.resultSource)
   const isHub = !!useHubTemplate().template
@@ -62,8 +64,9 @@ function RunAgain({ acPfAvailable, from, to, enabled }: { acPfAvailable: boolean
   return (
     <div data-testid="loadflow-run-again" className="flex flex-1 flex-wrap items-center gap-2 px-3 text-[11px]">
       <button type="button" data-testid="loadflow-run-again-btn" onClick={requestRunSolve}
-        title={title}
-        className="rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3">
+        disabled={viewer}
+        title={viewer ? readOnlyMessage('viewer') ?? title : title}
+        className="rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3 disabled:opacity-50 disabled:cursor-not-allowed">
         Run again
       </button>
       <span className="text-muted">Runs the whole solve again{acPfAvailable || noBranches ? '' : '; AC power flow follows when switched on'}.</span>
@@ -782,7 +785,7 @@ export default function LoadFlow() {
       {ucResults && ucResults.n_committable > 0 && ucResults.generators.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-h3 font-semibold text-text">Unit Commitment ({ucResults.n_committable})</h3>
+            <h3 className="text-h3 font-semibold text-text">Must start and stop (unit commitment) · {ucResults.n_committable}</h3>
             <button
               onClick={() => {
                 if (!ucResults) return

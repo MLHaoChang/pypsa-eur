@@ -3,7 +3,7 @@
 
 # Expert shows a tool's Progress block twice
 
-Status: done
+Status: done (#2172)
 Type: task
 Found by: live-voice 11c-2 (#1556) shots, UX (21) follow-up. It predates that PR.
 

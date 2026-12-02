@@ -135,6 +135,16 @@
   --color-series-6: #4f46e5;
   --color-series-7: #e11d48;
   --color-series-8: #047857;
+  /* Results charts, slice (c): greys for the series, red for the one that
+     matters (`--color-chart-key`, the accent). Four steps that stay ≥ 3 : 1 on
+     the surface and ΔE ≥ 10 apart; tables, tooltips and exports read them too. */
+  --color-chart-1: #262626;
+  --color-chart-2: #4d4d4d;
+  --color-chart-3: #737373;
+  --color-chart-4: #8f8f8f;
+  --color-chart-key: var(--color-accent);
+  /* Map and canvas surfaces that cannot be a Tailwind class (Leaflet, minimap). */
+  --color-map-bg: #f4f4f4;
   /* The CO2 colour scale (the multi-objective front, DC 01): low emissions to
      high; hue and lightness both change. */
   --color-co2-low: #0f766e;
@@ -223,14 +233,13 @@
 
    The second selector pins the SAME ramp onto any subtree marked
    `data-pypsa-surface="brand-dark"`: the projects home when the workspace
-   theme is dark, and the admin console, which stays dark until the colour
-   sweep (THEME-LIGHT-1 slice d). Token-driven children mounted inside it —
+   theme is dark, and the admin console likewise. Token-driven children mounted inside it —
    NewProjectWizard and friends — read the dark ramp. Custom properties
    cascade, so redeclaring them on a subtree is enough. */
 /* The projects home in the light theme: the `--brand-*` names the home page
    uses map onto the light tokens, so it follows the workspace theme. */
 [data-pypsa-surface="brand-light"] {
-  --brand-black: var(--color-bg);
+  --brand-bg: var(--color-bg);
   --brand-surface: var(--color-bg-2);
   --brand-surface-2: var(--color-panel);
   --brand-panel: var(--color-bg-2);
@@ -238,15 +247,151 @@
   --brand-ink-dim: var(--color-muted);
   --brand-line: var(--color-border-2);
   --brand-line-strong: var(--color-accent);
-  --brand-red: var(--color-accent);
-  --brand-red-soft: var(--color-accent);
-  --brand-red-deep: var(--color-accent-700);
-  --brand-red-deeper: var(--color-accent-700);
-  --brand-on-red: var(--color-on-accent);
+  --brand-accent: var(--color-accent);
+  --brand-accent-soft: var(--color-accent);
+  --brand-accent-deep: var(--color-accent-700);
+  --brand-accent-deeper: var(--color-accent-700);
+  --brand-on-accent: var(--color-on-accent);
   --brand-danger: var(--color-danger);
   --brand-warn: var(--color-warn);
-  --brand-red-gradient: linear-gradient(135deg, var(--color-accent), var(--color-accent-700));
-  --brand-red-glow: 0 10px 24px rgba(208, 2, 27, 0.22);
+  --brand-accent-gradient: linear-gradient(135deg, var(--color-accent), var(--color-accent-700));
+  --brand-accent-glow: 0 10px 24px color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+/* Asset-type colours (expert-catalogue spec §5.1, ui-cohesion CV1): the
+   catalogue's `colour` names one of these per asset type, the only colour an
+   asset type has in the SLD, the map, 3D, the palette and charts. A type with
+   one carrier is that carrier's token (gensets burn gas, so they are the gas
+   blue); the rest have a light/dark pair. Category defaults colour a type the
+   catalogue names but no token covers. Declared on every surface root so the
+   var() aliases resolve against that surface's own carrier tokens. */
+:root,
+[data-pypsa-surface] {
+  --color-asset-pv-roof: var(--color-carrier-rooftop);
+  --color-asset-pv: var(--color-carrier-solar);
+  --color-asset-wind: var(--color-carrier-wind);
+  --color-asset-gas-turbine: var(--color-carrier-ccgt);
+  --color-asset-thermal: var(--color-carrier-gas);
+  --color-asset-pumped-hydro: var(--color-carrier-hydro);
+  --color-asset-h2store: var(--color-carrier-h2);
+  --color-asset-thermal-store: var(--color-carrier-heat);
+  --color-asset-bess: var(--color-carrier-storage);
+  --color-asset-load: var(--color-carrier-load);
+  --color-asset-transformer: var(--color-carrier-electricity);
+  --color-asset-feeder: var(--color-carrier-grid);
+  --color-asset-category-supply: var(--color-carrier-solar);
+  --color-asset-category-storage: var(--color-carrier-storage);
+  --color-asset-category-conversion: var(--color-asset-electrolyser);
+  --color-asset-category-demand: var(--color-carrier-load);
+  --color-asset-category-network: var(--color-carrier-grid);
+  --color-asset-category-site: var(--color-asset-switchyard);
+  /* Canvas states (spec §5.1), the same in SLD, map and 3D. The selection ring
+     is the ink ring of ui-cohesion CV2; hatch and halo mix the theme's own text
+     and accent, so each theme gets its own pair. */
+  --color-state-hatch: color-mix(in srgb, var(--color-text) 30%, transparent);
+  --color-state-halo: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  --color-state-unbuilt: var(--color-muted);
+  /* The needs-input triangle: red only when the missing value blocks a run
+     (UX GO 7), else the warn amber; both are the theme's own pair. */
+  --color-state-needs: var(--color-warn);
+  --color-state-blocks: var(--color-danger);
+  /* The Assumed dot: the panel's Assumed chip tone (text-warn), a round mark beside the triangle. */
+  --color-state-assumed: var(--color-warn);
+}
+
+/* Result bands (CanvasResultsContext): line loading, state of charge, and the
+   stroke of a branch with no result; the same in SLD, map and 3D. */
+:root,
+[data-pypsa-surface="brand-light"] {
+  --color-band-high: #dc2626;
+  --color-band-mid: #d97706;
+  --color-band-low: #16a34a;
+  --color-band-none: #94a3b8;
+}
+
+/* Map chrome over the basemap tiles (expert-catalogue 04b): one value in both
+   themes, since the tiles keep theirs. */
+:root,
+[data-pypsa-surface] {
+  --color-map-marker-fill: #ffffff;
+  --color-map-osm: #64748b;
+  --color-map-osm-way: #94a3b8;
+  --color-map-draft: #b3261e;
+  --color-map-link: #a16207;
+  --color-map-transformer: #16a34a;
+  --color-map-connect: #2f81f7;
+}
+
+/* 3D site scene materials and map chrome (expert-catalogue 04b). The 3D scene
+   keeps one look in both themes, so these have one value.
+   BEGIN scene tokens */
+:root,
+[data-pypsa-surface] {
+  --color-scene-steel: #e5e7eb;
+  --color-scene-post: #9ca3af;
+  --color-scene-blade: #f3f4f6;
+  --color-scene-stack: #9ca3af;
+  --color-scene-water: #38bdf8;
+  --color-scene-embankment: #a8a29e;
+  --color-scene-powerhouse: #64748b;
+  --color-scene-receiver: #cbd5e1;
+  --color-scene-pcs: #a78bfa;
+  --color-scene-bop: #67e8f9;
+  --color-scene-cooler: #cbd5e1;
+  --color-scene-heat-exchanger: #fdba74;
+  --color-scene-roof: #fbbf24;
+  --color-scene-radiator: #93c5fd;
+  --color-scene-slab: #94a3b8;
+  --color-scene-pipe: #fbbf24;
+  --color-scene-manifold-pad: #d6d3d1;
+  --color-scene-pad: #cbd5e1;
+  --color-scene-road: #4b5563;
+  --color-scene-rail: #7c6f64;
+  --color-scene-fence: #9ca3af;
+  --color-scene-power-line: #6b7280;
+  --color-scene-context-water: #7fb3d5;
+  --color-scene-substation: #c7bfe6;
+  --color-scene-building: #c9c3b8;
+  --color-scene-gauge-track: #1f2937;
+  --color-scene-outside: #dc2626;
+  --color-scene-warn: #f59e0b;
+  --color-scene-hover: #fde68a;
+  --color-scene-picked: #d946ef;
+  --color-scene-ground: #6b7280;
+  --color-scene-boundary: #b3261e;
+  --color-scene-sky: #cfd8e3;
+  --color-scene-sky-ground: #8a9bb0;
+  --color-scene-native-building: #cfd3da;
+  --color-scene-building-selected: #b3261e;
+  --color-scene-imagery-fill: #9ca3af;
+}
+/* END scene tokens */
+
+:root,
+[data-pypsa-surface="brand-light"] {
+  --color-asset-flywheel: #a855f7;
+  --color-asset-caes: #64748b;
+  --color-asset-store: #6d28d9;
+  --color-asset-electrolyser: #0891b2;
+  --color-asset-fuel-cell: #0d9488;
+  --color-asset-heat-pump: #f97316;
+  --color-asset-chp: #c2410c;
+  --color-asset-offtake: #f59e0b;
+  --color-asset-manifold: #0f766e;
+  --color-asset-switchyard: #64748b;
+  /* Schematic bus and line colour by voltage (SLD, map). */
+  --color-voltage-ehv: #dc2626; /* > 300 kV */
+  --color-voltage-hv: #16a34a; /* 200–300 kV */
+  --color-voltage-mv: #2563eb; /* 100–200 kV */
+  --color-voltage-lv: #374151; /* < 100 kV */
+  /* Snapshot flow on canvas nodes: injection, drawing or charging, consumption; overlap warning. */
+  --color-flow-out: #16a34a;
+  --color-flow-in: #d97706;
+  --color-flow-load: #dc2626;
+  --color-state-overlap: #ef4444;
+  /* Link edges whose carrier has no chart token: AC (the brand red) and EV charging. */
+  --color-link-ac: #e60012;
+  --color-link-bev: #16a34a;
 }
 
 :root[data-theme="dark"],
@@ -342,8 +487,38 @@
   --color-series-4: #eab308;
   --color-series-6: #818cf8;
   --color-series-8: #64748b;
+  --color-chart-1: #ece4e5;
+  --color-chart-2: #c4b8ba;
+  --color-chart-3: #9e8f91;
+  --color-chart-4: #7d6e70;
+  --color-map-bg: #1a1517;
   --color-co2-low: #2dd4bf;
   --color-co2-high: #fb923c;
+  /* Asset-type colours with no carrier token (expert-catalogue 04): the dark partner. */
+  --color-asset-flywheel: #d8b4fe;
+  --color-asset-caes: #7f8ea3;
+  --color-asset-store: #c4b5fd;
+  --color-asset-electrolyser: #67e8f9;
+  --color-asset-fuel-cell: #2dd4bf;
+  --color-asset-heat-pump: #fdba74;
+  --color-asset-chp: #f97316;
+  --color-asset-offtake: #fbbf24;
+  --color-asset-manifold: #14b8a6;
+  --color-asset-switchyard: #7f8ea3;
+  --color-voltage-ehv: #ff8b8b;
+  --color-voltage-hv: #4ade80;
+  --color-voltage-mv: #60a5fa;
+  --color-voltage-lv: #b9a7a9;
+  --color-flow-out: #4ade80;
+  --color-flow-in: #f59e0b;
+  --color-flow-load: #ff8b8b;
+  --color-state-overlap: #fca5a5;
+  --color-link-ac: #ff5252;
+  --color-link-bev: #4ade80;
+  --color-band-high: #ff8b8b;
+  --color-band-mid: #f59e0b;
+  --color-band-low: #22c55e;
+  --color-band-none: #7d6e70;
 }
 
 /* ── Compact density overrides ─────────────────────────────────────────────
@@ -428,6 +603,19 @@ html {
 :root[data-theme="dark"] .react-flow__node {
   color: var(--color-text);
 }
+
+/* K1: React Flow's attribution badge, on the tokens in both themes. */
+.react-flow__attribution {
+  background: var(--color-panel);
+  color: var(--color-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 9px;
+}
+.react-flow__attribution a { color: var(--color-muted); text-decoration: underline; }
+
+/* Behind the basemap tiles: a theme pair, not Leaflet's grey. */
+.leaflet-container { background: var(--color-map-bg); }
 
 /* Leaflet bus labels — match the chip-style appearance of React Flow nodes
    so the two canvases feel like the same network. */

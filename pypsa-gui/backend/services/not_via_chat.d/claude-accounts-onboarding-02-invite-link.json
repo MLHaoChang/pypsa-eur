@@ -1,0 +1,25 @@
+{
+ "entries": [
+  {
+   "id": "admin_invite_link_revoke",
+   "title": "Revoke a set-password link",
+   "disposition": "out of chat",
+   "reason": "Revoking an invited user's set-password link is account administration, outside chat for security. A super-admin does it on the Admin Users page.",
+   "page": "Admin Users page (/admin/users)",
+   "panel": null,
+   "keywords": [
+    "revoke",
+    "uninvite"
+   ],
+   "routes": [
+    [
+     "POST",
+     "/api/admin/users/{user_id}/revoke-set-password"
+    ]
+   ]
+  }
+ ],
+ "goals": {
+  "Revoke and uninvite my colleague": "admin_invite_link_revoke"
+ }
+}

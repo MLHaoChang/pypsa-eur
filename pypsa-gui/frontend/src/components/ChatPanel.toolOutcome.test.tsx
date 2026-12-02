@@ -314,6 +314,30 @@ describe('chat tool-line outcome marks', () => {
     expect(useChatStore.getState().messages.at(-1)!.tool_result).toBeUndefined()
   })
 
+  it.each([
+    ['tool_not_offered', 'the endpoint requested a tool that was not offered for this turn; refusing to run it.',
+      'The assistant asked for a tool this chat does not offer, so nothing ran.'],
+    ['project_view_only', 'You can view this project. Ask its owner for edit access.',
+      'View only: ask the project owner for edit access.'],
+  ])('pvr 10: a refusal kind with fixed words reads them on its ✗ line, never the kind, in both modes (%s)', async (kind, message, words) => {
+    for (const mode of ['guided', 'expert'] as const) {
+      await turn(mode)
+      emit('tool_error', { tool_use_id: `n-${mode}`, tool_name: 'update_component', error_kind: kind, message })
+      const text = useChatStore.getState().messages.at(-1)!.content
+      expect(text).toBe(`✗ update_component — ${words}`)
+      expect(text).not.toContain(kind)
+      expect(text).not.toContain(message)
+      // UX 37: Guided mirrors "Done: <label>", Expert mirrors "<tool> (done)"; the ✗ mark is hidden from readers.
+      const row = rows().at(-1)!
+      expect(within(row).getByTestId('chat-tool-label').textContent).toBe(mode === 'guided'
+        ? `Did not run: change a setting — ${words}` : `update_component (not run) — ${words}`)
+      expect(within(row).getByTestId('chat-tool-glyph').getAttribute('aria-hidden')).toBe('true')
+      if (mode === 'guided') expect(row.textContent).not.toContain('update_component')
+      expect(row.textContent).not.toContain(kind)
+      cleanup()
+    }
+  })
+
   it('issue 04 S4b: a write that raised with nothing changed reads failed, with its message', async () => {
     await turn('expert')
     emit('tool_request', { tool_use_id: 'f', tool_name: 'bulk_update_components', safety_tier: 'write' })
@@ -374,6 +398,35 @@ describe('chat tool-line outcome marks', () => {
     call('list', 'list_components', null)
     expect(rows().at(-1)!.textContent).toContain('✓ list_components')
     expect(within(rows().at(-1)!).queryByTestId('chat-tool-glyph')).toBeNull()
+    // Issue 11 S2 (UX 36 c): a line with no outcome field carries no outcome tooltip.
+    expect(rows().at(-1)!.querySelector('[title]')).toBeNull()
+  })
+
+  it('issue 11 S2: an unverified effect reads "done, not checked" with a muted mark and one-sentence tooltip, in both modes', async () => {
+    await turn('expert')
+    emit('tool_request', { tool_use_id: 'u', tool_name: 'set_report_template', safety_tier: 'write' })
+    emit('tool_result', { tool_use_id: 'u', tool_name: 'set_report_template', result: {
+      _outcome: { version: 2, outcome: 'unverified', reason: 'no_read_back' }, ok: true } })
+    const title = 'The app ran this but cannot read the result back to confirm it yet.'
+    const row = rows().at(-1)!
+    const mark = within(row).getByTestId('chat-tool-glyph')
+    expect(mark.textContent).toBe('–')
+    expect(mark.getAttribute('aria-hidden')).toBe('true')
+    expect(mark.className).toContain('text-muted')
+    const line = within(row).getByTestId('chat-tool-outcome')
+    expect(line.textContent).toBe('–set_report_template (done, not checked)')
+    expect(line.getAttribute('title')).toBe(title)
+    expect(line.textContent).not.toContain('no_read_back')
+    act(() => useUIStore.setState({ uiMode: 'guided' }))
+    const label = within(rows()[0]).getByTestId('chat-tool-label')
+    expect(label.textContent).toMatch(/^Done, not checked: /)
+    expect(label.getAttribute('title')).toBe(title)
+  })
+
+  it('issue 11 S2: a checked line has no tooltip', async () => {
+    await turn('expert')
+    call('job-call', 'run_simulation', 'completed')
+    expect(within(rows().at(-1)!).getByTestId('chat-tool-outcome').getAttribute('title')).toBeNull()
   })
 
   it.each(['guided', 'expert'] as const)('SC-07 S5a: an unknown 3D site apply says so in words and offers one check (%s)', async (mode) => {

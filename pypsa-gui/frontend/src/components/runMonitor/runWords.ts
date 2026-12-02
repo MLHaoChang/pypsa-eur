@@ -4,7 +4,7 @@
 // every profile envelope's component, field and run tool has words here.
 import type { EnvelopeEdit, EnvelopeRun } from '../../api/runMonitor'
 import { COMPONENT_LABEL } from '../../utils/componentLabels'
-import { FIELD_LABELS } from '../../utils/fieldLabels'
+import { fieldWord } from '../../catalogue/fieldWords'
 import { displayName } from '../../utils/displayName'
 
 /** The stage names (design §10), in run order. */
@@ -130,15 +130,15 @@ export const NAME_WORDS: Record<string, string> = {
   'coarse_ore_stockpile_new_*': 'New coarse-ore stockpiles',
 }
 
-/** An envelope edit's field: the panels' own word (`FIELD_LABELS`) and its unit. */
+/** An envelope edit's field: the catalogue's plain name (`fieldWord`) and its unit. */
 export const FIELD_WORDS: Record<string, { words: string; unit: string }> = {
-  p_nom: { words: FIELD_LABELS.p_nom, unit: 'MW' },
-  p_nom_max: { words: FIELD_LABELS.p_nom_max, unit: 'MW' },
-  p_nom_min: { words: FIELD_LABELS.p_nom_min, unit: 'MW' },
-  max_hours: { words: FIELD_LABELS.max_hours, unit: 'h' },
-  e_nom: { words: FIELD_LABELS.e_nom, unit: 'MWh' },
-  e_nom_max: { words: FIELD_LABELS.e_nom_max, unit: 'MWh' },
-  marginal_cost: { words: FIELD_LABELS.marginal_cost, unit: '€/MWh' },
+  p_nom: { words: fieldWord('p_nom')!, unit: 'MW' },
+  p_nom_max: { words: fieldWord('p_nom_max')!, unit: 'MW' },
+  p_nom_min: { words: fieldWord('p_nom_min')!, unit: 'MW' },
+  max_hours: { words: fieldWord('max_hours')!, unit: 'h' },
+  e_nom: { words: fieldWord('e_nom')!, unit: 'MWh' },
+  e_nom_max: { words: fieldWord('e_nom_max')!, unit: 'MWh' },
+  marginal_cost: { words: fieldWord('marginal_cost')!, unit: '€/MWh' },
 }
 
 /** The runs an envelope can cover. */
@@ -308,6 +308,12 @@ export const DRAFT_REFUSAL_WORDS: Record<string, string> = {
   project_locked: 'Another user is editing this project: try again when they finish.',
   project_view_only: 'View only: ask the project owner for edit access.',
   task_not_found: 'This run is no longer available to you.',
+}
+/** A run record's `error` leads with its kind (`project_view_only: …`, backend
+ *  `project_write_gate.REFUSAL`); null when it does not. */
+export function runErrorKind(error: string | null | undefined): string | null {
+  const m = /^([a-z][a-z0-9_]*):\s/.exec(error ?? '')
+  return m ? m[1] : null
 }
 export function draftRefusalWords(kind: string | null | undefined, message: string | null | undefined): string {
   return (kind && DRAFT_REFUSAL_WORDS[kind]) || message || 'That did not go through: try again.'

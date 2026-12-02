@@ -122,9 +122,12 @@ describe('the Store card', () => {
 
   it('the initial energy shows only when the store is not cyclic', async () => {
     await openEdit(card, [['stores', [STORE]]])
-    expect(screen.queryByText(/^Initial energy/)).toBeNull()
+    // Out of view, the field says why on one line (UX DGS-EXTRAS-1) instead of vanishing.
+    expect(document.querySelector('[data-field="e_initial"]')).toBeNull()
+    expect(screen.getByText('Initial energy: shown when cyclic state of energy is off.')).toBeTruthy()
     fireEvent.click(screen.getByText('Cyclic state of energy'))
-    expect(screen.getByText(/^Initial energy/)).toBeTruthy()
+    expect(document.querySelector('[data-field="e_initial"]')).toBeTruthy()
+    expect(screen.queryByText('Initial energy: shown when cyclic state of energy is off.')).toBeNull()
   })
 
   it('the bounds show only while extendable', async () => {

@@ -1,6 +1,10 @@
 # The solver settings route accepts any float discount rate
 
-Status: needs-triage
+Status: done
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Type: bug
 Found in: TCU 11 (#1628), GK B (64) review.
 Owner area: app backend (GK B reviews).

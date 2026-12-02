@@ -79,7 +79,7 @@ describe('the Investment tile before the study has results', () => {
     render(<QueryClientProvider client={client}>
       <ChaptersSection reliability={RELIABILITY} /></QueryClientProvider>)
     fireEvent.click(await screen.findByRole('button', { name: 'Run the investment case' }))
-    await waitFor(() => expect(screen.getByTestId('hub-chapter-investment').textContent).toContain('29.3'),
+    await waitFor(() => expect(screen.getByTestId('hub-chapter-investment').textContent).toContain('€\u00a029\u00a0m'),
       { timeout: 5000 })
   })
 
@@ -96,7 +96,7 @@ describe('the Investment tile before the study has results', () => {
     render(<QueryClientProvider client={client}>
       <ChaptersSection reliability={RELIABILITY} /><ChaptersSection reliability={RELIABILITY} /></QueryClientProvider>)
     fireEvent.click((await screen.findAllByRole('button', { name: 'Run the investment case' }))[0])
-    await waitFor(() => expect(screen.getAllByTestId('hub-chapter-investment')[0].textContent).toContain('29.3'),
+    await waitFor(() => expect(screen.getAllByTestId('hub-chapter-investment')[0].textContent).toContain('€\u00a029\u00a0m'),
       { timeout: 5000 })
     await new Promise(r => setTimeout(r, 100))
     // The read before the run, the one while it ran, and one after it finished: not one more per reader.

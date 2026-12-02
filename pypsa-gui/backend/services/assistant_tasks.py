@@ -20,6 +20,9 @@ from services.pypsa_service import PyPSAService
 _LOCK = threading.RLock()
 logger = logging.getLogger(__name__)
 _WORKERS = {}
+_LATE_READS = {}  # issue 45: ticket -> the late read of a timed-out tasked write
+_READING = set()  # issue 45: tickets whose late return is being read back
+_UNNAMED_REASONS = ("extra_edits", "not_as_requested")  # read-backs that changed unnamed paths
 TASK_STEP_RETRIES_MAX = 2
 
 _CONTROLS = frozenset({"start_task", "get_task", "resume_task", "cancel_task", "resolve_task_step", "list_tasks"})
@@ -438,9 +441,23 @@ def _correction(step):
         return dict(STOPPED_CORRECTION)
     if step.get("job") or step["tool"] in _WAIT_TOOLS | QUEUE_WAIT_TOOLS:
         return {"triage": list(_TRIAGE), "then": "resolve_task_step(retry) after the user approves the fix"}
-    if step.get("receipt"):
+    if step.get("receipt") and not _wrote_unnamed(step):
         return {"reread": step["tool"], "then": "resolve_task_step(completed) re-reads it; else retry"}
     return {"then": "inspect, then resolve_task_step(retry) or cancel_task"}
+
+
+def _verified(step) -> bool:
+    """Whether a step's effect has an independent read-back: from its tool
+    name only (`harness.effect_map`), never a stored flag or result field."""
+    from harness import effect_map
+
+    return effect_map.verified(step["tool"])
+
+
+def _unchecked(task) -> list[str]:
+    """Completed steps whose effect nothing independent checked (issue 11 S2)."""
+    return [s["id"] for s in task["steps"]
+            if s["status"] == "completed" and not s.get("superseded") and not _verified(s)]
 
 
 def _view(task, fresh=False, current=None):
@@ -450,7 +467,16 @@ def _view(task, fresh=False, current=None):
            "status": state, "completed_steps": sum(s["status"] == "completed" and not s.get("superseded") for s in task["steps"]),
            "total_steps": len(task["steps"]),
            "steps": [{k: s[k] for k in ("id", "tool", "status")} for s in task["steps"]]}
+    unchecked = _unchecked(task)
+    if unchecked:
+        # Issue 11 S2: a plan with an unchecked step never reads verified-complete.
+        out["verified"] = False
+        out["unverified_steps"] = unchecked
+        out["verification"] = ("done, not checked: nothing independent read back "
+                               f"the effect of {len(unchecked)} completed step(s); say so, never 'verified'")
     for entry, s in zip(out["steps"], task["steps"]):
+        if s["status"] == "completed" and not _verified(s):
+            entry["verified"] = False
         if isinstance(s.get("card"), dict):
             entry["card"] = s["card"]  # issue 07 B3a: what a step-by-step engine card shows
         if (s.get("job") or {}).get("cases"):
@@ -1350,7 +1376,7 @@ def resolve_task_step(task_id: str, outcome: str, result: dict | None = None) ->
             found, evidence = _native_evidence(path, task, step)
             if not found:
                 _refuse("task_resolution_unverifiable", "No native record shows this step's effect; "
-                        "inspect it, then retry the step or cancel the plan.")
+                        + _unnamed_paths(step) + "inspect it, then retry the step or cancel the plan.")
             step["result"] = evidence
             step["status"] = "completed"
         else:
@@ -1363,7 +1389,7 @@ def resolve_task_step(task_id: str, outcome: str, result: dict | None = None) ->
             step["retries"] = step.get("retries", 0) + 1
             step["status"] = "pending"
             step.pop("result", None)
-        for key in ("error", "error_kind", "late_receipt", "receipt"):
+        for key in ("error", "error_kind", "late_receipt", "receipt", "write_outcome"):
             step.pop(key, None)
         task["status"] = "completed" if _done(task) else "ready"
         _pause_at_boundary(task, step)
@@ -1388,8 +1414,11 @@ def _native_evidence(path, task, step):
     """(found, result) for a failed or uncertain step, from native records only."""
     if step["tool"] == SCENE_APPLY:
         return _scene_apply_evidence(path, task, step)
-    if "late_receipt" in step:
+    if "late_receipt" in step and _verified(step):
         return True, step["late_receipt"]["result"]
+    # Issue 11 S2: for a tool with no read-back adapter, a late worker's return
+    # is that handler's own word and no evidence; the independent reads below
+    # (queue, report, run, edit re-read) still count.
     if (step.get("job") or {}).get("kind") == "queue":
         from harness import continuation
         try:
@@ -1433,7 +1462,9 @@ def _native_evidence(path, task, step):
             return True, {"job_id": job_id, "final_status": "completed", "run_id": run_id,
                           "objective": objective, "fingerprint": record["fingerprint"]}
         return False, None
-    if isinstance(step.get("receipt"), dict):
+    if isinstance(step.get("receipt"), dict) and not _wrote_unnamed(step):
+        # Issue 45: the card's rows can read right while the write also changed
+        # paths it did not name; a re-read of those rows is no evidence then.
         from harness import edit_card
         try:
             receipt = edit_card.reread(step["tool"], _resolve(step["args"], task["steps"]), step["receipt"])
@@ -1865,11 +1896,22 @@ def is_run_ticket(ticket):
         return False
 
 
-def _outcome(tool, result, error, run=False):
-    """(status, error) of one finished call, from its own result only."""
+# Issue 11 S4 (A3.6): a write's own read-back short of these never completes its step.
+_WRITE_SETTLED = ("completed", "unverified")
+
+
+def _outcome(tool, result, error, run=False, block=None):
+    """(status, error) of one finished call, from its own result and, for a
+    write, the harness's independent `_outcome` block (`block`; never a key
+    the handler or model put in the result)."""
     receipt = result.get("_edit_receipt") if isinstance(result, dict) else None
     if error:
         return ("failed" if _retryable_read(tool) else "uncertain"), str(error)[:300]
+    if isinstance(block, dict) and block.get("outcome") not in _WRITE_SETTLED:
+        # Issue 11 S4: the edit card's rows can read back while the write also
+        # changed other paths (extra_edits) or missed some; the step needs review.
+        return "uncertain", (f"The write's own read-back reads {block.get('outcome')} "
+                             f"({block.get('reason')}); inspect it before going on.")
     if tool == SCENE_PREPARE and isinstance(result, dict) and result.get("status") in SCENE_PREPARE_ASKS:
         # SC-07 S4 (GK B H3): a clarify is the user's choice, never a completed
         # step, so no later apply ref resolves against it.
@@ -1912,7 +1954,7 @@ def _stored(result):
     return json.loads(encoded) if len(encoded) <= 100000 else {"result_omitted": True, "note": "Use existing result tools for full evidence."}
 
 
-def finish_step(ticket, result=None, error=None, error_kind=None):
+def finish_step(ticket, result=None, error=None, error_kind=None, outcome=None):
     if ticket is None:
         return None
     with _LOCK:
@@ -1922,7 +1964,16 @@ def finish_step(ticket, result=None, error=None, error_kind=None):
             return None
         if step.get("job"):
             return _view(task)  # waiting on its job, or already settled by it
-        step["status"], message = _outcome(step["tool"], result, error, bool(task.get("run")))
+        step["status"], message = _outcome(step["tool"], result, error, bool(task.get("run")), outcome)
+        step.pop("write_outcome", None)
+        if isinstance(outcome, dict) and outcome.get("outcome") not in _WRITE_SETTLED:
+            # Issue 45: what the write's own read-back found, for the re-read gate.
+            step["write_outcome"] = {
+                "outcome": str(outcome.get("outcome"))[:32],
+                "reason": str(outcome.get("reason"))[:32],
+                "paths_extra": [str(p)[:200] for p in (outcome.get("paths_extra") or [])[:20]],
+                "extra_count": _count(outcome),
+            }
         from harness import run_eh
         if task.get("run") and run_eh.is_eh_step(step):
             # Issue 07 B2: the run's EH study is settled from its own record only (`run_eh.wait`).
@@ -1963,6 +2014,10 @@ def finish_step(ticket, result=None, error=None, error_kind=None):
         else:
             step["result"] = _stored(result)
             step.pop("error", None)
+        if step["status"] == "completed":
+            # Issue 11 S2: a record only; every reader recomputes it from the
+            # tool name (`_verified`), so a step stored before S2 is read the same.
+            step["verified"] = _verified(step)
         current = None
         if task.get("brief") and step["status"] == "completed" and _effectful(step["tool"]):
             current = _fingerprint()
@@ -2017,25 +2072,89 @@ def register_worker(ticket, future):
         _WORKERS[ticket] = future
     def finished(done):
         with _LOCK:
-            _WORKERS.pop(ticket, None)
-            if path is not None and not done.cancelled() and done.exception() is None:
-                try:
-                    _late_receipt(path, ticket, done.result())
-                except Exception:  # noqa: BLE001 — no receipt: the step stays to review
-                    pass
+            # The ticket stays in `_WORKERS` until the receipt is written, so a
+            # reconcile during the read below still reads "running" (issue 45).
+            reader = _LATE_READS.pop(ticket, None)
+            _READING.add(ticket)
+        landed = not done.cancelled() and done.exception() is None
+        block = None
+        if reader is not None:
+            # Issue 45: the write's own read-back, outside our lock (it takes
+            # the network's); the reader releases its note on every path.
+            try:
+                block = reader(done.result() if landed else None)
+            except Exception:  # noqa: BLE001 — an unreadable write is no evidence
+                block = None
+        with _LOCK:
+            try:
+                if path is not None and landed:
+                    _late_receipt(path, ticket, done.result(), block)
+            except Exception:  # noqa: BLE001 — no receipt: the step stays to review
+                pass
+            finally:
+                _READING.discard(ticket)
+                _WORKERS.pop(ticket, None)
     future.add_done_callback(finished)
 
 
-def _late_receipt(path, ticket, result):
+def read_late_write(ticket, reader) -> None:
+    """Issue 45: a timed-out tasked write's late return is read back with its
+    own note (`reader(result)` -> the `_outcome` block; `reader(None)` only
+    releases the note). A worker that already ended is past reading: release."""
+    if ticket is None:
+        return
+    with _LOCK:
+        if ticket in _WORKERS and ticket not in _READING:
+            _LATE_READS[ticket] = reader
+            return
+    reader(None)
+
+
+def _reads_back_writes(tool) -> bool:
+    """A tool the write read-back covers (`outcomes.note_write` notes it)."""
+    from harness import outcomes
+
+    return tool in outcomes.WRITE_TOOLS
+
+
+def _wrote_unnamed(step) -> bool:
+    """Whether the step's write changed, or may have changed, paths it did not
+    name: then a re-read of its own rows is no evidence (fail closed)."""
+    kept = step.get("write_outcome") or {}
+    return kept.get("reason") in _UNNAMED_REASONS or kept.get("outcome") == "uncertain"
+
+
+def _unnamed_paths(step) -> str:
+    if not _wrote_unnamed(step):
+        return ""
+    if step["write_outcome"].get("reason") not in _UNNAMED_REASONS:
+        return "its write's own read-back could not tell what else it changed; tell the user, then "
+    paths = step["write_outcome"].get("paths_extra") or []
+    more = (step["write_outcome"].get("extra_count") or 0) - len(paths)
+    named = ", ".join(paths) + (f" and {more} more" if more > 0 else "")
+    return ("its write also changed what it did not name"
+            + (f" ({named})" if named else "") + "; tell the user, then ")
+
+
+def _count(block) -> int:
+    """How many unnamed paths the write changed: the block's own count, else its list."""
+    count = (block.get("counts") or {}).get("extra") if isinstance(block.get("counts"), dict) else None
+    return count if isinstance(count, int) and not isinstance(count, bool) \
+        else len(block.get("paths_extra") or [])
+
+
+def _late_receipt(path, ticket, result, block=None):
     """The harness's own record of a timed-out call that went on to succeed:
-    the one execution receipt `resolve_task_step` may complete from."""
+    the one execution receipt `resolve_task_step` may complete from. A write
+    the read-back covers needs its block to read completed (issue 45)."""
     try:
         task = json.loads(Path(path).read_text())
     except (OSError, ValueError):
         return
     step = next((s for s in task["steps"] if s["id"] == ticket[1]), None)
     if step is None or step.get("attempt_id") != ticket[2] or step["status"] not in ("failed", "uncertain") \
-            or step.get("job") or _outcome(step["tool"], result, None, bool(task.get("run")))[0] != "completed":
+            or step.get("job") or (block is None and _reads_back_writes(step["tool"])) \
+            or _outcome(step["tool"], result, None, bool(task.get("run")), block)[0] != "completed":
         return
     try:
         step["late_receipt"] = {"result": _stored(result)}

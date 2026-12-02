@@ -10,6 +10,7 @@
 // utils/assetTypeIcon.tsx maps a name to its component.
 
 import { H2_BUS_RE, HEAT_BUS_RE, GAS_BUS_RE, H2_CARRIER_RE } from './busCarriers'
+import { assetColourToken, cssVar, readToken } from './cssTokens'
 
 export type PyPSAClass = 'Bus' | 'Generator' | 'StorageUnit' | 'Store' | 'Load' | 'Transformer' | 'Line' | 'Link'
 export type Port = 'bus0' | 'bus1' | 'bus2'
@@ -37,7 +38,7 @@ export interface Match {
 }
 
 /**
- * An icon name: a palette item id (layout/paletteIcons.tsx draws it) or one
+ * An icon name: a palette item id (canvas/glyphs draws it) or one
  * of the lucide icons the palette does not have. assetTypeIcon.tsx maps each
  * to a component; the type there is exhaustive, so a name added here without
  * an icon fails to compile.
@@ -60,6 +61,9 @@ export const ASSET_ICON_NAMES: readonly AssetIconName[] = [
 export interface AssetTypeSpec {
   id: string
   label: string | ((carrier: string) => string)
+  /** The type's colour token (`--color-asset-pv`, index.css): the one colour source in every view (CV1). */
+  colourToken: string
+  /** That token's value for the current theme, for code that cannot read var() (three.js). */
   color: string
   icon: AssetIconName
   match: Match[]
@@ -68,8 +72,6 @@ export interface AssetTypeSpec {
 export const labelOf = (t: Pick<AssetTypeSpec, 'label'>, carrier: string): string =>
   typeof t.label === 'function' ? t.label(carrier) : t.label
 
-// Colours match the map view's asset-group bubbles so a user moving between
-// views reads the same colour as the same thing.
 const GENSET_CARRIERS = /^(gas|diesel|oil|biogas|biomass)$/i
 const gensetLabel = (c: string) => (GENSET_CARRIERS.test(c) ? `Engine gensets (${c})` : `${c || 'unknown carrier'} — generic plant block`)
 /** Bus carriers drawn as a pipe manifold rather than a switchyard (utils/busCarriers.ts families). */
@@ -87,59 +89,65 @@ const NEVER_RE = /(?!)/
 
 // Table order is match order: the first type with a matching rule wins, so
 // each class's fallback (a rule with no carrier) is the last type matching it.
-const TYPES: AssetTypeSpec[] = [
+const RAW_TYPES: Omit<AssetTypeSpec, 'color' | 'colourToken'>[] = [
   // ── Generators ────────────────────────────────────────────────────────────
-  { id: 'pvRoof', label: 'Rooftop PV', color: '#22c55e', icon: 'sun', match: [{ cls: 'Generator', carrier: /rooftop/i }] },
-  { id: 'pv', label: 'PV field', color: '#16a34a', icon: 'sun', match: [{ cls: 'Generator', carrier: SOLAR_PV_RE }] },
-  { id: 'wind', label: 'Wind turbines', color: '#15803d', icon: 'renewable', match: [{ cls: 'Generator', carrier: /wind/i }] },
-  { id: 'gasTurbine', label: 'Gas turbine plant', color: '#b91c1c', icon: 'thermal', match: [{ cls: 'Generator', carrier: /^(ccgt|ocgt)$/i }] },
+  { id: 'pvRoof', label: 'Rooftop PV', icon: 'sun', match: [{ cls: 'Generator', carrier: /rooftop/i }] },
+  { id: 'pv', label: 'PV field', icon: 'sun', match: [{ cls: 'Generator', carrier: SOLAR_PV_RE }] },
+  { id: 'wind', label: 'Wind turbines', icon: 'renewable', match: [{ cls: 'Generator', carrier: /wind/i }] },
+  { id: 'gasTurbine', label: 'Gas turbine plant', icon: 'thermal', match: [{ cls: 'Generator', carrier: /^(ccgt|ocgt)$/i }] },
   // The Generator fallback: engine gensets for gas, diesel, oil, biogas,
   // biomass; a generic plant block, named by its carrier, for anything else.
-  { id: 'thermal', label: gensetLabel, color: '#dc2626', icon: 'thermal', match: [{ cls: 'Generator', genericUnless: GENSET_CARRIERS }] },
+  { id: 'thermal', label: gensetLabel, icon: 'thermal', match: [{ cls: 'Generator', genericUnless: GENSET_CARRIERS }] },
 
   // ── Storage ───────────────────────────────────────────────────────────────
-  { id: 'flywheel', label: 'Flywheels', color: '#a855f7', icon: 'flywheel', match: [{ cls: 'StorageUnit', carrier: /flywheel/i }] },
-  { id: 'pumpedHydro', label: 'Pumped hydro', color: '#0284c7', icon: 'psh', match: [{ cls: 'StorageUnit', carrier: /^(hydro|phs|psh|pumped.?hydro)$/i }] },
-  { id: 'caes', label: 'Compressed air', color: '#64748b', icon: 'caes', match: [{ cls: 'StorageUnit', carrier: /^(air|caes|compressed.?air)$/i }] },
-  { id: 'h2store', label: 'H₂ storage', color: '#0e7490', icon: 'hydrogen', match: [{ cls: 'Store', carrier: H2_CARRIER_RE }, { cls: 'StorageUnit', carrier: H2_CARRIER_RE }] },
-  { id: 'thermalStore', label: 'Thermal store', color: '#ea580c', icon: 'thermal_storage', match: [{ cls: 'Store', carrier: /heat/i }, { cls: 'StorageUnit', carrier: /heat|thermal/i }] },
+  { id: 'flywheel', label: 'Flywheels', icon: 'flywheel', match: [{ cls: 'StorageUnit', carrier: /flywheel/i }] },
+  { id: 'pumpedHydro', label: 'Pumped hydro', icon: 'psh', match: [{ cls: 'StorageUnit', carrier: /^(hydro|phs|psh|pumped.?hydro)$/i }] },
+  { id: 'caes', label: 'Compressed air', icon: 'caes', match: [{ cls: 'StorageUnit', carrier: /^(air|caes|compressed.?air)$/i }] },
+  { id: 'h2store', label: 'H₂ storage', icon: 'hydrogen', match: [{ cls: 'Store', carrier: H2_CARRIER_RE }, { cls: 'StorageUnit', carrier: H2_CARRIER_RE }] },
+  { id: 'thermalStore', label: 'Thermal store', icon: 'thermal_storage', match: [{ cls: 'Store', carrier: /heat/i }, { cls: 'StorageUnit', carrier: /heat|thermal/i }] },
   // The StorageUnit fallback: battery containers (Phase 1 drew every StorageUnit so).
-  { id: 'bess', label: 'Battery storage', color: '#7c3aed', icon: 'battery', match: [{ cls: 'Store', carrier: BATTERY_RE }, { cls: 'StorageUnit', genericUnless: BATTERY_RE }] },
+  { id: 'bess', label: 'Battery storage', icon: 'battery', match: [{ cls: 'Store', carrier: BATTERY_RE }, { cls: 'StorageUnit', genericUnless: BATTERY_RE }] },
   // The Store fallback: a tank whose volume grows with the energy — a generic stand-in for whatever it holds.
-  { id: 'store', label: 'Energy store', color: '#6d28d9', icon: 'box', match: [{ cls: 'Store', genericUnless: NEVER_RE }] },
+  { id: 'store', label: 'Energy store', icon: 'box', match: [{ cls: 'Store', genericUnless: NEVER_RE }] },
 
   // ── Conversion (Links) ────────────────────────────────────────────────────
   {
-    id: 'electrolyser', label: 'Electrolyser', color: '#0891b2', icon: 'electrolyzer',
+    id: 'electrolyser', label: 'Electrolyser', icon: 'electrolyzer',
     match: [
       { cls: 'Link', carrier: /electroly/i, port: 'bus0' },
       { cls: 'Link', carrier: /^h2$/i, farCarrier: { port: 'bus1', carrier: H2_BUS_RE }, port: 'bus0' },
     ],
   },
   {
-    id: 'fuelCell', label: 'Fuel cells', color: '#0d9488', icon: 'fuel_cell',
+    id: 'fuelCell', label: 'Fuel cells', icon: 'fuel_cell',
     match: [
       { cls: 'Link', carrier: /fuel.?cell/i, port: 'bus1' },
       { cls: 'Link', carrier: /^h2$/i, farCarrier: { port: 'bus0', carrier: H2_BUS_RE }, port: 'bus1' },
     ],
   },
-  { id: 'heatPump', label: 'Heat pumps / e-boilers', color: '#f97316', icon: 'power_to_heat', match: [{ cls: 'Link', carrier: /heat.?pump|resistive|electric.?boiler|^e-?boiler$/i, port: 'bus0' }] },
-  { id: 'chp', label: 'CHP plant', color: '#c2410c', icon: 'chp', match: [{ cls: 'Link', carrier: /^(gas|biogas|.*\bchp\b.*)$/i, hasBus2: true, port: 'bus1' }] },
+  { id: 'heatPump', label: 'Heat pumps / e-boilers', icon: 'power_to_heat', match: [{ cls: 'Link', carrier: /heat.?pump|resistive|electric.?boiler|^e-?boiler$/i, port: 'bus0' }] },
+  { id: 'chp', label: 'CHP plant', icon: 'chp', match: [{ cls: 'Link', carrier: /^(gas|biogas|.*\bchp\b.*)$/i, hasBus2: true, port: 'bus1' }] },
 
   // ── Demand ────────────────────────────────────────────────────────────────
-  { id: 'offtake', label: 'Offtake (H₂ / heat)', color: '#f59e0b', icon: 'factory', match: [{ cls: 'Load', carrier: OFFTAKE_RE }] },
+  { id: 'offtake', label: 'Offtake (H₂ / heat)', icon: 'factory', match: [{ cls: 'Load', carrier: OFFTAKE_RE }] },
   // The Load fallback: a data hall, sized from its IT load.
-  { id: 'load', label: 'Data hall', color: '#d97706', icon: 'load_elec', match: [{ cls: 'Link', carrier: /data.?cent/i, port: 'bus0' }, { cls: 'Load', genericUnless: ELECTRICAL_RE }] },
+  { id: 'load', label: 'Data hall', icon: 'load_elec', match: [{ cls: 'Link', carrier: /data.?cent/i, port: 'bus0' }, { cls: 'Load', genericUnless: ELECTRICAL_RE }] },
 
   // ── Infrastructure ────────────────────────────────────────────────────────
-  { id: 'transformer', label: 'Transformer', color: '#2563eb', icon: 'transformer', match: [{ cls: 'Transformer' }] },
+  { id: 'transformer', label: 'Transformer', icon: 'transformer', match: [{ cls: 'Transformer' }] },
   // The Line and Link fallbacks: a feeder bay. Every line is one; a link is
   // one when electrical (HVDC, a tie), a generic stand-in otherwise (a pipeline).
-  { id: 'feeder', label: 'Feeder bay', color: '#475569', icon: 'line', match: [{ cls: 'Line' }, { cls: 'Link', genericUnless: ELECTRICAL_RE }] },
-  { id: 'manifold', label: 'Pipe manifold', color: '#0f766e', icon: 'waypoints', match: [{ cls: 'Bus', carrier: NON_ELECTRICAL_BUS_RE }] },
+  { id: 'feeder', label: 'Feeder bay', icon: 'line', match: [{ cls: 'Line' }, { cls: 'Link', genericUnless: ELECTRICAL_RE }] },
+  { id: 'manifold', label: 'Pipe manifold', icon: 'waypoints', match: [{ cls: 'Bus', carrier: NON_ELECTRICAL_BUS_RE }] },
   // The Bus fallback: an AC/DC switchyard.
-  { id: 'switchyard', label: 'Switchyard', color: '#64748b', icon: 'bus', match: [{ cls: 'Bus', genericUnless: ELECTRICAL_RE }] },
+  { id: 'switchyard', label: 'Switchyard', icon: 'bus', match: [{ cls: 'Bus', genericUnless: ELECTRICAL_RE }] },
 ]
+// Colours come from the catalogue's tokens (expert-catalogue 04, spec §5.1):
+// `colourToken` is the backend's `--color-asset-<id>`, `color` reads it per theme.
+const TYPES: AssetTypeSpec[] = RAW_TYPES.map(t => {
+  const colourToken = assetColourToken(t.id)
+  return Object.defineProperty({ ...t, colourToken } as AssetTypeSpec, 'color', { enumerable: true, get: () => readToken(colourToken, 'gray') })
+})
 
 export function deepFreeze<T>(o: T): T {
   if (o && typeof o === 'object' && !(o instanceof RegExp) && !Object.isFrozen(o)) {
@@ -278,6 +286,7 @@ export function matchType<T extends Matchable = AssetTypeSpec>(
 
 // ── legend ──────────────────────────────────────────────────────────────────
 
+/** `color` is `var(--color-asset-…)`: legends are DOM, so a theme toggle repaints them. */
 export interface LegendEntry { id: string; label: string; color: string; icon: AssetIconName }
 
 /** One entry per type present, in table order; a type labelled by carrier lists the carriers present. */
@@ -288,7 +297,7 @@ export function legendFor(objects: readonly { kind: string; carrier?: string }[]
     if (!here.length) continue
     const carriers = [...new Set(here.map(o => o.carrier ?? ''))]
     const label = typeof t.label === 'function' ? carriers.map(c => labelOf(t, c)).join(', ') : t.label
-    out.push({ id: t.id, label, color: t.color, icon: t.icon })
+    out.push({ id: t.id, label, color: cssVar(t.colourToken), icon: t.icon })
   }
   return out
 }

@@ -26,7 +26,8 @@ harness/
   guards.py       issue 04 S4a: REQUIRED_GUARDS (a schema guard per write/destructive tool, fail closed), the confirmation's args fingerprint and the no-progress stop; S4b: lock_refusal, the edit-lock check before any effect seam (denied project_locked / project_lock_unavailable)
   job_holds.py    issue 04 S5: holds on a job call (execution tiers) whose outcome is unknown, per session, keyed by project binding + tool: a later call is denied operation_pending (same G3 fingerprint) or operation_conflict before any effect seam; cleared only on evidence (worker future, job status, solve thread), a failed read keeps it; a repeat card bound to the hold id + fingerprint runs once; solve_queue_enqueue also reads the solve-queue store; issue 16 S1: a hold on a saved project is also an `assistant_job_holds` row plus a process registry of its evidence, so a new chat or tab of this process is denied too; issue 16 S2: another replica or a restart reads a row by its owner's lease (below, "Job holds across replicas"); a hold that could not be recorded adds `hold_note` to the result
   job_hold_store.py  issue 16: the one DB seam of the job-hold records (write, set_job, delete, exists, get, active; S2: renew, delete_if, foreign, and the strict solve_jobs reads solve_job_status, live_solve_jobs); every function raises, the caller decides
-  outcomes.py     issue 04: each tool result's `_outcome` (completed/partial/failed/uncertain/denied) from an independent read, never the handler's word: jobs (S1), row writes, imports and exports against the whole-state map with extra_edits (S2, S4b), undo_last (S3), the raise and timeout paths (S4b)
+  effect_map.py   issue 11 S1: every effectful operation -> its postcondition (read_back/snapshot/job/unverified); the required guards are keyed on it, and each fragment declares EFFECTS
+  outcomes.py     issue 04: each tool result's `_outcome` (completed/partial/failed/uncertain/denied; issue 11 S2, version 2: unverified, an effect with no read-back adapter) from an independent read, never the handler's word: jobs (S1), row writes, imports and exports against the whole-state map with extra_edits (S2, S4b), undo_last (S3), the raise and timeout paths (S4b)
   navigation.py   issued view actions and owner/project/turn/generation-bound browser ACKs
   displayed_adapters.py  per-results-tab displayed-data adapters: a tab ACKs `browser_displayed_data` only through one (A5.2); `check_registry` keeps result_views in step. Load flow, Emissions, Grid risk, Energy flow, Load shape, Curtailment, Prices, Capacity expansion and Storage cycling today; all but Load flow render `routers/results_displayed.py` views, which call their tab's route function (a windowed view binds the source, period, window and week it was called with; a multi-payload view binds `{part: payload}` read under one guard; a withheld MIP price binds as withheld and the words say `unavailable: <reason>`)
   reviewer.py     optional single bounded read-only review of qualitative interpretations
@@ -38,7 +39,7 @@ harness/
   skills/         procedures the model loads on demand (<name>/SKILL.md)
   prompts/        the system-prompt fragments as Markdown, byte-identical to the old constants
   providers/      anthropic, openai_compat, openai_responses, usage (one token-usage meaning for both OpenAI wires), fake, and wiring (profile → provider, tools payload, history portability) — the only place a wire is named
-  loop.py         the turn loop: the stream seam and tool dispatch (the former services/chat_service.py); `dispatch_tool_call` is the one per-call path (allowlist → guard → validators → card → handler) every caller drives
+  loop.py         the turn loop: the stream seam and tool dispatch (the former services/chat_service.py); `dispatch_tool_call` is the one per-call path (allowlist → guard → validators → card → handler) every caller drives; an allowlist refusal is `tool_not_offered`, or for a viewer's tool the role kept off the offer `project_view_only` with the unnamed view-only sentence (project-viewer-role 09)
   run_lifecycle.py  LC-19: a re-solve of current results is asked about before its card (`results_current`), and a failed solve names its triage reads; nothing re-runs by itself
   solver_bridge.py  the solver log → tool_progress bridge for a running run_simulation / run_ac_pf_stage call; (live-voice 11b) each bridge ends when its session's `monitor_generation` moves (Stop monitoring, `POST /api/chat/{id}/progress/stop`, `ChatSession.stop_monitoring`), which ends this session's observation only, never the job (cancelling is the `cancel_job` tool). The generation is per session and is not the 11c event-ring epoch
   progress_ids.py (live-voice 11c) /progress event ids `<epoch>:<seq>`: an epoch is a nonce signed with the server key and the session id, so a past epoch still verifies for its session after a restart (resumed with a `job_snapshot`) and another session's does not (409 `progress_cursor_foreign`)
@@ -144,8 +145,10 @@ See `.scratch/chat-companion/issues/06d-companion-access-summary.md`.
    (`test_chat_tools_schema_match.py`, `test_chat_tools_endpoint_map.py`)
    keep the three in step. A NEW tool is a fragment pair, not a row in those
    files (RETRO-FRAG-1): `harness/catalogue_tools/<stem>.py` (TOOLS, ROUTES,
-   optional NETWORK_WRITES / NON_NETWORK_WRITES, `ORDER = YYYYMMDDNN`; imports
-   only `harness.catalogue_base`) and `services/chat_dispatchers/<stem>.py`
+   optional NETWORK_WRITES / NON_NETWORK_WRITES, `ORDER = YYYYMMDDNN`, and
+   `EFFECTS = {name: postcondition}` for each tool of an effect tier, which
+   `harness/effect_map.py` requires (issue 11); imports only
+   `harness.catalogue_base`) and `services/chat_dispatchers/<stem>.py`
    (DISPATCHERS, optional PRE_DISPATCH_VALIDATORS and LOCK_GATED, the routeless
    tools that write the project folder). `harness/tool_fragments.py`
    discovers both at import and merges them before the chat_tools gates wrap

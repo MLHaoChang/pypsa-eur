@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Inviting a colleague on a server without email now gives a super-admin a one-time set-password link, with its expiry. The link can be revoked, and a resend replaces it. Org admins get no link and are told to ask a super-admin. Email bodies are no longer kept in memory when SMTP is in use.

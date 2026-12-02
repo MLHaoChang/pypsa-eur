@@ -71,8 +71,8 @@ export interface FrontierPayload {
 // an SVG stroke here, which silently renders the curve as a bare scatter —
 // the line simply never draws. Every other chart in this directory uses a
 // literal for the same reason.
-const CURVE = '#dc2626'   // matches the Lost load tab this panel lives on
-const KNEE = '#f59e0b'    // amber, so the economic point reads as distinct
+const CURVE = 'var(--color-danger)'   // matches the Lost load tab this panel lives on
+const KNEE = 'var(--color-warn)'    // amber, so the economic point reads as distinct
 
 const eur = (v: number) => {
   const a = Math.abs(v)

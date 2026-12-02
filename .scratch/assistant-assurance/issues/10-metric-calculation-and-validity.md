@@ -126,7 +126,7 @@ Branch `claude/aa-10-s4-metric-parity`, plan GK B GO. `tests/assurance_acceptanc
 | Case | Status | Note |
 |------|--------|------|
 | AA10-S4-1 bus-price/1 min_price, max_price | `_covered` | `/results/prices` series and the Prices sheet's Min/Max price cells |
-| AA10-S4-2 bus-price/1 mean_price on the workbook | `_pending` (ticket 22) | the sheet's "Mean price" is the plain mean (40/3), the checked mean is weighted (65/3.5); only the unit is asserted |
+| AA10-S4-2 bus-price/1 mean_price on the workbook | `_covered` | the Prices sheet's "Mean price" cell and by-period table equal the checked weighted mean (65/3.5), `test_the_workbook_mean_price_is_the_checked_weighted_mean` (ticket 22, done) |
 | AA10-S4-3 bus-price/1 hours_at_voll | `_pending` (no surface to compare; not a disagreement) | no route or workbook figure to compare; checked against hand arithmetic only |
 | AA10-S4-4 carrier-energy/1 carrier_generator_energy | `_covered` | `/results/carrier_kpis` energy_mwh and the Dispatch sheet's "Generation — gas" |
 | AA10-S4-5 carrier-energy/1 peak and StorageUnit energies | `_pending` (no surface to compare; not a disagreement) | no route or workbook figure per carrier; hand and metamorphic checks only |

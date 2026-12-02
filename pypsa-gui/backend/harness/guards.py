@@ -1,13 +1,15 @@
 """Required guards before any effect (assistant assurance issue 04, S4a).
 
 Reliability contract §4 and GK B (27) G1-G4, G7. This is the REQUIRED path,
-separate from the advisory `services.chat_tools.PRE_DISPATCH_VALIDATORS`: a
-write or destructive tool with no entry in `REQUIRED_GUARDS`, or whose guard
-reports a problem or raises, is denied `required_guard_failed` before
-restrictions, task admission, cards, the confirmation, the reservation, the
-dirty mark, the undo snapshot and the write note (fail closed).
+separate from the advisory `services.chat_tools.PRE_DISPATCH_VALIDATORS`: an
+effectful operation (`harness.effect_map`: write, destructive and execution
+tiers plus the legacy read-tier exports) with no entry in `REQUIRED_GUARDS`, or
+whose guard reports a problem or raises, is denied `required_guard_failed`
+before the courtesy validator, restrictions, task admission, cards, the
+confirmation, the reservation, the dirty mark, the undo snapshot and the write
+note (fail closed).
 
-Every catalogue write/destructive tool gets the schema guard: its offered
+Every operation in `effect_map.EFFECTS` gets the schema guard: its offered
 `input_schema` checked by a small JSON-Schema subset validator. The subset is
 the keywords those schemas use; any other keyword raises `UnsupportedSchema`,
 which the guard turns into a denial. The `jsonschema` package is a test-only
@@ -37,10 +39,12 @@ import re
 from collections.abc import Callable, Generator
 from typing import Any
 
-from harness import budget, catalogue
+from harness import budget, catalogue, effect_map
 
 logger = logging.getLogger(__name__)
 
+# Write and destructive only: what a timed-out call reads uncertain for
+# (loop.py). The guarded set is wider: `effect_map.GUARDED_TIERS`.
 EFFECT_TIERS = frozenset({"write", "destructive"})
 GUARD_FAILED = "required_guard_failed"
 ARGS_CHANGED = "confirmation_args_changed"
@@ -220,10 +224,12 @@ def schema_guards(schema: dict) -> tuple[Guard, ...]:
 
 
 def _build() -> dict[str, tuple[Guard, ...]]:
+    # Issue 11 S1: every operation the effect map names, not the tier alone,
+    # so the legacy read-tier exports and the execution tiers are guarded too.
     return {
         tool["name"]: schema_guards(tool["input_schema"])
         for tool in catalogue.TOOLS
-        if catalogue.safety_tier_for(tool["name"]) in EFFECT_TIERS
+        if tool["name"] in effect_map.EFFECTS
     }
 
 
@@ -231,10 +237,11 @@ REQUIRED_GUARDS: dict[str, tuple[Guard, ...]] = _build()
 
 
 def check(tool_name: str, args: Any, tier: str) -> tuple[str, str] | None:
-    """None to proceed, else (error_kind, message). A write/destructive tool
-    with no entry, a guard that reports a problem and a guard that raises are
-    all denied; nothing here ever passes a call it could not check."""
-    if tier not in EFFECT_TIERS:
+    """None to proceed, else (error_kind, message). An effectful operation
+    (`effect_map.is_effect`: a mapped tool or an effect tier) with no entry, a
+    guard that reports a problem and a guard that raises are all denied;
+    nothing here ever passes a call it could not check."""
+    if not effect_map.is_effect(tool_name, tier):
         return None
     entry = REQUIRED_GUARDS.get(tool_name)
     if not entry:

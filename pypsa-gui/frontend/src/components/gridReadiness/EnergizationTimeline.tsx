@@ -50,7 +50,7 @@ export function EnergizationTimelineView({ data, busy = false }: { data: Timelin
           <ComposedChart data={rows} margin={{ top: 4, right: 8, bottom: 16, left: 0 }}>
             <defs>
               <pattern id="et-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <rect width="6" height="6" fill="#fee2e2" /><line x1="0" y1="0" x2="0" y2="6" stroke="#dc2626" strokeWidth="2" />
+                <rect width="6" height="6" fill="color-mix(in srgb, var(--color-danger) 15%, transparent)" /><line x1="0" y1="0" x2="0" y2="6" stroke="var(--color-danger)" strokeWidth="2" />
               </pattern>
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.2} />
@@ -58,13 +58,13 @@ export function EnergizationTimelineView({ data, busy = false }: { data: Timelin
             <YAxis tick={{ fontSize: 10 }} width={56} label={{ value: 'Power (MW)', angle: -90, position: 'insideLeft', fontSize: 10 }} />
             <Tooltip formatter={(v: number) => mw(v)} />
             <Legend wrapperStyle={{ fontSize: 10, paddingTop: 12 }} />
-            <Bar stackId="s" dataKey="grid" name="Energized grid import" fill="#2563eb" isAnimationActive={false} />
+            <Bar stackId="s" dataKey="grid" name="Energized grid import" fill="var(--color-info)" isAnimationActive={false} />
             {kinds.map(k => (
               <Bar key={k} stackId="s" dataKey={k} name={k === 'genset' ? 'On-site gensets' : 'On-site batteries'}
-                fill={k === 'genset' ? '#16a34a' : '#0d9488'} isAnimationActive={false} />
+                fill={k === 'genset' ? 'var(--color-success)' : 'var(--color-carrier-storage)'} isAnimationActive={false} />
             ))}
             <Bar stackId="s" dataKey="shortfall" name="Shortfall (no firm supply)" fill="url(#et-hatch)"
-              stroke="#dc2626" isAnimationActive={false} />
+              stroke="var(--color-danger)" isAnimationActive={false} />
             <Line type="linear" dataKey="demand" name="Peak facility demand (assumed profile)" stroke="currentColor" strokeWidth={2} isAnimationActive={false} />
           </ComposedChart>
         </ResponsiveContainer>

@@ -1,4 +1,5 @@
-import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, useCallback, useContext } from 'react'
+import { useThemeTick } from '../utils/useThemeTick'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { MapContainer, TileLayer, Marker, Polyline, Polygon, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -8,10 +9,8 @@ import { FLOW_DASH, flowAnimationCss, flowArrowAngle, flowClassDirected, flowDir
 import toast from 'react-hot-toast'
 import { confirmToast } from '../utils/toasts'
 import { isRenewableCarrier } from '../utils/carriers'
-import { uniformBadge, type BadgeDef } from '../utils/carrierBadges'
-import { Ruler, Flame, Wind, BatteryCharging, Zap, ExternalLink, Upload, Waypoints, Search, Plus, Cable } from 'lucide-react'
+import { Ruler, ExternalLink, Upload, Waypoints, Search, Plus, Cable } from 'lucide-react'
 import axios from 'axios'
-import ReactDOMServer from 'react-dom/server'
 import { formatApiDetail } from '../api/client'
 import { mapLayoutApi, type ImportReport, type OsmSuggestions } from '../api/mapLayout'
 import { geocodeApi, type GeocodeHit } from '../api/geocode'
@@ -24,7 +23,7 @@ import { layoutAround, PLACE_ALL_SPACING_M } from '../utils/placement'
 import { commitBusDrag } from '../utils/busDrag'
 import { lineColor } from '../utils/voltageTiers'
 import { useElementWidth } from '../hooks/useElementWidth'
-import { assetLegend, buildAssetNodes } from './topologyAssets'
+import { assetLegend, buildAssetNodes, groupTypeId, isH2BusCarrier } from './topologyAssets'
 import MapLegend from '../components/MapLegend'
 import MapMiniMap, { MINIMAP_MIN_CANVAS_PX } from '../components/MapMiniMap'
 import { useUIStore, type CanvasView } from '../store/uiStore'
@@ -34,7 +33,7 @@ import { networkApi, type LengthsFromGeometryResult } from '../api/network'
 import { projectsApi } from '../api/projects'
 import { appLog } from '../store/simulationStore'
 import type { Bus, Generator, Line as LineT, Link as LinkT, Load, ProjectInfo, StorageUnit, Store, Transformer } from '../api/types'
-import { CanvasResultsProvider, useCanvasResults, fmtMW, loadingColor, NO_RESULT_COLOR } from '../components/CanvasResultsContext'
+import { CanvasResultsProvider, useCanvasResults, fmtMW, loadingColor, noResultColor } from '../components/CanvasResultsContext'
 import { derivedPortFlow, getLinkColor, linkPorts } from './topologyEdges'
 import { busLatLng, fmtKm, lengthDisagrees, routeLengthKm, unplacedBusNames } from '../utils/geo'
 import { nextBusToPlace, canSkip } from '../utils/placement'
@@ -55,6 +54,11 @@ import {
   useMapLayoutStore, type LatLngTuple,
 } from './mapLayoutStore'
 import type { RouteSource } from '../api/mapLayout'
+import { assetVisual, colourOf, cssVar, tint } from '../canvas/visuals'
+import { glyph } from '../canvas/glyphs'
+import { assetMarkerHtml } from '../canvas/mapMarker'
+import { CanvasMarksContext, groupMark, useCanvasMarks, type AssetMark, type MarkedAsset } from '../canvas/CanvasStates'
+import CanvasLensChip from '../components/CanvasLensChip'
 
 /** The user-facing message of an API failure: the backend's `detail` (which names the setting to change) when there is one. */
 function apiErrorMessage(err: unknown, fallback: string): string {
@@ -94,7 +98,7 @@ function escapeAttr(s: string): string {
 export function busDivIcon(color: string, name: string): L.DivIcon {
   return L.divIcon({
     className: 'pypsa-bus-marker',
-    html: `<div data-bus-name="${escapeAttr(name)}" style="width:12px;height:12px;border:2px solid ${color};background:#fff;border-radius:50%;box-sizing:border-box;cursor:grab;"></div>`,
+    html: `<div data-bus-name="${escapeAttr(name)}" style="width:12px;height:12px;border:2px solid ${color};background:var(--color-map-marker-fill);border-radius:50%;box-sizing:border-box;cursor:grab;"></div>`,
     iconSize: [12, 12],
     iconAnchor: [6, 6],
   })
@@ -107,8 +111,8 @@ function transformerDivIcon(color: string): L.DivIcon {
   return L.divIcon({
     className: 'pypsa-transformer-marker',
     html: `<svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="${color}" stroke-width="1.6" style="cursor:pointer;">
-      <circle cx="8" cy="7" r="6" fill="#ffffff"/>
-      <circle cx="14" cy="7" r="6" fill="#ffffff"/>
+      <circle cx="8" cy="7" r="6" fill="var(--color-map-marker-fill)"/>
+      <circle cx="14" cy="7" r="6" fill="var(--color-map-marker-fill)"/>
     </svg>`,
     iconSize: [22, 14],
     iconAnchor: [11, 7],
@@ -120,33 +124,37 @@ type AssetCategory = 'Thermal' | 'Renewables' | 'Storage' | 'Load'
 
 // isRenewableCarrier imported from utils/carriers (single null-safe source).
 
-interface CategoryStyle {
-  Icon: typeof Flame; color: string
-  // DEFAULT screen-pixel offset of the bubble from its bus marker, used until
-  // the user drags the bubble (which persists a per-bus override). The offset
-  // is baked into the divIcon's `iconAnchor` against a Marker anchored at the
-  // bus's OWN lat/lng — so it's a constant on-screen vector that Leaflet keeps
-  // glued to the bus through any zoom/pan, with no re-projection and no snap.
-  // Earlier we positioned the bubble at an unprojected lat/lng recomputed on
-  // every `zoomend`; that drifted during the zoom animation and snapped back
-  // on completion. Anchoring to the bus + a pure-CSS offset is the fix.
-  dx: number; dy: number
-}
-const CATEGORY_STYLE: Record<AssetCategory, CategoryStyle> = {
-  Thermal:    { Icon: Flame,           color: '#dc2626', dx: -110, dy: -70 },
-  Renewables: { Icon: Wind,            color: '#16a34a', dx:  110, dy: -70 },
-  Storage:    { Icon: BatteryCharging, color: '#7c3aed', dx:  110, dy:  60 },
-  Load:       { Icon: Zap,             color: '#d97706', dx:  -20, dy:  90 },
+// The DEFAULT screen-pixel offset of a category's bubble from its bus marker,
+// used until the user drags the bubble (which persists a per-bus override).
+// The offset is baked into the divIcon's `iconAnchor` against a Marker
+// anchored at the bus's OWN lat/lng — so it's a constant on-screen vector that
+// Leaflet keeps glued to the bus through any zoom/pan, with no re-projection
+// and no snap. Earlier we positioned the bubble at an unprojected lat/lng
+// recomputed on every `zoomend`; that drifted during the zoom animation and
+// snapped back on completion. Anchoring to the bus + a pure-CSS offset is the
+// fix. Glyph and colour are not here: a bubble draws as the asset type its
+// members match (topologyAssets.groupTypeId), through assetVisual, as in the
+// schematic (expert-catalogue 04, spec §5.2).
+/** The open legend's top edge: below Leaflet's zoom control, the map toolbar (top 88) and the unplaced-buses chip (top 128). */
+const MAP_LEGEND_TOP = 168
+
+const CATEGORY_OFFSET: Record<AssetCategory, MapBubble> = {
+  Thermal:    { dx: -110, dy: -70 },
+  Renewables: { dx:  110, dy: -70 },
+  Storage:    { dx:  110, dy:  60 },
+  Load:       { dx:  -20, dy:  90 },
 }
 const CATEGORY_LABELS: Record<AssetCategory, string> = {
   Thermal: 'Thermal Generation', Renewables: 'Renewables',
   Storage: 'Storage', Load: 'Load',
 }
 
-// Per bus × category: how many assets, and which single carrier badge (if
-// any) they all share. `badge` is null for a mixed or empty group, in which
-// case the bubble falls back to the category's generic icon.
-interface CategoryEntry { count: number; badge: BadgeDef | null }
+// Per bus × category: how many assets, and the asset type the bubble draws as.
+interface CategoryEntry {
+  count: number; typeId: string
+  /** The bubble's members, for the lens and needs-input marks (canvas/CanvasStates). */
+  members: { cls: string; name: string }[]
+}
 
 // The map's user layout — asset-group bubble offsets and line waypoints — is
 // the project's `map_layout.json` sidecar, owned by `pages/mapLayoutStore.ts`:
@@ -177,21 +185,20 @@ type AssetOffsets = Record<string, MapBubble>
 function waypointDivIcon(color: string): L.DivIcon {
   return L.divIcon({
     className: 'pypsa-line-waypoint',
-    html: `<div style="width:10px;height:10px;background:${color};border:2px solid #fff;border-radius:50%;box-sizing:border-box;cursor:grab;box-shadow:0 0 0 1px ${color}66;"></div>`,
+    html: `<div style="width:10px;height:10px;background:${color};border:2px solid var(--color-map-marker-fill);border-radius:50%;box-sizing:border-box;cursor:grab;box-shadow:0 0 0 1px ${tint(color, 40)};"></div>`,
     iconSize: [10, 10], iconAnchor: [5, 5],
   })
 }
 function addHandleDivIcon(color: string): L.DivIcon {
   return L.divIcon({
     className: 'pypsa-line-add-handle',
-    html: `<div style="width:12px;height:12px;border:1.5px dashed ${color};background:#fff;border-radius:50%;box-sizing:border-box;opacity:0.85;cursor:grab;"></div>`,
+    html: `<div style="width:12px;height:12px;border:1.5px dashed ${color};background:var(--color-map-marker-fill);border-radius:50%;box-sizing:border-box;opacity:0.85;cursor:grab;"></div>`,
     iconSize: [12, 12], iconAnchor: [6, 6],
   })
 }
 
-// Builds a divIcon for an asset-group bubble. Uses lucide's React icon as
-// inline SVG via renderToStaticMarkup so the badge looks identical to the
-// blank-canvas equivalent.
+// Builds a divIcon for an asset-group bubble: canvas/mapMarker.tsx draws the
+// type's glyph and colour token (assetVisual, as in the schematic and palette).
 //
 // The (dx, dy) screen-pixel offset is baked into `iconAnchor`, so the bubble
 // is drawn that many pixels from the Marker's lat/lng. Because the Marker is
@@ -204,22 +211,8 @@ function addHandleDivIcon(color: string): L.DivIcon {
 // When `dispatchMw` is provided (results overlay on), the bubble also shows the
 // summed dispatch at the current snapshot — ▲ for injection, ▼ for draw.
 function assetGroupDivIcon(
-  cat: AssetCategory, count: number, dx: number, dy: number, dispatchMw?: number | null,
-  badge?: BadgeDef | null,
+  typeId: string, count: number, dx: number, dy: number, dispatchMw?: number | null, mark?: AssetMark | null,
 ): L.DivIcon {
-  const { Icon: CategoryIcon, color } = CATEGORY_STYLE[cat]
-  // A group whose carriers all share one badge gets that badge's pictogram —
-  // a solar-only group is a sun, not the generic renewables turbine. A mixed
-  // group keeps the category icon, because no single icon is honest for it.
-  const Icon = badge?.Icon ?? CategoryIcon
-  // `color` via style, not the `color` prop: BadgeIcon (unlike CategoryIcon)
-  // may be H2Icon, a custom SVG that doesn't accept a `color` prop. Both
-  // lucide icons and H2Icon paint via `currentColor`, so setting the CSS
-  // `color` on the root <svg> — even through renderToStaticMarkup's static
-  // markup — resolves correctly once Leaflet inlines it into the live DOM.
-  const iconSvg = ReactDOMServer.renderToStaticMarkup(
-    <Icon size={14} style={{ color }} strokeWidth={2} />
-  )
   const showDispatch = dispatchMw != null && Number.isFinite(dispatchMw)
   const dispatchHtml = showDispatch
     ? `<span style="opacity:0.5">·</span><span>${(dispatchMw as number) >= 0 ? '▲' : '▼'} ${fmtMW(Math.abs(dispatchMw as number))}</span>`
@@ -227,11 +220,7 @@ function assetGroupDivIcon(
   const W = showDispatch ? 116 : 60, H = 22
   return L.divIcon({
     className: 'pypsa-asset-group-marker',
-    html: `<div style="display:flex;align-items:center;gap:4px;padding:3px 7px;background:#fff;border:1.5px solid ${color};border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,0.15);cursor:pointer;font-size:10px;font-weight:600;color:${color};white-space:nowrap;">
-      ${iconSvg}
-      <span>${count}</span>
-      ${dispatchHtml}
-    </div>`,
+    html: assetMarkerHtml(typeId, count, dispatchHtml, mark),
     iconSize: [W, H],
     iconAnchor: [W / 2 - dx, H / 2 - dy],
     tooltipAnchor: [dx, dy],
@@ -380,6 +369,7 @@ function AssetGroupLayer({
   // byAssetGroup is keyed `${busName}|${category}`; the bubble shows its
   // summed dispatch (MW) at the selected snapshot when available.
   const results = useCanvasResults()
+  const marks = useContext(CanvasMarksContext)
 
   return (
     <>
@@ -394,17 +384,18 @@ function AssetGroupLayer({
         if (count === 0) return null
 
         const offsetKey = bubbleKey(busName, cat)
-        const offset = offsets[offsetKey] ?? CATEGORY_STYLE[cat]
+        const offset = offsets[offsetKey] ?? CATEGORY_OFFSET[cat]
         const dispatchMw = results.enabled
           ? results.byAssetGroup.get(`${busName}|${cat}`)
           : undefined
+        const mark = groupMark(marks, entry?.members ?? [])
 
         return (
           <Marker
             key={id}
             position={c}
             draggable
-            icon={assetGroupDivIcon(cat, count, offset.dx, offset.dy, dispatchMw, entry?.badge)}
+            icon={assetGroupDivIcon(entry?.typeId ?? '', count, offset.dx, offset.dy, dispatchMw, mark)}
             eventHandlers={{
               click: () => onSelect(busName, cat),
               dragend: (e) => {
@@ -423,6 +414,9 @@ function AssetGroupLayer({
           >
             <Tooltip direction="top" offset={[0, -10]}>
               {busName} · {CATEGORY_LABELS[cat]} ({count})
+              {mark?.needs && <span style={{ display: 'block' }}>{mark.needs.words}</span>}
+              {mark?.assumed && <span style={{ display: 'block' }}>{mark.assumed.words}</span>}
+              {mark?.dimmed && marks.lensName && <span style={{ display: 'block' }}>Not used by {marks.lensName}</span>}
               {results.enabled && dispatchMw != null && (
                 <span style={{ display: 'block', opacity: 0.85 }}>
                   {dispatchMw >= 0 ? '▲' : '▼'} {fmtMW(Math.abs(dispatchMw))}
@@ -636,7 +630,7 @@ export function EditableLine({
           positions={allPoints as L.LatLngExpression[]}
           interactive={false}
           className={flowCls}
-          color="#ffffff"
+          color={colourOf('--color-map-marker-fill')}
           opacity={0.85}
           weight={Math.max(1.5, weight - 1)}
           dashArray={FLOW_DASH}
@@ -761,6 +755,8 @@ function PolylineCtxMenu({
 // marker / line / asset bubble below) can read the per-snapshot results
 // overlay via useCanvasResults().
 function MapCanvasInner({ mode }: MapCanvasProps) {
+  useThemeTick() // link/loading colours are theme-paired hex
+
   const { setSelectedComponent, currentProject, activeSlidePanel, paletteMode } = useUIStore()
   const qc = useQueryClient()
   // True unless a higher-priority overlay (a slide panel or the command
@@ -1006,25 +1002,28 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
   // level down.
   const categoryCountsByBus = useMemo(() => {
     const carriers = new Map<string, Record<AssetCategory, string[]>>()
+    const members = new Map<string, Record<AssetCategory, { cls: string; name: string }[]>>()
     const out = new Map<string, Record<AssetCategory, CategoryEntry>>()
+    const busCarrierOf = new Map<string, string>()
     for (const b of buses as Bus[]) {
+      busCarrierOf.set(b.name, b.carrier ?? '')
       carriers.set(b.name, { Thermal: [], Renewables: [], Storage: [], Load: [] })
+      members.set(b.name, { Thermal: [], Renewables: [], Storage: [], Load: [] })
     }
-    for (const g of generators as Generator[]) {
-      const r = carriers.get(g.bus); if (!r) continue
-      if (isRenewableCarrier(g.carrier)) r.Renewables.push(g.carrier)
-      else r.Thermal.push(g.carrier)
+    const add = (bus: string, cat: AssetCategory, carrier: string, cls: string, name: string) => {
+      const r = carriers.get(bus); if (!r) return
+      r[cat].push(carrier); members.get(bus)![cat].push({ cls, name })
     }
-    for (const l of loads as Load[]) { const r = carriers.get(l.bus); if (r) r.Load.push(l.carrier ?? '') }
-    for (const s of sus as StorageUnit[]) { const r = carriers.get(s.bus); if (r) r.Storage.push(s.carrier) }
-    for (const s of stores as Store[]) { const r = carriers.get(s.bus); if (r) r.Storage.push(s.carrier) }
+    for (const g of generators as Generator[]) add(g.bus, isRenewableCarrier(g.carrier) ? 'Renewables' : 'Thermal', g.carrier, 'Generator', g.name)
+    for (const l of loads as Load[]) add(l.bus, 'Load', l.carrier ?? '', 'Load', l.name)
+    for (const s of sus as StorageUnit[]) add(s.bus, 'Storage', s.carrier, 'StorageUnit', s.name)
+    for (const s of stores as Store[]) add(s.bus, 'Storage', s.carrier, 'Store', s.name)
     for (const [busName, byCat] of carriers) {
-      out.set(busName, {
-        Thermal:    { count: byCat.Thermal.length,    badge: uniformBadge(byCat.Thermal) },
-        Renewables: { count: byCat.Renewables.length, badge: uniformBadge(byCat.Renewables) },
-        Storage:    { count: byCat.Storage.length,    badge: uniformBadge(byCat.Storage) },
-        Load:       { count: byCat.Load.length,       badge: uniformBadge(byCat.Load) },
+      const h2 = isH2BusCarrier(busCarrierOf.get(busName) ?? '')
+      const entry = (cat: AssetCategory): CategoryEntry => ({
+        count: byCat[cat].length, typeId: groupTypeId(cat, byCat[cat], h2), members: members.get(busName)![cat],
       })
+      out.set(busName, { Thermal: entry('Thermal'), Renewables: entry('Renewables'), Storage: entry('Storage'), Load: entry('Load') })
     }
     return out
   }, [buses, generators, loads, sus, stores])
@@ -1128,14 +1127,27 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
     useUIStore.getState().clearSiteDrawCenter()
   }, [siteDrawCenter, mapHandle])
   const linkCarriers = useMemo(() => [...new Set((links as LinkT[]).map(l => l.carrier).filter(Boolean))], [links])
-  const legendAssetRows = useMemo(() => {
+  const assetDescs = useMemo(() => {
     const members = (buses as Bus[]).map(b => b.name)
     const carrierOf = (name: string) => busByName.get(name)?.carrier
-    return assetLegend(buildAssetNodes(
+    return buildAssetNodes(
       { generators: generators as Generator[], loads: loads as Load[], storageUnits: sus as StorageUnit[], stores: stores as Store[], links: links as LinkT[] },
       { members, busCarrier: carrierOf },
-    ))
+    )
   }, [buses, busByName, generators, loads, sus, stores, links])
+  const legendAssetRows = useMemo(() => assetLegend(assetDescs), [assetDescs])
+  // The lens and needs-input marks of the assets the map draws as bubbles (canvas/CanvasStates): a bubble merges
+  // its members'. Links draw as lines with no mark, so they are left out: the legend keys only marks that are drawn.
+  const markedAssets = useMemo<MarkedAsset[]>(() => {
+    const lists: Record<string, readonly object[]> = { Generator: generators, Load: loads, StorageUnit: sus, Store: stores }
+    const rows = new Map(Object.entries(lists).map(([cls, list]) =>
+      [cls, new Map(list.map(r => [(r as { name: string }).name, r as Record<string, unknown>]))] as const))
+    return assetDescs.flatMap(d => {
+      const row = rows.get(d.cls)?.get(d.name)
+      return row ? [{ cls: d.cls, name: d.name, typeId: d.typeId, row }] : []
+    })
+  }, [assetDescs, generators, loads, sus, stores])
+  const canvasMarks = useCanvasMarks(markedAssets)
 
   // ── Adopt real topology from outside (plan M3) ────────────────────────────
   // The palette drop registry (plan M4): a drop on the map resolves to the
@@ -1445,7 +1457,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
           <Polygon
             key={`osm-area-${a.id}`}
             positions={a.polygon.map(([lng, lat]) => [lat, lng] as [number, number])}
-            pathOptions={{ color: '#64748b', weight: 1, fillColor: '#64748b', fillOpacity: 0.12, dashArray: '3 4' }}
+            pathOptions={{ color: colourOf('--color-map-osm'), weight: 1, fillColor: colourOf('--color-map-osm'), fillOpacity: 0.12, dashArray: '3 4' }}
             interactive={false}
           >
             <Tooltip sticky>{a.tags.name ? `${a.tags.name} · ` : ''}substation (OSM)</Tooltip>
@@ -1455,7 +1467,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
           <Polyline
             key={`osm-way-${way.id}`}
             positions={way.points.map(([lng, lat]) => [lat, lng] as [number, number])}
-            pathOptions={{ color: '#94a3b8', weight: 3, opacity: 0.55, dashArray: '2 7' }}
+            pathOptions={{ color: colourOf('--color-map-osm-way'), weight: 3, opacity: 0.55, dashArray: '2 7' }}
             bubblingMouseEvents={false}
             eventHandlers={{ click: (e) => offerWay(way, { x: e.containerPoint.x, y: e.containerPoint.y }) }}
           >
@@ -1495,7 +1507,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
             key={site.id}
             positions={site.boundary.map(([lng, lat]) => [lat, lng] as [number, number])}
             bubblingMouseEvents={false}
-            pathOptions={{ color: '#b3261e', weight: 2, fillColor: '#b3261e', fillOpacity: 0.08, dashArray: undefined }}
+            pathOptions={{ color: colourOf('--color-map-draft'), weight: 2, fillColor: colourOf('--color-map-draft'), fillOpacity: 0.08, dashArray: undefined }}
             eventHandlers={{
               // While drawing, a click over an existing site is still a
               // corner (overlapping and nested sites are legitimate); the
@@ -1528,7 +1540,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
         {draw.drawing && draw.draft.length > 0 && (
           <Polyline
             positions={draw.draft.map(([lng, lat]) => [lat, lng] as [number, number])}
-            pathOptions={{ color: '#b3261e', weight: 2, dashArray: '6 6' }}
+            pathOptions={{ color: colourOf('--color-map-draft'), weight: 2, dashArray: '6 6' }}
           />
         )}
 
@@ -1556,7 +1568,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
               waypoints={wps}
               onUpdate={(next) => updateWaypoints(edgeId, next)}
               onSelect={() => setSelectedComponent({ type: 'Line', name: line.name })}
-              color={flow ? loadingColor(flow.loadingPct) : results.enabled ? NO_RESULT_COLOR : lineColor(v)}
+              color={flow ? loadingColor(flow.loadingPct) : results.enabled ? noResultColor() : lineColor(v)}
               weight={flow ? 4 : 3}
               tooltip={flow
                 ? `${line.name} · ${fmtMW(flow.p0)} · ${Math.floor(flow.loadingPct)}% of ${flow.sNom.toFixed(0)} MVA · ${fmtKm(line.length)}`
@@ -1603,7 +1615,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
               waypoints={wps}
               onUpdate={(next) => updateWaypoints(edgeId, next)}
               onSelect={() => setSelectedComponent({ type: 'Link', name: link.name })}
-              color={linkFlow ? loadingColor(linkFlow.loadingPct) : '#a16207'}
+              color={linkFlow ? loadingColor(linkFlow.loadingPct) : colourOf('--color-map-link')}
               weight={linkFlow ? 3 : 2}
               dashArray="6 4"
               tooltip={linkFlow
@@ -1682,7 +1694,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
             (path[midIdx][0] + path[midIdx + 1][0]) / 2,
             (path[midIdx][1] + path[midIdx + 1][1]) / 2,
           ]
-          const trColor = '#16a34a'
+          const trColor = colourOf('--color-map-transformer')
           // Results overlay (plan 1 A3): the same loading band, flow and
           // label the lines carry, from the provider's transformer map.
           const trFlow = results.enabled ? results.byTransformer.get(tr.name) : undefined
@@ -1719,6 +1731,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
         {/* Asset-group bubbles — bus-anchored markers + iconAnchor pixel
             offset, so they stay glued to their bus at any zoom. Lives inside
             MapContainer so it can call useMap(). */}
+        <CanvasMarksContext.Provider value={canvasMarks}>
         <AssetGroupLayer
           busByName={busByName}
           visibleGroups={visibleGroups}
@@ -1728,6 +1741,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
           onSelect={(busName, cat) =>
             setSelectedComponent({ type: 'AssetGroup', name: `${busName}::${cat}` })}
         />
+        </CanvasMarksContext.Provider>
 
         {/* Buses on top — draggable. dragend writes the new lat/lng back to
             bus.x / bus.y. A drag gesture in leaflet does NOT fire a click
@@ -1744,7 +1758,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
               key={bus.name}
               position={c}
               draggable
-              icon={busDivIcon(connectFirst === bus.name ? '#2f81f7' : colour, bus.name)}
+              icon={busDivIcon(connectFirst === bus.name ? cssVar('--color-map-connect') : colour, bus.name)}
               eventHandlers={{
                 click: (e) => onBusClick(bus, e),
                 contextmenu: (e) => {
@@ -1772,13 +1786,13 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
                 {busOverlay && (busOverlay.gen > 0.05 || busOverlay.load > 0.05) && (
                   <span style={{ display: 'block', fontWeight: 400, opacity: 0.85 }}>
                     {busOverlay.gen > 0.05 && (
-                      <span style={{ color: '#16a34a' }}>▲ {fmtMW(busOverlay.gen)}</span>
+                      <span style={{ color: 'var(--color-flow-out)' }}>▲ {fmtMW(busOverlay.gen)}</span>
                     )}
                     {busOverlay.gen > 0.05 && busOverlay.load > 0.05 && (
                       <span style={{ opacity: 0.5 }}> · </span>
                     )}
                     {busOverlay.load > 0.05 && (
-                      <span style={{ color: '#d97706' }}>▼ {fmtMW(busOverlay.load)}</span>
+                      <span style={{ color: 'var(--color-flow-in)' }}>▼ {fmtMW(busOverlay.load)}</span>
                     )}
                   </span>
                 )}
@@ -1814,11 +1828,16 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
           there is no network to key or to map, so both step aside rather
           than overlap it. */}
       {!noBusPlaced && (
-      <div className="absolute z-[400] flex flex-col items-start gap-2" style={{ left: 10, bottom: 28 }}>
+      // Bounded below the zoom control and the map toolbar (top-left), so an open
+      // legend scrolls inside its card instead of covering them at 1280 px.
+      <div className="pointer-events-none absolute z-[400] flex flex-col items-start justify-end gap-2 [&>*]:pointer-events-auto [&>*]:shrink-0 [&>*:last-child]:min-h-0 [&>*:last-child]:shrink"
+        style={{ left: 10, bottom: 28, top: MAP_LEGEND_TOP }}>
         {mapHandle && (canvasWidth == null || canvasWidth >= MINIMAP_MIN_CANVAS_PX) && (
           <MapMiniMap map={mapHandle} tileUrl={ESRI_IMAGERY_URL} />
         )}
-        <MapLegend linkCarriers={linkCarriers} assetRows={legendAssetRows} />
+        {/* The lens chip sits on the legend, in all three canvases. */}
+        <CanvasLensChip />
+        <MapLegend linkCarriers={linkCarriers} assetRows={legendAssetRows} shown={canvasMarks.shown} />
       </div>
       )}
 
@@ -2158,7 +2177,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
               const count = counts?.[cat]?.count ?? 0
               const id = `${ctxMenu.busName}::${cat}`
               const isVisible = visibleGroups.has(id)
-              const cfg = CATEGORY_STYLE[cat]
+              const v = assetVisual(counts?.[cat]?.typeId ?? '', 'map')
               return (
                 <button
                   key={cat}
@@ -2168,7 +2187,7 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
                     ${count > 0 ? 'hover:bg-border/30 cursor-pointer' : 'opacity-35 cursor-not-allowed'}
                     ${isVisible ? 'text-accent font-medium' : 'text-text'}`}
                 >
-                  <cfg.Icon size={12} style={{ color: count > 0 ? cfg.color : undefined }} />
+                  <span aria-hidden style={{ color: count > 0 ? v.colour : undefined, display: 'inline-flex' }}>{glyph(v.glyph)}</span>
                   <span>{isVisible ? 'Hide' : 'Show'} {CATEGORY_LABELS[cat]}</span>
                   <span className="ml-auto text-muted font-mono">{count}</span>
                 </button>

@@ -30,6 +30,7 @@
 // This module is loaded lazily (App.tsx) and is the only importer of three.js
 // (and of the site3d modules that import it).
 
+import { useThemeTick } from '../utils/useThemeTick'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
@@ -93,6 +94,11 @@ import { useThumbnailStore } from '../site3d/thumbnailStore'
 import { usePlacementFindings } from '../site3d/placementFindingsStore'
 import SiteLayoutFindings from '../components/SiteLayoutFindings'
 import SiteEmptyState from '../components/SiteEmptyState'
+import CanvasEmptyState from '../components/CanvasEmptyState'
+import CanvasLensChip from '../components/CanvasLensChip'
+import { useCanvasMarks, type MarkedAsset } from '../canvas/CanvasStates'
+import { LENS_DIM_OPACITY } from '../canvas/assetStates'
+import { AssumedBadge, AssumedDot, NeedsBadge, NeedsTriangle } from '../canvas/StateMarks'
 import type { Bus, ProjectInfo } from '../api/types'
 import type { Site, SiteContext } from '../site3d/types'
 import { queueLengthFromGeometry, setLengthsDerivedSink, useMapLayoutLifecycle, useMapLayoutStore } from './mapLayoutStore'
@@ -101,6 +107,7 @@ import {
   type SiteDistance, type XY,
 } from '../site3d/siteDistances'
 import { applyLengthsDerived } from '../utils/lengthsDerived'
+import { colourOf } from '../utils/cssTokens'
 
 /** The one empty list the component queries fall back to (stable identity). */
 const NONE: never[] = []
@@ -136,8 +143,10 @@ function pickedOutline([w, d]: [number, number]): [number, number, number][] {
   return [[-x, y, -z], [x, y, -z], [x, y, z], [-x, y, z], [-x, y, -z]]
 }
 
-const SiteObjectMesh = React.memo(function SiteObjectMesh({ obj, selected, hovered, outside, warn, picked = false, pivot, flowPath = null, onHover, onSelect }: {
+const SiteObjectMesh = React.memo(function SiteObjectMesh({ obj, selected, hovered, outside, warn, picked = false, dimmed = false, pivot, flowPath = null, onHover, onSelect }: {
   obj: SiteObject
+  /** The function lens ignores this type: drawn at LENS_DIM_OPACITY, still clickable (canvas/assetStates). */
+  dimmed?: boolean
   /** A branch's map route in site metres (S3): its flow chevrons run along it instead of its own anchor. */
   flowPath?: XY[] | null
   selected: boolean
@@ -181,7 +190,8 @@ const SiteObjectMesh = React.memo(function SiteObjectMesh({ obj, selected, hover
     [obj.type, obj.name, obj.kind, obj.bus, obj.color, anchors])
   useRegisterObject(objectKey(obj), groupRef, registered, selected || hovered || outside || warn)
   const material = (
-    <meshStandardMaterial vertexColors emissive={glow.color} emissiveIntensity={glow.intensity} roughness={0.7} metalness={0.1} />
+    <meshStandardMaterial vertexColors emissive={glow.color} emissiveIntensity={glow.intensity} roughness={0.7} metalness={0.1}
+      transparent={dimmed} opacity={dimmed ? LENS_DIM_OPACITY : 1} />
   )
   const parametric = (g: ObjectGeometry) => (
     <>
@@ -206,20 +216,21 @@ const SiteObjectMesh = React.memo(function SiteObjectMesh({ obj, selected, hover
     >
       {picked && (
         // A ground outline around the footprint, in the object's frame (it turns with the heading).
-        <Line points={pickedOutline(obj.footprint)} color={PICKED_COLOR} lineWidth={2.5} />
+        <Line points={pickedOutline(obj.footprint)} color={colourOf(PICKED_COLOR)} lineWidth={2.5} />
       )}
       {model && rest && hero.status === 'ready' ? (
         // The parametric form while the model loads and if it fails (E8); the
         // boundary only guards drawing a loaded model.
         <SceneErrorBoundary fallback={parametric(all)} resetKey={model.id}>
           {parametric(rest)}
-          <HeroInstances parts={parts} pieces={hero.value} model={model} tint={obj.color} glow={glow} />
+          <HeroInstances parts={parts} pieces={hero.value} model={model} tint={obj.color} glow={glow} opacity={dimmed ? LENS_DIM_OPACITY : 1} />
         </SceneErrorBoundary>
       ) : parametric(all)}
     </group>
   )
 }, (a, b) =>
   a.selected === b.selected && a.hovered === b.hovered && a.outside === b.outside && a.warn === b.warn && a.picked === b.picked && a.pivot === b.pivot &&
+  a.dimmed === b.dimmed &&
   a.onHover === b.onHover && a.onSelect === b.onSelect && samePath(a.flowPath, b.flowPath) &&
   // The same object if the layout rebuilt it with the same content and place.
   (a.obj === b.obj || (objectKey(a.obj) === objectKey(b.obj) && a.obj.origin[0] === b.obj.origin[0] && a.obj.origin[1] === b.obj.origin[1] &&
@@ -303,7 +314,7 @@ function Ground({ extent, texture, textureKind, geometry, onMiss }: {
      renders black rather than white. */
   const material = texture
     ? <meshBasicMaterial key={textureKind} map={texture} toneMapped={false} />
-    : <meshBasicMaterial key="flat" color="#6b7280" />
+    : <meshBasicMaterial key="flat" color={colourOf('--color-scene-ground')} />
   if (geometry) {
     // Already in the scene frame (heights relative to the site origin); the
     // shadow catcher is the same surface a hair above, so shadows follow
@@ -351,17 +362,17 @@ function ContextScenery({ context, origin, heightAt }: { context: SiteContext; o
     <group name="site-context">
       {areas.map(a => (
         <mesh key={`area:${a.kind}`} geometry={a.geometry}>
-          <meshStandardMaterial color={AREA_COLOR[a.kind]} roughness={a.kind === 'water' ? 0.35 : 0.9} metalness={0} />
+          <meshStandardMaterial color={colourOf(AREA_COLOR[a.kind])} roughness={a.kind === 'water' ? 0.35 : 0.9} metalness={0} />
         </mesh>
       ))}
       {ribbons.map(r => (
         <mesh key={`line:${r.kind}`} geometry={r.geometry} receiveShadow>
-          <meshStandardMaterial color={RIBBON_COLOR[r.kind]} roughness={1} metalness={0} />
+          <meshStandardMaterial color={colourOf(RIBBON_COLOR[r.kind])} roughness={1} metalness={0} />
         </mesh>
       ))}
       {buildings.getAttribute('position')?.count > 0 && (
         <mesh geometry={buildings} castShadow receiveShadow>
-          <meshStandardMaterial color={BUILDING_COLOR} roughness={0.9} metalness={0} />
+          <meshStandardMaterial color={colourOf(BUILDING_COLOR)} roughness={0.9} metalness={0} />
         </mesh>
       )}
     </group>
@@ -386,7 +397,7 @@ function BoundaryRibbon({ site, heightAt }: { site: Site; heightAt: HeightAt }) 
     const pts = boundaryToLocal(site.boundary, site.origin).map(p => toScene(p.x, p.y, heightAt(p.x, p.y) + 0.4))
     return [...pts, pts[0]]
   }, [site, heightAt])
-  return <Line points={points} color="#b3261e" lineWidth={2} />
+  return <Line points={points} color={colourOf('--color-scene-boundary')} lineWidth={2} />
 }
 
 // ── Camera: fit the plot once per mount (the Canvas is keyed on the site) ────
@@ -729,6 +740,10 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
     return buildSiteLayout({ buses: [{ name: busName, v_nom: bus?.v_nom ?? 0, offset: [0, 0] }], generators, storageUnits, stores, loads, transformers, lines, links, busCarrier })
   }
 
+  // three.js cannot read var(): each object's colour is its type token resolved
+  // for the current theme (utils/assetTypes.ts), so a theme toggle rebuilds the
+  // layout and the meshes take the new value with no reload (expert-catalogue 04b).
+  const theme = useThemeTick()
   // Every two-port branch, for the readiness checklist (S4).
   const branches = useMemo(() => [...lines, ...links, ...transformers].map(b => ({ bus0: b.bus0, bus1: b.bus1 })), [lines, links, transformers])
 
@@ -800,8 +815,17 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
     : site && memberInputs.length > 0
     ? buildSiteLayout({ buses: memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, placements: placementsIn, footprints: sitesDoc.asset_footprints, busCarrier, sizing, buildings: sceneBuildings })
     : null),
-  [site, placementsIn, sitesDoc.asset_footprints, memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, busCarrier, sizing, sceneBuildings])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- theme: re-resolve the colour tokens
+  [site, placementsIn, sitesDoc.asset_footprints, memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, busCarrier, sizing, sceneBuildings, theme])
   const objects: SiteObject[] = layout?.objects ?? []
+  // The lens and needs-input marks (canvas/CanvasStates), the same rule as the SLD and the map.
+  const markedAssets = useMemo<MarkedAsset[]>(() => {
+    const lists: Record<string, readonly object[]> = { Generator: generators, StorageUnit: storageUnits, Store: stores, Load: loads, Transformer: transformers, Line: lines, Link: links }
+    const rows = new Map<string, Map<string, Record<string, unknown>>>()
+    for (const [cls, list] of Object.entries(lists)) rows.set(cls, new Map(list.map(r => [(r as { name: string }).name, r as Record<string, unknown>])))
+    return objects.filter(o => o.type !== 'Bus').map(o => ({ cls: o.type, name: o.name, typeId: o.kind, row: rows.get(o.type)?.get(o.name) ?? {} }))
+  }, [objects, generators, storageUnits, stores, loads, transformers, lines, links])
+  const marks = useCanvasMarks(markedAssets)
 
   // ── Site context (WP5): the cache first (never an upstream call), then
   // one fetch when online; a failure is shown, not retried in a loop. ──────
@@ -1058,6 +1082,8 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
     setSelectedComponent({ type: obj.type, name: obj.name })
   }, [setSelectedComponent, site, scenePlacements, togglePicked])
   const labelRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  // The needs-input triangle over each asset that has one and no open label (the label carries it in words).
+  const needsRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   // ── Empty states ──────────────────────────────────────────────────────────
   if (isLoading) {
@@ -1072,9 +1098,11 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
   if (!layout || !ground || !siteExtent || !plotExtent || !fit) {
     // SC-07 S5b R6: a site with no placed bus is Site 3D opened too (its own empty state).
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 text-center px-8" {...site3dAssurance(currentProject)}>
-        <div className="text-[13px] font-medium text-text">{site.name} has no placed bus</div>
-        <div className="text-[12px] text-muted max-w-md">Add a placed bus to this site (Satellite view → click the boundary → Edit buses).</div>
+      <div className="contents" {...site3dAssurance(currentProject)}>
+        <CanvasEmptyState overlay={false} title={`${site.name} has no placed bus`} testId="site-no-bus-state"
+          action={{ label: 'Open Satellite view', onClick: () => useUIStore.getState().setCanvasView('satellite') }}>
+          Add a placed bus to this site: in Satellite view, click the boundary, then Edit buses.
+        </CanvasEmptyState>
       </div>
     )
   }
@@ -1088,6 +1116,11 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
   const selectedObj = objects.find(o => objectKey(o) === selectedKey) ?? null
   const selectedPlacedKey = selectedKey && layout.placed.includes(selectedKey) ? selectedKey : null
   const labelObjects = objects.filter(o => { const k = objectKey(o); return k === selectedKey || k === hovered })
+  // The at-rest badges: the needs triangle and the Assumed dot (the open label says both in words instead).
+  const needsObjects = objects.filter(o => {
+    const k = objectKey(o), m = marks.byAsset.get(k)
+    return !!(m?.needs || m?.assumed) && k !== selectedKey && k !== hovered
+  })
 
   return (
     // tabIndex -1: a click gives the view focus, so Esc here clears the picks (never stopping another Esc handler).
@@ -1102,8 +1135,8 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
         camera={{ fov: 45, near: 1, far: 50_000 }}
         onPointerMissed={() => setSelectedComponent(null)}
       >
-        <color attach="background" args={['#cfd8e3']} />
-        <hemisphereLight args={['#ffffff', '#8a9bb0', 0.6]} />
+        <color attach="background" args={[colourOf('--color-scene-sky')]} />
+        <hemisphereLight args={['white', colourOf('--color-scene-sky-ground'), 0.6]} />
         <directionalLight
           position={toScene(-halfSizeM, -halfSizeM * 0.6, halfSizeM * 1.4)}
           intensity={1.6}
@@ -1142,6 +1175,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
               hovered={key === hovered}
               outside={redSet.has(key)}
               warn={amberSet.has(key)}
+              dimmed={marks.byAsset.get(key)?.dimmed ?? false}
               picked={pickedSet.has(key)}
               pivot={isSelected}
               flowPath={distanceOf(o)?.path ?? null}
@@ -1186,6 +1220,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
         <ThumbnailCapture nonce={captureNonce} bounds={plotExtent} onPng={onPng} />
         <DropTargetRegistrar siteId={site.id} />
         <LabelTracker keys={labelObjects.map(objectKey)} refs={labelRefs} results={resultsStore} objects={objects} />
+        <LabelTracker keys={needsObjects.map(objectKey)} refs={needsRefs} results={resultsStore} objects={objects} />
         {DEBUG_ENABLED && <Site3dDebugHook objects={objects} site={site} context={context} groundMode={mode} heightAt={heightAt} results={resultsStore} eased={easedRef} />}
         <SiteResultsDriver out={resultsStore} project={currentProject} current={solved} freshSince={freshSince} objects={objects} components={components} />
         <ResultsLayer store={resultsStore} registry={registry} debug={easedRef} />
@@ -1193,6 +1228,16 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
 
       {/* Hover / selection labels (LabelTracker positions them every frame). */}
       <div className="pointer-events-none absolute inset-0 z-[300] overflow-hidden">
+        {needsObjects.map(o => {
+          const key = objectKey(o), { needs, assumed } = marks.byAsset.get(key)!
+          return (
+            <div key={`needs:${key}`} ref={el => { needsRefs.current[key] = el }} data-testid="site-needs"
+              className="absolute left-0 top-0 flex items-center gap-0.5" style={{ visibility: 'hidden' }}>
+              {needs && <NeedsBadge needs={needs} size={14} />}
+              {assumed && <AssumedBadge words={assumed.words} size={9} />}
+            </div>
+          )
+        })}
         {labelObjects.map(o => {
           const key = objectKey(o)
           return (
@@ -1210,6 +1255,15 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
               {sceneFindings.filter(f => f.key === key).map(f => (
                 <div key={`native:${f.kind}:${f.other ?? ''}`} className="text-[10px] text-accent">{f.message}</div>
               ))}
+              {/* The needs-input triangle, the Assumed dot and the lens, in words (UX GO 6, 7). */}
+              {(() => {
+                const m = marks.byAsset.get(key)
+                return <>
+                  {m?.needs && <div data-testid="site-label-needs" className="flex items-center gap-1 text-[10px] text-text"><NeedsTriangle blocking={m.needs.blocking} />{m.needs.words}</div>}
+                  {m?.assumed && <div data-testid="site-label-assumed" className="flex items-center gap-1 text-[10px] text-text"><AssumedDot />{m.assumed.words}</div>}
+                  {m?.dimmed && marks.lensName && <div className="text-[10px] text-muted">Not used by {marks.lensName}</div>}
+                </>
+              })()}
               {/* The result at this snapshot (LabelTracker writes it every frame). */}
               <div data-result-line className="text-text empty:hidden" />
             </div>
@@ -1256,7 +1310,9 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
         {selectedComponent && showFootprintEditor && <AssetFootprintEditor key={`footprint:${selectedComponent.type}:${selectedComponent.name}`} componentClass={selectedComponent.type} name={selectedComponent.name} />}
         <p className="max-w-72 rounded bg-bg/95 px-2 py-1 text-[10px] text-muted">Library dimensions are estimates unless a user-entered envelope is provided. Fit checks do not certify clearances or compliance.</p>
         {/* Legend — under the picker; the result bands only while results show. */}
-        {legend.length > 0 && <SiteLegend entries={legend} results={resultsStore} />}
+        {/* The lens chip sits on the legend, in all three canvases. */}
+        <CanvasLensChip />
+        {legend.length > 0 && <SiteLegend entries={legend} results={resultsStore} shown={marks.shown} />}
         {/* The placement check's findings, in words, each a deep link (S2). */}
         <SiteLayoutFindings findings={findings} unresolved={layout.unresolved} native={sceneFindings} />
         {/* Results readout under the legend, only while results show (spec §6.4:

@@ -58,7 +58,7 @@ export default function AccountPage() {
     <main className="max-w-xl mx-auto p-6 space-y-6 text-text" data-testid="account-page">
       <div className="flex items-baseline justify-between">
         <h1 className="text-[15px] font-semibold">Account</h1>
-        <Link to="/projects" className="text-[11px] text-accent underline">Back to projects</Link>
+        <Link to="/projects" className="text-[11px] text-link underline">Back to projects</Link>
       </div>
 
       <section className="space-y-1">

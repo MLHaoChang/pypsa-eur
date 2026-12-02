@@ -502,3 +502,75 @@ def test_delete_report_removes_it(project):
     with pytest.raises(HTTPException) as exc:
         T.delete_report("0123456789abcdef")
     assert exc.value.detail["error_kind"] == "report_not_found"
+
+
+def test_report_variant_tool_registered_and_generate_takes_variant():
+    from harness import catalogue
+    from services.chat_dispatchers import report_variants as RV
+
+    tools = {t["name"]: t for t in catalogue.TOOLS}
+    props = tools["generate_report"]["input_schema"]["properties"]
+    assert {"variant", "n", "study_id"} <= set(props)
+    assert props["variant"]["enum"] == ["top_npv", "greatest_irr"]
+    assert (props["n"]["minimum"], props["n"]["maximum"]) == (1, 10)
+    assert "list_report_variants" in tools
+    assert T.DISPATCHERS["list_report_variants"] is RV.list_report_variants
+    assert "variant" in inspect.signature(T.generate_report).parameters
+
+
+def test_out_of_range_n_is_denied_before_any_handler_runs():
+    from harness import guards
+
+    for bad in (0, 11, -1):
+        denied = guards.check("generate_report", {"variant": "top_npv", "n": bad}, "execution")
+        assert denied is not None and "n" in denied[1], bad
+    assert guards.check("generate_report", {"variant": "top_npv", "n": 3}, "execution") is None
+
+
+def test_list_report_variants_returns_the_routes_payload(project):
+    from services.chat_dispatchers.report_variants import list_report_variants
+    out = list_report_variants()
+    assert out["study_id"] is None
+    assert out["rankable_npv"] == 0 and out["rankable_irr"] == 0 and out["stale"] is False
+
+
+def test_generate_report_forwards_the_variant_and_a_422_reaches_the_model(project, monkeypatch):
+    import routers.studies as studies
+    seen: dict = {}
+
+    def fake_ranking(project, sid, db, variant, n):
+        seen.update(study_id=sid, variant=variant, n=n)
+        raise HTTPException(422, {"error_kind": "report_variant_too_few_options",
+                                  "message": "No compared options."})
+    monkeypatch.setattr(studies, "ranking_for_study", fake_ranking)
+    monkeypatch.setattr(studies, "report_variants", lambda project, db: {"study_id": "s1"})
+    _install_provider(monkeypatch, FakeProvider([]))
+    _store_eh_report()
+    with pytest.raises(HTTPException) as exc:
+        T.generate_report(variant="top_npv", n=2)
+    assert seen == {"study_id": "s1", "variant": "top_npv", "n": 2}
+    assert exc.value.status_code == 422
+    assert exc.value.detail["error_kind"] == "report_variant_too_few_options"
+    seen.clear()
+    with pytest.raises(HTTPException):
+        T.generate_report(variant="greatest_irr", study_id="s9")
+    assert seen["study_id"] == "s9" and seen["variant"] == "greatest_irr"
+
+
+def test_an_unknown_study_id_is_refused(project, monkeypatch):
+    _install_provider(monkeypatch, FakeProvider([]))
+    _store_eh_report()
+    with pytest.raises(HTTPException) as exc:
+        T.generate_report(variant="top_npv", study_id="no-such-study")
+    assert exc.value.status_code in (404, 422)
+
+
+def test_empty_variant_and_study_id_mean_the_standard_report(project, monkeypatch):
+    """A model that passes "" for the optional variant fields means "none", not a 422."""
+    import routers.report_jobs as jobs
+    _store_eh_report()
+    seen: dict = {}
+    monkeypatch.setattr(jobs, "_start", lambda project, **kw: seen.update(kw) or "0123456789abcdef")
+    _install_provider(monkeypatch, FakeProvider([]))
+    assert T.generate_report(variant="", study_id="")["report_id"] == "0123456789abcdef"
+    assert seen.get("option_ranking") is None

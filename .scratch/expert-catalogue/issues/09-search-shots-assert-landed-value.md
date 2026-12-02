@@ -3,7 +3,11 @@
 
 # 09 catalogue-search-shots.mjs should assert the value that lands
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Source: GK B3 (6) carry-forward on #1804 (properties-blank-form 01 / expert-catalogue 02); its builder is no longer active. Non-blocking.
 
 ## What

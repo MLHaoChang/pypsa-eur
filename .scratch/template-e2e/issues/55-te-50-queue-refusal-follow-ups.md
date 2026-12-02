@@ -3,9 +3,12 @@
 
 # Queue location refusal: deferred journey step and two GK notes
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-opus-5-5
 Review: GK B + UX
+Blocked by: none
+Size: M
+Type: task
 Source: te 50 hand-off (#2116) (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left

@@ -3,10 +3,13 @@
 
 # GC-01f Series capacitors in the fault solvers, screens and writers
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: none
+Size: L
 Type: task
 Parent: `.scratch/grid-compliance/spec.md`
-Blocked by: none (follows GC-01b)
 Gated: **yes** (GK A2, gridspine)
 
 ## Why

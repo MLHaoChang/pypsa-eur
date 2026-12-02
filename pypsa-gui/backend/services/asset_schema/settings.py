@@ -611,7 +611,7 @@ NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} load_scalers_derived": "engine-internal: the server derives it from the growth rate; a sent value is dropped.",
 }
 
-#: FIELD_LABELS keys (frontend/src/utils/fieldLabels.ts) that name no single entry, with the reason.
+#: FLOW_TARGET_WORDS keys (frontend/src/catalogue/fieldWords.ts) that name no single entry, with the reason.
 FIELD_LABEL_KEYS_NOT_ENTRIES: dict[str, str] = {
     "connection_limit": "the grid-import link's size: the link capacity entry, under the connection card's word.",
     "business_case": "a whole Results section (the business case inputs), not one parameter.",

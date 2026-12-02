@@ -3,7 +3,11 @@
 
 # 07 The failed-run banner gives the wrong advice when the run failed for `project_view_only`
 
-Status: needs-triage
+Status: done
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Source: E2E walk for 02 (PR #1806, shot `vr02-02a-member-run-refused-live`). The bug is on master.
 
 ## Problem

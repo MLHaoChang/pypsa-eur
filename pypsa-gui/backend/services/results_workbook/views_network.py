@@ -421,6 +421,19 @@ def _lostload(run) -> ViewData | None:
 
 # ── Prices ───────────────────────────────────────────────────────────────
 
+def _weighted_mean(price, weight) -> float | None:
+    """The checked bus-price mean (`harness/price_calculations.calculate`): Σw·p / Σw
+    in index order, and only where every price and weight is finite, no weight is
+    negative and Σw > 0; otherwise no number (an empty cell, never 0)."""
+    import math
+    price, weight = [float(v) for v in price], [float(v) for v in weight]
+    if not price or not all(math.isfinite(v) for v in price + weight):
+        return None
+    if any(w < 0 for w in weight) or sum(weight) <= 0:
+        return None
+    return math.fsum(w * p for w, p in zip(weight, price)) / math.fsum(weight)
+
+
 def _prices(run) -> ViewData | None:
     from services.results.prices import compute_price_drivers, compute_prices
     n = run.network
@@ -431,24 +444,41 @@ def _prices(run) -> ViewData | None:
                         notes=_mip_note(run, limit))
     if p is None or not p.get("columns"):
         return None
-    d = ViewData(notes=["Marginal prices per bus and snapshot as the Prices tab "
-                        "reads them; the mean is the plain mean over the "
-                        "snapshots."])
+    d = ViewData(notes=["Marginal price per bus and snapshot, as the Prices tab shows "
+                        "them. The mean is weighted by the snapshot weightings "
+                        "(generators column), the same mean as the assistant's checked "
+                        "bus-price answer; max and min are unweighted."])
     periods = p.get("periods") or [None] * len(p["index"])
     df = pd.DataFrame(p["data"], columns=[str(c) for c in p["columns"]], dtype=float)
     df.insert(0, "Period", periods)
+    # The mean reads the raw prices (before the route's NaN -> 0), weighted as the
+    # checked answer weights them (generator snapshot weights × period years).
+    from services.period_utils import snapshot_weights
+    raw_all = run.result_df(n, "buses_t", "marginal_price", "lopf")
+    raw = raw_all.reindex(columns=df.columns[1:]).reset_index(drop=True)
+    weight = snapshot_weights(n, "generators").reindex(raw_all.index).reset_index(drop=True)
+    groups = ({k: list(ix) for k, ix in df.groupby("Period", dropna=False).indices.items()}
+              if _multi(n) else {})
+
+    def wmean(bus, rows=None):
+        rows = list(range(len(df))) if rows is None else rows
+        return _weighted_mean(raw[bus].iloc[rows], weight.iloc[rows])
+
     stats = {}
+    means = {}
     for bus in df.columns[1:]:
         g = df.groupby("Period", dropna=False)[bus]
-        for label, agg in (("Mean price", "mean"), ("Max price", "max"), ("Min price", "min")):
+        per_mean = {k: wmean(bus, ix) for k, ix in groups.items()}
+        means[bus] = per_mean if _multi(n) else {None: wmean(bus)}
+        stats[("Mean price", bus)] = (per_mean if _multi(n) else {}, wmean(bus))
+        for label, agg in (("Max price", "max"), ("Min price", "min")):
             per = {k: float(v) for k, v in g.agg(agg).items()} if _multi(n) else {}
             whole = float(getattr(df[bus], agg)())
             stats.setdefault((label, bus), (per, whole))
     for (label, bus), (per, whole) in stats.items():
         d.keys.append(Key(f"{label} — {bus}", "EUR/MWh", _by(n, per, whole)))
     d.keys.append(Key("Snapshots with a negative price", "count", {HORIZON: p.get("negative_hours")}))
-    mean = df.groupby("Period", dropna=False).mean() if _multi(n) else \
-        df.drop(columns="Period").mean().to_frame().T.set_axis([None])
+    mean = pd.DataFrame(means, dtype=float)
     d.tables.append(_per_period_table("Mean price by bus and period", "EUR/MWh", mean))
     curve = {}
     for period in _periods(n) or [None]:

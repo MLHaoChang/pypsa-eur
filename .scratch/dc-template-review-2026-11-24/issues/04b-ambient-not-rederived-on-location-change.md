@@ -3,10 +3,12 @@
 
 # 04b The data-centre ambient is not re-derived when the site location changes
 
-Status: needs-triage
-Blocked by: DC 04 merged
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK A + UX
+Blocked by: none
+Size: M
 Source: GK A review of DC 04 (PR #1969).
-Model: sonnet. Review: GK A.
 
 ## Problem
 
@@ -18,3 +20,5 @@ DC 04 picks the ambient temperature (climate-zone preset) from the site latitude
 - [ ] A test: create at a temperate latitude, move the anchor to a hot one, and the peak PUE and peak facility MW follow (or the card names the stale basis).
 
 ## Comments
+
+Triage 2026-12-01: Owner decision TRIAGE-1201: the card says "fixed at create" and offers to re-derive.

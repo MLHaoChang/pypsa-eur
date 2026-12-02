@@ -18,7 +18,9 @@ import threading
 from collections import OrderedDict
 from typing import Any
 
-VERSION = 1
+# Version 2 (issue 11 S2) adds "unverified"; a version-1 block never carries it,
+# so readers accept both (frontend toolOutcome.ts).
+VERSION = 2
 JOB_TOOLS = frozenset(
     {"run_simulation", "run_ac_pf_stage", "wait_for_job", "abort_simulation"}
 )
@@ -32,6 +34,7 @@ OUTCOMES = (
     "cancelled",
     "denied",
     "uncertain",
+    "unverified",
 )
 
 _LOCK = threading.Lock()
@@ -938,6 +941,40 @@ RAISE_REASONS = (
 )
 
 
+# Issue 11 S2: the handler's own fields that say it did not finish. A result
+# carrying one gets no "unverified" block (it did not claim the effect).
+_NOT_DONE_STATUS = frozenset({"failed", "error", "aborted", "partial"})
+
+
+def unverified(tool: str, result: Any, receipted: bool = False) -> dict | None:
+    """The `_outcome` of an effectful call with no read-back adapter
+    (`effect_map.EFFECTS[tool] == "unverified"`): it ran, and nothing
+    independent checked its effect, so it never reads completed. None for a
+    tool with a stronger adapter or none at all, a result that reports its own
+    failure, and a call the harness's edit card receipted (`receipted`; a
+    `_edit_receipt` key in the result alone is the handler's word). A string
+    or list result is unverified too."""
+    from harness import effect_map
+
+    if effect_map.EFFECTS.get(tool) != "unverified":
+        return None
+    if receipted:
+        return None  # the edit card's own read-back (harness.edit_card)
+    if isinstance(result, dict):
+        if (
+            # A structured (dict or list) status is no failure word.
+            (
+                isinstance(result.get("status"), str)
+                and result["status"] in _NOT_DONE_STATUS
+            )
+            or result.get("ok") is False
+            or result.get("success") is False
+            or result.get("error")
+        ):
+            return None
+    return {"version": VERSION, "outcome": "unverified", "reason": "no_read_back"}
+
+
 def timed_out(kind: str) -> dict:
     """A timeout or a call that never started: never read back, always uncertain (G5)."""
     return {"version": VERSION, "outcome": "uncertain", "reason": kind}
@@ -1527,6 +1564,18 @@ def _same_frame(a, b, rtol: float) -> bool:
     return bool(_eq_rows(a, b.sort_index().loc[a.index], rtol).all())
 
 
+def _with_default_columns(a, b, default):
+    """`a` and `b` with each column only the other holds added at `default`.
+
+    Both keep their own index: pypsa keys every series by the snapshots, and a
+    snapshot difference is `_match`'s own check."""
+    for col in set(b.columns) - set(a.columns):
+        a = a.assign(**{col: default})
+    for col in set(a.columns) - set(b.columns):
+        b = b.assign(**{col: default})
+    return a, b
+
+
 def _match(
     live, expected, *, rtol: float = 0.0, drop=(), meta: bool = True
 ) -> bool | _Uncomparable:
@@ -1563,12 +1612,18 @@ def _match(
             if not _same_frame(a, b, rtol):
                 return False
             series_a, series_b = live.dynamic(cls), expected.dynamic(cls)
+            defaults = live.components[cls].defaults["default"]
             for attr in sorted(set(series_a) | set(series_b)):
                 da = series_a.get(attr, pd.DataFrame())
                 da = da.drop(columns=[x for x in gone if x in da.columns])
                 db = series_b.get(attr, pd.DataFrame())
                 if da.empty and db.empty:
                     continue
+                # A file does not write a series at its attribute's default (a
+                # solved bus's all-zero `p`), and a load fills it back with that
+                # default: a column one side lacks holds the default, not missing.
+                if attr in defaults.index:
+                    da, db = _with_default_columns(da, db, defaults[attr])
                 if not _same_frame(da, db, rtol):
                     return False
     except (TypeError, ValueError):

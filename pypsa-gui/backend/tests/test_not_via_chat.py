@@ -75,7 +75,6 @@ def test_the_issue_rows_are_declared():
         'model_import': ('unbuilt', None),  # project-io 04; chat in issue 05 or later
         'parameter_catalogue': ('unbuilt', None),  # expert-catalogue 01a; the guide pages (find_parameter took the catalogue, 05)
         'import_range_flags': ('unbuilt', None),  # expert-catalogue 01a-3b (not_via_chat.d/)
-        'report_variants': ('unbuilt', None),  # business-case 19 (not_via_chat.d/)
         'report_comment_revisions': ('out of chat', None),  # 07g: the report viewer writes them
         'report_revision_drafts': ('out of chat', None),
         'report_chart_snapshots': ('manual', 'results'),
@@ -93,6 +92,8 @@ def test_the_issue_rows_are_declared():
         'campus_background_harmonics': ('manual', None),  # grid-compliance 29 (not_via_chat.d/)
         'co2_limit_goal_result': ('unbuilt', None),  # DC review 02 (not_via_chat.d/)
         'dc_load_after_creation': ('unbuilt', None),  # te 04 (not_via_chat.d/)
+        'admin_invite_link_revoke': ('out of chat', None),  # accounts-onboarding 02 (not_via_chat.d/)
+        'assumed_values_network_wide': ('unbuilt', None),  # expert-catalogue 04c (not_via_chat.d/)
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

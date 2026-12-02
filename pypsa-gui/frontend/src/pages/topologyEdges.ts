@@ -14,26 +14,31 @@ import type { Link } from '../api/types'
 import type { WP } from './topologyLayoutStore'
 
 // ── Carrier colours for Link edges ───────────────────────────────────────────
-// Moved verbatim from TopologyCanvas so MapCanvas can colour an extra port by
-// its far bus's carrier with the same helper the schematic's main link edge
-// uses — one table, both canvases. (utils/assetTypes classifies a Bus only as
-// switchyard vs manifold, which cannot tell a heat far-bus from an H₂ one.)
+// One table for both canvases (MapCanvas colours an extra port by its far bus's
+// carrier with the same helper). Values are colour tokens (index.css): a carrier
+// a chart also colours is its `--color-carrier-*` token (pinned by
+// components/charts/chartThemeTokens.test.ts), so a chart and the canvas agree
+// in both themes; utils/assetTypes classifies a Bus only as switchyard vs
+// manifold, which cannot tell a heat far-bus from an H₂ one.
 export const CARRIER_LINK_COLORS: Record<string, string> = {
-  H2: '#7c3aed', electrolysis: '#7c3aed', 'H2 electrolysis': '#7c3aed',
-  heat: '#ea580c', heat_pump: '#f97316',
-  // Keys a chart also colours match its light-theme token (--color-carrier-*
-  // in index.css; pinned by components/charts/chartThemeTokens.test.ts).
-  gas: '#0369a1', CCGT: '#0284c7', OCGT: '#0369a1',
-  battery: '#5b21b6', BEV: '#16a34a',
-  DC: '#d97706', HVDC: '#d97706',
-  AC: '#e60012',
+  H2: '--color-carrier-h2', electrolysis: '--color-carrier-h2', 'H2 electrolysis': '--color-carrier-h2',
+  heat: '--color-carrier-heat', heat_pump: '--color-asset-heat-pump',
+  gas: '--color-carrier-gas', CCGT: '--color-carrier-ccgt', OCGT: '--color-carrier-gas',
+  battery: '--color-carrier-storage', BEV: '--color-link-bev',
+  DC: '--color-carrier-dc', HVDC: '--color-carrier-dc',
+  AC: '--color-link-ac',
 }
-export const FALLBACK_COLORS = ['#7c3aed', '#ea580c', '#0369a1', '#16a34a', '#d97706', '#ec4899', '#06b6d4', '#84cc16', '#f43f5e']
+/** Tokens for carriers the table does not name, in turn. */
+export const FALLBACK_COLORS = [
+  '--color-carrier-h2', '--color-carrier-heat', '--color-carrier-gas', '--color-carrier-wind', '--color-carrier-dc',
+  '--color-series-3', '--color-series-6', '--color-series-8', '--color-series-7',
+].map(t => `var(${t})`)
 
+/** The `var(--token)` colour of a Link edge of this carrier; unknown carriers take FALLBACK_COLORS in turn. */
 export function getLinkColor(carrier: string, fallbackIdx: number): string {
-  if (CARRIER_LINK_COLORS[carrier]) return CARRIER_LINK_COLORS[carrier]
-  for (const [key, col] of Object.entries(CARRIER_LINK_COLORS)) {
-    if (carrier.toLowerCase().includes(key.toLowerCase())) return col
+  if (CARRIER_LINK_COLORS[carrier]) return `var(${CARRIER_LINK_COLORS[carrier]})`
+  for (const [key, token] of Object.entries(CARRIER_LINK_COLORS)) {
+    if (carrier.toLowerCase().includes(key.toLowerCase())) return `var(${token})`
   }
   return FALLBACK_COLORS[fallbackIdx % FALLBACK_COLORS.length]
 }

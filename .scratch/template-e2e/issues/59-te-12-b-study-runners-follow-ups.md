@@ -3,9 +3,12 @@
 
 # Study runner follow-ups from te 12(b)
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-opus-5-5
 Review: GK A
+Blocked by: none
+Size: L
+Type: task
 Source: te 12(b) hand-off (#2091, #2102); te 12 session is live, so this is a new file (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left

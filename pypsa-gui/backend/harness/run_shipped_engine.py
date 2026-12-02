@@ -598,12 +598,12 @@ def _battery(ctx, changes) -> None:
             } | parts
             try:
                 network_crud._check_investment_parts(
-                    "StorageUnit", merged, row={**row, **parts}
+                    "StorageUnit", merged, row={**row, **parts}, name=name
                 )
             except HTTPException as exc:
                 raise run_shipped.ShippedError(
                     "shipped_cases_invalid",
-                    f"The battery cost does not derive: {exc.detail}",
+                    f"The battery cost does not derive: {network_crud.refusal_text(exc)}",
                 ) from exc
             network_crud._apply_investment_parts(
                 ctx.network, "StorageUnit", name, parts

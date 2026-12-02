@@ -5,7 +5,7 @@ import { ackFlowItems, type FlowItem, type ScopeCardId } from '../../api/flow'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { openFlowTargetInPlace } from '../../layout/flowNavigation'
-import { useFieldLabels } from '../../hooks/useFieldLabels'
+import { useFieldWord } from '../../hooks/useFieldWord'
 import { fieldWords, isOpenItem } from '../../utils/flowItems'
 
 // One card for every default the project still assumes (LC-46): the value and
@@ -68,8 +68,8 @@ function failureReason(err: unknown): string {
 }
 
 function AssumedRow({ item }: { item: FlowItem }) {
-  const labels = useFieldLabels()
-  const field = fieldWords(item.target, labels, item.message)
+  const words = useFieldWord()
+  const field = fieldWords(item.target, words, item.message)
   return (
     <li data-testid="assumption-row" className="flex items-start gap-2 text-[12px] text-text">
       <span className="flex-1">{item.message.replace(ASSUMED_HINT, '')}</span>

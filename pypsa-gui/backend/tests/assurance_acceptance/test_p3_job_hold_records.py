@@ -483,14 +483,19 @@ def test_deleting_the_project_deletes_its_records(project):
 
 POOL_FAMILIES = [
     # (tool, args): worker-pool tools whose call times out with the worker alive.
+    # The args satisfy each offered schema: the required guard checks them
+    # before any hold (issue 11 S1).
     (QUEUE, {"project_id": "alpha"}),  # solve queue
     ("run_mc_study", {}),  # adequacy studies (ad:)
     ("run_fmea_sweep", {}),  # sweeps
     ("generate_report", {}),  # reports (rpt:)
-    ("generate_renewable_profile", {}),  # profile generation
+    (
+        "generate_renewable_profile",
+        {"project_id": "alpha", "technology": "solar"},
+    ),  # profile generation
     ("run_investment_case", {}),  # investment (execution_long_running)
-    ("campus_run_study", {}),  # campus (execution_long_running)
-    ("gridspine_run_pipeline", {}),  # gridspine (queue-backed)
+    ("campus_run_study", {"project_id": "alpha"}),  # campus (execution_long_running)
+    ("gridspine_run_pipeline", {"project_id": "alpha"}),  # gridspine (queue-backed)
 ]
 
 

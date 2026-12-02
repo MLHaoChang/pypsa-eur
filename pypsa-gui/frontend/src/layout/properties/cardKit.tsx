@@ -548,12 +548,14 @@ export function discountRatePct(rate: number | null | undefined): string {
   return (rate * 100).toString()
 }
 
-export function TxtInput({ label, k, fs, set, tip }: { label: string; k: string; fs: FS; set: SetFS; tip?: string }) {
+export function TxtInput({ label, k, fs, set, tip, badge }: {
+  label: string; k: string; fs: FS; set: SetFS; tip?: string; badge?: React.ReactNode
+}) {
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
-      <span className="text-[9px] text-muted">
+      <FieldLabel className="text-[9px] text-muted" badge={badge}>
         <InfoTip text={tip}>{label}</InfoTip>
-      </span>
+      </FieldLabel>
       <input type="text" value={fs[k] ?? ''}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
         className="bg-bg border border-border rounded px-1.5 py-0.5 text-xs focus:outline-none focus:border-accent" />
@@ -717,14 +719,16 @@ export function categorizeCarriers(carriers: Carrier[], currentValue: string): {
 // InfoTip + 9px label style that CarrierSelect's default label doesn't
 // match. Migrating to one source requires extending CarrierSelect's
 // label/tip props first.
-export function CarrierGroupSelect({ k, fs, set, carriers, tip }: { k: string; fs: FS; set: SetFS; carriers: Carrier[]; tip?: string }) {
+export function CarrierGroupSelect({ k, fs, set, carriers, tip, label = 'Carrier', badge }: {
+  k: string; fs: FS; set: SetFS; carriers: Carrier[]; tip?: string; label?: string; badge?: React.ReactNode
+}) {
   const current = fs[k] ?? ''
   const groups = categorizeCarriers(carriers, current)
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
-      <span className="text-[9px] text-muted">
-        <InfoTip text={tip}>Carrier</InfoTip>
-      </span>
+      <FieldLabel className="text-[9px] text-muted" badge={badge}>
+        <InfoTip text={tip}>{label}</InfoTip>
+      </FieldLabel>
       <select
         value={current}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
@@ -751,16 +755,16 @@ export function SectionHdr({ title }: { title: string }) {
 // option when the asset's bus isn't in the current list (e.g. the bus was
 // renamed or deleted), so the user sees what's set rather than a silent
 // empty selector.
-export function BusSelect({ k, fs, set, buses, tip, label = 'Bus' }: {
-  k: string; fs: FS; set: SetFS; buses: Bus[]; tip?: string; label?: string
+export function BusSelect({ k, fs, set, buses, tip, label = 'Bus', badge }: {
+  k: string; fs: FS; set: SetFS; buses: Bus[]; tip?: string; label?: string; badge?: React.ReactNode
 }) {
   const current = (fs[k] as string | undefined) ?? ''
   const known = (buses ?? []).some(b => b.name === current)
   return (
     <label className="col-span-2 flex flex-col justify-end gap-0.5">
-      <span className="text-[9px] text-muted">
+      <FieldLabel className="text-[9px] text-muted" badge={badge}>
         <InfoTip text={tip}>{label}</InfoTip>
-      </span>
+      </FieldLabel>
       <select
         value={current}
         onChange={e => set(p => ({ ...p, [k]: e.target.value }))}
@@ -814,11 +818,11 @@ export function MiniProfileChart({ component, attribute, name, unit = 'MW' }: {
           <AreaChart data={chartData} margin={{ top: 2, right: 2, bottom: 0, left: 2 }}>
             <defs>
               <linearGradient id="mpg" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#2f81f7" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="#2f81f7" stopOpacity={0.02} />
+                <stop offset="5%" stopColor="var(--color-chart-key)" stopOpacity={0.3} />
+                <stop offset="95%" stopColor="var(--color-chart-key)" stopOpacity={0.02} />
               </linearGradient>
             </defs>
-            <Area type="monotone" dataKey="v" stroke="#2f81f7" strokeWidth={1.2} fill="url(#mpg)" dot={false} isAnimationActive={false} />
+            <Area type="monotone" dataKey="v" stroke="var(--color-chart-key)" strokeWidth={1.2} fill="url(#mpg)" dot={false} isAnimationActive={false} />
             <Tooltip
               contentStyle={{ fontSize: 10, padding: '2px 6px', background: 'var(--color-panel)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
               formatter={(v: number) => [fmt(v), '']}

@@ -3,7 +3,7 @@
 
 # A proxy's clean close of the progress stream reads as "monitor ended"
 
-Status: done
+Status: done (#2173)
 Type: task
 Found by: live-voice 11c-2 (#1556), GK B (60) non-blocking note.
 

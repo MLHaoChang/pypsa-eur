@@ -258,6 +258,22 @@ it('Run again is the header Run, through the gate; without AC power flow it says
   expect(useUIStore.getState().activeSlidePanel).toBe('simparams')
 })
 
+it('Run again is disabled for a viewer, with the view-only reason, and sends no run request', async () => {
+  useUIStore.getState().setProjectAccess({ my_access: 'view', owner_email: 'o@x.org' })
+  try {
+    const before = useUIStore.getState().runSolveRequest
+    const { findByTestId } = renderPage()
+    const btn = await findByTestId('loadflow-run-again-btn') as HTMLButtonElement
+    expect(btn.disabled).toBe(true)
+    expect(btn.getAttribute('title')).toContain('Ask its owner for edit access')
+    expect(btn.getAttribute('title')).not.toContain('another user')
+    btn.click()
+    expect(useUIStore.getState().runSolveRequest).toBe(before)
+  } finally {
+    useUIStore.getState().setProjectAccess({ my_access: 'edit' })
+  }
+})
+
 const NO_BRANCHES = { status: 'unavailable', unavailable_kind: 'no_ac_branches', message: 'This network has no lines or transformers.' } as const
 
 it('on a hub with no lines or transformers, only the Not applicable reason shows, and a Grid study link', async () => {

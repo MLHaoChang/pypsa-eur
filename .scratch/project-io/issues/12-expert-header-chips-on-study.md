@@ -3,9 +3,12 @@
 
 # 12 The Expert header shows bus/line/asset chips and component search on a Study project
 
-Status: needs-triage
-Impact: medium
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
 Blocked by: none
+Size: S
+Impact: medium
 Source: follow-up from 08 (shot `.scratch/project-io/shots-08/04-dispatch-window-1-of-3.png`).
 
 ## Problem

@@ -110,3 +110,12 @@ ROUTES = {
         ("PUT", "/api/projects/{name}/reports/{report_id}/template/plan")
     ],
 }
+
+
+# AA issue 11 (harness/effect_map.py): every effect-tier tool of this fragment
+# declares its postcondition; none has a read-back adapter yet.
+EFFECTS = {
+    "set_report_template": "unverified",
+    "propose_report_mapping": "unverified",
+    "set_report_mapping": "unverified",
+}

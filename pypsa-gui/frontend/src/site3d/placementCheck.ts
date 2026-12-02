@@ -203,7 +203,7 @@ export function polygonRect(ring: readonly XY[]): Rect {
 
 /**
  * Where an item's size comes from. A footprint carries `source` only when it
- * did not come from the #712 footprint editor: 'catalogue' (source-verified,
+ * did not come from the issue 712 footprint editor: 'catalogue' (source-verified,
  * exact) or a library fit (approximate). One without a source is the user's
  * own envelope, entered; no footprint at all is 'none' (no size entered).
  */

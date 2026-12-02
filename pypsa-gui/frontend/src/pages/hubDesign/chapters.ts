@@ -8,7 +8,7 @@ import type { CampusState, GfmSettingsState } from '../../api/campusElectrical'
 import { NO_LIMIT_DETAIL } from '../../api/campusElectrical'
 import type { InvestmentCaseReportPayload, InvestmentCaseStudy, SimulationStatus } from '../../api/types'
 import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/groups'
-import { fmtCurrency } from '../../utils/format'
+import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
 import { studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
@@ -133,7 +133,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
     lead, label: figureName(id),
-    value: fmtCurrency(figure), state: stale ? 'stale' : 'ready', open,
+    value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
     basis: id === 'project_npv' ? figureBasis('project_npv')
       : NO_TAX_PACK_BASIS,
     reason: stale ? 'The inputs changed since the case ran.' : undefined,

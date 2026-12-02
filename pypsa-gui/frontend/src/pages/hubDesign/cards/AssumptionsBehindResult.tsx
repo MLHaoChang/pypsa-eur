@@ -4,7 +4,8 @@
 // run's own defaults). Chips come from AssumedChip (#1734 / issue 13); no second label.
 import { useState } from 'react'
 import { paramLabel } from '../../../plainNames'
-import { evidenceValue, kpiMoney } from '../plainWords'
+import { signedMoney } from '../../../utils/money'
+import { evidenceValue } from '../plainWords'
 import { AssumedChip } from '../../../components/AssumedChip'
 import type { EhStudyAssumption } from '../../../api/simulation'
 import { useHubStudy, useHubTemplate } from '../useHubData'
@@ -13,9 +14,9 @@ export const SYNTHETIC_TEXT = 'Synthetic illustrative data unless you set your o
 
 const FOLDED_AT = 5
 
-/** A ledger value in words: money at the tiles' rounding, other numbers to four significant digits. */
+/** A ledger value in words: money at the one money notation (`money()`), other numbers to four significant digits. */
 function ledgerShown(value: string | number, unit?: string): string {
-  if (typeof value === 'number' && (unit === 'EUR' || unit === '€')) return kpiMoney(value)
+  if (typeof value === 'number' && (unit === 'EUR' || unit === '€')) return signedMoney(value, 'EUR')
   const v = typeof value === 'number' ? evidenceValue(value) : value
   return `${v}${unit ? ` ${unit}` : ''}`
 }

@@ -72,6 +72,15 @@ def discount_rate_problem(value) -> str | None:
     return None
 
 
+def rate_in_force(raw) -> float:
+    """The discount rate a stored solver setting holds, under `discount_rate_problem`'s rule. A null is not a
+    rate: ValueError, saying what and naming the value. The one reader of a stored rate (project load, bundle
+    import, `network_crud._global_discount_rate`); an ABSENT rate is the caller's default, not a null."""
+    if problem := discount_rate_problem(raw):
+        raise ValueError(f"{problem} (got {raw})")
+    return float(raw)
+
+
 HOURS_PER_YEAR = 8760.0
 
 # Every network whose `fom_cost` a fill currently has scaled to the modelled

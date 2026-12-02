@@ -72,7 +72,7 @@ function saveBlob(blob: Blob, filename: string) {
 
 const inputCls = 'h-6 px-1.5 rounded border border-border-2 bg-bg text-[11px] text-text '
   + 'focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]'
-const linkCls = 'text-accent underline focus:outline-none focus-visible:ring-2 '
+const linkCls = 'text-link underline focus:outline-none focus-visible:ring-2 '
   + 'focus-visible:ring-[var(--color-focus)]'
 const rowBtnCls = 'w-full grid grid-cols-[44px_1fr_auto] items-center gap-2 px-3 py-1.5 text-left '
   + 'hover:bg-panel focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]'

@@ -1,7 +1,7 @@
 // P24-FE re-gate R8 and notes: every rule of the Improve card's glossary has a
 // case, including the review effects the three templates do not reach.
 import { describe, expect, it } from 'vitest'
-import { costTileLabel, evidenceValue, feederAdvice, kpiMoney, plainIds, plainWords } from './plainWords'
+import { costTileLabel, evidenceValue, feederAdvice, plainIds, plainWords } from './plainWords'
 import { GROUP_TITLES } from './holdWords'
 
 describe('plainWords', () => {
@@ -115,13 +115,6 @@ describe('feederAdvice: the only feeder to a must-stay-on bus gets a feeder reme
   it('says nothing for another finding or a Link that feeds no must-stay-on bus', () => {
     expect(feederAdvice({ id: 'fmea_dominant_mode', evidence: { mode: 'grid_import' } })).toBeNull()
     expect(feederAdvice({ id: 'dsr_off', evidence: { feeds_critical_buses: ['hospital'], mode: 'x' } })).toBeNull()
-  })
-})
-
-describe('kpiMoney (UX audit M8): money in a sentence at the KPI tile rounding', () => {
-  it('three significant figures, no trailing ".00"', () => {
-    expect(kpiMoney(657_000)).toBe('€657 k')
-    expect(kpiMoney(7_890_000)).toBe('€7.89 M')
   })
 })
 

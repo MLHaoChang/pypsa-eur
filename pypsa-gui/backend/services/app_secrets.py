@@ -325,6 +325,12 @@ def bootstrap_environment(backend_env: Path | None = None) -> None:
         if alias:
             os.environ["MOONSHOT_API_KEY"] = alias
 
+    # Live-voice 18: last, so backend/.env has been read; before anything reads
+    # settings. Refuses to go on without a private SECRET_KEY.
+    from services import secret_key  # noqa: PLC0415
+
+    secret_key.resolve_secret_key()
+
 
 def get_stored(name: str = "ANTHROPIC_API_KEY") -> str | None:
     """

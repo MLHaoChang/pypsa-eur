@@ -1,0 +1,42 @@
+{
+  "utils/themeColour.ts": {
+    "max": 72,
+    "why": "The light/dark hex pair table itself (canvasHex, DARK_HEX); canvas, Leaflet and three.js cannot read var()."
+  },
+  "pages/TopologyCanvas.tsx": {
+    "max": 20,
+    "why": "Node and edge colours are asset/carrier tokens since expert-catalogue 04a; the rgba() shadows and overlays left here have no token yet."
+  },
+  "utils/carrierCatalog.ts": {
+    "max": 30,
+    "why": "Carrier hex table for canvas and 3D, pinned to the --color-carrier-* tokens by chartThemeTokens.test.ts; paired by canvasHex()."
+  },
+  "pages/results/shared.tsx": {
+    "max": 8,
+    "why": "Season accents stay literal (THEME-LIGHT-1 (d) carry-over)."
+  },
+  "pages/results/StorageHeatmap.tsx": {
+    "max": 4,
+    "why": "Fallback hex for the exported SVG when a token cannot be read at export time."
+  },
+  "utils/voltageTiers.ts": {
+    "max": 4,
+    "why": "Voltage-tier hex for canvas edges; paired by canvasHex()."
+  },
+  "layout/BottomPanel.tsx": {
+    "max": 1,
+    "why": "Fallback value of <input type=color>, which only accepts #rrggbb."
+  },
+  "pages/results/asset/exportPng.ts": {
+    "max": 1,
+    "why": "Canvas PNG export fills a background; no CSS variable access in the 2D context."
+  },
+  "utils/chartPng.ts": {
+    "max": 1,
+    "why": "Canvas PNG export fills a background; no CSS variable access in the 2D context."
+  },
+  "canvas/mapMarker.tsx": {
+    "max": 1,
+    "why": "The map bubble's rgba() drop shadow over the basemap; no shadow token matches it."
+  }
+}

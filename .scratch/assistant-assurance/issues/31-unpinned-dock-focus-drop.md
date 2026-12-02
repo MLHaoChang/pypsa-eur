@@ -4,6 +4,10 @@
 # Focus drops when the assistant opens Results with the dock unpinned
 
 Status: done
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Type: bug
 
 ## Problem

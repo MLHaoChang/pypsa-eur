@@ -60,7 +60,7 @@ def test_a_handler_without_a_declaration_is_denied_before_any_card(monkeypatch, 
     assert "tool_pending_confirmation" not in kinds
     (error,) = [p for e, p in seen if e == "tool_error"]
     assert error["error_kind"] == "required_guard_failed"
-    assert error["_outcome"] == {"version": 1, "outcome": "denied",
+    assert error["_outcome"] == {"version": 2, "outcome": "denied",
                                  "reason": "required_guard_failed"}
     assert ran == []
 

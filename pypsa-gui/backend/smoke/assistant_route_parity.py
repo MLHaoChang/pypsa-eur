@@ -39,6 +39,7 @@ import importlib.util
 import inspect
 import json
 import os
+import secrets
 import re
 import subprocess
 import sys
@@ -198,6 +199,8 @@ def _isolated_app():
     tmp = tempfile.mkdtemp(prefix='route-parity-')
     os.environ.setdefault('PYPSAGUI_APP_DATA_DIR', tmp)
     os.environ.setdefault('PYPSAGUI_PROJECTS_ROOT', str(Path(tmp) / 'projects'))
+    # The app refuses a missing key (live-voice 18); this run only reads routes.
+    os.environ.setdefault('SECRET_KEY', secrets.token_urlsafe(32))
     if str(BACKEND) not in sys.path:
         sys.path.insert(0, str(BACKEND))
     import main  # noqa: PLC0415 - import after isolation

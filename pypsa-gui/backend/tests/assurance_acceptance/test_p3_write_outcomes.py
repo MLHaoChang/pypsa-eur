@@ -158,7 +158,7 @@ def test_a_raising_read_back_is_uncertain(baseline, harness, monkeypatch):
         },
     )
     assert result["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "uncertain",
         "reason": "readback_failed",
     }

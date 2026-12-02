@@ -1,12 +1,21 @@
 // Phase 2 plan Task 2.2 (and WP5 later): how an object glows. One place
 // decides it, with a fixed precedence: selected > outside the boundary >
 // hovered > outside the boundary > a result.
-import { describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, expect } from 'vitest'
 import { emissiveFor, visualFor, siteVisuals, OUTSIDE_COLOR, HOVER_COLOR, WARN_COLOR, type AssetState } from './resultStyle'
 import { DEFAULT_LIBRARY } from './assetLibrary'
 import { loadingColor, socColor } from '../components/CanvasResultsContext'
 
+// The glow colours are scene tokens (index.css); jsdom has no stylesheet, so set them.
+beforeAll(() => {
+  const root = document.documentElement.style
+  root.setProperty(HOVER_COLOR, '#fde68a'); root.setProperty(OUTSIDE_COLOR, '#dc2626'); root.setProperty(WARN_COLOR, '#f59e0b')
+})
+
 describe('emissiveFor', () => {
+  it('names its warning colours by scene token', () => {
+    expect([HOVER_COLOR, OUTSIDE_COLOR, WARN_COLOR]).toEqual(['--color-scene-hover', '--color-scene-outside', '--color-scene-warn'])
+  })
   it('nothing on: no glow', () => {
     expect(emissiveFor({ selected: false, hovered: false, outside: false }, '#7c3aed').intensity).toBe(0)
   })
@@ -14,15 +23,15 @@ describe('emissiveFor', () => {
     expect(emissiveFor({ selected: true, hovered: true, outside: true }, '#7c3aed', 0.9)).toEqual({ color: '#7c3aed', intensity: 0.6 })
   })
   it('hovered glows warm, over the outside warning and a result (hover is transient; the label says "outside")', () => {
-    expect(emissiveFor({ selected: false, hovered: true, outside: true }, '#7c3aed', 0.9)).toEqual({ color: HOVER_COLOR, intensity: 0.25 })
+    expect(emissiveFor({ selected: false, hovered: true, outside: true }, '#7c3aed', 0.9)).toEqual({ color: '#fde68a', intensity: 0.25 })
   })
   it('outside the boundary glows red, over a result', () => {
-    expect(emissiveFor({ selected: false, hovered: false, outside: true }, '#7c3aed', 0.9)).toEqual({ color: OUTSIDE_COLOR, intensity: 0.45 })
+    expect(emissiveFor({ selected: false, hovered: false, outside: true }, '#7c3aed', 0.9)).toEqual({ color: '#dc2626', intensity: 0.45 })
   })
   it('a layout warning glows amber, under the red warning and over a result (S2)', () => {
-    expect(emissiveFor({ selected: false, hovered: false, outside: false, warn: true }, '#7c3aed', 0.9)).toEqual({ color: WARN_COLOR, intensity: 0.45 })
-    expect(emissiveFor({ selected: false, hovered: false, outside: true, warn: true }, '#7c3aed')).toEqual({ color: OUTSIDE_COLOR, intensity: 0.45 })
-    expect(emissiveFor({ selected: false, hovered: true, outside: false, warn: true }, '#7c3aed').color).toBe(HOVER_COLOR)
+    expect(emissiveFor({ selected: false, hovered: false, outside: false, warn: true }, '#7c3aed', 0.9)).toEqual({ color: '#f59e0b', intensity: 0.45 })
+    expect(emissiveFor({ selected: false, hovered: false, outside: true, warn: true }, '#7c3aed')).toEqual({ color: '#dc2626', intensity: 0.45 })
+    expect(emissiveFor({ selected: false, hovered: true, outside: false, warn: true }, '#7c3aed').color).toBe('#fde68a')
   })
   it('a result glows in the object\'s colour, scaled and clamped', () => {
     expect(emissiveFor({ selected: false, hovered: false, outside: false }, '#16a34a', 0.5)).toEqual({ color: '#16a34a', intensity: 0.25 })

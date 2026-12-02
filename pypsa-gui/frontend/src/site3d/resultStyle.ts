@@ -4,13 +4,14 @@
 // with the label that says it in numbers (never colour only).
 import { DEFAULT_LIBRARY, type AssetType } from './assetLibrary'
 import { loadingColor, socColor } from '../components/CanvasResultsContext'
+import { colourOf } from '../utils/cssTokens'
 
-export const OUTSIDE_COLOR = '#dc2626'
+export const OUTSIDE_COLOR = '--color-scene-outside'
 /** A layout finding that is not red (S2: overlap, clearance, not between its buses, not facing far). */
-export const WARN_COLOR = '#f59e0b'
-export const HOVER_COLOR = '#fde68a'
+export const WARN_COLOR = '--color-scene-warn'
+export const HOVER_COLOR = '--color-scene-hover'
 /** SC-02d: the outline of placed items picked for group editing or detach — apart from hover, findings and the gizmo axes. */
-export const PICKED_COLOR = '#d946ef'
+export const PICKED_COLOR = '--color-scene-picked'
 
 export interface ObjectState {
   selected: boolean
@@ -30,11 +31,11 @@ export interface ObjectState {
  */
 export function emissiveFor(s: ObjectState, color: string, result?: number): { color: string; intensity: number } {
   if (s.selected) return { color, intensity: 0.6 }
-  if (s.hovered) return { color: HOVER_COLOR, intensity: 0.25 }
-  if (s.outside) return { color: OUTSIDE_COLOR, intensity: 0.45 }
-  if (s.warn) return { color: WARN_COLOR, intensity: 0.45 }
+  if (s.hovered) return { color: colourOf(HOVER_COLOR), intensity: 0.25 }
+  if (s.outside) return { color: colourOf(OUTSIDE_COLOR), intensity: 0.45 }
+  if (s.warn) return { color: colourOf(WARN_COLOR), intensity: 0.45 }
   if (result != null && Number.isFinite(result)) return { color, intensity: Math.min(1, Math.max(0, result)) * 0.5 }
-  return { color: '#000000', intensity: 0 }
+  return { color: 'black', intensity: 0 }
 }
 
 // ── Results ─────────────────────────────────────────────────────────────────

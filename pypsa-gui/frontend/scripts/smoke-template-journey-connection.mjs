@@ -127,8 +127,13 @@ try {
   await page.getByTestId('assumption-row').filter({ hasText: 'Import efficiency' })
     .getByTestId('assumption-edit').click()
   await page.getByTestId('field-drawer').waitFor()
+  // The Guided drawer opens at Essentials with the name field folded under Basic (expert-catalogue
+  // 03b), so the link is identified by the drawer's title.
+  await page.waitForFunction(() => document.querySelector('[data-testid="field-drawer"]')?.textContent
+    ?.includes('Link “grid_import”'))
+  // Its values load after the title; the assertions below name what is missing.
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="field-drawer"] input')]
-    .some(e => e.value === 'grid_import'))
+    .some(e => e.value === '45'), null, { timeout: 15000 }).catch(() => {})
   const values = await drawerValues(page)
   assert(values.includes('45'), `Capacity is not the limit set in Guided: ${values.slice(0, 12)}`)
   assert(values.includes('99.5'), `Efficiency is blank: ${values.slice(0, 12)}`)

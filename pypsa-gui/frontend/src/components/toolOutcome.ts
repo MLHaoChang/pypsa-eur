@@ -10,7 +10,7 @@ import {
 /** Every outcome the backend's `_outcome.outcome` may carry (harness/outcomes.py). */
 export const TOOL_OUTCOMES = [
   'submitted', 'running', 'cancel_requested', 'completed', 'partial',
-  'failed', 'cancelled', 'denied', 'uncertain',
+  'failed', 'cancelled', 'denied', 'uncertain', 'unverified',
 ] as const
 export type ToolOutcome = (typeof TOOL_OUTCOMES)[number]
 
@@ -102,7 +102,7 @@ function outcomeFromPreview(preview: string): unknown {
 /**
  * The `_outcome` block of a tool result. The handler's own fields are never
  * read. A job tool's returned result whose block is missing, malformed or of
- * another version reads uncertain (fail closed); no result, or any other tool
+ * a version other than 1 or 2 reads uncertain (fail closed); no result, or any other tool
  * without a block, gives null.
  */
 export function toolOutcomeOf(result: unknown, tool?: string): ToolOutcomeBlock | null {
@@ -110,7 +110,8 @@ export function toolOutcomeOf(result: unknown, tool?: string): ToolOutcomeBlock 
   const raw = r?._outcome ?? (r?._truncated === true && typeof r.preview === 'string' ? outcomeFromPreview(r.preview) : null)
   if (raw && typeof raw === 'object') {
     const { version, outcome, job_id: jobId, reason, counts } = raw as Record<string, unknown>
-    if (version === 1 && typeof outcome === 'string') {
+    // Version 2 (issue 11 S2) only adds 'unverified', so a stored version-1 block reads as before.
+    if ((version === 1 || version === 2) && typeof outcome === 'string') {
       return { outcome, job_id: typeof jobId === 'string' && jobId ? jobId : null,
         reason: typeof reason === 'string' ? reason : null, counts: countsOf(counts),
         ...(notCarriedOf(counts) ? { notCarried: notCarriedOf(counts) } : {}) }

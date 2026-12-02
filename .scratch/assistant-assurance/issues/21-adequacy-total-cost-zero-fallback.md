@@ -3,7 +3,11 @@
 
 # Adequacy report: a non-finite objective reads as a total system cost of 0
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Type: task
 Found by: GK B on the AA-10 S4 plan (`10-metric-calculation-and-validity.md`, A4.6 metric parity), 2026-11-17.
 

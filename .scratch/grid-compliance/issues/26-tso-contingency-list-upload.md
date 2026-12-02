@@ -3,7 +3,11 @@
 
 # GC-26: let the user upload the TSO's contingency list for the campus planning screen
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A + GK B
+Blocked by: none
+Size: M
 Type: task
 Parent: `.scratch/grid-compliance/issues/03-planning-criteria-strength-in-run.md`
 Gated: yes (GK A for the engine call, GK B for the route)

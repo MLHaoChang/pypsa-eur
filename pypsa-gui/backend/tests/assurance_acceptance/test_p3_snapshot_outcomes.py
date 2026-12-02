@@ -52,7 +52,7 @@ def test_an_undo_that_restores_the_peeked_entry_is_completed(baseline, harness):
     before = _edit(harness)
     result = _stream(harness, "undo_last", {})
     assert result["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "completed",
         "reason": None,
         "not_compared": list(outcomes.UNDO_NOT_COMPARED),
@@ -183,7 +183,7 @@ def test_an_undo_on_a_real_template_network_is_completed(baseline, harness):
     )
     result = _stream(harness, "undo_last", {})
     assert result["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "completed",
         "reason": None,
         "not_compared": list(outcomes.UNDO_NOT_COMPARED),
@@ -253,7 +253,7 @@ def test_an_undo_that_leaves_the_growth_rows_entered_is_not_completed(
     monkeypatch.setattr(growth_placeholders, "restore_meta", lambda data: None)
     result = _stream(harness, "undo_last", {})
     assert result["_outcome"] == {
-        "version": 1,
+        "version": 2,
         "outcome": "uncertain",
         "reason": "not_restored",
     }

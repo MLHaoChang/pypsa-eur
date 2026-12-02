@@ -13,6 +13,7 @@ POST   /api/admin/legacy-projects/{legacy_name}/claim  none instance administrat
 POST   /api/admin/organizations  none instance administration
 POST   /api/admin/users  none instance administration
 POST   /api/admin/users/{user_id}/resend-set-password  none instance administration
+POST   /api/admin/users/{user_id}/revoke-set-password  none instance administration
 POST   /api/auth/change-password  none sign-in and account
 POST   /api/auth/forgot-password  none sign-in and account
 POST   /api/auth/login  none sign-in and account
@@ -118,10 +119,10 @@ POST   /api/gridspine/{name}/dispatch-source/external  write path:name
 POST   /api/gridspine/{name}/readback/{hour}  write path:name
 POST   /api/gridspine/{name}/run  write path:name
 PUT    /api/gridspine/{name}/templates/{unit_id}/{param}  write path:name
-POST   /api/io/import/csv  none replaces the open network with an unsaved scratch copy; writes no project
+POST   /api/io/import/csv  write active
 POST   /api/io/import/excel  write active
-POST   /api/io/import/matpower  none replaces the open network with an unsaved scratch copy; writes no project
-POST   /api/io/import/netcdf  none replaces the open network with an unsaved scratch copy; writes no project
+POST   /api/io/import/matpower  write active
+POST   /api/io/import/netcdf  write active
 POST   /api/library/items/tariff/import_urdb  none the org library, not a project
 PUT    /api/library/items/{kind}/{name}  none the org library, not a project
 POST   /api/library/meter_data  none the org library, not a project

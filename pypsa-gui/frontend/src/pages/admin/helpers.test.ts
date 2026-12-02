@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AuthUser } from '../../api/auth'
 import type { AdminUser } from '../../api/admin'
 import {
+  formatLinkExpiry,
   getAdminDefaultPath,
   hasAdminConsoleAccess,
   sortAdminUsers,
@@ -94,5 +95,25 @@ describe('sortAdminUsers', () => {
       'zoe@example.com',
       'amy@example.com',
     ])
+  })
+})
+
+describe('formatLinkExpiry', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z')
+  const local = (iso: string) => {
+    const d = new Date(iso)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+
+  it('gives the local date and time with a relative hint', () => {
+    expect(formatLinkExpiry('2026-12-02T12:00:00Z', now)).toBe(`${local('2026-12-02T12:00:00Z')} (in 24 hours)`)
+    expect(formatLinkExpiry('2026-12-01T12:01:00Z', now)).toBe(`${local('2026-12-01T12:01:00Z')} (in 1 minute)`)
+    expect(formatLinkExpiry('2026-12-08T12:00:00Z', now)).toBe(`${local('2026-12-08T12:00:00Z')} (in 7 days)`)
+  })
+
+  it('says when the link has expired, and passes junk through', () => {
+    expect(formatLinkExpiry('2026-12-01T11:00:00Z', now)).toBe(`${local('2026-12-01T11:00:00Z')} (expired)`)
+    expect(formatLinkExpiry('not a date', now)).toBe('not a date')
   })
 })

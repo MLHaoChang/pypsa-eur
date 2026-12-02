@@ -1,3 +1,5 @@
+import { DRAFT_REFUSAL_WORDS } from './runMonitor/runWords'
+
 /** Plain words for the status and family an Activity row reports. */
 export const ACTIVITY_STATUS_WORDS: Record<string, string> = {
   running: 'Running', queued: 'Queued', paused: 'Paused', completed: 'Done', failed: 'Failed',
@@ -6,6 +8,13 @@ export const ACTIVITY_STATUS_WORDS: Record<string, string> = {
   decision_recorded: 'Decision recorded', unavailable: 'Status unavailable',
   // Chat tool-line outcomes (issue 04, `_outcome`): the backend's own states.
   submitted: 'Queued', cancel_requested: 'Stopping', uncertain: 'Outcome unknown', denied: 'Denied',
+  // Issue 11 S2: it ran, and nothing independent read its effect back.
+  unverified: 'Done, not checked',
+}
+
+/** A tooltip on a chat tool line's words, for the outcomes that need one sentence more (issue 11 S2, UX 36). */
+export const TOOL_OUTCOME_TITLES: Record<string, string> = {
+  unverified: 'The app ran this but cannot read the result back to confirm it yet.',
 }
 
 /** Why a chat tool line reads "outcome unknown", where the reason helps (issue 04, `_outcome.reason`). */
@@ -85,6 +94,10 @@ export const TOOL_OUTCOME_DENIED_DETAIL_WORDS: Record<string, string> = {
   // LC-47: the backend message tells the model not to propose the row again; the user reads why it was not made.
   change_unticked: 'You left this change unticked, so it was not made.',
   scene_apply_outcome_unknown: 'The 3D site change may not have landed. Check before trying again.',
+  // pvr 10 (UX #1213): an allowlist refusal reads plain words, never its kind; the backend message stays for the model.
+  tool_not_offered: 'The assistant asked for a tool this chat does not offer, so nothing ran.',
+  // pvr 09: a viewer's write the role kept off the offer; the run monitor's own view-only words.
+  project_view_only: DRAFT_REFUSAL_WORDS.project_view_only,
 }
 
 /** Why a write reads "partly done" when its count alone would mislead (issue 04 S3). */

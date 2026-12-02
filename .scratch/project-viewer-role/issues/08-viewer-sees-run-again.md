@@ -3,8 +3,11 @@
 
 # 08 A viewer still sees an enabled "Run again", and is told "another user is editing"
 
-Status: needs-triage
-Blocked by: 05 (the frontend has no `my_access` yet)
+Status: done
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: M
 Source: E2E walk for 02 (PR #1806). The bug is on master.
 
 ## Problem
@@ -32,3 +35,7 @@ A viewer (`project_memberships.role='viewer'`, set in the DB because no UI or ro
 - For a viewer, every run and re-run control is disabled with the view-only reason, and the backend refusal stays as the safety net.
 - Shot as a viewer in the real app.
 - Probably folds into 05; triage decides.
+
+## Follow-up (UX 37, PR #2224)
+
+The SLD empty state and the add tools still invite a viewer to add buses. Not fixed here; for a later viewer-role issue.

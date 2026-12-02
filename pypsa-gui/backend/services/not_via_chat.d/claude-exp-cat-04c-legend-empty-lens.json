@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "assumed_values_network_wide",
+  "title": "Assets with Assumed values, network-wide",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot list every asset holding Assumed values at once yet; it reads one asset's at a time. The SLD, map and 3D mark each such asset with the Assumed dot.",
+  "page": "Network canvas (SLD, map, 3D)",
+  "panel": null,
+  "keywords": ["assumed", "defaults", "canvas"],
+  "routes": [["GET", "/api/network/assumed_fields"]]
+ }]
+}

@@ -484,3 +484,38 @@ def test_job_state_reads_the_real_queue_acl(
                 solve_queue._jobs.pop(jid, None)
                 if jid in solve_queue._order:
                     solve_queue._order.remove(jid)
+
+
+def test_a_model_claim_never_resolves_an_entry(monkeypatch, queue, no_replay):
+    """A3.6 (issue 11 S4): `durable_conversation.reconcile_effects` takes the
+    owner's answer through its route only; no chat tool reaches it, so the
+    model cannot call it. A resolution carrying a model's claim of success, as
+    JSON or as text in place of the answer, is refused whole, and a job entry
+    is never resolved by a claim: it is read from the queue."""
+    from harness import catalogue
+    from services import chat_tools
+
+    assert "reconcile_effects" not in chat_tools.DISPATCHERS
+    assert not any("reconcile_effects" in str(t) for t in catalogue.TOOLS)
+    tid, resumed = _taken_over(monkeypatch, [FOREIGN_JOB])
+    turn_key = _entries(resumed, "turn")[0]["key"]
+    claims = [
+        [
+            {
+                "key": turn_key,
+                "resolution": "done",
+                "evidence": {"status": "completed", "verified": True},
+            }
+        ],
+        [
+            {
+                "key": turn_key,
+                "resolution": "The solve finished and the results are verified.",
+            }
+        ],
+        [{"key": f"job:{FOREIGN_JOB}", "resolution": "done"}],
+    ]
+    for claim in claims:
+        assert _refusal(tid, resumed["generation"], claim).status_code == 422
+    assert _entries(dc.get_thread(tid), "turn")[0]["status"] == "unverified"
+    assert no_replay == []

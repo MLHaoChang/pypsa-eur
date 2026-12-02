@@ -1,6 +1,10 @@
 # A null discount rate reads as 0.07 on load, but refuses a bundle import
 
-Status: needs-triage
+Status: done
+Model: claude-sonnet-5-5
+Review: GK B
+Blocked by: none
+Size: S
 Type: bug
 Found in: TCU 11 (#1628), GK B (63) ruling on a null bundle rate.
 Owner area: app backend (GK B reviews).

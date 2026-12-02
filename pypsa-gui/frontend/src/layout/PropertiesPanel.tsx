@@ -25,7 +25,6 @@ import { useEditBase } from '../hooks/useEditBase'
 // the backend's sentence, not axios' "Request failed with status code 409".
 import { blockerMessage } from '../utils/blockerMessage'
 import { isRenewableCarrier } from '../utils/carriers'
-import { hiddenLevelFields } from '../utils/busCarriers'
 import FieldsPending from './properties/FieldsPending'
 import { ingestRescale } from '../utils/rescaleActions'
 import type { RescalePreview } from '../utils/rescale'
@@ -163,9 +162,6 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
   const asset = gen as unknown as Record<string, unknown>
   // Save for reuse in the read-out rows (slice 03b; Expert only).
   const saveAction = useSaveAction('Generator', gen.name, asset)
-  // Curtailment cost prices spilled wind and solar; a thermal unit has none to spill.
-  const hidden: ReadonlySet<string> = isRenewableCarrier((form.carrier || gen.carrier) ?? '')
-    ? new Set() : new Set(['curtailment_cost'])
 
   const delMut = useMutation({
     mutationFn: () => networkApi.deleteGenerator(gen.name),
@@ -220,12 +216,14 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Generator' || editRequest.name !== gen.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, gen.name])
+  }, [editRequest, mode, gen.name, schema])
 
-  const items: ExpandedItem[] = assetReadoutItems(schema, asset, hidden, provenance, series)
+  const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance, series)
   const visibleItems = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
 
   if (!open && mode === 'detail') {
@@ -298,7 +296,7 @@ export function GeneratorCard({ gen, onRename, mode = 'card', title }: {
       {schema ? (
         <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset}
-          carriers={carriers as Carrier[]} buses={buses as Bus[]} hidden={hidden} provenance={provenance} series={series}
+          carriers={carriers as Carrier[]} buses={buses as Bus[]} provenance={provenance} series={series}
           onCheck={{ p_nom_extendable: autofillNomMin('p_nom', 'p_nom_min') }}
           after={{
             p_nom_max: (
@@ -405,10 +403,12 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'StorageUnit' || editRequest.name !== su.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, su.name])
+  }, [editRequest, mode, su.name, schema])
 
   const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance, series)
   // A unit priced the old way (one overnight cost, no parts) still has that
@@ -580,10 +580,12 @@ export function StoreCard({ store, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Store' || editRequest.name !== store.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, store.name])
+  }, [editRequest, mode, store.name, schema])
 
   const items: ExpandedItem[] = assetReadoutItems(schema, asset, undefined, provenance)
   const visibleItems = items.filter(i => i.value != null && i.value !== '' && i.value !== false)
@@ -765,10 +767,12 @@ export function LoadCard({ load, onRename, mode = 'card', title }: {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Load' || editRequest.name !== load.name || mode !== 'detail') return
+    // Seeding before the schema arrives leaves every field blank (as the Link card): wait for it.
+    if (!schema) return
     if (!open) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, mode, load.name])
+  }, [editRequest, mode, load.name, schema])
 
   const items: ExpandedItem[] = loadReadoutItems(
     assetReadoutItems(schema, asset, undefined, provenance, series),
@@ -885,10 +889,10 @@ const H2_CAT_ICONS: Partial<Record<AssetCategory, React.FC<{ size: number; style
   Load:    ({ size, style }) => <H2Icon size={size} style={style} />,
 }
 const CAT_COLORS: Record<AssetCategory, string> = {
-  Thermal: '#dc2626', Renewables: '#16a34a', Storage: '#7c3aed', Load: '#d97706', Links: '#0891b2',
+  Thermal: 'var(--color-carrier-gas)', Renewables: 'var(--color-carrier-solar)', Storage: 'var(--color-carrier-storage)', Load: 'var(--color-carrier-load)', Links: 'var(--color-carrier-grid)',
 }
 const H2_CAT_COLORS: Partial<Record<AssetCategory, string>> = {
-  Storage: '#7c3aed', Load: '#6d28d9',
+  Storage: 'var(--color-carrier-h2)', Load: 'var(--color-carrier-h2)',
 }
 const CAT_DISPLAY_LABELS: Record<AssetCategory, string> = {
   Thermal: 'Conventional', Renewables: 'Renewables', Storage: 'Storage', Load: 'Load', Links: 'Links',
@@ -1116,9 +1120,6 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
           schema={schema} fs={form} set={setForm} current={asset} provenance={provenance} series={series}
           focusField={focusField}
           carriers={carriers as Carrier[]} buses={buses as Bus[]}
-          // Issue 15: a device's reach shows where one of its buses carries heat or steam (or it is set).
-          hidden={hiddenLevelFields(['bus0', 'bus1', 'bus2', 'bus3', 'bus4'].map(k =>
-            (buses as Bus[]).find(b => b.name === form[k])?.carrier ?? ''), form, 'max_supply_temp_c', 'max_pressure_bar')}
           onCheck={{ p_nom_extendable: autofillNomMin('p_nom', 'p_nom_min') }}
           after={{
             // template-e2e 02: one value, two views.
@@ -1335,8 +1336,8 @@ function AddForm({ bus, type, onClose }: { bus: string; type: AddType; onClose: 
         </select>
       </label>
       {(type === 'Generator' || type === 'StorageUnit') && inp('Capacity (MW)', 'p_nom', '0', 'number')}
-      {type === 'Generator' && inp('Marginal cost (€/MWh)', 'mc', '0', 'number')}
-      {type === 'Generator' && inp('Capital cost (€/MW/yr)', 'cc', '0', 'number')}
+      {type === 'Generator' && inp('Running cost (€/MWh)', 'mc', '0', 'number')}
+      {type === 'Generator' && inp('Yearly capital cost (€/MW/yr)', 'cc', '0', 'number')}
       {type === 'Load' && inp('Demand (MW)', 'p_set', '0', 'number')}
       {type === 'StorageUnit' && inp('Max hours (h)', 'max_hours', '6', 'number')}
       {type === 'Store' && inp('Energy capacity (MWh)', 'e_nom', '0', 'number')}
@@ -1415,10 +1416,11 @@ function BusPanel({ name }: { name: string }) {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Bus' || !bus || editRequest.name !== bus.name) return
+    if (!schema) return
     if (!editing) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, bus])
+  }, [editRequest, bus, schema])
 
   const updateMut = useMutation({
     // Chokepoint (utils/assetWrite.ts) owns fetch/spread/PUT/invalidate.
@@ -1513,8 +1515,6 @@ function BusPanel({ name }: { name: string }) {
             <AssetFieldsEdit
               schema={schema} fs={form} set={setForm} current={bus as unknown as Record<string, unknown>}
               provenance={provenance} carriers={carriers as Carrier[]} buses={[]}
-              // Issue 15: the supply temperature shows on a heat bus, the header pressure on a steam bus (or when set).
-              hidden={hiddenLevelFields([form.carrier ?? ''], form, 'temperature_c', 'pressure_bar')}
               // A "lat, lng" pair fills both coordinates at once, before the two fields.
               after={{ sub_network: <CoordPairInput fs={form} set={setForm} tip={docTip('bus.coordinates')} /> }}
             />
@@ -1656,10 +1656,11 @@ export function LinePanel({ name }: { name: string }) {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Line' || !line || editRequest.name !== line.name) return
+    if (!schema) return
     if (!editing) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, line])
+  }, [editRequest, line, schema])
 
   if (!line) return <p className="p-3 text-xs text-muted">Loading…</p>
 
@@ -1719,8 +1720,8 @@ export function LinePanel({ name }: { name: string }) {
   return (
     <div className="p-3">
       <Section title="Topology">
-        <Row label="From bus" value={line.bus0} tip={fieldHelp(schema, 'bus0')} />
-        <Row label="To bus"   value={line.bus1} tip={fieldHelp(schema, 'bus1')} />
+        <Row label="From"     value={line.bus0} tip={fieldHelp(schema, 'bus0')} />
+        <Row label="To"       value={line.bus1} tip={fieldHelp(schema, 'bus1')} />
         <Row label="Carrier"  value={line.carrier} tip={fieldHelp(schema, 'carrier')} />
       </Section>
       {editing ? (
@@ -1729,7 +1730,6 @@ export function LinePanel({ name }: { name: string }) {
             {schema ? (
               <AssetFieldsEdit suggestions
                 schema={schema} fs={form} set={setForm} current={asset} carriers={[]} buses={[]} provenance={provenance}
-                hidden={LINE_TOPOLOGY}
                 onCheck={{ s_nom_extendable: autofillNomMin('s_nom', 's_nom_min') }}
                 after={{
                   length: impedanceInputs(),
@@ -1799,8 +1799,6 @@ export function LinePanel({ name }: { name: string }) {
   )
 }
 
-// The Line panel shows its ends and carrier read-only in "Topology".
-const LINE_TOPOLOGY: ReadonlySet<string> = new Set(['bus0', 'bus1', 'carrier'])
 
 // ── Transformer panel ──────────────────────────────────────────────────────────
 export function TransformerPanel({ name }: { name: string }) {
@@ -1857,10 +1855,11 @@ export function TransformerPanel({ name }: { name: string }) {
   const editRequest = useUIStore(s => s.propertiesEditRequest)
   useEffect(() => {
     if (editRequest?.type !== 'Transformer' || !tr || editRequest.name !== tr.name) return
+    if (!schema) return
     if (!editing) startEdit()
     useUIStore.getState().clearPropertiesEditRequest()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest, tr])
+  }, [editRequest, tr, schema])
 
   if (!tr) return <p className="p-3 text-xs text-muted">Loading…</p>
 
@@ -1876,8 +1875,8 @@ export function TransformerPanel({ name }: { name: string }) {
   return (
     <div className="p-3">
       <Section title="Topology">
-        <Row label="HV bus (bus0)" value={tr.bus0} />
-        <Row label="LV bus (bus1)" value={tr.bus1} />
+        <Row label="High-voltage side" value={tr.bus0} />
+        <Row label="Low-voltage side" value={tr.bus1} />
         {tr.type && <Row label="Type" value={tr.type} />}
       </Section>
       <Section title="Voltage step">
@@ -1890,7 +1889,6 @@ export function TransformerPanel({ name }: { name: string }) {
             {schema ? (
               <AssetFieldsEdit suggestions
                 schema={schema} fs={form} set={setForm} current={asset} carriers={[]} buses={[]} provenance={provenance}
-                hidden={TRANSFORMER_TOPOLOGY}
                 onCheck={{ s_nom_extendable: autofillNomMin('s_nom', 's_nom_min') }}
                 after={{
                   s_nom_max: (
@@ -1944,9 +1942,7 @@ export function TransformerPanel({ name }: { name: string }) {
   )
 }
 
-// The Transformer panel shows its windings' buses read-only in "Topology",
-// and their declared voltages in "Voltage step" (the read-out skips them).
-const TRANSFORMER_TOPOLOGY: ReadonlySet<string> = new Set(['bus0', 'bus1'])
+// The Transformer panel shows its windings' declared voltages in "Voltage step" (the read-out skips them).
 const TRANSFORMER_VOLTAGES: ReadonlySet<string> = new Set(['v_nom_0', 'v_nom_1'])
 
 // ── Link panel ─────────────────────────────────────────────────────────────────

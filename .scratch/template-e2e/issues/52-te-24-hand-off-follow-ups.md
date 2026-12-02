@@ -3,7 +3,7 @@
 
 # Guided risk table follow-ups from te 24
 
-Status: needs-triage
+Status: needs-info
 Type: task
 Review: GK C1 + UX
 Source: te 24 hand-off (#2092, #2097, #2117) (filed 2026-11-28 from the coordinator's follow-up lists)
@@ -18,3 +18,5 @@ Source: te 24 hand-off (#2092, #2097, #2117) (filed 2026-11-28 from the coordina
 - Zero-cost genset nit (wording when a genset has no fuel cost).
 
 ## Comments
+
+Triage 2026-12-01: EH report network fingerprint and Biggest-risks overlap with te 18 undecided; rarely-runs threshold unstated.

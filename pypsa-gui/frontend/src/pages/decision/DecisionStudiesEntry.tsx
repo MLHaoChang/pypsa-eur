@@ -53,7 +53,7 @@ export default function DecisionStudiesEntry({ className = '' }: { className?: s
         {studies.map(s => (
           <li key={s.study_id} className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => open(s.study_id)} aria-label={REOPEN_LABELS.openStudy(s.name)}
-              className="text-sm font-semibold text-[var(--brand-red-soft)] underline underline-offset-4 hover:text-[var(--brand-ink)]">
+              className="text-sm font-semibold text-[var(--brand-accent-soft)] underline underline-offset-4 hover:text-[var(--brand-ink)]">
               {s.name}
             </button>
             <span className="text-xs text-[var(--brand-ink-dim)]">{maturityLabel(s.maturity)}</span>

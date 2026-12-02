@@ -9,7 +9,7 @@ import { resultsApi, type EhStudyAssumption } from '../../../api/simulation'
 import { openFlowTargetInPlace, withReturnFrom } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
-import { kpiMoney } from '../plainWords'
+import { money } from '../../../utils/money'
 import FIXTURE from './__fixtures__/ehStudyWhy.json'
 import { editFor, failureWords, isoTime, recordedAndNow, shownState, valueWords, WhyThisNumber } from './WhyThisNumber'
 
@@ -170,8 +170,8 @@ describe('the state (GK B W6, UX 2, 3)', () => {
     await openWith(body('current', 'design_cost'), 'design_cost')
     expect((await screen.findByTestId(`${T('design_cost')}-unchecked`)).textContent).toContain(
       'Not compared: Finance and currency settings, Site-type prices could not be checked.')
-    // UX 2 (3): the disclosure's money is the tile's notation (kpiMoney); kpiMoney vs money() is issue 06.
-    expect(screen.getByTestId(`${T('design_cost')}-source`).textContent).toContain(`The design cost (${kpiMoney(1234.5)})`)
+    // UX 2 (3): the disclosure's money is the one notation, money().
+    expect(screen.getByTestId(`${T('design_cost')}-source`).textContent).toContain(`The design cost (${money(1234.5, 'EUR')})`)
   })
 
   it('writes no ids, engine values or route words', async () => {

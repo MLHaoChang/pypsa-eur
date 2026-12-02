@@ -612,7 +612,7 @@ def apply_bulk_update(body: dict) -> dict:
                 for t in _targets:
                     before = df.loc[t].to_dict()
                     row, parts = split_parts(component_class, {**before, **coerced})
-                    _check_investment_parts(component_class, parts, row=row)
+                    _check_investment_parts(component_class, parts, row=row, name=t)
                     # TCU 09: a cost the parts own is refused, not written and re-derived away. The raw value
                     # decides, so a blank (coerced to the column default) is not an edit.
                     try:

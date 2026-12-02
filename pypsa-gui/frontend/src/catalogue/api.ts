@@ -35,6 +35,10 @@ export interface CatalogueEntry {
   default?: CatalogueDefault | null
   /** Allowed and typical values; null until the catalogue carries them. */
   range?: CatalogueRange | null
+  /** A value a run cannot do without (a Guided blocker when missing). */
+  required?: boolean
+  /** Shown only while every named entry (by model name, on the same asset) holds the value. */
+  reveal_when?: Record<string, unknown> | null
 }
 
 export interface CatalogueDefault {
@@ -44,8 +48,15 @@ export interface CatalogueDefault {
 }
 
 export interface CatalogueRange {
+  /** Hard bounds, in stored units: a new write outside them is refused. */
   min?: number | null
   max?: number | null
+  /** An open bound refuses the bound itself too. */
+  min_open?: boolean
+  max_open?: boolean
+  /** The usual span, in stored units: outside it reads "Unusual for …", never refused. */
+  soft_min?: number | null
+  soft_max?: number | null
   /** The usual span, low to high. */
   typical?: [number, number] | null
 }
@@ -62,6 +73,26 @@ export interface CatalogueAssetType {
   functions: string[]
   internal: boolean
   guide: string | null
+  /** A glyph id from the closed set (canvas/glyphs). */
+  icon?: string
+  /** Per-view symbol ids; an absent view falls back to `icon` and the category default (spec §5.2). */
+  symbols?: { sld?: string; map?: string; site3d?: string }
+  /** Where the type connects; `model_name` is the bus column (bus, bus0, …). */
+  ports?: CataloguePort[]
+  /** A function-only type: shown through that function's lens or once placed. */
+  only_for?: string[]
+  /** A colour token name (`--color-asset-pv`), never a hex. */
+  colour?: string
+}
+
+export interface CataloguePort {
+  id: string
+  plain_name: string
+  model_name: string
+  carrier: string
+  side: string
+  /** The one component class this port belongs to; null: every class of the type. */
+  component: string | null
 }
 
 export interface Catalogue {

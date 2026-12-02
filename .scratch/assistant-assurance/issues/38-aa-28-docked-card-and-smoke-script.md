@@ -3,9 +3,12 @@
 
 # Docked companion card off-screen for a long checked answer
 
-Status: needs-triage
-Type: task
+Status: ready-for-agent
+Model: claude-sonnet-5-5
 Review: UX
+Blocked by: none
+Size: M
+Type: task
 Source: AA 28 (2) hand-off (filed 2026-11-28 from the coordinator's follow-up lists)
 
 ## What is left

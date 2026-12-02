@@ -3,7 +3,11 @@
 
 # 12 Plain names in the checked answers' method notes
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX + GK B
+Blocked by: none
+Size: M
 Source: expert-catalogue 05 (the pilot scorer's raw-name count, RAW-NAMES-1). Follow-up, not blocking 05.
 
 ## What

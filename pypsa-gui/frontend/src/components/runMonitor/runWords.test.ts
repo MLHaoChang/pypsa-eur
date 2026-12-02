@@ -6,15 +6,15 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { COMPONENT_LABEL } from '../../utils/componentLabels'
-import { FIELD_LABELS } from '../../utils/fieldLabels'
+import { fieldWord } from '../../catalogue/fieldWords'
 import { ENVELOPE } from './runFixtures'
 import { COMPONENT_WORDS, FACT_UNITS, factUnit, FACT_WORDS, FIELD_WORDS, GAP_WORDS, RUN_WORDS, STAGE_WORDS, UNATTENDED_BLOCK_WORDS, editSubject, stopWords } from './runWords'
 
 describe('runWords', () => {
-  it('names an envelope field by the panels’ FIELD_LABELS, with a unit', () => {
+  it('names an envelope field by its catalogue plain name, with a unit', () => {
     for (const [key, { words, unit }] of Object.entries(FIELD_WORDS)) {
-      expect(FIELD_LABELS[key], key).toBeTruthy()
-      expect(words, key).toBe(FIELD_LABELS[key])
+      expect(fieldWord(key), key).toBeTruthy()
+      expect(words, key).toBe(fieldWord(key))
       expect(unit, key).not.toBe('')
     }
   })
@@ -31,7 +31,7 @@ describe('runWords', () => {
       expect(editSubject(edit)).not.toMatch(/p_nom|max_hours|_new_|Generator|StorageUnit/)
     }
     expect(editSubject({ tool: 'update_component', target: { component: 'StorageUnit', name: 'bess_a', attr: 'max_hours' } }))
-      .toBe('Storage “BESS a” · Storage hours')
+      .toBe('Storage “BESS a” · Duration')
   })
 
   it('a counted gate fact has a plain name and a unit', () => {

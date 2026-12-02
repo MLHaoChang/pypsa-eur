@@ -3,7 +3,11 @@
 
 # Tell a viewer's chat its role up front
 
-Status: needs-triage
+Status: done
+Model: claude-opus-5-5
+Review: GK B
+Blocked by: none
+Size: M
 Type: task
 Source: UX 35 review of #2151 (issue 05)
 
@@ -13,6 +17,6 @@ A viewer's assistant is never offered write tools, so a model asked to edit gets
 
 ## Acceptance criteria
 
-- [ ] The viewer's chat context carries the role (no owner email).
-- [ ] Asked to edit, the assistant relays the viewer sentence, unnamed.
-- [ ] A test pins both.
+- [x] The viewer's chat context carries the role (no owner email).
+- [x] Asked to edit, the assistant relays the viewer sentence, unnamed.
+- [x] A test pins both.

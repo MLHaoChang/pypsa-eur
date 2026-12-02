@@ -3,9 +3,11 @@
 
 # The other eh_* template modules still build profiles with unrounded array np.exp
 
-Status: needs-triage
-Size: S
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: GK B
 Blocked by: none
+Size: S
 Likely files: pypsa-gui/backend/project_templates/eh_site.py, eh_ipp.py, eh_concentrator.py, _build.py
 Type: task
 Found by: the d2a fix, #1881.

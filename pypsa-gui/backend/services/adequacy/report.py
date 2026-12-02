@@ -461,6 +461,18 @@ def sanitize_reserve_margin_payload(payload: dict) -> dict:
     return out
 
 
+def cost_before_shortfall(n, captured: dict | None) -> float | None:
+    """The solve's cost before any shortfall costs: the LP objective less the lost-load (VoLL) cost
+    the solve captured. The study's `cost_at_target` and the Results Summary read this one figure
+    (template-e2e 58). None when the objective is not a finite number."""
+    shed_cost = float((captured or {}).get("lost_load_cost_eur", 0.0) or 0.0)
+    try:
+        objective = float(n.objective)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return objective - shed_cost if math.isfinite(objective) else None
+
+
 def build_adequacy_report(n, cfg, targets: dict, captured: dict,
                           margin_payload: dict | None = None,
                           status: str = "ok") -> dict:
@@ -531,13 +543,9 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
 
     sh = captured.get("shed_hours_electrical") or {"total": 0.0}
     involuntary_mwh = float(captured.get("lost_load_total_mwh", 0.0) or 0.0)
-    shed_cost = float(captured.get("lost_load_cost_eur", 0.0) or 0.0)
-
-    try:
-        objective = float(n.objective)
-    except (TypeError, ValueError, AttributeError):
-        objective = float("nan")
-    total_system_cost = objective - shed_cost if math.isfinite(objective) else 0.0
+    total_system_cost = cost_before_shortfall(n, captured)
+    if total_system_cost is None:
+        total_system_cost = 0.0
 
     # Zone field population — computed from the network, not from targets:
     # it must be reportable even when no zone ceiling was requested.

@@ -10,17 +10,20 @@ import type { ReactNode } from 'react'
 import { Btn } from './PageKit'
 import { StatePill } from './ResultState'
 
-export type SourceRun = 'dispatch' | 'study'
+/** `study_solve`: Results figures read from the study's own solve (template-e2e 58), not its verdict. */
+export type SourceRun = 'dispatch' | 'study' | 'study_solve'
 
 const EXPERT_RUN_NAME: Record<SourceRun, string> = {
   dispatch: 'the dispatch solve',
   study: 'the reliability study',
+  study_solve: "the reliability study's solve",
 }
 
 /** Guided names the dispatch solve by what it does (UX 34 on #2140): no "solve" in Guided. */
 const GUIDED_RUN_NAME: Record<SourceRun, string> = {
   dispatch: 'the optimisation',
   study: 'the reliability study',
+  study_solve: 'the reliability study',
 }
 
 /** "2026-11-17 15:42" in local time, from an ISO string or epoch seconds (the study records time.time());

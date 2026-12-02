@@ -1,5 +1,7 @@
 # THEME-LIGHT-1: light default theme, dark as a toggle
 
+**Status: done (slices a–d merged; d adds the guard `src/colourLiteral.guard.test.ts` and `src/colourLiteral.allow.json`).**
+
 Status: ready-for-agent
 
 Owner decisions: THEME-LIGHT-1 (inspired light theme; light default, dark toggle;
@@ -90,10 +92,17 @@ The existing chart guard (`chartThemeTokens.test.ts`) keeps the 3:1 and ΔE ≥ 
   band header on the top bar, tinted properties panel. `PropertiesPanel.tsx` and
   `AssetFields.tsx` only after the ui-modern 05d+11 PR merges; `ChatPanel.tsx`
   after #1556; `SolveQueuePanel.tsx` after #1561.
-- **(c)** results, charts and maps (≈391 literals): Plotly layout colours read
+- **(c)** (done, PR #2192; real-app shots in `shots-c/`) results, charts and maps (≈391 literals): Plotly layout colours read
   the tokens; map basemap and canvas colours get a light/dark pair.
   Business-case results only after #1559.
-- **(d)** remaining pages, the projects home on the new `--brand-*` names, the
+- **(d)** (done, this PR; real-app shots in `shots-d/`) **carry-overs from (c):** the Capacity expansion "System cost build-up"
+  bars (orange and pink); the light satellite legend heading clipped by the map
+  controls (check on master first); basemap theming (needs a session with
+  network access); toast and crashed-panel shots; DARK_HEX hexes that share one
+  dark partner (`#7c3aed`/`#a855f7`, three greens); `carrierCatalog.ts`,
+  `pages/results/shared.tsx` season accents and the satellite-map halos stay
+  literal (allowlist).
+- **(d) scope:** remaining pages, the projects home on the new `--brand-*` names, the
   rest of the sweep, and a guard test that fails on a new raw colour literal in
   `src/` outside the token files (an allowlist file for the few that must stay
   literal, such as canvas code that cannot read CSS variables).

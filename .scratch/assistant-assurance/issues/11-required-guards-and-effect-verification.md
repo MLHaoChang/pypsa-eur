@@ -3,9 +3,9 @@
 
 # Required effect guards and independent completion verification
 
-Status: ready-for-agent; audit 2026-11-25: general mandatory guards (harness/guards.py REQUIRED_GUARDS, issue 04 S4a, test_p3_required_guards.py), write read-back and extra-edit checks (#1204 merged) and job holds (job_holds.py) are on master; left: task-resolution evidence, untasked write idempotency, A7.7, whether the released-operation mapping is complete
+Status: ready-for-agent; not done. Slices S1–S4 (2026-12-01) landed the effect map and guard order, the unverified outcome, write holds and task-resolution evidence. Outstanding: the A3.5 clause "unauthorized changed paths block before effects" is caught only after the effect for ordinary writes (partial/extra_edits); the pre-effect check is [issue 39](39-pre-effect-authorized-path-check.md). Also open: a second chat on the same project is not write-held (S3 gap, [issue 46](46-second-chat-write-hold.md)). Reconciling a plan-step write by its late return or a re-read now honours its read-back ([issue 45](45-tasked-late-write-reconcile-extra-edits.md), done).
 Model: Opus
-Progress: Effect read-back for exact update_component only; general guards, untasked idempotency and task-resolution evidence pending
+Progress: A3.6 covered (S2–S4); A3.5 partial (pre-effect path clause, issue 39); A6.6 offer path and A7.7 per-operation mapping report from S1 (`python -m harness.effect_map`; 192 of 212 operations unverified)
 Type: task
 Blocked by: reliability contract review; 01 for guard/receipt schemas; 04 for outcomes
 
@@ -55,3 +55,11 @@ Was: `needs-triage`. Files: `pypsa-gui/backend/harness/` guard/receipt code, `se
 ## Audit (2026-11-25)
 
 - 2026-11-25 audit: #1204 read merged via GitHub; guards.py, job_holds.py and test_p3_required_guards.py exist on origin/master 87a634f4; the old '#119' reference was truncated and not verified; left items not found in code or checked, so not marked done.
+
+### 2026-12-01: slices S1–S4 (GK B (77))
+
+- S1 (#2188): every released operation has an `EFFECTS` entry in `harness/effect_map.py`, and the required guard runs before the courtesy validator.
+- S2: a tool with no read-back reads `unverified`, and its plan rolls up "done, not checked".
+- S3: write holds (`harness/job_holds.py`): a timed-out write denies the same and other args until its result lands, and serves it once.
+- S4: `test_p3_resolution_evidence.py` (A3.6). A plan step resolves only from effect evidence. A tasked write whose own read-back is partial (extra edits, rows not done) or uncertain leaves its step uncertain (`finish_step(outcome=...)`).
+- The ticket stays open on the A3.5 pre-effect authorized-path clause ([issue 39](39-pre-effect-authorized-path-check.md)).

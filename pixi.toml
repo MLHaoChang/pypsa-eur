@@ -17,7 +17,7 @@ atlite = "0d"
 
 [tasks]
 
-gui-backend  = { cmd = "uvicorn main:app --reload --port 8000", cwd = "pypsa-gui/backend" }
+gui-backend  = { cmd = "uvicorn main:app --reload --port 8000", cwd = "pypsa-gui/backend", env = { PYPSAGUI_DEV = "1" } }
 gui-frontend = { cmd = "npm run dev", cwd = "pypsa-gui/frontend" }
 gui          = { depends-on = ["gui-backend", "gui-frontend"] }
 # `gui-tests` is NOT here — it lives in `[feature.test.tasks]` so it resolves

@@ -6,6 +6,7 @@ import { networkApi } from '../api/network'
 import { resultsApi, type TSRange, type ResultSource } from '../api/simulation'
 import { chooseChunk, chunkBounds, horizonOf, localRow } from '../pages/results/chunking'
 import type { Generator, Load, Line as LineT, Link as LinkT, StorageUnit, Store, Transformer as TransformerT } from '../api/types'
+import { cssVar, readToken } from '../utils/cssTokens'
 import { isRenewableCarrier, type TSPayload } from '../pages/results/shared'
 import { periodAt, periodEffectiveCap, type VintageResults } from '../site3d/capacity'
 
@@ -716,15 +717,21 @@ export function fmtMW(mw: number, digits = 1): string {
   return `${mw.toFixed(digits)} MW`
 }
 
+// Colour bands for results, on index.css tokens (expert-catalogue 04, spec
+// §5.1). Each reads the resolved value, so three.js and Leaflet can use it too;
+// it is `var(--token)` where no stylesheet is loaded (tests).
+const band = (token: string): string => readToken(token, cssVar(token))
+
 // Color band for line loading: green/amber/red. One table for the colour and
 // the legend key (components/LoadingKey.tsx), highest band first.
 export const LOADING_BANDS: readonly { min: number; color: string; label: string }[] = [
-  { min: 90, color: '#dc2626', label: '90 % and over' },
-  { min: 50, color: '#d97706', label: '50–90 %' },
-  { min: -Infinity, color: '#16a34a', label: 'Under 50 %' },
+  { min: 90, get color() { return band('--color-band-high') }, label: '90 % and over' },
+  { min: 50, get color() { return band('--color-band-mid') }, label: '50–90 %' },
+  { min: -Infinity, get color() { return band('--color-band-low') }, label: 'Under 50 %' },
 ]
 // Stroke for a branch with no result in the time step while the overlay is on.
-export const NO_RESULT_COLOR = '#94a3b8'
+export const NO_RESULT_TOKEN = '--color-band-none'
+export const noResultColor = () => band(NO_RESULT_TOKEN)
 export function loadingColor(pct: number): string {
   return (LOADING_BANDS.find(b => pct >= b.min) ?? LOADING_BANDS[LOADING_BANDS.length - 1]).color
 }
@@ -732,7 +739,7 @@ export function loadingColor(pct: number): string {
 // Color band for storage state of charge (%): red below 20, amber below 80,
 // green above — the BESS health bands the schematic's storage cards use.
 export function socColor(pct: number): string {
-  if (pct < 20) return '#dc2626'
-  if (pct < 80) return '#d97706'
-  return '#16a34a'
+  if (pct < 20) return band('--color-band-high')
+  if (pct < 80) return band('--color-band-mid')
+  return band('--color-band-low')
 }

@@ -3,7 +3,11 @@
 
 # GC-27: let the pack read-back judge a PSS/E pack
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-opus-5-5
+Review: GK A
+Blocked by: none
+Size: M
 Type: task
 Parent: `.scratch/grid-compliance/issues/12-contract-connected-channel.md` (follow-up of PR-B)
 Gated: yes (GK A, gridspine)

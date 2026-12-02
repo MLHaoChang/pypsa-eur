@@ -1,9 +1,11 @@
 # Summary says "No results yet" for a run that is out of date
 
-Status: needs-triage
+Status: ready-for-agent
+Model: claude-sonnet-5-5
+Review: UX
+Blocked by: none
+Size: S
 Model tier: sonnet.
-Size: S.
-Blocked by: 13 (PR #1960).
 Gated: UX.
 Likely files:
 - `pypsa-gui/frontend/src/pages/results/SummaryTab.tsx`

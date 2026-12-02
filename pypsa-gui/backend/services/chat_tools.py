@@ -8198,6 +8198,9 @@ def generate_report(
     instruction: str | None = None,
     template_file_id: str | None = None,
     summaries: list | None = None,
+    variant: str | None = None,
+    n: int | None = None,
+    study_id: str | None = None,
 ) -> dict:
     """
     Start the report job for the active project on the active LLM profile.
@@ -8226,6 +8229,7 @@ def generate_report(
         sections=[str(s) for s in sections] if sections else None,
         instruction=instruction, template_file_id=template_file_id or None,
         summaries=list(summaries) if summaries else None,
+        variant=variant or None, n=n, study_id=study_id or None,
     )
     with _assistant_strict():  # AA-05 S4 (P1): the assistant's report is strict
         result = _route(_h, body, project=project)

@@ -51,7 +51,7 @@ describe('resultGlow', () => {
     const b = resultGlow(false, { color: '#16a34a', flow: { dir: 1, pct: 0 }, label: '' }, 0, '#475569')!
     expect(b.color).toBe('#16a34a'); expect(b.intensity).toBeGreaterThan(0); expect(b.intensity).toBeLessThan(0.2)
     expect(resultGlow(false, { color: '#dc2626', flow: { dir: 1, pct: 100 }, label: '' }, 0, '#475569')!.intensity).toBeCloseTo(0.45)
-    expect(resultGlow(false, undefined, 0, '#123456')).toEqual({ color: '#000000', intensity: 0 })
+    expect(resultGlow(false, undefined, 0, '#123456')).toEqual({ color: 'black', intensity: 0 })
   })
 })
 

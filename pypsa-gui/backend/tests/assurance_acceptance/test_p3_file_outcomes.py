@@ -299,7 +299,40 @@ def template_in_project(baseline, request):
 @pytest.mark.parametrize("tool", ["export_network_nc", "export_csv_bundle"])
 def test_an_export_of_a_template_is_completed(template_in_project, harness, tool):
     out = _stream(harness, tool, {})["_outcome"]
-    assert out == {"version": 1, "outcome": "completed", "reason": None}
+    assert out == {"version": 2, "outcome": "completed", "reason": None}
+
+
+def _bus_p(n, value):
+    """Give every bus a `p` series of one value (as a solve leaves it)."""
+    import pandas as pd
+
+    n.buses_t.p = pd.DataFrame(value, index=n.snapshots, columns=n.buses.index)
+
+
+def test_an_export_of_a_series_at_its_default_is_completed(
+    template_in_project, harness
+):
+    # AA 11 S4 (#2202): a solved network's all-zero Bus `p` is not written to
+    # the file (it is the attribute's default), and must not read as unlike it.
+    _bus_p(template_in_project.network, 0.0)
+    out = _stream(harness, "export_network_nc", {})["_outcome"]
+    assert out == {"version": 2, "outcome": "completed", "reason": None}
+
+
+def test_outcomes_match_fills_only_a_missing_series_with_its_default(
+    template_in_project,
+):
+    import copy
+
+    live = template_in_project.network
+    _bus_p(live, 0.0)
+    left_out = copy.deepcopy(live)
+    left_out.buses_t.p = left_out.buses_t.p.iloc[:, :0]
+    assert outcomes._match(live, left_out) is True
+    assert outcomes._match(left_out, live) is True
+    _bus_p(live, 5.0)  # a value the file does not carry is still a difference
+    assert outcomes._match(live, left_out) is False
+    assert outcomes._match(left_out, live) is False
 
 
 def test_a_repeated_export_of_an_unchanged_network_is_completed(
@@ -553,7 +586,7 @@ def test_an_excel_export_of_a_template_is_completed(template_in_project, harness
 
     assert template_in_project.network.meta.get("asset_params")
     result = _stream(harness, "export_excel", {})
-    assert result["_outcome"] == {"version": 1, "outcome": "completed", "reason": None}
+    assert result["_outcome"] == {"version": 2, "outcome": "completed", "reason": None}
     from services import upload_service
     from services.assistant_tools import _project
 
@@ -1414,7 +1447,7 @@ def test_an_export_after_an_edit_is_completed(template_in_project, harness, tool
         },
     )
     out = _stream(harness, tool, {})["_outcome"]
-    assert out == {"version": 1, "outcome": "completed", "reason": None}
+    assert out == {"version": 2, "outcome": "completed", "reason": None}
 
 
 @pytest.mark.parametrize("tool", ["export_network_nc", "export_csv_bundle"])
@@ -1423,7 +1456,7 @@ def test_an_export_after_topology_is_completed(template_in_project, harness, too
     _live().determine_network_topology()
     assert not _live().sub_networks.empty
     out = _stream(harness, tool, {})["_outcome"]
-    assert out == {"version": 1, "outcome": "completed", "reason": None}
+    assert out == {"version": 2, "outcome": "completed", "reason": None}
 
 
 def test_the_digest_is_stable_across_loads_after_topology():
