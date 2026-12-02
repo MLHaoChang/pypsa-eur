@@ -515,6 +515,10 @@ export default function Results() {
       ? { start: snap?.snapshots?.[resultsWindowRequest.fromIndex], end: snap?.snapshots?.[resultsWindowRequest.toIndex] }
       : resultsWindowRequest
     const whose = byIndex ? "The assistant's window" : "The chart's window"
+    const periods = snap?.periods
+    const periodAt = (i: number) => (periods && periods.length === snap?.snapshots?.length ? periods[i] : null)
+    const periodOfFrom = byIndex ? periodAt(resultsWindowRequest.fromIndex) : null
+    const periodOfTo = byIndex ? periodAt(resultsWindowRequest.toIndex) : null
     if (!request.start || !request.end) {
       if (byIndex) setWindowNote(`${whose} (snapshots ${resultsWindowRequest.fromIndex + 1}–${resultsWindowRequest.toIndex + 1}) is outside this network's horizon (${snap?.snapshots?.length ?? 0} snapshots), so Results shows the horizon as loaded.`)
       clearResultsWindowRequest()
@@ -526,13 +530,18 @@ export default function Results() {
     const clampedTo = to16 > lastSnap16 ? lastSnap16 : to16
     const chartWindow = readableWindow(request.start, request.end)
     const horizon = readableWindow(firstSnap16, lastSnap16)
-    if (from16 > to16) {
+    if (byIndex && periodOfFrom !== periodOfTo) {
+      setWindowNote(`${whose} (snapshots ${resultsWindowRequest.fromIndex + 1}–${resultsWindowRequest.toIndex + 1}) spans more than one investment period, which the Horizon filter cannot show as one window, so Results shows the horizon as loaded.`)
+    } else if (from16 > to16) {
       setWindowNote(`${whose} (${chartWindow}) ends before it starts, so Results shows the horizon as loaded.`)
     } else if (clampedFrom > clampedTo) {
       setWindowNote(`${whose} (${chartWindow}) is outside this network's horizon (${horizon}), so Results shows the horizon as loaded.`)
     } else {
       setFromIso(clampedFrom)
       setToIso(clampedTo)
+      // A timestep repeats in every investment period, so the timestamps alone
+      // would match the window in each of them: pin the period the positions are in.
+      if (byIndex && periodOfFrom != null) setSelectedPeriod(periodOfFrom)
       setWindowNote(clampedFrom !== from16 || clampedTo !== to16
         ? `${whose} (${chartWindow}) reaches past this network's horizon (${horizon}); Results shows the part inside it.`
         : null)
