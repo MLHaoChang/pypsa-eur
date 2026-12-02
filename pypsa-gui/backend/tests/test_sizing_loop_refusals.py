@@ -9,7 +9,11 @@ import pathlib
 
 import pytest
 
-from services.adequacy.sizing_loop_runner import COMMERCIAL_APPLIED_KEYS, COMMERCIAL_NO_LP_KEYS, refusals
+from services.adequacy.sizing_loop_runner import (
+    COMMERCIAL_APPLIED_KEYS,
+    COMMERCIAL_NO_LP_KEYS,
+    refusals,
+)
 
 TEMPLATES = pathlib.Path(__file__).resolve().parent.parent / "project_templates"
 
@@ -75,14 +79,28 @@ def test_the_allowlist_is_exactly_the_keys_without_an_lp_effect_and_the_tariff_t
 
 
 def _tariff(*items) -> dict:
-    return {"poc_link": "grid_import", "timezone": "UTC",
-            "import_tariff": {"id": "t", "name": "t", "jurisdiction": "DE", "valid_from": "2027-01-01",
-                              "items": list(items)}}
+    return {
+        "poc_link": "grid_import",
+        "timezone": "UTC",
+        "import_tariff": {
+            "id": "t",
+            "name": "t",
+            "jurisdiction": "DE",
+            "valid_from": "2027-01-01",
+            "items": list(items),
+        },
+    }
 
 
-ENERGY = {"id": "network_energy", "kind": "energy", "unit": "per_kwh",
-          "periods": [{"name": "day", "rate": 0.035, "start_hour": 8, "end_hour": 20},
-                      {"name": "night", "rate": 0.020}]}
+ENERGY = {
+    "id": "network_energy",
+    "kind": "energy",
+    "unit": "per_kwh",
+    "periods": [
+        {"name": "day", "rate": 0.035, "start_hour": 8, "end_hour": 20},
+        {"name": "night", "rate": 0.020},
+    ],
+}
 
 
 def test_an_energy_only_tariff_is_admitted():
@@ -90,24 +108,55 @@ def test_an_energy_only_tariff_is_admitted():
     assert _lines({**_tariff(ENERGY), "import_tariff_id": "t"}) == []
 
 
-@pytest.mark.parametrize("item, named", [
-    ({"id": "peak", "kind": "demand", "unit": "per_kw_month", "periods": [{"name": "all", "rate": 5.0}]},
-     "demand charges (peak)"),
-    ({"id": "tiered", "kind": "energy", "unit": "per_kwh",
-      "tiers": [{"threshold": 0, "rate": 0.03}, {"threshold": 1000, "rate": 0.05}],
-      "periods": [{"name": "all", "rate": 0.0}]},
-     "tiered energy rates (tiered)"),
-    ({"id": "cap", "kind": "capacity", "unit": "per_kw_year", "measured_on": "peak_import",
-      "periods": [{"name": "all", "rate": 20.0}]},
-     "capacity charges (cap)"),
-])
+@pytest.mark.parametrize(
+    "item, named",
+    [
+        (
+            {
+                "id": "peak",
+                "kind": "demand",
+                "unit": "per_kw_month",
+                "periods": [{"name": "all", "rate": 5.0}],
+            },
+            "demand charges (peak)",
+        ),
+        (
+            {
+                "id": "tiered",
+                "kind": "energy",
+                "unit": "per_kwh",
+                "tiers": [
+                    {"threshold": 0, "rate": 0.03},
+                    {"threshold": 1000, "rate": 0.05},
+                ],
+                "periods": [{"name": "all", "rate": 0.0}],
+            },
+            "tiered energy rates (tiered)",
+        ),
+        (
+            {
+                "id": "cap",
+                "kind": "capacity",
+                "unit": "per_kw_year",
+                "measured_on": "peak_import",
+                "periods": [{"name": "all", "rate": 20.0}],
+            },
+            "capacity charges (cap)",
+        ),
+    ],
+)
 def test_a_tariff_item_the_reduced_year_cannot_carry_is_refused_by_name(item, named):
     lines = _lines(_tariff(ENERGY, item))
     assert len(lines) == 1 and named in lines[0], lines
 
 
 def test_a_tariff_that_does_not_validate_is_refused():
-    lines = _lines({"poc_link": "grid_import", "import_tariff": {"items": [{"id": "network_energy"}]}})
+    lines = _lines(
+        {
+            "poc_link": "grid_import",
+            "import_tariff": {"items": [{"id": "network_energy"}]},
+        }
+    )
     assert len(lines) == 1 and "cannot be read" in lines[0]
 
 

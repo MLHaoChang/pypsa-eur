@@ -4,6 +4,7 @@
 the commercial layer per solve, as the project solve does (`apply_commercial_for_solve`, undone after the round,
 never committed). On the single-year data-centre campus with its synthetic network tariff the loop's solve is the
 project solve's: the same objective and import cost."""
+
 from __future__ import annotations
 
 import copy
@@ -27,10 +28,21 @@ from services.pypsa_service import PyPSAService  # noqa: E402
 from services.solver.pcs_statcom import tag_pq_link  # noqa: E402
 from services.solver_service import SolverConfig, run_simulation  # noqa: E402
 
-ENVELOPE = {"phases": [{"swing_mw": 5.0, "oscillation": {"amplitude_mw": 1.0, "period_s": 2.0},
-                        "checkpoint": {"depth_mw": 2.0, "duration_s": 30.0}}],
-            "max": {"swing_mw": 5.0, "oscillation_amplitude_mw": 1.0, "oscillation_period_s": 2.0,
-                    "tan_phi_swing": 0.1}}
+ENVELOPE = {
+    "phases": [
+        {
+            "swing_mw": 5.0,
+            "oscillation": {"amplitude_mw": 1.0, "period_s": 2.0},
+            "checkpoint": {"depth_mw": 2.0, "duration_s": 30.0},
+        }
+    ],
+    "max": {
+        "swing_mw": 5.0,
+        "oscillation_amplitude_mw": 1.0,
+        "oscillation_period_s": 2.0,
+        "tan_phi_swing": 0.1,
+    },
+}
 LINK = "grid_import"
 NO_CUTS = {"cuts": {}, "frozen": {}}
 
@@ -43,23 +55,45 @@ def _block(n, *, tariff: bool) -> dict:
 def _campus():
     """The single-year DC template's network, its PoC link carrying the PQ tags the loop reads."""
     n = T.build_eh_datacenter()
-    tag_pq_link(n, LINK, x_pu=0.1, pf=0.98, s_n_mva=60.0, p_cap_mw=58.8, pf_req=0.95,
-                statcom_capital_cost=8_000.0)
+    tag_pq_link(
+        n,
+        LINK,
+        x_pu=0.1,
+        pf=0.98,
+        s_n_mva=60.0,
+        p_cap_mw=58.8,
+        pf_req=0.95,
+        statcom_capital_cost=8_000.0,
+    )
     return n
 
 
 def _inputs(**kw) -> SizingInputs:
-    base = dict(link=LINK, envelope=ENVELOPE, ramp_mw_per_min=10.0, sk_mva=500.0, pst_limit=0.35,
-                transformer_library_mva=(40.0, 63.0), xr=4.0, reduce=False)
+    base = dict(
+        link=LINK,
+        envelope=ENVELOPE,
+        ramp_mw_per_min=10.0,
+        sk_mva=500.0,
+        pst_limit=0.35,
+        transformer_library_mva=(40.0, 63.0),
+        xr=4.0,
+        reduce=False,
+    )
     return SizingInputs(**{**base, **kw})
 
 
 def _project_solve(n, cfg):
     PyPSAService.set_network(n)
-    status, condition = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
-                                       state_update=lambda **kw: None)
+    status, condition = run_simulation(
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: None,
+    )
     if getattr(n, "_model", None) is not None:
-        n.model.solver_model = None                          # as a saved project reloads: no live solver model
+        n.model.solver_model = None  # as a saved project reloads: no live solver model
     return status, condition
 
 
@@ -88,17 +122,26 @@ def test_on_the_dc_template_with_its_tariff_the_loops_solve_is_the_project_solve
 
     undo: list = []
     try:
-        res = slr.solve_once(n, cfg, _inputs(), copy.deepcopy(NO_CUTS), reduce=False, undo=undo)
+        res = slr.solve_once(
+            n, cfg, _inputs(), copy.deepcopy(NO_CUTS), reduce=False, undo=undo
+        )
         assert res["status"] == "ok", res
         solved = res["network"]
         assert res["cost_eur"] == pytest.approx(float(project.objective), rel=1e-6)
-        assert _import_cost(solved, _applied_mc(solved)) == pytest.approx(project_cost, rel=1e-6)
+        assert _import_cost(solved, _applied_mc(solved)) == pytest.approx(
+            project_cost, rel=1e-6
+        )
     finally:
         slr._restore(undo)
 
     # The control: without the tariff the loop's objective is lower, so the parity above saw the tariff.
-    bare = slr.solve_once(n, SolverConfig(commercial=_block(n, tariff=False)), _inputs(), copy.deepcopy(NO_CUTS),
-                          reduce=False)
+    bare = slr.solve_once(
+        n,
+        SolverConfig(commercial=_block(n, tariff=False)),
+        _inputs(),
+        copy.deepcopy(NO_CUTS),
+        reduce=False,
+    )
     assert bare["status"] == "ok"
     assert bare["cost_eur"] < res["cost_eur"] - 1.0
 
@@ -114,14 +157,16 @@ def test_a_reduced_round_carries_the_full_years_adder_at_each_kept_hour():
     applied.undo()
     undo: list = []
     try:
-        res = slr.solve_once(n, cfg, _inputs(reduce=True), copy.deepcopy(NO_CUTS), reduce=True, undo=undo)
+        res = slr.solve_once(
+            n, cfg, _inputs(reduce=True), copy.deepcopy(NO_CUTS), reduce=True, undo=undo
+        )
         assert res["status"] == "ok", res
         assert res["info"]["basis"] == "reduced_year"
         red = res["network"]
         assert len(red.snapshots) < len(n.snapshots)
         got = _applied_mc(red)
         np.testing.assert_allclose(got.to_numpy(), want.loc[red.snapshots].to_numpy())
-        assert got.nunique() > 1                               # day and night rates both kept
+        assert got.nunique() > 1  # day and night rates both kept
     finally:
         slr._restore(undo)
 
@@ -130,7 +175,14 @@ def test_a_reduced_round_carries_the_full_years_adder_at_each_kept_hour():
 
 
 def _meta_records(n) -> dict:
-    keys = (C.META_FEE, C.META_FIXED_FEE, C.META_AGREEMENT, L.META_LINKS, L.META_DEMAND, L.META_TIERS)
+    keys = (
+        C.META_FEE,
+        C.META_FIXED_FEE,
+        C.META_AGREEMENT,
+        L.META_LINKS,
+        L.META_DEMAND,
+        L.META_TIERS,
+    )
     return {k: copy.deepcopy(n.meta.get(k)) for k in keys if k in n.meta}
 
 
@@ -144,7 +196,10 @@ def test_a_round_leaves_no_price_frame_or_record_and_restores_the_marginal_cost(
     # Restored after the round: the copy's marginal cost is its own again, and nothing was committed.
     pd.testing.assert_frame_equal(solved.links_t.marginal_cost, before)
     assert _meta_records(solved) == {}
-    assert solved.links_t.get(L.ENERGY_PRICE_ATTR) is None or solved.links_t[L.ENERGY_PRICE_ATTR].empty
+    assert (
+        solved.links_t.get(L.ENERGY_PRICE_ATTR) is None
+        or solved.links_t[L.ENERGY_PRICE_ATTR].empty
+    )
     pd.testing.assert_frame_equal(n.links_t.marginal_cost, before)
 
 
@@ -154,14 +209,18 @@ def test_a_project_solves_committed_records_are_left_as_they_are():
     assert _project_solve(n, copy.deepcopy(cfg)) == ("ok", "optimal")
     records = _meta_records(n)
     frame = n.links_t[L.ENERGY_PRICE_ATTR].copy()
-    assert records                                           # the project solve committed its rows
+    assert records  # the project solve committed its rows
     out = slr.run_sizing(n, cfg, _inputs())
-    assert out["rounds"] and out["rounds"][0]["status"] == "ok", out["verdict"]   # it solved; the verdict is moot
+    assert out["rounds"] and out["rounds"][0]["status"] == "ok", out[
+        "verdict"
+    ]  # it solved; the verdict is moot
     assert _meta_records(n) == records
     pd.testing.assert_frame_equal(n.links_t[L.ENERGY_PRICE_ATTR], frame)
 
 
-def test_the_commercial_undo_runs_after_the_energization_and_assumptions_undo(monkeypatch):
+def test_the_commercial_undo_runs_after_the_energization_and_assumptions_undo(
+    monkeypatch,
+):
     order = []
     real_apply = C.apply_commercial_for_solve
 
@@ -187,8 +246,13 @@ def test_the_commercial_undo_runs_after_the_energization_and_assumptions_undo(mo
     monkeypatch.setattr(E, "apply_energization", energize)
     monkeypatch.setattr(ss, "_apply_modelling_assumptions", assume)
     n = _campus()
-    res = slr.solve_once(n, SolverConfig(commercial=_block(n, tariff=True)), _inputs(), copy.deepcopy(NO_CUTS),
-                         reduce=False)
+    res = slr.solve_once(
+        n,
+        SolverConfig(commercial=_block(n, tariff=True)),
+        _inputs(),
+        copy.deepcopy(NO_CUTS),
+        reduce=False,
+    )
     assert res["status"] == "ok", res
     assert order == ["assumptions", "energization", "commercial"]
 
@@ -197,7 +261,13 @@ def test_a_tariff_that_cannot_bind_is_the_rounds_error_in_its_own_words():
     n = _campus()
     block = {**_block(n, tariff=True), "poc_link": "no_such_link"}
     before = n.links_t.marginal_cost.copy()
-    res = slr.solve_once(n, SolverConfig(commercial=block), _inputs(), copy.deepcopy(NO_CUTS), reduce=False)
+    res = slr.solve_once(
+        n,
+        SolverConfig(commercial=block),
+        _inputs(),
+        copy.deepcopy(NO_CUTS),
+        reduce=False,
+    )
     assert res["status"] == "error" and res["kind"] == "commercial_binding_failed"
     assert "no_such_link" in res["condition"]
     pd.testing.assert_frame_equal(n.links_t.marginal_cost, before)
@@ -225,9 +295,20 @@ def test_the_loop_passes_the_projects_multi_period_flag(monkeypatch):
 def test_a_rolling_project_with_an_energy_tariff_sizes_as_the_same_project_solved_full():
     n = _campus()
     block = _block(n, tariff=True)
-    full = slr.solve_once(n, SolverConfig(commercial=block), _inputs(), copy.deepcopy(NO_CUTS), reduce=False)
-    rolling = slr.solve_once(n, SolverConfig(commercial=block, solve_strategy="rolling"), _inputs(),
-                             copy.deepcopy(NO_CUTS), reduce=False)
+    full = slr.solve_once(
+        n,
+        SolverConfig(commercial=block),
+        _inputs(),
+        copy.deepcopy(NO_CUTS),
+        reduce=False,
+    )
+    rolling = slr.solve_once(
+        n,
+        SolverConfig(commercial=block, solve_strategy="rolling"),
+        _inputs(),
+        copy.deepcopy(NO_CUTS),
+        reduce=False,
+    )
     assert full["status"] == rolling["status"] == "ok"
     assert rolling["cost_eur"] == pytest.approx(full["cost_eur"], rel=1e-9)
     assert rolling["sizes"] == pytest.approx(full["sizes"])
@@ -237,7 +318,13 @@ def test_a_rolling_project_with_a_demand_tariff_is_still_refused_by_name():
     n = _campus()
     block = _block(n, tariff=True)
     block["import_tariff"]["items"].append(
-        {"id": "peak_demand", "kind": "demand", "unit": "per_kw_month", "periods": [{"name": "all", "rate": 5.0}]})
+        {
+            "id": "peak_demand",
+            "kind": "demand",
+            "unit": "per_kw_month",
+            "periods": [{"name": "all", "rate": 5.0}],
+        }
+    )
     lines = slr.refusals(SolverConfig(commercial=block, solve_strategy="rolling"))
     assert len(lines) == 1 and "demand charges (peak_demand)" in lines[0]
 
@@ -251,9 +338,13 @@ def _compare(block):
 
     n = _campus()
     cfg = SolverConfig(commercial=block(n))
-    return compare_intents(lambda spec: (n, copy.deepcopy(cfg), _inputs()),
-                           [DesignIntentSpec(intent="B"), DesignIntentSpec(intent="C")], critical_mw=20.0,
-                           profile=None, runner=slr.run_sizing)["rows"]
+    return compare_intents(
+        lambda spec: (n, copy.deepcopy(cfg), _inputs()),
+        [DesignIntentSpec(intent="B"), DesignIntentSpec(intent="C")],
+        critical_mw=20.0,
+        profile=None,
+        runner=slr.run_sizing,
+    )["rows"]
 
 
 def test_the_intent_comparison_sizes_a_tariff_only_project_and_prices_the_tariff():
@@ -261,15 +352,24 @@ def test_the_intent_comparison_sizes_a_tariff_only_project_and_prices_the_tariff
     without = _compare(lambda n: _block(n, tariff=False))
     for row, bare in zip(with_tariff, without):
         assert row["status"] != "failed" and row["cost_eur"] is not None, row["verdict"]
-        assert row["cost_eur"] > bare["cost_eur"]                # the tariff is in each row's LP
+        assert row["cost_eur"] > bare["cost_eur"]  # the tariff is in each row's LP
 
 
 def test_the_intent_comparison_refuses_a_demand_tariff_in_each_row_by_name():
     def block(n):
         b = _block(n, tariff=True)
-        b["import_tariff"]["items"].append({"id": "peak_demand", "kind": "demand", "unit": "per_kw_month",
-                                            "periods": [{"name": "all", "rate": 5.0}]})
+        b["import_tariff"]["items"].append(
+            {
+                "id": "peak_demand",
+                "kind": "demand",
+                "unit": "per_kw_month",
+                "periods": [{"name": "all", "rate": 5.0}],
+            }
+        )
         return b
 
     for row in _compare(block):
-        assert row["status"] == "failed" and "demand charges (peak_demand)" in row["verdict"]
+        assert (
+            row["status"] == "failed"
+            and "demand charges (peak_demand)" in row["verdict"]
+        )
