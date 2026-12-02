@@ -8,12 +8,14 @@
 // energy, the preview, Apply. The archetype's own parameters and the
 // refinement ops sit under Advanced, open by default in Expert.
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Upload } from 'lucide-react'
 import { Btn, Seg } from '../PageKit'
 import { archetypeLabel, paramLabel } from '../../plainNames'
 import { seriesApi, type PendingSeries } from '../../api/profiles'
 import { resultsApi } from '../../api/simulation'
+import { siteSceneApi } from '../../api/siteScene'
+import { campusApi, errorText } from '../../api/campusElectrical'
 import {
   CurrentSeriesLine, DisabledReason, INPUT, PendingCard, RefinePanel, GenerateError, ReplayToggle, useReplay,
   type EditorMode,
@@ -141,9 +143,23 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
     queryKey: ['eh-template', project], queryFn: () => resultsApi.getEhTemplate(project, { quiet: true }),
     staleTime: 60_000,
   })
-  const dcBlock = (eh as { dc_load?: { spec?: { pue_at_design?: number; phases?: { it_mw?: number }[] }; ambient?: AmbientBasis } } | null)
+  const dcBlock = (eh as { dc_load?: { spec?: { pue_at_design?: number; site_latitude?: number | null; phases?: { it_mw?: number }[] }; ambient?: AmbientBasis } } | null)
     ?.dc_load
   const dcSpec = dcBlock?.spec
+  const qc = useQueryClient()
+  // The ambient is fixed at create (04b): the card offers a re-derive from the
+  // site anchor's latitude once it differs from the one the ambient came from.
+  const { data: anchorDoc } = useQuery({
+    queryKey: ['site-anchor', project], queryFn: () => siteSceneApi.getAnchor(project),
+    enabled: !!dcBlock?.ambient && DC_OWNED_LOADS.includes(component), staleTime: 30_000,
+  })
+  const anchorLat = anchorDoc?.anchor?.lat ?? null
+  const rederive = useMutation({
+    mutationFn: (lat: number) => campusApi.setDcLoad(project, { site_latitude: lat }),
+    onSuccess: () => {
+      for (const queryKey of [['eh-template', project], ['series-current', project], ['loads']]) void qc.invalidateQueries({ queryKey })
+    },
+  })
   if (dcSpec && DC_OWNED_LOADS.includes(component)) {
     const it = dcSpec.phases?.map(p => p.it_mw).filter((v): v is number => typeof v === 'number').pop()
     const detail = [it != null ? `IT ${it} MW` : null, dcSpec.pue_at_design != null ? `PUE ${dcSpec.pue_at_design}` : null]
@@ -155,6 +171,25 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
           IT load; a profile cannot replace this load. The IT load itself is fixed when the project is created.
         </p>
         {dcBlock?.ambient && <p className="mt-1 text-muted" data-testid="dc-ambient-basis">{ambientBasisText(dcBlock.ambient)}</p>}
+        {dcBlock?.ambient && (
+          <div className="mt-1 text-muted" data-testid="dc-ambient-fixed">
+            <p>
+              The ambient was fixed when the project was created; moving the site does not change it.
+              {dcBlock.ambient.source !== 'entered' && anchorLat != null && anchorLat !== (dcSpec?.site_latitude ?? null)
+                ? ` The site is now at latitude ${anchorLat.toFixed(2)}°${dcSpec?.site_latitude != null ? `, the ambient came from ${dcSpec.site_latitude.toFixed(2)}°` : ''}.`
+                : ''}
+            </p>
+            {dcBlock.ambient.source !== 'entered' && anchorLat != null && anchorLat !== (dcSpec?.site_latitude ?? null) && (
+              <>
+                <Btn onClick={() => rederive.mutate(anchorLat)} disabled={rederive.isPending}>
+                  Re-derive from the site location
+                </Btn>
+                <span className="ml-2">Rebuilds the facility load; undo restores it. Fields you entered stay.</span>
+              </>
+            )}
+            {rederive.isError && <p role="alert" className="text-danger">{errorText(rederive.error)}</p>}
+          </div>
+        )}
       </div>
     )
   }

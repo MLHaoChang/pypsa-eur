@@ -1174,6 +1174,9 @@ export interface DcLoadPatch {
   critical_share?: number
   backup?: { mode: DcBackupMode }
   architecture?: DcArchitecture
+  /** Re-derive the ambient fields not entered from this latitude's climate zone
+   *  and rebuild the facility load (04b); an undo step. */
+  site_latitude?: number
   overwrite_series?: boolean
 }
 

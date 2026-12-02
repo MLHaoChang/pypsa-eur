@@ -17,9 +17,17 @@ from __future__ import annotations
 
 #: The patch keys; anything else stays a creation input. ``phases`` changes
 #: only each phase's ``it_mw`` (te 20): the COD dates and the count stay.
-PATCH_KEYS = ("phases", "pue_at_design", "critical_share", "backup", "architecture")
+PATCH_KEYS = (
+    "phases", "pue_at_design", "critical_share", "backup", "architecture", "site_latitude",
+)
 #: The keys whose change rewrites the IT and cooling series (one undo step).
-SERIES_KEYS = ("phases", "pue_at_design", "critical_share")
+SERIES_KEYS = ("phases", "pue_at_design", "critical_share", "site_latitude")
+#: What a re-derive from the site latitude moves: the ambient fields it did not
+#: keep (04b). Compared with the series keys to see whether the load changed.
+_AMBIENT_SPEC_KEYS = (
+    "ambient_annual_mean_c", "ambient_seasonal_amplitude_k",
+    "ambient_diurnal_amplitude_k", "ambient_peak_day",
+)
 _LOADS = ["it_load", "cooling"]
 
 
@@ -81,21 +89,27 @@ def update_dc_load(
             raw["backup"] = {**raw.get("backup", {}), **value}
         elif key == "phases":
             raw["phases"] = _phases(raw["phases"], value)
+        elif key == "site_latitude":
+            _rederive_ambient(raw, value)
         else:
             raw[key] = value
     try:
         checked = tpl.dc_load_spec(tid, raw, planning)
     except DcLoadError as exc:
         raise DcLoadUpdateError(str(exc), exc.field) from None
+    entered = list(spec.ambient_entered)
+    source = spec.ambient_source
+    if "site_latitude" in patch:
+        # The fields the user did not enter now come from the site's zone.
+        source = "entered" if len(entered) == 3 else "site_location"
     checked = checked.model_copy(
-        update={
-            "ambient_source": spec.ambient_source,
-            "ambient_entered": list(spec.ambient_entered),
-        }
+        update={"ambient_source": source, "ambient_entered": entered}
     )
 
     series_changed = any(
-        getattr(checked, k) != getattr(spec, k) for k in SERIES_KEYS if k in patch
+        getattr(checked, k) != getattr(spec, k)
+        for k in (*SERIES_KEYS, *_AMBIENT_SPEC_KEYS)
+        if k in patch or ("site_latitude" in patch and k in _AMBIENT_SPEC_KEYS)
     )
     saved = None
     if series_changed:
@@ -152,6 +166,28 @@ def update_dc_load(
             network.loads_t.p_set[_LOADS] = saved
         raise
     return {"spec": meta["dc_load"]["spec"], "series_changed": series_changed}
+
+
+def _rederive_ambient(raw: dict, latitude) -> None:
+    """Set ``raw``'s site latitude and re-draw the ambient fields the user did
+    not enter from that latitude's climate zone (04b): the ambient is fixed at
+    create, and this is the one way it follows a moved site."""
+    from services.dc_load_profile import climate_preset
+
+    if (
+        isinstance(latitude, bool)
+        or not isinstance(latitude, (int, float))
+        or not -90 <= latitude <= 90  # NaN fails this too
+    ):
+        raise DcLoadUpdateError(
+            "dc_load.site_latitude: must be a number from -90 to 90",
+            "dc_load.site_latitude",
+        )
+    raw["site_latitude"] = float(latitude)
+    entered = set(raw.get("ambient_entered", []))
+    for k, v in climate_preset(latitude).items():
+        if k != "zone" and k not in entered:
+            raw[k] = v
 
 
 def _phases(stored: list, value) -> list:
