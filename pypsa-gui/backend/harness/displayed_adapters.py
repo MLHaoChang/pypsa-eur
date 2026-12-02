@@ -262,7 +262,12 @@ def _is_curtailment(result):
 
 _WINDOW = ("window_from", "window_to")
 _S3A = {
-    "flows": (("period", *_WINDOW), "get_energy_flows", ("data_sha256",), _summary_ref("flows")),
+    "flows": (
+        ("period", *_WINDOW),
+        "get_energy_flows",
+        ("data_sha256",),
+        _summary_ref("flows"),
+    ),
     "loadshape": (
         ("period", *_WINDOW, "week"),
         "get_load_shape",
@@ -443,7 +448,9 @@ _DISPATCH_KEYS = ("source", *_WINDOW)
 
 # The hash of the one part a get_results read names (by its kind: the series
 # share one shape), so it claims that part and no other.
-_dispatch_read_ref = _kind_payload_ref({part: f"{part}_sha256" for part in DISPATCH_PARTS})
+_dispatch_read_ref = _kind_payload_ref(
+    {part: f"{part}_sha256" for part in DISPATCH_PARTS}
+)
 
 # The multi-period Overview's parts (routers/results_displayed.overview_view),
 # each the whole-horizon LP payload of the get_results kind of the same name.

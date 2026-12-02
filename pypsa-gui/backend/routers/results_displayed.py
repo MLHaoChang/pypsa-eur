@@ -393,7 +393,9 @@ def overview_view() -> dict:
         if all(parts[k] is None for k in ("generators", "loads", "cost_breakdown")):
             return _unavailable(reads["generators"])
         # Each part a chat read (get_results <kind>) can name (AA 33).
-        return _bound("overview", parts, **{f"{k}_sha256": _sha256(v) for k, v in parts.items()})
+        return _bound(
+            "overview", parts, **{f"{k}_sha256": _sha256(v) for k, v in parts.items()}
+        )
 
 
 VIEWS = {

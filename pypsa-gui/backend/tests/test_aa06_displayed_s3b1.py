@@ -719,7 +719,9 @@ def test_a_storage_dispatch_read_makes_storage_say_showing(client, solved):
     turn, ack = _issue(solved, "storage")
     _note(turn, "storage_dispatch")
     _note(turn, "storage")  # a read of another kind never replaces the ref
-    assert turn.reads["storage"] == {"data_sha256": ack["source_binding"]["data_sha256"]}
+    assert turn.reads["storage"] == {
+        "data_sha256": ack["source_binding"]["data_sha256"]
+    }
     _ack_ok(client, ack)
     assert navigation.display(turn, ack, wait=0) == {
         "verification": "browser_displayed_data",
@@ -731,9 +733,20 @@ def test_a_storage_dispatch_read_of_the_horizon_is_opened_at_a_window(client, so
     """The read is the whole horizon; a navigation to a window shows other data."""
     turn = _turn(solved)
     _note(turn, "storage_dispatch")
-    ack = navigation.issue(turn, {"kind": "navigate", "panel_id": "results",
-                                  "results_tab": "storage", "window_from": 1, "window_to": 1})
-    assert (ack["source_binding"]["window_from"], ack["source_binding"]["window_to"]) == (1, 1)
+    ack = navigation.issue(
+        turn,
+        {
+            "kind": "navigate",
+            "panel_id": "results",
+            "results_tab": "storage",
+            "window_from": 1,
+            "window_to": 1,
+        },
+    )
+    assert (
+        ack["source_binding"]["window_from"],
+        ack["source_binding"]["window_to"],
+    ) == (1, 1)
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
     assert out["say"] == "opened" and "differs_from_read" in out
@@ -747,8 +760,9 @@ def test_a_storage_dispatch_no_data_answer_claims_nothing():
 
 
 def _note(turn, kind):
-    turn.note_read("get_results", chat_tools.get_results(result_kind=kind),
-                   {"result_kind": kind})
+    turn.note_read(
+        "get_results", chat_tools.get_results(result_kind=kind), {"result_kind": kind}
+    )
 
 
 def test_a_prices_read_of_another_window_is_opened(client, solved):

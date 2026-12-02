@@ -217,7 +217,8 @@ TOOLS = [
         "unavailable view or an unknown branch refuses with no navigation; the result's highlight "
         "says whether the branch is ranked and shown. With results_tab dispatch, storage, curtailment or "
         "prices, window_from/window_to (snapshot positions) open that window, and with dispatch "
-        "loadflow_source that source, so the tab shows the view a get_results read of it names. "
+        "loadflow_source that source; get_results reads the whole horizon, so only a navigation "
+        "with no window (or the whole horizon) shows the payload such a read names. "
         "With panel_id scenarios, highlight_projects "
         "(1–4 project ids, e.g. a sweep's new cases) highlights them in the scenario tree. Safety: read.",
         {

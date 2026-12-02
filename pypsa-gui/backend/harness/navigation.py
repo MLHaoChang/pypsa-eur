@@ -243,6 +243,11 @@ def issue(turn, payload):
                                           loadflow.get("highlight"))
             record.update(version=2, source_binding=view["binding"])
         elif adapter is not None:
+            if "window_from" in loadflow and not (
+                0 <= loadflow["window_from"] <= loadflow["window_to"] < len(ctx.network.snapshots)
+            ):
+                # The axis can shrink between the tool's check and this read.
+                return None
             if spans_periods(ctx.network, loadflow):
                 return None
             view = adapter.current(**view_args(loadflow, len(ctx.network.snapshots)))

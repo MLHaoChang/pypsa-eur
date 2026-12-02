@@ -395,9 +395,7 @@ def _loadflow_navigation_args(
     if not given:
         return {}
     taken = VIEW_PARAMS.get(results_tab, frozenset())
-    if panel_id != "results" or (
-        results_tab != "loadflow" and not set(given) <= taken
-    ):
+    if panel_id != "results" or (results_tab != "loadflow" and not set(given) <= taken):
         refuse(
             next(k for k in given if panel_id != "results" or k not in taken),
             "loadflow_source and highlight_branch need panel_id results and results_tab "
