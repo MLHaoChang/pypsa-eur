@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from harness import navigation
 from services import chat_tools
 from tests.test_aa06_displayed_s3a import _ack_body, _outcome, _turn
-from tests.test_aa06_displayed_s3b2 import _get, solved, with_pf  # noqa: F401
+from tests.test_aa06_displayed_s3b2 import _get, periods, solved, with_pf  # noqa: F401
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 
 WINDOW_TABS = ("dispatch", "storage", "curtailment", "prices")
@@ -52,6 +52,35 @@ def test_a_whole_horizon_window_binds_as_no_window(client, solved, tab):
 
 
 @pytest.mark.parametrize("tab", WINDOW_TABS)
+def test_a_whole_horizon_window_and_no_window_bind_alike(client, solved, tab):
+    """Both directions: an explicit whole-horizon window ACKs with the binding of
+    a navigation that names no window, and the reverse."""
+    n = len(solved.network.snapshots)
+    whole = _navigate(_turn(solved), tab, window_from=0, window_to=n - 1)
+    plain = _navigate(_turn(solved), tab)
+    assert whole["source_binding"] == plain["source_binding"]
+    for issued, other in ((whole, plain), (plain, whole)):
+        body = _ack_body(issued)
+        body["source_binding"] = other["source_binding"]
+        assert client.post("/api/chat/ui-ack", json=body).status_code == 200
+
+
+def test_a_window_inside_one_investment_period_binds_it(client, periods):
+    ack = _navigate(_turn(periods), "dispatch", window_from=2, window_to=3)
+    assert ack["source_binding"] == _get(client, "dispatch", **{"from": 2, "to": 3}).json()["binding"]
+    _ack_ok(client, ack)
+
+
+def test_a_window_across_investment_periods_issues_no_ack(periods):
+    """The Horizon filter cannot show it (its note says so), so the words stay
+    "opened": no ACK binds a window the browser will not apply."""
+    turn = _turn(periods)
+    ack = _navigate(turn, "dispatch", window_from=1, window_to=2)
+    assert ack is None
+    assert navigation.display(turn, ack, wait=0) == {"verification": "submitted", "say": "opened"}
+
+
+@pytest.mark.parametrize("tab", WINDOW_TABS)
 def test_the_default_view_still_acks_when_the_browser_shows_a_window(client, solved, tab):
     """A window-bound ACK is not the default view's: echoing the other is 409."""
     turn = _turn(solved)
@@ -84,6 +113,22 @@ def test_an_lp_read_is_opened_at_the_ac_flow(client, with_pf):
     _ack_ok(client, ack)
     out = navigation.display(turn, ack, wait=0)
     assert out["say"] == "opened" and "differs_from_read" in out
+
+
+def test_the_tool_refuses_the_ac_flow_before_it_ran(solved):
+    """The tab's own not-run words, never a silent fall-back to the LP dispatch."""
+    with pytest.raises(HTTPException) as refused:
+        chat_tools.ui_open_panel("results", results_tab="dispatch", loadflow_source="ac_pf")
+    assert refused.value.detail == {
+        "error_kind": "source_not_available",
+        "field": "loadflow_source",
+        "message": "The AC power flow has not run yet. Run it, or show the LP dispatch.",
+    }
+
+
+def test_the_tool_opens_the_ac_flow_once_it_ran(with_pf):
+    event = chat_tools.ui_open_panel("results", results_tab="dispatch", loadflow_source="ac_pf")
+    assert event["loadflow_source"] == "ac_pf"
 
 
 def test_an_ac_flow_navigation_with_no_flow_refuses(solved):

@@ -54,6 +54,19 @@ VIEW_PARAMS = {
 }
 
 
+def spans_periods(network, params):
+    """A window whose ends lie in two investment periods: the browser's Horizon
+    filter cannot show it as one window and keeps the horizon as loaded (its
+    note says so), so no ACK may bind it."""
+    if "window_from" not in params:
+        return False
+    snapshots = network.snapshots
+    if getattr(snapshots, "nlevels", 1) < 2:
+        return False
+    periods = snapshots.get_level_values(0)
+    return periods[params["window_from"]] != periods[params["window_to"]]
+
+
 def view_args(params, n_snapshots):
     """The view arguments a navigate's params name. A window over the whole
     horizon binds as no window: the tab then fetches with no bounds."""
@@ -230,6 +243,8 @@ def issue(turn, payload):
                                           loadflow.get("highlight"))
             record.update(version=2, source_binding=view["binding"])
         elif adapter is not None:
+            if spans_periods(ctx.network, loadflow):
+                return None
             view = adapter.current(**view_args(loadflow, len(ctx.network.snapshots)))
             if view.get("status") != "ok":
                 return None
@@ -442,6 +457,8 @@ def display(turn, acknowledgement, wait=ACK_WAIT_SECONDS):
             out["parts"] = parts
         elif read == shown:
             out["say"] = "showing"
+            if adapter.read_scope:
+                out["read_scope"] = adapter.read_scope
         else:
             # The tab shows its own default view; the words describe the read.
             out["differs_from_read"] = {"read": read, "shown": shown}

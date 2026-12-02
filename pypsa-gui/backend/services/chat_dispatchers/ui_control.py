@@ -406,6 +406,20 @@ def _loadflow_navigation_args(
         )
     if source is not None and source not in ("lopf", "ac_pf"):
         refuse("loadflow_source", "Choose lopf or ac_pf.")
+    if results_tab == "dispatch" and source == "ac_pf":
+        from routers import results
+
+        if not isinstance(results._state.get("ac_pf_results"), dict):
+            # The Dispatch tab's own not-run answer (Dispatch.tsx): never a
+            # silent fall-back to the LP dispatch.
+            raise HTTPException(
+                422,
+                detail={
+                    "error_kind": "source_not_available",
+                    "field": "loadflow_source",
+                    "message": "The AC power flow has not run yet. Run it, or show the LP dispatch.",
+                },
+            )
     if (window_from is None) != (window_to is None):
         refuse("window_from", "Give window_from and window_to together, or neither.")
     if window_from is not None:

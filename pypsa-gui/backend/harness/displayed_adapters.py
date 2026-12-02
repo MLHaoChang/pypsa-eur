@@ -55,6 +55,10 @@ class DisplayedAdapter:
     # S3b-2: a read whose ref depends on its get_results kind, called with
     # (result, kind) in place of `read_ref` (Dispatch: its series look alike).
     kind_read_ref: Callable[[Any, str | None], dict | None] | None = None
+    # AA 33: when the read is a bounded summary of the payload shown, what a
+    # match lets the words claim: the tab shows the payload the summary was cut
+    # from, never that every number shown was read.
+    read_scope: str | None = None
 
 
 # ── Load flow (live-voice 07, LC-03) ────────────────────────────────────────
@@ -292,12 +296,19 @@ ADAPTERS = MappingProxyType(
         },
     }
 )
+SUMMARY_SCOPE = (
+    "The tab shows the payload this turn's summary was cut from; the summary "
+    "read only part of it, so not every number shown was read."
+)
+
 ADAPTERS = MappingProxyType(
     {
         **ADAPTERS,
         "curtailment": replace(
             ADAPTERS["curtailment"], read_kinds=frozenset({"curtailment"})
         ),
+        "flows": replace(ADAPTERS["flows"], read_scope=SUMMARY_SCOPE),
+        "loadshape": replace(ADAPTERS["loadshape"], read_scope=SUMMARY_SCOPE),
     }
 )
 

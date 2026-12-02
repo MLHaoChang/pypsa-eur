@@ -604,9 +604,12 @@ def test_a_summary_of_the_payload_shown_makes_the_words_say_showing(
     assert read["ui_reference"]["data_sha256"] == ack["source_binding"]["data_sha256"]
     assert turn.reads[tab] == {"data_sha256": ack["source_binding"]["data_sha256"]}
     assert client.post("/api/chat/ui-ack", json=_ack_body(ack)).status_code == 200
+    # The claim is about the tab, never that every number shown was read.
     assert navigation.display(turn, ack, wait=0) == {
         "verification": "browser_displayed_data",
         "say": "showing",
+        "read_scope": "The tab shows the payload this turn's summary was cut from; "
+        "the summary read only part of it, so not every number shown was read.",
     }
 
 
