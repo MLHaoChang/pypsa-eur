@@ -37,10 +37,28 @@ SNAPSHOTS = pd.date_range("2025-01-01", periods=24, freq="h")
 # Normalised daily demand shape — двойной peak (morning + evening), trough at
 # night. Multiplied onto each load's nominal MW below.
 _HOURS = np.arange(24)
+
+
+def _cpu_stable(x):
+    """``eh_templates._cpu_stable`` (the one copy), loaded by file path like ``main`` does."""
+    import importlib.util  # noqa: PLC0415
+
+    key = "_eh_templates_for_site"
+    mod = sys.modules.get(key)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(key, HERE / "eh_templates.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        spec.loader.exec_module(mod)
+    return mod._cpu_stable(x)
+
+
+# Array np.exp last bit depends on the CPU's SIMD kernel; the exact fingerprint hashes
+# float.hex, so round right after the call (#1881, _cpu_stable).
 LOAD_SHAPE = (
     0.62
-    + 0.18 * np.exp(-((_HOURS - 8) ** 2) / 6.0)    # morning peak ~08:00
-    + 0.30 * np.exp(-((_HOURS - 19) ** 2) / 8.0)   # evening peak ~19:00
+    + 0.18 * _cpu_stable(np.exp(-((_HOURS - 8) ** 2) / 6.0))    # morning peak ~08:00
+    + 0.30 * _cpu_stable(np.exp(-((_HOURS - 19) ** 2) / 8.0))   # evening peak ~19:00
 )
 
 
