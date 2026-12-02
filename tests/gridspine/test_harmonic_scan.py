@@ -228,12 +228,23 @@ def test_a_series_capacitor_resonates_with_the_grid_as_by_hand():
     s = study.scan.set_index("h")
     assert s["z_ohm"].idxmin() == pytest.approx(5.0)
     assert s.at[5.0, "x_ohm"] == pytest.approx(0.0, abs=1e-9)
-    # a pure series path has no parallel peak, so no resonance row; the dip is a note, not a clean scan
-    assert study.resonance.empty
-    dip = [n for n in study.notes if n.startswith("series resonance")]
-    assert dip == ["series resonance with series capacitor(s) ['SC1'] at h 5.00 (normal, none): "
-                   f"|Z| {rg * math.sqrt(5.0) + rc:.3g} ohm, 0.00 from order 5; not judged"]
-    assert dip[0] in study.envelope["note"].iloc[0]
+    # a pure series path has no parallel peak; the dip on order 5 is a series row that flags
+    res = study.resonance
+    assert len(res) == 1
+    row = res.iloc[0]
+    assert (row["kind"], row["h_r"], row["nearest_order"], row["verdict"]) == ("series", 5.0, 5, "flag")
+    assert row["margin_h"] == pytest.approx(0.0, abs=1e-9)
+    assert row["z_peak_ohm"] == pytest.approx(rg * math.sqrt(5.0) + rc, rel=1e-9)
+    assert ("low-impedance (series) resonance: a |Z| minimum, judged like a peak; series capacitor(s) "
+            "['SC1'] are in the PoC's network") in row["note"]
+
+
+def test_a_series_resonance_off_the_orders_is_clear():
+    # Xc = 81 Xg: h_r = 9, two orders from 7 and 11, outside the default clearance
+    xg = 4.0 / math.sqrt(1.01)
+    net, poc = _cap_net(81.0 * xg)
+    res = hs.impedance_scan(net, poc, {"normal": (100.0, 0.1)}, limit_h=1.0).resonance
+    assert list(zip(res["kind"], res["h_r"], res["verdict"])) == [("series", 9.0, "clear")]
 
 
 def test_a_series_capacitor_and_a_bank_make_a_parallel_peak_above_the_dip():
@@ -246,10 +257,12 @@ def test_a_series_capacitor_and_a_bank_make_a_parallel_peak_above_the_dip():
     b = 1.0 / 400.0                                                 # 1 Mvar at 20 kV: B = Q / U^2
     h_par = math.sqrt((1.0 / b + xc) / xg)                          # ~ 11.2
     study = hs.impedance_scan(net, poc, {"normal": (100.0, 0.1)})
-    res = study.resonance[study.resonance["cap_state"] == "C1=1/1"]
-    assert len(res) == 1 and abs(res.iloc[0]["h_r"] - h_par) <= hs.DH + 1e-9
-    assert any("at h 5.00 (normal, C1=0/1)" in n for n in study.notes)
-    assert "series resonance with series capacitor(s) ['SC1'] at h 5.00 (normal, C1=0/1)" in res.iloc[0]["note"]
+    res = study.resonance
+    par = res[(res["cap_state"] == "C1=1/1") & (res["kind"] == "parallel")]
+    assert len(par) == 1 and abs(par.iloc[0]["h_r"] - h_par) <= hs.DH + 1e-9
+    assert "series capacitor" not in par.iloc[0]["note"]
+    out = res[res["cap_state"] == "C1=0/1"]                         # bank out: the plain series dip
+    assert list(zip(out["kind"], out["h_r"])) == [("series", 5.0)]
 
 
 def test_a_bus_behind_a_series_capacitor_is_reached():
@@ -328,3 +341,34 @@ def test_a_series_capacitor_off_the_pocs_network_is_left_out():
         net.impedance.loc[i, ["series_cap", "protection"]] = [True, "none"]
     got = hs.z_poc(net, poc, 100.0, 0.1, {}, hs.switched_shunts(net), orders)
     assert np.allclose(got, want, rtol=1e-12, atol=1e-12)
+
+
+def test_a_capacitor_off_the_pocs_network_is_not_named_for_a_dip():
+    # an LV bank behind a transformer makes its own |Z| trough; a series capacitor on an island the
+    # PoC does not reach is neither named nor turns on the series rows
+    net, poc = _net(s_sc=1000.0, rx=0.1)
+    lv = pp.create_bus(net, vn_kv=0.4, name="lv")
+    pp.create_transformer_from_parameters(net, poc, lv, sn_mva=2.0, vn_hv_kv=33.0, vn_lv_kv=0.4, vk_percent=6.0,
+                                          vkr_percent=1.0, pfe_kw=0.0, i0_percent=0.0, name="T1")
+    pp.create_shunt(net, lv, q_mvar=-1.0, p_mw=0.0, step=1, max_step=1, name="C1")
+    i1, i2 = (pp.create_bus(net, vn_kv=33.0, name=n) for n in ("i1", "i2"))
+    i = pp.create_impedance(net, i1, i2, rft_pu=0.0, xft_pu=-0.01, rtf_pu=0.0, xtf_pu=-0.01, sn_mva=1.0,
+                            name="SCX")
+    net.impedance.loc[i, ["series_cap", "protection"]] = [True, "none"]
+    study = hs.impedance_scan(net, poc, {"max": (1000.0, 0.1)})
+    mag = study.scan.loc[study.scan["cap_state"] == "C1=1/1", "z_ohm"].to_numpy()
+    assert hs.series_resonances(hs.orders(), mag)                  # the trough is there
+    assert set(study.resonance["kind"]) == {"parallel"}
+    assert not any("SCX" in n for n in [*study.notes, *study.resonance["note"], *study.envelope["note"]])
+    # the same capacitor moved into the PoC's network (in series ahead of the transformer) is named
+    net2, poc2 = _net(s_sc=1000.0, rx=0.1)
+    mid, lv2 = pp.create_bus(net2, vn_kv=33.0, name="mid"), pp.create_bus(net2, vn_kv=0.4, name="lv")
+    pp.create_transformer_from_parameters(net2, mid, lv2, sn_mva=2.0, vn_hv_kv=33.0, vn_lv_kv=0.4,
+                                          vk_percent=6.0, vkr_percent=1.0, pfe_kw=0.0, i0_percent=0.0, name="T1")
+    pp.create_shunt(net2, lv2, q_mvar=-1.0, p_mw=0.0, step=1, max_step=1, name="C1")
+    j = pp.create_impedance(net2, poc2, mid, rft_pu=0.0, xft_pu=-0.01, rtf_pu=0.0, xtf_pu=-0.01, sn_mva=1.0,
+                            name="SCY")
+    net2.impedance.loc[j, ["series_cap", "protection"]] = [True, "none"]
+    res = hs.impedance_scan(net2, poc2, {"max": (1000.0, 0.1)}).resonance
+    ser = res[res["kind"] == "series"]
+    assert len(ser) and all("['SCY'] are in the PoC's network" in n for n in ser["note"])

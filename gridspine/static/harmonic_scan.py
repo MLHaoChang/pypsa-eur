@@ -39,6 +39,10 @@ distance in orders to the nearest order that counts: 6k +- 1, plus every order
 a unit's spectrum injects. Verdict ``flag`` when the margin is below the
 grid code's ``harmonic_resonance_clearance_h``, else ``clear``; without that
 key the limit is ``DEFAULT_CLEARANCE_H`` and the row is ``assumed``.
+Those rows are ``kind`` ``parallel``. When a series capacitor sits in the
+PoC's network, each |Z| minimum as prominent (``series_resonances``) is a row of
+``kind`` ``series`` too, with its minimum in ``z_peak_ohm``, judged the same way:
+a low-impedance resonance on a characteristic order draws that current in.
 
 **Envelope.** For each whole order h, the bounds of R, X and |Z| over every
 case and capacitor state and every scan point within h +- 0.5.
@@ -90,12 +94,16 @@ LEDGER = (
     "transformers at their rated ratio (no off-nominal correction where a bus's kV differs from the "
     "winding's), without the magnetising branch",
     "a peak at or above h_max is not reported (the scan has no point beyond it)",
+    f"with a series capacitor in the PoC's network, each |Z| minimum whose neighbouring maxima both stand "
+    f"{PEAK_RATIO} times above it is a resonance row of kind 'series' (z_peak_ohm holds the minimum), "
+    "judged like a peak; a shallower minimum, or one at h = 1 or h_max, is not reported. Without one, "
+    "minima are not reported",
 )
 
 SCAN_COLUMNS = ("case", "cap_state", "h", "f_hz", "r_ohm", "x_ohm", "z_ohm", "label")
 ENVELOPE_COLUMNS = ("h", "f_hz", "r_min_ohm", "r_max_ohm", "x_min_ohm", "x_max_ohm", "z_max_ohm", "points",
                     "note", "label")
-RESONANCE_COLUMNS = ("case", "cap_state", "h_r", "f_hz", "z_peak_ohm", "prominence", "nearest_order",
+RESONANCE_COLUMNS = ("case", "cap_state", "kind", "h_r", "f_hz", "z_peak_ohm", "prominence", "nearest_order",
                      "order_set", "margin_h", "limit_h", "verdict", "assumed", "note", "label")
 
 CHARACTERISTIC = "6k±1"
@@ -232,6 +240,20 @@ def grid_c(vn_kv: float, case: str) -> float:
     return c_factor(vn_kv, case) if case in ("max", "min") else 1.0
 
 
+def poc_component(net, poc_bus: int, series, caps) -> tuple[dict, list, list]:
+    """``(pos, series, caps)``: ``{bus: row}`` for each in-service bus the PoC reaches over ``series``
+    (``branches``'s) and ``caps`` (``series_caps.series_branches``'s), and those two lists kept to the
+    elements between in-service buses."""
+    buses = list(_in_service(net.bus).index)
+    at = {b: i for i, b in enumerate(buses)}
+    if poc_bus not in at:
+        raise ContractError(f"harmonic scan: PoC bus {poc_bus} is not an in-service bus")
+    series = [s for s in series if s[0] in at and s[1] in at]
+    caps = [c for c in caps if c[0] in at and c[1] in at]
+    part = _component(len(buses), [(at[a], at[b]) for a, b, *_ in series + caps], at[poc_bus])
+    return {buses[k]: i for i, k in enumerate(part)}, series, caps
+
+
 def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd.DataFrame,
           hs: np.ndarray, series=None, case: str = "normal", caps=None) -> np.ndarray:
     """Complex Z seen from ``poc_bus`` (ohm at its voltage) at each order in ``hs``, for one grid case
@@ -241,15 +263,8 @@ def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd
         series, _ = branches(net, float(net.f_hz))
     if caps is None:
         caps = SC.series_branches(net)
-    buses = list(_in_service(net.bus).index)
-    at = {b: i for i, b in enumerate(buses)}
-    if poc_bus not in at:
-        raise ContractError(f"harmonic scan: PoC bus {poc_bus} is not an in-service bus")
-    series = [s for s in series if s[0] in at and s[1] in at]
-    caps = [c for c in caps if c[0] in at and c[1] in at]
-    part = _component(len(buses), [(at[a], at[b]) for a, b, *_ in series + caps], at[poc_bus])
-    pos = {buses[k]: i for i, k in enumerate(part)}
-    m, sbase = len(part), float(net.sn_mva)
+    pos, series, caps = poc_component(net, poc_bus, series, caps)
+    m, sbase = len(pos), float(net.sn_mva)
     hs = np.asarray(hs, dtype=float)
     sq = np.sqrt(hs)
     y = np.zeros((len(hs), m, m), dtype=complex)
@@ -350,19 +365,11 @@ def envelope(scan: pd.DataFrame, f0: float, h_max: float = H_MAX) -> pd.DataFram
     return pd.DataFrame(rows, columns=[c for c in ENVELOPE_COLUMNS if c not in ("note", "label")])
 
 
-def series_dips(case: str, label: str, hs: np.ndarray, mag: np.ndarray, caps, spectrum_orders=(),
-                h_max: float = H_MAX, demo: bool = False) -> list:
-    """A note for each series resonance (a local minimum of ``mag`` as prominent as ``peaks`` asks of
-    a maximum) in a scan of a net with series capacitors ``caps``: the verdict judges parallel peaks
-    only, so the low-impedance dip a capacitor makes with the inductance ahead of it is named here."""
-    names = sorted({c[4] for c in caps})
-    out = []
-    for i, _ in peaks(1.0 / np.maximum(mag, 1e-300)):
-        h = float(hs[i])
-        order, _ = nearest_order(h, spectrum_orders, h_max, demo)
-        out.append(f"series resonance with series capacitor(s) {names} at h {h:.2f} ({case}, {label}): "
-                   f"|Z| {mag[i]:.3g} ohm, {abs(h - order):.2f} from order {order}; not judged")
-    return out
+def series_resonances(hs: np.ndarray, mag: np.ndarray) -> list:
+    """``[(index, prominence)]`` of each low-impedance (series) resonance in ``mag``: a local minimum
+    whose neighbouring maxima both stand at least ``PEAK_RATIO`` times above it (``peaks`` on 1/|Z|).
+    A minimum at the first or last scanned order is not reported."""
+    return peaks(1.0 / np.maximum(mag, 1e-300))
 
 
 def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectrum_demo: bool = False,
@@ -384,7 +391,10 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
     limit = DEFAULT_CLEARANCE_H if limit_h is None else float(limit_h)
     assumed = limit_h is None or limit_assumed
 
-    frames, res, dips = [], [], []
+    near = sorted({c[4] for c in caps if c[0] in poc_component(net, poc_bus, series, caps)[0]})
+    series_note = (f"low-impedance (series) resonance: a |Z| minimum, judged like a peak; series "
+                   f"capacitor(s) {near} are in the PoC's network") if near else ""
+    frames, res = [], []
     for case, (s_sc, rx) in cases.items():
         if not (s_sc and s_sc > 0) or rx is None or rx < 0:
             raise ContractError(f"harmonic scan: case {case} needs S_sc > 0 and R/X >= 0, got {s_sc}, {rx}")
@@ -394,22 +404,23 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
             mag = np.abs(z)
             frames.append(pd.DataFrame({"case": case, "cap_state": label, "h": hs, "f_hz": hs * f0,
                                         "r_ohm": z.real, "x_ohm": z.imag, "z_ohm": mag, "label": LABEL}))
-            for i, prom in peaks(mag):
+            found = [(i, prom, "parallel") for i, prom in peaks(mag)]
+            if near:
+                found += [(i, prom, "series") for i, prom in series_resonances(hs, mag)]
+            for i, prom, kind in sorted(found):
                 h_r = float(hs[i])
                 order, which = nearest_order(h_r, spectrum_orders, h_max, spectrum_demo)
                 margin = abs(h_r - order)
-                res.append({"case": case, "cap_state": label, "h_r": h_r, "f_hz": h_r * f0,
+                res.append({"case": case, "cap_state": label, "kind": kind, "h_r": h_r, "f_hz": h_r * f0,
                             "z_peak_ohm": float(mag[i]), "prominence": prom, "nearest_order": order,
                             "order_set": which, "margin_h": margin, "limit_h": limit,
                             "verdict": judge(margin, limit), "assumed": assumed or which == SPECTRUM_DEMO,
+                            "note": "; ".join(filter(None, [
+                                "the grid code sets no resonance clearance; demo default" if limit_h is None
+                                else "",
+                                series_note if kind == "series" else "",
+                                note])),
                             "label": LABEL})
-            if caps:
-                dips.extend(series_dips(case, label, hs, mag, caps, spectrum_orders, h_max, spectrum_demo))
-    notes = [*notes, *dips]
-    note = "; ".join(notes)
-    for row in res:
-        row["note"] = "; ".join(filter(None, [
-            "the grid code sets no resonance clearance; demo default" if limit_h is None else "", note]))
     scan = pd.concat(frames, ignore_index=True).reindex(columns=list(SCAN_COLUMNS)) if frames \
         else pd.DataFrame(columns=list(SCAN_COLUMNS))
     env = envelope(scan, f0, h_max)
