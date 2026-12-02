@@ -300,3 +300,41 @@ describe('FlowTip on a link into a process node', () => {
     expect(tip.textContent).toContain('60')
   })
 })
+
+// AA 33: a chat navigation opens the period and window its ACK was bound to.
+describe('EnergyFlowsTab chat view request', () => {
+  it('opens on the named period and window, then clears the request', async () => {
+    useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: 2040, window: [2, 5], week: 0 } })
+    mount()
+    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalledWith({ period: 2040, from: 2, to: 5 }))
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
+  })
+
+  it("leaves another tab's request alone", () => {
+    const request = { tab: 'loadshape' as const, period: 2040, window: null, week: 3 }
+    useUIStore.setState({ resultsViewRequest: request })
+    mount()
+    expect(useUIStore.getState().resultsViewRequest).toEqual(request)
+    useUIStore.setState({ resultsViewRequest: null })
+  })
+
+  it('moves a pinned Horizon period, so the shell and the tab show one period', async () => {
+    const { ResultsFilterProvider } = await import('./filterContext')
+    const { useState } = await import('react')
+    let shown: number | string | 'all' = 2030
+    function Shell() {
+      const [selected, setSelected] = useState<number | string | 'all'>(2030)
+      shown = selected
+      const controls = { setSelectedPeriod: setSelected } as unknown as NonNullable<import('./filterContext').ResultsFilter['controls']>
+      return (
+        <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: selected === 'all' ? null : selected, controls }}>
+          <EnergyFlowsTab sankeyWidth={700} />
+        </ResultsFilterProvider>)
+    }
+    useUIStore.setState({ resultsViewRequest: { tab: 'flows', period: 2040, window: null, week: 0 } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
+    await waitFor(() => expect(energyFlowsApi.get).toHaveBeenCalledWith({ period: 2040, from: undefined, to: undefined }))
+    expect(shown).toBe(2040)
+  })
+})

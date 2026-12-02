@@ -219,6 +219,9 @@ TOOLS = [
         "prices, window_from/window_to (snapshot positions) open that window, and with dispatch "
         "loadflow_source that source; get_results reads the whole horizon, so only a navigation "
         "with no window (or the whole horizon) shows the payload such a read names. "
+        "With results_tab flows or loadshape, results_period (an investment period), window_from/window_to "
+        "(positions inside that period) and, for loadshape, results_week open that view; a get_energy_flows "
+        "or get_load_shape read with the same arguments is what it shows. "
         "With panel_id scenarios, highlight_projects "
         "(1–4 project ids, e.g. a sweep's new cases) highlights them in the scenario tree. Safety: read.",
         {
@@ -238,6 +241,8 @@ TOOLS = [
             "loadflow_source": {"type": "string", "enum": ["lopf", "ac_pf"]},
             "window_from": {"type": "integer", "minimum": 0},
             "window_to": {"type": "integer", "minimum": 0},
+            "results_period": {"type": "integer"},
+            "results_week": {"type": "integer", "minimum": 0},
             "highlight_branch": {
                 "type": "object",
                 "properties": {

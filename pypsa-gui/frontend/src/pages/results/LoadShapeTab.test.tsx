@@ -144,3 +144,19 @@ describe('LoadShapeTab', () => {
     expect(await screen.findByText(/Run a solve/)).toBeTruthy()
   })
 })
+
+// AA 33: a chat navigation opens the period, window and week its ACK was bound to.
+describe('LoadShapeTab chat view request', () => {
+  it('opens on the named period, window and week, then clears the request', async () => {
+    useUIStore.setState({ resultsViewRequest: { tab: 'loadshape', period: 2040, window: [24, 47], week: 3 } })
+    mount()
+    await waitFor(() => expect(loadShapeApi.get).toHaveBeenCalledWith({ period: 2040, from: 24, to: 47, week: 3 }))
+    expect(useUIStore.getState().resultsViewRequest).toBeNull()
+  })
+
+  it('a request with no window or week opens the whole period on week 0', async () => {
+    useUIStore.setState({ resultsViewRequest: { tab: 'loadshape', period: null, window: null, week: 0 } })
+    mount()
+    await waitFor(() => expect(loadShapeApi.get).toHaveBeenLastCalledWith({ period: null, from: undefined, to: undefined, week: 0 }))
+  })
+})

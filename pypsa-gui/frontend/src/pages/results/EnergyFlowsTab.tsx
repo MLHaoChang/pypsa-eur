@@ -18,6 +18,7 @@ import { useUIStore } from '../../store/uiStore'
 import { showResultsTab } from '../../layout/flowNavigation'
 import { nk } from '../../utils/queryKeys'
 import { useResultsFilter } from './filterContext'
+import { useResultsViewRequest } from './useResultsViewRequest'
 import WindowSlider, { useWindowRange } from './WindowSlider'
 import {
   CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_GRID, CHART_TOOLTIP, downloadCSV, shortStamp, yAxisLabel,
@@ -185,6 +186,14 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
 
   // The slider edits `drag`; the request follows it after a pause.
   const { drag, range, setDrag, clear, whole } = useWindowRange()
+  // AA 33: a chat navigation opens the period, window it names. A pinned
+  // Horizon period is moved to it, so the shell and the tab show one period.
+  useResultsViewRequest('flows', request => {
+    if (request.period != null && shellPeriod != null && filter.controls) filter.controls.setSelectedPeriod(request.period)
+    else setLocalPeriod(request.period)
+    if (request.window) setDrag(request.window)
+    else clear()
+  })
 
   // A5.2: the bound view, so a chat navigation can prove the flows shown.
   const { data: displayed, isFetched, isError } = useQuery({

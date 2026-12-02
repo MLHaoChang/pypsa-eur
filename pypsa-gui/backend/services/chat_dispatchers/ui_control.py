@@ -184,6 +184,8 @@ def ui_open_panel(
     window_to: int | None = None,
     highlight_branch: dict | None = None,
     highlight_projects: list[str] | None = None,
+    results_period: int | None = None,
+    results_week: int | None = None,
 ) -> dict:
     """
     Navigate the GUI. Emits a ``ui_event`` SSE frame (kind=navigate) that
@@ -323,6 +325,7 @@ def ui_open_panel(
     loadflow = _loadflow_navigation_args(
         panel_id, results_tab, loadflow_source, window_from, window_to, highlight_branch
     )
+    loadflow = _period_view_args(results_tab, loadflow, results_period, results_week)
     facts = None
     if loadflow and results_tab == "loadflow":
         from harness.navigation import loadflow_target
@@ -364,6 +367,77 @@ def ui_open_panel(
     return event
 
 
+_TAB_LABEL = {"flows": "Energy flow", "loadshape": "Load shape"}
+
+
+def _period_view_args(results_tab, given, period, week) -> dict:
+    """AA 33: Energy flow and Load shape open on one investment period, a
+    window inside it and (Load shape) one week. Each is checked against what the
+    tab offers and refused in the tab's own words; a window over the whole
+    period is no window, as the tab's slider sends none for it."""
+    if period is None and week is None and results_tab not in _TAB_LABEL:
+        return given
+    tab = _TAB_LABEL.get(results_tab)
+
+    def refuse(field: str, message: str) -> None:
+        raise HTTPException(
+            400,
+            detail={"error_kind": "invalid_navigation", "field": field, "message": message},
+        )
+
+    if tab is None or (week is not None and results_tab != "loadshape"):
+        refuse(
+            "results_period" if period is not None and (tab is None) else "results_week",
+            "A period opens only Energy flow or Load shape, and a week only Load shape.",
+        )
+    if not given and period is None and week is None:
+        return given
+    network = PyPSAService.get_active_context().network
+    if network is None:
+        return given  # the view read refuses with no_network
+    from services.results.energy_flows import period_mask, periods_of
+    from services.results.load_shape import _stamps, _weeks
+
+    periods = periods_of(network)
+    if period is not None:
+        offered = ", ".join(str(p) for p in periods if p is not None)
+        if type(period) is not int or period not in periods:
+            refuse(
+                "results_period",
+                f"{tab} offers periods {offered}; pick one of them."
+                if offered
+                else f"{tab} shows one modelled year here; open it without a period.",
+            )
+    chosen = periods[0] if period is None else period
+    mask = period_mask(network, chosen)
+    length = int(mask.sum())
+    label = "the modelled year" if chosen is None else f"period {chosen}"
+    out = dict(given)
+    if "window_from" in out:
+        if out["window_to"] >= length:
+            refuse(
+                "window_from",
+                f"{tab} shows {length} snapshots in {label}; use positions 0 to {length - 1}.",
+            )
+        if (out["window_from"], out["window_to"]) == (0, length - 1):
+            del out["window_from"], out["window_to"]
+    if week is not None:
+        stamps = _stamps(network, mask)
+        weeks = _weeks(stamps) if stamps is not None else []
+        if type(week) is not int or not 0 <= week < len(weeks):
+            refuse(
+                "results_week",
+                f"Load shape offers weeks {weeks[0]['key']} to {weeks[-1]['key']} in {label} "
+                f"(week 0 to {len(weeks) - 1}); pick one of them."
+                if weeks
+                else "Load shape has no calendar weeks here; open it without a week.",
+            )
+        out["results_week"] = week
+    if period is not None:
+        out["results_period"] = period
+    return out
+
+
 def _loadflow_navigation_args(
     panel_id, results_tab, source, window_from, window_to, highlight
 ) -> dict:
@@ -400,7 +474,7 @@ def _loadflow_navigation_args(
             next(k for k in given if panel_id != "results" or k not in taken),
             "loadflow_source and highlight_branch need panel_id results and results_tab "
             "loadflow (loadflow_source also dispatch); window_from/window_to need loadflow, "
-            "dispatch, storage, curtailment or prices.",
+            "dispatch, storage, curtailment, prices, flows or loadshape.",
         )
     if source is not None and source not in ("lopf", "ac_pf"):
         refuse("loadflow_source", "Choose lopf or ac_pf.")

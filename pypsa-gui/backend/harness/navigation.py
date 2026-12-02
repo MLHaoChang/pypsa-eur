@@ -41,6 +41,8 @@ SITE3D_TARGET = {"panel_id": "map", "canvas_view": "site"}
 # Source and window bind through the view's own binding; the highlight joins
 # the ACK target.
 LOADFLOW_KEYS = ("loadflow_source", "window_from", "window_to", "highlight")
+# AA 33 PR 2: Energy flow's and Load shape's own period and week ride along.
+VIEW_KEYS = (*LOADFLOW_KEYS, "results_period", "results_week")
 
 # AA 33: the navigate arguments the Results tabs on the shared window take
 # (the window is a snapshot position, as Load flow's; Dispatch follows the same
@@ -51,7 +53,12 @@ VIEW_PARAMS = {
     "storage": frozenset({"window_from", "window_to"}),
     "prices": frozenset({"window_from", "window_to"}),
     "dispatch": frozenset({"loadflow_source", "window_from", "window_to"}),
+    # Positions inside one investment period's snapshots, as those tabs' routes
+    # take them (`services/chat_dispatchers/ui_control._period_view_args`).
+    "flows": frozenset({"results_period", "window_from", "window_to"}),
+    "loadshape": frozenset({"results_period", "window_from", "window_to", "results_week"}),
 }
+_PERIOD_TABS = frozenset({"flows", "loadshape"})
 
 
 def spans_periods(network, params):
@@ -65,6 +72,20 @@ def spans_periods(network, params):
         return False
     periods = snapshots.get_level_values(0)
     return periods[params["window_from"]] != periods[params["window_to"]]
+
+
+def period_view_args(tab, params):
+    """Energy flow's and Load shape's view arguments, as the browser sends them
+    after this navigation: the named period (else none), window and week. Load
+    shape always sends its week, 0 by default (LoadShapeTab's initial state),
+    so its ACK binds week 0 rather than null. The tool already dropped a
+    whole-period window."""
+    args = {"period": params.get("results_period")}
+    if "window_from" in params:
+        args.update(window_from=params["window_from"], window_to=params["window_to"])
+    if tab == "loadshape":
+        args["week"] = params.get("results_week", 0)
+    return args
 
 
 def view_args(params, n_snapshots):
@@ -175,7 +196,7 @@ def issue(turn, payload):
     the tool; the returned ACK then carries ``loadflow`` facts for the model.
     """
     target = {k: v for k, v in payload.items() if k in {"panel_id", "results_tab"}}
-    loadflow = {k: payload[k] for k in LOADFLOW_KEYS if k in payload}
+    loadflow = {k: payload[k] for k in VIEW_KEYS if k in payload}
     if "canvas_view" in payload:
         # SC-07 S5b (GK B V1): Site 3D is the map panel's "site" canvas view,
         # admitted only exactly; no Site is named, so the ACK attests only that
@@ -191,7 +212,7 @@ def issue(turn, payload):
     elif (
         payload.get("kind") != "navigate"
         or target.get("panel_id") not in PANELS
-        or set(payload) - {"kind", "panel_id", "results_tab", "tool_use_id", *LOADFLOW_KEYS}
+        or set(payload) - {"kind", "panel_id", "results_tab", "tool_use_id", *VIEW_KEYS}
         or ("results_tab" in target and target["panel_id"] != "results")
         or (
             loadflow
@@ -241,6 +262,11 @@ def issue(turn, payload):
                                           loadflow.get("window_from"),
                                           loadflow.get("window_to"),
                                           loadflow.get("highlight"))
+            record.update(version=2, source_binding=view["binding"])
+        elif adapter is not None and target.get("results_tab") in _PERIOD_TABS:
+            view = adapter.current(**period_view_args(target["results_tab"], loadflow))
+            if view.get("status") != "ok":
+                return None
             record.update(version=2, source_binding=view["binding"])
         elif adapter is not None:
             if "window_from" in loadflow and not (
