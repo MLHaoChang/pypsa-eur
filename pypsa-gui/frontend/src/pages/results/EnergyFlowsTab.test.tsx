@@ -368,7 +368,7 @@ describe('EnergyFlowsTab chat view request', () => {
     render(<QueryClientProvider client={client}><Shell /></QueryClientProvider>)
     await waitFor(() => expect(shown).toBe('all'))
     await waitFor(() => expect(vi.mocked(energyFlowsApi.get).mock.calls.at(-1)?.[0]).toMatchObject({ from: 1, to: 2 }))
-    expect(vi.mocked(energyFlowsApi.get).mock.calls.at(-1)?.[0].period ?? null).toBeNull()
+    expect(vi.mocked(energyFlowsApi.get).mock.calls.at(-1)?.[0]?.period ?? null).toBeNull()
   })
 
   it('a remount does not replay a request it applied', async () => {
