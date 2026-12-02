@@ -215,7 +215,7 @@ def _extra_problem(
         if name and name not in _type_names()[component_class]:
             return (
                 f"Type must be empty or a standard {component_class.lower()} type PyPSA "
-                f"knows; got {name!r}."
+                f'knows; got "{name}".'
             )
         return None
     v = _as_number(value)
@@ -223,7 +223,9 @@ def _extra_problem(
         return None
     if component_class in _BRANCHES:
         if key == "x" and v == 0:
-            return "Reactance must not be 0: the linear power flow divides by it; got 0.0."
+            return (
+                "Reactance must not be 0: the linear power flow divides by it; got 0.0."
+            )
         if key == "num_parallel" and not (v > 0 and _whole(v)):
             return f"Parallel circuits must be a whole number above 0; got {show(v)}."
         if key == "s_max_pu" and v <= 0:

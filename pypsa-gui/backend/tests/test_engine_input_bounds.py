@@ -39,20 +39,69 @@ def world(client, session_ctx, install_network):
 #: (class, name, REST collection, attrs, text the refusal holds)
 BAD = {
     "line x=0": ("Line", "L1", "lines", {"x": 0}, "Reactance must not be 0"),
-    "transformer x=0": ("Transformer", "T1", "transformers", {"x": 0}, "Reactance must not be 0"),
-    "num_parallel 0": ("Line", "L1", "lines", {"num_parallel": 0}, "whole number above 0"),
-    "num_parallel 1.5": ("Line", "L1", "lines", {"num_parallel": 1.5}, "whole number above 0"),
-    "num_parallel -1": ("Transformer", "T1", "transformers", {"num_parallel": -1}, "whole number above 0"),
+    "transformer x=0": (
+        "Transformer",
+        "T1",
+        "transformers",
+        {"x": 0},
+        "Reactance must not be 0",
+    ),
+    "num_parallel 0": (
+        "Line",
+        "L1",
+        "lines",
+        {"num_parallel": 0},
+        "whole number above 0",
+    ),
+    "num_parallel 1.5": (
+        "Line",
+        "L1",
+        "lines",
+        {"num_parallel": 1.5},
+        "whole number above 0",
+    ),
+    "num_parallel -1": (
+        "Transformer",
+        "T1",
+        "transformers",
+        {"num_parallel": -1},
+        "whole number above 0",
+    ),
     "s_max_pu 0": ("Line", "L1", "lines", {"s_max_pu": 0}, "more than 0"),
     "tap_side 2": ("Transformer", "T1", "transformers", {"tap_side": 2}, "0 or 1"),
     "tap_side 0.5": ("Transformer", "T1", "transformers", {"tap_side": 0.5}, "0 or 1"),
-    "tap_position 1.5": ("Transformer", "T1", "transformers", {"tap_position": 1.5}, "whole number"),
+    "tap_position 1.5": (
+        "Transformer",
+        "T1",
+        "transformers",
+        {"tap_position": 1.5},
+        "whole number",
+    ),
     "v_max 0": ("Bus", "B2", "buses", {"v_mag_pu_max": 0}, "more than 0"),
-    "v_min above v_max": ("Bus", "B1", "buses", {"v_mag_pu_min": 1.2}, "must not exceed"),
-    "line type unknown": ("Line", "L1", "lines", {"type": "nope"}, "standard line type"),
+    "v_min above v_max": (
+        "Bus",
+        "B1",
+        "buses",
+        {"v_mag_pu_min": 1.2},
+        "must not exceed",
+    ),
+    "line type unknown": (
+        "Line",
+        "L1",
+        "lines",
+        {"type": "nope"},
+        "standard line type",
+    ),
 }
 
-PATHS = ("chat update", "chat bulk", "preview update", "preview bulk", "rest bulk", "rest bulk rows")
+PATHS = (
+    "chat update",
+    "chat bulk",
+    "preview update",
+    "preview bulk",
+    "rest bulk",
+    "rest bulk rows",
+)
 
 
 def _call(client, path, cls, name, collection, attrs):
@@ -70,7 +119,8 @@ def _call(client, path, cls, name, collection, attrs):
         )
     if path == "preview bulk":
         return lambda: edit_card.preview(
-            "bulk_update_components", {"component_class": cls, "names": [name], "updates": attrs}
+            "bulk_update_components",
+            {"component_class": cls, "names": [name], "updates": attrs},
         )
     body = {"component_class": cls}
     if path == "rest bulk":
@@ -101,7 +151,9 @@ def test_every_write_path_refuses_a_bad_engine_input(client, world, case, path):
 
     try:
         out = call()
-    except ValidationError as exc:  # a fractional integer field fails the model before the validator
+    except (
+        ValidationError
+    ) as exc:  # a fractional integer field fails the model before the validator
         assert case in ("tap_side 0.5", "tap_position 1.5"), exc
         return
     except HTTPException as exc:
@@ -125,7 +177,10 @@ def test_rest_put_refuses_a_bad_engine_input(client, world, case):
         base |= {"bus0": "B1", "bus1": "B2"}
     r = client.put(f"/api/network/{collection}/{name}", json=base | attrs)
     assert r.status_code == 422, r.text
-    if case in ("tap_side 0.5", "tap_position 1.5"):  # the model's own integer check answers before the validator
+    if case in (
+        "tap_side 0.5",
+        "tap_position 1.5",
+    ):  # the model's own integer check answers before the validator
         return
     assert text in r.json()["detail"]["message"], r.text
 
@@ -165,7 +220,14 @@ def test_the_new_inputs_change_the_network_fingerprint():
         return _network_input_fingerprint(_fp_ctx(n))
 
     base = fp()
-    for kw in ({"x": 0.2}, {"r": 0.5}, {"b": 0.1}, {"g": 0.1}, {"num_parallel": 2}, {"s_max_pu": 0.8}):
+    for kw in (
+        {"x": 0.2},
+        {"r": 0.5},
+        {"b": 0.1},
+        {"g": 0.1},
+        {"num_parallel": 2},
+        {"s_max_pu": 0.8},
+    ):
         assert fp(**kw) != base, kw
 
 
@@ -184,9 +246,15 @@ def test_the_bus_voltage_band_changes_the_network_fingerprint():
         assert fp(**kw) != base, kw
 
 
-@pytest.mark.parametrize("path", ["chat update", "chat bulk", "rest bulk", "rest bulk rows", "preview bulk"])
-def test_an_unknown_transformer_type_is_dropped_the_same_way_on_every_path(client, world, path):
+@pytest.mark.parametrize(
+    "path", ["chat update", "chat bulk", "rest bulk", "rest bulk rows", "preview bulk"]
+)
+def test_an_unknown_transformer_type_is_dropped_the_same_way_on_every_path(
+    client, world, path
+):
     """A GUI preset label is no PyPSA type: the single edit drops it; the bulk drops it too, never stores it."""
-    call = _call(client, path, "Transformer", "T1", "transformers", {"type": "380/220 kV"})
+    call = _call(
+        client, path, "Transformer", "T1", "transformers", {"type": "380/220 kV"}
+    )
     call()
     assert PyPSAService.get_network().transformers.at["T1", "type"] == ""

@@ -269,7 +269,8 @@ def test_the_stored_value_resent_is_no_change(stored):
 FUNNELS = {
     "services/network_crud.py": 2,  # _create_component, _update_component
     # _coerce_bulk_value (create and per-target forms), apply_bulk_update's loop
-    "services/network_bulk.py": 3,
+    # plus expert-catalogue 10: a line `type` in both string branches (check and check_column) and the per-row pair check
+    "services/network_bulk.py": 7,
     # _candidate: experiments rely on it; project changes and sensitivity
     # cases also pass the bulk loop, so for them it is a redundant layer.
     "services/assistant_tools.py": 1,
