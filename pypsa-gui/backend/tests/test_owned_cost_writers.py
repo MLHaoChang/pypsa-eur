@@ -16,6 +16,8 @@ import openpyxl
 import pandas as pd
 import pytest
 
+from services import project_registry
+
 from tests.test_bulk_part_rederive import BATTERY, _network
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -460,6 +462,25 @@ def test_a_bundle_import_rederives_a_stale_cost_from_the_parts(
     assert dirty_state.is_dirty(
         session_ctx(client)
     )  # memory now differs from the bundle's file
+
+
+def test_a_bundle_import_under_a_taken_name_gets_the_409_not_the_bad_part_422(
+    client, install_network, session_ctx, project_row
+):
+    n = _network()
+    n.storage_units.at["bess2", "inv_power_lifetime"] = float("inf")
+    data = _bundle_of(client, install_network, n, name="tcu11_taken")
+    row = project_row("tcu11_taken")
+    assert row is not None
+    good = install_network(_network())
+    folder = project_registry.project_dir(row)
+    before = sorted(p.name for p in folder.iterdir())
+    r = _import_bundle(client, data, "tcu11_taken")
+    assert r.status_code == 409, r.text
+    assert "Project 'tcu11_taken' already exists" in r.text
+    assert session_ctx(client).network is good
+    assert project_row("tcu11_taken").id == row.id
+    assert sorted(p.name for p in folder.iterdir()) == before
 
 
 def test_a_bundle_import_of_a_bad_priced_part_is_refused_before_anything_is_written(

@@ -1640,13 +1640,21 @@ async def import_bundle(
                 break
         target_name = base or "imported_project"
 
+    # The caller and the name are checked before any network loading or re-derive, so a refusal that
+    # needs neither costs neither and is the first refusal. The row insert's `IntegrityError` stays the
+    # backstop for a race. A dry run still answers `would_conflict` instead of refusing.
+    if not dry_run:
+        project_registry.require_user(user)
+        project_registry._org_id_for(db, user)
+        if project_registry.find_project(db, user, target_name, name_only=True) is not None:
+            raise HTTPException(409, f"Project '{target_name}' already exists")
+
     # TCU 11: the bundle's network is an upload like the network imports, so its investment parts own their
     # rows' costs. A priced part that cannot be derived refuses the import here, before the project row or
     # any file exists; the priced rows are re-derived at the bundle's own rate.
     candidate, rederived, rate_source = _bundle_network_owning_its_costs(zf)
 
     # `target_name` may come from a zip's metadata.json — never trust it.
-    # `_safe_project_dir` rejects path traversal and shell-metachar names.
     # Every refusal comes BEFORE the project row exists (project-io 01, GK B
     # I3): the bundle is unpacked into a private staging folder and checked
     # there, so a refused import leaves no row and no folder behind.
