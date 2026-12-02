@@ -47,6 +47,15 @@ export function nextDockAuto(
   return { state: s, action: null }
 }
 
+/** Where focus goes when the dock collapses over it (assistant-assurance 31, UX ruling): the active Results tab button, else the main region. */
+export function focusAfterDockCollapse(): void {
+  const a = document.activeElement
+  if (a && a !== document.body) return
+  const el = document.querySelector<HTMLElement>('[data-testid^="results-tab-"][aria-current="true"]')
+    ?? document.getElementById('main-content')
+  el?.focus()
+}
+
 export function useDockAutoCollapse(): void {
   const panel = useUIStore(s => s.activeSlidePanel)
   const open = useUIStore(s => s.assistantDockOpen)
@@ -58,7 +67,10 @@ export function useDockAutoCollapse(): void {
   useEffect(() => {
     const r = nextDockAuto(state.current, { should, open })
     state.current = r.state
-    if (r.action === 'collapse') setOpenTransient(false)
-    else if (r.action === 'restore') setOpenTransient(true)
+    if (r.action === 'collapse') {
+      setOpenTransient(false)
+      // The composer is hidden by the collapse, which drops its focus to <body>; look once the hide has rendered.
+      requestAnimationFrame(() => requestAnimationFrame(focusAfterDockCollapse))
+    } else if (r.action === 'restore') setOpenTransient(true)
   }, [should, open, setOpenTransient])
 }
