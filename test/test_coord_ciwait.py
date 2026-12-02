@@ -18,7 +18,7 @@ printf 'sha%s\\trefs/pull/%s/head\\n' "$n" "$n"
 """
 FAKE_GH = """#!/bin/sh
 case "$2" in
-  *commits/sha1/*) printf 'completed\\tsuccess\\tlint\\t\\t1\\n' ;;
+  *commits/sha1/*) printf 'completed\\tsuccess\\tlint\\t\\t1\\ncompleted\\tsuccess\\tChanges\\t\\t5\\ncompleted\\tskipped\\tGUI backend\\t\\t6\\ncompleted\\tskipped\\tGUI frontend\\t\\t7\\n' ;;
   *commits/sha2/*) printf 'completed\\tfailure\\ttests\\t\\t2\\ncompleted\\tsuccess\\tlint\\t\\t3\\n' ;;
   *commits/sha3/*) printf 'in_progress\\t-\\ttests\\t\\t4\\n' ;;
 esac
