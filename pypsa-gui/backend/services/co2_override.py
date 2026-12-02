@@ -9,6 +9,8 @@ at its carrier's ``co2_emissions`` / efficiency, bit for bit as before."""
 
 from __future__ import annotations
 
+import math
+
 import pandas as pd
 
 OVERRIDE_ATTR = "eh_co2_t_per_mwh"
@@ -38,6 +40,31 @@ def flat_t_per_mwh(gen: pd.Series, t_per_mwh_fuel: float) -> float:
     return t_per_mwh_fuel * slope if slope is not None else t_per_mwh_fuel / eff
 
 
+def t_per_mwh_series(n, name, t_per_mwh_fuel: float, index=None) -> pd.Series | None:
+    """Tonnes CO2 per MWh el of generator ``name`` at each snapshot of ``index``
+    when its efficiency varies by snapshot (``generators_t.efficiency``, the
+    static value where a snapshot has none: PyPSA's ``get_switchable_as_dense``,
+    the rule its CO2 constraint counts by). A non-finite or non-positive value
+    reads 1, as in `flat_t_per_mwh`. None without such a column, on a
+    non-emitting carrier, or for a fuel-curve genset, which keeps its slope."""
+    from services import fuel_curve
+
+    eff_t = n.generators_t.get("efficiency")
+    if t_per_mwh_fuel == 0 or eff_t is None or name not in eff_t.columns:
+        return None
+    gen = n.generators.loc[name]
+    if fuel_curve.curve_slope(gen) is not None:
+        return None
+    static = pd.to_numeric(gen.get("efficiency", 1.0), errors="coerce")
+    eff = (
+        pd.to_numeric(eff_t[name], errors="coerce")
+        .reindex(n.snapshots if index is None else index)
+        .fillna(static)
+    )
+    eff = eff.where(eff.map(math.isfinite) & (eff > 0), 1.0)
+    return (t_per_mwh_fuel / eff).astype(float)
+
+
 def override_series(n, name, default: float, index=None) -> pd.Series | None:
     """Tonnes CO2 per MWh el of generator ``name`` at each snapshot of ``index`` (the
     network's snapshots by default); a snapshot with no figure reads ``default``,
@@ -48,3 +75,17 @@ def override_series(n, name, default: float, index=None) -> pd.Series | None:
     return (
         s.reindex(n.snapshots if index is None else index).fillna(default).astype(float)
     )
+
+
+def intensity_series(
+    n, name, t_per_mwh_fuel: float, flat: float, index=None
+) -> pd.Series | None:
+    """Tonnes CO2 per MWh el of generator ``name`` at each snapshot of ``index``:
+    the override figure where it has one, else the carrier's ``t_per_mwh_fuel``
+    over the snapshot's efficiency (`t_per_mwh_series`), else ``flat``. None when
+    neither an override nor a time-varying efficiency applies, so the caller
+    keeps its single ``flat`` figure. The one per-snapshot rule every CO2 reader
+    shares (AA 23, DC 02a)."""
+    varying = t_per_mwh_series(n, name, t_per_mwh_fuel, index)
+    ovr = override_series(n, name, flat if varying is None else varying, index)
+    return varying if ovr is None else ovr
