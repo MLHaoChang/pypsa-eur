@@ -1253,10 +1253,12 @@ export const useUIStore = create<UIStore>((set, get) => ({
   clearAssetDetailRequest: () => set({ assetDetailRequest: null }),
   requestRunResult: (req) => { navigationChanged(); set({
     discussedRun: req,
+    // AA 33: a pending Energy flow / Load shape view belongs to the old run.
+    resultsViewRequest: null,
     activeSlidePanel: 'results',
     ...(req.resultsTab ? { resultsTabRequest: req.resultsTab } : {}),
   }) },
-  clearDiscussedRun: () => { navigationChanged(); set({ discussedRun: null }) },
+  clearDiscussedRun: () => { navigationChanged(); set({ discussedRun: null, resultsViewRequest: null }) },
   requestCompareNav: (nav) => { navigationChanged(); set({ compareNavRequest: nav }) },
   clearCompareNavRequest: () => set({ compareNavRequest: null }),
   requestIoModal: (tab, format) => set({ ioModalRequest: tab, ioModalFormat: format ?? null }),
@@ -1325,6 +1327,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
         assetDetailRequest: null,
         // Issue 06 — discussed run ids are project-scoped; drop on switch.
         discussedRun: null,
+        // AA 33: a pending Energy flow / Load shape view is the old project's.
+        resultsViewRequest: null,
         resultsHighlight: null,
         scenariosHighlight: null,
         // P30 gate S-2: the same hazard for a pending Edit request — it must
