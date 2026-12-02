@@ -3,7 +3,7 @@
 
 # 07 The failed-run banner gives the wrong advice when the run failed for `project_view_only`
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none

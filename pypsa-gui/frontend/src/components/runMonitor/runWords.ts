@@ -309,6 +309,12 @@ export const DRAFT_REFUSAL_WORDS: Record<string, string> = {
   project_view_only: 'View only: ask the project owner for edit access.',
   task_not_found: 'This run is no longer available to you.',
 }
+/** A run record's `error` leads with its kind (`project_view_only: …`, backend
+ *  `project_write_gate.REFUSAL`); null when it does not. */
+export function runErrorKind(error: string | null | undefined): string | null {
+  const m = /^([a-z][a-z0-9_]*):\s/.exec(error ?? '')
+  return m ? m[1] : null
+}
 export function draftRefusalWords(kind: string | null | undefined, message: string | null | undefined): string {
   return (kind && DRAFT_REFUSAL_WORDS[kind]) || message || 'That did not go through: try again.'
 }

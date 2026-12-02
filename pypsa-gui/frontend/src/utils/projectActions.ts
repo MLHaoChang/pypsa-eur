@@ -392,8 +392,17 @@ export async function acquireProjectLock(projectId: string): Promise<boolean> {
     const lock = _lockFromErrorDetail(e)
     // Both a 409 and an unexpected failure resolve to read-only: never let two
     // users each believe they hold the edit lock.
-    _applyLock({ ok: false, lock })
     const status = (e as { response?: { status?: number } })?.response?.status
+    const kind = (e as { response?: { data?: { detail?: { error_kind?: string } } } })?.response?.data?.detail?.error_kind
+    if (status === 403 && kind === 'project_view_only') {
+      // A viewer is refused the lock by role, not by another editor: read-only
+      // for the viewer reason, with no foreign holder to name (issue 08).
+      const ui = useUIStore.getState()
+      ui.setProjectAccess({ my_access: 'view', owner_email: ui.ownerEmail, can_manage_members: false })
+      appLog('INFO', `'${projectId}' opened read-only: you can view it but not edit it.`)
+      return true
+    }
+    _applyLock({ ok: false, lock })
     if (status === 409) {
       appLog('WARN', `'${projectId}' is being edited${lock?.holder_email ? ` by ${lock.holder_email}` : ' by another user'} — opened read-only.`)
     } else {

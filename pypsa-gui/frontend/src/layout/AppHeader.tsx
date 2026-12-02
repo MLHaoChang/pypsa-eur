@@ -924,7 +924,7 @@ export default function AppHeader() {
     }
     // 3. IDLE / slot may be free → ENQUEUE the current project.
     if (readOnly) {
-      toast.error('Read-only: another user is editing this project.')
+      toast.error(evaluateMutation(readOnly, readOnlyReason).blockedMessage ?? READ_ONLY_MUTATION_MESSAGE)
       return
     }
     if (verdictRun && !opts?.dispatch) {
@@ -1225,7 +1225,7 @@ export default function AppHeader() {
             onClick={() => { void handleRunButton() }}
             disabled={abort.isPending || studyAborting || enqueue.isPending || goalStudy.run.isPending || (readOnly && !amber) || gated}
             title={readOnly && !amber
-              ? 'Read-only: another user is editing this project'
+              ? (readOnlyMessage(readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE)
               : gated
               ? `Cannot run yet: ${gateReason}`
               : studyRunning && !jobRunning && !isRunning
