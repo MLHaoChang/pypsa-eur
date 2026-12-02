@@ -145,8 +145,8 @@ ADDED = {
     "storage-cycles/1": ("storage unit Battery", "Show the cycles for", CYCLES, "window_discharged_energy"),
     "energy-balance/1": ("network", "Show the energy balance for", BALANCE, "generation_energy"),
     "site-import/1": ("network", "Show the grid import for", SITE, "grid_import_energy"),
-    # The chat now emits the /2 profiles (AA 28); /1 is covered by the replay and snapshot tests.
-    "investment-case/2": ("network", "Show the investment returns for", INVESTMENT, "equity_npv"),
+    # The chat now emits investment-case/3 (AA 35) and the other /2 profiles (AA 28); /1 is covered by the replay and snapshot tests.
+    "investment-case/3": ("network", "Show the investment returns for", INVESTMENT, "equity_npv"),
     "investment-lcoe/2": ("network", "Show the LCOE for", LCOE, "lcoe_nominal"),
     "copt-screening/2": ("network", "Show the COPT screening for", COPT, "screening_lole"),
     "grid-readiness/1": ("network", "Show the grid readiness for", GRID, "checked_pass"),

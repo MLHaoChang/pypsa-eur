@@ -178,17 +178,17 @@ function hasStorage(payload: Obj): boolean {
 }
 
 export const HEADLINES: HeadlineSpec[] = [
-  { id: 'project_irr_pre_tax', label: 'Unlevered project IRR, pre-tax', kind: 'pct',
+  { id: 'project_irr_pre_tax', label: figureName('project_irr_pre_tax'), kind: 'pct',
     top: 'project_irr_pre_tax', section: 'project', keys: ['project_pre_tax_irr'] },
-  { id: 'project_irr_post_tax', label: 'Unlevered project IRR, post-tax', kind: 'pct',
+  { id: 'project_irr_post_tax', label: figureName('project_irr'), kind: 'pct',
     top: 'project_irr_post_tax', section: 'project', keys: ['project_post_tax_irr'] },
   { id: 'npv_at_wacc', label: figureName('project_npv'), kind: 'money',
     top: 'npv_at_wacc', section: 'project', keys: ['project_post_tax_npv'] },
-  { id: 'equity_irr_pre_tax', label: 'Equity IRR, pre-tax', kind: 'pct',
+  { id: 'equity_irr_pre_tax', label: figureName('equity_irr_pre_tax'), kind: 'pct',
     section: 'project', keys: ['equity_pre_tax_irr', 'equity_irr_pre_tax'] },
-  { id: 'equity_irr_post_tax', label: 'Equity IRR, post-tax', kind: 'pct',
+  { id: 'equity_irr_post_tax', label: figureName('equity_irr'), kind: 'pct',
     section: 'project', keys: ['equity_post_tax_irr', 'equity_irr_post_tax'] },
-  { id: 'equity_npv_post_tax', label: 'Equity NPV, post-tax (at cost of equity)', kind: 'money',
+  { id: 'equity_npv_post_tax', label: figureName('equity_npv'), kind: 'money',
     section: 'project', keys: ['equity_post_tax_npv', 'equity_npv_post_tax'] },
   { id: 'lifecycle_npv', label: 'Lifecycle-cost NPV (total, not incremental)', kind: 'money',
     section: 'project', keys: ['lifecycle_npv', 'lifecycle_cost_npv'] },

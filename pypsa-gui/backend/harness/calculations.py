@@ -135,6 +135,7 @@ PROFILES = {
     investment.LCOE_PROFILE: tuple(investment.LCOE_METRICS),
     copt_screen.PROFILE: tuple(copt_screen.METRICS),
     investment.PROFILE_V2: tuple(investment.METRICS_V2),
+    investment.PROFILE_V3: tuple(investment.METRICS_V3),
     investment.LCOE_PROFILE_V2: tuple(investment.LCOE_METRICS_V2),
     copt_screen.PROFILE_V2: tuple(copt_screen.METRICS_V2),
     readiness.PROFILE: tuple(readiness.METRICS),
@@ -405,12 +406,14 @@ def definition_hash(profile, metrics=None):
 # A /2 profile names the same metrics as its /1 predecessor with the ruled figure labels (AA 28).
 PROFILE_DEFINITIONS = {
     investment.PROFILE_V2: investment.METRICS_V2,
+    investment.PROFILE_V3: investment.METRICS_V3,
     investment.LCOE_PROFILE_V2: investment.LCOE_METRICS_V2,
     copt_screen.PROFILE_V2: copt_screen.METRICS_V2,
 }
 # successor -> predecessor: listing the /1 id in PYPSA_GUI_ANSWER_ASSURANCE_PROFILES enables its /2.
 PREDECESSORS = {
     investment.PROFILE_V2: investment.PROFILE,
+    investment.PROFILE_V3: investment.PROFILE_V2,
     investment.LCOE_PROFILE_V2: investment.LCOE_PROFILE,
     copt_screen.PROFILE_V2: copt_screen.PROFILE,
 }
@@ -1044,7 +1047,7 @@ def disclosure(scope):
         return balance.DISCLOSURE
     if scope["profile"] == site_import.PROFILE:
         return site_import.DISCLOSURE
-    if scope["profile"] in (investment.PROFILE, investment.PROFILE_V2):
+    if scope["profile"] in (investment.PROFILE, investment.PROFILE_V2, investment.PROFILE_V3):
         return investment.DISCLOSURE
     if scope["profile"] in investment.LCOE_PROFILES:
         return investment.LCOE_DISCLOSURE

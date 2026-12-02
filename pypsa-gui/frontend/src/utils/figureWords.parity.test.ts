@@ -21,7 +21,8 @@ const label = (id: string) => HEADLINES.find(h => h.id === id)!.label
 describe('the one source', () => {
   it('the frontend reads exactly these figures', () => {
     expect(Object.keys(source.figures).sort()).toEqual([
-      'carrier_lcoe', 'expected_shortfall', 'lcoe_nominal', 'lcoe_real', 'project_npv', 'project_npv_pre_tax',
+      'carrier_lcoe', 'equity_irr', 'equity_irr_pre_tax', 'equity_npv', 'expected_shortfall', 'lcoe_nominal',
+      'lcoe_real', 'project_irr', 'project_irr_pre_tax', 'project_npv', 'project_npv_pre_tax',
       'screening_eue', 'screening_shortfall', 'study_cost_per_mwh', 'system_cost_per_mwh',
     ])
   })
@@ -29,6 +30,10 @@ describe('the one source', () => {
   it('holds the ruled words (GK B (63), GR04-SHORTFALL-1)', () => {
     expect(figureName('project_npv')).toBe('Project NPV at the WACC, after tax (unlevered)')
     expect(figureName('project_npv_pre_tax')).toBe('Project NPV at the WACC, before tax (unlevered)')
+    expect(figureName('project_irr')).toBe('Project IRR, after tax (unlevered)')
+    expect(figureName('project_irr_pre_tax')).toBe('Project IRR, before tax (unlevered)')
+    expect(figureName('equity_irr')).toBe('Equity IRR, after tax')
+    expect(figureName('equity_npv')).toBe('Equity NPV, after tax (at cost of equity)')
     expect(figureName('expected_shortfall')).toBe('Expected shortfall')
     expect(figureUnit('expected_shortfall')).toBe('h/yr')
     expect(figureTag('expected_shortfall')).toBe('LOLE')
