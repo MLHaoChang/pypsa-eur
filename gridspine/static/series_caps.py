@@ -29,6 +29,8 @@ droop impedances) has no series capacitor.
 
 from __future__ import annotations
 
+import math
+
 import pandapower as pp
 import pandas as pd
 
@@ -69,11 +71,18 @@ def refuse(net, what: str) -> None:
 
 
 def _checked(sc, vn, where):
-    """``(r, x)`` pu on the row's own ``sn_mva``, refusing a row that is not
-    symmetric, joins buses of different voltages, or has x >= 0, r < 0 or
-    sn_mva <= 0, naming it in ``where``."""
+    """
+    ``(r, x)`` pu on the row's own ``sn_mva``, refusing a row that has a
+    non-finite value, is not symmetric, joins buses of different voltages, or has x >= 0, r < 0 or
+    sn_mva <= 0, naming it in ``where``.
+    """
     a, b = int(sc["from_bus"]), int(sc["to_bus"])
     r, x = float(sc["rft_pu"]), float(sc["xft_pu"])
+    vals = (r, x, float(sc["rtf_pu"]), float(sc["xtf_pu"]), float(sc["sn_mva"]))
+    if not all(math.isfinite(v) for v in vals):
+        raise ContractError(
+            f"{where} has a non-finite value (r, x ft and tf pu, sn_mva: {vals})"
+        )
     if (r, x) != (float(sc["rtf_pu"]), float(sc["xtf_pu"])):
         raise ContractError(
             f"{where} is not symmetric (ft {r}+j{x} pu, tf {sc['rtf_pu']}+j{sc['xtf_pu']} pu)"
@@ -96,10 +105,14 @@ def fault_branches(net, sbase: float, what: str = "fault solver") -> list:
     sequence (a series capacitor is one per phase):
 
     * in service with ``protection: none``: r - jXc;
-    * ``bypassed`` (in service, or taken out by ``bypass_for_faults`` with its
-      ``<name>~bypass`` switch closed): z ``None``, a short (IEC 60909-0
-      neglects it), which a solver fuses its buses for (``fused``);
-    * out of service without a closed bypass switch: open, left out.
+    * ``bypassed`` and in service: z ``None``, a short (IEC 60909-0 neglects
+      a capacitor with a voltage-limiting device in parallel), which a solver
+      fuses its buses for (``fused``);
+    * out of service with a closed bus-bus switch joining its two buses
+      (``bypass_for_faults``'s, or any other: found by topology, not name):
+      z ``None``, a short, so a net that went through ``bypass_for_faults``
+      is shorted once, never kept at -jXc;
+    * out of service without one: open, left out.
 
     A row ``_checked`` refuses is refused, naming it and ``what``.
     """
@@ -108,7 +121,9 @@ def fault_branches(net, sbase: float, what: str = "fault solver") -> list:
     shorted = set()
     if sw is not None and not sw.empty:
         live = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
-        shorted = set(map(str, live["name"]))
+        shorted = {
+            frozenset((int(p), int(q))) for p, q in zip(live["bus"], live["element"])
+        }
     out = []
     for _, sc in series_caps(net, live_only=False).iterrows():
         name, a, b = str(sc["name"]), int(sc["from_bus"]), int(sc["to_bus"])
@@ -118,7 +133,7 @@ def fault_branches(net, sbase: float, what: str = "fault solver") -> list:
                 z = complex(r, x) * float(sbase) / float(sc["sn_mva"])
             else:
                 z = None
-        elif f"{name}~bypass" in shorted:
+        elif frozenset((a, b)) in shorted:
             z = None
         else:
             continue

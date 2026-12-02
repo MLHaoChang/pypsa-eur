@@ -63,6 +63,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from gridspine.schema.contracts import ContractError
 from gridspine.static import island_sc as ISC
 from gridspine.static import series_caps as SC
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
@@ -79,6 +80,11 @@ GENSET_X0_RATIO = 0.4
 FAULTS = ("1ph", "2ph", "3ph")
 #: The grid's zero-sequence shunt in ``SeqNet.earth``.
 GRID = "GRID"
+#: A bus's Thevenin reactance with its protection-none series capacitors in,
+#: as a fraction of the one with them shorted, below which ``sequence_net``
+#: refuses the capacitors (series resonance; ``_resonance_guard``). 0.2: a
+#: capacitor may cancel up to 80 % of the reactance in front of a bus.
+RESONANCE_X_FLOOR = 0.2
 METHOD = "sequence networks (IEC 60909 equivalent source; converters as in I5)"
 NO_EARTH = "no earth reference"
 NO_NEG = ("not determinable: no negative-sequence path, so the fault current is set by the converters' "
@@ -102,6 +108,12 @@ LEDGER = (
     "island_sc_seq: a STATCOM feeds the max case as in I5 and is left out of the min case",
     "island_sc_seq: an unearthed zone's earth-fault current is the cables' capacitive current at Un, "
     "not IEC 60909",
+    "island_sc_seq: a bypassed series capacitor is a short (IEC 60909-0 neglects a capacitor with a "
+    "voltage-limiting device in parallel): its two buses are one node, and the bypass device's current "
+    "(its duty) is not reported",
+    "island_sc_seq: a series capacitor with protection none is r - jXc in the positive, negative and zero "
+    "sequence; one that leaves a bus less than RESONANCE_X_FLOOR (0.2) of its reactance with the capacitor "
+    "shorted is refused as a series resonance (a part with no shunt to earth is not checked: current-limited)",
 )
 
 
@@ -274,8 +286,11 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
     rep = SC.fused(caps)
     names = [str(b) for b in net.bus["name"]]
     nodes = list(dict.fromkeys(rep.get(int(b), int(b)) for b in net.bus.index))
-    at = {int(b): nodes.index(rep.get(int(b), int(b))) for b in net.bus.index}
-    by_name = {nm: at[int(b)] for b, nm in zip(net.bus.index, names)}
+    pos = {b: k for k, b in enumerate(nodes)}
+    at = {int(b): pos[rep.get(int(b), int(b))] for b in net.bus.index}
+    by_name = {}
+    for b, nm in zip(net.bus.index, names):
+        by_name.setdefault(nm, at[int(b)])
     vn = np.array([float(net.bus.at[b, "vn_kv"]) for b in nodes])
     zb = vn ** 2 / sbase
     n = len(nodes)
@@ -398,7 +413,61 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         y0[bus, bus] += 1.0 / (complex(3.0 * rn, float(row["x0_ohm"])) / zb[bus])
         earth[bus].append((name, False))
 
-    return SeqNet(names, vn, y1, y2, y0, inj, conv, branches, earth, c0_f, case, sbase, float(net.f_hz), by_name)
+    sn = SeqNet(names, vn, y1, y2, y0, inj, conv, branches, earth, c0_f, case, sbase, float(net.f_hz), by_name)
+    _resonance_guard(sn)
+    return sn
+
+
+def _resonance_guard(sn):
+    """Refuse a series capacitor with protection none that (nearly) cancels
+    the reactance in front of a bus: where a part with a source behind an
+    impedance holds one, each bus's Thevenin reactance with the capacitors as
+    built must be at least ``RESONANCE_X_FLOOR`` times the one with them
+    shorted (their buses fused, exact). Below that, or negative, the fault
+    level runs away (series resonance at the fundamental), so the capacitor
+    is named. A part with no shunt to earth (an inverter-only island) is
+    current-limited and left alone."""
+    caps = [br for br in sn.branches if br.kind == "series_cap"]
+    if not caps:
+        return
+    n = len(sn.vn)
+    rep = SC.fused([(br.name, br.i, br.j, None) for br in caps])
+    keys = sorted({rep.get(k, k) for k in range(n)})
+    p = np.zeros((n, len(keys)))
+    for k in range(n):
+        p[k, keys.index(rep.get(k, k))] = 1.0
+    y = sn.y1.copy()
+    for br in caps:
+        y[br.i, br.i] -= br.y1
+        y[br.j, br.j] -= br.y1
+        y[br.i, br.j] += br.y1
+        y[br.j, br.i] += br.y1
+    shorted = p.T @ y @ p
+    name_of = {}
+    for nm, k in sn.node.items():
+        name_of.setdefault(k, nm)
+    done = set()
+    for br in caps:
+        if br.i in done:
+            continue
+        comp = _component(sn, br.i)
+        done.update(comp)
+        sub = sn.y1[np.ix_(comp, comp)]
+        if abs(sub.sum()) <= 1e-9 * np.abs(sub).max():
+            continue                                    # no shunt: current sources only
+        fcomp = sorted({keys.index(rep.get(k, k)) for k in comp})
+        z = np.diag(np.linalg.inv(sub)).imag
+        zs = np.linalg.inv(shorted[np.ix_(fcomp, fcomp)])
+        zs = {f: zs[m, m].imag for m, f in enumerate(fcomp)}
+        for m, k in enumerate(comp):
+            ref = zs[keys.index(rep.get(k, k))]
+            if ref > 0 and z[m] < RESONANCE_X_FLOOR * ref:
+                names = sorted(c.name for c in caps if c.i in comp)
+                raise ContractError(
+                    f"sequence networks: series capacitor(s) {names} cancel the reactance in front of bus "
+                    f"{name_of[k]} (X {z[m]:.4g} pu with them, {ref:.4g} pu with them shorted, below "
+                    f"{RESONANCE_X_FLOOR} x): series resonance at the fundamental, fault level not judged"
+                )
 
 
 def _component(sn, start, zero=False):

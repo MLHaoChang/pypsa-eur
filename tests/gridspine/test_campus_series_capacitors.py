@@ -16,8 +16,10 @@ voltage rises.
 """
 
 import copy
+import math
 
 import pandapower as pp
+import pandas as pd
 import pytest
 
 from gridspine.ingest.campus import build_campus
@@ -788,7 +790,14 @@ def _levels(campus, online, island=True):
     from gridspine.static import island_sc_seq as SEQ
 
     seq = SEQ.unbalanced_fault_levels(campus, online, island=island).set_index("bus")
-    cols = ["ik3_max_ka", "ik3_min_ka", "ik2_max_ka", "ik2_min_ka", "ik1_max_ka", "ik1_min_ka"]
+    cols = [
+        "ik3_max_ka",
+        "ik3_min_ka",
+        "ik2_max_ka",
+        "ik2_min_ka",
+        "ik1_max_ka",
+        "ik1_min_ka",
+    ]
     out = {b: [float(seq.at[b, c]) for c in cols] for b in seq.index}
     if island:
         isl = ISC.island_fault_levels(campus, online).set_index("bus")
@@ -810,8 +819,10 @@ def test_a_bypassed_capacitor_is_a_short_in_the_island_fault_solvers(online, isl
 
 
 def _compensated_cable_spec():
-    """``campus_spec`` with CB1's reactance cut by Xc = 0.1 ohm: the
-    protection-none capacitor folded into the cable."""
+    """
+    ``campus_spec`` with CB1's reactance cut by Xc = 0.1 ohm: the
+    protection-none capacitor folded into the cable.
+    """
     spec = campus_spec()
     spec["campus"]["cables"]["CB1"]["x_ohm_per_km"] = t((X_CB1 - 0.1) / 2.0)
     return spec
@@ -841,7 +852,11 @@ def test_the_capacitor_is_minus_j_xc_in_all_three_sequence_networks():
     for y in (sn.y1, sn.y2, sn.y0):
         assert y[a, b] == pytest.approx(-yb, rel=1e-9)
     (br,) = [x for x in sn.branches if x.name == "SC1"]
-    assert (br.kind, br.y1, br.y0) == ("series_cap", pytest.approx(yb), pytest.approx(yb))
+    assert (br.kind, br.y1, br.y0) == (
+        "series_cap",
+        pytest.approx(yb),
+        pytest.approx(yb),
+    )
     # bypassed, it is a node: MV1 and MV1C share one, and no branch is listed
     sn = SEQ.sequence_net(build_campus(cap_spec()), {}, island=False)
     assert sn.node["MV1"] == sn.node["MV1C"] and len(sn.vn) == len(sn.buses) - 1
@@ -879,9 +894,15 @@ def test_fault_branches_shorts_a_bypassed_capacitor_and_leaves_a_switched_out_on
     assert z == pytest.approx(complex(0.0, -0.1 / 20.0**2))
     net.impedance["in_service"] = False
     assert SC.fault_branches(net, 1.0) == []
-    for net in (build_campus(cap_spec()).net, SC.bypass_for_faults(copy.deepcopy(build_campus(cap_spec()).net))):
+    for net in (
+        build_campus(cap_spec()).net,
+        SC.bypass_for_faults(copy.deepcopy(build_campus(cap_spec()).net)),
+    ):
         assert SC.fault_branches(net, 1.0) == [("SC1", bus["MV1"], bus["MV1C"], None)]
-        assert SC.fused(SC.fault_branches(net, 1.0)) == {bus["MV1"]: bus["MV1"], bus["MV1C"]: bus["MV1"]}
+        assert SC.fused(SC.fault_branches(net, 1.0)) == {
+            bus["MV1"]: bus["MV1"],
+            bus["MV1C"]: bus["MV1"],
+        }
 
 
 def test_fused_joins_a_chain_of_shorts_onto_its_smallest_bus():
@@ -889,3 +910,124 @@ def test_fused_joins_a_chain_of_shorts_onto_its_smallest_bus():
 
     shorts = [("A", 5, 3, None), ("B", 3, 7, None), ("C", 9, 8, 1j), ("D", 8, 7, None)]
     assert SC.fused(shorts) == {3: 3, 5: 3, 7: 3, 8: 3}
+
+
+def test_the_inverter_only_two_phase_case_stays_not_determinable_with_a_bypassed_capacitor():
+    from gridspine.static import island_sc_seq as SEQ
+
+    for spec in (campus_spec(), cap_spec()):
+        fl = SEQ.unbalanced_fault_levels(build_campus(spec), GRID_UNITS).set_index(
+            "bus"
+        )
+        assert math.isnan(float(fl.at["MV1", "ik2_max_ka"]))
+
+
+def test_both_buses_of_a_fused_pair_get_identical_rows_in_every_report():
+    from gridspine.static import island_sc as ISC
+    from gridspine.static import island_sc_seq as SEQ
+
+    campus = build_campus(cap_spec())
+    for online in (ALL_UNITS, GRID_UNITS):
+        for frame in (
+            SEQ.unbalanced_fault_levels(campus, online),
+            SEQ.unbalanced_fault_levels(campus, online, island=False),
+            ISC.island_fault_levels(campus, online),
+            SEQ.earth_reference(campus, online),
+        ):
+            rows = frame.set_index("bus")
+            pd.testing.assert_series_equal(
+                rows.loc["MV1"], rows.loc["MV1C"], check_names=False
+            )
+
+
+def test_fused_closes_a_ring_of_shorts_and_a_short_onto_itself():
+    from gridspine.static import series_caps as SC
+
+    ring = [("A", 4, 2, None), ("B", 2, 3, None), ("C", 3, 4, None), ("D", 2, 2, None)]
+    assert SC.fused(ring) == {2: 2, 3: 2, 4: 2}
+
+
+def test_a_switched_out_capacitor_is_shorted_by_any_closed_switch_across_it_and_open_without_one():
+    from gridspine.static import series_caps as SC
+
+    net = SC.bypass_for_faults(copy.deepcopy(build_campus(cap_spec()).net))
+    bus = {n: i for i, n in net.bus["name"].items()}
+    net.switch["name"] = "whatever"  # found by topology, not name
+    assert SC.fault_branches(net, 1.0) == [("SC1", bus["MV1"], bus["MV1C"], None)]
+    net.switch.at[net.switch.index[0], "element"] = bus[
+        "MV2"
+    ]  # across other buses: not a bypass
+    assert SC.fault_branches(net, 1.0) == []
+    net.switch.at[net.switch.index[0], "element"] = bus["MV1C"]
+    net.switch["closed"] = False
+    assert SC.fault_branches(net, 1.0) == []
+
+
+def _with_net(campus, net):
+    out = copy.deepcopy(campus)
+    out.net = net
+    return out
+
+
+def test_an_open_capacitor_leaves_the_far_side_on_its_own_sources_without_a_crash():
+    from gridspine.static import island_sc_seq as SEQ
+
+    campus = build_campus(cap_spec())
+    net = copy.deepcopy(campus.net)
+    net.impedance["in_service"] = False
+    opened = SEQ.unbalanced_fault_levels(
+        _with_net(campus, net), ALL_UNITS, island=False
+    ).set_index("bus")
+    shorted = SEQ.unbalanced_fault_levels(campus, ALL_UNITS, island=False).set_index(
+        "bus"
+    )
+    # MV1C and MV2 keep only GEN1: their 3-phase level drops, and MV1's loses GEN1's share
+    for bus in ("MV1C", "MV2", "MV1"):
+        assert (
+            0.0
+            < float(opened.at[bus, "ik3_max_ka"])
+            < float(shorted.at[bus, "ik3_max_ka"])
+        )
+    assert float(opened.at["MV1C", "ik3_max_ka"]) == pytest.approx(
+        float(opened.at["MV2", "ik3_max_ka"]), rel=0.05
+    )
+
+
+def test_a_net_bypassed_beforehand_gives_the_same_levels_shorted_once():
+    from gridspine.static import island_sc_seq as SEQ
+    from gridspine.static import series_caps as SC
+
+    campus = build_campus(cap_spec())
+    pre = _with_net(campus, SC.bypass_for_faults(copy.deepcopy(campus.net)))
+    for island in (True, False):
+        pd.testing.assert_frame_equal(
+            SEQ.unbalanced_fault_levels(pre, ALL_UNITS, island=island),
+            SEQ.unbalanced_fault_levels(campus, ALL_UNITS, island=island),
+        )
+
+
+def test_a_capacitor_cancelling_the_reactance_in_front_of_a_bus_is_refused_as_series_resonance():
+    from gridspine.static import island_sc as ISC
+    from gridspine.static import island_sc_seq as SEQ
+
+    # MV2's Thevenin reactance, grid-connected, with the capacitor shorted: about 1.03 ohm
+    near = build_campus(cap_spec(xc_ohm=t(1.0), protection="none"))
+    with pytest.raises(
+        ContractError,
+        match=r"series capacitor\(s\) \['SC1'\] cancel .* bus MV2 .*series resonance",
+    ):
+        SEQ.unbalanced_fault_levels(near, ALL_UNITS, island=False)
+    # islanded, MV1 sees GEN1 behind the cable and the capacitor: about 5.06 ohm shorted
+    with pytest.raises(ContractError, match=r"bus MV1 .*series resonance"):
+        ISC.island_fault_levels(
+            build_campus(cap_spec(xc_ohm=t(4.5), protection="none")), ALL_UNITS
+        )
+    ISC.island_fault_levels(
+        build_campus(cap_spec(xc_ohm=t(3.5), protection="none")), ALL_UNITS
+    )
+    # 0.5 ohm of 1.03 leaves half the reactance, above the floor: judged
+    SEQ.unbalanced_fault_levels(
+        build_campus(cap_spec(xc_ohm=t(0.5), protection="none")),
+        ALL_UNITS,
+        island=False,
+    )

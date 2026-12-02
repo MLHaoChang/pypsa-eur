@@ -59,6 +59,12 @@ LEDGER = (
     "current-source solve; off-nominal windings and magnetising branches are neglected",
     "island_sc: the IEC 60909-0 mu coefficients are as recalled and not checked against "
     "the text (assumed)",
+    "island_sc: a bypassed series capacitor is a short (IEC 60909-0 neglects a capacitor with a "
+    "voltage-limiting device in parallel): its two buses are one node, and the bypass device's current "
+    "(its duty) is not reported",
+    "island_sc: a series capacitor with protection none is r - jXc; the current-source solve needs no "
+    "series-resonance guard (KCL bounds every current by the injections), the machine solve takes "
+    "island_sc_seq's",
     "island_sc: lambda is a first pass (1/x_d,sat without field forcing, the sustained "
     "current with PMG forcing), not the IEC 60909 lambda curves",
 )
@@ -96,9 +102,10 @@ def _branches(net, sbase):
     every series capacitor with protection ``none`` (-jXc, kind
     ``series_cap``). A bypassed capacitor is a short (IEC 60909-0): its buses
     are one node, so every end is its node's bus (``_nodes``)."""
-    node = _nodes(net, sbase)
-    out = [(name, "series_cap", i, j, 1.0 / z, float(net.bus.at[i, "vn_kv"]))
-           for name, i, j, z in SC.fault_branches(net, sbase, "island fault levels") if z is not None]
+    caps = SC.fault_branches(net, sbase, "island fault levels")
+    node = SC.fused(caps)
+    out = [(name, "series_cap", i, j, 1.0 / z, float(net.bus.at[i, "vn_kv"])) for name, i, j, z in caps
+           if z is not None]
     for k in net.line.index[net.line["in_service"].astype(bool)]:
         i, j = int(net.line.at[k, "from_bus"]), int(net.line.at[k, "to_bus"])
         vn = float(net.bus.at[i, "vn_kv"])
@@ -324,6 +331,10 @@ def island_fault_levels(campus, online=None, gfl_min_case=None, gfm_override=Non
     if gfl_min_case is None:
         gfl_min_case = req["gfl_min_case"] if req else "drop"
     sources = _sources(campus, online)
+    if not SC.series_caps(campus.net).empty:
+        from gridspine.static import island_sc_seq as SEQ   # its series-resonance guard (no cycle at import)
+
+        SEQ.sequence_net(campus, sources, island=True, case="max")
     net = machine_net(campus, sources, island=True, case="max", gfm_override=None)
     names = list(net.bus["name"].astype(str))
     if net.gen["in_service"].astype(bool).any():
