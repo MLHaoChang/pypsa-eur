@@ -108,6 +108,24 @@ def test_a_partly_converged_run_keeps_its_warning_whatever_metric_is_shown(
     assert public_text(frames)
 
 
+def test_one_answer_citing_every_metric_keeps_the_warning_first(baseline, harness):
+    publish(baseline, counts(5, 8), section())
+    shown = [("objective", 1250.5, "EUR"), ("ac_pf_converged_count", 5, "snapshots"),
+             ("ac_pf_total_snapshots", 8, "snapshots")]
+    draft = json.dumps({"schema_version": 1, "blocks": [
+        {"id": f"run-{metric}", "kind": "observed", "entity_id": "run-old",
+         "metric": metric, "value": value, "unit": unit,
+         "source": {"tool_use_id": "read-run", "path": f"/{metric}"}}
+        for metric, value, unit in shown
+    ]})
+    approved = approval(as_of.read_run(harness, draft))
+    receipt = approved["receipt"]
+    assert len(receipt["checked_block_ids"]) == 3
+    assert receipt["policy_version"] == "5"
+    assert receipt["result_slots"] == [WARNING]
+    assert receipt["request_complete"] is False
+
+
 def test_a_fully_converged_run_stays_run_metrics_1(baseline, harness):
     publish(baseline, counts(8, 8))
     _frames, approved = read(harness)
@@ -227,6 +245,14 @@ def test_rows_from_another_flow_are_not_sealed():
     assert seal(state(rows), [x for x in LABELS if x != EXCLUDED[1]]) is None
 
 
+@pytest.mark.parametrize("ok", [None, 0, "false"])
+def test_a_row_not_known_to_converge_is_not_sealed(ok):
+    """Unknown is not "did not converge" (AA-12): such a run stays refused."""
+    rows = [{"snapshot": label, "ok": label not in EXCLUDED} for label in LABELS]
+    rows[LABELS.index(EXCLUDED[0])]["ok"] = ok
+    assert run_evidence.ac_pf_convergence_section(state(rows), LABELS) is None
+
+
 def test_a_follow_up_read_keeps_the_warning_and_the_first_evidence(baseline, harness):
     publish(baseline, counts(5, 8), section())
     _frames, first = read(harness)
@@ -334,4 +360,7 @@ def test_the_snapshot_keeps_run_metrics_1_byte_equal_and_adds_run_metrics_2():
     identity = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["evidence_identity"]
     one = json.dumps(identity["run-metrics/1"], sort_keys=True).encode()
     assert hashlib.sha256(one).hexdigest() == RUN_METRICS_1_SHA256
-    assert "run-metrics/2" in identity
+    # The /2 entry is the /1 entry under its own adapter id, nothing more.
+    assert json.dumps(identity["run-metrics/2"], sort_keys=True).replace(
+        "run-metrics/2", "run-metrics/1"
+    ).replace("run_metrics_v2", "run_metrics_v1") == one.decode()

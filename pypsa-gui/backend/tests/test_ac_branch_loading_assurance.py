@@ -300,7 +300,7 @@ def test_the_browser_words_every_warning_state():
     assert states <= ac.REFUSALS
     import re
 
-    from services.assurance_records import RUN_WARNING_STATE
+    from services.run_evidence import PARTLY_CONVERGED as RUN_WARNING_STATE
 
     # AA-25: the run key results' one warning state is worded too.
     assert set(re.findall(r"^\s+(\w+): \(", table, re.M)) == states | {

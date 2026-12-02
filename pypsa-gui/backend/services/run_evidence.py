@@ -598,6 +598,18 @@ def checked_run_manifest(run_id: Any) -> tuple[str, dict | None, str]:
 
 
 _PF_COUNTS = ('ac_pf_converged_count', 'ac_pf_total_snapshots')
+# The outcome a run recording fewer converged snapshots than it ran is named
+# by; a run's key results warn with it as their reason code (AA-25).
+PARTLY_CONVERGED = 'partly_converged'
+
+
+def _pf_counts(record: dict) -> list[Any]:
+    """[converged, total] as recorded in snapshots; None where not."""
+    entries = [record['metrics'].get(key) for key in _PF_COUNTS]
+    return [
+        e.get('value') if isinstance(e, dict) and e.get('unit') == 'snapshots' else None
+        for e in entries
+    ]
 
 
 def _convergence(record: dict) -> str | None:
@@ -610,15 +622,11 @@ def _convergence(record: dict) -> str | None:
     otherwise it is 'not_known_to_have_converged', as is any run recording one
     count or a malformed pair. Missing validity is never read as converged.
     """
-    metrics = record['metrics']
-    entries = [metrics.get(key) for key in _PF_COUNTS]
-    values = [
-        e.get('value') if isinstance(e, dict) and e.get('unit') == 'snapshots' else None
-        for e in entries
-    ]
+    entries = [record['metrics'].get(key) for key in _PF_COUNTS]
+    values = _pf_counts(record)
     known = all(type(v) is int for v in values)
     if known and 0 <= values[0] < values[1]:
-        return f'partly_converged ({values[0]} of {values[1]} snapshots converged)'
+        return f'{PARTLY_CONVERGED} ({values[0]} of {values[1]} snapshots converged)'
     if known and 0 < values[0] == values[1]:
         return None
     if record.get('kind') == 'ac_pf' or any(e is not None for e in entries):
@@ -626,12 +634,21 @@ def _convergence(record: dict) -> str | None:
     return None
 
 
-def _checked_manifest(root: Path, project_id: str, run_id: Any,
-                      partial: bool = False) -> tuple[dict | None, str]:
-    """(manifest, status) as checked_run_manifest gives them; call under _LOCK.
+def _checked_manifest(root: Path, project_id: str, run_id: Any) -> tuple[dict | None, str]:
+    """(manifest, status) as checked_run_manifest gives them; call under _LOCK."""
+    record, status = _verified_manifest(root, project_id, run_id)
+    if record is None:
+        return None, status
+    # After the MAC, so the reason a user reads comes only from a sealed run.
+    convergence = _convergence(record)
+    if convergence is not None:
+        return None, convergence
+    return record, 'completed'
 
-    With `partial`, a partly converged run whose sealed `ac_pf_convergence`
-    section matches its counts is returned too (AA-25, checked_run_metrics)."""
+
+def _verified_manifest(root: Path, project_id: str, run_id: Any) -> tuple[dict | None, str]:
+    """(manifest, 'completed') for a well-formed completed run whose sections
+    and MAC verify, whatever its convergence; else (None, status)."""
     record = _load_run(root, project_id, run_id, sealed=True)
     if record is None:
         return None, 'not_found'
@@ -650,16 +667,6 @@ def _checked_manifest(root: Path, project_id: str, run_id: Any,
     # Last, so a malformed or unfinished run keeps naming its status.
     if not _seal_verifies(record, mac):
         return None, 'unverified'
-    # After the MAC, so the reason a user reads comes only from a sealed run.
-    convergence = _convergence(record)
-    if convergence is not None and partial:
-        counts = _partial_counts(record)
-        if counts is not None and counts[1] - counts[0] > EXCLUDED_LABELS_PER_SECTION:
-            return None, TOO_MANY_EXCLUDED
-        if _excluded_snapshots(root, record) is not None:
-            return copy.deepcopy(record), 'completed'
-    if convergence is not None:
-        return None, convergence
     return copy.deepcopy(record), 'completed'
 
 
@@ -680,18 +687,7 @@ EXCLUDED_LABELS_PER_SECTION = (MAX_SECTION_BYTES - _SECTION_OVERHEAD) // (LABEL_
 TOO_MANY_EXCLUDED = 'too_many_excluded_snapshots'
 
 
-def _partial_counts(record: dict) -> tuple[int, int] | None:
-    """(converged, total) of a partly converged run, else None."""
-    values = [
-        e.get('value') if isinstance(e, dict) and e.get('unit') == 'snapshots' else None
-        for e in (record['metrics'].get(key) for key in _PF_COUNTS)
-    ]
-    if all(type(v) is int for v in values) and 0 <= values[0] < values[1]:
-        return values[0], values[1]
-    return None
-
-
-def _excluded(converged: Any, total: Any, excluded: Any) -> list[str] | None:
+def _valid_excluded(converged: Any, total: Any, excluded: Any) -> list[str] | None:
     """The excluded labels when they name exactly total - converged distinct
     snapshots of a partly converged run, else None."""
     if (type(converged) is not int or type(total) is not int
@@ -716,12 +712,14 @@ def ac_pf_convergence_section(state: dict, snapshots: Any) -> dict | None:
     converged = state.get('ac_pf_converged_count')
     total = state.get('ac_pf_total_snapshots')
     rows = state.get('ac_pf_convergence_list')
+    # Only converged (True) or not (False): a run with an unknown row is not
+    # known to have converged, and its warning would misname it (AA-12).
     if (not isinstance(rows, list) or len(rows) != total
-            or not all(isinstance(r, dict) for r in rows)
-            or sum(1 for r in rows if r.get('ok') is True) != converged):
+            or not all(isinstance(r, dict) and type(r.get('ok')) is bool for r in rows)
+            or sum(1 for r in rows if r['ok']) != converged):
         return None
-    excluded = _excluded(converged, total,
-                         [r.get('snapshot') for r in rows if r.get('ok') is not True])
+    excluded = _valid_excluded(converged, total,
+                               [r.get('snapshot') for r in rows if not r['ok']])
     if excluded is None or not set(excluded) <= set(snapshots):
         return None
     return {'converged': converged, 'total': total, 'excluded': excluded}
@@ -741,8 +739,7 @@ def _snapshot_labels(ctx: Any) -> list[str]:
 def _excluded_snapshots(root: Path, record: dict) -> list[str] | None:
     """The sealed excluded labels of a partly converged run whose section
     matches its recorded counts; None otherwise. Call under _LOCK."""
-    metrics = record['metrics']
-    values = [(metrics.get(key) or {}).get('value') for key in _PF_COUNTS]
+    values = _pf_counts(record)
     blob, reason = _section_state(root, record, AC_PF_CONVERGENCE_SECTION)
     if reason is not None:
         return None
@@ -754,7 +751,7 @@ def _excluded_snapshots(root: Path, record: dict) -> list[str] | None:
             or [data['converged'], data['total']] != values
             or any(type(v) is not int for v in values)):
         return None
-    return _excluded(*values, data['excluded'])
+    return _valid_excluded(*values, data['excluded'])
 
 
 def checked_run_metrics(run_id: Any) -> tuple[str, dict | None, list[str] | None, str]:
@@ -765,10 +762,18 @@ def checked_run_metrics(run_id: Any) -> tuple[str, dict | None, list[str] | None
     fully converged run gives None labels. Every other read stays strict."""
     root, project_id, _owner = _authority()
     with _LOCK:
-        manifest, status = _checked_manifest(root, project_id, run_id, partial=True)
-        excluded = (_excluded_snapshots(root, manifest)
-                    if manifest is not None and _convergence(manifest) else None)
-    return project_id, manifest, excluded, status
+        manifest, status = _verified_manifest(root, project_id, run_id)
+        convergence = manifest and _convergence(manifest)
+        if not convergence:
+            return project_id, manifest, None, status
+        converged, total = _pf_counts(manifest)
+        if convergence.startswith(PARTLY_CONVERGED):
+            if total - converged > EXCLUDED_LABELS_PER_SECTION:
+                return project_id, None, None, TOO_MANY_EXCLUDED
+            excluded = _excluded_snapshots(root, manifest)
+            if excluded is not None:
+                return project_id, manifest, excluded, 'completed'
+    return project_id, None, None, convergence
 
 
 def checked_run_section(run_id: Any, section: Any) -> tuple[str, dict | None, Any, str]:

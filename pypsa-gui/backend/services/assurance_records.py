@@ -73,8 +73,6 @@ INPUT_ADAPTERS = {
 # required warning slot. Only such a run is captured with it; every other run
 # keeps `run-metrics/1`, byte for byte.
 RUN_WARNED_ADAPTER = "run-metrics/2"
-# Its one warning state, as `run_evidence._convergence` names the outcome.
-RUN_WARNING_STATE = "partly_converged"
 
 
 def _canonical(value):
@@ -1427,17 +1425,18 @@ def run_source(run_id):
 def run_warnings(manifest, excluded):
     """The required warning slots of a run's key results (AA-25, AA-13's slot):
     one `ac_pf_convergence` warning for a partly converged AC power flow, the
-    one run-level convergence source a run manifest records; None otherwise."""
+    one run-level convergence source a run manifest records; None otherwise.
+    Its reason is the outcome `run_evidence` names the run by."""
+    from services import run_evidence
+
     if not excluded:
         return None
-    metrics = manifest["metrics"]
-    converged = metrics["ac_pf_converged_count"]["value"]
-    total = metrics["ac_pf_total_snapshots"]["value"]
+    converged, total = run_evidence._pf_counts(manifest)
     return [
         {
             "metric": "ac_pf_convergence",
             "disposition": "warning",
-            "reason": f"{RUN_WARNING_STATE} ({converged} of {total} snapshots converged)",
+            "reason": run_evidence._convergence(manifest),
             "valid_snapshots": converged,
             "requested_snapshots": total,
             "excluded_indices": list(excluded),
@@ -1474,6 +1473,8 @@ def capture_run(owner, args, result, digest_before):
     """Evidence for the metrics one get_run_evidence result showed, as of the
     run's finish. A metric certifies only when the shown value equals the
     recorded one; the manifest must be the one digested before the handler."""
+    from harness import calculations
+
     ctx = PyPSAService.get_active_context()
     if digest_before is None or not isinstance(result, dict) or not ctx.project_uuid:
         return None
@@ -1518,7 +1519,7 @@ def capture_run(owner, args, result, digest_before):
             "warnings": [
                 "Metrics as recorded when the run finished; current inputs may differ.",
             ]
-            + [w["metric"] + ": " + w["reason"] for w in warnings or ()],
+            + calculations.slot_warnings(warnings or []),
         },
         "expires_at": time.time() + RETENTION_SECONDS,
         # AA-25: hidden like AA-13's (IDENTITY_KEYS); the receipt carries them.
