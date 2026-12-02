@@ -62,7 +62,13 @@ def _bound(tab: str, payload, **params) -> dict:
     from services import workflow_tools
     from services.pypsa_service import PyPSAService
 
+    from routers import results
+
     ctx = PyPSAService.get_active_context()
+    # The payload came from the run the results routes read: on a study read (template-e2e 58) the
+    # input hash names the study's held solve, never the live network's inputs (GK B 71, R5).
+    run = results._results_run()
+    inputs_of = ctx if run is None else run.context(ctx)
     encoded = canonical(payload)
     # Served in the route's own key order (a tab may draw dict keys in order);
     # only the hash uses the sorted canonical form.
@@ -76,7 +82,7 @@ def _bound(tab: str, payload, **params) -> dict:
             "project_name": str(ctx.loaded_project or ""),
             "scope": "current",
             "view": tab,
-            "input_sha256": workflow_tools._network_input_fingerprint(ctx),
+            "input_sha256": workflow_tools._network_input_fingerprint(inputs_of),
             "data_sha256": hashlib.sha256(encoded.encode()).hexdigest(),
             **params,
         },

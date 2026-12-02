@@ -69,9 +69,25 @@ export interface ObjectiveDecomposition {
   /** The auto period discount the solve applied (its stamp); null when it applied none, "unknown" for a
    *  result solved before the stamp. */
   discount: { ref_year: number; real_rate: number } | null | 'unknown'
+  /** The solve's objective less its lost-load cost: the Guided study's "cost before any shortfall costs"
+   *  (`cost_at_target_eur`), the same number (template-e2e 58). Null without a finite objective. */
+  cost_before_shortfall_eur?: number | null
+  /** Which solve answered (template-e2e 58): 'study' when the backend served the Guided study's own solve
+   *  (`X-Results-Source: study`), 'live' for the project's own solve. Set by the client, not the payload. */
+  served_from?: 'study' | 'live'
+}
+
+export const RESULTS_SOURCE_HEADER = 'x-results-source'
+
+/** 'study' when a results reply came from the study's solve (the `X-Results-Source` header), else 'live'. */
+export function servedFrom(headers: unknown): 'study' | 'live' {
+  const h = headers as { get?: (k: string) => unknown } | undefined
+  const v = typeof h?.get === 'function' ? h.get(RESULTS_SOURCE_HEADER)
+    : (headers as Record<string, unknown> | undefined)?.[RESULTS_SOURCE_HEADER]
+  return v === 'study' ? 'study' : 'live'
 }
 
 /** Null when nothing is solved (204). */
 export const getObjectiveDecomposition = (): Promise<ObjectiveDecomposition | null> =>
   client.get<ObjectiveDecomposition>('/results/objective_decomposition', { skipErrorToast: true })
-    .then(r => (r.status === 204 ? null : r.data))
+    .then(r => (r.status === 204 ? null : { ...r.data, served_from: servedFrom(r.headers) }))

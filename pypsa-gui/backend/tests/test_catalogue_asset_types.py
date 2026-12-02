@@ -25,17 +25,10 @@ ROW = re.compile(
 )
 
 
-def _ts_table() -> str:
-    """The TypeScript `RAW_TYPES` table, whatever its declared row type (the colours are tokens since 04b)."""
-    text = TS.read_text("utf-8")
-    start = re.search(r"^const RAW_TYPES\b[^=\n]*= \[", text, re.M)
-    assert start, "RAW_TYPES table not found in assetTypes.ts"
-    body = text[start.start() :]
-    return body[: body.index("\n]\n")]
-
-
 def _ts_rows() -> list[re.Match]:
-    return list(ROW.finditer(_ts_table()))
+    text = TS.read_text("utf-8")
+    body = text[text.index("const RAW_TYPES: ") :]
+    return list(ROW.finditer(body[: body.index("\n]\n")]))
 
 
 def test_same_ids_in_the_same_match_order():
@@ -53,7 +46,10 @@ def test_same_icons_and_literal_labels():
 
 def test_every_literal_carrier_pattern_in_the_ts_table_is_ported():
     """Each inline `/…/i` regex of the TypeScript table appears verbatim as a pattern here."""
-    ts_patterns = set(re.findall(r"carrier: /((?:[^/\\]|\\.)+)/i", _ts_table()))
+    text = TS.read_text("utf-8")
+    body = text[text.index("const RAW_TYPES: ") :]
+    body = body[: body.index("\n]\n")]
+    ts_patterns = set(re.findall(r"carrier: /((?:[^/\\]|\\.)+)/i", body))
     ours = {
         p
         for t in ASSET_TYPES

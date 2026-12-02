@@ -20,7 +20,7 @@ import { openFlowTargetInPlace, withReturnFrom } from '../../../layout/flowNavig
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { SECTION_STEP, useHubDesignStore } from '../hubDesignStore'
-import { kpiMoney } from '../plainWords'
+import { signedMoney } from '../../../utils/money'
 import { useHubStudy } from '../useHubData'
 
 const INPUT = 'input:eh_study/'
@@ -238,7 +238,7 @@ function Assumed({ why, rows, testId }: { why: EhStudyWhy; rows: EhStudyAssumpti
 
 export function WhyThisNumber({ figure, value, testId = `hub-why-${figure}` }: {
   figure: EhStudyWhyFigure
-  /** The figure as its tile shows it, money in the tiles' notation (`kpiMoney`). */
+  /** The figure as its tile shows it, money in the one notation (`money()`). */
   value?: number | null
   testId?: string
 }) {
@@ -279,7 +279,7 @@ export function WhyThisNumber({ figure, value, testId = `hub-why-${figure}` }: {
           ) : (
             <>
               <p className="text-text" data-testid={`${testId}-source`}>
-                The {FIGURE_WORDS[figure]}{value != null && figure === 'design_cost' ? ` (${kpiMoney(value)})` : ''} comes
+                The {FIGURE_WORDS[figure]}{value != null && figure === 'design_cost' ? ` (${signedMoney(value, 'EUR')})` : ''} comes
                 from the reliability study{finished ? `, finished ${finished}` : ''}.
               </p>
               <Outcome why={q.data} testId={testId} />
