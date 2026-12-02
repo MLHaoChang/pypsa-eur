@@ -3,7 +3,7 @@
 
 # Run-metrics partial-convergence warnings (run-metrics/2)
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK B + UX
 Blocked by: none
@@ -31,3 +31,20 @@ reviewed contract, so it needs a new `run-metrics/2` input and profile version.
 - Test first: a partly converged run keeps its warning slot whatever metrics are
   asked, and `request_complete` stays false. Kill a mutant that drops it.
 - Browser: reuse AA-13's warning row and `WARNED_LABEL`; UX review.
+
+## Outcome
+
+- Sources: the run manifest records one run-level convergence source, the AC
+  power flow after LOPF (`ac_pf_converged_count` / `ac_pf_total_snapshots`). A
+  non-optimal LOPF is sealed `failed`, and no other convergence is recorded.
+  Partly converged = both counts valid, 0 <= k < n. "Not known to have
+  converged" stays refused: it has no snapshot labels to name.
+- `publish_foreground_run` seals an `ac_pf_convergence` section (counts + the
+  labels of the snapshots that did not converge) for a partly converged run.
+- `get_run_evidence` on such a run (section matching its counts, at most 2,000
+  labels) is captured as `run-metrics/2`; every other run stays `run-metrics/1`
+  byte for byte, and section/compare reads stay strict. The receipt is policy
+  "5" with the `ac_pf_convergence` warning slot alone in `result_slots` and
+  `request_complete` false.
+- Tests: `tests/assurance_acceptance/test_p5_run_partial_warning.py`;
+  browser: `CheckedEvidenceCard.test.tsx` (AA-25 case).

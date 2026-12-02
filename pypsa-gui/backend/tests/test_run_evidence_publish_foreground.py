@@ -156,6 +156,28 @@ def test_ac_pf_handoff_publishes_ac_pf_mode(
     assert 'objective' not in metrics
 
 
+def test_a_partly_converged_ac_pf_seals_the_snapshots_it_left_out(
+    tmp_projects_dir, install_network, monkeypatch, evidence_root,
+):
+    """AA-25: the labels a checked answer's warning slot names, sealed with the run."""
+    rows = [{'snapshot': f'2030-01-01T0{i}:00:00', 'period': None, 'ok': ok}
+            for i, ok in enumerate((True, False, True, False))]
+    _ctx, _session, result = _start_solve(
+        install_network, monkeypatch, kind='ac_pf',
+        final={'status': 'completed', 'condition': 'ac_pf_ok', 'solve_time': 1.0,
+               'ac_pf_convergence_list': rows,
+               'ac_pf_converged_count': 2, 'ac_pf_unknown_count': 0,
+               'ac_pf_total_snapshots': 4},
+    )
+    _wait_for_status(evidence_root, 'completed')
+    run_id = re_.foreground_run_id(result['job_id'])
+    section = re_.get_run_evidence(run_id, section=re_.AC_PF_CONVERGENCE_SECTION)
+    assert section['data'] == {
+        'converged': 2, 'total': 4,
+        'excluded': ['2030-01-01T01:00:00', '2030-01-01T03:00:00'],
+    }
+
+
 def test_ac_pf_with_unknown_convergence_seals_its_total_alone(
     tmp_projects_dir, install_network, monkeypatch, evidence_root,
 ):

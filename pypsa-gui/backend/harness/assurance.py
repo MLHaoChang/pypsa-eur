@@ -495,6 +495,15 @@ class Turn:
         except ValueError:
             self.request_scope["reason"] = "unsupported_or_unavailable_source"
 
+    def run_warnings(self):
+        """The required warning slots of the run key results this turn
+        captured (AA-25), in capture order, each once."""
+        warned = []
+        for record in self.sources.values():
+            if record.get("adapter_version") == records.RUN_WARNED_ADAPTER:
+                warned += [w for w in record["required_warnings"] if w not in warned]
+        return warned
+
     def prompt(self):
         return PROMPT
 
@@ -985,7 +994,7 @@ class Turn:
                 return True
             if set(args) != {"run_id"}:
                 return False
-            _project, manifest, status = records.run_source(run_id)
+            _project, manifest, _excluded, status = records.run_source(run_id)
             if manifest is None:
                 raise HTTPException(
                     409,
@@ -1509,7 +1518,7 @@ class Turn:
         # draft fails, so an excluded interval never leaves the receipt.
         warned = list(
             (self.request_evidence or {}).get("required_warnings") or []
-            if self.request_scope is not None else []
+            if self.request_scope is not None else self.run_warnings()
         )
         try:
             if truncated:
@@ -1651,6 +1660,18 @@ class Turn:
                 s["disposition"] == "answered"
                 for s in receipt.get("result_slots")
                 or [x for section in receipt.get("sections", ()) for x in section["result_slots"]]
+            )
+        elif warned:
+            # AA-25: a partly converged run's key results keep AA-13's warning
+            # slot whatever metrics the answer shows. A run read has no
+            # requested metrics, so its receipt carries the warnings alone.
+            from harness.calculations import slot_warnings
+
+            receipt["policy_version"] = records.WARNED_POLICY_VERSION
+            receipt["result_slots"] = warned
+            receipt["request_complete"] = False
+            limitations.extend(
+                w for w in slot_warnings(warned) if w not in limitations
             )
         # The browser's receipt contract admits twenty limitations. Keep all
         # reasons when twenty unavailable slots also have a review limitation;

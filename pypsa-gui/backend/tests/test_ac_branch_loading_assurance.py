@@ -300,7 +300,12 @@ def test_the_browser_words_every_warning_state():
     assert states <= ac.REFUSALS
     import re
 
-    assert set(re.findall(r"^\s+(\w+): \(", table, re.M)) == states
+    from services.assurance_records import RUN_WARNING_STATE
+
+    # AA-25: the run key results' one warning state is worded too.
+    assert set(re.findall(r"^\s+(\w+): \(", table, re.M)) == states | {
+        RUN_WARNING_STATE
+    }
 
 
 # ── source and loading guards (mutant survivors, AA-13) ──────────────────

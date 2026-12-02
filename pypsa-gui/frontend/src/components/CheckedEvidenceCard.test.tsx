@@ -119,6 +119,26 @@ it('shows a required warning slot and reads the request incomplete (AA-13)', () 
   expect(screen.queryByText('Requested results checked')).toBeNull()
 })
 
+it("keeps a partly converged run's warning row on its key results (AA-25)", () => {
+  // run-metrics/2: a run read has no request scope; the receipt carries the warning alone.
+  const warned: AnswerReceipt = {
+    ...receipt, policy_version: '5', reviewer_status: 'not_required', request_complete: false,
+    limitations: ['ac_pf_convergence: partly_converged (5 of 8 snapshots converged)'],
+    result_slots: [
+      { metric: 'ac_pf_convergence', disposition: 'warning', reason: 'partly_converged (5 of 8 snapshots converged)',
+        valid_snapshots: 5, requested_snapshots: 8,
+        excluded_indices: ['2026-01-01T02:00:00', '2026-01-01T05:00:00', '2026-01-01T06:00:00'] },
+    ],
+  }
+  render(<CheckedEvidenceCard answerId="answer-1" receipt={warned} />)
+  expect(screen.getByText(WARNED_LABEL)).toBeTruthy()
+  const rows = screen.getAllByTestId('checked-warning-slot')
+  expect(rows).toHaveLength(1)
+  expect(rows[0].textContent).toBe(
+    "Warning: The run's AC power flow did not converge for 3 of 8 snapshots. The values cover 5 of 8 snapshots.")
+  expect(screen.getByTestId('checked-evidence-card').textContent).not.toContain('partly_converged')
+})
+
 it('shows a warning once, as its worded row, with no raw slot key or reason code (AA-13)', () => {
   const warned: AnswerReceipt = {
     ...receipt, policy_version: '5', reviewer_status: 'not_required',
@@ -144,7 +164,7 @@ it('shows a warning once, as its worded row, with no raw slot key or reason code
 
 it('words each warning reason in plain text, with no slot key or dash (AA-13)', () => {
   // Parity with the backend's warning states (tests/test_ac_branch_loading_assurance.py reads this list).
-  expect(WARNING_REASON_CODES).toEqual(['ac_pf_not_converged', 'ac_pf_convergence_unknown'])
+  expect(WARNING_REASON_CODES).toEqual(['ac_pf_not_converged', 'ac_pf_convergence_unknown', 'partly_converged'])
   const slot = { metric: 'ac_pf_convergence', disposition: 'warning' as const, valid_snapshots: 2, requested_snapshots: 3 }
   expect(warningText({ ...slot, reason: 'ac_pf_convergence_unknown (2 of 3 snapshots in the window converged)' })).toBe(
     'Warning: AC power flow convergence is unknown for 1 of 3 snapshots in the window. The values cover 2 of 3 snapshots.')
