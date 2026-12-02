@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The single-year data-centre template ships its synthetic network tariff again (energy charge only, dated from the start year), now that the sizing loop and intent comparison apply it per solve; the DC architecture comparison on a new project reads its energy price from that tariff, marked assumed, instead of asking for one (AS-20).

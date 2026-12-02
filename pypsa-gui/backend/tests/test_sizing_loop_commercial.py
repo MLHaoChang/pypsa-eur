@@ -48,8 +48,12 @@ NO_CUTS = {"cuts": {}, "frozen": {}}
 
 
 def _block(n, *, tariff: bool) -> dict:
-    fin = T._dc_single_commercial_and_finance()["finance"]
-    return T._dc_blocks(n, fin, T._dc_plan(), tariff=tariff)["commercial"]
+    """The single-year DC template's shipped `commercial` block, or the same without its tariff."""
+    block = copy.deepcopy(T.solver_config("eh_datacenter")["commercial"])
+    assert (
+        block["import_tariff"]["id"] == T.DC_TARIFF["id"]
+    )  # the template ships it (AS-20 slice 2)
+    return block if tariff else {**block, "import_tariff": None}
 
 
 def _campus():
