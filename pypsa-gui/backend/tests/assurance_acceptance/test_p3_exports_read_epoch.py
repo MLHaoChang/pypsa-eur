@@ -599,3 +599,59 @@ def test_an_export_tool_reports_network_busy_through_dispatch(overlaps, monkeypa
     kinds = [p.get("error_kind") for e, p in frames if e == "tool_error"]
     assert "network_busy" in kinds, frames
     assert "network_busy" in json.dumps(collector)
+
+
+def test_a_stale_busy_attempt_leaves_a_newer_claim_alone(tmp_path, monkeypatch):
+    """SURVIVOR-ON-THE-FIX-1: a busy start re-pends only its own claim. When a
+    newer attempt has reclaimed the step meanwhile, that claim stays running
+    with its own `attempt_id`."""
+    from harness import run_report
+    from harness import runner as harness_runner
+    from routers import report_jobs
+    from services import chat_tools
+
+    pid = "p1"
+    path = tmp_path / "task.json"
+    path.write_text(
+        json.dumps(
+            {
+                "task_id": "t1",
+                "project_id": pid,
+                "status": "running",
+                "run": {
+                    "profile": "eh_site@1",
+                    "status": "running",
+                    "stages": {"report": {"status": "running"}},
+                    "runner": {"lease_owner": "a"},
+                },
+                "steps": [
+                    {
+                        "id": "report.1",
+                        "tool": "generate_report",
+                        "args": {},
+                        "native": "report",
+                        "status": "pending",
+                    }
+                ],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        chat_tools, "_report_project", lambda: SimpleNamespace(uuid=pid)
+    )
+    monkeypatch.setattr(report_jobs, "_resolve_profile", lambda: {})
+    monkeypatch.setattr(report_jobs, "_provider_or_400", lambda profile: None)
+
+    def reclaimed_then_busy(ctx, fn):
+        def newer(t):
+            t["steps"][0].update(status="running", attempt_id="newer")
+
+        harness_runner._update(path, newer)
+        raise NetworkBusy()
+
+    monkeypatch.setattr(run_report, "ctx_read", reclaimed_then_busy)
+    ctx = SimpleNamespace(project_uuid=pid, write_epoch=WriteEpoch(), network=object())
+    step = json.loads(path.read_text())["steps"][0]
+    assert run_report.start(path, ctx, step, instance="a") == "network_busy"
+    record = json.loads(path.read_text())["steps"][0]
+    assert record["status"] == "running" and record["attempt_id"] == "newer", record
