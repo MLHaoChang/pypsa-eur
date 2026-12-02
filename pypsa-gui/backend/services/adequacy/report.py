@@ -543,9 +543,9 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
 
     sh = captured.get("shed_hours_electrical") or {"total": 0.0}
     involuntary_mwh = float(captured.get("lost_load_total_mwh", 0.0) or 0.0)
+    # Never 0 for a cost that was not established (AA 21): None with a reason.
     total_system_cost = cost_before_shortfall(n, captured)
-    if total_system_cost is None:
-        total_system_cost = 0.0
+    total_system_cost_reason = None if total_system_cost is not None else "objective_not_finite"
 
     # Zone field population — computed from the network, not from targets:
     # it must be reportable even when no zone ceiling was requested.
@@ -608,6 +608,7 @@ def build_adequacy_report(n, cfg, targets: dict, captured: dict,
         ),
         cost=CostBlock(
             total_system_cost_eur=total_system_cost,
+            total_system_cost_reason=total_system_cost_reason,
             period_basis="npv_multi_period" if multi else "single_period",
             valued_to_year=_valued_to_year(n) if multi else None,
         ),
