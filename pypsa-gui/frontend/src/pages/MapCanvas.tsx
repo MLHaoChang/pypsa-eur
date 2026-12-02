@@ -1136,13 +1136,17 @@ function MapCanvasInner({ mode }: MapCanvasProps) {
     )
   }, [buses, busByName, generators, loads, sus, stores, links])
   const legendAssetRows = useMemo(() => assetLegend(assetDescs), [assetDescs])
-  // The lens and needs-input marks of every asset (canvas/CanvasStates): a bubble merges its members'.
+  // The lens and needs-input marks of the assets the map draws as bubbles (canvas/CanvasStates): a bubble merges
+  // its members'. Links draw as lines with no mark, so they are left out: the legend keys only marks that are drawn.
   const markedAssets = useMemo<MarkedAsset[]>(() => {
-    const lists: Record<string, readonly object[]> = { Generator: generators, Load: loads, StorageUnit: sus, Store: stores, Link: links }
+    const lists: Record<string, readonly object[]> = { Generator: generators, Load: loads, StorageUnit: sus, Store: stores }
     const rows = new Map(Object.entries(lists).map(([cls, list]) =>
       [cls, new Map(list.map(r => [(r as { name: string }).name, r as Record<string, unknown>]))] as const))
-    return assetDescs.map(d => ({ cls: d.cls, name: d.name, typeId: d.typeId, row: rows.get(d.cls)?.get(d.name) ?? {} }))
-  }, [assetDescs, generators, loads, sus, stores, links])
+    return assetDescs.flatMap(d => {
+      const row = rows.get(d.cls)?.get(d.name)
+      return row ? [{ cls: d.cls, name: d.name, typeId: d.typeId, row }] : []
+    })
+  }, [assetDescs, generators, loads, sus, stores])
   const canvasMarks = useCanvasMarks(markedAssets)
 
   // ── Adopt real topology from outside (plan M3) ────────────────────────────
