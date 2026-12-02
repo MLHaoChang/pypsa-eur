@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 _WORKERS = {}
 _LATE_READS = {}  # issue 45: ticket -> the late read of a timed-out tasked write
 _READING = set()  # issue 45: tickets whose late return is being read back
-_UNNAMED_REASONS = ("extra_edits", "not_as_requested")  # read-backs that changed unnamed paths
+_UNNAMED_REASONS = ("extra_edits", "unstaged_size_cap", "not_as_requested")  # read-backs that changed unnamed paths
 TASK_STEP_RETRIES_MAX = 2
 
 _CONTROLS = frozenset({"start_task", "get_task", "resume_task", "cancel_task", "resolve_task_step", "list_tasks"})
