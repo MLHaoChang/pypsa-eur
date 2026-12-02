@@ -1,7 +1,7 @@
 ## What it means
 
-Which winding carries the tap changer: 0 for the high-voltage side, 1 for the low-voltage side.
+Which winding carries the tap changer: 0 for the HV winding (the HV bus end), 1 for the LV winding (the LV bus end).
 
 ## Example
 
-A transformer that regulates its low-voltage winding uses 1.
+A transformer that regulates its LV winding uses 1.

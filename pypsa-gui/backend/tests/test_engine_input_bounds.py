@@ -68,8 +68,8 @@ BAD = {
         "whole number above 0",
     ),
     "s_max_pu 0": ("Line", "L1", "lines", {"s_max_pu": 0}, "more than 0"),
-    "tap_side 2": ("Transformer", "T1", "transformers", {"tap_side": 2}, "0 or 1"),
-    "tap_side 0.5": ("Transformer", "T1", "transformers", {"tap_side": 0.5}, "0 or 1"),
+    "tap_side 2": ("Transformer", "T1", "transformers", {"tap_side": 2}, "0 (the HV winding) or 1 (the LV winding)"),
+    "tap_side 0.5": ("Transformer", "T1", "transformers", {"tap_side": 0.5}, "0 (the HV winding) or 1 (the LV winding)"),
     "tap_position 1.5": (
         "Transformer",
         "T1",
@@ -90,7 +90,7 @@ BAD = {
         "L1",
         "lines",
         {"type": "nope"},
-        "standard line type",
+        "standard line types",
     ),
 }
 

@@ -1765,7 +1765,7 @@
     "scale": 1.0,
     "scope": "Bus",
     "short_help": "Voltage magnitude the load flow holds at this bus when it is a PV or Slack bus, in per unit of the nominal voltage.",
-    "unit_display": "per unit",
+    "unit_display": "p.u.",
     "unit_storage": "per unit"
    },
    {
@@ -1800,7 +1800,7 @@
     "scale": 1.0,
     "scope": "Bus",
     "short_help": "Lowest voltage magnitude allowed at this bus, in per unit of the nominal voltage.",
-    "unit_display": "per unit",
+    "unit_display": "p.u.",
     "unit_storage": "per unit"
    },
    {
@@ -1835,7 +1835,7 @@
     "scale": 1.0,
     "scope": "Bus",
     "short_help": "Highest voltage magnitude allowed at this bus, in per unit of the nominal voltage.",
-    "unit_display": "per unit",
+    "unit_display": "p.u.",
     "unit_storage": "per unit"
    },
    {
@@ -4419,7 +4419,7 @@
     "scale": 1.0,
     "scope": "Line",
     "short_help": "The share of the line's rating the solve may load (a thermal margin; 0.7 keeps 30 % spare).",
-    "unit_display": "per unit",
+    "unit_display": "fraction",
     "unit_storage": "per unit"
    },
    {
@@ -9533,7 +9533,7 @@
     "scale": 1.0,
     "scope": "Transformer",
     "short_help": "Magnetising susceptance in per unit of the rating, for the load flow.",
-    "unit_display": "per unit",
+    "unit_display": "p.u.",
     "unit_storage": "per unit"
    },
    {
@@ -9569,7 +9569,7 @@
     "scale": 1.0,
     "scope": "Transformer",
     "short_help": "Magnetising conductance in per unit of the rating, for the load flow.",
-    "unit_display": "per unit",
+    "unit_display": "p.u.",
     "unit_storage": "per unit"
    },
    {
@@ -9657,7 +9657,7 @@
      "dispatch": "uses"
     },
     "group": "operation",
-    "guide": "## What it means\n\nWhich winding carries the tap changer: 0 for the high-voltage side, 1 for the low-voltage side.\n\n## Example\n\nA transformer that regulates its low-voltage winding uses 1.\n",
+    "guide": "## What it means\n\nWhich winding carries the tap changer: 0 for the HV winding (the HV bus end), 1 for the LV winding (the LV bus end).\n\n## Example\n\nA transformer that regulates its LV winding uses 1.\n",
     "id": "transformer.tap_side",
     "kind": "int",
     "legacy_group": "performance",
@@ -9673,7 +9673,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "Transformer",
-    "short_help": "Which winding carries the tap: 0 the HV side, 1 the LV side.",
+    "short_help": "Which winding carries the tap: 0 the HV winding, 1 the LV winding.",
     "unit_display": "",
     "unit_storage": ""
    },
@@ -9709,7 +9709,7 @@
     "scale": 1.0,
     "scope": "Transformer",
     "short_help": "The share of the transformer's rating the solve may load (a thermal margin; 0.7 keeps 30 % spare).",
-    "unit_display": "per unit",
+    "unit_display": "fraction",
     "unit_storage": "per unit"
    },
    {
@@ -10061,7 +10061,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "01169f438b2475dbc172fcce6178b759d1f82dabb8cb6594cbaba14358f13c95"
+  "version": "52808f93e6a1ba3d37316b1ca4bf6cc8a1d427f38ccde1e98b663f91c028ce24"
  },
  "schemas": {
   "Bus": {
@@ -10358,7 +10358,7 @@
        "reveal_when": null,
        "scale": 1.0,
        "technical_name": "v_mag_pu_set",
-       "unit_display": "per unit",
+       "unit_display": "p.u.",
        "unit_storage": "per unit"
       },
       {
@@ -10376,7 +10376,7 @@
        "reveal_when": null,
        "scale": 1.0,
        "technical_name": "v_mag_pu_min",
-       "unit_display": "per unit",
+       "unit_display": "p.u.",
        "unit_storage": "per unit"
       },
       {
@@ -10394,7 +10394,7 @@
        "reveal_when": null,
        "scale": 1.0,
        "technical_name": "v_mag_pu_max",
-       "unit_display": "per unit",
+       "unit_display": "p.u.",
        "unit_storage": "per unit"
       }
      ],
@@ -11761,7 +11761,7 @@
        "reveal_when": null,
        "scale": 1.0,
        "technical_name": "s_max_pu",
-       "unit_display": "per unit",
+       "unit_display": "fraction",
        "unit_storage": "per unit"
       },
       {
@@ -14491,7 +14491,7 @@
        "reveal_when": null,
        "scale": 1.0,
        "technical_name": "b",
-       "unit_display": "per unit",
+       "unit_display": "p.u.",
        "unit_storage": "per unit"
       },
       {
@@ -14509,7 +14509,7 @@
        "reveal_when": null,
        "scale": 1.0,
        "technical_name": "g",
-       "unit_display": "per unit",
+       "unit_display": "p.u.",
        "unit_storage": "per unit"
       },
       {
@@ -14552,7 +14552,7 @@
        "blank": "keep",
        "derived": false,
        "group": "performance",
-       "help": "Which winding carries the tap: 0 the HV side, 1 the LV side.",
+       "help": "Which winding carries the tap: 0 the HV winding, 1 the LV winding.",
        "key": "tap_side",
        "key_param": false,
        "kind": "int",
@@ -14581,7 +14581,7 @@
        "reveal_when": null,
        "scale": 1.0,
        "technical_name": "s_max_pu",
-       "unit_display": "per unit",
+       "unit_display": "fraction",
        "unit_storage": "per unit"
       },
       {

@@ -224,8 +224,8 @@ def _extra_problem(
         name = str(value).strip()
         if name and name not in _line_types():
             return (
-                f"Type must be empty or a standard {component_class.lower()} type PyPSA "
-                f'knows; got "{name}".'
+                "Line type must be empty or one of the standard line types; "
+                f"got \u201c{name}\u201d."
             )
         return None
     v = _as_number(value)
@@ -242,7 +242,7 @@ def _extra_problem(
             return f"Usable share of rating must be more than 0; got {show(v)}."
     if component_class == "Transformer":
         if key == "tap_side" and v not in (0.0, 1.0):
-            return f"Tap side must be 0 or 1; got {show(v)}."
+            return f"Tap side must be 0 (the HV winding) or 1 (the LV winding); got {show(v)}."
         if key == "tap_position" and not _whole(v):
             return f"Tap position must be a whole number; got {show(v)}."
     if component_class == "Bus":
