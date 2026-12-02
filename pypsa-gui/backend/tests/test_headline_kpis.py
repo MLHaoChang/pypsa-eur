@@ -886,7 +886,9 @@ def test_the_comparison_leaves_the_user_and_the_open_project_as_it_found_them(
     with open_saved(cases["Gas 20"]) as ctx:
         cards = results_router._headline_cards()["cards"]
         if broken == "cards":
-            monkeypatch.setattr(results_router, "_headline_cards", lambda run=None: 1 / 0)
+            monkeypatch.setattr(
+                results_router, "_headline_cards", lambda run=None: 1 / 0
+            )
         chat_tools.set_acting_user("someone-else")
         try:
             if broken == "relation":
