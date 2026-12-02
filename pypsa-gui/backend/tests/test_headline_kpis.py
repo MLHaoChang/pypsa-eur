@@ -854,11 +854,11 @@ def test_base_figures_that_fail_cost_the_deltas_only(swept, client, monkeypatch)
     strip(client, "Gas 20")
     build, calls = results_router._headline_cards, []
 
-    def second_fails():
+    def second_fails(run=None):  # the case's read hands its run in (te 58 F1)
         calls.append(1)
         if len(calls) == 2:
             raise RuntimeError("base")
-        return build()
+        return build(run)
 
     monkeypatch.setattr(results_router, "_headline_cards", second_fails)
     body, by_id = strip(client)
@@ -886,7 +886,7 @@ def test_the_comparison_leaves_the_user_and_the_open_project_as_it_found_them(
     with open_saved(cases["Gas 20"]) as ctx:
         cards = results_router._headline_cards()["cards"]
         if broken == "cards":
-            monkeypatch.setattr(results_router, "_headline_cards", lambda: 1 / 0)
+            monkeypatch.setattr(results_router, "_headline_cards", lambda run=None: 1 / 0)
         chat_tools.set_acting_user("someone-else")
         try:
             if broken == "relation":
