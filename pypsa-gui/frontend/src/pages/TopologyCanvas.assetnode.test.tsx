@@ -9,6 +9,8 @@ import { ReactFlowProvider, type NodeProps } from '@xyflow/react'
 import { AssetNode, AssetStateLegend } from './TopologyCanvas'
 import { CanvasResultsContext, type AssetOverlay, type OverlayData } from '../components/CanvasResultsContext'
 import type { AssetNodeDescriptor } from './topologyAssets'
+import { CanvasMarksContext, type AssetMark } from '../canvas/CanvasStates'
+import { LENS_DIM_OPACITY } from '../canvas/assetStates'
 
 const BESS: AssetNodeDescriptor = {
   id: 'asset-StorageUnit:BESS', cls: 'StorageUnit', name: 'BESS', bus: 'B', buses: [{ bus: 'B', port: 'bus' }],
@@ -116,5 +118,32 @@ describe('AssetStateLegend', () => {
   it('the canvases cover both states', () => {
     expect(canvases.some(c => c.some(d => d.candidate))).toBe(true)
     expect(canvases.some(c => c.some(d => d.outOfService))).toBe(true)
+  })
+})
+
+// UX GO 6, 7: the lens dims (readable, still a node) and the needs-input triangle carries its words.
+describe('AssetNode marks', () => {
+  const marked = (mark: AssetMark) => render(
+    <ReactFlowProvider>
+      <CanvasMarksContext.Provider value={{ byAsset: new Map([['StorageUnit:BESS', mark]]), lensName: 'Load flow', shown: {} }}>
+        <AssetNode {...({ id: BESS.id, data: BESS, selected: false } as unknown as NodeProps)} />
+      </CanvasMarksContext.Provider>
+    </ReactFlowProvider>,
+  )
+  it('a dimmed node draws at the lens opacity and stays a node', () => {
+    const el = marked({ needs: null, dimmed: true }).container.querySelector('[data-asset-node]') as HTMLElement
+    expect(el.style.opacity).toBe(String(LENS_DIM_OPACITY))
+    expect(el.dataset.lensDimmed).toBe('true')
+  })
+  it('a need draws the triangle, red only when it blocks a run, its words in the tooltip', () => {
+    const lensNeed = { blocking: false, names: ['Reactance'], kind: 'k', words: 'Load flow needs 1 more: Reactance' }
+    const { container, getByTestId, unmount } = marked({ needs: lensNeed, dimmed: false })
+    expect(getByTestId('asset-needs').getAttribute('aria-label')).toBe(lensNeed.words)
+    expect(getByTestId('asset-needs').querySelector('[data-needs]')?.getAttribute('data-needs')).toBe('lens')
+    expect((container.querySelector('[data-asset-node]') as HTMLElement).title).toContain(lensNeed.words)
+    expect((container.querySelector('[data-asset-node]') as HTMLElement).style.opacity).toBe('')
+    unmount()
+    const block = marked({ needs: { ...lensNeed, blocking: true }, dimmed: false })
+    expect(block.getByTestId('asset-needs').querySelector('path')?.getAttribute('fill')).toBe('var(--color-state-blocks)')
   })
 })

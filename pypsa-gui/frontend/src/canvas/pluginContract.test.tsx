@@ -10,7 +10,8 @@ import type { CatalogueAssetType, CataloguePort } from '../catalogue/api'
 import { assetTypeOf } from '../utils/assetTypes'
 import { assetMarkerHtml } from './mapMarker'
 import { glyph } from './glyphs'
-import { assetVisual, paletteTypeId, setAssetTypes } from './visuals'
+import { assetTypeRow, assetVisual, paletteTypeId, setAssetTypes } from './visuals'
+import { lensDims, LENS_DIM_OPACITY } from './assetStates'
 
 const base: Pick<CatalogueAssetType, 'groups' | 'internal' | 'guide'> = { groups: [], internal: false, guide: null }
 const port = (id: string, plain_name: string): CataloguePort => ({ id, plain_name, model_name: id, carrier: 'AC', side: '', component: null })
@@ -62,6 +63,18 @@ describe('plug-in contract: catalogue-only asset types draw with no code change'
     expect(html).toContain(svg(t.symbols?.map ?? t.icon!))
     expect(html).toContain(`var(${t.colour})`)
     expect(html).toContain(`aria-label="${t.plain_name}"`)
+  })
+
+  it('an only_for type shows in full under its function lens and dims under another (UX GO 6)', () => {
+    setAssetTypes(FIXTURE)
+    const shunt = assetTypeRow(FIXTURE[1].id)
+    expect(lensDims(shunt, 'load_flow')).toBe(false)
+    expect(lensDims(shunt, 'adequacy')).toBe(true)
+    const html = assetMarkerHtml(FIXTURE[1].id, 1, '', { needs: { blocking: false, names: ['x'], kind: 'k', words: 'w' }, dimmed: true })
+    expect(html).toContain(`opacity:${LENS_DIM_OPACITY}`)
+    expect(html).toContain('data-testid="asset-needs"')
+    expect(html).toContain('var(--color-state-needs)')
+    expect(assetMarkerHtml(FIXTURE[1].id, 1)).not.toContain('asset-needs')
   })
 
   it('a candidate draws dashed with the "+" badge until a solve builds it', () => {

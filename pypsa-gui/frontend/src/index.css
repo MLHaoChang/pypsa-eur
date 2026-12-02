@@ -291,6 +291,10 @@
   --color-state-hatch: color-mix(in srgb, var(--color-text) 30%, transparent);
   --color-state-halo: color-mix(in srgb, var(--color-accent) 30%, transparent);
   --color-state-unbuilt: var(--color-muted);
+  /* The needs-input triangle: red only when the missing value blocks a run
+     (UX GO 7), else the warn amber; both are the theme's own pair. */
+  --color-state-needs: var(--color-warn);
+  --color-state-blocks: var(--color-danger);
 }
 
 /* Result bands (CanvasResultsContext): line loading, state of charge, and the

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import SiteLegend from './SiteLegend'
 import { createResultsStore } from '../site3d/resultsStore'
 
-const entries = [{ id: 'pv', label: 'PV field', color: '#16a34a' }, { id: 'bess', label: 'Battery storage', color: '#7c3aed' }]
+const entries = [{ id: 'pv', label: 'PV field', color: '#16a34a', icon: 'sun' as const }, { id: 'bess', label: 'Battery storage', color: '#7c3aed', icon: 'battery' as const }]
 
 describe('SiteLegend', () => {
   it('lists the types; the bands appear with their thresholds only while results show', () => {
