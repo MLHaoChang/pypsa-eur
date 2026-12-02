@@ -1545,6 +1545,23 @@ def test_the_emission_reports_count_the_no_load_co2_per_committed_hour():
     assert row2["tCO2"] == pytest.approx(output_t, rel=1e-9)
 
 
+def test_a_curve_genset_keeps_its_slope_under_a_time_varying_efficiency():
+    """Ticket 23: the per-snapshot efficiency the Emissions view reads leaves a
+    curve genset alone; its CO2 stays slope x output plus no-load fuel."""
+    from services.results.emissions import compute_emissions
+
+    n = _no_load_co2_network()
+    status, cond, log = _run_sim(n, SolverConfig(co2_price=100.0))
+    assert status in ("ok", "optimal"), (cond, log[-800:])
+    before = compute_emissions(n, "lopf", result_df=_result_df)["total_tCO2"]
+    n.generators_t.efficiency["genset"] = 0.1
+    after = compute_emissions(n, "lopf", result_df=_result_df)
+    assert after["total_tCO2"] == before
+    on_hours = HOURS - OFF_HOURS
+    expect = on_hours * (LOAD_MW * SLOPE + NO_LOAD) * CO2_T_PER_MWH_TH
+    assert after["total_tCO2"] == pytest.approx(expect, rel=1e-9)
+
+
 def test_a_generator_without_a_curve_keeps_its_efficiency_co2_bit_for_bit():
     """GK B H1: only curve gensets move. A plain emitter beside the curve genset keeps co2 / efficiency."""
     from services.results.emissions import compute_emissions

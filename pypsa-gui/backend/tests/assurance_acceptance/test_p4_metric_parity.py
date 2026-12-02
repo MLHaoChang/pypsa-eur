@@ -17,10 +17,10 @@ value and the results-workbook cell, and both equal hand arithmetic.
   fail. None of these surfaces has a runtime cross-check, so no refusal is
   claimed; the parity assertion is the guard.
 
-Known disagreement (S5), left to a `_pending` row in issue 10's manifest: the
-Emissions route and sheet divide by the static efficiency, the checked answer
-by the time-varying one (ticket 23). Neither wrong value is asserted. The
-workbook mean price is the checked weighted mean (ticket 22, `_covered`).
+A time-varying efficiency is counted per snapshot on the route, its rows, a
+CO2 cap and the workbook, as the checked answer counts it (ticket 23,
+`_covered`). The workbook mean price is the checked weighted mean (ticket 22,
+`_covered`).
 """
 
 # ruff: noqa: F811 -- imported shared fixtures.
@@ -433,9 +433,9 @@ def test_the_weighted_mean_follows_the_checked_validity_rule():
 
 
 def test_a_time_varying_efficiency_is_checked_as_the_lp_counts_it(solved, client):
-    """Ticket 23 (`_pending`): the Emissions route and workbook divide by the
-    static efficiency, the checked answer (and PyPSA's CO2 constraint) by the
-    time-varying one. Only what agrees, and holds after the fix, is asserted."""
+    """Ticket 23: the Emissions route, its rows, a CO2 cap's used and slack, and
+    the workbook count G1 at its per-snapshot efficiency, as the checked answer
+    and PyPSA's CO2 constraint do: 57.5, not the static 37.5."""
 
     def varying(n):
         n.generators_t.efficiency["G1"] = [0.5, 0.5, 0.25]
@@ -447,10 +447,24 @@ def test_a_time_varying_efficiency_is_checked_as_the_lp_counts_it(solved, client
     assert reasons == REASONS["network-emissions/1"]
     emissions = _get(client, "emissions")
     assert emissions["cap"]["active"] is False
+    assert emissions["total_tCO2"] == 57.5
+    rows = {r["name"]: r["tCO2"] for r in emissions["by_generator"]}
+    assert rows["G1"] == 42.5 and rows["G2"] == 15.0
+    assert {r["carrier"]: r["tCO2"] for r in emissions["by_carrier"]} == {"gas": 57.5}
     cell, unit = _key(_workbook(client, "network-emissions/1"), "Total emissions")
     assert unit == record["facts"][0]["unit"] == "tCO2"
-    # The workbook reads the route's own service: they stay equal before and after the fix.
-    assert cell == emissions["total_tCO2"]
+    assert cell == values["total_emissions"]
+    # A slack CO2 cap on the same dispatch counts the same tonnes.
+    ctx.network.add(
+        "GlobalConstraint",
+        "co2_limit",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=100.0,
+    )
+    (cap,) = _get(client, "emissions")["caps"]
+    assert (cap["used_tCO2"], cap["slack_tCO2"]) == (57.5, 42.5)
 
 
 # ── metamorphic fixtures ────────────────────────────────────────────────────
