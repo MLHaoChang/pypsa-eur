@@ -692,9 +692,17 @@ def _tab_row(ctx):
     index = n.snapshots
     mask, _ = lf._ac_convergence(n, index, 0, len(index) - 1, ctx.solver_state)
     rows, skipped = lf._summarise_class(
-        n, "Line", "lines", "lines_t", "ac_pf", index,
-        period_utils.snapshot_weights(n, "generators"), mask, [],
-        series_names={"L12"}, state=ctx.solver_state,
+        n,
+        "Line",
+        "lines",
+        "lines_t",
+        "ac_pf",
+        index,
+        period_utils.snapshot_weights(n, "generators"),
+        mask,
+        [],
+        series_names={"L12"},
+        state=ctx.solver_state,
     )
     return rows, skipped
 
