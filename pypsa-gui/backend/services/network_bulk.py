@@ -52,6 +52,15 @@ _FINITE_DEFAULT_BOUNDS = ("p_max_pu", "p_min_pu", "s_max_pu",
                           "e_max_pu", "e_min_pu")
 
 
+def _refuse_bad_mttr(col: str, coerced: float, value: Any) -> None:
+    """`mttr_hours` is a repair time in hours: finite and >= 0, as `schemas.MttrHours` says."""
+    if col == "mttr_hours" and not (math.isfinite(coerced) and coerced >= 0.0):
+        raise HTTPException(
+            422,
+            f"Repair time (MTTR) must be a whole or decimal number of hours, 0 or more: got {value}. "
+            "Send null to unset it.")
+
+
 def _finite_input_meta(component_class: str, col: str):
     """``(default, type)`` for ``col`` when it is a numeric INPUT attribute of
     ``component_class`` whose PyPSA class default is finite — the set Phase
@@ -237,6 +246,7 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
             # unavailability — finite and in [0, 1) — and the engines
             # convolve whatever number is here, so the bulk path refuses
             # exactly what the create/update schemas refuse.
+            _refuse_bad_mttr(col, coerced[col], value)
             if col == "outage_rate_value" and not (
                     math.isfinite(coerced[col]) and 0.0 <= coerced[col] < 1.0):
                 raise HTTPException(
@@ -545,6 +555,7 @@ def apply_bulk_update(body: dict) -> dict:
                     # unavailability — finite and in [0, 1) — and the engines
                     # convolve whatever number is here, so the bulk path refuses
                     # exactly what the create/update schemas refuse.
+                    _refuse_bad_mttr(col, coerced[col], value)
                     if col == "outage_rate_value" and not (
                             math.isfinite(coerced[col]) and 0.0 <= coerced[col] < 1.0):
                         raise HTTPException(

@@ -27,9 +27,10 @@ from services.user_timeseries import (
 )
 
 
-def push_undo_snapshot() -> None:
+def push_undo_snapshot():
     """
     Capture current network + user-ts state and push onto the undo stack.
+    Returns the entry's ``undo_service.discard`` token, or None when skipped.
 
     Called by the HTTP middleware in main.py before every mutating request so
     that the state *before* each change is always restorable. The middleware
@@ -61,11 +62,12 @@ def push_undo_snapshot() -> None:
             user_ts_payload = _serialize_user_ts()
             template_meta = growth_placeholders.snapshot_meta()
             profile_cutouts = _snapshot_cutouts()
-        undo_service.push(netcdf_bytes, user_ts_payload, template_meta,
-                          profile_cutouts)
+        return undo_service.push(netcdf_bytes, user_ts_payload, template_meta,
+                                 profile_cutouts)
     except Exception as exc:
         # Log instead of swallowing silently so future regressions are visible.
         _logging.getLogger(__name__).warning("undo snapshot skipped: %s", exc)
+        return None
 
 
 def get_undo_info():

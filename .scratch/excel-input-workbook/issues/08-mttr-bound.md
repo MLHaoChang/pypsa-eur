@@ -1,6 +1,6 @@
 # The repair time (MTTR) has no bound on the asset form or the workbook import
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B + UX
 Blocked by: none

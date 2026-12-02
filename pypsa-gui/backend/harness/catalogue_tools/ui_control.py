@@ -215,7 +215,14 @@ TOOLS = [
         "highlight_branch from get_loadflow_summary's ui_reference to open the same source and "
         "window and highlight one line or transformer. Only when one of these is given, an "
         "unavailable view or an unknown branch refuses with no navigation; the result's highlight "
-        "says whether the branch is ranked and shown. With panel_id scenarios, highlight_projects "
+        "says whether the branch is ranked and shown. With results_tab dispatch, storage, curtailment or "
+        "prices, window_from/window_to (snapshot positions) open that window, and with dispatch "
+        "loadflow_source that source; get_results reads the whole horizon, so only a navigation "
+        "with no window (or the whole horizon) shows the payload such a read names. "
+        "With results_tab flows or loadshape, results_period (an investment period), window_from/window_to "
+        "(positions inside that period) and, for loadshape, results_week open that view; a get_energy_flows "
+        "or get_load_shape read with the same arguments is what it shows. "
+        "With panel_id scenarios, highlight_projects "
         "(1–4 project ids, e.g. a sweep's new cases) highlights them in the scenario tree. Safety: read.",
         {
             "panel_id": {"type": "string", "enum": SAFETY_PANEL_ENUM},
@@ -234,6 +241,8 @@ TOOLS = [
             "loadflow_source": {"type": "string", "enum": ["lopf", "ac_pf"]},
             "window_from": {"type": "integer", "minimum": 0},
             "window_to": {"type": "integer", "minimum": 0},
+            "results_period": {"type": "integer"},
+            "results_week": {"type": "integer", "minimum": 0},
             "highlight_branch": {
                 "type": "object",
                 "properties": {

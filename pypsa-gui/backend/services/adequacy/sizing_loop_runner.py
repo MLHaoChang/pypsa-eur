@@ -4,12 +4,14 @@ Wires `services.adequacy.sizing_loop.run_sizing_loop` to real solves and the for
 
 * **solve**: one LP on a private copy of the network, through the project solve's own extra_functionality chain
   (`solver_service.build_lp_chain`: user code, curtailment cost, capex budget, ENS cap, import-energy cap, reserve
-  margin, island, the AS rows, commercial bindings, objective scale), after the energization schedule and the
+  margin, island, the AS rows, commercial bindings, objective scale), after the commercial layer (AS-20:
+  `apply_commercial_for_solve`, undone after the round, never committed), the energization schedule and the
   modelling assumptions are applied to the copy, and `n.optimize`. Not `run_simulation`: that publishes a sizing
   record, a DSR commit, commercial terms and solve state for the open project, and the loop must leave the
   project as it found it. The runner writes nothing of the caller's network or config; applying a result is
   AS-10's job. Settings whose pre-solve step the copy does not reproduce are refused by name (`refusals`): island
-  ride-through, commercial terms, Capacity > sizing off. What the loop does not follow is named in `basis_note`:
+  ride-through, commercial terms other than a per-hour energy tariff, Capacity > sizing off. What the loop
+  does not follow is named in `basis_note`:
   a rolling, myopic or SCLOPF solve (the loop sizes one full-horizon LP), unit commitment and the project's
   solver options, and a missing tsam (the inner rounds then solve, and are labelled, full year). The transforms'
   restores run once that round's forward checks are done (the last round's after the sheet), so one solved copy is
@@ -79,8 +81,37 @@ BASIS_NOTE = ("the loop's LP matches the project solve's: the same extra_functio
 #: The only `commercial` keys with no effect on a solve's LP: the PoC link and timezone are read by the
 #: connection agreement and the price adders, the site party by contract checks, and the value flows
 #: only after the solve (participants, results, finance case). An allowlist: any other truthy key
-#: (a tariff, contract, connection, price ref, a key added later) refuses (GK A, #1711).
+#: (a contract, connection, price ref, a key added later) refuses (GK A, #1711).
 COMMERCIAL_NO_LP_KEYS = frozenset({"poc_link", "site_party", "timezone", "value_flows"})
+#: The `commercial` keys the loop applies itself, per solve, as the project solve does (AS-20): the import tariff,
+#: admitted while its LP terms are per-hour energy adders (`_tariff_refusals`).
+COMMERCIAL_APPLIED_KEYS = frozenset({"import_tariff", "import_tariff_id", "import_tariff_ref"})
+_COMMERCIAL_LINE = ("sizing loop: commercial bindings are set on this project and are not applied to the loop "
+                    "(the PoC price writer and connection agreement run only in a project solve)")
+
+
+def _tariff_refusals(commercial: dict) -> list[str]:
+    """The tariff items the loop cannot carry: its inner rounds solve a reduced year, so a month's peak or volume
+    and a year's capacity peak are not the project's. Per-hour energy adders land on the kept hours as they are."""
+    from pydantic import ValidationError
+
+    from models.commercial import CommercialConfig
+    from services.commercial import lp_bindings as lp
+
+    try:
+        cfg = CommercialConfig.model_validate(commercial)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        return [f"sizing loop: commercial bindings are set on this project and cannot be read "
+                f"({'.'.join(str(x) for x in first['loc'])}: {first['msg']})"]
+    out = []
+    for what, items in (("demand charges", lp.demand_lp_items(cfg)), ("tiered energy rates", lp._energy_tiered(cfg)),
+                        ("capacity charges", lp.capacity_lp_items(cfg))):
+        if items:
+            out.append(f"sizing loop: the import tariff's {what} ({', '.join(i.id for i in items)}) are not "
+                       "applied to the loop: its inner rounds solve a reduced year, so a month's peak or volume and "
+                       "a year's capacity peak are not the project's")
+    return out
 
 
 def refusals(config) -> list[str]:
@@ -90,10 +121,12 @@ def refusals(config) -> list[str]:
         out.append("sizing loop: island constraints are on for this project; their island_config.json apply is "
                    "not reproduced in the loop")
     commercial = getattr(config, "commercial", None)
-    if commercial and (not isinstance(commercial, dict)
-                       or any(v for k, v in commercial.items() if k not in COMMERCIAL_NO_LP_KEYS)):
-        out.append("sizing loop: commercial bindings are set on this project and are not applied to the loop "
-                   "(the PoC price writer and connection agreement run only in a project solve)")
+    if commercial:
+        if not isinstance(commercial, dict) or any(
+                v for k, v in commercial.items() if k not in COMMERCIAL_NO_LP_KEYS | COMMERCIAL_APPLIED_KEYS):
+            out.append(_COMMERCIAL_LINE)
+        elif any(commercial.get(k) for k in COMMERCIAL_APPLIED_KEYS):
+            out.extend(_tariff_refusals(commercial))
     if getattr(config, "fixed_sizes", "off") != "off":
         out.append("sizing loop: Capacity > sizing is off for this project; the loop sizes, so turn sizing on")
     return out
@@ -327,12 +360,18 @@ def _prepare(n, cfg, undo: list) -> dict:
     from services import fuel_curve
     from services import solver_service as ss
     from services.adequacy.energization import apply_energization
+    from services.commercial import connection
 
     # homer-parity 02a (GK B ruling 1, option A): stage the fuel curve costs on the copy, then build the chain
     # before the transforms, as `run_simulation` does: the chain reads the network as the solve starts, and a CO2
     # price's cost series is not a user's. Every other wrap reads the network inside its callback.
     fuel_curve.apply(n, stamp=False)
     kw = {"extra_functionality": ss.build_lp_chain(n, cfg, None)}
+    # AS-20: the commercial layer for this solve, as `run_simulation` applies it (before energization and the
+    # assumptions, so its undo runs after theirs); never committed. One full-horizon LP: strategy "full".
+    undo.append(connection.apply_commercial_for_solve(
+        n, getattr(cfg, "commercial", None), solve_strategy="full",
+        multi_period=bool(getattr(cfg, "multi_investment_periods", False))).undo)
     undo.append(apply_energization(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
@@ -410,6 +449,10 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
 
         if type(exc) is FuelCurveError:
             return {"status": "error", "condition": str(exc), "kind": "fuel_curve_invalid", "info": info}
+        from services.commercial.lp_bindings import CommercialBindingError
+
+        if isinstance(exc, CommercialBindingError):                # AS-20: the project solve's condition key
+            return {"status": "error", "condition": str(exc), "kind": "commercial_binding_failed", "info": info}
         return {"status": "error", "condition": f"{type(exc).__name__}: {exc}", "info": info}
     finally:
         watcher.disarm()

@@ -61,6 +61,7 @@ def _deny_kinds() -> set[str]:
         }
         | guards.LOCK_KINDS
         | job_holds.KINDS
+        | {"extra_edits"}  # AA 39 (b): `classify_write` after the gate rolled back
     )
 
 
@@ -113,3 +114,5 @@ def test_every_s4b_reason_has_frontend_words():
     uncertain = set(outcomes.RAISE_REASONS) | {"not_as_requested"}
     assert uncertain <= _words("TOOL_OUTCOME_REASON_WORDS")
     assert "extra_edits" in _words("TOOL_OUTCOME_PARTIAL_REASON_WORDS")
+    # AA 39 (b): an extra edit the write gate could not back up.
+    assert "unstaged_size_cap" in _words("TOOL_OUTCOME_PARTIAL_REASON_WORDS")

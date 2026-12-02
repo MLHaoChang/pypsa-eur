@@ -48,7 +48,7 @@ Multi-context: `GLOSSARY-MAP.md` at the root points to each context's glossary (
 
 ### The chat harness
 
-Working on the in-app assistant (chat, tools, prompts, provider profiles, Guided flows): read `pypsa-gui/backend/harness/README.md` first; it is the contract, and the moved modules keep their old `services.*` names as aliases.
+Working on the in-app assistant (chat, tools, prompts, provider profiles, Guided flows): read `pypsa-gui/backend/harness/README.md` first; it is the contract, and the moved modules keep their old `services.*` names as aliases. Its Feature reference lists one file per feature under `harness/docs/`: read only the one your change touches.
 
 ## Cursor Cloud specific instructions
 

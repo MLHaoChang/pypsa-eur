@@ -7,7 +7,8 @@
 // dark: an empty query (no Parameters group), a class the project has none of
 // (a disabled row), "capacity" (the hits), Enter and where it landed (Expert: the
 // asset's Properties with the field focused; Guided: the field drawer, still in
-// Guided), Back, and a second palette opening whose catalogue request is a 304. Exit 1 when a check fails.
+// Guided), Back, and a second palette opening whose catalogue request is a 304. Asserts that mainland_supply's field reads 100 MW once it has landed
+// (EXPECT_ASSET / EXPECT_MW override). Exit 1 when a check fails.
 //
 //   BASE=http://127.0.0.1:5173 OUT=<dir> [PROJECT=<name>, to reuse one] node scripts/catalogue-search-shots.mjs
 import fs from 'node:fs/promises'
@@ -24,6 +25,9 @@ const TEMPLATE = process.env.TEMPLATE || 'Island Microgrid'
 const QUERY = process.env.QUERY || 'capacity'
 // A parameter of a class the template has none of (the Island Microgrid has no lines).
 const NONE_QUERY = process.env.NONE_QUERY || 'length'
+// The asset the first "capacity" hit opens and the value its field must read once it has landed (MW).
+const EXPECT_ASSET = process.env.EXPECT_ASSET || 'mainland_supply'
+const EXPECT_MW = Number(process.env.EXPECT_MW || 100)
 await fs.mkdir(OUT, { recursive: true })
 
 const browser = await chromium.launch()
@@ -77,7 +81,7 @@ try {
       const skipTour = p.getByRole('button', { name: 'Skip tour' })
       if (await skipTour.isVisible().catch(() => false)) await skipTour.click()
       const palette = p.getByRole('dialog', { name: 'Command palette' })
-      const input = palette.getByRole('textbox')
+      const input = palette.getByRole('combobox')
       await p.keyboard.press('Control+k')
       await palette.waitFor()
       // An empty query shows no Parameters group.
@@ -86,13 +90,13 @@ try {
       await p.screenshot({ path: path.join(OUT, `${key}-0-empty-query.png`) })
       // A class with no asset in this project: the disabled "None in this project" row.
       await input.fill(NONE_QUERY)
-      const none = palette.getByRole('button', { name: /None in this project/ }).first()
+      const none = palette.getByRole('option', { name: /None in this project/ }).first()
       await none.waitFor()
       const noneDisabled = await none.getAttribute('aria-disabled')
       await p.screenshot({ path: path.join(OUT, `${key}-1b-none-in-project.png`) })
       await input.fill(QUERY)
       await palette.getByText('Parameters', { exact: true }).waitFor()
-      const first = palette.getByRole('button', { name: /: Capacity/ }).first()
+      const first = palette.getByRole('option', { name: /: Capacity/ }).first()
       await first.waitFor()
       const hit = (await first.innerText()).split('\n')
       const capped = await palette.getByText(/more: type the asset name to narrow/).count()
@@ -129,7 +133,11 @@ try {
       await revalidated
       await input.fill(QUERY)
       await palette.getByText('Parameters', { exact: true }).waitFor()
-      const ok = landed.field === 'p_nom' && landed.mode === mode && !!back && returned
+      const landedValue = Number(landed.value)
+      const valueOk = landed.value !== null && landed.value.trim() !== '' && landedValue === EXPECT_MW
+        && hit[0].startsWith(`${EXPECT_ASSET}:`)
+      if (!valueOk) failures.push(`${key}: expected ${EXPECT_ASSET} p_nom to read ${EXPECT_MW} MW after the flow, got ${JSON.stringify(landed.value)} from hit "${hit[0]}"`)
+      const ok = valueOk && landed.field === 'p_nom' && landed.mode === mode && !!back && returned
         && groupOnEmpty === 0 && noneDisabled === 'true' && catalogueStatuses.includes(304)
       if (!ok) failures.push(`${key}: ${JSON.stringify({ landed, back, returned, groupOnEmpty, noneDisabled, catalogueStatuses })}`)
       results.push({ key, hit, ...landed, back, returned, capped, catalogueStatuses, ok })
