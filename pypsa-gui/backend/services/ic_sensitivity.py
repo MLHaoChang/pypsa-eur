@@ -45,20 +45,21 @@ from services.asset_schema.schema import CLASS_ATTR, composite_parts
 from services.finance import sensitivity as S
 from services.finance.case import FinanceRefused
 from services.pypsa_service import PyPSAService
+from services.solve_queue import KIND_IC_SENSITIVITY as KIND
 
 logger = logging.getLogger(__name__)
 
-KIND = "ic_sensitivity"
-
 
 class StepStale(Exception):
+    """The saved project is no longer the base the run started from."""
+
     def __init__(self, reason: str):
         super().__init__(reason)
         self.reason = reason
 
 
 class StepAborted(Exception):
-    pass
+    """The run was stopped while this step ran; nothing is written."""
 
 
 # ── the network steps ──────────────────────────────────────────────────────
@@ -530,35 +531,50 @@ def chain(job) -> None:
 def start(
     *, project_name: str, project_key, storage_dir: str, base: dict, user_id=None
 ) -> dict:
-    """Record the run and queue its first step; the record. 409 when the
-    project already has a queued or running job (the queue's one-job rule)."""
+    """Record the run and queue its first step; the record. 409 while a run
+    is recorded as running (between two steps no job is queued, so the queue
+    alone would let a second start replace it; Stop ends a run whose job is
+    gone), and 409 when the project already has a queued or running job (the
+    queue's one-job rule): the earlier record is then put back untouched."""
     from fastapi import HTTPException
 
-    rec = S.new_record(storage_dir, base)
-    job, created = _enqueue(
-        project_name,
-        project_key=project_key,
-        storage_dir=storage_dir,
-        run_id=rec["run_id"],
-        key=S.STEP_KEYS[0],
-        user_id=user_id,
-    )
-    if not created:
-        S.stop(storage_dir, rec["run_id"], status="aborted")
-        raise HTTPException(
-            409,
-            {
-                "error_kind": "ic_sensitivity_project_busy",
-                "message": f"the project already has a {job.kind} job {job.status}; "
-                "wait for it or stop it",
-            },
+    with S._LOCK:
+        prev = S.read_record(storage_dir)
+        if prev and prev.get("status") == "running":
+            raise HTTPException(
+                409,
+                {
+                    "error_kind": "ic_sensitivity_project_busy",
+                    "message": "the sensitivities are already running; wait for them or stop them",
+                },
+            )
+        rec = S.new_record(storage_dir, base)
+        job, created = _enqueue(
+            project_name,
+            project_key=project_key,
+            storage_dir=storage_dir,
+            run_id=rec["run_id"],
+            key=S.STEP_KEYS[0],
+            user_id=user_id,
         )
-    return (
-        S.update(
-            storage_dir, rec["run_id"], lambda r: r.__setitem__("job_id", str(job.id))
+        if not created:
+            S.restore(storage_dir, prev)
+            raise HTTPException(
+                409,
+                {
+                    "error_kind": "ic_sensitivity_project_busy",
+                    "message": f"the project already has a {job.kind} job {job.status}; "
+                    "wait for it or stop it",
+                },
+            )
+        return (
+            S.update(
+                storage_dir,
+                rec["run_id"],
+                lambda r: r.__setitem__("job_id", str(job.id)),
+            )
+            or rec
         )
-        or rec
-    )
 
 
 def abort(storage_dir: str) -> dict | None:

@@ -499,3 +499,40 @@ def test_a_finished_run_cannot_be_stopped(tmp_path):
     assert S.stop(tmp_path, rid, status="aborted") is None
     rec = S.read_record(tmp_path)
     assert rec["status"] == "done" and rec["steps"]["capex:low"]["npv"] == 1.0
+
+
+def test_a_second_start_while_a_run_is_recorded_running_is_refused(chain):
+    from fastapi import HTTPException
+
+    q, _calls, rec, sd = chain
+    S.update(
+        str(sd),
+        rec["run_id"],
+        lambda r: r["steps"]["ppa_price:low"].update(status="done"),
+    )
+    # Between two steps no job is queued: only the record says the run is on.
+    with pytest.raises(HTTPException) as exc:
+        ics.start(project_name="P", project_key="o:u", storage_dir=str(sd), base=BASE)
+    assert exc.value.detail["error_kind"] == "ic_sensitivity_project_busy"
+    assert S.read_record(str(sd))["run_id"] == rec["run_id"] and len(q.jobs) == 1
+
+
+def test_a_start_the_queue_refuses_leaves_the_earlier_record(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
+    busy = types.SimpleNamespace(id=uuid.uuid4(), kind="solve", status="running")
+    monkeypatch.setattr(ics, "_enqueue", lambda *a, **k: (busy, False))
+    with pytest.raises(HTTPException):
+        ics.start(
+            project_name="P", project_key="o:u", storage_dir=str(tmp_path), base=BASE
+        )
+    assert S.read_record(str(tmp_path)) is None
+    rid = S.new_record(str(tmp_path), BASE)["run_id"]
+    S.update(str(tmp_path), rid, lambda r: r.update(status="done"))
+    before = S.read_record(str(tmp_path))
+    with pytest.raises(HTTPException) as exc:
+        ics.start(
+            project_name="P", project_key="o:u", storage_dir=str(tmp_path), base=BASE
+        )
+    assert exc.value.detail["error_kind"] == "ic_sensitivity_project_busy"
+    assert S.read_record(str(tmp_path)) == before

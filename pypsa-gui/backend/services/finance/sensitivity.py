@@ -189,6 +189,15 @@ def _write(storage_dir, rec: dict) -> None:
     os.replace(tmp, p)
 
 
+def restore(storage_dir, prev: dict | None) -> None:
+    """Put back the record a refused start replaced (None: no record)."""
+    with _LOCK:
+        if prev is None:
+            record_path(storage_dir).unlink(missing_ok=True)
+        else:
+            _write(storage_dir, prev)
+
+
 def steps_stated() -> list[dict]:
     """The drivers and their step sizes, as the record and the view state them."""
     return [

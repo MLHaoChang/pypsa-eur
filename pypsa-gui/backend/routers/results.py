@@ -2666,10 +2666,13 @@ def _ics_stored_report() -> dict | None:
     return stored
 
 
+def _ics_project_payload(stored: dict) -> dict:
+    """The stored report's project section payload ({} without one)."""
+    return ((stored.get("sections") or {}).get("project") or {}).get("payload") or {}
+
+
 def _ics_owner(stored: dict) -> str | None:
-    prov = (((stored.get("sections") or {}).get("project") or {}).get("payload") or {}) \
-        .get("provenance") or {}
-    return prov.get("owner")
+    return (_ics_project_payload(stored).get("provenance") or {}).get("owner")
 
 
 @results_router.post("/investment_case/sensitivities")
@@ -2740,8 +2743,7 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
         "growth_flags": list(_ic_growth_flags()),
         "npv": stored.get("npv_at_wacc"),
         "irr": stored.get("project_irr_post_tax"),
-        "currency": ((((stored.get("sections") or {}).get("project") or {}).get("payload") or {})
-                     .get("currency")),
+        "currency": _ics_project_payload(stored).get("currency"),
     }
     uid = _run_requester(user)[0]
     return ics.start(project_name=ctx.loaded_project, project_key=ctx.registry_key,
