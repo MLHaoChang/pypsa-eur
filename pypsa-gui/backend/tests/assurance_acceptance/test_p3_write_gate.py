@@ -255,13 +255,21 @@ def test_discard_matches_by_identity_never_the_last_entry(baseline):
 # ── condition 1: one context ────────────────────────────────────────────────
 
 
+def _loop_seams():
+    """What the loop does before the gate: the dirty mark and the undo push."""
+    dirty_state.mark_dirty()
+    return undo_service.push(b"before", {})
+
+
 def test_a_project_switch_before_the_gate_refuses_and_changes_neither(
     baseline, monkeypatch
 ):
     ctx = _ctx()
     other = PyPSAService.build_context()
     note = outcomes.note_write("bulk_update_components", UPDATE)
+    dirty_state.clear()
     before, other_before = _fingerprint(ctx), _fingerprint(other)
+    token = _loop_seams()
     ran = []
 
     def handler():
@@ -272,7 +280,7 @@ def test_a_project_switch_before_the_gate_refuses_and_changes_neither(
         PyPSAService, "get_active_context", classmethod(lambda c: other)
     )
     with pytest.raises(write_gate.ProjectSwitched):
-        write_gate.wrap(handler, note)()
+        write_gate.wrap(handler, note, undo_token=token, dirty_before=False)()
     monkeypatch.undo()
     assert ran == []
     assert note["gate"]["refused"] == "project_switched_mid_turn"
@@ -289,14 +297,21 @@ def test_a_backup_that_raises_leaves_the_epoch_even_and_the_lock_free(
 ):
     ctx = _ctx()
     note = outcomes.note_write("bulk_update_components", UPDATE)
+    dirty_state.clear()
     before = _fingerprint(ctx)
+    token = _loop_seams()
 
     def no_memory(_ctx):
         raise MemoryError
 
     monkeypatch.setattr(write_gate, "backup", no_memory)
     with pytest.raises(MemoryError):
-        write_gate.wrap(lambda: pytest.fail("ran without a backup"), note)()
+        write_gate.wrap(
+            lambda: pytest.fail("ran without a backup"),
+            note,
+            undo_token=token,
+            dirty_before=False,
+        )()
     assert ctx.write_epoch.value % 2 == 0
     assert _fingerprint(ctx) == before
     free = []

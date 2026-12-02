@@ -70,6 +70,11 @@ class WriteEpoch:
         it would wait for its own `end()`, so `ctx_read` refuses at once."""
         return self._owner == threading.get_ident()
 
+    def held_elsewhere(self) -> bool:
+        """Whether another thread began the write in flight (AA 39 (b))."""
+        owner = self._owner
+        return owner is not None and owner != threading.get_ident()
+
     def begin(self) -> None:
         with self._cond:
             self._value += 1

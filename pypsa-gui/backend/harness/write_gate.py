@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import contextvars
 import copy
+import functools
 import logging
 from typing import Any
 
@@ -81,16 +82,13 @@ def _refuse_a_thread_hop() -> None:
     """No queue here, yet a gated write is in flight on another thread: the
     disk step left the gate's thread (the ContextVar does not cross it), and
     running it now would land before the verdict. Refuse instead."""
-    import threading
-
     from services.pypsa_service import PyPSAService
 
     try:
         epoch = PyPSAService.get_active_context().write_epoch
     except Exception:  # noqa: BLE001 - no project, no gate
         return
-    owner = getattr(epoch, "_owner", None)
-    if owner is not None and owner != threading.get_ident():
+    if epoch.held_elsewhere():
         raise RuntimeError("write gate: a deferred disk step ran off the gate's thread")
 
 
@@ -199,8 +197,6 @@ def _drop_undo_step(ctx, session, token) -> None:
 def wrap(handler, note: dict, *, session=None, undo_token=None, dirty_before=None):
     """`handler` behind the gate. The verdict goes on `note["gate"]`, which
     `outcomes.classify_write` reads (the return path and the late read alike)."""
-    import functools
-
     @functools.wraps(handler)
     def gated(*args, **kwargs):
         return run(handler, note, args, kwargs, session, undo_token, dirty_before)
@@ -218,17 +214,23 @@ def run(handler, note, args, kwargs, session, undo_token, dirty_before):
     with ctx.mutation_lock:
         if PyPSAService.get_active_context() is not ctx:
             gate["refused"] = "project_switched_mid_turn"
+            _undo_seams(ctx, note, session, undo_token, dirty_before)
             raise ProjectSwitched()
         epoch = ctx.write_epoch
         epoch.begin()
         try:
             from services.user_timeseries import _user_ts_lock
 
-            with _user_ts_lock:
-                size = cells(ctx.network, ctx.user_ts)
-                gate["cells"] = size
-                saved = backup(ctx) if size <= MAX_BACKUP_CELLS else None
-                before = outcomes._live_state(ctx) if saved is not None else None
+            try:
+                with _user_ts_lock:
+                    size = cells(ctx.network, ctx.user_ts)
+                    gate["cells"] = size
+                    saved = backup(ctx) if size <= MAX_BACKUP_CELLS else None
+                    before = outcomes._live_state(ctx) if saved is not None else None
+            except BaseException:
+                # Nothing ran: the seams the loop crossed before the gate go back.
+                _undo_seams(ctx, note, session, undo_token, dirty_before)
+                raise
             gate["staged"] = saved is not None
             if saved is None:
                 return handler(*args, **kwargs)
@@ -242,7 +244,12 @@ def run(handler, note, args, kwargs, session, undo_token, dirty_before):
                 raise
             finally:
                 _DEFERRED_DISK.reset(token)
-            extra = outcomes.extra_paths(note, before, outcomes.read_write(note))
+            try:
+                extra = outcomes.extra_paths(note, before, outcomes.read_write(note))
+            except BaseException:
+                _roll_back(ctx, saved, note, session, undo_token, dirty_before)
+                gate["rolled_back_on_raise"] = True
+                raise
             if isinstance(extra, list) and extra:
                 _roll_back(ctx, saved, note, session, undo_token, dirty_before)
                 gate.update(rolled_back=True, paths_extra=extra)
@@ -254,9 +261,18 @@ def run(handler, note, args, kwargs, session, undo_token, dirty_before):
 
 
 def _roll_back(ctx, saved, note, session, undo_token, dirty_before) -> None:
+    from services.user_timeseries import _user_ts_lock
+
+    with _user_ts_lock:  # as the backup was taken: no reader sees a half-restore
+        restore(ctx, saved)
+    _undo_seams(ctx, note, session, undo_token, dirty_before)
+
+
+def _undo_seams(ctx, note, session, undo_token, dirty_before) -> None:
+    """The dirty mark and the undo push the loop made before the gate, for a
+    call that changed nothing in the end (refused, or rolled back)."""
     from services import dirty_state
 
-    restore(ctx, saved)
     # The dirty flag goes back only when no other edit seam was crossed since
     # this call's own (`note["revision"]` is read after its bump).
     if dirty_before is not None and dirty_state.revision(ctx) == note.get("revision"):
