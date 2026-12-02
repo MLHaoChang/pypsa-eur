@@ -1868,7 +1868,7 @@ class Turn:
                     k: v
                     for k, v in payload.items()
                     if k in {"kind", "panel_id", "results_tab", "tool_use_id",
-                             *navigation.LOADFLOW_KEYS}
+                             *navigation.VIEW_KEYS}
                 },
             }
         # AA-03 S5: fail closed. An event the surface map does not name, or

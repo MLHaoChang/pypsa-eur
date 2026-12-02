@@ -3,8 +3,8 @@
 
 # The navigation ACK binds the tab's default view, so other views can only say "opened"
 
-Status: ready-for-agent
-Progress: PR 1 binds the navigate's window (Dispatch, Storage cycling, Curtailment, Prices) and source (Dispatch), and fixes the Storage, Overview, Energy flow and Load shape reads; PR 2 (period and window for Energy flow and Load shape) pending
+Status: done
+Progress: PR 1 (#2261) binds the window and source of Dispatch, Storage cycling, Curtailment and Prices and fixes the Storage, Overview, Energy flow and Load shape reads; PR 2 binds the period, window and week of Energy flow and Load shape
 Model: claude-opus-5-5
 Review: UX + GK B
 Blocked by: none
