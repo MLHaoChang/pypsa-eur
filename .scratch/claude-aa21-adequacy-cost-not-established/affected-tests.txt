@@ -382,3 +382,10 @@ tests/test_harness_envelope.py  PASS  56p 0f  93s
 tests/test_harness_goals.py  PASS  34p 0f  24s
 tests/test_harness_engine_card.py  PASS  21p 0f  122s
 tests/test_harness_gap_tools_atomic.py  PASS  12p 0f  61s
+tests/test_harness_library_tariffs.py  PASS  13p 0f  11s
+tests/test_harness_layout.py  PASS  26p 0f  23s
+tests/test_harness_mcp_client.py  FAIL  39p 1f  18s
+tests/test_harness_mcp_server.py  PASS  20p 0f  22s
+tests/test_harness_prompts.py  PASS  37p 0f  17s
+tests/test_harness_immutable_solve.py  PASS  30p 0f  112s
+tests/test_harness_provider_parity.py  FAIL  10p 5f  11s
