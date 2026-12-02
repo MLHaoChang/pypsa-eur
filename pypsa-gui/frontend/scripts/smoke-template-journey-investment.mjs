@@ -22,16 +22,19 @@ const PROJECT = 'TJ data centre investment'
 const SNAKE = /\b[a-z]+(?:_[a-z0-9]+)+\b/g
 const keys = JSON.parse(await fs.readFile(path.join(frontend, 'src/pages/results/investment/projectFlagKeys.json'), 'utf8'))
 
-/** Guided's "−€18.2 M" (the figure and its unit may sit on two lines) or Expert's "-18,220,995.22"
- *  → millions rounded to 0.1, the rule Guided displays, sign kept; null when no figure is shown. */
-const UNIT = { k: 1e-3, M: 1, bn: 1e3 }
+/** Guided's "-€ 18 m" (the figure and its unit may sit on two lines) or Expert's "-18,220,995.22"
+ *  → millions to money()'s figures (two from 1 M, three below), the one notation Guided displays
+ *  (UX-RULES-1107), sign kept; null when no figure is shown. */
+const UNIT = { k: 1e-3, M: 1, m: 1, bn: 1e3 }
 function millions(text, { euro }) {
   const flat = (text ?? '').replace(/\s+/g, ' ')
-  const m = euro ? flat.match(/([−-])?\s*€\s*([\d,]+(?:\.\d+)?)\s*(k|M|bn)?\b/) : flat.match(/([−-])?\s*([\d,]+(?:\.\d+)?)/)
+  const m = euro ? flat.match(/([−-])?\s*€\s*([\d,]+(?:\.\d+)?)\s*(k|M|m|bn)?\b/) : flat.match(/([−-])?\s*([\d,]+(?:\.\d+)?)/)
   if (!m) return null
   const value = Number(m[2].replace(/,/g, '')) * (m[1] ? -1 : 1)
   const mn = euro ? value * UNIT[m[3] ?? 'M'] : value / 1e6
-  return Math.sign(mn) * Math.round(Math.abs(mn) * 10) / 10   // half away from zero, either sign
+  const a = Math.abs(mn)
+  const step = 10 ** (Math.floor(Math.log10(a || 1)) - (a >= 1 ? 1 : 2))
+  return a === 0 ? 0 : Math.sign(mn) * Math.round(a / step) * step   // half away from zero, either sign
 }
 
 const needsOf = async scope => (await scope.getByTestId('ic-needs').innerText()).replace(/\s+/g, ' ').trim()
