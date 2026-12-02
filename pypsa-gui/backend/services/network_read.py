@@ -26,7 +26,6 @@ from fastapi import HTTPException
 
 WAIT_S = 5.0
 ATTEMPTS = 2
-BUSY_KIND = "network_busy"
 BUSY_MESSAGE = "The model is being changed right now. Try again in a moment."
 
 
@@ -34,7 +33,7 @@ class NetworkBusy(HTTPException):
     """A gated write overlapped the read twice, or did not end in `WAIT_S`."""
 
     def __init__(self) -> None:
-        super().__init__(409, {"error_kind": BUSY_KIND, "message": BUSY_MESSAGE})
+        super().__init__(409, {"error_kind": "network_busy", "message": BUSY_MESSAGE})
 
 
 def ctx_read[T](ctx: Any, fn: Callable[[Any], T]) -> T:
