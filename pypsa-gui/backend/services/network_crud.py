@@ -370,7 +370,7 @@ def _check_investment_parts(component_class: str, parts: dict, *, row: dict, nam
         return HTTPException(422, {"error_kind": "invalid_edit_value", "message": f"{label}: {problem}."})
 
     if why := discount_rate_problem(rate):
-        raise refuse(f"its discount rate {rate!r} cannot be used ({why})")
+        raise refuse(f"its discount rate {rate:g} cannot be used ({why})")
     try:
         derive_composite(component_class, parts, scales=part_scales(component_class, row),
                          discount_rate=rate, asset_lifetime=row.get("lifetime"))

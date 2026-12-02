@@ -90,7 +90,7 @@ def test_the_put_refuses_a_bad_rate_and_stores_nothing(client, install_network, 
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
     assert detail["code"] == "invalid_discount_rate"
-    assert repr(bad) in detail["message"]
+    assert str(bad) in detail["message"]
     assert client.get(PUT).json() == stored
 
 

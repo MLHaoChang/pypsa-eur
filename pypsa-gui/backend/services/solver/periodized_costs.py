@@ -77,7 +77,7 @@ def rate_in_force(raw) -> float:
     rate: ValueError, saying what and naming the value. The one reader of a stored rate (project load, bundle
     import, `network_crud._global_discount_rate`); an ABSENT rate is the caller's default, not a null."""
     if problem := discount_rate_problem(raw):
-        raise ValueError(f"{problem} (got {raw!r})")
+        raise ValueError(f"{problem} (got {raw})")
     return float(raw)
 
 

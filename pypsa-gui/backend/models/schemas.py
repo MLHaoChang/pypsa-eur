@@ -684,7 +684,7 @@ class SolverConfigSchema(BaseModel):
         from services.solver.periodized_costs import discount_rate_problem
         if problem := discount_rate_problem(v):
             raise HTTPException(422, {"code": "invalid_discount_rate",
-                                      "message": f"Discount rate {v!r} refused: {problem}. Nothing was changed."})
+                                      "message": f"Discount rate {v} refused: {problem}. Nothing was changed."})
         return v
     # Expected inflation rate (decimal). Combined with `discount_rate` via the
     # Fisher relation `real = (1+nom)/(1+infl) − 1` to derive the real

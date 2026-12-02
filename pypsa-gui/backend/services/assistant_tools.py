@@ -720,7 +720,7 @@ def _preview_candidate(ctx, parsed):
             try:
                 network_crud._check_investment_parts(klass, {**current, **submitted}, row=merged, name=name)
             except HTTPException as exc:
-                workflow._refuse("invalid_edit_value", f"{class_label(klass)} {name!r}: {network_crud.refusal_text(exc)}")
+                workflow._refuse("invalid_edit_value", f"{class_label(klass)} '{name}': {network_crud.refusal_text(exc)}")
 
     def run(klass):
         groups = {}
