@@ -4803,7 +4803,7 @@
       "key": "type",
       "group": "performance",
       "label": "Transformer type",
-      "help": "A standard PyPSA transformer type (such as 25 MVA 110/20 kV) whose impedances, rating, tap ratio, tap side and phase shift replace the entered ones in the load flow. Empty: the entered values.",
+      "help": "A standard PyPSA transformer type. Its impedances, rating, tap ratio, tap side and phase shift replace the entered ones in the load flow. Empty: the entered values.",
       "unit_display": "",
       "unit_storage": "",
       "scale": 1.0,

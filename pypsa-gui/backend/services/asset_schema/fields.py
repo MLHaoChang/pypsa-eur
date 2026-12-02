@@ -624,9 +624,8 @@ TRANSFORMER: tuple[FieldSpec, ...] = (
               "for the load flow.", "pu", "pu"),
     FieldSpec("g", "performance", "Magnetising conductance", "Magnetising conductance in per unit of the rating, "
               "for the load flow.", "pu", "pu"),
-    FieldSpec("type", "performance", "Transformer type", "A standard PyPSA transformer type (such as 25 MVA 110/20 "
-              "kV) whose impedances, rating, tap ratio, tap side and phase shift replace the entered ones in the load "
-              "flow. Empty: the entered values.", kind="text"),
+    FieldSpec("type", "performance", "Transformer type", "A standard PyPSA transformer type. Its impedances, rating, "
+              "tap ratio, tap side and phase shift replace the entered ones in the load flow. Empty: the entered values.", kind="text"),
     FieldSpec("tap_position", "performance", "Tap position", "The tap step in use, for a transformer with a type. "
               "0 is the neutral step.", kind="int"),
     FieldSpec("tap_side", "performance", "Tap side", "Which winding carries the tap: 0 the HV side, 1 the LV side.",

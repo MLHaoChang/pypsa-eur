@@ -59,12 +59,6 @@ HARD: dict[tuple[str, str], Range] = {
         source=f"{_PYPSA} network/power_flow.py:748: x_pu = x / v_nom**2; "
         "a nominal voltage is a magnitude",
     ),
-    ("Line", "num_parallel"): Range(
-        min=0.0,
-        min_open=True,
-        source=f"{_PYPSA} network/power_flow.py:446: a typed line's r, x and b are "
-        "divided by num_parallel",
-    ),
     ("StorageUnit", "efficiency_dispatch"): Range(
         min=0.0,
         min_open=True,
@@ -192,6 +186,68 @@ def _as_number(value: Any) -> float | None:
         return None
 
 
+_BRANCHES = ("Line", "Transformer")
+
+
+@lru_cache(maxsize=1)
+def _type_names() -> dict[str, frozenset[str]]:
+    """The standard line type names PyPSA ships (``n.line_types``). A transformer's unknown ``type`` is a GUI
+    preset label, which ``transformer_rules._sanitise_transformer_type`` drops instead of refusing."""
+    import pypsa
+
+    return {"Line": frozenset(map(str, pypsa.Network().line_types.index))}
+
+
+def _whole(v: float) -> bool:
+    return float(v).is_integer()
+
+
+def _extra_problem(
+    component_class: str, key: str, value: Any, row: Mapping[str, Any] | None
+) -> str | None:
+    """Refusals that a min/max range cannot say: a nonzero reactance, whole counts,
+    the tap side, the voltage band's order and a line type PyPSA knows (expert-catalogue 10).
+    A non-finite number is left to ``problem``'s own finite check."""
+    if key == "type" and component_class == "Line":
+        if value is None or (isinstance(value, float) and math.isnan(value)):
+            return None
+        name = str(value).strip()
+        if name and name not in _type_names()[component_class]:
+            return (
+                f"Type must be empty or a standard {component_class.lower()} type PyPSA "
+                f"knows; got {name!r}."
+            )
+        return None
+    v = _as_number(value)
+    if v is None or math.isnan(v) or math.isinf(v):
+        return None
+    if component_class in _BRANCHES:
+        if key == "x" and v == 0:
+            return "Reactance must not be 0: the linear power flow divides by it; got 0.0."
+        if key == "num_parallel" and not (v > 0 and _whole(v)):
+            return f"Parallel circuits must be a whole number above 0; got {show(v)}."
+        if key == "s_max_pu" and v <= 0:
+            return f"Usable share of rating must be more than 0; got {show(v)}."
+    if component_class == "Transformer":
+        if key == "tap_side" and v not in (0.0, 1.0):
+            return f"Tap side must be 0 or 1; got {show(v)}."
+        if key == "tap_position" and not _whole(v):
+            return f"Tap position must be a whole number; got {show(v)}."
+    if component_class == "Bus":
+        if key == "v_mag_pu_max" and v <= 0:
+            return f"Maximum voltage must be more than 0; got {show(v)}."
+        pair = {"v_mag_pu_min": "v_mag_pu_max", "v_mag_pu_max": "v_mag_pu_min"}.get(key)
+        other = _as_number((row or {}).get(pair)) if pair else None
+        if other is not None and not math.isnan(other):
+            lo, hi = (v, other) if key == "v_mag_pu_min" else (other, v)
+            if lo > hi:
+                return (
+                    "Minimum voltage must not exceed the maximum voltage; "
+                    f"got {show(lo)} above {show(hi)}."
+                )
+    return None
+
+
 def problem(
     component_class: str, key: str, value: Any, row: Mapping[str, Any] | None = None
 ) -> str | None:
@@ -201,6 +257,9 @@ def problem(
     ``row`` is the component as it stands after the write. A NaN on a Link's
     ``efficiency{k}`` is an unused port only when ``row`` is known and its
     ``bus{k}`` is blank; with no row (a bulk write) it is refused."""
+    extra = _extra_problem(component_class, key, value, row)
+    if extra is not None:
+        return extra
     plain = _numeric_entries().get((component_class, key))
     if plain is None:
         return None
