@@ -1,12 +1,12 @@
-TABLE:
+TABLE: ssti_uif
 columns: ['Bus', 'Case', 'Machine', 'UIF', 'Threshold', 'Verdict']
    ['MV', 'max', 'GAS', '0.25', '0.1', 'warn']
    ['MV', 'min', 'GAS', '0.125', '0.1', 'warn']
-caption: Worst UIF 0.25 at bus MV (max fault level, machine GAS), above the assumed screening threshold 0.1: an EMT SSTI study is warranted (grid-connected state only). Screening; the binding answer is the EMT study. Read from the saved project. The scorecard also shows unsaved edits.
+caption: Worst UIF 0.25 at bus MV (max fault level, machine GAS), above the assumed screening threshold 0.1: an EMT SSTI study is warranted (grid-connected state only). Screening only. The binding answer is the EMT study. Read from the saved project. The scorecard also shows unsaved edits.
 
-TABLE:
-columns: ['Case', 'Machine', 'Resonance (Hz)', 'Complement (Hz)', 'Mode (Hz)', 'Margin (Hz)', 'Verdict', 'Note']
-   ['max', 'GAS', '30', '20.4', '20', '0.4', 'not judged', "no normal short-circuit level is entered, so the normal case is not scanned; not evaluated: grid-side series compensation needs the TSP's data; the grid code sets no torsional clearance: 1 Hz is an assumed screening value; synchronous machine impedance is not in the scan (the network's branches, banks and grid only)"]
-   ['max', 'GAS', '30', '23', '20', '3', 'not judged', "no normal short-circuit level is entered, so the normal case is not scanned; not evaluated: grid-side series compensation needs the TSP's data; the grid code sets no torsional clearance: 1 Hz is an assumed screening value; synchronous machine impedance is not in the scan (the network's branches, banks and grid only)"]
-caption: No normal short-circuit level is entered, so the normal case is not scanned; not evaluated: grid-side series compensation needs the TSP's data; the grid code sets no torsional clearance: 1 Hz is an assumed screening value; synchronous machine impedance is not in the scan (the network's branches, banks and grid only). Screening; the binding answer is the EMT study. Read from the saved project. The scorecard also shows unsaved edits.
+TABLE: subsync_series_resonance
+columns: ['Case', 'Machine', 'Resonance (Hz)', 'Complement (Hz)', 'Mode (Hz)', 'Margin (Hz)', 'Verdict']
+   ['max', 'GAS', '30', '20.4', '20', '0.4', 'not judged']
+   ['max', 'GAS', '30', '23', '20', '3', 'not judged']
+caption: No normal short-circuit level is entered, so the normal case is not scanned. Not evaluated: grid-side series compensation needs the TSP's data. The grid code sets no torsional clearance: 1 Hz is an assumed screening value. The scan covers the network's branches, banks and grid only, not synchronous machine impedance. Screening only. The binding answer is the EMT study. Read from the saved project. The scorecard also shows unsaved edits.
 
