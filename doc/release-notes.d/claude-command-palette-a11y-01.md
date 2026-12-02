@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): the ⌘K command palette exposes its results as a listbox (combobox input, option rows with aria-selected/aria-disabled, labelled groups) so screen readers announce the highlighted row.

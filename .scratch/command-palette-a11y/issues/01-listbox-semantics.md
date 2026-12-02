@@ -3,7 +3,7 @@
 
 # 01 — The command palette's rows as a listbox
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
