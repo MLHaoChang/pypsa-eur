@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useUIStore } from '../store/uiStore'
+import { readOnlyMessage } from '../utils/mutationGuard'
 import { nk } from '../utils/queryKeys'
 import { projectsApi } from '../api/projects'
 import { solveQueueApi, isActive, isTerminal, type SolveJob, type SolveJobStatus, type ResultsBundle } from '../api/solveQueue'
@@ -329,8 +330,10 @@ export function canRequeueJob(job: SolveJob): boolean {
   return isTerminal(job)
 }
 
-function JobRow({ job, onAbort, onRequeue, onDismiss }: {
+function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
   job: SolveJob
+  // The caller is a viewer of the project this row would run again.
+  viewOnly: boolean
   onAbort: (id: string) => void
   onRequeue: (id: string) => void
   onDismiss: (id: string) => void
@@ -401,8 +404,9 @@ function JobRow({ job, onAbort, onRequeue, onDismiss }: {
           <button
             onClick={() => onRequeue(job.id)}
             aria-label="Run again"
-            className="p-1 rounded text-muted hover:text-accent hover:bg-accent/10 transition-colors"
-            title="Queue this project to solve again, with the same solver settings this run used"
+            disabled={viewOnly}
+            className="p-1 rounded text-muted hover:text-accent hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+            title={viewOnly ? readOnlyMessage('viewer') ?? undefined : 'Queue this project to solve again, with the same solver settings this run used'}
           >
             <RotateCcw size={14} />
           </button>
@@ -439,6 +443,7 @@ function JobRow({ job, onAbort, onRequeue, onDismiss }: {
 
 export default function SolveQueuePanel() {
   const { currentProject, openTabs, markProjectSaved } = useUIStore()
+  const viewer = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const { data, isLoading, isError } = useSolveQueue()
   const enqueue = useEnqueueSolve()
   const abortJob = useAbortJob()
@@ -652,9 +657,9 @@ export default function SolveQueuePanel() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => currentProject && addToQueue(currentProject)}
-            disabled={!currentProject || !!adding || (currentProject != null && activeProjects.has(currentProject))}
+            disabled={!currentProject || viewer || !!adding || (currentProject != null && activeProjects.has(currentProject))}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold bg-accent text-white hover:bg-accent/90 disabled:opacity-40 transition-colors"
-            title={currentProject ? `Save '${currentProject}' and add it to the solve queue` : 'No active project'}
+            title={viewer ? readOnlyMessage('viewer') ?? undefined : currentProject ? `Save '${currentProject}' and add it to the solve queue` : 'No active project'}
           >
             {adding === currentProject ? <Loader size={12} className="animate-spin" /> : <Play size={12} />}
             Queue current project
@@ -748,6 +753,7 @@ export default function SolveQueuePanel() {
           <JobRow
             key={job.id}
             job={job}
+            viewOnly={viewer && job.project_id === currentProject}
             onAbort={onAbort}
             onRequeue={onRequeue}
             onDismiss={onDismiss}
