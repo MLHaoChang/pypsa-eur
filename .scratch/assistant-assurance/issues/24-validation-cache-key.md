@@ -3,7 +3,7 @@
 
 # Key any reuse of a stored checked value on the definition hash
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none
@@ -46,3 +46,8 @@ test that pins "no stored computed value is served without recalculation" would
 stop such a cache from landing unkeyed.
 
 ## Comments
+
+Done: `pypsa-gui/backend/tests/test_no_stored_value_served.py` pins that
+`evidence()`, `capture_scoped()`, `remember()` and `calculations._comparison`
+recalculate from raw and refuse a forged stored facts/slots value or a changed
+unit/formula_id. Nothing is cached, so nothing needed keying.
