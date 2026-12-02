@@ -115,7 +115,7 @@ def c_factor(vn_kv, case):
 @dataclasses.dataclass
 class Branch:
     name: str
-    kind: str                    # line or trafo
+    kind: str                    # line, trafo or series_cap
     i: int
     j: int
     y1: complex                  # series, positive and negative sequence (on the j side's base)
@@ -131,7 +131,7 @@ class Branch:
 @dataclasses.dataclass
 class SeqNet:
     buses: list                  # bus names, in net order
-    vn: np.ndarray               # kV
+    vn: np.ndarray               # kV, by node
     y1: np.ndarray               # pu on sbase
     y2: np.ndarray
     y0: np.ndarray
@@ -143,6 +143,8 @@ class SeqNet:
     case: str
     sbase: float
     f_hz: float
+    node: dict                   # bus name -> node, the index of the matrices (a bypassed series capacitor's
+                                 # buses share one)
 
 
 @dataclasses.dataclass
@@ -266,14 +268,17 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
     bus behind its unit transformer): that unit then takes K_G and its
     transformer no correction."""
     net = campus.net
-    SC.refuse(net, "sequence networks (unbalanced faults, earthing)")
     sbase = float(net.sn_mva)
+    caps = SC.fault_branches(net, sbase, "sequence networks (unbalanced faults, earthing)")
+    # a bypassed series capacitor is a short (IEC 60909-0): its buses are one node
+    rep = SC.fused(caps)
     names = [str(b) for b in net.bus["name"]]
-    at = {int(b): n for n, b in enumerate(net.bus.index)}
-    by_name = {nm: n for n, nm in enumerate(names)}
-    vn = np.array([float(v) for v in net.bus["vn_kv"]])
+    nodes = list(dict.fromkeys(rep.get(int(b), int(b)) for b in net.bus.index))
+    at = {int(b): nodes.index(rep.get(int(b), int(b))) for b in net.bus.index}
+    by_name = {nm: at[int(b)] for b, nm in zip(net.bus.index, names)}
+    vn = np.array([float(net.bus.at[b, "vn_kv"]) for b in nodes])
     zb = vn ** 2 / sbase
-    n = len(names)
+    n = len(nodes)
     y1, y2, y0 = (np.zeros((n, n), dtype=complex) for _ in range(3))
     inj = np.zeros(n, dtype=complex)
     earth = {k: [] for k in range(n)}
@@ -299,6 +304,15 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         series(y0, a, b, yb0)
         branches.append(Branch(name, "line", a, b, yb1, y0=yb0))
         c0_f[name] = c0 * 1e-9 * length * par
+
+    # a series capacitor with protection none, one per phase: the same -jXc in every sequence
+    for name, i, j, z in caps:
+        if z is None:
+            continue
+        a, b = at[i], at[j]
+        for y in (y1, y2, y0):
+            series(y, a, b, 1.0 / z)
+        branches.append(Branch(name, "series_cap", a, b, 1.0 / z, y0=1.0 / z))
 
     units = _unit_trafos(campus, sources)
     for k in net.trafo.index[net.trafo["in_service"].astype(bool)]:
@@ -346,7 +360,7 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
             x1 = zabs / math.sqrt(1.0 + rx ** 2)
             y1[bus, bus] += 1.0 / complex(rx * x1, x1)
             y2[bus, bus] += 1.0 / complex(rx * x1, x1)
-            pcc = names[bus]
+            pcc = str(net.bus.at[int(net.ext_grid.at[k, "bus"]), "name"])
             z0, drafted = grid_zero_seq(campus, pcc, case, x1, rx)
             y0[bus, bus] += 1.0 / z0
             earth[bus].append((GRID, drafted))
@@ -384,7 +398,7 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         y0[bus, bus] += 1.0 / (complex(3.0 * rn, float(row["x0_ohm"])) / zb[bus])
         earth[bus].append((name, False))
 
-    return SeqNet(names, vn, y1, y2, y0, inj, conv, branches, earth, c0_f, case, sbase, float(net.f_hz))
+    return SeqNet(names, vn, y1, y2, y0, inj, conv, branches, earth, c0_f, case, sbase, float(net.f_hz), by_name)
 
 
 def _component(sn, start, zero=False):
@@ -481,7 +495,7 @@ def solve_fault(sn, bus, fault) -> Fault:
     """One bolted fault of kind ``fault`` at bus name ``bus``."""
     if fault not in FAULTS:
         raise ValueError(f"fault must be one of {FAULTS}, got {fault!r}")
-    f_all = sn.buses.index(bus)
+    f_all = sn.node[bus]
     comp = _component(sn, f_all)
     pos = {b: k for k, b in enumerate(comp)}
     n, f = len(comp), pos[f_all]
@@ -513,7 +527,7 @@ def solve_fault(sn, bus, fault) -> Fault:
     i1, i2, i0 = 3 * n, 3 * n + 1, 3 * n + 2
     s1, s2, s0 = x[i1], x[i2], x[i0]
     phase = {"3ph": s1, "1ph": s1 + s2 + s0, "2ph": A ** 2 * s1 + A * s2 + s0}[fault]
-    v0 = np.zeros(len(sn.buses), dtype=complex)
+    v0 = np.zeros(len(sn.vn), dtype=complex)
     v0[comp] = x[2 * n:3 * n]
     rows = []
     for br in sn.branches:
@@ -578,7 +592,7 @@ def unbalanced_fault_levels(campus, online=None, island=True, gfl_min_case=None,
                 row[f"ik{fault[0]}_{case}_ka"] = res.ik_ka
                 if res.note and res.note not in notes:
                     notes.append(res.note)
-        earthed, assumed, zone = earth_zone(nets["min"], nets["min"].buses.index(bus))
+        earthed, assumed, zone = earth_zone(nets["min"], nets["min"].node[bus])
         row.update(earth_path=earthed, earth_assumed=assumed,
                    ic_e_ka=math.nan if earthed else capacitive_earth_ka(nets["min"], zone),
                    note="; ".join(notes), method=METHOD)
@@ -596,9 +610,9 @@ def earth_reference(campus, online=None) -> pd.DataFrame:
     grid = sequence_net(campus, ISC._sources(campus, None), island=False)
     isl = sequence_net(campus, sources, island=True)
     rows = []
-    for k, bus in enumerate(isl.buses):
-        eg = earth_zone(grid, k)[0]
-        ei, assumed, _ = earth_zone(isl, k)
+    for bus in isl.buses:
+        eg = earth_zone(grid, grid.node[bus])[0]
+        ei, assumed, _ = earth_zone(isl, isl.node[bus])
         if not ei:
             finding = "no earth reference in island" + (" (earthed when grid-connected)" if eg else "")
         elif assumed:

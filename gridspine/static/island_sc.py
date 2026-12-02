@@ -92,9 +92,13 @@ class SourceFault:
 
 def _branches(net, sbase):
     """``(name, kind, i, j, y_pu, vn_i)`` for every in-service line and
-    transformer, the series admittance on ``sbase`` at the nominal ratio."""
-    SC.refuse(net, "island fault levels")
-    out = []
+    transformer, the series admittance on ``sbase`` at the nominal ratio, and
+    every series capacitor with protection ``none`` (-jXc, kind
+    ``series_cap``). A bypassed capacitor is a short (IEC 60909-0): its buses
+    are one node, so every end is its node's bus (``_nodes``)."""
+    node = _nodes(net, sbase)
+    out = [(name, "series_cap", i, j, 1.0 / z, float(net.bus.at[i, "vn_kv"]))
+           for name, i, j, z in SC.fault_branches(net, sbase, "island fault levels") if z is not None]
     for k in net.line.index[net.line["in_service"].astype(bool)]:
         i, j = int(net.line.at[k, "from_bus"]), int(net.line.at[k, "to_bus"])
         vn = float(net.bus.at[i, "vn_kv"])
@@ -108,7 +112,13 @@ def _branches(net, sbase):
         rk = float(net.trafo.at[k, "vkr_percent"]) / 100.0 * sbase / sn
         out.append((str(net.trafo.at[k, "name"]), "trafo", i, j, 1.0 / complex(rk, math.sqrt(zk ** 2 - rk ** 2)),
                     float(net.bus.at[i, "vn_kv"])))
-    return out
+    return [(name, kind, node.get(i, i), node.get(j, j), y, vn) for name, kind, i, j, y, vn in out]
+
+
+def _nodes(net, sbase):
+    """``{bus: its node's bus}`` for the buses a bypassed series capacitor
+    shorts together (``SC.fused``)."""
+    return SC.fused(SC.fault_branches(net, sbase, "island fault levels"))
 
 
 def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
@@ -116,6 +126,12 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
     (``{bus index: kA at that bus's nominal voltage}``), every current in
     phase (``PHASE_RULE``)."""
     every = _branches(net, sbase)
+    node = _nodes(net, sbase)
+    fault_bus = node.get(int(fault_bus), int(fault_bus))
+    merged = {}
+    for b, ka in injections.items():
+        merged[node.get(int(b), int(b))] = merged.get(node.get(int(b), int(b)), 0.0) + ka
+    injections = merged
     # only the part of the network that is connected to the fault takes part
     adj = {}
     for _, _, i, j, _, _ in every:
