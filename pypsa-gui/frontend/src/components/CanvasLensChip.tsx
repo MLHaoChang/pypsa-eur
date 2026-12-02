@@ -8,7 +8,7 @@ import { useCatalogue } from '../catalogue/useCatalogue'
 export default function CanvasLensChip() {
   const lens = usePanelView(s => s.lens)
   const setLens = usePanelView(s => s.setLens)
-  const name = useCatalogue()?.functions.find(f => f.id === lens)?.plain_name ?? lens
+  const name = useCatalogue()?.functions?.find(f => f.id === lens)?.plain_name ?? lens
   if (lens === 'all') return null
   return (
     <span data-testid="canvas-lens-chip"

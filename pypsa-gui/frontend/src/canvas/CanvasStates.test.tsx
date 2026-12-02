@@ -2,7 +2,7 @@
 // `GET /network/assumed_fields` on the edit counter (`network_revision`), which
 // every accepted write moves (a panel save, a chat edit, undo, a revert), so a
 // moved counter re-reads the list wherever the write came from (GK B 78, 5).
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -12,11 +12,13 @@ import { entry } from '../catalogue/testEntries'
 import { nk } from '../utils/queryKeys'
 import { useCanvasMarks, groupMark, type MarkedAsset } from './CanvasStates'
 
-const catalogue = {
+let catalogue: Record<string, unknown> = {}
+const FULL = {
   entries: [entry({ id: 'Generator.marginal_cost', model_name: 'marginal_cost', plain_name: 'Marginal cost', scope: 'Generator' })],
   functions: [], asset_types: [],
 }
 vi.mock('../catalogue/useCatalogue', () => ({ useCatalogue: () => catalogue }))
+beforeEach(() => { catalogue = FULL })
 
 const ASSETS: MarkedAsset[] = [
   { cls: 'Generator', name: 'g1', typeId: 'genset', row: { bus: 'b', marginal_cost: 10 } },
@@ -49,5 +51,17 @@ describe('useCanvasMarks: the Assumed dot', () => {
     await waitFor(() => expect(result.current.byAsset.get('Generator:g1')).toBeUndefined())
     expect(assumed).toHaveBeenCalledTimes(2)
     expect(result.current.shown.assumed).toBe(false)
+  })
+})
+
+describe('useCanvasMarks: a partial catalogue', () => {
+  it('marks nothing and does not throw when the payload has no entries or functions (a mocked {} answer)', () => {
+    catalogue = {}
+    useUIStore.setState({ currentProject: null })
+    const qc = new QueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    const { result } = renderHook(() => useCanvasMarks(ASSETS), { wrapper })
+    expect(result.current.byAsset.size).toBe(0)
+    expect(result.current.shown).toEqual({})
   })
 })

@@ -70,7 +70,8 @@ export function useCanvasMarks(assets: readonly MarkedAsset[]): CanvasMarks {
   const lens = usePanelView(s => s.lens)
   const assumedFields = useAssumedFields()
   return useMemo(() => {
-    if (!catalogue) return NONE
+    // A partial payload (no entries or functions yet) marks nothing rather than crash the canvas.
+    if (!Array.isArray(catalogue?.entries) || !Array.isArray(catalogue?.functions)) return NONE
     const byAsset = new Map<string, AssetMark>()
     let blocks = false, needsLens = false, dimmed = false, anyAssumed = false
     for (const a of assets) {
