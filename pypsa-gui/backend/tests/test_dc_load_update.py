@@ -865,7 +865,12 @@ def test_rederiving_the_ambient_follows_a_site_moved_to_a_hotter_zone(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
     name = _make(
-        client, tmp_path, monkeypatch, "eh_datacenter", "dc_amb", {"site_latitude": 52.0}
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb",
+        {"site_latitude": 52.0},
     )
     ctx = session_ctx(client)
     before = _loads(ctx)
@@ -890,7 +895,11 @@ def test_rederiving_keeps_an_entered_ambient_field(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
     name = _make(
-        client, tmp_path, monkeypatch, "eh_datacenter", "dc_amb_e",
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_e",
         {"site_latitude": 52.0, "ambient_annual_mean_c": 12.0},
     )
     r = client.put(
@@ -921,7 +930,12 @@ def test_undo_restores_the_ambient_rederive(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
     name = _make(
-        client, tmp_path, monkeypatch, "eh_datacenter", "dc_amb_u", {"site_latitude": 52.0}
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_u",
+        {"site_latitude": 52.0},
     )
     ctx = session_ctx(client)
     before = _loads(ctx)

@@ -18,15 +18,22 @@ from __future__ import annotations
 #: The patch keys; anything else stays a creation input. ``phases`` changes
 #: only each phase's ``it_mw`` (te 20): the COD dates and the count stay.
 PATCH_KEYS = (
-    "phases", "pue_at_design", "critical_share", "backup", "architecture", "site_latitude",
+    "phases",
+    "pue_at_design",
+    "critical_share",
+    "backup",
+    "architecture",
+    "site_latitude",
 )
 #: The keys whose change rewrites the IT and cooling series (one undo step).
 SERIES_KEYS = ("phases", "pue_at_design", "critical_share", "site_latitude")
 #: What a re-derive from the site latitude moves: the ambient fields it did not
 #: keep (04b). Compared with the series keys to see whether the load changed.
 _AMBIENT_SPEC_KEYS = (
-    "ambient_annual_mean_c", "ambient_seasonal_amplitude_k",
-    "ambient_diurnal_amplitude_k", "ambient_peak_day",
+    "ambient_annual_mean_c",
+    "ambient_seasonal_amplitude_k",
+    "ambient_diurnal_amplitude_k",
+    "ambient_peak_day",
 )
 _LOADS = ["it_load", "cooling"]
 
