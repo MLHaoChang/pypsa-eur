@@ -21,3 +21,10 @@ From #2223 (04b):
 
 From 04c:
 
+
+7. The needs triangle, the Assumed dot and the lens dimming mark assets only. Buses, lines and transformers on the SLD and the map carry no state marks yet (3D marks every placed object).
+8. The canvases' needs count applies `reveal_when` but not the panel's `DRAWN_BY_CARD` or the heat/steam level rules, so a field a card draws for itself, or a level the template hides, can still raise a triangle the panel would not.
+9. The minimap steps aside from the legend by width only; a tall open legend on a short canvas can still overlap it.
+10. The lens chip on each legend only clears the lens. The lens is chosen in the panel; there is no picker on the canvas.
+11. The Assumed dot reads `GET /network/assumed_fields` on every edit-counter move; a very large network re-reads the whole list on each edit. Fine at today's sizes; batch or diff it if a network grows past a few thousand stamped assets.
+12. Chat cannot list every asset holding Assumed values at once (it reads one asset's provenance at a time). `GET /api/network/assumed_fields` is held here (`held-by-spec` in the route-parity fragment `claude-exp-cat-04c-legend-empty-lens.json`) until a read tool serves it, with the not-via-chat entry `assumed_values_network_wide`.

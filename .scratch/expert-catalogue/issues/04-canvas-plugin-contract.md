@@ -3,7 +3,7 @@
 
 # 04 — Canvases on one visual language: `assetVisual()`, glyph set, tokens, asset types from the catalogue, function lens
 
-Status: ready-for-agent
+Status: done
 Type: task
 Gated: yes (UX (23))
 Spec: [spec.md](../spec.md) §5, §4.4 (canvas side), §10.1 "Plug-in contract"
