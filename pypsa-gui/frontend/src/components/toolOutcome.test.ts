@@ -293,7 +293,7 @@ describe('import and export outcomes (issue 04 S3)', () => {
     expect(toolOutcomeReasonWord('denied', 'extra_edits', 'bulk_update_components'))
       .toBe('it also changed things it was not asked to, so it was undone')
     expect(toolOutcomeReasonWord('partial', 'unstaged_size_cap', 'bulk_update_components'))
-      .toBe('it also changed things it was not asked to; the model is too large to undo that automatically')
+      .toBe('the model is too large to undo automatically, so the extra changes it made were kept')
   })
 })
 

@@ -108,7 +108,7 @@ export const TOOL_OUTCOME_PARTIAL_REASON_WORDS: Record<string, string> = {
   // Issue 04 S4b: a row write that also changed what it did not name.
   extra_edits: 'it also changed things it was not asked to',
   // AA 39 (b): the same, on a model too large to back up, so it was not undone.
-  unstaged_size_cap: 'it also changed things it was not asked to; the model is too large to undo that automatically',
+  unstaged_size_cap: 'the model is too large to undo automatically, so the extra changes it made were kept',
   // Issue 04 S7 (AA04-P12): a study that finished short of its goal.
   target_not_met: 'it finished without reaching its target',
 }
