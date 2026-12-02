@@ -35,8 +35,11 @@ def _inputs_changed() -> bool | None:
     return solved != workflow_tools._network_input_fingerprint(ctx)
 
 
-def shape(payload: dict[str, Any], *, limit: int, inputs_changed: bool | None) -> dict[str, Any]:
-    """The module's payload, bounded; every value is the module's own."""
+def shape(payload: dict[str, Any], *, limit: int, inputs_changed: bool | None,
+          data_sha256: str | None = None) -> dict[str, Any]:
+    """The module's payload, bounded; every value is the module's own.
+    `data_sha256` names the whole payload in the Energy flow tab's displayed
+    hash, so a navigation ACK can tell the tab shows what this read summarized."""
     window = payload.get("window") or {}
     base = {"unit": payload.get("unit", "MWh"), "period": payload.get("period"), "periods": payload.get("periods"),
             "window": window, "inputs_changed_since_solve": inputs_changed}
@@ -54,6 +57,8 @@ def shape(payload: dict[str, Any], *, limit: int, inputs_changed: bool | None) -
            "flags": payload.get("flags", []), "rule": payload.get("rule"),
            "ui_reference": {"results_tab": "flows", "period": payload.get("period"),
                             "window_from": window.get("from"), "window_to": window.get("to")}}
+    if data_sha256 is not None:
+        out["ui_reference"]["data_sha256"] = data_sha256
     while len(json.dumps(out, default=str)) > MAX_CHARS and out["rows"]:
         out["rows"].pop()
     out["rows_shown"] = len(out["rows"])
@@ -65,6 +70,7 @@ def get_energy_flows(period: int | None = None, window_from: int | None = None, 
     from fastapi import Response
 
     from routers.results import _energy_flows_payload
+    from routers.results_displayed import _sha256
 
     if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
         limit = DEFAULT_LIMIT
@@ -72,4 +78,4 @@ def get_energy_flows(period: int | None = None, window_from: int | None = None, 
     if isinstance(payload, Response):
         return {"status": "unavailable", "unavailable_kind": "not_solved",
                 "message": "There are no solved results yet; run the simulation first."}
-    return shape(payload, limit=limit, inputs_changed=_inputs_changed())
+    return shape(payload, limit=limit, inputs_changed=_inputs_changed(), data_sha256=_sha256(payload))
