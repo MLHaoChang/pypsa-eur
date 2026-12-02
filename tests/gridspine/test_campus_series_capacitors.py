@@ -708,17 +708,21 @@ def test_a_capacitor_in_a_ring_with_unequal_distances_is_refused_too(
         _screens(tmp_path, monkeypatch, spec)
 
 
-def test_the_harmonic_scan_refuses_a_campus_with_a_series_capacitor_naming_it():
+def test_the_harmonic_scan_carries_a_campus_series_capacitor():
     from gridspine.static import harmonic_scan as hs
 
     campus = build_campus(cap_spec())
     bus, cases, _ = hs.campus_cases(campus)
-    _refuses(
-        lambda: hs.impedance_scan(campus.net, bus, cases), "harmonic impedance scan"
-    )
-    plain = build_campus(campus_spec())
-    bus, cases, _ = hs.campus_cases(plain)
-    assert not hs.impedance_scan(plain.net, bus, cases).envelope.empty
+    caps = hs.series_capacitors(campus.net)
+    # Zbase on the net's sn_mva: x pu = -0.1 ohm / (20 kV^2 / sn_mva)
+    assert [(c[4], c[3]) for c in caps] == [
+        ("SC1", pytest.approx(-0.1 * float(campus.net.sn_mva) / 400.0))
+    ]
+    with_cap = hs.impedance_scan(campus.net, bus, cases).scan
+    plain = build_campus(campus_spec())  # the cable straight from MV1, no capacitor
+    without = hs.impedance_scan(plain.net, *hs.campus_cases(plain)[:2]).scan
+    assert not with_cap.empty and len(with_cap) == len(without)
+    assert (with_cap["z_ohm"] - without["z_ohm"]).abs().max() > 1e-6
 
 
 def test_a_line_that_is_not_a_name_is_refused():

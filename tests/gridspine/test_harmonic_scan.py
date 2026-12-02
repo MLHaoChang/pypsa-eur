@@ -185,3 +185,77 @@ def test_the_resonance_moves_with_the_voltage_factor(case, c):
     net, poc = _net(s_sc=1000.0, rx=0.02, caps=[(10.0, 1)])         # 33 kV
     res = hs.impedance_scan(net, poc, {case: (1000.0, 0.02)}).resonance
     assert abs(res.iloc[0]["h_r"] - math.sqrt(1000.0 / (c * 10.0))) <= hs.DH + 1e-9
+
+
+# --- series capacitors (GC-01e) ------------------------------------------------
+
+
+def _cap_net(xc_ohm, rc_ohm=0.0, s_sc=100.0, rx=0.1):
+    """A 20 kV grid feeding the PoC through a series capacitor alone (Xc, Rc in ohm), entered as
+    GC-01b marks it: a pandapower impedance on 1 MVA (not the net's 100 MVA) with ``series_cap``."""
+    net = pp.create_empty_network(sn_mva=100.0, f_hz=50.0)
+    grid = pp.create_bus(net, vn_kv=20.0, name="grid")
+    poc = pp.create_bus(net, vn_kv=20.0, name="poc")
+    pp.create_ext_grid(net, grid, s_sc_max_mva=s_sc, s_sc_min_mva=s_sc, rx_max=rx, rx_min=rx)
+    zbase = 20.0 ** 2 / 1.0
+    i = pp.create_impedance(net, grid, poc, rft_pu=rc_ohm / zbase, xft_pu=-xc_ohm / zbase,
+                            rtf_pu=rc_ohm / zbase, xtf_pu=-xc_ohm / zbase, sn_mva=1.0, name="SC1")
+    net.impedance.loc[i, "series_cap"] = True
+    net.impedance.loc[i, "protection"] = "bypassed"
+    return net, poc
+
+
+def test_a_series_capacitor_resonates_with_the_grid_as_by_hand():
+    # by hand: Zg = 20^2 / 100 = 4 ohm (normal case, c = 1); Xg = 4 / sqrt(1.01), Rg = 0.1 Xg.
+    # Xc = 25 Xg puts the series resonance h_r = sqrt(Xc / Xg) at 5, where Z_poc = Rg sqrt(5) + Rc.
+    xg = 4.0 / math.sqrt(1.01)
+    rg, xc, rc = 0.1 * xg, 25.0 * xg, 0.05
+    net, poc = _cap_net(xc, rc)
+    orders = np.array([1.0, 3.0, 5.0, 7.0, 13.0])
+    z = hs.z_poc(net, poc, 100.0, 0.1, {}, hs.switched_shunts(net), orders)
+    want = rg * np.sqrt(orders) + rc + 1j * (orders * xg - xc / orders)
+    assert np.allclose(z, want, rtol=1e-9, atol=1e-9)
+    assert z[2].imag == pytest.approx(0.0, abs=1e-9)
+    assert z[2].real == pytest.approx(rg * math.sqrt(5.0) + rc, rel=1e-9)
+    assert z[0].imag == pytest.approx(xg - xc, rel=1e-9)             # capacitive below h_r
+    # the scan carries it too: |Z| is least at h = 5
+    study = hs.impedance_scan(net, poc, {"normal": (100.0, 0.1)})
+    s = study.scan.set_index("h")
+    assert s["z_ohm"].idxmin() == pytest.approx(5.0)
+    assert s.at[5.0, "x_ohm"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_bus_behind_a_series_capacitor_is_reached():
+    # a bank behind the capacitor: without the capacitor edge its bus would be cut off from the PoC
+    net, poc = _cap_net(1.0)
+    far = pp.create_bus(net, vn_kv=20.0, name="far")
+    i = pp.create_impedance(net, poc, far, rft_pu=0.0, xft_pu=-0.0025, rtf_pu=0.0, xtf_pu=-0.0025,
+                            sn_mva=1.0, name="SC2")
+    net.impedance.loc[i, ["series_cap", "protection"]] = [True, "none"]
+    pp.create_shunt(net, far, q_mvar=-1.0, p_mw=0.0, step=1, max_step=1, name="C1")
+    shunts = hs.switched_shunts(net)
+    z_in = hs.z_poc(net, poc, 100.0, 0.1, {shunts.index[0]: 1}, shunts, np.array([2.0]))
+    z_out = hs.z_poc(net, poc, 100.0, 0.1, {shunts.index[0]: 0}, shunts, np.array([2.0]))
+    assert abs(z_in[0] - z_out[0]) > 1e-6
+
+
+def test_a_bypassed_series_capacitor_is_refused_naming_it():
+    from gridspine.static import series_caps as SC
+
+    net, poc = _cap_net(10.0)
+    SC.bypass_for_faults(net)
+    with pytest.raises(ContractError, match=r"harmonic impedance scan: series capacitor\(s\) \['SC1'\] are bypassed"):
+        hs.impedance_scan(net, poc, {"normal": (100.0, 0.1)})
+
+
+@pytest.mark.parametrize("ft, tf, match", [
+    ((0.0, -0.01), (0.0, -0.02), "is not symmetric"),
+    ((0.0, 0.01), (0.0, 0.01), "needs x < 0 and r >= 0"),
+    ((0.0, 0.0), (0.0, 0.0), "needs x < 0 and r >= 0"),
+    ((-0.001, -0.01), (-0.001, -0.01), "needs x < 0 and r >= 0"),
+])
+def test_a_malformed_series_capacitor_is_refused(ft, tf, match):
+    net, poc = _cap_net(10.0)
+    net.impedance.loc[0, ["rft_pu", "xft_pu", "rtf_pu", "xtf_pu"]] = [*ft, *tf]
+    with pytest.raises(ContractError, match=rf"series capacitor SC1 {match}"):
+        hs.series_capacitors(net)

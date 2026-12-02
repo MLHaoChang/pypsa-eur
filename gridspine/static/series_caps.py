@@ -6,8 +6,8 @@ Series capacitors in a pandapower net (GC-01b).
 
 A campus series capacitor is a pandapower ``impedance`` of -Xc, marked by the
 extra columns ``series_cap`` (True) and ``protection`` (``bypassed`` or
-``none``) that ``ingest/campus.py`` writes. Load flow and the sub-synchronous
-scan keep Xc. Two kinds of path need more than that:
+``none``) that ``ingest/campus.py`` writes. Load flow and the harmonic and
+sub-synchronous scans keep Xc. Two kinds of path need more than that:
 
 * **Fault levels** (IEC 60909, grid strength). IEC 60909-0 lets a series
   capacitor with a voltage-limiting device in parallel (MOV, spark gap,
