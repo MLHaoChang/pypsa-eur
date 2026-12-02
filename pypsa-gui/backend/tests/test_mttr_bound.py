@@ -39,7 +39,9 @@ def test_the_single_edit_refuses_a_bad_mttr(client, net, bad):
         headers={"content-type": "application/json"},
     )
     assert r.status_code == 422, r.text
-    assert "mttr_hours" in r.text
+    assert (
+        schemas.MTTR_TEXT in r.text
+    )  # the sentence the form shows, not Pydantic's wording
     if before is not None:
         assert net.generators["mttr_hours"].equals(before)
 
@@ -61,7 +63,10 @@ def test_the_bulk_edit_refuses_a_bad_mttr(client, net, bad):
         },
     )
     assert r.status_code == 422, r.text
-    assert "'mttr_hours' must be a finite number >= 0" in r.text
+    assert (
+        f"Repair time (MTTR) must be a whole or decimal number of hours, 0 or more: got {bad}. "
+        "Send null to unset it."
+    ) in r.text
     assert (
         "mttr_hours" not in net.generators
         or net.generators.at["gas", "mttr_hours"] != bad

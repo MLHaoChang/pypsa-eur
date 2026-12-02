@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, WrapValidator, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
 from models.commercial import CommercialConfig
 from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
@@ -38,7 +38,21 @@ OutageRate = Annotated[float, Field(ge=0.0, lt=1.0, allow_inf_nan=False)]
 
 # The mean time to repair is a duration in hours: finite and >= 0 (0 is a valid
 # instant repair). Same boundary rule as OutageRate; `null` stays "unset".
-MttrHours = Annotated[float, Field(ge=0.0, allow_inf_nan=False)]
+MTTR_TEXT = "Repair time (MTTR) must be a whole or decimal number of hours, 0 or more."
+
+
+def _mttr_sentence(v, handler):
+    """One plain sentence for every refusal (the form, chat and import show it), not Pydantic's wording."""
+    from pydantic import ValidationError
+    from pydantic_core import PydanticCustomError
+
+    try:
+        return handler(v)
+    except ValidationError:
+        raise PydanticCustomError("mttr_hours", MTTR_TEXT) from None
+
+
+MttrHours = Annotated[float, Field(ge=0.0, allow_inf_nan=False), WrapValidator(_mttr_sentence)]
 
 
 def _blank_basis_is_none(v):

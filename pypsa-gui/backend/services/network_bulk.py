@@ -57,7 +57,7 @@ def _refuse_bad_mttr(col: str, coerced: float, value: Any) -> None:
     if col == "mttr_hours" and not (math.isfinite(coerced) and coerced >= 0.0):
         raise HTTPException(
             422,
-            f"Column 'mttr_hours' must be a finite number >= 0 (hours); got {value!r}. "
+            f"Repair time (MTTR) must be a whole or decimal number of hours, 0 or more: got {value}. "
             "Send null to unset it.")
 
 
