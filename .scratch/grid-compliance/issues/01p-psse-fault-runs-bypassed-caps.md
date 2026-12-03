@@ -32,3 +32,11 @@ for a static fault study.
   battery scripts' bypass test does.
 - Decide whether the dynamic scripts should model a reinsertion delay instead of reopening the
   bypass at fault clearing (assumed today, `psspy_scripts.BYPASS_CALLS`).
+
+## Open points (GK A2, GC-01f slice 5)
+
+- The psspy `dist_branch_close` / `dist_branch_trip` call signatures `(ibus, jbus, ckt)` are
+  unverified.
+- Switching a branch below THRSHZ (a zero-impedance tie, as the bypass is) in the middle of a
+  dynamic run is unverified in PSS/E.
+- Reinsertion at fault clearing is modelled as immediate (no reinsertion delay).
