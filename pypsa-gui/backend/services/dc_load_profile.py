@@ -67,6 +67,7 @@ SOURCES: dict[str, str] = {
     "workload_shift_window_h": "as entered; accepted and stored, moves no load (workload shifting is not modelled)",
     "genset_power_mw": "as entered; accepted and stored, the backup fleet size comes from the template, not this value",
     "genset_fuel_price_ref": "as entered; accepted and stored, fuel is priced by the backup block's fuel_price_per_mwh_fuel",
+    "genset_extra": "as entered; only the first genset is read by the backup proof, later ones are accepted and stored",
     "idle_hours_per_day": "assumed; illustrative daily restart/maintenance window",
     "pue": "assumed; PUE at or below the design temperature, slope above it",
     "architecture": ("assumed; conversion-loss chain from the defaults pack's power-architecture "
@@ -309,6 +310,8 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None) -> list[dict]:
            for g in spec.gensets[:1]]),
         *([("ignored: genset fuel_price_ref does not price fuel", "not modelled", "genset_fuel_price_ref")
            for g in spec.gensets[:1] if g.fuel_price_ref is not None]),
+        *([("ignored: gensets after the first are not modelled", f"{len(spec.gensets) - 1} more",
+             "genset_extra")] if len(spec.gensets) > 1 else []),
         *([("project start", spec.project_start.isoformat(), "project_start")]
           if spec.project_start else []),
         *([("grid connection date", spec.connection_date.isoformat(), "connection_date")]

@@ -47,6 +47,8 @@ def _fields():
             yield model.__name__, name
 
 
+# A ledger-only read (dc_load_profile.ledger echoing a field as "ignored") counts as a read
+# here: it discloses the field, it does not model it. Issue 05e tracks modelling them.
 def _read(name: str, sources: dict[str, str]) -> bool:
     # An attribute read or a getattr on the spec only: a bare quoted name (a ledger
     # label, a SOURCES key) is not a read.
