@@ -34,6 +34,7 @@ describe('CampusHarmonicEmissionSection', () => {
   })
   it('writes the basis as capitalised sentences', () => {
     expect(basisText('static screen; binding answer is a load-flow study'))
-      .toBe('Static screen. The binding answer is a load-flow study.'.replace('The binding', 'Binding'))
+      .toBe('Static screen. Binding answer is a load-flow study.')
+    expect(basisText('static screen; a load-flow study decides.')).toBe('Static screen. A load-flow study decides.')
   })
 })
