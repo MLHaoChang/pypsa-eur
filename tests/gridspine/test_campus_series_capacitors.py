@@ -1395,15 +1395,19 @@ def _hand_bypassed(net, c, cb):
     return hand
 
 
-def _row_of(net, outage=None):
-    """(converged, islanded, loading, vm) of a pandapower run, as the screen returns it."""
+def _row_of(net, outage=None, **pf):
+    """
+    (converged, islanded, loading, vm) of a pandapower run, as the screen returns it.
+
+    ``pf`` goes to ``runpp`` (a tight ``tolerance_mva`` for a lightsim reference).
+    """
     from gridspine.static.contingency import branch_loading_pct
 
     work = copy.deepcopy(net)
     if outage is not None:
         table, idx = outage
         work[table].at[idx, "in_service"] = False
-    pp.runpp(work)
+    pp.runpp(work, **pf)
     ld = branch_loading_pct(
         work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values
     )
@@ -1520,7 +1524,9 @@ def test_lightsim_n1_rows_on_a_capacitor_net_equal_pandapower_built_by_hand():
 
 
 @pytest.mark.parametrize("off_nominal", [False, True])
-def test_lightsim_n1_rows_with_a_capacitor_and_a_switched_off_shunt_equal_pandapower(off_nominal):
+def test_lightsim_n1_rows_with_a_capacitor_and_a_switched_off_shunt_equal_pandapower(
+    off_nominal,
+):
     """
     GK A2 C8: the shipped campus shape, its shunt at step 0 (GC-01j), not
     forced to step 1 as ``_ls_net`` does; with ``off_nominal`` also an
@@ -1536,7 +1542,9 @@ def test_lightsim_n1_rows_with_a_capacitor_and_a_switched_off_shunt_equal_pandap
         net.trafo.at[1, "vn_lv_kv"] = 21.0
     pp.runpp(net)
     cset = CS.branch_contingencies(net)
-    out = CON._branch_outcomes(net, CON.gridmodel_for(net), net._ppc["internal"]["V"], cset)
+    out = CON._branch_outcomes(
+        net, CON.gridmodel_for(net), net._ppc["internal"]["V"], cset
+    )
     compared = 0
     for r in cset.itertuples(index=False):
         got = out[r.contingency_id]
@@ -1545,8 +1553,9 @@ def test_lightsim_n1_rows_with_a_capacitor_and_a_switched_off_shunt_equal_pandap
         elif r.contingency_id == "BUS_B-BUS_S-1":
             assert got == (False, True, None, None)  # radial feeder: islands
             continue
-        else:
-            _same_row(got, _row_of(net, (r.element_type, r.element_index)), 1e-6)
+        else:  # lightsim solves tighter than runpp's default 1e-8 MVA
+            want = _row_of(net, (r.element_type, r.element_index), tolerance_mva=1e-10)
+            _same_row(got, want, 1e-6)
         compared += 1
     assert compared == len(cset) - 1
 
