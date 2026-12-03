@@ -343,6 +343,31 @@ def cap_rx(net, k) -> str:
     return f"{r * scale:.10f},{x * scale:.10f}"
 
 
+def fault_bypasses(net) -> list:
+    """
+    ``[(name, I, J, bypass CKT)]``, in ``cap_ids`` order, of every series
+    capacitor our fault levels short but the RAW writes in, its bypass open
+    (the steady-state case): in service, ``protection`` not ``none``
+    (``SC.bypass_for_faults``'s rule), and no closed bus-bus switch already
+    joining its buses (``SC.fault_branches``). A PSS/E fault run closes these
+    bypass branches to match.
+    """
+    ids = cap_ids(net)
+    if not ids:
+        return []
+    joined = SC._switched(net)
+    out = []
+    for k, (i, j, _ckt, byp) in ids.items():
+        sc = net.impedance.loc[k]
+        if (
+            bool(sc["in_service"])
+            and sc[SC.PROTECTION] != "none"
+            and frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) not in joined
+        ):
+            out.append((str(sc["name"]), i, j, byp))
+    return out
+
+
 def _cap_records(net, version) -> list:
     """The BRANCH records of every series capacitor, then of every bypass
     breaker (``cap_ids``): the capacitor R + jX on its own ``sn_mva`` rebased

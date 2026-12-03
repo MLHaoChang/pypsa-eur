@@ -48,7 +48,7 @@ from gridspine.handoff.dyr_writer import (
 )
 from gridspine.handoff.psspy_scripts import PENDING as PSSPY_NOTE
 from gridspine.handoff.psspy_scripts import STATUS_SIDECAR, check_script, write_scripts
-from gridspine.handoff.raw_writer import write_raw
+from gridspine.handoff.raw_writer import fault_bypasses, write_raw
 from gridspine.handoff.seq_writer import NOT_WRITTEN, write_seq
 from gridspine.handoff.test_battery import C_BRACKET_NOTE, build_battery
 from gridspine.ingest.pandapower_source import registry_from_net
@@ -77,6 +77,12 @@ VERSION = 35
 #: since each script polls ``connected``; caller-given ``cases`` must be built at it.
 PSSE_CONTRACT_VERSION = "2"
 SUBDIR = "psse_v35"
+#: Why the README lists a series capacitor's bypass branch (``fault_bypasses``).
+_BYPASS_NOTE = (
+    "Our fault levels short this capacitor (IEC 60909-0 neglects a series capacitor "
+    "with a voltage-limiting device in parallel); the RAW and .seq keep it in, bypass "
+    "open, as in steady state. A PSS/E fault run should close this bypass branch."
+)
 BUSR_NOTE = "BUSR = BUS2, BUS1→BUS2 export: pending verification on first PSS/E load"
 #: The .mon voltage band. The campus carries no planning band of its own, so
 #: the pack uses this one and lists it as assumed.
@@ -262,6 +268,7 @@ def write_psse_pack(
     seq_notes = write_seq(
         campus, out / names["seq"], version=VERSION, case="max", f_hz=f_hz
     )
+    bypasses = fault_bypasses(net)
 
     generic = load_generic() if generic is None else generic
     records = machine_records(net)
@@ -362,6 +369,7 @@ def write_psse_pack(
             contract_version=PSSE_CONTRACT_VERSION,
             status_machines=plant_machines,
             plant_machines=plant_machines if plant.members else None,
+            fault_bypasses=[(i, j, ckt) for _, i, j, ckt in bypasses],
         )
         outputs = {
             cid: [f"{cid}.out", f"{cid}.csv", STATUS_SIDECAR.format(case_id=cid)]
@@ -383,6 +391,16 @@ def write_psse_pack(
             "not_written": [n for n in seq_notes if NOT_WRITTEN in n],
             "assumed": [n for n in seq_notes if NOT_WRITTEN not in n],
         },
+        **(
+            {
+                "fault_bypasses": [
+                    {"capacitor": n, "i": i, "j": j, "bypass_ckt": c}
+                    for n, i, j, c in bypasses
+                ]
+            }
+            if bypasses
+            else {}
+        ),
         "dyr": {"not_written": no_record},
         "contingencies": {
             "written": int(len(cs)) - len(con_skipped),
@@ -457,6 +475,13 @@ def _readme(m) -> str:
     if m["plant_controller_not_written"]:
         not_written.append(m["plant_controller_not_written"])
     lines += [f"- {n}" for n in not_written] or ["- nothing"]
+    if m.get("fault_bypasses"):
+        lines += ["", "## Series capacitors bypassed for faults", ""]
+        lines += [
+            f"- {b['capacitor']}: bypass branch {b['i']}-{b['j']} circuit "
+            f"'{b['bypass_ckt']}'. {_BYPASS_NOTE}"
+            for b in m["fault_bypasses"]
+        ]
     lines += [
         "",
         "## Pending verification",

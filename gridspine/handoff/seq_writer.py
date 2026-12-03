@@ -50,7 +50,11 @@ What each element is:
   closed, and so the zero sequence too, follows the RAW's status for it. A
   capacitor the RAW refuses is refused here, by the same name. Known edge: the
   files carry no ``protection``, so a ``bypassed`` capacitor is written as
-  -jXc with its bypass open, where island_sc_seq shorts it (IEC 60909-0).
+  -jXc with its bypass open (the steady-state case), where island_sc_seq
+  shorts it (IEC 60909-0). The PSS/E pack lists those bypass branches
+  (``raw_writer.fault_bypasses``) and its fault scripts close them; a static
+  PSS/E fault study does not yet (GC-01p,
+  ``.scratch/grid-compliance/issues/01p-psse-fault-runs-bypassed-caps.md``).
 
 * zero-sequence transformer ``I,J,K,'ICKT',CZ0,CZG,CC,RG1,XG1,R01,X01,RG2,XG2,R02,X02,RNUTRL,XNUTRL``,
   winding 1 = HV (as the RAW writes I = hv bus). CZ0 = CZG = 1: pu on SBASE at

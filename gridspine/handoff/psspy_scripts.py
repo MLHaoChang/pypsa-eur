@@ -249,6 +249,15 @@ _FORBIDDEN_CALLS = frozenset(
 _FILE_LIKE = re.compile(r"[^\s]+\.[A-Za-z][A-Za-z0-9]{0,4}")
 _ABS = re.compile(r"(/|\\|~|[A-Za-z]:[\\/])")
 _PLANT_KINDS = ("v_step", "q_step", "p_step")
+#: the kinds that apply a fault, so close ``fault_bypasses`` for it
+FAULT_KINDS = ("fault_3ph", "fault_1ph")
+#: (psspy calls, note) of the bypass switching around a fault
+BYPASS_CALLS = (
+    ("dist_branch_close", "dist_branch_trip"),
+    "close each FAULT_BYPASSES branch at fault inception and trip it once the "
+    "fault is cleared (the capacitor reinserted at once, no reinsertion delay "
+    "modelled; assumed); call signatures (ibus, jbus, ckt) unverified",
+)
 _STEP_DT_S = 0.005
 #: the time tolerance (s) of the ``connected`` poll helpers; the poll grid is DELT
 EPS_S = 1e-9
@@ -419,10 +428,25 @@ def _run_call(polled, t):
     return f"_run({t})" if polled else f"psspy.run(0, {t}, 1000, 1, 0)"
 
 
-def _event_lines(case, poc_kv, polled=False, multi=False):
+def _bypass_lines(call):
+    """Each ``FAULT_BYPASSES`` branch through ``psspy.<call>`` (close or trip)."""
+    return ["for b in FAULT_BYPASSES:", f"    psspy.{call}(b[0], b[1], b[2])"]
+
+
+def _event_lines(case, poc_kv, polled=False, multi=False, bypass=False):
     p, kind = case.params, case.kind
     if kind == "flat":
         return ["# flat run: no event"]
+    if bypass and kind in FAULT_KINDS:
+        # the fault levels' IEC 60909-0 short of each bypassed series capacitor
+        ev = _event_lines(case, poc_kv, polled, multi)
+        return [
+            "# close each bypassed series capacitor's bypass for the fault",
+            *_bypass_lines("dist_branch_close"),
+            *ev,
+            "# and reopen it once the fault is cleared",
+            *_bypass_lines("dist_branch_trip"),
+        ]
     if kind == "fault_3ph":
         zf = fault_impedance_ohm(case, poc_kv)
         vals = (
@@ -757,8 +781,10 @@ def _script(
     status_machines,
     sidecar,
     plant_machines=None,
+    fault_bypasses=(),
 ):
     g, cid = case.grid, case.case_id
+    bypass = bool(fault_bypasses) and case.kind in FAULT_KINDS
     multi = plant_machines is not None and len(plant_machines) > 1
     polled = CONNECTED in case.channels
     columns, header = _header(case)
@@ -804,6 +830,8 @@ def _script(
         lines.append("PLANT_BUS, PLANT_ID = {!r}, {!r}".format(*plant_machine))
     if multi:
         lines.append(f"PLANT_MACHINES = {[tuple(m) for m in plant_machines]!r}")
+    if bypass:
+        lines.append(f"FAULT_BYPASSES = {[tuple(b) for b in fault_bypasses]!r}")
     lines += [
         "",
         "",
@@ -853,7 +881,7 @@ def _script(
         *(_delt_lines() if polled else []),
         *(["_poll(0.0)"] if polled else []),
         _run_call(polled, "T_EVENT"),
-        *_event_lines(case, poc_kv, polled, multi),
+        *_event_lines(case, poc_kv, polled, multi, bypass),
         _run_call(polled, "T_END"),
         "_title, idents, values = dyntools.CHNF(OUT).get_data()",
         "rec = {idents[k]: values[k] for k in idents if k != 'time'}",
@@ -908,6 +936,7 @@ def write_scripts(
     contract_version=CONTRACT_VERSION,
     status_machines=None,
     plant_machines=None,
+    fault_bypasses=(),
 ) -> dict:
     """
     Write ``run_<case_id>.py`` into ``pack_dir`` for each case; return
@@ -938,6 +967,11 @@ def write_scripts(
     on each, so each output moves by the step in its own pu
     (``_member_step_lines``), and id/iq/i_poc are the MBASE-weighted sums of
     the machines' channels. One machine writes the aggregate's script.
+
+    ``fault_bypasses`` are the RAW ``(I, J, CKT)`` bypass branches of the
+    series capacitors our fault levels short (``raw_writer.fault_bypasses``):
+    each fault case closes them at the fault and trips them once it is
+    cleared (:data:`BYPASS_CALLS`); no other case touches them.
     """
     cases = tuple(cases)
     if not cases:
@@ -1009,6 +1043,16 @@ def write_scripts(
                 "a detailed plant's steps and currents need plant_mbase_mva, the sum "
                 "of its machines' MBASE"
             )
+    fault_bypasses = tuple(tuple(b) for b in fault_bypasses)
+    for b in fault_bypasses:
+        if (
+            len(b) != 3
+            or not all(_is_positive_int(x) for x in b[:2])
+            or not isinstance(b[2], str)
+        ):
+            raise ContractError(
+                f"fault_bypasses entry {b!r} must be a (bus, bus, ckt) tuple of (int, int, str)"
+            )
     if not polled and status_machines:
         raise ContractError(
             f"status_machines given, but contract version {contract_version!r} has no "
@@ -1048,6 +1092,7 @@ def write_scripts(
             status_machines,
             sidecar,
             plant_machines,
+            fault_bypasses,
         )
         outputs = {csv, sidecar} if polled else {csv}
         check_script(text, {*files.values(), *outputs}, c.channels)
