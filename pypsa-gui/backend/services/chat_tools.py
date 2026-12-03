@@ -7472,7 +7472,7 @@ def reconstruct_network_from_image(
 
     try:
         result = asyncio.run(asyncio.wait_for(_ask_vision(), timeout=30.0))
-    except TimeoutError as exc:  # noqa: PERF203
+    except asyncio.TimeoutError as exc:  # noqa: PERF203
         raise HTTPException(
             status_code=504,
             detail={

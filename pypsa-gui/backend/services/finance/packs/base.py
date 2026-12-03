@@ -16,8 +16,7 @@ import json
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from datetime import date
-from typing import Any, Literal
-from collections.abc import Callable, Mapping
+from typing import Any, Callable, Literal, Mapping
 
 RuleStatus = Literal["ok", "not_established"]
 
@@ -96,7 +95,7 @@ class JurisdictionPack:
                         f"carries no rule {name!r}"))
         return RuleLookup(name=name, status="ok", value=r.value, source=r.source)
 
-    def with_rule(self, name: str, value: Any, *, source: str) -> JurisdictionPack:
+    def with_rule(self, name: str, value: Any, *, source: str) -> "JurisdictionPack":
         rules = dict(self.rules)
         rules[name] = Rule(value=value, source=source)
         return replace(self, rules=rules)

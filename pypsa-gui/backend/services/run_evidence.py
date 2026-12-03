@@ -49,7 +49,7 @@ import shutil
 import threading
 import time
 import uuid
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -118,7 +118,7 @@ def _authority() -> tuple[Path, str, str]:
 
 
 def _now() -> str:
-    return datetime.now(UTC).isoformat()
+    return datetime.now(timezone.utc).isoformat()
 
 
 def _json_bytes(value: Any) -> bytes:
@@ -440,7 +440,7 @@ def _section_entry(root: Path, record: dict, name: str) -> dict:
 def _evidence_available(root: Path, record: dict) -> bool:
     # Integrity: every recorded section verifies. A stub verifies (it is absent
     # by design, not missing or corrupt), so it does not make a run unavailable.
-    names = list(record.get('sections') or {})
+    names = list((record.get('sections') or {}))
     return bool(names) and all(_section_state(root, record, n)[1] is None for n in names)
 
 
@@ -482,12 +482,12 @@ def _started_key(record: dict, path: Path) -> datetime:
     """started_at for retention order; the file's mtime when it is missing or unparsable."""
     try:
         started = datetime.fromisoformat(record['started_at'])
-        return started if started.tzinfo else started.replace(tzinfo=UTC)
+        return started if started.tzinfo else started.replace(tzinfo=timezone.utc)
     except (KeyError, TypeError, ValueError):
         try:
-            return datetime.fromtimestamp(path.stat().st_mtime, UTC)
+            return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
         except OSError:
-            return datetime.min.replace(tzinfo=UTC)
+            return datetime.min.replace(tzinfo=timezone.utc)
 
 
 def _summary(root: Path, record: dict) -> dict:
@@ -540,7 +540,7 @@ def get_run_evidence(run_id: str, section: str | None = None) -> dict:
         out['warnings'] = list(record.get('warnings') or [])
         out['metrics'] = copy.deepcopy(record.get('metrics') or {})
         out['error'] = copy.deepcopy(record.get('error'))
-        declared = list(record.get('sections') or {})
+        declared = list((record.get('sections') or {}))
         if section is None:
             out['sections'] = [_section_entry(root, record, n) for n in declared]
             return out
@@ -830,7 +830,7 @@ def _require_run(root: Path, project_id: str, run_id: Any, role: str) -> dict:
 
 
 def _require_verified_evidence(root: Path, record: dict) -> None:
-    for name in list(record.get('sections') or {}):
+    for name in list((record.get('sections') or {})):
         reason = _section_state(root, record, name)[1]
         if reason is not None:
             _refuse('evidence_unavailable',
@@ -958,7 +958,7 @@ def start_foreground_run(ctx: Any, *, job_id: str, tool_name: str,
     (e.g. an unsaved scratch network), so a solve never fails because it cannot
     be recorded.
     """
-    from services import dirty_state
+    from services import chat_tools, dirty_state
 
     try:
         root, project_id, owner = _authority()

@@ -42,6 +42,7 @@ import pandas as pd
 
 from services.profile_gen import engine, presets
 from services.profile_gen.cutout_cache import (
+    CutoutDownloadAborted,
     ensure_cutout,
 )
 from services.profile_gen.engine import (

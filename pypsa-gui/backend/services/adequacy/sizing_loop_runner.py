@@ -48,7 +48,7 @@ import dataclasses
 import logging
 import math
 import threading
-from collections.abc import Callable
+from typing import Callable
 
 import numpy as np
 import pandas as pd

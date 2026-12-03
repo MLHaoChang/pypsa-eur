@@ -37,8 +37,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Literal
-from collections.abc import Mapping
+from typing import Literal, Mapping
 
 
 @dataclass(frozen=True)
@@ -377,6 +376,7 @@ DATA_STATUSES = ("available", "no_data", "unavailable", "not_applicable", "needs
 
 def _probe(view: ResultView) -> tuple[str, str | None]:
     """Run the view's first read and keep only whether it has data."""
+    from fastapi import HTTPException
 
     from services import chat_tools
     from services.pypsa_service import PyPSAService

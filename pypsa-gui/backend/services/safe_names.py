@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import itertools
 import unicodedata
-from collections.abc import Iterable
+from typing import Iterable
 
 # Windows' forbidden set. `/` and `\` are in here as separators, not just as
 # illegal characters: a name carrying either would otherwise create a nested

@@ -26,8 +26,7 @@ import logging
 import math
 import queue
 import threading
-from typing import Any
-from collections.abc import Iterable
+from typing import Any, Iterable
 
 from models.energy_hub import (
     DEFAULT_EH_BUDGET_SOLVES,

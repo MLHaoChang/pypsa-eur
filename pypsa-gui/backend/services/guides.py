@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from functools import cache
+from functools import lru_cache
 
 GUIDE_DIR: pathlib.Path = (
     pathlib.Path(__file__).resolve().parents[1] / "data" / "guides")
@@ -20,7 +20,7 @@ class GuideError(ValueError):
     pass
 
 
-@cache
+@lru_cache(maxsize=None)
 def load_guide(topic: str) -> dict:
     """The validated catalogue for ``topic`` (cached; files ship read-only)."""
     fname = GUIDE_FILES.get(topic)

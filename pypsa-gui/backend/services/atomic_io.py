@@ -29,7 +29,7 @@ from __future__ import annotations
 import os
 import pathlib
 import shutil
-from collections.abc import Callable
+from typing import Callable
 
 
 def atomic_write_with(path: pathlib.Path, writer: Callable[[pathlib.Path], object]) -> None:

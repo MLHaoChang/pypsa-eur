@@ -29,8 +29,7 @@ Pure service: imports neither routers nor `solver_service`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
-from collections.abc import Callable
+from typing import Any, Callable
 
 import numpy as np
 import pandas as pd

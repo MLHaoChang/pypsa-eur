@@ -36,8 +36,8 @@ Imports no router.
 """
 from __future__ import annotations
 
-from typing import Any
-from collections.abc import Callable
+import math
+from typing import Any, Callable
 
 import numpy as np
 import pandas as pd

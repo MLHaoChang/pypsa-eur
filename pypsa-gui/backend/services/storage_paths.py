@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 import uuid
 from pathlib import Path, PurePosixPath
-from collections.abc import Iterable
+from typing import Iterable
 
 from fastapi import HTTPException
 from sqlalchemy import select

@@ -38,7 +38,7 @@ import inspect
 import json
 import sys
 from dataclasses import dataclass, field
-from collections.abc import Callable
+from typing import Callable
 
 from models.commercial import CommercialConfig, ValueFlowConfig
 from models.process_unit import bus_values, product_roles

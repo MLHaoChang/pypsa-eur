@@ -53,6 +53,7 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
+import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +98,6 @@ class StorageSpec:
     there is nothing to bound the hourly discharge with and a greedy dispatch
     would let it behave as unlimited-power energy. Revisit with H2.
     """
-
     name: str
     p_nom_mw: float          # copt.solved_capacity's rule (spec §1.1)
     e_nom_mwh: float         # max_hours × p_nom_mw (a split storage: its Store's size)
@@ -130,7 +130,6 @@ class StorageSpec:
 class MCInputs:
     """Everything the simulation needs, as plain arrays — no live network
     reference survives the snapshot (spec §§1, 2.1)."""
-
     units: tuple                    # CoptUnit list from fleet_and_residual
     residual: np.ndarray            # float64 (H,) — load minus must-take
     weights: np.ndarray             # float64 (H,) — same source

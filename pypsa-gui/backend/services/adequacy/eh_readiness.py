@@ -323,7 +323,7 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
         if (stage not in S.ZERO_SOLVE_STAGES and stage not in S.REQUIRED_STAGES
                 and ctx["remaining"] <= 0):
             pred, reason, solves = skip_budget, (
-                "budget_solves exhausted before this stage"), 0
+                f"budget_solves exhausted before this stage"), 0
         elif reason is not None:
             pred = skip_budget if "budget" in reason else "not_established"
             solves = 0

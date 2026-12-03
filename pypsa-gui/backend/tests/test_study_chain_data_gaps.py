@@ -390,13 +390,9 @@ def test_fix_targets_are_exact_with_and_without_component_and_entity():
             },
         ],
     )
-    assert out["ledger:field://f"]["fix"] == {
-        "card": "inputs",
-        "section": "assets",
-        "component": "",
-        "entity": "",
-        "field": "f",
-    }
+    assert (
+        out["ledger:field://f"]["fix"] is None
+    )  # no component, no goal field: no home
     assert out["ledger:field:Generator/e1/g"]["fix"] == {
         "card": "inputs",
         "section": "assets",
@@ -406,7 +402,7 @@ def test_fix_targets_are_exact_with_and_without_component_and_entity():
     }
     assert out["run:k1"]["fix"] == {
         "card": "reliability",
-        "section": "",
+        "section": "scenarios",
         "component": "",
         "entity": "",
         "field": "mc_draws",
@@ -441,3 +437,65 @@ def test_every_row_has_one_shape():
     for r in rows():
         assert {"stale", "unreadable", "conflicts_with"} <= set(r)
         assert isinstance(r["conflicts_with"], list)
+
+
+#: Fields the app writes through the component's own detail form or the
+#: reliability and connection cards before any column exists on the table.
+_WRITTEN_BY_THEIR_CARD = {
+    "outage_rate_basis",
+    "outage_rate_value",
+    "connection_ramp",
+    "oscillation",
+}
+
+
+def test_the_real_template_fix_targets_resolve():
+    """eh_datacenter as built: each row's fix names a flow section, a component
+    that exists, its first entity in the network, and a field that is a column
+    of that component's table, a field its own card writes, or the goal."""
+    from project_templates import eh_templates as T
+    from services.adequacy.run_assumptions import run_assumptions
+    from services.flow_sections import SECTION_IDS
+    from services.reliability_goal import GOAL_FIELDS
+
+    n = T.build_eh_datacenter()
+    tpl = T.TEMPLATE_META["eh_datacenter"]
+    out = data_gaps.merge_rows(
+        ledger=tpl["ledger"],
+        run_assumptions=run_assumptions(n, {}, tpl),
+        links=frozenset({"grid_import"}),
+    )
+    fixes = [r for r in out if r["fix"]]
+    assert len(fixes) >= 8
+    for r in out:
+        f = r["fix"]
+        if not f:
+            continue
+        assert f["section"] in SECTION_IDS, r["key"]
+        if not f["component"]:
+            assert f["field"] in GOAL_FIELDS and f["section"] == "scenarios", r["key"]
+            continue
+        static = n.components[f["component"]].static
+        assert f["entity"] in static.index, (r["key"], f["entity"])
+        assert f["field"] in static.columns or f["field"] in _WRITTEN_BY_THEIR_CARD, r[
+            "key"
+        ]
+    by = {r["key"]: r for r in out}
+    lole = by["ledger:field://target_lole_h"]
+    assert (
+        lole["fix"]["section"] == "scenarios"
+        and lole["fix"]["field"] == "target_lole_h"
+    )
+    assert (
+        by["ledger:field:Link/grid_import/connection_ramp"]["fix"]["section"]
+        == "connection"
+    )
+
+
+def test_a_dc_load_that_is_not_an_object_is_an_unreadable_row(tmp_path):
+    for bad in ("junk", ["a"], 3):
+        (tmp_path / "eh_template.json").write_text(
+            json.dumps({"template": "eh_datacenter", "ledger": [], "dc_load": bad})
+        )
+        keys = {r["key"] for r in data_gaps.project_rows(tmp_path)}
+        assert keys == {"unreadable:data-centre set-up"}

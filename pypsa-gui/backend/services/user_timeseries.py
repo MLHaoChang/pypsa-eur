@@ -839,7 +839,7 @@ def _ensure_snapshots_cover_user_ts(n=None) -> bool:
     return True
 
 
-def _hold_positions(src_index, target) -> _np.ndarray:
+def _hold_positions(src_index, target) -> "_np.ndarray":
     """
     Positions of `target` timestamps in `src_index`, holding a COARSER source
     step across the finer target steps inside it.

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pathlib
 from contextlib import nullcontext
-from collections.abc import Callable, Mapping
+from typing import Callable, Mapping
 
 import pandas as pd
 

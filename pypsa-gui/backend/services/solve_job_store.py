@@ -22,7 +22,7 @@ import os
 import stat
 import uuid
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timezone
 from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -37,7 +37,7 @@ _TERMINAL = ("completed", "failed", "aborted", "interrupted")
 
 def _dt(epoch: float | None) -> datetime | None:
     """`SolveJob` timestamps are `time.time()` floats; the column is tz-aware."""
-    return None if epoch is None else datetime.fromtimestamp(epoch, tz=UTC)
+    return None if epoch is None else datetime.fromtimestamp(epoch, tz=timezone.utc)
 
 
 def _capture_json(job: Any) -> str | None:
@@ -101,7 +101,7 @@ def record_enqueued(
                 enqueued_by_user_id=enqueued_by_user_id,
                 solver_config=solver_config_json,
                 capture=_capture_json(job),
-                enqueued_at=_dt(job.enqueued_at) or datetime.now(tz=UTC),
+                enqueued_at=_dt(job.enqueued_at) or datetime.now(tz=timezone.utc),
             ))
             db.commit()
     except SQLAlchemyError:
@@ -515,7 +515,7 @@ def reconcile_on_boot() -> tuple[int, int]:
                     if orm is None:
                         continue
                     orm.status = "interrupted"
-                    orm.finished_at = datetime.now(tz=UTC)
+                    orm.finished_at = datetime.now(tz=timezone.utc)
                     orm.condition = "process_exited"
                     interrupted += 1
                 db.commit()

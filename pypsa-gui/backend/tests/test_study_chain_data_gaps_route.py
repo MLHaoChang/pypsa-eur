@@ -82,3 +82,28 @@ def test_no_open_network_still_lists_the_goal_rows(client, api_project, monkeypa
     monkeypatch.setattr(study_chain, "_resident", lambda n, k: None)
     rows_ = client.get(f"/api/projects/{name}/study-chain/assumptions").json()["rows"]
     assert any(r["key"].startswith("run:") for r in rows_)
+
+
+def test_a_write_beginning_between_the_two_reads_is_a_409(
+    client, api_project, monkeypatch
+):
+    """The epoch moves between the read and its re-check, on both tries: the
+    rows read are never kept, and the answer is network_busy."""
+    name = api_project("gaps_epoch")
+    from services import study_chain
+
+    epochs = iter(range(2, 100, 2))
+    monkeypatch.setattr(study_chain, "_quiet", lambda ctx: next(epochs))
+    r = client.get(f"/api/projects/{name}/study-chain/assumptions")
+    assert r.status_code == 409
+    assert r.json()["detail"]["error_kind"] == "network_busy"
+
+
+def test_a_stable_epoch_keeps_the_rows(client, api_project, monkeypatch):
+    name = api_project("gaps_epoch_ok")
+    from services import study_chain
+
+    monkeypatch.setattr(study_chain, "_quiet", lambda ctx: 4)
+    r = client.get(f"/api/projects/{name}/study-chain/assumptions")
+    assert r.status_code == 200
+    assert any(x["key"].startswith("run:") for x in r.json()["rows"])

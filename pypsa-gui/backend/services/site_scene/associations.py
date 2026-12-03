@@ -677,7 +677,7 @@ def prepare_detach(scene: dict[str, Any], n, inputs: dict[str, Any],
 
 def detached_uids(n, keys: list[str], recorded: dict[str, str]) -> dict[str, str]:
     """
-    Key -> the uid it was bound to, for the detach receipt, so undo checks the
+    key -> the uid it was bound to, for the detach receipt, so undo checks the
     same instance even after a later sites.json write prunes the binding.
     Mints nothing (`component_identity.get` reads).
     """

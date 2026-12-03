@@ -16,7 +16,7 @@ YearSource = Literal["snapshots", "default", "explicit"]
 
 
 def last_completed_year(today: _dt.date | None = None) -> int:
-    return (today or _dt.datetime.now(_dt.UTC).date()).year - 1
+    return (today or _dt.datetime.now(_dt.timezone.utc).date()).year - 1
 
 
 def snapshot_year(snapshots) -> int | None:

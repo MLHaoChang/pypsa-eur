@@ -59,7 +59,7 @@ STORAGE_TECHNOLOGIES: dict[str, StorageTech] = {
 }
 
 
-def _tagged(n: pypsa.Network) -> pd.DataFrame | None:
+def _tagged(n: "pypsa.Network") -> pd.DataFrame | None:
     """The Stores a split storage tags (a `min_hours` value), or None when there are none."""
     stores = getattr(n, "stores", None)
     if stores is None or "min_hours" not in stores.columns or not stores["min_hours"].notna().any():
@@ -111,7 +111,7 @@ def duration_problem(name: str, tech: StorageTech | None, lo: float, hi: float, 
 
 
 def add_split_storage(
-    n: pypsa.Network,
+    n: "pypsa.Network",
     name: str,
     bus: str,
     technology: str,
@@ -184,7 +184,7 @@ _CARRIED = {"bus", "carrier", "p_nom", "p_nom_extendable", "p_nom_min", "p_nom_m
 _IGNORED = {"active", "sign", "type", "control", "q_set"}
 
 
-def migrate_storage_unit(n: pypsa.Network, name: str, technology: str | None = None) -> None:
+def migrate_storage_unit(n: "pypsa.Network", name: str, technology: str | None = None) -> None:
     """Replace StorageUnit `name` by a Store `name` with charger and discharger Links, E/P fixed at its
     `max_hours`, so the LP and its objective are unchanged. Exact or refused: anything the layout does not map
     exactly (inflow, spill cost, a set SOC or dispatch, any time-varying input, the
@@ -282,7 +282,7 @@ def _priced(frame: pd.DataFrame, name: str) -> bool:
     return pos("capital_cost") or pos("overnight_cost")
 
 
-def tied_unpriced_members(n: pypsa.Network) -> set[tuple[str, str]]:
+def tied_unpriced_members(n: "pypsa.Network") -> set[tuple[str, str]]:
     """(component, name) of each unpriced Store or Link of a split storage whose size another, priced member
     of the same storage fixes through the power tie and the E/P-hour rows. Validation does not report those
     as "built free"; a storage with no priced member at all is still reported."""
@@ -299,13 +299,13 @@ def tied_unpriced_members(n: pypsa.Network) -> set[tuple[str, str]]:
     return out
 
 
-def split_storage_tags(n: pypsa.Network) -> pd.DataFrame | None:
+def split_storage_tags(n: "pypsa.Network") -> pd.DataFrame | None:
     """The tagged Stores' `STORE_COLUMNS`, sorted by name, or None when no Store is tagged."""
     tagged = _tagged(n)
     return None if tagged is None else tagged[list(STORE_COLUMNS)].sort_index()
 
 
-def size_conflicts(n: pypsa.Network) -> list[tuple[str, str]]:
+def size_conflicts(n: "pypsa.Network") -> list[tuple[str, str]]:
     """(store, reason) for each split storage whose fixed sizes or bounds leave no P and E that meet its
     power tie, hours and C-rate. Validation refuses these before the solve, so the LP is never infeasible
     for this reason."""
@@ -354,7 +354,7 @@ def size_conflicts(n: pypsa.Network) -> list[tuple[str, str]]:
     return out
 
 
-def _wrap_with_split_storage(network: pypsa.Network, user_fn, log_queue=None):
+def _wrap_with_split_storage(network: "pypsa.Network", user_fn, log_queue=None):
     """Chain the split-storage rows after `user_fn`. Returns `user_fn` unchanged when no Store is tagged."""
     if _tagged(network) is None:
         return user_fn
