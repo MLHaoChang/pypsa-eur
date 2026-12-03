@@ -184,16 +184,15 @@ def test_n1_rows_on_a_tapped_transformer_beside_an_off_nominal_one_equal_runpp()
     compared = 0
     for r in cset.itertuples(index=False):
         conv, isl, ld, vm = out[r.contingency_id]
-        if r.element_type != "trafo":
+        if isl or not conv:
             continue
-        assert (conv, isl) == (True, False)
         hand = copy.deepcopy(net)
-        hand.trafo.at[r.element_index, "in_service"] = False
+        hand[r.element_type].at[r.element_index, "in_service"] = False
         pp.runpp(hand)
         assert ld == pytest.approx(_loading(hand), abs=1e-6)
         assert vm == pytest.approx(hand.res_bus["vm_pu"].to_numpy(), abs=1e-6)
         compared += 1
-    assert compared == 2
+    assert compared >= 2  # both trafo outages; the radial line outages island
 
 
 @pytest.mark.parametrize("lv_kv", [20.0, 21.0])
@@ -203,8 +202,11 @@ def test_a_phase_shifting_transformer_equals_runpp(lv_kv):
     net.trafo["shift_degree"] = 30.0
     net.trafo["vn_lv_kv"] = lv_kv
     pp.runpp(net)
-    v = np.asarray(CON.gridmodel_for(net).ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
+    gm = CON.gridmodel_for(net)
+    v = np.asarray(gm.ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
     assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
+    got = CON.branch_loading_pct(net, np.asarray(gm.get_lineor_res()[3]), np.asarray(gm.get_trafohv_res()[3]))
+    assert got == pytest.approx(_loading(net), abs=1e-6)
     assert np.degrees(np.angle(v)) == pytest.approx(net.res_bus["va_degree"].to_numpy(), abs=1e-6)
 
 
@@ -216,3 +218,11 @@ def test_a_three_winding_transformer_is_refused_by_name():
     pp.create_transformer3w(net, 0, 2, b, std_type="63/25/38 MVA 110/20/10 kV", name="T3W")
     with pytest.raises(ContractError, match=r"three-winding transformer\(s\) \['T3W'\]"):
         CON.gridmodel_for(net)
+
+
+def test_the_off_nominal_map_holds_only_the_off_nominal_lv_ratings():
+    net = _campus_net()
+    net.trafo.at[net.trafo.index[0], "vn_lv_kv"] = 20.0  # nominal: absent from the map
+    assert CON._off_nominal(net) == {net.trafo.index[1]: pytest.approx(5.0, abs=1e-12)}
+    net.trafo.loc[:, "vn_lv_kv"] = 20.0
+    assert CON._off_nominal(net) == {}

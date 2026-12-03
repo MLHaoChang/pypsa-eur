@@ -103,6 +103,7 @@ N1_LEDGER = (
     "a transformer rated off its LV bus's kV enters lightsim2grid at the bus's kV with an "
     "equal LV ratio tap (lightsim2grid 0.10.1 ignores the rating: 0.05 pu on a campus); "
     "an off-nominal HV rating, or an off-nominal rating with a tap, is refused",
+    "a three-winding transformer is refused by name (lightsim2grid 0.10.1 does not solve one)",
 )
 
 
@@ -181,12 +182,6 @@ def _lightsim_copy(work):
       lightsim2grid ignores the rating (0.05 pu on a campus).
     A deep copy when either applies, so the caller's net is untouched;
     ``work`` itself otherwise."""
-    if len(work.trafo3w):
-        names = sorted(_label("trafo3w", i, n) for i, n in work.trafo3w["name"].items())
-        raise ContractError(
-            f"AC contingency screen (lightsim2grid): three-winding transformer(s) {names}; "
-            "lightsim2grid 0.10.1 does not solve one"
-        )
     sh = work.shunt
     step = sh["step"].astype(float) if "step" in sh.columns else pd.Series(1.0, index=sh.index)
     taps = _off_nominal(work)
@@ -221,6 +216,12 @@ def gridmodel_for(work):
     """
     # lightsim2grid takes no pandapower impedance: a series capacitor waits for GC-01f slice 2b
     SC.refuse(work, "AC contingency screen (lightsim2grid)")
+    if len(work.trafo3w):
+        names = sorted(_label("trafo3w", i, n) for i, n in work.trafo3w["name"].items())
+        raise ContractError(
+            f"AC contingency screen (lightsim2grid): three-winding transformer(s) {names}; "
+            "lightsim2grid 0.10.1 does not solve one"
+        )
     gm = init_from_pandapower(_lightsim_copy(work))
     for i, on in enumerate(work.gen["in_service"].values):
         if not bool(on):
