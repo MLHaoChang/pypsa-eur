@@ -28,8 +28,11 @@ def test_every_row_has_a_sourced_rate_and_repair_time(kind):
     assert math.isfinite(row.failure_rate_per_year)
     assert row.failure_rate_per_year >= 0.0
     assert math.isfinite(row.mttr_hours) and row.mttr_hours >= 1.0
-    assert row.source.strip() and row.label.strip()
+    # Acceptance 1: the rate and the repair time each carry a source.
+    assert row.rate_source.strip() and row.repair_source.strip()
+    assert row.label.strip()
     assert row.provenance == "assumed"
+    assert "IEEE" in row.source or "EGIG" in row.source or "judgement" in row.source
 
 
 def test_the_issue_classes_are_all_in_the_library():
@@ -61,13 +64,15 @@ def test_a_component_reads_back_its_library_rate():
     assert c.q == pytest.approx(0.0036 * 83.0 / (8760.0 + 0.0036 * 83.0), abs=1e-18)
     assert c.mttr_hours == 83.0
     assert bop.failure_rate_per_year(c) == pytest.approx(0.0036, rel=1e-12)
-    assert c.source.startswith("library (assumed): IEEE Std 493")
+    assert c.source.startswith("library (assumed): λ: IEEE Std 493")
+    assert "repair: IEEE Std 493" in c.source
 
 
 def test_an_override_replaces_the_value_and_the_source():
     c = bop.bop_component("step_up_transformer", "t", mttr_hours=48.0)
     assert c.q == pytest.approx(bop.unavailability(0.0062, 48.0), abs=1e-18)
-    assert c.source == "user override"
+    # Only the overridden value loses its library citation.
+    assert "λ: IEEE Std 493" in c.source and c.source.endswith("repair: user override")
     c = bop.bop_component("step_up_transformer", "t", failure_rate_per_year=0.1)
     assert c.q == pytest.approx(bop.unavailability(0.1, 336.0), abs=1e-18)
 
@@ -101,7 +106,7 @@ def test_fail_to_trip_rate_is_p_times_the_zone_rates():
     assert bop.failure_rate_per_year(ftt) == pytest.approx(lam, rel=1e-12)
     assert ftt.mttr_hours == 4.0
     assert ftt.q == pytest.approx(lam * 4.0 / (8760.0 + lam * 4.0), abs=1e-18)
-    assert "3 zones" in ftt.note
+    assert "3 zones" in ftt.note and "skipped (assumed failed): unknown" in ftt.note
     assert bop.protection_fail_to_trip("none", zones, prob=0.0).q == 0.0
     with pytest.raises(ValueError):
         bop.protection_fail_to_trip("bad", zones, prob=1.5)
@@ -169,9 +174,10 @@ def test_template_gains_the_balance_of_plant(dc_network):
         "genset_1",
         "genset_1 step-up transformer",
     ]
-    # Fail-to-trip covers every supply and feeder zone (2 grid + 1 fuel +
-    # 4 units + 4 transformers + 1 feeder).
-    assert "12 zones" in m.root.children[5].note
+    # Fail-to-trip covers the protected zones: the grid import link, 4 units,
+    # 4 step-up transformers and the feeder; not the gas line or the remote
+    # grid generator.
+    assert "10 zones" in m.root.children[5].note
     assert m.assumptions["balance_of_plant"]["fuel_paths"] == ["gas_supply_line"]
     # Every leaf carries a source.
     assert all(c.source for c in rbd.components(m.root))
@@ -183,7 +189,7 @@ def test_template_before_and_after(dc_network):
     # Before (issue 13): 0.994770877718067, 45.8 h/yr down.
     assert rbd.availability(bare.root) == pytest.approx(0.994770877718067, abs=1e-12)
     # After (issue 14): 48.3 h/yr down.
-    assert rbd.availability(full.root) == pytest.approx(0.9944867600974753, abs=1e-12)
+    assert rbd.availability(full.root) == pytest.approx(0.9944870649760871, abs=1e-12)
 
 
 def test_template_with_bop_agrees_with_the_mc(dc_network):
@@ -214,3 +220,145 @@ def test_oil_units_draw_on_site_storage(dc_network):
     gas = m.root.children[0].children[1]
     assert gas.children[0].name == "On-site fuel storage and transfer (dc_mv)"
     assert gas.children[0].mttr_hours == 24.0
+
+
+def test_validation_refuses_bad_inputs_by_name():
+    with pytest.raises(ValueError, match="unknown balance-of-plant kind 'chiller'"):
+        bop.bop_component("chiller", "x")
+    for bad in (
+        {"failure_rate_per_year": -0.1},
+        {"failure_rate_per_year": math.nan},
+        {"mttr_hours": 0.0},
+        {"mttr_hours": math.inf},
+    ):
+        with pytest.raises(ValueError):
+            bop.bop_component("mv_switchgear", "x", **bad)
+    with pytest.raises(ValueError):
+        bop.protection_fail_to_trip("x", [], prob=-0.01)
+    with pytest.raises(ValueError):
+        bop.protection_fail_to_trip("x", [], prob=math.nan)
+
+
+# ── C3: the fuel pool is never optimistic ─────────────────────────────────
+
+
+def _exact_shared_fuel(grid, fuel, units, demand):
+    """Brute force over every state: up when the up grid MW plus, with fuel,
+    the up units' MW reach the demand."""
+    import itertools
+
+    total = 0.0
+    leaves = [grid, fuel, *units]
+    for states in itertools.product((True, False), repeat=len(leaves)):
+        p = 1.0
+        for c, up in zip(leaves, states):
+            p *= (1 - c.q) if up else c.q
+        g_up, f_up, *u_up = states
+        mw = grid.capacity_mw * g_up
+        if f_up:
+            mw += sum(u.capacity_mw for u, up in zip(units, u_up) if up)
+        if mw >= demand - rbd.MW_TOL:
+            total += p
+    return total
+
+
+@pytest.mark.parametrize(
+    "grid_mw, demand, exact",
+    [
+        (12.0, 10.0, True),  # the grid carries the demand alone
+        (0.0, 10.0, True),  # no other supply
+        (5.0, 10.0, False),  # partial grid beside a partial pool
+        (8.0, 10.0, False),
+    ],
+)
+def test_fuel_pool_is_never_optimistic(grid_mw, demand, exact):
+    units = [_c(f"u{i}", 0.1 + 0.05 * i, 10.0, 4.0) for i in range(3)]
+    fuel = _c("fuel", 0.02)
+    grid = _c("grid", 0.03, 10.0, grid_mw)
+    pool = bop.fuel_pool(fuel, units, demand, "Fuel")
+    tree = KofN("supply", (grid, pool), threshold_mw=demand)
+    want = _exact_shared_fuel(grid, fuel, units, demand)
+    got = rbd.availability(tree)
+    assert got <= want + 1e-15
+    if exact:
+        assert got == pytest.approx(want, abs=1e-15)
+    else:
+        assert got < want
+
+
+# ── C1: an explicit step-up is used, never doubled ────────────────────────
+
+
+def test_an_explicit_step_up_is_one_block_not_two(dc_network):
+    n = dc_network.copy()
+    n.add("Bus", "lv_1", v_nom=0.69, carrier="AC")
+    n.generators.at["genset_1", "bus"] = "lv_1"
+    n.add("Link", "step_up_1", bus0="lv_1", bus1="dc_mv", p_nom=12.0, efficiency=1.0)
+    for col in ("outage_rate_value", "outage_rate_basis", "mttr_hours"):
+        if col in n.links.columns:
+            n.links.at["step_up_1", col] = n.links.at["site_transformer", col]
+    m = rbd.template_rbd(n)
+    assert m.assumptions["explicit_step_ups"] == ["lv_1 via step_up_1"]
+    names = [c.name for c in rbd.components(m.root)]
+    assert "step_up_1" in names
+    assert "genset_1 step-up transformer" not in names
+    assert names.count("genset_1") == 1
+    # The explicit unit still shares the gas line with the others.
+    pool = m.root.children[0].children[1].children[1]
+    assert [u.name for u in pool.children] == [
+        "genset_2 with step-up",
+        "genset_3 with step-up",
+        "genset_4 with step-up",
+        "lv_1 via step_up_1",
+    ]
+    # Bare diagram: the explicit step-up is credited there too.
+    bare = rbd.template_rbd(n, balance_of_plant=False)
+    assert "lv_1 via step_up_1" in [c.name for c in bare.root.children[0].children]
+
+
+def test_a_higher_voltage_bus_is_not_a_step_up(dc_network):
+    # Without a grid-import tag the 132 kV grid bus has one branch into the
+    # source bus, but it is a step-down: not credited as a unit's step-up.
+    n = dc_network.copy()
+    n.links.at["grid_import", "eh_role"] = ""
+    m = rbd.template_rbd(n, balance_of_plant=False)
+    assert m.assumptions["explicit_step_ups"] == []
+
+
+# ── C2: honest labels ─────────────────────────────────────────────────────
+
+
+def test_rows_used_and_the_system_note(dc_network):
+    m = rbd.template_rbd(dc_network)
+    b = m.assumptions["balance_of_plant"]
+    assert b["provenance"] == "assumed"
+    assert set(b["library_rows"]) == {
+        "controls_scada",
+        "cooling_unit",
+        "gas_supply_line",
+        "mv_switchgear",
+        "protection_restore",
+        "protection_spurious_trip",
+        "step_up_transformer",
+    }
+    assert "10 km" in b["library_rows"]["gas_supply_line"]["rate_source"]
+    assert "336 h" in b["library_rows"]["step_up_transformer"]["repair_source"]
+    assert (
+        "no on-site spare" in b["library_rows"]["step_up_transformer"]["repair_source"]
+    )
+    rows = rbd.rbd_table(m)
+    assert "balance-of-plant and protection values are assumed" in rows[0]["note"]
+    bare = rbd.rbd_table(rbd.template_rbd(dc_network, balance_of_plant=False))
+    assert bare[0]["note"] == ""
+
+
+def test_unknown_voltage_fails_closed_and_unknown_fuel_is_listed(dc_network):
+    n = dc_network.copy()
+    n.buses.loc["dc_mv", "v_nom"] = math.nan
+    n.generators.at["genset_1", "carrier"] = "mystery"
+    m = rbd.template_rbd(n)
+    b = m.assumptions["balance_of_plant"]
+    assert b["step_up_transformers"] is True
+    assert b["no_fuel_path"] == ["genset_1"]
+    names = [c.name for c in rbd.components(m.root)]
+    assert "genset_1 step-up transformer" in names

@@ -454,6 +454,42 @@ def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
     return Component(name, float(row["rate"]), float(row["mttr_hours"]), cap, source)
 
 
+def _step_up_branches(n, src, crit, skip: set) -> dict:
+    """Buses that reach the source bus through one explicit step-up branch:
+    ``{bus: (component, name, MW delivered)}`` for each bus outside the site,
+    the source and ``skip``, below the source bus's voltage, whose only
+    branch is a rated transformer or line to the source bus, or a rated link
+    from it into the source bus (issue 14, GK C1: that branch is the unit's
+    step-up, so no library block is added for it). Topology and voltage
+    only, never names."""
+    from services.adequacy.copt import solved_capacity
+
+    touching: dict = {}
+    for name, row in n.links.iterrows():
+        cap = solved_capacity(row) * float(row.get("efficiency", 1.0))
+        for b in {row.bus0, row.bus1}:
+            touching.setdefault(b, []).append(
+                ("links", name, row.bus0 == b and row.bus1 == src, cap)
+            )
+    for comp in ("lines", "transformers"):
+        for name, row in getattr(n, comp).iterrows():
+            nom = row.s_nom_opt if row.s_nom_extendable else row.s_nom
+            for b, far in ((row.bus0, row.bus1), (row.bus1, row.bus0)):
+                touching.setdefault(b, []).append((comp, name, far == src, float(nom)))
+    v = n.buses.v_nom.astype(float)
+    out = {}
+    for b, branches in touching.items():
+        if b in skip or b in (src, crit) or len(branches) != 1:
+            continue
+        # A step-UP: the unit's bus is below the source bus's voltage.
+        if not (b in v.index and v[b] < v[src]):
+            continue
+        comp, name, into_src, cap = branches[0]
+        if into_src and cap > 0.0:
+            out[b] = (comp, name, cap)
+    return out
+
+
 def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     """The site's RBD from its tags and topology, with no user input; no
     component is picked by its name.
@@ -629,6 +665,30 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     for g, row in gens[gens.bus == src].iterrows():
         if (u := firm_unit(g, row)) is not None:
             supply.append(u)
+    # Units behind their own explicit step-up branch (issue 14, GK C1): the
+    # branch is in series with them, as the grid interface's link is.
+    explicit_step_ups: list[str] = []
+    imports_upstream = {n.links.at[g, "bus0"] for g in (_grid_imports(n, elec) or [])}
+    step_ups = _step_up_branches(n, src, crit, imports_upstream)
+    for bus, (comp, bname, cap) in step_ups.items():
+        units = [
+            u
+            for g, gr in gens[gens.bus == bus].iterrows()
+            if (u := firm_unit(g, gr)) is not None
+        ]
+        if not units:
+            continue
+        mw = min(cap, sum(u.capacity_mw for u in units))
+        pool = (
+            units[0]
+            if len(units) == 1
+            else KofN(f"Units on {bus}", tuple(units), threshold_mw=mw, capacity_mw=mw)
+        )
+        block = f"{bus} via {bname}"
+        explicit_step_ups.append(block)
+        supply.append(
+            Series(block, (pool, _component(bname, params[comp], cap)), capacity_mw=mw)
+        )
     for g, row in gens[gens.bus == crit].iterrows():
         not_credited.append(
             _not_credited(
@@ -670,6 +730,8 @@ def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
             "assumed_failed": [
                 c.name for c in components(root) if c.source == "missing"
             ],
+            # Supply blocks behind an explicit step-up branch (issue 14).
+            "explicit_step_ups": explicit_step_ups,
         },
     )
     if not balance_of_plant:
@@ -741,6 +803,12 @@ def rbd_table(model) -> list[dict]:
             rows[0]["note"] = "assumed failed for want of outage data: " + ", ".join(
                 failed
             )
+        if model.assumptions.get("balance_of_plant"):
+            bop_note = (
+                "balance-of-plant and protection values are assumed "
+                "(library defaults, issue 14)"
+            )
+            rows[0]["note"] = "; ".join(x for x in (rows[0]["note"], bop_note) if x)
         for nc in model.not_credited:
             rows.append(
                 {
