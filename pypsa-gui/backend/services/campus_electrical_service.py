@@ -2079,7 +2079,7 @@ PSSE_STATUS_FILE = "psse_status.json"
 PSSE_NO_HOURS = "no island critical hours in this run"
 
 
-def _psse_bundles(run_dir: Path, project=None) -> None:
+def _psse_bundles(run_dir: Path, project) -> None:
     """The PSS/E hand-off bundles of a ranked run (grid-compliance 23): one per
     island critical hour, under ``psse/``, written by ``cs.psse_campus`` and
     never changing what the other stages read. ``PSSE_STATUS_FILE`` records the
@@ -2130,8 +2130,6 @@ def _psse_citation(run_dir: Path, project) -> tuple:
     stored model set of this run's campus that a fresh tracker freeze names, or
     ``(None, None, why)``. An unreadable tracker cites nothing and says so; it
     never fails the study."""
-    if project is None:
-        return None, None, PSSE_NOT_CITED
     from services.grid_compliance import model_sets, tracker
     from services.grid_compliance.store import GridComplianceError
 
