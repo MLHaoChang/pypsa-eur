@@ -438,8 +438,9 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
 
     campus = build_campus(cap_spec())
     _refuses(lambda: to_pypsa(campus.net), "PyPSA nodal export")
-    _refuses(lambda: write_emt_pack(tmp_path / "emt", campus), "EMT pack")
     assert list(tmp_path.iterdir()) == []  # every walker refused before writing
+    # GC-01f slice 7: the EMT pack takes it (tests/gridspine/test_emt_series_caps.py)
+    assert "series_capacitors.csv" in write_emt_pack(tmp_path / "emt", campus).manifest["files"]
     # GC-01f slice 5: the DGS writer takes it (tests/gridspine/test_dgs_series_caps.py)
     write_dgs(campus.net, tmp_path / "c.dgs")
     assert "\n$$ElmScap;" in (tmp_path / "c.dgs").read_text()
@@ -450,8 +451,7 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
 
 @pytest.mark.parametrize("what", ["bundle", "pack"])
 def test_a_bundle_or_pack_with_a_capacitor_writes_every_file(tmp_path, what):
-    # GC-01f: the .seq takes the capacitor, so no half export; the EMT pack
-    # still refuses it, which the bundle records instead of dropping
+    # GC-01f: the .seq and (slice 7) the EMT pack take the capacitor, so no half export
     import json
 
     from gridspine.handoff.campus_bundle import export_campus_bundle
@@ -464,11 +464,9 @@ def test_a_bundle_or_pack_with_a_capacitor_writes_every_file(tmp_path, what):
         top = json.loads((out / "manifest.json").read_text())
         assert "manifest.json" in top["files"]
         assert all((out / f).is_file() for f in top["files"])
-        assert top["emt_pack"] == {
-            "not_written": "EMT pack: series capacitor(s) ['SC1'] not modelled here; it walks "
-            "only lines and transformers and would see their far side cut off"
-        }
-        assert not (out / "emt").exists()
+        emt = json.loads((out / "emt" / "manifest.json").read_text())
+        assert top["emt_pack"] == {"manifest": "emt/manifest.json", "data_hash": emt["data_hash"]}
+        assert "series_capacitors.csv" in emt["files"]
         pack = top["psse_pack"]
         out = out / SUBDIR
     else:

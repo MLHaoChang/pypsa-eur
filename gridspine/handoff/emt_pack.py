@@ -97,7 +97,6 @@ from gridspine.handoff.test_battery import (
     voltage_factor,
 )
 from gridspine.schema.contracts import ContractError
-from gridspine.static import series_caps as SC
 
 PACK_VERSION = "1"
 #: The battery contract this pack's schedule records: version 2, with
@@ -609,9 +608,6 @@ def write_emt_pack(
     hashed with the other files so the ``data_hash`` binds it, and its keys
     are repeated in the manifest; read-back then judges on them.
     """
-    SC.refuse(
-        campus.net, "EMT pack"
-    )  # GC-01b: the workbook has no series-capacitor sheet yet (GC-01f)
     out = Path(outdir)
     bus, vn_kv, pcc = pcc_data(campus)
     sources, gaps = study_sources(pcc)
@@ -680,7 +676,7 @@ def write_emt_pack(
     sheets, sheet_gaps = workbook(campus)
     for name, frame in sheets.items():
         texts[f"{name}.csv"] = frame.to_csv(index=False, lineterminator="\n")
-    texts[RSCAD_NOTES] = rscad_notes()
+    texts[RSCAD_NOTES] = rscad_notes(series_caps="series_capacitors" in sheets)
     texts[README] = readme_text(
         _readme_zero_sequence(battery_given, battery, z0_assumed, min_assumed)
     )

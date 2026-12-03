@@ -9,7 +9,8 @@ and a row of ``to_be_supplied.csv`` (sheet, element, param, why).
 
 Sheets (:data:`SHEET_FIELDS`): ``plant_units``, ``gensets``, ``converters``,
 ``transformers``, ``earthing_transformers``, ``cables``, ``filters``, ``protection_relays``,
-``insulation``. A row is one element. A value column is headed
+``insulation``, and ``series_capacitors`` only when the campus has one
+(:data:`OPTIONAL_SHEETS`). A row is one element. A value column is headed
 ``<param> [<unit>]`` and is followed by ``<param> source``. The source is the
 campus tag (measured, datasheet, assumed) or, for a value the campus holds
 untagged (a bus's nominal voltage, a capacitor bank's step count, a vector
@@ -101,6 +102,11 @@ PARAM_UNITS = {
     "x0_ohm_per_km": "ohm/km",
     "c0_nf_per_km": "nF/km",
     "cable_geometry": "-",
+    "xc_ohm": "ohm",
+    "i_rated_ka": "kA",
+    "mov_protective_level_kv": "kV",
+    "mov_energy_mj": "MJ",
+    "damping_reactor_mh": "mH",
     "steps": "-",
     "i_pickup_ka": "kA",
     "i_pickup_e_ka": "kA",
@@ -189,6 +195,13 @@ SHEET_FIELDS = {
         "c0_nf_per_km",
         "cable_geometry",
     ),
+    "series_capacitors": (
+        "xc_ohm",
+        "i_rated_ka",
+        "mov_protective_level_kv",
+        "mov_energy_mj",
+        "damping_reactor_mh",
+    ),
     "filters": ("q_mvar", "steps"),
     "protection_relays": ("i_pickup_ka", "i_pickup_e_ka", "t_min_s", "curve"),
     "insulation": (
@@ -200,7 +213,11 @@ SHEET_FIELDS = {
         "arrester_energy_kj_per_kv",
     ),
 }
-SHEETS = tuple(SHEET_FIELDS)
+#: Sheets written only when the campus has such an element, so a pack
+#: without one stays byte-identical to one written before the sheet existed.
+OPTIONAL_SHEETS = ("series_capacitors",)
+#: The sheets every pack carries.
+SHEETS = tuple(s for s in SHEET_FIELDS if s not in OPTIONAL_SHEETS)
 
 #: Why an EMT model needs a field the campus schema never holds.
 EMT_ONLY = {
@@ -213,7 +230,22 @@ EMT_ONLY = {
     "arrester_ur_kv": "surge arrester rated voltage for insulation coordination (TRGC 22)",
     "arrester_uc_kv": "surge arrester continuous operating voltage for insulation coordination (TRGC 22)",
     "arrester_energy_kj_per_kv": "surge arrester energy capability for insulation coordination (TRGC 22)",
+    "i_rated_ka": "series capacitor rated current, for its overload and protection duty in the EMT model "
+    "(IEC 60143-1, TRGC 22)",
+    "mov_protective_level_kv": "series capacitor varistor (MOV) protective level, which limits the voltage across "
+    "the bank in a fault (IEC 60143-2, TRGC 22)",
+    "mov_energy_mj": "series capacitor varistor (MOV) energy capability, which sets when the bypass operates "
+    "(IEC 60143-2, TRGC 22)",
+    "damping_reactor_mh": "series capacitor discharge-current damping reactor, in the bypass path "
+    "(IEC 60143-2, TRGC 22)",
 }
+#: The fault model a series capacitor gets in the pack's fault levels, by ``protection``.
+_CAP_FAULT_MODEL = {
+    "bypassed": "a voltage-limiting device in parallel: the fault model shorts it (IEC 60909-0)",
+    "none": "no voltage-limiting device: the fault model keeps it in circuit (r - jXc)",
+}
+#: The fields only a bank with a voltage-limiting device has.
+_CAP_DEVICE = ("mov_protective_level_kv", "mov_energy_mj", "damping_reactor_mh")
 #: A genset's island data an EMT machine model needs (inertia, governor,
 #: excitation ceiling, AVR droop, rated power factor).
 GENSET_DYNAMIC = ("xd_sat", "H_s", "T_g_s", "q_droop_pct", "cos_phi_r")
@@ -422,6 +454,20 @@ def workbook(campus) -> tuple:
         s.add(str(ln["name"]), fixed, need)
     sheets["cables"] = (s, ["from_bus", "to_bus"])
 
+    caps = campus.series_capacitors
+    if not caps.empty:  # GC-01f: only then, so a pack without one stays byte-identical
+        s = _Sheet("series_capacitors", held)
+        for name, c in caps.sort_index().iterrows():
+            # Xc as the net holds it; a ``k`` entry's tag is on k, so the value carries k's source
+            held[(str(name), "xc_ohm")] = (float(c["xc_ohm"]), str(c["source"]))
+            emt = _emt(s.fields)
+            if c["protection"] == "none":
+                emt = {f: why for f, why in emt.items() if f not in _CAP_DEVICE}
+            fixed = {"from_bus": c["from_bus"], "to_bus": c["to_bus"], "protection": c["protection"],
+                     "fault_model": _CAP_FAULT_MODEL[c["protection"]]}
+            s.add(str(name), fixed, {**_schema(("xc_ohm",)), **emt})
+        sheets["series_capacitors"] = (s, ["from_bus", "to_bus", "protection", "fault_model"])
+
     s = _Sheet("filters", held)
     for name, c in campus.compensation.sort_index().iterrows():
         if c["kind"] == "statcom":
@@ -500,8 +546,11 @@ def _vector_group(w) -> str:
     return f"{hv}{lv}{w['clock']}"
 
 
-def rscad_notes() -> str:
-    """The RSCAD (HIL, TRGC 23) note: the same sheets, how they map."""
+def rscad_notes(series_caps: bool = False) -> str:
+    """
+    The RSCAD (HIL, TRGC 23) note: the same sheets, how they map. The
+    series-capacitor row is there only when the pack has that sheet.
+    """
     lines = [
         "# RSCAD notes (HIL, TRGC 23)",
         "",
@@ -519,6 +568,11 @@ def rscad_notes() -> str:
         "| transformers | `transformers.csv` | transformer models incl. saturation (to be supplied), winding neutral earthing modes and resistors, tap changer |",
         "| earthing_transformers | `earthing_transformers.csv` | zero-sequence earth reference: source impedance and neutral resistor, referred to the bus kV (header only when none entered) |",
         "| cables | `cables.csv` | PI or travelling-wave cable sections |",
+        *(
+            ["| series_capacitors | `series_capacitors.csv` | series capacitor banks: Xc at the campus "
+             "frequency, the MOV, bypass and damping data (to be supplied) |"]
+            if series_caps else []
+        ),
         "| filters | `filters.csv` | capacitor banks and shunt reactors |",
         "| protection_relays | `protection_relays.csv` | relay settings for the protection under test |",
         "| insulation | `insulation.csv` | BIL and arrester data (not used in HIL; listed for completeness) |",
