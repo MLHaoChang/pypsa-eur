@@ -9,7 +9,7 @@ import {
   AdequacyChips, CoptChips,
   type AdequacyReportPayload, type CoptPayload,
 } from './adequacy'
-import { AssumptionsBehindResult, AssumptionsTable } from '../hubDesign/cards/AssumptionsBehindResult'
+import { AssumptionsTable } from '../hubDesign/cards/AssumptionsBehindResult'
 import { FrontPanel } from './FrontPanel'
 import { FrontierPanel } from './FrontierPanel'
 import { ReserveMarginPanel } from './ReserveMarginPanel'
@@ -97,7 +97,6 @@ export default function AdequacyTab() {
         </p>
       </header>
 
-      <AssumptionsBehindResult testId="adequacy-assumptions" />
       <AssumptionsTable testId="adequacy-assumptions-table" />
 
       {report ? (

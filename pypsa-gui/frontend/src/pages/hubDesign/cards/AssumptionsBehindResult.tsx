@@ -157,6 +157,13 @@ function FixLink({ row, testId }: { row: AssumptionRow, testId: string }) {
 
 const FOLDED = 5
 
+/** The synthetic-data line stands once while a template default still does (as in the older list above). */
+function SyntheticLine({ testId }: { testId: string }) {
+  const { template } = useHubTemplate()
+  const synthetic = (template?.ledger ?? []).some(r => r.source === 'assumed' || r.source === 'illustrative')
+  return synthetic ? <p data-testid={`${testId}-synthetic`} className="text-muted">{SYNTHETIC_TEXT}</p> : null
+}
+
 /** Guided: the assumptions that move the result first, each with its edit link. */
 export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string }) {
   const { rows, isPending, isError } = useAssumptionRows()
@@ -165,6 +172,7 @@ export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string 
   const shown = open ? rows : rows.slice(0, FOLDED)
   return (
     <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
+      <SyntheticLine testId={testId} />
       <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">What we assumed ({rows.length})</span>
       {rows.length === 0 ? <p data-testid={`${testId}-none`} className="text-muted">No assumed inputs.</p> : (
         <ul className="flex flex-col gap-1">
@@ -203,6 +211,7 @@ export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: st
   const sel = 'rounded border border-border bg-surface px-1 py-0.5 text-[11px]'
   return (
     <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
+      <SyntheticLine testId={testId} />
       <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">What we assumed ({kept.length} of {rows.length})</span>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1">Stage
@@ -226,17 +235,17 @@ export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: st
       </div>
       <table className="w-full text-left">
         <thead className="text-[11px] text-muted">
-          <tr><th>Step</th><th>Assumption</th><th>Value</th><th>Provenance</th><th>Moves the result</th><th>Edit</th></tr>
+          <tr className="[&>th]:pr-3"><th>Step</th><th>Assumption</th><th>Value</th><th>Provenance</th><th>Moves the result</th><th>Edit</th></tr>
         </thead>
         <tbody>
           {kept.map(r => (
-            <tr key={r.key} data-testid={`${testId}-row`}>
+            <tr key={r.key} data-testid={`${testId}-row`} className="[&>td]:pr-3 align-top">
               <td>{STAGE_WORDS[r.stage] ?? r.stage}</td>
               <td>{r.label}{noteOf(r) ? <span className="block text-muted">{noteOf(r)}</span> : null}</td>
               <td>{r.shown}</td>
               <td>{PROVENANCE_WORDS[r.provenance] ?? r.provenance}</td>
               <td className={movesClass(r)}>{movesWord(r)}</td>
-              <td><FixLink row={r} testId={`${testId}-fix`} /></td>
+              <td className="whitespace-nowrap"><FixLink row={r} testId={`${testId}-fix`} /></td>
             </tr>
           ))}
         </tbody>
