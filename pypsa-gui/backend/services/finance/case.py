@@ -639,7 +639,7 @@ class FinanceCase:
     # `degradation.apply`): its fade by year and the life it set on the fading
     # part (already in `assets`). Empty without cycling, and then left out of
     # the case hash.
-    degradation: tuple[BessDegradation, ...] = ()  # noqa: F821 (degradation imports case)
+    degradation: tuple = ()  # of `degradation.BessDegradation` (which imports this module)
 
 
 def cod_year_of(case: FinanceCase, name: str, cod_year: int) -> int:
