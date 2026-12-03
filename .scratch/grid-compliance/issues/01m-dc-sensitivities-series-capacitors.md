@@ -29,3 +29,7 @@ capacitors: a capacitor's N-1 is its bypass, and its rating is NaN. The artifact
   capacitors (review-gk-a: a reader that filters on NaN flags what it skipped).
 - Lift the `to_sensitivities` refusal; test the year severity on a capacitor net against a
   hand-computed DC N-1 at 1e-9.
+- The N-2 screen (`contingency._n2_prepare`) refuses a capacitor net by name too: its DC prune
+  divides by the NaN capacitor rating, and NaN never passes the threshold, so every pair would
+  be pruned. Make the prune skip NaN-rated rows with a not-evaluated flag, then send capacitor
+  pairs to the AC check (2b's bypass solve).
