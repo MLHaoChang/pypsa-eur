@@ -468,3 +468,22 @@ def test_the_reader_lists_the_rating_and_a_missing_resistance_as_assumed(tmp_pat
     assert assumed == [("Rating (MVA)", 115.0), ("Resistance", 0.0)]
     assert res.network.lines.at["SC1", "r"] == 0.0
     assert res.network.lines.at["SC1", "s_nom"] == 115.0
+
+
+def test_a_fault_shorted_cap_beside_a_transformer_is_written_and_listed(tmp_path):
+    from gridspine.handoff.raw_writer import fault_bypasses
+
+    net = _beside_a_transformer(_net("bypassed"))  # in service, no closed switch
+    with pytest.raises(ContractError, match="shares buses 4-3 with a transformer"):
+        fault_bypasses(net)  # the RAW's own refusal: PSS/E's circuit ids
+    dgs, exp = _write(net, tmp_path)
+    assert [r["loc_name"] for r in dgs["ElmScap"]] == ["SC1"]
+    assert [r["loc_name"] for r in dgs["ElmTr2"]] == ["T9"]
+    assert exp.notes == (
+        PENDING,
+        SC1_XC,
+        "series capacitor SC1: our fault levels short it (IEC 60909-0 neglects a "
+        "series capacitor with a voltage-limiting device in parallel); the .dgs keeps "
+        "it in, coupler SC1~bypass open, as in steady state. A PowerFactory "
+        "short-circuit run should close coupler SC1~bypass.",
+    )
