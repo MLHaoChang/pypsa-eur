@@ -3193,8 +3193,10 @@ def _contingency_dir(project) -> Path:
     return campus_dir(project) / CONTINGENCY_DIR
 
 
-def _contingency_refusal(status: int, kind: str, message: str, field: str) -> HTTPException:
-    return HTTPException(status_code=status, detail={"error_kind": kind, "message": message, "field": field})
+def _contingency_refusal(status: int, detail: dict) -> HTTPException:
+    """``detail`` is ``{error_kind, message, field}``, written as a literal at each call so the tool-error
+    manifest finds the kind."""
+    return HTTPException(status_code=status, detail=detail)
 
 
 def _contingency_files(fmt: str, stem: str = CONTINGENCY_STEM) -> tuple[str, str]:
@@ -3252,14 +3254,10 @@ def _read_refusal(exc: ContractError) -> HTTPException:
     """A list that does not read, as a fixed sentence: the line it names, never the importer's own text
     (which quotes the list)."""
     if "label map" in str(exc):
-        return _contingency_refusal(
-            422, "campus_contingency_list_invalid",
-            "Label map: it does not match this .con. Upload the .conmap.csv written with this .con.", "conmap")
+        return _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: it does not match this .con. Upload the .conmap.csv written with this .con.", "field": "conmap"})
     m = re.match(r"line (\d+):", str(exc))
     where = f"line {m.group(1)} cannot be read" if m else "the list cannot be read to its end"
-    return _contingency_refusal(
-        422, "campus_contingency_list_invalid",
-        f"File: {where} as a PSS/E contingency command or CSV row. Correct it and upload the list again.", "file")
+    return _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"File: {where} as a PSS/E contingency command or CSV row. Correct it and upload the list again.", "field": "file"})
 
 
 def _display_name(filename: str | None) -> str:
@@ -3277,7 +3275,7 @@ def get_contingency_list(project) -> dict:
         try:
             meta, _, _ = _contingency_stored(d)
         except ContingencyListUnreadable as exc:
-            raise _contingency_refusal(409, "campus_contingency_list_unreadable", str(exc), "file") from exc
+            raise _contingency_refusal(409, {"error_kind": "campus_contingency_list_unreadable", "message": str(exc), "field": "file"}) from exc
     return {"has_list": False} if meta is None else {"has_list": True, **meta}
 
 
@@ -3296,49 +3294,37 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
     require_capacity_expansion(project)
     for field, label, blob in (("file", "File", data), ("conmap", "Label map", conmap)):
         if blob is not None and len(blob) > MAX_CONTINGENCY_BYTES:
-            raise _contingency_refusal(413, "campus_contingency_list_too_large",
-                                       f"{label}: larger than {MAX_CONTINGENCY_BYTES // (1024 * 1024)} MB",
-                                       field)
+            raise _contingency_refusal(413, {"error_kind": "campus_contingency_list_too_large", "message": f"{label}: larger than {MAX_CONTINGENCY_BYTES // (1024 * 1024)} MB", "field": field})
     name = _display_name(filename)
     if len(name) > MAX_CONTINGENCY_NAME:
-        raise _contingency_refusal(422, "campus_contingency_list_invalid",
-                                   f"File: name longer than {MAX_CONTINGENCY_NAME} characters", "file")
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"File: name longer than {MAX_CONTINGENCY_NAME} characters", "field": "file"})
     fmt = Path(name).suffix.lower().lstrip(".")
     if fmt not in CONTINGENCY_FORMATS:
-        raise _contingency_refusal(422, "campus_contingency_list_invalid",
-                                   "File: upload the list as a PSS/E .con file or a .csv file", "file")
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "File: upload the list as a PSS/E .con file or a .csv file", "field": "file"})
     if conmap is not None and fmt != "con":
-        raise _contingency_refusal(422, "campus_contingency_list_invalid",
-                                   "Label map: only a .con list takes a label map; upload the .con with it, "
-                                   "or leave the label map out", "conmap")
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: only a .con list takes a label map; upload the .con with it, "
+                                   "or leave the label map out", "field": "conmap"})
     texts = {}
     for field, label, blob in (("file", "File", data), ("conmap", "Label map", conmap)):
         try:
             texts[field] = blob.decode("utf-8-sig") if blob is not None else None
         except UnicodeDecodeError as exc:
-            raise _contingency_refusal(422, "campus_contingency_list_invalid",
-                                       f"{label}: not UTF-8 text; save it as UTF-8 and upload it again",
-                                       field) from exc
+            raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"{label}: not UTF-8 text; save it as UTF-8 and upload it again", "field": field}) from exc
     marked = fmt == "con" and texts["file"].lstrip().startswith(CON_MARK)
     if marked and conmap is None:
-        raise _contingency_refusal(422, "campus_contingency_list_invalid",
-                                   "Label map: this .con was written with a label map; upload its "
-                                   ".conmap.csv file with it", "conmap")
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: this .con was written with a label map; upload its "
+                                   ".conmap.csv file with it", "field": "conmap"})
     if conmap is not None and not marked:
-        raise _contingency_refusal(422, "campus_contingency_list_invalid",
-                                   "Label map: this .con names its contingencies itself and takes no label "
-                                   "map; leave the label map out", "conmap")
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: this .con names its contingencies itself and takes no label "
+                                   "map; leave the label map out", "field": "conmap"})
     campus_file = campus_dir(project) / CAMPUS_FILE
     if not campus_file.is_file():
-        raise _contingency_refusal(422, "campus_contingency_list_no_campus",
-                                   "Save the campus first: the list is matched against its buses and branches",
-                                   "file")
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "Save the campus first: the list is matched against its buses and branches", "field": "file"})
     try:
         net = cs.build_campus(yaml.safe_load(campus_file.read_text())).net
     except (ContractError, yaml.YAMLError) as exc:
-        raise _contingency_refusal(422, "campus_contingency_list_no_campus",
-                                   "The saved campus does not load: open the campus, correct it and save it, "
-                                   "then upload the list again", "file") from exc
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "The saved campus does not load: open the campus, correct it and save it, "
+                                   "then upload the list again", "field": "file"}) from exc
     try:
         imported = read_contingency_list(texts["file"], net, fmt=fmt, conmap=texts["conmap"])
     except ContractError as exc:
@@ -3402,8 +3388,9 @@ def _take_contingency_list(project, work: Path):
         try:
             meta, data, conmap = _contingency_stored(d)
         except ContingencyListUnreadable as exc:
+            # the fingerprint the record names (or "unreadable"): the row keeps this refusal until it changes
             atomic_write_text(work / CONTINGENCY_USED_FILE,
-                              json.dumps({"status": "unreadable", "fingerprint": "unreadable"}))
+                              json.dumps({"status": "unreadable", "fingerprint": _contingency_now(d.parent)}))
             return {"unreadable": str(exc)}
     if meta is None:
         atomic_write_text(work / CONTINGENCY_USED_FILE, json.dumps({"status": "none", "fingerprint": "none"}))
@@ -3420,27 +3407,38 @@ def _take_contingency_list(project, work: Path):
             "source": f"{meta.get('filename') or run_list}, uploaded {str(meta.get('uploaded_at') or '')[:10]}"}
 
 
-def contingency_list_changed(campus: Path) -> bool:
-    """Whether the TSO list stored now under the campus directory ``campus`` differs from the one its latest
-    run screened (added, replaced, removed, or unreadable). A run from before GC-26 screened none."""
+def _contingency_took(campus: Path) -> str:
+    """The fingerprint of the list the latest run under ``campus`` screened; "none" for a run from before
+    GC-26, "unreadable" for a record that does not parse."""
     try:
         used = json.loads((campus / "run" / CONTINGENCY_USED_FILE).read_text())
-        took = used.get("fingerprint", "unreadable") if isinstance(used, dict) else "unreadable"
     except FileNotFoundError:
-        took = "none"
+        return "none"
     except (OSError, ValueError):
-        took = "unreadable"
-    d = campus / CONTINGENCY_DIR
-    with _lock(d):
-        try:
-            now = _contingency_fingerprint(_contingency_stored(d)[0])
-        except ContingencyListUnreadable:
-            now = "unreadable"   # the same unreadable store the run refused: its refusal still answers
-    return took != now
+        return "unreadable"
+    return used.get("fingerprint", "unreadable") if isinstance(used, dict) else "unreadable"
+
+
+def _contingency_now(campus: Path) -> str:
+    """The fingerprint the stored record names, read lock-free and without hashing (a polled read: the
+    record is written last and by rename, so it names a whole unit; the run checks the bytes)."""
+    try:
+        meta = json.loads((campus / CONTINGENCY_DIR / CONTINGENCY_META).read_text())
+    except FileNotFoundError:
+        return "none"
+    except (OSError, ValueError):
+        return "unreadable"
+    if not isinstance(meta, dict) or meta.get("format") not in CONTINGENCY_FORMATS:
+        return "unreadable"
+    return _contingency_fingerprint(meta)
+
+
+def contingency_list_changed(campus: Path) -> bool:
+    """Whether the TSO list stored now under the campus directory ``campus`` differs from the one its latest
+    run screened (added, replaced, removed, or a record that became unreadable). Lock-free."""
+    return _contingency_took(campus) != _contingency_now(campus)
 
 
 def _contingency_pins(project, d: Path) -> list[Pin]:
-    """The TSO list the run took against the one stored now (``contingency_list_changed``)."""
-    if not (d / "run" / CONTINGENCY_USED_FILE).is_file() and not (_contingency_dir(project) / CONTINGENCY_META).is_file():
-        return []
-    return [Pin("contingency_list", False, lambda: contingency_list_changed(d))]
+    """The TSO list the run took against the one stored now (fingerprints, lock-free)."""
+    return [Pin("contingency_list", _contingency_took(d), lambda: _contingency_now(d))]

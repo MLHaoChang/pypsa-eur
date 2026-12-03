@@ -442,15 +442,22 @@ _GHOST_CON = (
 )
 
 
-def test_a_stored_list_is_read_onto_the_run_campus_and_never_reads_pass(sized, tmp_path):
+def test_a_stored_list_is_read_onto_the_run_campus_and_never_reads_pass(
+    sized, tmp_path
+):
     stored = tmp_path / "tso.con"
     stored.write_text(_GHOST_CON)
     summary = planning_campus(sized, contingencies=stored, source="tso.con")
     assert summary["verdict"] == "incomplete" and summary["excluded"] == ["GHOST"]
     assert summary["source"] == "TSO list tso.con"
     assert summary["unmatched"] == [
-        {"contingency_id": "GHOST", "line": 5, "element": summary["unmatched"][0]["element"],
-         "reason": "unknown_circuit"}]
+        {
+            "contingency_id": "GHOST",
+            "line": 5,
+            "element": summary["unmatched"][0]["element"],
+            "reason": "unknown_circuit",
+        }
+    ]
     assert "BRANCH" in summary["unmatched"][0]["element"]
     assert set(pd.read_csv(sized / PLANNING_CSV)["contingency_id"]) == {"PV_OUT"}
 
@@ -477,18 +484,34 @@ def test_a_marked_stored_list_without_its_map_is_refused(sized, tmp_path):
 
 def test_a_top_level_unsupported_command_is_carried_with_its_line(sized, tmp_path):
     stored = tmp_path / "tso.con"
-    stored.write_text("CONTINGENCY PV_OUT\n REMOVE MACHINE 1 FROM BUS 2\nEND\nSINGLE BRANCH IN AREA 1\nEND\n")
+    stored.write_text(
+        "CONTINGENCY PV_OUT\n REMOVE MACHINE 1 FROM BUS 2\nEND\nSINGLE BRANCH IN AREA 1\nEND\n"
+    )
     summary = planning_campus(sized, contingencies=stored)
     assert summary["verdict"] != "pass" and summary["excluded"] == ["line 4"]
-    assert [(u["contingency_id"], u["line"], u["reason"]) for u in summary["unmatched"]] == [("", 4, "unsupported")]
+    assert [
+        (u["contingency_id"], u["line"], u["reason"]) for u in summary["unmatched"]
+    ] == [("", 4, "unsupported")]
     json.dumps(summary)  # the summary is written as JSON by the app
 
 
 def test_the_campus_n1_summary_is_unchanged_by_the_tso_list(sized):
     summary = planning_campus(sized)
-    assert list(summary) == ["verdict", "cases", "failures", "excluded", "not_converged", "unscreened",
-                             "source", "profile", "notes"]
-    assert summary["source"] == "campus N-1 (branches and units)" and summary["excluded"] == []
+    assert list(summary) == [
+        "verdict",
+        "cases",
+        "failures",
+        "excluded",
+        "not_converged",
+        "unscreened",
+        "source",
+        "profile",
+        "notes",
+    ]
+    assert (
+        summary["source"] == "campus N-1 (branches and units)"
+        and summary["excluded"] == []
+    )
 
 
 @pytest.mark.parametrize(
