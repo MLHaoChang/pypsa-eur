@@ -253,11 +253,13 @@ def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
     the pack's minimum stable load and start cost (EUR/MW × module, per start), and its fuel through the fuel
     curve (`services.fuel_curve`), so its cost and CO2 follow the two-segment heat rate.
 
-    No ramp limit is set. The pack's 15 %/min reaches full load within one 1 h snapshot, and its hot start
-    (0.5 h) is shorter than one, so neither binds at this resolution. With PyPSA 1.1.2's ramp rows set
-    (up/down 1.0, start-up 0.5), this template never builds or starts the unit even at a 10 EUR/MWh gas
-    price; a small modular network solves correctly, so the root cause is not isolated. The ramp and start
-    times are ledger rows (`ccgt_ledger`).
+    No ramp or start-up ramp limit is set (owner decision DC-CHAIN-D4-RAMP). PyPSA 1.1.2's
+    ``define_ramp_limit_constraints``, with a plain extendable generator in the same component, drops a
+    committable unit's status terms and uses another generator's p_nom (on this template the 4 MW rooftop PV,
+    under the 8 MW minimum load), so with ramp rows set the unit is never built or started. The pack's
+    15 %/min reaches full load within one 1 h snapshot; without a start-up ramp the start hour may run at full
+    output, which is optimistic (a 0.5 h hot start caps it at about half). Follow-up: issue 53. The ramp and
+    start times are ledger rows (`ccgt_ledger`).
 
     Off by default (`_ccgt_offered`). With it on, the CO2 limit goal is refused (the cap counts CO2 from the
     efficiency, not the fuel curve; `fuel_curve.co2_cap_refusal`), and the solve is mixed-integer, so it has
@@ -318,21 +320,25 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
             f"illustrative in the {pack} ({_ccgt_row('start_cost'):g} EUR/MW per warm start x the module); "
             "the solve weights each start by the week's weighting"),
         row("ccgt_start_time_hot", "CCGT hot start-up time", _ccgt_row("start_time_hot"), "h", None,
-            f"illustrative in the {pack}; not read by the LP: shorter than one 1 h snapshot"),
+            f"illustrative in the {pack}; not read by the LP: no start-up ramp is set (see the ramp row), so "
+            "the start hour may run at full output, which is optimistic: a 0.5 h hot start caps the start "
+            "hour at about half output"),
         row("ccgt_start_times_warm_cold", "CCGT warm / cold start-up times",
             f"{_ccgt_row('start_time_warm'):g} / {_ccgt_row('start_time_cold'):g}", "h", None,
             "pack data only: PyPSA has no state-dependent start (a start's cost and time do not depend on "
             "how long the unit was off), so every start is priced as a warm start"),
         row("ccgt_ramp", "CCGT ramp rate", _ccgt_row("ramp"), "p.u. per minute", None,
-            "pack data only: no ramp limit is set. It reaches full load within one 1 h snapshot, and with "
-            "PyPSA ramp rows set on this template the solve never builds or starts the modular unit (root "
-            "cause not isolated; a small network solves correctly)"),
+            "pack data only: no ramp or start-up ramp limit is set (owner decision DC-CHAIN-D4-RAMP). "
+            "PyPSA 1.1.2's define_ramp_limit_constraints, with a plain extendable generator in the same "
+            "component, drops a committable unit's status terms and takes another generator's p_nom (here the "
+            "4 MW rooftop PV, under the 8 MW minimum load), so with ramp rows set the unit is never built or "
+            "started. The pack's 15 %/min reaches full load within one 1 h snapshot (follow-up: issue 53)"),
         row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
             "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
             "(about 5 % of it) is left out of the dispatch cost"),
         row("ccgt_co2_goal", "CCGT under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, the CCGT's fuel from its fuel curve, so "
-            "the goal with the CCGT on is refused before the solve (follow-up: the cap counts fuel-curve CO2)"),
+            "the goal with the CCGT on is refused before the solve (follow-up issue 54: the cap counts fuel-curve CO2)"),
         row("ccgt_unit_commitment", "CCGT unit commitment", "mixed-integer", "solve type", "committable",
             "a committable modular unit makes the solve a mixed-integer one, which has no duals: the island "
             "study shows its binding rows as not available rather than as none binding"),

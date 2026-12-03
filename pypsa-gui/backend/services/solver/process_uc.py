@@ -238,6 +238,35 @@ def merge_uc_kwargs(island_kw: dict, process_kw: dict) -> dict:
     return {**(island_kw or {}), **(process_kw or {})}
 
 
+class LinearisedModularRefusal(ValueError):
+    """A solve refused before its LP is built: linearised unit commitment on a modular committable unit."""
+
+
+def modular_committable(n) -> list[str]:
+    """``"<Component>:<name>"`` for each committable unit with a module size (``p_nom_mod`` > 0)."""
+    out = []
+    for comp, df in (("Generator", n.generators), ("Link", n.links)):
+        if df.empty or "committable" not in df.columns or "p_nom_mod" not in df.columns:
+            continue
+        mask = df["committable"].astype(bool) & (pd.to_numeric(df["p_nom_mod"], errors="coerce").fillna(0.0) > 0)
+        out += [f"{comp}:{name}" for name in df.index[mask]]
+    return out
+
+
+def refuse_linearised_modular(n, uc_kwargs: dict | None) -> None:
+    """Refuse, naming the units and the setting, what PyPSA 1.1.2 would reject with its own error:
+    ``linearized_unit_commitment=True`` with a modular committable unit (DC study chain 02's CCGT, GK A on
+    #2310). A guard of ours, so the message says which unit and which setting."""
+    if not (uc_kwargs or {}).get("linearized_unit_commitment"):
+        return
+    units = modular_committable(n)
+    if units:
+        raise LinearisedModularRefusal(
+            f"Linearised unit commitment (linearized_unit_commitment=True, set by the island's or the process "
+            f"units' planning UC) cannot run with the modular committable unit(s) {', '.join(units)} (such as the "
+            "data-centre CCGT candidate): turn the CCGT candidate off, or solve without linearised UC")
+
+
 def island_relaxes_binary_note(n, cfg, island_kw: dict) -> str | None:
     """The WARN line when the island's linearised UC relaxes process units the plan meant to
     keep binary (the keyword is network-wide), or None."""

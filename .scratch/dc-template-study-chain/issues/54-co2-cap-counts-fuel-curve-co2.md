@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 40 The CO2 cap counts fuel-curve CO2
+# 54 The CO2 cap counts fuel-curve CO2
 
 Status: needs-triage
 Review: GK A

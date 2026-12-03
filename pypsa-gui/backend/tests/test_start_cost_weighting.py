@@ -231,3 +231,13 @@ def test_no_log_line_when_no_term_was_added():
         solver_options={"output_flag": False},
     )
     assert q.empty()
+
+
+def test_the_validation_warning_drops_only_for_units_the_term_covers():
+    # GK A F4 (mutant M2d): the covered generator is weighted and not listed; the process unit still warns.
+    from services.validation_service import _check_unweighted_start_costs
+
+    n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0, process=True)
+    warned = {(i.component_class, i.name) for i in _check_unweighted_start_costs(n)}
+    assert ("Link", "unit") in warned
+    assert not any(name == "g" for _c, name in warned)

@@ -1162,6 +1162,7 @@ def run_simulation(
                 # branch adds the island's); the binary check runs after a
                 # linearised plan, or a plain one on the year base.
                 plan_uc_kwargs = dict(proc_uc_kwargs)
+                _process_uc.refuse_linearised_modular(network, plan_uc_kwargs)
                 _uc_mode = _process_uc.planning_uc_mode(network, config)
                 _plain = _uc_mode == "plain"
                 # Solve-strategy dispatch. Three modes share the same lifecycle
@@ -1440,6 +1441,7 @@ def run_simulation(
                             uc_kwargs = _process_uc.merge_uc_kwargs(island_uc_kwargs,
                                                                     proc_uc_kwargs)
                             plan_uc_kwargs = uc_kwargs
+                            _process_uc.refuse_linearised_modular(network, plan_uc_kwargs)
                             _relaxed = _process_uc.island_relaxes_binary_note(
                                 network, config, island_uc_kwargs)
                             if _relaxed:

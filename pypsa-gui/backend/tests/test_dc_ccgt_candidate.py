@@ -440,3 +440,46 @@ def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master):
         f"generic_defaults@{T.TEMPLATE_PACK_VERSION}" in stamps
         and "2026-10-26" not in json.dumps(sorted(stamps))
     )
+
+
+def test_linearised_uc_with_the_ccgt_on_is_refused_by_name(monkeypatch):
+    # GK A on #2310: our guard, not PyPSA's "cannot be used with modular committable components".
+    import queue
+    import threading
+
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    n = _on("eh_datacenter")
+    with pytest.raises(U.LinearisedModularRefusal, match="Generator:ccgt_new") as e:
+        U.refuse_linearised_modular(n, {"linearized_unit_commitment": True})
+    assert "linearized_unit_commitment=True" in str(
+        e.value
+    ) and "CCGT candidate off" in str(e.value)
+    U.refuse_linearised_modular(n, {})  # no linearised UC: nothing to refuse
+    U.refuse_linearised_modular(
+        T.BUILDERS["eh_datacenter"](), {"linearized_unit_commitment": True}
+    )
+
+    # The solve path refuses before the LP: the process units' planning UC asks for linearised UC here.
+    monkeypatch.setattr(
+        U, "planning_uc_kwargs", lambda _n, _cfg: {"linearized_unit_commitment": True}
+    )
+    q: queue.SimpleQueue = queue.SimpleQueue()
+    PyPSAService.set_network(n)
+    status, _ = run_simulation(
+        SolverConfig(),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        q,
+        state_update=lambda **kw: None,
+    )
+    logs = []
+    while not q.empty():
+        logs.append(str(q.get_nowait()))
+    assert status == "error"
+    assert any("Linearised unit commitment" in m and "ccgt_new" in m for m in logs), (
+        logs[-3:]
+    )
+    assert not any("cannot be used with modular committable" in m for m in logs)
