@@ -217,14 +217,11 @@ def dc_base(net) -> DCState:
             f"dc_base: series capacitor(s) {names} sit across a parallel path with no DC reactance "
             f"(|D[k,k]| < {_ISLAND_TOL}, e.g. another capacitor cancelling a line); there is nothing to bypass"
         )
-    resonant = bypass & (np.abs(dkk) > 1.0 / RESONANCE_MARGIN)
-    if resonant.any():
-        names = sorted(str(net.impedance.at[i, "name"]) for i in keys.loc[resonant, "element_index"])
-        raise ContractError(
-            f"dc_base: series resonance - series capacitor(s) {names} cancel their loop's DC reactance "
-            f"(|x_k + Z_par| below {RESONANCE_MARGIN:g} of the parallel path's, |D[k,k]| > "
-            f"{1.0 / RESONANCE_MARGIN:g})"
-        )
+    refuse_resonance(
+        "dc_base",
+        net.impedance.loc[keys.loc[bypass, "element_index"], "name"],
+        dkk[bypass],
+    )
     denom = np.where(bypass, -dkk, 1.0 - dkk)
     _refuse_post_outage_resonance(net, keys, D, bypass, denom)
     islanding = ~bypass & (np.abs(denom) < _ISLAND_TOL)
@@ -238,6 +235,24 @@ def dc_base(net) -> DCState:
         rating_mva=_ratings(w), ref_bus=ref_pd,
         bus_names=list(w.bus["name"].values), branch_keys=keys, bypass=bypass, transfer=D,
     )
+
+
+def refuse_resonance(what: str, names, dkk) -> None:
+    """
+    Refuse by name each series capacitor whose loop resonates: ``dkk`` its
+    ``D[k, k]`` (``names`` in the same order), refused when ``|D[k, k]| > 1 /
+    RESONANCE_MARGIN`` or not finite (an exactly singular loop). Shared by
+    ``dc_base`` and the PyPSA nodal export (GC-01f slice 6), ``what`` naming the
+    caller.
+    """
+    hit = ~(np.abs(np.asarray(dkk, dtype=float)) <= 1.0 / RESONANCE_MARGIN)
+    if hit.any():
+        names = sorted(str(n) for n, h in zip(names, hit) if h)
+        raise ContractError(
+            f"{what}: series resonance - series capacitor(s) {names} cancel their loop's DC reactance "
+            f"(|x_k + Z_par| below {RESONANCE_MARGIN:g} of the parallel path's, |D[k,k]| > "
+            f"{1.0 / RESONANCE_MARGIN:g})"
+        )
 
 
 def _refuse_post_outage_resonance(net, keys, D, bypass, denom) -> None:

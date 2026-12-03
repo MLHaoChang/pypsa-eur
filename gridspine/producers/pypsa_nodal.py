@@ -7,7 +7,9 @@ import numpy as np
 import pandas as pd
 import pypsa
 
+from gridspine.handoff import raw_writer as RAW
 from gridspine.schema.contracts import ContractError
+from gridspine.static import lodf as LODF
 from gridspine.static import series_caps as SC
 
 # Normalised daily load shape (24 h), peak = 1.0 at hour 19. Ledgered
@@ -30,6 +32,12 @@ RES_MARGINAL_COST = 0.5
 
 MIN_UP_TIME_H = 2
 MIN_DOWN_TIME_H = 2
+
+#: The ``n.meta`` key of the export's notes (GC-01f slice 6): what it assumed
+#: or left out for each series capacitor. Set only on a net with one, so a
+#: cap-free network, and its netCDF, are unchanged.
+NOTES = "gridspine_notes"
+_WHAT = "PyPSA nodal export"
 
 
 def _profile(series, snapshots: int, what: str) -> np.ndarray:
@@ -105,8 +113,26 @@ def to_pypsa(net, snapshots=24, load_shape=None, res_cf=None) -> pypsa.Network:
     factor. The sgen rows become non-committable Generators with `p_max_pu` set
     to the capacity factor, so they are curtailable but never dispatchable
     above the resource.
+
+    Series capacitors (GC-01f slice 6), on `ingest/dgs_import`'s convention for
+    an `ElmScap`: each is a Line named after it, `series_cap` True, r and
+    x = -Xc in ohm at its bus kV (`raw_writer.cap_pu`), `s_nom` inf (no rating
+    in the net, so it never binds). One whose buses a closed bus-bus switch
+    joins is its bypass: not written, and its two buses are one bus (the
+    lower-indexed one's name, `series_caps.fused`) that their elements move to;
+    a 1e-8 pu tie (`raw_writer.BYPASS_X_PU`) would leave about P x 1e-8 rad
+    across it. One out of service with its bypass open is left out, since
+    PyPSA's optimize keeps an inactive Line in its KVL cycles. Each is named in
+    `n.meta[NOTES]`. A capacitor whose loop resonates in DC is refused by name
+    before anything solves (`lodf.refuse_resonance`). The `series_cap` column
+    and the notes exist only on a net with a capacitor.
+
+    Known edge: a merged bus breaks the identity map for the elements moved
+    onto it; `to_loads_table` and `tables_from_network` refuse it by name.
+    Known edge (GC-01r): no other bus-bus switch and no `in_service` flag is
+    read, so an out-of-service element stays in the LOPF and a closed switch
+    that joins no capacitor leaves its buses apart.
     """
-    SC.refuse(net, "PyPSA nodal export")  # GC-01b: not written yet (follow-up)
     n = pypsa.Network()
     if isinstance(snapshots, (int, np.integer)) and not isinstance(snapshots, bool):
         n.set_snapshots(range(int(snapshots)))
@@ -116,9 +142,15 @@ def to_pypsa(net, snapshots=24, load_shape=None, res_cf=None) -> pypsa.Network:
     bus_name = net.bus["name"]
 
     res = _res_rows(net, res_cf, snapshots)
+    caps, merged, notes = _series_caps(net)
+    if merged:  # the elements of a merged bus move to the bus it is part of
+        bus_name = bus_name.copy()
+        for b, rep in merged.items():
+            bus_name.at[b] = net.bus.at[rep, "name"]
 
-    for _, b in net.bus.iterrows():
-        n.add("Bus", b["name"], v_nom=b["vn_kv"])
+    for i, b in net.bus.iterrows():
+        if merged.get(i, i) == i:
+            n.add("Bus", b["name"], v_nom=b["vn_kv"])
 
     for i, ln in net.line.iterrows():
         vn = net.bus.at[ln["from_bus"], "vn_kv"]
@@ -138,6 +170,22 @@ def to_pypsa(net, snapshots=24, load_shape=None, res_cf=None) -> pypsa.Network:
             r=tr["vkr_percent"] / 100.0, tap_ratio=1.0, model="t",
         )
 
+    for name, a, b, r, x in caps:
+        n.add(
+            "Line",
+            name,
+            bus0=bus_name.at[a],
+            bus1=bus_name.at[b],
+            r=r,
+            x=x,
+            s_nom=np.inf,
+        )
+    if caps:
+        n.lines["series_cap"] = n.lines.index.isin([c[0] for c in caps])
+        _refuse_resonance(n, {c[0] for c in caps})
+    if notes:
+        n.meta[NOTES] = notes
+
     per_bus = net.load.groupby("bus")["p_mw"].sum()
     if load_shape is None:
         shape = pd.Series(LOAD_SHAPE[:snapshots], index=n.snapshots)
@@ -147,7 +195,12 @@ def to_pypsa(net, snapshots=24, load_shape=None, res_cf=None) -> pypsa.Network:
             index=n.snapshots,
         )
     for b, p in per_bus.items():
-        n.add("Load", f"LD_{bus_name.at[b]}", bus=bus_name.at[b], p_set=shape * float(p))
+        n.add(
+            "Load",
+            f"LD_{net.bus.at[b, 'name']}",
+            bus=bus_name.at[b],
+            p_set=shape * float(p),
+        )
 
     for i, (_, g) in enumerate(net.gen.iterrows()):
         p_nom = g.get("max_p_mw", np.nan)
@@ -176,6 +229,75 @@ def to_pypsa(net, snapshots=24, load_shape=None, res_cf=None) -> pypsa.Network:
             p_max_pu=pd.Series(cf, index=n.snapshots),
         )
     return n
+
+
+def _series_caps(net):
+    """
+    ``([(name, from bus, to bus, r ohm, x ohm)] to write, {bus: merged into},
+    notes)`` for the series capacitors of ``net``, in impedance order; see
+    ``to_pypsa``. Every one is checked as the RAW writer checks it.
+    """
+    joined = SC._switched(net)
+    write, shorts, notes = [], [], []
+    for k, sc in SC.series_caps(net, live_only=False).iterrows():
+        name, a, b = str(sc["name"]), int(sc["from_bus"]), int(sc["to_bus"])
+        r, x = RAW.cap_pu(net, k, _WHAT)  # pu on SBASE
+        if frozenset((a, b)) in joined:
+            shorts.append((name, a, b, None))
+            notes.append(name)  # worded below, once the merged bus is known
+        elif bool(sc["in_service"]):
+            z_base = float(net.bus.at[a, "vn_kv"]) ** 2 / RAW.SBASE_MVA
+            write.append((name, a, b, r * z_base, x * z_base))
+            notes.append(
+                f"series capacitor {name}: rating assumed: s_nom inf, never binding "
+                "(the net gives a capacitor no rating)"
+            )
+        else:
+            notes.append(
+                f"series capacitor {name}: out of service with its bypass open, so not written "
+                "(PyPSA 1.1's optimize keeps an inactive line in its KVL cycles)"
+            )
+    merged = SC.fused(shorts)
+    names = net.bus["name"]
+    for name, a, b, _ in shorts:
+        ends = " and ".join(sorted(map(str, (names.at[a], names.at[b]))))
+        notes[notes.index(name)] = (
+            f"series capacitor {name}: its bypass is closed, so it is not written and buses "
+            f"{ends} are one bus {names.at[merged[a]]} (a {RAW.BYPASS_X_PU:g} pu bypass tie "
+            f"would leave about P x {RAW.BYPASS_X_PU:g} rad across it)"
+        )
+    return write, merged, notes
+
+
+def _refuse_resonance(n: pypsa.Network, caps: set) -> None:
+    """
+    Refuse by name, before anything solves, each capacitor Line in ``caps``
+    whose loop resonates in DC (``lodf.refuse_resonance`` on its ``D[k, k]``
+    from the B matrix of its sub-network; NaN when the matrix is exactly
+    singular). Works on a copy, so ``n`` gets no topology.
+    """
+    m = n.copy()
+    m.determine_network_topology()
+    names, dkk = [], []
+    for sn in m.sub_networks["obj"]:
+        branches = list(sn.branches_i())
+        if not any(t == "Line" and c in caps for t, c in branches):
+            continue
+        sn.calculate_B_H()
+        B, H = sn.B.toarray(), sn.H.toarray()
+        b_inv = np.zeros_like(B)  # the slack is bus 0 of buses_o
+        try:
+            b_inv[1:, 1:] = np.linalg.inv(B[1:, 1:])
+        except np.linalg.LinAlgError:
+            b_inv[:] = np.nan
+        ptdf = H @ b_inv
+        pos = {bus: i for i, bus in enumerate(sn.buses_o)}
+        for j, (t, c) in enumerate(branches):
+            if t == "Line" and c in caps:
+                ends = m.lines.loc[c, ["bus0", "bus1"]]
+                names.append(c)
+                dkk.append(ptdf[j, pos[ends["bus0"]]] - ptdf[j, pos[ends["bus1"]]])
+    LODF.refuse_resonance(_WHAT, names, dkk)
 
 
 def to_loads_table(n: pypsa.Network, net) -> pd.DataFrame:
