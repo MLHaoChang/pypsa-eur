@@ -183,6 +183,24 @@ class LifecycleCost:
     unserved_energy_basis: str | None = None
     energy_mwh_pv: float | None = None
     flags: tuple[str, ...] = field(default_factory=tuple)
+    #: Each cycling battery's degradation (DC chain 45,
+    #: `finance.degradation.BessDegradation.to_dict`): the parameters and
+    #: their source, cycles, depth of discharge and fade by year, and the
+    #: replacement year it sets; empty without one.
+    degradation: tuple[dict[str, Any], ...] = field(default_factory=tuple)
+
+    def degradation_guided(self) -> list[str]:
+        """The Guided line per battery: the year it is replaced, or that it
+        is not inside the horizon."""
+        end = None if self.horizon_years is None else self.base_year + self.horizon_years
+        out = []
+        for d in self.degradation:
+            y = d["first_replacement_year"]
+            if y is None or (end is not None and y >= end):
+                out.append(f"{d['asset']}: battery not replaced within the study")
+            else:
+                out.append(f"{d['asset']}: battery replaced in year {y}")
+        return out
 
     @property
     def levelised_per_mwh(self) -> float | None:
@@ -253,6 +271,10 @@ class LifecycleCost:
             "energy_mwh_pv": self.energy_mwh_pv,
             "levelised_per_mwh": self.levelised_per_mwh,
             "flags": list(self.flags),
+            "degradation": {
+                "guided": self.degradation_guided(),
+                "expert": [dict(d) for d in self.degradation],
+            },
         }
 
 
@@ -318,6 +340,7 @@ def lifecycle_cost(
     unavailable: Mapping[str, str] | None = None,
     unserved_energy_basis: str | None = None,
     flags: Iterable[str] = (),
+    degradation: Iterable[Mapping[str, Any]] = (),
 ) -> LifecycleCost:
     """The lifecycle cost of ``items`` and ``investments`` at ``discount_rate``
     from ``base_year``, in ``currency_year`` money.
@@ -399,6 +422,7 @@ def lifecycle_cost(
         unserved_energy_basis=unserved_energy_basis,
         energy_mwh_pv=e_pv,
         flags=tuple(flags),
+        degradation=tuple(dict(d) for d in degradation),
     )
 
 
@@ -590,7 +614,9 @@ def from_finance_result(result) -> LifecycleCost:
     booked replacement (`Operating.replacement_items`, escalated as the cash
     has it) is a ``replacement`` investment over the replaced part's life,
     serving from the year after it is paid (the year the replaced purchase's
-    annuity ends).
+    annuity ends). A battery's degradation (`case.degradation`, DC chain 45)
+    set its fading part's life, so its re-buys are the cycling's; the record
+    is in `LifecycleCost.degradation`.
 
     Refused (`LifecycleCostRefused`, naming it) when a rate, a line, a stream's
     term, an overnight cost or a life is not established, or a replacement has
@@ -714,4 +740,8 @@ def from_finance_result(result) -> LifecycleCost:
         excludes=FINANCE_EXCLUDES,
         unserved_energy_basis="lost production value (the finance case's lost_production lines)",
         flags=(f"price_basis:{fin.price_basis}",),
+        # DC chain 45: the cycling life is already the fading part's life in
+        # `case.assets`, so the re-buys above are the degradation's; this is
+        # the ledger's record of why (parameters, source, fade by year).
+        degradation=[d.to_dict() for d in case.degradation],
     )

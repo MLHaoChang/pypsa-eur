@@ -220,6 +220,7 @@ from services.finance.case import (
     TemplateLine,
 )
 from services.finance.cashflow import esc_class_for
+from services.finance.degradation import apply as apply_degradation
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -1503,6 +1504,7 @@ def baseline_plan(n, cfg, owner: str | None = None):
 class _Side:
     """A network's actual side, per period key: the ledger inputs, the
     owner's accumulated lines and the template lines built from them."""
+
     inputs: object
     accs: dict
     actual: dict
@@ -2163,10 +2165,33 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
                 flags.append(("lcos_charge_from_surplus_unpriced:" if no_export else
                               "lcos_charge_from_surplus_at_export_price:")
                              + f"{name}:{_num(sur_mwh * factors.get(k, 1.0))}")
+            dis_mwh = float((w * di[m]).sum())
+            cyc, dod = _cycling(n, comp, name, m, dis_mwh, flags)
             out[k][name] = StorageYear(
-                discharge_mwh=float((w * di[m]).sum()), charge_mwh=float((w * ch[m]).sum()),
-                charge_import_cost=imp_cost, charge_surplus_cost=sur_cost, om_keys=om)
+                discharge_mwh=dis_mwh, charge_mwh=float((w * ch[m]).sum()),
+                charge_import_cost=imp_cost, charge_surplus_cost=sur_cost, om_keys=om,
+                cycles=cyc, depth_of_discharge=dod)
     return out
+
+
+def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
+             ) -> tuple[float | None, float | None]:
+    """(EFC, DoD) of a storage in one period (DC chain 45,
+    `degradation.cycling`): the weighted bus-side discharge taken back to the
+    store side over E, and the depth of the period's state-of-charge
+    discharges. (None, None), flagged `degradation_dispatch_not_established:
+    <asset>`, without a solved state of charge or with discharge the series
+    does not show."""
+    from services.finance.degradation import cycling
+    from services.solver.storage_inventory import energy_state
+
+    st = energy_state(n, comp, name)
+    if st is not None:
+        efc, dod = cycling(dis_mwh / st.eff_dispatch, st.soc_mwh.to_numpy()[m], st.e_nom_mwh)
+        if dod is not None or efc == 0:
+            return efc, dod
+    flags.append(f"degradation_dispatch_not_established:{name}")
+    return None, None
 
 
 def _scale_storage(years: dict[str, StorageYear], f: float, base_year: int
@@ -2177,7 +2202,7 @@ def _scale_storage(years: dict[str, StorageYear], f: float, base_year: int
                                    charge_mwh=sy.charge_mwh * f,
                                    charge_import_cost=x(sy.charge_import_cost),
                                    charge_surplus_cost=x(sy.charge_surplus_cost),
-                                   money_year=base_year)
+                                   cycles=x(sy.cycles), money_year=base_year)
             for a, sy in years.items()}
 
 
@@ -2623,13 +2648,19 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                  inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
                  auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
                  asset_discount_rates=rates)
-    return FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
+    case = FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
                        templates=tuple(templates), assets=assets + extra_finance,
                        flags=tuple(dict.fromkeys(flags)),
                        counterfactual=tuple(counterfactual), lp_basis=lp,
                        counterfactual_hash=cf_hash, conservation_ok=conservation.ok,
                        extra_assets=extras, asset_cod=asset_cod,
                        product_shortfall=shortfall)
+    # DC chain 45: each cycling battery's fading part takes the life its
+    # dispatch's cycling gives it, before any reader schedules a re-buy.
+    case, deg_flags = apply_degradation(case)
+    if deg_flags:
+        case = dataclasses.replace(case, flags=tuple(dict.fromkeys(case.flags + tuple(deg_flags))))
+    return case
 
 
 # ── the hash ─────────────────────────────────────────────────────────────────
@@ -2645,6 +2676,11 @@ def _canon(o):
         if isinstance(o, FinanceCase) and o.campus is None:
             del out["campus"]
         # campus-IC 04 (GK point 5): an extra without a lineage keeps its hash.
+        # DC chain 45: a storage year without cycling keeps its hash.
+        if isinstance(o, StorageYear):
+            for k in ("cycles", "depth_of_discharge"):
+                if getattr(o, k) is None:
+                    del out[k]
         if isinstance(o, ExtraOwnerAsset):
             if o.renewals == ():
                 del out["renewals"]
@@ -2660,6 +2696,9 @@ def _canon(o):
             # Grid-to-process 11: a case without a product shortfall keeps its hash.
             if not o.product_shortfall:
                 del out["product_shortfall"]
+            # DC chain 45: a case without degradation keeps its hash.
+            if not o.degradation:
+                del out["degradation"]
             if o.inputs.stage_capex_lead_years == 1 and isinstance(out.get("inputs"), dict):
                 out["inputs"].pop("stage_capex_lead_years", None)
             # The island-capability break-even's outage hours (2026-10-15): not stated, the
