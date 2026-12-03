@@ -293,7 +293,6 @@ def test_solve_settings_carry_the_target_only_when_on():
 
 # ── GK A (42) conditions: one definition, every term ──────────────────────
 
-import math  # noqa: E402
 
 from services.adequacy.slack import DC_CURTAILMENT_CARRIER, DC_CURTAILMENT_PREFIX  # noqa: E402
 from services.commercial import lp_bindings as _lp  # noqa: E402
@@ -621,11 +620,43 @@ def test_the_hint_quotes_mwh_in_four_significant_figures():
     and no exponent (GK A: pin a value of 1e7 or more)."""
     from services.solver.cfe_constraint import _mwh
 
-    values = (0.0, 80.0, 2400.0, 2080.04, 12345.6, 1234567.0, 0.5, 1.23456, 99.99,
-              9999.5, -2400.0, 1e7, 12345678.0, 0.00004, 1e-9, math.inf, math.nan)
+    values = (
+        0.0,
+        80.0,
+        2400.0,
+        2080.04,
+        12345.6,
+        1234567.0,
+        0.5,
+        1.23456,
+        99.99,
+        9999.5,
+        -2400.0,
+        1e7,
+        12345678.0,
+        0.00004,
+        1e-9,
+        math.inf,
+        math.nan,
+    )
     assert [_mwh(x) for x in values] == [
-        "0", "80", "2,400", "2,080", "12,350", "1,235,000", "0.5", "1.235", "99.99",
-        "10,000", "-2,400", "10,000,000", "12,350,000", "0.00004", "0.000000001", "inf", "nan",
+        "0",
+        "80",
+        "2,400",
+        "2,080",
+        "12,350",
+        "1,235,000",
+        "0.5",
+        "1.235",
+        "99.99",
+        "10,000",
+        "-2,400",
+        "10,000,000",
+        "12,350,000",
+        "0.00004",
+        "0.000000001",
+        "inf",
+        "nan",
     ]
     assert _mwh(12349.0, 5) == "12,349"
 
@@ -637,7 +668,9 @@ def _hint(monkeypatch, target, demand, can):
 
     n = SimpleNamespace(**{CC._BUILT: {"target": target, "demand": {None: demand}}})
     monkeypatch.setattr(CC, "max_matched_mwh", lambda n, cfg: {None: can})
-    lines = CC.infeasibility_lines(n, SolverConfig(min_cfe_share=target, commercial=COMMERCIAL))
+    lines = CC.infeasibility_lines(
+        n, SolverConfig(min_cfe_share=target, commercial=COMMERCIAL)
+    )
     assert len(lines) == 1
     return lines[0]
 
