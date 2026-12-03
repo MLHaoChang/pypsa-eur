@@ -144,6 +144,7 @@ def test_ledger_key_prefers_key_then_field_then_item():
     assert R.ledger_key({"field": "p_set"}) == "field://p_set"
     assert R.ledger_key({"item": "PUE"}) == "item:PUE"
     assert R.ledger_key({"value": 1}) is None
+    assert R.ledger_index(None) == {}
     assert set(R.ledger_index(LEDGER + [{"value": 1}, "junk"])) == {IT, PUE}
 
 
@@ -462,6 +463,19 @@ _OK = {
                         "key": "p_floor_mw",
                         "direction": "floor",
                         "value": True,
+                        "source": "s",
+                    }
+                ]
+            },
+            "number",
+        ),
+        (
+            {
+                "constraints_out": [
+                    {
+                        "key": "p_floor_mw",
+                        "direction": "floor",
+                        "value": "1",
                         "source": "s",
                     }
                 ]

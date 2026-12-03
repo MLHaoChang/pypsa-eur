@@ -249,7 +249,6 @@ def _constraint(raw: Any) -> dict:
 
 def _fp_map(raw: Any, what: str, allowed: Iterable[str] | None = None) -> dict:
     _need(isinstance(raw, Mapping), f"{what} must be an object")
-    allowed = set(allowed) if allowed is not None else None
     for k, v in raw.items():
         _text(k, f"{what} key")
         _need(
