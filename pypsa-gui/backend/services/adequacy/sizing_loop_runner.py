@@ -159,13 +159,18 @@ def _linked_days(config) -> bool:
     return str(getattr(config, "lf_time_base", "clustered")) == "monthly_linked"
 
 
-def linked_days_line(config) -> str:
-    """The `basis_note` line of reduced rounds on the linked representative days."""
+def linked_days_line(config, info: dict) -> str:
+    """The `basis_note` line of reduced rounds on the linked representative days, from the reduction `info` of a
+    round (`reduce_year`): the day count and hours are the network's, not a calendar year's."""
     pick = "peak-load day" if getattr(config, "lf_day_selection", "medoid") == "peak_load" else "medoid day"
     link = ("storage SOC chained day to day" if getattr(config, "lf_linkage", True)
             else "linkage off: each day's storage cycles on its own")
-    return (f"inner rounds solve twelve linked representative days (one {pick} per month, 288 h, weighted by the "
-            f"month's days; {link}); the final round solves the full year")
+    days, hours = int(info["typical_periods"]), float(info["hours"])
+    return (f"inner rounds solve {days} linked representative day{'s' if days != 1 else ''} (one {pick} per "
+            f"month, {hours:g} h, weighted by the month's days; {link}); unit commitment, ramp limits, the island "
+            "rows and the envelope SOC terms run on from one representative day's last step into the next day's "
+            "first, and a day's repeats within its month are not joined to each other; the final round solves "
+            "the full year")
 
 
 def basis_lines(config, network=None) -> list[str]:
@@ -361,7 +366,8 @@ def reduce_year(n, config) -> tuple[object, dict]:
 
         apply_linked_days(out, agg, keep)
         return out, {"snapshots": len(out.snapshots), "of": len(n.snapshots), "typical_periods": agg.typical_periods,
-                     "reduced": True, "time_base": "monthly_linked", "linkage": agg.linkage}
+                     "reduced": True, "time_base": "monthly_linked", "linkage": agg.linkage,
+                     "hours": float(out.snapshot_weightings.stores.sum())}
     reduced = len(keep) < len(n.snapshots)
     if reduced:
         # tsam's weight is cluster size x the objective weight; each column takes the cluster size x its own.
@@ -711,8 +717,9 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                              final_solve=(lambda s: run(s, False)) if inp.reduce else None,
                              stop_event=stop_event, on_iteration=on_iteration)
     lines = basis_lines(config, base)
-    if inp.reduce and _linked_days(config):
-        lines.append(linked_days_line(config))
+    linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
+    if inp.reduce and linked:
+        lines.append(linked_days_line(config, linked[0]))
     if inp.reduce and any(r.get("info", {}).get("basis") == "full_year" for r in out["rounds"]
                           if r.get("basis") == "rounds"):
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()

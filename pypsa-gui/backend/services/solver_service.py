@@ -738,6 +738,9 @@ def run_simulation(
     def phase(msg: str) -> None:
         log_queue.put(f"[PHASE] {msg}")
 
+    if (_linked_note := _linked_periods.plain_solve_note(config)) is not None:
+        phase(f"WARN: {_linked_note}")
+
     t_start = time.time()
     status, condition = "error", "unknown"
     # Filled by `_apply_modelling_assumptions` on the LOPF path; empty otherwise.

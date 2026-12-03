@@ -29,6 +29,9 @@ treat those days as a chained year rather than as twelve independent days:
 The rebuilt ``{StorageUnit,Store}-energy_balance`` rows skip each day's first step (its row is
 ``linked_days-<component>-<asset>-d<m>-start``), so ``mu_energy_balance`` has no value there.
 
+A cost on the stored level (``marginal_cost_storage``) is charged on the day's first-repeat SOC times the
+objective weight, i.e. times ``w``: an approximation, since the later repeats' levels differ by the chain's drift.
+
 Single-period networks only: a multi-investment network is refused.
 """
 
@@ -80,6 +83,17 @@ def apply_linked_days(n, result, keep=None) -> None:
         "linkage": bool(result.linkage),
         "snapshots": len(keep),
     }
+
+
+def plain_solve_note(config) -> str | None:
+    """The warning a plain solve logs when the time base is `monthly_linked`: only the sizing loop's inner rounds
+    read it (GK A plan condition C4), so the plain solve runs on its own snapshots."""
+    if str(getattr(config, "lf_time_base", "clustered")) != "monthly_linked":
+        return None
+    return (
+        "the linked representative days (lf_time_base monthly_linked) apply to the sizing loop's inner rounds "
+        "only; this solve ignores them and runs on the network's own snapshots"
+    )
 
 
 def layout(n) -> dict | None:

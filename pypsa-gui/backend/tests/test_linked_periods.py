@@ -347,6 +347,7 @@ def _mixed():
         e_nom=30,
         e_cyclic=False,
         e_initial=12.0,
+        standing_loss=1.5e-3,  # PyPSA applies none to the initial level itself
         e_min_pu=0.1 + 0.05 * (h % 24 > 12),
         e_max_pu=0.95,
     )
@@ -421,9 +422,10 @@ def test_a_cyclic_and_a_non_cyclic_store_in_one_network_each_follow_their_own_fl
     assert float(E.sel(name="st_cyc", day=0)) == pytest.approx(
         float(e["st_cyc"].iloc[-1]), abs=1e-6
     )
+    # The first step's row is e[0] = (1 − loss)·E[0] + flows, and PyPSA's is e[0] = e_initial + flows.
     assert float(E.sel(name="st_init", day=0)) == pytest.approx(
-        12.0, abs=1e-9
-    )  # no standing loss on st_init
+        12.0 / (1 - 1.5e-3), abs=1e-9
+    )
 
 
 def test_linkage_off_adds_only_the_cyclic_day_starts():
@@ -459,42 +461,31 @@ def test_standing_loss_within_a_day_runs_on_real_hours():
 
 
 @pytest.mark.parametrize(
-    "field, value",
+    "cfg",
     [
-        ("lf_time_base", "clustered"),
-        ("lf_linkage", False),
-        ("lf_day_selection", "peak_load"),
+        dict(lf_time_base="monthly_linked"),
+        dict(lf_time_base="monthly_linked", lf_linkage=False),
+        dict(lf_time_base="monthly_linked", lf_day_selection="peak_load"),
+        dict(lf_linkage=False),
     ],
 )
-def test_each_field_moves_the_fingerprints(field, value):
+def test_no_linked_day_field_moves_the_config_identity(cfg):
+    # Only the sizing loop's inner rounds read them, and the loop keeps no stamp (GK A (41)).
     from services.finance.investment_case_runner import assumptions_digest
     from services.reliability_goal import goal_free_config
     from services.solver_service import SolverConfig
 
-    linked = SolverConfig(lf_time_base="monthly_linked")
-    moved = SolverConfig(**{**vars(linked), field: value})
-    assert goal_free_config(linked) != goal_free_config(moved)
+    d = goal_free_config(SolverConfig(**cfg))
+    assert not {"lf_time_base", "lf_linkage", "lf_day_selection"} & set(d)
+    assert d == goal_free_config(SolverConfig())
     base = dict(finance={"a": 1}, commercial=None, dispatch="d0", packs={})
     assert (
-        assumptions_digest(solver=linked, **base)[0]
-        != assumptions_digest(solver=moved, **base)[0]
+        assumptions_digest(solver=SolverConfig(**cfg), **base)[0]
+        == assumptions_digest(solver=SolverConfig(), **base)[0]
     )
 
 
-def test_the_clustered_default_leaves_old_identities_unchanged():
-    from services.reliability_goal import goal_free_config
-    from services.solver_service import SolverConfig
-
-    d = goal_free_config(SolverConfig())
-    assert not {"lf_time_base", "lf_linkage", "lf_day_selection"} & set(d)
-    # Linkage and day selection are inert while the time base is clustered.
-    assert (
-        goal_free_config(SolverConfig(lf_linkage=False, lf_day_selection="peak_load"))
-        == d
-    )
-
-
-def test_network_input_fingerprint_moves_with_the_time_base(
+def test_network_input_fingerprint_ignores_the_time_base(
     session_ctx, client, install_network
 ):
     from services.solver_service import SolverConfig
@@ -508,26 +499,16 @@ def test_network_input_fingerprint_moves_with_the_time_base(
         _network_input_fingerprint(ctx),
         _network_input_fingerprint(ctx, exact=True),
     )
-    seen = {before}
-    for cfg in (
-        dict(lf_time_base="monthly_linked"),
-        dict(lf_time_base="monthly_linked", lf_linkage=False),
-        dict(lf_time_base="monthly_linked", lf_day_selection="peak_load"),
-    ):
-        ctx.solver_state["solver_config"] = SolverConfig(**cfg)
-        fp = (
-            _network_input_fingerprint(ctx),
-            _network_input_fingerprint(ctx, exact=True),
-        )
-        assert fp[0] not in {s[0] for s in seen} and fp[1] not in {s[1] for s in seen}
-        seen.add(fp)
     ctx.solver_state["solver_config"] = SolverConfig(
-        lf_linkage=False
-    )  # inert under clustered
+        lf_time_base="monthly_linked", lf_linkage=False, lf_day_selection="peak_load"
+    )
     assert (
         _network_input_fingerprint(ctx),
         _network_input_fingerprint(ctx, exact=True),
     ) == before
+    # A field the solve reads still moves it, so the check above is not vacuous.
+    ctx.solver_state["solver_config"] = SolverConfig(voll=1234.0)
+    assert _network_input_fingerprint(ctx) != before[0]
 
 
 @pytest.mark.parametrize(
@@ -552,20 +533,37 @@ def test_the_basis_note_names_the_time_base_and_the_linkage():
     from services.adequacy.sizing_loop_runner import linked_days_line
     from services.solver_service import SolverConfig
 
-    on = linked_days_line(SolverConfig(lf_time_base="monthly_linked"))
+    _, info = _on_days(_seasonal())
+    on = linked_days_line(SolverConfig(lf_time_base="monthly_linked"), info)
     off = linked_days_line(
         SolverConfig(
             lf_time_base="monthly_linked",
             lf_linkage=False,
             lf_day_selection="peak_load",
-        )
+        ),
+        info,
     )
-    assert (
-        "twelve linked representative days" in on
-        and "medoid" in on
-        and "chained day to day" in on
-    )
+    assert "12 linked representative days (one medoid day per month, 288 h," in on
+    assert "chained day to day" in on
+    assert "a day's repeats within its month are not joined" in on
+    assert on.endswith("the final round solves the full year")
     assert "peak-load" in off and "linkage off" in off
+
+
+def test_the_basis_note_counts_the_networks_own_days():
+    # January to June: six days, 144 h, not a calendar year's twelve.
+    from services.adequacy.sizing_loop_runner import linked_days_line
+
+    n = _seasonal()
+    n.set_snapshots(n.snapshots[n.snapshots < pd.Timestamp(YEAR[0].year, 7, 1)])
+    _, info = _on_days(n)
+    line = linked_days_line(_cfg(), info)
+    assert "6 linked representative days (one medoid day per month, 144 h," in line
+    half = _half_hourly(_seasonal())
+    _, info = _on_days(half)
+    assert "12 linked representative days (one medoid day per month, 144 h," in (
+        linked_days_line(_cfg(), info)
+    )
 
 
 # ── mutant-run gaps (C7): sub-hourly steps, bound shapes, guards ──────────
@@ -691,3 +689,55 @@ def test_the_rows_refuse_a_multi_index_or_a_partial_snapshot_set():
 def test_layout_of_an_object_without_meta_is_none():
     assert lp.layout(NS(snapshots=YEAR[:24])) is None
     assert lp.layout(NS(snapshots=YEAR[:24], meta=None)) is None
+
+
+def _plain_solve_log(**cfg):
+    import queue
+    import threading
+
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig, run_simulation
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2025-01-01", periods=24, freq="h"))
+    n.add("Bus", "b")
+    n.add("Generator", "g", bus="b", p_nom=10.0, marginal_cost=1.0)
+    n.add("Load", "l", bus="b", p_set=5.0)
+    PyPSAService.set_network(n)
+    log_q: queue.SimpleQueue = queue.SimpleQueue()
+    status, condition = run_simulation(
+        SolverConfig(**cfg), n, PyPSAService.get_lock(), threading.Event(), log_q
+    )
+    assert status in ("ok", "optimal"), (status, condition)
+    lines = []
+    while not log_q.empty():
+        lines.append(str(log_q.get_nowait()))
+    return lines, n
+
+
+def test_a_plain_solve_warns_that_it_ignores_the_linked_days():
+    lines, n = _plain_solve_log(lf_time_base="monthly_linked")
+    assert (
+        "[PHASE] WARN: the linked representative days (lf_time_base monthly_linked) apply to the sizing "
+        "loop's inner rounds only; this solve ignores them and runs on the network's own snapshots"
+    ) in lines
+    assert len(n.snapshots) == 24  # it did run on its own snapshots
+    quiet, _ = _plain_solve_log()
+    assert not any("linked representative days" in line for line in quiet)
+
+
+def test_the_sizing_loop_notes_the_days_its_inner_rounds_solved():
+    from services.adequacy.sizing_loop_runner import run_sizing
+    from tests.test_sizing_loop_runner import _config, _inputs, _weak_flat_d
+
+    n = _weak_flat_d()
+    n.set_snapshots(
+        n.snapshots[:48]
+    )  # two whole days of one month: one representative day
+    out = run_sizing(n, _config(lf_time_base="monthly_linked"), _inputs(reduce=True))
+    inner = [r for r in out["rounds"] if r["basis"] == "rounds"]
+    assert inner and all(r["info"]["time_base"] == "monthly_linked" for r in inner)
+    assert (
+        "inner rounds solve 1 linked representative day (one medoid day per month, 24 h,"
+        in out["basis_note"]
+    )

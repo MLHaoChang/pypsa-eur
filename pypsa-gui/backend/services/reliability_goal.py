@@ -175,9 +175,9 @@ OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "min_cfe_share", "reserve_
 # Opt-in LP fields whose 0 is a setting (the CO2 limit's 0 means no
 # emissions): left out only while None, for the same reason.
 OFF_WHEN_NONE = frozenset({"co2_limit_t_per_yr"})
-# The linked-day time base (DC-CHAIN-D5): `lf_time_base` is left out at its
-# "clustered" default, and `lf_linkage` / `lf_day_selection` whenever the time
-# base is not "monthly_linked" (only it reads them), so old identities hold.
+# The linked representative days (DC-CHAIN-D5) are read only by the sizing loop's inner rounds, which run live
+# and keep no stamp; the plain solve never reads them (GK A (41): a setting enters a fingerprint only when the
+# solve behind it reads it). Always left out.
 LINKED_DAY_FIELDS = frozenset({"lf_time_base", "lf_linkage", "lf_day_selection"})
 
 
@@ -186,10 +186,9 @@ def goal_free_config(cfg: Any) -> dict:
     reads, nor an opt-in field that is off: the input to every fingerprint
     and digest of the config."""
     d = cfg if isinstance(cfg, dict) else asdict(cfg)
-    linked = d.get("lf_time_base") == "monthly_linked"
     return {k: v for k, v in d.items()
             if k not in GOAL_FIELDS and k not in NOT_LP_FIELDS
-            and not (k in LINKED_DAY_FIELDS and not linked)
+            and k not in LINKED_DAY_FIELDS
             and not (k in OFF_WHEN_FALSY and _off(v))
             and not (k in OFF_WHEN_NONE and v is None)}
 
