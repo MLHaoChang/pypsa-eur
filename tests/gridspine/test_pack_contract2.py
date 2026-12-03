@@ -299,9 +299,26 @@ def test_a_pscad_connected_in_pu_reads_the_unit_gate_not_unreadable(tmp_path):
 
 
 def _frozen_v1(tmp_path):
+    """
+    A copy of the frozen v1 pack. It ships only ``battery.json`` and the
+    manifest, so the copy's manifest lists only the files it holds: GC-27's
+    read-back refuses a listed file that is missing (see the test below).
+    """
     pack = tmp_path / "v1"
     shutil.copytree(V1_PACK, pack, ignore=shutil.ignore_patterns("*.license"))
+    m = json.loads((pack / "manifest.json").read_text())
+    m["files"] = {n: h for n, h in m["files"].items() if (pack / n).is_file()}
+    (pack / "manifest.json").write_text(json.dumps(m))
     return pack
+
+
+def test_the_frozen_v1_pack_as_shipped_is_refused_for_its_missing_files(tmp_path):
+    pack = tmp_path / "v1"
+    shutil.copytree(V1_PACK, pack, ignore=shutil.ignore_patterns("*.license"))
+    with pytest.raises(
+        ContractError, match="RSCAD_NOTES.md is listed in manifest.json but missing"
+    ):
+        judge_pack(pack, PROFILE, RATINGS)
 
 
 def test_the_frozen_v1_pack_is_real_v1():
