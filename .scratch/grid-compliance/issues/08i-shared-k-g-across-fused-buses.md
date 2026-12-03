@@ -3,7 +3,7 @@
 
 # GC-08i Gensets on buses fused by a closed switch still share one K_G
 
-Status: needs-triage
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none

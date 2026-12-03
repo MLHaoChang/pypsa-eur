@@ -919,3 +919,45 @@ def test_two_running_gensets_on_one_bus_give_the_iec_sum_of_admittances(
     for uid, xd in (("GEN", XD_GEN), ("GEN2", XD_GEN2)):
         assert params[(uid, "xd_pp")] == pytest.approx(xd)
         assert params[(uid, "cos_phi")] == pytest.approx(0.8)
+
+
+def test_a_series_cap_bypass_outage_folds_the_gensets_it_fuses(monkeypatch):
+    """
+    GC-08i: an unprotected series capacitor between two genset buses stays
+    in the intact fault net, so each genset is alone on its bus, as built.
+    Its N-1 is its bypass, a closed bus-bus switch that fuses the two buses
+    into one pandapower bus: that outage folds each genset's own K_G.
+    """
+    spec = _two_gensets_spec(("GEN", "GEN2"))
+    c = spec["campus"]
+    c["buses"]["MV2C"] = {"vn_kv": 20.0}
+    c["units"]["GEN2"]["bus"] = "MV2C"
+    c["series_capacitors"] = {
+        "SC1": {
+            "from_bus": "MV2",
+            "to_bus": "MV2C",
+            "xc_ohm": _v(0.5),
+            "protection": "none",
+        }
+    }
+    seen = {}
+    real = strength_outages._solve
+
+    def spy(net, bus_idx, buses, what):
+        seen[what] = net.gen.set_index("name")[["xdss_pu", "cos_phi"]].copy()
+        return real(net, bus_idx, buses, what)
+
+    monkeypatch.setattr(strength_outages, "_solve", spy)
+    camp = build_campus(spec)
+    _gc03_strength(camp, _hourly(camp))
+    as_built = {"GEN": XD_GEN, "GEN2": XD_GEN2}
+    for uid, xd in as_built.items():
+        assert seen["the intact network"].at[uid, "xdss_pu"] == pytest.approx(xd)
+        assert seen["the intact network"].at[uid, "cos_phi"] == pytest.approx(0.8)
+        assert seen["outage MV2-MV2C-1"].at[uid, "xdss_pu"] == pytest.approx(
+            xd / (1 + xd * 0.6)
+        )
+        assert seen["outage MV2-MV2C-1"].at[uid, "cos_phi"] == 1.0
+    for what, gens in seen.items():  # no other outage fuses them
+        if what not in ("outage MV2-MV2C-1", "the intact network"):
+            assert list(gens["cos_phi"]) == [0.8, 0.8], what
