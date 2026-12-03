@@ -3,6 +3,7 @@
 """expert-catalogue 11: every time-series write path runs the catalogue range
 check (`ranges.problem`) and refuses with the static-write kind and text.
 A value equal to the stored one is never refused (C8, R4); restores never check (R5)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +15,6 @@ import pytest
 from fastapi import HTTPException, UploadFile
 
 import routers.network as N
-from services import chat_tools
 from services.asset_schema import ranges
 from services.pypsa_service import PyPSAService
 from tests.test_workflow_tools import baseline  # noqa: F401
@@ -41,7 +41,9 @@ def _assert_refused(exc, cls, field):
     assert d["component"] == cls and d["field"] == field
     shown = d["value"]
     value = {"infinity": float("inf"), "minus infinity": float("-inf")}.get(shown)
-    assert d["message"] == ranges.problem(cls, field, float(shown) if value is None else value)
+    assert d["message"] == ranges.problem(
+        cls, field, float(shown) if value is None else value
+    )
 
 
 def _csv(n, col, vals):
@@ -53,37 +55,60 @@ def _csv(n, col, vals):
 def test_put_timeseries_refuses_out_of_range():
     n = _net()
     with pytest.raises(HTTPException) as e:
-        N.set_timeseries("storage_units", "standing_loss",
-                         {"index": _idx(n), "columns": ["s"], "data": [[0.0], [1.5], [0.0]]})
+        N.set_timeseries(
+            "storage_units",
+            "standing_loss",
+            {"index": _idx(n), "columns": ["s"], "data": [[0.0], [1.5], [0.0]]},
+        )
     _assert_refused(e, "StorageUnit", "standing_loss")
-    assert "standing_loss" not in PyPSAService.get_network().storage_units_t or \
-        PyPSAService.get_network().storage_units_t["standing_loss"].empty
+    assert (
+        "standing_loss" not in PyPSAService.get_network().storage_units_t
+        or PyPSAService.get_network().storage_units_t["standing_loss"].empty
+    )
 
 
 def test_put_timeseries_refuses_zero_efficiency_dispatch():
     n = _net()
     with pytest.raises(HTTPException) as e:
-        N.set_timeseries("storage_units", "efficiency_dispatch",
-                         {"index": _idx(n), "columns": ["s"], "data": [[0.9], [0.0], [0.9]]})
+        N.set_timeseries(
+            "storage_units",
+            "efficiency_dispatch",
+            {"index": _idx(n), "columns": ["s"], "data": [[0.9], [0.0], [0.9]]},
+        )
     _assert_refused(e, "StorageUnit", "efficiency_dispatch")
 
 
 def test_put_timeseries_in_range_still_writes():
     n = _net()
-    N.set_timeseries("stores", "standing_loss",
-                     {"index": _idx(n), "columns": ["st"], "data": [[0.0], [0.5], [1.0]]})
-    assert PyPSAService.get_network().stores_t.standing_loss["st"].to_list() == [0.0, 0.5, 1.0]
+    N.set_timeseries(
+        "stores",
+        "standing_loss",
+        {"index": _idx(n), "columns": ["st"], "data": [[0.0], [0.5], [1.0]]},
+    )
+    assert PyPSAService.get_network().stores_t.standing_loss["st"].to_list() == [
+        0.0,
+        0.5,
+        1.0,
+    ]
 
 
 def test_put_timeseries_unchanged_out_of_range_value_is_not_refused():
     """C8/R4: a stored bad cell sent back as it was is no change."""
     n = _net()
-    n.stores_t["standing_loss"] = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=n.snapshots)
-    N.set_timeseries("stores", "standing_loss",
-                     {"index": _idx(n), "columns": ["st"], "data": [[0.0], [1.5], [0.0]]})
+    n.stores_t["standing_loss"] = pd.DataFrame(
+        {"st": [0.0, 1.5, 0.0]}, index=n.snapshots
+    )
+    N.set_timeseries(
+        "stores",
+        "standing_loss",
+        {"index": _idx(n), "columns": ["st"], "data": [[0.0], [1.5], [0.0]]},
+    )
     with pytest.raises(HTTPException):  # a changed bad cell is still refused
-        N.set_timeseries("stores", "standing_loss",
-                         {"index": _idx(n), "columns": ["st"], "data": [[0.0], [2.0], [0.0]]})
+        N.set_timeseries(
+            "stores",
+            "standing_loss",
+            {"index": _idx(n), "columns": ["st"], "data": [[0.0], [2.0], [0.0]]},
+        )
 
 
 def test_profile_upload_path_refuses_and_writes_nothing():
@@ -91,7 +116,9 @@ def test_profile_upload_path_refuses_and_writes_nothing():
     before = dict(N._user_ts)
     bad = pd.DataFrame({"s": [0.9, 0.0, 0.9]}, index=n.snapshots)
     with pytest.raises(HTTPException) as e:
-        N._apply_profile_upload(n, "storage_units", "efficiency_dispatch", "StorageUnit", bad)
+        N._apply_profile_upload(
+            n, "storage_units", "efficiency_dispatch", "StorageUnit", bad
+        )
     _assert_refused(e, "StorageUnit", "efficiency_dispatch")
     assert dict(N._user_ts) == before
 
@@ -99,14 +126,16 @@ def test_profile_upload_path_refuses_and_writes_nothing():
 def test_csv_upload_timeseries_route_refuses_and_writes_nothing():
     n = _net()
     before = dict(N._user_ts)
-    up = UploadFile(filename="x.csv", file=io.BytesIO(_csv(n, "st", [0.0, 3.0, 0.0]).encode()))
+    up = UploadFile(
+        filename="x.csv", file=io.BytesIO(_csv(n, "st", [0.0, 3.0, 0.0]).encode())
+    )
     with pytest.raises(HTTPException) as e:
         asyncio.run(N.upload_timeseries("stores", "standing_loss", up))
     _assert_refused(e, "Store", "standing_loss")
     assert dict(N._user_ts) == before
 
 
-def test_chat_upload_timeseries_tool_refuses_through_dispatch(baseline):
+def test_chat_upload_timeseries_tool_refuses_through_dispatch(baseline):  # noqa: F811
     from harness.loop import dispatch_tool_call
     from harness.session import ChatSession
 
@@ -117,10 +146,18 @@ def test_chat_upload_timeseries_tool_refuses_through_dispatch(baseline):
     frames = []
     for event, data in dispatch_tool_call(
         session,
-        {"id": "r1", "name": "upload_timeseries", "input": {
-            "component": "stores", "name": "st_rc", "attribute": "standing_loss",
-            "csv_content": csv}},
-        [], guided=True,
+        {
+            "id": "r1",
+            "name": "upload_timeseries",
+            "input": {
+                "component": "stores",
+                "name": "st_rc",
+                "attribute": "standing_loss",
+                "csv_content": csv,
+            },
+        },
+        [],
+        guided=True,
     ):
         frames.append((event, data))
         if event == "tool_pending_confirmation":
@@ -133,7 +170,10 @@ def test_restore_never_checks():
     """R5: `_restore_user_ts` reloads a stored series without the range check."""
     import inspect
     from services import user_timeseries as U
-    assert "_reject_out_of_range_timeseries" not in inspect.getsource(U._restore_user_ts)
+
+    assert "_reject_out_of_range_timeseries" not in inspect.getsource(
+        U._restore_user_ts
+    )
     n = _net()
     key = ("stores", "standing_loss", "st")
     N._user_ts[key] = pd.Series([0.0, 1.5, 0.0], index=n.snapshots)
@@ -146,19 +186,28 @@ def test_restore_never_checks():
 def test_unchanged_skip_pins_each_cell():
     """A bad value stored at another hour is not 'unchanged' (per-cell compare)."""
     n = _net()
-    n.stores_t["standing_loss"] = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=n.snapshots)
+    n.stores_t["standing_loss"] = pd.DataFrame(
+        {"st": [0.0, 1.5, 0.0]}, index=n.snapshots
+    )
     with pytest.raises(HTTPException) as e:
-        N.set_timeseries("stores", "standing_loss",
-                         {"index": _idx(n), "columns": ["st"], "data": [[1.5], [0.0], [0.0]]})
+        N.set_timeseries(
+            "stores",
+            "standing_loss",
+            {"index": _idx(n), "columns": ["st"], "data": [[1.5], [0.0], [0.0]]},
+        )
     _assert_refused(e, "Store", "standing_loss")
 
 
 def test_legacy_unchanged_cell_not_refused_on_csv_and_profile_upload():
     n = _net()
-    n.stores_t["standing_loss"] = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=n.snapshots)
+    n.stores_t["standing_loss"] = pd.DataFrame(
+        {"st": [0.0, 1.5, 0.0]}, index=n.snapshots
+    )
     same = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=n.snapshots)
     N._apply_profile_upload(n, "stores", "standing_loss", "Store", same)
-    up = UploadFile(filename="x.csv", file=io.BytesIO(_csv(n, "st", [0.0, 1.5, 0.0]).encode()))
+    up = UploadFile(
+        filename="x.csv", file=io.BytesIO(_csv(n, "st", [0.0, 1.5, 0.0]).encode())
+    )
     asyncio.run(N.upload_timeseries("stores", "standing_loss", up))
 
 
@@ -185,7 +234,9 @@ def test_multi_period_flat_upload_in_range_succeeds_on_both_paths():
 
 def test_multi_period_unchanged_bad_cell_not_refused_changed_one_is():
     n, hours = _multi_net()
-    n.stores_t["standing_loss"] = pd.DataFrame({"st": [0.0, 1.5, 0.0] * 2}, index=n.snapshots)
+    n.stores_t["standing_loss"] = pd.DataFrame(
+        {"st": [0.0, 1.5, 0.0] * 2}, index=n.snapshots
+    )
     same = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=hours)
     N._apply_profile_upload(n, "stores", "standing_loss", "Store", same)
     changed = pd.DataFrame({"st": [0.0, 2.5, 0.0]}, index=hours)
@@ -206,14 +257,18 @@ def test_infinite_ramp_limit_series_is_refused(bad):
     n = _net()
     n.add("Generator", "g", bus="b", p_nom=10.0)
     with pytest.raises(HTTPException) as e:
-        N.set_timeseries("generators", "ramp_limit_up",
-                         {"index": _idx(n), "columns": ["g"], "data": [[0.5], [bad], [0.5]]})
+        N.set_timeseries(
+            "generators",
+            "ramp_limit_up",
+            {"index": _idx(n), "columns": ["g"], "data": [[0.5], [bad], [0.5]]},
+        )
     _assert_refused(e, "Generator", "ramp_limit_up")
 
 
 def test_unchanged_cells_matches_period_cells_on_a_multi_period_store():
     """A (period, timestep) upload is compared with the same (period, timestep)."""
     from services.user_timeseries import _unchanged_cells
+
     n, _ = _multi_net()
     old = pd.Series([0.0, 1.5, 0.0, 0.0, 0.0, 0.0], index=n.snapshots)
     new = pd.Series([0.0, 0.0, 0.0, 0.0, 0.0, 0.0], index=n.snapshots)
