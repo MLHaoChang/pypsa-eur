@@ -487,3 +487,65 @@ def test_a_fault_shorted_cap_beside_a_transformer_is_written_and_listed(tmp_path
         "it in, coupler SC1~bypass open, as in steady state. A PowerFactory "
         "short-circuit run should close coupler SC1~bypass.",
     )
+
+
+def _without_xcap(lines):
+    # an ElmScap table with no ``xcap`` column: the unverified name missing
+    out = []
+    for ln in lines:
+        if ln.startswith("$$ElmScap;"):
+            ln = ln.replace(";xcap(r)", "")
+        elif ln.startswith("26;SC1;"):
+            ln = ln.replace(";0.2;0.04;", ";0.04;")
+        out.append(ln)
+    return out
+
+
+def test_a_capacitor_without_xcap_is_unmapped_naming_the_attribute(tmp_path):
+    res = _edited(tmp_path, _without_xcap)
+    caps = [
+        (u.source_item.split(" (")[0], u.reason)
+        for u in res.report.unmapped
+        if u.source_item.startswith("ElmScap")
+    ]
+    assert caps == [
+        (
+            "ElmScap 'SC1'",
+            "no reactance attribute 'xcap' in the file (its name is pending verification): "
+            "not imported",
+        )
+    ]
+    assert "series_cap" not in res.network.lines.columns
+
+
+def _without_elmscap(lines):
+    # the ElmScap table and its two cubicles gone: master read no ElmScap at all
+    return [
+        ln
+        for ln in lines
+        if not ln.startswith(("$$ElmScap;", "26;SC1;", "27;SC1_0;", "28;SC1_1;"))
+    ]
+
+
+def test_without_xcap_the_rest_imports_as_if_there_were_no_capacitor(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    head = _edited(tmp_path / "a", _without_xcap).network
+    ref = _edited(tmp_path / "b", _without_elmscap).network
+    for comp in ("buses", "lines", "transformers", "loads", "generators"):
+        a, b = getattr(head, comp), getattr(ref, comp)
+        assert a.equals(b), comp
+
+
+@pytest.mark.parametrize("value", ["0.0", "-0.2", "x"])
+def test_a_present_but_invalid_xcap_is_still_refused(tmp_path, value):
+    from gridspine.ingest.import_result import ImportFormatError
+
+    def bad(lines):
+        return [ln.replace(";0.2;0.04;", f";{value};0.04;") for ln in lines]
+
+    # a non-number fails at parse, naming ElmScap.xcap; a number <= 0 names the cap
+    with pytest.raises(
+        ImportFormatError, match=r"ElmScap 'SC1' .*reactance Xc|ElmScap\.xcap: 'x'"
+    ):
+        _edited(tmp_path, bad)
