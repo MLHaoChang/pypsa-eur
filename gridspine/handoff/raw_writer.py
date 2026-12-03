@@ -251,11 +251,15 @@ def branch_ids(net):
 
 
 #: X (pu on SBASE) of a series capacitor's bypass breaker, written as a
-#: BRANCH with R = 0 beside the capacitor. Below the THRSHZ the GENERAL
-#: record sets (0.0001 pu), so PSS/E solves it as a zero-impedance line, a
+#: BRANCH with R = 0 beside the capacitor. Below THRSHZ (0.0001 pu: the
+#: v35/v36 GENERAL record sets it, v33 takes PSS/E's default of the same
+#: value), so PSS/E solves it as a zero-impedance line, a
 #: bus tie (PSS/E Program Operation Manual, "Zero Impedance Lines"); PSS/E
 #: wants X nonzero on a non-transformer branch, so it is never 0. A reader
-#: that solves it as a reactance errs by about P x 1e-8 rad.
+#: that solves it as a reactance errs by about P x 1e-8 rad. It sits in
+#: parallel with its capacitor: normally open (ST = 0), so the base case has
+#: no tie; closed, PSS/E fuses I and J and the capacitor between them carries
+#: nothing, which is what a bypass is.
 BYPASS_X_PU = 1e-8
 #: The widest CKT a RAW record holds.
 _CKT_WIDTH = 2

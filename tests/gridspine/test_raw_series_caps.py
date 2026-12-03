@@ -146,6 +146,25 @@ def test_the_capacitor_record_is_its_impedance_rebased_to_sbase(tmp_path, versio
         assert (cap[6].strip("' "), byp[6].strip("' ")) == ("SC1", "SC1~bypass")
 
 
+@pytest.mark.parametrize("version", [33, 35])
+def test_the_bypass_reactance_is_under_the_thrshz_the_file_writes(tmp_path, version):
+    write_raw(_net(), tmp_path / "t.raw", version=version)
+    text = (tmp_path / "t.raw").read_text()
+    if version >= 35:
+        thrshz = float(text.split("THRSHZ=")[1].split(",")[0])
+    else:  # v33 has no GENERAL record: PSS/E's default
+        thrshz = 1e-4
+    byp = _records(tmp_path / "t.raw")[-1]
+    assert (float(byp[3]), 0.0 < float(byp[4]) < thrshz) == (0.0, True)
+
+
+def test_the_capacitor_record_keeps_ten_decimals(tmp_path):
+    net = _net()
+    net.impedance.loc[0, ["xft_pu", "xtf_pu"]] = -0.0123456789  # on 50 MVA
+    write_raw(net, tmp_path / "t.raw")
+    assert _records(tmp_path / "t.raw")[-2][4] == "-0.0246913578"
+
+
 @pytest.mark.parametrize(
     "col, value, match",
     [
