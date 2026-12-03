@@ -3,7 +3,7 @@
 
 # 11 Stress bundle: best, average and worst
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A

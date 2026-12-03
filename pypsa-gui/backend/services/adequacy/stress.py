@@ -23,7 +23,8 @@ fail-closed as ``profiles_incomplete``, never solved as parametric.
 
 Registry: a per-project JSON sidecar (``adequacy_stress_scenarios.json``)
 on the worksheet-service pattern — atomic, schema-versioned, capped,
-reject-don't-truncate.
+reject-don't-truncate. Its optional ``bundle`` block holds the stress-bundle
+settings (``stress_bundle.py``, DC chain issue 11); a scenario save keeps it.
 
 Scope rules reuse the adequacy classifiers: the load multiplier hits
 ELECTRICAL loads only; the availability multiplier hits generators whose
@@ -350,12 +351,39 @@ def registry_is_empty(project_dir: pathlib.Path) -> bool:
             and not raw.get("scenarios"))
 
 
+def _read_bundle_block(project_dir: pathlib.Path):
+    """The raw ``bundle`` block of the sidecar (None when absent), or the
+    reason the sidecar cannot be read."""
+    path = project_dir / SIDECAR_NAME
+    if not path.exists():
+        return None, None
+    _, error = load_scenarios_checked(project_dir)
+    if error:
+        return None, error
+    return json.loads(path.read_text()).get("bundle"), None
+
+
+def load_bundle_config(project_dir: pathlib.Path) -> dict:
+    """The stress-bundle settings (DC chain issue 11) with defaults filled.
+    Raises StressValidationError when the sidecar or its block is invalid."""
+    from services.adequacy.stress_bundle import validate_bundle_config
+
+    raw, error = _read_bundle_block(project_dir)
+    if error:
+        raise StressValidationError(error)
+    return validate_bundle_config(raw)
+
+
 def save_scenarios(project_dir: pathlib.Path, scenarios: list[dict]) -> list[dict]:
     _validate(scenarios)
+    payload: dict = {"__schema__": SCHEMA, "scenarios": scenarios}
+    # Keep the bundle settings: a scenario edit must not drop them.
+    bundle, _ = _read_bundle_block(project_dir)
+    if bundle is not None:
+        payload["bundle"] = bundle
     atomic_write_text(
         project_dir / SIDECAR_NAME,
-        json.dumps({"__schema__": SCHEMA, "scenarios": scenarios},
-                   indent=2, sort_keys=True) + "\n")
+        json.dumps(payload, indent=2, sort_keys=True) + "\n")
     return scenarios
 
 
