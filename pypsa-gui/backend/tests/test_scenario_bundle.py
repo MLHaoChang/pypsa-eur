@@ -1,0 +1,347 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""The scenario bundle's pure parts (DC chain 31): overrides, the effective
+ledger, the overrides on a network copy, and the comparison. Every expected
+value is a literal (GK A: never the module's own constants)."""
+from __future__ import annotations
+
+import math
+
+import pandas as pd
+import pypsa
+import pytest
+
+from services.study import option_ranking as OR
+from services.study_chain import bundle as B
+
+MEMBERS = ["best", "average", "worst"]
+
+
+# ── overrides ─────────────────────────────────────────────────────────────
+
+
+def test_the_allowlist_and_bounds_are_the_stated_literals():
+    assert B.OVERRIDE_KEYS == ("stress_member", "load_growth", "fuel_price", "availability_target")
+    assert B.BOUNDS == {
+        "load_growth": (0.5, 3.0),
+        "fuel_price": (0.1, 10.0),
+        "availability_target": (0.9, 0.999999),
+    }
+
+
+def test_every_problem_is_named_in_one_list_and_an_unknown_key_is_refused():
+    with pytest.raises(B.BundleError) as err:
+        B.validate_overrides(
+            {
+                "load_growth": 3.5,
+                "fuel_price": math.nan,
+                "availability_target": True,
+                "stress_member": "hottest",
+                "carbon_price": 2,
+            },
+            MEMBERS,
+        )
+    assert err.value.code == "scenario_overrides_invalid"
+    assert err.value.message == (
+        "unknown override 'carbon_price' (allowed: stress_member, load_growth, "
+        "fuel_price, availability_target); stress_member 'hottest' is not a member "
+        "of the stress bundle (best, average, worst); load_growth must be between "
+        "0.5 and 3, not 3.5; fuel_price must be a finite number; availability_target "
+        "must be a finite number"
+    )
+
+
+@pytest.mark.parametrize(
+    "block",
+    [{"load_growth": 0.5}, {"load_growth": 3.0}, {"fuel_price": 0.1}, {"fuel_price": 10},
+     {"availability_target": 0.9}, {"availability_target": 0.999999}, {"stress_member": "worst"}, {}],
+)
+def test_the_bounds_are_inclusive(block):
+    assert B.validate_overrides(block, MEMBERS) == block
+
+
+@pytest.mark.parametrize(
+    "block", [{"load_growth": 0.49}, {"load_growth": 3.01}, {"fuel_price": 0.09},
+              {"fuel_price": 10.01}, {"availability_target": 0.89}, {"availability_target": 1.0}],
+)
+def test_just_outside_the_bounds_is_refused(block):
+    with pytest.raises(B.BundleError):
+        B.validate_overrides(block, MEMBERS)
+
+
+def test_a_member_is_refused_when_the_bundle_cannot_be_read():
+    assert B.override_problems({"stress_member": "best"}, None) == [
+        "stress_member cannot be checked: the stress bundle cannot be read"
+    ]
+
+
+def test_three_forks_must_be_distinct_and_exactly_three():
+    with pytest.raises(B.BundleError) as err:
+        B.check_forks([{"load_growth": 1.1}, {"load_growth": 1.1}, {}], MEMBERS)
+    assert err.value.code == "scenario_bundle_forks_not_distinct"
+    with pytest.raises(B.BundleError) as err:
+        B.check_forks([{}, {"load_growth": 1.1}], MEMBERS)
+    assert err.value.code == "scenario_bundle_fork_count"
+    with pytest.raises(B.BundleError) as err:
+        B.check_forks([{}, {"load_growth": 9}, {"x": 1}], MEMBERS)
+    assert err.value.message.startswith("fork 2: load_growth must be between")
+    assert "fork 3: unknown override 'x'" in err.value.message
+
+
+def test_default_forks_are_one_per_member():
+    assert B.default_fork_overrides(["best", "average", "worst"]) == [
+        {"stress_member": "best"}, {"stress_member": "average"}, {"stress_member": "worst"},
+    ]
+    with pytest.raises(B.BundleError):
+        B.default_fork_overrides(None)
+
+
+# ── the effective ledger ──────────────────────────────────────────────────
+
+
+def test_an_override_replaces_the_base_row_of_its_key_never_beside_it():
+    base = [
+        {"key": "scenario/load_growth", "value": 1.0, "source": "template"},
+        {"item": "scr_min", "value": 3.0, "source": "template"},
+    ]
+    out = B.effective_ledger(base, {"load_growth": 1.2, "availability_target": 0.99})
+    assert out == [
+        {"key": "scenario/load_growth", "item": "Scenario load growth factor", "value": 1.2,
+         "source": "scenario override", "provenance": "user", "unit": "factor"},
+        {"item": "scr_min", "value": 3.0, "source": "template"},
+        {"key": "scenario/availability_target", "item": "Scenario availability target",
+         "value": 0.99, "source": "scenario override", "provenance": "user", "unit": "fraction"},
+    ]
+
+
+def test_a_base_edit_reaches_the_rows_a_fork_does_not_override_only():
+    overrides = {"load_growth": 1.2}
+    before = B.effective_ledger([{"key": "scenario/load_growth", "value": 1.0},
+                                 {"item": "scr_min", "value": 3.0}], overrides)
+    after = B.effective_ledger([{"key": "scenario/load_growth", "value": 2.0},
+                                {"item": "scr_min", "value": 4.0}], overrides)
+    assert before[0] == after[0] and before[0]["value"] == 1.2
+    assert (before[1]["value"], after[1]["value"]) == (3.0, 4.0)
+
+
+# ── the overrides on a network copy ───────────────────────────────────────
+
+
+def _net():
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2026-01-01", periods=24 * 31, freq="h"))
+    n.add("Carrier", "AC")
+    n.add("Carrier", "fossil_x", co2_emissions=0.2)
+    n.add("Carrier", "gas", co2_emissions=0.0)  # a name is not a fuel; the attribute is
+    n.add("Carrier", "solar")
+    n.add("Bus", "el", carrier="AC")
+    n.add("Bus", "fuel_bus", carrier="fossil_x")
+    n.add("Bus", "fuel_bus_2", carrier="fossil_x")
+    n.add("Load", "it", bus="el", p_set=10.0)
+    n.add("Load", "cool", bus="el")
+    n.loads_t.p_set["cool"] = 2.0
+    n.add("Generator", "genset", bus="el", carrier="fossil_x", p_nom=10, marginal_cost=165.0)
+    n.add("Generator", "curve_unit", bus="el", carrier="fossil_x", p_nom=10, marginal_cost=0.0)
+    n.generators["fuel_curve_slope"] = float("nan")
+    n.generators["fuel_curve_no_load"] = float("nan")
+    n.generators["fuel_price"] = float("nan")
+    n.generators.loc["curve_unit", ["fuel_curve_slope", "fuel_price"]] = [2.5, 40.0]
+    n.add("Generator", "named_gas", bus="el", carrier="gas", p_nom=10, marginal_cost=50.0)
+    n.add("Generator", "pv", bus="el", carrier="solar", p_nom=5, marginal_cost=0.0)
+    n.add("Generator", "fuel_supply", bus="fuel_bus", carrier="fossil_x", p_nom=50, marginal_cost=30.0)
+    n.add("Link", "ccgt", bus0="fuel_bus", bus1="el", p_nom=10, marginal_cost=4.0)
+    n.add("Link", "unpriced_ccgt", bus0="fuel_bus_2", bus1="el", p_nom=10, marginal_cost=60.0)
+    return n
+
+
+def test_load_growth_scales_static_and_time_varying_p_set():
+    n = _net()
+    B.apply_load_growth(n, 1.25)
+    assert n.loads.at["it", "p_set"] == 12.5
+    assert n.loads_t.p_set["cool"].unique().tolist() == [2.5]
+
+
+def test_fuel_price_scales_the_fuel_part_chosen_by_carrier_attribute():
+    n = _net()
+    notes = B.apply_fuel_price(n, 2.0)
+    g = n.generators
+    assert g.at["genset", "marginal_cost"] == 330.0  # no curve: the whole number
+    assert g.at["fuel_supply", "marginal_cost"] == 60.0
+    assert g.at["curve_unit", "fuel_price"] == 80.0  # the curve's own fuel price
+    assert g.at["curve_unit", "marginal_cost"] == 0.0  # the solve staging derives it
+    assert g.at["named_gas", "marginal_cost"] == 50.0  # carrier co2 0: not a fuel
+    assert g.at["pv", "marginal_cost"] == 0.0
+    assert n.links.at["ccgt", "marginal_cost"] == 4.0  # O&M: its fuel is priced upstream
+    assert n.links.at["unpriced_ccgt", "marginal_cost"] == 120.0
+    assert notes == [
+        "fuel price: marginal cost scaled whole (fuel and O&M are one number) for genset, fuel_supply",
+        "fuel price: not scaled on links whose fuel is priced at its supply generator: ccgt",
+    ]
+
+
+def test_fuel_price_scales_a_time_varying_marginal_cost():
+    n = _net()
+    n.generators_t.marginal_cost["genset"] = 100.0
+    B.apply_fuel_price(n, 0.5)
+    assert n.generators_t.marginal_cost["genset"].unique().tolist() == [50.0]
+
+
+def test_the_curve_unit_reaches_the_solve_at_the_scaled_price():
+    from services import fuel_curve
+
+    n = _net()
+    B.apply_fuel_price(n, 2.0)
+    assert fuel_curve.derived_costs(n.generators.loc["curve_unit"].to_dict()) == {
+        "marginal_cost": 200.0, "stand_by_cost": 0.0,
+    }
+
+
+HEAT = {"id": "heat", "kind": "parametric", "frequency_per_year": 1.0,
+        "electrical_load_multiplier": 1.3, "renewable_availability_multiplier": 0.5}
+
+
+def _member(start="2026-01-10T00:00:00", days=2.0):
+    return {"id": "worst", "time_base": [
+        {"month": "Jan", "start": "2026-01-03T00:00:00", "weight_days": 29.0,
+         "stress_id": None, "load_multiplier": 1.0, "availability_multiplier": 1.0},
+        {"month": "Jan", "start": start, "weight_days": days, "stress_id": "heat",
+         "load_multiplier": 1.3, "availability_multiplier": 0.5},
+    ]}
+
+
+def test_a_member_stresses_only_its_hours_with_the_scenarios_own_mutation():
+    n = _net()
+    notes = B.apply_stress_member(n, _member(), [HEAT])
+    it = n.loads_t.p_set["it"]
+    hot = it.loc["2026-01-10":"2026-01-11"]
+    assert len(hot) == 48 and hot.round(9).unique().tolist() == [13.0]
+    assert it.drop(hot.index).unique().tolist() == [10.0]
+    assert n.loads_t.p_set["cool"].loc["2026-01-10 05:00"] == pytest.approx(2.6)
+    assert notes == ["stress 'heat' applied to 48 snapshots from 2026-01-10 00:00:00"]
+
+
+def test_a_stress_window_stops_at_its_month_end():
+    snaps = pd.date_range("2026-01-30", periods=24 * 5, freq="h")
+    [(sid, hours)] = B.stress_windows(_member("2026-01-30T00:00:00", 7.0), snaps)
+    assert sid == "heat" and len(hours) == 48 and hours[-1] == pd.Timestamp("2026-01-31 23:00")
+
+
+def test_a_member_matches_the_stress_bundles_own_member():
+    """The figures come from stress_bundle, called not re-implemented."""
+    from services.adequacy import stress_bundle as SB
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2026-01-01", "2026-12-31 23:00", freq="h"))
+    n.add("Carrier", "AC")
+    n.add("Bus", "el", carrier="AC")
+    n.add("Load", "it", bus="el", p_set=10.0)
+    scenarios = [{**HEAT, "frequency_per_year": 24.0}]
+    bundle = SB.build_bundle(SB.year_from_network(n), scenarios, {"samples": 20, "event_days": 3})
+    worst = bundle["members"][2]
+    stressed = [p for p in worst["time_base"] if p["stress_id"]]
+    assert stressed, "a 24-per-year event hits some month"
+    B.apply_stress_member(n, worst, scenarios)
+    it = n.loads_t.p_set["it"]
+    hot = sum(len(h) for _, h in B.stress_windows(worst, n.snapshots))
+    assert int((it.round(9) == 13.0).sum()) == hot
+    assert int((it == 10.0).sum()) == 8760 - hot
+
+
+def test_a_member_naming_a_gone_scenario_is_refused():
+    with pytest.raises(B.BundleError) as err:
+        B.apply_stress_member(_net(), _member(), [])
+    assert err.value.code == "scenario_stress_missing"
+
+
+# ── the comparison ────────────────────────────────────────────────────────
+
+
+def _state(status="done", freshness="fresh", ids=("t#1",)):
+    return {"stages": [{"stage": "planning", "status": status, "freshness": freshness,
+                        "record": {"artefacts": [{"kind": "table", "id": i} for i in ids]}}]}
+
+
+def _fork(oid, total, **state):
+    return {"option_id": oid, "label": f"Future {oid}", "state": _state(**state),
+            "result": {"artefact_id": "t#1", "lifecycle_cost": {"total": total}}}
+
+
+def test_the_comparison_ranks_lowest_cost_first_and_ties_share_a_rank():
+    figs = OR.bundle_figures([_fork("3", 90.0), _fork("1", 120.0), _fork("2", 90.0)])
+    out = OR.rank_lifecycle_cost(figs)
+    assert [(r["option_id"], r["rank"]) for r in out["rows"]] == [("2", 1), ("3", 1), ("1", 3)]
+    assert out["judged"] == 3
+    assert out["rule"] == ("Ranks the forks by lifecycle cost, lowest first. From each fork's own "
+                           "planning record. Judged 3 of 3 forks.")
+
+
+def test_a_stale_fork_is_listed_with_its_reason_and_not_ranked():
+    figs = OR.bundle_figures([
+        _fork("1", 100.0), _fork("2", 80.0),
+        _fork("3", 10.0, status="out_of_date", freshness="stale"),
+    ])
+    out = OR.rank_lifecycle_cost(figs)
+    assert [(r["option_id"], r["rank"]) for r in out["rows"]] == [("2", 1), ("1", 2), ("3", None)]
+    assert out["rows"][2]["reason"] == "no lifecycle cost: the planning stage is out of date"
+    assert out["judged"] == 2
+    assert out["rule"].endswith("Judged 2 of 3 forks. Forks without a current lifecycle cost "
+                                "are listed last and not ranked.")
+
+
+def test_a_table_the_record_does_not_name_gives_no_cost():
+    fork = _fork("1", 100.0, ids=("t#other",))
+    [fig] = OR.bundle_figures([fork])
+    assert (fig["cost"], fig["reason"]) == (
+        None, "no lifecycle cost: the planning record's table cannot be read")
+
+
+def test_a_fork_not_open_keeps_its_cost_and_says_so():
+    [fig] = OR.bundle_figures([_fork("1", 100.0, freshness="unknown")])
+    assert (fig["cost"], fig["note"]) == (100.0, "the network was not compared: the fork is not open")
+
+
+def test_fewer_than_two_costs_is_refused_by_name():
+    figs = OR.bundle_figures([_fork("1", 100.0), _fork("2", 1.0, status="not_run")])
+    with pytest.raises(OR.VariantError) as err:
+        OR.rank_lifecycle_cost(figs)
+    assert err.value.kind == "bundle_too_few_forks"
+    assert err.value.message == ("Fewer than 2 forks have a current lifecycle cost to rank. "
+                                 "Left out: Future 2.")
+
+
+# ── no hidden coupling (GK A C3) ──────────────────────────────────────────
+
+# `_network_input_fingerprint(exact=True)` of each data-centre template, with
+# its sidecars, as master (dbb5f435) computes it.
+MASTER_FINGERPRINTS = {
+    "eh_datacenter": "5ddfb9b5a2b8f0e9ec24ccced0e7fa3025a5bb3f09bce0f4e6120967e01c8e02",
+    "eh_datacenter_staged": "aaa0a525921637a883b236b170e763db6fb1e37a0e3bb4206ffc1d2549b8a8d0",
+}
+
+
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
+def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
+    """Without a bundle the fingerprint is master's; the bundle's metadata keys
+    (an index on a base, overrides on a fork, the availability target among
+    them) are not network inputs, so they leave it as it is."""
+    import json
+
+    from project_templates import eh_templates as T
+    from services import workflow_tools
+    from services.project_context import ProjectContext
+
+    build = {"eh_datacenter": T.build_eh_datacenter,
+             "eh_datacenter_staged": T.build_eh_datacenter_staged}[tid]
+    d = tmp_path / tid
+    T.write_sidecars(d, tid)
+    n = build()
+    ctx = ProjectContext(network=n, storage_dir=str(d))
+    assert workflow_tools._network_input_fingerprint(ctx, exact=True) == MASTER_FINGERPRINTS[tid]
+    (d / "metadata.json").write_text(json.dumps({
+        "scenario_bundle": {"schema_version": 1, "bundle_id": "b", "forks": []},
+        "scenario_overrides": {"availability_target": 0.99, "load_growth": 1.2},
+        "owner_bundle_id": "b", "owner_bundle_base": "x",
+    }))
+    ctx = ProjectContext(network=n, storage_dir=str(d))
+    assert workflow_tools._network_input_fingerprint(ctx, exact=True) == MASTER_FINGERPRINTS[tid]

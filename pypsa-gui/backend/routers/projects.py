@@ -122,6 +122,13 @@ _HISTORY_DIRS = PC.names(PC.SAVE_AS, group=PC.HISTORY)
 _STUDY_FORK_META_KEYS = ("owner_study_id", "owner_base_project", "owner_option_id",
                          "owner_variant_id", "throwaway")
 
+# A scenario-bundle fork's owner keys and overrides, and a base's bundle
+# index (DC chain 31): round-tripped only by a save into the project's own
+# directory, like the study-fork keys. `tests/test_scenario_bundle.py` pins
+# them to `forks.BUNDLE_OWNER_KEYS` and `study_chain.bundle`'s two keys.
+_BUNDLE_META_KEYS = ("owner_bundle_id", "owner_bundle_base", "scenario_overrides",
+                     "scenario_bundle")
+
 # The bundle files `_save_context` writes itself on every save. `_carry_sidecars_on_move`
 # copies every OTHER `_BUNDLE_FILES` entry from the source project; these it must
 # not touch, or it would overwrite the freshly written network with the source's.
@@ -992,6 +999,11 @@ def _mark_study_owned(info: ProjectInfo, project_dir: pathlib.Path, parent) -> N
     it None, never fails the list.
     """
     meta = _read_meta(project_dir)
+    bundle_id = meta.get("owner_bundle_id")
+    if bundle_id and meta.get("owner_bundle_base") == str(parent.id):
+        # A scenario-bundle fork (DC chain 31), the rule of `forks.is_bundle_owned`.
+        info.bundle_owned = True
+        info.owner_bundle_id = str(bundle_id)
     study_id = meta.get("owner_study_id")
     if not study_id or meta.get("owner_base_project") != str(parent.id):
         return
@@ -3576,7 +3588,7 @@ def _write_context(
             # directory drops it (gate S4 [N], S9): the directory now holds
             # the user's work, which a re-run or the study's delete would
             # otherwise remove as the study's.
-            **({k: existing_meta[k] for k in _STUDY_FORK_META_KEYS
+            **({k: existing_meta[k] for k in (*_STUDY_FORK_META_KEYS, *_BUNDLE_META_KEYS)
                 if k in existing_meta}
                if _saves_its_own_directory(bound_dir, loaded, name, dest) else {}),
             # Per-project settings (plan M2, AS-AUTONOMY-1) round-trip:
@@ -4816,6 +4828,12 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
     failed: list[str] = []
     dropped: list[tuple[str, Any]] = []
     retired: list[pathlib.Path | None] = []
+    # A scenario-bundle fork leaves its base's index when deleted (DC chain
+    # 31, GK A C8). Read before the row goes: a deleted row has no id.
+    own_id, parent_row = str(project.id), (
+        db.get(type(project), project.parent_project_id)
+        if project.parent_project_id is not None else None
+    )
     # Leaves-first: reverse the BFS order so a child is always removed before
     # its parent, keeping the DB parent graph consistent at every step.
     targets = list(reversed(child_projects)) + [project]
@@ -4859,6 +4877,13 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
             PyPSAService.drop(target_key)
         except Exception as exc:  # noqa: BLE001
             logger.warning("could not evict resident context for '%s': %s", target_name, exc)
+    if parent_row is not None and deleted and deleted[-1] == targets[-1].name:
+        try:
+            from services.study_chain import bundle_run
+
+            bundle_run.forget_fork(project_registry.project_dir(parent_row), own_id)
+        except Exception:  # noqa: BLE001 - the GET read lists a gone fork as deleted
+            logger.exception("delete: scenario bundle index of '%s' not updated", parent_row.name)
 
     change_log_service.log("delete_project", "Project", project.name, f"Deleted project '{project.name}'")
     if failed and not deleted:

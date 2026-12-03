@@ -1092,6 +1092,10 @@ class ProjectInfo(BaseModel):
     study_owned: bool = False
     owner_study_id: str | None = None
     owner_study_name: str | None = None
+    # A scenario-bundle fork (DC chain 31): listed as a child scenario of its
+    # base, marked with its bundle, by `forks.is_bundle_owned`'s rule.
+    bundle_owned: bool = False
+    owner_bundle_id: str | None = None
     # Per-project settings from `metadata.json` (plan M2). Defaults when the
     # project has never been saved or its metadata predates the table.
     settings: ProjectSettings = Field(default_factory=ProjectSettings)

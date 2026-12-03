@@ -1,0 +1,211 @@
+"""
+The chain on one scenario-bundle fork (DC chain 31).
+
+``run_fork`` loads the fork's saved project (``ic_sensitivity._load_saved``:
+the saved files' stamps match before and after the load) and pins that
+network's input fingerprint before any override is applied (GK A C3). It
+walks the stages up to the last one with a runner (``STAGE_RUNNERS``). The
+registry is the only place a stage runs (GK A C7). A stage upstream of a
+runner stage that has no runner of its own is recorded ``skipped``, with the
+reason ``NO_RUNNER``, so it settles the stages after it (``record.evaluate``)
+and still pins its upstream: a base ledger edit marks it, and everything
+downstream of it, out of date. Stages after the last runner stay not run.
+
+- ``inputs`` records the fork's effective ledger (the base's rows plus the
+  fork's overrides, ``bundle.ledger_for``), with the overrides as its
+  assumptions.
+- ``planning`` applies the overrides to a private copy of the saved network
+  (``bundle.apply_overrides``) and solves it through the plain solve path
+  (``solver_service.run_simulation``, GK A (43) ruling 2). It writes the
+  lifecycle cost (``lifecycle_cost.from_network``) to the fork's
+  ``RESULT_FILE`` and records it as the planning record's table artefact,
+  ``RESULT_FILE#<run id>``. The comparison reads that table only through the
+  fork's own record (``option_ranking.bundle_figures``).
+
+The durable run that calls ``run_fork`` once per fork is
+``bundle_run``.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import pathlib
+import queue
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from services.study_chain import bundle as B
+from services.study_chain import record as R
+
+RESULT_FILE = "scenario_bundle_result.json"
+NO_RUNNER = "no runner yet"
+
+
+class StepRefused(Exception):
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class StepAborted(Exception):
+    pass
+
+
+@dataclass
+class StageRun:
+    """What a stage runner reads and writes for one fork."""
+
+    fork_dir: str
+    fork_name: str
+    run_id: str
+    ctx: Any
+    network_fingerprint: str
+    ledger_keys: list[str]
+    overrides: dict
+    stop_event: threading.Event
+    solve: Callable | None = None
+    notes: list[str] = field(default_factory=list)
+
+
+def _run_inputs(r: StageRun) -> None:
+    from services import study_chain
+
+    study_chain.record_stage(
+        r.fork_dir, "inputs", ledger_keys=r.ledger_keys, assumptions=B.assumptions(r.overrides)
+    )
+
+
+def _member(r: StageRun) -> tuple[dict | None, list[dict]]:
+    from services.adequacy.stress import load_scenarios
+    from services.adequacy.stress_bundle import bundle_for_project
+
+    scenarios = load_scenarios(pathlib.Path(r.fork_dir))
+    if B.STRESS_MEMBER not in r.overrides:
+        return None, scenarios
+    members = bundle_for_project(r.ctx.network, pathlib.Path(r.fork_dir))["members"]
+    return next((m for m in members if m["id"] == r.overrides[B.STRESS_MEMBER]), None), scenarios
+
+
+def _run_planning(r: StageRun) -> None:
+    """Solve the fork's network with its overrides applied, through the plain
+    solve path, and record its lifecycle cost as the planning record's table."""
+    from services import study_chain
+    from services.atomic_io import atomic_write_text
+    from services.pypsa_service import PyPSAService
+    from services.study_chain import lifecycle_cost as LC
+
+    solve = r.solve
+    if solve is None:
+        from services.solver_service import run_simulation as solve
+    n = r.ctx.network.copy()
+    cfg = copy.deepcopy(r.ctx.solver_state.get("solver_config"))
+    member, scenarios = _member(r)
+    try:
+        r.notes += B.apply_overrides(n, r.overrides, member=member, scenarios=scenarios)
+    except B.BundleError as exc:
+        raise StepRefused(exc.message) from exc
+    if r.stop_event.is_set():
+        raise StepAborted()
+    side = PyPSAService.build_context()
+    side.network, side.storage_dir = n, str(r.fork_dir)
+    with PyPSAService.solving_context(side):
+        status, condition = solve(
+            cfg, n, threading.Lock(), r.stop_event, queue.SimpleQueue(), state_update=lambda **kw: None
+        )
+    if r.stop_event.is_set():
+        raise StepAborted()
+    if status not in ("ok", "optimal"):
+        raise StepRefused(f"the optimisation found no answer ({condition or status})")
+    lc = LC.from_network(n, cfg)
+    if lc is None:
+        raise StepRefused("the solved network has no lifecycle cost")
+    artefact_id = f"{RESULT_FILE}#{r.run_id}"
+    atomic_write_text(
+        pathlib.Path(r.fork_dir) / RESULT_FILE,
+        json.dumps(
+            {
+                "artefact_id": artefact_id,
+                "run_id": r.run_id,
+                "lifecycle_cost": lc.to_dict(),
+                "notes": r.notes,
+            },
+            indent=2,
+        ),
+    )
+    study_chain.record_stage(
+        r.fork_dir,
+        "planning",
+        ledger_keys=r.ledger_keys,
+        network_fingerprint=r.network_fingerprint,
+        artefacts=[{"kind": "table", "id": artefact_id, "label": "Lifecycle cost"}],
+        assumptions=B.assumptions(r.overrides),
+    )
+
+
+#: The chain's stage runners. A stage runs here and nowhere else (GK A C7);
+#: later issues add theirs.
+STAGE_RUNNERS: dict[str, Callable[[StageRun], None]] = {
+    "inputs": _run_inputs,
+    "planning": _run_planning,
+}
+
+
+def run_fork(fork_dir, fork_name: str, run_id: str, stop_event: threading.Event,
+             *, solve=None) -> list[str]:
+    """Run the chain on one fork (module docstring); the run notes."""
+    from services import ic_sensitivity as ics
+    from services import study_chain
+    from services.provenance_graph import runs
+
+    overrides, problem = B.read_overrides(fork_dir)
+    if overrides is None:
+        raise StepRefused(problem or "the scenario overrides cannot be read")
+    try:
+        ctx = ics._load_saved(str(fork_dir), fork_name)
+    except ics.StepStale as exc:
+        raise StepRefused(exc.reason) from exc
+    fp = runs.input_fingerprint(ctx, exact=False)
+    if not fp:
+        raise StepRefused("the fork's network cannot be fingerprinted")
+    ledger, problem = study_chain._ledger(fork_dir)
+    if ledger is None:
+        raise StepRefused(problem or "the ledger cannot be read")
+    keys = [k for k in (R.ledger_key(row) for row in ledger if isinstance(row, Mapping)) if k]
+    r = StageRun(str(fork_dir), fork_name, run_id, ctx, fp, keys, overrides, stop_event, solve)
+    last = max(R.STAGES.index(s) for s in STAGE_RUNNERS)
+    for stage in R.STAGES[: last + 1]:
+        if stop_event.is_set():
+            raise StepAborted()
+        runner = STAGE_RUNNERS.get(stage)
+        if runner is None:
+            study_chain.record_stage(
+                fork_dir, stage, status=R.SKIPPED, reason=NO_RUNNER,
+                network_fingerprint=fp if stage in R.READS_NETWORK else None,
+            )
+            continue
+        study_chain.mark_attempt(fork_dir, stage, R.RUNNING)
+        try:
+            runner(r)
+        except StepAborted:
+            study_chain.mark_attempt(fork_dir, stage, R.FAILED, reason="stopped")
+            raise
+        except StepRefused as exc:
+            study_chain.mark_attempt(fork_dir, stage, R.FAILED, reason=exc.reason)
+            raise
+        except Exception:
+            study_chain.mark_attempt(fork_dir, stage, R.FAILED, reason="internal error")
+            raise
+    return r.notes
+
+
+def read_result(fork_dir) -> dict | None:
+    """The fork's planning table as written, None when it cannot be read.
+    Only a planning record that names it makes it a figure
+    (``option_ranking.bundle_figures``)."""
+    try:
+        data = json.loads((pathlib.Path(fork_dir) / RESULT_FILE).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None

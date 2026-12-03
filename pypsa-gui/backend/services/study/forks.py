@@ -53,6 +53,8 @@ from services.reports import store as report_store
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "BUNDLE_OWNER_KEYS", "BUNDLE_SEPARATOR", "bundle_fork_name", "bundle_forks",
+    "create_bundle_fork", "delete_bundle_fork", "is_bundle_owned",
     "FORK_SEPARATOR", "ForkError", "OWNER_KEYS", "VARIANT_SEPARATOR",
     "create_option_fork", "create_variant_fork", "delete_fork", "fork_name",
     "is_study_owned", "owned_forks", "sweep_leftover_forks", "variant_fork_name",
@@ -169,14 +171,20 @@ def delete_fork(db, fork_row, *, study_id: str, base_uuid: str) -> bool:
     verify. Raises `ForkError` while the queue holds an active job for it or
     when a user has branched a project from it.
     """
+    if not is_study_owned(fork_row, study_id=study_id, base_uuid=base_uuid):
+        return False
+    _delete_verified(db, fork_row, what="study fork")
+    return True
+
+
+def _delete_verified(db, fork_row, *, what: str) -> None:
+    """Delete a fork whose ownership the caller has verified (see `delete_fork`)."""
     from routers.projects import _remove_retired, _retire_closed_dir
     from services import project_registry
     from services.pypsa_service import PyPSAService
     from services.reports import report_job
     from services.solve_queue import solve_queue
 
-    if not is_study_owned(fork_row, study_id=study_id, base_uuid=base_uuid):
-        return False
     key = project_registry.registry_key(fork_row)
     if any(j.get("project_key") == key and j.get("status") in ("queued", "running")
            for j in solve_queue.list_jobs()):
@@ -185,7 +193,7 @@ def delete_fork(db, fork_row, *, study_id: str, base_uuid: str) -> bool:
     if project_registry.direct_children(db, fork_row):
         raise ForkError(
             "fork_has_children",
-            f"a project was branched from the study fork '{fork_row.name}'; it "
+            f"a project was branched from the {what} '{fork_row.name}'; it "
             "is left in place rather than deleted with the fork")
     target = project_registry.project_dir(fork_row)
     # As a project delete (study harness 07f): the network lock, then the
@@ -208,7 +216,6 @@ def delete_fork(db, fork_row, *, study_id: str, base_uuid: str) -> bool:
         PyPSAService.drop(key)
     except Exception:  # noqa: BLE001 — the row and files are gone either way
         logger.warning("forks: could not drop resident context %s", key)
-    return True
 
 
 def create_option_fork(db, user_id, *, base_row, study_id: str, option_id: str,
@@ -288,6 +295,100 @@ def _create_fork(db, user_id, *, base_row, study_id: str, name: str, description
             "owner_study_id": study_id,
             "owner_base_project": str(base_row.id),
             **owner,
+        })
+    except Exception:
+        try:
+            project_registry.delete_project_row(db, child)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _force_rmtree(child_dir)
+        except OSError:
+            pass
+        raise
+    return child
+
+
+# ── scenario-bundle forks (DC chain 31) ───────────────────────────────────
+#
+# A bundle fork is a child project of the base like a study fork, but it is
+# not study-owned: it carries ``owner_bundle_id`` and ``owner_bundle_base``,
+# never ``owner_base_project``, so every study-fork rule above is unchanged.
+# It copies the base's saved network as is and no template marker, so it
+# reads the base's ledger through its parent (``template_marker``), and it
+# holds its own overrides (``study_chain.bundle.OVERRIDES_KEY``).
+
+BUNDLE_OWNER_KEYS = ("owner_bundle_id", "owner_bundle_base")
+BUNDLE_SEPARATOR = "-future-"
+
+
+def bundle_fork_name(base_name: str, slot: int) -> str:
+    return f"{base_name}{BUNDLE_SEPARATOR}{int(slot)}"
+
+
+def is_bundle_owned(fork_row, *, bundle_id: str, base_uuid: str) -> bool:
+    """True only when the fork's metadata names this bundle and base AND its
+    database row is a direct child of that base (the `is_study_owned` rule)."""
+    from services import project_registry
+
+    if fork_row is None or str(fork_row.parent_project_id or "") != str(base_uuid):
+        return False
+    meta = _meta(project_registry.project_dir(fork_row))
+    return (meta.get("owner_bundle_id") == bundle_id
+            and meta.get("owner_bundle_base") == str(base_uuid))
+
+
+def bundle_forks(db, base_row, bundle_id: str) -> list:
+    """Every direct child of the base that this bundle verifiably owns."""
+    from services import project_registry
+
+    return [c for c in project_registry.direct_children(db, base_row)
+            if is_bundle_owned(c, bundle_id=bundle_id, base_uuid=str(base_row.id))]
+
+
+def delete_bundle_fork(db, fork_row, *, bundle_id: str, base_uuid: str) -> bool:
+    """Remove one bundle-owned fork, with `delete_fork`'s refusals."""
+    if not is_bundle_owned(fork_row, bundle_id=bundle_id, base_uuid=base_uuid):
+        return False
+    _delete_verified(db, fork_row, what="scenario fork")
+    return True
+
+
+def create_bundle_fork(db, user_id, *, base_row, bundle_id: str, slot: int,
+                       overrides: dict, description: str):
+    """Create the fork ``<base>-future-<slot>``: a copy of the base's saved
+    project (no marker, no results, no studies) owned by ``bundle_id``, with
+    ``overrides`` as its scenario values. A project of that name is refused,
+    never replaced (the bundle is created once; ``ForkError`` 409)."""
+    from routers.projects import _force_rmtree, _read_meta, _write_meta
+    from services import project_registry
+    from services.study_chain import bundle as B
+
+    user = _user(db, user_id)
+    name = bundle_fork_name(base_row.name, slot)
+    if project_registry.find_project(db, user, name) is not None:
+        raise ForkError("fork_name_taken",
+                        f"a project named '{name}' exists; rename it before creating the bundle")
+    base_dir = project_registry.project_dir(base_row)
+    child = project_registry.create_scenario(
+        db, user, base_row, name, scenario_description=description, scenario_type="scenario")
+    child_dir = project_registry.ensure_project_dir(child)
+    try:
+        _copy_walk(base_dir, child_dir)
+        base_meta = _read_meta(base_dir)
+        now = datetime.now(tz=UTC).isoformat()
+        _write_meta(child_dir, {
+            "created_at": now, "last_saved": now,
+            "bus_count": base_meta.get("bus_count"),
+            "snapshot_count": base_meta.get("snapshot_count"),
+            "objective": None, "has_results": False, "condition": None,
+            "solve_time": None, "user_ts_count": base_meta.get("user_ts_count", 0),
+            "parent_project": base_row.name,
+            "scenario_description": description,
+            "scenario_type": "scenario",
+            "owner_bundle_id": bundle_id,
+            "owner_bundle_base": str(base_row.id),
+            B.OVERRIDES_KEY: dict(overrides),
         })
     except Exception:
         try:
