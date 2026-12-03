@@ -4,6 +4,7 @@ Closed forms against textbook formulas and brute force, the MC cross-check,
 the template RBD built from tags, and the mc.py stream contract the
 cross-check leans on.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -24,6 +25,7 @@ def _c(name, q, mttr=10.0, cap=0.0):
 
 
 # ── closed forms ──────────────────────────────────────────────────────────
+
 
 def test_two_of_three_identical_matches_textbook():
     a = 0.9
@@ -50,9 +52,11 @@ def test_series_and_parallel():
 def test_one_of_n_is_parallel_and_n_of_n_is_series():
     kids = (_c("a", 0.1), _c("b", 0.2), _c("c", 0.3))
     assert rbd.availability(KofN("k1", kids, k=1)) == pytest.approx(
-        rbd.availability(Parallel("p", kids)), abs=1e-15)
+        rbd.availability(Parallel("p", kids)), abs=1e-15
+    )
     assert rbd.availability(KofN("k3", kids, k=3)) == pytest.approx(
-        rbd.availability(Series("s", kids)), abs=1e-15)
+        rbd.availability(Series("s", kids)), abs=1e-15
+    )
 
 
 def test_capacity_k_of_n_matches_brute_force_on_an_exact_sum():
@@ -75,11 +79,13 @@ def test_capacity_k_of_n_matches_brute_force_on_an_exact_sum():
     strict = sum(
         math.prod((1 - q) if s else q for q, s in zip(qs, states))
         for states in itertools.product((0, 1), repeat=6)
-        if sum(c for c, s in zip(caps, states) if s) > thr + 1e-9)
+        if sum(c for c, s in zip(caps, states) if s) > thr + 1e-9
+    )
     assert got > strict
 
 
 # ── standby ───────────────────────────────────────────────────────────────
+
 
 def _identical_standby_u(lam, mu, p):
     # Hand-derived: S0 →(λ(1−p)) D1, S0 →(λp) S2, D1 →(μ) S0, D1 →(λ) S2,
@@ -94,7 +100,8 @@ def test_standby_with_switch_failure_matches_closed_form(p):
     lam = mu * q / (1 - q)
     b = Standby("sb", _c("a", q, mttr), _c("b", q, mttr), p)
     assert 1 - rbd.availability(b) == pytest.approx(
-        _identical_standby_u(lam, mu, p), rel=1e-12)
+        _identical_standby_u(lam, mu, p), rel=1e-12
+    )
 
 
 def test_standby_perfect_switch_is_the_billinton_allan_case():
@@ -132,25 +139,30 @@ def test_standby_rates_floor_mttr_at_one_hour():
 
 # ── validation ────────────────────────────────────────────────────────────
 
+
 def test_repeated_component_is_refused_by_name():
     bus = _c("shared_busbar", 0.001)
-    tree = Parallel("p", (Series("a", (_c("g1", 0.1), bus)),
-                          Series("b", (_c("g2", 0.1), bus))))
+    tree = Parallel(
+        "p", (Series("a", (_c("g1", 0.1), bus)), Series("b", (_c("g2", 0.1), bus)))
+    )
     with pytest.raises(ValueError, match="shared_busbar"):
         rbd.availability(tree)
 
 
-@pytest.mark.parametrize("bad", [
-    KofN("k", (_c("a", 0.1),), k=2),
-    KofN("k", (_c("a", 0.1),), k=1, threshold_mw=1.0),
-    KofN("k", (_c("a", 0.1),)),
-    KofN("k", (_c("a", 0.1, cap=1.0),), threshold_mw=0.0),
-    Series("s", ()),
-    Standby("sb", _c("a", 0.1), _c("b", 0.1), 1.5),
-    Standby("sb", _c("a", 1.0), _c("b", 0.1), 0.0),
-    _c("a", 1.2),
-    _c("a", 0.1, mttr=0.0),
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        KofN("k", (_c("a", 0.1),), k=2),
+        KofN("k", (_c("a", 0.1),), k=1, threshold_mw=1.0),
+        KofN("k", (_c("a", 0.1),)),
+        KofN("k", (_c("a", 0.1, cap=1.0),), threshold_mw=0.0),
+        Series("s", ()),
+        Standby("sb", _c("a", 0.1), _c("b", 0.1), 1.5),
+        Standby("sb", _c("a", 1.0), _c("b", 0.1), 0.0),
+        _c("a", 1.2),
+        _c("a", 0.1, mttr=0.0),
+    ],
+)
 def test_invalid_blocks_are_refused(bad):
     with pytest.raises(ValueError):
         rbd.availability(bad)
@@ -158,8 +170,9 @@ def test_invalid_blocks_are_refused(bad):
 
 def test_capacity_k_of_n_needs_child_capacities():
     with pytest.raises(ValueError, match="capacity"):
-        rbd.availability(KofN("k", (Parallel("p", (_c("a", 0.1, cap=5.0),)),),
-                              threshold_mw=1.0))
+        rbd.availability(
+            KofN("k", (Parallel("p", (_c("a", 0.1, cap=5.0),)),), threshold_mw=1.0)
+        )
 
 
 def test_unknown_reliability_on_the_only_path_fails_closed():
@@ -174,9 +187,9 @@ def test_unknown_reliability_on_the_only_path_fails_closed():
 
 # ── MC cross-check ────────────────────────────────────────────────────────
 
+
 def test_two_of_three_mc_agrees_with_closed_form():
-    b = KofN("2oo3", (_c("x", 0.1, 10.0), _c("y", 0.1, 10.0),
-                      _c("z", 0.1, 10.0)), k=2)
+    b = KofN("2oo3", (_c("x", 0.1, 10.0), _c("y", 0.1, 10.0), _c("z", 0.1, 10.0)), k=2)
     cc = rbd.cross_check(b, hours=2000, draws=200, seed=7)
     assert cc.agrees
     # Negative control: a closed value 10 % wrong in unavailability falls
@@ -204,9 +217,11 @@ def test_cross_check_is_reproducible_for_a_seed():
 
 # ── the template RBD ──────────────────────────────────────────────────────
 
+
 @pytest.fixture(scope="module")
 def dc_network():
     from project_templates import eh_templates as T
+
     return T.BUILDERS["eh_datacenter"]()
 
 
@@ -217,15 +232,24 @@ def test_template_rbd_builds_from_tags_without_input(dc_network):
     supply, feeders = m.root.children
     assert isinstance(supply, KofN) and isinstance(feeders, KofN)
     names = [getattr(c, "name") for c in supply.children]
-    assert names == ["Grid interface (grid_import)", "genset_1", "genset_2",
-                     "genset_3", "genset_4"]
+    assert names == [
+        "Grid interface (grid_import)",
+        "genset_1",
+        "genset_2",
+        "genset_3",
+        "genset_4",
+    ]
     grid = supply.children[0]
     assert [c.name for c in grid.children] == ["grid_supply", "grid_import"]
     # Grid supply is capped by its import link (40 MW × 0.995).
     assert rbd.capacity_mw(grid) == pytest.approx(39.8)
     assert [c.name for c in feeders.children] == ["site_transformer"]
     assert {r["name"] for r in m.not_credited} == {
-        "rooftop_pv", "genset_new", "ups_battery", "bess_new"}
+        "rooftop_pv",
+        "genset_new",
+        "ups_battery",
+        "bess_new",
+    }
     peak = m.assumptions["critical_peak_mw"]
     assert supply.threshold_mw == pytest.approx(peak / 0.99)
     # Before/after for the template: none before (new engine).
@@ -265,7 +289,8 @@ def test_rbd_table_rows(dc_network):
     for r in rows:
         if r["availability"] is not None:
             assert r["downtime_h_per_year"] == pytest.approx(
-                r["unavailability"] * 8760.0)
+                r["unavailability"] * 8760.0
+            )
     g1 = next(r for r in rows if r["name"] == "genset_1")
     assert g1["path"] == "System / Supply at dc_mv / genset_1"
     assert g1["depth"] == 2 and g1["mttr_hours"] == 24.0
@@ -273,20 +298,27 @@ def test_rbd_table_rows(dc_network):
     supply = next(r for r in rows if r["name"] == "Supply at dc_mv")
     assert supply["kind"] == "k-of-n" and supply["rule"].startswith("≥ ")
     tail = [r for r in rows if r["kind"] == "not credited"]
-    assert [r["name"] for r in tail] == ["rooftop_pv", "genset_new",
-                                         "ups_battery", "bess_new"]
+    assert [r["name"] for r in tail] == [
+        "rooftop_pv",
+        "genset_new",
+        "ups_battery",
+        "bess_new",
+    ]
     sb = rbd.rbd_table(Standby("sb", _c("a", 0.1), _c("b", 0.1), 0.2))
     assert sb[0]["kind"] == "standby" and "0.2" in sb[0]["rule"]
 
 
 # ── mc.py: the stream contract the cross-check leans on ───────────────────
 
+
 def _units():
     U = SimpleNamespace
-    return [U(name="a", q=0.05, mttr_hours=10.0, capacity_mw=10.0),
-            U(name="b", q=0.0, mttr_hours=5.0, capacity_mw=7.0),
-            U(name="c", q=0.2, mttr_hours=0.5, capacity_mw=3.5),
-            U(name="d", q=0.01, mttr_hours=48.0, capacity_mw=20.0)]
+    return [
+        U(name="a", q=0.05, mttr_hours=10.0, capacity_mw=10.0),
+        U(name="b", q=0.0, mttr_hours=5.0, capacity_mw=7.0),
+        U(name="c", q=0.2, mttr_hours=0.5, capacity_mw=3.5),
+        U(name="d", q=0.01, mttr_hours=48.0, capacity_mw=20.0),
+    ]
 
 
 PERIODS = (("p1", 0, 120), ("p2", 120, 200))
@@ -295,11 +327,11 @@ PERIODS = (("p1", 0, 120), ("p2", 120, 200))
 def test_sample_capacity_is_byte_identical_to_master():
     # Digest of master's sample_capacity (before the _unit_chain extraction)
     # for this fleet, seed, exclusion and period split.
-    out = mc.sample_capacity(_units(), 200, 16, 1234, exclude={2},
-                             periods=PERIODS)
+    out = mc.sample_capacity(_units(), 200, 16, 1234, exclude={2}, periods=PERIODS)
     assert out.shape == (16, 200) and out.dtype == np.float32
     assert hashlib.sha256(out.tobytes()).hexdigest() == (
-        "719fca291f6c95836c608a2f9d8f9e8ee15e1156edbcccad1b87083e8f4920b4")
+        "719fca291f6c95836c608a2f9d8f9e8ee15e1156edbcccad1b87083e8f4920b4"
+    )
 
 
 def test_sample_unit_states_share_the_capacity_stream():
@@ -312,7 +344,8 @@ def test_sample_unit_states_share_the_capacity_stream():
     for i in range(4):
         np.add(total, caps[i], out=total, where=states[i])
     assert np.array_equal(
-        total, mc.sample_capacity(units, 200, 16, 1234, periods=PERIODS))
+        total, mc.sample_capacity(units, 200, 16, 1234, periods=PERIODS)
+    )
 
 
 def test_ctmc_stationary_refuses_bad_input():
@@ -320,5 +353,64 @@ def test_ctmc_stationary_refuses_bad_input():
         mc.ctmc_stationary([[0.0, -1.0], [1.0, 0.0]])
     with pytest.raises(ValueError):
         mc.ctmc_stationary([[0.0, 0.0], [0.0, 0.0]])
-    assert mc.ctmc_stationary([[0.0, 1.0], [3.0, 0.0]]) == pytest.approx(
-        [0.75, 0.25])
+    assert mc.ctmc_stationary([[0.0, 1.0], [3.0, 0.0]]) == pytest.approx([0.75, 0.25])
+
+
+# ── template topology guards (review follow-ups) ──────────────────────────
+
+
+def test_template_rbd_leaves_slack_generators_out(dc_network):
+    from services.adequacy.slack import DSR_SLACK_CARRIER
+
+    n = dc_network.copy()
+    n.add("Carrier", DSR_SLACK_CARRIER)
+    n.add(
+        "Generator",
+        "dsr_slack_mv",
+        bus="dc_mv",
+        carrier=DSR_SLACK_CARRIER,
+        p_nom=1000.0,
+    )
+    m = rbd.template_rbd(n)
+    names = {c.name for c in rbd.components(m.root)}
+    assert "dsr_slack_mv" not in names
+    assert "dsr_slack_mv" not in {r["name"] for r in m.not_credited}
+    assert rbd.availability(m.root) == pytest.approx(0.994770877718067, abs=1e-12)
+
+
+def test_grid_interface_upstream_units_are_redundant_not_in_series(dc_network):
+    n = dc_network.copy()
+    n.generators.at["grid_supply", "p_nom"] = 40.0
+    n.add("Generator", "grid_supply_b", bus="grid", carrier="grid", p_nom=40.0)
+    n.generators.loc["grid_supply_b", ["outage_rate_value", "mttr_hours"]] = (0.01, 5.0)
+    n.add("Generator", "grid_pv", bus="grid", carrier="solar", p_nom=20.0)
+    n.generators_t.p_max_pu["grid_pv"] = 0.5
+    m = rbd.template_rbd(n)
+    grid = m.root.children[0].children[0]
+    pool, link = grid.children
+    assert isinstance(pool, KofN) and pool.threshold_mw == pytest.approx(39.8)
+    assert [c.name for c in pool.children] == ["grid_supply", "grid_supply_b"]
+    q1 = pool.children[0].q
+    want = (1 - q1 * 0.01) * (1 - link.q)  # either unit fills the link
+    assert rbd.availability(grid) == pytest.approx(want, abs=1e-15)
+    assert {
+        "name": "grid_pv",
+        "component": "Generator",
+        "capacity_mw": 20.0,
+        "note": "variable output: no firm credit",
+    } in m.not_credited
+
+
+def test_template_rbd_refuses_two_source_buses(dc_network):
+    n = dc_network.copy()
+    n.add("Bus", "dc_mv_b", v_nom=33.0, carrier="AC")
+    n.add("Link", "site_transformer_b", bus0="dc_mv_b", bus1="it_bus", p_nom=80.0)
+    with pytest.raises(ValueError, match="one source bus"):
+        rbd.template_rbd(n)
+
+
+def test_template_rbd_refuses_an_unfed_critical_bus(dc_network):
+    n = dc_network.copy()
+    n.links.at["site_transformer", "p_nom"] = 0.0
+    with pytest.raises(ValueError, match="no rated branch"):
+        rbd.template_rbd(n)
