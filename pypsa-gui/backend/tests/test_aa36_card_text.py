@@ -229,6 +229,7 @@ def test_separators_do_not_follow_the_locale(monkeypatch):
         if _sets(n)
     ]
     assert names
+    original = locale.setlocale(locale.LC_ALL)
     try:
         for name in names:
             locale.setlocale(locale.LC_ALL, name)
@@ -243,17 +244,19 @@ def test_separators_do_not_follow_the_locale(monkeypatch):
         )
         assert N.quantity(1234567.8) == expected[0]
     finally:
-        locale.setlocale(locale.LC_ALL, "C")
+        # The process locale decides how every later test's open() decodes; put it back as found.
+        locale.setlocale(locale.LC_ALL, original)
 
 
 def _sets(name):
+    original = locale.setlocale(locale.LC_ALL)
     try:
         locale.setlocale(locale.LC_ALL, name)
         return True
     except locale.Error:
         return False
     finally:
-        locale.setlocale(locale.LC_ALL, "C")
+        locale.setlocale(locale.LC_ALL, original)
 
 
 # ── The built text ───────────────────────────────────────────────────────────
