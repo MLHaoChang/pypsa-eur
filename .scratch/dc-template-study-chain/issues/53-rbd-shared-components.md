@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 40 RBD: shared components on several paths
+# 53 RBD: shared components on several paths
 
 Status: needs-triage
 Model tier: opus
