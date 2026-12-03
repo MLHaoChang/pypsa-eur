@@ -97,7 +97,7 @@ def test_a_file_filed_under_another_id_is_never_cited(tmp_path):
     store.save(tmp_path, ms).rename(other)
     with pytest.raises(
         ContractError,
-        match=rf"^stored model set '{ms.model_set_id}' is filed as ms-0123456789ab\.json$",
+        match=rf"^stored model set {ms.model_set_id} is filed as ms-0123456789ab\.json$",
     ):
         store.read(other)
     assert (

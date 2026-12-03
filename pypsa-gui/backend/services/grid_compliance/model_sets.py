@@ -52,7 +52,7 @@ def read(path: Path):
     ms = from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
     if Path(path).name != f"{ms.model_set_id}.json":
         raise ContractError(
-            f"stored model set {ms.model_set_id!r} is filed as {Path(path).name}"
+            f"stored model set {ms.model_set_id} is filed as {Path(path).name}"
         )
     return ms
 
