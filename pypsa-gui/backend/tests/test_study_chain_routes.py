@@ -395,7 +395,12 @@ def test_a_corrupt_metadata_file_is_one_flow_warning(api_project, project_storag
     (d / "metadata.json").write_text("{not json")
     rows = flow_service.study_chain_items(d)
     assert [r["code"] for r in rows] == ["study_chain_unreadable"]
-    assert "metadata.json cannot be read" in rows[0]["message"]
+    # Plain words on the card; the developer reason stays in the details field.
+    assert rows[0]["message"] == (
+        "Study chain: part of the stored study cannot be read. "
+        "Run the affected steps again."
+    )
+    assert "metadata.json cannot be read" in rows[0]["_value"]
 
 
 def test_an_uncomputable_fingerprint_reads_unknown(
@@ -648,6 +653,15 @@ def test_project_flow_carries_the_stage_rows(
     assert [i["code"] for i in items] == [f"study_chain_{s}" for s in R.STAGES]
     by = {i["code"]: i["message"] for i in items}
     assert "Not yet checked" not in by["study_chain_load"]
+    for msg in by.values():
+        assert "; " not in msg and "ledger" not in msg
+
+
+def test_stage_words_have_no_semicolon_chain():
+    from services.flow_service import _STAGE_WORDS
+
+    assert "kept. Run it again." in _STAGE_WORDS["out_of_date"][1]
+    assert all(";" not in w for _, w in _STAGE_WORDS.values())
 
 
 def _busy_metadata(monkeypatch):

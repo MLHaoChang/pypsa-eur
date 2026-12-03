@@ -1150,7 +1150,7 @@ _STAGE_WORDS = {
     "unreadable": ("warning", "its stored record cannot be read. Run it again."),
     "failed": ("warning", "failed: {reason}. Run it again."),
     "out_of_date": ("warning", "out of date: an input it used has changed. "
-                    "Its results are kept; run it again."),
+                    "Its results are kept. Run it again."),
 }
 
 
@@ -1176,8 +1176,8 @@ def study_chain_items(project_dir, *, name: str | None = None,
     out: list[dict] = []
     if state["problems"]:
         out.append(_item("study_chain_unreadable", "warning",
-                         "Study chain: part of the stored study cannot be read ("
-                         + "; ".join(state["problems"]) + "). Run the affected steps again.",
+                         "Study chain: part of the stored study cannot be read. "
+                         "Run the affected steps again.",
                          "study_chain", "readiness", value="|".join(state["problems"])))
     if not state["readable"]:
         return out
@@ -1189,10 +1189,9 @@ def study_chain_items(project_dir, *, name: str | None = None,
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
         if row["freshness"] == "unknown":
             if probe.note:
-                message += f" Not yet checked against the current network ({probe.note})."
+                message += " Not yet checked against the current network."
             if state["ledger"]["note"]:
-                message += (" Not yet checked against the template ledger ("
-                            + state["ledger"]["note"] + ").")
+                message += " Not yet checked against the template's starting values."
         out.append(_item(f"study_chain_{row['stage']}", severity, message, "study_chain",
                          "readiness",
                          value=f"{status}|{row['freshness']}|{','.join(row['stale_because'])}"))
