@@ -781,7 +781,7 @@ def test_a_profile_without_the_frequency_band_is_a_named_refusal(monkeypatch):
 
 
 def test_a_build_without_gridspine_names_the_problem(proj, monkeypatch):
-    """gridspine is optional at runtime (test_packaging_requirements): the
+    """The gridspine package is optional at runtime (test_packaging_requirements): the
     default basis is then a named problem, never a 500."""
     import sys
 
