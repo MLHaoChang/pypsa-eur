@@ -159,7 +159,7 @@ def test_previous_run_is_latest_distinct_checked_run_not_latest_answer(
     )
     assert len(provider.requests) == 1
     assert approval(frames)["receipt"]["request_complete"]
-    assert "-30 EUR" in public_text(frames)
+    assert "-€\u00a030" in public_text(frames)
     assert "comparison_evidence_id" in approval(frames)["receipt"]["request_scope"]
     assert (
         "260"
@@ -189,7 +189,7 @@ def test_changed_current_run_compares_with_last_checked_baseline(solved, convers
         },
     )
     assert approval(frames)["receipt"]["request_complete"]
-    assert "30 EUR" in public_text(frames)
+    assert "€\u00a030" in public_text(frames)
 
 
 def test_ambiguous_cost_prompts_choice_and_keeps_pending_scope(solved, conversation):
@@ -211,7 +211,7 @@ def test_ambiguous_cost_prompts_choice_and_keeps_pending_scope(solved, conversat
     )
     assert len(provider.requests) == 1
     assert approval(frames)["receipt"]["request_complete"]
-    assert "230 EUR" in public_text(frames)
+    assert "€\u00a0230" in public_text(frames)
 
 
 def test_marginal_choice_is_not_relabelled_total_cost(solved, conversation):
@@ -220,7 +220,7 @@ def test_marginal_choice_is_not_relabelled_total_cost(solved, conversation):
         "Marginal dispatch expenditure", {"marginal_expenditure": 170}
     )
     assert approval(frames)["receipt"]["request_complete"]
-    assert "170 EUR" in public_text(frames)
+    assert "€\u00a0170" in public_text(frames)
     assert "Total cost on the declared basis" not in public_text(frames)
 
 
@@ -391,7 +391,7 @@ def test_window_followup_preserves_basis_and_metrics(solved, conversation):
     result = approval(frames)["receipt"]
     assert result["request_complete"]
     assert result["request_scope"]["cost_basis"] == scope(solved)["cost_basis"]
-    assert "130 EUR" in public_text(frames) and "230 EUR" not in public_text(frames)
+    assert "€\u00a0130" in public_text(frames) and "€\u00a0230" not in public_text(frames)
 
 
 def test_full_horizon_default_becomes_explicit_prior_window_on_followup(
@@ -411,7 +411,7 @@ def test_full_horizon_default_becomes_explicit_prior_window_on_followup(
     assert result["request_complete"]
     assert result["request_scope"]["end"] == "2026-01-01T01:00:00"
     assert all(s["requested_snapshots"] == 2 for s in result["result_slots"])
-    assert "230 EUR" in public_text(frames)
+    assert "€\u00a0230" in public_text(frames)
 
 
 def test_historical_followup_keeps_the_explicit_retained_run(solved, conversation):
@@ -425,7 +425,7 @@ def test_historical_followup_keeps_the_explicit_retained_run(solved, conversatio
     assert result["request_complete"]
     assert result["request_scope"]["retain"] is True
     assert result["request_scope"]["evidence_id"] == eid
-    assert "230 EUR" in public_text(frames)
+    assert "€\u00a0230" in public_text(frames)
     frames, provider = conversation("Compare that with the previous run.")
     clarified(frames, provider, "current_run_required")
 
@@ -435,7 +435,7 @@ def test_followup_cannot_certify_unsolved_changed_inputs(solved, conversation):
     solved.network.generators.at["G1", "p_nom"] = 30
     frames, _ = conversation("Show those results again.", {})
     assert approval(frames)["receipt"]["request_complete"] is False
-    assert "230 EUR" not in public_text(frames) and "260 EUR" not in public_text(frames)
+    assert "€\u00a0230" not in public_text(frames) and "€\u00a0260" not in public_text(frames)
     frames, provider = conversation("Show those results again.")
     clarified(frames, provider, "conversation_scope_required")
 
@@ -463,7 +463,7 @@ def test_network_marginal_choice_uses_network_population(solved, conversation):
     assert result["request_complete"]
     assert result["request_scope"]["profile"] == "network-linear-cost/1"
     assert result["request_scope"]["entity_id"] == "network"
-    assert "170 EUR" in public_text(frames)
+    assert "€\u00a0170" in public_text(frames)
 
 
 def test_legacy_key_results_also_seed_bounded_followups(solved, conversation):
@@ -543,7 +543,7 @@ def test_invalid_basis_keeps_clarification_pending_until_valid_reply(
         "Price year 2026; annual fixed cost fraction 0.5.", {"total_cost": 200}
     )
     assert approval(frames)["receipt"]["request_complete"]
-    assert "200 EUR" in public_text(frames)
+    assert "€\u00a0200" in public_text(frames)
 
 
 def test_clarification_preserves_existing_turn_budget(
@@ -624,4 +624,4 @@ def test_repeat_of_a_comparison_keeps_its_baseline_and_delta_slots(
     assert {"cost_delta", "cost_change_percent"} <= {
         s["metric"] for s in result["result_slots"]
     }
-    assert "30 EUR" in public_text(repeated)
+    assert "€\u00a030" in public_text(repeated)

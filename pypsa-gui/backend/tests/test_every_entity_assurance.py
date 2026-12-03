@@ -24,14 +24,14 @@ GEN, BRANCH = "generator-dispatch/1", "branch-loading/1"
 
 # K2: recorded on master 4a00498b, before this change, from the same fixtures.
 MASTER_GENERATOR = (
-    "Generator G1; requested snapshots (2026-01-01T00:00:00 to 2026-01-01T02:00:00).\n"
-    "Generator energy: 28 MWh.\nMarginal dispatch expenditure: 160 EUR.\nPeak generator output: 8 MW.\n"
+    "Generator G1. Requested snapshots (2026-01-01T00:00:00 to 2026-01-01T02:00:00).\n"
+    "Generator energy: 28 MWh.\nMarginal dispatch expenditure: €\u00a0160.\nPeak generator output: 8 MW.\n"
     "Energy uses generator snapshot weights; expenditure uses objective snapshot weights. "
     "Expenditure excludes fixed, startup, shutdown and quadratic costs; it is not total system cost. "
     "Currency follows the model's EUR convention; no price year is inferred."
 )
 MASTER_BRANCH = (
-    "Branch L12; requested snapshots (2026-01-01T00:00:00 to 2026-01-01T02:00:00).\n"
+    "Branch L12. Requested snapshots (2026-01-01T00:00:00 to 2026-01-01T02:00:00).\n"
     "1 Lines and 0 Transformers; 0 Links excluded.\nPeak loading against the rating: 100 %.\n"
     "Weighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\n"
     "Rating (s_nom_opt if extendable, else s_nom): 8 MVA.\n"
@@ -131,7 +131,7 @@ def sections_of(record):
     return record["receipt"].get("sections")
 
 
-# --- K2: one-entity answers are byte-identical to master. ---
+# --- K2: one-entity answers are byte-identical to master (AA 36 changed the pinned text on purpose). ---
 
 
 def test_one_generator_answer_is_byte_identical_to_master(grid, checked):
@@ -343,7 +343,7 @@ def test_twenty_slots_is_one_section_without_a_heading(grid, checked):
     assert [s["heading"] for s in sections] == [None]
     assert len(sections[0]["result_slots"]) == 20
     text = public_text(frames)
-    assert text.startswith("All 10 generators; requested snapshots")
+    assert text.startswith("All 10 generators. Requested snapshots")
     assert "of 10" not in text
     RECEIPTS["4"].model_validate(record["receipt"])
 
@@ -375,7 +375,7 @@ def test_every_line_is_sectioned_with_its_links_line(grid, checked):
     ]
     text = public_text(frames)
     assert (
-        "All 6 lines; requested snapshots" in text and "\n0 Links excluded.\n" in text
+        "All 6 lines. Requested snapshots" in text and "\n0 Links excluded.\n" in text
     )
 
 

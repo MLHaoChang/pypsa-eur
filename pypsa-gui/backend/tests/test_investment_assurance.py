@@ -119,10 +119,10 @@ def test_hand_cash_with_a_nonzero_first_year(project, checked):
     for irr in ("equity_irr", "project_irr"):
         assert got[irr] == pytest.approx(values[irr], abs=IRR_TOLERANCE)
     text = public_text(frames)
-    assert "cost of equity 10.0000%" in text and "WACC 7.0000%" in text
+    assert "Cost of equity, for the equity: 10 %" in text and "WACC, for the project: 7 %" in text
     assert "(financial close) is undiscounted" in text
     assert "Money basis, as the report states it: nominal basis" in text
-    assert "The LCOE is checked separately (investment-lcoe/1)" in text
+    assert "The LCOE is checked as a question of its own" in text
 
 
 def test_the_sam_report_matches_its_own_headlines(project, checked):
@@ -243,7 +243,7 @@ def test_the_lcoe_from_the_retained_series(project, checked):
     for metric in ("lcoe_nominal", "lcoe_real"):
         assert got[metric] == pytest.approx(values[metric], rel=LCOE_TOLERANCE)
     text = public_text(frames)
-    assert "USD/MWh" in text and "incremental value" not in text
+    assert "/MWh." in text and "$\u00a0" in text and "incremental value" not in text
 
 
 def test_the_sam_reports_lcoe_matches_its_headline(project, checked):
@@ -301,7 +301,7 @@ def test_a_counterfactual_adds_no_lcoe_note_to_the_returns():
            "rates": {"cost_of_equity": 0.10, "wacc_nominal": 0.07}}
     text = " ".join(investment_calculations.notes(raw, str))
     assert "incremental value" not in text
-    assert "The LCOE is checked separately (investment-lcoe/1)" in text
+    assert "The LCOE is checked as a question of its own" in text
 
 
 def test_an_unknown_retained_year_is_named_as_such(project, checked):
@@ -373,5 +373,5 @@ def test_the_v2_card_prints_the_tab_labels_and_display_units(project, checked):
         assert raw not in text
     lines = text.splitlines()
     for label in ("Equity IRR, post-tax", "Unlevered project IRR, post-tax"):
-        assert any(line.startswith(label + ": ") and line.endswith(" /yr (0.01 = 1 %).") for line in lines), label
-    assert any(line.startswith("Equity NPV, post-tax (at cost of equity): ") and line.endswith(" USD.") for line in lines)
+        assert any(line.startswith(label + ": ") and line.endswith(" %.") and "/yr" not in line for line in lines), label
+    assert any(line.startswith("Equity NPV, post-tax (at cost of equity): ") and "$\u00a0" in line for line in lines)
