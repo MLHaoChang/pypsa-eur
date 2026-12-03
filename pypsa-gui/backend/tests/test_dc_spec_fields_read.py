@@ -26,8 +26,7 @@ SPECS = [
 #: Files that define or only validate the specs do not count as readers.
 DEFINITIONS = {"models/flex_archetypes.py", "models/dc_compute_spec.py"}
 #: field -> why it is accepted without a backend reader.
-READ_ELSEWHERE: dict[str, str] = {
-}
+READ_ELSEWHERE: dict[str, str] = {}
 
 
 def _sources() -> dict[str, str]:

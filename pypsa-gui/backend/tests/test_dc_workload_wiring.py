@@ -258,7 +258,17 @@ def test_compute_block_leaves_the_investment_case_digest_unchanged(tmp_path, tid
 def test_unread_spec_fields_are_ledgered_when_given_and_silent_when_not():
     s = spec(
         workload_shift_window_h=6.0,
-        gensets=[{"power_mw": 2.0, "fuel_price_ref": {"id": "fp", "version": 1, "hash": "abcdef0123", "source": "test"}}],
+        gensets=[
+            {
+                "power_mw": 2.0,
+                "fuel_price_ref": {
+                    "id": "fp",
+                    "version": 1,
+                    "hash": "abcdef0123",
+                    "source": "test",
+                },
+            }
+        ],
     )
     items = [r["item"] for r in P.ledger(s, None)]
     for text in ("workload shift window", "genset power_mw", "genset fuel_price_ref"):
