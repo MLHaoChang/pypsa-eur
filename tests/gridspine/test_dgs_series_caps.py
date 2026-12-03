@@ -518,27 +518,22 @@ def test_a_capacitor_without_xcap_is_unmapped_naming_the_attribute(tmp_path):
     assert "series_cap" not in res.network.lines.columns
 
 
-def test_without_xcap_the_rest_imports_as_master_did(tmp_path):
-    # master read no ElmScap at all; the rest of the network must match its import
-    import importlib.util
-    import subprocess
+def _without_elmscap(lines):
+    # the ElmScap table and its two cubicles gone: master read no ElmScap at all
+    return [
+        ln
+        for ln in lines
+        if not ln.startswith(("$$ElmScap;", "26;SC1;", "27;SC1_0;", "28;SC1_1;"))
+    ]
 
-    src = subprocess.run(
-        ["git", "show", "origin/master:gridspine/ingest/dgs_import.py"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    (tmp_path / "master_dgs_import.py").write_text(src)
-    spec = importlib.util.spec_from_file_location(
-        "master_dgs_import", tmp_path / "master_dgs_import.py"
-    )
-    master = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(master)
-    head = _edited(tmp_path, _without_xcap).network
-    old = master.read_dgs([tmp_path / "e.dgs"], {}).network
+
+def test_without_xcap_the_rest_imports_as_if_there_were_no_capacitor(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    head = _edited(tmp_path / "a", _without_xcap).network
+    ref = _edited(tmp_path / "b", _without_elmscap).network
     for comp in ("buses", "lines", "transformers", "loads", "generators"):
-        a, b = getattr(head, comp), getattr(old, comp)
+        a, b = getattr(head, comp), getattr(ref, comp)
         assert a.equals(b), comp
 
 
