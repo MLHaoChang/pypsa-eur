@@ -205,6 +205,8 @@ def _lightsim_copy(work):
         out.trafo.at[i, "tap_step_degree"] = 0.0
         out.trafo.at[i, "tap_changer_type"] = "Ratio"
     return out
+
+
 def _refuse_bus_couplers(work) -> None:
     """lightsim2grid 0.10.1's ``init_from_pandapower`` drops every bus-bus
     switch: a closed one (a bus coupler, a series capacitor's bypass) would

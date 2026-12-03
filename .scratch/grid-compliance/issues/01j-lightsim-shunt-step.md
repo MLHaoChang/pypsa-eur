@@ -3,7 +3,7 @@
 
 # GC-01j The lightsim2grid copy must solve what runpp solves (shunt step, off-nominal transformers)
 
-Status: ready-for-agent
+Status: done
 Review: GK A
 Blocked by: none
 Type: bug

@@ -1519,6 +1519,38 @@ def test_lightsim_n1_rows_on_a_capacitor_net_equal_pandapower_built_by_hand():
             _same_row(got, _row_of(net, (r.element_type, r.element_index)), 1e-6)
 
 
+@pytest.mark.parametrize("off_nominal", [False, True])
+def test_lightsim_n1_rows_with_a_capacitor_and_a_switched_off_shunt_equal_pandapower(off_nominal):
+    """
+    GK A2 C8: the shipped campus shape, its shunt at step 0 (GC-01j), not
+    forced to step 1 as ``_ls_net`` does; with ``off_nominal`` also an
+    untapped transformer rated 21 kV onto its 20 kV bus (carried as a tap).
+    """
+    from gridspine.static import contingency as CON
+    from gridspine.static import contingency_set as CS
+
+    net, c, cb = _planning_net()
+    assert list(net.shunt["step"]) == [0]
+    if off_nominal:
+        net.trafo.at[1, "tap_pos"] = np.nan
+        net.trafo.at[1, "vn_lv_kv"] = 21.0
+    pp.runpp(net)
+    cset = CS.branch_contingencies(net)
+    out = CON._branch_outcomes(net, CON.gridmodel_for(net), net._ppc["internal"]["V"], cset)
+    compared = 0
+    for r in cset.itertuples(index=False):
+        got = out[r.contingency_id]
+        if r.element_type == "series_cap":
+            _same_row(got, _row_of(_hand_bypassed(net, c, cb)), 1e-6)
+        elif r.contingency_id == "BUS_B-BUS_S-1":
+            assert got == (False, True, None, None)  # radial feeder: islands
+            continue
+        else:
+            _same_row(got, _row_of(net, (r.element_type, r.element_index)), 1e-6)
+        compared += 1
+    assert compared == len(cset) - 1
+
+
 def test_a_unit_outage_on_a_capacitor_net_equals_pandapower():
     from gridspine.static import contingency as CON
 
