@@ -39,6 +39,7 @@ from services.transient_rows import filter_transient_names
 from services.user_timeseries import (  # noqa: F401
     _attribute_default_is_finite,
     _reject_nonfinite_timeseries,
+    _reject_out_of_range_timeseries,
 )
 from services.pypsa_service import PyPSAService
 
