@@ -5,6 +5,7 @@
 the shared ledger, the per-fork overrides, and the comparison read from the
 forks' own records. The acceptance tests come first. The durable run and
 the routes are PR A2's (`test_scenario_bundle_routes.py`)."""
+
 # ruff: noqa: F811 -- imported shared fixtures.
 from __future__ import annotations
 
@@ -27,8 +28,11 @@ from tests.test_template_marker import (  # noqa: F401
     write_marker,
 )
 
-FORKS = [{"load_growth": 1.0}, {"load_growth": 1.2},
-         {"load_growth": 1.5, "availability_target": 0.99}]
+FORKS = [
+    {"load_growth": 1.0},
+    {"load_growth": 1.2},
+    {"load_growth": 1.5, "availability_target": 0.99},
+]
 
 
 @pytest.fixture
@@ -37,8 +41,15 @@ def made(client, eh_base):
     with chat_tools._acting() as (db, user):
         base = project_registry.resolve_project(db, user, "Tool Baseline")
         rows = [
-            F.create_bundle_fork(db, user.id, base_row=base, bundle_id="b1", slot=i,
-                                 overrides=o, description=f"future {i}")
+            F.create_bundle_fork(
+                db,
+                user.id,
+                base_row=base,
+                bundle_id="b1",
+                slot=i,
+                overrides=o,
+                description=f"future {i}",
+            )
             for i, o in enumerate(FORKS, 1)
         ]
         dirs = [project_registry.project_dir(r) for r in rows]
@@ -56,11 +67,17 @@ def _stage(d, stage):
 
 
 def _comparison(made):
-    figures = OR.bundle_figures([
-        {"option_id": f"future-{i}", "label": name, "state": study_chain.chain_state(d),
-         "result": BC.read_result(d)}
-        for i, (d, name) in enumerate(zip(made.dirs, made.names), 1)
-    ])
+    figures = OR.bundle_figures(
+        [
+            {
+                "option_id": f"future-{i}",
+                "label": name,
+                "state": study_chain.chain_state(d),
+                "result": BC.read_result(d),
+            }
+            for i, (d, name) in enumerate(zip(made.dirs, made.names), 1)
+        ]
+    )
     return figures
 
 
@@ -74,7 +91,9 @@ def _edit_base_ledger(base, ledger):
 def test_a_base_ledger_edit_marks_all_three_forks_out_of_date(made):
     _run(made)
     assert [_stage(d, "planning")["status"] for d in made.dirs] == ["done"] * 3
-    _edit_base_ledger(made.base, [{"item": "scr_min", "value": 4.0, "source": "template"}])
+    _edit_base_ledger(
+        made.base, [{"item": "scr_min", "value": 4.0, "source": "template"}]
+    )
     for d in made.dirs:
         inputs = _stage(d, "inputs")
         assert inputs["status"] == "out_of_date"
@@ -83,24 +102,33 @@ def test_a_base_ledger_edit_marks_all_three_forks_out_of_date(made):
     figures = _comparison(made)
     assert [f["cost"] for f in figures] == [None] * 3
     assert {f["reason"] for f in figures} == {
-        "no lifecycle cost: the planning stage is out of date"}
+        "no lifecycle cost: the planning stage is out of date"
+    }
 
 
 def test_a_forks_override_survives_a_base_edit_of_the_same_key(made):
-    _edit_base_ledger(made.base, [
-        {"item": "scr_min", "value": 3.0, "source": "template"},
-        {"key": "scenario/load_growth", "value": 1.0, "source": "template"},
-    ])
+    _edit_base_ledger(
+        made.base,
+        [
+            {"item": "scr_min", "value": 3.0, "source": "template"},
+            {"key": "scenario/load_growth", "value": 1.0, "source": "template"},
+        ],
+    )
     _run(made)
-    _edit_base_ledger(made.base, [
-        {"item": "scr_min", "value": 3.0, "source": "template"},
-        {"key": "scenario/load_growth", "value": 2.0, "source": "template"},
-    ])
+    _edit_base_ledger(
+        made.base,
+        [
+            {"item": "scr_min", "value": 3.0, "source": "template"},
+            {"key": "scenario/load_growth", "value": 2.0, "source": "template"},
+        ],
+    )
     # Every fork overrides load_growth, so none follows the base's new value.
     assert [_stage(d, "inputs")["status"] for d in made.dirs] == ["done"] * 3
     for d, want in zip(made.dirs, (1.0, 1.2, 1.5)):
         ledger, _ = study_chain._ledger(d)
-        assert [r["value"] for r in ledger if r.get("key") == "scenario/load_growth"] == [want]
+        assert [
+            r["value"] for r in ledger if r.get("key") == "scenario/load_growth"
+        ] == [want]
         assert project_meta.read_key(d, "scenario_overrides")["load_growth"] == want
 
 
@@ -110,8 +138,11 @@ def test_the_comparison_reads_each_forks_own_record(made):
     for d in made.dirs:
         [art] = _stage(d, "planning")["record"]["artefacts"]
         table = json.loads((d / "scenario_bundle_result.json").read_text())
-        assert art == {"kind": "table", "id": "scenario_bundle_result.json#r1",
-                       "label": "Lifecycle cost"}
+        assert art == {
+            "kind": "table",
+            "id": "scenario_bundle_result.json#r1",
+            "label": "Lifecycle cost",
+        }
         assert table["artefact_id"] == "scenario_bundle_result.json#r1"
         totals.append(table["lifecycle_cost"]["total"])
     assert totals[0] < totals[1] < totals[2]  # load ×1.0, ×1.2 and ×1.5
@@ -119,7 +150,10 @@ def test_the_comparison_reads_each_forks_own_record(made):
     assert [f["cost"] for f in figures] == totals
     out = OR.rank_lifecycle_cost(figures)
     assert [(r["option_id"], r["rank"]) for r in out["rows"]] == [
-        ("future-1", 1), ("future-2", 2), ("future-3", 3)]
+        ("future-1", 1),
+        ("future-2", 2),
+        ("future-3", 3),
+    ]
     # The base has no planning record of its own: the figures are the forks'.
     assert _stage(made.base.dir, "planning")["status"] == "not_run"
 
@@ -128,10 +162,13 @@ def test_a_table_written_by_another_run_is_not_a_figure(made):
     _run(made, slots=(1,))
     table = BC.read_result(made.dirs[0])
     (made.dirs[0] / "scenario_bundle_result.json").write_text(
-        json.dumps({**table, "artefact_id": "scenario_bundle_result.json#r2"}))
+        json.dumps({**table, "artefact_id": "scenario_bundle_result.json#r2"})
+    )
     [fig] = _comparison(made)[:1]
     assert (fig["cost"], fig["reason"]) == (
-        None, "no lifecycle cost: the planning record's table cannot be read")
+        None,
+        "no lifecycle cost: the planning record's table cannot be read",
+    )
 
 
 # ── forks and the shared ledger ───────────────────────────────────────────
@@ -183,8 +220,15 @@ def test_a_name_taken_is_refused_never_replaced(made):
     with chat_tools._acting() as (db, user):
         base = project_registry.resolve_project(db, user, "Tool Baseline")
         with pytest.raises(F.ForkError) as err:
-            F.create_bundle_fork(db, user.id, base_row=base, bundle_id="b9", slot=1,
-                                 overrides={}, description="again")
+            F.create_bundle_fork(
+                db,
+                user.id,
+                base_row=base,
+                bundle_id="b9",
+                slot=1,
+                overrides={},
+                description="again",
+            )
     assert err.value.code == "fork_name_taken"
     assert project_meta.read_key(made.dirs[0], "owner_bundle_id") == "b1"
 
@@ -209,6 +253,18 @@ def test_forks_are_listed_as_bundle_children(client, made):
     assert rows["Tool Baseline"]["bundle_owned"] is False
 
 
+def test_deleting_the_base_while_its_forks_exist_is_refused_by_name(client, made):
+    """C8: the base delete is refused (no silent cascade); the refusal names
+    the three forks, and the base and forks stay."""
+    r = client.delete("/api/projects/Tool Baseline")
+    assert r.status_code == 409
+    detail = r.json()["detail"]
+    assert detail["error_kind"] == "descendants_exist"
+    assert sorted(detail["descendants"]) == sorted(made.names)
+    rows = {p["name"] for p in client.get("/api/projects/").json()}
+    assert {"Tool Baseline", *made.names} <= rows
+
+
 # ── the chain on a fork ───────────────────────────────────────────────────
 
 
@@ -227,10 +283,15 @@ def test_skipped_stages_say_no_runner_and_later_stages_stay_not_run(made):
 def test_the_comparison_names_each_forks_skipped_stages(made):
     _run(made)
     for fig in _comparison(made):
-        assert fig["skipped_stages"] == ["Load and load-side BESS", "Time base",
-                                         "Reliability (RAM)"]
-        assert fig["judged_on"] == ("judged on capacity planning with Load and load-side "
-                                    "BESS, Time base and Reliability (RAM) not run")
+        assert fig["skipped_stages"] == [
+            "Load and load-side BESS",
+            "Time base",
+            "Reliability (RAM)",
+        ]
+        assert fig["judged_on"] == (
+            "judged on capacity planning with Load and load-side "
+            "BESS, Time base and Reliability (RAM) not run"
+        )
 
 
 def test_a_registered_runner_runs_its_stage_instead_of_skipping_it(made, monkeypatch):
@@ -238,7 +299,9 @@ def test_a_registered_runner_runs_its_stage_instead_of_skipping_it(made, monkeyp
 
     def stub_load(r):
         ran.append(r.fork_name)
-        study_chain.record_stage(r.fork_dir, "load", network_fingerprint=r.network_fingerprint)
+        study_chain.record_stage(
+            r.fork_dir, "load", network_fingerprint=r.network_fingerprint
+        )
 
     monkeypatch.setitem(BC.STAGE_RUNNERS, "load", stub_load)
     _run(made, slots=(1,))
@@ -254,10 +317,22 @@ def test_the_records_carry_the_forks_overrides_as_assumptions(made):
     _run(made, slots=(3,))
     rec = _stage(made.dirs[2], "inputs")["record"]
     assert rec["assumptions"] == [
-        {"item": "Scenario load growth factor", "provenance": "user", "moves_result": True,
-         "value": 1.5, "unit": "factor", "source": "scenario override"},
-        {"item": "Scenario availability target", "provenance": "user", "moves_result": False,
-         "value": 0.99, "unit": "fraction", "source": "scenario override"},
+        {
+            "item": "Scenario load growth factor",
+            "provenance": "user",
+            "moves_result": True,
+            "value": 1.5,
+            "unit": "factor",
+            "source": "scenario override",
+        },
+        {
+            "item": "Scenario availability target",
+            "provenance": "user",
+            "moves_result": False,
+            "value": 0.99,
+            "unit": "fraction",
+            "source": "scenario override",
+        },
     ]
     assert "key:scenario/availability_target" in rec["inputs"]["ledger"]
 
@@ -273,9 +348,19 @@ def test_opening_a_fork_after_its_run_reads_fresh(client, made):
 
 def test_changing_one_override_marks_only_that_fork_out_of_date(made):
     _run(made)
-    project_meta.update_key(made.dirs[1], "scenario_overrides", lambda _: {"load_growth": 1.3})
-    assert [_stage(d, "inputs")["status"] for d in made.dirs] == ["done", "out_of_date", "done"]
-    assert [_stage(d, "planning")["status"] for d in made.dirs] == ["done", "out_of_date", "done"]
+    project_meta.update_key(
+        made.dirs[1], "scenario_overrides", lambda _: {"load_growth": 1.3}
+    )
+    assert [_stage(d, "inputs")["status"] for d in made.dirs] == [
+        "done",
+        "out_of_date",
+        "done",
+    ]
+    assert [_stage(d, "planning")["status"] for d in made.dirs] == [
+        "done",
+        "out_of_date",
+        "done",
+    ]
 
 
 def test_an_unreadable_fork_override_block_is_a_named_problem(made):
@@ -288,10 +373,13 @@ def test_an_unreadable_fork_override_block_is_a_named_problem(made):
     with pytest.raises(BC.StepRefused) as err:
         BC.run_fork(made.dirs[0], made.names[0], "r1", threading.Event())
     assert err.value.reason == (
-        "the scenario overrides cannot be read: load_growth must be a finite number")
+        "the scenario overrides cannot be read: load_growth must be a finite number"
+    )
 
 
-def test_a_failing_planning_stage_is_marked_failed_and_keeps_the_last_record(made, monkeypatch):
+def test_a_failing_planning_stage_is_marked_failed_and_keeps_the_last_record(
+    made, monkeypatch
+):
     _run(made, slots=(2,))
     before = _stage(made.dirs[1], "planning")["record"]
 
@@ -303,7 +391,9 @@ def test_a_failing_planning_stage_is_marked_failed_and_keeps_the_last_record(mad
         _run(made, slots=(2,), run_id="r2")
     planning = _stage(made.dirs[1], "planning")
     assert planning["status"] == "failed"
-    assert planning["attempt"]["reason"] == "the optimisation found no answer (infeasible)"
+    assert (
+        planning["attempt"]["reason"] == "the optimisation found no answer (infeasible)"
+    )
     assert planning["record"] == before
 
 
@@ -318,9 +408,17 @@ def test_a_stop_before_a_stage_is_recorded_as_stopped(made):
 def test_a_save_of_a_fork_keeps_its_bundle_keys(client, made):
     from routers import projects
 
-    assert projects._BUNDLE_META_KEYS == (*F.BUNDLE_OWNER_KEYS, B.OVERRIDES_KEY, B.META_KEY)
-    assert projects._BUNDLE_META_KEYS == (
-        "owner_bundle_id", "owner_bundle_base", "scenario_overrides", "scenario_bundle")
+    assert projects._SCENARIO_BUNDLE_META_KEYS == (
+        *F.BUNDLE_OWNER_KEYS,
+        B.OVERRIDES_KEY,
+        B.META_KEY,
+    )
+    assert projects._SCENARIO_BUNDLE_META_KEYS == (
+        "owner_bundle_id",
+        "owner_bundle_base",
+        "scenario_overrides",
+        "scenario_bundle",
+    )
     assert client.get(f"/api/projects/{made.names[1]}").status_code == 200  # opens it
     assert client.post(f"/api/projects/{made.names[1]}").status_code == 200  # saves it
     meta = json.loads((made.dirs[1] / "metadata.json").read_text())

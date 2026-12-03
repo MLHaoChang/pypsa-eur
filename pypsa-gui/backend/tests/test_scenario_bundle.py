@@ -4,6 +4,7 @@
 """The scenario bundle's pure parts (DC chain 31): overrides, the effective
 ledger, the overrides on a network copy, and the comparison. Every expected
 value is a literal (GK A: never the module's own constants)."""
+
 from __future__ import annotations
 
 import math
@@ -22,7 +23,12 @@ MEMBERS = ["best", "average", "worst"]
 
 
 def test_the_allowlist_and_bounds_are_the_stated_literals():
-    assert B.OVERRIDE_KEYS == ("stress_member", "load_growth", "fuel_price", "availability_target")
+    assert B.OVERRIDE_KEYS == (
+        "stress_member",
+        "load_growth",
+        "fuel_price",
+        "availability_target",
+    )
     assert B.BOUNDS == {
         "load_growth": (0.5, 3.0),
         "fuel_price": (0.1, 10.0),
@@ -54,16 +60,31 @@ def test_every_problem_is_named_in_one_list_and_an_unknown_key_is_refused():
 
 @pytest.mark.parametrize(
     "block",
-    [{"load_growth": 0.5}, {"load_growth": 3.0}, {"fuel_price": 0.1}, {"fuel_price": 10},
-     {"availability_target": 0.9}, {"availability_target": 0.999999}, {"stress_member": "worst"}, {}],
+    [
+        {"load_growth": 0.5},
+        {"load_growth": 3.0},
+        {"fuel_price": 0.1},
+        {"fuel_price": 10},
+        {"availability_target": 0.9},
+        {"availability_target": 0.999999},
+        {"stress_member": "worst"},
+        {},
+    ],
 )
 def test_the_bounds_are_inclusive(block):
     assert B.validate_overrides(block, MEMBERS) == block
 
 
 @pytest.mark.parametrize(
-    "block", [{"load_growth": 0.49}, {"load_growth": 3.01}, {"fuel_price": 0.09},
-              {"fuel_price": 10.01}, {"availability_target": 0.89}, {"availability_target": 1.0}],
+    "block",
+    [
+        {"load_growth": 0.49},
+        {"load_growth": 3.01},
+        {"fuel_price": 0.09},
+        {"fuel_price": 10.01},
+        {"availability_target": 0.89},
+        {"availability_target": 1.0},
+    ],
 )
 def test_just_outside_the_bounds_is_refused(block):
     with pytest.raises(B.BundleError):
@@ -91,7 +112,9 @@ def test_three_forks_must_be_distinct_and_exactly_three():
 
 def test_default_forks_are_one_per_member():
     assert B.default_fork_overrides(["best", "average", "worst"]) == [
-        {"stress_member": "best"}, {"stress_member": "average"}, {"stress_member": "worst"},
+        {"stress_member": "best"},
+        {"stress_member": "average"},
+        {"stress_member": "worst"},
     ]
     with pytest.raises(B.BundleError):
         B.default_fork_overrides(None)
@@ -107,20 +130,42 @@ def test_an_override_replaces_the_base_row_of_its_key_never_beside_it():
     ]
     out = B.effective_ledger(base, {"load_growth": 1.2, "availability_target": 0.99})
     assert out == [
-        {"key": "scenario/load_growth", "item": "Scenario load growth factor", "value": 1.2,
-         "source": "scenario override", "provenance": "user", "unit": "factor"},
+        {
+            "key": "scenario/load_growth",
+            "item": "Scenario load growth factor",
+            "value": 1.2,
+            "source": "scenario override",
+            "provenance": "user",
+            "unit": "factor",
+        },
         {"item": "scr_min", "value": 3.0, "source": "template"},
-        {"key": "scenario/availability_target", "item": "Scenario availability target",
-         "value": 0.99, "source": "scenario override", "provenance": "user", "unit": "fraction"},
+        {
+            "key": "scenario/availability_target",
+            "item": "Scenario availability target",
+            "value": 0.99,
+            "source": "scenario override",
+            "provenance": "user",
+            "unit": "fraction",
+        },
     ]
 
 
 def test_a_base_edit_reaches_the_rows_a_fork_does_not_override_only():
     overrides = {"load_growth": 1.2}
-    before = B.effective_ledger([{"key": "scenario/load_growth", "value": 1.0},
-                                 {"item": "scr_min", "value": 3.0}], overrides)
-    after = B.effective_ledger([{"key": "scenario/load_growth", "value": 2.0},
-                                {"item": "scr_min", "value": 4.0}], overrides)
+    before = B.effective_ledger(
+        [
+            {"key": "scenario/load_growth", "value": 1.0},
+            {"item": "scr_min", "value": 3.0},
+        ],
+        overrides,
+    )
+    after = B.effective_ledger(
+        [
+            {"key": "scenario/load_growth", "value": 2.0},
+            {"item": "scr_min", "value": 4.0},
+        ],
+        overrides,
+    )
     assert before[0] == after[0] and before[0]["value"] == 1.2
     assert (before[1]["value"], after[1]["value"]) == (3.0, 4.0)
 
@@ -141,17 +186,57 @@ def _net():
     n.add("Load", "it", bus="el", p_set=10.0)
     n.add("Load", "cool", bus="el")
     n.loads_t.p_set["cool"] = 2.0
-    n.add("Generator", "genset", bus="el", carrier="fossil_x", p_nom=10, marginal_cost=165.0)
-    n.add("Generator", "curve_unit", bus="el", carrier="fossil_x", p_nom=10, marginal_cost=0.0)
+    n.add(
+        "Generator",
+        "genset",
+        bus="el",
+        carrier="fossil_x",
+        p_nom=10,
+        marginal_cost=165.0,
+        efficiency=0.4,
+    )
+    n.add(
+        "Generator",
+        "curve_unit",
+        bus="el",
+        carrier="fossil_x",
+        p_nom=10,
+        marginal_cost=0.0,
+    )
     n.generators["fuel_curve_slope"] = float("nan")
     n.generators["fuel_curve_no_load"] = float("nan")
     n.generators["fuel_price"] = float("nan")
     n.generators.loc["curve_unit", ["fuel_curve_slope", "fuel_price"]] = [2.5, 40.0]
-    n.add("Generator", "named_gas", bus="el", carrier="gas", p_nom=10, marginal_cost=50.0)
+    n.add(
+        "Generator", "named_gas", bus="el", carrier="gas", p_nom=10, marginal_cost=50.0
+    )
     n.add("Generator", "pv", bus="el", carrier="solar", p_nom=5, marginal_cost=0.0)
-    n.add("Generator", "fuel_supply", bus="fuel_bus", carrier="fossil_x", p_nom=50, marginal_cost=30.0)
+    n.add(
+        "Generator",
+        "fuel_supply",
+        bus="fuel_bus",
+        carrier="fossil_x",
+        p_nom=50,
+        marginal_cost=30.0,
+    )
     n.add("Link", "ccgt", bus0="fuel_bus", bus1="el", p_nom=10, marginal_cost=4.0)
-    n.add("Link", "unpriced_ccgt", bus0="fuel_bus_2", bus1="el", p_nom=10, marginal_cost=60.0)
+    n.add("Carrier", "grid_mix", co2_emissions=0.35)
+    n.add(
+        "Generator",
+        "grid_import",
+        bus="el",
+        carrier="grid_mix",
+        p_nom=50,
+        marginal_cost=70.0,
+    )
+    n.add(
+        "Link",
+        "unpriced_ccgt",
+        bus0="fuel_bus_2",
+        bus1="el",
+        p_nom=10,
+        marginal_cost=60.0,
+    )
     return n
 
 
@@ -172,12 +257,27 @@ def test_fuel_price_scales_the_fuel_part_chosen_by_carrier_attribute():
     assert g.at["curve_unit", "marginal_cost"] == 0.0  # the solve staging derives it
     assert g.at["named_gas", "marginal_cost"] == 50.0  # carrier co2 0: not a fuel
     assert g.at["pv", "marginal_cost"] == 0.0
-    assert n.links.at["ccgt", "marginal_cost"] == 4.0  # O&M: its fuel is priced upstream
+    assert g.at["grid_import", "marginal_cost"] == 70.0  # an import, not a fuel
+    assert (
+        n.links.at["ccgt", "marginal_cost"] == 4.0
+    )  # O&M: its fuel is priced upstream
     assert n.links.at["unpriced_ccgt", "marginal_cost"] == 120.0
     assert notes == [
         "fuel price: marginal cost scaled whole (fuel and O&M are one number) for genset, fuel_supply",
         "fuel price: not scaled on links whose fuel is priced at its supply generator: ccgt",
     ]
+
+
+def test_fuel_price_leaves_the_dc_templates_grid_supply_alone():
+    from project_templates.eh_templates import build_eh_datacenter
+
+    n = build_eh_datacenter()
+    grid = n.generators_t.marginal_cost["grid_supply"].copy()
+    gas = n.generators.loc[n.generators.carrier == "gas", "marginal_cost"].copy()
+    B.apply_fuel_price(n, 2.0)
+    pd.testing.assert_series_equal(n.generators_t.marginal_cost["grid_supply"], grid)
+    assert n.generators.at["grid_supply", "marginal_cost"] == 0.0
+    assert (n.generators.loc[gas.index, "marginal_cost"] == gas * 2.0).all()
 
 
 def test_fuel_price_scales_a_time_varying_marginal_cost():
@@ -193,21 +293,42 @@ def test_the_curve_unit_reaches_the_solve_at_the_scaled_price():
     n = _net()
     B.apply_fuel_price(n, 2.0)
     assert fuel_curve.derived_costs(n.generators.loc["curve_unit"].to_dict()) == {
-        "marginal_cost": 200.0, "stand_by_cost": 0.0,
+        "marginal_cost": 200.0,
+        "stand_by_cost": 0.0,
     }
 
 
-HEAT = {"id": "heat", "kind": "parametric", "frequency_per_year": 1.0,
-        "electrical_load_multiplier": 1.3, "renewable_availability_multiplier": 0.5}
+HEAT = {
+    "id": "heat",
+    "kind": "parametric",
+    "frequency_per_year": 1.0,
+    "electrical_load_multiplier": 1.3,
+    "renewable_availability_multiplier": 0.5,
+}
 
 
 def _member(start="2026-01-10T00:00:00", days=2.0):
-    return {"id": "worst", "time_base": [
-        {"month": "Jan", "start": "2026-01-03T00:00:00", "weight_days": 29.0,
-         "stress_id": None, "load_multiplier": 1.0, "availability_multiplier": 1.0},
-        {"month": "Jan", "start": start, "weight_days": days, "stress_id": "heat",
-         "load_multiplier": 1.3, "availability_multiplier": 0.5},
-    ]}
+    return {
+        "id": "worst",
+        "time_base": [
+            {
+                "month": "Jan",
+                "start": "2026-01-03T00:00:00",
+                "weight_days": 29.0,
+                "stress_id": None,
+                "load_multiplier": 1.0,
+                "availability_multiplier": 1.0,
+            },
+            {
+                "month": "Jan",
+                "start": start,
+                "weight_days": days,
+                "stress_id": "heat",
+                "load_multiplier": 1.3,
+                "availability_multiplier": 0.5,
+            },
+        ],
+    }
 
 
 def test_a_member_stresses_only_its_hours_with_the_scenarios_own_mutation():
@@ -221,10 +342,22 @@ def test_a_member_stresses_only_its_hours_with_the_scenarios_own_mutation():
     assert notes == ["stress 'heat' applied to 48 snapshots from 2026-01-10 00:00:00"]
 
 
-def test_a_stress_window_stops_at_its_month_end():
-    snaps = pd.date_range("2026-01-30", periods=24 * 5, freq="h")
+def test_a_stress_window_near_its_month_end_moves_back_and_keeps_its_weight():
+    snaps = pd.date_range("2026-01-01", periods=24 * 40, freq="h")
     [(sid, hours)] = B.stress_windows(_member("2026-01-30T00:00:00", 7.0), snaps)
-    assert sid == "heat" and len(hours) == 48 and hours[-1] == pd.Timestamp("2026-01-31 23:00")
+    assert sid == "heat" and len(hours) == 168
+    assert hours[0] == pd.Timestamp("2026-01-25 00:00")
+    assert hours[-1] == pd.Timestamp("2026-01-31 23:00")
+
+
+def test_overlapping_stress_windows_do_not_compound():
+    n = _net()
+    member = _member()
+    member["time_base"].append(
+        {**member["time_base"][1], "start": "2026-01-11T00:00:00"}
+    )
+    B.apply_stress_member(n, member, [HEAT])
+    assert n.loads_t.p_set["it"].round(9).max() == 13.0
 
 
 def test_a_member_matches_the_stress_bundles_own_member():
@@ -237,13 +370,17 @@ def test_a_member_matches_the_stress_bundles_own_member():
     n.add("Bus", "el", carrier="AC")
     n.add("Load", "it", bus="el", p_set=10.0)
     scenarios = [{**HEAT, "frequency_per_year": 24.0}]
-    bundle = SB.build_bundle(SB.year_from_network(n), scenarios, {"samples": 20, "event_days": 3})
+    bundle = SB.build_bundle(
+        SB.year_from_network(n), scenarios, {"samples": 20, "event_days": 3}
+    )
     worst = bundle["members"][2]
     stressed = [p for p in worst["time_base"] if p["stress_id"]]
     assert stressed, "a 24-per-year event hits some month"
     B.apply_stress_member(n, worst, scenarios)
     it = n.loads_t.p_set["it"]
-    hot = sum(len(h) for _, h in B.stress_windows(worst, n.snapshots))
+    # The stressed hours are stress_bundle's own weight: weight_days x 24 each.
+    hot = int(round(sum(p["weight_days"] for p in stressed) * 24))
+    assert hot > 0
     assert int((it.round(9) == 13.0).sum()) == hot
     assert int((it == 10.0).sum()) == 8760 - hot
 
@@ -258,47 +395,82 @@ def test_a_member_naming_a_gone_scenario_is_refused():
 
 
 def _state(status="done", freshness="fresh", ids=("t#1",)):
-    return {"stages": [{"stage": "planning", "status": status, "freshness": freshness,
-                        "record": {"artefacts": [{"kind": "table", "id": i} for i in ids]}}]}
+    return {
+        "stages": [
+            {
+                "stage": "planning",
+                "status": status,
+                "freshness": freshness,
+                "record": {"artefacts": [{"kind": "table", "id": i} for i in ids]},
+            }
+        ]
+    }
 
 
 def _fork(oid, total, **state):
-    return {"option_id": oid, "label": f"Future {oid}", "state": _state(**state),
-            "result": {"artefact_id": "t#1", "lifecycle_cost": {"total": total}}}
+    return {
+        "option_id": oid,
+        "label": f"Future {oid}",
+        "state": _state(**state),
+        "result": {"artefact_id": "t#1", "lifecycle_cost": {"total": total}},
+    }
 
 
 def test_the_comparison_ranks_lowest_cost_first_and_ties_share_a_rank():
     figs = OR.bundle_figures([_fork("3", 90.0), _fork("1", 120.0), _fork("2", 90.0)])
     out = OR.rank_lifecycle_cost(figs)
-    assert [(r["option_id"], r["rank"]) for r in out["rows"]] == [("2", 1), ("3", 1), ("1", 3)]
+    assert [(r["option_id"], r["rank"]) for r in out["rows"]] == [
+        ("2", 1),
+        ("3", 1),
+        ("1", 3),
+    ]
     assert out["judged"] == 3
-    assert out["rule"] == ("Ranks the forks by lifecycle cost, lowest first. From each fork's own "
-                           "planning record. Judged 3 of 3 forks.")
+    assert out["rule"] == (
+        "Ranks the forks by lifecycle cost, lowest first. From each fork's own "
+        "planning record. Judged 3 of 3 forks."
+    )
 
 
 def test_a_stale_fork_is_listed_with_its_reason_and_not_ranked():
-    figs = OR.bundle_figures([
-        _fork("1", 100.0), _fork("2", 80.0),
-        _fork("3", 10.0, status="out_of_date", freshness="stale"),
-    ])
+    figs = OR.bundle_figures(
+        [
+            _fork("1", 100.0),
+            _fork("2", 80.0),
+            _fork("3", 10.0, status="out_of_date", freshness="stale"),
+        ]
+    )
     out = OR.rank_lifecycle_cost(figs)
-    assert [(r["option_id"], r["rank"]) for r in out["rows"]] == [("2", 1), ("1", 2), ("3", None)]
-    assert out["rows"][2]["reason"] == "no lifecycle cost: the planning stage is out of date"
+    assert [(r["option_id"], r["rank"]) for r in out["rows"]] == [
+        ("2", 1),
+        ("1", 2),
+        ("3", None),
+    ]
+    assert (
+        out["rows"][2]["reason"]
+        == "no lifecycle cost: the planning stage is out of date"
+    )
     assert out["judged"] == 2
-    assert out["rule"].endswith("Judged 2 of 3 forks. Forks without a current lifecycle cost "
-                                "are listed last and not ranked.")
+    assert out["rule"].endswith(
+        "Judged 2 of 3 forks. Forks without a current lifecycle cost "
+        "are listed last and not ranked."
+    )
 
 
 def test_a_table_the_record_does_not_name_gives_no_cost():
     fork = _fork("1", 100.0, ids=("t#other",))
     [fig] = OR.bundle_figures([fork])
     assert (fig["cost"], fig["reason"]) == (
-        None, "no lifecycle cost: the planning record's table cannot be read")
+        None,
+        "no lifecycle cost: the planning record's table cannot be read",
+    )
 
 
 def test_a_fork_not_open_keeps_its_cost_and_says_so():
     [fig] = OR.bundle_figures([_fork("1", 100.0, freshness="unknown")])
-    assert (fig["cost"], fig["note"]) == (100.0, "the network was not compared: the fork is not open")
+    assert (fig["cost"], fig["note"]) == (
+        100.0,
+        "the network was not compared: the fork is not open",
+    )
 
 
 def test_fewer_than_two_costs_is_refused_by_name():
@@ -306,8 +478,9 @@ def test_fewer_than_two_costs_is_refused_by_name():
     with pytest.raises(OR.VariantError) as err:
         OR.rank_lifecycle_cost(figs)
     assert err.value.kind == "bundle_too_few_forks"
-    assert err.value.message == ("Fewer than 2 forks have a current lifecycle cost to rank. "
-                                 "Left out: Future 2.")
+    assert err.value.message == (
+        "Fewer than 2 forks have a current lifecycle cost to rank. Left out: Future 2."
+    )
 
 
 # ── no hidden coupling (GK A C3) ──────────────────────────────────────────
@@ -331,17 +504,76 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
     from services import workflow_tools
     from services.project_context import ProjectContext
 
-    build = {"eh_datacenter": T.build_eh_datacenter,
-             "eh_datacenter_staged": T.build_eh_datacenter_staged}[tid]
+    build = {
+        "eh_datacenter": T.build_eh_datacenter,
+        "eh_datacenter_staged": T.build_eh_datacenter_staged,
+    }[tid]
     d = tmp_path / tid
     T.write_sidecars(d, tid)
     n = build()
     ctx = ProjectContext(network=n, storage_dir=str(d))
-    assert workflow_tools._network_input_fingerprint(ctx, exact=True) == MASTER_FINGERPRINTS[tid]
-    (d / "metadata.json").write_text(json.dumps({
-        "scenario_bundle": {"schema_version": 1, "bundle_id": "b", "forks": []},
-        "scenario_overrides": {"availability_target": 0.99, "load_growth": 1.2},
-        "owner_bundle_id": "b", "owner_bundle_base": "x",
-    }))
+    assert (
+        workflow_tools._network_input_fingerprint(ctx, exact=True)
+        == MASTER_FINGERPRINTS[tid]
+    )
+    (d / "metadata.json").write_text(
+        json.dumps(
+            {
+                "scenario_bundle": {"schema_version": 1, "bundle_id": "b", "forks": []},
+                "scenario_overrides": {"availability_target": 0.99, "load_growth": 1.2},
+                "owner_bundle_id": "b",
+                "owner_bundle_base": "x",
+            }
+        )
+    )
     ctx = ProjectContext(network=n, storage_dir=str(d))
-    assert workflow_tools._network_input_fingerprint(ctx, exact=True) == MASTER_FINGERPRINTS[tid]
+    assert (
+        workflow_tools._network_input_fingerprint(ctx, exact=True)
+        == MASTER_FINGERPRINTS[tid]
+    )
+
+
+# `routers.results._ic_assumptions` hash (the IC digest half of
+# `ic_sensitivity._saved_key`) of each data-centre template, as master
+# (dbb5f435) computes it.
+MASTER_IC_DIGESTS = {
+    "eh_datacenter": "21565990018f934d5f32bf280c1b6349",
+    "eh_datacenter_staged": "964b401a6a81f48f50ecc1875e424c11",
+}
+
+
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
+def test_the_bundle_keys_move_no_template_ic_digest(tmp_path, tid):
+    import contextlib
+    import json
+
+    from project_templates import eh_templates as T
+    from routers import results as R
+    from routers.projects import _solver_config_from_dict
+
+    def digest(d):
+        T.write_sidecars(d, tid)
+        cfg = _solver_config_from_dict(T.solver_config(tid))
+        h, _ = R._ic_assumptions(
+            cfg,
+            T.BUILDERS[tid](),
+            lock=contextlib.nullcontext(),
+            extra_assets=None,
+            result_df=R._result_df,
+        )
+        return h
+
+    assert digest(tmp_path / "plain") == MASTER_IC_DIGESTS[tid]
+    d = tmp_path / "keys"
+    d.mkdir()
+    (d / "metadata.json").write_text(
+        json.dumps(
+            {
+                "scenario_bundle": {"schema_version": 1, "bundle_id": "b", "forks": []},
+                "scenario_overrides": {"availability_target": 0.99, "load_growth": 1.2},
+                "owner_bundle_id": "b",
+                "owner_bundle_base": "x",
+            }
+        )
+    )
+    assert digest(d) == MASTER_IC_DIGESTS[tid]

@@ -28,7 +28,9 @@ same one an opened fork reads (GK A C3).
 
 - ``load_growth`` scales every load's ``p_set``, static and time-varying.
 - ``fuel_price`` scales the fuel cost of generators on a fuel carrier (a
-  carrier with ``co2_emissions > 0``). A generator with a fuel curve has its
+  carrier with ``co2_emissions > 0``) that supply a fuel bus or burn the
+  fuel (``efficiency`` below 1, or a fuel curve); an emitting supply onto a
+  non-fuel bus at efficiency 1 is an energy import and keeps its price. A generator with a fuel curve has its
   ``fuel_price`` scaled, and the solve staging derives the cost columns from
   it (``services/fuel_curve.py``). For one without a curve, ``marginal_cost``
   (static and time-varying) is scaled as a whole, since PyPSA keeps fuel and
@@ -45,6 +47,7 @@ same one an opened fork reads (GK A C3).
   never enters the network fingerprint (GK A (41)). The RAM stage reads it
   once that stage has a runner.
 """
+
 from __future__ import annotations
 
 import math
@@ -110,7 +113,9 @@ def override_problems(raw: Any, members: Iterable[str] | None) -> list[str]:
         if not isinstance(member, str):
             problems.append("stress_member must be a member id")
         elif known is None:
-            problems.append("stress_member cannot be checked: the stress bundle cannot be read")
+            problems.append(
+                "stress_member cannot be checked: the stress bundle cannot be read"
+            )
         elif member not in known:
             problems.append(
                 f"stress_member '{member}' is not a member of the stress bundle "
@@ -120,7 +125,11 @@ def override_problems(raw: Any, members: Iterable[str] | None) -> list[str]:
         if key not in raw:
             continue
         v = raw[key]
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        if (
+            isinstance(v, bool)
+            or not isinstance(v, (int, float))
+            or not math.isfinite(v)
+        ):
             problems.append(f"{key} must be a finite number")
         elif not lo <= v <= hi:
             problems.append(f"{key} must be between {lo:g} and {hi:g}, not {v:g}")
@@ -149,7 +158,11 @@ def read_overrides(project_dir) -> tuple[dict | None, str | None]:
         return None, problem
     if raw is None:
         return {}, None
-    found = [p for p in override_problems(raw, None) if not p.startswith("stress_member cannot")]
+    found = [
+        p
+        for p in override_problems(raw, None)
+        if not p.startswith("stress_member cannot")
+    ]
     if found:
         return None, "the scenario overrides cannot be read: " + "; ".join(found)
     return {k: raw[k] for k in OVERRIDE_KEYS if k in raw}, None
@@ -227,7 +240,9 @@ def index_problems(raw: Any) -> list[str]:
     if not isinstance(raw, Mapping):
         return ["the scenario bundle index is not an object"]
     if raw.get("schema_version") != SCHEMA_VERSION:
-        return [f"the scenario bundle index has schema version {raw.get('schema_version')}"]
+        return [
+            f"the scenario bundle index has schema version {raw.get('schema_version')}"
+        ]
     forks = raw.get("forks")
     if not isinstance(raw.get("bundle_id"), str) or not isinstance(forks, list):
         return ["the scenario bundle index has no bundle id or fork list"]
@@ -240,7 +255,9 @@ def index_problems(raw: Any) -> list[str]:
         ):
             return ["a scenario bundle fork entry is not readable"]
     run = raw.get("run")
-    if run is not None and not (isinstance(run, Mapping) and isinstance(run.get("run_id"), str)):
+    if run is not None and not (
+        isinstance(run, Mapping) and isinstance(run.get("run_id"), str)
+    ):
         return ["the scenario bundle run record is not readable"]
     return []
 
@@ -287,7 +304,8 @@ def check_forks(raw: Any, members: list[str] | None) -> list[dict]:
     """Exactly three distinct, valid override blocks."""
     if not isinstance(raw, list) or len(raw) != FORK_COUNT:
         raise BundleError(
-            "scenario_bundle_fork_count", f"a scenario bundle has exactly {FORK_COUNT} forks"
+            "scenario_bundle_fork_count",
+            f"a scenario bundle has exactly {FORK_COUNT} forks",
         )
     problems, out = [], []
     for i, block in enumerate(raw, 1):
@@ -299,7 +317,8 @@ def check_forks(raw: Any, members: list[str] | None) -> list[dict]:
         raise BundleError("scenario_overrides_invalid", "; ".join(problems))
     if len({tuple(sorted(o.items())) for o in out}) != len(out):
         raise BundleError(
-            "scenario_bundle_forks_not_distinct", "the three forks must differ in their overrides"
+            "scenario_bundle_forks_not_distinct",
+            "the three forks must differ in their overrides",
         )
     return out
 
@@ -328,7 +347,9 @@ def fuel_carriers(n) -> set[str]:
     c = n.carriers
     if c.empty or "co2_emissions" not in c.columns:
         return set()
-    return {str(k) for k, v in c["co2_emissions"].items() if pd.notna(v) and float(v) > 0}
+    return {
+        str(k) for k, v in c["co2_emissions"].items() if pd.notna(v) and float(v) > 0
+    }
 
 
 def apply_fuel_price(n, f: float) -> list[str]:
@@ -342,11 +363,22 @@ def apply_fuel_price(n, f: float) -> list[str]:
     gens = n.generators
     fed_buses: set[str] = set()
     curve, whole = [], []
+    bus_carrier = (
+        n.buses["carrier"].astype(str) if not n.buses.empty else pd.Series(dtype=str)
+    )
     for g in gens.index:
         if str(gens.at[g, "carrier"]) not in fuels:
             continue
+        has_curve = fuel_curve.curve_of(gens.loc[g].to_dict()) is not None
+        on_fuel_bus = bus_carrier.get(str(gens.at[g, "bus"])) in fuels
+        eff = gens.at[g, "efficiency"] if "efficiency" in gens.columns else 1.0
+        burns = has_curve or (pd.notna(eff) and float(eff) < 1.0)
+        if not (on_fuel_bus or burns):
+            # An emitting supply onto a non-fuel bus at efficiency 1 is an
+            # energy import (a grid supply), not a fuel: its price stays.
+            continue
         fed_buses.add(str(gens.at[g, "bus"]))
-        if fuel_curve.curve_of(gens.loc[g].to_dict()) is not None:
+        if has_curve:
             curve.append(g)
         else:
             whole.append(g)
@@ -360,7 +392,6 @@ def apply_fuel_price(n, f: float) -> list[str]:
             + ", ".join(map(str, whole))
         )
     links = n.links
-    bus_carrier = n.buses["carrier"].astype(str) if not n.buses.empty else pd.Series(dtype=str)
     scaled_links, kept_links = [], []
     for k in links.index:
         b0 = str(links.at[k, "bus0"])
@@ -368,7 +399,9 @@ def apply_fuel_price(n, f: float) -> list[str]:
             continue
         (kept_links if b0 in fed_buses else scaled_links).append(k)
     if scaled_links:
-        links.loc[scaled_links, "marginal_cost"] = links.loc[scaled_links, "marginal_cost"] * f
+        links.loc[scaled_links, "marginal_cost"] = (
+            links.loc[scaled_links, "marginal_cost"] * f
+        )
         _scale(n.links_t.marginal_cost, scaled_links, f)
     if kept_links:
         notes.append(
@@ -379,29 +412,36 @@ def apply_fuel_price(n, f: float) -> list[str]:
         f"{comp} {name}"
         for comp, df in (("StorageUnit", n.storage_units), ("Store", n.stores))
         for name in df.index
-        if str(df.at[name, "carrier"]) in fuels and float(df.at[name, "marginal_cost"] or 0) != 0
+        if str(df.at[name, "carrier"]) in fuels
+        and float(df.at[name, "marginal_cost"] or 0) != 0
     ]
     if stores:
-        notes.append("fuel price: not scaled (no fuel price to scale): " + ", ".join(stores))
+        notes.append(
+            "fuel price: not scaled (no fuel price to scale): " + ", ".join(stores)
+        )
     return notes
 
 
 def stress_windows(member: Mapping, snapshots: pd.Index) -> list[tuple[str, pd.Index]]:
-    """``(stress_id, hours)`` for each stressed entry of a member's time base:
-    the hours from its start for its ``weight_days`` days, inside its month."""
+    """``(stress_id, hours)`` for each stressed entry of a member's time base.
+
+    In ``stress_bundle`` a stressed entry is one representative day standing
+    for ``weight_days`` days of its month. On the hourly network that is
+    ``weight_days`` days of hours from the entry's start; a window that would
+    run past its month end is moved back to end there, so it keeps its full
+    weight (capped at the month's own length)."""
     out = []
     for part in member.get("time_base") or []:
         sid = part.get("stress_id")
         if not sid:
             continue
         start = pd.Timestamp(part["start"])
-        end = start + pd.Timedelta(days=float(part["weight_days"]))
-        hours = snapshots[
-            (snapshots >= start)
-            & (snapshots < end)
-            & (snapshots.month == start.month)
-            & (snapshots.year == start.year)
-        ]
+        span = pd.Timedelta(days=float(part["weight_days"]))
+        month_start = start.normalize().replace(day=1)
+        month_end = month_start + pd.offsets.MonthBegin(1)
+        end = min(start + span, month_end)
+        start = max(month_start, end - span)
+        hours = snapshots[(snapshots >= start) & (snapshots < end)]
         out.append((str(sid), hours))
     return out
 
@@ -419,34 +459,45 @@ def apply_stress_member(n, member: Mapping, scenarios: list[dict]) -> list[str]:
 
     if isinstance(n.snapshots, pd.MultiIndex):
         raise BundleError(
-            "scenario_stress_multi_period", "a stress member cannot be applied to a multi-period network"
+            "scenario_stress_multi_period",
+            "a stress member cannot be applied to a multi-period network",
         )
     by_id = {str(sc.get("id")): sc for sc in scenarios or []}
     notes = []
+    # Each event mutates the unstressed network, so entries whose windows
+    # overlap never compound: an overlapped hour takes the later event.
+    base = n.copy()
     for sid, hours in stress_windows(member, n.snapshots):
         sc = by_id.get(sid)
         if sc is None:
             raise BundleError(
-                "scenario_stress_missing", f"the stress scenario '{sid}' of the member is gone"
+                "scenario_stress_missing",
+                f"the stress scenario '{sid}' of the member is gone",
             )
         if hours.empty:
             continue
-        m = n.copy()
+        m = base.copy()
         _parametric_mutate(sc)(m)
         for comp, attr in (("loads", "p_set"), ("generators", "p_max_pu")):
             for name in getattr(n, comp).index:
-                before, after = _series(n, comp, attr, name), _series(m, comp, attr, name)
+                before, after = (
+                    _series(base, comp, attr, name),
+                    _series(m, comp, attr, name),
+                )
                 if before.equals(after):
                     continue
-                new = before.copy()
+                new = _series(n, comp, attr, name).copy()
                 new.loc[hours] = after.loc[hours]
                 getattr(getattr(n, f"{comp}_t"), attr)[name] = new
-        notes.append(f"stress '{sid}' applied to {len(hours)} snapshots from {hours[0]}")
+        notes.append(
+            f"stress '{sid}' applied to {len(hours)} snapshots from {hours[0]}"
+        )
     return notes
 
 
-def apply_overrides(n, overrides: Mapping[str, Any], *, member: Mapping | None,
-                    scenarios: list[dict]) -> list[str]:
+def apply_overrides(
+    n, overrides: Mapping[str, Any], *, member: Mapping | None, scenarios: list[dict]
+) -> list[str]:
     """Apply a fork's overrides to ``n`` (a private copy); the run notes."""
     notes: list[str] = []
     if STRESS_MEMBER in overrides:

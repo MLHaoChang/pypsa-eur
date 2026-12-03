@@ -265,7 +265,11 @@ def _skipped_before_planning(state: dict | None) -> list[str]:
 def _judged_on(skipped: list[str]) -> str | None:
     if not skipped:
         return None
-    names = skipped[0] if len(skipped) == 1 else ", ".join(skipped[:-1]) + " and " + skipped[-1]
+    names = (
+        skipped[0]
+        if len(skipped) == 1
+        else ", ".join(skipped[:-1]) + " and " + skipped[-1]
+    )
     return f"judged on capacity planning with {names} not run"
 
 
@@ -290,7 +294,9 @@ def bundle_figures(forks: list[dict]) -> list[dict]:
         elif row.get("status") != "done":
             reason = f"no lifecycle cost: the planning stage is {row['status'].replace('_', ' ')}"
         else:
-            ids = [a.get("id") for a in (row.get("record") or {}).get("artefacts") or []]
+            ids = [
+                a.get("id") for a in (row.get("record") or {}).get("artefacts") or []
+            ]
             if not isinstance(result, dict) or result.get("artefact_id") not in ids:
                 reason = "no lifecycle cost: the planning record's table cannot be read"
             else:
@@ -300,15 +306,17 @@ def bundle_figures(forks: list[dict]) -> list[dict]:
                 elif row.get("freshness") == "unknown":
                     note = "the network was not compared: the fork is not open"
         skipped = _skipped_before_planning(f.get("state"))
-        out.append({
-            "option_id": f["option_id"],
-            "label": f["label"],
-            "cost": cost,
-            "reason": reason,
-            "note": note,
-            "skipped_stages": skipped,
-            "judged_on": _judged_on(skipped),
-        })
+        out.append(
+            {
+                "option_id": f["option_id"],
+                "label": f["label"],
+                "cost": cost,
+                "reason": reason,
+                "note": note,
+                "skipped_stages": skipped,
+                "judged_on": _judged_on(skipped),
+            }
+        )
     return out
 
 
@@ -340,7 +348,9 @@ def rank_lifecycle_cost(figures: list[dict]) -> dict:
         f"planning record. Judged {len(have)} of {len(figures)} forks."
     )
     if lacking:
-        rule += " Forks without a current lifecycle cost are listed last and not ranked."
+        rule += (
+            " Forks without a current lifecycle cost are listed last and not ranked."
+        )
     return {
         "variant": LOWEST_LIFECYCLE_COST,
         "rule": rule,

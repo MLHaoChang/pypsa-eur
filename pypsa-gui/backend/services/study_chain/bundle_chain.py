@@ -25,6 +25,7 @@ downstream of it, out of date. Stages after the last runner stay not run.
 The durable run that calls ``run_fork`` once per fork comes with
 ``bundle_run`` (DC chain 31, PR A2).
 """
+
 from __future__ import annotations
 
 import copy
@@ -73,7 +74,10 @@ def _run_inputs(r: StageRun) -> None:
     from services import study_chain
 
     study_chain.record_stage(
-        r.fork_dir, "inputs", ledger_keys=r.ledger_keys, assumptions=B.assumptions(r.overrides)
+        r.fork_dir,
+        "inputs",
+        ledger_keys=r.ledger_keys,
+        assumptions=B.assumptions(r.overrides),
     )
 
 
@@ -85,7 +89,9 @@ def _member(r: StageRun) -> tuple[dict | None, list[dict]]:
     if B.STRESS_MEMBER not in r.overrides:
         return None, scenarios
     members = bundle_for_project(r.ctx.network, pathlib.Path(r.fork_dir))["members"]
-    return next((m for m in members if m["id"] == r.overrides[B.STRESS_MEMBER]), None), scenarios
+    return next(
+        (m for m in members if m["id"] == r.overrides[B.STRESS_MEMBER]), None
+    ), scenarios
 
 
 def _run_planning(r: StageRun) -> None:
@@ -112,7 +118,12 @@ def _run_planning(r: StageRun) -> None:
     side.network, side.storage_dir = n, str(r.fork_dir)
     with PyPSAService.solving_context(side):
         status, condition = solve(
-            cfg, n, threading.Lock(), r.stop_event, queue.SimpleQueue(), state_update=lambda **kw: None
+            cfg,
+            n,
+            threading.Lock(),
+            r.stop_event,
+            queue.SimpleQueue(),
+            state_update=lambda **kw: None,
         )
     if r.stop_event.is_set():
         raise StepAborted()
@@ -152,8 +163,9 @@ STAGE_RUNNERS: dict[str, Callable[[StageRun], None]] = {
 }
 
 
-def run_fork(fork_dir, fork_name: str, run_id: str, stop_event: threading.Event,
-             *, solve=None) -> list[str]:
+def run_fork(
+    fork_dir, fork_name: str, run_id: str, stop_event: threading.Event, *, solve=None
+) -> list[str]:
     """Run the chain on one fork (module docstring); the run notes."""
     from services import ic_sensitivity as ics
     from services import study_chain
@@ -172,8 +184,14 @@ def run_fork(fork_dir, fork_name: str, run_id: str, stop_event: threading.Event,
     ledger, problem = study_chain._ledger(fork_dir)
     if ledger is None:
         raise StepRefused(problem or "the ledger cannot be read")
-    keys = [k for k in (R.ledger_key(row) for row in ledger if isinstance(row, Mapping)) if k]
-    r = StageRun(str(fork_dir), fork_name, run_id, ctx, fp, keys, overrides, stop_event, solve)
+    keys = [
+        k
+        for k in (R.ledger_key(row) for row in ledger if isinstance(row, Mapping))
+        if k
+    ]
+    r = StageRun(
+        str(fork_dir), fork_name, run_id, ctx, fp, keys, overrides, stop_event, solve
+    )
     last = max(R.STAGES.index(s) for s in STAGE_RUNNERS)
     for stage in R.STAGES[: last + 1]:
         if stop_event.is_set():
@@ -181,7 +199,10 @@ def run_fork(fork_dir, fork_name: str, run_id: str, stop_event: threading.Event,
         runner = STAGE_RUNNERS.get(stage)
         if runner is None:
             study_chain.record_stage(
-                fork_dir, stage, status=R.SKIPPED, reason=NO_RUNNER,
+                fork_dir,
+                stage,
+                status=R.SKIPPED,
+                reason=NO_RUNNER,
                 network_fingerprint=fp if stage in R.READS_NETWORK else None,
             )
             continue

@@ -201,8 +201,12 @@ def _scenario_parent_dir(here: pathlib.Path) -> pathlib.Path | None:
                 if meta.get("owner_base_project") == str(row.parent_project_id):
                     return None  # a study fork of its parent
                 bundle_base = meta.get("owner_bundle_base")
-                if bundle_base is not None and bundle_base != str(row.parent_project_id):
-                    return None  # a scenario-bundle fork reads only its own base (DC 31)
+                if bundle_base is not None and bundle_base != str(
+                    row.parent_project_id
+                ):
+                    return (
+                        None  # a scenario-bundle fork reads only its own base (DC 31)
+                    )
                 parent = db.get(Project, row.parent_project_id)
                 if parent is None or parent.org_id != row.org_id:
                     return None
