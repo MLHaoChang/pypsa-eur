@@ -144,7 +144,7 @@ def _refuse_bus_couplers(work) -> None:
     sw = work.switch
     closed = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
     if not closed.empty:
-        names = sorted(str(n) if isinstance(n, str) and n else f"switch {i}" for i, n in closed["name"].items())
+        names = sorted(str(n) if isinstance(n, str) and n.strip() else f"switch {i}" for i, n in closed["name"].items())
         raise ContractError(
             f"AC contingency screen (lightsim2grid): closed bus-bus switch(es) {names}; the contingency "
             "screen can't model bus couplers yet (lightsim2grid drops them), so open them or fuse their buses"

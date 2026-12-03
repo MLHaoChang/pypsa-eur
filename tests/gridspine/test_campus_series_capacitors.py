@@ -1455,6 +1455,8 @@ def test_lightsim_base_flows_with_a_capacitor_match_pandapower():
     from gridspine.static import contingency as CON
 
     net, _, _ = _ls_net()
+    net.impedance.loc[0, ["rft_pu", "rtf_pu"]] = 0.004  # a lossy bank, so r is scaled too
+    pp.runpp(net)
     gm = CON.gridmodel_for(net)
     v = np.asarray(gm.ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
     assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
@@ -1521,6 +1523,12 @@ def test_a_closed_bus_coupler_is_refused_by_name_in_the_lightsim_screens():
     CON.gridmodel_for(net)  # an open coupler joins nothing: fine
     pp.create_switch(net, c, cb, et="b", closed=True, name="CPL1")
     with pytest.raises(ContractError, match=r"closed bus-bus switch\(es\) \['CPL1'\]; the contingency screen can't model bus couplers yet"):
+        CON.gridmodel_for(net)
+    # an unnamed one is named by its index: None, empty and NaN names alike
+    for name in (None, "", "  "):
+        pp.create_switch(net, c, cb, et="b", closed=True, name=name)
+    net.switch.at[4, "name"] = float("nan")
+    with pytest.raises(ContractError, match=r"\['CPL1', 'switch 2', 'switch 3', 'switch 4'\]"):
         CON.gridmodel_for(net)
 
 
