@@ -338,7 +338,7 @@ def test_off_grid_with_an_open_tie_marks_each_bus_islanded_and_drops_the_scan(
     assert list(t) == ["ssti_uif"]
     assert t["ssti_uif"].caption == _saved(
         "The screen counts the grid's infeed. The islanded case is not evaluated. "
-        "Screening only. The binding answer is the EMT study."
+        "This is a screening. The EMT study gives the binding answer."
     )
     assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     # islanded, the grid-counted UIF is no answer: its cell reads "—" (GK A2 Q2)

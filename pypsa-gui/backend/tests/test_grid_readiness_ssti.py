@@ -28,7 +28,7 @@ from tests.test_grid_readiness_voltage_stability import _template
 from tests.test_grid_readiness_voltage_stability import _write as _write_vs
 
 IDS = ("ssti_uif", "subsync_series_resonance", "ssci")
-SCREENING = "Screening only. The binding answer is the EMT study."
+SCREENING = "This is a screening. The EMT study gives the binding answer."
 SERIES = "series resonance"
 
 

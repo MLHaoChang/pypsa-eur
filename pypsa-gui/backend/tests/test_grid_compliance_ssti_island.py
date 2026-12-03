@@ -35,7 +35,7 @@ from tests.test_grid_readiness_ssti import (
 )
 from tests.test_grid_readiness_voltage_stability import _template
 
-SCREENING = "Screening only. The binding answer is the EMT study."
+SCREENING = "This is a screening. The EMT study gives the binding answer."
 #: The pack's Case cells of the island rows.
 ISLANDED = {"islanded max", "islanded min"}
 UNCHECKED = (

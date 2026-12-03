@@ -3,7 +3,7 @@
 
 # GC-08g SSTI notes: one sentence shape for every SSTI note
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A + UX
 Blocked by: none
