@@ -72,7 +72,12 @@ DEFAULT_BUNDLE: dict = {
 
 
 def _int(raw, key: str, lo: int, hi: int) -> int:
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or raw != int(raw):
+    if (
+        isinstance(raw, bool)
+        or not isinstance(raw, (int, float))
+        or not math.isfinite(raw)
+        or raw != int(raw)
+    ):
         raise StressValidationError(f"bundle {key} must be a whole number, got {raw!r}")
     if not lo <= int(raw) <= hi:
         raise StressValidationError(f"bundle {key} {int(raw)} outside [{lo}, {hi}]")
@@ -100,6 +105,9 @@ def validate_bundle_config(raw) -> dict:
         raw = {}
     if not isinstance(raw, dict):
         raise StressValidationError("bundle must be an object")
+    unknown = sorted(set(raw) - set(DEFAULT_BUNDLE))
+    if unknown:
+        raise StressValidationError(f"bundle has unknown settings {unknown}")
     cfg = {**copy.deepcopy(DEFAULT_BUNDLE), **raw}
     cfg["seed"] = _int(cfg["seed"], "seed", 0, 2**32 - 1)
     cfg["samples"] = _int(cfg["samples"], "samples", 1, MAX_SAMPLES)
@@ -114,6 +122,7 @@ def validate_bundle_config(raw) -> dict:
     if not (0 < q[0] < q[1] < q[2] < 1):
         raise StressValidationError("bundle quantiles must rise strictly inside (0, 1)")
     p = _three(cfg["probabilities"], "probabilities")
+    # Zero is refused with the negatives: a member of probability 0 is no member.
     if min(p) <= 0 or abs(sum(p) - 1.0) > 1e-9:
         raise StressValidationError(
             "bundle probabilities must be positive and sum to 1"

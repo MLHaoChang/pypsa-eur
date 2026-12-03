@@ -493,6 +493,11 @@ def test_a_scenario_round_trip_leaves_the_sidecar_byte_equal(tmp_path, tid):
     "bad",
     [
         {"seed": [1]},
+        {"seed": float("nan")},
+        {"seed": float("inf")},
+        {"samples": float("nan")},
+        {"event_days": float("-inf")},
+        {"sample": 100},  # a typo is refused, never a silent default
         {"quantiles": ["a", 0.5, 0.9]},
         {"quantiles": [0.1, 0.5, 0.5]},
         {"members": [{"id": "best", "name": "Best"}, {"id": "worst", "name": "Worst"}]},
@@ -563,3 +568,43 @@ def test_no_scenarios_and_the_rank_of_a_tie():
     bundle = B.build_bundle(year, None, {"samples": 5})
     assert bundle["notes"] == []
     assert bundle["clustered_year"]["severity_rank"] == 1.0  # ties count as at or below
+
+
+def test_the_class_c_sweep_is_byte_identical_with_or_without_the_block(
+    tmp_path, monkeypatch
+):
+    """C6: the sweep's rows from the scenarios of a data-centre sidecar with
+    and without the bundle block."""
+    import queue
+
+    from services.solver_service import SolverConfig
+    from project_templates import eh_templates as T
+    from services.pypsa_service import PyPSAService
+
+    T.write_sidecars(tmp_path / "with", "eh_datacenter")
+    monkeypatch.setattr(T, "_stress_bundle", lambda tid: {})
+    T.write_sidecars(tmp_path / "without", "eh_datacenter")
+    out = []
+    for side in ("with", "without"):
+        n = pypsa.Network()
+        n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+        n.add("Bus", "b", carrier="AC")
+        n.add("Load", "l", bus="b", p_set=100.0)
+        n.add("Generator", "g", bus="b", carrier="gas", p_nom=90.0, marginal_cost=10.0)
+        n.add(
+            "Generator",
+            "pv",
+            bus="b",
+            p_nom=20.0,
+            p_max_pu=pd.Series([0.5, 1.0], index=n.snapshots),
+        )
+        PyPSAService.set_network(n)
+        rows, _ = ST.run_class_c_sweep(
+            n,
+            PyPSAService.get_lock(),
+            SolverConfig(voll=3000.0),
+            ST.load_scenarios(tmp_path / side),
+            log_queue=queue.SimpleQueue(),
+        )
+        out.append(json.dumps(rows, sort_keys=True, default=str))
+    assert out[0] == out[1] and "heatwave" in out[0]

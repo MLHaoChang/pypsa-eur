@@ -1794,7 +1794,6 @@ STRESS_SCENARIOS: dict[str, list[dict]] = {
 }
 
 
-
 def _stress_bundle(template_id: str) -> dict:
     """The data-centre templates' stress-bundle defaults (DC chain issue 11)."""
     if not template_id.startswith("eh_datacenter"):
@@ -1802,6 +1801,7 @@ def _stress_bundle(template_id: str) -> dict:
     from services.adequacy.stress_bundle import DEFAULT_BUNDLE
 
     return {"bundle": DEFAULT_BUNDLE}
+
 
 # Solver settings a project from these templates starts with: frontier and
 # fmea_top need VOLL > 0 (a template otherwise starts from the default 0).
