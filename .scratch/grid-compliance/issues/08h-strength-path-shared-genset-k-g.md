@@ -3,7 +3,7 @@
 
 # GC-08h The strength study's gensets on one bus take one bus-wide K_G
 
-Status: needs-triage
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
