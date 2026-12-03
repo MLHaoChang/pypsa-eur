@@ -213,7 +213,7 @@ def test_restart_previous_distinct_run_and_comparison_slots(
     )
     receipt = approval(frames)["receipt"]
     assert receipt["request_complete"]
-    assert "-€\u00a030" in public_text(frames) and "-11.538" in public_text(frames)
+    assert "-30 EUR" in public_text(frames) and "-11.538" in public_text(frames)
     baseline_id = receipt["request_scope"]["comparison_evidence_id"]
     restart(checked, conversation)
     frames, _ = conversation("Show those results again.", values, binding_generation=10)

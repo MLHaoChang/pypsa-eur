@@ -174,7 +174,7 @@ def test_retained_run_survives_foreground_edit_and_fresh_lookup(solved, checked)
     # Fresh disk lookup/recalculation, independent of a session/provider cache.
     result = checked.client.get("/api/chat/answers/" + approved["answer_id"])
     assert result.status_code == 200
-    assert "retained run" in result.json()["text"]
+    assert "Retained run" in result.json()["text"]
     frames = checked.run(
         NumericalProvider(VALUES),
         checked_scope={**request_scope, "evidence_id": evidence_id},
