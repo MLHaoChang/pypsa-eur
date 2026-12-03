@@ -478,3 +478,70 @@ def test_no_clearance_says_the_assumed_screening_value():
         "the grid code sets no torsional clearance: 1 Hz is an assumed screening value"
     )
     assert "demo default" not in ss.NO_CLEARANCE
+
+
+def test_out_of_band_modes_are_named_not_judged():
+    """GC-08d: a mode below F_MIN_HZ or above f0 - F_MIN_HZ has its complement outside the scan, so a
+    series resonance near it is never found; every series row and the screen's notes say so."""
+    net, b1, b2 = _radial()
+    study = ss.subsync_scan(
+        net,
+        b2,
+        CASE,
+        series_caps=[(b1, b2, 25.0)],
+        torsional_modes={"G1": [14.0, 3.0], "G2": [46.0]},
+        clearance_hz=0.5,
+    )
+    said = (
+        "torsional mode(s) outside the 5-45 Hz scan band, not judged by the scan: "
+        "G1 3 Hz, G2 46 Hz"
+    )
+    assert ss.out_of_band_note({"G1": [14.0, 3.0], "G2": [46.0]}, 50.0) == said
+    assert said in study.notes
+    row = _series(study.resonance).iloc[0]
+    assert row["note"].split("; ")[0] == said
+    # the in-band mode would pass (margin 0.645 Hz > 0.5 Hz); the screen never passes on modes it did not see
+    assert row["verdict"] == "check"
+    assert math.isnan(row["margin_hz"])
+    assert (row["machine"], row["mode_hz"]) == ("G1", 14.0)
+
+
+@pytest.mark.parametrize(
+    ("modes", "said"),
+    [
+        ({"G": [4.9]}, "G 4.9 Hz"),
+        ({"G": [45.1]}, "G 45.1 Hz"),
+    ],
+)
+def test_out_of_band_note_below_and_above_the_band(modes, said):
+    net, b1, _ = _radial()
+    study = ss.subsync_scan(net, b1, CASE, torsional_modes=modes)
+    note = _series(study.resonance)["note"].iloc[0]
+    assert note.split("; ") == [
+        ss.NO_SERIES_CAP,
+        "torsional mode(s) outside the 5-45 Hz scan band, not judged by the scan: "
+        + said,
+        ss.NO_CLEARANCE,
+        ss.NO_MACHINES,
+    ]
+
+
+def test_band_edges_are_in_band_and_a_flag_stays_a_flag():
+    assert ss.out_of_band_note({"G": [5.0, 45.0]}, 50.0) == ""
+    assert ss.out_of_band_note({}, 50.0) == ""
+    assert ss.out_of_band_note({"G": [5.0, 45.0]}, 60.0) == ""
+    assert ss.out_of_band_note({"G": [55.5]}, 60.0).endswith(
+        "outside the 5-55 Hz scan band, not judged by the scan: G 55.5 Hz"
+    )
+    net, b1, b2 = _radial()
+    kw = dict(series_caps=[(b1, b2, 25.0)], clearance_hz=0.7)
+    flag = ss.subsync_scan(
+        net, b2, CASE, torsional_modes={"G1": [14.0, 3.0]}, **kw
+    )
+    row = _series(flag.resonance).iloc[0]
+    assert row["verdict"] == "flag" and row["margin_hz"] == pytest.approx(0.645, abs=0.01)
+    assert ss.out_of_band_note({"G1": [3.0]}, 50.0) in row["note"].split("; ")
+    inband = ss.subsync_scan(net, b2, CASE, torsional_modes={"G1": [14.0]}, clearance_hz=0.5,
+                             series_caps=kw["series_caps"])
+    assert _series(inband.resonance)["verdict"].iloc[0] == "clear"
+    assert not any("scan band" in n for n in inband.notes)

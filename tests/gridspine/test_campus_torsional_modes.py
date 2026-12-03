@@ -408,6 +408,24 @@ def test_a_capacitor_with_no_resonance_in_the_band_reads_clear_even_with_a_gense
     assert out.subsync_verdict == "clear"
 
 
+@pytest.mark.parametrize("mode", [3.0, 46.0])
+def test_a_capacitor_with_no_resonance_in_the_band_reads_check_with_a_mode_outside_it(
+    tmp_path, monkeypatch, mode
+):
+    # GC-08d: Xc = 0.005 ohm resonates at 4.1 Hz, complement 45.9 Hz: a mode outside the 5-45 Hz band is never
+    # judged by the scan, so the far-side row does not pass on it and names it, and the screen's notes do too.
+    spec = _modes(cap_spec(xc_ohm=t(0.005)), [t(mode, "datasheet")])
+    out, series = _screens(tmp_path, monkeypatch, spec)
+    said = f"torsional mode(s) outside the 5-45 Hz scan band, not judged by the scan: GEN1 {mode:g} Hz"
+    assert set(series["verdict"]) == {"check"}
+    assert set(series["note"]) == {
+        f"{said}; series capacitor(s) ['SC1'] scanned, no series resonance in the 5-45 Hz scan band"
+    }
+    assert series["margin_hz"].isna().all()
+    assert said in out.subsync.notes
+    assert out.subsync_verdict == "check"
+
+
 def test_the_aggregated_model_hash_is_masters():
     import datetime as dt
 

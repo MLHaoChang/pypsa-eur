@@ -1518,7 +1518,10 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     campus has no modes (``NO_MODES_FOR``: the screen never passes on the
     machines it knows only), and a ``clear`` resting on any ``assumed`` mode
     says so in its note (``ASSUMED_MODES``). A row with no series resonance in
-    the band is clear whatever the modes.
+    the band is clear whatever the modes in the band. A mode outside the scan
+    band (``subsync_scan.out_of_band_note``) is never judged by the scan: every
+    series row and the screen's notes name it, and no series row reads
+    ``clear`` while one is given (GC-08d).
     Screening only: the binding answer is the EMT study."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import series_caps as SC
@@ -1549,10 +1552,17 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     band = f"{ss.F_MIN_HZ:g}-{float(net.f_hz) - ss.F_MIN_HZ:g} Hz"
     # the same clearance, assumed flag and label as the scan's own rows
     base = resonance.iloc[0][["clearance_hz", "assumed", "label"]].to_dict() if len(resonance) else {}
-    clear = [{"case": case, "kind": ss.SERIES, "verdict": "clear", "bus": name[b], **base,
-              "note": f"clear in the {band} scan band: series capacitor(s) "
-                      f"{sorted(c for c, fb in far if fb == b)} scanned, no series resonance"}
-             for b, _ in studies[1:] if name[b] not in crossed for case in cases]
+    # a mode outside the band is never judged by the scan, so the row reads check and names it (GC-08d)
+    outside = ss.out_of_band_note(modes, float(net.f_hz))
+
+    def no_resonance(b):
+        caps_b = sorted(c for c, fb in far if fb == b)
+        if outside:
+            return "check", f"{outside}; series capacitor(s) {caps_b} scanned, no series resonance in the {band} scan band"
+        return "clear", f"clear in the {band} scan band: series capacitor(s) {caps_b} scanned, no series resonance"
+
+    clear = [{"case": case, "kind": ss.SERIES, "verdict": v, "bus": name[b], **base, "note": n}
+             for b, _ in studies[1:] if name[b] not in crossed for v, n in [no_resonance(b)] for case in cases]
     if clear:
         resonance = pd.concat([resonance, pd.DataFrame(clear)], ignore_index=True)
     sub = ss.SubsyncStudy(scan=scan, resonance=resonance, notes=studies[0][1].notes)

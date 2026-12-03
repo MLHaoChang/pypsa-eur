@@ -65,6 +65,8 @@ SSCI_NOTE = (
 NO_MODES = "no torsional modes given"
 NO_MACHINES = "synchronous machine impedance is not in the scan (the network's branches, banks and grid only)"
 NO_CLEARANCE = f"the grid code sets no torsional clearance: {DEFAULT_CLEARANCE_HZ:g} Hz is an assumed screening value"
+#: A mode outside the scan band: its complement is never scanned, so a resonance near it is never found (GC-08d).
+OUT_OF_BAND = "torsional mode(s) outside the {band} scan band, not judged by the scan: {modes}"
 SCAN_COLUMNS = ("case", "f_hz", "r_ohm", "x_ohm", "z_ohm", "label")
 RESONANCE_COLUMNS = (
     "case",
@@ -254,6 +256,19 @@ def _modes(modes: dict | None, f0: float) -> dict:
     return out
 
 
+def out_of_band_note(modes: dict, f0: float) -> str:
+    """``OUT_OF_BAND`` naming each mode of ``modes`` (``{machine: [Hz, ...]}``) outside the scan band
+    [``F_MIN_HZ``, f0 - ``F_MIN_HZ``], machine then Hz in order; "" when none is (GC-08d). One clause:
+    the pack splits notes on "; "."""
+    hi = f0 - F_MIN_HZ
+    out = sorted((str(m), f) for m, fl in modes.items() for f in fl if not F_MIN_HZ <= f <= hi)
+    if not out:
+        return ""
+    return OUT_OF_BAND.format(
+        band=f"{F_MIN_HZ:g}-{hi:g} Hz", modes=", ".join(f"{m} {f:g} Hz" for m, f in out)
+    )
+
+
 def clearance_from_profile(profile: dict | None) -> tuple[float | None, list]:
     """
     The profile's ``subsync_torsional_clearance_hz`` and where it comes from: ``(value or None,
@@ -283,7 +298,9 @@ def subsync_scan(
     The scan of ``net`` from ``poc_bus`` for each case in ``cases`` (``{case: (s_sc_mva, rx)}``).
     ``torsional_modes`` is ``{machine: [Hz, ...]}``. ``clearance_hz`` None takes ``DEFAULT_CLEARANCE_HZ``
     and marks every resonance row ``assumed``, as does ``clearance_assumed``. ``notes`` lead the note of
-    the resonance rows.
+    the resonance rows. A mode outside the scan band is named on every series row and in the notes
+    (``out_of_band_note``), and a series row that would read ``clear`` reads ``check`` with no margin:
+    the screen never passes on a mode it could not look at (GC-08d).
     """
     f0 = float(net.f_hz)
     fs = frequencies(f0, df)
@@ -298,7 +315,8 @@ def subsync_scan(
     assumed = clearance_hz is None or clearance_assumed
     series, line_notes = hs.branches(net, f0, 1.0)
     given = list(notes)
-    notes = [*given, NO_MACHINES, *line_notes]
+    outside = out_of_band_note(modes, f0)
+    notes = [*given, *filter(None, [outside]), NO_MACHINES, *line_notes]
     base = {"clearance_hz": limit, "assumed": assumed, "label": LABEL}
 
     def note(*extra):
@@ -309,6 +327,7 @@ def subsync_scan(
                 [
                     *given,
                     *extra,
+                    outside,
                     NO_CLEARANCE if clearance_hz is None else "",
                     NO_MACHINES,
                     *line_notes,
@@ -340,6 +359,9 @@ def subsync_scan(
         for f_er, r in crossings(fs, z):
             comp = f0 - f_er
             machine, fm, margin = nearest_mode(comp, modes)
+            verdict = judge(margin, limit)
+            if outside and verdict == "clear":
+                verdict, margin = "check", math.nan
             res.append(
                 {
                     "case": case,
@@ -350,7 +372,7 @@ def subsync_scan(
                     "machine": machine,
                     "mode_hz": fm,
                     "margin_hz": margin,
-                    "verdict": judge(margin, limit),
+                    "verdict": verdict,
                     "note": note("" if modes else NO_MODES),
                     **base,
                 }
