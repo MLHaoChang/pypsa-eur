@@ -78,7 +78,7 @@ def _int(raw, key: str, lo: int, hi: int) -> int:
         or not math.isfinite(raw)
         or raw != int(raw)
     ):
-        raise StressValidationError(f"bundle {key} must be a whole number, got {raw!r}")
+        raise StressValidationError(f"bundle {key} must be a whole number, got {raw}")
     if not lo <= int(raw) <= hi:
         raise StressValidationError(f"bundle {key} {int(raw)} outside [{lo}, {hi}]")
     return int(raw)
