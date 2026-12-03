@@ -303,10 +303,15 @@ def test_swap_in_sets_aside_a_dangling_results_link(pack):
     assert not (pack / cj.RESULTS_DIR).is_symlink()
 
 
-def test_swap_in_write_failure_leaves_the_old_results_and_no_stage(pack):
+def test_swap_in_write_failure_leaves_the_old_results_and_no_stage(pack, monkeypatch):
     _old_results(pack)
-    with pytest.raises(OSError):
-        cj._swap_in(pack, [("no/such/dir.csv", b"x")])
+
+    def full(self, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_bytes", full)
+    with pytest.raises(OSError, match="disk full"):  # the write's own error, not a later one
+        cj._swap_in(pack, [("c1.csv", b"x")])
     assert (pack / cj.RESULTS_DIR / "old.csv").read_text() == "old"
     assert list((pack.parents[2] / cj.STAGING_DIR).iterdir()) == []
 
