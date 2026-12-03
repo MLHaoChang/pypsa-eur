@@ -235,8 +235,7 @@ def test_a_series_capacitor_resonates_with_the_grid_as_by_hand():
     assert (row["kind"], row["h_r"], row["nearest_order"], row["verdict"]) == ("series", 5.0, 5, "flag")
     assert row["margin_h"] == pytest.approx(0.0, abs=1e-9)
     assert row["z_peak_ohm"] == pytest.approx(rg * math.sqrt(5.0) + rc, rel=1e-9)
-    assert ("low-impedance (series) resonance: a |Z| minimum, judged like a peak; series capacitor(s) "
-            "['SC1'] are in the PoC's network") in row["note"]
+    assert row["note"].endswith("Judged like a peak. Series capacitor in the PCC's network: SC1.")
 
 
 def test_a_series_resonance_off_the_orders_is_clear():
@@ -371,4 +370,10 @@ def test_a_capacitor_off_the_pocs_network_is_not_named_for_a_dip():
     net2.impedance.loc[j, ["series_cap", "protection"]] = [True, "none"]
     res = hs.impedance_scan(net2, poc2, {"max": (1000.0, 0.1)}).resonance
     ser = res[res["kind"] == "series"]
-    assert len(ser) and all("['SCY'] are in the PoC's network" in n for n in ser["note"])
+    assert len(ser) and all(n.endswith("Judged like a peak. Series capacitor in the PCC's network: SCY.") for n in ser["note"])
+
+
+def test_series_cap_note_words_one_and_several_capacitors():
+    assert hs.series_cap_note(["C_SER"]) == "Judged like a peak. Series capacitor in the PCC's network: C_SER."
+    assert hs.series_cap_note(["C_1", "C_2"]) == "Judged like a peak. Series capacitors in the PCC's network: C_1, C_2."
+    assert hs.series_cap_note([]) == ""

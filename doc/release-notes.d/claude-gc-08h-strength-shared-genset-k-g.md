@@ -1,0 +1,1 @@
+* Fix(gridspine): The GC-03 strength study now gives two running gensets of different x''d on one bus the IEC 60909 sum of their own K_G-corrected admittances; pandapower's one bus-wide K_G (the last generator's) could understate S_k'' and with it SCR / ESCR / WSCR at that bus. The parameter table keeps each genset's as-built x''d and cos phi (GC-08h).

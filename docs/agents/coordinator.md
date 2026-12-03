@@ -1,10 +1,10 @@
 # Coordinator
 
-Current coordinator session: `session_01G7qCujkhxvYdPEt9W7nn2R`
+Current coordinator session: `session_01G7qCuioSdywcJiYZ59cwJ3`
 
-Engine gatekeeper A (43; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCukoko9UP4WfPECDVqc`
+Engine gatekeeper A (44; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCukKNW68wBGxVV7v6cE`
 
-Engine gatekeeper B (81; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCunNCDCQKTAoHAU5VzJ`
+Engine gatekeeper B (82; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCuioLC9kESvkTbENPXG`
 
 Engine gatekeeper B2 (9; finance and business case, ui-modern, other app fixes, GC-09 and app-backend packages opened from 2026-11-17 04:00Z; owner decision GKB2-1): `session_01G7qCuk4Bwcx2gJQLXw35oQ`
 

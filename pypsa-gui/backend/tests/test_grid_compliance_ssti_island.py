@@ -35,11 +35,11 @@ from tests.test_grid_readiness_ssti import (
 )
 from tests.test_grid_readiness_voltage_stability import _template
 
-SCREENING = "Screening only. The binding answer is the EMT study."
+SCREENING = "This is a screening. The EMT study gives the binding answer."
 #: The pack's Case cells of the island rows.
 ISLANDED = {"islanded max", "islanded min"}
 UNCHECKED = (
-    "The islanded UIF result could not be checked: the run's results disagree with each other. Run the grid "
+    "The islanded UIF result could not be checked: the run's results are incomplete or disagree with each other. Run the grid "
     f"study again. {SCREENING}"
 )
 #: The open-tie hub's run (``_grid_run_with_open_tie`` at 2000 MVA), recorded from the engine: the grid cases'

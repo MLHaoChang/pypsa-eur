@@ -10,6 +10,7 @@ written out by hand here (S3), never built from the module's constants.
 
 from __future__ import annotations
 
+import logging
 import re
 
 import pytest
@@ -22,6 +23,7 @@ from tests.test_grid_readiness import PROFILE
 from tests.test_grid_readiness_motor_start import _site
 from tests.test_grid_readiness_off_grid import _open_tie
 from tests.test_grid_readiness_ssti import (
+    _unchecked,
     _card,
     _profile_dir,
     _band_clear_row,
@@ -138,8 +140,8 @@ def test_a_judged_run_gives_both_tables_cell_for_cell(tmp_path, monkeypatch):
     ]
     assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     assert t["ssti_uif"].caption.startswith(
-        "Worst UIF 0.25 at bus MV (max fault level, machine GAS), above the assumed "
-        "screening threshold 0.1: an EMT SSTI study is warranted (grid-connected state only)."
+        "Worst UIF 0.25 · bus MV · max fault level · machine GAS. This is above the assumed "
+        "screening threshold 0.1, so an EMT SSTI study is warranted for the grid-connected state only."
     )
     assert t["ssti_uif"].source_path == UIF_CSV
     assert t["subsync_series_resonance"].columns == RES_HEAD
@@ -282,8 +284,9 @@ def test_a_value_and_its_limit_print_apart_only_when_they_differ(value, limit, s
 
 
 def test_a_damaged_uif_table_states_the_scorecards_reason_and_judges_nothing(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, caplog
 ):
+    caplog.set_level(logging.WARNING, logger="services.adequacy.grid_readiness")
     uif = _uif_table()
     uif[0] = {**uif[0], "uif": "x"}
     _write(tmp_path, uif_rows=uif)
@@ -291,7 +294,11 @@ def test_a_damaged_uif_table_states_the_scorecards_reason_and_judges_nothing(
     assert rows["ssti_uif"]["verdict"] == "unknown"
     _, t = _pack(_project(monkeypatch, tmp_path))
     assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
-    assert "not a finite number (x)" in t["ssti_uif"].caption
+    assert rows["ssti_uif"]["note"] == _unchecked("UIF")
+    assert (
+        "SSTI UIF: the result could not be checked: the run's UIF table has a UIF "
+        "that is not a finite number (x)" in caplog.text
+    )
     assert t["ssti_uif"].rows == [
         ["MV", "max", "GAS", "—", "0.1", "not judged"],
         ["MV", "min", "GAS", "0.125", "0.1", "not judged"],
@@ -338,7 +345,7 @@ def test_off_grid_with_an_open_tie_marks_each_bus_islanded_and_drops_the_scan(
     assert list(t) == ["ssti_uif"]
     assert t["ssti_uif"].caption == _saved(
         "The screen counts the grid's infeed. The islanded case is not evaluated. "
-        "Screening only. The binding answer is the EMT study."
+        "This is a screening. The EMT study gives the binding answer."
     )
     assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
     # islanded, the grid-counted UIF is no answer: its cell reads "—" (GK A2 Q2)
@@ -349,8 +356,9 @@ def test_off_grid_with_an_open_tie_marks_each_bus_islanded_and_drops_the_scan(
 
 
 def test_an_islanded_project_with_a_damaged_table_gives_the_damage_and_judges_nothing(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, caplog
 ):
+    caplog.set_level(logging.WARNING, logger="services.adequacy.grid_readiness")
     # the scorecard refuses the table before the island rule: its caption is the damage, never a verdict
     _template(tmp_path, "off_grid")
     uif = _uif_table()
@@ -360,7 +368,11 @@ def test_an_islanded_project_with_a_damaged_table_gives_the_damage_and_judges_no
     rows, _ = _card(tmp_path, n=n)
     _, t = _pack(_project(monkeypatch, tmp_path, n=n))
     assert t["ssti_uif"].caption == _saved(rows["ssti_uif"]["note"])
-    assert "not a finite number (x)" in t["ssti_uif"].caption
+    assert rows["ssti_uif"]["note"] == _unchecked("UIF")
+    assert (
+        "SSTI UIF: the result could not be checked: the run's UIF table has a UIF "
+        "that is not a finite number (x)" in caplog.text
+    )
     assert [r[3:6] for r in t["ssti_uif"].rows] == [
         ["—", "0.1", "not evaluated (islanded)"]
     ] * 2
@@ -383,7 +395,7 @@ def test_off_grid_by_label_only_stays_judged_and_drops_the_scan(tmp_path, monkey
     _, t = _pack(_project(monkeypatch, tmp_path))
     assert list(t) == ["ssti_uif"]
     assert [r[5] for r in t["ssti_uif"].rows] == ["warn", "warn"]
-    assert "(grid-connected state only)" in t["ssti_uif"].caption
+    assert "for the grid-connected state only" in t["ssti_uif"].caption
 
 
 @pytest.mark.parametrize(
@@ -765,3 +777,17 @@ def _undecided_rows(note):
             "margin_hz": float("nan"),
         }
     ]
+
+
+def test_a_band_only_pass_shows_its_band_rows_not_judged(tmp_path, monkeypatch):
+    """GC-08d2 (GK A2 H4): a run whose only series rows are far-side band rows passes on the card, its value
+    saying no series resonance lies in the band; the pack shows those rows not judged under that pass, its caption the card's own note."""
+    _write(tmp_path, subsync=_sub_meta("clear"), resonance=[_band_clear_row()])
+    row = _card(tmp_path)[0]["subsync_series_resonance"]
+    assert (row["verdict"], row["project_value"]) == ("pass", G.SUBSYNC_NO_RESONANCE)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    table = t["subsync_series_resonance"]
+    assert [r[6] for r in table.rows] == ["not judged"]
+    assert table.caption.startswith(row["note"].removesuffix(f" {G.SSTI_SCREENING}"))
+    assert "no torsional margin" not in table.caption
+    _no_repr(t)
