@@ -163,3 +163,14 @@ def test_a_section_that_is_not_a_mapping_is_refused_by_name(key, bad, kind):
         ContractError, match=rf"^campus\.{key} must be a mapping, got {kind}$"
     ):
         build_campus(spec)
+
+
+def test_an_empty_section_is_read_as_no_entries_not_as_a_wrong_type():
+    """
+    ``cables:`` with nothing under it is YAML null: the campus is read without
+    cables (here leaving MV2 unconnected), not refused as a non-mapping.
+    """
+    spec = copy.deepcopy(campus_spec())
+    spec["campus"]["cables"] = None
+    with pytest.raises(ContractError, match=r"are not connected to the PCC"):
+        build_campus(spec)
