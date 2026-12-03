@@ -42,9 +42,20 @@ network does not get, so its output (and the GUI template's netCDF) stayed byte-
   `Transformer` with `active=False`: PyPSA 1.1.2's `optimize` keeps an inactive branch in its
   KVL cycles but drops its flow variable, and the LOPF turns infeasible
   (`test_pypsa_series_caps.test_why_an_inactive_line_is_not_written`).
-- A merged bus moves the elements of the other bus onto it, which breaks the identity map:
-  `to_loads_table` keys loads by bus and refuses the lost bus, and `tables_from_network`
-  refuses a unit on a different bus. Decide whether both should key on the element instead.
+- Remap loads and units off a merged-away bus (GK A2 ruling Q-6d). A merged bus moves the
+  elements of the other bus onto it, which breaks the identity map the planning stages key on.
+  Since slice 6, `to_loads_table` (run by every planning path before the solve) refuses a load
+  or unit on a merged-away bus by name, and `tables_from_network` refuses a unit on a
+  different bus. Key loads and units on the element, or map each back to its own bus, so such
+  a net plans instead of being refused.
+- The app's range check (`pypsa-gui/backend/services/asset_schema/ranges.py`, `INF_OK`)
+  accepts an infinite value only where PyPSA's own default is infinite, and a Line's `s_nom`
+  is not one. Slice 6 writes a capacitor's `s_nom` as inf (GK A2 Q-6e: no app path reaches
+  `to_pypsa` with a capacitor today: the app calls it only for the case39 template, and its
+  studies dispatch the fixed case39_res net or a saved network). A network from `to_pypsa`
+  with a capacitor that is imported into the app would be flagged, and an edit back to inf
+  refused. Before any app path feeds such a net to `to_pypsa`, switch to a named finite
+  constant that never binds, or add the capacitor's `s_nom` to `INF_OK`.
 - Decide whether these changes may alter case39's export (it has no switch and no dead
   element today, so it should not), and pin cap-free byte identity with a test.
 - Prove each case against pandapower `rundcpp` at 1e-9, as slice 6 does.
