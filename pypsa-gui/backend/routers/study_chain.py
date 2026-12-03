@@ -49,12 +49,21 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
             if epoch is None:
                 continue
             rows = run_assumptions(
-                ctx.network, PyPSAService.get_solver_state().get("solver_config"),
-                read_template(proj.directory))
+                ctx.network,
+                PyPSAService.get_solver_state().get("solver_config"),
+                read_template(proj.directory),
+            )
             if study_chain._quiet(ctx) == epoch:
                 run_rows = rows
                 break
         else:
-            raise HTTPException(409, {"error_kind": "network_busy",
-                                      "message": "The network is being changed; try again."})
-    return {"rows": data_gaps.project_rows(proj.directory, probe=probe, run_rows=run_rows)}
+            raise HTTPException(
+                409,
+                {
+                    "error_kind": "network_busy",
+                    "message": "The network is being changed; try again.",
+                },
+            )
+    return {
+        "rows": data_gaps.project_rows(proj.directory, probe=probe, run_rows=run_rows)
+    }

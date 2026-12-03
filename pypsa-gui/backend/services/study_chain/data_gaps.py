@@ -52,10 +52,21 @@ _DC_FIELD_SECTION = {"backup.mode": "assets", "architecture": "assets"}
 _NO_EFFECT_ITEMS = ("ignored:", "project start", "grid connection date")
 
 
-def _fix(card: str, field: str = "", *, component: str = "", entity: str = "",
-         section: str = "") -> dict:
-    return {"card": card, "section": section, "component": component,
-            "entity": entity, "field": field}
+def _fix(
+    card: str,
+    field: str = "",
+    *,
+    component: str = "",
+    entity: str = "",
+    section: str = "",
+) -> dict:
+    return {
+        "card": card,
+        "section": section,
+        "component": component,
+        "entity": entity,
+        "field": field,
+    }
 
 
 #: Where a ``moves_result`` comes from. ``record``: a current stage record
@@ -73,9 +84,17 @@ def _moves(value: bool | None, source: str | None = None) -> dict:
 
 def _unreadable(source: str, stage: str, why: str) -> dict:
     """A source that exists but cannot be read is a row, never an empty source."""
-    return {"key": f"unreadable:{source}", "stage": stage, "label": f"{source} could not be read",
-            "shown": why, "provenance": "assumed", **_moves(None), "source": why,
-            "fix": None, "unreadable": True}
+    return {
+        "key": f"unreadable:{source}",
+        "stage": stage,
+        "label": f"{source} could not be read",
+        "shown": why,
+        "provenance": "assumed",
+        **_moves(None),
+        "source": why,
+        "fix": None,
+        "unreadable": True,
+    }
 
 
 def _shown(value: Any, unit: Any = None) -> str:
@@ -93,32 +112,46 @@ def _ledger_rows(ledger: Iterable[Any] | None) -> list[dict]:
             continue
         fix = None
         if r.get("field"):
-            fix = _fix("inputs", str(r["field"]), section="assets", component=str(r.get("component") or ""),
-                       entity=str(r.get("entity") or ""))
-        out.append({
-            "key": f"ledger:{R.ledger_key(r) or r.get('item')}",
-            "stage": "inputs",
-            "label": str(r.get("label") or r.get("item") or ""),
-            "shown": _shown(r.get("value"), r.get("unit")),
-            "provenance": prov,
-            **_moves(r.get("moves_result") if isinstance(r.get("moves_result"), bool) else None),
-            "source": r.get("note"),
-            "fix": fix,
-        })
+            fix = _fix(
+                "inputs",
+                str(r["field"]),
+                section="assets",
+                component=str(r.get("component") or ""),
+                entity=str(r.get("entity") or ""),
+            )
+        out.append(
+            {
+                "key": f"ledger:{R.ledger_key(r) or r.get('item')}",
+                "stage": "inputs",
+                "label": str(r.get("label") or r.get("item") or ""),
+                "shown": _shown(r.get("value"), r.get("unit")),
+                "provenance": prov,
+                **_moves(
+                    r.get("moves_result")
+                    if isinstance(r.get("moves_result"), bool)
+                    else None
+                ),
+                "source": r.get("note"),
+                "fix": fix,
+            }
+        )
     return out
 
 
 def _dc_rows(assumed: Iterable[str] | None) -> list[dict]:
-    return [{
-        "key": f"dc_assumed:{f}",
-        "stage": "load",
-        "label": _DC_FIELD_LABELS.get(f, f),
-        "shown": _TEMPLATE_VALUE,
-        "provenance": "assumed",
-        **_moves(True),
-        "source": "Left to the template when the project was made.",
-        "fix": _fix("dc_load", f, section=_DC_FIELD_SECTION.get(f, "loads")),
-    } for f in assumed or []]
+    return [
+        {
+            "key": f"dc_assumed:{f}",
+            "stage": "load",
+            "label": _DC_FIELD_LABELS.get(f, f),
+            "shown": _TEMPLATE_VALUE,
+            "provenance": "assumed",
+            **_moves(True),
+            "source": "Left to the template when the project was made.",
+            "fix": _fix("dc_load", f, section=_DC_FIELD_SECTION.get(f, "loads")),
+        }
+        for f in assumed or []
+    ]
 
 
 def _profile_rows(ledger: Iterable[Any] | None) -> list[dict]:
@@ -128,17 +161,19 @@ def _profile_rows(ledger: Iterable[Any] | None) -> list[dict]:
             continue
         item = str(r.get("item") or "")
         inert = item.startswith(_NO_EFFECT_ITEMS)
-        out.append({
-            "key": f"load_profile:{item}",
-            "stage": "load",
-            "label": item,
-            "shown": _shown(r.get("value")),
-            "provenance": "assumed",
-            **_moves(False if inert else None),
-            "source": r.get("note"),
-            # The profile's own numbers have no GUI field yet: plain words only.
-            "fix": None,
-        })
+        out.append(
+            {
+                "key": f"load_profile:{item}",
+                "stage": "load",
+                "label": item,
+                "shown": _shown(r.get("value")),
+                "provenance": "assumed",
+                **_moves(False if inert else None),
+                "source": r.get("note"),
+                # The profile's own numbers have no GUI field yet: plain words only.
+                "fix": None,
+            }
+        )
     return out
 
 
@@ -151,20 +186,27 @@ def _run_rows(rows: Iterable[Any] | None) -> list[dict]:
         stage = "ram" if key.startswith(("outage_", "mttr:")) else "planning"
         fix = None
         if r.get("card"):
-            fix = _fix(str(r["card"]), str(r.get("field") or ""),
-                       component=str(r.get("component") or ""),
-                       entity=str(r.get("entity") or ""),
-                       section=str(r.get("section") or ""))
-        out.append({
-            "key": f"run:{key}",
-            "stage": stage,
-            "label": str(r.get("label") or key),
-            "shown": str(r.get("shown") if r.get("shown") is not None else r.get("value")),
-            "provenance": "assumed",
-            **_moves(True),
-            "source": r.get("reason"),
-            "fix": fix,
-        })
+            fix = _fix(
+                str(r["card"]),
+                str(r.get("field") or ""),
+                component=str(r.get("component") or ""),
+                entity=str(r.get("entity") or ""),
+                section=str(r.get("section") or ""),
+            )
+        out.append(
+            {
+                "key": f"run:{key}",
+                "stage": stage,
+                "label": str(r.get("label") or key),
+                "shown": str(
+                    r.get("shown") if r.get("shown") is not None else r.get("value")
+                ),
+                "provenance": "assumed",
+                **_moves(True),
+                "source": r.get("reason"),
+                "fix": fix,
+            }
+        )
     return out
 
 
@@ -176,24 +218,32 @@ def _record_rows(chain: Mapping | None) -> list[dict]:
     for st in (chain or {}).get("stages", []):
         stage = st["stage"]
         if st.get("status") == R.UNREADABLE:
-            out.append(_unreadable(f"{stage} stage record", stage, st.get("problem") or "unreadable"))
+            out.append(
+                _unreadable(
+                    f"{stage} stage record", stage, st.get("problem") or "unreadable"
+                )
+            )
             continue
         rec = st.get("record") or {}
         current = st.get("status") == R.DONE and st.get("freshness") == R.FRESH
         for a in rec.get("assumptions", []):
             if a.get("provenance") != _GAP:
                 continue
-            out.append({
-                "key": f"record:{stage}:{a['item']}",
-                "stage": stage,
-                "label": a["item"],
-                "shown": _shown(a.get("value"), a.get("unit")) if "value" in a else "",
-                "provenance": a["provenance"],
-                **(_moves(a["moves_result"], RECORD) if current else _moves(None)),
-                "stale": not current,
-                "source": a.get("source"),
-                "fix": None,
-            })
+            out.append(
+                {
+                    "key": f"record:{stage}:{a['item']}",
+                    "stage": stage,
+                    "label": a["item"],
+                    "shown": _shown(a.get("value"), a.get("unit"))
+                    if "value" in a
+                    else "",
+                    "provenance": a["provenance"],
+                    **(_moves(a["moves_result"], RECORD) if current else _moves(None)),
+                    "stale": not current,
+                    "source": a.get("source"),
+                    "fix": None,
+                }
+            )
     return out
 
 
@@ -230,13 +280,15 @@ def merge_rows(
     different values keeps both rows, each flagged ``conflicts_with``.
     A source that is there but cannot be read gives an ``unreadable`` row."""
     parts = [
-        [_unreadable("template ledger", "inputs", ledger_problem)] if ledger_problem
+        [_unreadable("template ledger", "inputs", ledger_problem)]
+        if ledger_problem
         else _ledger_rows(ledger),
         _dc_rows(dc_assumed),
         [_unreadable("load profile ledger", "load", "the stored ledger is not a list")]
         if profile_ledger is not None and not isinstance(profile_ledger, list)
         else _profile_rows(profile_ledger),
-        [_unreadable("run assumptions", "planning", run_problem)] if run_problem
+        [_unreadable("run assumptions", "planning", run_problem)]
+        if run_problem
         else _run_rows(run_assumptions),
         _record_rows(chain),
     ]
@@ -248,12 +300,21 @@ def merge_rows(
     _conflicts(out)
     return sorted(
         out,
-        key=lambda r: (_IMPACT_ORDER[r["moves_result"]], R.STAGES.index(r["stage"]), r["label"]),
+        key=lambda r: (
+            _IMPACT_ORDER[r["moves_result"]],
+            R.STAGES.index(r["stage"]),
+            r["label"],
+        ),
     )
 
 
-def project_rows(project_dir, *, probe=None, run_rows: Iterable[Any] | None = None,
-                 run_problem: str | None = None) -> list[dict]:
+def project_rows(
+    project_dir,
+    *,
+    probe=None,
+    run_rows: Iterable[Any] | None = None,
+    run_problem: str | None = None,
+) -> list[dict]:
     """The rows for a project. Reads files only; the run's fallbacks come from
     the caller (``run_rows``, read from the open network under its write epoch,
     never under the mutation lock: READ-EPOCH-1). ``probe`` lets stage records
