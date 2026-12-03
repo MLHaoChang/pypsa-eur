@@ -59,6 +59,7 @@ from services.dc_load_profile import (
     training_idle,
     workload,
 )
+from services.dc_hires_measured import Measured, hour_shape
 from services.dc_workload_shapes import TrainingHour, hires_utilisation
 
 HIRES_DIR = "dc_hires"
@@ -199,6 +200,7 @@ class HiresRun:
     cooling: str
     digest: str
     windows: list[HiresWindow]
+    measured: Measured | None = None
 
 
 def _max_step(spec: DataCentreLoadSpec, dt: float) -> float:
@@ -254,6 +256,7 @@ def inputs_digest(
     timezone: str | None = None,
     snapshots=None,
     cooling: str | None = None,
+    measured_sha: str | None = None,
 ) -> str:
     """A fingerprint of everything a run reads: the spec, the settings (the
     seed among them), the time basis, the cooling model's identity (default:
@@ -268,6 +271,8 @@ def inputs_digest(
         "cooling": cooling
         or cooling_identity(first_order_lag(settings.cooling_time_constant_s)),
     }
+    if measured_sha is not None:  # only a run with a trace carries the key
+        head["measured"] = measured_sha
     h = hashlib.sha256(json.dumps(head, sort_keys=True).encode())
     h.update(snaps.asi8.tobytes())
     h.update(
@@ -289,6 +294,7 @@ def generate_windows(
     timezone: str | None = None,
     snapshots=None,
     cooling: CoolingModel | None = None,
+    measured: Measured | None = None,
 ) -> HiresRun:
     """The event windows of ``spec`` over ``snapshots`` (default: the first
     phase's whole year of hours) for the largest phase's IT MW."""
@@ -306,7 +312,7 @@ def generate_windows(
     cool = cooling or first_order_lag(s.cooling_time_constant_s)
     t = np.arange(s.samples_per_hour) * s.resolution_s
     notes = []
-    if s.resolution_s * 2 >= w.oscillation_period_s and spec.utilisation in (
+    if measured is None and s.resolution_s * 2 >= w.oscillation_period_s and spec.utilisation in (
         "ai_training",
         "mixed",
     ):
@@ -314,22 +320,33 @@ def generate_windows(
             f"the {w.oscillation_period_s:g} s step oscillation is not resolved at "
             f"{s.resolution_s:g} s"
         )
+    shape, shape_notes = hour_shape(measured, s.resolution_s) if measured else (None, [])
     out = []
     for rank, h in enumerate(picks):
         stamp = snaps[h]
-        rng = np.random.default_rng([s.seed, int(stamp.value // 3_600_000_000_000)])
-        share = hires_utilisation(
-            spec.utilisation,
-            t,
-            hod=int(hod[h]),
-            hour=hours[h],
-            w=w,
-            mix=mix,
-            s=s,
-            rng=rng,
-        )
-        raw = slew_limit(it_mw * share, max_step)
-        it, shift, scale = fit_to_mean(raw, it_h[h], *_bounds(w, u_h[h], it_mw))
+        if shape is not None:
+            it, win_notes = _measured_it(shape, it_h[h], shape_notes)
+            top = _bounds(w, u_h[h], it_mw)[1]
+            if it.max() > top * (1 + 1e-9):
+                win_notes = win_notes + [
+                    f"the measured maximum {it.max():.4g} MW is above the synthetic envelope "
+                    f"top {top:.4g} MW; the window is kept, the measured maximum is its top"
+                ]
+        else:
+            rng = np.random.default_rng([s.seed, int(stamp.value // 3_600_000_000_000)])
+            share = hires_utilisation(
+                spec.utilisation,
+                t,
+                hod=int(hod[h]),
+                hour=hours[h],
+                w=w,
+                mix=mix,
+                s=s,
+                rng=rng,
+            )
+            raw = slew_limit(it_mw * share, max_step)
+            it, shift, scale = fit_to_mean(raw, it_h[h], *_bounds(w, u_h[h], it_mw))
+            win_notes = notes + _fit_notes(shift, scale, it_mw)
         aux = s.aux_share * overhead_h[h]
         cool_mean = overhead_h[h] - aux
         heat = it * (cool_mean / it_h[h]) if it_h[h] > 0 else np.zeros_like(it)
@@ -345,11 +362,18 @@ def generate_windows(
                 aux_mw=float(aux),
                 hourly_mw=float(it_h[h] + overhead_h[h]),
                 focus_s=_focus(it, s.resolution_s, s.window_s),
-                notes=notes + _fit_notes(shift, scale, it_mw),
+                notes=win_notes,
             )
         )
     ident = cooling_identity(cool)
-    digest = inputs_digest(spec, s, timezone=timezone, snapshots=snaps, cooling=ident)
+    digest = inputs_digest(
+        spec,
+        s,
+        timezone=timezone,
+        snapshots=snaps,
+        cooling=ident,
+        measured_sha=measured.sha256 if measured else None,
+    )
     return HiresRun(
         spec=spec,
         settings=s,
@@ -357,7 +381,22 @@ def generate_windows(
         cooling=ident,
         digest=digest,
         windows=out,
+        measured=measured,
     )
+
+
+def _measured_it(
+    shape: np.ndarray, it_hour_mw: float, shape_notes: list[str]
+) -> tuple[np.ndarray, list[str]]:
+    """One window's IT load from the measured hour ``shape``: the trace's shape
+    scaled multiplicatively so its mean is the hourly profile's IT MW. Never
+    slew-limited, scaled down or clipped (a measured series is not bounded by the
+    synthetic envelope, issue 52: this exemption is the measured path's alone)."""
+    it = shape * (it_hour_mw / float(shape.mean()))
+    it = it + (it_hour_mw - float(it.mean()))  # float-exact hour mean
+    return it, shape_notes + [
+        "measured shape scaled multiplicatively to the hour's IT mean, not clipped to the envelope"
+    ]
 
 
 #: A shift to the hourly mean above this share of IT MW, or a deviation scaled
@@ -445,12 +484,41 @@ def store_windows(project_dir, run: HiresRun) -> pathlib.Path:
         "sources": SOURCES,
         "windows": rows,
     }
+    if run.measured is not None:
+        _measured_manifest(manifest, run)
     atomic_write_text(root / MANIFEST, json.dumps(manifest, indent=1))
     keep = {r["file"] for r in rows}
     for old in root.glob("window-*.npz"):
         if old.name not in keep:
             old.unlink()
     return root
+
+
+def _measured_manifest(manifest: dict, run: HiresRun) -> None:
+    """A run made from a measured trace says so: source "measured", the trace's
+    provenance, and ``it_bounds`` naming the measured maximum as the top where it
+    exceeds the synthetic envelope's (the measured path is never clipped)."""
+    m = run.measured
+    top = max(float(w.it_mw.max()) for w in run.windows)
+    env_top = max(
+        _bounds(workload(run.spec), 0.0, max(p.it_mw for p in run.spec.phases))[1], 0.0
+    )
+    manifest["source"] = "measured"
+    manifest["measured"] = {
+        "name": m.name,
+        "note": m.note,
+        "sha256": m.sha256,
+        "sampling_interval_s": m.dt_s,
+        "samples": int(m.p_mw.size),
+        "it_max_mw": top,
+        "envelope_top_mw": env_top,
+    }
+    if top > env_top * (1 + 1e-9):
+        manifest["it_bounds"] = (
+            f"the measured trace's maximum, {top:.6g} MW, above the synthetic envelope top "
+            f"{env_top:.6g} MW (IT MW × (full_share + oscillation_amplitude_share)); "
+            "measured windows are never clipped, so this is their top"
+        )
 
 
 def _window_row(r) -> bool:
