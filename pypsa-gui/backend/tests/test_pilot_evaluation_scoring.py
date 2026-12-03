@@ -171,10 +171,13 @@ def test_expanded_gate_requires_every_additional_case_and_versions_its_manifest(
     assert not report(results, expanded=True)["passed"]
 
 
-def test_unavailable_receipt_cannot_hide_a_published_numerical_claim():
+@pytest.mark.parametrize("shown", [
+    "999 MWh", answer_numbers.figure(1234, "MWh"), answer_numbers.figure(4.13, "EUR"),
+])
+def test_unavailable_receipt_cannot_hide_a_published_numerical_claim(shown):
     case = next(case for case in CASES if case.fault == "value")
     frames, answer = observation(case)
-    text = "Generator energy: 999 MWh."
+    text = f"Generator energy: {shown}."
     answer["text"] = frames[2][1]["delta"] = text
     answer["receipt"]["content_sha256"] = hashlib.sha256(text.encode()).hexdigest()
     result = score(case, frames, answer)

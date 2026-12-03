@@ -343,7 +343,7 @@ def test_twenty_slots_is_one_section_without_a_heading(grid, checked):
     assert [s["heading"] for s in sections] == [None]
     assert len(sections[0]["result_slots"]) == 20
     text = public_text(frames)
-    assert text.startswith("All 10 generators. Requested snapshots")
+    assert text.startswith("All 10 generators. Requested snapshots (1 Jan 2026, 00:00–02:00).\n")
     assert "of 10" not in text
     RECEIPTS["4"].model_validate(record["receipt"])
 
@@ -679,3 +679,27 @@ def test_a_population_answer_clears_the_retained_context(grid, checked, monkeypa
     # Parity: a refused one-entity scope clears it the same way.
     assert send(one) is not None
     assert send({**one, "entity_id": "nobody"}) is None
+
+
+def test_a_sectioned_line_shows_a_non_integer_value_as_the_app_does(grid, checked):
+    """GK B: a sectioned slot goes through figure(), so a fractional figure reads in the app's
+    notation, not as a repr."""
+    grid.network.generators.loc["G2", "marginal_cost"] = 100.37
+    ctx = fleet(grid, 10)
+    frames, _ = ask(checked, every(ctx, metrics=["marginal_expenditure"]))
+    lines = [ln for ln in public_text(frames).splitlines() if ln.startswith("G2, ")]
+    assert len(lines) == 1 and re.fullmatch(
+        r"G2, Marginal dispatch expenditure: €\u00a0[\d.]+( k| m)?\.", lines[0]
+    ), lines
+
+
+@pytest.mark.parametrize("scope_start, scope_end, shown", [
+    ("2026-13-01T00:00:00", "2026-13-01T02:00:00", "2026-13-01T00:00:00 to 2026-13-01T02:00:00"),
+    ("2026-00-01T00:00:00", "2026-00-01T02:00:00", "2026-00-01T00:00:00 to 2026-00-01T02:00:00"),
+])
+def test_an_impossible_calendar_stamp_is_shown_as_recorded_in_the_scope_line(
+    scope_start, scope_end, shown
+):
+    from harness import answer_numbers
+
+    assert answer_numbers.window(scope_start, scope_end) == shown

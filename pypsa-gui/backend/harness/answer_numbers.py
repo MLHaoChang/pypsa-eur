@@ -30,10 +30,12 @@ NOT_AVAILABLE = "not available"
 _NBSP = " "
 # The IRR units /1 ("fraction/year") and /2, /3 (investment_calculations.IRR_UNIT) store.
 IRR_UNITS = frozenset({"fraction/year", "/yr (0.01 = 1 %)"})
-_CODE = re.compile(r"^[A-Z]{3}$")
-# Three capitals that are a physical unit, not a currency code (the report currency is
-# any ISO-style code, so the pattern stays open; tests walk every live unit).
-_NOT_MONEY = frozenset({"MVA"})
+# The currencies a report can name (ISO 4217). An allow-list, since three capitals alone also
+# read as a physical unit ("MVA"); tests walk every live unit.
+CURRENCIES = frozenset(
+    "EUR USD GBP CHF JPY CNY CAD AUD NZD SEK NOK DKK PLN CZK HUF RON BGN TRY INR KRW BRL MXN ZAR "
+    "SGD HKD AED SAR ILS UAH ISK".split()
+)
 _PER = re.compile(r"^([A-Z]{3})/(\S+)$")
 _FEWEST, _MOST = 4, 10
 
@@ -100,7 +102,7 @@ def figure(v, unit: str) -> str:
         return NOT_AVAILABLE
     if unit in IRR_UNITS:
         return percent(v)
-    if _CODE.match(unit) and unit not in _NOT_MONEY:
+    if unit in CURRENCIES:
         return money(v, unit)
     if per := _PER.match(unit):
         currency, denominator = per.groups()
@@ -127,11 +129,15 @@ _MONTHS = (
 _STAMP = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})")
 
 
+def _valid(m) -> bool:
+    return 1 <= int(m[2]) <= 12 and 1 <= int(m[3]) <= 31 and int(m[4]) < 24 and int(m[5]) < 60
+
+
 def window(start, end) -> str:
     """``utils/readableTime.ts`` ``readableWindow``: "1 Jan 2026, 00:00–01:00", or both dates when
     the window spans days. The snapshot's own wall time; an unparsed stamp ("2030") as recorded."""
     a, b = _STAMP.match(str(start)), _STAMP.match(str(end))
-    if not a or not b:
+    if not all(m and _valid(m) for m in (a, b)):
         return f"{start} to {end}"
 
     def day(m):

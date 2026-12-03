@@ -168,6 +168,10 @@ def test_only_a_currency_unit_is_shown_as_money():
         ("2026-12-31T23:00:00.", "2026-12-31T23:00:00.", "31 Dec 2026, 23:00–23:00"),
         (2030, 2055, "2030 to 2055"),
         ("2030", "the end", "2030 to the end"),
+        ("2026-13-01T00:00:00", "2026-13-01T02:00:00", "2026-13-01T00:00:00 to 2026-13-01T02:00:00"),
+        ("2026-00-01T00:00:00", "2026-00-01T02:00:00", "2026-00-01T00:00:00 to 2026-00-01T02:00:00"),
+        ("2026-01-32T00:00:00", "2026-01-32T02:00:00", "2026-01-32T00:00:00 to 2026-01-32T02:00:00"),
+        ("2026-01-01T24:00:00", "2026-01-01T25:00:00", "2026-01-01T24:00:00 to 2026-01-01T25:00:00"),
     ],
 )
 def test_the_window_reads_as_the_results_source_line(start, end, shown):
@@ -384,3 +388,9 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
         b["metric"]: b["value"]
         for b in captured["records"][captured["answer_id"]]["blocks"]
     }
+
+
+@pytest.mark.parametrize("unit, shown", [("MVA", "8 MVA"), ("XYZ", "8 XYZ"), ("USD", "$\u00a08"), ("CHF", "CHF\u00a08")])
+def test_three_capitals_are_money_only_for_a_listed_currency(unit, shown):
+    """GK B: MVA is a physical unit; the allow-list, not a pattern, decides what is money."""
+    assert N.figure(8.0, unit) == shown

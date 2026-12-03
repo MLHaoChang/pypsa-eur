@@ -397,7 +397,7 @@ def score(case: Case, frames: list, answer: dict, *, project_id=None) -> dict:
     unavailable_slots = [slot for slot in slots if slot.get("metric") in case.unavailable]
     phantom_calculations = 0
     for metric in case.unavailable:
-        if re.search(r"(?m)^" + re.escape(public_label(case, metric)) + r": [-+\d.eE]+ \S+\.$", text):
+        if re.search(r"(?m)^" + re.escape(public_label(case, metric)) + r": (?!unavailable|not available)\S.*\.$", text):
             incorrect += 1
             phantom_calculations += 1
             failures.add("unavailable_result_published")
