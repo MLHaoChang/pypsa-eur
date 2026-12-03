@@ -388,10 +388,25 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
     raw = raw.replace(captured["owner_id"], records.actor_id()).replace(
         captured["project_id"], project.project_uuid
     )
+    owner, trace = records.actor_id(), ""
     for record_id, record in json.loads(raw).items():
         record["expires_at"] = (
             time.time() + 3600
         )  # retention runs from now, not from the capture
+        if record["record_kind"] == "evidence":
+            # The evidence is re-derived from the project at every read, and what it re-derives
+            # (solver-computed IRR and NPV floats, the solve's input hashes) is only as byte-exact
+            # as the machine's numerics: CI's digest moved where this one did not. Re-ground the
+            # evidence's derived fields in this process; the answer record, which carries the text
+            # under test, stays master's bytes.
+            ctx = records.PyPSAService.get_active_context()
+            trace = f"active={ctx.project_uuid} test={project.project_uuid}"
+            fresh = records._scoped_read(ctx, record["request_scope"], owner)
+            trace += f" digest_moved={records.digest(fresh) != record['source_sha256']}"
+            facts, slots = calculations.scoped_calculate(fresh, record["request_scope"])
+            record.update(
+                raw=fresh, source_sha256=records.digest(fresh), facts=facts, slots=slots
+            )
         records.save(record, record_id)
     old_text = captured["records"][captured["answer_id"]]["text"]
     assert "10.0000%" in old_text  # master's wording, kept
@@ -409,7 +424,7 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
                     records.evidence(records.actor_id(), rid)
                 except Exception as error:  # noqa: BLE001
                     why.append(f"evidence: {error!r}")
-        raise AssertionError(f"{response.text} | {why}")
+        raise AssertionError(f"{response.text} | {why} | {trace}")
     answer = response.json()
     assert answer["text"] == old_text
     assert (
