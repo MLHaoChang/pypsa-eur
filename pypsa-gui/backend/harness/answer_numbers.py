@@ -130,7 +130,12 @@ _STAMP = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})")
 
 
 def _valid(m) -> bool:
-    return 1 <= int(m[2]) <= 12 and 1 <= int(m[3]) <= 31 and int(m[4]) < 24 and int(m[5]) < 60
+    return (
+        1 <= int(m[2]) <= 12
+        and 1 <= int(m[3]) <= 31
+        and int(m[4]) < 24
+        and int(m[5]) < 60
+    )
 
 
 def window(start, end) -> str:
