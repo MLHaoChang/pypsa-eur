@@ -93,7 +93,7 @@ def _parse(stored: Any) -> tuple[dict, dict, str | None]:
         return (
             {},
             {},
-            f"the stored study chain has schema version {stored.get('schema_version')!r}",
+            f"the stored study chain has schema version {stored.get('schema_version')}",
         )
     records, attempts = stored.get("records", {}), stored.get("attempts", {})
     if not isinstance(records, Mapping) or not isinstance(attempts, Mapping):
@@ -149,7 +149,9 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
 
 def _write(project_dir, stage: str, change) -> Any:
     if stage not in R.STAGES:
-        raise R.StageRecordError(f"stage must be one of {R.STAGES}, not {stage!r}")
+        raise R.StageRecordError(
+            f"stage must be one of {', '.join(R.STAGES)}, not {stage}"
+        )
 
     def write(stored: Any) -> dict:
         records, attempts, problem = _parse(stored)

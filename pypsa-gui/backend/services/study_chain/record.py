@@ -176,7 +176,7 @@ def _when(value: Any, what: str) -> str:
         _dt.datetime.fromisoformat(value)
     except ValueError:
         raise StageRecordError(
-            f"{what} must be an ISO 8601 time, not {value!r}"
+            f"{what} must be an ISO 8601 time, not {value}"
         ) from None
     return value
 
@@ -186,7 +186,7 @@ def _artefact(raw: Any) -> dict:
     kind = raw.get("kind")
     _need(
         kind in ARTEFACT_KINDS,
-        f"artefact kind must be one of {ARTEFACT_KINDS}, not {kind!r}",
+        f"artefact kind must be one of {', '.join(ARTEFACT_KINDS)}, not {kind}",
     )
     out = {"kind": kind, "id": _text(raw.get("id"), "artefact id")}
     if raw.get("label") is not None:
@@ -197,7 +197,10 @@ def _artefact(raw: Any) -> dict:
 def _assumption(raw: Any) -> dict:
     _need(isinstance(raw, Mapping), "an assumption must be an object")
     prov = raw.get("provenance")
-    _need(prov in PROVENANCES, f"provenance must be one of {PROVENANCES}, not {prov!r}")
+    _need(
+        prov in PROVENANCES,
+        f"provenance must be one of {', '.join(PROVENANCES)}, not {prov}",
+    )
     moves = raw.get("moves_result")
     _need(isinstance(moves, bool), "moves_result must be true or false")
     out = {
@@ -222,11 +225,11 @@ def _constraint(raw: Any) -> dict:
     else:
         _need(
             key in cuts,
-            f"constraint key {key!r} is neither a sizing-loop cut key nor {DERATE!r}",
+            f"constraint key {key} is neither a sizing-loop cut key nor {DERATE}",
         )
         _need(
             direction == cuts[key],
-            f"cut {key!r} moves {cuts[key]!r}, not {direction!r}",
+            f"cut {key} moves {cuts[key]}, not {direction}",
         )
     value = raw.get("value")
     _need(
@@ -251,7 +254,7 @@ def _fp_map(raw: Any, what: str, allowed: Iterable[str] | None = None) -> dict:
         _text(k, f"{what} key")
         _need(
             allowed is None or k in allowed,
-            f"{what} names {k!r}, which is not upstream",
+            f"{what} names {k}, which is not upstream",
         )
         _text(v, f"{what} fingerprint")
     return dict(sorted(raw.items()))
@@ -272,11 +275,11 @@ def validate(raw: Any) -> dict:
     """The record in canonical form; StageRecordError when it breaks the schema."""
     _need(isinstance(raw, Mapping), "a stage record must be an object")
     stage = raw.get("stage")
-    _need(stage in STAGES, f"stage must be one of {STAGES}, not {stage!r}")
+    _need(stage in STAGES, f"stage must be one of {', '.join(STAGES)}, not {stage}")
     status = raw.get("status")
     _need(
         status in RECORD_STATUSES,
-        f"a record's status must be one of {RECORD_STATUSES}, not {status!r}",
+        f"a record's status must be one of {', '.join(RECORD_STATUSES)}, not {status}",
     )
     reason = raw.get("reason")
     if status == SKIPPED:
@@ -317,7 +320,7 @@ def validate_attempt(raw: Any) -> dict:
     status = raw.get("status")
     _need(
         status in ATTEMPT_STATUSES,
-        f"an attempt's status must be one of {ATTEMPT_STATUSES}, not {status!r}",
+        f"an attempt's status must be one of {', '.join(ATTEMPT_STATUSES)}, not {status}",
     )
     reason = raw.get("reason")
     if status == FAILED:
@@ -355,7 +358,7 @@ def build_record(
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
     it read (by ``ledger_key``), the network it ran on and the current upstream
     records (each valid one in ``records``)."""
-    _need(stage in STAGES, f"stage must be one of {STAGES}, not {stage!r}")
+    _need(stage in STAGES, f"stage must be one of {', '.join(STAGES)}, not {stage}")
     rows = ledger_index(ledger)
     return validate(
         {
@@ -439,7 +442,7 @@ def evaluate(
             rec = validate(raw) if raw is not None else None
             if rec is not None and rec["stage"] != stage:
                 raise StageRecordError(
-                    f"the record filed under {stage!r} is for {rec['stage']!r}"
+                    f"the record filed under {stage} is for {rec['stage']}"
                 )
             attempt = validate_attempt(raw_attempt) if raw_attempt is not None else None
         except StageRecordError as exc:

@@ -431,7 +431,7 @@ _OK = {
                     }
                 ]
             },
-            "moves 'upper'",
+            "moves upper",
         ),
         (
             {
