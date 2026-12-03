@@ -226,6 +226,18 @@ export function openReliabilityGoal(): void {
   })
 }
 
+/** Show the carbon-free energy target field (DC chain 24): Guided's Goal
+ *  card, or Expert's Solver settings › the reliability goal editor, scrolled
+ *  to the field. Never flips the mode; Back returns to the view it left. */
+export function openCfeTarget(): void {
+  withReturn(null, () => {
+    const ui = useUIStore.getState()
+    ui.requestSolverBlock('cfe')
+    if (ui.uiMode === 'guided') openSectionInGuided('scenarios')
+    else openSectionInExpert('scenarios')
+  })
+}
+
 /** Show the Value of Lost Load field: Guided's Goal card (section 8, where the
  *  field shows while VOLL is missing), or Expert's Solver settings › Network,
  *  scrolled to the VOLL block. Never flips the mode; Back returns to the view
