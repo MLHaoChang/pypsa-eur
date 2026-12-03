@@ -50,9 +50,7 @@ def _grid_readiness_warnings(caplog):
 def _assert_unchecked(row, what, cause, caplog):
     """The card says the plain line; the specific cause is only in the log."""
     assert row["note"] == _unchecked(what)
-    assert (
-        f"SSTI {what}: the result could not be checked: {cause}" in caplog.text
-    )
+    assert f"SSTI {what}: the result could not be checked: {cause}" in caplog.text
 
 
 def _uif_table(worst=0.25, bus="MV", case="max", machine="GAS"):
@@ -306,9 +304,7 @@ def test_a_worst_uif_that_is_not_a_finite_number_reads_unknown(
     )
 
 
-def test_an_unknown_engine_verdict_reads_unknown_with_the_raw_string(
-    tmp_path, caplog
-):
+def test_an_unknown_engine_verdict_reads_unknown_with_the_raw_string(tmp_path, caplog):
     _write(tmp_path, uif=_uif_meta("maybe"), subsync=_sub_meta("clear-ish"))
     rows = _card(tmp_path)[0]
     assert (
@@ -1698,9 +1694,7 @@ _VERDICT_IDS = ["list", "dict", "number", "none", "empty", "blank"]
 
 
 @pytest.mark.parametrize("verdict, why", _VERDICT_CASES, ids=_VERDICT_IDS)
-def test_a_uif_verdict_that_is_not_a_word_reads_unknown(
-    tmp_path, verdict, why, caplog
-):
+def test_a_uif_verdict_that_is_not_a_word_reads_unknown(tmp_path, verdict, why, caplog):
     # B1: never a TypeError that takes the whole scorecard down
     _write(tmp_path, uif=_uif_meta(verdict))
     rows, out = _card(tmp_path)
