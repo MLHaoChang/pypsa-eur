@@ -364,7 +364,9 @@ def _up_paths(b, comp_up: dict, sb_up: dict) -> np.ndarray:
     return total >= thr - MW_TOL
 
 
-def simulate(b, *, hours: int = 8760, draws: int = 200, seed=0) -> np.ndarray:
+def simulate(
+    b, *, hours: int = int(HOURS_PER_YEAR), draws: int = 200, seed=0
+) -> np.ndarray:
     """Per-draw availability (time-average over ``hours``), ``(draws,)``."""
     validate(b)
     hours, draws = int(hours), int(draws)
@@ -388,7 +390,9 @@ def simulate(b, *, hours: int = 8760, draws: int = 200, seed=0) -> np.ndarray:
     return _up_paths(b, comp_up, sb_up).mean(axis=1)
 
 
-def cross_check(b, *, hours: int = 8760, draws: int = 200, seed=0) -> CrossCheck:
+def cross_check(
+    b, *, hours: int = int(HOURS_PER_YEAR), draws: int = 200, seed=0
+) -> CrossCheck:
     """Closed form against the sequential MC on the same tree."""
     per_draw = simulate(b, hours=hours, draws=draws, seed=seed)
     m, ci, sem = mc._mean_ci(per_draw)

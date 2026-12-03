@@ -630,3 +630,9 @@ def test_sample_ctmc_states_edges():
     assert out.shape == (4, 6) and set(np.unique(out)) <= {0, 1}
     big = mc.sample_ctmc_states(r, 3000, 40, np.random.default_rng(1))
     assert (big == 1).mean() == pytest.approx(0.2, abs=0.02)  # π = (0.8, 0.2)
+
+
+@pytest.mark.parametrize("p", [math.nan, -0.1, 1.5])
+def test_switch_failure_probability_is_checked_at_the_block(p):
+    with pytest.raises(ValueError, match="switch failure probability"):
+        rbd.availability(Standby("sb", _c("a", 0.1), _c("b", 0.1), p))
