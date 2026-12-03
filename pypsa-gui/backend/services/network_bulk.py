@@ -278,6 +278,14 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
         # sent a number into a string column so dtype stays clean.
         if pd.api.types.is_string_dtype(col_dtype) or pd.api.types.is_object_dtype(col_dtype):
             coerced[col] = "" if value is None else str(value)
+            # Expert catalogue 10: a branch's `type` must be one PyPSA knows.
+            if targets is None:
+                asset_ranges.check(component_class, {col: coerced[col]})
+            else:
+                asset_ranges.check_column(
+                    component_class, col, coerced[col],
+                    [df.at[t, col] for t in targets
+                     if t in df.index and col in df.columns])
             continue
         coerced[col] = value
     return coerced.get(col, value)
@@ -576,6 +584,10 @@ def apply_bulk_update(body: dict) -> dict:
                 # sent a number into a string column so dtype stays clean.
                 if pd.api.types.is_string_dtype(col_dtype) or pd.api.types.is_object_dtype(col_dtype):
                     coerced[col] = "" if value is None else str(value)
+                    # Expert catalogue 10: a branch's `type` must be one PyPSA knows.
+                    asset_ranges.check_column(
+                        component_class, col, coerced[col],
+                        [df.at[t, col] for t in _targets if col in df.columns])
                     continue
                 coerced[col] = value
 
@@ -585,9 +597,16 @@ def apply_bulk_update(body: dict) -> dict:
         # row, before the first write. (A row named twice is refused above, so no row has two batches.)
         from services.network_crud import _refuse_reversed_grid_strength
 
+        from services.transformer_rules import _sanitise_transformer_type
+
         for _targets, coerced in pending:
+            if component_class == "Transformer" and coerced.get("type"):
+                # As on the single edit: a GUI preset label is no PyPSA type, so it is dropped, not stored.
+                coerced["type"] = _sanitise_transformer_type(n, coerced)["type"]
             for t in _targets:
                 _refuse_reversed_grid_strength(component_class, {**df.loc[t].to_dict(), **coerced}, coerced)
+                # Expert catalogue 10: a pair such as the voltage band is judged on each target's merged row.
+                asset_ranges.check(component_class, coerced, df.loc[t].to_dict())
 
         # OPEN-ITEMS item 8: every carrier the batch would CREATE, checked
         # before the first write, so a bad one cannot leave a half-applied batch.

@@ -52,6 +52,7 @@ from gridspine.schema.contingency import (
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.dispatch import validate_dispatch, validate_loads
 from gridspine.static import series_caps as SC
+from gridspine.static.contingency_set import take_out
 from gridspine.static.loadflow import apply_snapshot, branch_keys, check_net_carries_hour
 from gridspine.static.lodf import dc_base, dc_loading_pct, n2_dc_flows
 
@@ -97,6 +98,10 @@ N1_LEDGER = (
     f"[{V_MIN_PU}, {V_MAX_PU}] pu (assumed limits for the 39-bus case)",
     "severity = sum max(0, loading/100 - 1) + sum max(0, (Vmin - V)/0.1, "
     "(V - Vmax)/0.1); non-convergence and islanding carry NON_CONVERGED_SEVERITY",
+    "a series capacitor is solved as a line of its own -Xc; its N-1 is its "
+    "bypass, solved by a pandapower AC run, never an opening; it is NOT loading-judged: "
+    "the campus input carries no series-capacitor current rating",
+    "a net with a closed bus-bus switch is refused: lightsim2grid 0.10.1 drops bus couplers",
 )
 
 
@@ -129,6 +134,65 @@ def _n_violations(loading_pct, vm_pu) -> int:
 
 
 
+def _refuse_bus_couplers(work) -> None:
+    """lightsim2grid 0.10.1's ``init_from_pandapower`` drops every bus-bus
+    switch: a closed one (a bus coupler, a series capacitor's bypass) would
+    leave its buses unjoined and every flow wrong, silently (probed: 0.07 pu on
+    a four-bus ring). Refuse such a net, naming the switches."""
+    sw = work.switch
+    closed = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
+    if not closed.empty:
+        names = sorted(str(n) if isinstance(n, str) and n.strip() else f"switch {i}" for i, n in closed["name"].items())
+        raise ContractError(
+            f"AC contingency screen (lightsim2grid): closed bus-bus switch(es) {names}; the contingency "
+            "screen can't model bus couplers yet (lightsim2grid drops them), so open them or fuse their buses"
+        )
+
+
+def _with_caps_as_lines(work):
+    """``work`` with each series capacitor (live and dead, GC-01f) also as a
+    line of its own -Xc, appended after ``net.line`` in impedance order, and
+    its impedance row dropped: lightsim2grid takes no ``net.impedance`` row. ``work``
+    itself when it has none. Ids then run lines, capacitors, transformers;
+    ``ls2g_order`` maps them to ``branch_keys``."""
+    caps = SC.series_caps(work, live_only=False)
+    if caps.empty:
+        return work
+    ls_net = copy.deepcopy(work)
+    vn = work.bus["vn_kv"].astype(float)
+    for i, sc in caps.iterrows():
+        a, b = int(sc["from_bus"]), int(sc["to_bus"])
+        r, x = SC.checked_pu(sc, vn, f"AC contingency screen: series capacitor {sc['name']}")
+        z_base = float(vn[a]) ** 2 / float(sc["sn_mva"])
+        pp.create_line_from_parameters(
+            ls_net, a, b, length_km=1.0, r_ohm_per_km=r * z_base, x_ohm_per_km=x * z_base,
+            c_nf_per_km=0.0, max_i_ka=float("nan"), name=str(sc["name"]),
+            in_service=bool(sc["in_service"]),
+        )
+    ls_net.impedance = ls_net.impedance.drop(index=caps.index)  # it refuses even a dead impedance row
+    return ls_net
+
+
+def ls2g_order(work) -> np.ndarray:
+    """The lightsim2grid branch id of each ``branch_keys`` position.
+
+    ``branch_keys`` lists lines, transformers, then series capacitors;
+    the GridModel ``gridmodel_for`` builds holds lines, the capacitors as
+    lines, then transformers. Every lightsim2grid flow row is read through
+    this order (``_keyed``)."""
+    nl, nt = len(work.line), len(work.trafo)
+    nc = len(SC.series_caps(work, live_only=False))
+    return np.concatenate([np.arange(nl), nl + nc + np.arange(nt), nl + np.arange(nc)]).astype(int)
+
+
+def _keyed_loading(work, keyed_amps) -> np.ndarray:
+    """Loading, lines then transformers, of a flow row in ``branch_keys``
+    order. Series capacitors come last in the keys and are not loading-judged:
+    the campus input carries no capacitor current rating (LEDGER)."""
+    nl, nt = len(work.line), len(work.trafo)
+    return branch_loading_pct(work, keyed_amps[:nl], keyed_amps[nl:nl + nt])
+
+
 def gridmodel_for(work):
     """The one place a lightsim2grid GridModel is built from a solved pandapower net.
 
@@ -141,9 +205,8 @@ def gridmodel_for(work):
     net, so the ranking, the screen and the prune measurement all solve the grid
     pandapower solved.
     """
-    # lightsim2grid takes no pandapower impedance: a series capacitor waits for GC-01f slice 2b
-    SC.refuse(work, "AC contingency screen (lightsim2grid)")
-    gm = init_from_pandapower(work)
+    _refuse_bus_couplers(work)
+    gm = init_from_pandapower(_with_caps_as_lines(work))
     for i, on in enumerate(work.gen["in_service"].values):
         if not bool(on):
             gm.deactivate_gen(i)
@@ -181,25 +244,48 @@ def _row(cid, hour, *, converged, islanded, loading=None, vm=None):
     }
 
 
-def _branch_outcomes(work, gm, v0, branch_rows, nl) -> dict:
+def _bypass_outcome(work, eidx):
+    """A series capacitor's N-1 (GC-01f): a pandapower AC run of ``work`` with
+    it bypassed, as ``_branch_outcomes`` returns it. lightsim2grid's N-1 of the
+    line standing in for it would open it, and a bank leaves service through
+    its bypass breaker. A bypass joins two buses, so it never islands."""
+    net = copy.deepcopy(work)
+    take_out(net, "series_cap", eidx)
+    try:
+        pp.runpp(net)
+    except pp.LoadflowNotConverged:
+        return (False, False, None, None)
+    loading = branch_loading_pct(net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values)
+    return (True, False, loading, net.res_bus["vm_pu"].to_numpy(dtype=float))
+
+
+def _branch_outcomes(work, gm, v0, branch_rows) -> dict:
     """One batched lightsim2grid solve on the shared GridModel. Returns, per
     contingency_id, ``(converged, islanded, loading_pct, vm_pu)`` — the raw
     per-branch loading and per-bus voltage, before any summary. The screen
     reduces these to a severity; the connection-capacity search compares them
-    element by element against the base case (``static/capacity.py``)."""
+    element by element against the base case (``static/capacity.py``).
+    A series capacitor's row is its bypass, solved by ``_bypass_outcome``."""
     keys = branch_keys(work)
-    # branch_keys is lines then trafos in table order — exactly lightsim2grid's ids.
-    ls2g_id = {(k.from_bus, k.to_bus, k.ckt): pos for pos, k in enumerate(keys.itertuples(index=False))}
-    wanted = {}
+    order = ls2g_order(work)
+    by_key = {
+        (k.from_bus, k.to_bus, k.ckt): (pos, k.element_type, k.element_index)
+        for pos, k in enumerate(keys.itertuples(index=False))
+    }
+    wanted, out = {}, {}
     for r in branch_rows.itertuples(index=False):
         key = (r.from_bus, r.to_bus, str(r.ckt))
-        if key not in ls2g_id:
+        if key not in by_key:
             raise ContractError(
                 f"contingency {r.contingency_id} names a branch not on the net: {key}"
             )
-        wanted[r.contingency_id] = ls2g_id[key]
+        pos, etype, eidx = by_key[key]
+        if etype == "series_cap":
+            out[r.contingency_id] = _bypass_outcome(work, eidx)
+        else:
+            wanted[r.contingency_id] = int(order[pos])
     if not wanted:
-        return {}
+        return out
 
     ca = ContingencyAnalysisCPP(gm)
     ca.add_all_n1()   # row k of every result is branch id k; no insertion-order assumption
@@ -209,7 +295,6 @@ def _branch_outcomes(work, gm, v0, branch_rows, nl) -> dict:
     volts = np.asarray(ca.get_voltages())
     connected = np.asarray(ca.is_grid_connected_after_contingency()).astype(bool)
 
-    out = {}
     for cid, k in wanted.items():
         if not connected[k]:
             out[cid] = (False, True, None, None)
@@ -223,7 +308,7 @@ def _branch_outcomes(work, gm, v0, branch_rows, nl) -> dict:
         if vm.size == 0 or np.nanmin(vm) <= 0.0:
             out[cid] = (False, False, None, None)
             continue
-        out[cid] = (True, False, branch_loading_pct(work, amps[k, :nl], amps[k, nl:]), vm)
+        out[cid] = (True, False, _keyed_loading(work, amps[k, order]), vm)
     return out
 
 
@@ -234,12 +319,12 @@ def _as_rows(outcomes: dict, hour) -> dict:
     }
 
 
-def _screen_branches(work, gm, v0, branch_rows, hour, nl) -> dict:
+def _screen_branches(work, gm, v0, branch_rows, hour) -> dict:
     """One batched lightsim2grid solve on the shared GridModel; rows keyed by contingency_id."""
-    return _as_rows(_branch_outcomes(work, gm, v0, branch_rows, nl), hour)
+    return _as_rows(_branch_outcomes(work, gm, v0, branch_rows), hour)
 
 
-def _unit_outcomes(work, gm, v0, unit_rows, nl) -> dict:
+def _unit_outcomes(work, gm, v0, unit_rows) -> dict:
     """Unit outages, as ``_branch_outcomes`` returns them; see ``_screen_units``."""
     gen_pos = {work.gen.at[i, "name"]: pos for pos, i in enumerate(work.gen.index)}
     sgen = getattr(work, "sgen", None)
@@ -263,7 +348,7 @@ def _unit_outcomes(work, gm, v0, unit_rows, nl) -> dict:
             if v.size == 0:
                 out[r.contingency_id] = (False, False, None, None)
                 continue
-            i_line = np.asarray(gm.get_lineor_res()[3])
+            i_line = np.asarray(gm.get_lineor_res()[3])[: len(work.line)]  # capacitor lines follow
             i_trafo = np.asarray(gm.get_trafohv_res()[3])
         finally:
             if was_on:
@@ -272,7 +357,7 @@ def _unit_outcomes(work, gm, v0, unit_rows, nl) -> dict:
     return out
 
 
-def _screen_units(work, gm, v0, unit_rows, hour, nl) -> dict:
+def _screen_units(work, gm, v0, unit_rows, hour) -> dict:
     """Unit outages on the shared GridModel: deactivate, solve from the base-case
     voltages, read the from/HV-side currents, reactivate. lightsim2grid ids are
     the pandapower table positions (gens in table order, then the slack it adds
@@ -284,7 +369,7 @@ def _screen_units(work, gm, v0, unit_rows, hour, nl) -> dict:
     the screen cost); it remains the oracle in the tests. An empty solve is a
     recorded collapse: converged=False, islanded=False (G_BUS_39, ruling 16).
     """
-    return _as_rows(_unit_outcomes(work, gm, v0, unit_rows, nl), hour)
+    return _as_rows(_unit_outcomes(work, gm, v0, unit_rows), hour)
 
 
 def n1_severity_ac(net, contingencies, dispatch, loads, registry, hours=None, on_hour=None) -> pd.Series:
@@ -351,13 +436,12 @@ def screen_n1(net, contingencies, dispatch, loads, hour, registry) -> pd.DataFra
         pp.runpp(work)
     except pp.LoadflowNotConverged as exc:
         raise BaseCaseNotConverged(f"base case at hour {hour} does not converge; nothing to screen") from exc
-    nl = len(work.line)
     gm = gridmodel_for(work)
     v0 = work._ppc["internal"]["V"]
 
     rows = {}
-    rows.update(_screen_branches(work, gm, v0, cset[cset["kind"] == "branch"], hour, nl))
-    rows.update(_screen_units(work, gm, v0, cset[cset["kind"] == "unit"], hour, nl))
+    rows.update(_screen_branches(work, gm, v0, cset[cset["kind"] == "branch"], hour))
+    rows.update(_screen_units(work, gm, v0, cset[cset["kind"] == "unit"], hour))
     ordered = [rows[cid] for cid in cset["contingency_id"]]
     return validate_contingency_results(pd.DataFrame(ordered))
 
@@ -383,8 +467,20 @@ def _ac_pairs(work, pairs):
     result cannot be aligned to the request by insertion order. Solving one
     pair per analysis makes the alignment structural; the zero-current check on
     the outaged branches stays as the assertion that it holds.
+
+    ``pairs`` are ``branch_keys`` positions, and each ``amps`` row comes back
+    in ``branch_keys`` order (``ls2g_order``).
     """
-    n_branch = len(work.line) + len(work.trafo)
+    order = ls2g_order(work)
+    n_branch = len(order)
+    n_kept = len(work.line) + len(work.trafo)  # keys put the series capacitors last
+    caps = sorted({int(p) for pair in pairs for p in pair if int(p) >= n_kept})
+    if caps:
+        # lightsim2grid's N-k would open the line standing in for it; a capacitor's outage is its bypass
+        raise ContractError(
+            f"AC N-2 verification: branch position(s) {caps} are series capacitors, whose outage is a "
+            "bypass this solver does not take; N-2 with a series capacitor waits for GC-01f slice 2c"
+        )
     n_bus = len(work.bus)
     amps = np.zeros((len(pairs), n_branch))
     volts = np.zeros((len(pairs), n_bus), dtype=complex)
@@ -395,10 +491,12 @@ def _ac_pairs(work, pairs):
     v0 = work._ppc["internal"]["V"]
     for i, (a, b) in enumerate(pairs):
         ca = ContingencyAnalysisCPP(gm)
-        ca.add_nk([int(a), int(b)])
+        la, lb = int(order[a]), int(order[b])
+        ca.add_nk([la, lb])
         ca.compute(v0, _LS2G_MAX_ITER, _LS2G_TOL)
         ca.compute_flows()
-        amps[i] = np.asarray(ca.get_flows())[0]
+        flows = np.asarray(ca.get_flows())[0]
+        amps[i] = flows[order]
         volts[i] = np.asarray(ca.get_voltages())[0]
         connected[i] = bool(np.asarray(ca.is_grid_connected_after_contingency())[0])
         if connected[i] and (abs(amps[i, a]) > 1e-6 or abs(amps[i, b]) > 1e-6):
@@ -455,7 +553,6 @@ def screen_n2(net, candidates, dispatch, loads, hour, registry, prune_threshold_
     """(results, prune_log). Results hold AC-verified and islanded pairs only;
     pruned pairs appear in the log with their DC estimate and nowhere else."""
     cset, work, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
-    nl = len(work.line)
 
     log_rows, to_verify = [], []
     for cid, (a, b) in zip(cset["contingency_id"], pairs):
@@ -483,7 +580,7 @@ def screen_n2(net, candidates, dispatch, loads, hour, registry, prune_threshold_
         if vm.size == 0 or np.nanmin(vm) <= 0.0:
             rows[cid] = _row(cid, hour, converged=False, islanded=False)
             continue
-        loading = branch_loading_pct(work, amps[i, :nl], amps[i, nl:])
+        loading = _keyed_loading(work, amps[i])
         rows[cid] = _row(cid, hour, converged=True, islanded=False, loading=loading, vm=vm)
     for cid, decision in zip(log["contingency_id"], log["decision"]):
         if decision == "islanded":
@@ -499,7 +596,6 @@ def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
     largest value that keeps every pair creating a violation the base case did
     not already have. Returns (threshold, report)."""
     cset, work, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
-    nl = len(work.line)
     base_ld = branch_loading_pct(work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values)
     base_vm = work.res_bus["vm_pu"].values
     base_branch_viol = base_ld > LOADING_MAX_PCT
@@ -517,7 +613,7 @@ def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
         if vm.size == 0 or np.nanmin(vm) <= 0.0:
             continue
         n_connected += 1
-        ld = branch_loading_pct(work, amps[i, :nl], amps[i, nl:])
+        ld = _keyed_loading(work, amps[i])
         new_branch = ((ld > LOADING_MAX_PCT) & ~base_branch_viol).any()
         new_bus = (((vm < V_MIN_PU) | (vm > V_MAX_PU)) & ~base_bus_viol).any()
         if new_branch or new_bus:
