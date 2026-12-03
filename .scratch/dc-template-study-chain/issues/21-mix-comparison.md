@@ -26,6 +26,8 @@ Three or more candidate mixes (gas SC-heavy, CC + BESS, fuel cell + PV + BESS, a
 
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, `pypsa-gui/frontend/` or `.scratch/`.
 
+The availability figure is the agreed metric from issue 43: import it from `services/study_chain/availability.py` (`AGREED_METRIC`, `lole_hours`, `eue_mwh` and the inverses); `tests/test_study_chain_availability.py` fails on a second definition.
+
 `services/study/option_ranking.py`, `forks.py`, frontend `GoalCard`/front
 
 ## Surfaces

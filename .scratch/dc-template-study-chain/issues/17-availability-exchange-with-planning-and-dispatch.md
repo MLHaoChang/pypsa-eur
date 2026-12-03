@@ -27,6 +27,8 @@ RAM results become `constraints_out` (section 2.4): firm-capacity floor, block d
 
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, `pypsa-gui/frontend/` or `.scratch/`.
 
+The availability figure is the agreed metric from issue 43: import it from `services/study_chain/availability.py` (`AGREED_METRIC`, `lole_hours`, `eue_mwh` and the inverses); `tests/test_study_chain_availability.py` fails on a second definition.
+
 `services/adequacy/coupling.py`, `frontier.py`, `services/study_chain/record.py`
 
 ## Surfaces
