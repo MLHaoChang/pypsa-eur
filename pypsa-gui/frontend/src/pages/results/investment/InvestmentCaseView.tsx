@@ -415,7 +415,9 @@ function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload
         <summary className="text-[11px]">More from the project section</summary>
         <SectionBlock report={report} name="project" title="Project" testId="ic-project"
                       omit={new Set([...HEADLINE_KEYS, 'flags', 'counterfactual_statement', 'revenue_streams',
-                                     'extra_assets', 'campus_study'])} />
+                                     'extra_assets', 'campus_study',
+                                     // DC chain 44: its Guided and Expert surfaces come with the study chain's views.
+                                     'lifecycle_cost'])} />
       </details>
       {(report.case_id || report.assumptions_hash) && (
         <p className="text-[10px] text-muted">
