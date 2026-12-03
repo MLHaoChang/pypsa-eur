@@ -295,7 +295,7 @@ def _fused_buses(net):
         on = net.bus["in_service"].astype(bool)
         fused = sw[(sw["et"] == "b") & sw["closed"].astype(bool) & (z <= 0)]
         for a, b in zip(fused["bus"], fused["element"]):
-            if a in root and b in root and on.at[a] and on.at[b]:
+            if on.at[a] and on.at[b]:
                 ra, rb = find(a), find(b)
                 root[max(ra, rb)] = min(ra, rb)
     return pd.Series({b: find(b) for b in net.bus.index}, dtype="int64")
@@ -317,8 +317,6 @@ def fold_k_g_on_shared_buses(net):
     built. Works on the short-circuit copy only: ``machine_net`` deep-copies
     the campus net first. Mutates ``net``."""
     gen = net.gen[net.gen["in_service"].astype(bool)]
-    if len(gen) < 2:
-        return
     fused = _fused_buses(net)
     for root, group in gen.groupby(gen["bus"].map(fused)):
         if len(group) < 2:

@@ -346,20 +346,21 @@ def _two_gens_on_switched_buses(order=((12.5, 0.15), (8.0, 0.20)), closed=True, 
     return net
 
 
-def _b_out_of_service():
+def _out_of_service(bus):
     net = _two_gens_on_switched_buses()
-    net.bus.at[1, "in_service"] = False
+    net.bus.at[bus, "in_service"] = False
     return net
 
 
-#: pandapower's Ik'' at A without the fold, per switch clause: fused (G2's
+#: pandapower's Ik'' at A (at B when A is out) without the fold, per switch clause: fused (G2's
 #: K_G on both, the GC-08f number) or not (G1 alone; or through the switch
 #: impedance, each with its own K_G)
 PANDAPOWER_FUSES = {
     "closed, z_ohm 0": (lambda: _two_gens_on_switched_buses(), [0, 0], IK_PANDAPOWER_LAST_KG_KA["G2 last"]),
     "open": (lambda: _two_gens_on_switched_buses(closed=False), [0, 1], IK_G_KA),
     "z_ohm > 0": (lambda: _two_gens_on_switched_buses(z_ohm=0.5), [0, 1], 2.3596636377839233),
-    "bus B out of service": (_b_out_of_service, [0, 1], IK_G_KA),
+    "bus B out of service": (lambda: _out_of_service(1), [0, 1], IK_G_KA),
+    "bus A out of service": (lambda: _out_of_service(0), [0, 1], IK_G2_KA),
     "chain A-B-C": (lambda: _two_gens_on_switched_buses(chain=True), [0, 0, 0],
                     IK_PANDAPOWER_LAST_KG_KA["G2 last"]),
 }
@@ -374,7 +375,8 @@ def test_canary_island_sc_fused_buses_follows_pandapowers_bus_fusing(clause):
     net = make()
     assert list(ISC._fused_buses(net)) == groups, f"{clause}: island_sc._fused_buses no longer agrees"
     sc.calc_sc(net, case="max")
-    assert float(net.res_bus_sc.at[0, "ikss_ka"]) == pytest.approx(ik, rel=1e-9), (
+    at = 1 if clause == "bus A out of service" else 0
+    assert float(net.res_bus_sc.at[at, "ikss_ka"]) == pytest.approx(ik, rel=1e-9), (
         f"{clause}: pandapower fuses buses differently now; update island_sc._fused_buses")
 
 
@@ -556,11 +558,13 @@ def test_the_fold_refuses_a_power_station_unit_on_a_shared_bus():
 
 
 def test_the_fold_takes_cos_phi_one_and_an_empty_power_station_column():
-    """cos φ = 1 is a valid rating (K_G = c_max, nothing to fold), and a
+    """cos φ = 1 is a valid rating (K_G = c_max, nothing to fold), so is a
+    stator R of 0, and a
     ``power_station_trafo`` column with no unit set refuses nothing."""
     net = _bare_two_gens()
     net.gen["power_station_trafo"] = float("nan")
     net.gen.at[1, "cos_phi"] = 1.0
+    net.gen.at[1, "rdss_ohm"] = 0.0                                     # R = 0 is valid too
     ISC.fold_k_g_on_shared_buses(net)
     assert net.gen.at[1, "xdss_pu"] == pytest.approx(0.20)               # sin phi 0: as built
     assert net.gen.at[0, "xdss_pu"] == pytest.approx(0.15 / (1 + 0.15 * 0.6))
