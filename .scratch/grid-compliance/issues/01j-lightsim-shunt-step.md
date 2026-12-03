@@ -28,6 +28,9 @@ solved its outages on a different grid from the pandapower base case:
   HV rating, or an off-nominal rating with a tap, is refused by name (no exact mapping).
 - lightsim vs runpp at 1e-6, whole vm and loading arrays, at shunt step 0/1/2, on the planning and
   a campus net; N-1 and unit rows; refusals; LEDGER lines; release note naming the changed outputs.
+- GK R3/R6/R7: N-1 beside a tapped transformer; a phase shift (exact, no refusal); trafo3w refused
+  by name. R6: only `build_campus` can make the refused shapes, and no production caller sends a
+  campus transformer net to the screen today; refuse-vs-map is an owner question (sent).
 
 ## Not in scope (filed separately)
 
