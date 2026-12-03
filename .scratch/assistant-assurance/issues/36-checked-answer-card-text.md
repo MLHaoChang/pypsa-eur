@@ -3,7 +3,7 @@
 
 # Checked-answer card text: rounded numbers, percent IRRs, no raw ids
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: UX + GK B
 Blocked by: none
