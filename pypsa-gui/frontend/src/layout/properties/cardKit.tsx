@@ -976,7 +976,7 @@ export function ExtrasSection({ componentClass, fs, set, curated }: {
               value={fs[k] ?? ''}
               onChange={e => set(prev => ({ ...prev, [k]: e.target.value }))}
               placeholder={attr?.default_text ?? ''}
-              className="flex-1 bg-bg border border-border rounded px-1.5 py-0.5 text-[10px] font-mono focus:outline-none focus:border-accent"
+              className="flex-1 min-w-0 bg-bg border border-border rounded px-1.5 py-0.5 text-[10px] font-mono focus:outline-none focus:border-accent"
             />
             <button type="button" onClick={() => drop(k)} aria-label={`Remove ${k}`}
                     className="text-muted hover:text-danger">

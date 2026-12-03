@@ -17,11 +17,11 @@ export const PROPERTY_DOCS: Record<string, string> = {
     'Geographic position (longitude °E, latitude °N) used to place the bus on the canvas.',
 
   // ── Line impedances, typed per km ────────────────────────────────────────
-  'line.r':
+  'line.r_per_km':
     'Series resistance per km (Ω/km). UI multiplies by length on save; PyPSA stores absolute Ω and then converts to per-unit by dividing by the square of the nominal voltage. Rule of thumb: ~0.03 Ω/km on a 380 kV overhead line. Drives Ohmic losses when transmission_losses is enabled.',
-  'line.x':
+  'line.x_per_km':
     'Series reactance per km (Ω/km). UI multiplies by length on save; PyPSA stores absolute Ω. The dominant term in DC OPF — flows split between parallel paths inversely proportional to x. Typical 380 kV value: ~0.3 Ω/km.',
-  'line.b':
+  'line.b_per_km':
     'Shunt susceptance per km (S/km). UI multiplies by length on save; PyPSA stores absolute Siemens. Models charging current; usually negligible for short overhead lines and important for long underground/submarine cables.',
 }
 

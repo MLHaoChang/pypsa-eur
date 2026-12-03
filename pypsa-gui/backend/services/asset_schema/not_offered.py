@@ -11,8 +11,7 @@ A reason opens with its kind:
 - `engine-internal`: PyPSA's own bookkeeping, never a planner's input;
 - `time series`: set through a profile, not as one value on the asset;
 - `unsupported`: an engine feature no workflow in the tool offers;
-- `pending`: an input an engine reads that the catalogue should offer; tracked as
-  `.scratch/expert-catalogue/issues/10-pending-engine-inputs.md`.
+- `pending`: an input an engine reads that the catalogue should offer (none today).
 """
 
 from __future__ import annotations
@@ -33,19 +32,12 @@ _PERIOD = (
     "unsupported: per-period storage cycling for multi-period expansion is not offered."
 )
 _V_ANG = "unsupported: voltage angle limits for the linear power flow are not offered."
-_S_MAX_PU = (
-    "pending: the usable share of the rating (thermal margin); the rating is offered."
-)
-_NUM_PARALLEL = "pending: parallel circuits; today one branch row is one circuit."
 _TERRAIN = "unsupported: the terrain cost factor is folded into the per-km cost."
 
 NOT_OFFERED: dict[str, dict[str, str]] = {
     "Bus": {
         "location": "unsupported: a free-text place name; the site holds the coordinates.",
         "type": _TYPE_TAG,
-        "v_mag_pu_max": "pending: the voltage band for load flow; the PSS/E importer reads it (follow-up).",
-        "v_mag_pu_min": "pending: the voltage band for load flow; the PSS/E importer reads it (follow-up).",
-        "v_mag_pu_set": "pending: the voltage set point for load flow; the PSS/E importer reads it (follow-up).",
     },
     "Carrier": {
         "max_growth": "unsupported: a build-rate cap across investment periods is not offered.",
@@ -69,19 +61,12 @@ NOT_OFFERED: dict[str, dict[str, str]] = {
     },
     "Line": {
         "active": _ACTIVE,
-        "b": "pending: line shunt susceptance for load flow; the PSS/E importer writes it (follow-up).",
-        "g": "pending: line shunt conductance for load flow; the PSS/E importer writes it (follow-up).",
-        "num_parallel": _NUM_PARALLEL,
         "overnight_cost": "unsupported: a line's building cost is set per km (cost per km × length).",
-        "r": "pending: line resistance for load flow; the PSS/E importer writes it (follow-up).",
-        "s_max_pu": _S_MAX_PU,
         "s_nom_mod": _MOD,
         "s_nom_set": _SET,
         "terrain_factor": _TERRAIN,
-        "type": "pending: a standard line type that sets the impedances (follow-up).",
         "v_ang_max": _V_ANG,
         "v_ang_min": _V_ANG,
-        "x": "pending: line reactance for load flow; the PSS/E importer writes it (follow-up).",
     },
     "Link": {
         "active": _ACTIVE,
@@ -113,7 +98,7 @@ NOT_OFFERED: dict[str, dict[str, str]] = {
         "cyclic_state_of_charge_per_period": _PERIOD,
         "marginal_cost_quadratic": _QUADRATIC,
         "marginal_cost_storage": "unsupported: a cost per stored MWh per hour is not offered.",
-        "overnight_cost": "pending: a storage unit's building cost is set per part (power and energy); one total is a follow-up.",
+        "overnight_cost": "unsupported: a storage unit's building cost is entered per part (power and energy); a total beside them would double-count.",
         "p_dispatch_set": _P_SET,
         "p_max_pu": "time series: the availability comes from the asset's profile.",
         "p_min_pu": "time series: the minimum output share comes from the asset's profile.",
@@ -145,15 +130,8 @@ NOT_OFFERED: dict[str, dict[str, str]] = {
     },
     "Transformer": {
         "active": _ACTIVE,
-        "b": "pending: magnetising susceptance for load flow; the PSS/E importer writes it (follow-up).",
-        "g": "pending: magnetising conductance for load flow; the PSS/E importer writes it (follow-up).",
-        "num_parallel": _NUM_PARALLEL,
-        "s_max_pu": _S_MAX_PU,
         "s_nom_mod": _MOD,
         "s_nom_set": _SET,
-        "tap_position": "pending: the tap step; the tap ratio is offered (follow-up).",
-        "tap_side": "pending: which winding carries the tap; the tap ratio is offered (follow-up).",
-        "type": "pending: a standard transformer type that sets the impedances (follow-up).",
         "v_ang_max": _V_ANG,
         "v_ang_min": _V_ANG,
     },
