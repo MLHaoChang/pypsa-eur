@@ -157,3 +157,15 @@ def test_the_log_says_the_term_is_on():
     n.optimize(solver_name="highs", include_objective_constant=False, extra_functionality=fn,
                solver_options={"output_flag": False})
     assert "1 term(s)" in q.get_nowait()
+
+
+def test_no_log_line_when_no_term_was_added():
+    import queue
+
+    n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0)
+    q = queue.SimpleQueue()
+    fn = U.wrap_start_cost_weighting(n, None, q)      # built while the unit is committable
+    n.generators.at["g", "committable"] = False        # then relaxed to plain, as `relax_for_plan` does
+    n.optimize(solver_name="highs", include_objective_constant=False, extra_functionality=fn,
+               solver_options={"output_flag": False})
+    assert q.empty()

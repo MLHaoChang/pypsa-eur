@@ -189,3 +189,8 @@ def test_run_hours_say_the_module_size():
     (row,) = fuel_curve.run_hours(n)
     assert row["module_mw"] == 10.0 and row["hours_run"] == pytest.approx(3.0)   # module-hours
     assert row["om_cost_eur"] == pytest.approx(21.0)
+
+
+def test_a_zero_module_size_is_no_module():
+    assert fuel_curve._module(pd.Series({"committable": True, "p_nom_mod": 0.0})) is None
+    assert fuel_curve._module(pd.Series({"committable": True, "p_nom_mod": float("nan")})) is None
