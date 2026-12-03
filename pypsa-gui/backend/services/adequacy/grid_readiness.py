@@ -1551,7 +1551,7 @@ def ssti_words(note: str) -> str:
 
 
 def _subsync_reasons(resonance, series: str, verdict: str) -> str:
-    """The engine's own reasons for an undecided series-resonance verdict (GK A2 B7, GC-TEXT-1): the
+    """The engine's own reasons for a series-resonance verdict with no judged margin (GK A2 B7, GC-TEXT-1): the
     distinct notes on the series rows that carry that verdict, as plain text, in the run's order."""
     import pandas as pd
 
@@ -1862,6 +1862,12 @@ def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
             return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
                 f"The run's resonance table has a row with verdict {_ssti_shown(worse[0])}, worse than its "
                 f"verdict {_ssti_shown(verdict)}"), **unknown)
+        # only far-side rows with no crossing in the scan band (clear, no f_er, no margin): the run found no
+        # series resonance to judge a margin on, so the row passes on the band its notes name (GC-08d2)
+        band = _band_clear(series) if verdict == "clear" else None
+        if band is not None:
+            return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(_subsync_reasons(band, SERIES, "clear")),
+                        **dict(unknown, verdict=SSTI_VERDICTS[SUBSYNC_SR]["clear"], project_value=SUBSYNC_NO_RESONANCE))
         series = series[subsync_judged(series)]
     if series is None or series.empty or "margin_hz" not in series:
         return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR],
@@ -1906,6 +1912,24 @@ def subsync_judged(series):
     undecided = series["verdict"].astype(str).isin(("check", "not evaluated"))
     no_resonance = (series["f_er_hz"].isna() if "f_er_hz" in series else True) & series["margin_hz"].isna()
     return ~undecided & ~no_resonance
+
+
+#: The series-resonance row's value when the run found no series resonance in the scan band (GC-08d2): a pass
+#: with no margin to show says why, never "not known" beside it.
+SUBSYNC_NO_RESONANCE = "no series resonance in the scan band"
+
+
+def _band_clear(series):
+    """``series`` when every row is a far-side band row the engine wrote for a scan with no crossing
+    (``ssti_screens_campus``: verdict ``clear``, an empty f_er and margin, a note naming the band), else None
+    (GC-08d2, GK A2 H1-H3). A table without those columns has none, and a blank or unreadable note is not
+    one (fail closed)."""
+    if series.empty or not {"verdict", "f_er_hz", "margin_hz", "note"} <= set(series.columns):
+        return None
+    named = series["note"].map(lambda v: isinstance(v, str) and bool(v.strip()))
+    band = ((series["verdict"].astype(str) == "clear") & series["f_er_hz"].isna() & series["margin_hz"].isna()
+            & named)
+    return series if band.all() else None
 
 
 #: ``gridspine.drivers.campus_study.SUBSYNC_VERDICT_ORDER`` for a build without gridspine (worst first);

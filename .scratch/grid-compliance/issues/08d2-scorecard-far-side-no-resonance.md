@@ -3,7 +3,7 @@
 
 # GC-08d2 The scorecard reads a far-side "no series resonance in the band" run
 
-Status: needs-triage
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: `.scratch/dc-template-review-2026-11-24/issues/05c-peak-uplift-assumes-training-shape.md` (DC 05c edits `grid_readiness.py`)
@@ -33,3 +33,7 @@ resonance".
 ## Comments
 
 **2026-12-03.** Split from GC-08d on the coordinator's option A.
+
+**2026-12-03.** Triaged ready-for-agent by the coordinator (blocker DC 05c #2299 merged). Built on
+`claude/gc-08d2-far-side-no-resonance`: `_subsync_row` passes when every series row is a band row (clear, no
+f_er, no margin) under a clear run, its note the rows' own notes; tests in `test_grid_readiness_ssti.py`.

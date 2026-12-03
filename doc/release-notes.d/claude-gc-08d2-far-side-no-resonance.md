@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The grid-readiness scorecard's series-resonance row passes a run whose only series rows are far-side scans with no crossing in the band, naming the scan band and the capacitor(s) scanned, instead of reading unknown with "no torsional margin" (GC-08d2).
