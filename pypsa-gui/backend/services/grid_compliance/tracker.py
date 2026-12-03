@@ -385,9 +385,10 @@ def freeze(project, code: str) -> dict:
             409,
             "There is no campus input to freeze yet. Save the campus file first.",
         )
-    inputs = _inputs(
-        project
-    )  # read once: the digest and the model set are of the same bytes (GK A2 G7)
+    # A submitted deliverable is refused (409) before the inputs are read or built.
+    _refuse_after_submission(load(project).deliverables.get(code), code)
+    # Read once: the digest and the model set are of the same bytes (GK A2 G7).
+    inputs = _inputs(project)
     if inputs is None:
         raise GridComplianceError(
             "gc_inputs_unreadable",
@@ -402,13 +403,7 @@ def freeze(project, code: str) -> dict:
     digest = _digest(files, network)
     with editing(project) as tracker:
         entry = tracker.deliverables.setdefault(code, DeliverableState())
-        if cat.RANK[entry.status] >= cat.RANK[cat.SUBMITTED]:
-            raise GridComplianceError(
-                "gc_freeze_after_submission",
-                409,
-                f"TRGC {code} is {cat.STATUS_WORDS[entry.status]} on the frozen data, "
-                "and that record is kept. Move it back to judged before freezing again.",
-            )
+        _refuse_after_submission(entry, code)  # again under the lock: it may have moved
         model_sets.save(model_sets_dir(project), ms)
         entry.freeze = Freeze(
             model_set_id=ms.model_set_id,
@@ -418,6 +413,16 @@ def freeze(project, code: str) -> dict:
             source=FREEZE_SOURCE,
         )
     return _view(project, tracker, [code])[0]
+
+
+def _refuse_after_submission(entry, code: str) -> None:
+    if entry is not None and cat.RANK[entry.status] >= cat.RANK[cat.SUBMITTED]:
+        raise GridComplianceError(
+            "gc_freeze_after_submission",
+            409,
+            f"TRGC {code} is {cat.STATUS_WORDS[entry.status]} on the frozen data, "
+            "and that record is kept. Move it back to judged before freezing again.",
+        )
 
 
 def _model_set(campus_bytes: bytes, network: str):
