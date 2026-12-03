@@ -36,6 +36,7 @@ counts as frozen.
 from __future__ import annotations
 
 import hashlib
+import logging
 from datetime import datetime, UTC
 from pathlib import Path
 
@@ -55,6 +56,8 @@ from .store import (
     tracker_path,
 )
 from . import model_sets
+
+log = logging.getLogger(__name__)
 
 #: The campus files the tracker digest covers, in hash order. Since GC-04e the
 #: freeze also stores the campus input as a GC-01 model set; this digest is what
@@ -436,24 +439,32 @@ def _model_set(campus_bytes: bytes, network: str):
         ce.require_engine()
         raise
 
-    # The UI shows this message under the Freeze button: a contract message
-    # names the field; parser and lookup errors get a plain sentence instead.
+    # The UI shows this message under the Freeze button, so it is a plain
+    # sentence with a next step; the parser or engine message goes to the log.
     try:
         spec = yaml.safe_load(campus_bytes.decode("utf-8"))
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
-        raise _refused("it is not readable YAML.") from exc
+        raise _refused(UNREADABLE, exc) from exc
     try:
         return gc01_freeze(spec, {"network": network}, aggregated=False)
-    except (TypeError, KeyError) as exc:
-        raise _refused("it is not laid out as a campus file.") from exc
-    except (model_sets.ContractError, ValueError) as exc:
-        raise _refused(str(exc)) from exc
+    except (model_sets.ContractError, ValueError, TypeError, KeyError) as exc:
+        raise _refused(OFF_LAYOUT, exc) from exc
 
 
-def _refused(reason: str) -> GridComplianceError:
-    return GridComplianceError(
-        "gc_freeze_refused", 422, f"The campus input cannot be frozen: {reason}"
-    )
+#: The ``gc_freeze_refused`` messages (UX 39 on #2313: no engine key or quote).
+UNREADABLE = (
+    "The campus input cannot be frozen: the campus file cannot be read. "
+    "Fix it in the Campus electrical panel, then freeze again."
+)
+OFF_LAYOUT = (
+    "The campus input cannot be frozen: part of it does not fit the campus layout. "
+    "Check the plant, units and PCC in the Campus electrical panel, then freeze again."
+)
+
+
+def _refused(message: str, exc: Exception) -> GridComplianceError:
+    log.info("gc_freeze_refused: %s: %s", type(exc).__name__, exc)
+    return GridComplianceError("gc_freeze_refused", 422, message)
 
 
 def model_sets_dir(project) -> Path:

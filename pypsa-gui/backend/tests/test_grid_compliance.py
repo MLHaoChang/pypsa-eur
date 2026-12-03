@@ -333,48 +333,52 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
 
 
 @pytest.mark.parametrize(
-    "text, says",
+    "text, says, logged",
     [
-        (
-            "campus: [unclosed\n",
-            "The campus input cannot be frozen: it is not readable YAML.",
-        ),
-        (
-            "campus: {name: x}\n",
-            "The campus input cannot be frozen: campus: missing 'pcc'",
-        ),
+        ("campus: [unclosed\n", "UNREADABLE", "ParserError"),
+        ("campus: {name: x}\n", "OFF_LAYOUT", "campus: missing 'pcc'"),
         (
             CAMPUS.format(name="x").replace(
                 "  buses:", "    plant: {unit: PV1, transformer: TR9}\n  buses:"
             ),
-            "The campus input cannot be frozen: campus.pcc.plant.transformer: 'TR9' is not a transformer",
+            "OFF_LAYOUT",
+            "campus.pcc.plant.transformer: 'TR9' is not a transformer",
         ),
         (
             CAMPUS.format(name="x").replace(
                 "  buses:\n    MV1: {vn_kv: 20.0}\n", "  buses: MV1\n"
             ),
-            "The campus input cannot be frozen: campus.buses must be a mapping, got str",
+            "OFF_LAYOUT",
+            "campus.buses must be a mapping, got str",
         ),
         (
             CAMPUS.format(name="x").split("  units:")[0] + "  units: [PV1]\n",
-            "The campus input cannot be frozen: campus.units must be a mapping, got list",
+            "OFF_LAYOUT",
+            "campus.units must be a mapping, got list",
         ),
     ],
 )
 def test_a_campus_input_that_does_not_load_is_refused_and_nothing_is_stored(
-    client, hub, text, says
+    client, hub, caplog, text, says, logged
 ):
+    """The refusal shows under the Freeze button: one plain sentence with a
+    next step (UX 39), no engine key path or quote; the engine's message goes
+    to the log."""
     _campus(hub, text)
-    resp = client.post(f"{BASE}/deliverables/04/freeze")
+    with caplog.at_level("INFO", logger=tracker.__name__):
+        resp = client.post(f"{BASE}/deliverables/04/freeze")
     assert resp.status_code == 422 and _kind(resp) == "gc_freeze_refused", resp.text
-    assert says in resp.text
+    message = resp.json()["detail"]["message"]
+    assert message == getattr(tracker, says)
+    assert "campus." not in message and "'" not in message
+    assert logged in caplog.text
     assert _row(client, "04")["freeze"] is None
     assert not tracker.model_sets_dir(hub).exists()
 
 
 def test_a_lookup_error_in_the_engine_is_refused_in_a_plain_sentence(monkeypatch):
-    """The refusal is shown under the Freeze button: a bare KeyError or
-    TypeError from the engine never reaches the user as ``'buses'``."""
+    """A bare KeyError or TypeError from the engine never reaches the user as
+    ``'buses'``: it gets the same plain sentence as a contract refusal."""
     import gridspine.ingest.aggregate as agg
 
     for error in (KeyError("buses"), TypeError("'int' object is not subscriptable")):
@@ -386,9 +390,7 @@ def test_a_lookup_error_in_the_engine_is_refused_in_a_plain_sentence(monkeypatch
         with pytest.raises(tracker.GridComplianceError) as caught:
             tracker._model_set(b"campus: {}\n", "net")
         assert (caught.value.kind, caught.value.status) == ("gc_freeze_refused", 422)
-        assert caught.value.message == (
-            "The campus input cannot be frozen: it is not laid out as a campus file."
-        )
+        assert caught.value.message == tracker.OFF_LAYOUT
 
 
 def test_the_freeze_reads_the_campus_once_for_both_hashes(client, hub, monkeypatch):
