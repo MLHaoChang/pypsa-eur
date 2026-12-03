@@ -260,11 +260,15 @@ def _modes(modes: dict | None, f0: float) -> dict:
 
 
 def out_of_band_note(modes: dict, f0: float) -> str:
-    """``OUT_OF_BAND`` naming each mode of ``modes`` (``{machine: [Hz, ...]}``) outside the scan band
+    """
+    ``OUT_OF_BAND`` naming each mode of ``modes`` (``{machine: [Hz, ...]}``) outside the scan band
     [``F_MIN_HZ``, f0 - ``F_MIN_HZ``], machine then Hz in order; "" when none is (GC-08d). One clause:
-    the pack splits notes on "; "."""
+    the pack splits notes on "; ".
+    """
     hi = f0 - F_MIN_HZ
-    out = sorted((str(m), f) for m, fl in modes.items() for f in fl if not F_MIN_HZ <= f <= hi)
+    out = sorted(
+        (str(m), f) for m, fl in modes.items() for f in fl if not F_MIN_HZ <= f <= hi
+    )
     if not out:
         return ""
     return OUT_OF_BAND.format(

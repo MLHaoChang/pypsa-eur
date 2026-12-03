@@ -1547,7 +1547,8 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     scan = pd.concat([s.scan.assign(bus=name[b]) for b, s in studies], ignore_index=True)
     resonance = _mode_coverage(campus, pd.concat([s.resonance.assign(bus=name[b]) for b, s in studies],
                                                  ignore_index=True))
-    # each far-side bus with no series crossing reads clear, naming the capacitors scanned from it
+    # each far-side bus with no series crossing reads clear (check with a mode outside the band), naming the
+    # capacitors scanned from it
     crossed = set(resonance.loc[resonance["kind"] == ss.SERIES, "bus"])
     band = f"{ss.F_MIN_HZ:g}-{float(net.f_hz) - ss.F_MIN_HZ:g} Hz"
     # the same clearance, assumed flag and label as the scan's own rows
@@ -1561,10 +1562,10 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
             return "check", f"{outside}; series capacitor(s) {caps_b} scanned, no series resonance in the {band} scan band"
         return "clear", f"clear in the {band} scan band: series capacitor(s) {caps_b} scanned, no series resonance"
 
-    clear = [{"case": case, "kind": ss.SERIES, "verdict": v, "bus": name[b], **base, "note": n}
-             for b, _ in studies[1:] if name[b] not in crossed for v, n in [no_resonance(b)] for case in cases]
-    if clear:
-        resonance = pd.concat([resonance, pd.DataFrame(clear)], ignore_index=True)
+    far_rows = [{"case": case, "kind": ss.SERIES, "verdict": v, "bus": name[b], **base, "note": n}
+                for b, _ in studies[1:] if name[b] not in crossed for v, n in [no_resonance(b)] for case in cases]
+    if far_rows:
+        resonance = pd.concat([resonance, pd.DataFrame(far_rows)], ignore_index=True)
     sub = ss.SubsyncStudy(scan=scan, resonance=resonance, notes=studies[0][1].notes)
     series = sub.resonance[sub.resonance["kind"] == ss.SERIES]["verdict"]
     verdict = next(v for v in SUBSYNC_VERDICT_ORDER if v in set(series)) if len(series) else "not evaluated"

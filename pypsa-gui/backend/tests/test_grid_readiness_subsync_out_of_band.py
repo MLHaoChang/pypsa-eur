@@ -22,12 +22,28 @@ def _study():
 
     net = pp.create_empty_network(sn_mva=100, f_hz=50)
     b0, b1, b2 = (pp.create_bus(net, vn_kv=110.0) for _ in range(3))
-    pp.create_ext_grid(net, b0, s_sc_max_mva=1210.0, s_sc_min_mva=1210.0, rx_max=0.0, rx_min=0.0)
-    pp.create_line_from_parameters(net, b0, b1, length_km=1.0, r_ohm_per_km=0.5, x_ohm_per_km=40.0,
-                                   c_nf_per_km=0.0, max_i_ka=1.0)
+    pp.create_ext_grid(
+        net, b0, s_sc_max_mva=1210.0, s_sc_min_mva=1210.0, rx_max=0.0, rx_min=0.0
+    )
+    pp.create_line_from_parameters(
+        net,
+        b0,
+        b1,
+        length_km=1.0,
+        r_ohm_per_km=0.5,
+        x_ohm_per_km=40.0,
+        c_nf_per_km=0.0,
+        max_i_ka=1.0,
+    )
     # G1's 14 Hz mode alone would clear (margin 0.645 Hz > 0.5 Hz); G2's 3 Hz mode lies outside the band
-    return ss.subsync_scan(net, b2, {"max": (1210.0, 0.0)}, series_caps=[(b1, b2, 25.0)],
-                           torsional_modes={"G1": [14.0], "G2": [3.0]}, clearance_hz=0.5)
+    return ss.subsync_scan(
+        net,
+        b2,
+        {"max": (1210.0, 0.0)},
+        series_caps=[(b1, b2, 25.0)],
+        torsional_modes={"G1": [14.0], "G2": [3.0]},
+        clearance_hz=0.5,
+    )
 
 
 def test_an_out_of_band_check_row_is_not_judged_and_the_card_gives_its_note(tmp_path):
@@ -41,4 +57,4 @@ def test_an_out_of_band_check_row_is_not_judged_and_the_card_gives_its_note(tmp_
     _write(tmp_path, subsync=meta, resonance=study.resonance.to_dict("records"))
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert SAID in row["note"].replace(SAID[0].upper(), SAID[0], 1)
+    assert f"{SAID[0].upper()}{SAID[1:]}" in row["note"]

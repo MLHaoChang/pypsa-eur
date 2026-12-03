@@ -481,8 +481,10 @@ def test_no_clearance_says_the_assumed_screening_value():
 
 
 def test_out_of_band_modes_are_named_not_judged():
-    """GC-08d: a mode below F_MIN_HZ or above f0 - F_MIN_HZ has its complement outside the scan, so a
-    series resonance near it is never found; every series row and the screen's notes say so."""
+    """
+    GC-08d: a mode below F_MIN_HZ or above f0 - F_MIN_HZ has its complement outside the scan, so a
+    series resonance near it is never found; every series row and the screen's notes say so.
+    """
     net, b1, b2 = _radial()
     study = ss.subsync_scan(
         net,
@@ -529,14 +531,20 @@ def test_band_edges_are_in_band_and_a_flag_stays_a_flag():
     assert ss.out_of_band_note({"G": [55.5]}, 60.0) == _said("G 55.5 Hz", "5-55 Hz")
     net, b1, b2 = _radial()
     kw = dict(series_caps=[(b1, b2, 25.0)], clearance_hz=0.7)
-    flag = ss.subsync_scan(
-        net, b2, CASE, torsional_modes={"G1": [14.0, 3.0]}, **kw
-    )
+    flag = ss.subsync_scan(net, b2, CASE, torsional_modes={"G1": [14.0, 3.0]}, **kw)
     row = _series(flag.resonance).iloc[0]
-    assert row["verdict"] == "flag" and row["margin_hz"] == pytest.approx(0.645, abs=0.01)
+    assert row["verdict"] == "flag" and row["margin_hz"] == pytest.approx(
+        0.645, abs=0.01
+    )
     assert ss.out_of_band_note({"G1": [3.0]}, 50.0) in row["note"].split("; ")
-    inband = ss.subsync_scan(net, b2, CASE, torsional_modes={"G1": [14.0]}, clearance_hz=0.5,
-                             series_caps=kw["series_caps"])
+    inband = ss.subsync_scan(
+        net,
+        b2,
+        CASE,
+        torsional_modes={"G1": [14.0]},
+        clearance_hz=0.5,
+        series_caps=kw["series_caps"],
+    )
     assert _series(inband.resonance)["verdict"].iloc[0] == "clear"
     assert not any("scan band" in n for n in inband.notes)
 
@@ -571,9 +579,11 @@ def test_a_mode_that_is_not_a_finite_number_is_refused_never_in_band(bad):
 
 
 def test_an_out_of_band_mode_of_another_machine_still_turns_the_clear_to_check():
-    """GK A2 S2: series rows are study-wide (one row per crossing seen from the PoC, judged on the nearest
+    """
+    GK A2 S2: series rows are study-wide (one row per crossing seen from the PoC, judged on the nearest
     mode of any machine), so a mode of G2 outside the band holds G1's clear: the resonance near G2's mode is
-    a different one the scan could not see, and G2 is on the same network."""
+    a different one the scan could not see, and G2 is on the same network.
+    """
     net, b1, b2 = _radial()
     study = ss.subsync_scan(
         net,
