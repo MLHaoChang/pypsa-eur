@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from services.finance import report as R
-from services.finance.investment_case_runner import staleness
+from services.finance.investment_case_runner import assumptions_digest, staleness
 
 PHASE = re.compile(r"\bP\d")
 
@@ -21,18 +21,31 @@ OLD_NOTES = {
     "tax_equity": "P7: tax-equity structures are not modelled in P4",
     "uncertainty": "P6: uncertainty is not modelled in P4",
 }
+OLD_PIPELINE_NOTE = "not part of the P4 single-owner finance run"
+NEW_PIPELINE_NOTE = "not part of the single-owner investment case run"
+
+# A real staleness key, as the runner computes it (GK B #2288, optional ask).
+KEY = assumptions_digest(
+    finance={"wacc_nominal": 0.07}, commercial=None, dispatch="d1", packs={}
+)
 
 
 def _report() -> dict:
-    return R.refused_finance_report("x", assumptions_hash="hash0001").model_dump(
+    return R.refused_finance_report("x", assumptions_hash=KEY[0]).model_dump(
         mode="json"
     )
+
+
+def _pipeline_notes(pl: dict) -> list[str]:
+    return [s.get("note") or "" for s in pl["stages"]]
 
 
 def test_the_notes_carry_no_phase_codes():
     notes = [*R._SKIPPED_NOTES.values()]
     pl = R._pipeline(finance="run").model_dump(mode="json")
-    notes += [v.get("note") or "" for v in pl.values() if isinstance(v, dict)]
+    stage_notes = _pipeline_notes(pl)
+    assert NEW_PIPELINE_NOTE in stage_notes, stage_notes
+    notes += stage_notes
     assert notes and not [n for n in notes if PHASE.search(n)], notes
     assert set(R._SKIPPED_NOTES) == set(OLD_NOTES)
 
@@ -55,6 +68,33 @@ def test_rewording_the_notes_changes_no_hash_and_no_staleness(monkeypatch):
         "sections": {k: {**v, "note": None} for k, v in r["sections"].items()},
     }
     assert strip(old) == strip(new)
-    assert old["assumptions_hash"] == new["assumptions_hash"] == "hash0001"
-    for current in (("hash0001", {"finance": "a"}), ("other", {"finance": "b"})):
+    assert old["assumptions_hash"] == new["assumptions_hash"] == KEY[0]
+    other = assumptions_digest(
+        finance={"wacc_nominal": 0.08}, commercial=None, dispatch="d1", packs={}
+    )
+    for current in (KEY, other):
+        assert staleness(old, current) == staleness(new, current)
+
+
+def test_rewording_the_pipeline_note_changes_no_staleness():
+    new = _report()
+    stages = new["pipeline"]["stages"]
+    assert NEW_PIPELINE_NOTE in _pipeline_notes(new["pipeline"])
+    old = {
+        **new,
+        "pipeline": {
+            **new["pipeline"],
+            "stages": [
+                {**s, "note": OLD_PIPELINE_NOTE}
+                if s.get("note") == NEW_PIPELINE_NOTE
+                else s
+                for s in stages
+            ],
+        },
+    }
+    assert old["pipeline"] != new["pipeline"]
+    other = assumptions_digest(
+        finance={"wacc_nominal": 0.08}, commercial=None, dispatch="d1", packs={}
+    )
+    for current in (KEY, other):
         assert staleness(old, current) == staleness(new, current)
