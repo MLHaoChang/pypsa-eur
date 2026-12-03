@@ -624,7 +624,10 @@ def from_finance_result(result) -> LifecycleCost:
             if p.overnight_cost:
                 invs.append(
                     Investment(
-                        a.name, cod, p.overnight_cost * (1.0 + cont) * esc, p.lifetime_years
+                        a.name,
+                        cod,
+                        p.overnight_cost * (1.0 + cont) * esc,
+                        p.lifetime_years,
                     )
                 )
     for x, v in op.replacement_items:
