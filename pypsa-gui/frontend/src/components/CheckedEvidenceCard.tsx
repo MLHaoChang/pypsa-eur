@@ -63,7 +63,7 @@ export function CheckedEvidenceCard({ answerId, receipt, sourceLabel }: { answer
       </li>)}</ul>}
       {limitations.length > 0 && <ul aria-label="Answer limitations">{limitations.map((text, i) => <li key={i}>{`Limitation: ${text}`}</li>)}</ul>}
       {clarifying ? <p>No result has been checked. Answer the clarification to continue.</p>
-        : <p>{receipt.checked_block_ids.length === 1 ? '1 fact' : `${receipt.checked_block_ids.length} facts`} checked against evidence. This does not certify the engineering model.</p>}
+        : <p>{receipt.checked_block_ids.length === 1 ? '1 fact' : `${receipt.checked_block_ids.length} facts`} checked against evidence. This does not certify the engineering model. The answer rounds its figures. The download below has the exact values.</p>}
       {receipt.reviewer_status !== 'not_required' && <p>Interpretation review: {receipt.reviewer_status.replace(/_/g, ' ')}</p>}
       <div className="flex flex-wrap gap-2">
         {!clarifying && exportHref && <a className="underline" href={exportHref} download>Download checked values and evidence</a>}
