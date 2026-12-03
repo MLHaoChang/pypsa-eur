@@ -163,3 +163,29 @@ def test_a_sizing_loop_round_carries_the_start_cost_weighting():
     n.optimize(solver_name="highs", include_objective_constant=False,
                solver_options={"output_flag": False}, **kw)
     assert float(n.objective) == pytest.approx(330.0)
+
+
+def test_module_size_needs_commitment_and_a_positive_size():
+    curve = {"fuel_curve_slope": 2.0, "fuel_curve_no_load": 0.3, "fuel_price": 10.0}
+    fixed = pd.Series({"committable": True, "p_nom_extendable": False, "p_nom": 10.0, "p_nom_mod": 0.0, **curve})
+    assert fuel_curve.check(fixed) is None
+    assert fuel_curve.committed_size(fixed) == 10.0
+    assert fuel_curve.derived_costs(fixed)["stand_by_cost"] == pytest.approx(0.3 * 10.0 * 10.0)
+    free = pd.Series({"committable": False, "p_nom": 10.0, "p_nom_mod": 5.0})
+    assert fuel_curve.committed_size(free) == 10.0                 # no commitment: no module count
+    assert fuel_curve.committed_size(pd.Series({"committable": True, "p_nom_mod": 5.0})) == 5.0
+    assert fuel_curve.committed_size(pd.Series({"committable": True})) == 0.0
+
+
+def test_run_hours_say_the_module_size():
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=[20.0, 10.0])
+    n.add("Generator", "g", bus="b", p_nom_extendable=True, p_nom_mod=10.0, p_nom_max=20.0,
+          committable=True, up_time_before=0, capital_cost=1.0, om_cost_per_run_hour=7.0)
+    fuel_curve.apply(n, stamp=False)
+    n.optimize(solver_name="highs", solver_options={"output_flag": False})
+    (row,) = fuel_curve.run_hours(n)
+    assert row["module_mw"] == 10.0 and row["hours_run"] == pytest.approx(3.0)   # module-hours
+    assert row["om_cost_eur"] == pytest.approx(21.0)

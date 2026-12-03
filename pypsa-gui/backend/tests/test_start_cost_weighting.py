@@ -92,3 +92,68 @@ def test_a_cost_the_term_does_not_cover_is_still_refused():
     assert [u[1] for u in U.unweighted_start_cost_units(n)] == ["unit"]
     why = [r for r in refusals(n) if "start_up_cost" in r]
     assert len(why) == 1 and "'unit'" in why[0]
+
+
+def test_objective_weight_is_pypsas_marginal_weighting():
+    n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0, multi=True)
+    assert U.objective_weight(n).tolist() == [1.0, 1.5]
+    assert U.objective_weight(n, n.snapshots[1:]).tolist() == [1.5]
+
+
+def test_a_non_process_link_is_covered_and_priced_weighted():
+    n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0)
+    n.generators.at["g", "start_up_cost"] = 0.0
+    n.generators.at["g", "committable"] = False
+    n.add("Bus", "fuel")
+    n.add("Generator", "src", bus="fuel", p_nom=100.0)
+    n.add("Link", "unit", bus0="fuel", bus1="b", p_nom=10.0, committable=True, p_min_pu=1.0,
+          up_time_before=0, start_up_cost=100.0)
+    n.generators.at["g", "p_nom"] = 0.0
+    assert [u[:2] for u in U.start_cost_term_units(n)] == [("Link", "unit")]
+    assert _solve(n) == pytest.approx(300.0)            # the start at weight 3; the link's energy is free
+    assert U.priced_start_cost(n, "Link", "unit", "start_up_cost",
+                               n.links_t.start_up["unit"]) == pytest.approx(300.0)
+
+
+def test_a_process_unit_is_priced_as_pypsa_priced_it():
+    n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0, process=True)
+    starts = pd.Series([0.0, 1.0], index=n.snapshots)
+    assert U.priced_start_cost(n, "Link", "unit", "start_up_cost", starts) == pytest.approx(5.0)
+    assert U.priced_start_cost(n, "Generator", "g", "start_up_cost", None) == 0.0
+
+
+def test_a_network_with_scenarios_is_not_covered():
+    n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0)
+    n.set_scenarios({"a": 0.5, "b": 0.5})
+    assert U.start_cost_term_units(n) == []
+    left = U.unweighted_start_cost_units(n)
+    assert left and all("'g'" in u[1] for u in left)
+
+
+def test_no_term_without_a_start_cost_and_none_for_a_relaxed_unit():
+    n = _net([0.0, 10.0], cost_attr="stand_by_cost", cost=100.0, before=1)
+    assert U.wrap_start_cost_weighting(n, None) is None          # weighted, but no start cost
+    # A unit relaxed to plain for the plan (`relax_for_plan`) has no start-up variable: no term, no error.
+    n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0)
+    n.generators.at["g", "committable"] = False
+    n.optimize.create_model()
+    n.generators.at["g", "committable"] = True
+    assert U.add_start_cost_weighting(n, n.snapshots) == 0
+    # The variable exists for another unit but not for this one.
+    n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0)
+    n.add("Generator", "h", bus="b", p_nom=10.0, committable=True, start_up_cost=1.0)
+    n.generators.at["g", "committable"] = False
+    n.optimize.create_model()
+    n.generators.at["g", "committable"] = True
+    assert U.add_start_cost_weighting(n, n.snapshots) == 1
+
+
+def test_the_log_says_the_term_is_on():
+    import queue
+
+    n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0)
+    q = queue.SimpleQueue()
+    fn = U.wrap_start_cost_weighting(n, None, q)
+    n.optimize(solver_name="highs", include_objective_constant=False, extra_functionality=fn,
+               solver_options={"output_flag": False})
+    assert "1 term(s)" in q.get_nowait()
