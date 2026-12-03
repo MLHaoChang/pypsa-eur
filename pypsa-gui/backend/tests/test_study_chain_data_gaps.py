@@ -355,3 +355,74 @@ def test_project_rows_reads_files_only(tmp_path):
     )
     keys = {r["key"] for r in data_gaps.project_rows(tmp_path)}
     assert {"dc_assumed:pue_at_design", "load_profile:PUE"} <= keys
+
+
+def test_fix_targets_are_exact_with_and_without_component_and_entity():
+    out = by_key(
+        ledger=[
+            {"item": "a", "value": 1, "source": "assumed", "field": "f"},
+            {
+                "item": "b",
+                "value": 1,
+                "source": "assumed",
+                "field": "g",
+                "component": "Generator",
+                "entity": "e1",
+            },
+        ],
+        run_assumptions=[
+            {
+                "key": "k1",
+                "label": "k1",
+                "shown": "1",
+                "card": "reliability",
+                "field": "mc_draws",
+            },
+            {
+                "key": "k2",
+                "label": "k2",
+                "shown": "1",
+                "card": "reliability",
+                "field": "x",
+                "component": "Link",
+                "entity": "l1",
+                "section": "assets",
+            },
+        ],
+    )
+    assert out["ledger:field://f"]["fix"] == {
+        "card": "inputs",
+        "section": "assets",
+        "component": "",
+        "entity": "",
+        "field": "f",
+    }
+    assert out["ledger:field:Generator/e1/g"]["fix"] == {
+        "card": "inputs",
+        "section": "assets",
+        "component": "Generator",
+        "entity": "e1",
+        "field": "g",
+    }
+    assert out["run:k1"]["fix"] == {
+        "card": "reliability",
+        "section": "",
+        "component": "",
+        "entity": "",
+        "field": "mc_draws",
+    }
+    assert out["run:k2"]["fix"] == {
+        "card": "reliability",
+        "section": "assets",
+        "component": "Link",
+        "entity": "l1",
+        "field": "x",
+    }
+
+
+def test_a_record_assumption_without_a_value_shows_nothing():
+    c = chain()
+    c["stages"][0]["record"]["assumptions"].append(
+        {"item": "No value", "provenance": "assumed", "moves_result": False}
+    )
+    assert by_key(chain=c)["record:planning:No value"]["shown"] == ""
