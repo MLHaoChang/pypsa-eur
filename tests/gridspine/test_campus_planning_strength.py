@@ -933,7 +933,12 @@ def test_a_series_cap_bypass_outage_folds_the_gensets_it_fuses(monkeypatch):
     c["buses"]["MV2C"] = {"vn_kv": 20.0}
     c["units"]["GEN2"]["bus"] = "MV2C"
     c["series_capacitors"] = {
-        "SC1": {"from_bus": "MV2", "to_bus": "MV2C", "xc_ohm": _v(0.5), "protection": "none"}
+        "SC1": {
+            "from_bus": "MV2",
+            "to_bus": "MV2C",
+            "xc_ohm": _v(0.5),
+            "protection": "none",
+        }
     }
     seen = {}
     real = strength_outages._solve
@@ -949,7 +954,9 @@ def test_a_series_cap_bypass_outage_folds_the_gensets_it_fuses(monkeypatch):
     for uid, xd in as_built.items():
         assert seen["the intact network"].at[uid, "xdss_pu"] == pytest.approx(xd)
         assert seen["the intact network"].at[uid, "cos_phi"] == pytest.approx(0.8)
-        assert seen["outage MV2-MV2C-1"].at[uid, "xdss_pu"] == pytest.approx(xd / (1 + xd * 0.6))
+        assert seen["outage MV2-MV2C-1"].at[uid, "xdss_pu"] == pytest.approx(
+            xd / (1 + xd * 0.6)
+        )
         assert seen["outage MV2-MV2C-1"].at[uid, "cos_phi"] == 1.0
     for what, gens in seen.items():  # no other outage fuses them
         if what not in ("outage MV2-MV2C-1", "the intact network"):
