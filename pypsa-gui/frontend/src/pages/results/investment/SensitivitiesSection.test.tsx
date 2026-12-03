@@ -59,10 +59,11 @@ afterEach(cleanup)
 describe('the words', () => {
   it('Guided never says solve or dispatch; Expert may', () => {
     for (const w of Object.values(WORDS.guided)) expect(w).not.toMatch(/solve|dispatch/i)
-    expect(WORDS.guided.note).toBe(
-      'Each step runs the optimisation again with one driver changed; the others stay at the base.')
-    expect(WORDS.expert.note).toBe(
-      'Each step re-solves the dispatch with one driver changed; the others stay at the base.')
+    // Said once, with no "; " join (UX 39 #3): the intro says how a step runs.
+    expect(WORDS.guided.note).toBe('Each step changes one driver. The others stay at the base.')
+    expect(WORDS.expert.note).toBe(WORDS.guided.note)
+    expect(NOT_MODELLED).toBe('Not modelled: price paths, weather years and probabilities.')
+    for (const w of [...Object.values(WORDS.guided), ...Object.values(WORDS.expert), NOT_MODELLED]) expect(w).not.toContain('; ')
   })
 
   it.each(['guided', 'expert'] as const)('the %s view shows its own intro and note', async mode => {
@@ -79,12 +80,14 @@ describe('a partial run', () => {
     show(PARTIAL)
     const failed = await screen.findByTestId('ic-sens-step-capex-high')
     expect((failed).getAttribute('data-status')).toBe('failed')
-    expect((failed).textContent).toContain('— Failed: the optimisation found no answer (infeasible)')
-    expect((screen.getByTestId('ic-sens-step-opex-low')).textContent).toContain('— Stopped before it ran')
-    expect((screen.getByTestId('ic-sens-step-opex-high')).textContent).toContain('— Running')
-    expect((screen.getByTestId('ic-sens-step-degradation-low')).textContent).toContain('— Waiting in queue')
+    expect((failed).textContent).toMatch(/Failed: the optimisation found no answer$/)
+    expect((screen.getByTestId('ic-sens-step-opex-low')).textContent).toContain('Stopped before it ran')
+    expect((screen.getByTestId('ic-sens-step-opex-high')).textContent).toContain('Running')
+    expect((screen.getByTestId('ic-sens-step-degradation-low')).textContent).toContain('Waiting in queue')
     expect((screen.getByTestId('ic-sens-step-ppa_price-low')).textContent).toContain('Finished')
     expect((screen.getByTestId('ic-sens-caption')).textContent).toContain('3 of 10 steps finished.')
+    // The state is its own column: no dash before it (UX 39 #2).
+    expect(screen.getByTestId('ic-sens-steps').textContent).not.toContain('—')
     expect((screen.getByTestId('ic-sens-steps')).getAttribute('aria-busy')).toBe('true')
     // Only a driver with both ends finished is drawn.
     expect(within(screen.getByTestId('ic-sens-tornado')).getAllByTestId('tornado-bar')
@@ -95,6 +98,10 @@ describe('a partial run', () => {
   it('reads every state in plain words', () => {
     expect(stepStateText({ status: 'stale' })).toBe('Out of date')
     expect(stepStateText({ status: 'failed' })).toBe('Failed: the step stopped')
+    // Guided ends before the solver's term in brackets; Expert keeps it (UX 39 #1).
+    const infeasible = { status: 'failed', reason: 'the optimisation found no answer (infeasible)' } as const
+    expect(stepStateText(infeasible, 'guided')).toBe('Failed: the optimisation found no answer')
+    expect(stepStateText(infeasible, 'expert')).toBe('Failed: the optimisation found no answer (infeasible)')
     expect(stepStateText(undefined)).toBe('Not run yet')
   })
 

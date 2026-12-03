@@ -22,19 +22,22 @@ const STEPS_TOTAL = 10
 
 /** What the chart does not model (the chip's tooltip repeats it). */
 export const NOT_MODELLED =
-  'Not modelled: price paths, weather years and probabilities. Each bar changes one driver; the others stay at the base.'
+  'Not modelled: price paths, weather years and probabilities.'
+
+/** The chart's note, said once (UX 39 #3): the intro already says how a step runs. */
+const STEP_NOTE = 'Each step changes one driver. The others stay at the base.'
 
 /** The Guided and Expert words (UX 34: no "solve" or "dispatch" in Guided). */
 export const WORDS = {
   guided: {
     intro: 'How NPV and IRR move when one driver changes. Each step runs the optimisation again '
       + `with one driver changed: ${STEPS_TOTAL} runs, one after another, minutes each.`,
-    note: 'Each step runs the optimisation again with one driver changed; the others stay at the base.',
+    note: STEP_NOTE,
   },
   expert: {
     intro: 'How NPV and IRR move when one driver changes. Each step re-solves the dispatch '
       + `with one driver changed: ${STEPS_TOTAL} runs through the run queue, minutes each.`,
-    note: 'Each step re-solves the dispatch with one driver changed; the others stay at the base.',
+    note: STEP_NOTE,
   },
 } as const
 
@@ -58,13 +61,17 @@ function inputText(value: number, unit: string | null): string {
   return `${value < 0 ? MINUS : '+'}${Number(Math.abs(value).toPrecision(3))}${' '}${unit ?? ''}`
 }
 
-/** The step's state in the run queue's words; a stop or a failure says why. */
-export function stepStateText(s: SensitivityStep | undefined): string {
+/** The step's state in the run queue's words; a stop or a failure says why. Guided ends a
+ *  failure's reason before the solver's own term in brackets, e.g. "(infeasible)" (UX 39 #1). */
+export function stepStateText(s: SensitivityStep | undefined, mode: 'guided' | 'expert' = 'expert'): string {
   switch (s?.status) {
     case 'queued': return 'Waiting in queue'
     case 'running': return 'Running'
     case 'done': return 'Finished'
-    case 'failed': return `Failed: ${s.reason ?? 'the step stopped'}`
+    case 'failed': {
+      const why = s.reason ?? 'the step stopped'
+      return `Failed: ${mode === 'guided' ? why.replace(/\s*\([^()]*\)$/, '') : why}`
+    }
     case 'stale': return 'Out of date'
     case 'stopped': return 'Stopped before it ran'
     default: return 'Not run yet'
@@ -182,7 +189,7 @@ export default function SensitivitiesSection({ blocked }: { blocked: Blocked }) 
                     <span>{d.label}</span>
                     <span className="font-mono">{stepText(d, side === 'low' ? MINUS : '+')}</span>
                     <span className={s?.status === 'failed' || s?.status === 'stopped' ? 'text-warn' : 'text-muted'}>
-                      {s?.status === 'done' ? 'Finished' : <>{'— '}{stepStateText(s)}</>}</span>
+                      {stepStateText(s, mode)}</span>
                   </li>
                 )
               }))}
