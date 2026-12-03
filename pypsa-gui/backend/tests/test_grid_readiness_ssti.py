@@ -443,7 +443,7 @@ def test_a_run_with_only_band_clear_rows_says_no_resonance_lies_in_the_band(tmp_
              "note": "clear in the 5-45 Hz scan band: series capacitor(s) ['SC2'] scanned, no series resonance"}
     _write(tmp_path, subsync=_sub_meta("clear"), resonance=[_band_clear_row(), dict(_band_clear_row()), other])
     row = _card(tmp_path)[0]["subsync_series_resonance"]
-    assert (row["verdict"], row["project_value"], row["limit"], row["unit"]) == ("pass", None, 1.0, "Hz")
+    assert (row["verdict"], row["project_value"], row["limit"], row["unit"]) == ("pass", G.SUBSYNC_NO_RESONANCE, 1.0, "Hz")
     assert "rule" not in row
     assert row["note"] == (
         "Clear in the 5-45 Hz scan band: series capacitor(s) ['SC1'] scanned, no series resonance. "
@@ -471,6 +471,10 @@ def _no_margin_row():
         [{k: v for k, v in _band_clear_row().items() if k != "margin_hz"}],  # no margin column
         [{k: v for k, v in _band_clear_row().items() if k != "f_er_hz"}],  # no f_er column
         [{**_band_clear_row(), "note": "  "}],  # no note to name the band
+        [{**_band_clear_row(), "note": 7}],  # an unreadable note (GK A2 H3)
+        [_band_clear_row(), {**_band_clear_row(), "verdict": "bogus"}],  # an odd verdict (GK A2 H1)
+        [_band_clear_row(), {**_band_clear_row(), "verdict": float("nan")}],  # a blank verdict (GK A2 H1)
+        [{k: v for k, v in _band_clear_row().items() if k != "note"}],  # no note column
     ],
 )
 def test_a_clear_run_that_is_not_only_named_band_rows_reads_unknown(tmp_path, rows):
