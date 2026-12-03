@@ -628,7 +628,9 @@ def test_a_step_that_misses_the_upper_band_edge_is_refused(f0, df):
     GK A2 nit on #2300: the band's upper edge f0 - F_MIN_HZ must be a scanned point, or a mode between
     the last point and the edge would read in band yet never be scanned.
     """
-    with pytest.raises(ContractError, match=r"df must divide f0 - 10 Hz so the scan ends"):
+    with pytest.raises(
+        ContractError, match=r"df must divide f0 - 10 Hz so the scan ends"
+    ):
         ss.frequencies(f0, df)
 
 
