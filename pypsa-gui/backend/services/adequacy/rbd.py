@@ -155,7 +155,7 @@ def capacity_mw(b) -> float:
         return min(capacity_mw(c) for c in b.children)
     if isinstance(b, Standby):
         return min(capacity_mw(b.primary), capacity_mw(b.spare))
-    raise ValueError(f"block {b.name!r} has no capacity: set capacity_mw")
+    raise ValueError(f"block {b.name} has no capacity: set capacity_mw")
 
 
 def _finite(x) -> bool:
@@ -183,7 +183,7 @@ def _validate(b) -> None:
     if isinstance(b, Component):
         if not _finite(b.q) or not 0.0 <= float(b.q) <= 1.0:
             raise ValueError(
-                f"component {b.name!r}: unavailability {b.q!r} must be in [0, 1]"
+                f"component {b.name}: unavailability {b.q} must be in [0, 1]"
             )
         # q = 1 is a unit of UNKNOWN reliability taken as failed (fails
         # closed); it has no repair process, so no MTTR is asked of it.
@@ -191,53 +191,45 @@ def _validate(b) -> None:
             not _finite(b.mttr_hours) or float(b.mttr_hours) <= 0.0
         ):
             raise ValueError(
-                f"component {b.name!r}: MTTR {b.mttr_hours!r} h must be positive"
+                f"component {b.name}: MTTR {b.mttr_hours} h must be positive"
             )
         if not _finite(b.capacity_mw) or float(b.capacity_mw) < 0.0:
             raise ValueError(
-                f"component {b.name!r}: capacity "
-                f"{b.capacity_mw!r} MW must be non-negative"
+                f"component {b.name}: capacity {b.capacity_mw} MW must be non-negative"
             )
         return
     if isinstance(b, Standby):
         p = b.switch_failure_prob
         if not _finite(p) or not 0.0 <= float(p) <= 1.0:
             raise ValueError(
-                f"standby {b.name!r}: switch failure probability "
-                f"{p!r} must be in [0, 1]"
+                f"standby {b.name}: switch failure probability {p} must be in [0, 1]"
             )
         if not (isinstance(b.primary, Component) and isinstance(b.spare, Component)):
-            raise ValueError(
-                f"standby {b.name!r}: primary and spare must be components"
-            )
+            raise ValueError(f"standby {b.name}: primary and spare must be components")
         for c in (b.primary, b.spare):
             if _finite(c.q) and float(c.q) >= 1.0:
                 raise ValueError(
-                    f"standby {b.name!r}: {c.name!r} has unknown "
+                    f"standby {b.name}: {c.name} has unknown "
                     "reliability (q = 1); a standby pair needs "
                     "both units' rates"
                 )
     elif not isinstance(b, (Series, Parallel, KofN)):
-        raise TypeError(f"not an RBD block: {b!r}")
+        raise TypeError(f"not an RBD block: {b}")
     elif not b.children:
-        raise ValueError(f"block {b.name!r} has no children")
+        raise ValueError(f"block {b.name} has no children")
     if isinstance(b, KofN):
         if (b.k is None) == (b.threshold_mw is None):
-            raise ValueError(
-                f"k-of-n {b.name!r}: set exactly one of k and threshold_mw"
-            )
+            raise ValueError(f"k-of-n {b.name}: set exactly one of k and threshold_mw")
         if b.k is not None and not (
             isinstance(b.k, (int, np.integer)) and 1 <= b.k <= len(b.children)
         ):
             raise ValueError(
-                f"k-of-n {b.name!r}: k={b.k!r} must be an integer "
-                f"in 1..{len(b.children)}"
+                f"k-of-n {b.name}: k={b.k} must be an integer in 1..{len(b.children)}"
             )
         if b.threshold_mw is not None:
             if not _finite(b.threshold_mw) or float(b.threshold_mw) <= 0.0:
                 raise ValueError(
-                    f"k-of-n {b.name!r}: threshold "
-                    f"{b.threshold_mw!r} MW must be positive"
+                    f"k-of-n {b.name}: threshold {b.threshold_mw} MW must be positive"
                 )
             for c in b.children:
                 capacity_mw(c)  # raises when a child has none
@@ -494,7 +486,7 @@ def template_rbd(n) -> RBDModel:
     crit = critical[0]
     peak = _critical_peak(n, {crit})
     if peak <= 0.0:
-        raise ValueError(f"critical bus {crit!r} carries no load")
+        raise ValueError(f"critical bus {crit} carries no load")
 
     params = {
         c: resolve_outage_params(n, c)
@@ -517,7 +509,7 @@ def template_rbd(n) -> RBDModel:
             feeders.append((comp, name, far, float(nom), 1.0))
     feeders = [f for f in feeders if f[3] > 0.0 and f[2] != crit]
     if not feeders:
-        raise ValueError(f"no rated branch feeds the critical bus {crit!r}")
+        raise ValueError(f"no rated branch feeds the critical bus {crit}")
     sources = {f[2] for f in feeders}
     if len(sources) != 1:
         raise ValueError(
@@ -631,7 +623,7 @@ def template_rbd(n) -> RBDModel:
             }
         )
     if not supply:
-        raise ValueError(f"nothing supplies the source bus {src!r}")
+        raise ValueError(f"nothing supplies the source bus {src}")
 
     root = Series(
         "System",
