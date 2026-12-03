@@ -425,14 +425,17 @@ def _model_set(campus_bytes: bytes, network: str):
     ``gc_freeze_refused`` when it does not parse or load; 503 in a build
     without gridspine."""
     ce.require_engine()
-    from gridspine.ingest.aggregate import freeze as gc01_freeze
-    from gridspine.schema.contracts import ContractError
+    try:  # guarded like model_sets (packaging test): the frozen build may lack gridspine
+        from gridspine.ingest.aggregate import freeze as gc01_freeze
+    except ImportError:  # pragma: no cover - build shape; require_engine answers first
+        ce.require_engine()
+        raise
 
     try:
         spec = yaml.safe_load(campus_bytes.decode("utf-8"))
         return gc01_freeze(spec, {"network": network}, aggregated=False)
     except (
-        ContractError,
+        model_sets.ContractError,
         yaml.YAMLError,
         UnicodeDecodeError,
         TypeError,
