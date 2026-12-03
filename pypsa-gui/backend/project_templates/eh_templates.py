@@ -254,9 +254,10 @@ def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
     curve (`services.fuel_curve`), so its cost and CO2 follow the two-segment heat rate.
 
     No ramp limit is set. The pack's 15 %/min reaches full load within one 1 h snapshot, and its hot start
-    (0.5 h) is shorter than one, so neither binds at this resolution. On this template PyPSA 1.1.2 also builds
-    the ramp row of a modular committable extendable unit without its status term (a fixed MW bound), which
-    would keep the unit from ever starting. The ramp and start times are ledger rows (`CCGT_LEDGER`)."""
+    (0.5 h) is shorter than one, so neither binds at this resolution. With PyPSA 1.1.2's ramp rows set
+    (up/down 1.0, start-up 0.5), this template never builds or starts the unit even at a 10 EUR/MWh gas
+    price; a small modular network solves correctly, so the root cause is not isolated. The ramp and start
+    times are ledger rows (`ccgt_ledger`)."""
     from services import fuel_curve
 
     no_load, slope = ccgt_heat_rate()
@@ -281,7 +282,7 @@ def _ccgt_offered(load_spec) -> bool:
     return getattr(load_spec, "ccgt_candidate", None) is not False
 
 
-def ccgt_ledger() -> list[dict]:
+def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
     """The CCGT candidate's `assumed` rows (DC study chain 02; GK A C7): what the template chose, what the pack
     marks illustrative, and the rows the LP does not read, each with its reason."""
     no_load, slope = ccgt_heat_rate()
@@ -290,7 +291,7 @@ def ccgt_ledger() -> list[dict]:
     def row(item, label, value, unit, field, note):
         return {"item": item, "label": label, "value": value, "unit": unit, "source": "assumed",
                 "note": f"assumed: {note}", "section": "assets", "panel": None, "component": "Generator",
-                "entity": "ccgt_new", "field": field}
+                "entity": entity, "field": field}
 
     return [
         row("ccgt_unit_mw", "CCGT module size", CCGT_UNIT_MW, "MW", "p_nom_mod",
@@ -317,7 +318,9 @@ def ccgt_ledger() -> list[dict]:
             "pack data only: PyPSA has no state-dependent start (a start's cost and time do not depend on "
             "how long the unit was off), so every start is priced as a warm start"),
         row("ccgt_ramp", "CCGT ramp rate", _ccgt_row("ramp"), "p.u. per minute", None,
-            "pack data only: it reaches full load within one 1 h snapshot, so no ramp limit is set"),
+            "pack data only: no ramp limit is set. It reaches full load within one 1 h snapshot, and with "
+            "PyPSA ramp rows set on this template the solve never builds or starts the modular unit (root "
+            "cause not isolated; a small network solves correctly)"),
         row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
             "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
             "(about 5 % of it) is left out of the dispatch cost"),
@@ -377,7 +380,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     for i in range(1, 5):
         g = f"genset_{i}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=10.0,
-              marginal_cost=165.0, efficiency=_genset_efficiency(load_spec))
+              marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, efficiency=_genset_efficiency(load_spec))
         _outage(n, "generators", g, 0.03, 24.0)
     n.add("Generator", "rooftop_pv", bus="dc_mv", carrier="solar", p_nom=4.0,
           marginal_cost=0.0)
@@ -392,7 +395,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
 
     # Candidates the ENS-capped expansion may build, priced from the pack.
     n.add("Generator", "genset_new", bus="dc_mv", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_max=40.0, marginal_cost=165.0,
+          p_nom_extendable=True, p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH,
           efficiency=_genset_efficiency(load_spec))
     _price(n, "generators", "genset_new", "gas-genset")
     _outage(n, "generators", "genset_new", 0.03, 24.0)
@@ -791,7 +794,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
     for y in years:
         g, b = f"genset_new_{y}", f"bess_new_{y}"
         n.add("Generator", g, bus="dc_mv", carrier="gas", p_nom=0.0, p_nom_extendable=True,
-              p_nom_max=40.0, marginal_cost=165.0, build_year=y,
+              p_nom_max=40.0, marginal_cost=GENSET_MARGINAL_EUR_PER_MWH, build_year=y,
               efficiency=_genset_efficiency(load_spec))
         _price(n, "generators", g, "gas-genset")
         _outage(n, "generators", g, 0.03, 24.0)
@@ -2433,7 +2436,9 @@ if "eh_concentrator_staged" in TEMPLATE_META:
 for _tid in ("eh_datacenter", "eh_datacenter_staged"):
     if _tid in TEMPLATE_META:
         TEMPLATE_META[_tid]["ledger"] = [*TEMPLATE_META[_tid]["ledger"],
-                                         *grid_supply_outage_ledger(), *ccgt_ledger()]
+                                         *grid_supply_outage_ledger(),
+                                         *ccgt_ledger("ccgt_new" if _tid == "eh_datacenter" else
+                                                      f"ccgt_new_{NATIVE_PLANNING[_tid].years[0]}")]
 
 # Sidecar file names copied by POST /api/projects/from_template/<id>.
 META_FILE = "eh_template.json"

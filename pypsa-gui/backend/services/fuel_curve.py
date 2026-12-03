@@ -156,7 +156,7 @@ def _check_curve(row: Mapping[str, Any]) -> str | None:
                 "No-load fuel: turn on Unit commitment, or set it to 0. The fuel is burnt only while the "
                 "unit is on"
             )
-        if _flag(row.get("p_nom_extendable")) and not _module(row):
+        if _flag(row.get("p_nom_extendable")) and not module_size(row):
             return (
                 "No-load fuel: untick Extendable and set a fixed capacity, set a module size, or set it to 0. "
                 "Its cost per hour follows the rated capacity"
@@ -164,7 +164,7 @@ def _check_curve(row: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _module(row: Mapping[str, Any]) -> float | None:
+def module_size(row: Mapping[str, Any]) -> float | None:
     """The module size of a committable modular unit (``p_nom_mod`` > 0), else None. PyPSA 1.1.2 counts the
     modules on in its ``status`` (an integer), so the no-load term is per module: an extendable unit then has a
     fixed cost per committed module even though ``p_nom`` is chosen by the solve (DC study chain 02)."""
@@ -175,7 +175,7 @@ def _module(row: Mapping[str, Any]) -> float | None:
 def committed_size(row: Mapping[str, Any]) -> float:
     """MW behind one unit of the solved ``status``: the module size of a modular committable unit, else
     ``p_nom`` (a binary status)."""
-    return _module(row) or _num(row.get("p_nom")) or 0.0
+    return module_size(row) or _num(row.get("p_nom")) or 0.0
 
 
 def slope_warning(row: Mapping[str, Any]) -> str | None:
@@ -600,7 +600,7 @@ def run_hours(n) -> list[dict[str, Any]]:
             else "dispatch",
             "hours_run": None,
             "om_cost_eur": None,
-            "module_mw": _module(gens.loc[name]),
+            "module_mw": module_size(gens.loc[name]),
         }
         rows.append(row)
         on = _on(n, name)

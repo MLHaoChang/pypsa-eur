@@ -185,7 +185,7 @@
     },
     {
       "component": "Generator",
-      "entity": "ccgt_new",
+      "entity": "ccgt_new_2027",
       "field": "p_nom_mod",
       "item": "ccgt_unit_mw",
       "label": "CCGT module size",
@@ -198,7 +198,7 @@
     },
     {
       "component": "Generator",
-      "entity": "ccgt_new",
+      "entity": "ccgt_new_2027",
       "field": "fuel_price",
       "item": "ccgt_fuel_price",
       "label": "CCGT gas price",
@@ -211,7 +211,7 @@
     },
     {
       "component": "Generator",
-      "entity": "ccgt_new",
+      "entity": "ccgt_new_2027",
       "field": "fuel_curve_slope",
       "item": "ccgt_heat_rate",
       "label": "CCGT two-segment heat rate",
@@ -224,7 +224,7 @@
     },
     {
       "component": "Generator",
-      "entity": "ccgt_new",
+      "entity": "ccgt_new_2027",
       "field": "fuel_curve_no_load",
       "item": "ccgt_efficiency_min_load",
       "label": "CCGT efficiency at minimum stable load",
@@ -237,7 +237,7 @@
     },
     {
       "component": "Generator",
-      "entity": "ccgt_new",
+      "entity": "ccgt_new_2027",
       "field": "start_up_cost",
       "item": "ccgt_start_cost",
       "label": "CCGT start-up cost",
@@ -250,7 +250,7 @@
     },
     {
       "component": "Generator",
-      "entity": "ccgt_new",
+      "entity": "ccgt_new_2027",
       "field": null,
       "item": "ccgt_start_time_hot",
       "label": "CCGT hot start-up time",
@@ -263,7 +263,7 @@
     },
     {
       "component": "Generator",
-      "entity": "ccgt_new",
+      "entity": "ccgt_new_2027",
       "field": null,
       "item": "ccgt_start_times_warm_cold",
       "label": "CCGT warm / cold start-up times",
@@ -276,11 +276,11 @@
     },
     {
       "component": "Generator",
-      "entity": "ccgt_new",
+      "entity": "ccgt_new_2027",
       "field": null,
       "item": "ccgt_ramp",
       "label": "CCGT ramp rate",
-      "note": "assumed: pack data only: it reaches full load within one 1 h snapshot, so no ramp limit is set",
+      "note": "assumed: pack data only: no ramp limit is set. It reaches full load within one 1 h snapshot, and with PyPSA ramp rows set on this template the solve never builds or starts the modular unit (root cause not isolated; a small network solves correctly)",
       "panel": null,
       "section": "assets",
       "source": "assumed",
@@ -289,7 +289,7 @@
     },
     {
       "component": "Generator",
-      "entity": "ccgt_new",
+      "entity": "ccgt_new_2027",
       "field": null,
       "item": "ccgt_vom",
       "label": "CCGT variable O&M",

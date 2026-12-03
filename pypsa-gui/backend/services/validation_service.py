@@ -1975,17 +1975,17 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     out += _check_extendable_bounds(n.generators, "Generator", "p_nom", True)
     out += _check_efficiency(n.generators, "Generator", "efficiency")
     if not n.generators.empty:
+        from services import fuel_curve
+
         cmt = n.generators["committable"] if "committable" in n.generators.columns else None
         ext = n.generators["p_nom_extendable"] if "p_nom_extendable" in n.generators.columns else None
-        mod = (pd.to_numeric(n.generators["p_nom_mod"], errors="coerce").fillna(0.0)
-               if "p_nom_mod" in n.generators.columns else None)
         for name in n.generators.index:
             committable = bool(cmt.loc[name]) if cmt is not None else False
             extendable = bool(ext.loc[name]) if ext is not None else False
             # A modular unit (p_nom_mod > 0) is exact in PyPSA 1.1.2: the build is an integer number of
             # modules and the status counts the modules on (DC study chain 02). Without a module size the
             # build would be continuous and u·p_nom bilinear (PyPSA's big-M), so that stays refused.
-            modular = bool(mod.loc[name] > 0) if mod is not None else False
+            modular = fuel_curve.module_size(n.generators.loc[name]) is not None
             if committable and extendable and not modular:
                 out.append(_err("gen_committable_extendable", "Generator", str(name),
                     "PyPSA cannot solve unit-commitment AND continuous capacity-expansion "

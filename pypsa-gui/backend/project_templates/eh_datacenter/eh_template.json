@@ -191,7 +191,7 @@
       "field": null,
       "item": "ccgt_ramp",
       "label": "CCGT ramp rate",
-      "note": "assumed: pack data only: it reaches full load within one 1 h snapshot, so no ramp limit is set",
+      "note": "assumed: pack data only: no ramp limit is set. It reaches full load within one 1 h snapshot, and with PyPSA ramp rows set on this template the solve never builds or starts the modular unit (root cause not isolated; a small network solves correctly)",
       "panel": null,
       "section": "assets",
       "source": "assumed",

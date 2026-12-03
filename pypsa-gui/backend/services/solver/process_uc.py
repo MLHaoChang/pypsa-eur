@@ -303,7 +303,10 @@ def objective_weight(n, snapshots=None) -> pd.Series:
     """PyPSA's own marginal-cost weighting per snapshot: the snapshot objective weight, times the investment
     period's objective weight on a multi-period solve (so its discount is included)."""
     w = n.snapshot_weightings["objective"]
-    if isinstance(n.snapshots, pd.MultiIndex) and len(getattr(n, "investment_periods", [])):
+    multi = getattr(n, "_multi_invest", None)            # PyPSA's own flag once a solve has set it
+    if multi is None:
+        multi = isinstance(n.snapshots, pd.MultiIndex) and len(getattr(n, "investment_periods", []))
+    if multi:
         w = w.mul(n.investment_period_weightings["objective"], level=0)
     return (w if snapshots is None else w.loc[snapshots]).astype(float)
 

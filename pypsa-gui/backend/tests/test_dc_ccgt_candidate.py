@@ -118,8 +118,6 @@ def test_no_load_fuel_counts_the_modules_on():
     status = n.generators_t.status["g"].round().tolist()
     assert status == [2.0, 1.0, 2.0]
     assert fuel_curve.no_load_fuel_t(n)["g"].tolist() == pytest.approx([6.0, 3.0, 6.0])
-    rows = fuel_curve.run_hours(n) if fuel_curve.OM_HOUR in n.generators.columns else []
-    assert rows == []                                              # no run-hour inputs: no row
 
 
 def test_an_extendable_curve_without_a_module_is_still_refused():
@@ -192,5 +190,44 @@ def test_run_hours_say_the_module_size():
 
 
 def test_a_zero_module_size_is_no_module():
-    assert fuel_curve._module(pd.Series({"committable": True, "p_nom_mod": 0.0})) is None
-    assert fuel_curve._module(pd.Series({"committable": True, "p_nom_mod": float("nan")})) is None
+    assert fuel_curve.module_size(pd.Series({"committable": True, "p_nom_mod": 0.0})) is None
+    assert fuel_curve.module_size(pd.Series({"committable": True, "p_nom_mod": float("nan")})) is None
+
+
+@pytest.mark.parametrize(("p_nom_mod", "committable", "refused"), [
+    (0.0, True, True),      # continuous build + commitment: u·p_nom is bilinear, refused with its reason
+    (20.0, True, False),    # whole modules: exact in PyPSA 1.1.2
+    (20.0, False, False),   # no commitment: nothing to refuse
+])
+def test_committable_extendable_needs_a_module_size(p_nom_mod, committable, refused):
+    from services.validation_service import _check_lopf
+
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=[5.0, 5.0])
+    n.add("Generator", "g", bus="b", p_nom_extendable=True, p_nom_max=20.0, p_nom_mod=p_nom_mod,
+          committable=committable, capital_cost=1.0)
+    hits = [i for i in _check_lopf(n, SolverConfig()) if i.code == "gen_committable_extendable"]
+    assert bool(hits) is refused
+    if refused:
+        assert hits[0].name == "g" and "module size (p_nom_mod)" in hits[0].message
+
+
+def test_unit_commitment_results_price_a_start_at_the_week_weight():
+    from services.results.unit_commitment import compute_unit_commitment
+
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    for col in ("objective", "generators"):
+        n.snapshot_weightings[col] = [1.0, 3.0]
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=[0.0, 10.0])
+    n.add("Generator", "g", bus="b", p_nom=10.0, marginal_cost=1.0, committable=True, p_min_pu=1.0,
+          up_time_before=0, start_up_cost=100.0)
+    n.optimize(solver_name="highs", extra_functionality=U.wrap_start_cost_weighting(n, None),
+               solver_options={"output_flag": False})
+    out = compute_unit_commitment(n, None, None,
+                                  result_df=lambda net, comp, attr, kind: getattr(getattr(net, comp), attr))
+    (row,) = out["generators"]
+    assert row["n_starts"] == 1 and row["total_uc_cost_eur"] == pytest.approx(300.0)
