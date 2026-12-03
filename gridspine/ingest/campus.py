@@ -864,12 +864,14 @@ _PLANT_FIELDS = ("unit", "transformer")
 
 
 def _plant(campus, spec, pcc_bus):
-    """``pcc.plant`` (GC-04e) as a ``psse_pack.Plant``: the declared unit, which
+    """
+    ``pcc.plant`` (GC-04e) as a ``psse_pack.Plant``: the declared unit, which
     must be a grid-following converter (``psse_pack.grid_following``, the pack's
     own rule), on the declared transformer, which must touch the PCC bus (the
     PoC, the branch's grid end). A single aggregated unit only: a detailed
     plant's ``members`` (GC-04b) is refused. The handoff imports are local to
-    keep ``build_campus`` light for the many callers that never declare a plant."""
+    keep ``build_campus`` light for the many callers that never declare a plant.
+    """
     from gridspine.handoff.dyr_writer import PocBranch
     from gridspine.handoff.psse_pack import Plant, grid_following
 
