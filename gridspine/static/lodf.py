@@ -41,6 +41,7 @@ from pandapower.pypower.idx_bus import BUS_TYPE, VA
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.dc import DCSensitivities, validate_dc_sensitivities
+from gridspine.static import series_caps as SC
 from gridspine.static.loadflow import branch_keys
 
 _ISLAND_TOL = 1e-8
@@ -92,6 +93,7 @@ def _ratings(net) -> np.ndarray:
 
 
 def dc_base(net) -> DCState:
+    SC.refuse(net, "DC sensitivities (PTDF/LODF)")  # a capacitor's bypass column waits for GC-01f slice 2c
     if not (net.line["in_service"].all() and net.trafo["in_service"].all()):
         raise ContractError(
             "dc_base requires every branch in service: pandapower drops dead "

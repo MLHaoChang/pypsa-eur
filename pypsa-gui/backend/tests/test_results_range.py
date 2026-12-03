@@ -365,6 +365,8 @@ def test_the_endpoint_list_covers_every_series_endpoint():
         "/investment_case/report",
         # IC P4 WP4.6d — the report as a workbook (annual rows, no snapshot axis).
         "/investment_case/export.xlsx",
+        # Business-case 20 — the sensitivities' NPV and IRR per step, no snapshot axis.
+        "/investment_case/sensitivities",
         # Results workbook (RW-01): the whole horizon by design; a snapshot range
         # would cut the Overview's per-period KPIs.
         "/workbook.xlsx",

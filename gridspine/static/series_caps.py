@@ -6,8 +6,8 @@ Series capacitors in a pandapower net (GC-01b).
 
 A campus series capacitor is a pandapower ``impedance`` of -Xc, marked by the
 extra columns ``series_cap`` (True) and ``protection`` (``bypassed`` or
-``none``) that ``ingest/campus.py`` writes. Load flow and the sub-synchronous
-scan keep Xc. Two kinds of path need more than that:
+``none``) that ``ingest/campus.py`` writes. Load flow and the harmonic and
+sub-synchronous scans keep Xc. Two kinds of path need more than that:
 
 * **Fault levels** (IEC 60909, grid strength). IEC 60909-0 lets a series
   capacitor with a voltage-limiting device in parallel (MOV, spark gap,
@@ -16,16 +16,20 @@ scan keep Xc. Two kinds of path need more than that:
   ``bypass_for_faults`` therefore shorts each ``bypassed`` capacitor: the
   impedance goes out of service and a closed bus-bus switch joins its buses.
   A capacitor with ``protection: none`` stays in.
+  The island fault solvers read ``fault_branches`` (a bypassed capacitor a
+  short, its buses fused by ``fused``; ``none`` r - jXc in every sequence).
 * **Code that walks only ``net.line`` / ``net.trafo``** (contingency lists,
-  DC sensitivities, the island fault solvers, the network writers). It would
-  see the capacitor's far side cut off, so it calls ``refuse`` and names the
-  capacitor until it models one.
+  DC sensitivities, the network writers). It would see the capacitor's far
+  side cut off, so it calls ``refuse`` and names the capacitor until it
+  models one.
 
 A net without the marker column (every non-campus net, and island_flow's
 droop impedances) has no series capacitor.
 """
 
 from __future__ import annotations
+
+import math
 
 import pandapower as pp
 import pandas as pd
@@ -66,6 +70,148 @@ def refuse(net, what: str) -> None:
         )
 
 
+def checked_pu(sc, vn, where):
+    """
+    ``(r, x)`` pu on the row's own ``sn_mva``, refusing a row that has a
+    non-finite value, is not symmetric, joins buses of different voltages, or has x >= 0, r < 0 or
+    sn_mva <= 0, naming it in ``where``.
+    """
+    a, b = int(sc["from_bus"]), int(sc["to_bus"])
+    r, x = float(sc["rft_pu"]), float(sc["xft_pu"])
+    vals = (r, x, float(sc["rtf_pu"]), float(sc["xtf_pu"]), float(sc["sn_mva"]))
+    if not all(math.isfinite(v) for v in vals):
+        raise ContractError(
+            f"{where} has a non-finite value (r, x ft and tf pu, sn_mva: {vals})"
+        )
+    if (r, x) != (float(sc["rtf_pu"]), float(sc["xtf_pu"])):
+        raise ContractError(
+            f"{where} is not symmetric (ft {r}+j{x} pu, tf {sc['rtf_pu']}+j{sc['xtf_pu']} pu)"
+        )
+    if vn[a] != vn[b]:
+        raise ContractError(
+            f"{where} joins buses of different voltages ({vn[a]} and {vn[b]} kV)"
+        )
+    if not (x < 0 and r >= 0):
+        raise ContractError(f"{where} needs x < 0 and r >= 0, got r {r}, x {x} pu")
+    if not float(sc["sn_mva"]) > 0:
+        raise ContractError(f"{where} needs sn_mva > 0, got {float(sc['sn_mva'])}")
+    return r, x
+
+
+def _switched(net) -> set:
+    """The bus pairs (frozensets) a closed bus-bus switch joins."""
+    sw = net.switch
+    live = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
+    return {frozenset((int(p), int(q))) for p, q in zip(live["bus"], live["element"])}
+
+
+def fault_branches(net, sbase: float, what: str = "fault solver") -> list:
+    """
+    ``[(name, from bus, to bus, z pu on sbase)]``, one per series capacitor
+    that conducts in a fault, the same in the positive, negative and zero
+    sequence (a series capacitor is one per phase):
+
+    * in service with ``protection: none``: r - jXc;
+    * ``bypassed`` and in service, or in service with a closed bus-bus
+      switch across its two buses (the switch shorts it): z ``None``, a short (IEC 60909-0 neglects
+      a capacitor with a voltage-limiting device in parallel), which a solver
+      fuses its buses for (``fused``);
+    * out of service with a closed bus-bus switch joining its two buses
+      (``bypass_for_faults``'s, or any other: found by topology, not name):
+      z ``None``, a short, so a net that went through ``bypass_for_faults``
+      is shorted once, never kept at -jXc;
+    * out of service without one: open, left out.
+
+    A bypassed capacitor's own current (the bypass device's duty) is not
+    reported by the solvers: it is a fused node, not a branch.
+
+    A row ``checked_pu`` refuses is refused, naming it and ``what``.
+    """
+    vn = net.bus["vn_kv"].astype(float)
+    shorted = _switched(net)
+    out = []
+    for _, sc in series_caps(net, live_only=False).iterrows():
+        name, a, b = str(sc["name"]), int(sc["from_bus"]), int(sc["to_bus"])
+        r, x = checked_pu(sc, vn, f"{what}: series capacitor {name}")
+        if bool(sc["in_service"]):
+            if sc[PROTECTION] == "none" and frozenset((a, b)) not in shorted:
+                z = complex(r, x) * float(sbase) / float(sc["sn_mva"])
+            else:
+                z = None
+        elif frozenset((a, b)) in shorted:
+            z = None
+        else:
+            continue
+        out.append((name, a, b, z))
+    return out
+
+
+def fused(branches) -> dict:
+    """
+    ``{bus: representative bus}`` for the buses that ``fault_branches``'s
+    shorts (z ``None``) join, each group's representative its smallest bus
+    index; a bus no short touches is not a key.
+    """
+    rep = {}
+
+    def root(b):
+        while rep.get(b, b) != b:
+            b = rep[b]
+        return b
+
+    for _, a, b, z in branches:
+        if z is None:
+            ra, rb = root(a), root(b)
+            rep[ra] = rep[rb] = min(ra, rb)
+            rep.setdefault(a, a)
+            rep.setdefault(b, b)
+    return {b: root(b) for b in rep}
+
+
+def series_branches(net) -> list:
+    """
+    ``[(from bus, to bus, r pu, x pu, name)]``, each in-service series
+    capacitor on ``net.sn_mva`` and its bus voltage, x being -Xc at the
+    fundamental: the harmonic scan's branch (-j Xc / h at order h). A
+    bypassed one (out of service, ``bypass_for_faults``) is refused, naming
+    it: its bus-bus switch is no branch here, so its far side would look cut off.
+    So is an in-service one with a closed bus-bus switch across it, which
+    shorts it: this scan walks no switch. An in-service one keeps its Xc whatever its ``protection``. A row that is
+    not symmetric, joins buses of different voltages, or has x >= 0 or r < 0
+    or sn_mva <= 0 is refused, naming it. Unmarked ``impedance`` rows are
+    not returned (the harmonic scan leaves them out, as it always has).
+    """
+    dead = series_caps(net, live_only=False)
+    if not dead.empty:
+        dead = dead[~dead["in_service"].astype(bool)]
+    if not dead.empty:
+        raise ContractError(
+            f"harmonic impedance scan: series capacitor(s) {sorted(map(str, dead['name']))} are out of "
+            f"service (bypassed for faults or switched out); this scan walks no bus-bus switch, so "
+            f"scan the net with them in service"
+        )
+    shorted = _switched(net)
+    across = [
+        str(sc["name"])
+        for _, sc in series_caps(net).iterrows()
+        if frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) in shorted
+    ]
+    if across:
+        raise ContractError(
+            f"harmonic impedance scan: series capacitor(s) {sorted(across)} have a closed bus-bus "
+            f"switch across them, which shorts them; this scan walks no bus-bus switch, so open it "
+            f"or take the capacitor out"
+        )
+    vn = net.bus["vn_kv"].astype(float)
+    out = []
+    for _, sc in series_caps(net).iterrows():
+        name, a, b = str(sc["name"]), int(sc["from_bus"]), int(sc["to_bus"])
+        r, x = checked_pu(sc, vn, f"harmonic impedance scan: series capacitor {name}")
+        scale = float(net.sn_mva) / float(sc["sn_mva"])
+        out.append((a, b, r * scale, x * scale, name))
+    return out
+
+
 def bypass_for_faults(net):
     """
     Short every ``bypassed`` series capacitor of ``net`` in place, for an
@@ -74,19 +220,28 @@ def bypass_for_faults(net):
     of service and a closed bus-bus switch joins its buses. ``protection:
     none`` keeps it in. Returns ``net``.
     """
-    caps = series_caps(net)
-    for i, row in caps.iterrows():
-        if row[PROTECTION] == "none":
-            continue
-        net.impedance.at[i, "in_service"] = False
-        pp.create_switch(
-            net,
-            int(row["from_bus"]),
-            int(row["to_bus"]),
-            et="b",
-            closed=True,
-            name=f"{row['name']}~bypass",
-        )
+    for i, row in series_caps(net).iterrows():
+        if row[PROTECTION] != "none":
+            bypass(net, i)
+    return net
+
+
+def bypass(net, i):
+    """
+    Bypass the series capacitor at ``net.impedance`` index ``i`` in place:
+    its impedance goes out of service and a closed bus-bus switch
+    ``<name>~bypass`` joins its buses, unless a closed one already does
+    (idempotent). This is a capacitor's N-1 outage, whatever its
+    ``protection``: a bank leaves service through its bypass breaker, never
+    by opening. Returns ``net``.
+    """
+    if i not in series_caps(net, live_only=False).index:
+        raise ContractError(f"impedance index {i} is not a series capacitor")
+    row = net.impedance.loc[i]
+    a, b = int(row["from_bus"]), int(row["to_bus"])
+    net.impedance.at[i, "in_service"] = False
+    if frozenset((a, b)) not in _switched(net):
+        pp.create_switch(net, a, b, et="b", closed=True, name=f"{row['name']}~bypass")
     return net
 
 

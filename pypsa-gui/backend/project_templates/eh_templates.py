@@ -1814,21 +1814,20 @@ def _staged_commercial_and_finance(planning: Planning | None = None) -> dict:
     (validated, dumped): the value flows are the `single_owner` template
     built on the template's network."""
     plan = _dc_plan(planning)
-    return _dc_blocks(build_eh_datacenter_staged(planning=planning), _dc_finance(plan), plan)
+    return _dc_blocks(build_eh_datacenter_staged(planning=planning), _dc_finance(plan), _dc_tariff(plan))
 
 
-def _dc_blocks(n, finance: dict, plan: _DcPlan, *, tariff: bool = True) -> dict:
+def _dc_blocks(n, finance: dict, tariff: dict) -> dict:
     """A campus's `commercial` and `finance` blocks on its network ``n``: the
-    grid import as the PoC, the campus tariff (unless ``tariff`` is off) and the
-    `single_owner` value flows, stored as the routes store them (validated,
-    dumped)."""
+    grid import as the PoC, the campus ``tariff`` and the `single_owner` value
+    flows, stored as the routes store them (validated, dumped)."""
     from models.commercial import CommercialConfig
     from models.finance import FinanceInputs
     from services.commercial import value_flow_templates as VFT
 
     base = CommercialConfig.model_validate(
         {"poc_link": "grid_import", "timezone": "UTC",
-         **({"import_tariff": _dc_tariff(plan)} if tariff else {})})
+         "import_tariff": tariff})
     vf = VFT.build("single_owner", n, base).config
     commercial = base.model_copy(update={"value_flows": vf.model_dump(mode="json")})
     return {"commercial": commercial.model_dump(mode="json"),
@@ -1855,11 +1854,10 @@ def _microgrid_commercial_and_finance(planning: Planning | None = None) -> dict:
 def _dc_single_commercial_and_finance(planning: Planning | None = None) -> dict:
     """The single-year campus's `commercial` and `finance` blocks
     (WALK-IMPROVE-1 b): the staged campus's basis (`_dc_finance`, the
-    `single_owner` value flows) on one period, without its tariff: a project
-    solve applies a tariff at solve time and the sizing loop and intent
-    comparison do not, so a tariff here would make them size on a cheaper
-    import than the solve (GK A, #1711; the single-year island ships none
-    either). Every asset's COD is the start year, close a year before it, the
+    `single_owner` value flows) on one period, with the campus tariff dated
+    from the start year: the sizing loop and intent comparison apply it per
+    solve as the project solve does (AS-20; #1711 shipped none while they did
+    not). Every asset's COD is the start year, close a year before it, the
     case to the end year, as the single-year H2 hub."""
     p = planning or NATIVE_PLANNING["eh_datacenter"]
     n = build_eh_datacenter(planning=planning)
@@ -1872,7 +1870,7 @@ def _dc_single_commercial_and_finance(planning: Planning | None = None) -> dict:
                                     for a in (*n.generators.index.drop("grid_supply"),
                                               *n.storage_units.index)},
            "analysis_years": p.analysis_years}
-    return _dc_blocks(n, fin, _dc_plan(), tariff=False)
+    return _dc_blocks(n, fin, {**DC_TARIFF, "valid_from": first})
 
 
 # ── Finance defaults every template ships (WALK-IMPROVE-1 b) ────────────────
@@ -2363,6 +2361,13 @@ def _finance_ledger(template_id: str, planning: Planning | None, meta: dict) -> 
     if template_id == "eh_datacenter":
         first = min(fin["cod_by_asset"].values())[:4]
         rows += [
+            {"item": "import tariff", "value": f"{DC_TARIFF['id']}: network energy charge "
+                                               "35 EUR/MWh 08-20 h, 20 EUR/MWh otherwise",
+             "source": "synthetic",
+             "note": "as the staged campus: an illustrative network-use charge on the metered "
+                     "import, on top of the wholesale price the grid supply carries; no demand "
+                     "charge (the template models one week); clock UTC; replace with the site's "
+                     "tariff; synthetic, illustrative"},
             {"item": "finance inputs",
              "value": f"the staged campus's: nominal EUR, escalation 2 %/yr, all equity at "
                       f"{fin['wacc_nominal'] * 100:g} %, close {fin['financial_close']}, "

@@ -69,6 +69,10 @@ INPUT_ADAPTERS = {
     "run_comparison": "run-compare/1",
     "aggregate_load": "aggregate-load/1",
 }
+# AA-25: a partly converged run's key results: `run-metrics/1` plus AA-13's
+# required warning slot. Only such a run is captured with it; every other run
+# keeps `run-metrics/1`, byte for byte.
+RUN_WARNED_ADAPTER = "run-metrics/2"
 
 
 def _canonical(value):
@@ -1220,6 +1224,8 @@ def _expected_adapter_version(record):
         from services import assurance_metrics
 
         return assurance_metrics.PROFILE
+    if record["scope"]["kind"] == "run" and "required_warnings" in record:
+        return RUN_WARNED_ADAPTER
     return INPUT_ADAPTERS[record["scope"]["kind"]]
 
 
@@ -1285,12 +1291,15 @@ def evidence(owner, evidence_id):
     if record["scope"].get("kind") == "run":
         # As of the run's finish: current inputs and newer runs do not touch it.
         try:
-            project_id, manifest, _status = run_source(record["scope"]["entity_id"])
+            project_id, manifest, excluded, _status = run_source(
+                record["scope"]["entity_id"]
+            )
             if (
                 project_id != record["project_id"]
                 or manifest is None
                 or digest(manifest) != record["source_sha256"]
                 or _run_scope(manifest) != record["scope"]
+                or run_warnings(manifest, excluded) != record.get("required_warnings")
             ):
                 unavailable("evidence_unavailable")
             _require_current_facts(record["facts"], _run_facts(manifest))
@@ -1404,11 +1413,35 @@ def evidence(owner, evidence_id):
 
 
 def run_source(run_id):
-    """(project id, manifest, status) of one run; the manifest only when the
-    run completed and its recorded sections verify."""
+    """(project id, manifest, excluded labels, status) of one run; the manifest
+    only when the run completed and its recorded sections verify. A partly
+    converged run comes back only with the sealed labels of the snapshots it
+    left out (AA-25); a fully converged run has None labels."""
     from services import run_evidence
 
-    return run_evidence.checked_run_manifest(run_id)
+    return run_evidence.checked_run_metrics(run_id)
+
+
+def run_warnings(manifest, excluded):
+    """The required warning slots of a run's key results (AA-25, AA-13's slot):
+    one `ac_pf_convergence` warning for a partly converged AC power flow, the
+    one run-level convergence source a run manifest records; None otherwise.
+    Its reason is the outcome `run_evidence` names the run by."""
+    from services import run_evidence
+
+    if not excluded:
+        return None
+    converged, total = run_evidence._pf_counts(manifest)
+    return [
+        {
+            "metric": "ac_pf_convergence",
+            "disposition": "warning",
+            "reason": run_evidence._convergence(manifest),
+            "valid_snapshots": converged,
+            "requested_snapshots": total,
+            "excluded_indices": list(excluded),
+        }
+    ]
 
 
 def _run_facts(manifest):
@@ -1440,11 +1473,13 @@ def capture_run(owner, args, result, digest_before):
     """Evidence for the metrics one get_run_evidence result showed, as of the
     run's finish. A metric certifies only when the shown value equals the
     recorded one; the manifest must be the one digested before the handler."""
+    from harness import calculations
+
     ctx = PyPSAService.get_active_context()
     if digest_before is None or not isinstance(result, dict) or not ctx.project_uuid:
         return None
     authorize(owner, ctx.project_uuid)
-    project_id, manifest, _status = run_source(args.get("run_id"))
+    project_id, manifest, excluded, _status = run_source(args.get("run_id"))
     if (
         manifest is None
         or project_id != ctx.project_uuid
@@ -1464,6 +1499,7 @@ def capture_run(owner, args, result, digest_before):
     ]
     if not facts:
         return None
+    warnings = run_warnings(manifest, excluded)
     record = {
         "version": 1,
         "record_kind": "evidence",
@@ -1472,7 +1508,7 @@ def capture_run(owner, args, result, digest_before):
         "project_id": project_id,
         "org_id": ctx.org_id,
         "source_kind": "run_manifest",
-        "adapter_version": INPUT_ADAPTERS["run"],
+        "adapter_version": RUN_WARNED_ADAPTER if warnings else INPUT_ADAPTERS["run"],
         "scope": _run_scope(manifest),
         "facts": facts,
         "source_sha256": digest_before,
@@ -1482,9 +1518,12 @@ def capture_run(owner, args, result, digest_before):
             "coverage": "run_metrics",
             "warnings": [
                 "Metrics as recorded when the run finished; current inputs may differ.",
-            ],
+            ]
+            + calculations.slot_warnings(warnings or []),
         },
         "expires_at": time.time() + RETENTION_SECONDS,
+        # AA-25: hidden like AA-13's (IDENTITY_KEYS); the receipt carries them.
+        **({"required_warnings": warnings} if warnings else {}),
     }
     save(record, record["evidence_id"])
     return record

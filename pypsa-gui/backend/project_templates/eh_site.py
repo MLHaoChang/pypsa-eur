@@ -62,6 +62,7 @@ def _load_eh_templates():
 
 
 _T = _load_eh_templates()
+_cpu_stable = _T._cpu_stable
 SNAPSHOTS = _T.SNAPSHOTS
 HOURS = _T.HOURS
 WEIGHT = _T.WEIGHT
@@ -174,15 +175,17 @@ def _shape(profile: str) -> np.ndarray:
     elif profile == "hospital":
         # Around the clock: a 70 % base, a weekday daytime peak (theatres,
         # outpatients), weekends a tenth lower.
-        raw = 0.7 + 0.3 * np.exp(-((_HOD - 11.0) ** 2) / (2 * 4.0 ** 2))
+        # Array np.exp/np.sin/np.cos last bit depends on the CPU's SIMD kernel; the exact fingerprint hashes
+        # float.hex, so round right after the call (#1881, _cpu_stable).
+        raw = 0.7 + 0.3 * _cpu_stable(np.exp(-((_HOD - 11.0) ** 2) / (2 * 4.0 ** 2)))
         raw = np.where(weekday, raw, 0.9 * raw)
     elif profile == "campus":
         # Teaching day with an evening shoulder; weekends at 60 %.
-        raw = (0.45 + 0.55 * np.exp(-((_HOD - 14.0) ** 2) / (2 * 4.0 ** 2))
-               + 0.1 * np.exp(-((_HOD - 20.0) ** 2) / (2 * 1.5 ** 2)))
+        raw = (0.45 + 0.55 * _cpu_stable(np.exp(-((_HOD - 14.0) ** 2) / (2 * 4.0 ** 2)))
+               + 0.1 * _cpu_stable(np.exp(-((_HOD - 20.0) ** 2) / (2 * 1.5 ** 2))))
         raw = np.where(weekday, raw, 0.6 * raw)
     elif profile == "flat":
-        raw = 0.8 + 0.2 * np.exp(-((_HOD - 14.0) ** 2) / (2 * 5.0 ** 2))
+        raw = 0.8 + 0.2 * _cpu_stable(np.exp(-((_HOD - 14.0) ** 2) / (2 * 5.0 ** 2)))
     else:
         raise SiteParamsError(f"load_profile: unknown {profile!r}; allowed {list(LOAD_PROFILES)}")
     return raw / raw.max()
@@ -594,7 +597,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.add("Bus", "critical", v_nom=v_site, carrier="AC", x=0.0, y=0.0)
 
     # Wholesale supply beyond the PoC (not firm capacity of the site).
-    price = 70.0 + 40.0 * np.exp(-((_HOD - 19) ** 2) / 8.0)
+    price = 70.0 + 40.0 * _cpu_stable(np.exp(-((_HOD - 19) ** 2) / 8.0))  # CPU-stable, see _cpu_stable
     n.add("Generator", "grid_supply", bus="grid", carrier="grid",
           p_nom=10.0 * p["connection_mw"], marginal_cost=0.0)
     n.generators_t.marginal_cost = pd.DataFrame({"grid_supply": price}, index=n.snapshots)

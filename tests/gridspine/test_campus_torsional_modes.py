@@ -243,7 +243,8 @@ def test_a_mode_clear_of_the_complement_reads_clear(tmp_path, monkeypatch):
             12.0,
             "measured",
         )
-        assert "assumed" not in str(series.at[case, "note"])
+        # no assumed mode carries it (the clearance note's "assumed screening value" is the limit's)
+        assert "assumed torsional mode" not in str(series.at[case, "note"])
     assert set(series["verdict"]) == {"clear"}
     assert out.subsync_verdict == "clear"
 
@@ -377,9 +378,13 @@ def test_without_modes_the_resonance_still_reads_check(tmp_path, monkeypatch):
     out, series = _screens(tmp_path, monkeypatch, cap_spec(xc_ohm=t(XC)))
     assert set(series["verdict"]) == {"check"}
     assert series["mode_source"].isna().all()
-    assert set(series["note"]) == {
-        "no torsional modes given; " + series["note"].iloc[0].split("; ", 1)[1]
-    }
+    # GC-08c: the inputs the user can supply lead: the normal case not given, then the modes
+    from gridspine.static import harmonic_scan as hs
+    from gridspine.static import subsync_scan as ss
+
+    head = f"{hs.NO_NORMAL}; {ss.NO_MODES}; "
+    assert len(set(series["note"])) == 1
+    assert series["note"].iloc[0].startswith(head)
     assert out.subsync_verdict == "check"
 
 

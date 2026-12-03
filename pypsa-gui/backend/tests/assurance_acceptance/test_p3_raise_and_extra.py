@@ -7,7 +7,9 @@ GK B (27) G4 (lock order), G5 (R3) and G6:
   that never started is always uncertain and never read back.
 - G6: a row write's read-back diffs the whole state (every class's static
   cells, the series, `n.meta`, the weightings, the user series). A changed
-  path the call did not name is an extra edit: partial `extra_edits`.
+  path the call did not name is an extra edit. Through the chat seam the
+  write gate (AA 39 (b)) rolls it back: denied `extra_edits`; a direct
+  `project_write` (no gate) still reads partial `extra_edits`.
   The return path's `failed` needs that diff empty too.
 - G4: an edit-lock refusal reads `denied` only when it comes before any effect
   seam (reservation, undo snapshot, write note, dirty mark, revision bump).
@@ -101,34 +103,25 @@ def _set_user_series():
 # ── G6: extra edits ──────────────────────────────────────────────────────────
 
 
-def test_a_write_that_also_edits_another_class_reads_partial_extra_edits(
-    baseline, monkeypatch
-):
+def test_a_write_that_also_edits_another_class_is_rolled_back(baseline, monkeypatch):
     _wrap(monkeypatch, "bulk_update_components", after=_set_bus_v_nom)
     block = _result(_frames(monkeypatch, "bulk_update_components", UPDATE))["_outcome"]
-    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
-    assert block["counts"] == {
-        "requested": 1,
-        "done": 1,
-        "not_done": 0,
-        "unknown": 0,
-        "extra": 1,
-    }
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
+    assert block["counts"] == {"requested": 1, "extra": 1}
     assert block["paths_extra"] == ["/Bus/B1/v_nom"]
+    # Rolled back: neither the asked cell nor the extra one stands.
+    assert _net().buses.at["B1", "v_nom"] != 220.0
+    assert _net().generators.at["G1", "marginal_cost"] != 61.5
 
 
-def test_a_write_that_also_edits_a_user_series_reads_partial_extra_edits(
-    baseline, monkeypatch
-):
+def test_a_write_that_also_edits_a_user_series_is_rolled_back(baseline, monkeypatch):
     _wrap(monkeypatch, "bulk_update_components", after=_set_user_series)
     block = _result(_frames(monkeypatch, "bulk_update_components", UPDATE))["_outcome"]
-    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
     assert block["paths_extra"] == ["/user_ts/loads/p_set/L1"]
 
 
-def test_a_write_that_also_edits_n_meta_reads_partial_extra_edits(
-    baseline, monkeypatch
-):
+def test_a_write_that_also_edits_n_meta_is_rolled_back(baseline, monkeypatch):
     def meta():
         _net().meta["note"] = "set by the handler"
 
@@ -146,7 +139,7 @@ def test_a_cell_write_that_also_edits_a_sibling_attribute_reads_extra_edits(
 
     _wrap(monkeypatch, "bulk_update_components", after=sibling)
     block = _result(_frames(monkeypatch, "bulk_update_components", UPDATE))["_outcome"]
-    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
     assert block["paths_extra"] == ["/Generator/G1/p_nom"]
 
 
@@ -160,13 +153,11 @@ def test_a_cell_write_owns_its_provenance_entry_but_no_other_meta_store(
 
     _wrap(monkeypatch, "bulk_update_components", after=other_store)
     block = _result(_frames(monkeypatch, "bulk_update_components", UPDATE))["_outcome"]
-    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
     assert block["paths_extra"] == ["/meta/some_store/Generator/G1"]
 
 
-def test_a_write_that_also_edits_the_weightings_reads_partial_extra_edits(
-    baseline, monkeypatch
-):
+def test_a_write_that_also_edits_the_weightings_is_rolled_back(baseline, monkeypatch):
     def weights():
         _net().snapshot_weightings.loc[:, "objective"] = 2.0
 
@@ -175,9 +166,7 @@ def test_a_write_that_also_edits_the_weightings_reads_partial_extra_edits(
     assert block["paths_extra"] == ["/snapshot_weightings"]
 
 
-def test_a_write_that_also_edits_a_series_reads_partial_extra_edits(
-    baseline, monkeypatch
-):
+def test_a_write_that_also_edits_a_series_is_rolled_back(baseline, monkeypatch):
     def series():
         _net().loads_t.p_set["L1"] = [7.0, 8.0]
 
@@ -211,7 +200,7 @@ def test_extra_paths_are_bounded(baseline):
     assert len(block["paths_extra"]) == 5
 
 
-def test_a_create_that_also_adds_an_unrelated_carrier_reads_partial(
+def test_a_create_that_also_adds_an_unrelated_carrier_is_rolled_back(
     baseline, monkeypatch
 ):
     def carrier():
@@ -220,7 +209,7 @@ def test_a_create_that_also_adds_an_unrelated_carrier_reads_partial(
     _wrap(monkeypatch, "batch_create_components", after=carrier)
     args = {"component_class": "Bus", "components": [{"name": "N1", "v_nom": 20.0}]}
     block = _result(_frames(monkeypatch, "batch_create_components", args))["_outcome"]
-    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
     assert "/Carrier/wind/co2_emissions" in block["paths_extra"]
     assert all(p.startswith("/Carrier/wind/") for p in block["paths_extra"])
 
@@ -244,7 +233,9 @@ def test_a_delete_with_its_own_series_and_meta_entry_is_completed(
     assert block["outcome"] == "completed", block
 
 
-def test_a_delete_that_also_drops_another_rows_series_is_partial(baseline, monkeypatch):
+def test_a_delete_that_also_drops_another_rows_series_is_rolled_back(
+    baseline, monkeypatch
+):
     from services.user_timeseries import _user_ts
 
     _user_ts[("generators", "p_max_pu", "G1")] = pd.Series(
@@ -257,8 +248,10 @@ def test_a_delete_that_also_drops_another_rows_series_is_partial(baseline, monke
     _wrap(monkeypatch, "delete_component", after=drop)
     args = {"component_class": "Load", "name": "L1"}
     block = _result(_frames(monkeypatch, "delete_component", args))["_outcome"]
-    assert block["reason"] == "extra_edits"
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
     assert block["paths_extra"] == ["/user_ts/generators/p_max_pu/G1"]
+    assert "L1" in _net().loads.index
+    assert ("generators", "p_max_pu", "G1") in _user_ts
 
 
 def test_a_new_column_empty_on_other_rows_is_no_change(baseline):
@@ -326,21 +319,38 @@ def test_a_raise_that_changed_nothing_reads_failed(baseline, monkeypatch):
     assert collector[-1]["is_error"] is True
 
 
-def test_a_raise_after_the_write_landed_reads_uncertain(baseline, monkeypatch):
+def test_a_raise_after_the_write_landed_is_rolled_back_and_reads_failed(
+    baseline, monkeypatch
+):
+    _wrap(monkeypatch, "bulk_update_components", raises=True)
+    error = _error(_frames(monkeypatch, "bulk_update_components", UPDATE)[0])
+    assert error["_outcome"] == {"version": 2, "outcome": "failed", "reason": None}
+    assert _net().generators.at["G1", "marginal_cost"] != 61.5
+
+
+def test_an_unstaged_raise_after_the_write_landed_reads_uncertain(
+    baseline, monkeypatch
+):
+    from harness import write_gate
+
+    monkeypatch.setattr(write_gate, "MAX_BACKUP_CELLS", 0)  # over the cap
     _wrap(monkeypatch, "bulk_update_components", raises=True)
     error = _error(_frames(monkeypatch, "bulk_update_components", UPDATE)[0])
     assert error["_outcome"]["outcome"] == "uncertain"
     assert error["_outcome"]["reason"] == "changed_before_error"
 
 
-def test_a_raise_after_an_unasked_edit_only_reads_uncertain(baseline, monkeypatch):
+def test_a_raise_after_an_unasked_edit_only_is_rolled_back(baseline, monkeypatch):
+    from services.user_timeseries import _user_ts
+
     def boom(**_kw):
         _set_user_series()
         raise HTTPException(500, "broke")
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, "bulk_update_components", boom)
     error = _error(_frames(monkeypatch, "bulk_update_components", UPDATE)[0])
-    assert error["_outcome"]["reason"] == "changed_before_error"
+    assert error["_outcome"]["outcome"] == "failed"
+    assert ("loads", "p_set", "L1") not in _user_ts
 
 
 def test_a_raise_with_another_writer_reads_revision_moved(baseline, monkeypatch):
@@ -1287,7 +1297,7 @@ def test_a_write_to_another_attribute_does_not_own_the_marker_cell(
     _wrap(monkeypatch, "bulk_update_components", after=flip)
     args = {"component_class": "Line", "names": ["LX"], "updates": {"x": 0.2}}
     block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
-    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
     assert block["paths_extra"] == ["/Line/LX/s_nom_source"]
 
 
@@ -1301,7 +1311,7 @@ def test_a_rating_write_owns_only_its_own_marker_column(baseline, monkeypatch):
     _wrap(monkeypatch, "bulk_update_components", after=flip)
     args = {"component_class": "Line", "names": ["LX"], "updates": {"s_nom": 250.0}}
     block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
-    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
     assert block["paths_extra"] == ["/Line/LX/p_nom_source"]
 
 
@@ -1328,5 +1338,5 @@ def test_a_rating_write_does_not_own_a_marker_of_another_class_with_the_same_nam
     _wrap(monkeypatch, "bulk_update_components", after=flip)
     args = {"component_class": "Line", "names": ["LX"], "updates": {"s_nom": 250.0}}
     block = _result(_frames(monkeypatch, "bulk_update_components", args))["_outcome"]
-    assert (block["outcome"], block["reason"]) == ("partial", "extra_edits")
+    assert (block["outcome"], block["reason"]) == ("denied", "extra_edits")
     assert block["paths_extra"] == [f"/{cls}/LX/{column}"]

@@ -28,7 +28,7 @@ from tests.test_grid_readiness_voltage_stability import _template
 from tests.test_grid_readiness_voltage_stability import _write as _write_vs
 
 IDS = ("ssti_uif", "subsync_series_resonance", "ssci")
-SCREENING = "Screening; the binding answer is the EMT study."
+SCREENING = "Screening only. The binding answer is the EMT study."
 SERIES = "series resonance"
 
 
@@ -580,6 +580,10 @@ def test_a_pass_on_given_modes_adds_no_assumed_sentence(tmp_path):
 
 _TSP = "not evaluated: grid-side series compensation needs the TSP's data"
 _NO_NORMAL = "no normal case given (pcc.sk_normal_mva), so it is not scanned"
+#: GC-08c (UX): the scorecard says it without the engine's field key
+_NO_NORMAL_SAID = (
+    "No normal short-circuit level is entered, so the normal case is not scanned"
+)
 
 
 def _undecided(verdict, notes):
@@ -602,7 +606,7 @@ def _undecided(verdict, notes):
         ("check", ["no torsional modes given"] * 2, [], "No torsional modes given"),
         ("check", [], [], "No torsional modes given"),
         ("not evaluated", [_TSP, _TSP], [], _TSP[0].upper() + _TSP[1:]),
-        ("not evaluated", [], [_NO_NORMAL], _NO_NORMAL[0].upper() + _NO_NORMAL[1:]),
+        ("not evaluated", [], [_NO_NORMAL], _NO_NORMAL_SAID),
         (
             "not evaluated",
             ["a reason the reader has never seen"] * 2,
@@ -611,6 +615,18 @@ def _undecided(verdict, notes):
         ),
         ("not evaluated", ["first", None], [], "First"),
         ("not evaluated", [], [], "The scan was not evaluated"),
+        # GC-08c item 3: a blank meta note is no clause
+        ("not evaluated", [], ["first", "", "  ", "second"], "First. Second"),
+        ("not evaluated", [], ["", " "], "The scan was not evaluated"),
+        # GC-08c item 4: the "check" fallback only when the run gave no reason of its own
+        ("check", [], ["", " "], "No torsional modes given"),
+        ("check", [], ["the run's own reason"], "The run's own reason"),
+        (
+            "check",
+            ["the table's reason", " "],
+            ["the meta's reason"],
+            "The table's reason",
+        ),
     ],
     ids=[
         "check_note",
@@ -620,6 +636,11 @@ def _undecided(verdict, notes):
         "unknown_reason",
         "blank_note",
         "nothing",
+        "blank_meta_notes",
+        "only_blank_meta_notes",
+        "check_only_blank_meta_notes",
+        "check_meta_reason",
+        "check_table_reason",
     ],
 )
 def test_a_series_resonance_the_scan_could_not_judge_gives_the_engines_reason(
@@ -646,7 +667,7 @@ def test_an_undecided_scan_with_no_resonance_table_gives_the_meta_reason(tmp_pat
     (_run_dir(tmp_path) / SUBSYNC_RESONANCE_CSV).unlink()
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"] == f"{_NO_NORMAL[0].upper()}{_NO_NORMAL[1:]}. {SCREENING}"
+    assert row["note"] == f"{_NO_NORMAL_SAID}. {SCREENING}"
 
 
 def test_a_resonance_table_with_only_the_reason_columns_gives_its_reason(tmp_path):
@@ -671,9 +692,19 @@ def test_a_real_run_says_why_its_scan_was_not_evaluated(tmp_path):
     engine = notes.iloc[0]
     assert set(notes) == {engine} and "TSP's data" in engine
     row = _card(tmp_path)[0]["subsync_series_resonance"]
-    assert row["note"] == f"{engine[0].upper()}{engine[1:]}. {SCREENING}"
-    assert "(pcc.sk_normal_mva)" in row["note"]
-    assert "synchronous machine impedance is not in the scan" in row["note"]
+    # GC-08c item 1: the engine's note leads with the input the user can supply, before the TSP's data;
+    # the scorecard says that input without its field key (UX)
+    assert engine.startswith(
+        f"{_NO_NORMAL}; not evaluated: grid-side series compensation"
+    )
+    # (UX) one short sentence per clause, cause first, no field key, no bracketed scope
+    assert row["note"].startswith(
+        f"{_NO_NORMAL_SAID}. Not evaluated: grid-side series compensation needs the TSP's data. "
+    )
+    assert row["note"].endswith(f"not synchronous machine impedance. {SCREENING}")
+    assert (
+        "; " not in row["note"] and "pcc." not in row["note"] and "(" not in row["note"]
+    )
 
 
 def test_a_series_resonance_without_a_margin_reads_unknown(tmp_path):
@@ -763,6 +794,37 @@ def test_an_unreadable_record_reads_unknown(tmp_path, raw):
         )
 
 
+def test_a_record_path_that_is_a_directory_reads_unknown(tmp_path):
+    # GC-08c item 8 (GK A2 N2): a meta that is not a file is unreadable, never "no run yet"
+    _write(tmp_path)
+    meta = _run_dir(tmp_path) / ce.SSTI_SCREENS_META
+    meta.unlink()
+    meta.mkdir()
+    for row in _three(_card(tmp_path)[0]):
+        assert row["verdict"] == "unknown"
+        assert (
+            row["note"]
+            == f"The SSTI screens' record is unreadable: rerun the grid study. {SCREENING}"
+        )
+
+
+@pytest.mark.parametrize("blank", ["", " "])
+def test_a_blank_value_in_a_note_is_named_never_empty_brackets(blank):
+    # GC-08c item 5: a blank margin (or any blank value) prints "an empty value", never "( )"
+    assert G._ssti_shown(blank) == "an empty value"
+
+
+def test_a_blank_margin_reads_unknown_with_the_value_named(tmp_path):
+    # GC-08c item 5: the note a blank least margin gives names it, never "( )"
+    res = _resonance((0.4, 3.0), "flag")
+    res[0] = {**res[0], "margin_hz": " "}
+    _write(tmp_path, subsync=_sub_meta("flag"), resonance=res)
+    row = _card(tmp_path)[0]["subsync_series_resonance"]
+    assert row["verdict"] == "unknown"
+    assert "()" not in row["note"] and "( )" not in row["note"]
+    assert "not a finite number (an empty value)" in row["note"]
+
+
 # ── off-grid (R4) ─────────────────────────────────────────────────────────────
 
 
@@ -779,7 +841,7 @@ def test_off_grid_with_an_open_tie_keeps_the_uif_row_unknown_and_drops_the_pcc_r
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert (
         row["note"]
-        == f"The screen counts the grid's infeed; the islanded case is not evaluated. {SCREENING}"
+        == f"The screen counts the grid's infeed. The islanded case is not evaluated. {SCREENING}"
     )
     excluded = {e["id"]: e["reason"] for e in out["excluded"]}
     assert {i: excluded.get(i) for i in G.SUBSYNC_PCC_ROWS} == {
@@ -961,7 +1023,7 @@ def test_a_clear_on_one_genset_reads_unknown_while_the_other_has_no_modes(tmp_pa
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert row["note"].startswith(
-        "No torsional modes given for genset(s) GAS_B; the screen does not pass on the others alone; "
+        "No torsional modes given for genset(s) GAS_B. The screen does not pass on the others alone. "
     )
 
 
@@ -1584,7 +1646,7 @@ def test_an_error_that_is_not_text_never_shows_its_repr(tmp_path, error, why):
     "notes, why",
     [
         ("one note", "One note"),
-        ([{"k": None}, "no genset"], "An unreadable note; no genset"),
+        ([{"k": None}, "no genset"], "An unreadable note. No genset"),
         ({"k": 1}, "The screen's notes are unreadable"),
         (7, "The screen's notes are unreadable"),
     ],

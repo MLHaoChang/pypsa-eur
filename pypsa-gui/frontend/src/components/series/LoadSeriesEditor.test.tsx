@@ -29,6 +29,20 @@ vi.mock('../../api/simulation', async () => {
   return { ...real, resultsApi: { ...real.resultsApi, getEhTemplate: eh.getEhTemplate } }
 })
 
+const site = vi.hoisted(() => ({ getAnchor: vi.fn(), setDcLoad: vi.fn(), undo: vi.fn() }))
+vi.mock('../../api/network', async () => {
+  const real = await vi.importActual<typeof import('../../api/network')>('../../api/network')
+  return { ...real, networkApi: { ...real.networkApi, undo: site.undo } }
+})
+vi.mock('../../api/siteScene', async () => {
+  const real = await vi.importActual<typeof import('../../api/siteScene')>('../../api/siteScene')
+  return { ...real, siteSceneApi: { ...real.siteSceneApi, getAnchor: site.getAnchor } }
+})
+vi.mock('../../api/campusElectrical', async () => {
+  const real = await vi.importActual<typeof import('../../api/campusElectrical')>('../../api/campusElectrical')
+  return { ...real, campusApi: { ...real.campusApi, setDcLoad: site.setDcLoad } }
+})
+
 const CATALOGUE = {
   archetypes: [
     { name: 'industrial', params: { peak_mw: null, annual_mwh: null, shifts: 2, base_share: 0.25, holidays: [] } },
@@ -54,6 +68,7 @@ function renderEditor(mode: 'guided' | 'expert' = 'guided', initialTab?: 'archet
 beforeEach(() => {
   vi.clearAllMocks()
   eh.getEhTemplate.mockResolvedValue(null)
+  site.getAnchor.mockResolvedValue({ version: 1, revision: 1, anchor: null })
   api.current.mockResolvedValue({ exists: false })
   api.loadArchetypes.mockResolvedValue(CATALOGUE)
 })
@@ -77,6 +92,52 @@ describe('LoadSeriesEditor', () => {
     const note = await screen.findByTestId('dc-ambient-basis')
     expect(note.textContent).toBe('Ambient temperature: your entries (daily swing), the rest from the site location. '
       + 'It is a climate zone, not weather data. Mean 27.0 °C · design-day peak 45.0 °C · peak PUE 1.80 · peak facility load 60.2 MW')
+  })
+
+  it('says the ambient was fixed at create and re-derives from the moved site on request', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 24.7, lng: 46.7, source: 'manual', confirmed: true } })
+    site.setDcLoad.mockResolvedValue({ spec: {}, series_changed: true })
+    site.undo.mockResolvedValue({ undone: true, remaining: 0 })
+    renderEditor('guided', undefined, 'it_load')
+    const fixed = await screen.findByTestId('dc-ambient-fixed')
+    expect(fixed.textContent).toContain('fixed when the project was created')
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-derive from the site location' }))
+    await waitFor(() => expect(site.setDcLoad).toHaveBeenCalledWith('Site A', { site_latitude: 24.7 }))
+    expect((await screen.findByTestId('dc-ambient-rederived')).getAttribute('role')).toBe('status')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(site.undo).toHaveBeenCalled())
+  })
+
+  it('offers no re-derive for a latitude that reads the same as the stored one', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52.101, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 52.104, lng: 5, source: 'manual', confirmed: true } })
+    renderEditor('guided', undefined, 'it_load')
+    await screen.findByTestId('dc-ambient-fixed')
+    expect(screen.queryByRole('button', { name: 'Re-derive from the site location' })).toBeNull()
+  })
+
+  it('shows the undo refusal', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 24.7, lng: 46.7, source: 'manual', confirmed: true } })
+    site.setDcLoad.mockResolvedValue({ spec: {}, series_changed: true })
+    site.undo.mockRejectedValue(new Error('Nothing to undo'))
+    renderEditor('guided', undefined, 'it_load')
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-derive from the site location' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0)
+  })
+
+  it('offers no re-derive while the site matches the ambient', async () => {
+    const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
+    eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52, phases: [{ it_mw: 36 }] }, ambient } })
+    site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 52, lng: 5, source: 'manual', confirmed: true } })
+    renderEditor('guided', undefined, 'it_load')
+    await screen.findByTestId('dc-ambient-fixed')
+    expect(screen.queryByRole('button', { name: 'Re-derive from the site location' })).toBeNull()
   })
 
   it('says "the rest from the default temperate curve" for a partial entry with no site location', async () => {

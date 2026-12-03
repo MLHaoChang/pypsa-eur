@@ -255,8 +255,12 @@ UNITLESS = frozenset(
         ("Link", "efficiency2"),
         ("Link", "efficiency3"),
         ("Link", "efficiency4"),
+        ("Line", "num_parallel"),
         ("Load", "sign"),
+        ("Transformer", "num_parallel"),
+        ("Transformer", "tap_position"),
         ("Transformer", "tap_ratio"),
+        ("Transformer", "tap_side"),
         # Settings rows (services/asset_schema/settings.py).
         ("connection", "poc_xr"),
         ("load_growth", "load_growth_base_year"),

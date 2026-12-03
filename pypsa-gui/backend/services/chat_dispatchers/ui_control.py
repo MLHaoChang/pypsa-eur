@@ -184,6 +184,8 @@ def ui_open_panel(
     window_to: int | None = None,
     highlight_branch: dict | None = None,
     highlight_projects: list[str] | None = None,
+    results_period: int | None = None,
+    results_week: int | None = None,
 ) -> dict:
     """
     Navigate the GUI. Emits a ``ui_event`` SSE frame (kind=navigate) that
@@ -323,6 +325,9 @@ def ui_open_panel(
     loadflow = _loadflow_navigation_args(
         panel_id, results_tab, loadflow_source, window_from, window_to, highlight_branch
     )
+    from harness.navigation import check_period_view
+
+    loadflow = check_period_view(results_tab, loadflow, results_period, results_week)
     facts = None
     if loadflow and results_tab == "loadflow":
         from harness.navigation import loadflow_target
@@ -400,7 +405,7 @@ def _loadflow_navigation_args(
             next(k for k in given if panel_id != "results" or k not in taken),
             "loadflow_source and highlight_branch need panel_id results and results_tab "
             "loadflow (loadflow_source also dispatch); window_from/window_to need loadflow, "
-            "dispatch, storage, curtailment or prices.",
+            "dispatch, storage, curtailment, prices, flows or loadshape.",
         )
     if source is not None and source not in ("lopf", "ac_pf"):
         refuse("loadflow_source", "Choose lopf or ac_pf.")

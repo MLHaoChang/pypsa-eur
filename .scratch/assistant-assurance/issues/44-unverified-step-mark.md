@@ -3,7 +3,7 @@
 
 # Task step mark for "done, not checked"
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none
