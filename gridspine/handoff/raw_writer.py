@@ -267,7 +267,7 @@ _CKT_WIDTH = 2
 _CAP_SHUNTS = ("gf_pu", "bf_pu", "gt_pu", "bt_pu")
 
 
-def cap_ids(net) -> dict:
+def cap_ids(net, what: str = "PSS/E RAW writer") -> dict:
     """
     ``{impedance index: (I, J, cap CKT, bypass CKT)}`` for every series
     capacitor (GC-01f), dead and bypassed ones included, as ``write_raw``
@@ -276,7 +276,8 @@ def cap_ids(net) -> dict:
     bypass breaker is a BRANCH on the same pair drawing the next CKT after
     every capacitor. Refused by name: a capacitor on a pair a transformer
     also joins (PSS/E keeps one circuit-id space per pair), a CKT wider than
-    two characters, and a CKT that differs from ``branch_keys``'.
+    two characters, and a CKT that differs from ``branch_keys``'; ``what``
+    names the writer refusing it.
     """
     from gridspine.static.loadflow import branch_keys
 
@@ -299,7 +300,7 @@ def cap_ids(net) -> dict:
         i, j, key = pair(sc["from_bus"], sc["to_bus"])
         if key in trafo_pairs:
             raise ContractError(
-                f"PSS/E RAW writer: series capacitor {sc['name']} shares buses {i}-{j} with a "
+                f"{what}: series capacitor {sc['name']} shares buses {i}-{j} with a "
                 f"transformer, whose circuit ids it would collide with"
             )
         out[k] = [i, j, ckts.next(key), None]
@@ -311,12 +312,12 @@ def cap_ids(net) -> dict:
         name = caps.at[k, "name"]
         if max(len(ckt), len(byp)) > _CKT_WIDTH:
             raise ContractError(
-                f"PSS/E RAW writer: series capacitor {name} needs circuit id {ckt!r} / bypass "
+                f"{what}: series capacitor {name} needs circuit id {ckt!r} / bypass "
                 f"{byp!r}, wider than {_CKT_WIDTH} characters"
             )
         if ckt != keyed.get(k):
             raise ContractError(
-                f"PSS/E RAW writer: series capacitor {name} is circuit {ckt!r} here but "
+                f"{what}: series capacitor {name} is circuit {ckt!r} here but "
                 f"{keyed.get(k)!r} in branch_keys"
             )
     return {k: tuple(v) for k, v in out.items()}
@@ -326,15 +327,16 @@ def cap_ids(net) -> dict:
 BYPASS_RX = f"0.0,{BYPASS_X_PU:.4E}"
 
 
-def cap_rx(net, k) -> str:
+def cap_rx(net, k, what: str = "PSS/E RAW writer") -> str:
     """
     The ``"R,X"`` fields of series capacitor ``net.impedance`` row ``k``
     as its BRANCH record writes them: R + jX on its own ``sn_mva`` rebased to
     SBASE, ten decimals. Refused by name: a row ``SC.checked_pu`` refuses and
-    one with shunt fields a BRANCH record cannot carry.
+    one with shunt fields a BRANCH record cannot carry, ``what`` naming the
+    writer refusing it.
     """
     sc = net.impedance.loc[k]
-    where = f"PSS/E RAW writer: series capacitor {sc['name']}"
+    where = f"{what}: series capacitor {sc['name']}"
     r, x = SC.checked_pu(sc, net.bus["vn_kv"], where)
     shunts = {c: float(sc[c]) for c in _CAP_SHUNTS if c in sc.index and float(sc[c]) != 0}
     if shunts:
