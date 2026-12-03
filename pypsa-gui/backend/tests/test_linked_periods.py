@@ -383,6 +383,11 @@ def test_unit_weight_days_reproduce_pypsas_sequential_model():
     )  # not cyclic: no wrap
     assert "linked_days-Store-st_init-init" in linked.model.constraints
     assert "linked_days-StorageUnit-su_cyc-init" not in linked.model.constraints
+    # Weight 1: each day is its own last repeat, so no extra bound rows.
+    assert not any(
+        c.startswith("linked_days-") and c.endswith("-lower")
+        for c in linked.model.constraints
+    )
     # The SOC path: fix the reference's flows on the linked model and it reproduces the same levels.
     assert (
         "StorageUnit-spill" in linked.model.variables
@@ -419,6 +424,12 @@ def test_a_cyclic_and_a_non_cyclic_store_in_one_network_each_follow_their_own_fl
     assert float(E.sel(name="st_init", day=0)) == pytest.approx(
         12.0, abs=1e-9
     )  # no standing loss on st_init
+
+
+def test_linkage_off_adds_only_the_cyclic_day_starts():
+    n = _solve(_unit_days(_mixed(), linkage=False))
+    rows = [c for c in n.model.constraints if c.startswith("linked_days-")]
+    assert rows and all(c.endswith("-start") for c in rows)
 
 
 def test_missing_pypsa_balance_is_refused_loudly():
