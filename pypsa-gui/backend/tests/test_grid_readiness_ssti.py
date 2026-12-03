@@ -464,8 +464,16 @@ def test_a_run_with_only_band_clear_rows_says_no_resonance_lies_in_the_band(tmp_
     )
 
 
-def test_a_clear_run_with_no_series_rows_still_reads_unknown(tmp_path):
-    _write(tmp_path, subsync=_sub_meta("clear"), resonance=_resonance(()))
+@pytest.mark.parametrize(
+    "rows",
+    [
+        _resonance(()),
+        # every band column present, but on an SSCI row only: no series row to pass on (mutant survivor)
+        [{**_band_clear_row(), "kind": "SSCI", "verdict": "not evaluated"}],
+    ],
+)
+def test_a_clear_run_with_no_series_rows_still_reads_unknown(tmp_path, rows):
+    _write(tmp_path, subsync=_sub_meta("clear"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
     assert (
