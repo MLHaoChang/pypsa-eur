@@ -167,6 +167,7 @@ def _finite(x) -> bool:
 
 def validate(b) -> None:
     """Refuse a tree the closed form would silently misread."""
+    _validate(b)
     names = [c.name for c in components(b)]
     seen, dup = set(), set()
     for nm in names:
@@ -176,7 +177,6 @@ def validate(b) -> None:
             f"component(s) {sorted(dup)} appear more than once; "
             "the closed form assumes each failure is independent"
         )
-    _validate(b)
 
 
 def _validate(b) -> None:
@@ -511,10 +511,10 @@ def template_rbd(n) -> RBDModel:
         df = getattr(n, comp)
         for name, row in df[(df.bus0 == crit) | (df.bus1 == crit)].iterrows():
             far = row.bus1 if row.bus0 == crit else row.bus0
-            nom = (
-                row.get("s_nom_opt", 0.0) if row.get("s_nom_extendable") else row.s_nom
-            )
-            feeders.append((comp, name, far, float(nom or 0.0), 1.0))
+            # An unsized extendable branch is 0 MW, as copt.solved_capacity
+            # reads an unsized extendable generator.
+            nom = row.s_nom_opt if row.s_nom_extendable else row.s_nom
+            feeders.append((comp, name, far, float(nom), 1.0))
     feeders = [f for f in feeders if f[3] > 0.0 and f[2] != crit]
     if not feeders:
         raise ValueError(f"no rated branch feeds the critical bus {crit!r}")

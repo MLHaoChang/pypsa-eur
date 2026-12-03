@@ -414,3 +414,219 @@ def test_template_rbd_refuses_an_unfed_critical_bus(dc_network):
     n.links.at["site_transformer", "p_nom"] = 0.0
     with pytest.raises(ValueError, match="no rated branch"):
         rbd.template_rbd(n)
+
+
+# ── guards and edge cases (mutant follow-ups) ─────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        _c("a", 0.1, cap=-1.0),
+        _c("a", 0.1, cap=math.nan),
+        _c("a", 0.1, mttr=math.nan),
+        _c("a", math.nan),
+        _c("a", None),
+        KofN("k", (_c("a", 0.1, cap=1.0),), threshold_mw=math.nan),
+        KofN("k", (_c("a", 0.1), _c("b", 0.1)), k=1.5),
+        Standby("sb", _c("a", 0.1), _c("b", 0.1), math.nan),
+        Standby("sb", _c("a", 0.1), _c("b", 0.1), -0.1),
+        Standby("sb", Series("s", (_c("a", 0.1),)), _c("b", 0.1), 0.0),
+        Standby("sb", _c("a", 0.1), Series("s", (_c("b", 0.1),)), 0.0),
+    ],
+)
+def test_more_invalid_blocks_are_refused(bad):
+    with pytest.raises(ValueError):
+        rbd.availability(bad)
+
+
+def test_a_non_block_is_refused():
+    with pytest.raises(TypeError, match="not an RBD block"):
+        rbd.availability(Series("s", ("not a block",)))
+
+
+def test_edge_values_are_valid():
+    assert rbd.availability(_c("perfect", 0.0)) == 1.0
+    assert rbd.availability(Standby("sb", _c("a", 0.1), _c("b", 0.1), 1.0)) > 0.9
+    assert np.all(rbd.simulate(_c("perfect", 0.0), hours=20, draws=3) == 1.0)
+
+
+def test_implied_capacities():
+    s = Series("s", (_c("a", 0.1, cap=5.0), _c("b", 0.1, cap=3.0)))
+    sb = Standby("sb", _c("c", 0.1, cap=4.0), _c("d", 0.1, cap=6.0))
+    assert rbd.capacity_mw(s) == 3.0
+    assert rbd.capacity_mw(sb) == 4.0
+    assert rbd.capacity_mw(dataclasses.replace(s, capacity_mw=9.0)) == 9.0
+    with pytest.raises(ValueError, match="no capacity"):
+        rbd.capacity_mw(Parallel("p", (_c("e", 0.1, cap=1.0),)))
+    k = KofN("k", (s, sb), threshold_mw=6.0)  # needs both: 3 + 4 ≥ 6
+    assert rbd.availability(k) == pytest.approx(
+        rbd.availability(s) * rbd.availability(sb), abs=1e-15
+    )
+
+
+def test_series_parallel_mix_mc_agrees():
+    b = Series(
+        "s",
+        (
+            Parallel("p", (_c("a", 0.2, 8.0), _c("b", 0.3, 4.0))),
+            KofN("k", (_c("c", 0.1, 6.0), _c("d", 0.15, 6.0), _c("e", 0.1, 6.0)), k=2),
+        ),
+    )
+    cc = rbd.cross_check(b, hours=2000, draws=150, seed=5)
+    assert cc.agrees, cc
+    assert cc.closed_form == pytest.approx(
+        (1 - 0.2 * 0.3) * rbd.availability(b.children[1]), abs=1e-15
+    )
+
+
+def test_cross_check_band_includes_its_endpoints():
+    cc = rbd.CrossCheck(0.5, 0.5, (0.4, 0.6), 0.05, 10, 10, 0)
+    assert dataclasses.replace(cc, closed_form=0.4).agrees
+    assert dataclasses.replace(cc, closed_form=0.6).agrees
+    assert not dataclasses.replace(cc, closed_form=0.61).agrees
+
+
+def test_simulate_refuses_empty_runs():
+    with pytest.raises(ValueError):
+        rbd.simulate(_c("a", 0.1), hours=10, draws=0)
+
+
+def test_table_rules_for_count_and_parallel_blocks():
+    rows = rbd.rbd_table(
+        Series(
+            "s",
+            (
+                KofN("k", (_c("a", 0.1), _c("b", 0.1), _c("c", 0.1)), k=2),
+                Parallel("p", (_c("d", 0.1), _c("e", 0.1))),
+            ),
+        )
+    )
+    by = {r["name"]: r for r in rows}
+    assert by["k"]["rule"] == "2 of 3" and by["k"]["kind"] == "k-of-n"
+    assert by["p"]["rule"] == "any up" and by["p"]["kind"] == "parallel"
+    assert by["p"]["capacity_mw"] is None
+    assert by["s"]["capacity_mw"] is None  # a series of capacity-less blocks
+
+
+def test_template_static_critical_load_counts(dc_network):
+    n = dc_network.copy()
+    base = rbd.template_rbd(n).assumptions["critical_peak_mw"]
+    n.add("Load", "it_static", bus="it_bus", p_set=2.0)
+    assert rbd.template_rbd(n).assumptions["critical_peak_mw"] == pytest.approx(
+        base + 2.0
+    )
+
+
+def test_template_refuses_an_unloaded_critical_bus(dc_network):
+    n = dc_network.copy()
+    n.loads_t.p_set["it_load"] = 0.0
+    with pytest.raises(ValueError, match="carries no load"):
+        rbd.template_rbd(n)
+
+
+def test_template_refuses_a_source_bus_with_no_firm_supply(dc_network):
+    n = dc_network.copy()
+    n.links.at["grid_import", "eh_role"] = ""
+    n.generators.loc[[f"genset_{i}" for i in range(1, 5)], "p_nom"] = 0.0
+    with pytest.raises(ValueError, match="nothing supplies"):
+        rbd.template_rbd(n)
+
+
+def test_template_without_a_grid_import_uses_the_gensets(dc_network):
+    n = dc_network.copy()
+    n.links.at["grid_import", "eh_role"] = ""
+    supply = rbd.template_rbd(n).root.children[0]
+    assert [c.name for c in supply.children] == [f"genset_{i}" for i in range(1, 5)]
+
+
+@pytest.mark.parametrize(
+    "change", ["elsewhere", "unrated", "no_firm_upstream", "zero_upstream"]
+)
+def test_grid_interface_needs_a_rated_import_with_firm_supply_behind_it(
+    dc_network, change
+):
+    n = dc_network.copy()
+    if change == "elsewhere":
+        n.add("Bus", "other", v_nom=33.0, carrier="AC")
+        n.links.at["grid_import", "bus1"] = "other"
+    elif change == "unrated":
+        n.links.at["grid_import", "p_nom"] = 0.0
+    elif change == "no_firm_upstream":
+        n.generators_t.p_max_pu["grid_supply"] = 1.0
+    else:
+        n.generators.at["grid_supply", "p_nom"] = 0.0
+    supply = rbd.template_rbd(n).root.children[0]
+    assert [c.name for c in supply.children] == [f"genset_{i}" for i in range(1, 5)]
+
+
+def test_template_line_feeder_from_either_end(dc_network):
+    n = dc_network.copy()
+    n.remove("Link", "site_transformer")
+    n.add("Line", "feeder_a", bus0="it_bus", bus1="dc_mv", s_nom=50.0, x=0.1)
+    n.add("Line", "feeder_b", bus0="dc_mv", bus1="it_bus", s_nom=50.0, x=0.1)
+    n.add("Line", "unsized", bus0="dc_mv", bus1="it_bus", s_nom_extendable=True, x=0.1)
+    n.add("Line", "elsewhere", bus0="dc_mv", bus1="grid", s_nom=50.0, x=0.1)
+    for ln in ("feeder_a", "feeder_b", "unsized", "elsewhere"):
+        n.lines.loc[ln, ["outage_rate_value", "mttr_hours"]] = (0.01, 10.0)
+    m = rbd.template_rbd(n)
+    feeders = m.root.children[1]
+    assert [(c.name, c.capacity_mw) for c in feeders.children] == [
+        ("feeder_a", 50.0),
+        ("feeder_b", 50.0),
+    ]
+    assert m.assumptions["source_demand_mw"] == pytest.approx(
+        m.assumptions["critical_peak_mw"]
+    )
+
+
+def test_template_feeder_capacity_is_delivered_mw(dc_network):
+    feeders = rbd.template_rbd(dc_network).root.children[1]
+    assert feeders.children[0].capacity_mw == pytest.approx(80.0 * 0.99)
+
+
+def test_storage_notes_distinguish_built_from_unsized(dc_network):
+    notes = {r["name"]: r["note"] for r in rbd.template_rbd(dc_network).not_credited}
+    assert notes["ups_battery"].startswith("energy-limited")
+    assert notes["bess_new"].startswith("no capacity")
+
+
+# ── mc.py helper guards ────────────────────────────────────────────────────
+
+
+def test_sample_unit_states_edges():
+    u = SimpleNamespace(name="a", q=0.5, mttr_hours=2.0)
+    assert mc.sample_unit_states([], 5, 3, 0).shape == (0, 3, 5)
+    assert mc.sample_unit_states([u], 5, 0, 0).shape == (1, 0, 5)
+    assert mc.sample_unit_states([u], 0, 3, 0).shape == (1, 3, 0)
+    assert mc.sample_unit_states(iter([u]), 5.0, 3.0, 0).shape == (1, 3, 5)
+    s = mc.sample_unit_states(
+        [u, SimpleNamespace(name="b", q=0.0, mttr_hours=1.0)], 400, 8, 0
+    )
+    assert s[1].all() and not s[0].all() and s[0].any()
+
+
+@pytest.mark.parametrize(
+    "rates",
+    [
+        [[0.0, 1.0]],
+        [[[0.0]]],
+        [],
+        [[0.0, math.nan], [1.0, 0.0]],
+        [[0.0, math.inf], [1.0, 0.0]],
+    ],
+)
+def test_ctmc_stationary_refuses_malformed_rates(rates):
+    with pytest.raises(ValueError):
+        mc.ctmc_stationary(rates)
+
+
+def test_sample_ctmc_states_edges():
+    r = [[0.0, 0.5], [2.0, 0.0]]
+    rng = np.random.default_rng(0)
+    assert mc.sample_ctmc_states(r, 0, 4, rng).shape == (4, 0)
+    assert mc.sample_ctmc_states(r, 6, 0, rng).shape == (0, 6)
+    out = mc.sample_ctmc_states(r, 6.0, 4.0, rng)
+    assert out.shape == (4, 6) and set(np.unique(out)) <= {0, 1}
+    big = mc.sample_ctmc_states(r, 3000, 40, np.random.default_rng(1))
+    assert (big == 1).mean() == pytest.approx(0.2, abs=0.02)  # π = (0.8, 0.2)
