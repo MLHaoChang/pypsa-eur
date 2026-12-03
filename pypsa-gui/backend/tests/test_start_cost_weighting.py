@@ -7,16 +7,12 @@ PyPSA 1.1.2 enters ``start_up_cost`` and ``shut_down_cost`` as ``var × cost``, 
 
 from __future__ import annotations
 
-import logging
 
 import pandas as pd
 import pypsa
 import pytest
 
 from services.solver import process_uc as U
-
-logging.getLogger("pypsa").setLevel(logging.ERROR)
-logging.getLogger("linopy").setLevel(logging.ERROR)
 
 
 def _net(load, *, cost_attr, cost, before, multi=False, process=False):

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import logging
 
 import pandas as pd
 import pypsa
@@ -14,8 +13,6 @@ from services import co2_override, fuel_curve
 from services.solver import process_uc as U
 from services.solver_service import SolverConfig
 
-logging.getLogger("pypsa").setLevel(logging.ERROR)
-logging.getLogger("linopy").setLevel(logging.ERROR)
 
 GAS_CO2 = 0.20  # the template's gas carrier, t CO2 per MWh of fuel
 

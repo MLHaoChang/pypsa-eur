@@ -67,7 +67,22 @@ def ipp(client, session_ctx):
     r = client.post(f"/api/projects/{NAME}", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     report = _run_case(client)
-    return client, report, Path(session_ctx(client).storage_dir)
+    root = Path(session_ctx(client).storage_dir)
+    # The case's run evidence is published by a watcher thread that polls the
+    # case status every 0.25 s (`run_evidence.watch_study_run`), so it can land
+    # after the status reads done: wait for it, or the tree digest races it.
+    _poll(
+        lambda: (
+            (
+                not any(root.glob("run_evidence/*/running.json"))
+                and any(root.glob("run_evidence/*/manifest.json"))
+            )
+            or None
+        ),
+        30,
+        0.1,
+    )
+    return client, report, root
 
 
 def _tree_digest(root: Path) -> dict[str, str]:
