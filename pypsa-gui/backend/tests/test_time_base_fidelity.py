@@ -46,7 +46,7 @@ def test_error_per_metric_equals_a_hand_computation(tmp_path):
     assert m["peak_net_load"]["error_pct"] == pytest.approx(-10 / 27 * 100)
     assert m["renewable_yield"]["full"] == pytest.approx(3 * 8760)
     assert m["renewable_yield"]["error_pct"] == pytest.approx(0.0, abs=1e-9)
-    assert out["n_days"] == 12 and out["hours_linked"] == 288 and out["hours_full"] == 8760
+    assert out["n_days"] == 12 and out["steps_linked"] == 288 and out["steps_full"] == 8760
     assert out["score"]["value"] == 63 and out["score"]["band"] == "poor"
     assert out["score"]["worst_metric"] == "peak_net_load"
     assert out["score"]["worst_error_pct"] == pytest.approx(10 / 27 * 100)
@@ -113,9 +113,9 @@ def test_both_curves_end_at_the_same_total_hours(tmp_path, snapshots, total):
     assert full["total_hours"] == pytest.approx(total) and linked["total_hours"] == pytest.approx(total)
     assert full["hours"][-1] == pytest.approx(total) and linked["hours"][-1] == pytest.approx(total)
     assert len(full["hours"]) == len(snapshots)
-    assert len(linked["hours"]) == out["hours_linked"]
+    assert len(linked["hours"]) == out["steps_linked"]
     assert full["net_load_mw"] == sorted(full["net_load_mw"], reverse=True)
-    assert out["hours_full"] == len(snapshots)
+    assert out["steps_full"] == len(snapshots)
 
 
 def test_the_full_side_uses_each_steps_own_weight(tmp_path):
@@ -147,6 +147,26 @@ def test_stress_cases_and_traces_come_from_the_bundle(tmp_path):
     assert sum(c["probability"] for c in out["stress_cases"]) == pytest.approx(1.0)
     assert [t["id"] for t in out["member_traces"]] == ["best", "average", "worst"]
     assert all(len(t["net_load_mw"]) == 288 == len(t["timestamps"]) for t in out["member_traces"])
+
+
+def test_a_non_finite_linked_figure_has_no_error():
+    row = F._error_row("x", "k", "X", {"k": 2.0}, {"k": float("nan")})
+    assert row["error_pct"] is None and row["reason"]
+
+
+def test_a_member_trace_is_load_times_multiplier_minus_renewable_times_multiplier():
+    year = B.year_from_network(_hand_net())
+    member = {"id": "m", "name": "M", "time_base": [{
+        "start": year.timestamps[0].isoformat(), "load_multiplier": 2.0, "availability_multiplier": 0.5}]}
+    t = F._trace(year, member)
+    # 1 January: load 30, renewable 3 -> 2 * 30 - 0.5 * 3
+    assert t["net_load_mw"] == [58.5] * 24 and len(t["timestamps"]) == 24
+
+
+def test_refusals_are_in_plain_words():
+    assert F.plain_refusal(ValueError("the stress bundle needs a single-period network")).startswith("The time base needs")
+    assert "bundle" not in F.plain_refusal(ValueError("stress bundle: 2030-03 is a partial month (3 of 31 whole days)"))
+    assert "'" not in F.plain_refusal(ValueError("something else"))
 
 
 @pytest.mark.parametrize(
@@ -202,7 +222,7 @@ def test_the_route_reads_refuses_and_writes_nothing(client, api_project, project
         r = client.get(url)
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["score"]["value"] == 63 and body["n_days"] == 12 and body["linkage"] is True
+        assert body["score"]["value"] == 63 and body["n_days"] == 12
         assert _digest(project_storage_dir(name)) == before
     finally:
         ctx.network = original

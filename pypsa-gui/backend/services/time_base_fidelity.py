@@ -28,6 +28,7 @@ BASIS = "worst metric error"
 NOT_EVALUATED_NOTE = (
     "Cost and storage throughput are not evaluated in this view. The score judges the net-load figures only."
 )
+SWAPPED_SERIES_NOTE = "A stress scenario that swaps whole series is not applied to the stress cases."
 METRICS = (
     ("severity", "severity_mwh", "Energy short of firm supply"),
     ("peak_net_load", "peak_net_load_mw", "Peak net load"),
@@ -100,7 +101,7 @@ def _trace(year: sb.BundleYear, member: dict) -> dict:
     return {"id": member["id"], "name": member["name"], "timestamps": stamps, "net_load_mw": _round(net)}
 
 
-def build(n, project_dir: pathlib.Path, linkage: bool = True) -> dict:
+def build(n, project_dir: pathlib.Path) -> dict:
     """The fidelity payload for network `n`. Raises ValueError (or StressValidationError) naming the cause."""
     from services.adequacy.stress import load_bundle_config, load_scenarios
 
@@ -110,10 +111,9 @@ def build(n, project_dir: pathlib.Path, linkage: bool = True) -> dict:
     rows = [_error_row(m, k, label, full, linked) for m, k, label in METRICS]
     return {
         "n_days": len(year.months),
-        "hours_linked": int(sum(len(year.months[mi][2][md]) for mi, (_, _, _, md) in enumerate(year.months))),
-        "hours_full": int(len(year.timestamps)),
+        "steps_linked": int(sum(len(year.months[mi][2][md]) for mi, (_, _, _, md) in enumerate(year.months))),
+        "steps_full": int(len(year.timestamps)),
         "total_hours": float(year.weight.sum()),
-        "linkage": bool(linkage),
         "metrics": rows,
         "score": score_from(rows),
         "stress_cases": [
@@ -124,5 +124,26 @@ def build(n, project_dir: pathlib.Path, linkage: bool = True) -> dict:
         ],
         "duration_curves": duration_curves(year),
         "member_traces": [_trace(year, m) for m in bundle["members"]],
-        "notes": [NOT_EVALUATED_NOTE, *bundle["notes"]],
+        "notes": [NOT_EVALUATED_NOTE, *([SWAPPED_SERIES_NOTE] if bundle["notes"] else [])],
     }
+
+
+#: The bundle's named refusals in plain words, first match wins.
+_REFUSALS = (
+    ("single-period", "The time base needs a single-period project."),
+    ("timestamped", "The time base needs snapshots with calendar dates."),
+    ("partial month", "The year is not a whole calendar year: a month is missing days."),
+    ("zero snapshot weight", "A day in the year has no weight, so the time base cannot be judged."),
+    ("whole day", "Every month needs at least one whole day of snapshots."),
+)
+
+
+def plain_refusal(exc: Exception) -> str:
+    """One plain sentence for a refusal of the bundle's year or settings (no engine wording)."""
+    text = str(exc)
+    for needle, words in _REFUSALS:
+        if needle in text:
+            return words
+    if type(exc).__name__ == "StressValidationError":
+        return f"The stress settings could not be used: {text}"
+    return "The time base could not be read from the network of this project."

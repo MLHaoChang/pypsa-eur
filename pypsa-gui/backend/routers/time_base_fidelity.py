@@ -28,6 +28,6 @@ def get_time_base_fidelity(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     if str(getattr(config, "lf_time_base", "clustered")) != "monthly_linked":
         raise HTTPException(409, "This project does not use linked representative days, so there is no time base to judge.")
     try:
-        return time_base_fidelity.build(ctx.network, proj.directory, bool(getattr(config, "lf_linkage", True)))
-    except (ValueError, StressValidationError) as exc:
-        raise HTTPException(409, str(exc)) from exc
+        return time_base_fidelity.build(ctx.network, proj.directory)
+    except (ValueError, StressValidationError, AssertionError) as exc:
+        raise HTTPException(409, time_base_fidelity.plain_refusal(exc)) from exc
