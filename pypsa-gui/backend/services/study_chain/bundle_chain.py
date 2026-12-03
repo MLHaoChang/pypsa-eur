@@ -22,8 +22,8 @@ downstream of it, out of date. Stages after the last runner stay not run.
   ``RESULT_FILE#<run id>``. The comparison reads that table only through the
   fork's own record (``option_ranking.bundle_figures``).
 
-The durable run that calls ``run_fork`` once per fork is
-``bundle_run``.
+The durable run that calls ``run_fork`` once per fork comes with
+``bundle_run`` (DC chain 31, PR A2).
 """
 from __future__ import annotations
 

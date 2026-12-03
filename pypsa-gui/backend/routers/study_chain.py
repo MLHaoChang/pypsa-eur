@@ -15,14 +15,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from routers import scenario_bundle
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import study_chain
 
 router = APIRouter()
-# The scenario bundle (DC chain 31) mounts here, under the same prefix and
-# guard, so it needs no line of its own in `main.py`.
-router.include_router(scenario_bundle.router)
 
 
 @router.get("/{name}/study-chain")
