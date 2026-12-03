@@ -250,6 +250,25 @@ def _planning_row(state: dict | None) -> dict | None:
     return None
 
 
+def _skipped_before_planning(state: dict | None) -> list[str]:
+    """Labels of the stages ahead of planning that were recorded ``skipped``
+    (no runner yet), in chain order."""
+    out = []
+    for s in (state or {}).get("stages") or []:
+        if s.get("stage") == PLANNING:
+            break
+        if s.get("status") == "skipped":
+            out.append(s.get("label") or s.get("stage"))
+    return out
+
+
+def _judged_on(skipped: list[str]) -> str | None:
+    if not skipped:
+        return None
+    names = skipped[0] if len(skipped) == 1 else ", ".join(skipped[:-1]) + " and " + skipped[-1]
+    return f"judged on capacity planning with {names} not run"
+
+
 def bundle_figures(forks: list[dict]) -> list[dict]:
     """Each fork's lifecycle cost, read from the fork's OWN planning record.
 
@@ -258,7 +277,9 @@ def bundle_figures(forks: list[dict]) -> list[dict]:
     record's artefact names, read from the fork's folder, or None). A fork
     whose planning record is missing, not done, out of date or does not name
     that table gets no cost, and its reason says why; a record whose network
-    could not be compared (the fork is not open) keeps its cost and says so."""
+    could not be compared (the fork is not open) keeps its cost and says so.
+    ``skipped_stages`` and ``judged_on`` name the stages ahead of planning
+    that were skipped for want of a runner (C7′)."""
     out = []
     for f in forks:
         row = _planning_row(f.get("state"))
@@ -278,12 +299,15 @@ def bundle_figures(forks: list[dict]) -> list[dict]:
                     reason = "no lifecycle cost: the planning table has no total"
                 elif row.get("freshness") == "unknown":
                     note = "the network was not compared: the fork is not open"
+        skipped = _skipped_before_planning(f.get("state"))
         out.append({
             "option_id": f["option_id"],
             "label": f["label"],
             "cost": cost,
             "reason": reason,
             "note": note,
+            "skipped_stages": skipped,
+            "judged_on": _judged_on(skipped),
         })
     return out
 

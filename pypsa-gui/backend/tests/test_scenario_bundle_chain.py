@@ -224,6 +224,32 @@ def test_skipped_stages_say_no_runner_and_later_stages_stay_not_run(made):
         assert stages[name]["status"] == "not_run"
 
 
+def test_the_comparison_names_each_forks_skipped_stages(made):
+    _run(made)
+    for fig in _comparison(made):
+        assert fig["skipped_stages"] == ["Load and load-side BESS", "Time base",
+                                         "Reliability (RAM)"]
+        assert fig["judged_on"] == ("judged on capacity planning with Load and load-side "
+                                    "BESS, Time base and Reliability (RAM) not run")
+
+
+def test_a_registered_runner_runs_its_stage_instead_of_skipping_it(made, monkeypatch):
+    ran = []
+
+    def stub_load(r):
+        ran.append(r.fork_name)
+        study_chain.record_stage(r.fork_dir, "load", network_fingerprint=r.network_fingerprint)
+
+    monkeypatch.setitem(BC.STAGE_RUNNERS, "load", stub_load)
+    _run(made, slots=(1,))
+    assert ran == [made.names[0]]
+    assert _stage(made.dirs[0], "load")["status"] == "done"
+    for name in ("time_base", "ram"):
+        assert _stage(made.dirs[0], name)["status"] == "skipped"
+    [fig] = _comparison(made)[:1]
+    assert fig["skipped_stages"] == ["Time base", "Reliability (RAM)"]
+
+
 def test_the_records_carry_the_forks_overrides_as_assumptions(made):
     _run(made, slots=(3,))
     rec = _stage(made.dirs[2], "inputs")["record"]
