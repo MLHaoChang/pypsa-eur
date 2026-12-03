@@ -629,6 +629,55 @@ def test_headroom_below_the_in_hour_step_is_a_warning(tmp_path):
     assert peak["verdict"] == "warn" and "in-hour" in peak["note"]
 
 
+
+def _uplift(d, n, period):
+    return G._in_hour_uplift_mw(G._Inputs(d, n, None, None, None, None), period)
+
+
+def _peak_at_headroom(d, n, headroom_mw):
+    """The energization-peak row with the import cut to ``headroom_mw`` above the binding hour."""
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    n.links.at["grid_import", "p_nom"] -= (row["headroom_mw"] - headroom_mw) / row["efficiency"]
+    (peak,) = [r for r in G.grid_readiness(d, n, PROFILE)["rows"] if r["id"].startswith("energization_peak")]
+    return peak
+
+
+def test_a_mixed_load_steps_by_its_training_share_and_names_the_kind(tmp_path):
+    """DC 05c: only the training part of a mixed load has the in-hour step."""
+    (tmp_path / "t").mkdir()
+    (tmp_path / "m").mkdir()
+    dt, nt = _project(tmp_path / "t", "eh_datacenter", dc_load={"utilisation": "ai_training"})
+    dm, nm = _project(tmp_path / "m", "eh_datacenter",
+                      dc_load={"utilisation": "mixed", "workload_mix": {"training_share": 0.3}})
+    (row,) = SP.peak_check(nm, T.ISLAND_CONFIG["eh_datacenter"])
+    full = _uplift(dt, nt, row["period"])
+    uplift = _uplift(dm, nm, row["period"])
+    assert full > 0 and uplift == pytest.approx(0.3 * full)
+    peak = _peak_at_headroom(dm, nm, uplift / 2)
+    assert peak["verdict"] == "warn"
+    assert "in-hour step of the mixed load (its 0.3 training share)" in peak["note"]
+    assert "AI-training step" not in peak["note"]
+    assert _peak_at_headroom(dm, nm, (uplift + full) / 2)["verdict"] == "pass"
+
+
+def test_the_training_note_names_the_training_load(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "ai_training"})
+    peak = _peak_at_headroom(d, n, 1e-3)
+    assert peak["verdict"] == "warn" and "in-hour step of the AI-training load is about" in peak["note"]
+
+
+@pytest.mark.parametrize("kind, words", [("inference", "inference load"), ("flat", "load")])
+def test_an_inference_or_flat_load_has_no_in_hour_step(tmp_path, kind, words):
+    """DC 05c: their hourly shape is the load, so thin headroom passes and the note says why."""
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": kind})
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    assert _uplift(d, n, row["period"]) == 0.0
+    peak = _peak_at_headroom(d, n, 1e-3)
+    assert peak["verdict"] == "pass"
+    assert f"the {words} has no in-hour step modelled above the hourly mean" in peak["note"]
+    assert "AI-training" not in peak["note"]
+
+
 # ── reactive range, support, grid former, ride-through ──────────────────────
 
 
