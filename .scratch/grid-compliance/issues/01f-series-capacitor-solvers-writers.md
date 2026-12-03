@@ -3,7 +3,7 @@
 
 # GC-01f Series capacitors in the fault solvers, screens and writers
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
