@@ -28,6 +28,7 @@ from gridspine.handoff import psse_pack as PP
 from gridspine.handoff.dyr_writer import PocBranch
 from gridspine.handoff.raw_writer import fault_bypasses
 from gridspine.ingest.campus import build_campus
+from gridspine.ingest.psse_raw_parse import read_raw
 from gridspine.static import series_caps as SC
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_island_flow import spec
@@ -91,6 +92,16 @@ def test_the_pack_lists_each_bypassed_cap_in_its_readme_and_manifest(tmp_path):
     _hc, m, out = _write(tmp_path, _spec())
     assert m["fault_bypasses"] == LISTED
     assert json.loads((out / "manifest.json").read_text())["fault_bypasses"] == LISTED
+    # the same circuits as the pack's own .raw writes each capacitor's bypass, open
+    (raw,) = [f for f in m["files"] if f.endswith(".raw")]
+    br = read_raw(out / raw).tables["branch"]
+    written = {
+        str(r.NAME).strip(): (int(r.I), int(r.J), str(r.CKT).strip(), int(r.ST))
+        for r in br.itertuples()
+    }
+    assert [written[f"{b['capacitor']}~bypass"] for b in LISTED] == [
+        (b["i"], b["j"], b["bypass_ckt"], 0) for b in LISTED
+    ]
     assert _readme_lines(out) == [
         f"- {cap}: bypass branch 2-4 circuit '{ckt}'. Our fault levels short this "
         "capacitor (IEC 60909-0 neglects a series capacitor with a voltage-limiting "
