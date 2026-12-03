@@ -37,6 +37,7 @@ effect read) is a separate input and is not derived from it here.
 
 Pure: reads the `FinanceCase` and plain series, never a network.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -45,7 +46,11 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from services.finance.case import (
-    AssetPart, FinanceCase, StorageYear, cod_year_of, effective_parts,
+    AssetPart,
+    FinanceCase,
+    StorageYear,
+    cod_year_of,
+    effective_parts,
 )
 
 #: The cycling model is not run past this many years: a life longer than it
@@ -78,16 +83,23 @@ class DegradationParams:
     assumed: bool = True
 
     def __post_init__(self):
-        for f, lo, hi, lo_in, hi_in in (("cycle_life", 0, math.inf, False, False),
-                                        ("reference_dod", 0, 1, False, True),
-                                        ("dod_exponent", 0, math.inf, False, False),
-                                        ("calendar_fade", 0, 1, True, False),
-                                        ("eol_fade", 0, 1, False, False)):
+        for f, lo, hi, lo_in, hi_in in (
+            ("cycle_life", 0, math.inf, False, False),
+            ("reference_dod", 0, 1, False, True),
+            ("dod_exponent", 0, math.inf, False, False),
+            ("calendar_fade", 0, 1, True, False),
+            ("eol_fade", 0, 1, False, False),
+        ):
             v = getattr(self, f)
-            ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) \
-                and (v >= lo if lo_in else v > lo) and (v <= hi if hi_in else v < hi)
+            ok = (
+                isinstance(v, (int, float))
+                and not isinstance(v, bool)
+                and math.isfinite(v)
+                and (v >= lo if lo_in else v > lo)
+                and (v <= hi if hi_in else v < hi)
+            )
             if not ok:
-                raise ValueError(f"degradation {f} {v!r} is out of range")
+                raise ValueError(f"degradation {f} {v} is out of range")
         if not self.source:
             raise ValueError("degradation parameters need a source")
 
@@ -96,7 +108,10 @@ class DegradationParams:
         return (depth / self.reference_dod) ** self.dod_exponent / self.cycle_life
 
     def to_dict(self) -> dict:
-        return {**dataclasses.asdict(self), "status": "assumed" if self.assumed else "stated"}
+        return {
+            **dataclasses.asdict(self),
+            "status": "assumed" if self.assumed else "stated",
+        }
 
 
 #: The default curve: a generic lithium iron phosphate placeholder, not a
@@ -107,15 +122,18 @@ GENERIC_LFP = DegradationParams(
     dod_exponent=1.5,
     calendar_fade=0.005,
     eol_fade=0.2,
-    source=("assumed generic LFP placeholder: power-law cycle-depth stress "
-            "N(d) = N_ref·(d_ref/d)^k with Miner's rule (Xu et al., 'Modeling of "
-            "lithium-ion battery degradation for cell life assessment', IEEE Trans. "
-            "Smart Grid 9(2), 2018); end of life at 80 % state of health; replace "
-            "with the supplier's cycle-life curve"),
+    source=(
+        "assumed generic LFP placeholder: power-law cycle-depth stress "
+        "N(d) = N_ref·(d_ref/d)^k with Miner's rule (Xu et al., 'Modeling of "
+        "lithium-ion battery degradation for cell life assessment', IEEE Trans. "
+        "Smart Grid 9(2), 2018); end of life at 80 % state of health; replace "
+        "with the supplier's cycle-life curve"
+    ),
 )
 
 
 # ── counting ────────────────────────────────────────────────────────────────
+
 
 def reversals(series: Iterable[float]) -> list[float]:
     """The series' turning points (its first and last points included): flat
@@ -128,7 +146,7 @@ def reversals(series: Iterable[float]) -> list[float]:
         if out and x == out[-1]:
             continue
         if len(out) >= 2 and (out[-1] - out[-2]) * (x - out[-1]) > 0:
-            out[-1] = x                     # the run continues
+            out[-1] = x  # the run continues
         else:
             out.append(x)
     return out
@@ -147,18 +165,19 @@ def rainflow(series: Iterable[float]) -> list[tuple[float, float]]:
             y = abs(stack[-2] - stack[-3])
             if x < y:
                 break
-            if len(stack) == 3:             # Y holds the starting point: a half cycle
+            if len(stack) == 3:  # Y holds the starting point: a half cycle
                 out.append((y, 0.5))
                 stack.pop(0)
-            else:                           # a full cycle; drop Y's two points
+            else:  # a full cycle; drop Y's two points
                 out.append((y, 1.0))
                 del stack[-3:-1]
     out += [(abs(b - a), 0.5) for a, b in zip(stack, stack[1:])]
     return out
 
 
-def cycle_counts(soc_mwh: Sequence[float], e_nom_mwh: float, scale: float = 1.0
-                 ) -> tuple[tuple[float, float], ...]:
+def cycle_counts(
+    soc_mwh: Sequence[float], e_nom_mwh: float, scale: float = 1.0
+) -> tuple[tuple[float, float], ...]:
     """(depth, cycles) of the state of charge's rainflow cycles, depth as a
     fraction of `e_nom_mwh`, each count × `scale` (the hours the series
     represents over the hours it spans: representative days, sub-hourly
@@ -185,12 +204,15 @@ def mean_depth(counts: Iterable[tuple[float, float]]) -> float | None:
     return math.fsum(n * d * d for d, n in counts) / through
 
 
-def cycle_fade(params: DegradationParams, counts: Iterable[tuple[float, float]]) -> float:
+def cycle_fade(
+    params: DegradationParams, counts: Iterable[tuple[float, float]]
+) -> float:
     """Miner's sum of one year's cycles as capacity lost: EoL_fade · Σ n / N(d)."""
     return params.eol_fade * math.fsum(n * params.damage(d) for d, n in counts)
 
 
 # ── the year table ──────────────────────────────────────────────────────────
+
 
 @dataclass(frozen=True)
 class FadeYear:
@@ -207,8 +229,9 @@ class FadeYear:
     state_of_health: float
 
 
-def fade_by_year(params: DegradationParams, years: Sequence[StorageYear], first_year: int
-                 ) -> tuple[int | None, tuple[FadeYear, ...]]:
+def fade_by_year(
+    params: DegradationParams, years: Sequence[StorageYear], first_year: int
+) -> tuple[int | None, tuple[FadeYear, ...]]:
     """(cycling life, the year table up to it) for `years`, one `StorageYear`
     per operating year from `first_year`, the last repeated. The life is None
     when the fade does not reach end of life within `_MAX_YEARS`."""
@@ -222,8 +245,17 @@ def fade_by_year(params: DegradationParams, years: Sequence[StorageYear], first_
         f = params.calendar_fade + cf
         fades.append(f)
         lost = math.fsum(fades)
-        out.append(FadeYear(first_year + t, sy.cycles or 0.0, sy.depth_of_discharge,
-                            cf, params.calendar_fade, f, 1.0 - lost))
+        out.append(
+            FadeYear(
+                first_year + t,
+                sy.cycles or 0.0,
+                sy.depth_of_discharge,
+                cf,
+                params.calendar_fade,
+                f,
+                1.0 - lost,
+            )
+        )
         if lost >= params.eol_fade:
             return t + 1, tuple(out)
     return None, tuple(out)
@@ -244,7 +276,7 @@ class BessDegradation:
     cycling_life_years: int | None
     stated_life_years: float | None
     life_years: float | None
-    binding: str                    # "degradation" or "stated"
+    binding: str  # "degradation" or "stated"
     first_replacement_year: int | None
     cycling_repeats_from: int | None
     by_year: tuple[FadeYear, ...]
@@ -254,11 +286,13 @@ class BessDegradation:
 
     def to_dict(self) -> dict:
         return {
-            "asset": self.asset, "part": self.part,
+            "asset": self.asset,
+            "part": self.part,
             "params": self.params.to_dict(),
             "cycling_life_years": self.cycling_life_years,
             "stated_life_years": self.stated_life_years,
-            "life_years": self.life_years, "binding": self.binding,
+            "life_years": self.life_years,
+            "binding": self.binding,
             "first_replacement_year": self.first_replacement_year,
             "cycling_repeats_from": self.cycling_repeats_from,
             "by_year": [dataclasses.asdict(y) for y in self.by_year],
@@ -291,8 +325,9 @@ def _years(case: FinanceCase, asset: str, cod_year: int) -> list[StorageYear] | 
     return out
 
 
-def apply(case: FinanceCase, params: DegradationParams = GENERIC_LFP
-          ) -> tuple[FinanceCase, list[str]]:
+def apply(
+    case: FinanceCase, params: DegradationParams = GENERIC_LFP
+) -> tuple[FinanceCase, list[str]]:
     """(the case with each cycling storage asset's fading part at its
     effective life, flags). A case with no cycling (`StorageYear.cycles` None
     everywhere: a hand or SAM case) is returned as it is. Flags:
@@ -305,8 +340,12 @@ def apply(case: FinanceCase, params: DegradationParams = GENERIC_LFP
     govern)."""
     from services.finance.replacements import PART_LIFETIMES, replacement_year
 
-    storage = {name for t in case.templates for name, sy in t.storage.items()
-               if sy.cycles is not None}
+    storage = {
+        name
+        for t in case.templates
+        for name, sy in t.storage.items()
+        if sy.cycles is not None
+    }
     if not storage:
         return case, []
     flags: list[str] = []
@@ -336,19 +375,41 @@ def apply(case: FinanceCase, params: DegradationParams = GENERIC_LFP
             life, binding = float(cyc_life), "degradation"
         else:
             life, binding = stated, "stated"
-        shown = table[: int(life)] if life is not None and math.isfinite(life) else table
+        shown = (
+            table[: int(life)] if life is not None and math.isfinite(life) else table
+        )
         repeats = max(cod, last_first) + 1
         scheduled = case.inputs.replacement_rule == PART_LIFETIMES
-        reports.append(BessDegradation(
-            a.name, p.name, params, cyc_life, stated, life, binding,
-            replacement_year(cod, 1, life) if life is not None and math.isfinite(life) else None,
-            repeats if shown and shown[-1].year >= repeats else None, shown, scheduled))
+        reports.append(
+            BessDegradation(
+                a.name,
+                p.name,
+                params,
+                cyc_life,
+                stated,
+                life,
+                binding,
+                replacement_year(cod, 1, life)
+                if life is not None and math.isfinite(life)
+                else None,
+                repeats if shown and shown[-1].year >= repeats else None,
+                shown,
+                scheduled,
+            )
+        )
         if not scheduled:
             flags.append(f"degradation_not_scheduled:{a.name}")
             continue
         if binding == "degradation" and life != stated:
-            parts = tuple(dataclasses.replace(q, lifetime_years=life) if q is p else q
-                          for q in effective_parts(a))
-            assets[i] = dataclasses.replace(a, parts=parts) if a.parts else \
-                dataclasses.replace(a, lifetime_years=life)
-    return dataclasses.replace(case, assets=tuple(assets), degradation=tuple(reports)), flags
+            parts = tuple(
+                dataclasses.replace(q, lifetime_years=life) if q is p else q
+                for q in effective_parts(a)
+            )
+            assets[i] = (
+                dataclasses.replace(a, parts=parts)
+                if a.parts
+                else dataclasses.replace(a, lifetime_years=life)
+            )
+    return dataclasses.replace(
+        case, assets=tuple(assets), degradation=tuple(reports)
+    ), flags

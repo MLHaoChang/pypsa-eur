@@ -192,7 +192,9 @@ class LifecycleCost:
     def degradation_guided(self) -> list[str]:
         """The Guided line per battery: the year it is replaced, or that it
         is not inside the horizon."""
-        end = None if self.horizon_years is None else self.base_year + self.horizon_years
+        end = (
+            None if self.horizon_years is None else self.base_year + self.horizon_years
+        )
         out = []
         for d in self.degradation:
             y = d["first_replacement_year"]
