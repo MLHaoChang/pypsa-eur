@@ -274,7 +274,9 @@ def test_restart_historical_selection_after_unsolved_edit(
         receipt["request_complete"]
         and receipt["request_scope"]["evidence_id"] == evidence_id
     )
-    assert "€\u00a0230" in public_text(frames) and "€\u00a0260" not in public_text(frames)
+    assert "€\u00a0230" in public_text(frames) and "€\u00a0260" not in public_text(
+        frames
+    )
 
 
 def test_live_history_cannot_replace_context_or_binding(solved, checked, conversation):
