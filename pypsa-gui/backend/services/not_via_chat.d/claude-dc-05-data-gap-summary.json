@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "study_chain_assumptions",
+  "title": "Study chain assumptions summary",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot list the assumptions a data-centre run used yet; the study-chain chat tools add that. Until then the results card lists them.",
+  "page": "Project flow, Readiness section",
+  "panel": "issues",
+  "keywords": ["assumption", "assumptions", "assumed", "data", "gap"],
+  "routes": [["GET", "/api/projects/{name}/study-chain/assumptions"]]
+ }]
+}
