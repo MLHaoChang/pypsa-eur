@@ -604,3 +604,17 @@ def test_hourly_profile_is_unchanged_from_master(kind):
         _spec(kind), pd.DatetimeIndex(_PIN_SNAPS), IT_MW, "Europe/Berlin"
     )
     assert [float(x) for x in got] == _PIN[kind]
+
+
+def test_a_training_peak_reaches_the_envelope_top_and_never_exceeds_it(tmp_path):
+    spec, wins = _windows("ai_training", _S(n_windows=3))
+    w = spec.ai_workload
+    top = IT_MW * (w.full_share + w.oscillation_amplitude_share)
+    peak = next(win for win in wins if win.event == "peak hour")
+    assert peak.it_mw.max() == pytest.approx(top, rel=1e-3)
+    for win in wins:
+        assert win.it_mw.max() <= top + 1e-9
+    run = H.generate_windows(spec, _S(n_windows=1), snapshots=_week())
+    H.store_windows(tmp_path, run)
+    manifest = json.loads((tmp_path / H.HIRES_DIR / H.MANIFEST).read_text())
+    assert "full_share + oscillation_amplitude_share" in manifest["it_bounds"]

@@ -201,9 +201,12 @@ def _max_step(spec: DataCentreLoadSpec, dt: float) -> float:
 
 
 def _bounds(w, u_h: float, it_mw: float) -> tuple[float, float]:
-    """The IT load's in-hour range: from the idle share to the full share plus
-    the oscillation's peak (the dynamic envelope's own top), widened only to
-    take an hourly mean outside it."""
+    """The IT load's in-hour range: from the idle share to the dynamic
+    envelope's own top, IT MW × (``full_share`` + ``oscillation_amplitude_share``)
+    (``dc_load_profile.dynamic_envelope``: the full step plus the oscillation's
+    peak; above nameplate when that sum exceeds 1), widened only to take an
+    hourly mean outside it. One source of truth: anything that compares these
+    series with a nameplate or connection limit uses this same top (GK A, C1)."""
     lo = min(w.idle_share, u_h)
     hi = max(w.full_share + w.oscillation_amplitude_share, u_h)
     return lo * it_mw, hi * it_mw
@@ -406,6 +409,11 @@ def store_windows(project_dir, run: HiresRun) -> pathlib.Path:
             "smoothing; each window is one event hour at the largest phase's IT MW on the "
             "first phase's year (the worst case, not a snapshot of the network's load), its "
             "hour mean the hourly profile's; focus_s marks the event window inside it"
+        ),
+        "it_bounds": (
+            "IT MW × idle_share to IT MW × (full_share + oscillation_amplitude_share), the "
+            "dynamic envelope's own top (dc_load_profile.dynamic_envelope), widened only to "
+            "take an hourly mean outside it"
         ),
         "source": "assumed",
         "sources": SOURCES,
