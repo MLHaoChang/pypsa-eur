@@ -16,7 +16,7 @@ import {
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { isAssumedItem } from '../../pages/hubDesign/AssumptionsCard'
 import {
-  CFE_TARGET_HINT, CFE_TARGET_LABEL, CFE_TARGET_UNIT, CFE_TARGET_ZERO,
+  CFE_TARGET_HELP, CFE_TARGET_HINT, CFE_TARGET_LABEL, CFE_TARGET_UNIT, CFE_TARGET_ZERO,
   GOAL_KEY_KEPT, GOAL_KEY_SITE_TYPE, GOAL_KEY_TEMPLATE, GOAL_KEY_TYPED,
 } from '../../pages/hubDesign/cards/goalCardWords'
 import { AssumedChip, AssumedOnlyKey } from '../AssumedChip'
@@ -275,13 +275,13 @@ export function CfeTargetField({ mode, cfeShare, edits, onChange, disabled = fal
   const value = edits[CFE_TARGET] ?? cfePercentText(cfeShare)
   const v = value.trim()
   const error = goalPatchFromEdits({ [CFE_TARGET]: value }).error
-  const note = error ? null : v === '' ? CFE_TARGET_HINT : Number(v) === 0 ? CFE_TARGET_ZERO : null
+  const note = error ? null : v === '' ? CFE_TARGET_HINT : Number(v) === 0 ? CFE_TARGET_ZERO : CFE_TARGET_HELP
   return (
     <label className={guided ? 'flex flex-col gap-1 text-[12px]' : 'flex flex-col gap-1'}>
       <span className={guided ? 'font-semibold text-text' : 'text-[10px] text-muted'}>
         {CFE_TARGET_LABEL} ({CFE_TARGET_UNIT})
       </span>
-      <input type="number" data-testid={testId} step="any" min={0} max={100}
+      <input type="number" id={testId} data-testid={testId} step="any" min={0} max={100}
         aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
         value={value} disabled={disabled} placeholder="no target"
         onChange={e => onChange({ ...edits, [CFE_TARGET]: e.target.value })}

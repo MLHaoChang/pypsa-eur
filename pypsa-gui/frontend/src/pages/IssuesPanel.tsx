@@ -21,8 +21,8 @@ import { fieldWords, isOpenItem } from '../utils/flowItems'
 import { useFieldWord } from '../hooks/useFieldWord'
 import type { FlowItem } from '../api/flow'
 import { sectionForComponent, sectionMeta } from '../layout/flowSections'
-import { openFlowTarget, openOffGridConstraints, openOperatingReserve, openReliabilityGoal } from '../layout/flowNavigation'
-import { CFE_TARGET_LINK } from './hubDesign/cards/goalCardWords'
+import { openFlowTarget, openOffGridConstraints, openOperatingReserve, openCfeTarget } from '../layout/flowNavigation'
+import { CFE_TARGET_LABEL } from './hubDesign/cards/goalCardWords'
 import { useTopologyFindings } from './useTopologyFindings'
 import { TOPOLOGY_FINDING_TITLES, type TopologyFinding } from '../utils/topologyCheck'
 import { GridReadinessScorecard, useGridReadiness } from '../components/gridReadiness/GridReadinessScorecard'
@@ -225,9 +225,9 @@ export default function IssuesPanel() {
                       </button>
                     )}
                     {h.setting === 'goal' && (
-                      <button type="button" data-testid="failure-constraint-hint-goal" onClick={() => openReliabilityGoal()}
+                      <button type="button" data-testid="failure-constraint-hint-goal" onClick={openCfeTarget}
                         className="ml-1.5 inline-flex items-center gap-0.5 text-link underline underline-offset-2">
-                        {CFE_TARGET_LINK[uiMode === 'guided' ? 'guided' : 'expert']} <ArrowRight size={11} />
+                        {CFE_TARGET_LABEL} <ArrowRight size={11} />
                       </button>
                     )}
                   </div>

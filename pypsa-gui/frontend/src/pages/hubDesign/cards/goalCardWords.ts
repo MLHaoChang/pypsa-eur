@@ -14,15 +14,12 @@ export const GOAL_KEY_TYPED = 'Typed by you.'
  *  site's use met by carbon-free supply in the same hour, as the Results
  *  CFE score reports it; typed in %, stored as a fraction (`min_cfe_share`). */
 export const CFE_TARGET_LABEL = 'Carbon-free energy target'
-export const CFE_TARGET_UNIT = '% matched each hour'
+export const CFE_TARGET_UNIT = '%'
+/** The help line while a target is set (UX 39: the label stays the catalogue's). */
+export const CFE_TARGET_HELP = 'Matched each hour: the share of the site\'s use that carbon-free supply meets in the same hour.'
 export const CFE_TARGET_HINT = 'No target. Type the share of the site\'s use that carbon-free supply must meet in the same hour, for example 80.'
 export const CFE_TARGET_ZERO = '0: no target.'
 export const CFE_TARGET_ERROR = 'Carbon-free energy target must be from 0 to 100 %.'
-/** The failure card's link when the target cannot be met: the Goal step in Guided, Solver settings in Expert. */
-export const CFE_TARGET_LINK = {
-  guided: 'Change the target in the Goal step',
-  expert: 'Change the target in Solver settings',
-} as const
 
 /** The Goal card's intro on a plant with no load (template-e2e 27): no shortfall to accept, only the optimisation. */
 export const NO_LOAD_INTRO = 'Set a CO₂ limit if the plant has one, then run the optimisation.'

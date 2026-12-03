@@ -111,15 +111,34 @@ def _pct(f: float) -> str:
     return f"{f * 100:g} %"  # the app's percent spacing
 
 
-def _mwh(x: float) -> str:
-    """``x`` MWh in four significant figures with thousands separators and no
-    trailing ".0" (UX 39): 2,400, 80, 0.5, 12,350."""
-    v = float(f"{x:.4g}")
+def _mwh(x: float, figures: int = 4) -> str:
+    """``x`` MWh in ``figures`` significant figures with thousands separators,
+    no exponent and no trailing ".0" (UX 39): 2,400, 80, 0.5, 12,350,000. A
+    value that is not finite prints as Python prints it."""
+    if not math.isfinite(x):
+        return f"{x}"
+    v = float(f"{x:.{figures}g}")
     if v == 0:
         return "0"
-    decimals = max(0, 3 - math.floor(math.log10(abs(v))))
+    decimals = max(0, figures - 1 - math.floor(math.log10(abs(v))))
     text = f"{v:,.{decimals}f}"
     return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def _figures_apart(a: float, b: float) -> int:
+    """How many significant figures `_mwh` needs so ``a`` and ``b`` print
+    apart: four, or more where four would print two different values alike
+    (GK A: a need of 12,349 against a reach of 12,346 never reads "12,350"
+    twice), as ``ssti_apart`` does."""
+    figures = 4
+    while _mwh(a, figures) == _mwh(b, figures) and a != b and figures < 17:
+        figures += 1
+    return figures
+
+
+# A shortfall at or below this share of the need is inside the solver's
+# feasibility tolerance: the hint does not call it short (GK A).
+_SHORT_TOL = 1e-6
 
 
 def _safe_log(log_queue, msg: str) -> None:
@@ -402,20 +421,23 @@ def infeasibility_lines(n, cfg) -> list[str]:
         where = "" if P is None else f" in {P}"
         need = f * demand
         can = reach.get(P)
+        figures = 4
         if can is None:
             most = ""
         elif math.isinf(can):
             most = " Carbon-free supply can match an unbounded amount."
         else:
             short = max(need - can, 0.0)
-            most = f" Carbon-free supply can match at most {_mwh(can)} MWh" + (
-                f", so it is {_mwh(short)} MWh short." if short > 0 else "."
+            short = short if short > _SHORT_TOL * need else 0.0
+            figures = _figures_apart(need, can) if short else 4
+            most = f" Carbon-free supply can match at most {_mwh(can, figures)} MWh" + (
+                f", so it is {_mwh(short)} MWh short." if short else "."
             )
         # UX 39: short sentences, cause first; the card keeps all but the advice.
         lines.append(
             f"{LABEL}: {_pct(f)}{where} hourly-matched carbon-free energy "
-            f"(row {row_name(P)}) needs {_mwh(need)} MWh of the site's "
-            f"{_mwh(demand)} MWh met by carbon-free supply in the same hour.{most} "
+            f"(row {row_name(P)}) needs {_mwh(need, figures)} MWh of the site's "
+            f"{_mwh(demand, figures)} MWh met by carbon-free supply in the same hour.{most} "
             "Lower the target, or add carbon-free supply (on-site, a clean PPA or a "
             "cleaner grid share) that runs in the hours the site uses it."
         )

@@ -49,6 +49,7 @@ export function GoalCard() {
   useEffect(() => {
     if (blockRequest === 'goal') useUIStore.getState().clearSolverBlockRequest()
   }, [blockRequest])
+
   // A link to the stress editor opens "More settings" once.
   const advancedRequested = useHubDesignStore(s => s.goalAdvancedRequested)
   useEffect(() => {
@@ -64,6 +65,15 @@ export function GoalCard() {
   })
   const co2Limit = cfg ? (cfg.co2_limit_t_per_yr ?? null) : undefined
   const cfeShare = cfg ? (cfg.min_cfe_share ?? null) : undefined
+  // "Carbon-free energy target ›" from an infeasible solve (`openCfeTarget`):
+  // scroll to the field once the card has drawn it.
+  useEffect(() => {
+    if (blockRequest !== 'cfe' || cfeShare === undefined) return
+    const el = document.getElementById('hub-goal-cfe')
+    el?.scrollIntoView({ block: 'center' })
+    el?.focus()
+    useUIStore.getState().clearSolverBlockRequest()
+  }, [blockRequest, cfeShare])
   // "No goal yet" only when there is none at all: no typed, saved or template
   // value and no site-type assumed goal (template-e2e 06).
   const loleText = edits.target_lole_h ?? (goal?.target_lole_h.source !== 'default'

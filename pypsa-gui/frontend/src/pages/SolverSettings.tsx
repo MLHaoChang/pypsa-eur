@@ -300,6 +300,8 @@ export default function SolverSettings() {
       ? ['network', 'solver-island-constraints'] as const
       : blockRequest === 'goal'
         ? ['network', 'solver-reliability-goal'] as const
+      : blockRequest === 'cfe'
+        ? ['network', 'solver-goal-cfe'] as const
       : blockRequest === 'voll'
         ? ['network', 'solver-voll'] as const
         : blockRequest === 'strategy'
@@ -308,7 +310,7 @@ export default function SolverSettings() {
     if (tab !== want) { setTab(want); return }
     const el = document.getElementById(target)
     el?.scrollIntoView({ block: 'center' })
-    if (blockRequest === 'island') el?.focus()
+    if (blockRequest === 'island' || blockRequest === 'cfe') el?.focus()
     clearBlockRequest()
   }, [blockRequest, draft, tab, clearBlockRequest])
   // "Switch it under What the Run computes › N-1 security" (or › Load flow): the
