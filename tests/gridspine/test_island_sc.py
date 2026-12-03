@@ -332,28 +332,61 @@ def test_two_gensets_of_different_cos_phi_on_one_bus_give_the_sum_of_their_admit
     assert row.ikss_max_ka == pytest.approx(IK_BOTH_COS_MAX_KA, rel=1e-6)
 
 
-def _two_gens_on_switched_buses(order=((12.5, 0.15), (8.0, 0.20)), closed=True, z_ohm=0.0):
-    """Two 33 kV buses A and B joined by a bus-bus switch, one generator on
-    each (the first of ``order`` on A), the fault at A."""
+def _two_gens_on_switched_buses(order=((12.5, 0.15), (8.0, 0.20)), closed=True, z_ohm=0.0, chain=False):
+    """33 kV buses A and B (A, B and C with ``chain``) joined in a row by
+    bus-bus switches, a generator on each end bus (the first of ``order`` on
+    A), the fault at A."""
     net = pp.create_empty_network()
-    buses = [pp.create_bus(net, 33.0, name=n) for n in ("A", "B")]
-    pp.create_switch(net, buses[0], buses[1], et="b", closed=closed, z_ohm=z_ohm)
-    for k, (b, (sn, xd)) in enumerate(zip(buses, order)):
+    buses = [pp.create_bus(net, 33.0, name=n) for n in ("ABC" if chain else "AB")]
+    for f, to in zip(buses, buses[1:]):
+        pp.create_switch(net, f, to, et="b", closed=closed, z_ohm=z_ohm)
+    for k, (b, (sn, xd)) in enumerate(zip((buses[0], buses[-1]), order)):
         pp.create_gen(net, b, p_mw=0.0, vm_pu=1.0, sn_mva=sn, vn_kv=33.0, xdss_pu=xd,
                       rdss_ohm=0.07 * xd * 33.0 ** 2 / sn, cos_phi=0.8, name=f"G{k + 1}")
     return net
 
 
-def test_canary_pandapower_still_fuses_a_closed_bus_bus_switch_into_one_k_g():
-    """If this fails, pandapower no longer fuses the two buses (or applies
-    K_G per generator): revisit the switch grouping in
-    ``island_sc.fold_k_g_on_shared_buses``."""
-    got = {}
-    for key, order in (("G2 last", ((12.5, 0.15), (8.0, 0.20))), ("G last", ((8.0, 0.20), (12.5, 0.15)))):
-        net = _two_gens_on_switched_buses(order)
+def _b_out_of_service():
+    net = _two_gens_on_switched_buses()
+    net.bus.at[1, "in_service"] = False
+    return net
+
+
+#: pandapower's Ik'' at A without the fold, per switch clause: fused (G2's
+#: K_G on both, the GC-08f number) or not (G1 alone; or through the switch
+#: impedance, each with its own K_G)
+PANDAPOWER_FUSES = {
+    "closed, z_ohm 0": (lambda: _two_gens_on_switched_buses(), [0, 0], IK_PANDAPOWER_LAST_KG_KA["G2 last"]),
+    "open": (lambda: _two_gens_on_switched_buses(closed=False), [0, 1], IK_G_KA),
+    "z_ohm > 0": (lambda: _two_gens_on_switched_buses(z_ohm=0.5), [0, 1], 2.3596636377839233),
+    "bus B out of service": (_b_out_of_service, [0, 1], IK_G_KA),
+    "chain A-B-C": (lambda: _two_gens_on_switched_buses(chain=True), [0, 0, 0],
+                    IK_PANDAPOWER_LAST_KG_KA["G2 last"]),
+}
+
+
+@pytest.mark.parametrize("clause", PANDAPOWER_FUSES)
+def test_canary_island_sc_fused_buses_follows_pandapowers_bus_fusing(clause):
+    """``island_sc._fused_buses`` copies pandapower's rule for fusing buses
+    over closed bus-bus switches. If this fails, pandapower changed that
+    clause: update ``_fused_buses`` to match."""
+    make, groups, ik = PANDAPOWER_FUSES[clause]
+    net = make()
+    assert list(ISC._fused_buses(net)) == groups, f"{clause}: island_sc._fused_buses no longer agrees"
+    sc.calc_sc(net, case="max")
+    assert float(net.res_bus_sc.at[0, "ikss_ka"]) == pytest.approx(ik, rel=1e-9), (
+        f"{clause}: pandapower fuses buses differently now; update island_sc._fused_buses")
+
+
+def test_canary_pandapower_needs_the_switch_impedance_column():
+    """``_fused_buses`` reads a missing ``z_ohm`` as 0 (fused); pandapower
+    refuses such a switch table. If this fails, check which way pandapower
+    now reads it and update ``island_sc._fused_buses``."""
+    net = _two_gens_on_switched_buses()
+    net.switch = net.switch.drop(columns="z_ohm")
+    assert list(ISC._fused_buses(net)) == [0, 0]
+    with pytest.raises(KeyError, match="z_ohm"):
         sc.calc_sc(net, case="max")
-        got[key] = float(net.res_bus_sc.at[0, "ikss_ka"])
-    assert got == pytest.approx(IK_PANDAPOWER_LAST_KG_KA, rel=1e-9)
 
 
 @pytest.mark.parametrize("order", [((12.5, 0.15), (8.0, 0.20)), ((8.0, 0.20), (12.5, 0.15))])
@@ -378,11 +411,65 @@ def test_gensets_on_buses_the_switch_does_not_fuse_are_left_as_built(switch):
     pd.testing.assert_frame_equal(net.gen, before)
 
 
-def test_the_fold_names_both_fused_buses_when_it_refuses():
-    net = _two_gens_on_switched_buses()
+@pytest.mark.parametrize("order", [((12.5, 0.15), (8.0, 0.20)), ((8.0, 0.20), (12.5, 0.15))])
+def test_a_chain_of_closed_switches_fuses_every_bus_on_it(order):
+    net = _two_gens_on_switched_buses(order, chain=True)
+    ISC.fold_k_g_on_shared_buses(net)
+    sc.calc_sc(net, case="max")
+    assert float(net.res_bus_sc.at[0, "ikss_ka"]) == pytest.approx(IK_BOTH_MAX_KA, rel=1e-6)
+
+
+def test_the_fold_refuses_a_fused_group_once_naming_every_bus_in_it():
+    """One refusal for the group, all its buses in bus order, the empty
+    middle one included."""
+    net = _two_gens_on_switched_buses(chain=True)
     net.gen.at[1, "vn_kv"] = 34.0
-    with pytest.raises(ValueError, match=r"buses A, B \(switch-fused; generators G1, G2\): generators of"):
+    with pytest.raises(ValueError) as err:
         ISC.fold_k_g_on_shared_buses(net)
+    assert str(err.value).startswith("buses A, B, C (switch-fused; generators G1, G2): generators of")
+
+
+def test_a_fused_group_with_one_in_service_gen_and_other_sources_is_left_as_built():
+    """Only in-service gens are folded: a lone one in a fused group keeps its
+    x''d, R and cos phi, and the static generators and the grid are never
+    touched."""
+    net = _two_gens_on_switched_buses()
+    net.gen.at[1, "in_service"] = False
+    pp.create_sgen(net, 1, p_mw=1.0, sn_mva=2.0, k=1.2)
+    pp.create_ext_grid(net, 0, s_sc_max_mva=500.0, rx_max=0.1)
+    before = {t: getattr(net, t).copy() for t in ("gen", "sgen", "ext_grid")}
+    ISC.fold_k_g_on_shared_buses(net)
+    for t, frame in before.items():
+        pd.testing.assert_frame_equal(getattr(net, t), frame)
+
+
+def two_gensets_behind_a_bypassed_series_cap(order=("G", "G2")):
+    """G on PCC, G2 on PCC2 across a series capacitor (bypassed for faults,
+    so a closed bus-bus switch fuses the two buses), the units in ``order``."""
+    spec = two_gensets_one_bus(order)
+    c = spec["campus"]
+    c["buses"]["PCC2"] = {"vn_kv": 33.0}
+    c["units"]["G2"]["bus"] = "PCC2"
+    c["series_capacitors"] = {"SC1": {"from_bus": "PCC", "to_bus": "PCC2", "xc_ohm": t(5.0, "datasheet"),
+                                      "protection": "bypassed"}}
+    return spec
+
+
+@pytest.mark.parametrize("order", [("G", "G2"), ("G2", "G")])
+def test_gensets_across_a_bypassed_series_cap_give_the_sum_of_their_admittances(order):
+    """GC-08i through the campus: ``machine_net`` folds after the bypass
+    switch is in. Red before the fix in one order or the other."""
+    camp = build_campus(two_gensets_behind_a_bypassed_series_cap(order))
+    net0, params0 = copy.deepcopy(camp.net), camp.params.copy()
+    for bus in ("PCC", "PCC2"):
+        row = bus_row(ISC.island_fault_levels(camp), bus)
+        assert row.ikss_max_ka == pytest.approx(IK_BOTH_MAX_KA, rel=1e-6)
+        assert row.ikss_min_ka == pytest.approx(IK_BOTH_MIN_KA, rel=1e-6)
+    fl = campus_fault_levels(camp, installed=set(order), island=True).set_index("bus")
+    assert fl.at["PCC", "ikss_max_ka"] == pytest.approx(IK_BOTH_MAX_KA, rel=1e-6)
+    for table in ("gen", "sgen", "bus", "impedance", "switch"):      # the campus stays as built
+        pd.testing.assert_frame_equal(getattr(camp.net, table), getattr(net0, table))
+    pd.testing.assert_frame_equal(camp.params, params0)
 
 
 def test_two_gensets_of_unequal_r_x_stay_at_or_below_the_sum_of_each_alone():

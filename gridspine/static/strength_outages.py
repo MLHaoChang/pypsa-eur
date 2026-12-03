@@ -179,6 +179,8 @@ def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
             if e not in handle:
                 raise ContractError(f"outage {cid}: element {e!r} is not an N-1 branch contingency")
             take_out(work, *handle[e])  # a capacitor's is its bypass: a no-op once bypassed for faults
+        # GC-08i: a capacitor's bypass can fuse two genset buses; the fold is idempotent
+        fold_k_g_on_shared_buses(work)
         rows[cid] = _solve(work, bus_idx, buses, f"outage {cid}")
     # Solved after the outages: equal to fault_levels' minimum case only if no
     # outage leaked into the shared faulted net (pinned by the tests).

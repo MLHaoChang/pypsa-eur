@@ -277,8 +277,10 @@ def _fused_buses(net):
     """GC-08i: the bus each bus becomes in pandapower's short-circuit
     calculation. pandapower fuses the two buses of every closed bus-bus
     switch without an impedance (``z_ohm`` <= 0) when both are in service,
-    and those buses share one K_G, so the fold groups on them. Returns a
-    Series bus -> the smallest bus index of its fused set."""
+    also along a chain of such switches, and those buses share one K_G, so
+    the fold groups on them. A copy of pandapower's rule, pinned clause by
+    clause by the canary in ``tests/gridspine/test_island_sc.py``. Returns a
+    Series bus -> the smallest bus index of its fused set, in bus order."""
     root = {b: b for b in net.bus.index}
 
     def find(b):
@@ -318,10 +320,10 @@ def fold_k_g_on_shared_buses(net):
     if len(gen) < 2:
         return
     fused = _fused_buses(net)
-    for _, group in gen.groupby(gen["bus"].map(fused)):
+    for root, group in gen.groupby(gen["bus"].map(fused)):
         if len(group) < 2:
             continue
-        names = [str(net.bus.at[b, "name"]) for b in sorted(group["bus"].unique())]
+        names = [str(net.bus.at[b, "name"]) for b in fused.index[fused == root]]
         machines = f"generators {', '.join(map(str, group['name']))}"
         where = (f"bus {names[0]} ({machines})" if len(names) == 1
                  else f"buses {', '.join(names)} (switch-fused; {machines})")
