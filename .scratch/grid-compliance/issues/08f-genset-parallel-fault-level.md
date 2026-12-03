@@ -44,3 +44,6 @@ other unit order the bus takes the 0.15 machine's K_G and understates the sum. F
 `fold_k_g_on_shared_buses`: on a bus with two or more gens, each gen's x''d and R are divided by
 (1 + x''d sin phi_r) and cos phi set to 1, so pandapower's K_G is c_max U_n / U_rG for all and each impedance comes
 out as its own K_G Z. Pinned in `tests/gridspine/test_island_sc.py` against the hand sum in both unit orders.
+
+Follow-up: the GC-03 strength path builds gensets with `genset_machine` directly and keeps the bus-wide K_G:
+`08h-strength-path-shared-genset-k-g.md`.
