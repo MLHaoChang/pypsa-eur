@@ -1456,7 +1456,7 @@ SUBSYNC_OFF_GRID = "off-grid, so there is no grid connection to scan from"
 #: grid's infeed in every fault level, which understates the islanded UIF.
 SSTI_ISLAND = "the screen counts the grid's infeed; the islanded case is not evaluated"
 #: A judged UIF row's scope (GK A2 R4d) on a campus the run did not screen islanded (no island rows).
-SSTI_GRID_ONLY = "grid-connected state only"
+SSTI_GRID_ONLY = "the grid-connected state only"
 #: The scope on a campus the run screened islanded (GC-08e): both states for a grid project, the island
 #: alone for an islanded one. These notes take UX 29's sentence shape; GC-08g moves the rest of the set to it.
 SSTI_BOTH_STATES = "the grid-connected and islanded states"
