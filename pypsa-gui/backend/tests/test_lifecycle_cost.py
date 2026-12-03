@@ -759,3 +759,34 @@ def test_the_network_path_takes_a_study_rate_and_keeps_replacement_in_capital():
     assert "included in capital" in r0.unavailable[lc.REPLACEMENT]
     capital = next(x for x in r0.guided() if x["key"] == "capital")
     assert capital["value"] == pytest.approx(r0.by_term[lc.CAPEX])
+
+
+def test_a_bad_investment_or_one_sided_basis_is_refused():
+    with pytest.raises(ValueError, match="capex or replacement"):
+        Investment("a", 2030, 1.0, 1.0, term=lc.FUEL)
+    with pytest.raises(ValueError, match="not finite"):
+        Investment("a", 2030, float("inf"), 1.0)
+    for cash, rate in (("real", "constant"), ("constant", "real")):
+        with pytest.raises(ValueError, match="cash and rate bases"):
+            lifecycle_cost(
+                [],
+                discount_rate=0.0,
+                base_year=2030,
+                currency_year=None,
+                cash_basis=cash,
+                rate_basis=rate,
+            )
+
+
+def test_campus_extra_assets_are_refused_by_name():
+    import dataclasses
+    from types import SimpleNamespace
+
+    res = _finance_result()
+    case = dataclasses.replace(
+        res.case, extra_assets=(SimpleNamespace(name="chiller"),)
+    )
+    with pytest.raises(
+        lc.LifecycleCostRefused, match="campus_assets_not_supported: chiller"
+    ):
+        lc.from_finance_result(SimpleNamespace(case=case, op=res.op, tl=res.tl))
