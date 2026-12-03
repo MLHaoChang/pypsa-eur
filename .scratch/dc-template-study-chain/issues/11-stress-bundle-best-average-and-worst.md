@@ -35,3 +35,17 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, 
 - Guided and Expert: Via 12
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+Scope as built: `services/adequacy/stress_bundle.py` builds the bundle; `stress.py` holds the sidecar's `bundle` block (`load_bundle_config`, kept by a scenario save) and the shared generator rule. Nothing reads the bundle in a solve yet: 12 shows it, 31 forks it. Profiles-kind scenarios are not sampled and are named in the bundle's notes. An event may hit any month (no season).
+
+## Comments
+
+- GK A (43), plan GO with conditions:
+  - C1: the renewable series and the day grid reuse the class-C mutation's generator rule and issue 10's day grid; a test that a unit outside the mutation is outside the series.
+  - C2: weights in the year's real days and hours (leap year, non-hourly steps); partial months, multi-period networks and steps that do not divide a day are refused by name.
+  - C3: the event rules are defined and tested: the first hit in registry order wins; `event_days` is clamped to the month; the multipliers ride on the stressed day only.
+  - C4: ties in severity break by sample index; a fixed seed pair's difference is pinned.
+  - C5: every bad setting is refused by name.
+  - C6: the block moves nothing else: write_sidecars changes only the two data-centre stress sidecars; the scenario route and the network input fingerprint are unchanged.
+  - C7: a scenario load and save leaves the sidecar byte-equal.
+  - C8: mutants, with survivors listed in the PR.
