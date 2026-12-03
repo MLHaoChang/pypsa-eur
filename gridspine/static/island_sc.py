@@ -269,7 +269,38 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
             genset_machine(campus, net, i)
         else:
             net.sgen.at[i, "k"] = converter_k(campus, uid, case, gfm_override)
+    fold_k_g_on_shared_buses(net)
     return net
+
+
+def fold_k_g_on_shared_buses(net):
+    """GC-08f: pandapower sums the admittances of every ``gen`` on a bus and
+    divides them by a single K_G per bus, the last generator's, so two
+    machines of different x''d (or cos phi) on one bus take the wrong
+    correction, above or below the IEC 60909-0 sum depending on their order.
+    On a bus with two or more in-service gens, fold each machine's own K_G
+    ratio into its impedance instead: x''d and R divided by
+    (1 + x''d sin phi_r), cos phi set to 1, so pandapower's K_G is
+    c_max U_n / U_rG for all of them and each impedance comes out as K_G Z.
+    The peak current's fictitious R (a fixed share of X) scales with it.
+    A gen alone on its bus is left as built. Mutates ``net``."""
+    gen = net.gen[net.gen["in_service"].astype(bool)]
+    for bus, group in gen.groupby("bus"):
+        if len(group) < 2:
+            continue
+        if "power_station_trafo" in group and group["power_station_trafo"].notna().any():
+            raise ValueError(f"bus {net.bus.at[bus, 'name']} has {len(group)} generators and a power station "
+                             "unit transformer; an IEC 60909 power station unit is one generator behind "
+                             "its own transformer")
+        pg = group["pg_percent"].fillna(0.0) if "pg_percent" in group else pd.Series(0.0, index=group.index)
+        if group["vn_kv"].nunique() > 1 or pg.nunique() > 1:
+            raise ValueError(f"bus {net.bus.at[bus, 'name']}: generators of different rated voltage or "
+                             "voltage control range share one K_G in pandapower")
+        sin_phi = (1.0 - group["cos_phi"].clip(upper=1.0) ** 2) ** 0.5
+        scale = 1.0 + group["xdss_pu"] * sin_phi
+        net.gen.loc[group.index, "xdss_pu"] = group["xdss_pu"] / scale
+        net.gen.loc[group.index, "rdss_ohm"] = group["rdss_ohm"] / scale
+        net.gen.loc[group.index, "cos_phi"] = 1.0
 
 
 def _sources(campus, online):

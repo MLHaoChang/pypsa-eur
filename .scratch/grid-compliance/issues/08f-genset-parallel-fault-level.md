@@ -3,7 +3,7 @@
 
 # GC-08f Two gensets of different x''d on one bus: fault level above the sum
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
@@ -34,3 +34,13 @@ pandapower's near-generator handling merges same-bus generators; fix or record t
 
 - A test pins two gensets of different x''d on one bus against the hand IEC 60909 sum of admittances, or
   documents why IEC 60909 gives otherwise.
+
+## Diagnosis
+
+Not the genset build: a bare pandapower 3.1.2 net reproduces it. `shortcircuit/ppc_conversion._add_gen_sc_z_kg_ks`
+sums the admittances of every `gen` on a bus and divides them by one K_G per bus, written per gen so the last
+generator's wins. With 12.5 / 8 MVA, x''d 0.15 / 0.2, that K_G (the 0.2 machine's) gives exactly 137.80 MVA; in the
+other unit order the bus takes the 0.15 machine's K_G and understates the sum. Fixed in `island_sc.machine_net` by
+`fold_k_g_on_shared_buses`: on a bus with two or more gens, each gen's x''d and R are divided by
+(1 + x''d sin phi_r) and cos phi set to 1, so pandapower's K_G is c_max U_n / U_rG for all and each impedance comes
+out as its own K_G Z. Pinned in `tests/gridspine/test_island_sc.py` against the hand sum in both unit orders.

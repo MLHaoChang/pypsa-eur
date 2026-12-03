@@ -238,3 +238,90 @@ def test_grid_connected_a_ups_feeds_no_fault():
     without = campus_fault_levels(camp, installed={"BESS1"}).set_index("bus")
     for bus in with_ups.index:
         assert with_ups.at[bus, "ikss_max_ka"] == pytest.approx(without.at[bus, "ikss_max_ka"], rel=1e-12)
+
+
+# ── GC-08f: two gensets of different x''d on one bus ──────────────────────
+
+def two_gensets_one_bus(order=("G", "G2")):
+    """The genset island with a second, 8 MVA genset of x''d 0.20 (same R/X
+    0.07, cos φ 0.8) on the same 33 kV bus, the units in ``order``."""
+    spec = a_genset_island()
+    g = spec["campus"]["units"].pop("G")
+    g2 = copy.deepcopy(g) | {"p_mw": t(6.4), "s_mva": t(8.0), "xd_pp": t(0.20)}
+    both = {"G": g, "G2": g2}
+    spec["campus"]["units"] = {u: both[u] for u in order}
+    return spec
+
+
+def ik_two_gensets_by_hand(c, un_kv=33.0, rx=0.07, cos_phi=0.8, units=((12.5, 0.15), (8.0, 0.20))):
+    """IEC 60909-0: each machine its own K_G, the fault fed through the sum
+    of the corrected admittances."""
+    y = 0j
+    for sn, xd in units:
+        kg = 1.1 / (1.0 + xd * math.sqrt(1.0 - cos_phi ** 2))
+        y += 1.0 / (kg * complex(rx, 1.0) * xd * un_kv ** 2 / sn)
+    return c * un_kv * abs(y) / math.sqrt(3)
+
+
+@pytest.mark.parametrize("order", [("G", "G2"), ("G2", "G")])
+def test_two_gensets_of_different_xd_on_one_bus_give_the_sum_of_their_admittances(order):
+    """pandapower keeps one K_G per bus (the last generator's) and divides the
+    bus's summed generator admittance by it; ``machine_net`` folds each
+    genset's own K_G into its impedance, so the island is the IEC sum in
+    either order, and with equal R/X exactly the sum of each alone."""
+    camp = build_campus(two_gensets_one_bus(order))
+    row = bus_row(ISC.island_fault_levels(camp), "PCC")
+    assert row.ikss_max_ka == pytest.approx(ik_two_gensets_by_hand(1.1), rel=1e-6)
+    assert row.ikss_min_ka == pytest.approx(ik_two_gensets_by_hand(1.0), rel=1e-6)
+    alone = sum(bus_row(ISC.island_fault_levels(camp, online={u}), "PCC").ikss_max_ka for u in order)
+    assert row.ikss_max_ka == pytest.approx(alone, rel=1e-6)
+    # the switchgear duty sees the same sum
+    fl = campus_fault_levels(camp, installed=set(order), island=True).set_index("bus")
+    assert fl.at["PCC", "ikss_max_ka"] == pytest.approx(ik_two_gensets_by_hand(1.1), rel=1e-6)
+    assert fl.at["PCC", "ikss_min_ka"] == pytest.approx(ik_two_gensets_by_hand(1.0), rel=1e-6)
+
+
+def test_the_peak_of_two_gensets_on_one_bus_is_the_sum_of_each_alone():
+    """With equal R/X, kappa is the same alone and together, so ip adds."""
+    camp = build_campus(two_gensets_one_bus())
+    ip = {k: campus_fault_levels(camp, installed=set(k), island=True).set_index("bus").at["PCC", "ip_max_ka"]
+          for k in (("G",), ("G2",), ("G", "G2"))}
+    assert ip[("G", "G2")] == pytest.approx(ip[("G",)] + ip[("G2",)], rel=1e-6)
+
+
+def test_machine_net_keeps_each_genset_alone_as_built():
+    """A genset alone on its bus keeps its x''d, R and cos φ in ``net.gen``."""
+    camp = build_campus(two_gensets_one_bus())
+    g = ISC.machine_net(camp, {"G"}, island=True).gen.set_index("name").loc["G"]
+    assert (g.xdss_pu, g.cos_phi) == (pytest.approx(0.15), pytest.approx(0.8))
+
+
+def _two_gens_on_one_bus(vn2=20.0, pg2=None):
+    net = pp.create_empty_network()
+    b = pp.create_bus(net, 20.0, name="B")
+    for sn, xd, vn, pg in ((12.5, 0.15, 20.0, None), (8.0, 0.20, vn2, pg2)):
+        g = pp.create_gen(net, b, p_mw=0.0, vm_pu=1.0, sn_mva=sn, vn_kv=vn, xdss_pu=xd,
+                          rdss_ohm=0.07 * xd * vn ** 2 / sn, cos_phi=0.8)
+        if pg is not None:
+            net.gen.at[g, "pg_percent"] = pg
+    return net
+
+
+def test_shared_bus_k_g_refuses_what_it_cannot_fold():
+    """A power station unit is one machine behind its own transformer, and
+    gens of different U_rG or p_G on one bus have no common K_G to fold to."""
+    net = _two_gens_on_one_bus()
+    hv = pp.create_bus(net, 110.0)
+    t_ = pp.create_transformer_from_parameters(net, hv, 0, 25.0, 110.0, 20.0, 0.5, 12.0, 0.0, 0.0)
+    net.gen.at[0, "power_station_trafo"] = t_
+    with pytest.raises(ValueError, match="power station unit"):
+        ISC.fold_k_g_on_shared_buses(net)
+    with pytest.raises(ValueError, match="rated voltage"):
+        ISC.fold_k_g_on_shared_buses(_two_gens_on_one_bus(vn2=21.0))
+    with pytest.raises(ValueError, match="rated voltage"):
+        ISC.fold_k_g_on_shared_buses(_two_gens_on_one_bus(pg2=5.0))
+    # an out-of-service second gen leaves the first as built
+    net = _two_gens_on_one_bus()
+    net.gen.at[1, "in_service"] = False
+    ISC.fold_k_g_on_shared_buses(net)
+    assert (net.gen.at[0, "xdss_pu"], net.gen.at[0, "cos_phi"]) == (0.15, 0.8)

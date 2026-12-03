@@ -1,0 +1,1 @@
+* Fix(gridspine): Two gensets of different x''d on one bus now give the IEC 60909 sum of their corrected admittances in the island and campus fault levels; pandapower applied one bus-wide K_G (the last generator's), which over- or understated Ik'' and ip depending on unit order (GC-08f).
