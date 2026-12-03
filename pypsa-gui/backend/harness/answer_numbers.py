@@ -42,7 +42,9 @@ def _finite(v) -> bool:
 def _fixed(v: float, digits: int) -> str:
     """``v`` to ``digits`` significant figures, never fewer than its whole part, no exponent."""
     d = Decimal(repr(float(v)))
-    q = d.quantize(Decimal(1).scaleb(min(0, d.adjusted() - digits + 1)), rounding=ROUND_HALF_UP)
+    q = d.quantize(
+        Decimal(1).scaleb(min(0, d.adjusted() - digits + 1)), rounding=ROUND_HALF_UP
+    )
     s = f"{q:,f}"
     return s.rstrip("0").rstrip(".") if "." in s else s
 
@@ -102,6 +104,4 @@ def figure(v, unit: str) -> str:
         if denominator == "year":
             return money(v, currency) + "/yr"
         return unit_price(v, currency) + "/" + denominator
-    if unit == "%":
-        return quantity(v) + " %"
     return f"{quantity(v)} {unit}"
