@@ -1,9 +1,10 @@
 """
 Pack read-back (GC-07 part 5): judge the per-case results of a test pack.
 
-A pack is a directory written by a pack writer (GC-06 ``pscad_emt``): its
-``manifest.json`` lists every file with its SHA-256 and a ``data_hash`` over
-them; ``battery.json`` holds the GC-04 test battery (contract version in
+A pack is a directory written by a pack writer (GC-06 ``pscad_emt``, GC-27
+``psse``): its ``manifest.json`` lists every other file with its SHA-256 and a
+``data_hash`` over them (``test_battery.files_hash``), and every listed file
+must be present with those bytes; ``battery.json`` holds the GC-04 test battery (contract version in
 ``test_battery.CONTRACT_VERSION``); the tool's results land in ``results/``,
 one per case id:
 
@@ -54,7 +55,6 @@ row's detail as a reason and are never read as samples.
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -70,6 +70,8 @@ from gridspine.handoff.test_battery import (
     PackRatings,
     cases_from_json,
     contract_channels,
+    file_sha256,
+    files_hash,
     ratings_from_json,
 )
 from gridspine.readback.channels import (
@@ -87,7 +89,7 @@ RESULTS_DIR = "results"
 #: How many characters of a status sidecar a detail quotes before it marks the rest truncated.
 POLL_LOG_CHARS = 2000
 #: Pack kinds and versions this reader knows.
-KNOWN_PACKS = {"pscad_emt": ("1",)}
+KNOWN_PACKS = {"pscad_emt": ("1",), "psse": ("1",)}
 #: Channel-contract versions this reader knows.
 KNOWN_CONTRACT_VERSIONS = CONTRACT_VERSIONS
 NOT_JUDGED = ("flat", "f_ramp", "phase_jump")
@@ -129,15 +131,16 @@ class Ratings:
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return file_sha256(path.read_bytes())
 
 
 def read_manifest(pack_dir) -> dict:
     """
     The pack's manifest, checked.
 
-    A known pack and contract version, and ``battery.json`` matching its
-    SHA-256 entry.
+    A known pack and contract version, ``battery.json`` matching its SHA-256
+    entry, and every other listed file inside the pack and matching its entry
+    (GC-27): a missing or changed file is refused by name.
     """
     pack_dir = Path(pack_dir)
     path = pack_dir / MANIFEST
@@ -177,7 +180,33 @@ def read_manifest(pack_dir) -> dict:
             "is not the one this pack was written with"
         )
     pack_ratings(pack_dir, manifest)  # a ratings file that is not bound is refused here
+    for name, sha in sorted(files.items()):
+        _check_listed(pack_dir, name, sha)
     return manifest
+
+
+def _check_listed(pack_dir: Path, name, sha) -> None:
+    """
+    One ``files`` entry (GC-27): a plain name inside the pack whose bytes are
+    its SHA-256, or a ContractError naming it.
+    """
+    if not isinstance(name, str) or not isinstance(sha, str):
+        raise ContractError(
+            f"{MANIFEST}: files entry {name!r}: {sha!r} is not name: sha256"
+        )
+    parts = Path(name).parts
+    if not parts or Path(name).is_absolute() or ".." in parts or "\\" in name:
+        raise ContractError(
+            f"{MANIFEST} lists {name!r}, which is not a file inside the pack"
+        )
+    path = pack_dir / name
+    if not path.is_file():
+        raise ContractError(f"{pack_dir}: {name} is listed in {MANIFEST} but missing")
+    if _sha256(path) != sha:
+        raise ContractError(
+            f"{name}'s SHA-256 is not the manifest's entry: the file is not the one "
+            "this pack was written with"
+        )
 
 
 def pack_ratings(pack_dir, manifest) -> PackRatings | None:
@@ -218,10 +247,8 @@ def pack_ratings(pack_dir, manifest) -> PackRatings | None:
     return ratings
 
 
-def _files_hash(files) -> str:
-    """The ``data_hash`` a pack writer gives its file list (``emt_pack.write_emt_pack``)."""
-    text = "".join(f"{n}:{h}\n" for n, h in sorted(files.items()))
-    return hashlib.sha256(text.encode()).hexdigest()
+#: the ``data_hash`` recipe every pack writer uses (``test_battery.files_hash``)
+_files_hash = files_hash
 
 
 def _pscad_result(inf, outs) -> ChannelFrame:

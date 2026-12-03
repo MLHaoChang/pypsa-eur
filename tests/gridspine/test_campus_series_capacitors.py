@@ -477,7 +477,7 @@ def test_a_bundle_or_pack_with_a_capacitor_writes_every_file(tmp_path, what):
         out = tmp_path / "pack"
         pack = write_psse_pack(out, campus, "c", [], None)
     assert pack == json.loads((out / "manifest.json").read_text())
-    assert "manifest.json" in pack["files"]
+    assert "manifest.json" not in pack["files"]  # GC-27: it lists every file but itself
     assert all((out / f).is_file() for f in pack["files"])
     (seq,) = [f for f in pack["files"] if f.endswith(".seq")]
     text = (out / seq).read_text()

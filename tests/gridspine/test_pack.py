@@ -423,8 +423,9 @@ def test_each_known_version_is_accepted(tmp_path, pack, version, contract):
 @pytest.mark.parametrize(
     ("change", "match"),
     [
-        ({"pack": "psse"}, "is not one this reader knows"),
+        ({"pack": "powerfactory"}, "is not one this reader knows"),
         ({"pack_version": "2"}, "is not one this reader knows"),
+        ({"pack": "psse", "pack_version": "2"}, "is not one this reader knows"),
         (
             {"contract_version": "3"},
             "contract_version '3' is not one this reader knows",

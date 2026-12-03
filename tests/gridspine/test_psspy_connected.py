@@ -102,7 +102,7 @@ def test_every_v2_script_header_is_its_case_channels_with_units(pack2):
         # the script polls what it declares, and writes the CSV and its sidecar
         assert "_poll(0.0)" in text.splitlines()
         assert _assigned(text, "EPS_S") == EPS_S
-        assert f"open(os.path.join(HERE, '{cid}.status.txt'), 'w')" in text
+        assert f"open(os.path.join(HERE, 'results/{cid}.status.txt'), 'w')" in text
 
 
 def test_a_v1_script_never_names_connected(tmp_path):
@@ -154,10 +154,13 @@ def test_a_v1_battery_is_refused_at_v2(tmp_path):
 
 def test_the_checker_refuses_a_sidecar_the_pack_does_not_list(pack2):
     _, texts = pack2
-    allowed = set(FILES.values()) | {f"{FAULT_ID}.out", f"{FAULT_ID}.csv"}
+    allowed = set(FILES.values()) | {
+        f"results/{FAULT_ID}.out",
+        f"results/{FAULT_ID}.csv",
+    }
     with pytest.raises(ContractError, match="status.txt"):
         check_script(texts[FAULT_ID], allowed)
-    check_script(texts[FAULT_ID], allowed | {f"{FAULT_ID}.status.txt"})
+    check_script(texts[FAULT_ID], allowed | {f"results/{FAULT_ID}.status.txt"})
 
 
 # --- T3: every event time is an exact run stop ------------------------------------------------------------------
