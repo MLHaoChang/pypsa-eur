@@ -30,7 +30,10 @@ included, or "stated"), so degradation only ever shortens a life. A sunk
 part (overnight cost 0) is not degraded: the owner re-buys nothing.
 Years after the last template's first year repeat its cycling
 (`cycling_repeats_from`). The fade is not fed back into the dispatch: later
-years' energy is optimistic, disclosed as ignored (`IGNORED`).
+years' energy is optimistic, disclosed as ignored (`IGNORED`; issue 56).
+This fade sets the part's LIFE only; the stated yearly output fade
+(`FinanceInputs.degradation_by_asset`, which the LCOS throughput and the bill
+effect read) is a separate input and is not derived from it here.
 
 Pure: reads the `FinanceCase` and plain series, never a network.
 """
@@ -41,7 +44,9 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from services.finance.case import AssetPart, FinanceCase, StorageYear, effective_parts
+from services.finance.case import (
+    AssetPart, FinanceCase, StorageYear, cod_year_of, effective_parts,
+)
 
 #: The cycling model is not run past this many years: a life longer than it
 #: is "not reached" and the stated life binds.
@@ -243,6 +248,9 @@ class BessDegradation:
     first_replacement_year: int | None
     cycling_repeats_from: int | None
     by_year: tuple[FadeYear, ...]
+    #: False under `replacement_rule` `fixed`: the life is reported, the
+    #: stated entries are what the case pays.
+    scheduled: bool = True
 
     def to_dict(self) -> dict:
         return {
@@ -254,6 +262,7 @@ class BessDegradation:
             "first_replacement_year": self.first_replacement_year,
             "cycling_repeats_from": self.cycling_repeats_from,
             "by_year": [dataclasses.asdict(y) for y in self.by_year],
+            "scheduled": self.scheduled,
             "ignored": list(IGNORED),
         }
 
@@ -289,11 +298,11 @@ def apply(case: FinanceCase, params: DegradationParams = GENERIC_LFP
     everywhere: a hand or SAM case) is returned as it is. Flags:
     `degradation_part_ambiguous:<asset>` (no `energy` part and several
     parts), `degradation_sunk_part:<asset>` (the fading part costs 0: an
-    existing battery the owner does not re-buy), `degradation_not_established:<asset>` (a year in force has no
+    existing battery the owner does not re-buy),
+    `degradation_not_established:<asset>` (a year in force has no
     cycling) and, under `replacement_rule` `fixed`, where the life is reported
     but not applied, `degradation_not_scheduled:<asset>` (the stated entries
     govern)."""
-    from services.finance.case import cod_year_of
     from services.finance.replacements import PART_LIFETIMES, replacement_year
 
     storage = {name for t in case.templates for name, sy in t.storage.items()
@@ -329,11 +338,12 @@ def apply(case: FinanceCase, params: DegradationParams = GENERIC_LFP
             life, binding = stated, "stated"
         shown = table[: int(life)] if life is not None and math.isfinite(life) else table
         repeats = max(cod, last_first) + 1
+        scheduled = case.inputs.replacement_rule == PART_LIFETIMES
         reports.append(BessDegradation(
             a.name, p.name, params, cyc_life, stated, life, binding,
             replacement_year(cod, 1, life) if life is not None and math.isfinite(life) else None,
-            repeats if shown and shown[-1].year >= repeats else None, shown))
-        if case.inputs.replacement_rule != PART_LIFETIMES:
+            repeats if shown and shown[-1].year >= repeats else None, shown, scheduled))
+        if not scheduled:
             flags.append(f"degradation_not_scheduled:{a.name}")
             continue
         if binding == "degradation" and life != stated:

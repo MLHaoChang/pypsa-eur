@@ -220,6 +220,7 @@ from services.finance.case import (
     TemplateLine,
 )
 from services.finance.cashflow import esc_class_for
+from services.finance.degradation import GENERIC_LFP
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
 
@@ -2664,7 +2665,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                        product_shortfall=shortfall)
     # DC chain 45: each cycling battery's fading part takes the life its
     # dispatch's cycling gives it, before any reader schedules a re-buy.
-    case, deg_flags = apply_degradation(case)
+    case, deg_flags = apply_degradation(case, GENERIC_LFP)   # the curve `assumptions_digest` keys
     if deg_flags:
         case = dataclasses.replace(case, flags=tuple(dict.fromkeys(case.flags + tuple(deg_flags))))
     return case

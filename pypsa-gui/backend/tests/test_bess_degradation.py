@@ -230,7 +230,11 @@ def test_under_the_fixed_rule_the_life_is_reported_not_scheduled():
     case, flags = dg.apply(_case(CYCLING, rule="fixed"), P)
     assert flags == ["degradation_not_scheduled:bess"]
     assert [p.lifetime_years for p in case.assets[0].parts] == [20.0, 15.0]
-    assert case.degradation[0].life_years == 8.0
+    assert case.degradation[0].life_years == 8.0 and case.degradation[0].scheduled is False
+    # Guided never says a battery is replaced in a year the cost does not pay.
+    assert lc.from_finance_result(_run(case)).to_dict()["degradation"]["guided"] == [
+        "bess: battery reaches end of life in year 2038, not scheduled (the stated "
+        "replacement entries govern)"]
 
 
 def test_a_case_without_cycling_is_unchanged_and_hashes_as_on_master():
