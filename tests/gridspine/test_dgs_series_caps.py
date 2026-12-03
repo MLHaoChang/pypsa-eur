@@ -34,8 +34,18 @@ TOL = 1e-6  # vm pu and va degrees, on whole arrays
 LT = dict(r_ohm_per_km=0.1, x_ohm_per_km=0.4, c_nf_per_km=0.0, max_i_ka=1.0)
 PENDING = (
     "ElmScap: class and attribute names pending verification on first "
-    "PowerFactory import (no public reference reached): ElmScap, ucn, xcap, rcap"
+    "PowerFactory import (no public reference reached): ElmScap, ucn, xcap, rcap. "
+    "A misnamed attribute may be ignored on import, which leaves the capacitor at "
+    "PowerFactory's default reactance: after import, check each capacitor's Xc in "
+    "PowerFactory against the value listed here."
 )
+
+
+def _xc(name, ohm):
+    return f"series capacitor {name}: Xc {ohm} ohm (ElmScap {name})"
+
+
+SC1_XC = "series capacitor SC1: Xc 0.2 ohm (ElmScap SC1)"
 
 
 def _net(protection="none"):
@@ -209,6 +219,7 @@ def test_the_notes_list_the_caps_the_fault_levels_short(tmp_path):
     _, exp = _write(net, tmp_path)
     assert exp.notes == (
         PENDING,
+        *(_xc(c, 0.2) for c in ("SC1", "SC2", "SC3", "SC4")),
         *(
             f"series capacitor {c}: our fault levels short it (IEC 60909-0 neglects a "
             "series capacitor with a voltage-limiting device in parallel); the .dgs keeps "
@@ -223,7 +234,7 @@ def test_a_cap_already_bypassed_is_not_listed(tmp_path):
     net = _net("bypassed")
     SC.bypass(net, 0)
     _, exp = _write(net, tmp_path)
-    assert exp.notes == (PENDING,)
+    assert exp.notes == (PENDING, SC1_XC)
 
 
 # --- Q-5c, D1: bus-bus switches are not written, but named -------------------
@@ -252,7 +263,7 @@ def test_a_closed_switch_across_a_capacitor_is_its_bypass_not_a_note(tmp_path):
     net = _net()
     pp.create_switch(net, 2, 3, et="b", closed=True, name="Q1")
     _, exp = _write(net, tmp_path)
-    assert exp.notes == (PENDING,)
+    assert exp.notes == (PENDING, SC1_XC)
 
 
 # --- Q-5b, D3: read back, the load flow matches pandapower's ----------------
@@ -412,3 +423,19 @@ def test_the_reader_reports_a_capacitor_with_a_loose_end(tmp_path):
     assert [u.reason for u in res.report.unmapped if "SC1'" in u.source_item] == [
         "side 1 is not connected to a terminal"
     ]
+
+
+def test_the_notes_say_what_to_check_and_list_each_xc_in_ohm(tmp_path):
+    net = _net()
+    k = _cap(net, "SC2")
+    net.impedance.loc[k, ["xft_pu", "xtf_pu"]] = -0.05  # on 50 MVA: 0.1 on 100, 0.4 ohm
+    _, exp = _write(net, tmp_path)
+    assert exp.notes == (
+        "ElmScap: class and attribute names pending verification on first "
+        "PowerFactory import (no public reference reached): ElmScap, ucn, xcap, rcap. "
+        "A misnamed attribute may be ignored on import, which leaves the capacitor at "
+        "PowerFactory's default reactance: after import, check each capacitor's Xc in "
+        "PowerFactory against the value listed here.",
+        "series capacitor SC1: Xc 0.2 ohm (ElmScap SC1)",
+        "series capacitor SC2: Xc 0.4 ohm (ElmScap SC2)",
+    )

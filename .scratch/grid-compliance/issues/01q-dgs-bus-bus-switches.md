@@ -30,3 +30,11 @@ byte-identical to the earlier writer's.
 - Round trip: write → `dgs_import` → load flow equals pandapower's with the switch closed.
 - Decide what happens to line and transformer switches (`et` `l` / `t`); today an open one is
   also not written.
+
+## Verify on first PowerFactory import
+
+- The series-capacitor names `dgs_writer` writes (GC-01f slice 5) were not confirmed from the
+  public technical reference: `ElmScap`, `ucn`, `xcap`, `rcap`
+  (`SCAP_PENDING_VERIFICATION`). A misnamed attribute may be ignored on import and leave the
+  capacitor at PowerFactory's default reactance; check each capacitor's Xc against the value
+  the export notes list.

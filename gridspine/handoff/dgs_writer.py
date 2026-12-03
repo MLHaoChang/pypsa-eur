@@ -46,7 +46,9 @@ A value no verified attribute can carry is listed in ``DgsExport.not_written``, 
 guessed: a shunt's active power ``p_mw`` (GC-16).
 
 ``DgsExport.notes``: what a reader of the file must know that it cannot say.
-The ``SCAP_PENDING_VERIFICATION`` names when a capacitor is written; each
+The ``SCAP_PENDING_VERIFICATION`` names when a capacitor is written, with
+what a misnamed one does (PowerFactory keeps its default reactance) and the
+check, and each capacitor's Xc in Ohm as written, to check against; each
 capacitor our fault levels short (``raw_writer.fault_shorted``: IEC 60909-0
 neglects a series capacitor with a voltage-limiting device in parallel), whose
 coupler a PowerFactory short-circuit run should close; and each closed bus-bus
@@ -752,6 +754,9 @@ def _series_caps(net, rows, names, ids, nm, grid, cubic, keys) -> tuple:
             "ElmScap: class and attribute names pending verification on first "
             "PowerFactory import (no public reference reached): "
             + ", ".join(SCAP_PENDING_VERIFICATION)
+            + ". A misnamed attribute may be ignored on import, which leaves the "
+            "capacitor at PowerFactory's default reactance: after import, check each "
+            "capacitor's Xc in PowerFactory against the value listed here."
         )
     for k, sc in caps.iterrows():
         a, b = int(sc["from_bus"]), int(sc["to_bus"])
@@ -760,9 +765,11 @@ def _series_caps(net, rows, names, ids, nm, grid, cubic, keys) -> tuple:
         name = str(_val(sc, "name", ""))
         eid = next(ids)
         dname = nm("ElmScap", name or f"series_cap_{k}")
+        xc = -x * ohm  # the Xc written, positive
         rows["ElmScap"].append(
-            (eid, dname, grid, float(vn.at[a]), -x * ohm, r * ohm, _out(sc))
+            (eid, dname, grid, float(vn.at[a]), xc, r * ohm, _out(sc))
         )
+        notes.append(f"series capacitor {name}: Xc {xc!r} ohm (ElmScap {dname})")
         cubic(eid, a, 0, dname)
         cubic(eid, b, 1, dname)
         names.append(
