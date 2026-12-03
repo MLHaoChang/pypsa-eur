@@ -38,8 +38,8 @@ no DC reactance left (series resonance: with ``x_k`` its reactance and
 ``Z_par`` the rest of the net's between its terminals, ``D[k, k] = Z_par /
 (x_k + Z_par)``, refused when ``|x_k + Z_par| < RESONANCE_MARGIN x |Z_par|``,
 i.e. ``|D[k, k]| > 1 / RESONANCE_MARGIN``; flows run toward infinity); a line
-whose outage leaves such a loop (its terminals stay connected, yet ``1 -
-D[l, l]`` vanishes, which is not islanding); and a capacitor whose terminals
+or transformer whose outage leaves such a loop, judged by the same margin on
+the post-outage ``D'[k, k]`` (not islanding); and a capacitor whose terminals
 a closed switch already joins, or a zero-reactance parallel path (another
 capacitor cancelling a line) shorts (``|D[k, k]| < _ISLAND_TOL``: nothing to
 bypass). Each refusal names only the branches that trip it. A pair with a capacitor in it is
@@ -226,8 +226,7 @@ def dc_base(net) -> DCState:
             f"{1.0 / RESONANCE_MARGIN:g})"
         )
     denom = np.where(bypass, -dkk, 1.0 - dkk)
-    if n_caps:
-        _refuse_post_outage_resonance(w, keys, ~bypass & (np.abs(denom) < RESONANCE_MARGIN))
+    _refuse_post_outage_resonance(net, keys, D, bypass, denom)
     islanding = ~bypass & (np.abs(denom) < _ISLAND_TOL)
     lodf = np.full_like(D, np.nan)
     live = ~islanding
@@ -241,37 +240,30 @@ def dc_base(net) -> DCState:
     )
 
 
-def _refuse_post_outage_resonance(net, keys, suspects) -> None:
-    """Refuse by name each line or transformer in ``suspects`` (``1 - D[l, l]``
-    under ``RESONANCE_MARGIN``) whose terminals stay connected without it, over
-    every other branch and closed bus-bus switch: its outage does not island,
-    a capacitor's loop resonates once it is gone."""
-    if not suspects.any():
+def _refuse_post_outage_resonance(net, keys, D, bypass, denom) -> None:
+    """Refuse by name each (line or transformer l, capacitor k) where l's
+    outage leaves k's loop resonating, judged as N1 in the post-outage net:
+    ``D'[k,k] = D[k,k] + D[k,l] D[l,k] / (1 - D[l,l])`` above ``1 /
+    RESONANCE_MARGIN``, compared multiplied out by ``|1 - D[l,l]|`` so that
+    a radial outage (``D[k,l] = D[l,k] = 0``: it islands) never trips it; the
+    bound is floored at ``_ISLAND_TOL`` for the rounding left there."""
+    caps, lines = np.flatnonzero(bypass), np.flatnonzero(~bypass)
+    if not len(caps):
         return
-    edges = list(zip(keys["from_bus"], keys["to_bus"]))
-    name_of = net.bus["name"]
-    sw = net.switch
-    closed = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
-    edges += [(name_of.at[a], name_of.at[b]) for a, b in zip(closed["bus"], closed["element"])]
-    resonant = []
-    for k in np.flatnonzero(suspects):
-        parent = {}
-
-        def root(x):
-            while parent.get(x, x) != x:
-                x = parent[x]
-            return x
-
-        for m, (a, b) in enumerate(edges):
-            if m != k:
-                parent[root(a)] = root(b)
-        if root(edges[k][0]) == root(edges[k][1]):
-            resonant.append(_key_of(keys, k))
-    if resonant:
+    dl = denom[lines][None, :]
+    cross = D[np.ix_(caps, lines)] * D[np.ix_(lines, caps)].T
+    lhs = np.abs(np.diag(D)[caps][:, None] * dl + cross)
+    # floored at _ISLAND_TOL: a radial outage has 1 - D[l,l] = 0 and only rounding across it
+    hits = np.argwhere(lhs > np.maximum(np.abs(dl) / RESONANCE_MARGIN, _ISLAND_TOL))
+    if len(hits):
+        pairs = sorted(
+            f"{_key_of(keys, lines[b])} leaves {net.impedance.at[keys.iloc[caps[a]]['element_index'], 'name']}"
+            for a, b in hits
+        )
         raise ContractError(
-            f"dc_base: series resonance after an outage - removing {sorted(resonant)} leaves its terminals "
-            f"connected but a series capacitor's loop with no DC reactance (1 - D[l,l] below "
-            f"{RESONANCE_MARGIN:g}); this is not islanding"
+            f"dc_base: series resonance after an outage - {pairs}: the capacitor's loop keeps no DC "
+            f"reactance (|x_k + Z'_par| below {RESONANCE_MARGIN:g} of the post-outage parallel path's); "
+            "this is not islanding"
         )
 
 

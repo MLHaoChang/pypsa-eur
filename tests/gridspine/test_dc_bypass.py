@@ -127,7 +127,7 @@ def _switch_flows(w):
                 brought -= r.loc[t.index[t[bus_col] == b], p_col].fillna(0.0).sum()
         rhs[row[b]] = w.res_bus.at[b, "p_mw"] - brought
     x, *_ = np.linalg.lstsq(A, rhs, rcond=None)
-    assert np.abs(A @ x - rhs).max(initial=0.0) < 1e-12
+    assert np.abs(A @ x - rhs).max(initial=0.0) < 1e-10  # KCL of rundcpp's own results
     return dict(zip(sw["name"], x))
 
 
@@ -271,6 +271,77 @@ def test_a_short_cable_far_from_the_capacitors_is_not_resonance():
         )
 
 
+def _all_n1_equal_rundcpp(net, short=None):
+    s = LODF.dc_base(net)
+    assert s.flows_mw == pytest.approx(_ref(net), abs=TOL)
+    nl, nt = len(net.line), len(net.trafo)
+    for k in range(len(s.flows_mw)):
+        if s.islanding[k]:
+            continue
+        if k < nl:
+            want = _ref(net, outages=[("line", net.line.index[k])])
+        elif k < nl + nt:
+            want = _ref(net, outages=[("trafo", net.trafo.index[k - nl])])
+        else:
+            want = _ref(net, bypasses=[net.impedance.index[k - nl - nt]])
+        # the short line's own outage: a 3e6 reactance ratio leaves rundcpp itself ~1e-9 off
+        tol = dict(rel=TOL, abs=TOL) if k == short else dict(abs=TOL)
+        assert LODF.n1_dc_flows(s, k) == pytest.approx(want, **tol), k
+    return s
+
+
+@pytest.mark.parametrize("shape", ["150 km beside a 1 m coupler", "1 mm beside A-B"])
+def test_a_short_line_beside_a_long_path_is_not_resonance(shape):
+    """GK N2a: 1 - D[l,l] is tiny for the short line, yet no capacitor's loop resonates."""
+    net = _net()
+    if shape.startswith("150"):
+        c = net.bus.index[net.bus["name"] == "C"][0]
+        y = pp.create_bus(net, 20.0, name="Y")
+        pp.create_line(net, c, y, 150.0, LINE, name="LONG")
+        short = pp.create_line(net, c, y, 1e-3, LINE, name="COUPLER")
+        pp.create_load(net, y, p_mw=1.0)
+    else:
+        a, b = (net.bus.index[net.bus["name"] == n][0] for n in "AB")
+        short = pp.create_line(net, a, b, 1e-6, LINE, name="SHORT")
+    _all_n1_equal_rundcpp(net, short=list(net.line.index).index(short))
+
+
+def _xx_cap(scale):
+    """A-B: lines L1, L2 (3 km each) and SC9 rated ``scale`` x one line; B-C a load. Out L1: x || -scale x."""
+    net = pp.create_empty_network(sn_mva=100.0)
+    a, b, c = (pp.create_bus(net, 20.0, name=n) for n in "ABC")
+    pp.create_ext_grid(net, a)
+    pp.create_line(net, a, b, 3.0, LINE, name="L1")
+    pp.create_line(net, a, b, 3.0, LINE, name="L2")
+    pp.create_line(net, b, c, 1.0, LINE, name="L3")
+    _cap(net, a, b, "SC9", 0.112 * 3.0 * scale)
+    pp.create_load(net, c, p_mw=5.0)
+    return net
+
+
+def test_the_post_outage_margin_is_pinned_from_both_sides():
+    with pytest.raises(ContractError, match=r"'A-B-1 leaves SC9'"):
+        LODF.dc_base(_xx_cap(1.0 + 0.9e-5))  # out L1: margin 9e-6
+    net = _xx_cap(1.0 + 1.1e-5)  # margin 1.1e-5: taken
+    s = LODF.dc_base(net)
+    got, want = LODF.n1_dc_flows(s, 0), _ref(net, outages=[("line", 0)])
+    assert got == pytest.approx(
+        want, rel=1e-6
+    )  # the loop's flows are 1e5 x the load here
+
+
+def test_an_outage_whose_parallel_line_is_switched_open_islands():
+    """GK N2b: C-X-2 is open at X (a line switch), so out C-X-1 islands X; never resonance."""
+    net = _loop(0.5)
+    x = pp.create_bus(net, 20.0, name="X")
+    pp.create_line(net, 2, x, 1.0, LINE, name="CX1")
+    cx2 = pp.create_line(net, 2, x, 1.0, LINE, name="CX2")
+    pp.create_switch(net, x, cx2, et="l", closed=False)
+    pp.create_load(net, x, p_mw=1.0)
+    s = LODF.dc_base(net)
+    assert bool(s.islanding[2])  # out CX1
+
+
 def test_an_exact_resonance_is_refused_by_name():
     with pytest.raises(
         ContractError, match=r"exactly singular; one of the series capacitors \['SC9'\]"
@@ -312,7 +383,7 @@ def test_a_loop_that_resonates_only_after_an_outage_is_refused_not_islanded():
     pp.create_load(net, c, p_mw=5.0)
     with pytest.raises(
         ContractError,
-        match=r"series resonance after an outage - removing \['A-B-1', 'A-B-2'\] .* this is not islanding",
+        match=r"series resonance after an outage - \['A-B-1 leaves SC9', 'A-B-2 leaves SC9'\]: .* this is not islanding",
     ):
         LODF.dc_base(net)
 
