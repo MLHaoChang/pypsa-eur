@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The energization-peak check's in-hour step now follows the stored data-centre workload kind: the full step for AI training, the training share of a mixed load, and none for inference or flat loads; the note names the kind.

@@ -281,6 +281,20 @@ SETTINGS: tuple[Setting, ...] = (
             f"{EH_STUDY} pack_overrides.target_lole_h",
         ),
     ),
+    # Carbon-free energy target (DC study chain 24, services/solver/cfe_constraint.py).
+    Setting(
+        "reliability",
+        _s(
+            "min_cfe_share",
+            "Carbon-free energy target",
+            "The share of the site's use that carbon-free supply must meet in the same hour.",
+            share=True,
+            aliases=("CFE", "24/7 carbon-free", "hourly matching"),
+        ),
+        "operation",
+        _DISPATCH,
+        writes=(f"{SOLVER_CONFIG} min_cfe_share",),
+    ),
     # Demand response.
     Setting(
         "demand_response",

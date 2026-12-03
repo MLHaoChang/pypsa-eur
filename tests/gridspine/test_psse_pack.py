@@ -211,7 +211,11 @@ def test_the_pack_declares_v2_only_with_the_scripts_that_write_connected(tmp_pat
     _hc, m, out = _write(tmp_path, plant=PLANT)
     assert m["contract_version"] == PP.PSSE_CONTRACT_VERSION == "2"
     for cid, files in m["outputs"].items():
-        assert files == [f"{cid}.out", f"{cid}.csv", f"{cid}.status.txt"]
+        assert files == [
+            f"results/{cid}.out",
+            f"results/{cid}.csv",
+            f"results/{cid}.status.txt",
+        ]
         text = (out / f"run_{cid}.py").read_text()
         line = next(ln for ln in text.splitlines() if ln.startswith("HEADER = "))
         header = ast.literal_eval(line.split("=", 1)[1])
@@ -383,11 +387,13 @@ def test_out_may_be_a_string(tmp_path):
 def test_the_manifest_lists_exactly_the_files_written(tmp_path):
     _hc, m, out = _write(tmp_path)
     case = m["case"]
-    assert m["files"] == [
+    assert list(m["files"]) == [
         f"{case}.{e}" for e in ("raw", "seq", "dyr", "con", "sub", "mon")
-    ] + [f"{case}.conmap.csv", "README.md", "manifest.json"]
+    ] + [f"{case}.conmap.csv", "README.md"]
     assert m["contingencies"]["label_map"] == f"{case}.conmap.csv"
-    assert sorted(p.name for p in out.iterdir()) == sorted(m["files"])
+    assert sorted(p.name for p in out.iterdir()) == sorted(
+        [*m["files"], "manifest.json"]
+    )
 
 
 def test_pending_verification_is_the_three_notes_in_order(tmp_path):
@@ -556,7 +562,9 @@ def test_an_all_compound_set_declares_no_map(tmp_path):
     m = PP.write_psse_pack(tmp_path / "pack", hc, case, lines, grid, contingency_set=cs)
     assert m["contingencies"]["label_map"] is None
     assert f"{case}.conmap.csv" not in m["files"]
-    assert sorted(p.name for p in (tmp_path / "pack").iterdir()) == sorted(m["files"])
+    assert sorted(p.name for p in (tmp_path / "pack").iterdir()) == sorted(
+        [*m["files"], "manifest.json"]
+    )
 
 
 def test_a_plant_with_two_raw_machine_records_is_refused(tmp_path, monkeypatch):

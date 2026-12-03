@@ -165,13 +165,13 @@ def test_an_unknown_version_is_refused():
         "investment-case/1",
     ):
         RequestScope(**base, profile=good)
-    for bad in ("investment-case/3", "copt-screening/0", "investment-lcoe/22"):
+    for bad in ("investment-case/4", "copt-screening/0", "investment-lcoe/22"):
         with pytest.raises(ValidationError):
             RequestScope(**base, profile=bad)
-    raw = {"version": 1, "profile": "investment-case/3", "entity_id": "network"}
+    raw = {"version": 1, "profile": "investment-case/4", "entity_id": "network"}
     with pytest.raises(ValueError, match="investment_source_identity"):
         investment_calculations.calculate(
-            raw, {"profile": "investment-case/3", "entity_id": "network"}
+            raw, {"profile": "investment-case/4", "entity_id": "network"}
         )
     with pytest.raises(ValueError, match="copt_source_identity"):
         copt_calculations.calculate(
@@ -243,3 +243,85 @@ def test_a_record_of_the_other_version_is_refused():
                 {**inv, "profile": raw_profile},
                 {"profile": scope_profile, "entity_id": "network"},
             )
+
+
+# AA 35: investment-case/3 carries one word for the tax basis, read from figure_words.json, beside /2.
+V3_FIGURES = {
+    "project_npv": "project_npv",
+    "project_irr": "project_irr",
+    "equity_irr": "equity_irr",
+    "equity_npv": "equity_npv",
+}
+
+
+def test_investment_case_3_labels_are_the_ruled_figure_names():
+    for metric, figure in V3_FIGURES.items():
+        label = calculations.definition(metric, "investment-case/3")["label"]
+        assert label == FW.name(figure)
+        assert "post-tax" not in label
+    snap = json.loads(SNAPSHOT.read_text())["profiles"]
+    assert list(snap["investment-case/3"]["metrics"]) == list(
+        calculations.PROFILES["investment-case/3"]
+    )
+
+
+def test_investment_case_2_stays_frozen_beside_3():
+    assert (
+        calculations.definition("equity_irr", "investment-case/2")["label"]
+        == "Equity IRR, post-tax"
+    )
+    assert calculations.PREDECESSORS["investment-case/3"] == "investment-case/2"
+    for metric in calculations.PROFILES["investment-case/3"]:
+        old = calculations.definition(metric, "investment-case/2")
+        new = calculations.definition(metric, "investment-case/3")
+        assert {k: v for k, v in old.items() if k != "label"} == {
+            k: v for k, v in new.items() if k != "label"
+        }
+    assert calculations.definition_hash(
+        "investment-case/2"
+    ) != calculations.definition_hash("investment-case/3")
+
+
+def test_a_v3_profile_runs_when_its_v1_or_v2_is_listed(monkeypatch):
+    for listed in ("investment-case/1", "investment-case/2"):
+        monkeypatch.setenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", listed)
+        assert rollout.profile_enabled("investment-case/3")
+
+
+def test_listing_investment_case_3_enables_only_it(monkeypatch):
+    monkeypatch.setenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", "investment-case/3")
+    assert rollout.profile_enabled("investment-case/3")
+    for other in ("investment-case/2", "investment-case/1", "investment-lcoe/2"):
+        assert not rollout.profile_enabled(other), other
+
+
+def test_listing_another_profile_leaves_investment_case_3_off(monkeypatch):
+    monkeypatch.setenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", "capacity/1")
+    assert not rollout.profile_enabled("investment-case/3")
+
+
+def test_investment_case_3_is_off_when_nothing_is_listed(monkeypatch):
+    monkeypatch.delenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", raising=False)
+    assert "investment-case/3" in calculations.OPT_IN_PROFILES
+    assert not rollout.profile_enabled("investment-case/3")
+
+
+def test_investment_case_3_carries_the_investment_disclosure_and_notes():
+    from harness import investment_calculations as inv
+
+    assert calculations.disclosure({"profile": "investment-case/3"}) == inv.DISCLOSURE
+    raw = {
+        "profile": "investment-case/3",
+        "has_counterfactual": False,
+        "index": ["2026"],
+        "basis_statement": "nominal basis",
+        "rates": {"cost_of_equity": 0.10, "wacc_nominal": 0.07},
+    }
+    assert "(investment-lcoe/2)" in " ".join(inv.notes(raw, str))
+
+
+def test_an_investment_request_in_chat_yields_investment_case_3():
+    from harness.assurance_scope import from_message
+
+    scope = from_message("Show the investment returns for network", "p", None)
+    assert scope["profile"] == "investment-case/3"

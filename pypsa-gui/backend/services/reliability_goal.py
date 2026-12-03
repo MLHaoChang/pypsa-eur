@@ -85,6 +85,7 @@ def invalid_goal_fields(data: dict) -> dict[str, Any]:
     checks = (("target_lole_h", valid_lole), ("mc_draws", valid_draws),
               ("site_archetype", valid_archetype),
               ("min_renewable_fraction", valid_fraction),
+              ("min_cfe_share", valid_fraction),
               ("reserve_share_load", valid_fraction),
               ("reserve_share_pv", valid_fraction),
               ("reserve_share_wind", valid_fraction))
@@ -169,7 +170,7 @@ def goal_sources(goal: dict, overridden: set[str] | frozenset[str] = frozenset()
 # Opt-in LP fields added after fingerprints existed: left out while off
 # (None or 0, which change no outcome), so every fingerprint and digest
 # computed before the field existed still matches (homer-parity 01a R1).
-OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "reserve_share_load",
+OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "min_cfe_share", "reserve_share_load",
                             "reserve_share_pv", "reserve_share_wind"})
 # Opt-in LP fields whose 0 is a setting (the CO2 limit's 0 means no
 # emissions): left out only while None, for the same reason.

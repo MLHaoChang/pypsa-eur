@@ -117,18 +117,31 @@ One PR each. Each issue file holds What, Acceptance, Files and the Guided and Ex
 | 25 | [Sizing loop honours UC and SCUC settings](issues/25-sizing-loop-honours-uc-and-scuc-settings.md) | W2 | opus | GK A | M | 22 |
 | 26 | [Normal and emergency co-optimisation](issues/26-normal-and-emergency-co-optimisation.md) | W3 | opus | GK A | L | 22, 23 |
 | 27 | [Dispatch mode views](issues/27-dispatch-mode-views.md) | W4 | sonnet | UX | M | 26 |
-| 28 | [Dynamic case builder from the chain](issues/28-dynamic-case-builder-from-the-chain.md) | W4 | opus | GK A | M | 07, 26, GC-04e |
-| 29 | [Read-back results become planning cuts](issues/29-read-back-results-become-planning-cuts.md) | W5 | opus | GK A | L | GC-27, GC-30, 28, 32 |
-| 30 | [Dynamics step views](issues/30-dynamics-step-views.md) | W6 | sonnet | UX | M | 29, DC 10 |
+| 28 | [Dynamic case builder from the chain](issues/28-dynamic-case-builder-from-the-chain.md) | W5 | opus | GK A | M | 07, 26, 47, 48, 50, GC-04e |
+| 29 | [Read-back results become planning cuts](issues/29-read-back-results-become-planning-cuts.md) | W6 | opus | GK A | L | GC-27, GC-30, 28, 32, 49 |
+| 30 | [Dynamics step views](issues/30-dynamics-step-views.md) | W7 | sonnet | UX | M | 29, DC 10 |
 | 31 | [Scenario bundle](issues/31-scenario-bundle.md) | W4 | opus | GK A + GK B | L | 01, 11 |
 | 32 | [Chain feedback driver](issues/32-chain-feedback-driver.md) | W3 | opus | GK A + GK B | L | 01, 17, 25 |
 | 33 | [Report chapters: method, inputs, load and RAM](issues/33-report-chapters-method-inputs-load-and-ram.md) | W4 | sonnet | GK B + GK A (numbers) | L | 01, 05, 07, 16 |
-| 34 | [Report chapters: planning, dispatch, dynamics and scenarios](issues/34-report-chapters-planning-dispatch-dynamics-and-sce.md) | W6 | sonnet | GK B + GK A | L | 21, 26, 29, 31 |
+| 34 | [Report chapters: planning, dispatch, dynamics and scenarios](issues/34-report-chapters-planning-dispatch-dynamics-and-sce.md) | W7 | sonnet | GK B + GK A | L | 21, 26, 29, 31 |
 | 35 | [Guided workflow `dc-study-chain`](issues/35-guided-workflow-dc-study-chain.md) | W2 | opus | GK B | M | 01 |
 | 36 | [Guided stage cards and stepper](issues/36-guided-stage-cards-and-stepper.md) | W5 | sonnet | UX | L | 35, 09, 12, 18 |
 | 37 | [Expert study-chain workspace](issues/37-expert-study-chain-workspace.md) | W4 | sonnet | UX | L | 01, 09, 12 |
 | 38 | [Chat tools for the study chain](issues/38-chat-tools-for-the-study-chain.md) | W4 | opus | GK B | M | 01, 35 |
-| 39 | [Reference study, end to end, in both modes](issues/39-reference-study-end-to-end-in-both-modes.md) | W7 | opus | GK A + GK B + UX | L | 30, 34, 36, 37, 38 |
+| 39 | [Reference study, end to end, in both modes](issues/39-reference-study-end-to-end-in-both-modes.md) | W8 | opus | GK A + GK B + UX | L | 30, 34, 36, 37, 38, 51 |
+| 40 | [Study-basis record: system boundary and criteria](issues/40-study-basis-record-boundary-and-criteria.md) | W0 | opus | GK B | M | none |
+| 41 | [Data-request workbook per asset class](issues/41-data-request-workbook-per-asset-class.md) | W2 | sonnet | GK B + UX | M | 05 |
+| 42 | [Simple-cycle gas turbine candidate](issues/42-simple-cycle-gas-turbine-candidate.md) | W1 | opus | GK A | S | 02 (same pack files; merge after) |
+| 43 | [RAM metric set and the agreed availability metric](issues/43-ram-metric-set-and-agreed-availability-metric.md) | W1 | opus | GK A | M | 13 |
+| 44 | [One lifecycle-cost metric](issues/44-one-lifecycle-cost-metric.md) | W0 | opus | GK A | M | none |
+| 45 | [BESS degradation and cycling into lifecycle cost](issues/45-bess-degradation-and-cycling-into-lifecycle-cost.md) | W1 | opus | GK A | S | 44 |
+| 46 | [DC-load power-quality emissions and check](issues/46-dc-load-power-quality-emissions-and-check.md) | W2 | opus | GK A | M | 40, 06 |
+| 47 | [PSS/E system-event cases and channels](issues/47-psse-system-event-cases-and-channels.md) | W4 | opus | GK A | L | 07, 26 |
+| 48 | [Dynamic models in the PSS/E pack](issues/48-dynamic-models-in-the-psse-pack.md) | W2 | opus | GK A | L | 02, 42 |
+| 49 | [Read-back judgments for system events](issues/49-read-back-judgments-for-system-events.md) | W5 | opus | GK A | M | 47, GC-27 (merged) |
+| 50 | [PSCAD/EMT export: network, load playback and control sheets](issues/50-pscad-emt-export-network-load-playback-and-control-sheets.md) | W4 | opus | GK A | L | 07, 26 |
+| 51 | [Report: RAM basis, recommendations and deliverable-safe check](issues/51-report-ram-basis-recommendations-and-deliverable-safe-check.md) | W5 | sonnet | GK B | M | 33 |
+| 52 | [Measured-trace input for the high-resolution load](issues/52-measured-trace-input-for-the-high-resolution-load.md) | W2 | sonnet | GK B | S | 06 |
 
 ## 4. Sequencing
 
@@ -136,27 +149,30 @@ The cap is 8 builders. Reused issues count against it. Each wave starts as the i
 
 | Wave | Issues (≤ 8) | Notes |
 |---|---|---|
-| W0 | 01, 02, 10, 13, DC 05c, GC-27, GC-08d, GC-04e | no blockers; foundation and long engine items first |
-| W1 | 03, 04, 05, 06, 11, 14, 22, 24 | 03 merges after 02 (pack files) |
-| W2 | 07, 15, 16, 17, 23, 25, 35, GC-30 | |
+| W0 | 01, 02, 10, 13, 40, 44, DC 05c, GC-27, GC-08d, GC-04e | no blockers; foundation and long engine items first |
+| W1 | 03, 04, 05, 06, 11, 14, 22, 24, 42, 43, 45 | 03 and 42 merge after 02 (pack files) |
+| W2 | 07, 15, 16, 17, 23, 25, 35, GC-30, 41, 46, 48, 52 | |
 | W3 | 08, 09, 12, 19, 20, 26, 32, DC 10 | |
-| W4 | 18, 21, 27, 28, 31, 33, 37, 38 | |
-| W5 | 29, 36, DC 13 | slots free for review fixes; DC 13 replaces the PUE cooling path in 06 |
-| W6 | 30, 34 | |
-| W7 | 39 | then DC 11 (human) validates the packs in licensed tools |
+| W4 | 18, 21, 27, 31, 33, 37, 38, 47, 50 | dynamics cases (47, 50) land before 28 |
+| W5 | 28, 36, 49, 51, DC 13 | slots free for review fixes; DC 13 replaces the PUE cooling path in 06 |
+| W6 | 29 | |
+| W7 | 30, 34 | |
+| W8 | 39 | then DC 11 (human) validates the packs in licensed tools |
 
-**Critical path:** 02 → 22 → 23 → 26 → 28 → 29 → 34 → 39, eight layers. A second near-critical path runs DC 05c → 06 → 07 → 19 → 21 → 34.
+**Critical path:** 02 → 22 → 23 → 26 → 47 → 28 → 29 → 34 → 39, nine layers. A second near-critical path runs DC 05c → 06 → 07 → 19 → 21 → 34.
 
 **Parallelism:** the RAM workstream (13–18), the time base (10–12) and CFE (24) are off the critical path and can absorb slack. Frontend (09, 12, 18, 27, 36, 37) runs on Sonnet in parallel with the engine.
 
-**Total:** 39 new PRs (16 L, 23 M) plus 7 reused ready issues (DC 05c, DC 10, DC 13, GC-04e, GC-08d, GC-27, GC-30), so about 46 PRs, plus one human validation run (DC 11).
+**Total:** 52 new PRs (19 L, 30 M, 3 S) plus 7 reused ready issues (DC 05c, DC 10, DC 13, GC-04e, GC-08d, GC-27, GC-30), so about 59 PRs, plus one human validation run (DC 11).
 
 **File conflicts to sequence:**
 
 - `sizing_loop.py`: 08, 19, 25, 29, 32. 25 lands before 32, and 32 before 29.
-- defaults pack: 02, 03, 14. Merge in that order.
+- defaults pack: 02, 03, 14, 42. Merge in that order.
+- `gridspine/handoff/` pack writers: 28, 47, 48, 50.
+- `gridspine/readback/judge.py`: 29, 49.
 - `operating_reserve.py`: 04, 23.
-- `services/reports/chapters.py`: 33, 34.
+- `services/reports/chapters.py`: 33, 34, 51.
 - `harness/catalogue.py`: 38, which regenerates the inventory with `--write`.
 - Check `docs/agents/outsourced.md` before each wave.
 
@@ -184,10 +200,13 @@ The owner answered "accept all": every recommended option below is decided.
 | DC-CHAIN-D6 | CFE: an hourly-matched share as an LP constraint, with the same definition as `cfe_score`. |
 | DC-CHAIN-D7 | Scenarios: three forks, each running the whole chain, sharing one assumptions ledger. |
 | DC-CHAIN-D8 | Guided covers stage 7 as download, upload and verdict, with "not run yet" disclosed when skipped. |
+| DC-CHAIN-ADD-1 | All 13 additional features from the gap assessment are filed as issues 40–52. Issue 28 is rewired onto 47, 48 and 50; 29 waits on 49; 39 waits on 51. |
+| DC-CHAIN-SCGT | "Simple-cycle gas" means a gas turbine: a simple-cycle GT candidate (42) and gas-turbine governors (48). |
+| DC-CHAIN-D4-RAMP | Ship the CCGT without ramp limits (PyPSA 1.1.2 ramp-row bug for committable units next to an extendable generator, #2310). Disclose it in the ledger and file a follow-up to work around the ramp row. |
 
 ## What this plan skipped
 
 - No code was run or tested for this plan.
 - The issue sizes and the near-critical path are estimates.
 - DC 05b (hall/PDU breakdown), DC 08 (harmonic filter design) and DC 12 (grid-connected control design, needs-info) are not on the chain's path. They stay in their own queue. A study that needs them will show that as a limitation in the report.
-- A measured-trace upload for the high-resolution load is left as a follow-up.
+- A measured-trace upload for the high-resolution load is issue 52.

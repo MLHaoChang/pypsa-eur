@@ -129,6 +129,7 @@ from services.solver.pcs_statcom import HORIZON_BASIS as _PQ_HORIZON_BASIS
 from services.solver.pcs_statcom import MAX_BASIS as _PQ_MAX_BASIS
 from services.solver import lost_production as _lost_production
 from services.solver import dc_curtailment as _dc_curtailment
+from services.solver import cfe_constraint as _cfe
 from services.solver import linked_periods as _linked_periods
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
@@ -245,6 +246,11 @@ class SolverConfig:
     # `SolverConfigSchema`. Dropped from fingerprints while off
     # (`reliability_goal.goal_free_config`), so old identities hold.
     min_renewable_fraction: float | None = None
+    # ── Minimum carbon-free energy share (DC study chain 24) ─────────────
+    # The hourly-matched share `cfe_score` reports, a FRACTION; None/0 = off.
+    # One row per period by `cfe_constraint.wrap_lp`. Dropped from fingerprints
+    # while off (`reliability_goal.OFF_WHEN_FALSY`).
+    min_cfe_share: float | None = None
     # ── Operating reserve (homer-parity 01b) ──────────────────────────────
     # FRACTIONS of load, PV output and wind output held as dispatchable
     # headroom each snapshot (`operating_reserve._wrap_with_operating_reserve`);
@@ -643,6 +649,9 @@ def build_lp_chain(network, config, log_queue):
     # period. Adds work only when a target is set.
     extra_fn = _wrap_with_min_renewable_fraction(
         network, extra_fn, config, log_queue=log_queue)
+    # Minimum hourly-matched carbon-free energy share (DC study chain 24):
+    # rows per local hour and one per period. Adds work only when a target is set.
+    extra_fn = _cfe.wrap_lp(network, extra_fn, config, log_queue=log_queue)
     # Operating reserve (homer-parity 01b): one headroom row per snapshot.
     # Adds work only when a share is set.
     extra_fn = _wrap_with_operating_reserve(
@@ -1627,6 +1636,8 @@ def run_simulation(
                     # Only when on: an off solve's settings stay byte-identical (01a R1).
                     **({"min_renewable_fraction": _rf_target}
                        if (_rf_target := _rf_target_of(config)) is not None else {}),
+                    **({"min_cfe_share": _cfe_target}
+                       if (_cfe_target := _cfe.target_of(config)) is not None else {}),
                     **({k: getattr(config, k, None) for k in _OR_SHARES}
                        if _or_shares_of(config) is not None else {}),
                     # assistant-assurance 17: an integer (MIP) solve's bus

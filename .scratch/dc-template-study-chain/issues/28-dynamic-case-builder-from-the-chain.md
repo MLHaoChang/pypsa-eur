@@ -7,9 +7,9 @@ Status: ready-for-agent
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
-Blocked by: 07, 26, ../../grid-compliance/issues/04e-campus-declares-its-plant.md
+Blocked by: 07, 26, 47, 48, 50, ../../grid-compliance/issues/04e-campus-declares-its-plant.md
 Size: M
-Wave: W4
+Wave: W5
 Source: DC study-chain plan (owner task 2026-12-03), spec `.scratch/dc-template-study-chain/spec.md`; owner decision DC-CHAIN-D1
 Confidentiality: SAGC-1 and GC-TEXT-1. Public grid codes and generic engineering only; no client, consultant or OEM names, scope text or client figures.
 
@@ -21,12 +21,13 @@ The pack case list is generated from chain artefacts:
 - the contingency events from 26 (largest-unit trip, grid loss into island);
 - the fault cases from the grid-readiness profile.
 
-Each case carries the dispatch point it starts from. The builder writes PSS/E and EMT packs through the existing writers.
+Each case carries the dispatch point it starts from. The case list feeds the system-event cases (47), the dynamic models (48) and the EMT export (50). Those issues write the packs; this builder decides which cases exist and what each one needs.
 
 ## Acceptance
 
 - Every case names its source artefact
 - The packs carry the chain fingerprint
+- Every generated case has the events, models and channels its judgment (49) needs (test walks each case against the judge's requirements)
 - The existing pack tests stay green
 
 ## Files
