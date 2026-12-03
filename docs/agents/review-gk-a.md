@@ -86,3 +86,11 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 - An "ignored" ledger row discloses an unread spec field; it does not model it. The issue says "disclosed as ignored", and a follow-up to model or remove the field is filed (#2284).
 - A step or credit scaled by workload kind dispatches on the known kinds explicitly. Any other kind keeps the conservative value, never 0 (#2299 C2).
 - A polled read path (flow or readiness) never takes the mutation lock or hashes the network before it knows there is something to judge (#2306 D1).
+
+## Standing rulings (GK A (43), recorded 2026-12-03)
+
+- A plan GO's conditions are recorded verbatim under `## Comments` in the issue file before review. Three of four PRs that session lacked them, and one GO had to be recovered from transcripts (#2310, #2311, #2304).
+- A guard that turns a library error into ours covers every solve path that can reach the library call, island and survival included, not only `run_simulation` (#2310 G1).
+- A setting read by only one reader (the sizing loop) never enters the shared network fingerprint. A plain solve that ignores it warns that it does (#2304 L1, applying GK A (41)).
+- A durable pin reader hashes afresh under a bounded acquire (`LOCK_TIMEOUT_SECONDS`), with a `held_here()` refusal; never the poll cache and never a bare `with mutation_lock` (#2306 B1, joint with GK B under READ-EPOCH-1).
+- An availability engine credits a unit at the same capacity the adequacy engines use: static `p_max_pu` folded in, and units with outages inside `p_max_pu` not credited as never-failing (#2311 R1).
