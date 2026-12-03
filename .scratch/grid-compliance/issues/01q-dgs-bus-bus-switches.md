@@ -38,3 +38,12 @@ byte-identical to the earlier writer's.
   (`SCAP_PENDING_VERIFICATION`). A misnamed attribute may be ignored on import and leave the
   capacitor at PowerFactory's default reactance; check each capacitor's Xc against the value
   the export notes list.
+
+## Also: a capacitor's PowerFactory result is not compared
+
+`readback.results.dgs_name_map` maps only `pp_table` `line` and `trafo` rows of `dgs_names.csv`
+onto the load flow's branch keys. The `series_cap` rows (`ElmScap`, keyed on `branch_keys`'
+`series_cap` identity) and the `series_cap_bypass` rows (`ElmCoup`) are left out, so
+`read_back` compares no PowerFactory result for a capacitor, and a branch export that names one
+is refused as unknown. Map `series_cap` like a line, decide what a coupler's row compares, and
+test the read-back on a campus with a capacitor.
