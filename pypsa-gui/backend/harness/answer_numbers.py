@@ -31,6 +31,9 @@ _NBSP = " "
 # The IRR units /1 ("fraction/year") and /2, /3 (investment_calculations.IRR_UNIT) store.
 IRR_UNITS = frozenset({"fraction/year", "/yr (0.01 = 1 %)"})
 _CODE = re.compile(r"^[A-Z]{3}$")
+# Three capitals that are a physical unit, not a currency code (the report currency is
+# any ISO-style code, so the pattern stays open; tests walk every live unit).
+_NOT_MONEY = frozenset({"MVA"})
 _PER = re.compile(r"^([A-Z]{3})/(\S+)$")
 _FEWEST, _MOST = 4, 10
 
@@ -97,7 +100,7 @@ def figure(v, unit: str) -> str:
         return NOT_AVAILABLE
     if unit in IRR_UNITS:
         return percent(v)
-    if _CODE.match(unit):
+    if _CODE.match(unit) and unit not in _NOT_MONEY:
         return money(v, unit)
     if per := _PER.match(unit):
         currency, denominator = per.groups()

@@ -142,6 +142,20 @@ def test_a_fact_is_shown_by_its_unit(unit, value, shown):
     assert N.figure(value, unit) == shown
 
 
+def test_only_a_currency_unit_is_shown_as_money():
+    """Every unit a profile defines: money notation for a currency (EUR in the static definitions;
+    the investment profiles put the report's code in at run time), plain figure + unit otherwise."""
+    units = {
+        calculations.definition(m, p)["unit"]
+        for p, ms in calculations.PROFILES.items()
+        for m in ms
+    }
+    assert "MVA" in units
+    for unit in units:
+        shown = N.figure(8.0, unit)
+        assert shown.startswith(f"€{NBSP}") == unit.startswith("EUR"), (unit, shown)
+
+
 def test_money_is_the_apps_notation():
     """UX (39) 1: the backend twin of utils/money.ts, pinned by the shared cases."""
     cases = json.loads(

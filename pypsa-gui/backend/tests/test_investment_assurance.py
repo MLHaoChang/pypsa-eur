@@ -120,7 +120,7 @@ def test_hand_cash_with_a_nonzero_first_year(project, checked):
         assert got[irr] == pytest.approx(values[irr], abs=IRR_TOLERANCE)
     text = public_text(frames)
     assert "Cost of equity, for the equity: 10 %" in text and "WACC, for the project: 7 %" in text
-    assert "(financial close) is undiscounted" in text
+    assert ", the financial close, is undiscounted." in text
     assert "Money basis, as the report states it: nominal basis" in text
     assert "The LCOE is checked as a question of its own" in text
 
