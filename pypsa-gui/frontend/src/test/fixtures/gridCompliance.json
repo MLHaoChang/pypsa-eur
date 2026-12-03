@@ -617,8 +617,9 @@
     "freeze": {
      "model_set_id": "MODELSET-PLACEHOLDER-1",
      "data_hash": "DATAHASH-PLACEHOLDER-1",
+     "model_set_data_hash": "MSHASH-PLACEHOLDER-1",
      "frozen_at": "2026-11-10T09:00:00+00:00",
-     "source": "interim"
+     "source": "gc-01"
     },
     "freeze_state": "stale",
     "stale": true,
@@ -703,8 +704,9 @@
     "freeze": {
      "model_set_id": "MODELSET-PLACEHOLDER-1",
      "data_hash": "DATAHASH-PLACEHOLDER-1",
+     "model_set_data_hash": "MSHASH-PLACEHOLDER-1",
      "frozen_at": "2026-11-10T09:00:00+00:00",
-     "source": "interim"
+     "source": "gc-01"
     },
     "freeze_state": "submitted",
     "stale": false,
@@ -712,8 +714,9 @@
      {
       "model_set_id": "MODELSET-PLACEHOLDER-1",
       "data_hash": "DATAHASH-PLACEHOLDER-1",
+      "model_set_data_hash": "MSHASH-PLACEHOLDER-1",
       "frozen_at": "2026-11-10T09:00:00+00:00",
-      "source": "interim"
+      "source": "gc-01"
      }
     ],
     "since_submission": {

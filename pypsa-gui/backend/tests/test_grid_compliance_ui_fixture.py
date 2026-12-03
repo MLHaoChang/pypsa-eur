@@ -47,7 +47,12 @@ _TIMESTAMPS = {
     "updated_at": "2026-11-13T09:00:00+00:00",
     "generated_at": "2026-11-14T09:00:00+00:00",
 }
-_TOKENS = {"model_set_id": "MODELSET", "data_hash": "DATAHASH", "digest": "DIGEST"}
+_TOKENS = {
+    "model_set_id": "MODELSET",
+    "data_hash": "DATAHASH",
+    "model_set_data_hash": "MSHASH",
+    "digest": "DIGEST",
+}
 
 
 class _Scrub:
