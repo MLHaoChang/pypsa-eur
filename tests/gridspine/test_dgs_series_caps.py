@@ -366,3 +366,50 @@ def test_the_reader_leaves_out_a_capacitor_a_closed_coupler_shorts(tmp_path):
     assert [u.reason for u in res.report.unmapped if "SC1" in u.source_item] == [
         "a closed coupler joins both its terminals (bypassed): it carries nothing"
     ]
+
+
+def test_an_unnamed_capacitor_gets_a_name(tmp_path):
+    net = _net()
+    net.impedance.at[0, "name"] = None
+    dgs, _ = _write(net, tmp_path)
+    assert (dgs["ElmScap"][0]["loc_name"], dgs["ElmCoup"][0]["loc_name"]) == (
+        "series_cap_0",
+        "series_cap_0~bypass",
+    )
+
+
+def _edited(tmp_path, edit):
+    write_dgs(_net(), tmp_path / "e.dgs", title="e")
+    lines = (tmp_path / "e.dgs").read_text().splitlines()
+    (tmp_path / "e.dgs").write_text("\n".join(edit(lines)) + "\n")
+    return import_dgs([tmp_path / "e.dgs"], {})
+
+
+def test_the_reader_takes_a_capacitor_without_resistance(tmp_path):
+    net = _net()
+    net.impedance.loc[0, ["rft_pu", "rtf_pu"]] = 0.0
+    _, _, res = _round_trip(net, tmp_path)
+    assert res.network.lines.at["SC1", "r"] == 0.0
+
+
+def test_the_reader_refuses_a_negative_resistance_by_name(tmp_path):
+    from gridspine.ingest.import_result import ImportFormatError
+
+    def negative(lines):
+        return [ln.replace(";0.2;0.04;", ";0.2;-0.04;") for ln in lines]
+
+    with pytest.raises(
+        ImportFormatError, match=r"ElmScap 'SC1' .*resistance must not be negative"
+    ):
+        _edited(tmp_path, negative)
+
+
+def test_the_reader_reports_a_capacitor_with_a_loose_end(tmp_path):
+    def loose(lines):
+        return [ln for ln in lines if not ln.split(";")[1:2] == ["SC1_1"]]
+
+    res = _edited(tmp_path, loose)
+    assert "SC1" not in res.network.lines.index
+    assert [u.reason for u in res.report.unmapped if "SC1'" in u.source_item] == [
+        "side 1 is not connected to a terminal"
+    ]
