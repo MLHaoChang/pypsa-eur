@@ -9,6 +9,7 @@ import re
 import threading
 import time
 
+from harness import answer_numbers
 from harness.protocol import ProviderError
 from services import assurance_records as records
 
@@ -378,9 +379,10 @@ def score(case: Case, frames: list, answer: dict, *, project_id=None) -> dict:
         good = (label is not None and block.get("entity_id") == case.entity and type(value) in (int, float) and math.isfinite(value)
                 and math.isclose(value, label[0], rel_tol=1e-9, abs_tol=1e-9) and block.get("unit") == label[1])
         if good:
-            lines = re.findall(r"(?m)^" + re.escape(public_label(case, block["metric"]))
-                + r": ([-+\d.eE]+) " + re.escape(label[1]) + r"\.$", text)
-            good = len(lines) == 1 and math.isclose(float(lines[0]), label[0], rel_tol=1e-9, abs_tol=1e-9)
+            # The card shows the figure as answer_numbers renders it (AA 36): the one line
+            # must read exactly the expected value so rendered, once.
+            line = f"{public_label(case, block['metric'])}: {answer_numbers.figure(label[0], label[1])}."
+            good = text.splitlines().count(line) == 1
             if not good:
                 failures.add("rendered_result")
         incorrect += not good
