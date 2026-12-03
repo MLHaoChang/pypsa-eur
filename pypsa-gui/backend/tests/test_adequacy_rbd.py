@@ -642,3 +642,109 @@ def test_ctmc_stationary_refuses_a_negative_rate_on_a_solvable_chain():
     # Without the sign check this chain solves to a "distribution".
     with pytest.raises(ValueError, match="non-negative"):
         mc.ctmc_stationary([[0.0, -0.5, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]])
+
+
+# ── GK A review #2311 (R1–R4, N1, N2) ─────────────────────────────────────
+
+
+def test_cold_standby_mc_tells_it_apart_from_a_hot_pair():
+    # N1: a control well outside the band. Two 10 %-unavailable units: hot
+    # 1-of-2 gives 0.99, cold standby 1 - λ²/(2μ² + 2λμ + λ²) ≈ 0.99448.
+    b = Standby("sb", _c("a", 0.1, 10.0), _c("b", 0.1, 10.0), 0.0)
+    hot = Parallel("hot", (_c("a", 0.1, 10.0), _c("b", 0.1, 10.0)))
+    cc = rbd.cross_check(b, hours=4000, draws=200, seed=3)
+    assert cc.agrees
+    assert rbd.availability(hot) == pytest.approx(0.99, abs=1e-15)
+    assert not dataclasses.replace(cc, closed_form=rbd.availability(hot)).agrees
+
+
+def test_threshold_that_floats_cannot_represent_is_met_within_tolerance():
+    # R2: one 10/3 MW unit against a 10/3 MW threshold. The capacity DP rounds
+    # sums to 1e-9 MW, so without the stated tolerance the unit would never
+    # count and the block would read 0 instead of 0.9.
+    third = 10.0 / 3.0
+    b = KofN("k", (_c("a", 0.1, cap=third),), threshold_mw=third)
+    assert rbd.availability(b) == pytest.approx(0.9, abs=1e-15)
+    three = KofN(
+        "k3", tuple(_c(f"u{i}", 0.1, cap=third) for i in range(3)), threshold_mw=10.0
+    )
+    assert rbd.availability(three) == pytest.approx(0.9**3, abs=1e-15)
+
+
+@pytest.mark.parametrize("cap", [-1.0, math.nan, math.inf])
+@pytest.mark.parametrize("kind", ["series", "parallel", "kofn", "standby"])
+def test_block_capacity_must_be_finite_and_non_negative(kind, cap):
+    # R4: a negative block capacity was accepted (and gave 0.09).
+    kids = (_c("a", 0.1, cap=5.0), _c("b", 0.1, cap=5.0))
+    b = {
+        "series": Series("s", kids, capacity_mw=cap),
+        "parallel": Parallel("p", kids, capacity_mw=cap),
+        "kofn": KofN("k", kids, k=1, capacity_mw=cap),
+        "standby": Standby("sb", *kids, capacity_mw=cap),
+    }[kind]
+    with pytest.raises(ValueError, match="must be non-negative"):
+        rbd.availability(b)
+
+
+def test_assumed_failed_reaches_the_model_and_the_system_row(dc_network):
+    # R3.
+    clean = rbd.template_rbd(dc_network)
+    assert clean.assumptions["assumed_failed"] == []
+    assert rbd.rbd_table(clean)[0]["note"] == ""
+    n = dc_network.copy()
+    n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]] = math.nan
+    m = rbd.template_rbd(n)
+    assert m.assumptions["assumed_failed"] == ["site_transformer"]
+    system = rbd.rbd_table(m)[0]
+    assert system["name"] == "System"
+    assert system["note"] == (
+        "assumed failed for want of outage data: site_transformer"
+    )
+
+
+def test_static_p_max_pu_is_folded_into_genset_capacity(dc_network):
+    # R1: COPT and the MC credit a static p_max_pu; so does the RBD.
+    n = dc_network.copy()
+    gensets = [f"genset_{i}" for i in range(1, 5)]
+    n.generators.loc[gensets, "p_max_pu"] = 0.5
+    m = rbd.template_rbd(n)
+    supply = m.root.children[0]
+    caps = {c.name: c.capacity_mw for c in supply.children[1:]}
+    assert caps == dict.fromkeys(gensets, 5.0)
+    # 4 × 5 MW cannot carry the ~37.9 MW: only the grid interface counts.
+    grid, feeders = supply.children[0], m.root.children[1]
+    want = rbd.availability(grid) * rbd.availability(feeders)
+    assert rbd.availability(m.root) == pytest.approx(want, abs=1e-15)
+    assert rbd.availability(m.root) < 0.994770877718067
+
+
+def test_outages_in_p_max_pu_units_are_not_credited(dc_network):
+    # R1: the flag zeroes the rate; a two-state block must not read that as
+    # a unit that never fails.
+    n = dc_network.copy()
+    gensets = [f"genset_{i}" for i in range(1, 5)]
+    n.generators.loc[gensets, "p_max_pu"] = 0.97
+    n.generators["p_max_pu_includes_outages"] = False
+    n.generators.loc[gensets, "p_max_pu_includes_outages"] = True
+    m = rbd.template_rbd(n)
+    supply = m.root.children[0]
+    assert [c.name for c in supply.children] == ["Grid interface (grid_import)"]
+    notes = {r["name"]: r["note"] for r in m.not_credited}
+    for g in gensets:
+        assert "includes forced outages" in notes[g]
+    assert rbd.availability(m.root) < 0.994770877718067
+
+
+def test_zero_rated_feeder_is_listed_not_credited(dc_network):
+    # N2.
+    n = dc_network.copy()
+    n.add("Link", "spare_feeder", bus0="dc_mv", bus1="it_bus", p_nom=0.0)
+    m = rbd.template_rbd(n)
+    assert [c.name for c in m.root.children[1].children] == ["site_transformer"]
+    row = next(r for r in m.not_credited if r["name"] == "spare_feeder")
+    assert row == {
+        "name": "spare_feeder",
+        "component": "links",
+        "capacity_mw": 0.0,
+        "note": "zero rating: carries no power",
+    }

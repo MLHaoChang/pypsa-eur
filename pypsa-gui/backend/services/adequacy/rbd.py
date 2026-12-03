@@ -217,6 +217,9 @@ def _validate(b) -> None:
         raise TypeError(f"not an RBD block: {b}")
     elif not b.children:
         raise ValueError(f"block {b.name} has no children")
+    own = b.capacity_mw
+    if own is not None and (not _finite(own) or float(own) < 0.0):
+        raise ValueError(f"block {b.name}: capacity {own} MW must be non-negative")
     if isinstance(b, KofN):
         if (b.k is None) == (b.threshold_mw is None):
             raise ValueError(f"k-of-n {b.name}: set exactly one of k and threshold_mw")
@@ -430,6 +433,10 @@ def _critical_peak(n, critical: set) -> float:
     return float(total.max()) if len(total) else 0.0
 
 
+def _not_credited(name, component: str, cap: float, note: str) -> dict:
+    return {"name": name, "component": component, "capacity_mw": cap, "note": note}
+
+
 def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
     row = params.loc[name]
     source = str(row["source"])
@@ -453,7 +460,9 @@ def template_rbd(n) -> RBDModel:
 
     * **The site** is the bus tagged ``eh_critical`` (``eh_study.
       critical_buses``, the firm-capacity cap's site rule); the success
-      criterion is its peak load (non-critical load is shed in an outage).
+      criterion is its peak load (non-critical load is shed in an outage),
+      read from the network's ``p_set`` as stored: a solver-side load
+      scaling (a run's demand multiplier) is not applied here.
       This version takes one such bus and refuses none or several.
     * **The feeders** are the rated branches between the site and one other
       bus, the **source bus**: links whose ``bus1`` is the site, and lines and
@@ -465,8 +474,12 @@ def template_rbd(n) -> RBDModel:
       supply is capped by its link) and the dispatchable generators on the
       source bus. It must deliver the peak grossed up by the feeder losses.
     * A branch or unit counts only with a capacity above 0
-      (``copt.solved_capacity``: an unsized extendable is 0 MW). Variable
-      generation (a ``p_max_pu`` series), storage (energy-limited: a UPS
+      (``copt.solved_capacity``: an unsized extendable is 0 MW); a static
+      ``p_max_pu`` is folded into a generator's capacity exactly as COPT and
+      the MC fold it (``copt.static_fold_factor``). Variable
+      generation (a ``p_max_pu`` series), units whose ``p_max_pu`` already
+      holds their outages (``p_max_pu_includes_outages``: their rate is
+      zeroed, so a two-state block has nothing to use), storage (energy-limited: a UPS
       rides through, it does not cover a repair time) and unsized units are
       listed as not credited, each with its reason.
 
@@ -474,7 +487,7 @@ def template_rbd(n) -> RBDModel:
     unit without any is taken as FAILED (q = 1) and flagged: unknown
     reliability on a supply path fails closed (GK A standing ruling).
     """
-    from services.adequacy.copt import solved_capacity
+    from services.adequacy.copt import solved_capacity, static_fold_factor
     from services.adequacy.eh_study import critical_buses
     from services.adequacy.metrics import electrical_columns
     from services.adequacy.occurrence import resolve_outage_params
@@ -511,6 +524,11 @@ def template_rbd(n) -> RBDModel:
             # reads an unsized extendable generator.
             nom = row.s_nom_opt if row.s_nom_extendable else row.s_nom
             feeders.append((comp, name, far, float(nom), 1.0))
+    not_credited: list[dict] = [
+        _not_credited(name, comp, cap, "zero rating: carries no power")
+        for comp, name, far, cap, _eff in feeders
+        if cap <= 0.0 and far != crit
+    ]
     feeders = [f for f in feeders if f[3] > 0.0 and f[2] != crit]
     if not feeders:
         raise ValueError(f"no rated branch feeds the critical bus {crit}")
@@ -534,9 +552,38 @@ def template_rbd(n) -> RBDModel:
     gp = params.get("generators")
     # A slack row is a modelling device, not an asset (GK A (25), #1461 S1).
     gens = n.generators[~slack_generator_mask(n.generators)]
-    variable = set(n.generators_t.p_max_pu.columns)
-    not_credited: list[dict] = []
+    p_max_pu_t = n.generators_t.p_max_pu
+    variable = set(p_max_pu_t.columns)
     supply: list = []
+
+    def firm_unit(g, row) -> Component | None:
+        """Generator ``g`` as a credited component, at the capacity COPT and
+        the MC give it (a static ``p_max_pu`` folded in), or None after
+        listing it as not credited with its reason."""
+        cap = solved_capacity(row)
+        reason = None
+        if g in variable:
+            reason = "variable output: no firm credit"
+        elif bool(gp.at[g, "outages_in_availability"]):
+            # Its rate is zeroed because p_max_pu already holds its outages;
+            # a two-state block would read it as never failing.
+            reason = (
+                "availability already includes forced outages "
+                "(p_max_pu_includes_outages): no two-state rate to use"
+            )
+        else:
+            cf = static_fold_factor(gens, p_max_pu_t, g)
+            if cf is not None:
+                cap *= cf
+            if cap <= 0.0:
+                reason = "no capacity (unsized extendable, or a static p_max_pu of 0)"
+        if reason is not None:
+            not_credited.append(
+                _not_credited(g, "Generator", solved_capacity(row), reason)
+            )
+            return None
+        return _component(g, gp, cap)
+
     elec = set(electrical_columns(n, list(n.buses.index)))
     for name in _grid_imports(n, elec) or []:
         row = n.links.loc[name]
@@ -545,19 +592,11 @@ def template_rbd(n) -> RBDModel:
         cap = solved_capacity(row) * float(row.get("efficiency", 1.0))
         if cap <= 0.0:
             continue
-        upstream = []
-        for g, gr in gens[gens.bus == row.bus0].iterrows():
-            if g in variable:
-                not_credited.append(
-                    {
-                        "name": g,
-                        "component": "Generator",
-                        "capacity_mw": solved_capacity(gr),
-                        "note": "variable output: no firm credit",
-                    }
-                )
-            elif solved_capacity(gr) > 0.0:
-                upstream.append(_component(g, gp, solved_capacity(gr)))
+        upstream = [
+            u
+            for g, gr in gens[gens.bus == row.bus0].iterrows()
+            if (u := firm_unit(g, gr)) is not None
+        ]
         if not upstream:
             continue  # nothing firm behind the import: no supply through it
         # The interface is up when the firm units behind it can fill the link
@@ -583,49 +622,26 @@ def template_rbd(n) -> RBDModel:
         )
 
     for g, row in gens[gens.bus == src].iterrows():
-        cap = solved_capacity(row)
-        if g in variable:
-            not_credited.append(
-                {
-                    "name": g,
-                    "component": "Generator",
-                    "capacity_mw": cap,
-                    "note": "variable output: no firm credit",
-                }
-            )
-        elif cap <= 0.0:
-            not_credited.append(
-                {
-                    "name": g,
-                    "component": "Generator",
-                    "capacity_mw": cap,
-                    "note": "no capacity (extendable, not yet sized)",
-                }
-            )
-        else:
-            supply.append(_component(g, gp, cap))
+        if (u := firm_unit(g, row)) is not None:
+            supply.append(u)
     for g, row in gens[gens.bus == crit].iterrows():
         not_credited.append(
-            {
-                "name": g,
-                "component": "Generator",
-                "capacity_mw": solved_capacity(row),
-                "note": "on the critical bus: not in this diagram (conservative)",
-            }
+            _not_credited(
+                g,
+                "Generator",
+                solved_capacity(row),
+                "on the critical bus: not in this diagram (conservative)",
+            )
         )
     su = n.storage_units
     for s, row in su[su.bus.isin({src, crit})].iterrows():
         cap = solved_capacity(row)
-        not_credited.append(
-            {
-                "name": s,
-                "component": "StorageUnit",
-                "capacity_mw": cap,
-                "note": ("energy-limited: rides through, does not cover a repair time")
-                if cap > 0.0
-                else "no capacity (extendable, not yet sized)",
-            }
+        note = (
+            "energy-limited: rides through, does not cover a repair time"
+            if cap > 0.0
+            else "no capacity (extendable, not yet sized)"
         )
+        not_credited.append(_not_credited(s, "StorageUnit", cap, note))
     if not supply:
         raise ValueError(f"nothing supplies the source bus {src}")
 
@@ -645,6 +661,10 @@ def template_rbd(n) -> RBDModel:
             "critical_peak_mw": peak,
             "source_bus": src,
             "source_demand_mw": source_demand,
+            # Components taken as failed for want of outage data (C1).
+            "assumed_failed": [
+                c.name for c in components(root) if c.source == "missing"
+            ],
         },
     )
 
@@ -706,6 +726,11 @@ def rbd_table(model) -> list[dict]:
 
     walk(root, root.name, 0)
     if isinstance(model, RBDModel):
+        failed = model.assumptions.get("assumed_failed") or []
+        if failed:
+            rows[0]["note"] = "assumed failed for want of outage data: " + ", ".join(
+                failed
+            )
         for nc in model.not_credited:
             rows.append(
                 {

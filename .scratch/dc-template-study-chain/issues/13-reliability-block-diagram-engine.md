@@ -35,3 +35,27 @@ New `services/adequacy/rbd.py`, `services/adequacy/mc.py`
 - Expert: The RBD table
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+**GK A (42) plan verdict, 2026-12-03: GO with conditions** (carried by GK A (43)):
+
+- C1 (blocking): unknown reliability fails closed (#1729 R2). A missing q or MTTR on a supply path is taken as failed (q = 1) and flagged.
+- C2: topology comes from tags and topology, never names. The site is the `eh_critical` buses. A branch counts only with a rating above 0. Grid supply is capped by its `grid_import` link. The existing site and import helpers are reused. Lines and transformers on the path are series elements with their own q.
+- C3: the `mc.py` refactor is byte-identical, pinned by a digest. `sample_unit_states` shares `sample_capacity`'s CRN stream draw for draw.
+- C4: capacity k-of-n is an exact DP with a stated literal tolerance, checked by brute force (n = 6, unequal MW, threshold on an exact sum).
+- C5: a repeated leaf is refused by name. The independence and cold-standby assumptions are stated. Shared components are a follow-up issue (40).
+- C6: the standby closed form is checked against a null-space solve for asymmetric units. The MTTR floor at 1 h is tested with a literal.
+- C7: the MC agrees within the 95 % band at a fixed seed, with a negative control.
+- C8: mutants on `rbd.py`, with the survivors listed.
+
+**GK A (43) review of #2311 at 8a6576ae: NOT OK, then fixed.**
+
+- R1: a static `p_max_pu` is folded as COPT folds it. Units flagged as outages-in-`p_max_pu` are not credited.
+- R2: a test with a non-representable threshold.
+- R3: `assumed_failed` reaches the model and the System row.
+- R4: block capacities are validated.
+- R5: this note.
+- N1: a hot-pair negative control.
+- N2: zero-rated feeders are listed.
+- N3: the peak is the stored `p_set`, with no solver load scaling; the docstring says so.
