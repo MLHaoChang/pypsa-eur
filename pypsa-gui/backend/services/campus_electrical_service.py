@@ -97,6 +97,7 @@ from fastapi import HTTPException
 from services import project_registry
 from services.provenance_graph import Pin, pin_broken, pin_stale
 from services.gridspine_service import CAPACITY_EXPANSION, kind_of
+from services.grid_compliance.model_sets import MODEL_SETS_DIR
 
 # Guarded like services/gridspine_service.py, for the same reason: the frozen
 # desktop app is built from a pip venv that ships neither gridspine nor its
@@ -2079,24 +2080,53 @@ PSSE_STATUS_FILE = "psse_status.json"
 PSSE_NO_HOURS = "no island critical hours in this run"
 
 
-def _psse_bundles(run_dir: Path) -> None:
+def _psse_bundles(run_dir: Path, model_sets: Path | None = None) -> None:
     """The PSS/E hand-off bundles of a ranked run (grid-compliance 23): one per
     island critical hour, under ``psse/``, written by ``cs.psse_campus`` and
     never changing what the other stages read. ``PSSE_STATUS_FILE`` records the
     outcome: ``{"bundles": [names]}``, ``{"skipped": why}`` or ``{"error": why}``.
     A contract or file error here is recorded and the study goes on; any other
-    error fails the study as before."""
+    error fails the study as before.
+
+    A campus that declares its plant (``pcc.plant``, GC-04e) passes it to every
+    pack, with the model set in the store at ``model_sets`` that this run's
+    campus is a frozen variant of: the packs then hold REPCA1, the psspy scripts
+    and the model-set citation. The status adds ``"plant"`` (its unit) and
+    ``"model_set"`` (the id cited, or None with ``"model_set_note"`` saying why).
+    A campus that declares none is passed as before, and its status is too."""
     path = run_dir / PSSE_STATUS_FILE
     try:
         hours = cs.island_hours(run_dir)
         if not hours:
             status = {"skipped": PSSE_NO_HOURS}
         else:
-            status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours)]}
+            plant = cs.load_run_campus(run_dir).plant
+            if plant is None:
+                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours)]}
+            else:
+                status = _psse_plant_bundles(run_dir, hours, plant, model_sets)
     except (ContractError, OSError) as exc:
         logger.warning("campus PSS/E bundles not written: %s", exc)
         status = {"error": str(exc)}
     path.write_text(json.dumps(status))
+
+
+PSSE_NOT_CITED = ("no frozen model set is this run's campus: freeze the campus input "
+                  "(Grid compliance) and run the study again to cite one")
+
+
+def _psse_plant_bundles(run_dir: Path, hours, plant, model_sets: Path | None) -> dict:
+    """``_psse_bundles`` for a campus that declares its plant (GC-04e)."""
+    from services.grid_compliance.model_sets import matching
+
+    found = None if model_sets is None else matching(model_sets, cs._run_campus_spec(run_dir))
+    ms, variant = found if found is not None else (None, None)
+    bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant)
+    status = {"bundles": [b.path.name for b in bundles], "plant": plant.unit_id,
+              "model_set": None if ms is None else ms.model_set_id}
+    if ms is None:
+        status["model_set_note"] = PSSE_NOT_CITED
+    return status
 
 
 @contextlib.contextmanager
@@ -2215,7 +2245,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("cuts")
                 if frequency:
                     _run_cuts(work, should_stop)
-                _psse_bundles(work)          # grid-compliance 23, inside the cuts stage
+                _psse_bundles(work, d / MODEL_SETS_DIR)  # grid-compliance 23 / GC-04e, inside the cuts stage
                 _powerfactory_bundles(work)  # grid-compliance 09 item 6 (GC-05), inside the cuts stage
                 stage("size")
                 cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)

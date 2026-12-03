@@ -210,3 +210,63 @@ def manifest(ms: ModelSet, variant: str) -> dict:
         "variant": variant,
         "model_hash": ms.model_hashes[variant],
     }
+
+
+#: The keys of a stored model set (``to_dict``), in that order.
+STORED_KEYS = ("model_set_id", "data_hash", "created_utc", "model_hashes", "params", "specs", "unit_map",
+               "assumptions")
+
+
+def to_dict(ms: ModelSet) -> dict:
+    """
+    The model set as plain data (GC-04e's model-set store writes it as
+    JSON): every field, the frozen data included, so ``from_dict`` can
+    check it.
+    """
+    return {
+        "model_set_id": ms.model_set_id,
+        "data_hash": ms.data_hash,
+        "created_utc": ms.created_utc,
+        "model_hashes": dict(ms.model_hashes),
+        "params": ms.params,
+        "specs": ms.specs,
+        "unit_map": ms.unit_map,
+        "assumptions": list(ms.assumptions),
+    }
+
+
+def from_dict(d) -> ModelSet:
+    """
+    The model set ``to_dict`` wrote, rebuilt by ``new_model_set`` from its
+    frozen data and checked against what it states: its id, ``data_hash``
+    and each variant's ``model_hash`` must be what that data hashes to, so a
+    stored file that was edited never cites under a false id. ``unit_map``
+    and ``assumptions`` follow from the inputs and are not hashed (as at the
+    freeze), so they are taken as stored.
+    """
+    if not isinstance(d, dict) or set(d) != set(STORED_KEYS):
+        got = sorted(d) if isinstance(d, dict) else type(d).__name__
+        raise ContractError(f"stored model set: expected the keys {list(STORED_KEYS)}, got {got}")
+    who = f"stored model set {d['model_set_id']!r}"
+    specs = d["specs"]
+    if not isinstance(specs, dict) or set(specs) != set(VARIANTS):
+        raise ContractError(f"{who}: specs must hold the variants {list(VARIANTS)}")
+    try:
+        created = datetime.datetime.fromisoformat(d["created_utc"])
+    except (TypeError, ValueError) as exc:
+        raise ContractError(f"{who}: created_utc {d['created_utc']!r} is not an ISO time") from exc
+    if created.tzinfo is None:
+        raise ContractError(f"{who}: created_utc {d['created_utc']!r} has no time zone")
+    ms = new_model_set(
+        specs["detailed"],
+        d["params"],
+        aggregated=specs["aggregated"],
+        unit_map=d["unit_map"],
+        assumptions=d["assumptions"],
+        now=created,
+    )
+    stated = (d["model_set_id"], d["data_hash"], d["created_utc"], d["model_hashes"])
+    if stated != (ms.model_set_id, ms.data_hash, ms.created_utc, dict(ms.model_hashes)):
+        raise ContractError(f"{who} does not match its frozen data (it hashes to {ms.model_set_id}); "
+                            "it was changed after the freeze")
+    return ms

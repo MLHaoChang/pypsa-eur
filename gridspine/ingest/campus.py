@@ -22,6 +22,11 @@ The description is one YAML mapping under ``campus``:
     normally open tie: the study then checks it at ``p_connection_mw`` as
     grid-connected operation and does not size the transformers at the PCC
     from the hours it carries no power (``Campus.tie_normally_open``).
+    ``plant: {unit, transformer}`` (untagged, optional; GC-04e) declares the
+    plant the PSS/E pack models: ``unit`` is its grid-following converter
+    (one aggregated unit) and ``transformer`` its PoC branch, which must
+    have the PCC bus at one end. It is resolved to a ``psse_pack.Plant``
+    (``Campus.plant``); the branch is declared, never inferred.
 
 ``buses``
     The other buses, ``{name: {vn_kv}}``. Nominal voltage is a definition,
@@ -353,6 +358,9 @@ class Campus:
     torsional_modes: dict = dataclasses.field(default_factory=dict)
     #: Each mode's source, ``{genset: [source, ...]}`` in the same order.
     torsional_mode_sources: dict = dataclasses.field(default_factory=dict)
+    #: The declared plant (``pcc.plant``, GC-04e): a ``psse_pack.Plant`` on
+    #: its PoC transformer, or None when the campus does not declare one.
+    plant: object = None
 
     @property
     def series_caps(self) -> list:
@@ -610,7 +618,7 @@ def build_campus(spec) -> Campus:
 
     # buses: the PCC first, then the rest in file order
     pcc = c["pcc"]
-    _fields("pcc", pcc, _PCC_FIELDS + _PCC_OPTIONAL, ("bus", "vn_kv", "pypsa_name", "tie_normally_open"))
+    _fields("pcc", pcc, _PCC_FIELDS + _PCC_OPTIONAL, ("bus", "vn_kv", "pypsa_name", "tie_normally_open", "plant"))
     tie_open = pcc.get("tie_normally_open", False)
     if not isinstance(tie_open, bool):
         raise ContractError(f"pcc.tie_normally_open must be true or false, got {tie_open!r}")
@@ -841,12 +849,48 @@ def build_campus(spec) -> Campus:
     island = {"units": island_units, "requirements": _island_requirements(c, units_df, island_units, rows)}
     relays = _relays(c, buses, trafos, cables, rows)
     params = pd.DataFrame(rows, columns=["element", "param", "value", "source"])
-    return Campus(name=name, net=net, units=units_df, params=params, registry=registry, compensation=compensation,
+    campus = Campus(name=name, net=net, units=units_df, params=params, registry=registry, compensation=compensation,
                   island=island, earthing=earthing, relays=relays, windings=windings,
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
                   tie_normally_open=tie_open, vendor_models=vendor_models,
                   series_capacitors=series_capacitors, torsional_modes=torsional_modes,
                   torsional_mode_sources=torsional_mode_sources)
+    if "plant" in pcc:
+        campus.plant = _plant(campus, pcc["plant"], pcc_bus)
+    return campus
+
+
+_PLANT_FIELDS = ("unit", "transformer")
+
+
+def _plant(campus, spec, pcc_bus):
+    """``pcc.plant`` (GC-04e) as a ``psse_pack.Plant``: the declared unit, which
+    must be a grid-following converter (``psse_pack.grid_following``, the pack's
+    own rule), on the declared transformer, which must touch the PCC bus (the
+    PoC, the branch's grid end)."""
+    from gridspine.handoff.dyr_writer import PocBranch
+    from gridspine.handoff.psse_pack import Plant, grid_following
+
+    _fields("pcc.plant", spec, (), _PLANT_FIELDS)
+    for f in _PLANT_FIELDS:
+        if not isinstance(spec.get(f), str) or not spec[f]:
+            raise ContractError(f"pcc.plant.{f}: needs a {'unit id' if f == 'unit' else 'transformer name'}, "
+                                f"got {spec.get(f)!r}")
+    unit, trafo = spec["unit"], spec["transformer"]
+    if unit not in campus.units.index:
+        raise ContractError(f"pcc.plant.unit: {unit!r} is not a unit of this campus")
+    if not grid_following(campus, unit):
+        raise ContractError(f"pcc.plant.unit: {unit!r} is not a grid-following converter "
+                            "(a genset, a UPS or a grid-forming converter takes no REPCA1)")
+    net = campus.net
+    rows = net.trafo.index[net.trafo["name"] == trafo]
+    if len(rows) != 1:
+        raise ContractError(f"pcc.plant.transformer: {trafo!r} is not a transformer of this campus")
+    element = int(rows[0])
+    grid_bus = int(net.bus.index[net.bus["name"] == pcc_bus][0])
+    if grid_bus not in (net.trafo.at[element, "hv_bus"], net.trafo.at[element, "lv_bus"]):
+        raise ContractError(f"pcc.plant.transformer: {trafo!r} does not touch the PCC bus {pcc_bus!r}")
+    return Plant(unit, PocBranch("trafo", element, grid_bus))
 
 
 def _island_requirements(c, units_df, island_units, rows):
