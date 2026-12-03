@@ -13,6 +13,7 @@ runs the real stage on a two-genset campus and checks the row against a UIF comp
 from __future__ import annotations
 
 import json
+import logging
 from types import SimpleNamespace
 import math
 
@@ -28,8 +29,28 @@ from tests.test_grid_readiness_voltage_stability import _template
 from tests.test_grid_readiness_voltage_stability import _write as _write_vs
 
 IDS = ("ssti_uif", "subsync_series_resonance", "ssci")
-SCREENING = "Screening only. The binding answer is the EMT study."
+SCREENING = "This is a screening. The EMT study gives the binding answer."
 SERIES = "series resonance"
+UIF = "UIF"
+
+
+def _unchecked(what):
+    """The one plain line the card gives when a run's results disagree or cannot be read."""
+    return (
+        f"The {what} result could not be checked: the run's results are incomplete or disagree with each other. "
+        f"Run the grid study again. {SCREENING}"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _grid_readiness_warnings(caplog):
+    caplog.set_level(logging.WARNING, logger="services.adequacy.grid_readiness")
+
+
+def _assert_unchecked(row, what, cause, caplog):
+    """The card says the plain line; the specific cause is only in the log."""
+    assert row["note"] == _unchecked(what)
+    assert f"SSTI {what}: the result could not be checked: {cause}" in caplog.text
 
 
 def _uif_table(worst=0.25, bus="MV", case="max", machine="GAS"):
@@ -176,8 +197,8 @@ def test_a_flag_warns_with_the_worst_uif_its_bus_and_the_assumed_threshold(tmp_p
     )
     # the worst converter bus, not the PCC row (information only, its UIF is larger here)
     assert row["note"] == (
-        "Worst UIF 0.25 at bus MV (max fault level, machine GAS), above the assumed screening "
-        f"threshold 0.1: an EMT SSTI study is warranted (grid-connected state only). {SCREENING}"
+        "Worst UIF 0.25 · bus MV · max fault level · machine GAS. This is above the assumed screening "
+        f"threshold 0.1, so an EMT SSTI study is warranted for the grid-connected state only. {SCREENING}"
     )
 
 
@@ -191,7 +212,7 @@ def test_an_assumed_clear_passes_and_says_the_threshold_is_assumed(tmp_path):
         and row["assumed"] is True
     )
     assert (
-        "at or below the assumed screening threshold 0.1: no EMT SSTI study indicated (grid-connected state only)."
+        "This is at or below the assumed screening threshold 0.1, so no EMT SSTI study is indicated for the grid-connected state only."
         in row["note"]
     )
 
@@ -270,19 +291,20 @@ def test_the_row_follows_the_engine_at_the_threshold_edge(tmp_path):
     ],
     ids=["blank", "string", "bool", "nan", "inf"],
 )
-def test_a_worst_uif_that_is_not_a_finite_number_reads_unknown(tmp_path, worst, shown):
+def test_a_worst_uif_that_is_not_a_finite_number_reads_unknown(
+    tmp_path, worst, shown, caplog
+):
     # R2: never NaN, never a pass
     value = float(worst) if worst in ("NaN", "inf") else worst
     _write(tmp_path, uif=_uif_meta("clear", worst=value))
     row = _card(tmp_path)[0]["ssti_uif"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert (
-        row["note"]
-        == f"The run's worst UIF is not a finite number ({shown}). {SCREENING}"
+    _assert_unchecked(
+        row, UIF, f"the run's worst UIF is not a finite number ({shown})", caplog
     )
 
 
-def test_an_unknown_engine_verdict_reads_unknown_with_the_raw_string(tmp_path):
+def test_an_unknown_engine_verdict_reads_unknown_with_the_raw_string(tmp_path, caplog):
     _write(tmp_path, uif=_uif_meta("maybe"), subsync=_sub_meta("clear-ish"))
     rows = _card(tmp_path)[0]
     assert (
@@ -290,19 +312,20 @@ def test_an_unknown_engine_verdict_reads_unknown_with_the_raw_string(tmp_path):
         == rows["subsync_series_resonance"]["verdict"]
         == "unknown"
     )
-    assert rows["ssti_uif"]["note"] == f"The screen returned maybe. {SCREENING}"
-    assert (
-        rows["subsync_series_resonance"]["note"]
-        == f"The screen returned clear-ish. {SCREENING}"
+    _assert_unchecked(rows["ssti_uif"], UIF, "The screen returned maybe", caplog)
+    _assert_unchecked(
+        rows["subsync_series_resonance"],
+        SERIES,
+        "The screen returned clear-ish",
+        caplog,
     )
 
 
-def test_check_is_not_a_uif_verdict(tmp_path):
+def test_check_is_not_a_uif_verdict(tmp_path, caplog):
     # the UIF screen never says "check": a run that does is read as an unknown verdict, not mapped
     _write(tmp_path, uif=_uif_meta("check"))
-    assert (
-        _card(tmp_path)[0]["ssti_uif"]["note"]
-        == f"The screen returned check. {SCREENING}"
+    _assert_unchecked(
+        _card(tmp_path)[0]["ssti_uif"], UIF, "The screen returned check", caplog
     )
 
 
@@ -616,7 +639,7 @@ def test_a_warn_never_carries_the_assumed_clear_sentence(tmp_path):
     assert row["verdict"] == "warn" and "assumed torsional" not in row["note"]
 
 
-def test_a_row_worse_than_the_runs_verdict_reads_unknown(tmp_path):
+def test_a_row_worse_than_the_runs_verdict_reads_unknown(tmp_path, caplog):
     _write(
         tmp_path,
         subsync=_sub_meta("clear"),
@@ -624,9 +647,11 @@ def test_a_row_worse_than_the_runs_verdict_reads_unknown(tmp_path):
     )
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert (
-        row["note"]
-        == f"The run's resonance table has a row with verdict check, worse than its verdict clear. {SCREENING}"
+    _assert_unchecked(
+        row,
+        SERIES,
+        "the run's resonance table has a row with verdict check, worse than its verdict clear",
+        caplog,
     )
 
 
@@ -635,7 +660,9 @@ def test_a_row_worse_than_the_runs_verdict_reads_unknown(tmp_path):
     [("bogus", "bogus"), (float("nan"), "an empty value"), (7, "7")],
     ids=["bogus", "blank", "seven"],
 )
-def test_an_unknown_row_verdict_beside_a_clear_reads_unknown(tmp_path, bad, shown):
+def test_an_unknown_row_verdict_beside_a_clear_reads_unknown(
+    tmp_path, bad, shown, caplog
+):
     # GK A2 J1, J2: a verdict outside the engine's order counts as worst, and prints plainly
     other = {**_resonance((3.0,), "clear")[0], "verdict": bad}
     _write(
@@ -645,8 +672,11 @@ def test_an_unknown_row_verdict_beside_a_clear_reads_unknown(tmp_path, bad, show
     )
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert row["note"] == (
-        f"The run's resonance table has a row with verdict {shown}, worse than its verdict clear. {SCREENING}"
+    _assert_unchecked(
+        row,
+        SERIES,
+        f"the run's resonance table has a row with verdict {shown}, worse than its verdict clear",
+        caplog,
     )
 
 
@@ -905,15 +935,20 @@ def test_a_blank_value_in_a_note_is_named_never_empty_brackets(blank):
     assert G._ssti_shown(blank) == "an empty value"
 
 
-def test_a_blank_margin_reads_unknown_with_the_value_named(tmp_path):
+def test_a_blank_margin_reads_unknown_with_the_value_named(tmp_path, caplog):
     # GC-08c item 5: the note a blank least margin gives names it, never "( )"
     res = _resonance((0.4, 3.0), "flag")
     res[0] = {**res[0], "margin_hz": " "}
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=res)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert "()" not in row["note"] and "( )" not in row["note"]
-    assert "not a finite number (an empty value)" in row["note"]
+    assert "()" not in caplog.text and "( )" not in caplog.text
+    _assert_unchecked(
+        row,
+        SERIES,
+        "the run's resonance table has a torsional margin that is not a finite number (an empty value)",
+        caplog,
+    )
 
 
 # ── off-grid (R4) ─────────────────────────────────────────────────────────────
@@ -948,7 +983,7 @@ def test_off_grid_by_label_only_keeps_the_uif_row_judged(tmp_path):
     _write(tmp_path)
     rows, _ = _card(tmp_path)
     assert rows["ssti_uif"]["verdict"] == "warn"
-    assert "(grid-connected state only)" in rows["ssti_uif"]["note"]
+    assert "for the grid-connected state only" in rows["ssti_uif"]["note"]
 
 
 def test_a_grid_project_keeps_all_three_rows(tmp_path):
@@ -1162,23 +1197,27 @@ def test_a_not_evaluated_uif_without_notes_says_so(tmp_path):
     assert row["note"] == f"The screen was not evaluated. {SCREENING}"
 
 
-def test_a_threshold_that_is_not_a_number_reads_unknown(tmp_path):
+def test_a_threshold_that_is_not_a_number_reads_unknown(tmp_path, caplog):
     _write(tmp_path, uif=_uif_meta("flag", threshold=None))
     row = _card(tmp_path)[0]["ssti_uif"]
     assert row["verdict"] == "unknown" and row["limit"] is None
-    assert (
-        row["note"]
-        == f"The run's threshold is not a finite number (an empty value). {SCREENING}"
+    _assert_unchecked(
+        row,
+        UIF,
+        "the run's threshold is not a finite number (an empty value)",
+        caplog,
     )
 
 
-def test_a_clearance_that_is_not_a_number_reads_unknown(tmp_path):
+def test_a_clearance_that_is_not_a_number_reads_unknown(tmp_path, caplog):
     _write(tmp_path, subsync=_sub_meta("flag", clearance="1"))
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert (
-        row["note"]
-        == f"The run's torsional clearance is not a finite number (1). {SCREENING}"
+    _assert_unchecked(
+        row,
+        SERIES,
+        "the run's torsional clearance is not a finite number (1)",
+        caplog,
     )
 
 
@@ -1425,11 +1464,14 @@ _ALL_TRUE = [{**r, "uif": True} for r in _uif_table()]
         "max_disagrees",
     ],
 )
-def test_a_damaged_worst_uif_row_reads_unknown(tmp_path, rows, worst, why):
+def test_a_damaged_worst_uif_row_reads_unknown(tmp_path, rows, worst, why, caplog):
     _write(tmp_path, uif=_uif_meta("flag", worst=worst), uif_rows=rows)
     row = _card(tmp_path)[0]["ssti_uif"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"] == f"The run's UIF table{why}. {SCREENING}"
+    if "has no" in why:  # a row missing a label keeps its own note
+        assert row["note"] == f"The run's UIF table{why}. {SCREENING}"
+    else:
+        _assert_unchecked(row, UIF, f"the run's UIF table{why}", caplog)
 
 
 @pytest.mark.parametrize("column", ["uif", "bus", "case", "machine"])
@@ -1539,11 +1581,14 @@ def _bad_resonance(**changes):
         "no_frequencies",
     ],
 )
-def test_a_damaged_least_margin_row_reads_unknown(tmp_path, rows, why):
+def test_a_damaged_least_margin_row_reads_unknown(tmp_path, rows, why, caplog):
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"] == f"The run's resonance table{why}. {SCREENING}"
+    if "has no" in why:  # a row missing a label keeps its own note
+        assert row["note"] == f"The run's resonance table{why}. {SCREENING}"
+    else:
+        _assert_unchecked(row, SERIES, f"the run's resonance table{why}", caplog)
 
 
 def test_a_resonance_table_with_no_margin_column_reads_unknown(tmp_path):
@@ -1565,13 +1610,16 @@ def test_a_resonance_table_with_no_margin_column_reads_unknown(tmp_path):
     ids=["clear_below", "flag_at_edge"],
 )
 def test_a_least_margin_that_contradicts_the_verdict_reads_unknown(
-    tmp_path, verdict, margins, words
+    tmp_path, verdict, margins, words, caplog
 ):
     _write(tmp_path, subsync=_sub_meta(verdict), resonance=_resonance(margins, verdict))
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert row["note"] == (
-        f"The run's least margin {words} against the clearance 1 Hz. {SCREENING}"
+    _assert_unchecked(
+        row,
+        SERIES,
+        f"the run's least margin {words} against the clearance 1 Hz",
+        caplog,
     )
 
 
@@ -1592,14 +1640,16 @@ def test_a_margin_just_below_the_clearance_flags(tmp_path):
     ids=["clear_above", "flag_at_edge"],
 )
 def test_a_worst_uif_that_contradicts_the_verdict_reads_unknown(
-    tmp_path, verdict, worst, words
+    tmp_path, verdict, worst, words, caplog
 ):
     _write(tmp_path, uif=_uif_meta(verdict, worst=worst), uif_rows=_uif_table(worst))
     row = _card(tmp_path)[0]["ssti_uif"]
     assert row["verdict"] == "unknown"
-    assert (
-        row["note"]
-        == f"The run's worst UIF {words} against the threshold 0.1. {SCREENING}"
+    _assert_unchecked(
+        row,
+        UIF,
+        f"the run's worst UIF {words} against the threshold 0.1",
+        caplog,
     )
 
 
@@ -1644,12 +1694,12 @@ _VERDICT_IDS = ["list", "dict", "number", "none", "empty", "blank"]
 
 
 @pytest.mark.parametrize("verdict, why", _VERDICT_CASES, ids=_VERDICT_IDS)
-def test_a_uif_verdict_that_is_not_a_word_reads_unknown(tmp_path, verdict, why):
+def test_a_uif_verdict_that_is_not_a_word_reads_unknown(tmp_path, verdict, why, caplog):
     # B1: never a TypeError that takes the whole scorecard down
     _write(tmp_path, uif=_uif_meta(verdict))
     rows, out = _card(tmp_path)
     assert rows["ssti_uif"]["verdict"] == "unknown"
-    assert rows["ssti_uif"]["note"] == f"{why}. {SCREENING}"
+    _assert_unchecked(rows["ssti_uif"], UIF, why, caplog)
     assert (
         rows["subsync_series_resonance"]["note"]
         == f"The scan was not evaluated. {SCREENING}"
@@ -1657,15 +1707,17 @@ def test_a_uif_verdict_that_is_not_a_word_reads_unknown(tmp_path, verdict, why):
 
 
 @pytest.mark.parametrize("verdict, why", _VERDICT_CASES, ids=_VERDICT_IDS)
-def test_a_subsync_verdict_that_is_not_a_word_reads_unknown(tmp_path, verdict, why):
+def test_a_subsync_verdict_that_is_not_a_word_reads_unknown(
+    tmp_path, verdict, why, caplog
+):
     _write(tmp_path, subsync=_sub_meta(verdict))
     rows = _card(tmp_path)[0]
     assert rows["subsync_series_resonance"]["verdict"] == "unknown"
-    assert rows["subsync_series_resonance"]["note"] == f"{why}. {SCREENING}"
+    _assert_unchecked(rows["subsync_series_resonance"], SERIES, why, caplog)
     assert rows["ssti_uif"]["verdict"] == "warn"
 
 
-def test_an_all_bool_margin_column_reads_unknown(tmp_path):
+def test_an_all_bool_margin_column_reads_unknown(tmp_path, caplog):
     # B2: True is not 1 Hz
     rows = [
         {**r, "margin_hz": True} if r["kind"] == SERIES else r
@@ -1675,9 +1727,11 @@ def test_an_all_bool_margin_column_reads_unknown(tmp_path):
     _write(tmp_path, subsync=_sub_meta("clear"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"] == (
-        "The run's resonance table has a torsional margin that is not a finite number"
-        f" (True). {SCREENING}"
+    _assert_unchecked(
+        row,
+        SERIES,
+        "the run's resonance table has a torsional margin that is not a finite number (True)",
+        caplog,
     )
 
 
@@ -1690,14 +1744,19 @@ def test_an_all_bool_margin_column_reads_unknown(tmp_path):
     ],
     ids=["text_complement", "text_mode", "infinite_mode"],
 )
-def test_a_frequency_that_is_not_a_number_reads_unknown(tmp_path, changes, shown):
+def test_a_frequency_that_is_not_a_number_reads_unknown(
+    tmp_path, changes, shown, caplog
+):
     # B3
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=_bad_resonance(**changes))
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert row["note"] == (
-        "The run's resonance table's least-margin row has a frequency that is not a finite"
-        f" number ({shown}). {SCREENING}"
+    _assert_unchecked(
+        row,
+        SERIES,
+        "the run's resonance table's least-margin row has a frequency that is not a finite"
+        f" number ({shown})",
+        caplog,
     )
 
 

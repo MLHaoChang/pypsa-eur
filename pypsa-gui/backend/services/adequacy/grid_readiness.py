@@ -1435,7 +1435,7 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
 
 # ── the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ──
 
-SSTI_SCREENING = "Screening only. The binding answer is the EMT study."
+SSTI_SCREENING = "This is a screening. The EMT study gives the binding answer."
 #: The engine's own comparisons, exactly (tolerance 0): UIF above the threshold flags (equal clears); a torsional
 #: margin below the clearance flags. The row takes the engine's verdict; the rule lets a checker recompute it.
 RULE_UIF = {"comparator": "<=", "otherwise": "warn", "tolerance": 0.0}
@@ -1456,7 +1456,7 @@ SUBSYNC_OFF_GRID = "off-grid, so there is no grid connection to scan from"
 #: grid's infeed in every fault level, which understates the islanded UIF.
 SSTI_ISLAND = "the screen counts the grid's infeed; the islanded case is not evaluated"
 #: A judged UIF row's scope (GK A2 R4d) on a campus the run did not screen islanded (no island rows).
-SSTI_GRID_ONLY = "grid-connected state only"
+SSTI_GRID_ONLY = "the grid-connected state only"
 #: The scope on a campus the run screened islanded (GC-08e): both states for a grid project, the island
 #: alone for an islanded one. These notes take UX 29's sentence shape; GC-08g moves the rest of the set to it.
 SSTI_BOTH_STATES = "the grid-connected and islanded states"
@@ -1466,7 +1466,7 @@ SSTI_ISLAND_ONLY = "the islanded state only"
 SSTI_ISLAND_PREDATES = "This run was saved before islanded cases were judged. Run the grid study again"
 #: Any disagreement between the run's island rows and its record: one plain line; the cause goes to the log
 #: (UX 29, UX-RULES-1122).
-SSTI_ISLAND_UNCHECKED = ("The islanded UIF result could not be checked: the run's results disagree with each "
+SSTI_ISLAND_UNCHECKED = ("The islanded UIF result could not be checked: the run's results are incomplete or disagree with each "
                          "other. Run the grid study again")
 #: An island bus no synchronous machine feeds (the engine's ``NO_ISLAND_SOURCE``): no UIF there.
 SSTI_ISLAND_UNFED = "no synchronous machine feeds {it} with the grid out"
@@ -1503,6 +1503,15 @@ def _ssti_shown(v) -> str:
     if not isinstance(v, (str, int, float)):
         return "an unreadable value"
     return str(v)
+
+
+def _ssti_unchecked(rid: str, what: str, cause: str, unknown: dict) -> dict:
+    """A screening row whose run disagrees with itself or holds a value the card cannot read: one plain line
+    on the card, the cause in the log (UX 29, UX-RULES-1122, GC-08g)."""
+    logger.warning("SSTI %s: the result could not be checked: %s", what, cause)
+    return _row(rid, _SSTI_REQ[rid], note=_ssti_say(
+        f"The {what} result could not be checked: the run's results are incomplete or disagree with each other. "
+        "Run the grid study again"), **unknown)
 
 
 def _ssti_verdict(screen: dict, verdicts: dict) -> tuple[str | None, str | None]:
@@ -1629,7 +1638,7 @@ def _uif_row(inp: _Inputs, screen: dict, table, common: dict, case: str = "grid"
     unknown = dict(common, limit=limit, source=source, unit="UIF", project_value=None, verdict="unknown")
     verdict, why = _ssti_verdict(screen, SSTI_VERDICTS[SSTI_UIF])
     if why:
-        return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(why), **unknown)
+        return _ssti_unchecked(SSTI_UIF, "UIF", why, unknown)
     if verdict == "not evaluated":
         why = _ssti_notes(screen.get("notes")) or "the screen was not evaluated"
         return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(why),
@@ -1638,8 +1647,8 @@ def _uif_row(inp: _Inputs, screen: dict, table, common: dict, case: str = "grid"
     if limit is None or worst is None:
         bad = "threshold" if limit is None else "worst UIF"
         raw = screen.get("threshold" if limit is None else "worst_uif")
-        return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF],
-                    note=_ssti_say(f"The run's {bad} is not a finite number ({_ssti_shown(raw)})"), **unknown)
+        return _ssti_unchecked(SSTI_UIF, "UIF", f"the run's {bad} is not a finite number ({_ssti_shown(raw)})",
+                               unknown)
     if moved := _profile_moved(inp, PROFILE_KEY, DEFAULT_THRESHOLD, limit, UIF_CHANGED):
         return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(moved), **unknown)
     # GC-08e: the rows the card judges (``uif_judged``, which the pack reads too): the converter-bus rows and,
@@ -1668,16 +1677,14 @@ def _uif_row(inp: _Inputs, screen: dict, table, common: dict, case: str = "grid"
         uifs = [None if pd.api.types.is_bool(v) else _num(v) for v in judged["uif"]]
         if any(u is None for u in uifs):
             bad = next(v for v, u in zip(judged["uif"], uifs) if u is None)
-            return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(
-                f"The run's UIF table has a UIF that is not a finite number ({_ssti_shown(bad)})"), **unknown)
+            return _ssti_unchecked(SSTI_UIF, "UIF", "the run's UIF table has a UIF that is not a finite number "
+                                   f"({_ssti_shown(bad)})", unknown)
         if max(uifs) != worst:
-            return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF],
-                        note=_ssti_say(f"The run's UIF table's worst UIF {max(uifs):.6g} is not the worst UIF "
-                                       f"{worst:.6g} its record gives"), **unknown)
+            return _ssti_unchecked(SSTI_UIF, "UIF", f"the run's UIF table's worst UIF {max(uifs):.6g} is not the "
+                                   f"worst UIF {worst:.6g} its record gives", unknown)
         if (worst > limit) != (verdict == "flag"):
-            return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], note=_ssti_say(
-                f"The run's worst UIF {worst:.6g} contradicts its verdict {_ssti_shown(verdict)} against the "
-                f"threshold {limit:g}"), **unknown)
+            return _ssti_unchecked(SSTI_UIF, "UIF", f"the run's worst UIF {worst:.6g} contradicts its verdict "
+                                   f"{_ssti_shown(verdict)} against the threshold {limit:g}", unknown)
         pairs, flagged = list(zip(uifs, (r for _, r in judged.iterrows()))), verdict == "flag"
     if island_rows is None or island_rows.empty:
         if screen.get("island_verdict", "not evaluated") != "not evaluated":
@@ -1705,21 +1712,15 @@ def _uif_row(inp: _Inputs, screen: dict, table, common: dict, case: str = "grid"
                     note=_ssti_say(f"The run's UIF table's worst row has no {', '.join(blank)}"), **unknown)
     against = "the assumed screening threshold" if assumed_limit else "the threshold"
     words = "above" if flagged else "at or below"
-    if scope == SSTI_GRID_ONLY:  # a campus not screened islanded: GC-08's note, unchanged until GC-08g
-        note = (f"Worst UIF {value:.4g} at bus {top['bus']} ({top['case']} fault level, machine {top['machine']}), "
-                f"{words} {against} {limit:g}: "
-                + ("an EMT SSTI study is warranted" if flagged else "no EMT SSTI study indicated")
-                + f" ({SSTI_GRID_ONLY}). {SSTI_SCREENING}")
-    else:
-        from services.grid_compliance.ssti_source import _text
+    from services.grid_compliance.ssti_source import _text
 
-        where = (f"islanded, {ISLAND_CASES.get(str(top['case']), top['case'])}"
-                 if str(top["role"]) in UIF_ROLES_ISLAND else top["case"])
-        shown, bound = ssti_apart(value, limit)  # the note is the pack's caption: never "0.1 above 0.1"
-        note = (f"Worst UIF {shown} · bus {_text(top['bus'])} · {where} fault level · machine "
-                f"{_text(top['machine'])}. This is {words} {against} {bound}, so "
-                + ("an EMT SSTI study is warranted" if flagged else "no EMT SSTI study is indicated")
-                + f" for {scope}. " + (f"{_uif_unfed(unfed)}. " if unfed else "") + SSTI_SCREENING)
+    where = (f"islanded, {ISLAND_CASES.get(str(top['case']), top['case'])}"
+             if str(top["role"]) in UIF_ROLES_ISLAND else top["case"])
+    shown, bound = ssti_apart(value, limit)  # the note is the pack's caption: never "0.1 above 0.1"
+    note = (f"Worst UIF {shown} · bus {_text(top['bus'])} · {where} fault level · machine "
+            f"{_text(top['machine'])}. This is {words} {against} {bound}, so "
+            + ("an EMT SSTI study is warranted" if flagged else "no EMT SSTI study is indicated")
+            + f" for {scope}. " + (f"{_uif_unfed(unfed)}. " if unfed else "") + SSTI_SCREENING)
     return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF], limit=limit, source=source, unit="UIF", rule=RULE_UIF,
                 project_value=value, verdict=SSTI_VERDICTS[SSTI_UIF]["flag" if flagged else "clear"], note=note,
                 **{k: v for k, v in common.items() if k not in ("limit", "source", "unit", "rule")})
@@ -1843,15 +1844,15 @@ def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
     unknown = dict(common, limit=limit, source=source, unit="Hz", project_value=None, verdict="unknown")
     verdict, why = _ssti_verdict(screen, SSTI_VERDICTS[SUBSYNC_SR])
     if why:
-        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(why), **unknown)
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", why, unknown)
     if verdict in ("check", "not evaluated"):
         why = (_subsync_reasons(resonance, SERIES, verdict) or _ssti_notes(screen.get("notes"))
                or (NO_MODES if verdict == "check" else "the scan was not evaluated"))
         return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(why),
                     **dict(unknown, verdict=SSTI_VERDICTS[SUBSYNC_SR][verdict]))
     if limit is None:
-        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
-            f"The run's torsional clearance is not a finite number ({_ssti_shown(screen.get('clearance_hz'))})"), **unknown)
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", "the run's torsional clearance is not a finite "
+                               f"number ({_ssti_shown(screen.get('clearance_hz'))})", unknown)
     if moved := _profile_moved(inp, PROFILE_KEY, DEFAULT_CLEARANCE_HZ, limit, CLEARANCE_CHANGED):
         return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(moved), **unknown)
     series = (resonance[resonance["kind"].astype(str) == SERIES] if resonance is not None and "kind" in resonance
@@ -1859,9 +1860,9 @@ def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
     if series is not None:
         # a row worse than the run's verdict contradicts it (GK A2 H2); margins come from judged rows only (G1)
         if worse := _worse_rows(series, verdict):
-            return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
-                f"The run's resonance table has a row with verdict {_ssti_shown(worse[0])}, worse than its "
-                f"verdict {_ssti_shown(verdict)}"), **unknown)
+            return _ssti_unchecked(SUBSYNC_SR, "series resonance", "the run's resonance table has a row with "
+                                   f"verdict {_ssti_shown(worse[0])}, worse than its verdict {_ssti_shown(verdict)}",
+                                   unknown)
         # only far-side rows with no crossing in the scan band (clear, no f_er, no margin): the run found no
         # series resonance to judge a margin on, so the row passes on the band its notes name (GC-08d2)
         band = _band_clear(series) if verdict == "clear" else None
@@ -1876,22 +1877,21 @@ def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
     # contradicts the run's verdict, or a least-margin row that cannot say where it sits reads unknown.
     margins = [(_ssti_hz(r["margin_hz"]), r) for _, r in series.iterrows()]
     if bad := [r["margin_hz"] for m, r in margins if m is None]:
-        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
-            f"The run's resonance table has a torsional margin that is not a finite number ({_ssti_shown(bad[0])})"),
-            **unknown)
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", "the run's resonance table has a torsional "
+                               f"margin that is not a finite number ({_ssti_shown(bad[0])})", unknown)
     margin, r = min(margins, key=lambda mr: mr[0])
     if (margin < limit) != (verdict == "flag"):
-        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
-            f"The run's least margin {margin:.6g} Hz contradicts its verdict {_ssti_shown(verdict)} against the clearance "
-            f"{limit:g} Hz"), **unknown)
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", f"the run's least margin {margin:.6g} Hz "
+                               f"contradicts its verdict {_ssti_shown(verdict)} against the clearance {limit:g} Hz",
+                               unknown)
     if blank := [c for c in SUBSYNC_ROW_COLUMNS if c not in r or pd.isna(r[c]) or not str(r[c]).strip()]:
         return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
             f"The run's resonance table's least-margin row has no {', '.join(blank)}"), **unknown)
     f_comp, f_mode = _ssti_hz(r["f_comp_hz"]), _ssti_hz(r["mode_hz"])
     if f_comp is None or f_mode is None:
-        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
-            "The run's resonance table's least-margin row has a frequency that is not a finite number "
-            f"({_ssti_shown(r['f_comp_hz'] if f_comp is None else r['mode_hz'])})"), **unknown)
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance", "the run's resonance table's least-margin row "
+                               "has a frequency that is not a finite number "
+                               f"({_ssti_shown(r['f_comp_hz'] if f_comp is None else r['mode_hz'])})", unknown)
     words = "below" if verdict == "flag" else "at or above"
     note = (f"Least margin {margin:.4g} Hz: the electrical resonance's complement {f_comp:g} Hz "
             f"against the torsional mode {f_mode:g} Hz of {r['machine']} ({r['case']}), {words} "
