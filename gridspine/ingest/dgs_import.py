@@ -39,6 +39,17 @@ or 7.x) or its Excel form (``dgs_xlsx``) and returns the shared
 - ``ElmShnt`` (``shtype`` 1 R-L or 2 C) → ShuntImpedance, b = ±``qtotn`` ·
   ``ncapa``/``ncapx``/``ushnm``² (capacitive positive); g 0, assumed (the file
   carries no shunt loss). Other shunt types (filters) are not mapped.
+- ``ElmScap`` (a series capacitor, as ``handoff/dgs_writer`` writes it, GC-01f)
+  → Line marked ``series_cap`` True (False on every other line; the column only
+  when the file has one): r = ``rcap``, x = −``xcap`` in ohm (``rcap`` 0,
+  assumed, when absent), b and g 0. The file carries no rating, so s_nom is
+  the never-binding bound an external grid gets, listed as assumed. One whose
+  two terminals a closed coupler joins (its bypass) carries nothing and is
+  reported unmapped, and so is one in a table with no ``xcap`` column (the
+  name is unverified, so the rest of the file still imports). A present
+  ``xcap`` must be above zero and ``rcap`` not negative.
+  This proves the writer and this reader agree; the names are pending
+  verification (``dgs_writer.SCAP_PENDING_VERIFICATION``).
 - ``TypHmccur`` pointed at by a load's or static generator's ``phmc`` → that
   element's harmonic spectrum, "order:% of rated current" for every non-zero
   amplitude (the follow-up writer pads the union of orders with 0).
@@ -95,6 +106,7 @@ ELEMENTS = {
     "ElmSym",
     "ElmXnet",
     "ElmShnt",
+    "ElmScap",
 }
 #: Plain names for the preview (RAW-NAMES-1), per class.
 PLAIN = {
@@ -107,6 +119,7 @@ PLAIN = {
     "ElmSym": "Synchronous machines",
     "ElmXnet": "External grids",
     "ElmShnt": "Shunts",
+    "ElmScap": "Series capacitors",
     "ElmCoup": "Couplers",
     "StaSwitch": "Switches",
     "TypHmccur": "Harmonic spectra",
@@ -354,6 +367,7 @@ class _Mapper:
         self._machines()
         self._xnets()
         self._shunts()
+        self._series_caps()
         # no cost attribute is read from DGS, so every generator takes the default
         for row in default_marginal_costs(self.n.generators):
             self.assume(*row)
@@ -1036,6 +1050,70 @@ class _Mapper:
                 name, "Active power loss", 0.0, "the DGS file carries no shunt loss"
             )
             self.record("ElmShnt", oid, row, "ShuntImpedance", name)
+
+    def _series_caps(self):
+        caps = []
+        for oid, row in self.rows("ElmScap"):
+            item = self.label("ElmScap", oid, row)
+            ends = self.ends("ElmScap", oid, row, (0, 1))
+            if ends is None:
+                continue
+            if ends[0] == ends[1]:
+                self.skip(
+                    "ElmScap",
+                    oid,
+                    row,
+                    "a closed coupler joins both its terminals (bypassed): it carries nothing",
+                )
+                continue
+            # the unverified name absent: list it, keep the rest
+            if "xcap" not in row.index:
+                self.skip(
+                    "ElmScap",
+                    oid,
+                    row,
+                    "no reactance attribute 'xcap' in the file (its name is pending "
+                    "verification): not imported",
+                )
+                continue
+            xc = _finite(
+                item, "reactance Xc (ohm)", self.get(row, "xcap"), positive=True
+            )
+            name = self.unique(
+                "Line", str(self.get(row, "loc_name", f"series capacitor {oid}"))
+            )
+            r = _finite(
+                item, "resistance (ohm)", self.opt(name, row, "rcap", 0.0, "Resistance")
+            )
+            if r < 0:
+                raise ContractError(f"{item}: resistance must not be negative")
+            load = total_load_mva(self.n.loads)
+            kv = self.n.buses.at[ends[0], "v_nom"]
+            s_nom = assumed_rating_mva(load, kv)
+            self.n.add(
+                "Line",
+                name,
+                bus0=ends[0],
+                bus1=ends[1],
+                r=r,
+                x=-xc,
+                b=0.0,
+                g=0.0,
+                s_nom=s_nom,
+                active=self.active(oid, row),
+            )
+            self.assume(
+                name,
+                "Rating (MVA)",
+                s_nom,
+                "the file gives a series capacitor no rating, so a limit that never binds "
+                f"is used: 10 × the total load {load:.1f} MVA, or the {kv:g} kV class floor "
+                "if higher",
+            )
+            self.record("ElmScap", oid, row, "Line", name)
+            caps.append(name)
+        if caps:
+            self.n.lines["series_cap"] = self.n.lines.index.isin(caps)
 
     def _spectrum(self, component, name, spectrum, rated_mva):
         """

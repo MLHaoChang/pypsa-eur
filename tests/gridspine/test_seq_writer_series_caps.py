@@ -179,8 +179,38 @@ def test_a_bypassed_or_dead_capacitor_is_still_written(tmp_path, state):
 def test_a_capacitor_the_raw_refuses_is_refused_by_name(tmp_path, col, value, match):
     campus = _campus()
     campus.net.impedance.at[0, col] = value
-    with pytest.raises(ContractError, match=rf"series capacitor SC1 {match}"):
+    # the cap's name and the reason match; the prefix names the writer refusing it
+    with pytest.raises(
+        ContractError, match=rf"^PSS/E sequence writer: series capacitor SC1 {match}"
+    ):
         write_seq(campus, tmp_path / "c.seq")
-    with pytest.raises(ContractError, match=rf"series capacitor SC1 {match}"):
+    with pytest.raises(
+        ContractError, match=rf"^PSS/E RAW writer: series capacitor SC1 {match}"
+    ):
         write_raw(campus.net, tmp_path / "c.raw")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_capacitor_beside_a_transformer_is_refused_by_the_sequence_writer(tmp_path):
+    import pandapower as pp
+
+    campus = _campus()
+    bus = {n: i for i, n in campus.net.bus["name"].items()}
+    pp.create_transformer_from_parameters(
+        campus.net,
+        bus["MV1"],
+        bus["MV1C"],
+        sn_mva=40,
+        vn_hv_kv=20,
+        vn_lv_kv=20,
+        vkr_percent=0.5,
+        vk_percent=12,
+        pfe_kw=0,
+        i0_percent=0,
+        name="T9",
+    )
+    with pytest.raises(
+        ContractError,
+        match=r"^PSS/E sequence writer: series capacitor SC1 shares buses 2-4 with a transformer",
+    ):
+        write_seq(campus, tmp_path / "c.seq")

@@ -58,6 +58,9 @@ def test_one_directory_per_hour_with_the_network_and_its_load_flow(run, case):
         and manifest["hour"] == hour
         and manifest["pending_verification"]
     )
+    # GC-01f: DgsExport.notes, a key only when there is one (none without a
+    # capacitor or a closed bus-bus switch), so an unchanged case keeps its bytes
+    assert "notes" not in manifest
     dgs = read_dgs(case / f"{case.name}.dgs")
     net = load_run_campus(run).net
     assert len(dgs["ElmTerm"]) == len(net.bus) and len(dgs["ElmXnet"]) == 1
@@ -470,3 +473,43 @@ def test_an_unmeasured_order_never_turns_a_fail_into_unknown(tmp_path):
     run, orders = _small_run(tmp_path, (1.0, 1.0))
     bg = _bg_row(run, _bg(orders[1:], pct=50.0))
     assert bg["verdict"] == "fail"
+
+
+def test_a_campus_with_a_series_capacitor_writes_it_and_its_notes(tmp_path):
+    # GC-01f Q-5d, end to end: GRID -> GRID_IMPORT -> MVT -> SC1 -> MV (the units)
+    from tests.gridspine.test_campus import t
+
+    def edit(spec):
+        c = spec["campus"]
+        c["buses"]["MVT"] = {"vn_kv": 20.0}
+        c["transformers"]["GRID_IMPORT"]["lv_bus"] = "MVT"
+        c["series_capacitors"] = {
+            "SC1": {
+                "from_bus": "MVT",
+                "to_bus": "MV",
+                "xc_ohm": t(0.5, "datasheet"),
+                "protection": "bypassed",
+            }
+        }
+
+    run, _ = _run(tmp_path, _hub(), edit)
+    (case,) = powerfactory_campus(run, hours=[_hour(run)])
+    dgs = read_dgs(case / f"{case.name}.dgs")
+    assert [(r["loc_name"], r["xcap"], r["outserv"]) for r in dgs["ElmScap"]] == [
+        ("SC1", 0.5, 0)
+    ]
+    assert [(r["loc_name"], r["on_off"]) for r in dgs["ElmCoup"]] == [("SC1~bypass", 0)]
+    manifest = json.loads((case / "manifest.json").read_text())
+    assert manifest["converged"]
+    assert manifest["notes"] == [
+        "ElmScap: class and attribute names pending verification on first "
+        "PowerFactory import (no public reference reached): ElmScap, ucn, xcap, rcap. "
+        "A misnamed attribute may be ignored on import, which leaves the capacitor at "
+        "PowerFactory's default reactance: after import, check each capacitor's Xc in "
+        "PowerFactory against the value listed here.",
+        "series capacitor SC1: Xc 0.5 ohm (ElmScap SC1)",
+        "series capacitor SC1: our fault levels short it (IEC 60909-0 neglects a "
+        "series capacitor with a voltage-limiting device in parallel); the .dgs keeps "
+        "it in, coupler SC1~bypass open, as in steady state. A PowerFactory "
+        "short-circuit run should close coupler SC1~bypass.",
+    ]

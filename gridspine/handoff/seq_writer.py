@@ -354,8 +354,9 @@ def write_seq(campus, path, version=35, case="max", f_hz=50.0) -> list:
         )
 
     caps, bypasses = [], []
-    for k, (i, j, ckt, byp) in cap_ids(net).items():
-        caps.append(f"{i},{j},'{ckt:<2s}',{cap_rx(net, k)},0,0,0,0,0,0,0")
+    what = "PSS/E sequence writer"
+    for k, (i, j, ckt, byp) in cap_ids(net, what).items():
+        caps.append(f"{i},{j},'{ckt:<2s}',{cap_rx(net, k, what)},0,0,0,0,0,0,0")
         bypasses.append(f"{i},{j},'{byp:<2s}',{BYPASS_RX},0,0,0,0,0,0,0")
     sec["ZERO SEQ. NON-TRANSFORMER BRANCH"] += caps + bypasses
 
