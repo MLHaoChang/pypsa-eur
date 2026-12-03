@@ -426,3 +426,7 @@ def test_a_record_assumption_without_a_value_shows_nothing():
         {"item": "No value", "provenance": "assumed", "moves_result": False}
     )
     assert by_key(chain=c)["record:planning:No value"]["shown"] == ""
+
+
+def test_a_profile_row_that_is_not_assumed_is_not_a_gap():
+    assert data_gaps.merge_rows(profile_ledger=[{"item": "m", "value": 1, "source": "measured"}]) == []
