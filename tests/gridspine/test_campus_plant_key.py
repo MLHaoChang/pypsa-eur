@@ -131,11 +131,15 @@ def test_a_plant_that_is_not_a_grid_following_unit_on_a_pcc_transformer_is_refus
 
 def test_a_plant_that_is_not_a_mapping_is_refused():
     s = campus_spec()
-    s["campus"]["pcc"]["plant"] = "PV1"
-    with pytest.raises(
-        ContractError, match=r"^campus\.pcc\.plant: expected a mapping, got str$"
-    ):
-        build_campus(s)
+    for plant in (
+        "PV1",
+        "members",
+    ):  # a string naming the refused sub-key is not a mapping either
+        s["campus"]["pcc"]["plant"] = plant
+        with pytest.raises(
+            ContractError, match=r"^campus\.pcc\.plant: expected a mapping, got str$"
+        ):
+            build_campus(s)
 
 
 def test_a_yaml_integer_transformer_name_is_compared_as_its_name():

@@ -101,6 +101,10 @@ def test_a_stored_model_set_edited_after_the_freeze_is_refused(stored, path, val
             r"specs must hold the variants",
         ),
         (
+            lambda d: {**d, "specs": ["detailed", "aggregated"]},
+            r"specs must hold the variants",
+        ),
+        (
             lambda d: {**d, "created_utc": "yesterday"},
             r"created_utc 'yesterday' is not an ISO time",
         ),

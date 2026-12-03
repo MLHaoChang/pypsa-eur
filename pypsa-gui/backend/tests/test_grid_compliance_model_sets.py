@@ -41,6 +41,18 @@ def test_what_save_writes_read_and_matching_read_back(tmp_path):
     assert (found.model_set_id, variant) == (ms.model_set_id, "detailed")
 
 
+def test_the_store_takes_its_folder_as_a_string_too(tmp_path):
+    ms = _ms()
+    path = store.save(str(tmp_path / "new"), ms)
+    assert path == tmp_path / "new" / f"{ms.model_set_id}.json"
+    assert (
+        store.matching(str(tmp_path / "new"), _spec(), {ms.model_set_id})[
+            0
+        ].model_set_id
+        == ms.model_set_id
+    )
+
+
 def test_nothing_matches_another_campus_an_empty_store_or_a_freeze_that_is_not_fresh(
     tmp_path,
 ):

@@ -63,9 +63,7 @@ def matching(folder: Path, spec, citable) -> tuple | None:
     description) is a frozen variant; None when none is. A variant matches when
     its ``model_hash`` is ``spec``'s, so a campus edited after its freeze
     matches nothing. Of several, the one frozen last, then the greatest id."""
-    folder = Path(folder)
-    if not folder.is_dir():
-        return None
+    folder = Path(folder)  # a missing folder globs to nothing
     found = model_hash(spec)
     hits = []
     for path in sorted(folder.glob("*.json")):
