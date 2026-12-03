@@ -1080,7 +1080,7 @@ def cut_estimates(n, island, cuts) -> list[dict]:
 
 
 def _add_soc_before(lin: _Lin, n, sns, sns_p, name, coef):
-    """lin += coef·e(t−1) for one StorageUnit (its initial SoC as a constant
+    """Lin += coef·e(t−1) for one StorageUnit (its initial SoC as a constant
     where PyPSA starts from it)."""
     soc, init = _soc_before(n, sns, sns_p, name)
     lin.var(soc, coef)
@@ -1262,7 +1262,7 @@ def _genset_out(n, g):
 
 
 def _add_nominal(lin: _Lin, n, comp, name, coef):
-    """lin += coef·p_nom (a variable when extendable)."""
+    """Lin += coef·p_nom (a variable when extendable)."""
     var, fixed = _nominal(n, comp, name)
     if var is not None:
         lin.var(var, coef)
@@ -1303,13 +1303,13 @@ def _instant_rows(n, m, sns, sns_p, coord, tag, period, *, island, gensets, gfm,
         return _add_nominal(lin, n, comp, g, coef * eta)
 
     def p_store(lin, s, coef):
-        """lin += coef·(p_dispatch − p_store)."""
+        """Lin += coef·(p_dispatch − p_store)."""
         lin.var(sv("StorageUnit-p_dispatch").sel(snapshot=sns_p, name=s), coef)
         lin.var(sv("StorageUnit-p_store").sel(snapshot=sns_p, name=s), -coef)
         return lin
 
     def on_out(lin, g, coef):
-        """lin += coef·(online output capacity at 0⁺): u_g·η·p_nom_g for a
+        """Lin += coef·(online output capacity at 0⁺): u_g·η·p_nom_g for a
         committed genset (p_nom fixed, so linear), η·p_nom_g when spinning."""
         if g not in online:
             return nom_out(lin, g, coef)

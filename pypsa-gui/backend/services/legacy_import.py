@@ -55,7 +55,7 @@ import shutil
 import stat
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from sqlalchemy.exc import IntegrityError
@@ -69,7 +69,6 @@ from services.reports import store as report_store
 from services.safe_names import unique_dir_name
 from services.storage_paths import (
     allocate_storage_path,
-    storage_path_for,
     storage_value,
     taken_names,
     use_org_segment,
@@ -410,7 +409,7 @@ def _write_receipt(staged: Path, *, source: Path, source_root: Path, dest_root: 
         "source_dir_name": source.name,
         "dest_root": str(dest_root),
         "install_id": install_id(),
-        "imported_at": datetime.now(tz=timezone.utc).isoformat(),
+        "imported_at": datetime.now(tz=UTC).isoformat(),
         "files": files,
     }
     (staged / RECEIPT_NAME).write_text(json.dumps(receipt, indent=2), encoding="utf-8")
@@ -747,7 +746,7 @@ def write_manifest(report: ImportReport, *, source_root, dest_root, path) -> Pat
                 "source_root": str(source_root),
                 "dest_root": str(dest_root),
                 "install_id": install_id(),
-                "imported_at": datetime.now(tz=timezone.utc).isoformat(),
+                "imported_at": datetime.now(tz=UTC).isoformat(),
                 "records": report.records,
             },
             indent=2,
@@ -878,7 +877,7 @@ def rebase_row(db: DBSession, row: Project) -> Path:
 
         previous = row.storage_path
         row.storage_path = storage_value(relative)
-        row.updated_at = datetime.now(tz=timezone.utc)
+        row.updated_at = datetime.now(tz=UTC)
         try:
             db.commit()
         except Exception:
@@ -975,8 +974,8 @@ def _insert_row(db, candidate, destination, org_id, user_id, segment, name=None)
         parent_project_id=None,
         scenario_description=candidate.scenario_description,
         scenario_type=candidate.scenario_type,
-        created_at=datetime.now(tz=timezone.utc),
-        updated_at=datetime.now(tz=timezone.utc),
+        created_at=datetime.now(tz=UTC),
+        updated_at=datetime.now(tz=UTC),
     )
     db.add(project)
     db.flush()

@@ -58,3 +58,27 @@ def test_a_write_in_flight_is_a_409_not_a_wait(client, api_project, monkeypatch)
     r = client.get(f"/api/projects/{name}/study-chain/assumptions")
     assert r.status_code == 409
     assert r.json()["detail"]["error_kind"] == "network_busy"
+
+
+def test_a_failing_run_source_is_an_unreadable_row_not_a_500(
+    client, api_project, monkeypatch
+):
+    name = api_project("gaps_run_fail")
+    from services.adequacy import run_assumptions as ra
+
+    def boom(*a, **k):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(ra, "run_assumptions", boom)
+    r = client.get(f"/api/projects/{name}/study-chain/assumptions")
+    assert r.status_code == 200
+    assert "unreadable:run assumptions" in {x["key"] for x in r.json()["rows"]}
+
+
+def test_no_open_network_still_lists_the_goal_rows(client, api_project, monkeypatch):
+    name = api_project("gaps_closed")
+    from services import study_chain
+
+    monkeypatch.setattr(study_chain, "_resident", lambda n, k: None)
+    rows_ = client.get(f"/api/projects/{name}/study-chain/assumptions").json()["rows"]
+    assert any(r["key"].startswith("run:") for r in rows_)

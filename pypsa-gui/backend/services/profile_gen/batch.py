@@ -6,7 +6,7 @@ exactly what is written, so neither keeps its own copy.
 """
 from __future__ import annotations
 
-from typing import Any, Sequence
+from collections.abc import Sequence
 
 from fastapi import HTTPException
 

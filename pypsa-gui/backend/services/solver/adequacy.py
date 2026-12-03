@@ -58,7 +58,7 @@ def _prm_margin(cfg) -> float | None:
     return margin
 
 
-def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=None):
+def _wrap_with_reserve_margin(network: pypsa.Network, user_fn, cfg, log_queue=None):
     """
     Compose the extra_functionality callback with the FIRM-CAPACITY standard
     (planning reserve margin — Phase 8 spec §2).
@@ -233,7 +233,7 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
     return wrapper
 
 
-def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
+def _wrap_with_ens_cap(network: pypsa.Network, user_fn, cfg, log_queue=None):
     """
     Compose the extra_functionality callback with the reliability target:
     a per-investment-period cap on unserved ELECTRICAL energy (adequacy
@@ -438,7 +438,7 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
     return wrapper
 
 
-def _wrap_with_import_energy_cap(network: "pypsa.Network", user_fn, cfg,
+def _wrap_with_import_energy_cap(network: pypsa.Network, user_fn, cfg,
                                  log_queue=None):
     """
     Compose extra_functionality with the Energy Hub energy import cap (EH

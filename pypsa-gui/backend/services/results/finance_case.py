@@ -1503,6 +1503,7 @@ def baseline_plan(n, cfg, owner: str | None = None):
 class _Side:
     """A network's actual side, per period key: the ledger inputs, the
     owner's accumulated lines and the template lines built from them."""
+
     inputs: object
     accs: dict
     actual: dict

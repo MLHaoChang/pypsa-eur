@@ -46,7 +46,8 @@ import threading
 import time
 import traceback
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
+from collections.abc import Callable, Mapping, Sequence
 
 from app_paths import app_data_dir
 from services.profile_gen.engine import AtliteNotInstalledError, ProfileGenError

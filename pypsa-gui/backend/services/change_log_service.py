@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from collections import deque
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 MAX_ENTRIES = 500
 
@@ -107,7 +107,7 @@ def log(
     with _lock:
         _entries.append(LogEntry(
             id=next(_id_seq),
-            timestamp=datetime.now(tz=timezone.utc).isoformat(),
+            timestamp=datetime.now(tz=UTC).isoformat(),
             action=action,
             component_type=component_type,
             name=name,

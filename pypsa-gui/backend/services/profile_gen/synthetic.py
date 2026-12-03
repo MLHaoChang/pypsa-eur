@@ -34,7 +34,8 @@ from __future__ import annotations
 import calendar
 import math
 import zlib
-from typing import Any, Mapping, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
@@ -50,19 +51,19 @@ _TWO_PI = 2.0 * math.pi
 # ---------------------------------------------------------------------------
 
 
-def _seed_for(technology: str, year: int, point: "ProfilePoint",
+def _seed_for(technology: str, year: int, point: ProfilePoint,
               params: Mapping[str, Any]) -> int:
     base = params.get("seed")
     if base is None:
-        base = zlib.crc32(f"{technology}|{year}".encode("utf-8"))
+        base = zlib.crc32(f"{technology}|{year}".encode())
     coord = zlib.crc32(
-        f"{point.id}|{point.lon:.4f}|{point.lat:.4f}".encode("utf-8")
+        f"{point.id}|{point.lon:.4f}|{point.lat:.4f}".encode()
     )
     return (int(base) * 1_000_003 + coord) % (2**63)
 
 
 def _uniforms(seed: int, n: int) -> np.ndarray:
-    """n uniforms in (0, 1) from a raw PCG64 stream — stable across numpy."""
+    """N uniforms in (0, 1) from a raw PCG64 stream — stable across numpy."""
     raw = np.random.default_rng(seed).integers(
         0, 2**64, size=n, dtype=np.uint64
     )
@@ -70,7 +71,7 @@ def _uniforms(seed: int, n: int) -> np.ndarray:
 
 
 def _normals(seed: int, n: int) -> np.ndarray:
-    """n standard normals via Box-Muller over the stable uniform stream."""
+    """N standard normals via Box-Muller over the stable uniform stream."""
     m = (n + 1) // 2
     u = _uniforms(seed, 2 * m)
     u1, u2 = u[:m], u[m:]
@@ -84,7 +85,7 @@ def _normals(seed: int, n: int) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 
-def _solar_point(point: "ProfilePoint", idx: pd.DatetimeIndex,
+def _solar_point(point: ProfilePoint, idx: pd.DatetimeIndex,
                  seed: int) -> np.ndarray:
     lat = math.radians(point.lat)
     doy = idx.dayofyear.to_numpy().astype(np.float64)
@@ -121,7 +122,7 @@ def _solar_point(point: "ProfilePoint", idx: pd.DatetimeIndex,
 # ---------------------------------------------------------------------------
 
 
-def _wind_point(point: "ProfilePoint", idx: pd.DatetimeIndex,
+def _wind_point(point: ProfilePoint, idx: pd.DatetimeIndex,
                 seed: int) -> np.ndarray:
     doy = idx.dayofyear.to_numpy().astype(np.float64)
     shift = 0.0 if point.lat >= 0 else 182.0  # winter-peaking, local hemisphere
@@ -143,9 +144,9 @@ def _wind_point(point: "ProfilePoint", idx: pd.DatetimeIndex,
 # ---------------------------------------------------------------------------
 
 
-def generate_frame(points: "list[ProfilePoint]", technology: str,
+def generate_frame(points: list[ProfilePoint], technology: str,
                    params: Mapping[str, Any], year: int
-                   ) -> "tuple[pd.DataFrame, dict[str, Any]]":
+                   ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Hourly per-unit profiles for every point, one column per point id.
 
     Returns (frame, meta_extra). Always spans the full weather year: 8760 h,

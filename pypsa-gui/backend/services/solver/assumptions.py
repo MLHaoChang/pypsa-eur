@@ -824,7 +824,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                     }
 
                     def _ovr_fallback(g):
-                        """t CO2 per MWh el of an overridden generator where its override has no figure: its
+                        """T CO2 per MWh el of an overridden generator where its override has no figure: its
                         carrier's intensity (0 when the carrier has none) x its curve slope, else / efficiency,
                         as the Emissions views fall back (`services.co2_override`)."""
                         intensity = float(co2.get(gens.at[g, "carrier"], 0.0))

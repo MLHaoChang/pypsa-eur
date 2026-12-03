@@ -177,7 +177,7 @@ class Applied:
         for fn in self._commit:
             fn()
 
-    def chain(self, other: "Applied | None") -> "Applied":
+    def chain(self, other: Applied | None) -> Applied:
         """Compose `other` (applied AFTER self): undone first, committed after."""
         if other is None:
             return self
@@ -1759,7 +1759,7 @@ def _capacity_built(n, spec: dict) -> tuple[dict, list]:
 
 
 def add_capacity_terms(n) -> None:
-    """objective += Σ contracted coef · p_nom[PoC] (extendable PoC) and
+    """Objective += Σ contracted coef · p_nom[PoC] (extendable PoC) and
     Σ w_obj · €/MW · ic_capacity_peak[key], ic_capacity_peak ≥ each interval's
     mean import. Called from the LP wrapper."""
     import xarray as xr
@@ -2052,7 +2052,7 @@ def ppa_dispatch_hash(cfg: CommercialConfig, version: int = _H.HASH_VERSION) -> 
 
 
 def add_ppa_terms(n) -> None:
-    """objective += Σ_t w_t · price_t · p_gen,t for the dispatch PPAs, weighted
+    """Objective += Σ_t w_t · price_t · p_gen,t for the dispatch PPAs, weighted
     as PyPSA weights a marginal cost: the snapshot's objective weight, times
     its period's objective weight in a multi-invest solve. Over the snapshots
     the LP holds (a rolling window, a myopic period)."""

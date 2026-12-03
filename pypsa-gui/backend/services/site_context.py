@@ -27,7 +27,7 @@ import math
 import re
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 
 import httpx
@@ -383,7 +383,7 @@ def context_document(bbox: tuple[float, float, float, float], features: dict, te
     return {
         "version": SCHEMA_VERSION,
         "source": source,
-        "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "fetched_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "bbox": list(bbox),
         "buildings": features["buildings"],
         "lines": features["lines"],

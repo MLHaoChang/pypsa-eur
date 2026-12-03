@@ -57,7 +57,8 @@ import logging
 import math
 import re
 from contextvars import ContextVar
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -157,6 +158,7 @@ class _Storage:
     `soc0` is the state it starts the period in: its own initial state for the
     first snapshot, otherwise the state the previous period ended in. `comp` is
     "StorageUnit" or "Store": a Store may share a StorageUnit's name."""
+
     __slots__ = ("name", "comp", "bus", "x", "d", "eta_s", "eta_d", "sl", "soc", "cyclic", "soc0")
 
 

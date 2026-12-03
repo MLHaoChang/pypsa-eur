@@ -35,7 +35,7 @@ from __future__ import annotations
 import json
 import math
 import time
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import logging
@@ -61,7 +61,7 @@ MAX_SIMS = 1500
 
 def recommend(run_dir: Path, *, allow_i_max: bool = False, max_sims: int = MAX_SIMS,
               should_stop=None) -> dict:
-    """gridspine's recommender on a run directory (replaced in tests);
+    """Gridspine's recommender on a run directory (replaced in tests);
     ``should_stop`` is asked before every simulation."""
     return ce.cs.gfm_settings_campus(run_dir, allow_i_max=allow_i_max, max_sims=max_sims,
                                      should_stop=should_stop)
@@ -84,7 +84,7 @@ def get_settings(project) -> dict:
     out["island_rows_now"] = _island_rows_on(project)
     # When the recommendation was made (UTC, ISO 8601), for the Results tab's "run <date>".
     path = _run_dir(project) / ce.cs.GFM_SETTINGS_JSON
-    out["recommended_at"] = (datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
+    out["recommended_at"] = (datetime.fromtimestamp(path.stat().st_mtime, tz=UTC).isoformat(timespec="seconds")
                              if path.is_file() else None)
     return out
 
@@ -262,9 +262,8 @@ def _epoch(value) -> float | None:
     if not hasattr(value, "timestamp"):
         return float(value)
     if value.tzinfo is None:
-        from datetime import timezone
 
-        value = value.replace(tzinfo=timezone.utc)
+        value = value.replace(tzinfo=UTC)
     return value.timestamp()
 
 

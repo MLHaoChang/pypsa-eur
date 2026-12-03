@@ -14,7 +14,7 @@ import re
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -117,7 +117,7 @@ def _require_authoritative_replica(
 def _empty_thread(thread_id: str, *, owner_id: str, project_id: str) -> dict[str, Any]:
     import security
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     return {
         'version': 1,
         'thread_id': thread_id,
@@ -253,7 +253,7 @@ def checkpoint_thread(
         for key, value in fields.items():
             thread[key] = copy.deepcopy(value)
         thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
-        thread['updated_at'] = datetime.now(timezone.utc).isoformat()
+        thread['updated_at'] = datetime.now(UTC).isoformat()
         _save(path, thread)
         return _view(thread)
 
@@ -377,7 +377,7 @@ def _rotate_episode(thread: dict[str, Any], *, reason: str, takeover: bool = Fal
     if old_episode:
         chat_service.drop_session(old_episode)
     new_session = chat_service.get_or_create_session(owner_user_id=thread['owner_id'])
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     thread['episode_id'] = new_session.session_id
     thread['generation'] = int(thread.get('generation', 1)) + 1
     thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
@@ -420,7 +420,7 @@ def switch_profile(thread_id: str, *, generation: int, profile: Any):
                     _refuse('turn_already_in_flight', 'Wait for the episode turn to finish.')
                 thread['generation'] = int(thread.get('generation', 1)) + 1
                 thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
-                thread['updated_at'] = datetime.now(timezone.utc).isoformat()
+                thread['updated_at'] = datetime.now(UTC).isoformat()
                 _append_profile_lineage(thread, profile, session, 'episode')
                 _save(path, thread)
                 _bind_profile(session, profile)
@@ -489,7 +489,7 @@ def _uncertain_effects(
         for e in thread.get('reconcile') or []
     }
     found: list[dict[str, Any]] = []
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     def add(entry: dict[str, Any]) -> None:
         marker = (entry['kind'], entry.get('episode_id'),
@@ -580,7 +580,7 @@ def _verify_jobs(thread: dict[str, Any]) -> None:
     ``running`` job may have finished since). At most ``RECONCILE_MAX`` reads
     (the list's cap). An unreadable job keeps its entry exactly as it was.
     """
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     for entry in thread.get('reconcile') or []:
         if entry.get('kind') != 'job':
             continue
@@ -649,7 +649,7 @@ def reconcile_effects(thread_id: str, *, generation: int, resolutions: Any) -> d
         _require_generation(thread, generation)
         _live_episode(thread)
         picked = _validated_resolutions(thread, resolutions)
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         for entry, resolution in picked:
             entry.update(status='resolved', resolution=resolution, resolved_at=now)
         _verify_jobs(thread)
@@ -748,7 +748,7 @@ def _revalidate_evidence(thread: dict[str, Any], *, trigger: str) -> dict[str, A
             ref_stamps[name] = stamp(ref)
     return {
         'trigger': trigger,
-        'at': datetime.now(timezone.utc).isoformat(),
+        'at': datetime.now(UTC).isoformat(),
         'evidence': [stamp(entry) for entry in entries[:REVALIDATE_MAX]],
         'evidence_unchecked': max(0, len(entries) - REVALIDATE_MAX),
         'refs': ref_stamps,
@@ -819,7 +819,7 @@ def _mint_bridge_credentials(thread: dict[str, Any]) -> dict[str, Any]:
         'generation': int(thread.get('generation', 1)),
         'episode_id': thread.get('episode_id'),
         'expires_at': (
-            datetime.now(timezone.utc).timestamp() + 3600
+            datetime.now(UTC).timestamp() + 3600
         ),
     }
 
@@ -861,7 +861,7 @@ def rebind_scope(thread_id: str, *, generation: int) -> dict[str, Any]:
         live_speech.close_in(thread, 'rebind')
         thread['generation'] = int(thread.get('generation', 1)) + 1
         thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
-        thread['updated_at'] = datetime.now(timezone.utc).isoformat()
+        thread['updated_at'] = datetime.now(UTC).isoformat()
         creds = _mint_bridge_credentials(thread)
         thread['bridge_credentials'] = creds
         _store_revalidation(thread, stamps)
@@ -919,7 +919,7 @@ def reserve_budget(
         path, thread = _read(thread_id)
         if reserve_in(thread, key=key, kind=kind, amount=amount, unit=unit):
             thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
-            thread['updated_at'] = datetime.now(timezone.utc).isoformat()
+            thread['updated_at'] = datetime.now(UTC).isoformat()
             _save(path, thread)
         return {'status': 'reserved', 'key': key}
 
@@ -1033,7 +1033,7 @@ def _write_requirements(thread_id: str, episode_id: str, change) -> dict[str, An
         result = change(block)
         block['rev'] = int(block.get('rev', 0)) + 1
         thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
-        thread['updated_at'] = datetime.now(timezone.utc).isoformat()
+        thread['updated_at'] = datetime.now(UTC).isoformat()
         _save(path, thread)
         return {'requirement': copy.deepcopy(result), 'rev': block['rev']}
 
@@ -1046,7 +1046,7 @@ def activate_requirement(
 
     ``validate(active_items)`` runs under the store lock on the items as
     they are now (the contradiction check), so two approvals cannot race."""
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     def change(block):
         items = block.setdefault('items', [])
@@ -1071,7 +1071,7 @@ def activate_requirement(
 
 
 def retire_requirement(thread_id: str, *, episode_id: str, requirement_id: str) -> dict[str, Any]:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     def change(block):
         record = next((r for r in block.get('items', [])
@@ -1096,11 +1096,11 @@ def mark_requirement_evaluation(thread_id: str, evaluations: dict[str, dict[str,
                 continue
             previous = record.get('last_evaluation') or {}
             if {k: previous.get(k) for k in evaluation} != evaluation:
-                record['last_evaluation'] = {**evaluation, 'at': datetime.now(timezone.utc).isoformat()}
+                record['last_evaluation'] = {**evaluation, 'at': datetime.now(UTC).isoformat()}
                 changed = True
         if changed:
             thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
-            thread['updated_at'] = datetime.now(timezone.utc).isoformat()
+            thread['updated_at'] = datetime.now(UTC).isoformat()
             _save(path, thread)
         return _view(thread)
 
@@ -1206,7 +1206,7 @@ def set_discussed_run(
         refs['discussed'] = discussed
         thread['refs'] = refs
         thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
-        thread['updated_at'] = datetime.now(timezone.utc).isoformat()
+        thread['updated_at'] = datetime.now(UTC).isoformat()
         _save(path, thread)
         return _view(thread)
 
@@ -1328,7 +1328,7 @@ def record_current_view(episode_id: str, ui_context: Any, *, generation: int | N
                 or generation != int(thread.get('generation', 1))
             ):
                 return False
-            view['at'] = datetime.now(timezone.utc).isoformat()
+            view['at'] = datetime.now(UTC).isoformat()
             refs = thread.setdefault('refs', {'current': {}, 'discussed': {}})
             refs['current'] = view
             thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
@@ -1356,7 +1356,7 @@ def settle_budget(
         path, thread = _read(thread_id)
         settle_in(thread, key=key, amount=amount, unit=unit, cached=cached)
         thread['checkpoint_rev'] = int(thread.get('checkpoint_rev', 0)) + 1
-        thread['updated_at'] = datetime.now(timezone.utc).isoformat()
+        thread['updated_at'] = datetime.now(UTC).isoformat()
         _save(path, thread)
         return {'status': 'settled', 'key': key}
 

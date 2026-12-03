@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import io
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 
 from fastapi import HTTPException
@@ -47,7 +47,7 @@ def _about_rows(resp: dict, *, scope: str, project: str | None,
         ["Horizon to", to_iso or "(full horizon)"],
         ["Period", str(period) if period is not None else "(all periods)"],
         ["PyPSA version", getattr(pypsa, "__version__", "unknown")],
-        ["Generated at", datetime.now(timezone.utc).isoformat(timespec="seconds")],
+        ["Generated at", datetime.now(UTC).isoformat(timespec="seconds")],
     ]
     if resp["mode"] == "duration":
         rows.append(["Note", "Duration mode sorts EACH series independently — "

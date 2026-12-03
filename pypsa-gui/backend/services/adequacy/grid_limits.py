@@ -27,7 +27,7 @@ import json
 import math
 import pathlib
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from services.atomic_io import atomic_write_text
 
@@ -139,7 +139,7 @@ def set_limit(project_dir, item: str, *, value=None, source=None, note="",
     project_dir = pathlib.Path(project_dir)
     value, source, note = validate(item, value, source, note)
     entry = {"value": value, "source": source, "note": note, "set_by": set_by,
-             "set_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+             "set_at": datetime.now(UTC).isoformat(timespec="seconds"),
              "default": _template_default(project_dir, item)}
     with _lock(project_dir):
         state = load_limits(project_dir)

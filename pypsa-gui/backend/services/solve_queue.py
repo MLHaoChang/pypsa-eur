@@ -59,7 +59,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import timezone
+from datetime import UTC
 from typing import Any
 from services.failure_taxonomy import classify_failure
 
@@ -97,7 +97,7 @@ def _row_epoch(value: Any) -> float:
     if value is None or not hasattr(value, "timestamp"):
         return time.time()
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
+        value = value.replace(tzinfo=UTC)
     return value.timestamp()
 
 
@@ -312,7 +312,7 @@ class SolveConfigConflict(Exception):
         self.existing = existing
 
 
-def _enqueuer_may_not_write(job: "SolveJob") -> bool:
+def _enqueuer_may_not_write(job: SolveJob) -> bool:
     """True when the person who queued `job` may no longer write its project:
     they now only view it, their membership is gone, or their account is.
 

@@ -27,7 +27,7 @@ import contextlib
 import logging
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -41,9 +41,7 @@ from services import project_acl
 from services.safe_names import fold
 from services.storage_paths import (
     allocate_storage_path,
-    storage_path_for,
     storage_value,
-    taken_names,
     use_org_segment,
 )
 from services.tenancy_service import get_user_membership
@@ -57,7 +55,7 @@ def auth_enabled() -> bool:
 
 
 def _now() -> datetime:
-    return datetime.now(tz=timezone.utc)
+    return datetime.now(tz=UTC)
 
 
 def require_user(user: User | None) -> User:

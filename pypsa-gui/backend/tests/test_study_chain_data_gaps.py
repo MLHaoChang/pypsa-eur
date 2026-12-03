@@ -222,7 +222,7 @@ def test_the_same_input_from_two_sources_keeps_both_and_names_the_conflict():
         ledger=[{"item": "Discount rate", "value": "0.07", "source": "assumed"}],
         run_assumptions=[{"key": "dr", "label": "Discount rate", "shown": "0.07"}],
     )
-    assert not any("conflicts_with" in r for r in same.values())
+    assert not any(r["conflicts_with"] for r in same.values())
 
 
 def test_a_later_duplicate_in_one_source_wins():
@@ -308,12 +308,12 @@ def test_template_value_and_empty_rows_never_conflict():
         dc_assumed=["pue_at_design"],
         run_assumptions=[{"key": "e", "label": "PUE at design", "shown": ""}],
     )
-    assert not any("conflicts_with" in r for r in out.values())
+    assert not any(r["conflicts_with"] for r in out.values())
     out = by_key(
         ledger=[{"item": "Rate", "value": 1, "source": "assumed"}],
         run_assumptions=[{"key": "r", "label": "Rate", "shown": "2"}],
     )
-    assert all("conflicts_with" in r for r in out.values())
+    assert all(r["conflicts_with"] for r in out.values())
 
 
 def test_a_rows_label_and_key_fall_back_to_the_item_and_the_empty_string():
@@ -429,4 +429,15 @@ def test_a_record_assumption_without_a_value_shows_nothing():
 
 
 def test_a_profile_row_that_is_not_assumed_is_not_a_gap():
-    assert data_gaps.merge_rows(profile_ledger=[{"item": "m", "value": 1, "source": "measured"}]) == []
+    assert (
+        data_gaps.merge_rows(
+            profile_ledger=[{"item": "m", "value": 1, "source": "measured"}]
+        )
+        == []
+    )
+
+
+def test_every_row_has_one_shape():
+    for r in rows():
+        assert {"stale", "unreadable", "conflicts_with"} <= set(r)
+        assert isinstance(r["conflicts_with"], list)

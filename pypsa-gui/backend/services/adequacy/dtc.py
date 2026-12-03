@@ -15,7 +15,8 @@ import logging
 import queue
 import threading
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import numpy as np
 
@@ -645,7 +646,7 @@ def run_dtc_planning(
 
     ``max_solves`` caps the LPs attempted (EH study budget).
     """
-    from services.solver_service import SolverConfig, run_simulation
+    from services.solver_service import run_simulation
 
     ens_cap = getattr(cfg, "ens_cap_permyriad", None) if cfg is not None else None
     try:

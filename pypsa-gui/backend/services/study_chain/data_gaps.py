@@ -298,6 +298,10 @@ def merge_rows(
             merged[row["key"]] = row
     out = list(merged.values())
     _conflicts(out)
+    for r in out:  # one shape for every row: the readers never probe for a key
+        r.setdefault("stale", False)
+        r.setdefault("unreadable", False)
+        r.setdefault("conflicts_with", [])
     return sorted(
         out,
         key=lambda r: (

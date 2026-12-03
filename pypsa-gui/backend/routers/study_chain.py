@@ -40,19 +40,22 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
 
     probe = study_chain.network_probe(proj.name, proj.registry_key)
     ctx = study_chain._resident(proj.name, proj.registry_key)
-    run_rows = None
-    if ctx is not None and getattr(ctx, "network", None) is not None:
-        from services.flow_service import read_template
+    run_rows, run_problem = None, None
+    from services.flow_service import read_template
 
+    cfg = PyPSAService.get_solver_state().get("solver_config")
+    if ctx is not None and getattr(ctx, "network", None) is not None:
         for _ in range(2):
             epoch = study_chain._quiet(ctx)
             if epoch is None:
                 continue
-            rows = run_assumptions(
-                ctx.network,
-                PyPSAService.get_solver_state().get("solver_config"),
-                read_template(proj.directory),
-            )
+            try:
+                rows = run_assumptions(ctx.network, cfg, read_template(proj.directory))
+            except Exception as exc:  # noqa: BLE001 - an unreadable source is a row, not a 500
+                run_problem = (
+                    f"the run's assumed inputs could not be read ({type(exc).__name__})"
+                )
+                break
             if study_chain._quiet(ctx) == epoch:
                 run_rows = rows
                 break
@@ -64,6 +67,16 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
                     "message": "The network is being changed; try again.",
                 },
             )
+    else:
+        # No network open: the goal rows still stand (run_assumptions(None, ...)).
+        try:
+            run_rows = run_assumptions(None, cfg, read_template(proj.directory))
+        except Exception as exc:  # noqa: BLE001
+            run_problem = (
+                f"the run's assumed inputs could not be read ({type(exc).__name__})"
+            )
     return {
-        "rows": data_gaps.project_rows(proj.directory, probe=probe, run_rows=run_rows)
+        "rows": data_gaps.project_rows(
+            proj.directory, probe=probe, run_rows=run_rows, run_problem=run_problem
+        )
     }

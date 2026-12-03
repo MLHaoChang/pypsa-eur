@@ -37,7 +37,8 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import asdict
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd

@@ -658,6 +658,7 @@ def occurrence_units(n) -> list[tuple[str, float, object]]:
 @dataclass(frozen=True)
 class FleetSplit:
     """How ``split_fleet`` partitions a fleet for the COPT surface."""
+
     table: tuple          # two-state units, convolved into the table
     mixed: tuple          # profiled units mixed exactly per hour (≤ K_EXACT)
     netted: tuple         # profiled units beyond the cap, netted at expectation

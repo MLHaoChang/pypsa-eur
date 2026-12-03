@@ -98,7 +98,7 @@ def gfm_mva_min(escr_min: float, p_n_mw: float, sk_mva: float, gfm_credit: float
 
 def tightened_pst_rhs(rhs: float | None, *, step_lp_mva: float, d_pct: float, d_lim_pct: float,
                       sk_min_mva: float) -> float:
-    """rhs' = min(rhs, step_lp - (d - d_lim) / 100 x S_sc,min): the LP's own cos psi P_res + sin psi Q_res,
+    """Rhs' = min(rhs, step_lp - (d - d_lim) / 100 x S_sc,min): the LP's own cos psi P_res + sin psi Q_res,
     less the MVA by which the forward pass found the voltage change d (%) over d_lim (%). Never looser."""
     new = float(step_lp_mva) - (float(d_pct) - float(d_lim_pct)) / 100.0 * float(sk_min_mva)
     return new if rhs is None else min(float(rhs), new)
@@ -111,7 +111,7 @@ def _set(frame: pd.DataFrame, name: str, values: dict) -> None:
         frame.at[name, col] = float(v)
 
 
-def tag_cuts(n: "pypsa.Network", link: str, cuts: dict, *, swing_mw: float | None = None,
+def tag_cuts(n: pypsa.Network, link: str, cuts: dict, *, swing_mw: float | None = None,
              tan_phi_swing: float | None = None, xr: float | None = None) -> None:
     """Write the cuts table's LP keys (`CUT_COLUMNS`) and the Pst row's inputs onto `link`."""
     unknown = sorted(set(cuts) - set(CUT_COLUMNS))
@@ -124,7 +124,7 @@ def tag_cuts(n: "pypsa.Network", link: str, cuts: dict, *, swing_mw: float | Non
     _set(n.links, link, values)
 
 
-def tag_gfm(n: "pypsa.Network", store: str, on: bool = True) -> None:
+def tag_gfm(n: pypsa.Network, store: str, on: bool = True) -> None:
     """Flag split storage `store` as grid-forming (its P and S_x count toward the GFM floor)."""
     _set(n.stores, store, {"gfm_capable": 1.0 if on else 0.0})
 
@@ -134,7 +134,7 @@ def _tagged(frame: pd.DataFrame | None, columns: tuple) -> pd.DataFrame | None:
     return None if rows is None else rows.reindex(columns=list(columns))
 
 
-def sizing_cuts_tags(n: "pypsa.Network") -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+def sizing_cuts_tags(n: pypsa.Network) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
     """(tagged stores, tagged links), each with only the tag columns, or None where nothing is tagged."""
     return _tagged(getattr(n, "stores", None), STORE_COLUMNS), _tagged(getattr(n, "links", None), LINK_COLUMNS)
 
@@ -146,7 +146,7 @@ def _gfm_stores(n) -> list[str]:
     return [str(s) for s in n.stores.index[on]]
 
 
-def _check(n: "pypsa.Network") -> tuple[str, dict] | None:
+def _check(n: pypsa.Network) -> tuple[str, dict] | None:
     """The cut Link and its finite tags, or None when nothing asks for a row. Refuses what the rows cannot hold."""
     stores, links = sizing_cuts_tags(n)
     if "pq_q_margin_mvar" in n.links.columns:
@@ -181,7 +181,7 @@ def _check(n: "pypsa.Network") -> tuple[str, dict] | None:
     return link, tags
 
 
-def _wrap_with_sizing_cuts(network: "pypsa.Network", user_fn, log_queue=None):
+def _wrap_with_sizing_cuts(network: pypsa.Network, user_fn, log_queue=None):
     """Chain the sizing-cut rows after `user_fn`; `user_fn` unchanged when no cut is set. Refuses
     (`SizingCutsRefusal`) what the rows cannot hold, before the solve."""
     checked = _check(network)

@@ -7,7 +7,8 @@ imports ``routers.*``. Pure engines stay in ``services/adequacy/copt.py``.
 """
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
 

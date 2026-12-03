@@ -20,6 +20,7 @@ from services.project_context import (
     study_swap_refusal,
 )
 from services.undo_service import _UndoState
+from datetime import UTC
 
 logger = logging.getLogger(__name__)
 
@@ -1140,7 +1141,7 @@ class PyPSAService:
         """
         keys: set[str] = set()
         try:
-            from datetime import datetime, timezone
+            from datetime import datetime
 
             from sqlalchemy import select
 
@@ -1151,7 +1152,7 @@ class PyPSAService:
             # Live sessions only. An expired or revoked session protects nothing
             # — including its stale entries would make the cap unreachable on a
             # long-running process, which is a memory leak dressed as safety.
-            now = datetime.now(tz=timezone.utc)
+            now = datetime.now(tz=UTC)
             with SessionLocal() as db:
                 rows = db.execute(
                     select(SessionRow.id, SessionRow.active_project_id, Project.org_id)

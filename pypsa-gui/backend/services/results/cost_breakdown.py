@@ -27,7 +27,6 @@ from services import fuel_curve
 from services.economics import statistics_fom_lookup
 from services.serialization import safe_float as _safe_float
 from services.solver_service import (
-    upfront_cost_series as _upfront_cost_series,
     _pv_factor_series,
     _reference_build_year,
 )

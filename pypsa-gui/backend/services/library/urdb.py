@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, UTC
 from typing import Any
 
 from pydantic import ValidationError
@@ -384,7 +384,7 @@ class _Import:
 
 def _date(epoch) -> date | None:
     try:
-        return datetime.fromtimestamp(int(epoch), tz=timezone.utc).date()
+        return datetime.fromtimestamp(int(epoch), tz=UTC).date()
     except (TypeError, ValueError, OverflowError, OSError):
         return None
 

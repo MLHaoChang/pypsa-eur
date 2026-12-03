@@ -33,7 +33,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 from uuid import UUID
@@ -234,6 +234,7 @@ class TariffCurrencyRequired(ValueError):
 
 class PreparedItem(NamedTuple):
     """What `put_item` would store: the validated name, meta and canonical bytes."""
+
     name: str
     meta: ItemMeta
     data: bytes
@@ -283,7 +284,7 @@ def put_item(db: DBSession, org_id: UUID, kind: str, name: str, payload: dict,
         row = LibraryItem(org_id=org_id, kind=kind, name=name,
                           version=1 if latest is None else latest.version + 1,
                           hash=digest, path=rel.as_posix(), meta_json=meta_json,
-                          created_by=created_by, created_at=datetime.now(timezone.utc))
+                          created_by=created_by, created_at=datetime.now(UTC))
         ref = _ref(row)
         db.add(row)
         try:

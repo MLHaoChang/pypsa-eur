@@ -16,7 +16,8 @@ import logging
 import math
 import queue
 import threading
-from typing import Any, Callable, Iterable
+from typing import Any
+from collections.abc import Callable, Iterable
 
 from models.energy_hub import (
     EH_IMPORT_ROLES,

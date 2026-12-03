@@ -52,7 +52,8 @@ from __future__ import annotations
 import datetime as _dt
 from types import SimpleNamespace
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
@@ -1428,7 +1429,7 @@ def prepare_profile(
         warnings = [*warnings, *energy_warnings]
 
     if now is None:
-        applied_at = _dt.datetime.now(_dt.timezone.utc)
+        applied_at = _dt.datetime.now(_dt.UTC)
     elif isinstance(now, str):
         applied_at = _dt.datetime.fromisoformat(now)
     else:

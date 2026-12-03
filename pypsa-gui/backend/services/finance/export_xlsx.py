@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import io
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -167,7 +167,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
         ["Project", project or "(unsaved)"],
         ["Reference design", report.reference_design_id],
         ["Assumptions hash", report.assumptions_hash],
-        ["Generated at", datetime.now(timezone.utc).isoformat(timespec="seconds")],
+        ["Generated at", datetime.now(UTC).isoformat(timespec="seconds")],
         ["CFADS", CFADS_DEFINITION],
         ["Shed cost", "excluded (an opportunity cost on both sides, disclosed)"
          if report.excludes_shed_cost else "included"],

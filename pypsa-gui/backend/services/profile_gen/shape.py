@@ -36,7 +36,8 @@ Ops (``{"op": name, **params}``):
 from __future__ import annotations
 
 import calendar
-from typing import Any, Callable, Mapping
+from typing import Any
+from collections.abc import Callable, Mapping
 
 import numpy as np
 import pandas as pd

@@ -249,7 +249,7 @@ def multi_energy_section_from_capture(
         "violations": [],
     }
     note = (
-        f"unmet by carrier (dedicated-bus roll-up): "
+        "unmet by carrier (dedicated-bus roll-up): "
         + ", ".join(f"{k}={v:.4g} MWh" for k, v in by_c.items())
         if by_c else "no shed captured on dedicated carrier buses"
     )
