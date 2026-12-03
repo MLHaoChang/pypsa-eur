@@ -338,10 +338,21 @@ def override(basis: Mapping, cid: str, value: Any, note: str) -> dict:
 # ── defaults ─────────────────────────────────────────────────────────────────
 
 
-def _load_profile(name: str) -> dict:
-    from gridspine.templates.grid_codes import load_grid_code
+def _grid_codes():
+    """``gridspine.templates.grid_codes``; BasisError when this build has no
+    gridspine (packaging test: OPTIONAL_AT_RUNTIME), so the default basis is
+    a named problem, never a 500."""
+    try:
+        from gridspine.templates import grid_codes
+    except ImportError as exc:
+        raise BasisError(
+            "the grid-code profiles need gridspine, which this build does not have"
+        ) from exc
+    return grid_codes
 
-    return load_grid_code(name)
+
+def _load_profile(name: str) -> dict:
+    return _grid_codes().load_grid_code(name)
 
 
 def _from_limit(profile: dict, lim: Mapping, value: Any, unit: str, rule: str) -> dict:
@@ -365,7 +376,7 @@ def study_limits(profile: dict, poc_kv: float | None = None) -> dict[str, dict]:
     THD, Pst, unbalance, the voltage band (at ``poc_kv``, or the profile's
     only band) and the continuous frequency band. A limit the profile does not
     set is left out."""
-    from gridspine.templates.grid_codes import band_for
+    band_for = _grid_codes().band_for
 
     out: dict[str, dict] = {}
     for cid, key, unit in (
@@ -430,7 +441,7 @@ def _poc_ramp(template: Mapping) -> dict:
             "source": USER_CHOICE,
             "note": str(row.get("note") or "the template's connection ramp row"),
         }
-    from gridspine.templates.grid_codes import load_variation_limits
+    load_variation_limits = _grid_codes().load_variation_limits
 
     profile = _load_profile(PQ_PROFILE)
     lim = load_variation_limits(profile)["load_ramp_mw_per_min"]

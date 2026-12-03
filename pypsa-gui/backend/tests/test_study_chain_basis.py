@@ -778,3 +778,13 @@ def test_a_profile_without_the_frequency_band_is_a_named_refusal(monkeypatch):
         B.BasisError, match="no longer states its continuous frequency band"
     ):
         B.default_basis(None)
+
+
+def test_a_build_without_gridspine_names_the_problem(proj, monkeypatch):
+    """gridspine is optional at runtime (test_packaging_requirements): the
+    default basis is then a named problem, never a 500."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "gridspine.templates", None)
+    state = study_chain.study_basis(proj)
+    assert state["basis"] is None and "need gridspine" in state["problem"]
