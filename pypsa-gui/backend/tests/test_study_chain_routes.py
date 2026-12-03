@@ -952,3 +952,55 @@ def test_the_pin_refuses_inside_a_gated_write(api_project, key_of, ctx_of):
     finally:
         ctx.write_epoch.end()
     assert study_chain.current_network_fingerprint(name, key_of(name))
+
+
+def test_the_pin_hashes_afresh_after_an_edit_a_poll_cached_before(
+    api_project, net_of, key_of, ctx_of
+):
+    """GK B 1(a): a REST edit commits before its bump lands; the probe's
+    cache still holds the old state, the pin never reads it."""
+    from services.provenance_graph import runs
+
+    name = api_project("chain_pin_fresh")
+    old = net_of(name)  # a poll caches the old state
+    ctx = ctx_of(name)
+    with ctx.mutation_lock:
+        revert = _bus_edit(ctx)  # committed; the middleware has not bumped yet
+    try:
+        assert study_chain.network_probe(name, key_of(name)).fingerprint == old
+        pin = study_chain.current_network_fingerprint(name, key_of(name))
+        assert pin == runs.input_fingerprint(ctx, exact=False) != old
+    finally:
+        revert()
+
+
+def test_the_pin_hashes_afresh_after_an_edit_inside_the_probes_hash(
+    api_project, monkeypatch, key_of, ctx_of
+):
+    """GK B 1(b): an edit that takes and lets go of the lock inside the
+    probe's hash (before its bump) may be cached by the probe; the pin hashes
+    what the network holds."""
+    from services.provenance_graph import runs
+
+    name = api_project("chain_pin_torn")
+    ctx = ctx_of(name)
+    reverts = []
+    real = runs.input_fingerprint
+
+    def hash_then_edit(c, *, exact=False):
+        fp = real(c, exact=exact)
+        if not reverts:
+            with c.mutation_lock:  # lands after the read, before any bump
+                reverts.append(_bus_edit(c))
+        return fp
+
+    runs._clear_cache_for_tests()
+    monkeypatch.setattr(runs, "input_fingerprint", hash_then_edit)
+    try:
+        cached = study_chain.network_probe(name, key_of(name)).fingerprint
+        monkeypatch.undo()
+        pin = study_chain.current_network_fingerprint(name, key_of(name))
+        assert pin == runs.input_fingerprint(ctx, exact=False) != cached
+    finally:
+        for r in reverts:
+            r()

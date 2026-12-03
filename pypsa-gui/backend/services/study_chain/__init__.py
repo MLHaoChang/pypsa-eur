@@ -51,7 +51,12 @@ def _quiet(ctx) -> int | None:
     at once. The epoch changes when a gated write begins, so a token that
     differs before and after a hash means a gated write ran in between. A
     REST edit moves no epoch: its revision bump lands after the response, so
-    only the stamp check catches it, once that bump has landed."""
+    only the stamp check catches it, once that bump has landed. Residual: a
+    REST edit that takes and lets go of the lock wholly inside one hash, read
+    before its bump lands, can be cached for that stamp until the bump. Only
+    the poll's display can show it; a stage's pin hashes afresh under the
+    lock (``current_network_fingerprint``). Closing it needs the edit
+    middleware to bump before the route runs (follow-up issue 01b)."""
     epoch = getattr(ctx.write_epoch, "value", 0)
     if epoch % 2:
         return None
@@ -94,12 +99,14 @@ def _resident(name: str, registry_key: str):
 
 def current_network_fingerprint(name: str, registry_key: str) -> str | None:
     """The fingerprint a stage that reads the network pins in its record
-    (``record_stage(network_fingerprint=...)``): a committed state, the same
-    cached value the probe compares against. It is read under the context's
-    mutation lock, waited on for at most ``LOCK_TIMEOUT_SECONDS``. None (the
-    stage then does not record) when the project is not open, the
-    fingerprint cannot be computed, the lock stays held, or this thread is
-    inside a gated write that may yet be rolled back."""
+    (``record_stage(network_fingerprint=...)``): the network hashed afresh
+    under the context's mutation lock, never the probe's cache (a REST edit
+    moves the cache stamp only after its response, so a cached value can be
+    an older state). The lock is waited on for at most
+    ``LOCK_TIMEOUT_SECONDS``. None (the stage then does not record) when the
+    project is not open, the fingerprint cannot be computed, the lock stays
+    held, or this thread is inside a gated write that may yet be rolled
+    back."""
     from harness.runner import LOCK_TIMEOUT_SECONDS
     from services.provenance_graph import runs
 
@@ -110,7 +117,7 @@ def current_network_fingerprint(name: str, registry_key: str) -> str | None:
     if not lock.acquire(timeout=LOCK_TIMEOUT_SECONDS):
         return None
     try:
-        return runs.cached_input_fingerprint(ctx, exact=False)
+        return runs.input_fingerprint(ctx, exact=False)
     finally:
         lock.release()
 
@@ -125,11 +132,10 @@ def _ledger(project_dir) -> tuple[list | None, str | None]:
 
     unreadable = None, "the template marker cannot be read"
     try:
+        # A marker path that is there but is not a file, at the project or
+        # at a base it reads through, resolves UNREADABLE (read below).
         if template_marker.resolve(project_dir).state == template_marker.NONE:
-            template_marker.own_path(project_dir).stat()
-            return unreadable  # there, but not a file
-    except FileNotFoundError:
-        return [], None
+            return [], None
     except OSError:
         return unreadable
     marker = template_marker.read_marker(project_dir)
