@@ -129,6 +129,19 @@ def refusals(config) -> list[str]:
             out.extend(_tariff_refusals(commercial))
     if getattr(config, "fixed_sizes", "off") != "off":
         out.append("sizing loop: Capacity > sizing is off for this project; the loop sizes, so turn sizing on")
+    from services.solver.cfe_constraint import LABEL as _CFE_LABEL
+    from services.solver.cfe_constraint import CfeShareRefusal
+    from services.solver.cfe_constraint import target_of as _cfe_target
+
+    try:
+        cfe = _cfe_target(config)
+    except CfeShareRefusal as exc:
+        out.append(f"sizing loop: {exc}")
+        cfe = None
+    if cfe is not None:
+        out.append(f"sizing loop: the {_CFE_LABEL.lower()} ({cfe * 100:g} % hourly matched) is set for this "
+                   "project; the loop's inner rounds solve a reduced year, where an hourly-matched share is "
+                   "not the project's, so unset the target to run the loop")
     return out
 
 

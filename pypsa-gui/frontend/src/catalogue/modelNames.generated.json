@@ -311,6 +311,7 @@
     "timezone": "Time zone"
   },
   "reliability": {
+    "min_cfe_share": "Carbon-free energy target",
     "target_lole_h": "Allowed shortfall"
   },
   "site": {

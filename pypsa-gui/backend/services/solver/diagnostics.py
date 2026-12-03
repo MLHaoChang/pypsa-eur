@@ -54,7 +54,8 @@ def add_constraint_hint(constraint: str, text: str, setting: str) -> None:
     """Record one named-constraint hint for the failure card.
 
     ``setting`` names the Solver settings block the card links to: "offgrid"
-    (Network › Off-grid constraints) or "reserve" (Dispatch › Operating reserve).
+    (Network › Off-grid constraints), "reserve" (Dispatch › Operating reserve) or
+    "goal" (the Goal step in Guided, the reliability goal in Expert).
     """
     hints = getattr(_CONSTRAINT_HINTS, "hints", None)
     if hints is None:
@@ -221,6 +222,21 @@ def _diagnose_infeasibility(network, config, log_queue,
             body = line[len(LABEL) + 2:] if line.startswith(f"{LABEL}: ") else line
             body = _regex.sub(r" \(row [^)]*\)", "", body.split(". ", 1)[0] + ".")
             add_constraint_hint(LABEL, body, "offgrid")
+            hints += 1
+    except Exception:
+        pass
+
+    # 2c) The carbon-free energy target (DC study chain 24): its row per
+    #     period and the matched energy it needs.
+    try:
+        from services.solver.cfe_constraint import LABEL as _CFE_LABEL
+        from services.solver.cfe_constraint import infeasibility_lines as _cfe_lines
+        for line in _cfe_lines(n, config):
+            emit(f"[INFEASIBLE]   • {line}")
+            body = line[len(_CFE_LABEL) + 2:] if line.startswith(f"{_CFE_LABEL}: ") else line
+            # The card keeps the cause and the reach; the advice stays in the log.
+            body = _regex.sub(r" \(row [^)]*\)", "", body.split(" Lower the target", 1)[0])
+            add_constraint_hint(_CFE_LABEL, body, "goal")
             hints += 1
     except Exception:
         pass
