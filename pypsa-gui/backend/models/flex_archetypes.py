@@ -164,8 +164,8 @@ class DataCentreLoadSpec(BaseModel):
     #: Where the ambient fields not entered came from: the assumed temperate
     #: curve, or a climate-zone preset chosen from ``site_latitude``; "entered"
     #: when all three were. ``ambient_entered`` names the ones the body stated.
-    #: Fixed at create: a later change of the site location does not re-derive
-    #: them (issue 04b-ambient-not-rederived-on-location-change).
+    #: Fixed at create: a later change of the site location re-derives them only
+    #: on request (the card offers it; `site_latitude` patch, 04b), not on its own
     ambient_source: Literal["default", "site_location", "entered"] = "default"
     ambient_entered: list[Literal["ambient_annual_mean_c", "ambient_seasonal_amplitude_k",
                                   "ambient_diurnal_amplitude_k"]] = Field(default_factory=list)
