@@ -45,7 +45,7 @@ Both modes read and write the same project state and produce the same artefacts 
 | 7 Dynamics | `gridspine/static/*` screens, `gridspine/handoff/psse_pack.py`, `emt_pack.py`, `dgs_writer.py`, `gridspine/readback/*` → **case builder (28), read-back into cuts (29)** | judged cases, cuts |
 | 8 Report | `services/reports/*` (DOCX → `pdf.py`) → **chapters (33, 34)** | PDF |
 
-**Time-base fidelity (10).** On the data-centre template, tiled to a calendar year with seasonal factors, the 12 linked days (288 h) keep the annual cost within ±3 % and the storage throughput within ±10 % of the 8760 h solve (`tests/test_linked_periods.py`). Measured at merge: cost −1.2 % (template as is, battery idle in both), −0.8 % with an 80 MW connection, throughput equal (one cycle a day in both).
+**Time-base fidelity (10).** On the data-centre template, tiled to a calendar year with seasonal factors, the 12 linked days (288 h) keep the annual cost within ±3 % and the storage throughput within ±10 % of the 8760 h solve (`tests/test_linked_periods.py`; GK A accepted up to ±5 % and ±15 %). Measured (8760 h → 288 h, medoid days, linkage on): template as is, annual cost 37.59 → 37.14 M (−1.2 %), throughput 0 → 0 MWh (the battery idles in both); with an 80 MW connection, 32.09 → 31.83 M (−0.8 %), throughput 3467.5 → 3467.5 MWh (0.0 %). A seasonal store on a synthetic year: 3157 → 3167 (+0.3 %) linked, 5812 (+84 %) with linkage off.
 
 ### 2.2 The hand-off object: the stage record
 

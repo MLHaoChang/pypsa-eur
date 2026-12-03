@@ -129,7 +129,30 @@ def refusals(config) -> list[str]:
             out.extend(_tariff_refusals(commercial))
     if getattr(config, "fixed_sizes", "off") != "off":
         out.append("sizing loop: Capacity > sizing is off for this project; the loop sizes, so turn sizing on")
+    if _linked_days(config):
+        # The linked days chain storage within one full-horizon LP (DC-CHAIN-D5); a rolling, myopic or SCLOPF
+        # project would read them as a time base its own solve never uses.
+        mode = getattr(config, "solve_strategy", "full")
+        if mode in ("rolling", "myopic"):
+            out.append(f"sizing loop: the linked representative days (lf_time_base monthly_linked) are for a "
+                       f"full-horizon solve; this project solves {mode}")
+        if getattr(config, "sclopf", False):
+            out.append("sizing loop: the linked representative days (lf_time_base monthly_linked) are not combined "
+                       "with security-constrained (SCLOPF) solves")
     return out
+
+
+def _linked_days(config) -> bool:
+    return str(getattr(config, "lf_time_base", "clustered")) == "monthly_linked"
+
+
+def linked_days_line(config) -> str:
+    """The `basis_note` line of reduced rounds on the linked representative days."""
+    pick = "peak-load day" if getattr(config, "lf_day_selection", "medoid") == "peak_load" else "medoid day"
+    link = ("storage SOC chained day to day" if getattr(config, "lf_linkage", True)
+            else "linkage off: each day's storage cycles on its own")
+    return (f"inner rounds solve twelve linked representative days (one {pick} per month, 288 h, weighted by the "
+            f"month's days; {link}); the final round solves the full year")
 
 
 def basis_lines(config, network=None) -> list[str]:
@@ -675,6 +698,8 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                              final_solve=(lambda s: run(s, False)) if inp.reduce else None,
                              stop_event=stop_event, on_iteration=on_iteration)
     lines = basis_lines(config, base)
+    if inp.reduce and _linked_days(config):
+        lines.append(linked_days_line(config))
     if inp.reduce and any(r.get("info", {}).get("basis") == "full_year" for r in out["rounds"]
                           if r.get("basis") == "rounds"):
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()

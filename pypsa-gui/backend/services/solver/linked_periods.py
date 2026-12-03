@@ -185,7 +185,13 @@ def _rebuild(n, comp, soc_attr, cyclic_attr, init_attr, sns, days, linkage) -> N
         hi_pu = _dense(n, comp, "e_max_pu", sns, names)
 
     # Within a day: PyPSA's balance as is; each day's first step is rebuilt below.
-    m.remove_constraints(f"{comp}-energy_balance")
+    balance = f"{comp}-energy_balance"
+    if balance not in m.constraints:
+        # PyPSA names this row (`define_storage_unit_constraints` / `define_store_constraints`); a version that
+        # renames it would leave its own balance next to ours. Refuse rather than solve both.
+        raise RuntimeError(f"linked representative days: PyPSA's {balance} rows are missing, so they cannot be "
+                           "rebuilt on the day layout (PyPSA version change?)")
+    m.remove_constraints(balance)
     first = np.zeros(len(sns), dtype=bool)
     first[[a for a, _b, _w in days]] = True
     lhs = -1 * soc + _xr(eff_stand) * soc.shift(snapshot=1)
@@ -219,7 +225,9 @@ def _rebuild(n, comp, soc_attr, cyclic_attr, init_attr, sns, days, linkage) -> N
             if nxt is not None:
                 m.add_constraints(nxt - L ** w * e_d - _geom(L, w) * delta, "=", 0.0, name=f"{tag}-link")
             if d == 0 and not cyclic:
-                m.add_constraints(1 * e_d, "=", float(static.at[s, init_attr]), name=f"{MARKER}-{comp}-{s}-init")
+                # As PyPSA: the first step starts from the initial SOC itself, with no standing loss on it.
+                m.add_constraints(float(eff_stand.at[t0, s]) * e_d, "=", float(static.at[s, init_attr]),
+                                  name=f"{MARKER}-{comp}-{s}-init")
             k = w - 1.0
             if k <= 1e-9:
                 continue
