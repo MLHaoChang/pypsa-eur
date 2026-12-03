@@ -1911,7 +1911,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         contingencies = read_contingency_list(contingencies, campus.net)
     imported = contingencies is not None
     unmatched = getattr(contingencies, "unmatched", None)
-    unmatched = [] if unmatched is None else [
+    unmatched = [] if unmatched is None else [  # the elements left out, each by its line in the list
         {"contingency_id": r["contingency_id"] if isinstance(r["contingency_id"], str) else "", "line": int(r["line"]), "element": str(r["element"]),
          "reason": str(r["reason"])} for r in unmatched.to_dict("records")]
     cset = getattr(contingencies, "contingencies", contingencies)
@@ -1972,10 +1972,12 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
         notes.append(NO_EMERGENCY_NOTE)
     notes.append(UNIT_Q_NOTE)
     label = ("TSO list" + (f" {source}" if source else "")) if imported else "campus N-1 (branches and units)"
-    return {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
-            "unmatched": unmatched, "not_converged": not_converged, "unscreened": unscreened,
-            "source": label,
-            "profile": grid_code.get("name"), "notes": notes}
+    out = {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
+           "not_converged": not_converged, "unscreened": unscreened, "source": label,
+           "profile": grid_code.get("name"), "notes": notes}
+    if imported:
+        out["unmatched"] = unmatched
+    return out
 
 
 def _gc03_source(campus, element, param) -> str:

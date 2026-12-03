@@ -2689,8 +2689,9 @@ def _planning_rows(inp: _Inputs) -> list[dict]:
 
 def _planning_judged(inp: _Inputs) -> list[dict]:
     """The planning-criteria screen of the campus run (``campus_study.planning_campus``): thermal, voltage
-    and angle limits after each contingency of the campus N-1, at each period's maximum-import and
-    maximum-export hour. A pass needs every case screened and passing (fail closed)."""
+    and angle limits after each contingency of the campus N-1 or of the TSO's stored list (GC-26), at each
+    period's maximum-import and maximum-export hour. A pass needs every case screened and passing (fail
+    closed), and the run must have screened the list stored now."""
     import pandas as pd
 
     common = dict(limit=None, unit="violations", section="connection", target=_target("connection"),
@@ -2704,6 +2705,10 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
                      note=f"The planning screen needs gridspine ({exc})", **common)]
     error = _read_json(run / ce.PLANNING_ERROR)
     meta = _read_json(run / ce.PLANNING_META)
+    if (isinstance(error, dict) or isinstance(meta, dict)) and ce.contingency_list_changed(run.parent):
+        # GC-26: the run screened another list than the one stored now (or none): it no longer answers
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=ce.CONTINGENCY_CHANGED, **common)]
     if isinstance(error, dict):
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=_gc03_failed("planning", error),

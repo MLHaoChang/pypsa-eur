@@ -484,9 +484,11 @@ def test_a_top_level_unsupported_command_is_carried_with_its_line(sized, tmp_pat
     json.dumps(summary)  # the summary is written as JSON by the app
 
 
-def test_the_campus_n1_summary_has_no_unmatched_element(sized):
+def test_the_campus_n1_summary_is_unchanged_by_the_tso_list(sized):
     summary = planning_campus(sized)
-    assert summary["unmatched"] == [] and summary["source"].startswith("campus N-1")
+    assert list(summary) == ["verdict", "cases", "failures", "excluded", "not_converged", "unscreened",
+                             "source", "profile", "notes"]
+    assert summary["source"] == "campus N-1 (branches and units)" and summary["excluded"] == []
 
 
 @pytest.mark.parametrize(

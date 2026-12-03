@@ -1,0 +1,20 @@
+{
+ "kinds": {
+  "campus_contingency_list_invalid": {
+   "surface": "inline",
+   "why": "The TSO contingency list upload, a .con or .csv file the user uploads in the app, refuses a file of another type, a name too long, text that is not UTF-8, a label map that does not fit the .con, or a line that does not read; the user fixes the file or field the message names and uploads it again."
+  },
+  "campus_contingency_list_too_large": {
+   "surface": "inline",
+   "why": "The TSO contingency list upload, a file the user uploads in the app, refuses a list or label map over the size cap; the user uploads a shorter list."
+  },
+  "campus_contingency_list_no_campus": {
+   "surface": "inline",
+   "why": "The TSO contingency list upload, a file the user uploads in the app, needs a saved campus that loads, since the list is matched against its buses and branches; the user saves or corrects the campus first."
+  },
+  "campus_contingency_list_unreadable": {
+   "surface": "inline",
+   "why": "The stored TSO contingency list, a file the user uploaded in the app, no longer matches its record or misses its label map, and the planning screen refuses it; the user removes it and uploads the list again."
+  }
+ }
+}
