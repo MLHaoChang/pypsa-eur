@@ -3,7 +3,7 @@
 
 # GC-04e: a campus declares its plant
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none

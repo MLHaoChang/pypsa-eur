@@ -13,8 +13,10 @@ data freeze (GC-09).
   ``gc_freeze_not_fresh`` when it would reach ``submitted`` without a fresh
   freeze; and ``gc_dependent_submitted`` when a prerequisite would drop below
   ``judged`` while a deliverable that needs it is submitted.
-* ``freeze``: hashes the project's inputs (campus input, asset library and the
-  network's LP inputs) into a model-set id and stamps it on the deliverable.
+* ``freeze``: freezes the campus input as a GC-01 model set (GC-04e), stores
+  it in the project's model-set store (``model_sets``) and stamps its id on
+  the deliverable, with the tracker digest of the project's inputs (campus
+  input, asset library and the network's LP inputs) that freshness is judged by.
   A deliverable at ``submitted`` or later is not re-frozen
   (``gc_freeze_after_submission``).
 
@@ -35,6 +37,9 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, UTC
+from pathlib import Path
+
+import yaml
 
 from services import campus_electrical_service as ce
 
@@ -47,13 +52,15 @@ from .store import (
     GridComplianceError,
     editing,
     load,
+    tracker_path,
 )
+from . import model_sets
 
 #: The campus files a freeze covers, in hash order. GC-01 replaces this
 #: interim hash with its model-set freeze over the canonicalised inputs.
 FROZEN_FILES = (ce.CAMPUS_FILE, ce.LIBRARY_FILE)
 #: The freeze method in force. A freeze made by another reads ``refreeze_needed``.
-FREEZE_SOURCE = "interim"
+FREEZE_SOURCE = "gc-01"
 FREEZE_STATES = (
     "none",
     "fresh",
@@ -117,23 +124,35 @@ def network_fingerprint(project) -> str | None:
     return None if value is pins.UNREADABLE else value
 
 
-def data_hash(project) -> str | None:
-    """sha256 over the frozen campus files (name, NUL, bytes each) and the
-    network fingerprint. None when the campus input is not written yet or the
-    network cannot be read: an absent digest never matches a freeze."""
+def _inputs(project) -> tuple[dict, str] | None:
+    """The frozen campus files (``{name: bytes}``, those present) and the
+    network fingerprint, read once. None when the campus input is not written
+    yet or the network cannot be read."""
     folder = ce.campus_dir(project)
     if not (folder / ce.CAMPUS_FILE).is_file():
         return None
     network = network_fingerprint(project)
     if network is None:
         return None
+    files = {name: (folder / name).read_bytes() for name in FROZEN_FILES if (folder / name).is_file()}
+    return files, network
+
+
+def _digest(files: dict, network: str) -> str:
     h = hashlib.sha256()
     for name in FROZEN_FILES:
-        path = folder / name
-        if path.is_file():
-            h.update(name.encode() + b"\0" + path.read_bytes())
+        if name in files:
+            h.update(name.encode() + b"\0" + files[name])
     h.update(b"network\0" + network.encode())
     return h.hexdigest()
+
+
+def data_hash(project) -> str | None:
+    """sha256 over the frozen campus files (name, NUL, bytes each) and the
+    network fingerprint. None when the campus input is not written yet or the
+    network cannot be read: an absent digest never matches a freeze."""
+    inputs = _inputs(project)
+    return None if inputs is None else _digest(*inputs)
 
 
 def freeze_state(freeze: Freeze | None, current: str | None) -> str:
@@ -347,6 +366,12 @@ def set_data(project, code: str, items: list[dict]) -> dict:
 
 
 def freeze(project, code: str) -> dict:
+    """Freeze the project's inputs for deliverable ``code`` (GC-04e): the
+    campus input as a GC-01 model set (``gridspine.ingest.aggregate.freeze``,
+    detailed variant, the network fingerprint as its parameters), stored in
+    the project's model-set store, and the tracker digest of the same bytes,
+    both read once under the tracker's lock. A campus input that does not
+    load is refused (``gc_freeze_refused``)."""
     require_deliverable(code)
     if not (ce.campus_dir(project) / ce.CAMPUS_FILE).is_file():
         raise GridComplianceError(
@@ -354,14 +379,14 @@ def freeze(project, code: str) -> dict:
             409,
             "There is no campus input to freeze yet. Save the campus file first.",
         )
-    digest = data_hash(project)
-    if digest is None:
-        raise GridComplianceError(
-            "gc_inputs_unreadable",
-            409,
-            "The project's network cannot be read, so its inputs cannot be frozen.",
-        )
     with editing(project) as tracker:
+        inputs = _inputs(project)
+        if inputs is None:
+            raise GridComplianceError(
+                "gc_inputs_unreadable",
+                409,
+                "The project's network cannot be read, so its inputs cannot be frozen.",
+            )
         entry = tracker.deliverables.setdefault(code, DeliverableState())
         if cat.RANK[entry.status] >= cat.RANK[cat.SUBMITTED]:
             raise GridComplianceError(
@@ -370,10 +395,48 @@ def freeze(project, code: str) -> dict:
                 f"TRGC {code} is {cat.STATUS_WORDS[entry.status]} on the frozen data, "
                 "and that record is kept. Move it back to judged before freezing again.",
             )
+        files, network = inputs
+        ms = _model_set(files[ce.CAMPUS_FILE], network)
+        model_sets.save(model_sets_dir(project), ms)
         entry.freeze = Freeze(
-            model_set_id=f"ms-{digest[:12]}",
-            data_hash=digest,
+            model_set_id=ms.model_set_id,
+            data_hash=_digest(files, network),
+            model_set_data_hash=ms.data_hash,
             frozen_at=now(),
             source=FREEZE_SOURCE,
         )
     return _view(project, tracker, [code])[0]
+
+
+def _model_set(campus_bytes: bytes, network: str):
+    """The GC-01 model set of the campus input ``campus_bytes``; refused with
+    ``gc_freeze_refused`` when it does not parse or load."""
+    from gridspine.ingest.aggregate import freeze as gc01_freeze
+    from gridspine.schema.contracts import ContractError
+
+    try:
+        spec = yaml.safe_load(campus_bytes.decode("utf-8"))
+        return gc01_freeze(spec, {"network": network}, aggregated=False)
+    except (ContractError, yaml.YAMLError, UnicodeDecodeError, TypeError, ValueError, KeyError) as exc:
+        raise GridComplianceError(
+            "gc_freeze_refused",
+            422,
+            f"The campus input cannot be frozen: {exc}",
+        ) from exc
+
+
+def model_sets_dir(project) -> Path:
+    """The project's model-set store (GC-04e), beside the tracker file."""
+    return tracker_path(project).parent / model_sets.MODEL_SETS_DIR
+
+
+def citable_model_sets(project) -> frozenset:
+    """The ids of the model sets a study may cite (GC-04e, GK A2 G6): those
+    of a deliverable's freeze that is ``fresh`` against the current inputs, so
+    a store entry the network or the campus has moved past is never cited."""
+    current = data_hash(project)
+    return frozenset(
+        e.freeze.model_set_id
+        for e in load(project).deliverables.values()
+        if freeze_state(e.freeze, current) == "fresh"
+    )

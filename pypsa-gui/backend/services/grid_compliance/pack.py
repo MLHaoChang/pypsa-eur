@@ -191,7 +191,12 @@ def _skeleton(
     if freeze:
         freeze_blocks = [
             Field(key="Model set", value=freeze.model_set_id),
-            Field(key="Data hash", value=freeze.data_hash),
+            *(
+                [Field(key="Model-set data hash", value=freeze.model_set_data_hash)]
+                if freeze.model_set_data_hash
+                else []
+            ),
+            Field(key="Inputs digest (campus files and network)", value=freeze.data_hash),
             Field(key="Frozen", value=freeze.frozen_at),
         ]
         if fstate == "submitted":

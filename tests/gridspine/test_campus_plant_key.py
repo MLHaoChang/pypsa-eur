@@ -40,22 +40,26 @@ def test_the_lv_end_of_a_transformer_is_not_the_poc():
     s["campus"]["transformers"]["TR3"] = {**copy.deepcopy(s["campus"]["transformers"]["TR1"]),
                                           "hv_bus": "MV1", "lv_bus": "LV1", "vn_hv_kv": s["campus"]["transformers"]["TR1"]["vn_lv_kv"]}
     s["campus"]["transformers"]["TR3"]["vn_lv_kv"] = {**s["campus"]["transformers"]["TR3"]["vn_lv_kv"], "value": 0.4}
-    with pytest.raises(ContractError, match=r"^pcc\.plant\.transformer: 'TR3' does not touch the PCC bus 'PCC'$"):
+    with pytest.raises(ContractError, match=r"^campus\.pcc\.plant\.transformer: 'TR3' does not touch the PCC bus 'PCC'$"):
         build_campus(s)
 
 
 @pytest.mark.parametrize("plant, message", [
-    ({"unit": "GEN1", "transformer": "TR1"}, r"^pcc\.plant\.unit: 'GEN1' is not a grid-following converter"),
-    ({"unit": "UPS1", "transformer": "TR1"}, r"^pcc\.plant\.unit: 'UPS1' is not a grid-following converter"),
-    ({"unit": "BESS1", "transformer": "TR1"}, r"^pcc\.plant\.unit: 'BESS1' is not a grid-following converter"),
-    ({"unit": "DC_LOAD", "transformer": "TR1"}, r"^pcc\.plant\.unit: 'DC_LOAD' is not a grid-following converter"),
-    ({"unit": "PV9", "transformer": "TR1"}, r"^pcc\.plant\.unit: 'PV9' is not a unit of this campus$"),
-    ({"unit": "PV1", "transformer": "TR9"}, r"^pcc\.plant\.transformer: 'TR9' is not a transformer of this campus$"),
-    ({"unit": "PV1"}, r"^pcc\.plant\.transformer: needs a transformer name, got None$"),
-    ({"transformer": "TR1"}, r"^pcc\.plant\.unit: needs a unit id, got None$"),
-    ({"unit": "", "transformer": "TR1"}, r"^pcc\.plant\.unit: needs a unit id, got ''$"),
-    ({"unit": "PV1", "transformer": 1}, r"^pcc\.plant\.transformer: needs a transformer name, got 1$"),
-    ({"unit": "PV1", "transformer": "TR1", "branch": 0}, r"^pcc\.plant: unknown field\(s\) \['branch'\]"),
+    ({"unit": "GEN1", "transformer": "TR1"}, r"^campus\.pcc\.plant\.unit: 'GEN1' is not a grid-following converter"),
+    ({"unit": "UPS1", "transformer": "TR1"}, r"^campus\.pcc\.plant\.unit: 'UPS1' is not a grid-following converter"),
+    ({"unit": "BESS1", "transformer": "TR1"}, r"^campus\.pcc\.plant\.unit: 'BESS1' is not a grid-following converter"),
+    ({"unit": "DC_LOAD", "transformer": "TR1"}, r"^campus\.pcc\.plant\.unit: 'DC_LOAD' is not a grid-following converter"),
+    ({"unit": "PV9", "transformer": "TR1"}, r"^campus\.pcc\.plant\.unit: 'PV9' is not a unit of this campus$"),
+    ({"unit": "PV1", "transformer": "TR9"}, r"^campus\.pcc\.plant\.transformer: 'TR9' is not a transformer of this campus$"),
+    ({"unit": "PV1"}, r"^campus\.pcc\.plant\.transformer: needs a transformer name, got None$"),
+    ({"transformer": "TR1"}, r"^campus\.pcc\.plant\.unit: needs a unit id, got None$"),
+    ({"unit": "", "transformer": "TR1"}, r"^campus\.pcc\.plant\.unit: needs a unit id, got ''$"),
+    ({"unit": "PV1", "transformer": True}, r"^campus\.pcc\.plant\.transformer: needs a transformer name, got True$"),
+    ({"unit": "PV1", "transformer": 1}, r"^campus\.pcc\.plant\.transformer: '1' is not a transformer of this campus$"),
+    ({"unit": "PV1", "transformer": ["TR1"]}, r"^campus\.pcc\.plant\.transformer: needs a transformer name, got \['TR1'\]$"),
+    ({"unit": "PV1", "transformer": "TR1", "members": ["PV1"]},
+     r"^campus\.pcc\.plant\.members: a single aggregated plant unit only"),
+    ({"unit": "PV1", "transformer": "TR1", "branch": 0}, r"^campus\.pcc\.plant: unknown field\(s\) \['branch'\]"),
 ])
 def test_a_plant_that_is_not_a_grid_following_unit_on_a_pcc_transformer_is_refused(plant, message):
     with pytest.raises(ContractError, match=message):
@@ -65,5 +69,13 @@ def test_a_plant_that_is_not_a_grid_following_unit_on_a_pcc_transformer_is_refus
 def test_a_plant_that_is_not_a_mapping_is_refused():
     s = campus_spec()
     s["campus"]["pcc"]["plant"] = "PV1"
-    with pytest.raises(ContractError, match=r"^pcc\.plant: expected a mapping, got str$"):
+    with pytest.raises(ContractError, match=r"^campus\.pcc\.plant: expected a mapping, got str$"):
         build_campus(s)
+
+
+def test_a_yaml_integer_transformer_name_is_compared_as_its_name():
+    s = campus_spec()
+    trafos = s["campus"]["transformers"]
+    trafos[7] = trafos.pop("TR1")  # now pandapower trafo 1, after TR2
+    s["campus"]["pcc"]["plant"] = {"unit": "PV1", "transformer": 7}
+    assert build_campus(s).plant == Plant("PV1", PocBranch("trafo", 1, 0))

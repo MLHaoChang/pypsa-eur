@@ -456,6 +456,12 @@ def aggregate(campus_spec) -> Aggregation:
     src = campus_spec["campus"]
     _check_ratings(src)
     build_campus(campus_spec)
+    if "plant" in src["pcc"]:  # GC-04e: names a detailed unit and transformer the aggregation replaces
+        raise AggregationError(
+            "aggregation: campus.pcc.plant names a unit and a transformer of the detailed model, "
+            "which the aggregated model replaces; a declared plant is not carried into it yet "
+            "(freeze the detailed model only)"
+        )
     c = copy.deepcopy(src)
     pcc = c["pcc"]["bus"]
     trafos = c.get("transformers") or {}

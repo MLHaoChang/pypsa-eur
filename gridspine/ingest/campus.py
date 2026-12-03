@@ -867,29 +867,35 @@ def _plant(campus, spec, pcc_bus):
     """``pcc.plant`` (GC-04e) as a ``psse_pack.Plant``: the declared unit, which
     must be a grid-following converter (``psse_pack.grid_following``, the pack's
     own rule), on the declared transformer, which must touch the PCC bus (the
-    PoC, the branch's grid end)."""
+    PoC, the branch's grid end). A single aggregated unit only: a detailed
+    plant's ``members`` (GC-04b) is refused. The handoff imports are local to
+    keep ``build_campus`` light for the many callers that never declare a plant."""
     from gridspine.handoff.dyr_writer import PocBranch
     from gridspine.handoff.psse_pack import Plant, grid_following
 
-    _fields("pcc.plant", spec, (), _PLANT_FIELDS)
+    where = "campus.pcc.plant"
+    if isinstance(spec, dict) and "members" in spec:
+        raise ContractError(f"{where}.members: a single aggregated plant unit only; a detailed plant's "
+                            "members cannot be declared yet")
+    _fields(where, spec, (), _PLANT_FIELDS)
     for f in _PLANT_FIELDS:
-        if not isinstance(spec.get(f), str) or not spec[f]:
-            raise ContractError(f"pcc.plant.{f}: needs a {'unit id' if f == 'unit' else 'transformer name'}, "
+        if not isinstance(spec.get(f), (str, int)) or isinstance(spec.get(f), bool) or spec[f] == "":
+            raise ContractError(f"{where}.{f}: needs a {'unit id' if f == 'unit' else 'transformer name'}, "
                                 f"got {spec.get(f)!r}")
-    unit, trafo = spec["unit"], spec["transformer"]
+    unit, trafo = str(spec["unit"]), str(spec["transformer"])
     if unit not in campus.units.index:
-        raise ContractError(f"pcc.plant.unit: {unit!r} is not a unit of this campus")
+        raise ContractError(f"{where}.unit: {unit!r} is not a unit of this campus")
     if not grid_following(campus, unit):
-        raise ContractError(f"pcc.plant.unit: {unit!r} is not a grid-following converter "
+        raise ContractError(f"{where}.unit: {unit!r} is not a grid-following converter "
                             "(a genset, a UPS or a grid-forming converter takes no REPCA1)")
     net = campus.net
-    rows = net.trafo.index[net.trafo["name"] == trafo]
+    rows = net.trafo.index[net.trafo["name"].astype(str) == trafo]
     if len(rows) != 1:
-        raise ContractError(f"pcc.plant.transformer: {trafo!r} is not a transformer of this campus")
+        raise ContractError(f"{where}.transformer: {trafo!r} is not a transformer of this campus")
     element = int(rows[0])
     grid_bus = int(net.bus.index[net.bus["name"] == pcc_bus][0])
     if grid_bus not in (net.trafo.at[element, "hv_bus"], net.trafo.at[element, "lv_bus"]):
-        raise ContractError(f"pcc.plant.transformer: {trafo!r} does not touch the PCC bus {pcc_bus!r}")
+        raise ContractError(f"{where}.transformer: {trafo!r} does not touch the PCC bus {pcc_bus!r}")
     return Plant(unit, PocBranch("trafo", element, grid_bus))
 
 
