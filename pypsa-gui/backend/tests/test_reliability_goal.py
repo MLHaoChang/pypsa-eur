@@ -92,9 +92,12 @@ def test_goal_free_config_drops_only_the_inert_fields():
                                "load_scalers_derived"}
     # ...and the CO2 limit while None: its 0 is a limit (DC review 02).
     assert G.OFF_WHEN_NONE == {"co2_limit_t_per_yr"}
+    # ...and the linked-day time base while it is the clustered default (DC-CHAIN-D5).
+    assert G.LINKED_DAY_FIELDS == {"lf_time_base", "lf_linkage", "lf_day_selection"}
     assert free == {k: v for k, v in asdict(cfg).items()
                     if k not in G.GOAL_FIELDS and k not in G.OFF_WHEN_FALSY
-                    and k not in G.NOT_LP_FIELDS and k not in G.OFF_WHEN_NONE}
+                    and k not in G.NOT_LP_FIELDS and k not in G.OFF_WHEN_NONE
+                    and k not in G.LINKED_DAY_FIELDS}
     assert free["ens_cap_permyriad"] == 5.0
     assert G.goal_free_config(asdict(cfg)) == free
 
