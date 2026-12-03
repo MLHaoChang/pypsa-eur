@@ -75,7 +75,7 @@ def note_values(meta: dict) -> dict[str, str]:
     return out
 
 
-def basis_conflicts(series: list[TemplateSeries], finance: dict | None) -> list[str]:
+def basis_conflicts(series: list["TemplateSeries"], finance: dict | None) -> list[str]:
     """Series whose money basis does not fit the template's finance block, one reason each
     (gatekeeper's rule table, IPP ticket 03). With `price_basis` noted:
 

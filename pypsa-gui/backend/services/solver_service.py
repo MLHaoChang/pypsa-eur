@@ -1,5 +1,6 @@
 import logging
 import logging.handlers
+import math
 import pathlib
 import shutil
 import queue
@@ -83,6 +84,7 @@ from services.solver.periodized_costs import (  # noqa: F401
     fom_horizon_factor,
     fom_is_scaled,
     fom_per_horizon,
+    upfront_cost_series,
     periodized_capital_costs,
     upfront_cost_series,
     with_periodized_cost_defaults,
@@ -160,6 +162,7 @@ from services.adequacy.slack import (  # noqa: F401
     strip_slack_prefix,
 )
 from services.adequacy.window import snapshot_label as _snapshot_label  # noqa: F401
+from services.pypsa_service import PyPSAService
 from services.validation_service import _check_nonfinite_bounds  # noqa: F401
 from services.vintage_service import apply_vintage_bounds  # noqa: F401
 

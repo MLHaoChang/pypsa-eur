@@ -260,7 +260,7 @@ def _process_unit(view: _View, link: str) -> dict:
             on = (p0 > _EPS).astype(float)
         running, running_pp = view.wsum(on, view.w_energy) if on is not None else (None, {})
         running_basis = "p0_positive"
-        starts = None if on is None else float((on.diff() > 0.5).sum())
+        starts = None if on is None else float(((on.diff() > 0.5).sum()))
     hours = None
     if "stores" in n.snapshot_weightings:
         hours = _finite(n.snapshot_weightings["stores"].reindex(sns).sum(skipna=False))

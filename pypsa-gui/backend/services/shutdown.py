@@ -33,8 +33,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass, field
-from typing import Any
-from collections.abc import Callable
+from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
@@ -379,7 +378,7 @@ def abort_and_wait(
             continue
         try:
             signal()
-        except Exception:
+        except Exception as exc:
             # One path failing must not leave the others un-signalled — that
             # strands a solve the sequence is about to flush around.
             ok = False

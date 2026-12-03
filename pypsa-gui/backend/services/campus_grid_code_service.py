@@ -85,7 +85,7 @@ import os
 import re
 import tempfile
 import unicodedata
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 
@@ -432,7 +432,7 @@ def upload_document(project, data: bytes, filename: str | None, content_type: st
                 _write_atomic(existing, json.dumps(meta, indent=2))
             return meta
         meta = {"id": sha, "sha256": sha, "filename": _clean_filename(filename), "size": len(data),
-                "uploaded_at": datetime.now(UTC).isoformat(timespec="seconds"), "pages": pages}
+                "uploaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "pages": pages}
         if ranges:
             meta["page_ranges"] = ranges
         _write_atomic(_inside(docs, f"{sha}.pdf"), data)
@@ -761,7 +761,7 @@ def extract(project, document_id: str, profile_id: str | None = None, overwrite:
     review = {
         "document": document_id,
         "model": model,
-        "extracted_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "extracted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "filled_from_template": filled,
         "limits": _check_quotes(validated, _page_texts(_inside(_docs(project), f"{document_id}.pdf"))),
     }

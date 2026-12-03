@@ -28,7 +28,7 @@ import tempfile
 import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -197,7 +197,7 @@ def put_series(db: DBSession, org_id: UUID, name: str, series: pd.Series, meta: 
             org_id=org_id, kind=KIND, name=name,
             version=1 if latest is None else latest.version + 1,
             hash=digest, path=rel.as_posix(), meta_json=meta_json,
-            created_by=created_by, created_at=datetime.now(UTC))
+            created_by=created_by, created_at=datetime.now(timezone.utc))
         ref = _ref(row)  # built BEFORE the commit: a bad row can never land
         db.add(row)
         try:

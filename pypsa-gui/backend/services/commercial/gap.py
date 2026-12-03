@@ -121,7 +121,7 @@ def _p0(n, link: str | None) -> np.ndarray | None:
 
 
 def _energy_committed(n, cfg, ax: _Axis) -> np.ndarray | None:
-    """W × p0 × the committed €/MWh on every priced Link, per snapshot, less
+    """w × p0 × the committed €/MWh on every priced Link, per snapshot, less
     the export price (a market price the tariff bill does not contain)."""
     rec = n.meta.get(_lp.META_LINKS)
     if not rec:

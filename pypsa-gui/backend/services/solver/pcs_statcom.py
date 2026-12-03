@@ -77,12 +77,12 @@ def credit(r: float) -> float:
     return math.sqrt(1.0 + 2.0 / r)
 
 
-def tag_pcs(n: pypsa.Network, store: str, *, r: float = 0.2, capital_cost: float) -> None:
+def tag_pcs(n: "pypsa.Network", store: str, *, r: float = 0.2, capital_cost: float) -> None:
     """Let split storage `store` carry a PCS oversize S_x <= r x P at `capital_cost` per MVA per year."""
     _set(n.stores, store, {"pcs_r_max": float(r), "pcs_capital_cost": float(capital_cost)}, STORE_COLUMNS)
 
 
-def tag_pq_link(n: pypsa.Network, link: str, *, x_pu: float, pf: float, s_n_mva: float, p_cap_mw: float,
+def tag_pq_link(n: "pypsa.Network", link: str, *, x_pu: float, pf: float, s_n_mva: float, p_cap_mw: float,
                 pf_req: float, statcom_capital_cost: float) -> None:
     """Make `link` (bus0 grid, bus1 campus) the transformer the per-hour PQ cut reads."""
     _set(n.links, link, {"pq_x_pu": x_pu, "pq_pf": pf, "pq_s_n_mva": s_n_mva, "pq_p_cap_mw": p_cap_mw,
@@ -108,7 +108,7 @@ def _tagged(frame: pd.DataFrame | None, columns: tuple) -> pd.DataFrame | None:
     return frame[mask] if mask.any() else None
 
 
-def pcs_statcom_tags(n: pypsa.Network) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+def pcs_statcom_tags(n: "pypsa.Network") -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
     """(tagged stores, tagged links), each with only the tag columns, or None where nothing is tagged."""
     stores = _tagged(getattr(n, "stores", None), STORE_COLUMNS)
     links = _tagged(getattr(n, "links", None), LINK_COLUMNS)
@@ -118,7 +118,7 @@ def pcs_statcom_tags(n: pypsa.Network) -> tuple[pd.DataFrame | None, pd.DataFram
     return (None if stores is None else stores.reindex(columns=list(STORE_COLUMNS)), links)
 
 
-def _check(n: pypsa.Network) -> tuple[pd.DataFrame, str] | None:
+def _check(n: "pypsa.Network") -> tuple[pd.DataFrame, str] | None:
     """The tagged stores and the PQ Link, or None when nothing is tagged. Refuses what the rows cannot hold."""
     stores, links = pcs_statcom_tags(n)
     if stores is None and links is None:
@@ -171,7 +171,7 @@ def _check(n: pypsa.Network) -> tuple[pd.DataFrame, str] | None:
     return stores, link
 
 
-def _wrap_with_pcs_statcom(network: pypsa.Network, user_fn, log_queue=None):
+def _wrap_with_pcs_statcom(network: "pypsa.Network", user_fn, log_queue=None):
     """Chain the PCS/STATCOM rows after `user_fn`. Returns `user_fn` unchanged when nothing is tagged; refuses
     (`PcsStatcomRefusal`) what the rows cannot hold, before the solve."""
     checked = _check(network)
@@ -314,7 +314,7 @@ def _as_array(series: pd.Series, idx: pd.Index):
     return xr.DataArray(series.reindex(idx).to_numpy(), coords=[idx])
 
 
-def solution(n: pypsa.Network) -> dict:
+def solution(n: "pypsa.Network") -> dict:
     """The solved S_x per store (MVA), Q_ss and Q_dyn (Mvar), read from the model after the solve."""
     return _read_solution(n.model)
 
@@ -355,7 +355,7 @@ LAST_SOLVE_NOTE = "PCS/STATCOM sizes and cost are from the last solve only (roll
 _ZERO_SIZE_TOL = 1e-6
 
 
-def clear_solution(n: pypsa.Network) -> None:
+def clear_solution(n: "pypsa.Network") -> None:
     """Blank the persisted sizes, so a solve that fails leaves none of the previous run's behind."""
     for frame, columns in ((n.stores, RESULT_STORE_COLUMNS), (n.links, RESULT_LINK_COLUMNS)):
         for col in columns:
@@ -403,7 +403,7 @@ def _max_over(readings: list[tuple[object, dict]]) -> tuple[dict, dict]:
     return out, split
 
 
-def persist_solution(n: pypsa.Network, basis: str = HORIZON_BASIS) -> list[str]:
+def persist_solution(n: "pypsa.Network", basis: str = HORIZON_BASIS) -> list[str]:
     """Write the solved S_x (MVA, per tagged store) and Q_ss, Q_dyn (Mvar, on the PQ Link) to the result columns,
     so they outlive `n.model` and survive the project's .nc round-trip (AS-12). Called after a successful solve,
     with `basis` "max_over_solves" for a rolling or myopic one, which persists the largest size over its LPs
@@ -450,7 +450,7 @@ def persist_solution(n: pypsa.Network, basis: str = HORIZON_BASIS) -> list[str]:
                        "blank" for s in missing]
 
 
-def cost_notes(n: pypsa.Network) -> list[str]:
+def cost_notes(n: "pypsa.Network") -> list[str]:
     """What `cost_terms` leaves out or how it is based: tagged rows with no persisted size, and the max-over-LPs
     basis of a rolling or myopic run (the last-solve basis of a network persisted before AS-14)."""
     stores, links = pcs_statcom_tags(n)
@@ -477,7 +477,7 @@ def cost_notes(n: pypsa.Network) -> list[str]:
     return notes
 
 
-def cost_items(n: pypsa.Network) -> list[tuple[str, object, float]]:
+def cost_items(n: "pypsa.Network") -> list[tuple[str, object, float]]:
     """The PCS and STATCOM cost of the persisted sizes, from the typed annual costs x `fom_horizon_factor(n)`, as
     `_add_rows` put them in the objective: (label, period, EUR) with label "PCS oversize" (per store) or
     "STATCOM", each only when its size is persisted. The period is the investment period the cost is booked in
@@ -501,7 +501,7 @@ def cost_items(n: pypsa.Network) -> list[tuple[str, object, float]]:
     return items
 
 
-def cost_terms(n: pypsa.Network) -> dict:
+def cost_terms(n: "pypsa.Network") -> dict:
     """The PCS and STATCOM cost of the persisted sizes (`cost_items` summed per label): {"PCS oversize": EUR,
     "STATCOM": EUR}, each only when its size is persisted."""
     out: dict[str, float] = {}

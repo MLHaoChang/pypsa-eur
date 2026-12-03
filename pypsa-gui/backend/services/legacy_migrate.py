@@ -4,7 +4,7 @@ import json
 import shutil
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import select
@@ -63,7 +63,7 @@ class _LegacyEntry:
 
 
 def _now() -> datetime:
-    return datetime.now(tz=UTC)
+    return datetime.now(tz=timezone.utc)
 
 
 def _legacy_root() -> Path:

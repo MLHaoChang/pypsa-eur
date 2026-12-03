@@ -45,7 +45,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from services.adequacy.copt import _availability_mw, series_is_informative
+from services.adequacy.copt import _availability_mw, series_is_informative, solved_capacity
 from services.adequacy.elcc import elcc_of_removal
 
 #: The fingerprint's version tag. Bump whenever the fields hashed by

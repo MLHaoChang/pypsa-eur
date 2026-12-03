@@ -27,7 +27,7 @@ KEY = ("generators", "p_max_pu")
 
 
 def technology_of(carrier: Any) -> str | None:
-    """Wind / solar by the engine's carrier guard (`families._renewable_guard`)."""
+    """wind / solar by the engine's carrier guard (`families._renewable_guard`)."""
     cl = str(carrier or "").lower()
     if "wind" in cl:
         return "wind"
@@ -42,7 +42,7 @@ def _stamps(series: pd.Series) -> pd.DatetimeIndex:
 
 
 def profile_kind(ctx, name: str) -> str:
-    """Uploaded / unrecorded / generated / network_native / none, without the staleness
+    """uploaded / unrecorded / generated / network_native / none, without the staleness
     work. `ctx.user_ts` first: opening a project seeds it from the network's
     own series, so the column test alone would call a generated one native."""
     key = (*KEY, name)

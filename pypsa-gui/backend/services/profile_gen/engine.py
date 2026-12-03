@@ -16,8 +16,7 @@ from __future__ import annotations
 
 import datetime as _dt
 from dataclasses import dataclass
-from typing import Any
-from collections.abc import Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 import pandas as pd
 
@@ -297,7 +296,7 @@ def generate_profile(
 
 def _resolve_now(now: _dt.datetime | str | None) -> _dt.datetime:
     if now is None:
-        return _dt.datetime.now(_dt.UTC)
+        return _dt.datetime.now(_dt.timezone.utc)
     if isinstance(now, str):
         return _dt.datetime.fromisoformat(now)
     return now
@@ -311,7 +310,7 @@ def _resolve_res_year(resolution: str, year: int | None) -> tuple[str, int]:
             f"{', '.join(RESOLUTIONS)}"
         )
     if year is None:
-        year = _dt.datetime.now(_dt.UTC).year - 1
+        year = _dt.datetime.now(_dt.timezone.utc).year - 1
     return res, int(year)
 
 

@@ -35,7 +35,7 @@ import shutil
 import tempfile
 import threading
 import zipfile
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -682,7 +682,7 @@ def planned_template_edit(project, unit_id: str, param: str, value, source: str,
         "value": float(value),
         "source": source,
         "edited_by": edited_by,
-        "at": datetime.now(tz=UTC).isoformat(),
+        "at": datetime.now(tz=timezone.utc).isoformat(),
     }
     overlay.setdefault(unit_id, {})[param] = entry
     return overlay, entry

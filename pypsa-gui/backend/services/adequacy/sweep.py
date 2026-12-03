@@ -40,7 +40,7 @@ import logging
 import math
 import queue
 import threading
-from collections.abc import Callable
+from typing import Callable
 
 from services.adequacy.worksheet import zero_reason
 

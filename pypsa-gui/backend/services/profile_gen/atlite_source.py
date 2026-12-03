@@ -19,8 +19,7 @@ construction): wind needs V/POW/hub_height/P, pv the full huld parameter set.
 """
 from __future__ import annotations
 
-from typing import Any, TYPE_CHECKING
-from collections.abc import Mapping
+from typing import Any, Mapping, TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -50,9 +49,9 @@ def _require(params: Mapping[str, Any], technology: str) -> None:
         )
 
 
-def generate_frame(points: list[ProfilePoint], technology: str,
+def generate_frame(points: "list[ProfilePoint]", technology: str,
                    params: Mapping[str, Any], year: int
-                   ) -> tuple[pd.DataFrame, dict[str, Any]]:
+                   ) -> "tuple[pd.DataFrame, dict[str, Any]]":
     """Per-point hourly CF from a prepared cutout via nearest-cell selection.
 
     Returns (frame, meta_extra); the frame's index is the cutout's own time

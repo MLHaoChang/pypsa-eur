@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import pathlib
 import re
-from functools import cache
+from functools import lru_cache
 from typing import Any
 
 import pandas as pd
@@ -219,7 +219,7 @@ _CREATE_MODEL_NAMES: dict[str, str] = {
 }
 
 
-@cache
+@lru_cache(maxsize=None)
 def _declared_attributes(component_class: str) -> frozenset[str]:
     """The fields the component's Create model declares, minus `name`.
 
@@ -651,7 +651,7 @@ def _merge_partial_update(n, attr: str, name: str, submitted: dict) -> dict:
 
 
 def _detach_component_series(n, attr: str, name: str, *,
-                             keep_results: bool = False) -> list[tuple[str, pd.Series]]:
+                             keep_results: bool = False) -> list[tuple[str, "pd.Series"]]:
     """Every time-varying INPUT column this component owns, copied out before
     a remove+add drops it (IEEE 39-bus review, F2).
 
@@ -708,7 +708,7 @@ def _detach_component_series(n, attr: str, name: str, *,
 
 
 def _reattach_component_series(n, attr: str, name: str,
-                               saved: list[tuple[str, pd.Series]]) -> None:
+                               saved: list[tuple[str, "pd.Series"]]) -> None:
     """Put back what ``_detach_component_series`` took out, under the SAME
     name — a rename runs afterwards through ``rename_component_names``, which
     re-keys the ``_t`` columns with everything else that refers to the

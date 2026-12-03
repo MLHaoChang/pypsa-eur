@@ -87,7 +87,7 @@ import threading
 import time
 import zipfile
 from collections import OrderedDict
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -1615,7 +1615,7 @@ def _island_paths(project) -> tuple[Path, Path]:
 
 
 def _jsonable(value):
-    """Numpy scalars, arrays and pandas indexes as plain JSON values."""
+    """numpy scalars, arrays and pandas indexes as plain JSON values."""
     import numpy as np
     if isinstance(value, np.generic):
         return value.item()
@@ -1669,7 +1669,7 @@ def get_island(project) -> dict:
             "revision": _revision(raw),
             "study": json.loads(study.read_text()) if study.is_file() else None,
             # When the study was written (UTC, ISO 8601): the Results tab says "run <date>".
-            "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=UTC).isoformat(timespec="seconds")
+            "study_at": (datetime.fromtimestamp(study.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds")
                          if study.is_file() else None),
             "presets": {name: {"kinds": list(p["kinds"]), "converter": p["converter"], "ups": p["ups"]}
                         for name, p in PRESETS.items()},
@@ -2101,7 +2101,7 @@ def _psse_bundles(run_dir: Path) -> None:
 
 @contextlib.contextmanager
 def _aborted_on_stop(stage):
-    """Gridspine's ``parallel.Stopped`` (an abort inside a stage, its
+    """gridspine's ``parallel.Stopped`` (an abort inside a stage, its
     workers already ended) as the run's ``CampusRunAborted``."""
     try:
         yield
@@ -2697,7 +2697,7 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
         bundles.append({"name": b.name, "period": int(m[1]) if m else None, "hour": int(m[2]) if m else None,
                         "files": [{"name": n, "size": f.stat().st_size} for f, n in files],
                         "size": sum(f.stat().st_size for f, _ in files)})
-    run_at = datetime.fromtimestamp(manifest.stat().st_mtime, tz=UTC).isoformat()
+    run_at = datetime.fromtimestamp(manifest.stat().st_mtime, tz=timezone.utc).isoformat()
     return {"has_run": True, "stale": _stale(project, d), "run_at": run_at, "bundles": bundles,
             "skipped": status.get("skipped"), "error": status.get("error")}
 
@@ -2938,7 +2938,7 @@ def put_background(project, data: bytes, source: str, measured_on: str, filename
             }) from exc
         meta = {"source": rec["source"], "measured_on": rec["measured_on"], "filename": filename, "poc": poc,
                 "orders": len(rec["orders_pct"]), "sha256": rec["sha256"],
-                "uploaded_at": datetime.now(UTC).isoformat()}
+                "uploaded_at": datetime.now(timezone.utc).isoformat()}
         earlier = (d / BACKGROUND_DATA).read_bytes() if (d / BACKGROUND_DATA).is_file() else None
         _write_atomic(d / BACKGROUND_DATA, data)
         try:

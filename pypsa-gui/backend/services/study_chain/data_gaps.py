@@ -52,6 +52,33 @@ _DC_FIELD_SECTION = {"backup.mode": "assets", "architecture": "assets"}
 _NO_EFFECT_ITEMS = ("ignored:", "project start", "grid connection date")
 
 
+def _place(component: Any, entity: Any, field: str, links: frozenset[str]) -> dict:
+    """Where a component input is edited: the flow section the component files
+    to (``flow_sections.section_for``) and its first entity (a row that names
+    several, ``a, b, c``, links to the first). A goal field with no component
+    is the reliability goal, in the scenarios section."""
+    from services.flow_sections import section_for
+    from services.reliability_goal import GOAL_FIELDS
+
+    comp = str(component or "")
+    first = str(entity or "").split(",")[0].strip()
+    if not comp:
+        if field in GOAL_FIELDS:
+            return {
+                "card": "reliability",
+                "section": "scenarios",
+                "component": "",
+                "entity": "",
+            }
+        return {"card": "inputs", "section": "", "component": "", "entity": ""}
+    return {
+        "card": "inputs",
+        "section": section_for(comp, first, links)["id"],
+        "component": comp,
+        "entity": first,
+    }
+
+
 def _fix(
     card: str,
     field: str = "",
@@ -102,7 +129,7 @@ def _shown(value: Any, unit: Any = None) -> str:
     return f"{text} {unit}" if unit else text
 
 
-def _ledger_rows(ledger: Iterable[Any] | None) -> list[dict]:
+def _ledger_rows(ledger: Iterable[Any] | None, links: frozenset[str]) -> list[dict]:
     out = []
     for r in ledger or []:
         if not isinstance(r, Mapping):
@@ -112,13 +139,9 @@ def _ledger_rows(ledger: Iterable[Any] | None) -> list[dict]:
             continue
         fix = None
         if r.get("field"):
-            fix = _fix(
-                "inputs",
-                str(r["field"]),
-                section="assets",
-                component=str(r.get("component") or ""),
-                entity=str(r.get("entity") or ""),
-            )
+            where = _place(r.get("component"), r.get("entity"), str(r["field"]), links)
+            if where["section"]:  # no home in the GUI: plain words, no link (#1252)
+                fix = _fix(where.pop("card"), str(r["field"]), **where)
         out.append(
             {
                 "key": f"ledger:{R.ledger_key(r) or r.get('item')}",
@@ -177,7 +200,7 @@ def _profile_rows(ledger: Iterable[Any] | None) -> list[dict]:
     return out
 
 
-def _run_rows(rows: Iterable[Any] | None) -> list[dict]:
+def _run_rows(rows: Iterable[Any] | None, links: frozenset[str]) -> list[dict]:
     out = []
     for r in rows or []:
         if not isinstance(r, Mapping):
@@ -186,12 +209,15 @@ def _run_rows(rows: Iterable[Any] | None) -> list[dict]:
         stage = "ram" if key.startswith(("outage_", "mttr:")) else "planning"
         fix = None
         if r.get("card"):
+            where = _place(
+                r.get("component"), r.get("entity"), str(r.get("field") or ""), links
+            )
             fix = _fix(
                 str(r["card"]),
                 str(r.get("field") or ""),
-                component=str(r.get("component") or ""),
-                entity=str(r.get("entity") or ""),
-                section=str(r.get("section") or ""),
+                component=where["component"],
+                entity=where["entity"],
+                section=where["section"] or str(r.get("section") or ""),
             )
         out.append(
             {
@@ -269,6 +295,8 @@ def merge_rows(
     run_assumptions: Iterable[Any] | None = None,
     run_problem: str | None = None,
     chain: Mapping | None = None,
+    links: frozenset[str] = frozenset(),
+    dc_problem: str | None = None,
 ) -> list[dict]:
     """Every assumption, one row each, moving rows first, then unknown, then
     not moving; within an impact the chain's stage order, then the label.
@@ -282,14 +310,16 @@ def merge_rows(
     parts = [
         [_unreadable("template ledger", "inputs", ledger_problem)]
         if ledger_problem
-        else _ledger_rows(ledger),
-        _dc_rows(dc_assumed),
+        else _ledger_rows(ledger, links),
+        [_unreadable("data-centre set-up", "load", dc_problem)]
+        if dc_problem
+        else _dc_rows(dc_assumed),
         [_unreadable("load profile ledger", "load", "the stored ledger is not a list")]
         if profile_ledger is not None and not isinstance(profile_ledger, list)
         else _profile_rows(profile_ledger),
         [_unreadable("run assumptions", "planning", run_problem)]
         if run_problem
-        else _run_rows(run_assumptions),
+        else _run_rows(run_assumptions, links),
         _record_rows(chain),
     ]
     merged: dict[str, dict] = {}
@@ -318,6 +348,7 @@ def project_rows(
     probe=None,
     run_rows: Iterable[Any] | None = None,
     run_problem: str | None = None,
+    links: frozenset[str] = frozenset(),
 ) -> list[dict]:
     """The rows for a project. Reads files only; the run's fallbacks come from
     the caller (``run_rows``, read from the open network under its write epoch,
@@ -334,8 +365,14 @@ def project_rows(
         from project_templates import eh_templates as tpl
     except Exception:  # noqa: BLE001 - the template module is optional here
         tpl = None
-    block = (with_assumed(marker, tpl).get("dc_load") if marker else None) or {}
+    raw = marker.get("dc_load") if marker else None
+    dc_problem = None
+    if raw is not None and not isinstance(raw, dict):
+        dc_problem, raw = "the stored data-centre set-up is not an object", None
+    block = (with_assumed(marker, tpl).get("dc_load") if raw else None) or {}
     return merge_rows(
+        dc_problem=dc_problem,
+        links=links,
         ledger=ledger,
         ledger_problem=ledger_problem,
         dc_assumed=block.get("assumed"),
