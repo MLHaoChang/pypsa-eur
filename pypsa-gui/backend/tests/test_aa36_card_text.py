@@ -396,7 +396,20 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
     old_text = captured["records"][captured["answer_id"]]["text"]
     assert "10.0000%" in old_text  # master's wording, kept
     response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
-    assert response.status_code == 200, response.text
+    if response.status_code != 200:  # name the step that refused, for a CI log
+        why = []
+        for kind, rid in (("answer", captured["answer_id"]),):
+            try:
+                records.answer(records.actor_id(), rid)
+            except Exception as error:  # noqa: BLE001
+                why.append(f"{kind}: {error!r}")
+        for rid, rec in captured["records"].items():
+            if rec["record_kind"] == "evidence":
+                try:
+                    records.evidence(records.actor_id(), rid)
+                except Exception as error:  # noqa: BLE001
+                    why.append(f"evidence: {error!r}")
+        raise AssertionError(f"{response.text} | {why}")
     answer = response.json()
     assert answer["text"] == old_text
     assert (
