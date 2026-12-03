@@ -43,8 +43,7 @@ class HiresLoadSettings(BaseModel):
 
     @model_validator(mode="after")
     def _whole_samples(self) -> HiresLoadSettings:
-        n = round(HOUR_S / self.resolution_s)
-        if abs(n * self.resolution_s - HOUR_S) > 1e-6:
+        if abs(self.samples_per_hour * self.resolution_s - HOUR_S) > 1e-6:
             raise ValueError(
                 "resolution_s must divide the hour into a whole number of samples"
             )

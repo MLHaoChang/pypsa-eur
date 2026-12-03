@@ -30,6 +30,8 @@ The windows are artefacts under ``<project>/dc_hires/`` (a manifest and one
 from __future__ import annotations
 
 import json
+import re
+import zipfile
 import pathlib
 from dataclasses import dataclass, field
 from collections.abc import Callable
@@ -97,7 +99,7 @@ class HiresWindow:
     """One event hour at ``resolution_s``; ``focus_s`` is the event window in it."""
 
     snapshot: pd.Timestamp
-    kind: str
+    event: str
     resolution_s: float
     it_mw: np.ndarray
     cooling_mw: np.ndarray
@@ -125,8 +127,11 @@ def slew_limit(x: np.ndarray, max_step: float) -> np.ndarray:
 
 
 def _training_hours(spec: DataCentreLoadSpec, hod: np.ndarray) -> list[TrainingHour]:
+    """Each hour's place in the training day, from the hour of day (so it holds
+    for any snapshots, contiguous or not)."""
     idle = training_idle(spec, hod)
-    before, after = np.roll(idle, 1), np.roll(idle, -1)
+    before = training_idle(spec, (hod - 1) % 24)
+    after = training_idle(spec, (hod + 1) % 24)
     return [
         TrainingHour(idle=bool(i), start=bool(~i & b), stop=bool(~i & a))
         for i, b, a in zip(idle, before, after)
@@ -156,7 +161,7 @@ def _focus(it_mw: np.ndarray, dt: float, window_s: float) -> tuple[float, float]
     return start, start + window_s
 
 
-def _label(kind: str, hour: TrainingHour, is_peak: bool) -> str:
+def _event(kind: str, hour: TrainingHour, is_peak: bool) -> str:
     if is_peak:
         return "peak hour"
     if kind in ("ai_training", "mixed") and (hour.start or hour.stop):
@@ -212,7 +217,8 @@ def generate_windows(
             rng=rng,
         )
         it = slew_limit(it_mw * share, max_step)
-        it += it_h[h] - it.mean()
+        shift = it_h[h] - it.mean()
+        it += shift
         aux = s.aux_share * overhead_h[h]
         cool_mean = overhead_h[h] - aux
         heat = it * (cool_mean / it_h[h]) if it_h[h] > 0 else np.zeros_like(it)
@@ -221,17 +227,37 @@ def generate_windows(
         out.append(
             HiresWindow(
                 snapshot=stamp,
-                kind=_label(spec.utilisation, hours[h], rank == 0),
+                event=_event(spec.utilisation, hours[h], rank == 0),
                 resolution_s=s.resolution_s,
                 it_mw=it,
                 cooling_mw=cooling_mw,
                 aux_mw=float(aux),
                 hourly_mw=float(it_h[h] + overhead_h[h]),
                 focus_s=_focus(it, s.resolution_s, s.window_s),
-                notes=list(notes),
+                notes=notes + _shift_note(shift, it_mw),
             )
         )
     return out
+
+
+#: A shift to the hourly mean above this share of IT MW is disclosed.
+SHIFT_NOTE_SHARE = 0.005
+
+
+def _shift_note(shift: float, it_mw: float) -> list[str]:
+    """A note when holding the hour to its hourly mean moved the IT load by
+    more than ``SHIFT_NOTE_SHARE`` of IT MW (an hour that holds more or fewer
+    checkpoint drops than the hourly mean's duty assumes): the in-hour levels
+    are then off the step model's by that much."""
+    if abs(shift) <= SHIFT_NOTE_SHARE * it_mw:
+        return []
+    return [
+        f"held to the hourly mean by a {shift:+.3g} MW shift of the IT load (this hour "
+        "holds more or fewer drops than the hourly mean assumes)"
+    ]
+
+
+_FILE_RE = re.compile(r"window-\d+\.npz")
 
 
 def _file(i: int) -> str:
@@ -258,7 +284,7 @@ def store_windows(
             {
                 "file": _file(i),
                 "snapshot": win.snapshot.isoformat(),
-                "kind": win.kind,
+                "event": win.event,
                 "resolution_s": win.resolution_s,
                 "aux_mw": win.aux_mw,
                 "hourly_mw": win.hourly_mw,
@@ -271,7 +297,9 @@ def store_windows(
         "settings": settings.model_dump(mode="json"),
         "basis": (
             "IT + cooling + auxiliary load at the POC, before any UPS/BESS "
-            "smoothing; each window's hour mean is the hourly profile's"
+            "smoothing; each window is one event hour at the largest phase's IT MW on the "
+            "first phase's year (the worst case, not a snapshot of the network's load), its "
+            "hour mean the hourly profile's; focus_s marks the event window inside it"
         ),
         "source": "assumed",
         "sources": SOURCES,
@@ -285,27 +313,60 @@ def store_windows(
     return root
 
 
+def _window_row(r) -> bool:
+    keys = {
+        "file",
+        "snapshot",
+        "event",
+        "resolution_s",
+        "aux_mw",
+        "hourly_mw",
+        "focus_s",
+        "notes",
+    }
+    return (
+        isinstance(r, dict)
+        and keys <= r.keys()
+        and isinstance(r["file"], str)
+        and _FILE_RE.fullmatch(r["file"]) is not None
+    )
+
+
 def load_windows(project_dir) -> tuple[dict, list[HiresWindow]] | None:
-    """The stored manifest and windows, or None when none were generated."""
+    """The stored manifest and windows, or None when none were generated or
+    what is stored is stale (another schema) or malformed: a reader then
+    regenerates, it never fails on an old artefact."""
     root = pathlib.Path(project_dir) / HIRES_DIR
-    if not (root / MANIFEST).is_file():
-        return None
-    manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
-    windows = []
-    for r in manifest["windows"]:
-        with np.load(root / r["file"]) as arrays:
-            it, cooling_mw = arrays["it_mw"], arrays["cooling_mw"]
-        windows.append(
-            HiresWindow(
-                snapshot=pd.Timestamp(r["snapshot"]),
-                kind=r["kind"],
-                resolution_s=r["resolution_s"],
-                it_mw=it,
-                cooling_mw=cooling_mw,
-                aux_mw=r["aux_mw"],
-                hourly_mw=r["hourly_mw"],
-                focus_s=tuple(r["focus_s"]),
-                notes=r["notes"],
+    try:
+        manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
+        rows = manifest["windows"] if manifest.get("schema") == HIRES_SCHEMA else None
+        if not isinstance(rows, list) or not all(_window_row(r) for r in rows):
+            return None
+        windows = []
+        for r in rows:
+            with np.load(root / r["file"]) as arrays:
+                it, cooling_mw = arrays["it_mw"], arrays["cooling_mw"]
+            windows.append(
+                HiresWindow(
+                    snapshot=pd.Timestamp(r["snapshot"]),
+                    event=r["event"],
+                    resolution_s=float(r["resolution_s"]),
+                    it_mw=it,
+                    cooling_mw=cooling_mw,
+                    aux_mw=float(r["aux_mw"]),
+                    hourly_mw=float(r["hourly_mw"]),
+                    focus_s=tuple(r["focus_s"]),
+                    notes=list(r["notes"]),
+                )
             )
-        )
+    except (
+        OSError,
+        EOFError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        zipfile.BadZipFile,
+    ):
+        return None
     return manifest, windows

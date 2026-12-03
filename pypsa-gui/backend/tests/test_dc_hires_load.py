@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import numpy as np
@@ -86,11 +87,12 @@ def test_aux_is_a_constant_share_and_cooling_the_rest():
 # --- Acceptance: the spectrum peaks at the set step period --------------------------------
 
 
+@pytest.mark.parametrize("kind", ["ai_training", "mixed"])
 @pytest.mark.parametrize("period", [2.0, 5.0])
-def test_spectrum_peaks_at_the_step_period(period):
+def test_spectrum_peaks_at_the_step_period(kind, period):
     one_hour = pd.DatetimeIndex([pd.Timestamp("2028-07-18 12:00")])
     _, (w,) = _windows(
-        "ai_training",
+        kind,
         HiresLoadSettings(n_windows=1),
         one_hour,
         oscillation_period_s=period,
@@ -146,10 +148,48 @@ def test_it_load_stays_inside_the_dynamic_envelope(kind, resolution):
     for w in wins:
         rate = np.abs(np.diff(w.it_mw)) / w.resolution_s
         assert rate.max() <= env["max_dp_dt_mw_per_s"] * (1 + 1e-9)
+        # The step to idle plus the oscillation's peak; the shift to the hourly
+        # mean is below the disclosure share here, so the levels hold too.
         assert (
-            np.ptp(w.it_mw)
-            <= env["swing_mw"] + 2 * env["oscillation_amplitude_mw"] + 1e-9
+            np.ptp(w.it_mw) <= env["swing_mw"] + env["oscillation_amplitude_mw"] + 1e-9
         )
+        assert w.notes == []
+        top = IT_MW * spec.ai_workload.full_share + env["oscillation_amplitude_mw"]
+        bottom = IT_MW * spec.ai_workload.idle_share
+        assert w.it_mw.max() <= top + H.SHIFT_NOTE_SHARE * IT_MW
+        assert w.it_mw.min() >= bottom - H.SHIFT_NOTE_SHARE * IT_MW
+
+
+def test_an_hour_off_the_mean_duty_discloses_its_shift():
+    # Checkpoints every two hours: an hour holds no drop or one, never the mean half.
+    spec, wins = _windows(
+        "ai_training", HiresLoadSettings(n_windows=6), checkpoint_interval_s=7200
+    )
+    shifted = [w for w in wins if w.notes]
+    assert shifted
+    for w in shifted:
+        assert w.notes[0].startswith("held to the hourly mean by a ")
+        assert w.it_mw.mean() == pytest.approx(
+            w.hourly_mw - w.cooling_mw.mean() - w.aux_mw
+        )
+    assert H._shift_note(0.2, 40.0) == []
+    assert H._shift_note(-0.21, 40.0) != []
+
+
+def test_training_days_hold_for_non_contiguous_snapshots():
+    # Two separate stretches, the idle hour (03:00) in neither: the hour after
+    # the idle window still starts the job, the hour before it still stops it.
+    snaps = pd.DatetimeIndex(
+        list(pd.date_range("2028-01-15 00:00", periods=3, freq="h"))
+        + list(pd.date_range("2028-07-15 04:00", periods=20, freq="h"))
+    )
+    _, wins = _windows("ai_training", HiresLoadSettings(n_windows=8), snaps)
+    for w in wins:
+        if w.event == "job start":
+            assert w.snapshot.hour == 4
+        if w.event == "job stop":
+            assert w.snapshot.hour == 2
+    assert {w.event for w in wins} >= {"job start", "job stop"}
 
 
 def test_training_reaches_the_envelope_swing_rate_and_amplitude():
@@ -166,7 +206,7 @@ def test_training_reaches_the_envelope_swing_rate_and_amplitude():
 def test_job_start_and_stop_ramp_at_the_hour_edges():
     spec, wins = _windows("ai_training", HiresLoadSettings(n_windows=3))
     w = spec.ai_workload
-    kinds = {x.kind: x for x in wins}
+    kinds = {x.event: x for x in wins}
     assert set(kinds) == {"peak hour", "job start", "job stop"}
     start, stop = kinds["job start"].it_mw, kinds["job stop"].it_mw
     lift = start[-1] - start[0]
@@ -279,9 +319,9 @@ def test_windows_are_stored_as_artefacts_beside_an_untouched_network(tmp_path):
     assert manifest["source"] == "assumed"
     for a, b in zip(wins, back):
         np.testing.assert_array_equal(a.facility_mw, b.facility_mw)
-        assert (a.snapshot, a.kind, a.focus_s, a.hourly_mw, a.notes) == (
+        assert (a.snapshot, a.event, a.focus_s, a.hourly_mw, a.notes) == (
             b.snapshot,
-            b.kind,
+            b.event,
             b.focus_s,
             b.hourly_mw,
             b.notes,
@@ -293,6 +333,32 @@ def test_windows_are_stored_as_artefacts_beside_an_untouched_network(tmp_path):
 
 
 def test_no_windows_stored_reads_as_none(tmp_path):
+    assert H.load_windows(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "spoil", ["schema", "not_a_dict", "row", "path", "missing_npz", "bad_npz", "json"]
+)
+def test_a_stale_or_malformed_artefact_reads_as_none(tmp_path, spoil):
+    s = HiresLoadSettings(n_windows=1)
+    root = H.store_windows(tmp_path, _windows("flat", s)[1], s)
+    manifest = json.loads((root / H.MANIFEST).read_text())
+    if spoil == "schema":
+        manifest["schema"] = H.HIRES_SCHEMA + 1
+    elif spoil == "not_a_dict":
+        manifest = [manifest]
+    elif spoil == "row":
+        del manifest["windows"][0]["event"]
+    elif spoil == "path":
+        manifest["windows"][0]["file"] = "../network.nc"
+    elif spoil == "missing_npz":
+        (root / "window-0.npz").unlink()
+    elif spoil == "bad_npz":
+        (root / "window-0.npz").write_bytes(b"PK not a zip")
+    if spoil == "json":
+        (root / H.MANIFEST).write_text("{")
+    else:
+        (root / H.MANIFEST).write_text(json.dumps(manifest))
     assert H.load_windows(tmp_path) is None
 
 
