@@ -48,8 +48,10 @@ def _quiet(ctx) -> int | None:
     A write is in flight while the write epoch is odd (a gated chat write) or
     while anyone holds the mutation lock (a REST edit, a save, a gated write;
     this thread included). The lock is only tried, never waited on, and let go
-    at once. The epoch changes when a gated write begins, so a token read
-    before and after a hash that differs means one ran in between."""
+    at once. The epoch changes when a gated write begins, so a token that
+    differs before and after a hash means a gated write ran in between. A
+    REST edit moves no epoch: its revision bump lands after the response, so
+    only the stamp check catches it, once that bump has landed."""
     epoch = getattr(ctx.write_epoch, "value", 0)
     if epoch % 2:
         return None
@@ -92,18 +94,25 @@ def _resident(name: str, registry_key: str):
 
 def current_network_fingerprint(name: str, registry_key: str) -> str | None:
     """The fingerprint a stage that reads the network pins in its record
-    (``record_stage(network_fingerprint=...)``). A stage is a writer: it
-    reads under the context's mutation lock (waiting for a write in flight
-    to end), so what it pins is a committed state, and the probe compares
-    against the same cached value. None when the project is not open or its
-    fingerprint cannot be computed; the stage then does not record."""
+    (``record_stage(network_fingerprint=...)``): a committed state, the same
+    cached value the probe compares against. It is read under the context's
+    mutation lock, waited on for at most ``LOCK_TIMEOUT_SECONDS``. None (the
+    stage then does not record) when the project is not open, the
+    fingerprint cannot be computed, the lock stays held, or this thread is
+    inside a gated write that may yet be rolled back."""
+    from harness.runner import LOCK_TIMEOUT_SECONDS
     from services.provenance_graph import runs
 
     ctx = _resident(name, registry_key)
-    if ctx is None:
+    if ctx is None or ctx.write_epoch.held_here():
         return None
-    with ctx.mutation_lock:
+    lock = ctx.mutation_lock
+    if not lock.acquire(timeout=LOCK_TIMEOUT_SECONDS):
+        return None
+    try:
         return runs.cached_input_fingerprint(ctx, exact=False)
+    finally:
+        lock.release()
 
 
 def _ledger(project_dir) -> tuple[list | None, str | None]:

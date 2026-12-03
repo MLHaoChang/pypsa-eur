@@ -73,3 +73,6 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
   - **GK B 3.** `project_meta.locked` raises `MetadataBusy` (a TimeoutError) only for its own timeout; `_meta_locked_or_409` and the weather routes map only that. A TimeoutError from the block passes on (parametrised test).
   - **GK B 4.** A rename with a scenario child writes the child's parent pointer inside the child's lock (test).
   - **GK A N1.** The flow probes only a readable store (spy test). **N2.** The fragment text matches the save's message.
+- 2026-12-03, GK A NOT OK at 3254a69b (B1, N-a):
+  - **B1.** `current_network_fingerprint` waits on the mutation lock for at most `LOCK_TIMEOUT_SECONDS`, and pins nothing (None) when the lock stays held or this thread is inside a gated write (`write_epoch.held_here()`). Tests: it hashes under the lock; it gives up on a held lock; it refuses inside a gated write. Dropping the lock, the bound or the refusal fails a test.
+  - **N-a.** The `_quiet` docstring now says the epoch moves only for gated writes; a REST edit is caught by the stamp once its post-response bump lands.

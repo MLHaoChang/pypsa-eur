@@ -888,3 +888,67 @@ def test_a_flow_poll_of_an_unreadable_store_never_probes(
     (d / "metadata.json").write_text(json.dumps({"study_chain": []}))
     rows = flow_service.study_chain_items(d, name=name, cache_key=key_of(name))
     assert [r["code"] for r in rows] == ["study_chain_unreadable"]
+
+
+def test_the_pin_reads_under_the_mutation_lock(
+    api_project, monkeypatch, net_of, key_of, ctx_of
+):
+    """GK A B1: a stage's pin hashes a committed state, under the lock."""
+    from services.provenance_graph import runs
+
+    name = api_project("chain_pin_lock")
+    ctx = ctx_of(name)
+    owned = []
+    real = runs.input_fingerprint
+
+    def spy(c, *, exact=False):
+        owned.append(c.mutation_lock._is_owned())
+        return real(c, exact=exact)
+
+    runs._clear_cache_for_tests()
+    monkeypatch.setattr(runs, "input_fingerprint", spy)
+    assert study_chain.current_network_fingerprint(name, key_of(name))
+    assert owned == [True]
+    assert ctx.mutation_lock.acquire(blocking=False)
+    ctx.mutation_lock.release()
+
+
+def test_the_pin_gives_up_on_a_held_lock(api_project, monkeypatch, key_of, ctx_of):
+    """GK A B1: behind a long write (a solve) the pin waits a bounded time,
+    then pins nothing."""
+    import harness.runner
+
+    name = api_project("chain_pin_held")
+    ctx = ctx_of(name)
+    monkeypatch.setattr(harness.runner, "LOCK_TIMEOUT_SECONDS", 0.2)
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with ctx.mutation_lock:
+            held.set()
+            release.wait(10)
+
+    t = threading.Thread(target=hold, daemon=True)
+    t.start()
+    try:
+        assert held.wait(5)
+        started = time.monotonic()
+        assert study_chain.current_network_fingerprint(name, key_of(name)) is None
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()
+        t.join(10)
+
+
+def test_the_pin_refuses_inside_a_gated_write(api_project, key_of, ctx_of):
+    """GK A B1: on a gated write's own thread the state may yet be rolled
+    back, so nothing is pinned."""
+    name = api_project("chain_pin_gated")
+    ctx = ctx_of(name)
+    ctx.write_epoch.begin()
+    try:
+        with ctx.mutation_lock:
+            assert study_chain.current_network_fingerprint(name, key_of(name)) is None
+    finally:
+        ctx.write_epoch.end()
+    assert study_chain.current_network_fingerprint(name, key_of(name))
