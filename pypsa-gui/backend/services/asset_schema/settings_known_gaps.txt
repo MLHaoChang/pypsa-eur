@@ -184,7 +184,6 @@ PUT /api/simulation/solver_config lf_include_extreme
 PUT /api/simulation/solver_config lf_k_periods
 PUT /api/simulation/solver_config lf_period_length_h
 PUT /api/simulation/solver_config mc_draws
-PUT /api/simulation/solver_config min_cfe_share
 PUT /api/simulation/solver_config min_renewable_fraction
 PUT /api/simulation/solver_config mip_gap
 PUT /api/simulation/solver_config mip_time_limit_s
