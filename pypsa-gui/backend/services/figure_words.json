@@ -50,6 +50,11 @@
       "unit": "%",
       "basis": "Internal rate of return of the equity cash before tax, after financing"
     },
+    "payback_years": {
+      "name": "Payback (equity, after tax)",
+      "unit": "years",
+      "basis": "Years until the cumulative equity cash after tax and financing turns positive"
+    },
     "equity_npv": {
       "name": "Equity NPV, after tax (at cost of equity)",
       "unit": "{currency}",

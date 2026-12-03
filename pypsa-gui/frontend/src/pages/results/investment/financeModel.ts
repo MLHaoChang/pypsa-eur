@@ -192,7 +192,7 @@ export const HEADLINES: HeadlineSpec[] = [
     section: 'project', keys: ['equity_post_tax_npv', 'equity_npv_post_tax'] },
   { id: 'lifecycle_npv', label: 'Lifecycle-cost NPV (total, not incremental)', kind: 'money',
     section: 'project', keys: ['lifecycle_npv', 'lifecycle_cost_npv'] },
-  { id: 'payback_years', label: 'Payback (post-tax equity)', kind: 'years',
+  { id: 'payback_years', label: figureName('payback_years'), kind: 'years',
     section: 'project', keys: ['payback_years', 'payback'] },
   { id: 'min_dscr', label: 'Minimum DSCR', kind: 'ratio', top: 'min_dscr', section: 'debt', keys: ['min_dscr'] },
   { id: 'avg_dscr', label: 'Average DSCR', kind: 'ratio', top: 'avg_dscr', section: 'debt', keys: ['avg_dscr'] },
