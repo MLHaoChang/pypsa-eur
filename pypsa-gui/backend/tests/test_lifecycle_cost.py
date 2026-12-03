@@ -1259,30 +1259,146 @@ def test_only_a_generator_on_a_slack_carrier_is_unserved_energy():
     )
 
 
-def test_a_line_the_counterfactual_shares_is_not_a_cost():
-    """LIFECYCLE-RATE-1: a bill line the counterfactual also books stays
-    netted as a saving (`engine._asset_costs` skips it), so the block holds
-    no shared line and totals as if the line were not there."""
+def _with_counterfactual(res, *cf_lines, **op_over):
+    """The finance result with a counterfactual of these template lines."""
     import dataclasses
 
-    from services.finance.case import Template, TemplateLine
+    from services.finance.case import Template
+
+    out = _hand(res, **op_over)
+    cf = (Template(first_year=2031, lines=cf_lines, energy_mwh={}),)
+    out.case = dataclasses.replace(res.case, counterfactual=cf)
+    return out
+
+
+def _booked(r, key):
+    return {x.year: x.amount for x in r.rows if x.technology == key}
+
+
+def test_a_shared_line_books_only_the_cost_the_investment_adds():
+    """LIFECYCLE-RATE-1: the engine's cash for a line the counterfactual also
+    books is its difference (inc_net), so the block books the extra cost the
+    investment causes and excludes, not nets, a year it saves. Per year:
+    booked extra − unbooked saving == actual cost − counterfactual cost."""
+    import numpy as np
+
+    from services.finance.case import TemplateLine
 
     res = _finance_result()
-    cf = (
-        Template(
-            first_year=2031,
-            lines=(TemplateLine("bill", "energy_import", -8_000.0, "tariff"),),
-            energy_mwh={},
-        ),
+    years = [int(y) for y in res.tl.years]
+    actual = np.zeros(len(years))
+    cf_year = -5_000.0
+    # Operating years alternate a saving (3,000 < 5,000) and an extra (8,000).
+    op_years = [i for i, y in enumerate(years) if y >= 2031]
+    for j, i in enumerate(op_years):
+        actual[i] = -3_000.0 if j % 2 == 0 else -8_000.0
+    got = lc.from_finance_result(
+        _with_counterfactual(
+            res,
+            TemplateLine("bill", "energy_import", cf_year, "tariff"),
+            lines={**res.op.lines, "bill": actual},
+        )
     )
-    shared = _hand(res)
-    shared.case = dataclasses.replace(res.case, counterfactual=cf)
-    got = lc.from_finance_result(shared)
-    assert not any(x.technology == "bill" for x in got.rows)
-    lines = {k: v for k, v in res.op.lines.items() if k != "bill"}
-    without = lc.from_finance_result(_hand(res, lines=lines))
-    assert got.total == without.total
-    assert "bill" in {x.technology for x in lc.from_finance_result(res).rows}
+    booked = _booked(got, "bill")
+    assert booked == {years[i]: 3_000.0 for j, i in enumerate(op_years) if j % 2}
+    for i in op_years:
+        a, c = -actual[i], -cf_year
+        saving = max(c - a, 0.0)
+        assert booked.get(years[i], 0.0) - saving == a - c
+
+
+def test_a_new_asset_line_the_counterfactual_shares_at_zero_is_booked_in_full():
+    """The new asset's FOM, shared with a counterfactual that books it at 0
+    (the asset absent there), stays a cost of the investment."""
+    from services.finance.case import TemplateLine
+
+    res = _finance_result()
+    alone = lc.from_finance_result(res)
+    shared = lc.from_finance_result(
+        _with_counterfactual(
+            res, TemplateLine("pv_fom", "fom", 0.0, "opex", source="asset")
+        )
+    )
+    assert _booked(shared, "pv_fom") == _booked(alone, "pv_fom") != {}
+
+
+def test_a_key_on_one_side_only():
+    """A key only the counterfactual books is never booked; a key only the
+    actual books is booked in full, as without a counterfactual."""
+    from services.finance.case import TemplateLine
+
+    res = _finance_result()
+    alone = lc.from_finance_result(res)
+    got = lc.from_finance_result(
+        _with_counterfactual(
+            res, TemplateLine("grid_fee", "energy_import", -9_000.0, "tariff")
+        )
+    )
+    assert "grid_fee" not in {x.technology for x in got.rows}
+    assert got.total == alone.total
+
+
+def test_a_counterfactual_not_established_is_refused(monkeypatch):
+    """The counterfactual cash is built by the engine's `build_operating`; a
+    reason or a missing line there refuses: never read as 0."""
+    import dataclasses
+
+    import services.finance.cashflow as cashflow
+    from services.finance.case import TemplateLine
+
+    res = _finance_result()
+    hand = _with_counterfactual(
+        res, TemplateLine("bill", "energy_import", -5_000.0, "tariff")
+    )
+    real = cashflow.build_operating
+    calls = []
+
+    def build(case, tl):
+        calls.append(case)
+        return real(case, tl)
+
+    monkeypatch.setattr(cashflow, "build_operating", build)
+    lc.from_finance_result(hand)
+    assert calls and calls[0].templates == hand.case.counterfactual
+    assert calls[0].counterfactual == ()
+
+    def not_established(case, tl):
+        op = real(case, tl)
+        return dataclasses.replace(
+            op, reasons={**op.reasons, "operating": ["tariff_missing"]}
+        )
+
+    monkeypatch.setattr(cashflow, "build_operating", not_established)
+    with pytest.raises(
+        lc.LifecycleCostRefused,
+        match="^counterfactual_not_established: tariff_missing$",
+    ):
+        lc.from_finance_result(hand)
+
+    def line_missing(case, tl):
+        op = real(case, tl)
+        return dataclasses.replace(op, lines={**op.lines, "bill": None})
+
+    monkeypatch.setattr(cashflow, "build_operating", line_missing)
+    with pytest.raises(
+        lc.LifecycleCostRefused,
+        match="^counterfactual_line_not_established: bill$",
+    ):
+        lc.from_finance_result(hand)
+
+
+def test_the_degradation_pair_is_skipped_on_the_counterfactual_side():
+    from services.finance.case import DEGRADATION_SOURCE, TemplateLine
+
+    res = _finance_result()
+    alone = lc.from_finance_result(res)
+    got = lc.from_finance_result(
+        _with_counterfactual(
+            res,
+            TemplateLine("pv_fom", "fom", -2_000.0, "opex", source=DEGRADATION_SOURCE),
+        )
+    )
+    assert _booked(got, "pv_fom") == _booked(alone, "pv_fom") != {}
 
 
 def test_operating_not_established_in_the_cash_is_refused_by_name():
@@ -1328,3 +1444,19 @@ def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
     assert fom_total > 0
     total = ct.horizon_system_cost(n, cfg)
     assert total - rest == pytest.approx(fom_total, rel=1e-9)
+
+
+@pytest.mark.live_solve
+def test_eh_h2_hub_lifecycle_cost_is_pinned():
+    """The restated figure on the shipped eh_h2_hub (GK B condition 4): the
+    degradation pair skipped, and the lines its counterfactual shares (the
+    bill, the new assets' FOM) booked only where they add cost."""
+    from tests.test_template_finance_defaults import _case
+
+    _case_, res = _case("eh_h2_hub")
+    got = lc.from_finance_result(res)
+    lines = {x["key"]: x["value"] for x in got.guided()}
+    assert got.total == pytest.approx(68_799_859.43450959, rel=1e-9)
+    assert lines["capital"] == pytest.approx(57_083_216.96, abs=0.01)
+    assert lines["operation"] == pytest.approx(11_716_642.48, abs=0.01)
+    assert lines["fuel"] == lines["unserved_energy"] == 0.0
