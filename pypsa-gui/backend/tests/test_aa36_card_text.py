@@ -388,43 +388,18 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
     raw = raw.replace(captured["owner_id"], records.actor_id()).replace(
         captured["project_id"], project.project_uuid
     )
-    owner, trace = records.actor_id(), ""
     for record_id, record in json.loads(raw).items():
         record["expires_at"] = (
             time.time() + 3600
         )  # retention runs from now, not from the capture
-        if record["record_kind"] == "evidence":
-            # The evidence is re-derived from the project at every read, and what it re-derives
-            # (solver-computed IRR and NPV floats, the solve's input hashes) is only as byte-exact
-            # as the machine's numerics: CI's digest moved where this one did not. Re-ground the
-            # evidence's derived fields in this process; the answer record, which carries the text
-            # under test, stays master's bytes.
-            ctx = records.PyPSAService.get_active_context()
-            trace = f"active={ctx.project_uuid} test={project.project_uuid}"
-            fresh = records._scoped_read(ctx, record["request_scope"], owner)
-            trace += f" digest_moved={records.digest(fresh) != record['source_sha256']}"
-            facts, slots = calculations.scoped_calculate(fresh, record["request_scope"])
-            record.update(
-                raw=fresh, source_sha256=records.digest(fresh), facts=facts, slots=slots
-            )
         records.save(record, record_id)
     old_text = captured["records"][captured["answer_id"]]["text"]
     assert "10.0000%" in old_text  # master's wording, kept
     response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
-    if response.status_code != 200:  # name the step that refused, for a CI log
-        why = []
-        for kind, rid in (("answer", captured["answer_id"]),):
-            try:
-                records.answer(records.actor_id(), rid)
-            except Exception as error:  # noqa: BLE001
-                why.append(f"{kind}: {error!r}")
-        for rid, rec in captured["records"].items():
-            if rec["record_kind"] == "evidence":
-                try:
-                    records.evidence(records.actor_id(), rid)
-                except Exception as error:  # noqa: BLE001
-                    why.append(f"evidence: {error!r}")
-        raise AssertionError(f"{response.text} | {why} | {trace}")
+    if response.status_code != 200:
+        raise AssertionError(
+            f"{response.text} | {_why_evidence_refused(project, captured)}"
+        )
     answer = response.json()
     assert answer["text"] == old_text
     assert (
@@ -454,3 +429,39 @@ def test_every_currency_the_finance_model_accepts_prints_as_money(currency):
 @pytest.mark.parametrize("unit", ["MVA", "MVA/h"])
 def test_a_physical_unit_of_three_capitals_is_never_money(unit):
     assert N.figure(8.0, unit) == f"8 {unit}"
+
+
+def _why_evidence_refused(project, captured):
+    """For a CI log: which of the evidence's re-derivation checks moved (the assertion stays as strict
+    as it is; this only reads, after the refusal)."""
+    from services.pypsa_service import PyPSAService
+
+    out = []
+    owner = records.actor_id()
+    try:
+        ctx = PyPSAService.get_active_context()
+        out.append(
+            f"active_project={ctx.project_uuid} test_project={project.project_uuid}"
+        )
+        for rid, rec in captured["records"].items():
+            if rec["record_kind"] != "evidence":
+                continue
+            stored = records.load(owner, rid, "evidence")
+            fresh = records._scoped_read(ctx, stored["request_scope"], owner)
+            now = records.digest(fresh)
+            out.append(
+                f"source_sha256 stored={stored['source_sha256'][:12]} now={now[:12]}"
+            )
+            moved = [
+                f"{key}: stored={stored['raw'][key]!r} now={fresh.get(key)!r}"
+                for key in sorted(set(stored["raw"]) | set(fresh))
+                if stored["raw"].get(key) != fresh.get(key)
+            ]
+            out.append(f"raw_differs={moved[:6]}")
+            facts, slots = calculations.scoped_calculate(fresh, stored["request_scope"])
+            out.append(
+                f"facts_differ={facts != stored['facts']} slots_differ={slots != stored['slots']}"
+            )
+    except Exception as error:  # noqa: BLE001
+        out.append(f"diagnostic_error={error!r}")
+    return "; ".join(out)
