@@ -13,7 +13,9 @@ own columns, so the objective and ``n.statistics`` opex carry it with no extra t
 * ``marginal_cost = slope × fuel_price`` (EUR/MWh);
 * ``stand_by_cost = no_load × p_nom × fuel_price`` (EUR/h while committed). PyPSA weights it by the snapshot
   weighting in both the objective and the statistics; it needs ``committable`` and a fixed ``p_nom`` (a cost per
-  hour cannot follow ``p_nom_opt``).
+  hour cannot follow ``p_nom_opt``), or a module size: on a modular committable unit (``p_nom_mod`` > 0) PyPSA's
+  ``status`` counts the modules on, so the term is ``no_load × p_nom_mod × fuel_price`` per module and the unit
+  may be extendable (`committed_size`; DC study chain 02).
 
 ``derived_costs`` is the one derivation. The solve staging (``solver_service``) applies it to every generator and
 is authoritative; the asset writers (``network_crud``, ``network_bulk``) apply it too so the form shows the values,
@@ -154,12 +156,26 @@ def _check_curve(row: Mapping[str, Any]) -> str | None:
                 "No-load fuel: turn on Unit commitment, or set it to 0. The fuel is burnt only while the "
                 "unit is on"
             )
-        if _flag(row.get("p_nom_extendable")):
+        if _flag(row.get("p_nom_extendable")) and not _module(row):
             return (
-                "No-load fuel: untick Extendable and set a fixed capacity, or set it to 0. Its cost per "
-                "hour follows the rated capacity"
+                "No-load fuel: untick Extendable and set a fixed capacity, set a module size, or set it to 0. "
+                "Its cost per hour follows the rated capacity"
             )
     return None
+
+
+def _module(row: Mapping[str, Any]) -> float | None:
+    """The module size of a committable modular unit (``p_nom_mod`` > 0), else None. PyPSA 1.1.2 counts the
+    modules on in its ``status`` (an integer), so the no-load term is per module: an extendable unit then has a
+    fixed cost per committed module even though ``p_nom`` is chosen by the solve (DC study chain 02)."""
+    size = _num(row.get("p_nom_mod"))
+    return size if (size is not None and size > 0 and _flag(row.get("committable"))) else None
+
+
+def committed_size(row: Mapping[str, Any]) -> float:
+    """MW behind one unit of the solved ``status``: the module size of a modular committable unit, else
+    ``p_nom`` (a binary status)."""
+    return _module(row) or _num(row.get("p_nom")) or 0.0
 
 
 def slope_warning(row: Mapping[str, Any]) -> str | None:
@@ -183,12 +199,13 @@ def curve_slope(row: Mapping[str, Any]) -> float | None:
 
 
 def no_load_fuel(row: Mapping[str, Any]) -> float:
-    """MWh of fuel the row burns per committed hour for being on: ``no_load × p_nom``, 0 when it sets no no-load
-    term or is not committable (`check` refuses that pairing)."""
+    """MWh of fuel the row burns per unit of committed status per hour for being on: ``no_load × p_nom``, or
+    ``no_load × p_nom_mod`` per module on for a modular unit (`committed_size`); 0 when it sets no no-load term or
+    is not committable (`check` refuses that pairing)."""
     curve = curve_of(row)
     if curve is None or curve[1] <= 0 or not _flag(row.get("committable")):
         return 0.0
-    return curve[1] * (_num(row.get("p_nom")) or 0.0)
+    return curve[1] * committed_size(row)
 
 
 def no_load_fuel_t(n) -> pd.DataFrame:
@@ -357,8 +374,7 @@ def derived_costs(row: Mapping[str, Any]) -> dict[str, float]:
     curve = curve_of(row)
     if curve is not None:
         slope, no_load, price = curve
-        p_nom = _num(row.get("p_nom")) or 0.0
-        out = {"marginal_cost": slope * price, "stand_by_cost": no_load * p_nom * price}
+        out = {"marginal_cost": slope * price, "stand_by_cost": no_load * committed_size(row) * price}
     om = _num(row.get(OM_HOUR))
     if om is not None:
         out["stand_by_cost"] = out.get("stand_by_cost", 0.0) + om
@@ -368,7 +384,7 @@ def derived_costs(row: Mapping[str, Any]) -> dict[str, float]:
 def apply(n, names=None, *, stamp: bool = True) -> list[str]:
     """Write ``derived_costs`` onto ``n.generators`` for each curve generator in ``names`` (all when None).
 
-    Idempotent: the derived columns follow the inputs and ``p_nom`` only. A value that changes is stamped
+    Idempotent: the derived columns follow the inputs and `committed_size` only. A value that changes is stamped
     customised like any edit (``stamp``). Returns the generators whose costs changed.
     """
     gens = n.generators
@@ -566,7 +582,9 @@ def run_hours(n) -> list[dict[str, Any]]:
     ``hours_run`` is weighted by ``snapshot_weights(n, "generators")`` (period years included); ``om_cost_eur``
     like the LP objective (``snapshot_weights(n, "objective")``), so it is the O&M share of the stand-by cost inside
     ``opex``. ``counted_from`` says how the hours were read: ``status`` (committable) or ``dispatch`` (output above
-    1e-6 × capacity, `_on`).
+    1e-6 × capacity, `_on`). On a modular committable unit the status counts the modules on, so ``hours_run`` is
+    module-hours and ``om_cost_eur`` is per module run, as the stand-by cost charges it; ``module_mw`` then states
+    the module size (None otherwise).
     """
     from services.period_utils import snapshot_weights
 
@@ -582,6 +600,7 @@ def run_hours(n) -> list[dict[str, Any]]:
             else "dispatch",
             "hours_run": None,
             "om_cost_eur": None,
+            "module_mw": _module(gens.loc[name]),
         }
         rows.append(row)
         on = _on(n, name)

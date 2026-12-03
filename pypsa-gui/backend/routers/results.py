@@ -1024,7 +1024,8 @@ def get_unit_commitment(
       • `n_committable` — total count, so the UI can decide whether to render
          the section at all.
 
-    The `total_uc_cost_eur` = start_up_cost × n_starts + shut_down_cost × n_shuts.
+    The `total_uc_cost_eur` = start_up_cost × starts + shut_down_cost × shut-downs, each start
+    weighted as the objective weighted it (`process_uc.priced_start_cost`).
     The `capacity_factor_when_on_pct` = dispatched_energy / (p_nom × hours_on)
     — the operational CF *given the unit was committed*, distinct from the
     grid-wide CF that includes off-hours.

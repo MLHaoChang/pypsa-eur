@@ -98,6 +98,11 @@
           "owner": "site"
         },
         {
+          "asset_id": "ccgt_new",
+          "component": "Generator",
+          "owner": "site"
+        },
+        {
           "asset_id": "ups_battery",
           "component": "StorageUnit",
           "owner": "site"
@@ -118,8 +123,8 @@
           "owner": "site"
         }
       ],
-      "built_digest": "954e69748d9bb13d",
-      "built_inputs_digest": "bc772bd21efe21f1",
+      "built_digest": "426704b6aec5e59e",
+      "built_inputs_digest": "838ec7649ebf0644",
       "connection_fee_payee": null,
       "export_revenue_to": "site_party",
       "externals": [
@@ -154,6 +159,7 @@
     ],
     "cod_by_asset": {
       "bess_new": "2030-01-01",
+      "ccgt_new": "2030-01-01",
       "genset_1": "2030-01-01",
       "genset_2": "2030-01-01",
       "genset_3": "2030-01-01",
@@ -172,6 +178,7 @@
     "debt": [],
     "degradation_by_asset": {
       "bess_new": 0.0,
+      "ccgt_new": 0.0,
       "genset_1": 0.0,
       "genset_2": 0.0,
       "genset_3": 0.0,
@@ -182,6 +189,7 @@
     },
     "depreciation_class_by_asset": {
       "bess_new": "afa_10",
+      "ccgt_new": "afa_19",
       "genset_1": "afa_19",
       "genset_2": "afa_19",
       "genset_3": "afa_19",
@@ -241,6 +249,7 @@
       "source": "assumed",
       "value": {
         "bess_new": "2030-01-01",
+        "ccgt_new": "2030-01-01",
         "genset_1": "2030-01-01",
         "genset_2": "2030-01-01",
         "genset_3": "2030-01-01",
@@ -262,6 +271,7 @@
       "source_year": 2013,
       "value": {
         "bess_new": 0.0,
+        "ccgt_new": 0.0,
         "genset_1": 0.0,
         "genset_2": 0.0,
         "genset_3": 0.0,
@@ -277,6 +287,7 @@
       "source_year": 2000,
       "value": {
         "bess_new": "afa_10",
+        "ccgt_new": "afa_19",
         "genset_1": "afa_19",
         "genset_2": "afa_19",
         "genset_3": "afa_19",

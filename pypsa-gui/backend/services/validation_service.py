@@ -1904,14 +1904,15 @@ def _zero_cost_generators(n) -> list[str]:
 def _check_unweighted_start_costs(n) -> list[Issue]:
     """PyPSA 1.1.2 leaves start-up and shut-down costs unweighted (``services.solver.process_uc``).
     On a weighted user network that is existing behaviour, so a warning, not a refusal; the
-    template rules (``services.process_template_rules``) refuse the same case."""
-    from services.solver.process_uc import weighted_start_cost_units
+    template rules (``services.process_template_rules``) refuse the same case. A cost the solve's
+    weighting term covers (``process_uc.add_start_cost_weighting``) is weighted and not listed."""
+    from services.solver.process_uc import unweighted_start_cost_units
 
     return [_warn("uc_start_cost_unweighted", comp, name,
                   f"{attr} = {value:g} on a weighted network: PyPSA does not multiply it by the "
                   "snapshot or period weighting, so the objective undercounts it. Model a restart "
                   "as min_down_time with the shortfall slack, or put the cost in stand_by_cost.")
-            for comp, name, attr, value in weighted_start_cost_units(n)]
+            for comp, name, attr, value in unweighted_start_cost_units(n)]
 
 
 def _check_safety_tier_off_critical_bus(n) -> list[Issue]:
@@ -1976,13 +1977,20 @@ def _check_lopf(n, solver_config) -> list[Issue]:
     if not n.generators.empty:
         cmt = n.generators["committable"] if "committable" in n.generators.columns else None
         ext = n.generators["p_nom_extendable"] if "p_nom_extendable" in n.generators.columns else None
+        mod = (pd.to_numeric(n.generators["p_nom_mod"], errors="coerce").fillna(0.0)
+               if "p_nom_mod" in n.generators.columns else None)
         for name in n.generators.index:
             committable = bool(cmt.loc[name]) if cmt is not None else False
             extendable = bool(ext.loc[name]) if ext is not None else False
-            if committable and extendable:
+            # A modular unit (p_nom_mod > 0) is exact in PyPSA 1.1.2: the build is an integer number of
+            # modules and the status counts the modules on (DC study chain 02). Without a module size the
+            # build would be continuous and u·p_nom bilinear (PyPSA's big-M), so that stays refused.
+            modular = bool(mod.loc[name] > 0) if mod is not None else False
+            if committable and extendable and not modular:
                 out.append(_err("gen_committable_extendable", "Generator", str(name),
-                    "PyPSA cannot solve unit-commitment AND capacity-expansion "
-                    "in the same generator. Disable one."))
+                    "PyPSA cannot solve unit-commitment AND continuous capacity-expansion "
+                    "in the same generator. Disable one, or set a module size (p_nom_mod) "
+                    "so the build is whole units."))
             if committable:
                 # UC requires these to be defined; PyPSA defaults are sane (≥0)
                 # so we mainly check for NaN / negative values.

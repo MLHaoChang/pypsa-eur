@@ -170,7 +170,7 @@ def _tag_columns(n) -> None:
 # Owner 2026-10-13: every candidate is priced from the pack through the asset
 # schema (overnight parts; PyPSA or `derive.apply_parts` annuitises them at
 # the pack's discount rate), never from an annualised literal.
-TEMPLATE_PACK_VERSION = "2026-10-26"
+TEMPLATE_PACK_VERSION = "2026-12-03"
 
 
 def _price(n, component: str, name: str, technology: str) -> None:
@@ -211,6 +211,117 @@ def _genset_efficiency(load_spec) -> float:
     if row is not None and row.value:
         return float(row.value)
     return 1.0 / GensetSpec.model_fields["heat_rate_mwh_fuel_per_mwh_el"].default
+
+
+# ── The committable CCGT candidate (DC study chain 02, owner decision DC-CHAIN-D4) ──
+
+#: The pack technology the CCGT reads every row from (`ccgt.investment.*`).
+CCGT_TECH = "ccgt"
+#: One CCGT module, MW. Assumed: a small combined cycle for a campus of this size; the candidate is
+#: built as 0 or 1 module (``p_nom_mod`` = ``p_nom_max``), so the size is a template input.
+CCGT_UNIT_MW = 20.0
+#: The gensets' marginal cost, EUR/MWh_el. The CCGT's fuel price is this at the pack's OCGT efficiency
+#: (`ccgt_fuel_price`), so both burn gas at one price.
+GENSET_MARGINAL_EUR_PER_MWH = 165.0
+
+
+def _ccgt_row(param: str) -> float:
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(f"{CCGT_TECH}.investment.{param}").value)
+
+
+def ccgt_fuel_price() -> float:
+    """EUR per MWh of gas: the gensets' 165 EUR/MWh_el times the pack's OCGT efficiency (assumed)."""
+    from services.adequacy.dc_backup import EFFICIENCY_KEY
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return GENSET_MARGINAL_EUR_PER_MWH * float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(EFFICIENCY_KEY).value)
+
+
+def ccgt_heat_rate() -> tuple[float, float]:
+    """The two-segment heat rate (``fuel_curve_no_load``, ``fuel_curve_slope``) through the pack's full-load and
+    minimum-stable-load efficiencies: fuel = no_load × p_nom_mod × on + slope × p. At full load (a + b) = 1/η_full;
+    at min load m: a + b·m = m/η_min. So the CO2 per MWh_el is co2/η_full at full load and rises at part load."""
+    m, eta_full, eta_min = _ccgt_row("min_load"), _ccgt_row("efficiency"), _ccgt_row("efficiency_min_load")
+    slope = (1.0 / eta_full - m / eta_min) / (1.0 - m)
+    return 1.0 / eta_full - slope, slope
+
+
+def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
+    """One modular committable extendable CCGT on the MV bus: built as 0 or 1 module of ``CCGT_UNIT_MW``, with
+    the pack's minimum stable load and start cost (EUR/MW × module, per start), and its fuel through the fuel
+    curve (`services.fuel_curve`), so its cost and CO2 follow the two-segment heat rate.
+
+    No ramp limit is set. The pack's 15 %/min reaches full load within one 1 h snapshot, and its hot start
+    (0.5 h) is shorter than one, so neither binds at this resolution. On this template PyPSA 1.1.2 also builds
+    the ramp row of a modular committable extendable unit without its status term (a fixed MW bound), which
+    would keep the unit from ever starting. The ramp and start times are ledger rows (`CCGT_LEDGER`)."""
+    from services import fuel_curve
+
+    no_load, slope = ccgt_heat_rate()
+    kw = {"build_year": build_year} if build_year is not None else {}
+    n.add("Generator", name, bus="dc_mv", carrier="gas", p_nom=0.0, p_nom_extendable=True,
+          p_nom_mod=CCGT_UNIT_MW, p_nom_max=CCGT_UNIT_MW, committable=True,
+          p_min_pu=_ccgt_row("min_load"), up_time_before=0,
+          start_up_cost=_ccgt_row("start_cost") * CCGT_UNIT_MW,
+          efficiency=_ccgt_row("efficiency"), **kw)
+    gens = n.generators
+    for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
+                     (fuel_curve.PRICE, ccgt_fuel_price())):
+        if col not in gens.columns:
+            gens[col] = np.nan
+        gens.at[name, col] = val
+    fuel_curve.apply(n, [name], stamp=False)
+    _price(n, "generators", name, CCGT_TECH)
+    _outage(n, "generators", name, 0.03, 24.0)
+
+
+def _ccgt_offered(load_spec) -> bool:
+    return getattr(load_spec, "ccgt_candidate", None) is not False
+
+
+def ccgt_ledger() -> list[dict]:
+    """The CCGT candidate's `assumed` rows (DC study chain 02; GK A C7): what the template chose, what the pack
+    marks illustrative, and the rows the LP does not read, each with its reason."""
+    no_load, slope = ccgt_heat_rate()
+    pack = f"defaults pack {TEMPLATE_PACK_VERSION}"
+
+    def row(item, label, value, unit, field, note):
+        return {"item": item, "label": label, "value": value, "unit": unit, "source": "assumed",
+                "note": f"assumed: {note}", "section": "assets", "panel": None, "component": "Generator",
+                "entity": "ccgt_new", "field": field}
+
+    return [
+        row("ccgt_unit_mw", "CCGT module size", CCGT_UNIT_MW, "MW", "p_nom_mod",
+            "a small combined cycle for a campus of this size; the candidate is built as 0 or 1 module"),
+        row("ccgt_fuel_price", "CCGT gas price", round(ccgt_fuel_price(), 4), "EUR/MWh fuel", "fuel_price",
+            f"the gensets' {GENSET_MARGINAL_EUR_PER_MWH:g} EUR/MWh_el at the {pack} OCGT efficiency, so both "
+            "burn gas at one price"),
+        row("ccgt_heat_rate", "CCGT two-segment heat rate", f"{no_load:.4f} + {slope:.4f}",
+            "MWh fuel per MW on + per MWh", "fuel_curve_slope",
+            f"no-load fuel per MW while on plus a slope, through the {pack} full-load efficiency and the "
+            "efficiency at minimum stable load, so CO2 per MWh_el is co2/efficiency at full load and higher "
+            "at part load"),
+        row("ccgt_efficiency_min_load", "CCGT efficiency at minimum stable load",
+            _ccgt_row("efficiency_min_load"), "p.u.", "fuel_curve_no_load",
+            f"illustrative in the {pack}: the cited catalogue says only that efficiency is low at low load"),
+        row("ccgt_start_cost", "CCGT start-up cost", _ccgt_row("start_cost") * CCGT_UNIT_MW, "EUR per start",
+            "start_up_cost",
+            f"illustrative in the {pack} ({_ccgt_row('start_cost'):g} EUR/MW per warm start x the module); "
+            "the solve weights each start by the week's weighting"),
+        row("ccgt_start_time_hot", "CCGT hot start-up time", _ccgt_row("start_time_hot"), "h", None,
+            f"illustrative in the {pack}; not read by the LP: shorter than one 1 h snapshot"),
+        row("ccgt_start_times_warm_cold", "CCGT warm / cold start-up times",
+            f"{_ccgt_row('start_time_warm'):g} / {_ccgt_row('start_time_cold'):g}", "h", None,
+            "pack data only: PyPSA has no state-dependent start (a start's cost and time do not depend on "
+            "how long the unit was off), so every start is priced as a warm start"),
+        row("ccgt_ramp", "CCGT ramp rate", _ccgt_row("ramp"), "p.u. per minute", None,
+            "pack data only: it reaches full load within one 1 h snapshot, so no ramp limit is set"),
+        row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
+            "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
+            "(about 5 % of it) is left out of the dispatch cost"),
+    ]
 
 
 def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Network:
@@ -285,6 +396,8 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
           efficiency=_genset_efficiency(load_spec))
     _price(n, "generators", "genset_new", "gas-genset")
     _outage(n, "generators", "genset_new", 0.03, 24.0)
+    if _ccgt_offered(load_spec):
+        _add_ccgt(n, "ccgt_new")
     n.add("StorageUnit", "bess_new", bus="it_bus", carrier="battery",
           p_nom=0.0, p_nom_extendable=True, p_nom_max=30.0, max_hours=4.0,
           efficiency_store=0.95, efficiency_dispatch=0.95,
@@ -657,7 +770,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
         {"grid_supply": np.repeat(
             [DC_GRID_CO2_T_PER_MWH.get(y, DC_GRID_CO2_DEFAULT) for y in years], len(SNAPSHOTS))},
         index=snaps)
-    n.remove("Generator", "genset_new")
+    n.remove("Generator", [g for g in ("genset_new", "ccgt_new") if g in n.generators.index])
     n.remove("StorageUnit", "bess_new")
     n.links.at["grid_import", "p_nom"] = _DC_POC_MW
     # The investment case's counterfactual bill is the served load at the
@@ -682,6 +795,8 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
               efficiency=_genset_efficiency(load_spec))
         _price(n, "generators", g, "gas-genset")
         _outage(n, "generators", g, 0.03, 24.0)
+        if _ccgt_offered(load_spec):
+            _add_ccgt(n, f"ccgt_new_{y}", build_year=y)
         n.add("StorageUnit", b, bus="it_bus", carrier="battery", p_nom=0.0, p_nom_extendable=True,
               p_nom_max=30.0, max_hours=4.0, efficiency_store=0.95, efficiency_dispatch=0.95,
               cyclic_state_of_charge=True, build_year=y)
@@ -2318,7 +2433,7 @@ if "eh_concentrator_staged" in TEMPLATE_META:
 for _tid in ("eh_datacenter", "eh_datacenter_staged"):
     if _tid in TEMPLATE_META:
         TEMPLATE_META[_tid]["ledger"] = [*TEMPLATE_META[_tid]["ledger"],
-                                         *grid_supply_outage_ledger()]
+                                         *grid_supply_outage_ledger(), *ccgt_ledger()]
 
 # Sidecar file names copied by POST /api/projects/from_template/<id>.
 META_FILE = "eh_template.json"

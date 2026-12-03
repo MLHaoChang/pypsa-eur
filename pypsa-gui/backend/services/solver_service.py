@@ -606,6 +606,11 @@ def build_lp_chain(network, config, log_queue):
     # homer-parity 02a (GK B ruling 1): a fuel curve the LP cannot price refuses every solve path. Read here,
     # before the transient transforms; raised when the LP is built.
     extra_fn = fuel_curve.wrap_lp(network, extra_fn, log_queue)
+    # DC study chain 02 (GK A C1-C3): PyPSA leaves start-up and shut-down costs unweighted; weight them
+    # like a marginal cost on a representative week or multi-period solve. No-op when unweighted.
+    from services.solver.process_uc import wrap_start_cost_weighting
+
+    extra_fn = wrap_start_cost_weighting(network, extra_fn, log_queue)
     # Wrap whatever the user wrote (or nothing) with our auto-curtailment-cost
     # callback if any generator carries a non-zero `curtailment_cost`. This
     # mirrors the user's expectation that "set curtailment_cost on a renewable

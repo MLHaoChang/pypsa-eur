@@ -1,0 +1,165 @@
+"""DC study chain 02: the committable CCGT candidate in the defaults pack and both DC templates
+(owner decision DC-CHAIN-D4; GK A plan C3-C5)."""
+from __future__ import annotations
+
+import logging
+
+import pandas as pd
+import pypsa
+import pytest
+
+from project_templates import eh_templates as T
+from services import co2_override, fuel_curve
+from services.solver import process_uc as U
+from services.solver_service import SolverConfig
+
+logging.getLogger("pypsa").setLevel(logging.ERROR)
+logging.getLogger("linopy").setLevel(logging.ERROR)
+
+GAS_CO2 = 0.20      # the template's gas carrier, t CO2 per MWh of fuel
+
+
+def _run_sim(n):
+    import queue
+    import threading
+
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    PyPSAService.set_network(n)
+    status, cond = run_simulation(SolverConfig(), n, PyPSAService.get_lock(), threading.Event(),
+                                  queue.SimpleQueue(), state_update=lambda **kw: None)
+    assert status in ("ok", "optimal"), cond
+    return n
+
+
+def test_pack_rows_carry_the_dea_and_technology_data_values():
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    pack = load_defaults_pack(T.TEMPLATE_PACK_VERSION)
+    v = {p: pack.value(f"ccgt.investment.{p}") for p in (
+        "overnight", "fom_share", "lifetime", "efficiency", "vom", "min_load", "efficiency_min_load",
+        "start_time_hot", "start_time_warm", "start_time_cold", "ramp", "start_cost")}
+    assert v["overnight"].value == pytest.approx(1108716.6) and v["overnight"].currency_year == 2025
+    assert v["vom"].value == pytest.approx(5.6104) and v["vom"].currency == "EUR"
+    assert (v["min_load"].value, v["start_time_warm"].value, v["start_time_cold"].value,
+            v["ramp"].value) == pytest.approx((0.40, 1.0, 2.5, 0.15))
+    assert {k for k, r in v.items() if r.illustrative} == {"efficiency_min_load", "start_time_hot", "start_cost"}
+    assert v["start_cost"].currency_year == 2025
+
+
+def test_the_candidate_is_committable_modular_and_extendable():
+    n = T.BUILDERS["eh_datacenter"]()
+    g = n.generators.loc["ccgt_new"]
+    assert bool(g.committable) and bool(g.p_nom_extendable)
+    assert g.p_nom_mod == g.p_nom_max == T.CCGT_UNIT_MW == 20.0
+    assert g.p_min_pu == pytest.approx(0.40)
+    assert g.start_up_cost == pytest.approx(60.0 * 20.0)           # EUR/MW per start x the module
+    assert g.up_time_before == 0                                    # never on before it is built
+    assert g.overnight_cost == pytest.approx(1108716.6)
+    staged = T.BUILDERS["eh_datacenter_staged"]()
+    assert sorted(x for x in staged.generators.index if x.startswith("ccgt")) == [
+        "ccgt_new_2027", "ccgt_new_2030", "ccgt_new_2035"]
+    assert "ccgt_new" not in staged.generators.index
+
+
+def test_the_toggle_takes_the_candidate_out():
+    from models.flex_archetypes import DataCentreLoadSpec
+
+    for tid in ("eh_datacenter", "eh_datacenter_staged"):
+        raw = dict(T.dc_load_preset(tid))
+        on = T.BUILDERS[tid](load_spec=DataCentreLoadSpec.model_validate(raw))
+        off = T.BUILDERS[tid](load_spec=DataCentreLoadSpec.model_validate({**raw, "ccgt_candidate": False}))
+        assert any(x.startswith("ccgt_new") for x in on.generators.index), tid
+        assert not any(x.startswith("ccgt") for x in off.generators.index), tid
+        # Unset, the stored spec dumps as before the toggle existed.
+        assert "ccgt_candidate" not in DataCentreLoadSpec.model_validate(raw).model_dump(mode="json")
+
+
+def test_the_unit_can_start_at_one_hour_snapshots():
+    # GK A C4: no start or ramp limit is set (`_add_ccgt`), so nothing stops a start from 0 to its minimum load.
+    g = T.BUILDERS["eh_datacenter"]().generators.loc["ccgt_new"]
+    for col in ("ramp_limit_up", "ramp_limit_down", "ramp_limit_start_up", "ramp_limit_shut_down"):
+        assert pd.isna(g.get(col)), col
+    assert 60.0 * T._ccgt_row("ramp") >= 1.0          # 15 %/min reaches full load within the hour
+    assert T._ccgt_row("start_time_hot") < 1.0        # a hot start ends inside the snapshot
+
+
+def test_two_segment_heat_rate_and_co2_follow_the_efficiency():
+    no_load, slope = T.ccgt_heat_rate()
+    assert (no_load, slope) == pytest.approx((0.183908, 1.540230), abs=1e-6)
+    size = T.CCGT_UNIT_MW
+    n = T.BUILDERS["eh_datacenter"]()
+    g = n.generators.loc["ccgt_new"]
+    per_mwh = co2_override.flat_t_per_mwh(g, GAS_CO2)
+
+    def t_per_mwh_el(load_pu):
+        return (per_mwh * load_pu * size + GAS_CO2 * fuel_curve.no_load_fuel(g)) / (load_pu * size)
+
+    assert t_per_mwh_el(1.0) == pytest.approx(GAS_CO2 / 0.58)       # full load: co2 / efficiency
+    assert t_per_mwh_el(0.4) == pytest.approx(GAS_CO2 / 0.50)       # min load: co2 / part-load efficiency
+    assert g.marginal_cost == pytest.approx(slope * T.ccgt_fuel_price())
+    assert g.stand_by_cost == pytest.approx(no_load * size * T.ccgt_fuel_price())
+
+
+def test_no_load_fuel_counts_the_modules_on():
+    # GK A C5: two modules on burn twice one module's no-load fuel.
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=[20.0, 10.0, 20.0])
+    n.add("Generator", "g", bus="b", p_nom_extendable=True, p_nom_mod=10.0, p_nom_max=20.0,
+          committable=True, p_min_pu=0.5, up_time_before=0, capital_cost=1.0,
+          fuel_curve_slope=2.0, fuel_curve_no_load=0.3, fuel_price=10.0)
+    assert fuel_curve.check(n.generators.loc["g"]) is None
+    fuel_curve.apply(n, stamp=False)
+    assert n.generators.at["g", "stand_by_cost"] == pytest.approx(0.3 * 10.0 * 10.0)
+    n.optimize(solver_name="highs", solver_options={"output_flag": False})
+    status = n.generators_t.status["g"].round().tolist()
+    assert status == [2.0, 1.0, 2.0]
+    assert fuel_curve.no_load_fuel_t(n)["g"].tolist() == pytest.approx([6.0, 3.0, 6.0])
+    rows = fuel_curve.run_hours(n) if fuel_curve.OM_HOUR in n.generators.columns else []
+    assert rows == []                                              # no run-hour inputs: no row
+
+
+def test_an_extendable_curve_without_a_module_is_still_refused():
+    row = pd.Series({"committable": True, "p_nom_extendable": True, "p_nom_mod": 0.0,
+                     "fuel_curve_slope": 2.0, "fuel_curve_no_load": 0.3, "fuel_price": 10.0})
+    assert "module size" in fuel_curve.check(row)
+
+
+@pytest.mark.parametrize(("fuel_price", "built"), [(10.0, 20.0), (None, 0.0)])
+def test_the_template_builds_the_ccgt_when_gas_is_cheap(fuel_price, built):
+    n = T.BUILDERS["eh_datacenter"]()
+    if fuel_price is not None:
+        n.generators.at["ccgt_new", fuel_curve.PRICE] = fuel_price
+    _run_sim(n)
+    assert n.generators.at["ccgt_new", "p_nom_opt"] == pytest.approx(built, abs=1e-6)
+    if not built:
+        return
+    p = n.generators_t.p["ccgt_new"]
+    on = n.generators_t.status["ccgt_new"].round()
+    # Minimum stable load is active: never below 0.40 x 20 MW while on, and nothing while off.
+    assert (p[on > 0] >= 0.40 * 20.0 - 1e-6).all() and (p[on == 0] <= 1e-6).all()
+    # The start cost is active: a start is priced at the week's weight (52.14), as the objective priced it.
+    starts = n.generators_t.start_up["ccgt_new"]
+    assert starts.sum() >= 1
+    assert U.priced_start_cost(n, "Generator", "ccgt_new", "start_up_cost", starts) == pytest.approx(
+        1200.0 * T.WEIGHT * float(starts.sum()))
+
+
+def test_a_sizing_loop_round_carries_the_start_cost_weighting():
+    # GK A C3: the loop builds its LP from build_lp_chain, so its objective weights a start.
+    from services.adequacy.sizing_loop_runner import _prepare
+
+    n = pypsa.Network()
+    n.set_snapshots([0, 1])
+    n.snapshot_weightings.loc[:, "objective"] = [1.0, 3.0]
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=[0.0, 10.0])
+    n.add("Generator", "g", bus="b", p_nom=10.0, marginal_cost=1.0, committable=True, p_min_pu=1.0,
+          up_time_before=0, start_up_cost=100.0)
+    kw = _prepare(n, SolverConfig(), [])
+    n.optimize(solver_name="highs", include_objective_constant=False,
+               solver_options={"output_flag": False}, **kw)
+    assert float(n.objective) == pytest.approx(330.0)
