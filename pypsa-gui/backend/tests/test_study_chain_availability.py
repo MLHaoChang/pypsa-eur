@@ -34,7 +34,8 @@ def test_conversions_by_hand():
 def test_round_trips(a):
     assert av.availability_from_lole(av.lole_hours(a)) == pytest.approx(a, abs=1e-15)
     assert av.availability_from_eue(av.eue_mwh(a, 7.5), 7.5) == pytest.approx(
-        a, abs=1e-15)
+        a, abs=1e-15
+    )
 
 
 @pytest.mark.parametrize(
@@ -85,7 +86,9 @@ def test_template_metric_converts_to_and_from_lole_and_eue(dc_model):
     assert av.availability_from_lole(m["lole_hours_per_year"]) == pytest.approx(a)
     assert av.availability_from_eue(m["eue_mwh_per_year"], load) == pytest.approx(a)
     assert m["value_pct"] == pytest.approx(100 * a)
-    assert m["downtime_minutes_per_year"] == pytest.approx(60 * m["lole_hours_per_year"])
+    assert m["downtime_minutes_per_year"] == pytest.approx(
+        60 * m["lole_hours_per_year"]
+    )
     assert m["meets_target"] is False and m["target_pct"] == pytest.approx(99.9)
     assert av.system_metric(dc_model, target=0.99)["meets_target"] is True
     assert av.system_metric(dc_model)["meets_target"] is None
@@ -105,9 +108,14 @@ def test_the_metric_leaves_the_network_and_sidecars_alone(tmp_path):
     from services.workflow_tools import _network_input_fingerprint
 
     def fp(n):
-        return _network_input_fingerprint(SimpleNamespace(
-            network=n, solver_state={"solver_config": T.solver_config("eh_datacenter")},
-            user_ts={}, storage_dir=str(tmp_path)))
+        return _network_input_fingerprint(
+            SimpleNamespace(
+                network=n,
+                solver_state={"solver_config": T.solver_config("eh_datacenter")},
+                user_ts={},
+                storage_dir=str(tmp_path),
+            )
+        )
 
     n = T.BUILDERS["eh_datacenter"]()
     before = fp(n)
@@ -117,8 +125,13 @@ def test_the_metric_leaves_the_network_and_sidecars_alone(tmp_path):
 
 def test_support_lowers_the_template_metric(dc_model):
     first = rbd.components(dc_model.root)[0].name
-    sup = {first: Support(logistic_delay_h=48.0, planned_hours_per_year=24.0,
-                          planned_events_per_year=1.0)}
+    sup = {
+        first: Support(
+            logistic_delay_h=48.0,
+            planned_hours_per_year=24.0,
+            planned_events_per_year=1.0,
+        )
+    }
     m = av.system_metric(dc_model, sup)
     assert m["availability"] <= m["inherent_availability"]
 
@@ -178,12 +191,16 @@ def test_no_second_definition_of_the_metric():
             elif isinstance(node, ast.ClassDef) and node.name in _NAMES:
                 offenders.append(f"{path.relative_to(BACKEND)}: class {node.name}")
             elif isinstance(node, (ast.Assign, ast.AnnAssign)):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                targets = (
+                    node.targets if isinstance(node, ast.Assign) else [node.target]
+                )
                 for t in targets:
                     if isinstance(t, ast.Name) and t.id in _NAMES:
                         offenders.append(f"{path.relative_to(BACKEND)}: {t.id} =")
             elif isinstance(node, ast.Constant) and node.value == av.METRIC_KEY:
-                offenders.append(f"{path.relative_to(BACKEND)}: literal {av.METRIC_KEY!r}")
+                offenders.append(
+                    f"{path.relative_to(BACKEND)}: literal {av.METRIC_KEY!r}"
+                )
     assert offenders == [], "import services.study_chain.availability instead"
 
 

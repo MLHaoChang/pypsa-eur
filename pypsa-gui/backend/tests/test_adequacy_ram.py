@@ -43,8 +43,13 @@ def test_operational_availability_adds_logistic_delay_and_spares_wait():
 
 def test_operational_availability_with_planned_maintenance():
     # Blanchard: Ao = 1 / (1 + MDT/MTBF + PM/8760); MTBM = 1/(λ + f_pm).
-    sup = {"G": Support(logistic_delay_h=50.0, planned_hours_per_year=87.6,
-                        planned_events_per_year=2.0)}
+    sup = {
+        "G": Support(
+            logistic_delay_h=50.0,
+            planned_hours_per_year=87.6,
+            planned_events_per_year=2.0,
+        )
+    }
     row = ram.system_ram(_c("G", 0.02, 50.0), sup)
     ao = 1.0 / (1.0 + 100.0 / 2450.0 + 0.01)
     assert row.operational == pytest.approx(ao)
@@ -139,9 +144,7 @@ def _brute_force(b) -> tuple[float, float]:
     a_tot = f_tot = 0.0
     for state in itertools.product((True, False), repeat=len(comps)):
         up = dict(zip((c.name for c in comps), state))
-        p = math.prod(
-            (1 - c.q) if up[c.name] else c.q for c in comps
-        )
+        p = math.prod((1 - c.q) if up[c.name] else c.q for c in comps)
         if not _up(b, up):
             continue
         a_tot += p
@@ -164,13 +167,23 @@ def _up(b, up):
 
 
 def test_system_frequency_matches_state_enumeration():
-    tree = rbd.Series("S", (
-        rbd.KofN("Fleet", (_c("A", 0.03, 30, 10), _c("B", 0.04, 40, 20),
-                           _c("C", 0.02, 25, 15)), threshold_mw=25.0),
-        rbd.Parallel("Cool", (_c("K1", 0.01, 8), rbd.Series(
-            "Path", (_c("K2", 0.02, 12), _c("K3", 0.005, 6)))),
+    tree = rbd.Series(
+        "S",
+        (
+            rbd.KofN(
+                "Fleet",
+                (_c("A", 0.03, 30, 10), _c("B", 0.04, 40, 20), _c("C", 0.02, 25, 15)),
+                threshold_mw=25.0,
+            ),
+            rbd.Parallel(
+                "Cool",
+                (
+                    _c("K1", 0.01, 8),
+                    rbd.Series("Path", (_c("K2", 0.02, 12), _c("K3", 0.005, 6))),
+                ),
+            ),
         ),
-    ))
+    )
     a, f = _brute_force(tree)
     sys = ram.system_ram(tree)
     assert sys.inherent == pytest.approx(a, rel=1e-12)
@@ -178,8 +191,9 @@ def test_system_frequency_matches_state_enumeration():
 
 
 def test_standby_frequency_is_its_chain_flow_into_the_down_state():
-    sb = rbd.Standby("UPS", _c("P", 0.01, 10), _c("S", 0.02, 20),
-                     switch_failure_prob=0.05)
+    sb = rbd.Standby(
+        "UPS", _c("P", 0.01, 10), _c("S", 0.02, 20), switch_failure_prob=0.05
+    )
     row = ram.system_ram(sb)
     r = rbd.standby_rates(sb)
     pi = rbd.mc.ctmc_stationary(r)
@@ -192,14 +206,17 @@ def test_standby_frequency_is_its_chain_flow_into_the_down_state():
 
 
 def test_a_standby_block_is_one_unit_in_its_parent():
-    sb = rbd.Standby("UPS", _c("P", 0.01, 10), _c("S", 0.02, 20),
-                     switch_failure_prob=0.05)
+    sb = rbd.Standby(
+        "UPS", _c("P", 0.01, 10), _c("S", 0.02, 20), switch_failure_prob=0.05
+    )
     t = _c("T", 0.001, 100.0)
     rows = {r.name: r for r in ram.block_ram(rbd.Series("Sys", (sb, t)))}
     a_sb, f_sb = rows["UPS"].inherent, 1 / (rows["UPS"].mtbf_h + rows["UPS"].mttr_h)
     a_sys = a_sb * 0.999
     f_sys = a_sys * (f_sb / a_sb + 1e-5 / 0.999)
-    assert 1 / (rows["Sys"].mtbf_h + rows["Sys"].mttr_h) == pytest.approx(f_sys, rel=1e-12)
+    assert 1 / (rows["Sys"].mtbf_h + rows["Sys"].mttr_h) == pytest.approx(
+        f_sys, rel=1e-12
+    )
 
 
 def test_system_frequency_agrees_with_the_hourly_mc():
@@ -207,8 +224,10 @@ def test_system_frequency_agrees_with_the_hourly_mc():
     MC's own unit chains, seed pinned)."""
     import numpy as np
 
-    tree = rbd.Series("S", (rbd.Parallel("P", (_c("A", 0.05, 10), _c("B", 0.05, 10))),
-                            _c("C", 0.01, 5)))
+    tree = rbd.Series(
+        "S",
+        (rbd.Parallel("P", (_c("A", 0.05, 10), _c("B", 0.05, 10))), _c("C", 0.01, 5)),
+    )
     comps = rbd.components(tree)
     draws, hours = 200, 8760
     states = rbd.mc.sample_unit_states(comps, hours, draws, np.random.SeedSequence(1))
@@ -226,8 +245,14 @@ def test_system_frequency_agrees_with_the_hourly_mc():
 
 
 def test_operational_tree_uses_each_components_operational_form():
-    sup = {"F1": Support(logistic_delay_h=40.0), "T": Support(
-        spares_wait_h=200.0, planned_hours_per_year=24.0, planned_events_per_year=1.0)}
+    sup = {
+        "F1": Support(logistic_delay_h=40.0),
+        "T": Support(
+            spares_wait_h=200.0,
+            planned_hours_per_year=24.0,
+            planned_events_per_year=1.0,
+        ),
+    }
     rows = {r.name: r for r in ram.block_ram(_example(), sup)}
     ao = {n: rows[n].operational for n in ("F1", "F2", "G1", "T")}
     a_feeds = 1 - (1 - ao["F1"]) * (1 - ao["F2"])
@@ -241,8 +266,9 @@ def test_operational_tree_uses_each_components_operational_form():
 
 def test_operational_component_keeps_availability_and_frequency():
     c = _c("G", 0.02, 50.0)
-    s = Support(logistic_delay_h=10.0, planned_hours_per_year=40.0,
-                planned_events_per_year=4.0)
+    s = Support(
+        logistic_delay_h=10.0, planned_hours_per_year=40.0, planned_events_per_year=4.0
+    )
     eq = ram.operational_component(c, s)
     a, f = ram._operational_af(c, s)
     assert 1 - eq.q == pytest.approx(a)
@@ -260,12 +286,16 @@ def test_operational_component_keeps_availability_and_frequency():
         ({"G": Support(spares_wait_h=float("nan"))}, "spares_wait_h"),
         ({"G": Support(planned_hours_per_year=10.0)}, "both hours"),
         ({"G": Support(planned_events_per_year=1.0)}, "both hours"),
-        ({"G": Support(planned_hours_per_year=8760.0, planned_events_per_year=1)},
-         "under 8760"),
+        (
+            {"G": Support(planned_hours_per_year=8760.0, planned_events_per_year=1)},
+            "under 8760",
+        ),
         ({"G": Support(logistic_delay_h="5")}, "not a number"),
         ({"G": Support(spares_wait_h=float("inf"))}, "spares_wait_h"),
-        ({"G": Support(planned_hours_per_year=-1.0, planned_events_per_year=1)},
-         "planned_hours_per_year"),
+        (
+            {"G": Support(planned_hours_per_year=-1.0, planned_events_per_year=1)},
+            "planned_hours_per_year",
+        ),
         ({"G": {"logistic_delay_h": 1.0}}, "must be a Support"),
     ],
 )
@@ -275,8 +305,9 @@ def test_bad_support_is_refused_by_name(sup, msg):
 
 
 def test_support_on_a_standby_member_is_refused():
-    sb = rbd.Series("Sys", (rbd.Standby("UPS", _c("P", 0.01), _c("S", 0.02)),
-                            _c("T", 0.001)))
+    sb = rbd.Series(
+        "Sys", (rbd.Standby("UPS", _c("P", 0.01), _c("S", 0.02)), _c("T", 0.001))
+    )
     with pytest.raises(ram.SupportError, match=r"standby.*\['S'\]"):
         ram.block_ram(sb, {"S": Support(logistic_delay_h=5.0)})
     assert ram.system_ram(sb, {"T": Support(logistic_delay_h=5.0)}).operational > 0
@@ -299,10 +330,21 @@ def test_template_table_ends_with_the_system_row(dc_model):
     # No support data on the template: Ao = Ai = issue 14's pin (48.3 h/yr).
     assert sys["inherent_availability"] == pytest.approx(0.9944870649760871, abs=1e-12)
     assert sys["operational_availability"] == pytest.approx(
-        sys["inherent_availability"], abs=1e-15)
-    assert {r["block"] for r in table} >= {c.name for c in rbd.components(dc_model.root)}
+        sys["inherent_availability"], abs=1e-15
+    )
+    assert {r["block"] for r in table} >= {
+        c.name for c in rbd.components(dc_model.root)
+    }
     left_out = {row.get("name") for row in dc_model.not_credited}
     assert not left_out & {r["block"] for r in table}
     for r in table:
-        assert set(r) == {"block", "kind", "mtbf_h", "mttr_h", "mdt_h", "pm_h_per_yr",
-                          "inherent_availability", "operational_availability"}
+        assert set(r) == {
+            "block",
+            "kind",
+            "mtbf_h",
+            "mttr_h",
+            "mdt_h",
+            "pm_h_per_yr",
+            "inherent_availability",
+            "operational_availability",
+        }

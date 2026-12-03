@@ -86,7 +86,7 @@ def _check_support(name: str, s: Support) -> None:
     ):
         v = getattr(s, field_name)
         if isinstance(v, bool) or not isinstance(v, (int, float)):
-            raise SupportError(f"component {name}: {field_name} {v!r} is not a number")
+            raise SupportError(f"component {name}: {field_name} {v} is not a number")
         if not math.isfinite(v) or v < 0.0:
             raise SupportError(
                 f"component {name}: {field_name} {v} must be finite and non-negative"
@@ -108,7 +108,9 @@ def _support_map(b, support: Mapping[str, Support] | None) -> dict[str, Support]
     names = {c.name for c in rbd.components(b)}
     unknown = sorted(set(support) - names)
     if unknown:
-        raise SupportError(f"support given for components not in the diagram: {unknown}")
+        raise SupportError(
+            f"support given for components not in the diagram: {unknown}"
+        )
     standby = sorted(
         support.keys() & {c.name for sb in rbd._standbys(b) for c in rbd.components(sb)}
     )

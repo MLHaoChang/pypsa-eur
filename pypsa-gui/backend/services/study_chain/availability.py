@@ -92,7 +92,7 @@ def metric_ref() -> dict:
 
 def _number(name: str, v: object) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
-        raise MetricInputError(f"{name} {v!r} is not a number")
+        raise MetricInputError(f"{name} {v} is not a number")
     v = float(v)
     if not math.isfinite(v):
         raise MetricInputError(f"{name} {v} is not finite")
