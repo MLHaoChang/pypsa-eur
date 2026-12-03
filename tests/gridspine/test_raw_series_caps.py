@@ -121,12 +121,18 @@ def test_the_capacitor_and_bypass_circuits_follow_every_line_on_the_pair():
     pp.create_line_from_parameters(net, 3, 2, 1.0, **LT)  # D-C, beside SC1
     pp.create_line_from_parameters(net, 2, 3, 1.0, **LT)  # C-D, written to-bus first
     pp.create_impedance(net, 0, 1, rft_pu=0.0, xft_pu=-0.02, sn_mva=100, name="SC2")
+    pp.create_impedance(net, 3, 2, rft_pu=0.0, xft_pu=-0.03, sn_mva=100, name="SC3")
     net.impedance[SC.MARK] = True
-    # buses A=1 B=2 C=3 D=4; D-C has two lines, so SC1 is '3' and its bypass '4'
-    assert cap_ids(net) == {0: (4, 3, "3", "4"), 1: (1, 2, "2", "3")}
+    # buses A=1 B=2 C=3 D=4; D-C has two lines and two capacitors: the caps take
+    # '3' (SC1) and '4' (SC3), then their bypasses '5' and '6' after every cap
+    assert cap_ids(net) == {
+        0: (4, 3, "3", "5"),
+        1: (1, 2, "2", "3"),
+        2: (4, 3, "4", "6"),
+    }
     keys = branch_keys(net)
     caps = keys[keys["element_type"] == "series_cap"]
-    assert list(caps["ckt"]) == ["3", "2"]
+    assert list(caps["ckt"]) == ["3", "2", "4"]
 
 
 @pytest.mark.parametrize("version", [33, 35])
