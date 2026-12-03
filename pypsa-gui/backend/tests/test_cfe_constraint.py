@@ -657,3 +657,76 @@ def test_the_sizing_loop_refuses_the_target_by_name():
     assert not any("carbon-free" in x for x in refusals(SolverConfig()))
     lines = [x for x in refusals(SolverConfig(min_cfe_share=0.4)) if "carbon-free" in x]
     assert len(lines) == 1 and "40% hourly matched" in lines[0]
+
+
+# ── GK A (43) review of 5aa8cdf ───────────────────────────────────────────
+
+
+def test_a_stored_share_above_one_is_dropped_on_load():
+    """D2: a stored 1.5 is named and dropped (the target is then off), as the
+    renewable fraction's is."""
+    from services.reliability_goal import invalid_goal_fields
+
+    assert invalid_goal_fields({"min_cfe_share": 1.5}) == {"min_cfe_share": 1.5}
+    assert invalid_goal_fields({"min_cfe_share": 0.5}) == {}
+
+
+@pytest.mark.parametrize("bad", [1.5, -0.2])
+def test_a_hand_made_share_outside_0_to_1_is_refused_never_clamped(bad):
+    """N1."""
+    from services.adequacy.sizing_loop_runner import refusals
+    from services.validation_service import _check_min_cfe_share
+
+    cfg = SolverConfig(min_cfe_share=bad, commercial=COMMERCIAL)
+    with pytest.raises(CfeShareRefusal) as exc:
+        target_of(cfg)
+    assert exc.value.code == CC.INVALID and LABEL in str(exc.value)
+    issues = _check_min_cfe_share(cfg)
+    assert [getattr(i, "code", None) or i["code"] for i in issues] == [CC.INVALID]
+    assert any(LABEL in x for x in refusals(cfg))
+
+
+def test_the_grid_share_is_read_on_the_solved_snapshots():
+    """N3: the rows read the grid share on the snapshots the LP solves."""
+    n = _site()
+    SI.write_reference_series(
+        n, {SI.CFE_COLUMN: (np.full(HOURS, 0.5), REF)}, frame=SI.CFE_ATTR
+    )
+    commercial = {**COMMERCIAL, "grid_cfe_share_ref": REF}
+    status, _, log = _solve(n, min_cfe_share=0.4, commercial=commercial)
+    assert status == "ok", log
+    assert not any("no grid carbon-free share" in line for line in log), log
+
+
+def test_the_reach_counts_import_capacity_times_the_grid_share():
+    n = _site()
+    n.remove("Generator", "pv")
+    SI.write_reference_series(
+        n, {SI.CFE_COLUMN: (np.full(HOURS, 0.1), REF)}, frame=SI.CFE_ATTR
+    )
+    cfg = SolverConfig(commercial={**COMMERCIAL, "grid_cfe_share_ref": REF})
+    # 500 MW of import × 10 % = 50 MW clean each hour, of a 100 MW load.
+    assert CC.max_matched_mwh(n, cfg) == {None: pytest.approx(50.0 * HOURS)}
+
+
+def test_a_hint_before_the_rows_were_built_still_names_the_target():
+    lines = CC.infeasibility_lines(
+        _site(), SolverConfig(min_cfe_share=0.7, commercial=COMMERCIAL)
+    )
+    assert len(lines) == 1 and "70%" in lines[0] and "could not be met" in lines[0]
+
+
+def test_the_score_does_not_count_a_slack_left_in_the_network_as_clean():
+    """N4: a slack generator still in a solved network is no clean supply
+    in the reported score either."""
+    from tests.test_results_billing import _cfe_site, _cfg
+
+    n = _cfe_site()[0]
+    before = compute_cfe_score(n, _cfg())["per_period"]["_"]
+    n.add("Carrier", DC_CURTAILMENT_CARRIER)
+    gen = f"{DC_CURTAILMENT_PREFIX}cooling"
+    n.add("Generator", gen, bus="site", carrier=DC_CURTAILMENT_CARRIER, p_nom=50.0)
+    n.generators_t.p[gen] = 30.0
+    after = compute_cfe_score(n, _cfg())
+    assert gen not in after["onsite_clean_generators"]
+    assert after["per_period"]["_"] == before

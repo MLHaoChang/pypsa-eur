@@ -2321,9 +2321,14 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     """DC study chain 24: the carbon-free energy target is one row per
     investment period (rolling and myopic would build one per LP window) and
     is measured at the commercial meter (none: no site load to match)."""
-    from services.solver.cfe_constraint import target_of
+    from services.solver.cfe_constraint import CfeShareRefusal, target_of
 
-    if target_of(solver_config) is None:
+    try:
+        f = target_of(solver_config)
+    except CfeShareRefusal as exc:
+        # Only a hand-made config carries one (the schema refuses it).
+        return [_err("min_cfe_share_invalid", "", "", str(exc))]
+    if f is None:
         return []
     out: list[Issue] = []
     strategy = str(getattr(solver_config, "solve_strategy", "full") or "full")

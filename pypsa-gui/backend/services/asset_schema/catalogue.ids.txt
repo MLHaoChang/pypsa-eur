@@ -278,3 +278,4 @@ transformer.tap_side
 transformer.transformer_type
 transformer.usable_share_of_rating
 transformer.yearly_capital_cost
+reliability.carbon_free_energy_target

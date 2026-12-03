@@ -124,6 +124,7 @@ ISSUE_TITLES: dict[str, str] = {
     "min_renewable_fraction_unsupported_strategy": "Minimum renewable fraction not supported by this solve strategy",
     "min_cfe_share_unsupported_strategy": "Carbon-free energy target not supported by this solve strategy",
     "min_cfe_share_needs_meter": "Carbon-free energy target needs the site meter",
+    "min_cfe_share_invalid": "Carbon-free energy target is not a share from 0 to 100 %",
     "load_growth_stale": "Load growth multipliers out of date for the investment periods",
     "reserve_margin_unsupported_strategy": "Reserve margin not supported by this solve strategy",
     "reserve_margin_myopic_report_is_partial": "Reserve margin report covers only part of a myopic run",

@@ -68,6 +68,7 @@ LABEL = "Carbon-free energy target"
 NEEDS_METER = "min_cfe_share_needs_meter"
 NO_DISPATCH = "min_cfe_share_no_dispatch"
 LOAD_UNKNOWN = "min_cfe_share_load_not_established"
+INVALID = "min_cfe_share_invalid"
 MATCHED = "CfeShare-matched"
 # The facts the rows were built from, kept on the network while they exist.
 _BUILT = "_min_cfe_share_rows"
@@ -87,15 +88,23 @@ def row_name(period: Any) -> str:
 
 
 def target_of(cfg: Any) -> float | None:
-    """The configured share in [0, 1], or None when off (None, 0, non-finite)."""
+    """The configured share in (0, 1], or None when off (None, 0, non-finite,
+    as the renewable fraction reads them). A share above 1 or below 0 raises
+    ``CfeShareRefusal(INVALID)``: the schema refuses it, so only a hand-made
+    config carries one, and it is never silently clamped to 100 %."""
     raw = getattr(cfg, "min_cfe_share", None)
     try:
         f = float(raw) if raw is not None else None
     except (TypeError, ValueError):
         return None
-    if f is None or not math.isfinite(f) or f <= 0.0:
+    if f is None or not math.isfinite(f) or f == 0.0:
         return None
-    return min(f, 1.0)
+    if f < 0.0 or f > 1.0:
+        raise CfeShareRefusal(
+            INVALID,
+            f"{LABEL}: {raw} is not a share from 0 to 1 (0 % to 100 %).",
+        )
+    return f
 
 
 def _pct(f: float) -> str:
@@ -210,7 +219,9 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
         clean = add(
             clean,
             weighted(
-                lvar, d.import_links, np.nan_to_num(d.grid_cfe.to_numpy(dtype=float))
+                lvar,
+                d.import_links,
+                np.nan_to_num(d.grid_cfe.reindex(sns).to_numpy(dtype=float)),
             ),
         )
     if d.export_link and lvar is not None and d.export_link in lnames:
@@ -355,7 +366,10 @@ def max_matched_mwh(n, cfg) -> dict:
 
 def infeasibility_lines(n, cfg) -> list[str]:
     """The hints of an infeasible solve with the target on: the row per
-    period, the target and the matched energy it needs. Empty when off."""
+    period, the target and the matched energy it needs, and the most the
+    clean supply could match. Empty when off. The site load it names is the
+    loads' set point, before any DC curtailment the solve could have made
+    (the LP's row takes curtailment off; the hint cannot know how much)."""
     f = target_of(cfg)
     if f is None:
         return []
