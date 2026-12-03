@@ -1,7 +1,7 @@
 // The investment case's sensitivities (business-case 20, TRIAGE-1201): five
 // drivers stepped low and high from the case, each step a re-solve of the
 // saved project through the run queue (`routers/results.py`,
-// `services/results/ic_sensitivity.py`).
+// `services/ic_sensitivity.py`).
 import client from './client'
 
 const QUIET = { skipErrorToast: true } as const
