@@ -138,3 +138,29 @@ def test_a_nominal_tapped_transformer_still_goes_in_as_it_is():
     assert CON._lightsim_copy(net) is net
     v = np.asarray(CON.gridmodel_for(net).ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
     assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
+
+
+@pytest.mark.parametrize("step", [0, 2])
+def test_a_lossy_shunt_carries_its_real_power_at_its_step(step):
+    # p_mw != 0: the copy must scale p as well as q by the step
+    net = _planning_net()
+    net.shunt["p_mw"] = 5.0
+    net.shunt["step"] = step
+    pp.runpp(net)
+    v = np.asarray(CON.gridmodel_for(net).ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
+    assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
+    assert list(net.shunt["p_mw"]) == [5.0]  # caller's net untouched
+
+
+@pytest.mark.parametrize("name", [None, np.nan, "", "  "])
+def test_an_unnamed_refused_transformer_is_named_by_its_index(name):
+    from gridspine.schema.contracts import ContractError
+
+    net = _campus_net()
+    i = net.trafo.index[0]
+    net.trafo["name"] = net.trafo["name"].astype(object)
+    net.trafo.at[i, "name"] = name
+    net.trafo.at[i, "vn_hv_kv"] = 115.0
+    pp.runpp(net)
+    with pytest.raises(ContractError, match=rf"transformer\(s\) \['trafo {i}'\] have an off-nominal"):
+        CON.gridmodel_for(net)
