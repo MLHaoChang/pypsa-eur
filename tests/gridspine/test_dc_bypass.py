@@ -271,6 +271,35 @@ def test_a_short_cable_far_from_the_capacitors_is_not_resonance():
         )
 
 
+def test_an_exact_resonance_is_refused_by_name():
+    with pytest.raises(
+        ContractError, match=r"exactly singular; one of the series capacitors \['SC9'\]"
+    ):
+        LODF.dc_base(_loop(1.0))
+
+
+def test_a_singular_matrix_without_capacitors_is_not_called_resonance(monkeypatch):
+    net = _loop(0.5)
+    net.impedance = net.impedance.iloc[0:0]
+
+    def singular(_m):
+        raise np.linalg.LinAlgError("Singular matrix")
+
+    monkeypatch.setattr(LODF.np.linalg, "inv", singular)
+    with pytest.raises(np.linalg.LinAlgError):
+        LODF.dc_base(net)
+
+
+def test_a_line_switch_does_not_join_the_buses_of_a_radial_outage():
+    """A closed line switch (et 'l') names a line, not a bus: L2's outage still islands C and D."""
+    net = _loop(0.5)
+    d = pp.create_bus(net, 20.0, name="D")
+    pp.create_line(net, 2, d, 1.0, LINE, name="L3")
+    pp.create_switch(net, 2, 1, et="l", closed=True)  # at C, on L2 (line 1)
+    s = LODF.dc_base(net)
+    assert list(s.islanding[:3]) == [False, True, True]
+
+
 def test_a_loop_that_resonates_only_after_an_outage_is_refused_not_islanded():
     """GK N2: A-B with lines x, x and a capacitor -x; out one line and x || -x has no reactance."""
     net = pp.create_empty_network(sn_mva=100.0)
