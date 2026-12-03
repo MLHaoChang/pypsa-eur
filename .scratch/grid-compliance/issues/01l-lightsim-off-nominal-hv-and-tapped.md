@@ -31,3 +31,10 @@ Owner question pending (GC-01j R6): keep the refusal, map exactly, or reject at 
 mapping: fold the off-nominal ratios and the tap into one equivalent ratio (and impedance base)
 on the lightsim copy. Test it against `runpp` at 1e-6 on the whole vm and loading arrays, for
 each tap side, in the base case and under N-1.
+
+## GK A2 (10) follow-ups from #2287 (non-blocking)
+
+- An out-of-service transformer with an off-nominal rating is refused too (it could be skipped).
+- A tap at its neutral position counts as "tapped", so an off-nominal rating with a neutral tap is refused.
+- A NaN shunt `step` is not refused by name.
+- No end-to-end campus-study test runs the lightsim copy yet.

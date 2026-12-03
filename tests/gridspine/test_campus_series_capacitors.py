@@ -1369,25 +1369,6 @@ def test_a_strength_n1_of_a_capacitor_is_a_no_op_once_bypassed_for_faults(
     assert (moved > 1e-6 * float(out.intact["BUS_05"])) is changes
 
 
-def test_the_screens_waiting_for_slice_2c_refuse_a_capacitor_by_name():
-    from gridspine.static import capacity as CAP
-    from gridspine.static import lodf as LODF
-
-    net, _, _ = _planning_net()
-    pp.runpp(net)
-    where = r"series capacitor\(s\) \['SC1'\] not modelled here"
-    for call, what in (
-        (lambda: LODF.dc_base(net), r"DC sensitivities \(PTDF/LODF\)"),
-        (
-            lambda: CAP.capacity_dc(net, ["BUS_B"], "load"),
-            r"connection capacity \(DC\)",
-        ),
-        (lambda: CAP.dc_rows(net, 0), r"connection capacity \(DC\)"),
-    ):
-        with pytest.raises(ContractError, match=rf"{what}: {where}"):
-            call()
-
-
 # ---------------------------------------------------------------------------
 # GC-01f slice 2b: the lightsim2grid screens (GK A2 conditions L1-L4)
 # ---------------------------------------------------------------------------
@@ -1414,15 +1395,19 @@ def _hand_bypassed(net, c, cb):
     return hand
 
 
-def _row_of(net, outage=None):
-    """(converged, islanded, loading, vm) of a pandapower run, as the screen returns it."""
+def _row_of(net, outage=None, **pf):
+    """
+    (converged, islanded, loading, vm) of a pandapower run, as the screen returns it.
+
+    ``pf`` goes to ``runpp`` (a tight ``tolerance_mva`` for a lightsim reference).
+    """
     from gridspine.static.contingency import branch_loading_pct
 
     work = copy.deepcopy(net)
     if outage is not None:
         table, idx = outage
         work[table].at[idx, "in_service"] = False
-    pp.runpp(work)
+    pp.runpp(work, **pf)
     ld = branch_loading_pct(
         work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values
     )
@@ -1536,6 +1521,43 @@ def test_lightsim_n1_rows_on_a_capacitor_net_equal_pandapower_built_by_hand():
             assert got == (False, True, None, None)  # radial feeder: islands
         else:
             _same_row(got, _row_of(net, (r.element_type, r.element_index)), 1e-6)
+
+
+@pytest.mark.parametrize("off_nominal", [False, True])
+def test_lightsim_n1_rows_with_a_capacitor_and_a_switched_off_shunt_equal_pandapower(
+    off_nominal,
+):
+    """
+    GK A2 C8: the shipped campus shape, its shunt at step 0 (GC-01j), not
+    forced to step 1 as ``_ls_net`` does; with ``off_nominal`` also an
+    untapped transformer rated 21 kV onto its 20 kV bus (carried as a tap).
+    """
+    from gridspine.static import contingency as CON
+    from gridspine.static import contingency_set as CS
+
+    net, c, cb = _planning_net()
+    assert list(net.shunt["step"]) == [0]
+    if off_nominal:
+        net.trafo.at[1, "tap_pos"] = np.nan
+        net.trafo.at[1, "vn_lv_kv"] = 21.0
+    pp.runpp(net)
+    cset = CS.branch_contingencies(net)
+    out = CON._branch_outcomes(
+        net, CON.gridmodel_for(net), net._ppc["internal"]["V"], cset
+    )
+    compared = 0
+    for r in cset.itertuples(index=False):
+        got = out[r.contingency_id]
+        if r.element_type == "series_cap":
+            _same_row(got, _row_of(_hand_bypassed(net, c, cb)), 1e-6)
+        elif r.contingency_id == "BUS_B-BUS_S-1":
+            assert got == (False, True, None, None)  # radial feeder: islands
+            continue
+        else:  # lightsim solves tighter than runpp's default 1e-8 MVA
+            want = _row_of(net, (r.element_type, r.element_index), tolerance_mva=1e-10)
+            _same_row(got, want, 1e-6)
+        compared += 1
+    assert compared == len(cset) - 1
 
 
 def test_a_unit_outage_on_a_capacitor_net_equals_pandapower():
