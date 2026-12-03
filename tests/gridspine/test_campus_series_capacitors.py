@@ -1501,6 +1501,22 @@ def test_lightsim_base_flows_with_a_capacitor_match_pandapower():
     )  # caller's net untouched
 
 
+def test_a_dead_capacitor_stays_dead_in_the_lightsim_copy():
+    from gridspine.static import contingency as CON
+
+    net, _, _ = _ls_net()
+    live_vm = net.res_bus["vm_pu"].to_numpy().copy()
+    net.impedance.at[0, "in_service"] = False  # BUS_CB then hangs off its line alone
+    pp.runpp(net)
+    gm = CON.gridmodel_for(net)
+    v = np.abs(np.asarray(gm.ac_pf(net._ppc["internal"]["V"], 30, 1e-10)))
+    live = net.res_bus["vm_pu"].notna().to_numpy()
+    assert v[live] == pytest.approx(net.res_bus["vm_pu"].to_numpy()[live], abs=1e-6)
+    assert (
+        np.nanmax(np.abs(v[live] - live_vm[live])) > 1e-3
+    )  # and the live cap's flows differ
+
+
 def test_lightsim_n1_rows_on_a_capacitor_net_equal_pandapower_built_by_hand():
     from gridspine.static import contingency as CON
     from gridspine.static import contingency_set as CS
@@ -1825,26 +1841,38 @@ _CAP_FREE_MASTER = (  # master 261213f9's output on test_planning_criteria._net,
 )
 
 
-def test_a_capacitor_flow_row_round_trips_the_bundle_csv_with_an_empty_loading(
+def test_a_capacitor_flow_row_round_trips_the_bundle_reader_with_a_nan_loading(
     tmp_path,
 ):
     """
-    GK A2 on 2a: ``lf_branch_flow.csv`` (handoff/bundle.py) writes a cap row's NaN
-    loading as an empty cell; readback reads it back as NaN and compares p/q only.
+    GK A2 on 2a/2b: a cap row's NaN loading, written as ``handoff/bundle.py`` writes
+    ``lf_branch_flow.csv``, reads back through ``load_bundle_lf`` as NaN, and
+    ``compare_branch_flows`` carries it as ``loading_percent_pp`` NaN, judging p/q only.
     """
-    from gridspine.static.loadflow import _branch_flow
+    import json
+
+    from gridspine.readback.pf_compare import compare_branch_flows
+    from gridspine.readback.results import load_bundle_lf
+    from gridspine.static.loadflow import run_lf
 
     net, _, _ = _ls_net()
-    flow = _branch_flow(net)
-    path = tmp_path / "lf_branch_flow.csv"
-    flow.to_csv(path, index=False)
-    assert "BUS_C,BUS_CB,1," in path.read_text() and path.read_text().count(",\n") == 1
-    back = pd.read_csv(path, dtype={"ckt": str}).set_index(
-        ["from_bus", "to_bus", "ckt"]
-    )
-    row = back.loc[("BUS_C", "BUS_CB", "1")]
-    assert math.isnan(row["loading_percent"])
-    assert row["p_from_mw"] == pytest.approx(
+    lf = run_lf(net)
+    lf.bus.to_csv(
+        tmp_path / "lf_bus.csv", index_label="bus"
+    )  # as handoff/bundle.py writes them
+    lf.branch_flow.to_csv(tmp_path / "lf_branch_flow.csv", index=False)
+    (tmp_path / "manifest.json").write_text(json.dumps({"converged": True, "hour": 0}))
+    back = load_bundle_lf(tmp_path)
+    key = ("BUS_C", "BUS_CB", "1")
+    pf_csv = tmp_path / "pf_branch.csv"
+    lf.branch_flow.to_csv(
+        pf_csv, index=False
+    )  # a PowerFactory reading equal to pandapower's
+    cmp = compare_branch_flows(back, pf_csv)
+    assert math.isnan(cmp.loc[key, "loading_percent_pp"])
+    assert cmp.drop(index=[key])["loading_percent_pp"].notna().all()
+    assert bool(cmp.loc[key, "ok"]) and cmp["ok"].all()
+    flows = back.branch_flow.set_index(["from_bus", "to_bus", "ckt"])
+    assert flows.loc[key, "p_from_mw"] == pytest.approx(
         float(net.res_impedance.at[0, "p_from_mw"]), abs=1e-6
     )
-    assert back.drop(index=("BUS_C", "BUS_CB", "1"))["loading_percent"].notna().all()
