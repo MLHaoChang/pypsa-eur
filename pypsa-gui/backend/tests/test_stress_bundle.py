@@ -205,7 +205,7 @@ def test_profiles_scenarios_are_named_and_not_sampled(year):
         {"method": "mean"},
         {"seed": True},
         {"seed": 1.5},
-        {"samples": 2},
+        {"samples": 2, "method": "sample_average"},
         {"event_days": 0},
         {"members": [{"id": "best", "name": "Best"}] * 3},
         {
@@ -393,6 +393,7 @@ def test_an_event_as_long_as_the_month_stresses_all_of_it():
     [
         ("quantile", 11, [1, 5, 9]),  # ranks floor(q * 10 + 0.5)
         ("quantile", 3, [0, 1, 2]),
+        ("quantile", 1, [0, 0, 0]),
         ("sample_average", 10, [0, 3, 7]),  # the first sample of each bin
     ],
 )
@@ -483,3 +484,82 @@ def test_a_scenario_round_trip_leaves_the_sidecar_byte_equal(tmp_path, tid):
     (tmp_path / ST.SIDECAR_NAME).write_bytes(src)
     ST.save_scenarios(tmp_path, ST.load_scenarios(tmp_path))
     assert (tmp_path / ST.SIDECAR_NAME).read_bytes() == src
+
+
+# ── mutant survivors (C8) ─────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"seed": [1]},
+        {"quantiles": ["a", 0.5, 0.9]},
+        {"quantiles": [0.1, 0.5, 0.5]},
+        {"members": [{"id": "best", "name": "Best"}, {"id": "worst", "name": "Worst"}]},
+        {"members": "best,average,worst"},
+        {"members": ["best", {"id": "a", "name": "A"}, {"id": "w", "name": "W"}]},
+        {
+            "members": [
+                {"id": 1, "name": "B"},
+                {"id": "a", "name": "A"},
+                {"id": "w", "name": "W"},
+            ]
+        },
+        {
+            "members": [
+                {"id": "b", "name": 1},
+                {"id": "a", "name": "A"},
+                {"id": "w", "name": "W"},
+            ]
+        },
+        {
+            "members": [
+                {"id": "b", "name": " "},
+                {"id": "a", "name": "A"},
+                {"id": "w", "name": "W"},
+            ]
+        },
+        {
+            "members": [
+                {"id": "b", "name": "x" * 81},
+                {"id": "a", "name": "A"},
+                {"id": "w", "name": "W"},
+            ]
+        },
+    ],
+)
+def test_more_bad_settings_are_refused(bad):
+    with pytest.raises(ST.StressValidationError):
+        B.validate_bundle_config(bad)
+
+
+def test_an_80_character_member_name_is_accepted():
+    members = [
+        {"id": "b", "name": "x" * 80},
+        {"id": "a", "name": "A"},
+        {"id": "w", "name": "W"},
+    ]
+    assert (
+        B.validate_bundle_config({"members": members})["members"][0]["name"] == "x" * 80
+    )
+
+
+def test_year_reads_static_values_solved_sizes_and_electrical_loads_only():
+    n = _net(load=np.full(8760, 10.0), pv=np.full(8760, 0.5))
+    n.generators.at["pv", "p_nom_opt"] = 30.0  # a solved size wins over p_nom
+    n.add(
+        "Generator", "wind", bus="el", p_nom=4.0, p_max_pu=0.25
+    )  # static availability
+    n.add("Load", "base", bus="el", p_set=2.0)  # static load
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Load", "heat_demand", bus="heat", p_set=pd.Series(50.0, index=YEAR))
+    year = B.year_from_network(n)
+    assert np.allclose(year.load, 12.0)
+    assert np.allclose(year.renew, 30.0 * 0.5 + 4.0 * 0.25)
+
+
+def test_no_scenarios_and_the_rank_of_a_tie():
+    year = B.year_from_network(_net(np.full(8760, 10.0), np.zeros(8760)))
+    bundle = B.build_bundle(year, None, {"samples": 5})
+    assert bundle["notes"] == []
+    assert bundle["clustered_year"]["severity_rank"] == 1.0  # ties count as at or below

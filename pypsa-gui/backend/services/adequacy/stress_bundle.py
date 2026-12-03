@@ -51,7 +51,7 @@ import pandas as pd
 from services.adequacy.stress import StressValidationError, _multipliers
 
 METHODS = ("quantile", "sample_average")
-#: Samples per bundle: at least 3, one per sample-average bin.
+#: Samples per bundle: 1 to this cap (sample_average needs 3, one per bin).
 MAX_SAMPLES = 5000
 _ID_RE = re.compile(r"^[a-z0-9_\-]{1,64}$")
 
@@ -102,10 +102,14 @@ def validate_bundle_config(raw) -> dict:
         raise StressValidationError("bundle must be an object")
     cfg = {**copy.deepcopy(DEFAULT_BUNDLE), **raw}
     cfg["seed"] = _int(cfg["seed"], "seed", 0, 2**32 - 1)
-    cfg["samples"] = _int(cfg["samples"], "samples", 3, MAX_SAMPLES)
+    cfg["samples"] = _int(cfg["samples"], "samples", 1, MAX_SAMPLES)
     cfg["event_days"] = _int(cfg["event_days"], "event_days", 1, 28)
     if cfg["method"] not in METHODS:
         raise StressValidationError(f"bundle method must be one of {METHODS}")
+    if cfg["method"] == "sample_average" and cfg["samples"] < 3:
+        raise StressValidationError(
+            "bundle samples must be at least 3 for sample_average (one per bin)"
+        )
     q = _three(cfg["quantiles"], "quantiles")
     if not (0 < q[0] < q[1] < q[2] < 1):
         raise StressValidationError("bundle quantiles must rise strictly inside (0, 1)")
