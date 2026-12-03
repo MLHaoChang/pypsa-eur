@@ -180,7 +180,7 @@ def _row(kind: str) -> BopDefault:
         return BOP_LIBRARY[kind]
     except KeyError:
         raise ValueError(
-            f"unknown balance-of-plant kind {kind!r}; known: {sorted(BOP_LIBRARY)}"
+            f"unknown balance-of-plant kind {kind}; known: {', '.join(sorted(BOP_LIBRARY))}"
         ) from None
 
 

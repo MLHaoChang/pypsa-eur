@@ -223,7 +223,7 @@ def test_oil_units_draw_on_site_storage(dc_network):
 
 
 def test_validation_refuses_bad_inputs_by_name():
-    with pytest.raises(ValueError, match="unknown balance-of-plant kind 'chiller'"):
+    with pytest.raises(ValueError, match="unknown balance-of-plant kind chiller"):
         bop.bop_component("chiller", "x")
     for bad in (
         {"failure_rate_per_year": -0.1},
