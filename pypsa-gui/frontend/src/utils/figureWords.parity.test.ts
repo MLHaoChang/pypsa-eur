@@ -49,6 +49,19 @@ describe('the one source', () => {
   })
 })
 
+describe('the Investment tab names its IRR, NPV and payback headlines from the one source (AA 35)', () => {
+  it.each([
+    ['project_irr_pre_tax', 'Project IRR, before tax (unlevered)'],
+    ['project_irr_post_tax', 'Project IRR, after tax (unlevered)'],
+    ['equity_irr_pre_tax', 'Equity IRR, before tax'],
+    ['equity_irr_post_tax', 'Equity IRR, after tax'],
+    ['equity_npv_post_tax', 'Equity NPV, after tax (at cost of equity)'],
+    ['payback_years', 'Payback (equity, after tax)'],
+  ])('%s reads %s', (id, words) => {
+    expect(label(id)).toBe(words)
+  })
+})
+
 describe('Guided and Expert name a figure alike', () => {
   it('NPV: the Investment tab and the Guided tile, under the lead line', () => {
     const report = { npv_at_wacc: 1.5e6, sections: {} } as never

@@ -410,7 +410,8 @@ PROFILE_DEFINITIONS = {
     investment.LCOE_PROFILE_V2: investment.LCOE_METRICS_V2,
     copt_screen.PROFILE_V2: copt_screen.METRICS_V2,
 }
-# successor -> predecessor: listing the /1 id in PYPSA_GUI_ANSWER_ASSURANCE_PROFILES enables its /2.
+# successor -> predecessor: listing the /1 id in PYPSA_GUI_ANSWER_ASSURANCE_PROFILES enables its /2, and
+# listing the /2 (or /1) enables investment-case/3 (rollout.profile_enabled walks the chain).
 PREDECESSORS = {
     investment.PROFILE_V2: investment.PROFILE,
     investment.PROFILE_V3: investment.PROFILE_V2,

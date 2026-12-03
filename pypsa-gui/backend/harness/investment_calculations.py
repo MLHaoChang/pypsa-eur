@@ -73,8 +73,8 @@ LCOE_METRICS = {
 }
 # metric -> the ruled figure (figure_words.json) (/2 only).
 RULED_FIGURES = {"project_npv": "project_npv", "lcoe_nominal": "lcoe_nominal", "lcoe_real": "lcoe_real"}
-# The other /2 labels are the Investment tab's (financeModel.ts HEADLINES, pinned by
-# financeModel.contractLabels.test.ts); the card prints the unit as is, so IRRs carry display
+# The other /2 labels are the Investment tab's of the time (/2 keeps them as shipped; /3 reads figure_words.json,
+# pinned by financeModel.contractLabels.test.ts); the card prints the unit as is, so IRRs carry display
 # words within answerAssurance.ts's 16 characters (UX (32)).
 TAB_LABELS = {
     "equity_npv": "Equity NPV, post-tax (at cost of equity)",

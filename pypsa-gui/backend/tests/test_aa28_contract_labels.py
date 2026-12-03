@@ -286,3 +286,42 @@ def test_a_v3_profile_runs_when_its_v1_or_v2_is_listed(monkeypatch):
     for listed in ("investment-case/1", "investment-case/2"):
         monkeypatch.setenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", listed)
         assert rollout.profile_enabled("investment-case/3")
+
+
+def test_listing_investment_case_3_enables_only_it(monkeypatch):
+    monkeypatch.setenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", "investment-case/3")
+    assert rollout.profile_enabled("investment-case/3")
+    for other in ("investment-case/2", "investment-case/1", "investment-lcoe/2"):
+        assert not rollout.profile_enabled(other), other
+
+
+def test_listing_another_profile_leaves_investment_case_3_off(monkeypatch):
+    monkeypatch.setenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", "capacity/1")
+    assert not rollout.profile_enabled("investment-case/3")
+
+
+def test_investment_case_3_is_off_when_nothing_is_listed(monkeypatch):
+    monkeypatch.delenv("PYPSA_GUI_ANSWER_ASSURANCE_PROFILES", raising=False)
+    assert "investment-case/3" in calculations.OPT_IN_PROFILES
+    assert not rollout.profile_enabled("investment-case/3")
+
+
+def test_investment_case_3_carries_the_investment_disclosure_and_notes():
+    from harness import investment_calculations as inv
+
+    assert calculations.disclosure({"profile": "investment-case/3"}) == inv.DISCLOSURE
+    raw = {
+        "profile": "investment-case/3",
+        "has_counterfactual": False,
+        "index": ["2026"],
+        "basis_statement": "nominal basis",
+        "rates": {"cost_of_equity": 0.10, "wacc_nominal": 0.07},
+    }
+    assert "(investment-lcoe/2)" in " ".join(inv.notes(raw, str))
+
+
+def test_an_investment_request_in_chat_yields_investment_case_3():
+    from harness.assurance_scope import from_message
+
+    scope = from_message("Show the investment returns for network", "p", None)
+    assert scope["profile"] == "investment-case/3"
