@@ -17,6 +17,7 @@ import numpy as np
 from models.finance import InvestmentCaseReport, export_investment_case
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
+from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
 
 IC_REPORT_STORE_KEY = "investment_case_report"
 
@@ -296,6 +297,14 @@ def _lcoe_inputs_block(result, case) -> dict[str, Any] | None:
             "inflation": _num(case.inputs.inflation)}
 
 
+def _lifecycle_cost_block(result) -> dict[str, Any]:
+    """The lifecycle-cost block (DC chain 44), or why it is not established."""
+    try:
+        return from_finance_result(result).to_dict()
+    except LifecycleCostRefused as e:
+        return {"not_established": str(e)}
+
+
 def _project_payload(result, case) -> dict[str, Any]:
     from services.finance.revenue_streams import revenue_by_stream
 
@@ -335,6 +344,10 @@ def _project_payload(result, case) -> dict[str, Any]:
         # figure uses (checked-results S8b); readers use `.get` (reports stored
         # before this lack the key: their LCOE cannot be rebuilt until re-run).
         "lcoe_inputs": _lcoe_inputs_block(result, case),
+        # The one lifecycle-cost definition (DC chain 44): the cost side before
+        # tax, debt and incentives, split by term, technology and year, at the
+        # case's WACC on the cash's basis, or `not_established` with the reason.
+        "lifecycle_cost": _lifecycle_cost_block(result),
         "solved_ppa_price": _num(m.get("solved_ppa_price")),
         "solve_ppa_status": m.get("solve_ppa_status"),
         # A price that zeroes the NPV but not at the case's own IRR (several
