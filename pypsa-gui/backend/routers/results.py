@@ -2401,7 +2401,7 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
     while unknown) into the runner's per-call `BUILD_STATS`, which the runner
     keeps on the case's record (study-harness issue 52).
 
-    A sensitivity step (business-case 20, `services.results.ic_sensitivity`)
+    A sensitivity step (business-case 20, `services.ic_sensitivity`)
     builds on an off-to-the-side copy: it passes the copy's ``result_df``
     reader, its ``project_dir`` and a private ``lock`` in place of the active
     project's."""
@@ -2653,8 +2653,10 @@ def post_investment_case(body: InvestmentCaseRequest | None = None,
     )
 
 
-def _ics_refuse(kind: str, message: str, status: int = 409):
-    raise HTTPException(status, {"error_kind": kind, "message": message})
+def _ics_refuse(detail: dict, status: int = 409):
+    """Each call writes its `{"error_kind": ..., "message": ...}` as a literal,
+    so the error-kind manifest test finds the kind (ERROR-KIND-KEY-1)."""
+    raise HTTPException(status, detail)
 
 
 def _ics_stored_report() -> dict | None:
@@ -2664,10 +2666,13 @@ def _ics_stored_report() -> dict | None:
     return stored
 
 
+def _ics_project_payload(stored: dict) -> dict:
+    """The stored report's project section payload ({} without one)."""
+    return ((stored.get("sections") or {}).get("project") or {}).get("payload") or {}
+
+
 def _ics_owner(stored: dict) -> str | None:
-    prov = (((stored.get("sections") or {}).get("project") or {}).get("payload") or {}) \
-        .get("provenance") or {}
-    return prov.get("owner")
+    return (_ics_project_payload(stored).get("provenance") or {}).get("owner")
 
 
 @results_router.post("/investment_case/sensitivities")
@@ -2676,7 +2681,7 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
     Start the investment case's sensitivities (business-case 20, TRIAGE-1201):
     five drivers stepped low and high, each step re-solving a copy of the
     SAVED project through the run queue, one step at a time
-    (`services.results.ic_sensitivity`). Results land in
+    (`services.ic_sensitivity`). Results land in
     `GET /results/investment_case/sensitivities`. 409 (`error_kind`) while a
     solve runs, without a current investment case with an NPV, with unsaved
     edits, with campus equipment in the case, or with another job of the
@@ -2684,36 +2689,36 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
     """
     from services import dirty_state
     from services.finance.investment_case_runner import staleness
-    from services.results import ic_sensitivity as ics
+    from services import ic_sensitivity as ics
     from services.workflow_tools import _network_input_fingerprint
 
     if _solver_in_flight():
-        _ics_refuse("ic_sensitivity_network_busy", "a solve is running; wait for it to finish")
+        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "a solve is running; wait for it to finish"})
     rec = _state.get("investment_case")
     if isinstance(rec, dict) and rec.get("status") == "running":
-        _ics_refuse("ic_sensitivity_network_busy", "the investment case is running; wait for it")
+        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "the investment case is running; wait for it"})
     stored = _ics_stored_report()
     if not stored or stored.get("npv_at_wacc") is None:
-        _ics_refuse("ic_sensitivity_no_case",
-                    "run the investment case first: the sensitivities step from its NPV")
+        _ics_refuse({"error_kind": "ic_sensitivity_no_case", "message":
+                    "run the investment case first: the sensitivities step from its NPV"})
     current, why = _ic_current_assumptions()
     if current is None or staleness(stored, current, reason=why).get("stale"):
-        _ics_refuse("ic_sensitivity_case_stale",
-                    "the investment case is out of date: run it again first")
+        _ics_refuse({"error_kind": "ic_sensitivity_case_stale", "message":
+                    "the investment case is out of date: run it again first"})
     ctx = PyPSAService.get_active_context()
     if not ctx.storage_dir or not ctx.loaded_project:
-        _ics_refuse("ic_sensitivity_unsaved", "save the project first: the steps solve its saved copy")
+        _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message": "save the project first: the steps solve its saved copy"})
     if dirty_state.is_dirty(ctx):
-        _ics_refuse("ic_sensitivity_unsaved",
-                    "save the project first: the steps solve its saved copy, and it has unsaved edits")
+        _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message":
+                    "save the project first: the steps solve its saved copy, and it has unsaved edits"})
     cfg = _state.get("solver_config")
     campus = _ic_read_campus(getattr(cfg, "finance", None))
     if campus.extras:
-        _ics_refuse("ic_sensitivity_campus_unsupported",
-                    "the case buys campus equipment, which the sensitivities do not re-price yet")
+        _ics_refuse({"error_kind": "ic_sensitivity_campus_unsupported", "message":
+                    "the case buys campus equipment, which the sensitivities do not re-price yet"})
     lock = PyPSAService.get_lock()
     if not lock.acquire(timeout=_IC_LOCK_WAIT_S):
-        _ics_refuse("ic_sensitivity_network_busy", "the network is busy; try again in a moment")
+        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "the network is busy; try again in a moment"})
     try:
         from services.workflow_tools import _network_copy
 
@@ -2728,7 +2733,7 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
             str(ctx.storage_dir), ctx.loaded_project, live_network=live_n,
             live_parts=current[1], live_fingerprint=live_fp, campus_digest=campus.digest)
     except ics.StepStale as exc:
-        _ics_refuse("ic_sensitivity_unsaved", exc.reason)
+        _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message": exc.reason})
     base = {
         "assumptions_hash": saved_hash,
         "report_hash": stored.get("assumptions_hash"),
@@ -2738,8 +2743,7 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
         "growth_flags": list(_ic_growth_flags()),
         "npv": stored.get("npv_at_wacc"),
         "irr": stored.get("project_irr_post_tax"),
-        "currency": ((((stored.get("sections") or {}).get("project") or {}).get("payload") or {})
-                     .get("currency")),
+        "currency": _ics_project_payload(stored).get("currency"),
     }
     uid = _run_requester(user)[0]
     return ics.start(project_name=ctx.loaded_project, project_key=ctx.registry_key,
@@ -2755,11 +2759,12 @@ def get_investment_case_sensitivities():
     (its report's assumptions hash differs, or the report is stale). 204 when
     no run is recorded.
     """
-    from services.finance import sensitivity as S
     from services.finance.investment_case_runner import staleness
 
+    from services import ic_sensitivity as ics
+
     ctx = PyPSAService.get_active_context()
-    rec = S.read_record(ctx.storage_dir) if ctx.storage_dir else None
+    rec = ics.settle(str(ctx.storage_dir)) if ctx.storage_dir else None
     if not rec:
         return Response(status_code=204)
     stored = _ics_stored_report()
@@ -2778,12 +2783,12 @@ def get_investment_case_sensitivities():
 def post_investment_case_sensitivities_abort():
     """Stop the running sensitivities: every unfinished step reads stopped and
     no partial result is written. 409 when none runs."""
-    from services.results import ic_sensitivity as ics
+    from services import ic_sensitivity as ics
 
     ctx = PyPSAService.get_active_context()
     got = ics.abort(str(ctx.storage_dir)) if ctx.storage_dir else None
     if got is None:
-        _ics_refuse("ic_sensitivity_not_running", "no sensitivities are running")
+        _ics_refuse({"error_kind": "ic_sensitivity_not_running", "message": "no sensitivities are running"})
     return {"status": got.get("status"), "run_id": got.get("run_id")}
 
 

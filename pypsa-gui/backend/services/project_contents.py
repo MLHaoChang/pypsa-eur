@@ -199,6 +199,7 @@ NOT_CARRIED: dict[str, str] = {
     "install.json": "the app install record, not a project file",
     "secret-key": "the app's session-signing key in the app-data dir (live-voice 18), never a project file",
     "chat.jsonl": "a per-conversation thread; forks copy it themselves",
+    "investment_sensitivity.json": "the investment case's sensitivity run: its queue jobs and record belong to this project folder; a copy runs its own (business-case 20)",
     # Inside a folder the table carries whole.
     "comments.json": "inside reports/",
     "context.json": "inside sites/",

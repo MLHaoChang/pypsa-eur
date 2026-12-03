@@ -4,13 +4,13 @@ TRIAGE-1201: a re-solve per step).
 
 Five drivers, each stepped low and high from the base case, one driver at a
 time; every step re-solves the dispatch of a copy of the saved project and
-re-prices the investment case on it (`services.results.ic_sensitivity`, one
+re-prices the investment case on it (`services.ic_sensitivity`, one
 run-queue job per step, chained). This module holds what needs no network:
 
 * `DRIVERS` — the drivers and their step sizes, stated on the record;
 * the finance-input and contract steps (`ppa_step`, `discount_rate_step`,
   `degradation_step`) — the network steps (capex, opex) are in
-  `services.results.ic_sensitivity`, which may read the solver;
+  `services.ic_sensitivity`, which may read the solver;
 * the record store, `<project>/investment_sensitivity.json`, read-modify-write
   under one lock and replaced atomically. A write names its run: a job of an
   older run never writes over a newer one (GK B (80) condition 4).
@@ -18,6 +18,7 @@ run-queue job per step, chained). This module holds what needs no network:
 Like every `services.finance` module it never imports `services.results`,
 `services.solver*`, `routers` or `services.pypsa_service`.
 """
+
 from __future__ import annotations
 
 import json
@@ -70,7 +71,7 @@ class StepRefused(ValueError):
 def split_key(key: str) -> tuple[Driver, str]:
     driver, _, side = key.partition(":")
     if driver not in DRIVER_BY_KEY or side not in SIDES:
-        raise ValueError(f"unknown sensitivity step {key!r}")
+        raise ValueError(f"unknown sensitivity step: {key}")
     return DRIVER_BY_KEY[driver], side
 
 
@@ -90,6 +91,7 @@ def factor(key: str) -> float:
 
 # ── the steps that need no network ─────────────────────────────────────────
 
+
 def ppa_step(commercial: dict, owner: str, f: float) -> tuple[dict, list[str]]:
     """(the commercial config — JSON, as stored — with every PPA the owner is
     a party to priced × `f`, the ids of the contracts touched). A
@@ -99,15 +101,22 @@ def ppa_step(commercial: dict, owner: str, f: float) -> tuple[dict, list[str]]:
     touched: list[str] = []
     contracts = []
     for c in commercial.get("contracts") or []:
-        if c.get("type", "ppa") == "ppa" and (same_party(c.get("seller"), owner)
-                                             or same_party(c.get("buyer"), owner)):
-            field = "premium_eur_per_mwh" if c.get("pricing") == "market_plus_premium" else "price"
+        if c.get("type", "ppa") == "ppa" and (
+            same_party(c.get("seller"), owner) or same_party(c.get("buyer"), owner)
+        ):
+            field = (
+                "premium_eur_per_mwh"
+                if c.get("pricing") == "market_plus_premium"
+                else "price"
+            )
             if c.get(field) is not None:
                 c = {**c, field: float(c[field]) * f}
                 touched.append(str(c.get("id")))
         contracts.append(c)
     if not touched:
-        raise StepRefused("no_ppa_contract", "the owner has no PPA with a price to change")
+        raise StepRefused(
+            "no_ppa_contract", "the owner has no PPA with a price to change"
+        )
     return {**commercial, "contracts": contracts}, touched
 
 
@@ -116,10 +125,14 @@ def discount_rate_step(finance: dict, delta: float) -> dict:
     `delta`. Refused below 0."""
     wacc = finance.get("wacc_nominal")
     if wacc is None:
-        raise StepRefused("no_discount_rate", "the finance inputs state no discount rate")
+        raise StepRefused(
+            "no_discount_rate", "the finance inputs state no discount rate"
+        )
     new = float(wacc) + delta
     if new < 0:
-        raise StepRefused("discount_rate_negative", "the lower discount rate would be below 0 %")
+        raise StepRefused(
+            "discount_rate_negative", "the lower discount rate would be below 0 %"
+        )
     return {**finance, "wacc_nominal": new}
 
 
@@ -143,7 +156,9 @@ def degradation_step(finance: dict, delta: float) -> tuple[dict, list[str]]:
         return got
 
     for asset, v in rates.items():
-        out[asset] = [move(x, asset) for x in v] if isinstance(v, list) else move(v, asset)
+        out[asset] = (
+            [move(x, asset) for x in v] if isinstance(v, list) else move(v, asset)
+        )
     return {**finance, "degradation_by_asset": out}, floored
 
 
@@ -174,10 +189,21 @@ def _write(storage_dir, rec: dict) -> None:
     os.replace(tmp, p)
 
 
+def restore(storage_dir, prev: dict | None) -> None:
+    """Put back the record a refused start replaced (None: no record)."""
+    with _LOCK:
+        if prev is None:
+            record_path(storage_dir).unlink(missing_ok=True)
+        else:
+            _write(storage_dir, prev)
+
+
 def steps_stated() -> list[dict]:
     """The drivers and their step sizes, as the record and the view state them."""
-    return [{"key": d.key, "label": d.label, "step": d.step, "mode": d.mode, "unit": d.unit}
-            for d in DRIVERS]
+    return [
+        {"key": d.key, "label": d.label, "step": d.step, "mode": d.mode, "unit": d.unit}
+        for d in DRIVERS
+    ]
 
 
 def new_record(storage_dir, base: dict) -> dict:
@@ -214,21 +240,27 @@ def update(storage_dir, run_id: str, mutate) -> dict | None:
 def set_step(storage_dir, run_id: str, key: str, **fields) -> bool:
     """Write a step's fields while run `run_id` is still running; False when
     the run is gone, stopped or stale (no partial write after a stop)."""
+
     def m(rec):
         if rec.get("status") != "running":
             return False
         rec["steps"][key] = {**rec["steps"].get(key, {}), **fields}
         return None
+
     return update(storage_dir, run_id, m) is not None
 
 
 def next_step(rec: dict) -> str | None:
     """The first queued step, None when none is left."""
-    return next((k for k in STEP_KEYS if rec["steps"].get(k, {}).get("status") == "queued"), None)
+    return next(
+        (k for k in STEP_KEYS if rec["steps"].get(k, {}).get("status") == "queued"),
+        None,
+    )
 
 
 def finish_if_done(storage_dir, run_id: str) -> dict | None:
     """Mark the run done when no step is queued or running."""
+
     def m(rec):
         if rec.get("status") != "running":
             return False
@@ -237,10 +269,13 @@ def finish_if_done(storage_dir, run_id: str) -> dict | None:
         rec["status"] = "done"
         rec["finished_at"] = time.time()
         return None
+
     return update(storage_dir, run_id, m)
 
 
-def stop(storage_dir, run_id: str, *, status: str, reason: str | None = None) -> dict | None:
+def stop(
+    storage_dir, run_id: str, *, status: str, reason: str | None = None
+) -> dict | None:
     """End a running run as `status` ("aborted" or "stale"): every step not
     finished reads `stopped` (or `stale`), with no value."""
     word = "stopped" if status == "aborted" else "stale"
@@ -255,4 +290,5 @@ def stop(storage_dir, run_id: str, *, status: str, reason: str | None = None) ->
             if s.get("status") in ("queued", "running"):
                 rec["steps"][k] = {"status": word}
         return None
+
     return update(storage_dir, run_id, m)

@@ -151,7 +151,7 @@ KIND_PROFILE_GEN = "profile_gen"
 # touches a network or the scene. The site id rides as `solver_config_json`.
 KIND_BLENDER_SCENE = "blender_scene"
 # One step of the investment case's sensitivities (business-case 20,
-# TRIAGE-1201): `services/results/ic_sensitivity.py` re-solves a copy of the
+# TRIAGE-1201): `services/ic_sensitivity.py` re-solves a copy of the
 # SAVED project with one driver changed and prices the case on it; it writes
 # only `investment_sensitivity.json`, never the network or a run record. The
 # step (run id, step key) rides as `solver_config_json`; the next step is
@@ -1350,7 +1350,7 @@ class SolveQueue:
         ``storage_dir`` names, then queue the run's next step (`chain`) once
         this job is terminal, so the queue holds at most one of them."""
         from routers import simulation as sim
-        from services.results import ic_sensitivity as ics
+        from services import ic_sensitivity as ics
 
         stop_event = threading.Event()
         log_queue = sim.BufferedLogQueue()
@@ -1359,13 +1359,17 @@ class SolveQueue:
             return
         if claim == "cancelled":
             self._finish(job, "aborted")
+            try:
+                ics.job_cancelled(job)
+            except Exception:  # noqa: BLE001 - `settle` stops the run on its next read
+                logger.exception("solve_queue: ic_sensitivity cancel of %s not recorded", job.id)
             return
         status, error = "failed", None
         try:
             if not job.storage_dir:
                 error = "sensitivity job has no authorized storage directory"
                 return
-            log_queue.put(f"investment case sensitivity step starting for {job.project_id!r}")
+            log_queue.put(f"investment case sensitivity step starting for {job.project_id}")
             status = ics.run_queued(job, stop_event)
             log_queue.put(f"investment case sensitivity step {status}")
         except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
@@ -1377,8 +1381,12 @@ class SolveQueue:
             if status != "aborted":
                 try:
                     ics.chain(job)
-                except Exception:  # noqa: BLE001 - the run then reads as not finished
+                except Exception:  # noqa: BLE001 - the run is stopped, never left running
                     logger.exception("solve_queue: ic_sensitivity chain after %s failed", job.id)
+                    try:
+                        ics.chain_failed(job)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("solve_queue: ic_sensitivity stop after %s failed", job.id)
 
     def _run_blender_scene_job(self, job: SolveJob) -> None:
         """Run one site-scene Blender job (`site_scene.blender_job.run_queued`).
