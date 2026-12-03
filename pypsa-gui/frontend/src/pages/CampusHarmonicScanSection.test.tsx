@@ -6,7 +6,7 @@ import CampusHarmonicScanSection, { capStateText, characteristicOrders } from '.
 afterEach(() => cleanup())
 
 const resonance = (over: Partial<HarmonicResonance> = {}): HarmonicResonance => ({
-  case: 'max', cap_state: 'MV_CAP=1/2', h_r: 7.3, f_hz: 365, z_peak_ohm: 41.2, prominence: 3,
+  kind: 'parallel', case: 'max', cap_state: 'MV_CAP=1/2', h_r: 7.3, f_hz: 365, z_peak_ohm: 41.2, prominence: 3,
   nearest_order: 7, order_set: '6k±1', margin_h: 0.3, limit_h: 0.5, verdict: 'flag', assumed: false, note: null,
   ...over,
 })
@@ -33,7 +33,7 @@ describe('CampusHarmonicScanSection', () => {
     expect(row.textContent).toContain('Maximum short circuit')
     expect(row.textContent).toContain('h 7 (6k±1)')
     expect(screen.getByTestId('scan-caption').textContent).toContain('6k±1 (5, 7, 11, 13 …)')
-    expect(screen.getByTestId('scan-caption').textContent).toContain('amber inside the clearance')
+    expect(screen.getByTestId('scan-caption').textContent).toContain('Amber: inside the clearance')
     expect(screen.getByTestId('scan-limit').textContent).toContain('Clearance ±0.5 h: Test code §1')
     expect(screen.getByTestId('scan-chart')).toBeTruthy()
   })
@@ -54,7 +54,7 @@ describe('CampusHarmonicScanSection', () => {
 
   it('says when no resonance is found', () => {
     render(<CampusHarmonicScanSection scan={scan({ resonance: [] })} />)
-    expect(screen.getByTestId('scan-none').textContent).toBe('No parallel resonance up to h 50 in any case.')
+    expect(screen.getByTestId('scan-none').textContent).toBe('No parallel or series resonance up to h 50 in any case.')
     expect(screen.queryByTestId('scan-resonance')).toBeNull()
   })
 
@@ -77,5 +77,20 @@ describe('CampusHarmonicScanSection', () => {
     expect(screen.getByTestId('scan-not-computed').textContent).toBe(
       'Not computed for this run. Rerun the study to add the scan.')
     expect(screen.queryByTestId('scan-chart')).toBeNull()
+  })
+
+  it('shows each row kind and note, and words the legend and empty state for both kinds', () => {
+    const { unmount } = render(<CampusHarmonicScanSection scan={scan({
+      resonance: [resonance(), resonance({ kind: 'series', note: 'series capacitor C_SER', verdict: 'clear' })],
+    })} />)
+    const rows = screen.getAllByTestId('scan-resonance')
+    expect(within(rows[0]).getByTestId('scan-kind').textContent).toBe('parallel · |Z| peak')
+    expect(within(rows[0]).queryByTestId('scan-note')).toBeNull()
+    expect(within(rows[1]).getByTestId('scan-kind').textContent).toBe('series · |Z| min')
+    expect(within(rows[1]).getByTestId('scan-note').textContent).toBe('series capacitor C_SER')
+    expect(screen.getByTestId('scan-caption').textContent).toContain('series resonances (|Z| minima)')
+    unmount()
+    render(<CampusHarmonicScanSection scan={scan({ resonance: [] })} />)
+    expect(screen.getByTestId('scan-none').textContent).toContain('No parallel or series resonance up to h 50')
   })
 })

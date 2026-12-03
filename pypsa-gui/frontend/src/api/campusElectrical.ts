@@ -419,8 +419,10 @@ export interface MilpResults {
   stop: MilpStop
 }
 
-/** One parallel resonance of the scan (`gridspine.static.harmonic_scan.RESONANCE_COLUMNS`). */
+/** One resonance of the scan (`gridspine.static.harmonic_scan.RESONANCE_COLUMNS`). */
 export interface HarmonicResonance {
+  /** `parallel`: a |Z| peak; `series`: a |Z| minimum (a series capacitor in the PoC's network), its value in `z_peak_ohm`. */
+  kind: 'parallel' | 'series'
   case: string
   cap_state: string
   h_r: number
