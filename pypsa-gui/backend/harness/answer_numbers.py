@@ -1,0 +1,107 @@
+"""How the checked answer's text shows a figure (assistant-assurance 36).
+
+Display only: the facts, blocks and receipts keep the exact checked value, and
+the export carries it. The answer text is hashed as built (``content_sha256``),
+so a stored answer keeps the text it was saved with.
+
+Only measured quantities pass through here: ids, years, periods, profile
+versions and snapshot counts are printed as they are (GK B (81) G2).
+
+- ``quantity``: four significant figures, "," thousands and "." decimals
+  whatever the locale, a whole value exact ("1.68", "4.132", "1,234,568").
+  A rounded figure never reads as a round number the value is not: 0.99996
+  prints "0.99996", not "1", so it is never shown equal to, or on the wrong
+  side of, a whole-number limit (GK B G3).
+- ``money`` / ``unit_price``: the app's money notation (``utils/money.ts``,
+  ruling (ad)): "$ 4.13", "-€ 4.6 m", "€ 43.2/MWh".
+- ``percent``: a rate or IRR stored as a fraction, as a percent ("13.07 %").
+- A missing or non-finite figure is "not available", never "nan" or "0".
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from decimal import ROUND_HALF_UP, Decimal
+
+from services.reports.chapters import MONEY_SYMBOL, fmt_money_short
+
+NOT_AVAILABLE = "not available"
+_NBSP = " "
+# The IRR units /1 ("fraction/year") and /2, /3 (investment_calculations.IRR_UNIT) store.
+IRR_UNITS = frozenset({"fraction/year", "/yr (0.01 = 1 %)"})
+_CODE = re.compile(r"^[A-Z]{3}$")
+_PER = re.compile(r"^([A-Z]{3})/(\S+)$")
+_FEWEST, _MOST = 4, 10
+
+
+def _finite(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _fixed(v: float, digits: int) -> str:
+    """``v`` to ``digits`` significant figures, never fewer than its whole part, no exponent."""
+    d = Decimal(repr(float(v)))
+    q = d.quantize(Decimal(1).scaleb(min(0, d.adjusted() - digits + 1)), rounding=ROUND_HALF_UP)
+    s = f"{q:,f}"
+    return s.rstrip("0").rstrip(".") if "." in s else s
+
+
+def _significant(s: str) -> int:
+    """The digits a printed figure states, leading and trailing zeros left out."""
+    return len(re.sub(r"\D", "", s).strip("0"))
+
+
+def quantity(v) -> str:
+    if not _finite(v):
+        return NOT_AVAILABLE
+    if float(v).is_integer():
+        return f"{int(v):,}"
+    for digits in range(_FEWEST, _MOST + 1):
+        s = _fixed(v, digits)
+        if _significant(s) >= _FEWEST:
+            return s
+    # Within ten figures the value is the short one ("1.68" for 1.6800000000000002).
+    return _fixed(v, _FEWEST)
+
+
+def percent(fraction) -> str:
+    return quantity(fraction * 100) + " %" if _finite(fraction) else NOT_AVAILABLE
+
+
+def _sign_first(v: float, unsigned: str) -> str:
+    """The minus before the currency symbol, never on a figure that rounds to zero (money.ts)."""
+    return "-" + unsigned if v < 0 and re.search(r"[1-9]", unsigned) else unsigned
+
+
+def money(v, currency: str) -> str:
+    return _sign_first(v, fmt_money_short(v, currency)) if _finite(v) else NOT_AVAILABLE
+
+
+def unit_price(v, currency: str) -> str:
+    """money.ts ``unitPrice``: below 1,000 ``money``'s three figures, from 1,000 a whole
+    number with separators; never k/m, since "€ 1.2 k/t" misreads. The caller adds "/MWh"."""
+    if not _finite(v):
+        return NOT_AVAILABLE
+    a = abs(v)
+    if a < 1e3:
+        return _sign_first(v, fmt_money_short(a, currency))
+    return _sign_first(v, f"{MONEY_SYMBOL.get(currency, currency)}{_NBSP}{round(a):,}")
+
+
+def figure(v, unit: str) -> str:
+    """A checked fact as the answer text shows it, with its unit."""
+    if not _finite(v):
+        return NOT_AVAILABLE
+    if unit in IRR_UNITS:
+        return percent(v)
+    if _CODE.match(unit):
+        return money(v, unit)
+    if per := _PER.match(unit):
+        currency, denominator = per.groups()
+        if denominator == "year":
+            return money(v, currency) + "/yr"
+        return unit_price(v, currency) + "/" + denominator
+    if unit == "%":
+        return quantity(v) + " %"
+    return f"{quantity(v)} {unit}"

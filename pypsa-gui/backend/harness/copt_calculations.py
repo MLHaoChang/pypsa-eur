@@ -64,10 +64,10 @@ METRICS_V2 = {
 def metrics_for(profile):
     return METRICS_V2 if profile == PROFILE_V2 else METRICS
 DISCLOSURE = (
-    "COPT screening (fidelity analytic_convolution): thermal two-state units only; storage, links, "
-    "imports and the network are excluded, and must-take generation is netted at its availability. "
-    "Not comparable to a statutory standard. LOLE and EUE are generator-weighted totals over the "
-    "modelled horizon, not per year. Computed from the current network; no solve is needed."
+    "COPT screening by convolution: thermal two-state units only. Storage, links, imports and the "
+    "network are excluded, and must-take generation is netted at its availability. Not comparable to "
+    "a statutory standard. LOLE and EUE are generator-weighted totals over the modelled horizon, not "
+    "per year. Computed from the current network. No solve is needed."
 )
 
 
@@ -236,8 +236,8 @@ def calculate(raw, scope):
 
 def notes(raw):
     return [
-        f"{len(raw['units'])} two-state units convolved on a 1 MW grid; an hour whose available capacity "
+        f"{len(raw['units'])} two-state units convolved on a 1 MW grid. An hour whose available capacity "
         "equals the residual load is not a loss.",
-        "Screening (analytic_convolution), not a statutory standard: compare with the LP proxy, not with a "
+        "Screening by convolution, not a statutory standard. Compare it with the LP proxy, not with a "
         "reliability target.",
     ]

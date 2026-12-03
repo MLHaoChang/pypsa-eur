@@ -21,7 +21,7 @@ from pydantic import (
     ValidationError,
 )
 
-from harness import answer_sections, derived, interpretation_markers, predicates, solve_validity
+from harness import answer_numbers, answer_sections, derived, interpretation_markers, predicates, solve_validity
 from harness.assurance_coverage import FRAME_PROJECTIONS
 from services import assurance_records as records
 
@@ -696,9 +696,11 @@ class Turn:
             else "StorageUnit" if self.request_scope["profile"] in assurance_metrics.STORAGE_PROFILES
             else "Network" if self.request_scope["profile"] == "network-linear-cost/1" else "Generator"
         )
+        entity = record["scope"]["entity_id"]
         lines = [
-            f"{entity_kind} {_label(record['scope']['entity_id'])}; "
-            f"{'retained run' if self.request_scope.get('retain') else 'requested snapshots' if scoped else 'all current snapshots'} "
+            ("The network. " if (entity_kind, entity) == ("Network", "network")
+             else f"{entity_kind} {_label(entity)}. ")
+            + f"{'Retained run' if self.request_scope.get('retain') else 'Requested snapshots' if scoped else 'All current snapshots'} "
             f"({record['scope']['start']} to {record['scope']['end']})."
         ]
         if carrier:
@@ -745,9 +747,7 @@ class Turn:
                 (f for f in record["facts"] if f["metric"] == slot["metric"]), None
             )
             if fact:
-                lines.append(
-                    f"{definition['label']}: {repr(fact['value']).removesuffix('.0')} {fact['unit']}."
-                )
+                lines.append(f"{definition['label']}: {answer_numbers.figure(fact['value'], fact['unit'])}.")
             else:
                 if scoped:
                     lines.append(
@@ -760,7 +760,7 @@ class Turn:
                 )
                 if slot["partial_value"] is not None:
                     lines.append(
-                        f"Valid subset only: {repr(slot['partial_value']).removesuffix('.0')} {definition['unit']}; "
+                        f"Valid subset only: {answer_numbers.figure(slot['partial_value'], definition['unit'])}. "
                         f"{len(slot['excluded_indices'])} snapshots excluded."
                     )
         lines.append(assurance_metrics.disclosure(self.request_scope))
@@ -794,7 +794,7 @@ class Turn:
         ]
         raw = record["raw"]
         plural = answer_sections.PLURALS[raw["component_class"]].lower()
-        lines = [f"All {len(raw['entities'])} {plural}; requested snapshots "
+        lines = [f"All {len(raw['entities'])} {plural}. Requested snapshots "
                  f"({record['scope']['start']} to {record['scope']['end']})."]
         if scope["profile"] in calculations.branch.PROFILES:
             first = raw["members"][raw["entities"][0]]
@@ -808,7 +808,7 @@ class Turn:
                 if "fact" in slot:
                     fact = slot["fact"]
                     lines.append(f"{_label(slot['entity_id'])}, {definition['label']}: "
-                                 f"{repr(fact['value']).removesuffix('.0')} {fact['unit']}.")
+                                 f"{answer_numbers.figure(fact['value'], fact['unit'])}.")
                 else:
                     lines.append(f"{_label(slot['entity_id'])}, {_label(definition['label'])}: "
                                  f"unavailable ({slot['reason']}).")

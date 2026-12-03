@@ -1,0 +1,296 @@
+{
+ "answer_id": "a7334320-cae5-4ca2-8e27-ed730898e89f",
+ "owner_id": "62e17ee1-c125-4d88-b6a7-8dd8831c0184",
+ "project_id": "acd9e04d-0418-4e5a-beb8-4b35962254d6",
+ "records": {
+  "a7334320-cae5-4ca2-8e27-ed730898e89f": {
+   "answer_id": "a7334320-cae5-4ca2-8e27-ed730898e89f",
+   "blocks": [
+    {
+     "entity_id": "network",
+     "formula_id": "equity-post-tax-npv/1",
+     "id": "equity_npv",
+     "kind": "computed",
+     "metric": "equity_npv",
+     "path": "/equity_npv",
+     "source": {
+      "evidence_id": "be956066-202c-452a-89e9-b20dfc852123",
+      "path": "/equity_npv"
+     },
+     "unit": "USD",
+     "value": 4.132231404958667
+    },
+    {
+     "entity_id": "network",
+     "formula_id": "project-post-tax-npv/1",
+     "id": "project_npv",
+     "kind": "computed",
+     "metric": "project_npv",
+     "path": "/project_npv",
+     "source": {
+      "evidence_id": "be956066-202c-452a-89e9-b20dfc852123",
+      "path": "/project_npv"
+     },
+     "unit": "USD",
+     "value": 16.84544950667037
+    },
+    {
+     "entity_id": "network",
+     "formula_id": "equity-post-tax-irr/1",
+     "id": "equity_irr",
+     "kind": "computed",
+     "metric": "equity_irr",
+     "path": "/equity_irr",
+     "source": {
+      "evidence_id": "be956066-202c-452a-89e9-b20dfc852123",
+      "path": "/equity_irr"
+     },
+     "unit": "/yr (0.01 = 1 %)",
+     "value": 0.1306623862918074
+    },
+    {
+     "entity_id": "network",
+     "formula_id": "project-post-tax-irr/1",
+     "id": "project_irr",
+     "kind": "computed",
+     "metric": "project_irr",
+     "path": "/project_irr",
+     "source": {
+      "evidence_id": "be956066-202c-452a-89e9-b20dfc852123",
+      "path": "/project_irr"
+     },
+     "unit": "/yr (0.01 = 1 %)",
+     "value": 0.1125084030192954
+    }
+   ],
+   "definition_hash": "sha256:53ef7d06ba40f316af5c06b7d57fac1904bef96983da70b17a7e3cd32e2d1921",
+   "expires_at": 1796381427.4177756,
+   "interpretations": [],
+   "owner_id": "62e17ee1-c125-4d88-b6a7-8dd8831c0184",
+   "project_id": "acd9e04d-0418-4e5a-beb8-4b35962254d6",
+   "receipt": {
+    "checked_block_ids": [
+     "equity_npv",
+     "project_npv",
+     "equity_irr",
+     "project_irr"
+    ],
+    "content_sha256": "9d8348d8013e52dcde9cb4486bdd195a27c927dcdca0e1a5937468b492ffd23d",
+    "evidence_ids": [
+     "be956066-202c-452a-89e9-b20dfc852123"
+    ],
+    "limitations": [],
+    "policy_version": "1",
+    "request_complete": true,
+    "request_scope": {
+     "entity_id": "network",
+     "profile": "investment-case/3",
+     "project_id": "acd9e04d-0418-4e5a-beb8-4b35962254d6",
+     "retain": false,
+     "version": 1
+    },
+    "result_slots": [
+     {
+      "disposition": "answered",
+      "metric": "equity_npv",
+      "requested_snapshots": 26
+     },
+     {
+      "disposition": "answered",
+      "metric": "project_npv",
+      "requested_snapshots": 26
+     },
+     {
+      "disposition": "answered",
+      "metric": "equity_irr",
+      "requested_snapshots": 26
+     },
+     {
+      "disposition": "answered",
+      "metric": "project_irr",
+      "requested_snapshots": 26
+     }
+    ],
+    "reviewed_claim_ids": [],
+    "reviewer_status": "not_required"
+   },
+   "record_kind": "answer",
+   "text": "Network network; requested snapshots (2030 to 2055).\nMoney basis, as the report states it: nominal basis, USD (currency year not stated).\nEquity at the cost of equity 10.0000%; project at the WACC 7.0000%, as the report records them. End-of-year discounting; 2030 (financial close) is undiscounted.\nThe LCOE is checked separately (investment-lcoe/2), from the series the report retains.\nEquity NPV, after tax (at cost of equity): 4.132231404958667 USD.\nProject NPV at the WACC, after tax (unlevered): 16.84544950667037 USD.\nEquity IRR, after tax: 0.1306623862918074 /yr (0.01 = 1 %).\nProject IRR, after tax (unlevered): 0.1125084030192954 /yr (0.01 = 1 %).\nRebuilt from the stored investment-case report's cash rows: end-of-year discounting with the financial-close year undiscounted, at the rates the report records; an IRR only when the cash changes sign once. LCOE, payback, DSCR, LLCR, PLCR, the solved PPA price and the counterfactual are not checkable yet.",
+   "turn_id": "5556c378-85c6-4883-83f6-b3124e02f309",
+   "verdict": "passed",
+   "version": 1
+  },
+  "be956066-202c-452a-89e9-b20dfc852123": {
+   "adapter_version": "investment-case/3",
+   "definition_hash": "sha256:53ef7d06ba40f316af5c06b7d57fac1904bef96983da70b17a7e3cd32e2d1921",
+   "evidence_id": "be956066-202c-452a-89e9-b20dfc852123",
+   "expires_at": 1796381427.356013,
+   "facts": [
+    {
+     "entity_id": "network",
+     "formula_id": "equity-post-tax-npv/1",
+     "metric": "equity_npv",
+     "path": "/equity_npv",
+     "unit": "USD",
+     "value": 4.132231404958667
+    },
+    {
+     "entity_id": "network",
+     "formula_id": "project-post-tax-npv/1",
+     "metric": "project_npv",
+     "path": "/project_npv",
+     "unit": "USD",
+     "value": 16.84544950667037
+    },
+    {
+     "entity_id": "network",
+     "formula_id": "equity-post-tax-irr/1",
+     "metric": "equity_irr",
+     "path": "/equity_irr",
+     "unit": "/yr (0.01 = 1 %)",
+     "value": 0.1306623862918074
+    },
+    {
+     "entity_id": "network",
+     "formula_id": "project-post-tax-irr/1",
+     "metric": "project_irr",
+     "path": "/project_irr",
+     "unit": "/yr (0.01 = 1 %)",
+     "value": 0.1125084030192954
+    }
+   ],
+   "org_id": "4b1857c6-70cc-4485-90d9-96eb31349881",
+   "owner_id": "62e17ee1-c125-4d88-b6a7-8dd8831c0184",
+   "project_id": "acd9e04d-0418-4e5a-beb8-4b35962254d6",
+   "raw": {
+    "assumptions_hash": "7a6c504432a9872c5a56d683e2e097ab",
+    "basis_statement": "nominal basis, USD (currency year not stated)",
+    "cash": {
+     "equity_post_tax": [
+      -100.0,
+      60.0,
+      60.0
+     ],
+     "project_post_tax": [
+      -200.0,
+      50.0,
+      120.0,
+      80.0
+     ]
+    },
+    "currency": "USD",
+    "currency_year": null,
+    "entity_id": "network",
+    "headlines": {
+     "equity_post_tax_irr": 0.1306623862918075,
+     "equity_post_tax_npv": 4.132231404958667,
+     "project_post_tax_irr": 0.11250840301929513,
+     "project_post_tax_npv": 16.845449506670363
+    },
+    "index": [
+     "2030",
+     "2031",
+     "2032",
+     "2033",
+     "2034",
+     "2035",
+     "2036",
+     "2037",
+     "2038",
+     "2039",
+     "2040",
+     "2041",
+     "2042",
+     "2043",
+     "2044",
+     "2045",
+     "2046",
+     "2047",
+     "2048",
+     "2049",
+     "2050",
+     "2051",
+     "2052",
+     "2053",
+     "2054",
+     "2055"
+    ],
+    "price_basis": "nominal",
+    "profile": "investment-case/3",
+    "rates": {
+     "cost_of_equity": 0.1,
+     "wacc_nominal": 0.07
+    },
+    "solve": {
+     "disclosure": null,
+     "gap": 0.0,
+     "kind": "lp",
+     "objective": 100.0,
+     "optimal": true
+    },
+    "version": 1
+   },
+   "record_kind": "evidence",
+   "request_scope": {
+    "entity_id": "network",
+    "profile": "investment-case/3",
+    "project_id": "acd9e04d-0418-4e5a-beb8-4b35962254d6",
+    "retain": false,
+    "version": 1
+   },
+   "scope": {
+    "end": "2055",
+    "entity_id": "network",
+    "kind": "current_run",
+    "start": "2030"
+   },
+   "slots": [
+    {
+     "disposition": "answered",
+     "metric": "equity_npv",
+     "requested_snapshots": 26
+    },
+    {
+     "disposition": "answered",
+     "metric": "project_npv",
+     "requested_snapshots": 26
+    },
+    {
+     "disposition": "answered",
+     "metric": "equity_irr",
+     "requested_snapshots": 26
+    },
+    {
+     "disposition": "answered",
+     "metric": "project_irr",
+     "requested_snapshots": 26
+    }
+   ],
+   "solve_stamp": {
+    "exact": "604a6033a0f8f69f76509e9a891fe74fa5ef2ef823c134c4dff6da4f92b0bb5e",
+    "input": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00"
+   },
+   "source_kind": "scoped_result",
+   "source_sha256": "32ac3cd201efa1a6acf6f1544b59118dd1230f0d318764f2cb8ff0928f7af3a8",
+   "validity": {
+    "as_of": 1796295027.3560088,
+    "coverage": "requested_population",
+    "warnings": [
+     "Rebuilt from the stored investment-case report's cash rows: end-of-year discounting with the financial-close year undiscounted, at the rates the report records; an IRR only when the cash changes sign once. LCOE, payback, DSCR, LLCR, PLCR, the solved PPA price and the counterfactual are not checkable yet."
+    ]
+   },
+   "version": 1,
+   "window": {
+    "end": "2055",
+    "snapshots": null,
+    "start": "2030",
+    "weight_basis": {
+     "equity_irr": "none",
+     "equity_npv": "none",
+     "project_irr": "none",
+     "project_npv": "none"
+    }
+   }
+  }
+ }
+}
