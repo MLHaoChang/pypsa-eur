@@ -70,6 +70,7 @@ def test_a_fixed_cycling_profile_gives_the_hand_computed_fade_and_life():
     assert life == 8
     assert [y.year for y in table] == list(range(2031, 2039))
     assert table[0].cycle_fade == pytest.approx(0.01825, abs=1e-15)
+    assert table[0].cycles == pytest.approx(292.0) and table[0].depth_of_discharge == 0.8
     assert table[0].fade == pytest.approx(0.02825, abs=1e-15)
     assert table[0].state_of_health == pytest.approx(0.97175, abs=1e-12)
     assert table[6].state_of_health == pytest.approx(0.80225, abs=1e-12)
@@ -112,7 +113,9 @@ def test_no_cycles_is_calendar_fade_only():
 
 @pytest.mark.parametrize("bad", [
     dict(cycle_life=0.0), dict(reference_dod=1.5), dict(eol_fade=0.0),
-    dict(calendar_fade=float("nan")), dict(source=""),
+    dict(calendar_fade=float("nan")), dict(source=""), dict(eol_fade=1.0),
+    dict(dod_exponent=0.0), dict(cycle_life=float("nan")), dict(calendar_fade=-0.01),
+    dict(reference_dod=0.0), dict(dod_exponent="1"),
 ])
 def test_bad_parameters_are_refused(bad):
     with pytest.raises(ValueError):
@@ -165,7 +168,7 @@ def test_the_cycling_life_sets_the_replacement_and_its_cost_reaches_the_total():
     case, flags = dg.apply(_case(CYCLING), P)
     assert flags == []
     [d] = case.degradation
-    assert (d.part, d.cycling_life_years, d.life_years, d.binding) == ("energy", 8, 8.0, "cycling")
+    assert (d.part, d.cycling_life_years, d.life_years, d.binding) == ("energy", 8, 8.0, "degradation")
     assert (d.first_replacement_year, d.cycling_repeats_from) == (2038, 2032)
     assert [p.lifetime_years for p in case.assets[0].parts] == [20.0, 8.0]
     res = _run(case)
@@ -220,7 +223,7 @@ def test_shallow_cycling_leaves_the_stated_life_binding():
 
 def test_a_cycling_life_equal_to_the_stated_one_binds_as_cycling():
     case, _ = dg.apply(_case(CYCLING, life=8.0), P)
-    assert case.degradation[0].binding == "cycling"
+    assert case.degradation[0].binding == "degradation"
 
 
 def test_under_the_fixed_rule_the_life_is_reported_not_scheduled():
@@ -340,3 +343,185 @@ def test_the_curve_is_in_no_network_fingerprint(session_ctx, client, install_net
     before = (_network_input_fingerprint(ctx), _network_input_fingerprint(ctx, exact=True))
     monkeypatch.setattr(dg, "GENERIC_LFP", dataclasses.replace(dg.GENERIC_LFP, cycle_life=1.0))
     assert (_network_input_fingerprint(ctx), _network_input_fingerprint(ctx, exact=True)) == before
+
+
+# ── edges (C9 survivors) ────────────────────────────────────────────────────
+
+def test_edge_parameters_on_the_bounds_are_accepted():
+    dataclasses.replace(P, reference_dod=1.0, calendar_fade=0.0)
+
+
+@pytest.mark.parametrize("e,scale", [(float("inf"), 1.0), (10.0, 0.0), (10.0, -1.0),
+                                     (10.0, float("nan")), (10.0, float("inf"))])
+def test_counting_refuses_a_bad_capacity_or_scale(e, scale):
+    with pytest.raises(ValueError):
+        dg.cycle_counts([0, 10, 0], e, scale)
+
+
+def test_a_non_finite_state_of_charge_or_no_years_is_refused():
+    with pytest.raises(ValueError):
+        dg.rainflow([0.0, float("nan"), 1.0])
+    with pytest.raises(ValueError):
+        dg.fade_by_year(P, [], 2031)
+
+
+def test_a_tie_in_rainflow_counts_as_the_standard_does():
+    # 0, 3, 1, 3, 0: the inner 3→1→3 (range 2) closes as a full cycle once the
+    # next range (2) equals it; the residue 0→3→0 is two half cycles of 3.
+    assert dg.rainflow([0, 3, 1, 3, 0]) == [(2.0, 1.0), (3.0, 0.5), (3.0, 0.5)]
+
+
+def test_the_mean_depth_is_throughput_weighted():
+    # Σ n d² / Σ n d = (0.04 + 3 × 0.64) / (0.2 + 3 × 0.8) = 1.96 / 2.6.
+    assert dg.mean_depth(((0.2, 1.0), (0.8, 3.0))) == pytest.approx(1.96 / 2.6, rel=1e-15)
+    assert dg.mean_depth(x for x in ((0.2, 1.0), (0.8, 3.0))) == pytest.approx(1.96 / 2.6)
+    assert dg.mean_depth(()) is None
+
+
+def test_a_later_end_of_life_fade_gives_a_longer_life():
+    # At 0.3: 0.3 × 365 / 4000 + 0.01 = 0.037375 a year; 8 years lose 0.299,
+    # the 9th crosses (at 0.2 it was the 8th).
+    assert dg.fade_by_year(dataclasses.replace(P, eol_fade=0.3), [CYCLING], 2031)[0] == 9
+
+
+def test_end_of_life_not_reached_leaves_the_stated_life():
+    q = dataclasses.replace(P, calendar_fade=0.0)
+    case, _ = dg.apply(_case(_sy([], cycles=0.0)), q)
+    [d] = case.degradation
+    assert (d.cycling_life_years, d.life_years, d.binding) == (None, 15.0, "stated")
+    assert d.first_replacement_year == 2045 and len(d.by_year) == 15
+
+
+def test_an_infinite_stated_life_and_no_end_of_life_has_no_replacement():
+    q = dataclasses.replace(P, calendar_fade=0.0)
+    case, _ = dg.apply(_case(_sy([], cycles=0.0), life=math.inf), q)
+    [d] = case.degradation
+    assert (d.life_years, d.first_replacement_year, len(d.by_year)) == (math.inf, None, 100)
+
+
+def test_no_stated_life_takes_the_degradation_life():
+    case, _ = dg.apply(_case(CYCLING, life=None, energy_life=None), P)
+    assert case.degradation[0].binding == "degradation"
+    assert [p.lifetime_years for p in case.assets[0].parts] == [20.0, 8.0]
+
+
+def test_a_one_year_life_repeats_nothing():
+    q = dataclasses.replace(P, calendar_fade=0.5)
+    case, _ = dg.apply(_case(CYCLING), q)
+    d = case.degradation[0]
+    assert (d.life_years, d.cycling_repeats_from, d.first_replacement_year) == (1.0, None, 2031)
+    # Two years: the second repeats the 2031 template, and the report says so.
+    q = dataclasses.replace(P, calendar_fade=0.15)
+    assert dg.apply(_case(CYCLING), q)[0].degradation[0].cycling_repeats_from == 2032
+
+
+def test_each_year_takes_the_template_in_force():
+    """COD 2031; a 2033 template cycles twice as hard. Years 2031-2032 use the
+    first template, 2033 on the second; a COD before the first template's
+    year uses the first."""
+    base = _case(CYCLING)
+    hard = _sy([(0.8, 730.0)])
+    t2 = dataclasses.replace(base.templates[0], first_year=2033, storage={"bess": hard})
+    case, _ = dg.apply(dataclasses.replace(base, templates=(*base.templates, t2)), P)
+    fades = [round(y.cycle_fade, 5) for y in case.degradation[0].by_year]
+    assert fades[:3] == [0.01825, 0.01825, 0.0365]
+    assert case.degradation[0].cycling_repeats_from == 2034
+    early = dataclasses.replace(base, templates=(dataclasses.replace(
+        base.templates[0], first_year=2032),))
+    early = dataclasses.replace(early, cod=date(2030, 1, 1), asset_cod={"bess": date(2030, 1, 1)})
+    d = dg.apply(early, P)[0].degradation[0]
+    assert d.by_year[0].year == 2030 and d.by_year[0].cycle_fade == pytest.approx(0.01825)
+
+
+def test_a_year_in_force_without_cycling_is_not_established():
+    base = _case(CYCLING)
+    t2 = dataclasses.replace(base.templates[0], first_year=2033,
+                             storage={"bess": StorageYear(1.0, 1.0, 0.0, 0.0)})
+    case, flags = dg.apply(dataclasses.replace(base, templates=(*base.templates, t2)), P)
+    assert flags == ["degradation_not_established:bess"]
+    assert case.degradation == () and case.assets[0].parts[1].lifetime_years == 15.0
+
+
+def test_only_the_fading_part_of_a_storage_asset_is_degraded():
+    base = _case(CYCLING)
+    pv = AssetFinance("pv", "Generator", 50_000.0, 25.0, parts=(AssetPart("investment", 50_000.0, 25.0),))
+    two = AssetFinance("bess", "StorageUnit", 100_000.0, 20.0,
+                       parts=(AssetPart("cells", 80_000.0, 15.0), AssetPart("pcs", 20_000.0, 20.0)))
+    case, flags = dg.apply(dataclasses.replace(base, assets=(pv, two)), P)
+    assert flags == ["degradation_part_ambiguous:bess"] and case.assets == (pv, two)
+    # A sole part is the fading part; one without parts fades on its own life.
+    one = AssetFinance("bess", "StorageUnit", 100_000.0, 15.0)
+    case, flags = dg.apply(dataclasses.replace(base, assets=(pv, one)), P)
+    assert flags == [] and case.assets[0] == pv and case.assets[1].lifetime_years == 8.0
+    assert case.degradation[0].part == "investment"
+
+
+def test_a_sunk_battery_is_not_degraded():
+    base = _case(CYCLING)
+    sunk = AssetFinance("bess", "StorageUnit", 0.0, math.inf,
+                        parts=(AssetPart("investment", 0.0, math.inf),))
+    case, flags = dg.apply(dataclasses.replace(base, assets=(sunk,)), P)
+    assert flags == ["degradation_sunk_part:bess"]
+    assert case.assets == (sunk,) and case.degradation == ()
+
+
+def test_the_guided_line_at_the_horizon_and_without_one():
+    row = {"asset": "b", "first_replacement_year": 2040}
+    def guided(horizon):
+        return lc.LifecycleCost(0.0, "real", 2030, None, horizon, (), {}, 0.0, "s", (),
+                                degradation=(row,)).degradation_guided()
+    assert guided(10) == ["b: battery not replaced within the study"]   # 2040 is past 2039
+    assert guided(11) == ["b: battery replaced in year 2040"]
+    assert guided(None) == ["b: battery replaced in year 2040"]
+
+
+def test_scaling_a_storage_year_scales_its_cycles():
+    from services.results.finance_case import _scale_storage
+
+    out = _scale_storage({"b": _sy([(0.5, 10.0)], cycles=5.0)}, 3.0, 2031)["b"]
+    assert (out.cycles, out.cycle_counts, out.depth_of_discharge) == (15.0, ((0.5, 30.0),), 0.5)
+
+
+def test_zero_weightings_are_flagged_not_counted():
+    from services.results.finance_case import _cycling
+
+    n = _net(24, DAY, 0.0, 1.0)
+    flags: list[str] = []
+    assert _cycling(n, "StorageUnit", "su", np.ones(24, bool), 0.0, flags) == (None, ())
+    assert flags == ["degradation_dispatch_not_established:su"]
+
+
+def test_the_state_of_charge_refusals():
+    from services.solver.storage_inventory import state_of_charge
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(2))
+    n.add("Bus", "b")
+    n.add("Store", "st", bus="b", e_nom=5.0)
+    n.add("Generator", "g", bus="b")
+    with pytest.raises(ValueError):
+        state_of_charge(n, "Generator", "g")
+    assert state_of_charge(n, "Store", "st") is None            # no solved e
+    n.stores_t.e = pd.DataFrame({"st": [5.0, 0.0]}, index=n.snapshots)
+    n.stores.loc["st", "e_nom"] = math.inf
+    assert state_of_charge(n, "Store", "st") is None            # no finite capacity
+
+
+# ── the adapter end to end ──────────────────────────────────────────────────
+
+from tests.test_finance_case_storage_and_meters import _build, solved  # noqa: E402,F401
+
+
+@pytest.mark.live_solve
+def test_the_built_case_carries_the_cycling_and_its_flags(solved, monkeypatch):  # noqa: F811
+    import services.results.finance_case as F
+
+    n, cfg = solved
+    case = _build(n, cfg)
+    sy = case.templates[0].storage["bess"]
+    assert sy.cycles > 0 and sy.cycle_counts and 0 < sy.depth_of_discharge <= 1
+    [d] = case.degradation
+    assert d.asset == "bess" and d.params.source.startswith("assumed generic LFP")
+    # `apply`'s flags reach the case's flags.
+    monkeypatch.setattr(F, "apply_degradation", lambda c: (c, ["degradation_probe:bess"]))
+    assert "degradation_probe:bess" in _build(n, cfg).flags

@@ -25,7 +25,9 @@ smaller N, more fade a year and a shorter life; shallower the reverse.
 The life is a whole number of years by construction (the year the fade
 reaches end of life, never rounded up), so the re-buy year and the annuity
 agree. The effective life is the shorter of that and the part's stated
-lifetime (`binding` names which), so degradation only ever shortens a life.
+lifetime (`binding`: "degradation", the fade model's life, calendar fade
+included, or "stated"), so degradation only ever shortens a life. A sunk
+part (overnight cost 0) is not degraded: the owner re-buys nothing.
 Years after the last template's first year repeat its cycling
 (`cycling_repeats_from`). The fade is not fed back into the dispatch: later
 years' energy is optimistic, disclosed as ignored (`IGNORED`).
@@ -71,14 +73,16 @@ class DegradationParams:
     assumed: bool = True
 
     def __post_init__(self):
-        for f, ok in (("cycle_life", self.cycle_life > 0),
-                      ("reference_dod", 0 < self.reference_dod <= 1),
-                      ("dod_exponent", self.dod_exponent > 0),
-                      ("calendar_fade", 0 <= self.calendar_fade < 1),
-                      ("eol_fade", 0 < self.eol_fade < 1)):
+        for f, lo, hi, lo_in, hi_in in (("cycle_life", 0, math.inf, False, False),
+                                        ("reference_dod", 0, 1, False, True),
+                                        ("dod_exponent", 0, math.inf, False, False),
+                                        ("calendar_fade", 0, 1, True, False),
+                                        ("eol_fade", 0, 1, False, False)):
             v = getattr(self, f)
-            if not (isinstance(v, (int, float)) and math.isfinite(v) and ok):
-                raise ValueError(f"degradation {f} {v} is out of range")
+            ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) \
+                and (v >= lo if lo_in else v > lo) and (v <= hi if hi_in else v < hi)
+            if not ok:
+                raise ValueError(f"degradation {f} {v!r} is out of range")
         if not self.source:
             raise ValueError("degradation parameters need a source")
 
@@ -235,7 +239,7 @@ class BessDegradation:
     cycling_life_years: int | None
     stated_life_years: float | None
     life_years: float | None
-    binding: str                    # "cycling" or "stated"
+    binding: str                    # "degradation" or "stated"
     first_replacement_year: int | None
     cycling_repeats_from: int | None
     by_year: tuple[FadeYear, ...]
@@ -284,7 +288,8 @@ def apply(case: FinanceCase, params: DegradationParams = GENERIC_LFP
     effective life, flags). A case with no cycling (`StorageYear.cycles` None
     everywhere: a hand or SAM case) is returned as it is. Flags:
     `degradation_part_ambiguous:<asset>` (no `energy` part and several
-    parts), `degradation_not_established:<asset>` (a year in force has no
+    parts), `degradation_sunk_part:<asset>` (the fading part costs 0: an
+    existing battery the owner does not re-buy), `degradation_not_established:<asset>` (a year in force has no
     cycling) and, under `replacement_rule` `fixed`, where the life is reported
     but not applied, `degradation_not_scheduled:<asset>` (the stated entries
     govern)."""
@@ -306,6 +311,11 @@ def apply(case: FinanceCase, params: DegradationParams = GENERIC_LFP
         if p is None:
             flags.append(f"degradation_part_ambiguous:{a.name}")
             continue
+        if p.overnight_cost == 0:
+            # A sunk (existing) battery: the owner buys no replacement, so
+            # the case books none; a free "re-buy" would only mislead.
+            flags.append(f"degradation_sunk_part:{a.name}")
+            continue
         cod = cod_year_of(case, a.name, case.cod.year)
         years = _years(case, a.name, cod)
         if years is None:
@@ -314,7 +324,7 @@ def apply(case: FinanceCase, params: DegradationParams = GENERIC_LFP
         cyc_life, table = fade_by_year(params, years, cod)
         stated = p.lifetime_years
         if cyc_life is not None and (stated is None or cyc_life <= stated):
-            life, binding = float(cyc_life), "cycling"
+            life, binding = float(cyc_life), "degradation"
         else:
             life, binding = stated, "stated"
         shown = table[: int(life)] if life is not None and math.isfinite(life) else table
@@ -326,7 +336,7 @@ def apply(case: FinanceCase, params: DegradationParams = GENERIC_LFP
         if case.inputs.replacement_rule != PART_LIFETIMES:
             flags.append(f"degradation_not_scheduled:{a.name}")
             continue
-        if binding == "cycling" and life != stated:
+        if binding == "degradation" and life != stated:
             parts = tuple(dataclasses.replace(q, lifetime_years=life) if q is p else q
                           for q in effective_parts(a))
             assets[i] = dataclasses.replace(a, parts=parts) if a.parts else \
