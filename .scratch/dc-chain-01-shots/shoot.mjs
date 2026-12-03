@@ -52,4 +52,9 @@ await p.evaluate(async ([mode, issues]) => {
 await p.waitForTimeout(2500)
 await p.addStyleTag({ content: '[role=status]{display:none!important}' })
 console.log(p.url(), (await p.evaluate(() => document.body.innerText)).slice(0,300), (await p.evaluate(() => document.body.innerHTML)).length)
-await p.screenshot({ path: `${OUT}/${MODE}-${THEME}.png` }); await b.close()
+await p.addStyleTag({ content: '[role=status],[role=alert]{display:none!important}' })
+const list = p.locator('ul:has([data-testid=section-item])').first()
+const note = p.getByText(/^Study step 1,/).first()
+const a = await list.boundingBox(), n = await note.boundingBox()
+const x = Math.min(a.x, n.x) - 4, y = a.y - 4
+await p.screenshot({ path: `${OUT}/${MODE}-${THEME}.png`, clip: { x, y, width: Math.max(a.x + a.width, n.x + n.width) - x + 4, height: n.y + n.height - y + 4 } }); await b.close()
