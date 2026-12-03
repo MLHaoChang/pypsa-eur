@@ -297,7 +297,9 @@ def test_an_unreadable_attempt_is_typed():
         r["stage"]: r for r in _eval(_chain(), attempts={"ram": {"status": "failed"}})
     }
     assert rows["ram"]["status"] == R.UNREADABLE
-    assert "reason" in rows["ram"]["problem"]
+    assert (
+        rows["ram"]["problem"] == "the stored attempt does not fit the attempt schema"
+    )
 
 
 def test_a_skipped_stage_need_not_pin_the_network():

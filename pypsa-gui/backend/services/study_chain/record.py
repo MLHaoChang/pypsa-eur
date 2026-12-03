@@ -437,16 +437,22 @@ def evaluate(
     out: list[dict] = []
     for stage in STAGES:
         raw, raw_attempt = records.get(stage), attempts.get(stage)
+        rec, attempt, problem = None, None, None
+        # The problem is fixed wording, never the exception's text: the route
+        # returns it, and a schema message echoes stored values.
         try:
             rec = validate(raw) if raw is not None else None
-            if rec is not None and rec["stage"] != stage:
-                raise StageRecordError(
-                    f"the record filed under {stage} is for {rec['stage']}"
-                )
+        except StageRecordError:
+            problem = "the stored record does not fit the stage-record schema"
+        if rec is not None and rec["stage"] != stage:
+            rec, problem = None, "the stored record is filed under another stage"
+        try:
             attempt = validate_attempt(raw_attempt) if raw_attempt is not None else None
-        except StageRecordError as exc:
+        except StageRecordError:
+            problem = problem or "the stored attempt does not fit the attempt schema"
+        if problem is not None:
             status_of[stage], fresh_of[stage] = UNREADABLE, None
-            out.append(_row(stage, UNREADABLE, None, [], None, None, str(exc)))
+            out.append(_row(stage, UNREADABLE, None, [], None, None, problem))
             continue
         if attempt is not None:
             status_of[stage], fresh_of[stage] = attempt["status"], None

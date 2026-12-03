@@ -285,7 +285,7 @@ def test_a_corrupt_metadata_file_is_a_named_problem(proj):
     (proj / "metadata.json").write_text("{not json")
     state = study_chain.chain_state(proj, NET)
     assert state["started"] is True and state["readable"] is False
-    assert state["problems"] == ["metadata.json cannot be read: JSONDecodeError"]
+    assert state["problems"] == ["metadata.json cannot be read"]
     (proj / "metadata.json").write_text("[1]")
     assert study_chain.chain_state(proj, NET)["problems"] == [
         "metadata.json is not a JSON object"

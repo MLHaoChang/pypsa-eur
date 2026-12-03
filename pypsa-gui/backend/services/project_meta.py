@@ -49,8 +49,8 @@ def read_key_checked(project_dir, key: str) -> tuple[Any, str | None]:
         data = json.loads(path.read_text())
     except FileNotFoundError:
         return None, None
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
-        return None, f"{META_FILE} cannot be read: {type(exc).__name__}"
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return None, f"{META_FILE} cannot be read"
     if not isinstance(data, dict):
         return None, f"{META_FILE} is not a JSON object"
     return data.get(key), None
