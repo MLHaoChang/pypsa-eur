@@ -359,7 +359,14 @@ def test_unknown_voltage_fails_closed_and_unknown_fuel_is_listed(dc_network):
     m = rbd.template_rbd(n)
     b = m.assumptions["balance_of_plant"]
     assert b["step_up_transformers"] is True
-    assert b["no_fuel_path"] == ["genset_1"]
+    assert b["fuel_notes"] == [
+        {
+            "name": "genset_1",
+            "reason": "unknown carrier (mystery): credited with no fuel path for it",
+        }
+    ]
+    note = rbd.rbd_table(m)[0]["note"]
+    assert "genset_1: unknown carrier (mystery)" in note
     names = [c.name for c in rbd.components(m.root)]
     assert "genset_1 step-up transformer" in names
 
@@ -375,9 +382,15 @@ def test_boundaries_of_the_validation():
     assert bop.cooling_plant(units=2, needed=1).k == 1
 
 
-def test_a_1_kv_source_bus_needs_no_step_up(dc_network):
+def test_the_default_1_kv_fails_closed_and_below_it_is_lv(dc_network):
+    # PyPSA's default v_nom is 1.0: a network with no voltages set gets the
+    # step-ups (fails closed) and the template value is unchanged.
     n = dc_network.copy()
-    n.buses.loc["dc_mv", "v_nom"] = 1.0
+    n.buses["v_nom"] = 1.0
+    m = rbd.template_rbd(n)
+    assert m.assumptions["balance_of_plant"]["step_up_transformers"] is True
+    assert rbd.availability(m.root) == pytest.approx(0.9944870649760871, abs=1e-12)
+    n.buses.loc["dc_mv", "v_nom"] = 0.99
     m = rbd.template_rbd(n)
     assert m.assumptions["balance_of_plant"]["step_up_transformers"] is False
 
@@ -396,7 +409,7 @@ def test_hydro_units_have_no_fuel_path_and_are_not_flagged(dc_network):
     n = dc_network.copy()
     n.generators.loc[[f"genset_{i}" for i in range(1, 5)], "carrier"] = "hydro"
     m = rbd.template_rbd(n)
-    assert m.assumptions["balance_of_plant"]["no_fuel_path"] == []
+    assert m.assumptions["balance_of_plant"]["fuel_notes"] == []
 
 
 def _lv_network(dc_network, units):
@@ -421,10 +434,28 @@ def test_several_units_behind_one_step_up_and_mixed_fuel(dc_network):
         "genset_2",
     ]
     assert link.name == "step_up_1" and rbd.capacity_mw(block) == pytest.approx(20.0)
-    # Mixed fuels behind one step-up: no single fuel path; flagged, not pooled.
+    # Mixed fuels behind one step-up: every fuel path in series, named.
     n.generators.at["genset_2", "carrier"] = "diesel"
     m = rbd.template_rbd(n)
-    assert m.assumptions["balance_of_plant"]["no_fuel_path"] == ["lv_1 via step_up_1"]
+    b = m.assumptions["balance_of_plant"]
+    assert b["fuel_notes"] == [
+        {
+            "name": "lv_1 via step_up_1",
+            "reason": "mixed fuels: every fuel path in series with it",
+        }
+    ]
+    assert b["fuel_paths"] == ["fuel_storage_onsite", "gas_supply_line"]
+    fuels, pool = m.root.children[0].children[1].children
+    assert [c.name for c in fuels.children] == [
+        "On-site fuel storage and transfer (dc_mv)",
+        "Gas supply line (site lateral) (dc_mv)",
+    ]
+    assert [u.name for u in pool.children] == [
+        "genset_3 with step-up",
+        "genset_4 with step-up",
+        "lv_1 via step_up_1",
+    ]
+    assert "lv_1 via step_up_1: mixed fuels" in rbd.rbd_table(m)[0]["note"]
 
 
 def test_a_step_up_bus_without_firm_units_adds_nothing(dc_network):
@@ -451,8 +482,12 @@ def _branches_net():
     return n
 
 
+def _link_pu(n, name, pu):
+    n.links_t.p_max_pu[name] = [pu] * len(n.snapshots)
+
+
 @pytest.mark.parametrize(
-    "build, skip, want",
+    "build, skip, want, why",
     [
         # A link into the source bus delivers p_nom × efficiency.
         (
@@ -461,49 +496,149 @@ def _branches_net():
             ),
             set(),
             {"a": ("links", "l", 9.0)},
+            None,
+        ),
+        # At 0.5 pu: 12 MW × 0.5 = 6 MW (static p_max_pu).
+        (
+            lambda n: n.add("Link", "l", bus0="a", bus1="src", p_nom=12, p_max_pu=0.5),
+            set(),
+            {"a": ("links", "l", 6.0)},
+            None,
+        ),
+        # A time-varying p_max_pu: the least hour (0.5 pu of 12 MW).
+        (
+            lambda n: (
+                n.add("Link", "l", bus0="a", bus1="src", p_nom=12),
+                n.set_snapshots(range(3)),
+                n.links_t.p_max_pu.__setitem__("l", [1.0, 0.5, 0.8]),
+            ),
+            set(),
+            {"a": ("links", "l", 6.0)},
+            None,
+        ),
+        # A transformer at s_max_pu 0.5: 12 MVA × 0.5 = 6 MW.
+        (
+            lambda n: n.add(
+                "Transformer", "t", bus0="a", bus1="src", s_nom=12, s_max_pu=0.5, x=0.1
+            ),
+            set(),
+            {"a": ("transformers", "t", 6.0)},
+            None,
         ),
         # A link out of the source bus is not a step-up into it.
-        (lambda n: n.add("Link", "l", bus0="src", bus1="a", p_nom=10), set(), {}),
+        (
+            lambda n: n.add("Link", "l", bus0="src", bus1="a", p_nom=10),
+            set(),
+            {},
+            "reversed",
+        ),
         # A link to another bus is not into the source bus.
-        (lambda n: n.add("Link", "l", bus0="a", bus1="c", p_nom=10), set(), {}),
+        (
+            lambda n: n.add("Link", "l", bus0="a", bus1="c", p_nom=10),
+            set(),
+            {},
+            "chain",
+        ),
         # A transformer either way round.
         (
             lambda n: n.add("Transformer", "t", bus0="src", bus1="a", s_nom=7, x=0.1),
             set(),
             {"a": ("transformers", "t", 7.0)},
+            None,
         ),
+        # A two-stage chain 0.69 → 11 → 33 kV: neither bus is one step-up.
         (
-            lambda n: n.add("Transformer", "t", bus0="a", bus1="c", s_nom=7, x=0.1),
+            lambda n: (
+                n.add("Bus", "m", v_nom=11.0),
+                n.add("Transformer", "t", bus0="a", bus1="m", s_nom=7, x=0.1),
+                n.add("Transformer", "t2", bus0="m", bus1="src", s_nom=7, x=0.1),
+            ),
             set(),
             {},
+            "chain",
         ),
-        # Skipped (a grid import's upstream bus).
-        (lambda n: n.add("Link", "l", bus0="a", bus1="src", p_nom=10), {"a"}, {}),
+        # Skipped (a grid import's upstream bus): neither credited nor refused.
+        (
+            lambda n: n.add("Link", "l", bus0="a", bus1="src", p_nom=10),
+            {"a"},
+            {},
+            "-",
+        ),
         # The site bus is never a unit's bus.
         (
             lambda n: n.add("Line", "ln", bus0="crit", bus1="src", s_nom=5, x=0.1),
             set(),
             {},
+            "no branch",
         ),
-        # Two branches: not one unit's own step-up.
+        # Parallel transformers: not one unit's own step-up.
         (
             lambda n: (
-                n.add("Link", "l", bus0="a", bus1="src", p_nom=10),
-                n.add("Link", "l2", bus0="a", bus1="src", p_nom=10),
+                n.add("Transformer", "t", bus0="a", bus1="src", s_nom=7, x=0.1),
+                n.add("Transformer", "t2", bus0="a", bus1="src", s_nom=7, x=0.1),
             ),
             set(),
             {},
+            "several branches",
         ),
-        # Same voltage: not a step-up.
-        (lambda n: n.add("Link", "l", bus0="e", bus1="src", p_nom=10), set(), {}),
         # Unrated: nothing to carry.
-        (lambda n: n.add("Link", "l", bus0="a", bus1="src", p_nom=0), set(), {}),
+        (
+            lambda n: n.add("Link", "l", bus0="a", bus1="src", p_nom=0),
+            set(),
+            {},
+            "no rating",
+        ),
     ],
 )
-def test_step_up_branches(build, skip, want):
+def test_step_up_branches(build, skip, want, why):
     n = _branches_net()
     build(n)
-    got = rbd._step_up_branches(n, "src", "crit", skip)
+    got, refused = rbd._step_up_branches(n, "src", "crit", skip)
     assert {b: (c, nm, pytest.approx(mw)) for b, (c, nm, mw) in got.items()} == {
         b: (c, nm, pytest.approx(mw)) for b, (c, nm, mw) in want.items()
     }
+    assert "src" not in refused and "crit" not in refused
+    if why is None:
+        assert "a" not in refused
+    elif why == "-":
+        assert "a" not in refused and "a" not in got
+    else:
+        assert why in refused["a"]
+
+
+def test_a_same_voltage_bus_is_refused():
+    n = _branches_net()
+    n.add("Link", "l", bus0="e", bus1="src", p_nom=10)
+    got, refused = rbd._step_up_branches(n, "src", "crit", set())
+    assert got == {} and "not below the source bus's voltage" in refused["e"]
+
+
+@pytest.mark.parametrize(
+    "case, reason",
+    [
+        ("parallel", "several branches"),
+        ("unrated", "no rating"),
+        ("chain", "chain of branches"),
+        ("reversed", "reversed"),
+    ],
+)
+def test_units_left_out_are_listed_with_their_reason(dc_network, case, reason):
+    n = dc_network.copy()
+    n.add("Bus", "lv_1", v_nom=0.69, carrier="AC")
+    n.generators.at["genset_1", "bus"] = "lv_1"
+    if case == "parallel":
+        n.add("Link", "s1", bus0="lv_1", bus1="dc_mv", p_nom=12.0)
+        n.add("Link", "s2", bus0="lv_1", bus1="dc_mv", p_nom=12.0)
+    elif case == "unrated":
+        n.add("Link", "s1", bus0="lv_1", bus1="dc_mv", p_nom=0.0)
+    elif case == "chain":
+        n.add("Bus", "mid", v_nom=11.0, carrier="AC")
+        n.add("Link", "s1", bus0="lv_1", bus1="mid", p_nom=12.0)
+        n.add("Link", "s2", bus0="mid", bus1="dc_mv", p_nom=12.0)
+    else:
+        n.add("Link", "s1", bus0="dc_mv", bus1="lv_1", p_nom=12.0)
+    m = rbd.template_rbd(n)
+    nc = {r["name"]: r for r in m.not_credited}
+    assert reason in nc["genset_1"]["note"]
+    assert nc["genset_1"]["capacity_mw"] == 10.0
+    assert "genset_1" not in [c.name for c in rbd.components(m.root)]

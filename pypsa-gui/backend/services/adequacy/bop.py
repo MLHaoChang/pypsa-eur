@@ -170,8 +170,9 @@ OIL_CARRIERS = frozenset({"oil", "diesel", "hvo", "fuel oil"})
 # Carriers that need no on-site fuel path (stated, so an unknown carrier is
 # flagged rather than silently taken as fuel-free).
 NO_FUEL_CARRIERS = frozenset({"hydro", "nuclear", "geothermal", "solar", "wind"})
-# A unit on a bus above this voltage (kV) feeds it through a step-up
-# transformer.
+# A unit on a bus at or above this voltage (kV) feeds it through a step-up
+# transformer. Strict "below" for LV, so PyPSA's default v_nom of 1.0 (a
+# network with no voltages set) reads as unknown and fails closed.
 STEP_UP_ABOVE_KV = 1.0
 
 
@@ -312,7 +313,7 @@ def fuel_kind(carrier) -> str | None:
     return None
 
 
-def fuel_pool(fuel: Component, units: list, demand_mw: float, name: str) -> Series:
+def fuel_pool(fuel, units: list, demand_mw: float, name: str) -> Series:
     """Units sharing one fuel path, in series with it. The pool is up when
     its up units reach ``min(demand, pool MW)`` and then counts at that
     capacity: never optimistic (a pool partly up beside a partial other
@@ -329,7 +330,8 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
     protection added, placed from tags, topology and voltage:
 
     * a credited unit directly on the source bus, when that bus is above
-      ``STEP_UP_ABOVE_KV`` (or its voltage is unknown: fails closed), sits in
+      ``STEP_UP_ABOVE_KV`` or more (or its voltage is unknown or PyPSA's
+      default 1.0: fails closed), sits in
       series with a library step-up transformer. A unit behind an explicit
       step-up branch (``assumptions["explicit_step_ups"]``) already has its
       transformer in the network and gets none (GK C1); no switchgear element
@@ -348,13 +350,14 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
     demand = float(a["source_demand_mw"])
     gens = n.generators
     v_nom = float(n.buses.at[src, "v_nom"])
-    step_up = not (math.isfinite(v_nom) and v_nom <= STEP_UP_ABOVE_KV)
+    step_up = not (math.isfinite(v_nom) and v_nom < STEP_UP_ABOVE_KV)
     explicit = set(a.get("explicit_step_ups") or [])
     branch_names = set(n.links.index) | set(n.lines.index) | set(n.transformers.index)
 
     kept: list = []
     pools: dict[str, list] = {}
-    unknown_fuel: list[str] = []
+    fuel_notes: list[dict] = []
+    mixed: list = []
     zones: list[Component] = []
     gsu_added = False
     for child in supply.children:
@@ -386,19 +389,52 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
             for c in components(child)
             if c.name in gens.index
         }
-        kinds = {fuel_kind(c) for c in carriers}
-        if len(kinds) == 1 and None not in kinds:
-            pools.setdefault(kinds.pop(), []).append(unit)
-        else:
-            if not {str(c).strip().lower() for c in carriers} <= NO_FUEL_CARRIERS:
-                unknown_fuel.append(child.name)
-            kept.append(unit)
-
-    for kind, units in pools.items():
-        label = _row(kind).label
-        kept.append(
-            fuel_pool(bop_component(kind, f"{label} ({src})"), units, demand, label)
+        known = {k for c in carriers if (k := fuel_kind(c)) is not None}
+        unknown = sorted(
+            str(c)
+            for c in carriers
+            if fuel_kind(c) is None and str(c).strip().lower() not in NO_FUEL_CARRIERS
         )
+        if unknown:
+            fuel_notes.append(
+                {
+                    "name": child.name,
+                    "reason": "unknown carrier ("
+                    + ", ".join(unknown)
+                    + "): credited with no fuel path for it",
+                }
+            )
+        if not known:
+            kept.append(unit)
+        elif len(known) == 1:
+            pools.setdefault(next(iter(known)), []).append(unit)
+        else:
+            fuel_notes.append(
+                {
+                    "name": child.name,
+                    "reason": "mixed fuels: every fuel path in series with it",
+                }
+            )
+            mixed.append((unit, known))
+
+    if mixed:
+        # A unit needing two fuel paths: one pool behind every fuel path in
+        # series (conservative; each path stays one leaf, GK C5 of 13).
+        kinds = sorted(set(pools) | set().union(*(k for _u, k in mixed)))
+        units = [u for k in sorted(pools) for u in pools[k]] + [u for u, _k in mixed]
+        labels = [_row(k).label for k in kinds]
+        fuels = Series(
+            "Fuel paths in series",
+            tuple(bop_component(k, f"{_row(k).label} ({src})") for k in kinds),
+        )
+        kept.append(fuel_pool(fuels, units, demand, " + ".join(labels)))
+        pools = {k: [] for k in kinds}
+    else:
+        for kind, units in pools.items():
+            label = _row(kind).label
+            kept.append(
+                fuel_pool(bop_component(kind, f"{label} ({src})"), units, demand, label)
+            )
 
     new_supply = replace(supply, children=tuple(kept))
     zones += components(feeders)
@@ -433,7 +469,9 @@ def with_balance_of_plant(model: RBDModel, n) -> RBDModel:
         "fail_to_trip_source": PROTECTION_FAIL_TO_TRIP_SOURCE,
         "step_up_transformers": step_up,
         "fuel_paths": sorted(pools),
-        "no_fuel_path": unknown_fuel,
+        # Units credited without (or across) a single fuel path, each with
+        # its reason; the System row's note names them.
+        "fuel_notes": fuel_notes,
         "cooling": f"{COOLING_UNITS_NEEDED} of {COOLING_UNITS}",
         "controllers": CONTROLLERS,
         "fuel_pool_rule": "pool up when its units reach the source demand "
