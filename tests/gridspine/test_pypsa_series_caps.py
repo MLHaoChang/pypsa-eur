@@ -204,6 +204,16 @@ def test_a_bypassed_capacitor_is_its_buses_merged_and_equals_rundcpp(how):
     assert _assert_dc_equals_rundcpp(net, n, merged={"D": "C"}) == []
 
 
+def test_merging_leaves_the_callers_net_unchanged():
+    net = _net()
+    SC.bypass(net, 0)
+    before = copy.deepcopy(net)
+    _one(net)
+    assert net.bus["name"].tolist() == ["A", "B", "C", "D"]
+    for tbl in ("bus", "line", "load", "impedance", "switch", "ext_grid"):
+        assert net[tbl].equals(before[tbl]), tbl
+
+
 def test_two_capacitors_on_one_pair_equal_rundcpp():
     net = _net()
     _cap(net, "SC2", x=-0.04, r=0.0, sn=80.0)
