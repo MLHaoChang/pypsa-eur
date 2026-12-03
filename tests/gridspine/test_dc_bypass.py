@@ -78,7 +78,7 @@ def _keys(net):
 
 
 def _ref(net, outages=(), bypasses=()):
-    """rundcpp of a hand-built copy: each row's from-side MW, a bypassed capacitor's row its corridor's flow."""
+    """A rundcpp of a hand-built copy: each row's from-side MW, a bypassed capacitor's row its corridor's flow."""
     w = copy.deepcopy(net)
     for k in outages:
         kind, i = k
