@@ -9,19 +9,28 @@ Reading a file rebuilds the model set from its frozen data (``from_dict``), so
 a file edited after the freeze, or named for another id, is never cited:
 ``matching`` skips it with a warning, as it skips a file it cannot read.
 """
+
 from __future__ import annotations
 
 import json
 import logging
 from pathlib import Path
 
-from gridspine.schema.contracts import ContractError
-from gridspine.schema.model_set import VARIANTS, from_dict, model_hash, to_dict
 from services.atomic_io import atomic_write_text
+
+# Guarded like campus_electrical_service: a build without gridspine still
+# imports the tracker; its freeze then answers 503 (``ce.require_engine``).
+try:
+    from gridspine.schema.contracts import ContractError
+    from gridspine.schema.model_set import VARIANTS, from_dict, model_hash, to_dict
+except ImportError:  # pragma: no cover - build-shape branch
+    ContractError = ValueError
+    VARIANTS = ()
+    from_dict = model_hash = to_dict = None
 
 logger = logging.getLogger(__name__)
 
-#: The store's folder, under the project's campus folder.
+#: The store's folder, beside the grid-compliance tracker file.
 MODEL_SETS_DIR = "model_sets"
 
 
@@ -31,7 +40,9 @@ def save(folder: Path, ms) -> Path:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{ms.model_set_id}.json"
-    atomic_write_text(path, json.dumps(to_dict(ms), indent=1, sort_keys=False, allow_nan=False))
+    atomic_write_text(
+        path, json.dumps(to_dict(ms), indent=1, sort_keys=False, allow_nan=False)
+    )
     return path
 
 
@@ -40,7 +51,9 @@ def read(path: Path):
     when the file is named for another id."""
     ms = from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
     if Path(path).name != f"{ms.model_set_id}.json":
-        raise ContractError(f"stored model set {ms.model_set_id!r} is filed as {Path(path).name}")
+        raise ContractError(
+            f"stored model set {ms.model_set_id!r} is filed as {Path(path).name}"
+        )
     return ms
 
 
@@ -60,10 +73,21 @@ def matching(folder: Path, spec, citable) -> tuple | None:
             continue
         try:
             ms = read(path)
-        except (ContractError, OSError, UnicodeDecodeError, ValueError, TypeError, KeyError) as exc:
+        except (
+            ContractError,
+            OSError,
+            UnicodeDecodeError,
+            ValueError,
+            TypeError,
+            KeyError,
+        ) as exc:
             logger.warning("model set %s not read, so never cited: %s", path.name, exc)
             continue
-        hits += [((ms.created_utc, ms.model_set_id), ms, v) for v in VARIANTS if ms.model_hashes[v] == found]
+        hits += [
+            ((ms.created_utc, ms.model_set_id), ms, v)
+            for v in VARIANTS
+            if ms.model_hashes[v] == found
+        ]
     if not hits:
         return None
     _, ms, variant = max(hits, key=lambda h: h[0])

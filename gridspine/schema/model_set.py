@@ -213,8 +213,16 @@ def manifest(ms: ModelSet, variant: str) -> dict:
 
 
 #: The keys of a stored model set (``to_dict``), in that order.
-STORED_KEYS = ("model_set_id", "data_hash", "created_utc", "model_hashes", "params", "specs", "unit_map",
-               "assumptions")
+STORED_KEYS = (
+    "model_set_id",
+    "data_hash",
+    "created_utc",
+    "model_hashes",
+    "params",
+    "specs",
+    "unit_map",
+    "assumptions",
+)
 
 
 def to_dict(ms: ModelSet) -> dict:
@@ -246,7 +254,9 @@ def from_dict(d) -> ModelSet:
     """
     if not isinstance(d, dict) or set(d) != set(STORED_KEYS):
         got = sorted(d) if isinstance(d, dict) else type(d).__name__
-        raise ContractError(f"stored model set: expected the keys {list(STORED_KEYS)}, got {got}")
+        raise ContractError(
+            f"stored model set: expected the keys {list(STORED_KEYS)}, got {got}"
+        )
     who = f"stored model set {d['model_set_id']!r}"
     specs = d["specs"]
     if not isinstance(specs, dict) or set(specs) != set(VARIANTS):
@@ -254,7 +264,9 @@ def from_dict(d) -> ModelSet:
     try:
         created = datetime.datetime.fromisoformat(d["created_utc"])
     except (TypeError, ValueError) as exc:
-        raise ContractError(f"{who}: created_utc {d['created_utc']!r} is not an ISO time") from exc
+        raise ContractError(
+            f"{who}: created_utc {d['created_utc']!r} is not an ISO time"
+        ) from exc
     if created.tzinfo is None:
         raise ContractError(f"{who}: created_utc {d['created_utc']!r} has no time zone")
     ms = new_model_set(
@@ -267,6 +279,8 @@ def from_dict(d) -> ModelSet:
     )
     stated = (d["model_set_id"], d["data_hash"], d["created_utc"], d["model_hashes"])
     if stated != (ms.model_set_id, ms.data_hash, ms.created_utc, dict(ms.model_hashes)):
-        raise ContractError(f"{who} does not match its frozen data (it hashes to {ms.model_set_id}); "
-                            "it was changed after the freeze")
+        raise ContractError(
+            f"{who} does not match its frozen data (it hashes to {ms.model_set_id}); "
+            "it was changed after the freeze"
+        )
     return ms

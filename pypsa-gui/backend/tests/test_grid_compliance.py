@@ -310,7 +310,10 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
     stored = tracker.model_sets_dir(hub) / f"{frozen['model_set_id']}.json"
     ms = model_sets.read(stored)  # GC-04e: the id is the stored GC-01 model set's
     assert frozen["model_set_data_hash"] == ms.data_hash != frozen["data_hash"]
-    assert frozen["model_set_id"] == "ms-" + ms.data_hash[:12] and frozen["source"] == "gc-01"
+    assert (
+        frozen["model_set_id"] == "ms-" + ms.data_hash[:12]
+        and frozen["source"] == "gc-01"
+    )
     assert ms.specs["detailed"] == yaml.safe_load(CAMPUS.format(name="x"))
     assert ms.params == {"network": tracker.network_fingerprint(hub)}
     assert ms.model_hashes["aggregated"] is None  # the detailed model only
@@ -333,7 +336,10 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
     "text, says",
     [
         ("campus: [unclosed\n", "The campus input cannot be frozen: "),
-        ("campus: {name: x}\n", "The campus input cannot be frozen: campus: missing 'pcc'"),
+        (
+            "campus: {name: x}\n",
+            "The campus input cannot be frozen: campus: missing 'pcc'",
+        ),
         (
             CAMPUS.format(name="x").replace(
                 "  buses:", "    plant: {unit: PV1, transformer: TR9}\n  buses:"
@@ -342,7 +348,9 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
         ),
     ],
 )
-def test_a_campus_input_that_does_not_load_is_refused_and_nothing_is_stored(client, hub, text, says):
+def test_a_campus_input_that_does_not_load_is_refused_and_nothing_is_stored(
+    client, hub, text, says
+):
     _campus(hub, text)
     resp = client.post(f"{BASE}/deliverables/04/freeze")
     assert resp.status_code == 422 and _kind(resp) == "gc_freeze_refused", resp.text
@@ -365,7 +373,9 @@ def test_the_freeze_reads_the_campus_once_for_both_hashes(client, hub, monkeypat
     frozen = _freeze(client, hub, "04")["freeze"]
     ms = model_sets.read(tracker.model_sets_dir(hub) / f"{frozen['model_set_id']}.json")
     assert ms.specs["detailed"]["campus"]["name"] == "x"
-    assert frozen["data_hash"] != tracker.data_hash(hub)  # the digest is of the same "x" bytes
+    assert frozen["data_hash"] != tracker.data_hash(
+        hub
+    )  # the digest is of the same "x" bytes
     _campus(hub, name="x")
     assert frozen["data_hash"] == tracker.data_hash(hub)
 
@@ -375,7 +385,9 @@ def test_only_a_fresh_freeze_is_citable(client, hub):
     first = _freeze(client, hub, "04")["freeze"]["model_set_id"]
     assert tracker.citable_model_sets(hub) == {first}
     _campus(hub, name="y")
-    assert tracker.citable_model_sets(hub) == frozenset()  # stale: the store still holds it
+    assert (
+        tracker.citable_model_sets(hub) == frozenset()
+    )  # stale: the store still holds it
     assert (tracker.model_sets_dir(hub) / f"{first}.json").is_file()
     second = _freeze(client, hub, "05")["freeze"]["model_set_id"]
     assert tracker.citable_model_sets(hub) == {second} and second != first
@@ -933,7 +945,9 @@ def test_unreadable_inputs_are_not_compared_with_the_submission(
 def test_a_record_by_another_method_is_not_compared_with_the_submission(client, hub):
     _submit_14(client, hub)
     t = store.load(hub)
-    t.deliverables["14"].submissions[-1].source = "interim"  # made before GC-04e's GC-01 freeze
+    t.deliverables["14"].submissions[
+        -1
+    ].source = "interim"  # made before GC-04e's GC-01 freeze
     _tracker_file(hub).write_text(t.model_dump_json())
     want = {
         "inputs": "not_compared",
@@ -1094,3 +1108,18 @@ def test_an_invalid_field_is_named_in_the_refusal(client, hub):
     assert resp.status_code == 422 and _kind(resp) == "gc_invalid"
     assert resp.json()["detail"]["field"] == "due"
     assert resp.json()["detail"]["message"].startswith("due: ")
+
+
+def test_the_pack_names_each_hash_it_shows(client, hub):
+    """GK A2 G8: the model-set id is shown beside its own data hash, and the
+    tracker digest is labelled as what it is, never as the model set's hash."""
+    frozen = _freeze(client, hub, "06")["freeze"]
+    _, z = _pack(client, "06")
+    doc = _document(z, "06")
+    for label, value in (
+        (b"Model set", frozen["model_set_id"]),
+        (b"Model-set data hash", frozen["model_set_data_hash"]),
+        (b"Inputs digest (campus files and network)", frozen["data_hash"]),
+    ):
+        assert label in doc and value.encode() in doc
+    assert b"Data hash" not in doc

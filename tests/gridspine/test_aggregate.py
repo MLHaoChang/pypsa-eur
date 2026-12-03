@@ -1234,15 +1234,23 @@ def test_no_island_data_no_island_assumption():
 
 
 def test_a_declared_plant_is_refused_by_the_aggregation_and_freezes_detailed_only():
-    """GC-04e (GK A2 G3): ``pcc.plant`` names a detailed unit and transformer
+    """
+    GC-04e (GK A2 G3): ``pcc.plant`` names a detailed unit and transformer
     the aggregation replaces, so it is refused by name, never carried into the
-    aggregated model as a dangling reference; the detailed-only freeze keeps it."""
+    aggregated model as a dangling reference; the detailed-only freeze keeps it.
+    """
     spec = plant()
     spec["campus"]["pcc"]["plant"] = {"unit": "UA1", "transformer": "TRM"}
-    with pytest.raises(AggregationError, match=r"^aggregation: campus\.pcc\.plant names a unit and a transformer"):
+    with pytest.raises(
+        AggregationError,
+        match=r"^aggregation: campus\.pcc\.plant names a unit and a transformer",
+    ):
         aggregate(spec)
     with pytest.raises(AggregationError, match=r"campus\.pcc\.plant"):
         freeze(spec, {}, now=T0)
     ms = freeze(spec, {}, aggregated=False, now=T0)
-    assert ms.specs["detailed"]["campus"]["pcc"]["plant"] == {"unit": "UA1", "transformer": "TRM"}
+    assert ms.specs["detailed"]["campus"]["pcc"]["plant"] == {
+        "unit": "UA1",
+        "transformer": "TRM",
+    }
     assert ms.model_hashes["aggregated"] is None

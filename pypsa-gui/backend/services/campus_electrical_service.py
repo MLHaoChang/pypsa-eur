@@ -2105,35 +2105,43 @@ def _psse_bundles(run_dir: Path, project=None) -> None:
             if plant is None:
                 status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours)]}
             else:
-                ms, variant = _psse_citation(run_dir, project)
+                ms, variant, note = _psse_citation(run_dir, project)
                 status = {"plant": plant.unit_id, "model_set": None if ms is None else ms.model_set_id}
-                if ms is None:
-                    status["model_set_note"] = PSSE_NOT_CITED
+                if note is not None:
+                    status["model_set_note"] = note
                 bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant)
                 status = {"bundles": [b.path.name for b in bundles], **status}
     except (ContractError, OSError) as exc:
         logger.warning("campus PSS/E bundles not written: %s", exc)
-        status = {"error": str(exc), **{k: v for k, v in status.items() if k != "skipped"}}
+        status = {"error": str(exc), **status}  # a declared plant's citation stays beside the error
     path.write_text(json.dumps(status))
 
 
 #: What a declared plant's status adds (GC-04e), as ``psse_bundles`` lists it.
 PSSE_CITATION_KEYS = ("plant", "model_set", "model_set_note")
+PSSE_TRACKER_UNREADABLE = ("the Grid compliance tracker cannot be read, so no frozen model set "
+                           "could be checked for this run's campus")
 PSSE_NOT_CITED = ("no fresh freeze of this run's campus: freeze the campus input "
                   "(Grid compliance) and run the study again to cite its model set")
 
 
 def _psse_citation(run_dir: Path, project) -> tuple:
-    """``(model_set, variant)`` a declared plant's packs cite (GC-04e): the
-    stored model set of this run's campus that a fresh tracker freeze names,
-    or ``(None, None)``."""
+    """``(model_set, variant, note)`` a declared plant's packs cite (GC-04e): the
+    stored model set of this run's campus that a fresh tracker freeze names, or
+    ``(None, None, why)``. An unreadable tracker cites nothing and says so; it
+    never fails the study."""
     if project is None:
-        return None, None
+        return None, None, PSSE_NOT_CITED
     from services.grid_compliance import model_sets, tracker
+    from services.grid_compliance.store import GridComplianceError
 
-    found = model_sets.matching(tracker.model_sets_dir(project), cs._run_campus_spec(run_dir),
-                                tracker.citable_model_sets(project))
-    return found if found is not None else (None, None)
+    try:
+        citable = tracker.citable_model_sets(project)
+    except GridComplianceError as exc:
+        logger.warning("campus PSS/E bundles not cited: the tracker cannot be read: %s", exc)
+        return None, None, PSSE_TRACKER_UNREADABLE
+    found = model_sets.matching(tracker.model_sets_dir(project), cs._run_campus_spec(run_dir), citable)
+    return (*found, None) if found is not None else (None, None, PSSE_NOT_CITED)
 
 
 @contextlib.contextmanager

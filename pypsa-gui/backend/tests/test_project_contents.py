@@ -844,7 +844,9 @@ def test_the_grid_compliance_tracker_travels_but_its_lock_stays_behind(
     (src / "grid_compliance" / "tracker.lock").write_text("")
     # GC-04e: the model-set store lives under the tracker's folder, so it travels with it
     (src / "grid_compliance" / "model_sets").mkdir()
-    (src / "grid_compliance" / "model_sets" / "ms-0123456789ab.json").write_text('{"m": 1}')
+    (src / "grid_compliance" / "model_sets" / "ms-0123456789ab.json").write_text(
+        '{"m": 1}'
+    )
 
     r = client.get(f"/api/projects/{name}/bundle")
     assert r.status_code == 200, r.text
@@ -857,7 +859,9 @@ def test_the_grid_compliance_tracker_travels_but_its_lock_stays_behind(
     assert r.status_code in (200, 201), r.text
     back = project_storage_dir("pc_tracker_dst") / "grid_compliance"
     assert json.loads((back / "tracker.json").read_text()) == {"t": 1}
-    assert json.loads((back / "model_sets" / "ms-0123456789ab.json").read_text()) == {"m": 1}
+    assert json.loads((back / "model_sets" / "ms-0123456789ab.json").read_text()) == {
+        "m": 1
+    }
 
     for op in (PC.SAVE_AS, PC.FORK):
         dst = src.parent / f"pc-tracker-{op}"
@@ -868,5 +872,7 @@ def test_the_grid_compliance_tracker_travels_but_its_lock_stays_behind(
         }
         assert not (dst / "grid_compliance" / "tracker.lock").exists()
         assert json.loads(
-            (dst / "grid_compliance" / "model_sets" / "ms-0123456789ab.json").read_text()
+            (
+                dst / "grid_compliance" / "model_sets" / "ms-0123456789ab.json"
+            ).read_text()
         ) == {"m": 1}

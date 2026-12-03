@@ -196,7 +196,9 @@ def _skeleton(
                 if freeze.model_set_data_hash
                 else []
             ),
-            Field(key="Inputs digest (campus files and network)", value=freeze.data_hash),
+            Field(
+                key="Inputs digest (campus files and network)", value=freeze.data_hash
+            ),
             Field(key="Frozen", value=freeze.frozen_at),
         ]
         if fstate == "submitted":

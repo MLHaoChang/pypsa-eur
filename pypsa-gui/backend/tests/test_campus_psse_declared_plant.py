@@ -9,6 +9,7 @@ citation. A campus without the key writes the bundles a plain
 The drafted island campus has one grid-following converter, ``PV``
 (``gfl_qu``), behind ``GRID_IMPORT``, the transformer at the PCC ``GRID``.
 """
+
 import hashlib
 import json
 
@@ -187,7 +188,7 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h5/psse_v35/UNNAMED_NETW_p2030_h5.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
     "UNNAMED_NETW_p2030_h5/psse_v35/manifest.json": "2aef9b1533c97369b1b14ed1c02f281a69ce175637d9fe10f403664b431e7ba2",
 }
-MASTER_STATUS = "{\"bundles\": [\"UNNAMED_NETW_p2030_h0\", \"UNNAMED_NETW_p2030_h1\", \"UNNAMED_NETW_p2030_h5\"]}"
+MASTER_STATUS = '{"bundles": ["UNNAMED_NETW_p2030_h0", "UNNAMED_NETW_p2030_h1", "UNNAMED_NETW_p2030_h5"]}'
 
 
 def _campus_file(project):
@@ -197,7 +198,10 @@ def _campus_file(project):
 def _declare(project, plant=None):
     path = _campus_file(project)
     spec = yaml.safe_load(path.read_text())
-    spec["campus"]["pcc"]["plant"] = plant or {"unit": "PV", "transformer": "GRID_IMPORT"}
+    spec["campus"]["pcc"]["plant"] = plant or {
+        "unit": "PV",
+        "transformer": "GRID_IMPORT",
+    }
     ce.save_campus(project, yaml.safe_dump(spec, sort_keys=False))
     return spec
 
@@ -205,7 +209,9 @@ def _declare(project, plant=None):
 def _frozen(project, code="04"):
     """The tracker's freeze (GC-04e): the campus input as a GC-01 model set, stored."""
     frozen = tracker.freeze(project, code)["freeze"]
-    return store.read(tracker.model_sets_dir(project) / f"{frozen['model_set_id']}.json")
+    return store.read(
+        tracker.model_sets_dir(project) / f"{frozen['model_set_id']}.json"
+    )
 
 
 def _status(run):
@@ -225,7 +231,10 @@ def test_a_declared_plant_and_its_frozen_model_set_reach_every_pack(hub):
     ms = _frozen(hub)
     run = _run(hub)
     status = _status(run)
-    assert {k: status[k] for k in ("plant", "model_set")} == {"plant": "PV", "model_set": ms.model_set_id}
+    assert {k: status[k] for k in ("plant", "model_set")} == {
+        "plant": "PV",
+        "model_set": ms.model_set_id,
+    }
     assert "model_set_note" not in status
     packs = _packs(run)
     assert len(packs) >= 1
@@ -235,19 +244,32 @@ def test_a_declared_plant_and_its_frozen_model_set_reach_every_pack(hub):
         assert [ln for ln in dyr if "'REPCA1'" in ln] == REPCA1
         assert sorted(p.name for p in pack.glob("run_*.py")) == SCRIPTS
         assert m["model_set"] == manifest(ms, "detailed")
-        assert m["plant_controller_not_written"] is None and m["scripts_not_written"] is None
+        assert (
+            m["plant_controller_not_written"] is None
+            and m["scripts_not_written"] is None
+        )
 
 
-def test_without_a_frozen_model_set_the_packs_hold_the_plant_and_say_why_nothing_is_cited(hub):
+def test_without_a_frozen_model_set_the_packs_hold_the_plant_and_say_why_nothing_is_cited(
+    hub,
+):
     _sidecar(hub)
     _island_campus(hub)
     _declare(hub)
     run = _run(hub)
     status = _status(run)
-    assert (status["plant"], status["model_set"], status["model_set_note"]) == ("PV", None, ce.PSSE_NOT_CITED)
+    assert (status["plant"], status["model_set"], status["model_set_note"]) == (
+        "PV",
+        None,
+        ce.PSSE_NOT_CITED,
+    )
     for name, pack in _packs(run):
         m = json.loads((pack / "manifest.json").read_text())
-        assert [ln for ln in (pack / f"{name}.dyr").read_text().splitlines() if "'REPCA1'" in ln] == REPCA1
+        assert [
+            ln
+            for ln in (pack / f"{name}.dyr").read_text().splitlines()
+            if "'REPCA1'" in ln
+        ] == REPCA1
         assert sorted(p.name for p in pack.glob("run_*.py")) == SCRIPTS
         assert "model_set" not in m
 
@@ -262,7 +284,11 @@ def test_a_campus_edited_after_its_freeze_is_not_cited(hub):
     status = _status(_run(hub))
     assert (status["model_set"], status["model_set_note"]) == (None, ce.PSSE_NOT_CITED)
     listing = ce.psse_bundles(hub)
-    assert (listing["plant"], listing["model_set"], listing["model_set_note"]) == ("PV", None, ce.PSSE_NOT_CITED)
+    assert (listing["plant"], listing["model_set"], listing["model_set_note"]) == (
+        "PV",
+        None,
+        ce.PSSE_NOT_CITED,
+    )
 
 
 def test_a_stored_model_set_whose_freeze_went_stale_is_not_cited(hub):
@@ -276,7 +302,12 @@ def test_a_stored_model_set_whose_freeze_went_stale_is_not_cited(hub):
     with _campus_file(hub).open("a") as f:
         f.write("# reviewed\n")
     spec = yaml.safe_load(_campus_file(hub).read_text())
-    assert store.matching(tracker.model_sets_dir(hub), spec, {ms.model_set_id})[0].model_set_id == ms.model_set_id
+    assert (
+        store.matching(tracker.model_sets_dir(hub), spec, {ms.model_set_id})[
+            0
+        ].model_set_id
+        == ms.model_set_id
+    )
     assert tracker.citable_model_sets(hub) == frozenset()
     assert _status(_run(hub))["model_set"] is None
 
@@ -289,7 +320,9 @@ def test_a_campus_without_the_key_is_passed_as_before_whatever_the_store_holds(h
     _frozen(hub)  # a fresh freeze of this very campus is in the store
     run = _run(hub)
     assert (run / ce.PSSE_STATUS_FILE).read_text() == MASTER_STATUS
-    assert {k: hashlib.sha256(v).hexdigest() for k, v in _tree(run / "psse").items()} == MASTER_SHA256
+    assert {
+        k: hashlib.sha256(v).hexdigest() for k, v in _tree(run / "psse").items()
+    } == MASTER_SHA256
     mine = _tree(run / "psse")
     cs.psse_campus(run, cs.island_hours(run))  # today's call, on the same run
     assert _tree(run / "psse") == mine
@@ -308,10 +341,57 @@ def test_a_plant_the_campus_refuses_fails_the_save_and_the_whole_study(hub):
     _island_campus(hub)
     with pytest.raises(HTTPException) as err:
         _declare(hub, {"unit": "BESS", "transformer": "GRID_IMPORT"})
-    assert "campus.pcc.plant.unit: 'BESS' is not a grid-following converter" in str(err.value.detail)
+    assert "campus.pcc.plant.unit: 'BESS' is not a grid-following converter" in str(
+        err.value.detail
+    )
     spec = yaml.safe_load(_campus_file(hub).read_text())
     spec["campus"]["pcc"]["plant"] = {"unit": "BESS", "transformer": "GRID_IMPORT"}
     _campus_file(hub).write_text(yaml.safe_dump(spec, sort_keys=False))
-    with pytest.raises(Exception, match=r"campus\.pcc\.plant\.unit: 'BESS' is not a grid-following converter"):
+    with pytest.raises(
+        Exception,
+        match=r"campus\.pcc\.plant\.unit: 'BESS' is not a grid-following converter",
+    ):
         _run(hub)
     assert not (ce.campus_dir(hub) / "run").exists()
+
+
+def test_an_unreadable_tracker_cites_nothing_says_so_and_the_study_goes_on(hub):
+    _sidecar(hub)
+    _island_campus(hub)
+    _declare(hub)
+    _frozen(hub)
+    tracker.tracker_path(hub).write_text("{not json")
+    status = _status(_run(hub))
+    assert (status["plant"], status["model_set"], status["model_set_note"]) == (
+        "PV",
+        None,
+        ce.PSSE_TRACKER_UNREADABLE,
+    )
+    assert status["bundles"]
+
+
+def test_a_pack_error_keeps_the_plant_and_its_citation_beside_it(hub, monkeypatch):
+    """GK A2 G10: the error and the citation are both recorded, neither hides the other."""
+    from gridspine.schema.contracts import ContractError
+
+    _sidecar(hub)
+    _island_campus(hub)
+    _declare(hub)
+    ms = _frozen(hub)
+
+    def refuse(*a, **k):
+        raise ContractError("psse pack: refused for the test")
+
+    monkeypatch.setattr(ce.cs, "psse_campus", refuse)
+    run = _run(hub)
+    assert _status(run) == {
+        "error": "psse pack: refused for the test",
+        "plant": "PV",
+        "model_set": ms.model_set_id,
+    }
+    listing = ce.psse_bundles(hub)
+    assert (listing["error"], listing["plant"], listing["model_set"]) == (
+        "psse pack: refused for the test",
+        "PV",
+        ms.model_set_id,
+    )

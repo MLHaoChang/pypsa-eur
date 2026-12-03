@@ -30,9 +30,17 @@ def test_a_stored_model_set_is_the_model_set(stored):
     back = from_dict(d)
     assert list(d) == list(STORED_KEYS)
     assert d["created_utc"] == "2026-12-03T09:30:00+00:00"
-    assert (back.model_set_id, back.data_hash, back.created_utc) == (ms.model_set_id, ms.data_hash, ms.created_utc)
+    assert (back.model_set_id, back.data_hash, back.created_utc) == (
+        ms.model_set_id,
+        ms.data_hash,
+        ms.created_utc,
+    )
     assert dict(back.model_hashes) == dict(ms.model_hashes)
-    assert back.specs == ms.specs and back.params == PARAMS and back.unit_map == ms.unit_map
+    assert (
+        back.specs == ms.specs
+        and back.params == PARAMS
+        and back.unit_map == ms.unit_map
+    )
     assert back.assumptions == ms.assumptions
     for variant in ("detailed", "aggregated"):
         assert manifest(back, variant) == manifest(ms, variant)
@@ -55,32 +63,53 @@ def _edited(d, path, value):
     return d
 
 
-@pytest.mark.parametrize("path, value", [
-    (("params", "network"), "abc124"),
-    (("specs", "detailed", "campus", "name"), "OTHER"),
-    (("specs", "aggregated", "campus", "name"), "OTHER"),
-    (("model_set_id",), "ms-000000000000"),
-    (("data_hash",), "0" * 64),
-    (("model_hashes", "detailed"), "0" * 64),
-    (("model_hashes", "aggregated"), "0" * 64),
-    (("created_utc",), "2026-12-03T09:30:00.5+00:00"),
-])
+@pytest.mark.parametrize(
+    "path, value",
+    [
+        (("params", "network"), "abc124"),
+        (("specs", "detailed", "campus", "name"), "OTHER"),
+        (("specs", "aggregated", "campus", "name"), "OTHER"),
+        (("model_set_id",), "ms-000000000000"),
+        (("data_hash",), "0" * 64),
+        (("model_hashes", "detailed"), "0" * 64),
+        (("model_hashes", "aggregated"), "0" * 64),
+        (("created_utc",), "2026-12-03T09:30:00.5+00:00"),
+    ],
+)
 def test_a_stored_model_set_edited_after_the_freeze_is_refused(stored, path, value):
     _, d = stored
     edited = _edited(d, path, value)
     named = edited["model_set_id"]
-    with pytest.raises(ContractError, match=rf"^stored model set '{named}' does not match its frozen data"):
+    with pytest.raises(
+        ContractError,
+        match=rf"^stored model set '{named}' does not match its frozen data",
+    ):
         from_dict(edited)
 
 
-@pytest.mark.parametrize("edit, message", [
-    (lambda d: {k: v for k, v in d.items() if k != "unit_map"}, r"^stored model set: expected the keys"),
-    (lambda d: {**d, "extra": 1}, r"^stored model set: expected the keys"),
-    (lambda d: [d], r"^stored model set: expected the keys .*, got list$"),
-    (lambda d: {**d, "specs": {"detailed": d["specs"]["detailed"]}}, r"specs must hold the variants"),
-    (lambda d: {**d, "created_utc": "yesterday"}, r"created_utc 'yesterday' is not an ISO time"),
-    (lambda d: {**d, "created_utc": "2026-12-03T09:30:00"}, r"created_utc '2026-12-03T09:30:00' has no time zone"),
-])
+@pytest.mark.parametrize(
+    "edit, message",
+    [
+        (
+            lambda d: {k: v for k, v in d.items() if k != "unit_map"},
+            r"^stored model set: expected the keys",
+        ),
+        (lambda d: {**d, "extra": 1}, r"^stored model set: expected the keys"),
+        (lambda d: [d], r"^stored model set: expected the keys .*, got list$"),
+        (
+            lambda d: {**d, "specs": {"detailed": d["specs"]["detailed"]}},
+            r"specs must hold the variants",
+        ),
+        (
+            lambda d: {**d, "created_utc": "yesterday"},
+            r"created_utc 'yesterday' is not an ISO time",
+        ),
+        (
+            lambda d: {**d, "created_utc": "2026-12-03T09:30:00"},
+            r"created_utc '2026-12-03T09:30:00' has no time zone",
+        ),
+    ],
+)
 def test_a_stored_model_set_that_is_not_one_is_refused(stored, edit, message):
     with pytest.raises(ContractError, match=message):
         from_dict(edit(stored[1]))
