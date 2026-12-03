@@ -488,7 +488,9 @@ def test_a_net_without_capacitors_is_never_refused_for_its_condition_number():
 def test_a_transformer_is_rated_sn_times_df_times_parallel_beside_unrated_capacitors():
     net = _net()
     t = pp.create_bus(net, 0.4, name="T")
-    i = pp.create_transformer(net, net.bus.index[net.bus["name"] == "A"][0], t, "0.4 MVA 20/0.4 kV")
+    i = pp.create_transformer(
+        net, net.bus.index[net.bus["name"] == "A"][0], t, "0.4 MVA 20/0.4 kV"
+    )
     net.trafo.at[i, "df"], net.trafo.at[i, "parallel"] = 0.8, 2
     r = LODF.dc_base(net).rating_mva
     assert r[4] == pytest.approx(0.4 * 0.8 * 2, abs=1e-12)
@@ -500,7 +502,9 @@ def test_a_pair_with_the_capacitor_named_first_equals_rundcpp():
     s = LODF.dc_base(net)
     flows, islanded = LODF.n2_dc_flows(s, 4, 1)  # SC1's bypass + line A-D
     assert islanded is False
-    assert flows == pytest.approx(_ref(net, outages=[("line", 1)], bypasses=[net.impedance.index[0]]), abs=TOL)
+    assert flows == pytest.approx(
+        _ref(net, outages=[("line", 1)], bypasses=[net.impedance.index[0]]), abs=TOL
+    )
 
 
 def test_the_capacity_table_refuses_a_missing_column_and_fills_a_missing_not_evaluated():
@@ -508,8 +512,12 @@ def test_the_capacity_table_refuses_a_missing_column_and_fills_a_missing_not_eva
     from gridspine.static import capacity as CAP
 
     rows = CAP.dc_rows(_cap_binds_net(), 0)
-    old = rows.drop(columns=["not_evaluated"])  # a table written before the column existed
+    old = rows.drop(
+        columns=["not_evaluated"]
+    )  # a table written before the column existed
     assert validate_capacity(old)["not_evaluated"].isna().all()
     assert list(validate_capacity(old).columns) == list(CAPACITY_COLUMNS)
-    with pytest.raises(ContractError, match=r"capacity table missing columns: \['binding_kind'\]"):
+    with pytest.raises(
+        ContractError, match=r"capacity table missing columns: \['binding_kind'\]"
+    ):
         validate_capacity(rows.drop(columns=["binding_kind"]))
