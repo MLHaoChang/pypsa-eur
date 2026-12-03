@@ -436,22 +436,24 @@ def _model_set(campus_bytes: bytes, network: str):
         ce.require_engine()
         raise
 
+    # The UI shows this message under the Freeze button: a contract message
+    # names the field; parser and lookup errors get a plain sentence instead.
     try:
         spec = yaml.safe_load(campus_bytes.decode("utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        raise _refused("it is not readable YAML.") from exc
+    try:
         return gc01_freeze(spec, {"network": network}, aggregated=False)
-    except (
-        model_sets.ContractError,
-        yaml.YAMLError,
-        UnicodeDecodeError,
-        TypeError,
-        ValueError,
-        KeyError,
-    ) as exc:
-        raise GridComplianceError(
-            "gc_freeze_refused",
-            422,
-            f"The campus input cannot be frozen: {exc}",
-        ) from exc
+    except (TypeError, KeyError) as exc:
+        raise _refused("it is not laid out as a campus file.") from exc
+    except (model_sets.ContractError, ValueError) as exc:
+        raise _refused(str(exc)) from exc
+
+
+def _refused(reason: str) -> GridComplianceError:
+    return GridComplianceError(
+        "gc_freeze_refused", 422, f"The campus input cannot be frozen: {reason}"
+    )
 
 
 def model_sets_dir(project) -> Path:

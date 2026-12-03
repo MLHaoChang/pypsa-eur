@@ -335,7 +335,7 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
 @pytest.mark.parametrize(
     "text, says",
     [
-        ("campus: [unclosed\n", "The campus input cannot be frozen: "),
+        ("campus: [unclosed\n", "The campus input cannot be frozen: it is not readable YAML."),
         (
             "campus: {name: x}\n",
             "The campus input cannot be frozen: campus: missing 'pcc'",
@@ -357,6 +357,25 @@ def test_a_campus_input_that_does_not_load_is_refused_and_nothing_is_stored(
     assert says in resp.text
     assert _row(client, "04")["freeze"] is None
     assert not tracker.model_sets_dir(hub).exists()
+
+
+def test_a_lookup_error_in_the_engine_is_refused_in_a_plain_sentence(monkeypatch):
+    """The refusal is shown under the Freeze button: a bare KeyError or
+    TypeError from the engine never reaches the user as ``'buses'``."""
+    import gridspine.ingest.aggregate as agg
+
+    for error in (KeyError("buses"), TypeError("'int' object is not subscriptable")):
+
+        def boom(*_a, _e=error, **_k):
+            raise _e
+
+        monkeypatch.setattr(agg, "freeze", boom)
+        with pytest.raises(tracker.GridComplianceError) as caught:
+            tracker._model_set(b"campus: {}\n", "net")
+        assert (caught.value.kind, caught.value.status) == ("gc_freeze_refused", 422)
+        assert caught.value.message == (
+            "The campus input cannot be frozen: it is not laid out as a campus file."
+        )
 
 
 def test_the_freeze_reads_the_campus_once_for_both_hashes(client, hub, monkeypatch):
