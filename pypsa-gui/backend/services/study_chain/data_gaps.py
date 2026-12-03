@@ -52,6 +52,14 @@ _DC_FIELD_SECTION = {"backup.mode": "assets", "architecture": "assets"}
 _NO_EFFECT_ITEMS = ("ignored:", "project start", "grid connection date")
 
 
+#: Fields no write route is checked to take for the component's entity, so a
+#: row for one links nowhere (plain words, #1252) until a test writes and reads
+#: it back: the outage basis and rate, and the grid limits' ramp and oscillation.
+_UNVERIFIED_FIELDS = frozenset(
+    {"outage_rate_basis", "outage_rate_value", "connection_ramp", "oscillation"}
+)
+
+
 def _place(component: Any, entity: Any, field: str, links: frozenset[str]) -> dict:
     """Where a component input is edited: the flow section the component files
     to (``flow_sections.section_for``) and its first entity (a row that names
@@ -61,6 +69,8 @@ def _place(component: Any, entity: Any, field: str, links: frozenset[str]) -> di
     from services.reliability_goal import GOAL_FIELDS
 
     comp = str(component or "")
+    if field in _UNVERIFIED_FIELDS:
+        return {"card": "inputs", "section": "", "component": "", "entity": ""}
     first = str(entity or "").split(",")[0].strip()
     if not comp:
         if field in GOAL_FIELDS:
@@ -208,7 +218,7 @@ def _run_rows(rows: Iterable[Any] | None, links: frozenset[str]) -> list[dict]:
         key = str(r.get("key") or "")
         stage = "ram" if key.startswith(("outage_", "mttr:")) else "planning"
         fix = None
-        if r.get("card"):
+        if r.get("card") and str(r.get("field") or "") not in _UNVERIFIED_FIELDS:
             where = _place(
                 r.get("component"), r.get("entity"), str(r.get("field") or ""), links
             )
