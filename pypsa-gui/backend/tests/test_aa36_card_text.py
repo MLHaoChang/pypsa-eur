@@ -156,6 +156,25 @@ def test_only_a_currency_unit_is_shown_as_money():
         assert shown.startswith(f"€{NBSP}") == unit.startswith("EUR"), (unit, shown)
 
 
+@pytest.mark.parametrize(
+    "start, end, shown",
+    [
+        ("2026-01-01T00:00:00", "2026-01-01T02:00:00", "1 Jan 2026, 00:00–02:00"),
+        (
+            "2026-01-01 00:00:00",
+            "2026-01-02 01:00:00",
+            "1 Jan 2026, 00:00 – 2 Jan 2026, 01:00",
+        ),
+        ("2026-12-31T23:00:00.", "2026-12-31T23:00:00.", "31 Dec 2026, 23:00–23:00"),
+        (2030, 2055, "2030 to 2055"),
+        ("2030", "the end", "2030 to the end"),
+    ],
+)
+def test_the_window_reads_as_the_results_source_line(start, end, shown):
+    """UX (39) NOT OK (3): readableTime.ts readableWindow's words, no seconds."""
+    assert N.window(start, end) == shown
+
+
 def test_money_is_the_apps_notation():
     """UX (39) 1: the backend twin of utils/money.ts, pinned by the shared cases."""
     cases = json.loads(
@@ -314,8 +333,13 @@ def test_the_copt_text(classical, checked, profile, monkeypatch):
     text = public_text(frames)
     _clean(text)
     assert "analytic" not in text and "screening by convolution" in text.lower()
+    # UX (39) NOT OK 1-2; /1's own labels keep "LOLE"/"EUE" (frozen, AA-V1-CHANGE-1), so the
+    # fact lines are left out of the acronym check.
+    prose = "\n".join(line for line in text.splitlines() if "(COPT): " not in line)
+    for engine_word in ("LP proxy", "solve", "LOLE", "EUE"):
+        assert engine_word not in prose, engine_word
     lines = text.splitlines()
-    assert lines[0].startswith("The network. ")
+    assert lines[0] == "The network. Requested snapshots (1 Jan 2026, 00:00–01:00)."
     assert (
         "2 two-state units convolved on a 1 MW grid. An hour whose available capacity equals the residual load is not a loss."
         in lines

@@ -66,8 +66,9 @@ def metrics_for(profile):
 DISCLOSURE = (
     "COPT screening by convolution: thermal two-state units only. Storage, links, imports and the "
     "network are excluded, and must-take generation is netted at its availability. Not comparable to "
-    "a statutory standard. LOLE and EUE are generator-weighted totals over the modelled horizon, not "
-    "per year. Computed from the current network. No solve is needed."
+    "a statutory standard. The expected shortfall and unserved energy are generator-weighted totals "
+    "over the modelled horizon, not per year. Computed from the current network. It needs no "
+    "optimisation run."
 )
 
 
@@ -238,6 +239,6 @@ def notes(raw):
     return [
         f"{len(raw['units'])} two-state units convolved on a 1 MW grid. An hour whose available capacity "
         "equals the residual load is not a loss.",
-        "Screening by convolution, not a statutory standard. Compare it with the LP proxy, not with a "
-        "reliability target.",
+        "Screening by convolution, not a statutory standard. Compare it with the unserved energy of the "
+        "optimisation run, not with a reliability target.",
     ]

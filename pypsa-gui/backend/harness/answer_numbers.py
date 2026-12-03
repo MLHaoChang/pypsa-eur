@@ -108,3 +108,40 @@ def figure(v, unit: str) -> str:
             return money(v, currency) + "/yr"
         return unit_price(v, currency) + "/" + denominator
     return f"{quantity(v)} {unit}"
+
+
+_MONTHS = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+_STAMP = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})")
+
+
+def window(start, end) -> str:
+    """``utils/readableTime.ts`` ``readableWindow``: "1 Jan 2026, 00:00–01:00", or both dates when
+    the window spans days. The snapshot's own wall time; an unparsed stamp ("2030") as recorded."""
+    a, b = _STAMP.match(str(start)), _STAMP.match(str(end))
+    if not a or not b:
+        return f"{start} to {end}"
+
+    def day(m):
+        return f"{int(m[3])} {_MONTHS[int(m[2]) - 1]} {m[1]}"
+
+    def time(m):
+        return f"{m[4]}:{m[5]}"
+
+    return (
+        f"{day(a)}, {time(a)}–{time(b)}"
+        if day(a) == day(b)
+        else f"{day(a)}, {time(a)} – {day(b)}, {time(b)}"
+    )

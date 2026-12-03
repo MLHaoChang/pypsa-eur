@@ -701,7 +701,7 @@ class Turn:
             ("The network. " if (entity_kind, entity) == ("Network", "network")
              else f"{entity_kind} {_label(entity)}. ")
             + f"{'Retained run' if self.request_scope.get('retain') else 'Requested snapshots' if scoped else 'All current snapshots'} "
-            f"({record['scope']['start']} to {record['scope']['end']})."
+            f"({answer_numbers.window(record['scope']['start'], record['scope']['end'])})."
         ]
         if carrier:
             lines.extend(assurance_metrics.carrier.notes(record["raw"], self.request_scope))
@@ -795,7 +795,7 @@ class Turn:
         raw = record["raw"]
         plural = answer_sections.PLURALS[raw["component_class"]].lower()
         lines = [f"All {len(raw['entities'])} {plural}. Requested snapshots "
-                 f"({record['scope']['start']} to {record['scope']['end']})."]
+                 f"({answer_numbers.window(record['scope']['start'], record['scope']['end'])})."]
         if scope["profile"] in calculations.branch.PROFILES:
             first = raw["members"][raw["entities"][0]]
             lines.append(f"{first['links_excluded']} Links excluded.")
