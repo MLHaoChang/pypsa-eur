@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Every SSTI note on the grid-compliance scorecard now reads in one sentence shape: the screening caveat is two sentences, a campus that does not island gets the same "Worst UIF … This is above …" note, and a run whose results disagree with each other reads one plain line, with the cause in the log.

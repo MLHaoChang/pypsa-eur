@@ -46,6 +46,20 @@ describe('Guided section heading', () => {
     expect(screen.getByTestId('assumptions-toggle').textContent).toBe('▸ Assumed · 2 not yet confirmed')
     expect(screen.getByTestId('assumptions-waiting').textContent).toContain('waits on these 2 defaults')
   })
+  it('a study-chain row offers no Open links: it has no field and no Expert place', () => {
+    const row = (source: 'study_chain' | 'validation') => ({ code: `r_${source}`, severity: 'warning' as const, source,
+      blocking: false, acknowledged: false, card: null, in_scope: true, message: `Row ${source}`,
+      target: { section: 'readiness' as const, panel: null, component: null, entity: null, field: null } })
+    rows.readiness = { state: null, summary: null, items: [row('study_chain'), row('validation')] }
+    render(<QueryClientProvider client={new QueryClient()}><SectionView id="readiness" /></QueryClientProvider>)
+    const items = screen.getAllByTestId('section-item')
+    const chain = items.find(i => i.textContent?.includes('Row study_chain'))!
+    const other = items.find(i => i.textContent?.includes('Row validation'))!
+    expect(chain.querySelector('[data-testid="section-item-open"]')).toBeNull()
+    expect(chain.querySelector('[data-testid="section-item-expert"]')).toBeNull()
+    expect(other.querySelector('[data-testid="section-item-open"]')).not.toBeNull()
+    delete rows.readiness
+  })
   it('the card state reads the rail\'s open-item count first, as the step rail does', () => {
     const open = (code: string, severity: 'error' | 'warning') => ({ code, severity, source: 'validation' as const,
       blocking: false, acknowledged: false, card: null, in_scope: true, message: code,

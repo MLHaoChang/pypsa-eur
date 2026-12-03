@@ -3,7 +3,7 @@
 
 # Mutant survivors on campus_judgment.py
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: none

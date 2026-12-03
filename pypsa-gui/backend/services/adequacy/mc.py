@@ -556,6 +556,30 @@ def transition_probs(q, mttr_hours, *, name: str = "") -> Transition:
 
 # ── §2.3 sampling: the CRN stream contract ────────────────────────────────
 
+def _unit_chain(stream, u, H, draws, blocks, out) -> None:  # noqa: N803
+    """Fill ``out`` (``(H, draws)`` bool, hour-major) with unit ``u``'s
+    up/down path from its OWN ``stream``: one ``(H, draws)`` block of uniforms,
+    a stationary start at each block boundary and geometric sojourns. The one
+    chain both ``sample_capacity`` and ``sample_unit_states`` run, so the RBD
+    cross-check simulates exactly the outages the adequacy MC does."""
+    q = float(u.q)
+    t = transition_probs(q, u.mttr_hours, name=u.name)
+    p_fail, p_repair = t.p_fail, t.p_repair
+    u01 = stream.random((H, draws))
+    for _label, start, end in blocks:
+        # Stationary start: up with probability 1−q. No burn-in, and hour 0
+        # of every block is a usable hour (spec §2.3, T6).
+        state = u01[start] >= q
+        out[start] = state
+        for h in range(start + 1, end):
+            col = u01[h]
+            # Geometric sojourns: survive up w.p. 1−p_fail, repair w.p.
+            # p_repair. One uniform per (draw, hour) — the hazard applied
+            # depends on the state, so the draw is reused, not re-drawn.
+            state = (state & (col >= p_fail)) | (~state & (col < p_repair))
+            out[h] = state
+
+
 def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
                     periods=None) -> np.ndarray:
     """
@@ -643,27 +667,106 @@ def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
                 acc += cap
             continue
 
-        t = transition_probs(q, u.mttr_hours, name=u.name)
-        p_fail, p_repair = t.p_fail, t.p_repair
         # One block of uniforms per unit, consumed identically whether or not
         # the unit is included — that identity IS the bit-identity guarantee.
-        u01 = children[i].random((H, draws))
-        for _label, start, end in blocks:
-            # Stationary start: up with probability 1−q. No burn-in, and hour 0
-            # of every block is a usable hour (spec §2.3, T6).
-            state = u01[start] >= q
-            state_path[start] = state
-            for h in range(start + 1, end):
-                col = u01[h]
-                # Geometric sojourns: survive up w.p. 1−p_fail, repair w.p.
-                # p_repair. One uniform per (draw, hour) — the hazard applied
-                # depends on the state, so the draw is reused, not re-drawn.
-                state = (state & (col >= p_fail)) | (~state & (col < p_repair))
-                state_path[h] = state
+        _unit_chain(children[i], u, H, draws, blocks, state_path)
         if included:
             np.add(acc, cap, out=acc, where=state_path)
 
     return np.ascontiguousarray(acc.T)
+
+
+def sample_unit_states(units, H, draws, seed, *, periods=None) -> np.ndarray:  # noqa: N803
+    """Per-unit up/down paths, ``(units, draws, H)`` bool (True = up).
+
+    The same chains as ``sample_capacity`` under the same CRN stream contract
+    (unit *i* owns ``rng.spawn(len(units))[i]``), kept per unit instead of
+    summed: a reliability-block diagram needs WHICH units are up, not how many
+    MW. For the same ``seed`` and fleet, ``(paths * capacity).sum(0)`` is
+    ``sample_capacity``'s total. A ``q = 0`` unit is up throughout and draws
+    nothing from its stream.
+    """
+    units = tuple(units)
+    H = int(H)
+    draws = int(draws)
+    blocks = tuple(periods) if periods else (("ALL", 0, H),)
+    out = np.ones((len(units), draws, max(H, 0)), dtype=bool)
+    if not units or draws <= 0 or H <= 0:
+        return out
+    children = np.random.default_rng(seed).spawn(len(units))
+    state_path = np.empty((H, draws), dtype=bool)
+    for i, u in enumerate(units):
+        if float(u.q) <= 0.0:
+            continue
+        _unit_chain(children[i], u, H, draws, blocks, state_path)
+        out[i] = state_path.T
+    return out
+
+
+def ctmc_stationary(rates) -> np.ndarray:
+    """Stationary distribution of a continuous-time Markov chain.
+
+    ``rates[i][j]`` (i ≠ j) is the transition rate i → j per hour; the
+    diagonal is ignored. Solves ``πQ = 0, Σπ = 1`` exactly (one balance row
+    replaced by the normalisation). An irreducible chain is required: a
+    singular system raises ``ValueError`` rather than returning a guess.
+    """
+    r = np.array(rates, dtype=float)
+    if r.ndim != 2 or r.shape[0] != r.shape[1] or r.shape[0] == 0:
+        raise ValueError("CTMC rates must be a non-empty square matrix")
+    if not np.all(np.isfinite(r)) or np.any(r < 0.0):
+        raise ValueError("CTMC rates must be finite and non-negative")
+    np.fill_diagonal(r, 0.0)
+    q = r - np.diag(r.sum(axis=1))
+    a = q.T.copy()
+    a[-1, :] = 1.0
+    b = np.zeros(len(r))
+    b[-1] = 1.0
+    try:
+        pi = np.linalg.solve(a, b)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("CTMC is not irreducible: no unique stationary "
+                         "distribution") from exc
+    return pi
+
+
+def sample_ctmc_states(rates, H, draws, rng) -> np.ndarray:  # noqa: N803
+    """Hourly state paths of a CTMC, ``(draws, H)`` int, stationary start.
+
+    The chain is UNIFORMISED: with ``m = ceil(max exit rate)`` steps per hour
+    the step matrix ``P = I + Q/m`` is a valid stochastic matrix whose
+    stationary distribution is the CTMC's EXACTLY (not to first order, as a
+    plain one-hour Euler step would be). Each path starts from that
+    distribution, so every hour's marginal is stationary and the time-average
+    is an unbiased estimate of the closed form, the same property the unit
+    chains above have. The state is read at each hour mark.
+
+    ``rng`` is a ``numpy.random.Generator`` (one substream per chain, so a
+    chain's draws do not depend on how many other chains are simulated).
+    """
+    r = np.array(rates, dtype=float)
+    pi = ctmc_stationary(r)
+    np.fill_diagonal(r, 0.0)
+    H = int(H)
+    draws = int(draws)
+    out = np.zeros((max(draws, 0), max(H, 0)), dtype=np.int8)
+    if draws <= 0 or H <= 0:
+        return out
+    exit_rate = r.sum(axis=1)
+    m = max(1, math.ceil(float(exit_rate.max())))
+    step = r / m + np.diag(1.0 - exit_rate / m)
+    cum = np.cumsum(step, axis=1)
+    cum[:, -1] = 1.0  # rounding dust must not leave a gap above the last state
+    pi_cum = np.cumsum(np.clip(pi, 0.0, None))
+    pi_cum /= pi_cum[-1]
+    state = np.searchsorted(pi_cum, rng.random(draws), side="right")
+    out[:, 0] = state
+    for h in range(1, H):
+        for _ in range(m):
+            u = rng.random(draws)
+            state = (u[:, None] >= cum[state]).sum(axis=1)
+        out[:, h] = state
+    return out
 
 
 # ── §2.4 simulation: non-anticipative storage dispatch ────────────────────

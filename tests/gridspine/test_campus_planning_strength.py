@@ -44,6 +44,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.ingest.contingency_list import read_contingency_list
 from gridspine.schema.campus import P_TOL_MW
 from gridspine.schema.contracts import ContractError
+from gridspine.static import strength_outages
 from gridspine.static.campus_sc import campus_fault_levels
 from tests.gridspine.test_campus_hourly import solved_hub
 
@@ -851,3 +852,112 @@ def test_a_genset_behind_its_own_unit_transformer_takes_k_so_and_drops_out_with_
         assert unit.at["GRID-MV3-1", poc] == pytest.approx(
             base.at["GRID-MV3-1", poc], rel=1e-9
         )
+
+
+# GC-08h: two running gensets of different x''d on one bus. pandapower takes
+# one K_G per bus (the last gen's); IEC 60909-0 corrects each machine by its own.
+XD_GEN2, S_GEN2 = 0.15, 8.0
+
+
+def _two_gensets_spec(order):
+    spec = _genset_spec("MV2")
+    gen2 = {
+        **GENSET,
+        "bus": "MV2",
+        "p_mw": _v(6.0),
+        "s_mva": _v(S_GEN2),
+        "xd_pp": _v(XD_GEN2),
+    }
+    both = {"GEN": spec["campus"]["units"].pop("GEN"), "GEN2": gen2}
+    for uid in order:
+        spec["campus"]["units"][uid] = both[uid]
+    return spec
+
+
+def _sk_mv2_two_gensets_by_hand(k_g_of=None):
+    """
+    S_k'' at MV2 per MVA: the grid and T2 as in ``_sk_mv2_by_hand``, in
+    parallel with each genset behind its own K_G (or, with ``k_g_of``, both
+    behind that unit's K_G: pandapower's bus-wide correction).
+    """
+    kt = 0.95 * 1.1 / (1 + 0.6 * VK_T2)
+    y = 1 / complex(0.0, 1.0 / SK_GRID + kt * VK_T2 / SN)
+    units = {"GEN": (XD_GEN, S_GEN), "GEN2": (XD_GEN2, S_GEN2)}
+    for xd, sn in units.values():
+        kg = 1.1 / (1 + (units[k_g_of][0] if k_g_of else xd) * 0.6)
+        y += 1 / (kg * complex(RX_GEN * xd, xd) / sn)
+    return abs(y)
+
+
+@pytest.mark.parametrize("order", [("GEN", "GEN2"), ("GEN2", "GEN")])
+def test_two_running_gensets_on_one_bus_give_the_iec_sum_of_admittances(
+    order, monkeypatch
+):
+    """
+    Red before GC-08h: each order takes the last unit's K_G for both, one
+    of them low (the unsafe side). The parameter table keeps the as-built
+    x''d and cos phi of each.
+    """
+    hand = _sk_mv2_two_gensets_by_hand()
+    for last in ("GEN", "GEN2"):  # the bus-wide K_G is off by more than the tolerance
+        assert abs(_sk_mv2_two_gensets_by_hand(k_g_of=last) / hand - 1) > 5e-3
+    seen = []
+    real = strength_outages.outage_fault_levels
+
+    def spy(net, dispatch, loads, hour, registry, templates, *a, **kw):
+        seen.append(templates.params.set_index(["unit_id", "param"])["value"])
+        return real(net, dispatch, loads, hour, registry, templates, *a, **kw)
+
+    monkeypatch.setattr(strength_outages, "outage_fault_levels", spy)
+    c = build_campus(_two_gensets_spec(order))
+    got = _gc03_strength(c, _hourly(c))
+    assert _at(got[0], "MV2")["sk_intact_mva"] == pytest.approx(hand, rel=5e-3)
+    assert _genset_notes(got[3]) == [
+        GENSET_SK_NOTE.format(period=2030, names="GEN, GEN2")
+    ]
+    (params,) = seen
+    for uid, xd in (("GEN", XD_GEN), ("GEN2", XD_GEN2)):
+        assert params[(uid, "xd_pp")] == pytest.approx(xd)
+        assert params[(uid, "cos_phi")] == pytest.approx(0.8)
+
+
+def test_a_series_cap_bypass_outage_folds_the_gensets_it_fuses(monkeypatch):
+    """
+    GC-08i: an unprotected series capacitor between two genset buses stays
+    in the intact fault net, so each genset is alone on its bus, as built.
+    Its N-1 is its bypass, a closed bus-bus switch that fuses the two buses
+    into one pandapower bus: that outage folds each genset's own K_G.
+    """
+    spec = _two_gensets_spec(("GEN", "GEN2"))
+    c = spec["campus"]
+    c["buses"]["MV2C"] = {"vn_kv": 20.0}
+    c["units"]["GEN2"]["bus"] = "MV2C"
+    c["series_capacitors"] = {
+        "SC1": {
+            "from_bus": "MV2",
+            "to_bus": "MV2C",
+            "xc_ohm": _v(0.5),
+            "protection": "none",
+        }
+    }
+    seen = {}
+    real = strength_outages._solve
+
+    def spy(net, bus_idx, buses, what):
+        seen[what] = net.gen.set_index("name")[["xdss_pu", "cos_phi"]].copy()
+        return real(net, bus_idx, buses, what)
+
+    monkeypatch.setattr(strength_outages, "_solve", spy)
+    camp = build_campus(spec)
+    _gc03_strength(camp, _hourly(camp))
+    as_built = {"GEN": XD_GEN, "GEN2": XD_GEN2}
+    for uid, xd in as_built.items():
+        assert seen["the intact network"].at[uid, "xdss_pu"] == pytest.approx(xd)
+        assert seen["the intact network"].at[uid, "cos_phi"] == pytest.approx(0.8)
+        assert seen["outage MV2-MV2C-1"].at[uid, "xdss_pu"] == pytest.approx(
+            xd / (1 + xd * 0.6)
+        )
+        assert seen["outage MV2-MV2C-1"].at[uid, "cos_phi"] == 1.0
+    for what, gens in seen.items():  # no other outage fuses them
+        if what not in ("outage MV2-MV2C-1", "the intact network"):
+            assert list(gens["cos_phi"]) == [0.8, 0.8], what

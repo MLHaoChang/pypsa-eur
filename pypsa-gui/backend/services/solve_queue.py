@@ -884,6 +884,7 @@ class SolveQueue:
         """
         events = []
         with self._lock:
+            in_flight_ids = [str(jid) for jid in self._running_ids]
             for jid in self._running_ids:
                 job = self._jobs.get(jid)
                 if job is not None and job.stop_event is not None:
@@ -928,9 +929,9 @@ class SolveQueue:
                     )
                     break
                 all_done.wait(remaining)
-        self._retire_surplus_dispatchers_for_tests()
+        self._retire_surplus_dispatchers_for_tests(in_flight_ids)
 
-    def _retire_surplus_dispatchers_for_tests(self) -> None:
+    def _retire_surplus_dispatchers_for_tests(self, in_flight_ids=()) -> None:
         """Shrink the pool back to `MAX_CONCURRENT_SOLVES`.
 
         `_ensure_dispatcher_locked` only tops the pool up, so a test that raised
@@ -953,6 +954,11 @@ class SolveQueue:
                     self._dispatchers = alive
                     return
             time.sleep(0.01)
+        logger.warning(
+            "solve_queue.reset_for_tests: surplus dispatchers still busy after "
+            "%ss; jobs running at reset: %s",
+            _RESET_JOIN_TIMEOUT_S, ", ".join(in_flight_ids) or "none",
+        )
 
     def restore(self, row: dict) -> tuple[SolveJob, bool]:
         """
