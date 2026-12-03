@@ -27,8 +27,14 @@ from tests.gridspine.test_planning_criteria import _net as _planning_net
 
 def _campus_net():
     spec = _with_comp(
-        {"name": "CAP1", "bus": "MV1", "kind": "capacitor_bank", "q_mvar": t(10.0), "steps": 4,
-         "library_id": "CAP_20_10M"}
+        {
+            "name": "CAP1",
+            "bus": "MV1",
+            "kind": "capacitor_bank",
+            "q_mvar": t(10.0),
+            "steps": 4,
+            "library_id": "CAP_20_10M",
+        }
     )
     return build_campus(spec).net
 
@@ -37,14 +43,18 @@ NETS = {"planning": _planning_net, "campus": _campus_net}
 
 
 def _loading(net):
-    return CON.branch_loading_pct(net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values)
+    return CON.branch_loading_pct(
+        net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values
+    )
 
 
 @pytest.mark.parametrize("which", sorted(NETS))
 @pytest.mark.parametrize("step", [0, 1, 2])
 def test_the_lightsim_base_case_equals_runpp_at_every_shunt_step(which, step):
     net = NETS[which]()
-    assert len(net.shunt) == 1 and (net.shunt["max_step"] > step).all()  # a shunt with steps left
+    assert (
+        len(net.shunt) == 1 and (net.shunt["max_step"] > step).all()
+    )  # a shunt with steps left
     net.shunt["step"] = step
     pp.runpp(net)
     gm = CON.gridmodel_for(net)
@@ -84,7 +94,9 @@ def test_a_unit_outage_with_a_switched_off_shunt_equals_runpp():
     pp.runpp(net)
     gm = CON.gridmodel_for(net)
     units = pd.DataFrame({"contingency_id": ["G1"], "element_ids": [["G1"]]})
-    conv, isl, ld, vm = CON._unit_outcomes(net, gm, net._ppc["internal"]["V"], units, len(net.line))["G1"]
+    conv, isl, ld, vm = CON._unit_outcomes(
+        net, gm, net._ppc["internal"]["V"], units, len(net.line)
+    )["G1"]
     hand = copy.deepcopy(net)
     hand.gen.at[0, "in_service"] = False
     pp.runpp(hand)
@@ -95,7 +107,9 @@ def test_a_unit_outage_with_a_switched_off_shunt_equals_runpp():
 
 def test_an_off_nominal_lv_rating_is_carried_and_the_caller_net_kept():
     net = _campus_net()
-    assert (net.trafo["vn_lv_kv"] == 21.0).all() and (net.bus.loc[net.trafo["lv_bus"], "vn_kv"] == 20.0).all()
+    assert (net.trafo["vn_lv_kv"] == 21.0).all() and (
+        net.bus.loc[net.trafo["lv_bus"], "vn_kv"] == 20.0
+    ).all()
     before = net.trafo.copy()
     pp.runpp(net)
     CON.gridmodel_for(net)
@@ -120,7 +134,9 @@ def test_a_transformer_lightsim_cannot_carry_is_refused_by_name(shape):
         net.trafo.at[i, "tap_pos"] = 0
         net.trafo.at[i, "tap_step_percent"] = 1.25
     pp.runpp(net)
-    with pytest.raises(ContractError, match=r"transformer\(s\) \['T_ODD'\] have an off-nominal"):
+    with pytest.raises(
+        ContractError, match=r"transformer\(s\) \['T_ODD'\] have an off-nominal"
+    ):
         CON.gridmodel_for(net)
 
 
@@ -162,7 +178,9 @@ def test_an_unnamed_refused_transformer_is_named_by_its_index(name):
     net.trafo.at[i, "name"] = name
     net.trafo.at[i, "vn_hv_kv"] = 115.0
     pp.runpp(net)
-    with pytest.raises(ContractError, match=rf"transformer\(s\) \['trafo {i}'\] have an off-nominal"):
+    with pytest.raises(
+        ContractError, match=rf"transformer\(s\) \['trafo {i}'\] have an off-nominal"
+    ):
         CON.gridmodel_for(net)
 
 
@@ -180,7 +198,9 @@ def test_n1_rows_on_a_tapped_transformer_beside_an_off_nominal_one_equal_runpp()
     net.shunt["step"] = 2
     pp.runpp(net)
     cset = branch_contingencies(net)
-    out = CON._branch_outcomes(net, CON.gridmodel_for(net), net._ppc["internal"]["V"], cset, len(net.line))
+    out = CON._branch_outcomes(
+        net, CON.gridmodel_for(net), net._ppc["internal"]["V"], cset, len(net.line)
+    )
     compared = 0
     for r in cset.itertuples(index=False):
         conv, isl, ld, vm = out[r.contingency_id]
@@ -205,9 +225,13 @@ def test_a_phase_shifting_transformer_equals_runpp(lv_kv):
     gm = CON.gridmodel_for(net)
     v = np.asarray(gm.ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
     assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
-    got = CON.branch_loading_pct(net, np.asarray(gm.get_lineor_res()[3]), np.asarray(gm.get_trafohv_res()[3]))
+    got = CON.branch_loading_pct(
+        net, np.asarray(gm.get_lineor_res()[3]), np.asarray(gm.get_trafohv_res()[3])
+    )
     assert got == pytest.approx(_loading(net), abs=1e-6)
-    assert np.degrees(np.angle(v)) == pytest.approx(net.res_bus["va_degree"].to_numpy(), abs=1e-6)
+    assert np.degrees(np.angle(v)) == pytest.approx(
+        net.res_bus["va_degree"].to_numpy(), abs=1e-6
+    )
 
 
 def test_a_three_winding_transformer_is_refused_by_name():
@@ -215,8 +239,12 @@ def test_a_three_winding_transformer_is_refused_by_name():
 
     net = _campus_net()
     b = pp.create_bus(net, vn_kv=10.0, name="LV3")
-    pp.create_transformer3w(net, 0, 2, b, std_type="63/25/38 MVA 110/20/10 kV", name="T3W")
-    with pytest.raises(ContractError, match=r"three-winding transformer\(s\) \['T3W'\]"):
+    pp.create_transformer3w(
+        net, 0, 2, b, std_type="63/25/38 MVA 110/20/10 kV", name="T3W"
+    )
+    with pytest.raises(
+        ContractError, match=r"three-winding transformer\(s\) \['T3W'\]"
+    ):
         CON.gridmodel_for(net)
 
 
