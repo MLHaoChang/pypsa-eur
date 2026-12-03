@@ -453,7 +453,7 @@ def _why_evidence_refused(project, captured):
                 f"source_sha256 stored={stored['source_sha256'][:12]} now={now[:12]}"
             )
             moved = [
-                f"{key}: stored={stored['raw'][key]!r} now={fresh.get(key)!r}"
+                f"{key}: stored={stored['raw'].get(key)!r} now={fresh.get(key)!r}"
                 for key in sorted(set(stored["raw"]) | set(fresh))
                 if stored["raw"].get(key) != fresh.get(key)
             ]
