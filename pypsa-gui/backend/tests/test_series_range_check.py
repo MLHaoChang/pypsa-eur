@@ -209,3 +209,12 @@ def test_infinite_ramp_limit_series_is_refused(bad):
         N.set_timeseries("generators", "ramp_limit_up",
                          {"index": _idx(n), "columns": ["g"], "data": [[0.5], [bad], [0.5]]})
     _assert_refused(e, "Generator", "ramp_limit_up")
+
+
+def test_unchanged_cells_matches_period_cells_on_a_multi_period_store():
+    """A (period, timestep) upload is compared with the same (period, timestep)."""
+    from services.user_timeseries import _unchanged_cells
+    n, _ = _multi_net()
+    old = pd.Series([0.0, 1.5, 0.0, 0.0, 0.0, 0.0], index=n.snapshots)
+    new = pd.Series([0.0, 0.0, 0.0, 0.0, 0.0, 0.0], index=n.snapshots)
+    assert _unchanged_cells(new, old).tolist() == [True, False, True, True, True, True]
