@@ -18,7 +18,10 @@ def _alive(queue):
 
 
 def test_reset_retires_dispatchers_beyond_the_cap(monkeypatch):
-    queue = SQ.solve_queue
+    # Own queue, not the module singleton: jobs leaked by earlier tests on
+    # this xdist worker run on the singleton's dispatchers and would block
+    # their retirement.
+    queue = SQ.SolveQueue()
     queue.reset_for_tests()
     monkeypatch.setattr(SQ, "MAX_CONCURRENT_SOLVES", 2)
     with queue._lock:
@@ -32,3 +35,4 @@ def test_reset_retires_dispatchers_beyond_the_cap(monkeypatch):
     while len(_alive(queue)) > 1 and time.monotonic() < deadline:
         time.sleep(0.01)
     assert len(_alive(queue)) == 1
+    queue.reset_for_tests()
