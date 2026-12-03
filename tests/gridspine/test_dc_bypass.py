@@ -472,3 +472,44 @@ def test_the_capacity_table_header_is_pinned():
         "method",
         "not_evaluated",
     )
+
+
+def test_a_net_without_capacitors_is_never_refused_for_its_condition_number():
+    # a 1 mm line beside a 50 km one: reduced Bbus condition number 5e7, above the resonance limit
+    net = pp.create_empty_network(sn_mva=100.0)
+    a, b, c = (pp.create_bus(net, 20.0, name=n) for n in "ABC")
+    pp.create_ext_grid(net, a)
+    pp.create_line(net, a, b, 1e-6, LINE, name="SHORT")
+    pp.create_line(net, b, c, 50.0, LINE, name="LONG")
+    pp.create_load(net, c, p_mw=1.0)
+    assert LODF.dc_base(net).flows_mw == pytest.approx([1.0, 1.0], abs=TOL)
+
+
+def test_a_transformer_is_rated_sn_times_df_times_parallel_beside_unrated_capacitors():
+    net = _net()
+    t = pp.create_bus(net, 0.4, name="T")
+    i = pp.create_transformer(net, net.bus.index[net.bus["name"] == "A"][0], t, "0.4 MVA 20/0.4 kV")
+    net.trafo.at[i, "df"], net.trafo.at[i, "parallel"] = 0.8, 2
+    r = LODF.dc_base(net).rating_mva
+    assert r[4] == pytest.approx(0.4 * 0.8 * 2, abs=1e-12)
+    assert np.isnan(r[5:]).all()
+
+
+def test_a_pair_with_the_capacitor_named_first_equals_rundcpp():
+    net = _net()
+    s = LODF.dc_base(net)
+    flows, islanded = LODF.n2_dc_flows(s, 4, 1)  # SC1's bypass + line A-D
+    assert islanded is False
+    assert flows == pytest.approx(_ref(net, outages=[("line", 1)], bypasses=[net.impedance.index[0]]), abs=TOL)
+
+
+def test_the_capacity_table_refuses_a_missing_column_and_fills_a_missing_not_evaluated():
+    from gridspine.schema.capacity import CAPACITY_COLUMNS, validate_capacity
+    from gridspine.static import capacity as CAP
+
+    rows = CAP.dc_rows(_cap_binds_net(), 0)
+    old = rows.drop(columns=["not_evaluated"])  # a table written before the column existed
+    assert validate_capacity(old)["not_evaluated"].isna().all()
+    assert list(validate_capacity(old).columns) == list(CAPACITY_COLUMNS)
+    with pytest.raises(ContractError, match=r"capacity table missing columns: \['binding_kind'\]"):
+        validate_capacity(rows.drop(columns=["binding_kind"]))
