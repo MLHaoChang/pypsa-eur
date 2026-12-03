@@ -1,0 +1,22 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/results/investment_case/sensitivities",
+   "reason": "held-by-spec",
+   "issue": ".scratch/business-case/issues/20a-sensitivities-in-chat.md"
+  },
+  {
+   "method": "POST",
+   "path": "/api/results/investment_case/sensitivities",
+   "reason": "held-by-spec",
+   "issue": ".scratch/business-case/issues/20a-sensitivities-in-chat.md"
+  },
+  {
+   "method": "POST",
+   "path": "/api/results/investment_case/sensitivities/abort",
+   "reason": "held-by-spec",
+   "issue": ".scratch/business-case/issues/20a-sensitivities-in-chat.md"
+  }
+ ]
+}

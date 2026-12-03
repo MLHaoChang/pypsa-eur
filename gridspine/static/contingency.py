@@ -205,6 +205,8 @@ def _lightsim_copy(work):
         out.trafo.at[i, "tap_step_degree"] = 0.0
         out.trafo.at[i, "tap_changer_type"] = "Ratio"
     return out
+
+
 def _refuse_bus_couplers(work) -> None:
     """lightsim2grid 0.10.1's ``init_from_pandapower`` drops every bus-bus
     switch: a closed one (a bus coupler, a series capacitor's bypass) would
@@ -597,6 +599,8 @@ def _dc_estimate(state, base_over, a, b):
 
 
 def _n2_prepare(net, candidates, dispatch, loads, hour, registry):
+    # the DC prune divides by a rating a series capacitor does not have: NaN would prune every pair
+    SC.refuse(net, "N-2 screen (DC prune)")
     cset = validate_contingency_set(candidates)
     dispatch = validate_dispatch(dispatch)
     loads = validate_loads(loads)

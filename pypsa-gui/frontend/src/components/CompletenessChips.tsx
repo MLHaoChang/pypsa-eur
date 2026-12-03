@@ -19,6 +19,9 @@ export interface CompletenessRow {
    *  ("not established", not `not_established`). Without it the chip shows
    *  the raw ids, as the Energy Hub panel does. */
   label?: string
+  /** The status in other words than its id, for a section the report skips
+   *  on purpose ("sensitivities only"); the tone still follows `status`. */
+  statusText?: string
 }
 
 /** A status in words: `not_established` → "not established". */
@@ -36,7 +39,7 @@ export function CompletenessChips({ rows, testId, itemTestIdPrefix, label }: {
   if (rows.length === 0) return null
   return (
     <ul className="flex flex-wrap gap-1.5" data-testid={testId} aria-label={label}>
-      {rows.map(({ name, status, note, label: chip }) => (
+      {rows.map(({ name, status, note, label: chip, statusText }) => (
         <li
           key={name}
           className={`text-[10px] border border-border rounded px-1.5 py-0.5 ${statusTone(status)}`}
@@ -44,7 +47,7 @@ export function CompletenessChips({ rows, testId, itemTestIdPrefix, label }: {
           data-status={status}
           title={note ?? undefined}
         >
-          {chip ? `${chip}: ${plainStatus(status)}` : `${name}: ${status}`}
+          {chip ? `${chip}: ${statusText ?? plainStatus(status)}` : `${name}: ${status}`}
         </li>
       ))}
     </ul>

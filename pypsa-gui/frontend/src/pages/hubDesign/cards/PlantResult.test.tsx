@@ -193,6 +193,17 @@ describe('Guided Results on a plant with no load', () => {
     expect(irr.getAttribute('data-state')).toBe('ready')
   })
 
+  it('the NPV figure opens the Investment case tab, where its sensitivities are (business-case 20)', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('ready'))
+    fireEvent.click(screen.getByRole('button', { name: 'Investment case ›' }))
+    const ui = useUIStore.getState()
+    expect(ui.activeSlidePanel).toBe('results')
+    expect(ui.resultsTabRequest).toBe('investment')
+  })
+
   it('no after-tax IRR: the before-tax one under its own name', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, project_irr_post_tax: null } as never)

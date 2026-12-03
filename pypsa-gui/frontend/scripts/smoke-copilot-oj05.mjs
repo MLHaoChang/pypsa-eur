@@ -115,6 +115,9 @@ try {
     await page.keyboard.type(name)
     await page.getByText(/^Line · /).first().waitFor()
     await page.keyboard.press('Enter')
+    // The palette is still open until Enter lands; while it is, its dialog
+    // intercepts the next click (the chat send). Wait for it to detach.
+    await page.getByRole('dialog', { name: 'Command palette' }).waitFor({ state: 'detached' })
   }
 
   const shots = {}

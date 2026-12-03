@@ -127,13 +127,19 @@ def store_commercial_terms(store: dict, terms: dict | None) -> None:
 # did not establish them (plan C12, ADR-0001) — never 0.
 
 P4_SECTIONS: tuple[str, ...] = ("project", "debt", "tax", "participants", "gates")
+# Plain words: the chips show these notes (business-case 20, RAW-NAMES-1: no
+# phase codes). They feed no hash or digest, so rewording them leaves every
+# stored report current (GK B (80) C9; `test_ic_sensitivity_notes.py`).
 _SKIPPED_NOTES: dict[str, str] = {
-    "design": "P5+: the design solve is not part of the single-owner finance run (IC P4)",
-    "commercial": "P5+: the commercial summary joins the report in P7 (IC P4 values the "
-                  "stored ledger only)",
-    "dispatch_modes": "P5+: perfect-foresight vs realistic dispatch is not valued in P4",
-    "tax_equity": "P7: tax-equity structures are not modelled in P4",
-    "uncertainty": "P6: uncertainty is not modelled in P4",
+    "design": "Not part of the investment case: it values the solve as run and "
+              "does not optimise the design again",
+    "commercial": "Not shown in the investment case yet: it values the stored "
+                  "value-flow ledger only",
+    "dispatch_modes": "Not valued: the case uses the optimiser's perfect-foresight "
+                      "dispatch only",
+    "tax_equity": "Not modelled: tax-equity structures",
+    "uncertainty": "Sensitivities only: one driver at a time (see Sensitivities). "
+                   "Price paths, weather years and probabilities are not modelled",
 }
 # The dispatch the P4 finance case is valued on: the LP solve (perfect foresight).
 _MODE = "pf"
@@ -812,7 +818,7 @@ def _pipeline(*, finance: str, note: str | None = None):
             rec.status = "run" if finance == "run" else finance
         else:
             rec.status = "skipped"
-            rec.note = "not part of the P4 single-owner finance run"
+            rec.note = "not part of the single-owner investment case run"
     pl.aborted = finance == "aborted"
     return pl
 

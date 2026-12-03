@@ -95,6 +95,18 @@ export function wrapLabel(text: string, max: number): string[] {
   return lines
 }
 
+/** How the chart writes a result, when it is not money (an IRR in %): each
+ *  end, its change against the base case, the swing, the axis ticks and the
+ *  axis label; `unit` names the CSV columns. Default: the money notation. */
+export interface TornadoFormat {
+  value: (v: number) => string
+  delta: (v: number, base: number) => string
+  swing: (v: number) => string
+  tick: (t: number, step: number, span: number) => string
+  axis: string
+  unit: string
+}
+
 export interface TornadoChartProps {
   title: string
   /** What the bars measure, for the axis and the base line: "Battery NPV". */
@@ -116,6 +128,7 @@ export interface TornadoChartProps {
   /** File name for the SVG and CSV exports, without the extension. */
   filename: string
   testId?: string
+  format?: TornadoFormat
 }
 
 const PAD = { left: 8, right: 8, top: 24, bottom: 30 }
@@ -129,7 +142,16 @@ const SMALL = { fontSize: 10.5, fill: 'var(--color-axis)', fontFamily: 'var(--fo
 
 export default function TornadoChart({
   title, measure, rows, base, currency = 'EUR', baseWord = 'Base case', formatInput, domain, note, children, filename, testId,
+  format,
 }: TornadoChartProps) {
+  const fmt: TornadoFormat = format ?? {
+    value: v => signedMoney(v, currency),
+    delta: (v, b) => deltaMoney(v, b, currency),
+    swing: v => money(v, currency),
+    tick: tickText,
+    axis: `${measure}, ${SYMBOL[currency] ?? currency}`,
+    unit: currency,
+  }
   const chartRef = useRef<HTMLDivElement | null>(null)
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const width = Math.max(280, useElementWidth(box) ?? FALLBACK_WIDTH)
@@ -177,11 +199,13 @@ export default function TornadoChart({
   const axisY = y
   const height = axisY + PAD.bottom
   const anyMissing = rows.some(r => r.npv_low == null || r.npv_high == null)
+  // The CSV's result columns: "npv" for money (as before), else the format's unit.
+  const measureKey = format ? 'value' : 'npv'
 
   const endText = (e: End, unit: string | null) => (e.npv == null
     ? `${e.which} case: not established`
-    : `${e.which} ${formatInput(e.input, unit)}: ${signedMoney(e.npv, currency)}`
-      + (base != null ? ` (${deltaMoney(e.npv, base, currency)})` : ''))
+    : `${e.which} ${formatInput(e.input, unit)}: ${fmt.value(e.npv)}`
+      + (base != null ? ` (${fmt.delta(e.npv, base)})` : ''))
   // Keep a line's label inside the plot.
   const clampX = (px: number, half: number) => Math.min(width - PAD.right - half, Math.max(PAD.left + half, px))
   // A vertical line at `px`, drawn across the bars only (a stub from `from` down to
@@ -191,28 +215,28 @@ export default function TornadoChart({
     ...laid.map(l => <line key={l.r.key} x1={px} x2={px} y1={l.barY - 2} y2={l.barY + BAR + 2} {...style} />),
     <line key="foot" x1={px} x2={px} y1={axisY - 4} y2={axisY} {...style} />,
   ]
-  const baseLabel = base != null ? `${baseWord} ${signedMoney(base, currency)}` : ''
+  const baseLabel = base != null ? `${baseWord} ${fmt.value(base)}` : ''
   const baseLower = baseWord.charAt(0).toLowerCase() + baseWord.slice(1)
 
   return (
     <ChartFrame
       testId={testId}
       title={title}
-      figure={top?.swing != null ? `${money(top.swing, currency)} largest swing` : undefined}
+      figure={top?.swing != null ? `${fmt.swing(top.swing)} largest swing` : undefined}
       hint={top ? `· ${top.label}` : undefined}
       right={
         <ChartActions
           chartRef={chartRef}
           onExportCSV={() => {
             downloadCSV(`${filename}.csv`,
-              ['driver', 'input_low', 'input_high', 'unit', `npv_low_${currency}`, `npv_high_${currency}`, `swing_${currency}`],
+              ['driver', 'input_low', 'input_high', 'unit', `${measureKey}_low_${fmt.unit}`, `${measureKey}_high_${fmt.unit}`, `swing_${fmt.unit}`],
               rows.map(r => [r.label, r.low_value, r.high_value, r.unit ?? '', r.npv_low ?? '', r.npv_high ?? '', r.swing ?? '']))
             toast.success('Exported')
           }}
           filename={filename}
           report={{
-            view: 'tornado', figure: filename, unit: currency,
-            columns: ['driver', 'input_low', 'input_high', 'unit', `npv_low_${currency}`, `npv_high_${currency}`, `swing_${currency}`],
+            view: 'tornado', figure: filename, unit: fmt.unit,
+            columns: ['driver', 'input_low', 'input_high', 'unit', `${measureKey}_low_${fmt.unit}`, `${measureKey}_high_${fmt.unit}`, `swing_${fmt.unit}`],
             rows: rows.map(r => [r.label, r.low_value, r.high_value, r.unit ?? null, r.npv_low, r.npv_high, r.swing]),
             note: `red: below the ${baseLower} · green: above the ${baseLower}`,
           }} />
@@ -227,12 +251,12 @@ export default function TornadoChart({
             {ticks.filter(t => t !== 0).map(t => (
               <g key={t}>
                 {across(x(t), axisY - 4, { stroke: 'var(--color-border)', strokeWidth: 1 })}
-                <text x={clampX(x(t), 22)} y={axisY + 12} textAnchor="middle" {...CHART_TICK}>{tickText(t, step, span)}</text>
+                <text x={clampX(x(t), 22)} y={axisY + 12} textAnchor="middle" {...CHART_TICK}>{fmt.tick(t, step, span)}</text>
               </g>
             ))}
             <line x1={PAD.left} x2={width - PAD.right} y1={axisY} y2={axisY} stroke="var(--color-axis)" strokeWidth={1} />
             <text x={PAD.left} y={axisY + 25} textAnchor="start" fontSize={10.5} fill="var(--color-axis)">
-              {`${measure}, ${SYMBOL[currency] ?? currency}`}
+              {fmt.axis}
             </text>
           </g>
           {/* Zero is named by its tick on the axis, at the bottom; the base case at the top: they never collide. */}
@@ -265,7 +289,7 @@ export default function TornadoChart({
                   {lines.map((l, i) => <tspan key={i} x={PAD.left} dy={i ? LINE : 0}>{l}</tspan>)}
                 </text>
                 <text x={width - PAD.right} y={at + 10} textAnchor="end" {...SMALL}>
-                  {r.swing != null ? `swing ${money(r.swing, currency)}` : 'swing not established'}
+                  {r.swing != null ? `swing ${fmt.swing(r.swing)}` : 'swing not established'}
                 </text>
                 {a != null && b != null && (base == null
                   ? seg(a, b, 'var(--color-series-1)', 'range')

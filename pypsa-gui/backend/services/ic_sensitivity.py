@@ -383,7 +383,7 @@ def evaluate(
         raise StepAborted()
     if status not in ("ok", "optimal"):
         raise S.StepRefused(
-            "not_solved", f"the optimisation did not solve ({condition or status})"
+            "not_solved", f"the optimisation found no answer ({condition or status})"
         )
     with PyPSAService.solving_context(side):
         case = R._ic_build_case(

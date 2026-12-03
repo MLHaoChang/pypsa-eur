@@ -4,13 +4,15 @@ import uuid
 import importlib.util
 import json
 import logging
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 import main
 from db import session as db_session_module
@@ -35,7 +37,41 @@ def auth_env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def auth_session_local(db_engine, monkeypatch, auth_env):
-    testing_session_local = sessionmaker(autocommit=False, autoflush=False, bind=db_engine)
+    # The in-memory engine is one StaticPool connection shared by every thread.
+    # FastAPI closes a request's `get_db` session in a worker thread that can
+    # still be running when TestClient hands the response back, so a test that
+    # then opens its own session races that close() on the same connection.
+    # `settle()` waits for every session this factory made to be closed.
+    lock = threading.Lock()
+    open_sessions = {"n": 0}
+
+    class _CountedSession(Session):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            with lock:
+                open_sessions["n"] += 1
+            self._counted = True
+
+        def close(self):
+            super().close()
+            with lock:
+                if self._counted:
+                    self._counted = False
+                    open_sessions["n"] -= 1
+
+    testing_session_local = sessionmaker(
+        autocommit=False, autoflush=False, bind=db_engine, class_=_CountedSession
+    )
+
+    def settle(timeout: float = 10.0) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with lock:
+                if open_sessions["n"] == 0:
+                    return
+            time.sleep(0.005)
+
+    testing_session_local.settle = settle
     monkeypatch.setattr(db_session_module, "SessionLocal", testing_session_local)
     return testing_session_local
 
@@ -211,6 +247,7 @@ def test_admin_create_user_survives_email_failure(
     assert "super-admin" in body["warning"]
 
     # The user + set-password token must still be persisted so resend works.
+    auth_session_local.settle()
     with auth_session_local() as db:
         created_user = db.scalar(select(User).where(User.email == "noemail@example.com"))
         assert created_user is not None
