@@ -45,7 +45,7 @@ def _battery(overrides=None):
 
 
 def _allowed(cid):
-    return set(FILES.values()) | {f"{cid}.out", f"{cid}.csv"}
+    return set(FILES.values()) | {f"results/{cid}.out", f"results/{cid}.csv"}
 
 
 @pytest.fixture(scope="module")
@@ -142,16 +142,16 @@ def test_files_resolve_against_the_script_dir(pack):
         ),
         (lambda t: t.replace("), 'w')", "), 'a')"), "call to open"),
         (
-            lambda t: t + f"\nopen(os.path.join(HERE, '{CID}.csv'), 'r')\n",
+            lambda t: t + f"\nopen(os.path.join(HERE, 'results/{CID}.csv'), 'r')\n",
             "call to open",
         ),
-        (lambda t: t + f"\nopen('{CID}.csv', 'w')\n", "call to open"),
+        (lambda t: t + f"\nopen('results/{CID}.csv', 'w')\n", "call to open"),
         (
-            lambda t: t + f"\nopen(os.path.join(OUT, '{CID}.csv'), 'w')\n",
+            lambda t: t + f"\nopen(os.path.join(OUT, 'results/{CID}.csv'), 'w')\n",
             "call to open",
         ),
         (
-            lambda t: t + f"\nopen(os.path.join(HERE, '{CID}.csv'), 'w', 1)\n",
+            lambda t: t + f"\nopen(os.path.join(HERE, 'results/{CID}.csv'), 'w', 1)\n",
             "call to open",
         ),
         (lambda t: t + "\nHERE = '..'\n", "HERE must be bound once"),
@@ -165,27 +165,34 @@ def test_files_resolve_against_the_script_dir(pack):
         ),
         (lambda t: t + "\nfrom sys import path\n", "import of 'sys'"),
         (
-            lambda t: t + f"\nopen(os.path.join(HERE, '{CID}.csv'), 'w', newline='')\n",
+            lambda t: (
+                t
+                + f"\nopen(os.path.join(HERE, 'results/{CID}.csv'), 'w', newline='')\n"
+            ),
             "call to open",
         ),
         (
-            lambda t: t + f"\nopen(os.path.join(HERE, '{CID}.csv'), MODE)\n",
+            lambda t: t + f"\nopen(os.path.join(HERE, 'results/{CID}.csv'), MODE)\n",
             "call to open",
         ),
         (
-            lambda t: t + f"\nopen(os.path.relpath(HERE, '{CID}.csv'), 'w')\n",
+            lambda t: t + f"\nopen(os.path.relpath(HERE, 'results/{CID}.csv'), 'w')\n",
             "call to open",
         ),
         (
-            lambda t: t + f"\nopen(os.path.join(HERE, '{CID}.csv', x=1), 'w')\n",
+            lambda t: (
+                t + f"\nopen(os.path.join(HERE, 'results/{CID}.csv', x=1), 'w')\n"
+            ),
             "call to open",
         ),
         (
-            lambda t: t + f"\nopen(os.path.join(HERE, 'd', '{CID}.csv'), 'w')\n",
+            lambda t: (
+                t + f"\nopen(os.path.join(HERE, 'd', 'results/{CID}.csv'), 'w')\n"
+            ),
             "call to open",
         ),
         (
-            lambda t: t + f"\nopen(os.path.join(F.HERE, '{CID}.csv'), 'w')\n",
+            lambda t: t + f"\nopen(os.path.join(F.HERE, 'results/{CID}.csv'), 'w')\n",
             "call to open",
         ),
         (lambda t: t + "\nopen(os.path.join(HERE, NAME), 'w')\n", "call to open"),
@@ -295,7 +302,7 @@ def test_csv_header_is_contract_names_in_case_order(pack):
         line = next(ln for ln in text.splitlines() if ln.startswith("HEADER = "))
         header = ast.literal_eval(line.split("=", 1)[1])
         assert header == ["t_s", *cases[cid].channels, "status"]
-        assert f"open(os.path.join(HERE, '{cid}.csv'), 'w')" in text
+        assert f"open(os.path.join(HERE, 'results/{cid}.csv'), 'w')" in text
         assert not {"'v_poc_pu'", "'f_hz'"} & set(
             ln.rsplit(",", 1)[-1].strip(" )]")
             for ln in text.splitlines()
@@ -870,7 +877,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = os.path.join(HERE, 'pack.raw')
 SEQ = os.path.join(HERE, 'pack.seq')
 DYR = os.path.join(HERE, 'pack.dyr')
-OUT = os.path.join(HERE, 'flat_skmin_xrmin.out')
+OUT = os.path.join(HERE, 'results/flat_skmin_xrmin.out')
+os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)
 POC_BUS, POC_KV = 101, 132.0
 GRID_BUS, GRID_ID, GRID_MBASE = 900, 'G2', 250.0
 Z1_PU = (0.44000000000000006, 0.33)  # Thevenin Z1 on GRID_MBASE
@@ -925,7 +933,7 @@ _title, idents, values = dyntools.CHNF(OUT).get_data()
 rec = {idents[k]: values[k] for k in idents if k != 'time'}
 rec['t_s'] = values['time']
 data = _convert(rec, F0_HZ, PLANT_MBASE, M_BASE)
-with open(os.path.join(HERE, 'flat_skmin_xrmin.csv'), 'w') as fh:
+with open(os.path.join(HERE, 'results/flat_skmin_xrmin.csv'), 'w') as fh:
     fh.write(_csv_text(data, HEADER))
 '''
 
@@ -1016,3 +1024,125 @@ def test_lv_poc_scripts_take_c_min_095_on_sk_max_rows(tmp_path):
         z1 = complex(*ast.literal_eval(line.split("=", 1)[1].split("#")[0]))
         want = 11.875 if c.grid.label.startswith("skmax") else 27.5
         assert abs(z1) == pytest.approx(want, rel=1e-12), c.case_id
+
+
+# --- GC-27: outputs under results/, the one makedirs ------------------------------
+
+
+def test_every_script_makes_results_once_and_writes_only_there(pack):
+    from gridspine.handoff.psspy_scripts import MAKEDIRS, RESULTS_DIR
+    from gridspine.readback.pack import RESULTS_DIR as READ_DIR
+
+    assert RESULTS_DIR == READ_DIR == "results"
+    assert MAKEDIRS == "os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)"
+    _cases, texts = pack
+    for cid, text in texts.items():
+        assert text.splitlines().count(MAKEDIRS) == 1, cid
+        assert f"OUT = os.path.join(HERE, 'results/{cid}.out')" in text
+        assert f"open(os.path.join(HERE, 'results/{cid}.csv'), 'w')" in text
+
+
+def _without_makedirs(text):
+    from gridspine.handoff.psspy_scripts import MAKEDIRS
+
+    assert MAKEDIRS + "\n" in text
+    return text.replace(MAKEDIRS + "\n", "")
+
+
+@pytest.mark.parametrize(
+    ("variant", "reason"),
+    [
+        ("os.makedirs(os.path.join(HERE, 'other'), exist_ok=True)", "os.makedirs"),
+        ("os.makedirs(os.path.join(HERE, 'results'))", "os.makedirs"),
+        ("os.makedirs(os.path.join(HERE, 'results'), exist_ok=False)", "os.makedirs"),
+        ("os.makedirs(os.path.join(HERE, 'results'), exist_ok=1)", "os.makedirs"),
+        ("os.makedirs(os.path.join(HERE, 'results'), 0o777, True)", "os.makedirs"),
+        ("os.makedirs(HERE, exist_ok=True)", "os.makedirs"),
+        ("os.makedirs(os.path.join(OUT, 'results'), exist_ok=True)", "os.makedirs"),
+        (
+            "_ = os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)",
+            "os.makedirs",
+        ),
+        (
+            "mk = os.makedirs\nmk(os.path.join(HERE, 'results'), exist_ok=True)",
+            "os.makedirs",
+        ),
+        ("os.mkdir(os.path.join(HERE, 'results'))", "os.mkdir"),
+        (
+            "if True:\n    os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)",
+            "os.makedirs",
+        ),
+        (
+            "for _ in (1,):\n    os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)",
+            "os.makedirs",
+        ),
+        (
+            "def _mk():\n    os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)",
+            "os.makedirs",
+        ),
+        (
+            "os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)\n"
+            "os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)",
+            "more than once",
+        ),
+    ],
+)
+def test_the_checker_allows_only_the_one_makedirs(pack, variant, reason):
+    # GK A2 K4: in place of the generated statement, each variant is refused
+    cases, texts = pack
+    text = _without_makedirs(texts[CID]) + "\n" + variant + "\n"
+    with pytest.raises(ContractError, match=reason):
+        check_script(text, _allowed(CID), cases[CID].channels)
+
+
+def test_a_second_makedirs_beside_the_generated_one_is_refused(pack):
+    from gridspine.handoff.psspy_scripts import MAKEDIRS
+
+    cases, texts = pack
+    with pytest.raises(ContractError, match="more than once"):
+        check_script(texts[CID] + MAKEDIRS + "\n", _allowed(CID), cases[CID].channels)
+
+
+def test_without_the_makedirs_the_script_still_passes_the_checker(pack):
+    # the exemption grants a statement, it does not require one
+    cases, texts = pack
+    check_script(_without_makedirs(texts[CID]), _allowed(CID), cases[CID].channels)
+
+
+class _StrtProbe:
+    """A recording fake psspy: ``strt`` records whether ``results/`` exists then."""
+
+    def __init__(self, here):
+        self.here, self.log = here, []
+
+    def __getattr__(self, name):
+        def call(*args):
+            if name == "strt":
+                self.log.append(("strt", (self.here / "results").is_dir(), args[1]))
+            else:
+                self.log.append((name,))
+            if name == "macdat":  # the RAW's grid machine carries the generated MBASE
+                return 0, KW["grid_mbase_mva"]
+            return 0 if name == "solved" else 100.0 if name == "sysmva" else (0, 0.0)
+
+        return call
+
+
+@pytest.mark.parametrize("cid", [CID, "fault_3ph_skmin_xrmin_v020"])
+def test_results_exists_before_psspy_strt_writes_the_out(pack, tmp_path, cid):
+    # the script's own top-level statements, up to strt, against a fake psspy
+    _cases, texts = pack
+    body = ast.parse(texts[cid]).body
+    stop = next(k for k, n in enumerate(body) if "psspy.strt(" in ast.unparse(n))
+    stmts = [
+        n for n in body[: stop + 1] if not isinstance(n, (ast.Import, ast.ImportFrom))
+    ]
+    probe = _StrtProbe(tmp_path)
+    ns = {"os": os, "psspy": probe, "__file__": str(tmp_path / f"run_{cid}.py")}
+    assert not (tmp_path / "results").exists()
+    exec(compile(ast.Module(stmts, []), "to_strt", "exec"), ns)
+    assert probe.log[-1] == (
+        "strt",
+        True,
+        os.path.join(str(tmp_path), f"results/{cid}.out"),
+    )

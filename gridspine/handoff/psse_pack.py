@@ -14,11 +14,17 @@ Written next to the campus bundle, in its own folder:
   the generated branch, unit and bus-section set;
 * ``run_<case_id>.py``: one psspy script per test-battery case, written only
   for the aggregated plant (GC-01), or a detailed plant (GC-04b), which
-  carries the PoC branch. Each writes
+  carries the PoC branch. Each writes, under ``results/``,
   ``<case_id>.out``, ``<case_id>.csv`` (battery contract
   :data:`PSSE_CONTRACT_VERSION`, ``connected`` included) and
-  ``<case_id>.status.txt`` (failed status polls, text only);
+  ``<case_id>.status.txt`` (failed status polls, text only); with them
+  ``battery.json``, the battery the scripts run;
+* ``ratings.json`` when ratings are given (GC-13);
 * ``README.md`` and ``manifest.json``.
+
+The pack read-back (``readback.pack.judge_pack``) judges it as it does the
+EMT pack (GC-27): the manifest names the pack, lists every other file with its
+SHA-256 and carries their ``data_hash``.
 
 A grid-following converter with no supplied dynamic parameters gets the
 public generic WECC set (``templates/wecc_generic.py``, owner decision
@@ -47,10 +53,23 @@ from gridspine.handoff.dyr_writer import (
     unequal_dispatch,
 )
 from gridspine.handoff.psspy_scripts import PENDING as PSSPY_NOTE
-from gridspine.handoff.psspy_scripts import STATUS_SIDECAR, check_script, write_scripts
+from gridspine.handoff.psspy_scripts import (
+    RESULTS_DIR,
+    STATUS_SIDECAR,
+    check_script,
+    write_scripts,
+)
 from gridspine.handoff.raw_writer import fault_bypasses, write_raw
 from gridspine.handoff.seq_writer import NOT_WRITTEN, write_seq
-from gridspine.handoff.test_battery import C_BRACKET_NOTE, build_battery
+from gridspine.handoff.test_battery import (
+    C_BRACKET_NOTE,
+    RATINGS_JSON,
+    battery_json,
+    build_battery,
+    file_sha256,
+    files_hash,
+    ratings_json,
+)
 from gridspine.ingest.pandapower_source import registry_from_net
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.model_set import manifest as model_set_manifest
@@ -77,6 +96,17 @@ VERSION = 35
 #: since each script polls ``connected``; caller-given ``cases`` must be built at it.
 PSSE_CONTRACT_VERSION = "2"
 SUBDIR = "psse_v35"
+#: the manifest's ``pack`` / ``pack_version``, as the read-back knows them (GC-27)
+PACK = "psse"
+PACK_VERSION = "1"
+BATTERY_JSON = "battery.json"
+MANIFEST = "manifest.json"
+RESULTS_NOTE = (
+    f"Each run_<case>.py writes <case>.out, <case>.csv and <case>.status.txt under "
+    f"`{RESULTS_DIR}/` beside itself (it creates the folder). Leave them there: the "
+    f"read-back judges this pack from `{RESULTS_DIR}/`, one result per battery case in "
+    f"`{BATTERY_JSON}`, and checks every file above against its SHA-256 in `{MANIFEST}`."
+)
 #: Why the README lists a series capacitor's bypass branch (``fault_bypasses``).
 _BYPASS_NOTE = (
     "Our fault levels short this capacitor (IEC 60909-0 neglects a series capacitor "
@@ -235,6 +265,7 @@ def write_psse_pack(
     model_set=None,
     variant=None,
     generic=None,
+    ratings=None,
 ) -> dict:
     """
     Write the pack into ``out`` and return its manifest (also written as
@@ -247,6 +278,14 @@ def write_psse_pack(
     grid's short-circuit range); ``contingency_set`` the ``.con`` input
     (default: the generated set); ``model_set``/``variant`` the GC-01 model
     set to cite; ``generic`` the generic WECC set (default: ``load_generic()``).
+    ``ratings`` (a ``test_battery.PackRatings``, GC-13) is written to
+    ``ratings.json`` and its keys repeated in the manifest, as the EMT pack
+    does; read-back then judges on them.
+
+    The manifest names the pack (``pack``, ``pack_version``), lists every file
+    but itself with its SHA-256 and carries their ``data_hash``
+    (``test_battery.files_hash``); with scripts it holds ``battery.json``, the
+    battery the scripts run, at the pack's contract version (GC-27).
     """
     if (model_set is None) != (variant is None):
         raise ContractError(
@@ -321,7 +360,6 @@ def write_psse_pack(
         *names.values(),
         *([conmap_name] if conmap_name else []),
         "README.md",
-        "manifest.json",
     ]
     scripts, outputs, battery_notes = {}, {}, []
     if plant is not None:
@@ -372,15 +410,33 @@ def write_psse_pack(
             fault_bypasses=[(i, j, ckt) for _, i, j, ckt in bypasses],
         )
         outputs = {
-            cid: [f"{cid}.out", f"{cid}.csv", STATUS_SIDECAR.format(case_id=cid)]
+            cid: [
+                f"{RESULTS_DIR}/{n}"
+                for n in (
+                    f"{cid}.out",
+                    f"{cid}.csv",
+                    STATUS_SIDECAR.format(case_id=cid),
+                )
+            ]
             for cid in scripts
         }
         files += sorted(scripts.values())
+        (out / BATTERY_JSON).write_text(
+            battery_json(cases, PSSE_CONTRACT_VERSION), encoding="utf-8", newline="\n"
+        )
+        files.append(BATTERY_JSON)
         allowed = set(files) | {f for pair in outputs.values() for f in pair}
         for c in cases:
             check_script((out / scripts[c.case_id]).read_text(), allowed, c.channels)
 
+    if ratings is not None:
+        (out / RATINGS_JSON).write_text(
+            ratings_json(ratings), encoding="utf-8", newline="\n"
+        )
+        files.append(RATINGS_JSON)
     manifest = {
+        "pack": PACK,
+        "pack_version": PACK_VERSION,
         "case": case,
         "psse_version": VERSION,
         "not_for_submission": NOT_FOR_SUBMISSION if assumed else None,
@@ -421,10 +477,13 @@ def write_psse_pack(
         manifest["contract_version"] = PSSE_CONTRACT_VERSION
     if model_set is not None:
         manifest["model_set"] = model_set_manifest(model_set, variant)
+    if ratings is not None:
+        manifest.update(ratings.as_dict())
     (out / "README.md").write_text(_readme(manifest), encoding="utf-8")
-    (out / "manifest.json").write_text(
-        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
-    )
+    # every file but the manifest, hashed from its bytes on disk (GC-27)
+    manifest["files"] = {f: file_sha256((out / f).read_bytes()) for f in files}
+    manifest["data_hash"] = files_hash(manifest["files"])
+    (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
 
@@ -433,7 +492,9 @@ def _readme(m) -> str:
     if m["not_for_submission"]:
         mark = m["not_for_submission"]
         lines += [f"**{mark[:1].upper()}{mark[1:]}.**", ""]
-    lines += ["## Files", "", *(f"- `{f}`" for f in m["files"]), ""]
+    lines += ["## Files", "", *(f"- `{f}`" for f in [*m["files"], MANIFEST]), ""]
+    if m["outputs"]:
+        lines += ["## Results", "", RESULTS_NOTE, ""]
     if m["contingencies"]["label_map"]:
         lines += [
             f"The contingencies in the .con are labelled C0001, C0002 and so on. "

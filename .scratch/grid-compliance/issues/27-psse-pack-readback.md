@@ -3,7 +3,7 @@
 
 # GC-27: let the pack read-back judge a PSS/E pack
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
