@@ -273,7 +273,9 @@ def route(client, api_project, project_storage_dir, _keyer):
 
 def _detail(r):
     assert r.status_code == 409, r.text
-    return r.json()["detail"]
+    d = r.json()["detail"]
+    assert set(d) == {"error_kind", "message"}
+    return d["message"]
 
 
 def test_the_route_reads_a_whole_year_and_writes_nothing(route):

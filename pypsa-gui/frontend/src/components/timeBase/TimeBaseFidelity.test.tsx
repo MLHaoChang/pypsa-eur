@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import { AxiosError } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { NOT_LINKED_DETAIL, type TimeBaseFidelity as Payload } from '../../api/timeBaseFidelity'
+import { NOT_LINKED_KIND, type TimeBaseFidelity as Payload } from '../../api/timeBaseFidelity'
 import { useUIStore } from '../../store/uiStore'
 import TimeBaseFidelity from './TimeBaseFidelity'
 
@@ -98,7 +98,7 @@ describe('Expert', () => {
 
 describe('states', () => {
   it('shows nothing for a project without linked days', async () => {
-    get.mockRejectedValue(refusal(409, NOT_LINKED_DETAIL))
+    get.mockRejectedValue(refusal(409, { error_kind: NOT_LINKED_KIND, message: 'This project does not use linked representative days, so there is no time base to judge.' }))
     const { container } = renderIt('guided')
     await waitFor(() => expect(get).toHaveBeenCalled())
     await waitFor(() => expect(container.textContent).toBe(''))

@@ -4,13 +4,13 @@
 // The Expert home of the time-base fidelity view: a "Time base" block at the top of the Time Series
 // panel. Folded by default (▸/▾); absent for a project that does not use linked days.
 import { useState } from 'react'
-import { NOT_LINKED_DETAIL } from '../../api/timeBaseFidelity'
+import { NOT_LINKED_KIND } from '../../api/timeBaseFidelity'
 import TimeBaseFidelity, { useTimeBaseFidelity } from './TimeBaseFidelity'
 
 export default function TimeBaseBlock() {
   const q = useTimeBaseFidelity()
   const [open, setOpen] = useState(false)
-  if (q.error?.status === 409 && q.error.message === NOT_LINKED_DETAIL) return null
+  if (q.error?.status === 409 && q.error.kind === NOT_LINKED_KIND) return null
   return (
     <div data-testid="time-base-block" className="shrink-0 border-b border-border bg-bg px-3 py-1.5">
       <button type="button" aria-expanded={open} data-testid="time-base-toggle"

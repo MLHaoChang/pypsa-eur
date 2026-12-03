@@ -67,12 +67,11 @@ export interface TimeBaseFidelity {
   notes: string[]
 }
 
-/** The route's refusal for a project that does not use linked days: the view does not apply, so it shows nothing. */
-export const NOT_LINKED_DETAIL =
-  'This project does not use linked representative days, so there is no time base to judge.'
+/** The route's refusal kind for a project that does not use linked days: the view does not apply, so it shows nothing. */
+export const NOT_LINKED_KIND = 'time_base_not_linked'
 
 export class FidelityRefusal extends Error {
-  constructor(message: string, readonly status: number | null) {
+  constructor(message: string, readonly status: number | null, readonly kind: string | null = null) {
     super(message)
   }
 }
@@ -82,7 +81,8 @@ function refusalText(e: unknown): FidelityRefusal {
   if (e instanceof AxiosError) {
     const d = e.response?.data?.detail
     const text = typeof d === 'string' ? d : typeof d?.message === 'string' ? d.message : null
-    if (e.response?.status === 409 && text) return new FidelityRefusal(text, 409)
+    const kind = typeof d?.error_kind === 'string' ? d.error_kind : null
+    if (e.response?.status === 409 && text) return new FidelityRefusal(text, 409, kind)
     return new FidelityRefusal('', e.response?.status ?? null)
   }
   return new FidelityRefusal('', null)

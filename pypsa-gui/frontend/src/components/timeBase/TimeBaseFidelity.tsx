@@ -9,7 +9,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
-  FidelityRefusal, NOT_LINKED_DETAIL, timeBaseFidelityApi,
+  FidelityRefusal, NOT_LINKED_KIND, timeBaseFidelityApi,
   type DurationCurve, type MemberTrace, type TimeBaseFidelity as Payload,
 } from '../../api/timeBaseFidelity'
 import { useUIStore } from '../../store/uiStore'
@@ -195,7 +195,7 @@ function TraceChart({ d }: { d: Payload }) {
 /** The view for the section-6 card (`mode="guided"`) and the Time Series panel (`mode="expert"`). */
 export default function TimeBaseFidelity({ mode }: { mode: 'guided' | 'expert' }) {
   const q = useTimeBaseFidelity()
-  if (!q.isPending && q.error?.status === 409 && q.error.message === NOT_LINKED_DETAIL) return null
+  if (!q.isPending && q.error?.status === 409 && q.error.kind === NOT_LINKED_KIND) return null
   if (q.isPending) return <SkeletonLines what="the time base" rows={4} testId="time-base-loading" />
   if (q.error) {
     // A 409 sentence is the server's plain words; anything else reads as unavailable.
