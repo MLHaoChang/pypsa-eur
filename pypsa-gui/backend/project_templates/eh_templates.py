@@ -1793,6 +1793,16 @@ STRESS_SCENARIOS: dict[str, list[dict]] = {
     ],
 }
 
+
+def _stress_bundle(template_id: str) -> dict:
+    """The data-centre templates' stress-bundle defaults (DC chain issue 11)."""
+    if not template_id.startswith("eh_datacenter"):
+        return {}
+    from services.adequacy.stress_bundle import DEFAULT_BUNDLE
+
+    return {"bundle": DEFAULT_BUNDLE}
+
+
 # Solver settings a project from these templates starts with: frontier and
 # fmea_top need VOLL > 0 (a template otherwise starts from the default 0).
 SOLVER_CONFIG: dict = {"voll": 5000.0}
@@ -2431,7 +2441,7 @@ def write_sidecars(out_dir, template_id: str, planning: Planning | None = None, 
         template_meta(template_id, planning, load_spec=load_spec), indent=2,
         sort_keys=True) + "\n")
     (out_dir / STRESS_FILE).write_text(json.dumps(
-        {"__schema__": SCHEMA, "scenarios": STRESS_SCENARIOS[template_id]},
+        {"__schema__": SCHEMA, "scenarios": STRESS_SCENARIOS[template_id], **_stress_bundle(template_id)},
         indent=2, sort_keys=True) + "\n")
     (out_dir / SOLVER_FILE).write_text(
         json.dumps(solver_config(template_id, planning), indent=2, sort_keys=True) + "\n")

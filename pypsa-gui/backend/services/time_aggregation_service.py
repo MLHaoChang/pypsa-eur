@@ -145,7 +145,14 @@ def _original_weights(n, period_snapshots) -> pd.Series:
 def _step_hours(period_snapshots) -> float:
     """Modal snapshot step of the period, in hours (1.0 when unknowable)."""
     try:
-        ts = pd.DatetimeIndex(period_snapshots.get_level_values(1))
+        return _step_hours_ts(pd.DatetimeIndex(period_snapshots.get_level_values(1)))
+    except Exception:
+        return 1.0
+
+
+def _step_hours_ts(ts: pd.DatetimeIndex) -> float:
+    """Modal step of a timestamp axis, in hours (1.0 when unknowable)."""
+    try:
         if len(ts) < 2:
             return 1.0
         deltas = pd.Series(ts[1:] - ts[:-1]).dt.total_seconds() / 3600.0
@@ -208,33 +215,16 @@ def _monthly_linked(n, period_snapshots, cfg) -> AggregationResult:
         ts = pd.DatetimeIndex(period_snapshots.get_level_values(1))
     except Exception as exc:  # noqa: BLE001 — any non-timestamp axis
         raise ValueError("monthly_linked needs timestamped snapshots") from exc
-    step_h = _step_hours(period_snapshots)
-    steps_per_day = 24.0 / step_h
-    if step_h <= 0 or abs(steps_per_day - round(steps_per_day)) > 1e-9:
-        raise ValueError(f"monthly_linked needs a step that divides a day, got {step_h} h")
-    steps_per_day = int(round(steps_per_day))
-
     feats = _features(n, period_snapshots)
     feats.index = pd.RangeIndex(len(feats))
-    std = feats.std(ddof=0).replace(0.0, 1.0)
-    z = ((feats - feats.mean()) / std).fillna(0.0)
+    z = zscore_features(feats)
     orig_w = _original_weights(n, period_snapshots).to_numpy(dtype=float)
 
-    day = ts.normalize()
-    month = ts.to_period("M")
     positions: list[int] = []
     weights: list[float] = []
     starts: list[int] = []
     day_weights: list[float] = []
-    pos = pd.Series(range(len(ts)))
-    for m in pd.unique(month):
-        in_month = pos[month == m]
-        month_weight = float(orig_w[in_month.to_numpy()].sum())
-        days = [g.to_numpy() for _, g in in_month.groupby(day[in_month.to_numpy()])
-                if len(g) == steps_per_day and _consecutive(ts, g.to_numpy(), step_h)]
-        if not days:
-            # Skipping it would drop its hours and jump the SOC chain across the gap.
-            raise ValueError(f"monthly_linked: {m} has no whole day of {steps_per_day} steps to represent it")
+    for _, month_weight, days in whole_days_by_month(ts, orig_w):
         chosen = days[_pick_day(z, days, selection)]
         day_weight = float(orig_w[chosen].sum())
         count = month_weight / day_weight if day_weight > 0 else 0.0
@@ -254,6 +244,40 @@ def _monthly_linked(n, period_snapshots, cfg) -> AggregationResult:
         day_weights=tuple(day_weights),
         linkage=bool(getattr(cfg, "lf_linkage", True)),
     )
+
+
+def zscore_features(feats: pd.DataFrame) -> pd.DataFrame:
+    """The clustering features z-scored over the period (a flat column is 0)."""
+    std = feats.std(ddof=0).replace(0.0, 1.0)
+    return ((feats - feats.mean()) / std).fillna(0.0)
+
+
+def whole_days_by_month(ts: pd.DatetimeIndex, orig_w) -> list[tuple]:
+    """The day grid of `monthly_linked` (DC-CHAIN-D5), shared with the stress
+    bundle (issue 11): per calendar month in order, (month, its total weight,
+    its whole days as arrays of positions in `ts`). A whole day is one
+    unbroken run of a day's steps.
+
+    Raises ValueError when a step does not divide a day or a month has no
+    whole day."""
+    step_h = _step_hours_ts(ts)
+    steps_per_day = 24.0 / step_h
+    if step_h <= 0 or abs(steps_per_day - round(steps_per_day)) > 1e-9:
+        raise ValueError(f"monthly_linked needs a step that divides a day, got {step_h} h")
+    steps_per_day = int(round(steps_per_day))
+    day = ts.normalize()
+    month = ts.to_period("M")
+    pos = pd.Series(range(len(ts)))
+    out = []
+    for m in pd.unique(month):
+        in_month = pos[month == m]
+        days = [g.to_numpy() for _, g in in_month.groupby(day[in_month.to_numpy()])
+                if len(g) == steps_per_day and _consecutive(ts, g.to_numpy(), step_h)]
+        if not days:
+            # Skipping it would drop its hours and jump the SOC chain across the gap.
+            raise ValueError(f"monthly_linked: {m} has no whole day of {steps_per_day} steps to represent it")
+        out.append((m, float(orig_w[in_month.to_numpy()].sum()), days))
+    return out
 
 
 def _consecutive(ts, rows, step_h: float) -> bool:
