@@ -1140,6 +1140,38 @@ def _shown(value) -> str:
     return str(int(value)) if float(value).is_integer() else repr(float(value))
 
 
+#: Plain words per effective stage status (DC chain 01). Done and skipped
+#: stages are notes; the rest ask for a run.
+_STAGE_WORDS = {
+    "not_run": ("info", "not run yet."),
+    "running": ("info", "running."),
+    "done": ("info", "done."),
+    "skipped": ("info", "skipped: {reason}."),
+    "failed": ("warning", "failed: {reason}. Run it again."),
+    "out_of_date": ("warning", "out of date: an input it used has changed. "
+                    "Its results are kept; run it again."),
+}
+
+
+def study_chain_items(project_dir) -> list[dict]:
+    """One readiness row per study-chain stage, once any stage has a record.
+    The rows read ``study_chain.chain_state``, the state the Expert route
+    returns, so Guided and Expert show the same status. They never block."""
+    from services import study_chain
+
+    state = study_chain.chain_state(project_dir)
+    if not state["started"]:
+        return []
+    out: list[dict] = []
+    for i, row in enumerate(state["stages"], start=1):
+        severity, words = _STAGE_WORDS[row["status"]]
+        reason = (row["record"] or {}).get("reason") or ""
+        message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
+        out.append(_item(f"study_chain_{row['stage']}", severity, message, "study_chain",
+                         "readiness", value=f"{row['status']}|{','.join(row['stale_because'])}"))
+    return out
+
+
 def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
     """The template's `assumed` ledger rows and energization: a default the user
     has not confirmed is a warning (design §3.2). The
@@ -1670,6 +1702,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
         if not loads_not_needed:
             items += _run_default_items(facts.run_defaults, template)
     items += _bind_items(facts, db, org_id, project_dir, n)
+    items += study_chain_items(project_dir)
     # Load flow and N-1 security are on exactly when their solver settings are.
     scope = S.apply_settings(scope, facts.cfg_dict)
     _apply_scope(items, scope, study_requested=study_requested)

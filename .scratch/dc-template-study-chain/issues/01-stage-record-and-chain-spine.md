@@ -3,7 +3,7 @@
 
 # 01 Stage record and chain spine
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A + GK B

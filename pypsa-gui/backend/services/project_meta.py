@@ -1,0 +1,69 @@
+"""
+A locked read-modify-write of one key in a project's ``metadata.json``.
+
+``routers/projects.py`` reads and overwrites the whole file (``_read_meta`` /
+``_write_meta``). A service that owns one key (the study chain's
+``study_chain``, DC chain 01) writes it here: under a cross-process lock, the
+rest of the file left as it was, atomically. The file travels whole in a
+project bundle, so a key written here round-trips through export and import.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any, Callable
+
+from services.atomic_io import atomic_write_text
+
+META_FILE = "metadata.json"
+#: The lock file every keyed write holds; not a bundle file, so it never travels.
+LOCK_FILE = ".metadata.lock"
+
+
+class ProjectMetaError(RuntimeError):
+    """metadata.json exists but is not a JSON object: a keyed write would lose it."""
+
+
+def meta_path(project_dir) -> pathlib.Path:
+    return pathlib.Path(project_dir) / META_FILE
+
+
+def read_meta(project_dir) -> dict:
+    """The project's metadata, {} when the file is missing or unreadable (as
+    ``routers.projects._read_meta`` reads it)."""
+    path = meta_path(project_dir)
+    try:
+        data = json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def read_key(project_dir, key: str, default: Any = None) -> Any:
+    return read_meta(project_dir).get(key, default)
+
+
+def update_key(project_dir, key: str, fn: Callable[[Any], Any], *, timeout: float = 5) -> Any:
+    """Set ``key`` to ``fn(current value or None)`` and return the new value.
+
+    Every other key is kept. A metadata.json that exists but cannot be parsed
+    as an object raises ProjectMetaError rather than being overwritten; a busy
+    lock raises TimeoutError."""
+    from harness.durable import file_lock
+
+    path = meta_path(project_dir)
+    with file_lock(pathlib.Path(project_dir) / LOCK_FILE, timeout=timeout,
+                   busy="project metadata busy"):
+        data: dict = {}
+        if path.exists():
+            try:
+                data = json.loads(path.read_text())
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise ProjectMetaError(f"{META_FILE} cannot be read: {exc}") from exc
+            if not isinstance(data, dict):
+                raise ProjectMetaError(f"{META_FILE} is not a JSON object")
+        value = fn(data.get(key))
+        data[key] = value
+        atomic_write_text(path, json.dumps(data, indent=2))
+        return value

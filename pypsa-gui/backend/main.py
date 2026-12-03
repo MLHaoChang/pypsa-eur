@@ -87,6 +87,7 @@ from routers import (
     adequacy_worksheet,
     eh_front,
     flow,
+    study_chain,
     site_scene,
     compare,
     gridspine,
@@ -1530,6 +1531,12 @@ app.include_router(
 # the section states over the existing checks. Same guard; before the catch-all.
 app.include_router(
     flow.router, prefix="/api/projects", tags=["flow"],
+    dependencies=_projects_router_guard,
+)
+# The DC study chain (DC chain 01): `/{name}/study-chain`, the stage records
+# and their freshness, read only. Same guard; before the catch-all.
+app.include_router(
+    study_chain.router, prefix="/api/projects", tags=["study-chain"],
     dependencies=_projects_router_guard,
 )
 # Report generation (WP3): `/{name}/reports/generate…` and the per-section
