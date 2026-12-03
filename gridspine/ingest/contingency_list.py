@@ -54,6 +54,7 @@ drops one silently:
 from __future__ import annotations
 
 import re
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -243,7 +244,15 @@ class _Element:
 def _parse_statement(toks: list[str], lineno: int, text: str) -> _Element:
     up = [t.upper() for t in toks]
     verb = up[0]
-    if len(up) >= 2 and up[1] in ("BRANCH", "LINE") and verb in _BRANCH_VERBS | {"CLOSE"}:
+    if verb == "CLOSE":  # only a bypass CLOSE is in the subset; any other form is unsupported
+        try:
+            el = _parse_statement(["OPEN", *toks[1:]], lineno, text)
+        except ContractError:
+            el = None
+        if el is None or el.kind != "branch":
+            return _Element("unsupported", lineno, text)
+        return dataclasses.replace(el, kind="bypass")
+    if len(up) >= 2 and up[1] in ("BRANCH", "LINE") and verb in _BRANCH_VERBS:
         rest = up[2:]
         if (
             len(rest) < 6
@@ -268,8 +277,7 @@ def _parse_statement(toks: list[str], lineno: int, text: str) -> _Element:
             ckt = _unquote(tail[1])
             if not ckt:
                 raise ContractError(f"line {lineno}: empty circuit id")
-        kind = "bypass" if verb == "CLOSE" else "branch"
-        return _Element(kind, lineno, text, from_bus=f, to_bus=t, ckt=ckt)
+        return _Element("branch", lineno, text, from_bus=f, to_bus=t, ckt=ckt)
     if len(up) >= 2 and up[1] == "BUS" and verb in _BUS_VERBS:
         if len(up) != 3:
             raise ContractError(
@@ -360,10 +368,10 @@ def _branch(idx: _NetIndex, el: _Element):
     """(n1 row, None) or (None, reason)."""
     f, why = idx.bus(el.from_bus)
     if why:
-        return None, why
+        return None, "unsupported" if el.kind == "bypass" else why
     t, why = idx.bus(el.to_bus)
     if why:
-        return None, why
+        return None, "unsupported" if el.kind == "bypass" else why
     if el.kind == "bypass":  # a CLOSE outside the capacitor bypasses is not in the subset
         # an index over a network read from a RAW (``PsseNetIndex``) holds no capacitors
         hit = getattr(idx, "bypass", {}).get((f, t, el.ckt))

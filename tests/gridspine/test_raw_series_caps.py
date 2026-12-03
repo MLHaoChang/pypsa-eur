@@ -226,6 +226,15 @@ def test_a_two_character_bypass_circuit_is_written():
     assert cap_ids(net) == {0: (4, 3, "9", "10")}
 
 
+def test_a_long_capacitor_name_keeps_the_bypass_suffix(tmp_path):
+    net = _net()
+    net.impedance.at[0, "name"] = "S" * 45
+    write_raw(net, tmp_path / "t.raw", version=35)
+    cap, byp = _records(tmp_path / "t.raw")[-2:]
+    assert byp[6].strip("' ") == "S" * 33 + "~bypass"
+    assert cap[6].strip("' ") == "S" * 33
+
+
 def test_a_capacitor_without_pandapowers_shunt_columns_is_written(tmp_path):
     net = _net()
     net.impedance = net.impedance.drop(columns=["gf_pu", "bf_pu", "gt_pu", "bt_pu"])
@@ -325,12 +334,16 @@ def test_a_pair_of_capacitors_writes_two_closes(tmp_path):
     assert list(imp.contingencies["element_ids"]) == [[a, b]]
 
 
-@pytest.mark.parametrize("state", ["out of service", "bypassed"])
+@pytest.mark.parametrize(
+    "state", ["out of service", "bypassed", "joined by another switch"]
+)
 def test_a_dead_capacitors_n1_is_refused_by_name(tmp_path, state):
     net = _net()
     n1 = branch_contingencies(net)
     if state == "bypassed":
         SC.bypass(net, 0)
+    elif state == "joined by another switch":  # still in service, yet shorted
+        pp.create_switch(net, 3, 2, et="b", closed=True)
     else:
         net.impedance.at[0, "in_service"] = False
     with pytest.raises(
@@ -388,6 +401,9 @@ def test_the_close_in_the_con_solves_as_the_capacitors_bypass(tmp_path):
         "CLOSE BRANCH FROM BUS 4 TO BUS 3 CIRCUIT '1'",  # the capacitor itself
         "SET BUS 1 VOLTAGE TO 1.0",
         "CHANGE BRANCH FROM BUS 1 TO BUS 2 CIRCUIT '1'",  # not an outage verb
+        "CLOSE BRANCH FROM BUS 4 TO BUS 3 CIRCUIT '2' EXTRA",  # malformed: unsupported, not an error
+        "CLOSE BRANCH FROM BUS 9 TO BUS 3 CIRCUIT '2'",  # no such bus
+        "CLOSE BUS 1",
     ],
 )
 def test_the_reader_lists_any_other_close_and_an_unknown_verb_as_unsupported(

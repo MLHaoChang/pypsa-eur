@@ -27,6 +27,7 @@ from gridspine.handoff.raw_writer import _bus_numbers, cap_ids
 from gridspine.schema.contingency import COMPOUND_SEPARATORS, validate_contingency_set
 from gridspine.schema.contracts import ContractError
 from gridspine.static.contingency_set import _branch_element_id, branch_contingencies
+from gridspine.static import series_caps as SC
 from gridspine.static.loadflow import branch_keys
 
 ELEMENT_SEP = "|"
@@ -200,10 +201,12 @@ def write_con(contingency_set: pd.DataFrame, net, path) -> list:
         ckt = byp[int(r.element_index)] if cap else str(r.ckt)
         branch[r.element_ids[0]] = (nums[r.from_bus], nums[r.to_bus], ckt, "CLOSE" if cap else "OPEN")
     keys = branch_keys(net)
+    joined = SC._switched(net)  # a capacitor a closed switch already shorts is bypassed
     dead_caps = {
         _branch_element_id(k.from_bus, k.to_bus, k.ckt): net.impedance.at[k.element_index, "name"]
         for k in keys[keys["element_type"] == "series_cap"].itertuples(index=False)
         if not bool(net.impedance.at[k.element_index, "in_service"])
+        or frozenset(net.impedance.loc[k.element_index, ["from_bus", "to_bus"]].astype(int)) in joined
     }
     machine = {uid: (num, mid) for uid, num, mid, _mb, _sync in _machines(net)}
     lines, skipped, labels = [], [], []

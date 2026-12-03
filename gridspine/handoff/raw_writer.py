@@ -342,7 +342,7 @@ def _cap_records(net, version) -> list:
         if shunts:
             raise ContractError(f"{where} has shunt field(s) a BRANCH record cannot carry: {shunts}")
         scale = SBASE_MVA / float(sc["sn_mva"])
-        name = str(sc["name"]).replace("'", "")
+        name = str(sc["name"]).replace("'", "")[:40 - len("~bypass")]  # the bypass keeps its suffix
         closed = frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) in joined
         for out, c, rx, st, nm, rate in (
             (caps, ckt, f"{r * scale:.10f},{x * scale:.10f}", 1 if sc["in_service"] else 0, name, 0.0),
