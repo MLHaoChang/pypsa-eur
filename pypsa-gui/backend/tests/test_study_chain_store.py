@@ -213,14 +213,15 @@ def test_an_invalid_write_changes_nothing(proj):
     ],
 )
 def test_a_malformed_store_is_reported_never_repaired(proj, stored):
-    """B3/C6: every stage not run plus one named problem; the read writes
+    """B3/C6: every stage unreadable plus one named problem; the read writes
     nothing and a stage write refuses to overwrite it."""
     project_meta.update_key(proj, "study_chain", lambda _: stored)
     before = (proj / "metadata.json").read_text()
     state = study_chain.chain_state(proj, NET)
     assert state["started"] is True and state["readable"] is False
     assert len(state["problems"]) == 1
-    assert {r["status"] for r in state["stages"]} == {"not_run"}
+    assert {r["status"] for r in state["stages"]} == {"unreadable"}
+    assert {r["problem"] for r in state["stages"]} == set(state["problems"])
     with pytest.raises(study_chain.StudyChainStoreError, match="not overwritten"):
         _record(proj, "inputs")
     with pytest.raises(study_chain.StudyChainStoreError):
@@ -349,3 +350,32 @@ def test_a_weather_choice_racing_a_record_keeps_both_keys(proj, monkeypatch):
     meta = project_meta.read_meta(proj)
     assert meta[weather_prefs.META_KEY] == {"source": "synthetic", "year": 2019}
     assert set(meta["study_chain"]["records"]) == {"inputs"}
+
+
+@pytest.mark.parametrize(
+    "marker", ["{not json", "[1]", json.dumps({"template": "t", "ledger": "x"})]
+)
+def test_an_unreadable_template_marker_is_a_problem_and_reads_unknown(proj, marker):
+    """B4: never a false "out of date". The ledger compares read unknown, the
+    marker is a named problem, and a stage that would pin a ledger row is
+    refused rather than pin a missing one."""
+    _run_all(proj)
+    (proj / "eh_template.json").write_text(marker)
+    state = study_chain.chain_state(proj, NET)
+    assert state["readable"] is True
+    assert len(state["problems"]) == 1 and "template marker" in state["problems"][0]
+    assert state["ledger"] == {"compared": False, "note": state["problems"][0]}
+    st = {r["stage"]: (r["status"], r["freshness"]) for r in state["stages"]}
+    assert st["inputs"] == st["load"] == ("done", "unknown")
+    assert all(f != "stale" for _, f in st.values())
+    with pytest.raises(study_chain.StudyChainStoreError, match="nothing recorded"):
+        _record(proj, "load", ledger_keys=[PUE])
+    _record(proj, "ram")  # pins no ledger row: still recorded
+
+
+def test_a_project_without_a_marker_compares_an_empty_ledger(proj):
+    (proj / "eh_template.json").unlink()
+    _record(proj, "inputs")
+    state = study_chain.chain_state(proj, NET)
+    assert state["ledger"] == {"compared": True, "note": None}
+    assert state["problems"] == []

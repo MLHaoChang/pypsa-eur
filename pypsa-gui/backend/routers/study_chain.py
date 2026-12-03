@@ -4,8 +4,8 @@ The study chain's read route (DC chain 01): ``GET /api/projects/{name}/study-cha
 Read only. It returns every stage of the data-centre study chain with its
 stored record, its effective status and its freshness, "out of date" worked
 out from exact fingerprint compares (``services.study_chain.chain_state``).
-The network is compared only on this project's own resident context and never
-waits on its mutation lock; otherwise freshness reads "unknown". It never
+The network is compared only on this project's own resident context and takes
+no lock; otherwise freshness reads "unknown". It never
 writes, and a store it cannot read is reported, not repaired. The Guided
 project flow reads the same state for its readiness rows. Stages write their
 records through ``services.study_chain.record_stage``, not over HTTP.

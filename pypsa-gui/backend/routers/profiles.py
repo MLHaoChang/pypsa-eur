@@ -1725,8 +1725,7 @@ def _metadata_busy() -> HTTPException:
     """The answer when metadata.json's lock stays busy past its bound."""
     from services import project_meta
 
-    return HTTPException(status_code=409, detail={"error_kind": project_meta.BUSY_KIND,
-                                                  "message": project_meta.BUSY_MESSAGE})
+    return HTTPException(status_code=409, detail=project_meta.busy_detail())
 
 
 @project_router.get("/{name}/profiles/compare")

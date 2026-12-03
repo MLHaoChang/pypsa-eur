@@ -144,6 +144,15 @@ def test_a_project_that_is_not_open_reads_unknown(
     assert st["load"] == ("done", "unknown")
 
 
+def test_a_context_bound_to_no_project_is_not_compared(
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+):
+    name = api_project("chain_unbound")
+    _seed(project_storage_dir(name), net_of(name))
+    monkeypatch.setattr(ctx_of(name), "loaded_project", None)
+    assert _chain(client, name)["network"]["note"] == study_chain.NOT_OPEN
+
+
 def test_a_context_bound_to_another_name_is_not_compared(
     client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
 ):
@@ -175,7 +184,7 @@ def test_a_held_mutation_lock_does_not_stop_the_comparison(
         assert held.wait(5)
         started = time.monotonic()
         body = _chain(client, name)
-        assert time.monotonic() - started < 5
+        assert time.monotonic() - started < 1
     finally:
         release.set()
         t.join(10)
@@ -275,7 +284,7 @@ def test_a_malformed_store_is_reported_and_left_alone(
     before = (d / "metadata.json").read_text()
     body = _chain(client, name)
     assert body["readable"] is False and len(body["problems"]) == 1
-    assert {s["status"] for s in body["stages"]} == {"not_run"}
+    assert {s["status"] for s in body["stages"]} == {"unreadable"}
     rows = flow_service.study_chain_items(d)
     assert [r["code"] for r in rows] == ["study_chain_unreadable"]
     assert rows[0]["severity"] == "warning" and rows[0]["blocking"] is False
@@ -526,8 +535,9 @@ def _busy_metadata(monkeypatch):
             json={"source": "synthetic", "year": 2019},
         ),
         lambda c, n: c.delete(f"/api/projects/{n}/profiles/weather"),
+        lambda c, n: c.post(f"/api/projects/{n}"),
     ],
-    ids=["settings", "weather_put", "weather_delete"],
+    ids=["settings", "weather_put", "weather_delete", "save"],
 )
 def test_a_busy_metadata_lock_is_a_named_409(client, api_project, monkeypatch, call):
     """D3: the lock's timeout is a named answer, never a 500."""
@@ -535,10 +545,7 @@ def test_a_busy_metadata_lock_is_a_named_409(client, api_project, monkeypatch, c
     _busy_metadata(monkeypatch)
     r = call(client, name)
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == {
-        "error_kind": project_meta.BUSY_KIND,
-        "message": project_meta.BUSY_MESSAGE,
-    }
+    assert r.json()["detail"]["error_kind"] == "project_metadata_busy"
 
 
 def test_rename_logs_a_name_sync_the_busy_lock_skipped(
@@ -602,3 +609,60 @@ def test_a_settings_patch_racing_a_record_keeps_both_keys(
     meta = project_meta.read_meta(d)
     assert meta[project_settings.SETTINGS_KEY]["derive_lengths_from_geometry"] is True
     assert set(meta["study_chain"]["records"]) == {"load"}
+
+
+def _writes_inside_the_meta_lock(monkeypatch):
+    """Every `_write_meta` of the routes must run inside `project_meta.locked`
+    of the same folder; returns the folders written."""
+    import contextlib
+    import pathlib
+
+    import routers.projects as projects
+
+    held: list = []
+    written: list = []
+    real_locked, real_write = project_meta.locked, projects._write_meta
+
+    @contextlib.contextmanager
+    def locked(d, *a, **k):
+        with real_locked(d, *a, **k):
+            held.append(pathlib.Path(d).resolve())
+            try:
+                yield
+            finally:
+                held.pop()
+
+    def write(d, meta):
+        d = pathlib.Path(d).resolve()
+        assert d in held, f"metadata.json of {d} written outside its lock"
+        written.append(d)
+        return real_write(d, meta)
+
+    monkeypatch.setattr(project_meta, "locked", locked)
+    monkeypatch.setattr(projects, "_write_meta", write)
+    return written
+
+
+def test_rename_writes_metadata_under_the_lock(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    """B2 / B5: the rename's name sync holds the metadata lock."""
+    name = api_project("chain_rename_lock")
+    written = _writes_inside_the_meta_lock(monkeypatch)
+    r = client.post(f"/api/projects/{name}/rename", json={"new_name": name + "_2"})
+    assert r.status_code == 200, r.text
+    assert project_storage_dir(name + "_2").resolve() in written
+
+
+def test_a_scenario_child_writes_metadata_under_the_lock(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    """B2 / B5: the scenario child's metadata write holds the metadata lock."""
+    name = api_project("chain_child_lock")
+    written = _writes_inside_the_meta_lock(monkeypatch)
+    child = name + "_child"
+    r = client.post(
+        f"/api/projects/{name}/scenarios", json={"name": child, "description": "x"}
+    )
+    assert r.status_code in (200, 201), r.text
+    assert project_storage_dir(child).resolve() in written

@@ -47,7 +47,7 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
     - When no compare can be made, the stage reads `unknown`, never fresh and never stale.
   - **Stable keys (C3).** Ledger rows are keyed by their own `key`, else by `component/entity/field`, else by `item`. A row's fingerprint covers its value fields, not its wording.
   - **Statuses (C4, B5).** Records are written only on success. Running and failed states are attempts stored beside the record. Upstream skipped settles its downstream stages; not_run, running, failed, out_of_date and unreadable taint them.
-  - **Unreadable (C6, B3).** A malformed store reads as every stage not_run plus one named problem, and a malformed entry reads as an `unreadable` stage. Reads never write; writers refuse to overwrite a malformed store.
+  - **Unreadable (C6, B3).** A malformed store reads as every stage `unreadable` plus one named problem, and a malformed entry reads as an `unreadable` stage. Reads never write; writers refuse to overwrite a malformed store.
   - **Fragments (C5, B6).** The route checks pass. There is no `golden_route_surfaces.d` row: that table covers only `routers/{results,simulation,compare,asset_results}.py`.
 - 2026-12-03, from the self-review:
   - **Forks.** A decision-study fork (`services/study/forks.py`) writes its metadata.json fresh, so it starts with no stage records. That is intended: each scenario fork runs its own chain (spec §2.3, issue 31). A scenario child made through `POST /scenarios` and a Save-As both carry the records through the save.
@@ -56,5 +56,14 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
 - 2026-12-03, GK A NOT OK at c82dea37 (D1–D4):
   - **D1, polled path.** The Guided flow returns before any probe when nothing is stored (`study_chain.started`). The probe no longer takes the mutation lock (`runs.settled_input_fingerprint`). Tests: a spy shows a project with no chain is never probed; a held mutation lock still compares; a network that moves on both reads reads busy, and one that moves once is read again.
   - **D2.** A store that cannot be read at all shows the one named warning in the Guided flow, with no stage rows.
-  - **D3.** A busy metadata lock answers 409 `project_metadata_busy` from the settings PATCH and the weather-choice PUT and DELETE. Rename logs a name or parent pointer it could not sync.
+  - **D3.** A busy metadata lock answers 409 `project_metadata_busy` from the settings PATCH, the weather-choice PUT and DELETE, and the save. Rename logs a name or parent pointer it could not sync.
   - **D4.** Race tests: `record_stage` against the weather-choice write and against the settings PATCH. Both keys land. The hand mutants H5 and H6 are killed, as are the removal of the D1 early return and the D2 return.
+- 2026-12-03, GK B NOT OK at c82dea37 (asks 1–7), in the same push:
+  - **1, unreadable marker.** A template marker that cannot be read (bad JSON, not an object, ledger not a list) is a named problem. Its ledger compares read `unknown`, never stale. A stage that would pin a ledger row is refused while the marker is unreadable. A project with no marker still compares an empty ledger. The route reports `ledger: {compared, note}` beside `network`.
+  - **2.** A malformed store reads every stage as `unreadable`, carrying the store's problem.
+  - **3.** As D1: no lock; the stamp is read before and after the hash.
+  - **4.** As D3, including the save (`_meta_locked_or_409` maps only the lock's own timeout).
+  - **5.** Lock pins: race tests for the weather choice and settings PATCH (D4); for rename and the scenario child, a test that every metadata write runs inside the folder's lock. Removing either lock fails its test.
+  - **6.** `loaded_project = None` reads NOT_OPEN (test).
+  - **7.** The held-lock poll test's bound is < 1 s.
+  - Latent `.metadata.lock` recreated mid-delete: left for the first PR that adds a writer caller, as GK B noted.

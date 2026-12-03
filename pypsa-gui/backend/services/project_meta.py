@@ -60,9 +60,19 @@ def read_key(project_dir, key: str, default: Any = None) -> Any:
     return read_meta(project_dir).get(key, default)
 
 
-#: What a route answers (HTTP 409) when ``locked`` stays busy past its bound.
-BUSY_KIND = "project_metadata_busy"
+#: What a route answers (HTTP 409, ``busy_detail``) when ``locked`` stays
+#: busy past its bound.
 BUSY_MESSAGE = "The project's metadata is busy with another change; nothing was saved. Retry in a moment."
+SAVE_BUSY_MESSAGE = (
+    "The project's metadata is busy with another change, so the save did not "
+    "finish. Save again in a moment."
+)
+
+
+def busy_detail(message: str | None = None) -> dict:
+    """The HTTP 409 detail for a busy ``locked``."""
+    # A literal: the error-kind manifest test reads the kinds from the source.
+    return {"error_kind": "project_metadata_busy", "message": message or BUSY_MESSAGE}
 
 
 def locked(project_dir, *, timeout: float = 5):

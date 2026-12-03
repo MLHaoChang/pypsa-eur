@@ -408,12 +408,15 @@ def evaluate(
     *,
     network_fingerprint: str | None = None,
     attempts: Mapping[str, Any] | None = None,
+    store_problem: str | None = None,
 ) -> list[dict]:
     """Every stage, in order, with its effective status and freshness.
 
     ``records`` and ``attempts`` are as stored (each entry is validated here);
+    ``ledger`` is the template ledger, None when it cannot be read;
     ``network_fingerprint`` is the network's current input fingerprint, None
-    when it cannot be compared.
+    when it cannot be compared. ``store_problem`` names why the store itself
+    cannot be read: every stage is then ``unreadable`` with that problem.
 
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
@@ -425,12 +428,16 @@ def evaluate(
       date or unreadable). A skipped upstream is settled.
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
       ``fresh`` only when every compare was made: a pinned network with no
-      current fingerprint, or an upstream whose freshness is unknown, reads
-      ``unknown``.
+      current fingerprint, a pinned ledger row with no readable ledger, or an
+      upstream whose freshness is unknown, reads ``unknown``.
 
     The walk runs in stage order, so a mark reaches every stage downstream.
     Records and artefacts are returned as stored, never dropped."""
-    rows = ledger_index(ledger)
+    if store_problem is not None:
+        return [
+            _row(s, UNREADABLE, None, [], None, None, store_problem) for s in STAGES
+        ]
+    rows = ledger_index(ledger) if ledger is not None else None
     attempts = attempts if isinstance(attempts, Mapping) else {}
     status_of: dict[str, str] = {}
     fresh_of: dict[str, str | None] = {}
@@ -465,7 +472,9 @@ def evaluate(
         because: list[str] = []
         unknown = False
         for key, fp in rec["inputs"]["ledger"].items():
-            if ledger_fingerprint(rows.get(key)) != fp:
+            if rows is None:
+                unknown = True
+            elif ledger_fingerprint(rows.get(key)) != fp:
                 because.append(f"ledger:{key}")
         pinned = rec["inputs"]["network"]
         if pinned is not None:

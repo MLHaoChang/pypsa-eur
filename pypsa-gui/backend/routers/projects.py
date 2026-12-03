@@ -3147,6 +3147,19 @@ def _check_save_allowed(
 
 
 
+@contextlib.contextmanager
+def _meta_locked_or_409(project_dir, message: str | None = None):
+    """``project_meta.locked``; a lock still busy past its bound is HTTP 409
+    ``project_metadata_busy`` with ``message``. Only the lock's own timeout
+    is mapped, never one raised inside the block."""
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(project_meta.locked(project_dir))
+        except TimeoutError as exc:
+            raise HTTPException(409, project_meta.busy_detail(message)) from exc
+        yield
+
+
 def _save_context(ctx, name: str, *args, **kwargs):
     """
     `_write_context` (the save itself; its docstring is the contract), with
@@ -3489,7 +3502,7 @@ def _write_context(
     # The metadata file lock (`project_meta.locked`) is the one every
     # read-modify-write of metadata.json holds, so a key another writer sets
     # mid-save (a study-chain record) is read here and carried.
-    with ctx.mutation_lock, project_meta.locked(dest):
+    with ctx.mutation_lock, _meta_locked_or_409(dest, project_meta.SAVE_BUSY_MESSAGE):
         existing_meta = _read_meta(dest)
         # Detect the silent-detachment hazard: a re-save of a project whose
         # network.nc exists but whose metadata.json is missing or corrupted
@@ -4702,28 +4715,24 @@ def update_project_settings(
     # save racing this PATCH cannot write back the table it read before the
     # edit. No resident context means no save of this project is in flight.
     resident = PyPSAService.get_context(project_registry.registry_key(project))
-    try:
-        with (resident.mutation_lock if resident is not None else contextlib.nullcontext(),
-              project_meta.locked(project_dir)):
-            meta = _read_meta(project_dir)
-            if not meta:
-                raise HTTPException(
-                    409,
-                    f"metadata.json for '{project.name}' is missing or unreadable; save the project and retry.",
-                )
-            table = meta.get(project_settings.SETTINGS_KEY)
-            if not isinstance(table, dict):
-                table = {}
-            for key, value in submitted.items():
-                if value is None:
-                    table.pop(key, None)       # null = back to the default
-                else:
-                    table[key] = value
-            meta[project_settings.SETTINGS_KEY] = table
-            _write_meta(project_dir, meta)
-    except TimeoutError as exc:
-        raise HTTPException(409, {"error_kind": project_meta.BUSY_KIND,
-                                  "message": project_meta.BUSY_MESSAGE}) from exc
+    with (resident.mutation_lock if resident is not None else contextlib.nullcontext(),
+          _meta_locked_or_409(project_dir)):
+        meta = _read_meta(project_dir)
+        if not meta:
+            raise HTTPException(
+                409,
+                f"metadata.json for '{project.name}' is missing or unreadable; save the project and retry.",
+            )
+        table = meta.get(project_settings.SETTINGS_KEY)
+        if not isinstance(table, dict):
+            table = {}
+        for key, value in submitted.items():
+            if value is None:
+                table.pop(key, None)       # null = back to the default
+            else:
+                table[key] = value
+        meta[project_settings.SETTINGS_KEY] = table
+        _write_meta(project_dir, meta)
 
     changed = ", ".join(f"{k}={v}" for k, v in submitted.items())
     change_log_service.log(

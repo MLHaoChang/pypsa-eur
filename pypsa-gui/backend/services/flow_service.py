@@ -1186,7 +1186,11 @@ def study_chain_items(project_dir, *, name: str | None = None,
                   or (row["record"] or {}).get("reason") or "")
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
         if row["freshness"] == "unknown":
-            message += f" Not yet checked against the current network ({probe.note})."
+            if probe.note:
+                message += f" Not yet checked against the current network ({probe.note})."
+            if state["ledger"]["note"]:
+                message += (" Not yet checked against the template ledger ("
+                            + state["ledger"]["note"] + ").")
         out.append(_item(f"study_chain_{row['stage']}", severity, message, "study_chain",
                          "readiness",
                          value=f"{status}|{row['freshness']}|{','.join(row['stale_because'])}"))

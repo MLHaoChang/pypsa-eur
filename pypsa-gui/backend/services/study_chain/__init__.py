@@ -73,12 +73,20 @@ def current_network_fingerprint(name: str, registry_key: str) -> str | None:
     return network_probe(name, registry_key).fingerprint
 
 
-def _ledger(project_dir) -> list:
+def _ledger(project_dir) -> tuple[list | None, str | None]:
+    """(ledger, problem): the template ledger, ``[]`` for a project with no
+    marker; None with the problem named when the marker cannot be read."""
     from services import template_marker
 
-    marker = template_marker.read_marker(project_dir) or {}
-    ledger = marker.get("ledger")
-    return ledger if isinstance(ledger, list) else []
+    if template_marker.resolve(project_dir).state == template_marker.NONE:
+        return [], None
+    marker = template_marker.read_marker(project_dir)
+    if marker is None:
+        return None, "the template marker cannot be read"
+    ledger = marker.get("ledger", [])
+    if not isinstance(ledger, list):
+        return None, "the template marker's ledger is not a list"
+    return ledger, None
 
 
 def _parse(stored: Any) -> tuple[dict, dict, str | None]:
@@ -129,26 +137,34 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
     """Every stage with its status, freshness, stored record and attempt.
 
     ``started`` is whether anything is stored. ``problems`` names what cannot
-    be read: a malformed store reads as every stage not run plus one problem,
-    a malformed entry as that stage ``unreadable``. Never writes."""
+    be read: a malformed store reads as every stage ``unreadable`` plus one
+    problem, a malformed entry as that stage ``unreadable``, an unreadable
+    template marker as a problem with its ledger compares ``unknown``. Never
+    writes."""
     probe = probe or NetworkProbe()
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
     records, attempts, parse_problem = _parse(stored)
     problem = problem or parse_problem
+    ledger, ledger_problem = _ledger(project_dir)
     stages = R.evaluate(
         records,
-        _ledger(project_dir),
+        ledger,
         network_fingerprint=probe.fingerprint,
         attempts=attempts,
+        store_problem=problem,
     )
-    problems = [problem] if problem else []
-    problems += [f"{s['stage']}: {s['problem']}" for s in stages if s["problem"]]
+    if problem:
+        problems = [problem]
+    else:
+        problems = [ledger_problem] if ledger_problem else []
+        problems += [f"{s['stage']}: {s['problem']}" for s in stages if s["problem"]]
     return {
         "schema_version": R.SCHEMA_VERSION,
         "started": stored is not None or problem is not None,
         "readable": problem is None,
         "problems": problems,
         "network": {"compared": probe.fingerprint is not None, "note": probe.note},
+        "ledger": {"compared": ledger is not None, "note": ledger_problem},
         "stages": stages,
     }
 
@@ -193,8 +209,13 @@ def record_stage(
     stored; ``evaluate`` marks the downstream ones out of date. A stage that
     reads the network pins ``current_network_fingerprint``. An upstream stage
     with no valid record is left out of the pins, so a stage recorded before
-    its upstream reads out of date until the upstream runs and it runs again."""
-    ledger = _ledger(project_dir)
+    its upstream reads out of date until the upstream runs and it runs again.
+    A stage that pins ledger rows while the template marker cannot be read
+    is refused (StudyChainStoreError): it has nothing true to pin."""
+    ledger_keys = list(ledger_keys)
+    ledger, ledger_problem = _ledger(project_dir)
+    if ledger is None and ledger_keys:
+        raise StudyChainStoreError(f"{ledger_problem}; nothing recorded")
     artefacts, assumptions, constraints_out = (
         list(artefacts),
         list(assumptions),
