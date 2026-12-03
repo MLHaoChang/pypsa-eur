@@ -249,7 +249,7 @@ def test_without_a_frozen_model_set_the_packs_hold_the_plant_and_say_why_nothing
         m = json.loads((pack / "manifest.json").read_text())
         assert [ln for ln in (pack / f"{name}.dyr").read_text().splitlines() if "'REPCA1'" in ln] == REPCA1
         assert sorted(p.name for p in pack.glob("run_*.py")) == SCRIPTS
-        assert m["model_set"] is None
+        assert "model_set" not in m
 
 
 def test_a_campus_edited_after_its_freeze_is_not_cited(hub):
@@ -266,13 +266,17 @@ def test_a_campus_edited_after_its_freeze_is_not_cited(hub):
 
 
 def test_a_stored_model_set_whose_freeze_went_stale_is_not_cited(hub):
-    """GK A2 G6: the campus still matches the stored model set, but the tracker
-    freeze naming it no longer does (here the asset library changed)."""
+    """GK A2 G6: the campus still matches the stored model set (a YAML comment
+    changes its bytes, not its description), but the tracker freeze naming it
+    no longer does."""
     _sidecar(hub)
     _island_campus(hub)
     _declare(hub)
-    _frozen(hub)
-    (ce.campus_dir(hub) / ce.LIBRARY_FILE).write_text("discount_rate: {value: 0.1, source: assumed}\n")
+    ms = _frozen(hub)
+    with _campus_file(hub).open("a") as f:
+        f.write("# reviewed\n")
+    spec = yaml.safe_load(_campus_file(hub).read_text())
+    assert store.matching(tracker.model_sets_dir(hub), spec, {ms.model_set_id})[0].model_set_id == ms.model_set_id
     assert tracker.citable_model_sets(hub) == frozenset()
     assert _status(_run(hub))["model_set"] is None
 
