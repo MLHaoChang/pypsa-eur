@@ -418,8 +418,8 @@ def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
     ``period``, and its words for the note. The step is the training part's
     (DC 01's ``peak_note``): IT MW × (full share − training hourly mean) × PUE at
     design, times the training share of the stored kind (DC 05c): all of it for
-    AI training, ``workload_mix.training_share`` for mixed, none for inference
-    and flat, whose hourly shape is the load. None without a readable spec."""
+    AI training (and any kind not listed here), ``workload_mix.training_share``
+    for mixed, none modelled for inference and flat, whose hourly shape is the load. None without a readable spec."""
     if not inp.dc_spec:
         return None
     from models.dc_compute_spec import WorkloadMixSpec
@@ -430,23 +430,21 @@ def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
         spec = DataCentreLoadSpec.model_validate(inp.dc_spec)
     except ValueError:
         return None
-    kind, words = spec.utilisation, _KIND_WORDS[spec.utilisation]
+    kind = spec.utilisation
     if kind in ("inference", "flat"):
-        return 0.0, f"the {words} has no in-hour step modelled above the hourly mean"
-    share = 1.0 if kind == "ai_training" else (spec.workload_mix or WorkloadMixSpec()).training_share
+        return 0.0, (f"the {_KIND_WORDS[kind]}: no in-hour step is modelled above the hourly mean "
+                     "(its hourly shape is assumed)")
+    # Mixed: the training share of the same mix the hourly shape blends. Any
+    # other kind, AI training or one added later, keeps the full training step.
+    share = (spec.workload_mix or WorkloadMixSpec()).training_share if kind == "mixed" else 1.0
     w = workload(spec)
     year = int(period) if period.isdigit() else None
     live = [p for p in spec.phases if year is None or p.cod.year <= year] or list(spec.phases)
     mw = live[-1].it_mw * share * (w.full_share - training_utilisation(w)) * spec.pue_at_design
-    of = words if kind == "ai_training" else f"{words} (its {share:g} training share)"
-    return mw, (f"the in-hour step of the {of} is about {mw:.3g} MW above the hourly mean, so "
+    words = _KIND_WORDS.get(kind, "load")
+    load = f"{words} (its {share:g} training share)" if kind == "mixed" else words
+    return mw, (f"the in-hour step of the {load} is about {mw:.3g} MW above the hourly mean, so "
                 "headroom below that is a warning")
-
-
-def _in_hour_uplift_mw(inp: _Inputs, period: str) -> float | None:
-    """The in-hour step's MW (``_in_hour_step``), None without a readable spec."""
-    step = _in_hour_step(inp, period)
-    return None if step is None else step[0]
 
 
 def _peak_rows(inp: _Inputs) -> list[dict]:
