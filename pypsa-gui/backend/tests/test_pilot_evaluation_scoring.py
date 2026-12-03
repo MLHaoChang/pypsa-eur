@@ -6,6 +6,7 @@ import json
 import httpx
 import pytest
 
+from harness import answer_numbers
 from harness.pilot_evaluation import CASES, GOLDEN_CASES, LiveBudget, public_label, report, score
 from harness.protocol import ProviderError
 from harness.providers.pilot_evaluation import bounded_provider, reserve_request
@@ -14,7 +15,7 @@ from tests.test_openai_compatibility import request, sse
 
 def observation(case):
     text = "\n".join(["Independent checked fixture result."] + [
-        f"{public_label(case, metric)}: {value} {unit}." for metric, (value, unit) in case.expected.items()])
+        f"{public_label(case, metric)}: {answer_numbers.figure(value, unit)}." for metric, (value, unit) in case.expected.items()])
     scope = {"profile": case.profile, "entity_id": case.entity}
     if "cost" in case.profile and not case.clarification:
         scope["cost_basis"] = {"currency": "EUR", "price_year": 2026,
