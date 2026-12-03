@@ -51,6 +51,7 @@ import pandas as pd
 from services.adequacy.stress import StressValidationError, _multipliers
 
 METHODS = ("quantile", "sample_average")
+#: Samples per bundle: at least 3, one per sample-average bin.
 MAX_SAMPLES = 5000
 _ID_RE = re.compile(r"^[a-z0-9_\-]{1,64}$")
 
@@ -146,9 +147,9 @@ class BundleYear:
 
     ``load`` and ``renew`` are per step (MW); ``weight`` is each step's
     objective weight in hours. ``months`` holds, per calendar month in
-    order, its label, the days it has (its weight / a day's weight), the
-    candidate days as step positions, and the index of its medoid day (the
-    clustered year of issue 10)."""
+    order, its label, its total weight (hours), its whole days as step
+    positions, and the index of its medoid day (the clustered year of
+    issue 10)."""
 
     timestamps: pd.DatetimeIndex
     load: np.ndarray
@@ -157,28 +158,15 @@ class BundleYear:
     months: tuple[tuple[str, float, tuple[np.ndarray, ...], int], ...]
 
 
-def _modal_step_hours(ts: pd.DatetimeIndex) -> float:
-    if len(ts) < 2:
-        return 1.0
-    d = pd.Series(ts[1:] - ts[:-1]).dt.total_seconds() / 3600.0
-    d = d[d > 0]
-    return float(d.mode().iloc[0]) if not d.empty else 1.0
-
-
 def _profile_borne_available(n, snaps, elec: set) -> np.ndarray:
-    """Σ capacity × p_max_pu over the profile-borne electrical generators:
-    the generators the class-C availability multiplier scales."""
-    from services.adequacy.occurrence import resolve_outage_params
+    """Σ capacity × p_max_pu over ``stress.profile_borne_generators``: the
+    generators the class-C availability multiplier scales."""
+    from services.adequacy.stress import profile_borne_generators
 
     gens = n.generators
     out = np.zeros(len(snaps))
-    if gens is None or gens.empty:
-        return out
-    params = resolve_outage_params(n, "generators")
     pmp_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
-    for g in gens.index:
-        if params.loc[g, "source"] != "missing" or str(gens.at[g, "bus"]) not in elec:
-            continue
+    for g in profile_borne_generators(n, elec):
         opt = float(gens.at[g, "p_nom_opt"]) if "p_nom_opt" in gens.columns else 0.0
         cap = opt if opt > 0 else float(gens.at[g, "p_nom"])
         if pmp_t is not None and g in getattr(pmp_t, "columns", []):
@@ -192,28 +180,28 @@ def _profile_borne_available(n, snaps, elec: set) -> np.ndarray:
 def year_from_network(n) -> BundleYear:
     """The bundle's year from a single-period network with timestamps.
 
-    Raises ValueError on a multi-period network, a step that does not
-    divide a day, or a month with no whole day (as issue 10 refuses it)."""
+    The day grid is issue 10's (``whole_days_by_month``). Raises ValueError,
+    naming the cause, on a multi-period network, an axis without timestamps,
+    a step that does not divide a day, a month with no whole day, and a
+    partial month (fewer whole days than the calendar month has)."""
     from services.adequacy.metrics import electrical_columns
-    from services.time_aggregation_service import _consecutive, _features, _pick_day
+    from services.time_aggregation_service import (
+        _features,
+        _pick_day,
+        whole_days_by_month,
+        zscore_features,
+    )
 
     snaps = n.snapshots
     if isinstance(snaps, pd.MultiIndex):
         if len(snaps.get_level_values(0).unique()) != 1:
             raise ValueError("the stress bundle needs a single-period network")
-        ts = pd.DatetimeIndex(snaps.get_level_values(-1))
+        raw_ts = snaps.get_level_values(-1)
     else:
-        try:
-            ts = pd.DatetimeIndex(snaps)
-        except Exception as exc:  # noqa: BLE001 - any non-timestamp axis
-            raise ValueError("the stress bundle needs timestamped snapshots") from exc
-    step_h = _modal_step_hours(ts)
-    steps = 24.0 / step_h
-    if abs(steps - round(steps)) > 1e-9:
-        raise ValueError(
-            f"the stress bundle needs a step that divides a day, got {step_h} h"
-        )
-    steps = int(round(steps))
+        raw_ts = snaps
+    if not pd.api.types.is_datetime64_any_dtype(raw_ts):
+        raise ValueError("the stress bundle needs timestamped snapshots")
+    ts = pd.DatetimeIndex(raw_ts)
 
     elec = set(electrical_columns(n, list(n.buses.index)))
     load = np.zeros(len(snaps))
@@ -231,25 +219,15 @@ def year_from_network(n) -> BundleYear:
 
     feats = _features(n, snaps)
     feats.index = pd.RangeIndex(len(feats))
-    z = ((feats - feats.mean()) / feats.std(ddof=0).replace(0.0, 1.0)).fillna(0.0)
-
-    pos = pd.Series(range(len(ts)))
-    day, month = ts.normalize(), ts.to_period("M")
+    z = zscore_features(feats)
     months = []
-    for m in pd.unique(month):
-        in_month = pos[month == m].to_numpy()
-        days = tuple(
-            g.to_numpy()
-            for _, g in pd.Series(in_month).groupby(day[in_month])
-            if len(g) == steps and _consecutive(ts, g.to_numpy(), step_h)
-        )
-        if not days:
-            raise ValueError(f"stress bundle: {m} has no whole day of {steps} steps")
-        day_weight = float(weight[days[0]].sum())
-        month_days = (
-            float(weight[in_month].sum()) / day_weight if day_weight > 0 else 0.0
-        )
-        months.append((str(m), month_days, days, _pick_day(z, list(days), "medoid")))
+    for m, month_weight, days in whole_days_by_month(ts, weight):
+        if len(days) != m.days_in_month:
+            raise ValueError(
+                f"stress bundle: {m} is a partial month "
+                f"({len(days)} of {m.days_in_month} whole days)"
+            )
+        months.append((str(m), month_weight, tuple(days), _pick_day(z, days, "medoid")))
     return BundleYear(ts, load, renew, weight, tuple(months))
 
 
@@ -304,18 +282,46 @@ def _public(year: BundleYear, parts: list[dict]) -> list[dict]:
     return out
 
 
+def _days(year: BundleYear, mi: int, d: int) -> float:
+    """The days that month ``mi`` has, in units of its day ``d``: the
+    month's weight over that day's weight (issue 10's day weight)."""
+    _, month_weight, days, _ = year.months[mi]
+    day_weight = float(year.weight[days[d]].sum())
+    return month_weight / day_weight if day_weight > 0 else 0.0
+
+
+def _part(mi: int, d: int, count: float, event=None) -> dict:
+    """One time-base entry; only a stressed entry carries the multipliers."""
+    return {
+        "_m": mi,
+        "_d": d,
+        "_count": count,
+        "stress_id": event[0] if event else None,
+        "load_multiplier": event[2] if event else 1.0,
+        "availability_multiplier": event[3] if event else 1.0,
+    }
+
+
 def draw_sample(
     year: BundleYear, scenarios: list[dict], config: dict, sample: int
 ) -> dict:
     """Sample ``sample`` of the bundle: its time base and net-load figures.
-    The same (year, scenarios, seed, event_days, sample) gives the same result."""
+    The same (year, scenarios, seed, event_days, sample) gives the same result.
+
+    Event rules: an event of frequency ``f`` per year hits a month of
+    ``month_days`` days with probability ``1 - exp(-f * month_days / 365)``
+    (the frequency convention: ``f`` counts events per 365-day year). When
+    several scenarios hit the same month, the first in registry order wins.
+    The stressed day stands for ``min(event_days, month_days)`` days, so an
+    event as long as the month stresses all of it and leaves no plain day."""
     cfg = validate_bundle_config(config)
     events = _parametric(scenarios)
     rng = np.random.default_rng([cfg["seed"], int(sample)])
     parts: list[dict] = []
-    for mi, (_, month_days, days, _) in enumerate(year.months):
+    for mi, (_, _, days, _) in enumerate(year.months):
         d = int(rng.integers(len(days)))
         draws = rng.random(len(events))
+        month_days = _days(year, mi, d)
         hit = next(
             (
                 e
@@ -325,39 +331,12 @@ def draw_sample(
             None,
         )
         if hit is None:
-            parts.append(
-                {
-                    "_m": mi,
-                    "_d": d,
-                    "_count": month_days,
-                    "stress_id": None,
-                    "load_multiplier": 1.0,
-                    "availability_multiplier": 1.0,
-                }
-            )
+            parts.append(_part(mi, d, month_days))
             continue
         stressed = min(float(cfg["event_days"]), month_days)
         if month_days - stressed > 0:
-            parts.append(
-                {
-                    "_m": mi,
-                    "_d": d,
-                    "_count": month_days - stressed,
-                    "stress_id": None,
-                    "load_multiplier": 1.0,
-                    "availability_multiplier": 1.0,
-                }
-            )
-        parts.append(
-            {
-                "_m": mi,
-                "_d": d,
-                "_count": stressed,
-                "stress_id": hit[0],
-                "load_multiplier": hit[2],
-                "availability_multiplier": hit[3],
-            }
-        )
+            parts.append(_part(mi, d, month_days - stressed))
+        parts.append(_part(mi, d, stressed, hit))
     return {
         "seed": [cfg["seed"], int(sample)],
         "sample": int(sample),
@@ -369,15 +348,8 @@ def draw_sample(
 def clustered_year(year: BundleYear) -> dict:
     """Issue 10's clustered year (monthly medoid days, unstressed)."""
     parts = [
-        {
-            "_m": mi,
-            "_d": medoid,
-            "_count": md,
-            "stress_id": None,
-            "load_multiplier": 1.0,
-            "availability_multiplier": 1.0,
-        }
-        for mi, (_, md, _, medoid) in enumerate(year.months)
+        _part(mi, medoid, _days(year, mi, medoid))
+        for mi, (_, _, _, medoid) in enumerate(year.months)
     ]
     return {**_evaluate(year, parts), "time_base": _public(year, parts)}
 
@@ -387,11 +359,14 @@ def _pick(severities: np.ndarray, cfg: dict) -> list[tuple[int, float]]:
     order = np.argsort(severities, kind="stable")
     s = len(order)
     if cfg["method"] == "quantile":
-        ranks = [int(round(q * (s - 1))) for q in cfg["quantiles"]]
+        # Nearest rank, half up; ties in severity keep sample order (stable sort).
+        ranks = [int(math.floor(q * (s - 1) + 0.5)) for q in cfg["quantiles"]]
         return [(int(order[r]), p) for r, p in zip(ranks, cfg["probabilities"])]
+    # Bin edges at the cumulative probabilities (half up), each bin non-empty;
+    # in a bin, the sample nearest its mean, the first in sorted order on a tie.
     p = cfg["probabilities"]
-    e1 = min(max(int(round(p[0] * s)), 1), s - 2)
-    e2 = min(max(int(round((p[0] + p[1]) * s)), e1 + 1), s - 1)
+    e1 = min(max(int(math.floor(p[0] * s + 0.5)), 1), s - 2)
+    e2 = min(max(int(math.floor((p[0] + p[1]) * s + 0.5)), e1 + 1), s - 1)
     out = []
     for lo, hi in ((0, e1), (e1, e2), (e2, s)):
         b = order[lo:hi]

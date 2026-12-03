@@ -389,12 +389,27 @@ def save_scenarios(project_dir: pathlib.Path, scenarios: list[dict]) -> list[dic
 
 # ── the re-solve ──────────────────────────────────────────────────────────
 
+def profile_borne_generators(n, elec: set) -> list[str]:
+    """The generators the availability multiplier scales: profile-borne
+    (must-take, no resolvable occurrence data, the COPT's rule) and on an
+    electrical bus (``elec``). The stress bundle's renewable series uses the
+    same set."""
+    from services.adequacy.occurrence import resolve_outage_params
+
+    gens = n.generators
+    if gens is None or gens.empty:
+        return []
+    params = resolve_outage_params(n, "generators")
+    return [g for g in gens.index
+            if params.loc[g, "source"] == "missing"
+            and str(gens.at[g, "bus"]) in elec]
+
+
 def _parametric_mutate(scenario: dict):
     lm, rm = _multipliers(scenario)
 
     def mutate(n):
         from services.adequacy.metrics import electrical_columns
-        from services.adequacy.occurrence import resolve_outage_params
 
         undo_ops = []
         elec = set(electrical_columns(n, list(n.buses.index)))
@@ -434,10 +449,7 @@ def _parametric_mutate(scenario: dict):
         # membership rule the COPT applies: no resolvable occurrence data.
         gens = n.generators
         if rm != 1.0 and gens is not None and not gens.empty:
-            params = resolve_outage_params(n, "generators")
-            targets = [g for g in gens.index
-                       if params.loc[g, "source"] == "missing"
-                       and str(gens.at[g, "bus"]) in elec]
+            targets = profile_borne_generators(n, elec)
             if targets:
                 if "p_max_pu" in gens.columns:
                     orig_static = gens.loc[targets, "p_max_pu"].copy()

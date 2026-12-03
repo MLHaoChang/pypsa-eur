@@ -105,10 +105,14 @@ def test_a_member_is_reproducible_from_its_seed(year):
         seed, sample = m["seed"]
         rebuilt = B.draw_sample(year, [HEAT, DARK], {"seed": seed}, sample)
         assert rebuilt == {k: m[k] for k in rebuilt}
-    other = B.build_bundle(year, [HEAT, DARK], {"seed": 1})
-    assert [m["time_base"] for m in other["members"]] != [
-        m["time_base"] for m in bundle["members"]
+    # A fixed pair of seeds draws different days (pinned).
+    first = [p["date"] for p in B.draw_sample(year, [HEAT, DARK], {}, 0)["time_base"]]
+    other = [
+        p["date"]
+        for p in B.draw_sample(year, [HEAT, DARK], {"seed": 1}, 0)["time_base"]
     ]
+    assert first[:3] == ["2030-01-31", "2030-02-24", "2030-03-21"]
+    assert other[:3] == ["2030-01-15", "2030-02-15", "2030-03-27"]
 
 
 def test_time_base_is_a_day_per_month_weighted_to_the_year(year):
@@ -292,3 +296,190 @@ def test_template_year_bundle():
     assert {p["stress_id"] for m in bundle["members"] for p in m["time_base"]} >= {
         "heatwave"
     }
+
+
+# ── GK A (43) plan conditions ─────────────────────────────────────────────
+
+
+def test_renewables_are_the_generators_the_parametric_mutation_scales():
+    """C1: one membership rule. A unit with occurrence data (gas) or off the
+    electrical buses (solar heat) is out of R(t) and out of the mutation."""
+    n = _net(load=np.full(8760, 10.0), pv=np.full(8760, 0.5))
+    n.add("Generator", "ocgt", bus="el", carrier="gas", p_nom=5.0, p_max_pu=0.9)
+    n.add("Bus", "heat", carrier="heat")
+    n.add(
+        "Generator",
+        "solar_th",
+        bus="heat",
+        p_nom=3.0,
+        p_max_pu=pd.Series(0.5, index=YEAR),
+    )
+    assert ST.profile_borne_generators(n, {"el"}) == ["pv"]
+    year = B.year_from_network(n)
+    assert np.allclose(year.renew, 15.0 * 0.5)
+    undo = ST._parametric_mutate({**DARK, "renewable_availability_multiplier": 0.5})(n)
+    try:
+        assert n.generators_t.p_max_pu["pv"].iloc[0] == 0.25
+        assert n.generators_t.p_max_pu["solar_th"].iloc[0] == 0.5
+        assert n.generators.at["ocgt", "p_max_pu"] == 0.9
+    finally:
+        undo()
+
+
+def test_time_base_follows_the_years_real_days_and_steps():
+    """C2: a leap year has 366 days; a 15-minute axis weighs its steps in hours."""
+    leap = pd.date_range("2032-01-01", periods=366 * 24, freq="h")
+    s = B.draw_sample(
+        B.year_from_network(_net(np.full(len(leap), 10.0), np.zeros(len(leap)), leap)),
+        [],
+        {},
+        0,
+    )
+    assert sum(p["weight_days"] for p in s["time_base"]) == pytest.approx(366.0)
+    assert s["severity_mwh"] == pytest.approx(10.0 * 366 * 24)
+    q = pd.date_range("2030-01-01", periods=365 * 96, freq="15min")
+    n = _net(np.full(len(q), 10.0), np.zeros(len(q)), q)
+    n.snapshot_weightings.loc[:, :] = 0.25
+    s = B.draw_sample(B.year_from_network(n), [], {}, 0)
+    assert sum(p["weight_days"] for p in s["time_base"]) == pytest.approx(365.0)
+    assert s["severity_mwh"] == pytest.approx(10.0 * 8760)
+
+
+def test_partial_and_multi_period_years_are_refused():
+    snaps = YEAR[YEAR.normalize() != pd.Timestamp("2030-02-10")]
+    with pytest.raises(
+        ValueError, match="2030-02 is a partial month \\(27 of 28 whole days\\)"
+    ):
+        B.year_from_network(_net(snapshots=snaps))
+    n = _net()
+    n.set_investment_periods([2030, 2040])
+    with pytest.raises(ValueError, match="single-period"):
+        B.year_from_network(n)
+    with pytest.raises(ValueError, match="timestamped"):
+        B.year_from_network(_net(snapshots=pd.RangeIndex(8760)))
+
+
+def test_two_events_in_a_month_take_the_first_in_registry_order():
+    """C3: both certain each month; the first listed wins every month."""
+    year = B.year_from_network(_net())
+    a = {**HEAT, "frequency_per_year": 365}
+    b = {**DARK, "frequency_per_year": 365}
+    for order, first in (([a, b], "heatwave"), ([b, a], "dark")):
+        s = B.draw_sample(year, order, {}, 0)
+        assert {p["stress_id"] for p in s["time_base"] if p["stress_id"]} == {first}
+
+
+def test_an_event_as_long_as_the_month_stresses_all_of_it():
+    """C3: event_days is clamped to the month: February (28 days) at 28
+    event days has no plain day; 31-day months keep 3 plain days."""
+    always = {**HEAT, "frequency_per_year": 365}
+    s = B.draw_sample(B.year_from_network(_net()), [always], {"event_days": 28}, 0)
+    feb = [p for p in s["time_base"] if p["month"] == "2030-02"]
+    assert [(p["stress_id"], p["weight_days"]) for p in feb] == [("heatwave", 28.0)]
+    jan = [p for p in s["time_base"] if p["month"] == "2030-01"]
+    assert [(p["stress_id"], p["weight_days"]) for p in jan] == [
+        (None, 3.0),
+        ("heatwave", 28.0),
+    ]
+    for p in s["time_base"]:  # the multipliers ride on the stressed day only
+        plain = p["stress_id"] is None
+        assert (p["load_multiplier"], p["availability_multiplier"]) == (
+            (1.0, 1.0) if plain else (1.12, 0.85)
+        )
+
+
+@pytest.mark.parametrize(
+    "method,samples,picked",
+    [
+        ("quantile", 11, [1, 5, 9]),  # ranks floor(q * 10 + 0.5)
+        ("quantile", 3, [0, 1, 2]),
+        ("sample_average", 10, [0, 3, 7]),  # the first sample of each bin
+    ],
+)
+def test_ties_in_severity_break_by_sample_index(method, samples, picked):
+    """C4: a flat year with no events gives every sample the same severity."""
+    year = B.year_from_network(_net(np.full(8760, 10.0), np.zeros(8760)))
+    bundle = B.build_bundle(year, [], {"method": method, "samples": samples})
+    assert [m["sample"] for m in bundle["members"]] == picked
+    assert len({m["severity_mwh"] for m in bundle["members"]}) == 1
+
+
+@pytest.mark.parametrize(
+    "bad,named",
+    [
+        ({"probabilities": [-0.1, 0.6, 0.5]}, "probabilities"),
+        ({"probabilities": [float("nan"), 0.5, 0.5]}, "probabilities"),
+        ({"probabilities": [float("inf"), 0.5, 0.5]}, "probabilities"),
+        ({"quantiles": [0.1, 0.5, 1.0]}, "quantiles"),
+        ({"quantiles": [0.1, 0.1, 0.9]}, "quantiles"),
+        ({"samples": 0}, "samples"),
+        ({"samples": B.MAX_SAMPLES + 1}, "samples"),
+        ({"event_days": 29}, "event_days"),
+        ({"event_days": 7.5}, "event_days"),
+        ({"seed": "1"}, "seed"),
+        ({"seed": -1}, "seed"),
+        ({"method": None}, "method"),
+    ],
+)
+def test_each_bad_setting_is_refused_by_name(tmp_path, bad, named):
+    """C5: one named problem from the sidecar, never a silent default."""
+    (tmp_path / ST.SIDECAR_NAME).write_text(
+        json.dumps({"__schema__": ST.SCHEMA, "scenarios": [], "bundle": bad})
+    )
+    with pytest.raises(ST.StressValidationError, match=named):
+        ST.load_bundle_config(tmp_path)
+
+
+def test_the_bundle_block_moves_nothing_else(tmp_path, monkeypatch):
+    """C6: the block is read by nothing yet. write_sidecars changes only the
+    two data-centre stress sidecars, the scenario routes read the same list,
+    and the network input fingerprint is the same with or without it."""
+    import routers.adequacy_worksheet as R
+    from project_templates import eh_templates as T
+    from routers.deps import AuthorizedProject
+    from services import workflow_tools
+    from services.project_context import ProjectContext
+
+    for tid in T.TEMPLATE_META:
+        T.write_sidecars(tmp_path / "with" / tid, tid)
+    monkeypatch.setattr(T, "_stress_bundle", lambda tid: {})
+    for tid in T.TEMPLATE_META:
+        T.write_sidecars(tmp_path / "without" / tid, tid)
+    changed = sorted(
+        str(f.relative_to(tmp_path / "with"))
+        for f in (tmp_path / "with").rglob("*")
+        if f.is_file()
+        and f.read_bytes()
+        != (tmp_path / "without" / f.relative_to(tmp_path / "with")).read_bytes()
+    )
+    assert changed == [
+        f"eh_datacenter/{ST.SIDECAR_NAME}",
+        f"eh_datacenter_staged/{ST.SIDECAR_NAME}",
+    ]
+    assert len(list((tmp_path / "with").rglob("*"))) == len(
+        list((tmp_path / "without").rglob("*"))
+    )
+
+    prints, served = [], []
+    for side in ("with", "without"):
+        d = tmp_path / side / "eh_datacenter"
+        served.append(
+            R.get_stress_scenarios(
+                project=AuthorizedProject(
+                    name="p", directory=d, uuid="u", org_id="o", registry_key="o/u"
+                )
+            )
+        )
+        ctx = ProjectContext(network=T.build_eh_datacenter(), storage_dir=str(d))
+        prints.append(workflow_tools._network_input_fingerprint(ctx, exact=True))
+    assert served[0] == served[1] and served[0]["error"] is None
+    assert prints[0] == prints[1]
+
+
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
+def test_a_scenario_round_trip_leaves_the_sidecar_byte_equal(tmp_path, tid):
+    """C7: load and save the scenarios of a template's sidecar."""
+    src = (TEMPLATES / tid / ST.SIDECAR_NAME).read_bytes()
+    (tmp_path / ST.SIDECAR_NAME).write_bytes(src)
+    ST.save_scenarios(tmp_path, ST.load_scenarios(tmp_path))
+    assert (tmp_path / ST.SIDECAR_NAME).read_bytes() == src
