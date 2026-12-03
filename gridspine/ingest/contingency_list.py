@@ -156,7 +156,7 @@ class _NetIndex:
                 self.pair.add((f, t))
         # (from, to, bypass ckt) -> the live capacitor's n1 row, both directions
         caps = n1[n1["element_type"] == "series_cap"]
-        byp = {k: ids[3] for k, ids in cap_ids(net).items()} if len(caps) else {}
+        byp = {k: ids[3] for k, ids in cap_ids(net).items()}
         self.bypass = {}
         for r in caps.itertuples(index=False):
             for f, t in ((r.from_bus, r.to_bus), (r.to_bus, r.from_bus)):

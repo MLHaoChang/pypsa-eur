@@ -200,6 +200,20 @@ def test_a_capacitor_circuit_wider_than_two_characters_is_refused_by_name():
         cap_ids(net)
 
 
+def test_a_two_character_bypass_circuit_is_written():
+    net = _net()
+    for _ in range(8):  # D-C lines '1'..'8', SC1 '9', its bypass '10'
+        pp.create_line_from_parameters(net, 3, 2, 1.0, **LT)
+    assert cap_ids(net) == {0: (4, 3, "9", "10")}
+
+
+def test_a_capacitor_without_pandapowers_shunt_columns_is_written(tmp_path):
+    net = _net()
+    net.impedance = net.impedance.drop(columns=["gf_pu", "bf_pu", "gt_pu", "bt_pu"])
+    write_raw(net, tmp_path / "t.raw")
+    assert _records(tmp_path / "t.raw")[-2][4] == "-0.0500000000"
+
+
 def test_a_capacitor_circuit_that_differs_from_branch_keys_is_refused_by_name(
     monkeypatch,
 ):

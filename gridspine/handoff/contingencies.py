@@ -194,7 +194,7 @@ def write_con(contingency_set: pd.DataFrame, net, path) -> list:
     nums = _bus_numbers(net)
     branch = {}
     n1 = branch_contingencies(net)
-    byp = {k: ids[3] for k, ids in cap_ids(net).items()} if (n1["element_type"] == "series_cap").any() else {}
+    byp = {k: ids[3] for k, ids in cap_ids(net).items()}
     for r in n1.itertuples(index=False):
         cap = r.element_type == "series_cap"
         ckt = byp[int(r.element_index)] if cap else str(r.ckt)
