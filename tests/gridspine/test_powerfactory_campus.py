@@ -58,6 +58,8 @@ def test_one_directory_per_hour_with_the_network_and_its_load_flow(run, case):
         and manifest["hour"] == hour
         and manifest["pending_verification"]
     )
+    # GC-01f: DgsExport.notes; none without a capacitor or a closed bus-bus switch
+    assert manifest["notes"] == []
     dgs = read_dgs(case / f"{case.name}.dgs")
     net = load_run_campus(run).net
     assert len(dgs["ElmTerm"]) == len(net.bus) and len(dgs["ElmXnet"]) == 1

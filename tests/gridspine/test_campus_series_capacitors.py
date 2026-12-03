@@ -438,12 +438,11 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
 
     campus = build_campus(cap_spec())
     _refuses(lambda: to_pypsa(campus.net), "PyPSA nodal export")
-    _refuses(
-        lambda: write_dgs(campus.net, tmp_path / "unused.dgs"),
-        "PowerFactory DGS writer",
-    )
     _refuses(lambda: write_emt_pack(tmp_path / "emt", campus), "EMT pack")
     assert list(tmp_path.iterdir()) == []  # every walker refused before writing
+    # GC-01f slice 5: the DGS writer takes it (tests/gridspine/test_dgs_series_caps.py)
+    write_dgs(campus.net, tmp_path / "c.dgs")
+    assert "\n$$ElmScap;" in (tmp_path / "c.dgs").read_text()
     # GC-01f: the sequence writer takes it (tests/gridspine/test_seq_writer_series_caps.py)
     write_seq(campus, tmp_path / "c.seq")
     assert "'1 ',0.0000000000,-0.0250000000," in (tmp_path / "c.seq").read_text()

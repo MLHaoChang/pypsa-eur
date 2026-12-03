@@ -30,8 +30,28 @@ What is written, from the pandapower net:
   union of every source's orders: an order a source does not name is amplitude 0 there,
   with that order's normal alpha (GC-15).
 
+- ``ElmScap`` per series capacitor (GC-01f; a marked ``net.impedance`` row,
+  ``static/series_caps``) between its two terminals, side 0 its ``from_bus``:
+  ``xcap`` Xc and ``rcap`` R in Ohm (the RAW's R + jX on SBASE,
+  ``raw_writer.cap_pu``, at the bus voltage ``ucn``), ``outserv`` from
+  ``in_service``; and its bypass, an ``ElmCoup`` ``<name>~bypass`` on the
+  same two terminals, closed (``on_off`` 1) only when a closed bus-bus switch
+  joins them (any one, as the RAW's bypass branch). A capacitor the RAW
+  refuses (``cap_pu``) is refused by name. The class and attribute names
+  follow the public "PowerFactory Technical Reference: Series Capacitor
+  (ElmScap)" as far as it could be read; ``SCAP_PENDING_VERIFICATION`` lists
+  every one not confirmed there, and the notes repeat it.
+
 A value no verified attribute can carry is listed in ``DgsExport.not_written``, never
 guessed: a shunt's active power ``p_mw`` (GC-16).
+
+``DgsExport.notes``: what a reader of the file must know that it cannot say.
+The ``SCAP_PENDING_VERIFICATION`` names when a capacitor is written; each
+capacitor our fault levels short (``raw_writer.fault_shorted``: IEC 60909-0
+neglects a series capacitor with a voltage-limiting device in parallel), whose
+coupler a PowerFactory short-circuit run should close; and each closed bus-bus
+switch the file does not write (GC-01q), which a closed one across a
+capacitor is not: that is its coupler.
 
 Names: every DGS ``loc_name`` is the pandapower name, with ``;`` (the field
 separator) and control characters replaced, cut to 40 characters and made
@@ -55,7 +75,7 @@ import re
 
 import pandas as pd
 
-from gridspine.handoff.raw_writer import sgen_mbase
+from gridspine.handoff.raw_writer import SBASE_MVA, cap_pu, fault_shorted, sgen_mbase
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
 from gridspine.static.harmonics import alpha, parse_spectrum
@@ -95,6 +115,10 @@ WITH_SPECTRUM = "spectrum"
 PENDING_VERIFICATION = (
     "attribute names pending verification on first PowerFactory import"
 )
+#: GC-01f: the series-capacitor names the public technical reference could not
+#: confirm (it was not reached), listed in the notes whenever a capacitor is written.
+SCAP_PENDING_VERIFICATION = ("ElmScap", "ucn", "xcap", "rcap")
+WHAT = "PowerFactory DGS writer"
 
 #: Every class written and its attributes in column order, with the DGS
 #: type letter: a (text), i (integer), r (real), p (pointer to an ID).
@@ -201,6 +225,15 @@ ATTRIBUTES = {
         ("bustp", "a:2"),
         ("outserv", "i"),
     ],
+    "ElmScap": [
+        ("loc_name", "a:40"),
+        ("fold_id", "p"),
+        ("ucn", "r"),
+        ("xcap", "r"),
+        ("rcap", "r"),
+        ("outserv", "i"),
+    ],
+    "ElmCoup": [("loc_name", "a:40"), ("fold_id", "p"), ("on_off", "i")],
     "StaCubic": [
         ("loc_name", "a:40"),
         ("fold_id", "p"),
@@ -227,6 +260,8 @@ ATTRIBUTE_SOURCES = {
     "ElmSym": f"{_DGS_DOC}: synchronous machine element",
     "ElmShnt": f"{_DGS_DOC}: shunt / filter",
     "ElmXnet": f"{_DGS_DOC}: external grid (short-circuit max and min)",
+    "ElmScap": f"{_DGS_DOC}: series capacitor (names pending, SCAP_PENDING_VERIFICATION)",
+    "ElmCoup": f"{_DGS_DOC}: coupler (as ingest/dgs_import reads it)",
     "StaCubic": f"{_DGS_DOC}: cubicle (connection of an element to a terminal)",
     "TypHmccur": f"{_DGS_DOC}: harmonic current source type (vector attributes)",
 }
@@ -251,6 +286,8 @@ class DgsExport:
     not_written: pd.DataFrame = dataclasses.field(
         default_factory=lambda: pd.DataFrame(columns=list(NOT_WRITTEN_COLUMNS))
     )
+    #: GC-01f: what the file cannot say (module docstring), one line each
+    notes: tuple = ()
 
 
 _UNSAFE = re.compile(r"[;\x00-\x1f\x7f]")
@@ -320,7 +357,6 @@ def write_dgs(
     spectrum``. A name in ``harmonics`` that matches no load or static
     generator is refused, as is a spectrum with an invalid order.
     """
-    SC.refuse(net, "PowerFactory DGS writer")  # GC-01b: not written yet (follow-up)
     f_hz = float(net.f_hz if f_hz is None else f_hz)
     harmonics = {str(k): v for k, v in (harmonics or {}).items()}
     converters = {str(c) for c in converters}
@@ -629,6 +665,8 @@ def write_dgs(
             )
         )
 
+    notes = _series_caps(net, rows, names, ids, nm, grid, cubic, keys)
+
     lines = []
     for cls, attrs in ATTRIBUTES.items():
         if not rows[cls]:
@@ -696,7 +734,79 @@ def write_dgs(
         names=pd.DataFrame(names, columns=list(NAME_COLUMNS)),
         harmonic_sources=pd.DataFrame(hsources, columns=list(HARMONIC_COLUMNS)),
         not_written=pd.DataFrame(not_written, columns=list(NOT_WRITTEN_COLUMNS)),
+        notes=notes,
     )
+
+
+def _series_caps(net, rows, names, ids, nm, grid, cubic, keys) -> tuple:
+    """
+    Add each series capacitor's ``ElmScap`` and its bypass ``ElmCoup`` to
+    ``rows`` and ``names``; return the notes (module docstring).
+    """
+    caps = SC.series_caps(net, live_only=False)
+    joined = SC._switched(net)
+    vn = net.bus["vn_kv"]
+    notes, coupler = [], {}
+    if not caps.empty:
+        notes.append(
+            "ElmScap: class and attribute names pending verification on first "
+            "PowerFactory import (no public reference reached): "
+            + ", ".join(SCAP_PENDING_VERIFICATION)
+        )
+    for k, sc in caps.iterrows():
+        a, b = int(sc["from_bus"]), int(sc["to_bus"])
+        r, x = cap_pu(net, k, WHAT)
+        ohm = float(vn.at[a]) ** 2 / SBASE_MVA
+        name = str(_val(sc, "name", ""))
+        eid = next(ids)
+        dname = nm("ElmScap", name or f"series_cap_{k}")
+        rows["ElmScap"].append(
+            (eid, dname, grid, float(vn.at[a]), -x * ohm, r * ohm, _out(sc))
+        )
+        cubic(eid, a, 0, dname)
+        cubic(eid, b, 1, dname)
+        names.append(
+            ("series_cap", k, name, "ElmScap", dname, *keys[("series_cap", k)])
+        )
+        cid = next(ids)
+        cname = nm("ElmCoup", f"{dname[: NAME_LEN - len('~bypass')]}~bypass")
+        rows["ElmCoup"].append((cid, cname, grid, int(frozenset((a, b)) in joined)))
+        cubic(cid, a, 0, cname)
+        cubic(cid, b, 1, cname)
+        names.append(
+            (
+                "series_cap_bypass",
+                k,
+                f"{name}~bypass",
+                "ElmCoup",
+                cname,
+                None,
+                None,
+                None,
+            )
+        )
+        coupler[k] = cname
+    for k in fault_shorted(net):
+        notes.append(
+            f"series capacitor {net.impedance.at[k, 'name']}: our fault levels short it "
+            "(IEC 60909-0 neglects a series capacitor with a voltage-limiting device in "
+            f"parallel); the .dgs keeps it in, coupler {coupler[k]} open, as in steady "
+            f"state. A PowerFactory short-circuit run should close coupler {coupler[k]}."
+        )
+    capped = {
+        frozenset((int(a), int(b))) for a, b in zip(caps["from_bus"], caps["to_bus"])
+    }
+    sw = net.switch
+    for i, s in sw[(sw["et"] == "b") & sw["closed"].astype(bool)].iterrows():
+        a, b = int(s["bus"]), int(s["element"])
+        if frozenset((a, b)) in capped:
+            continue  # the capacitor's coupler, closed
+        label = _val(s, "name", None) or f"switch_{i}"
+        notes.append(
+            f"bus-bus switch {label} ({net.bus.at[a, 'name']}-{net.bus.at[b, 'name']}): "
+            "closed, not written; the .dgs keeps its buses apart (GC-01q)"
+        )
+    return tuple(notes)
 
 
 def _branch_keys(net) -> dict:
