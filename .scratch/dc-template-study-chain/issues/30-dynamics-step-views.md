@@ -9,7 +9,7 @@ Model tier: sonnet
 Review: UX
 Blocked by: 29, ../../dc-template-review-2026-11-24/issues/10-control-choice-in-pscad-and-dgs.md
 Size: M
-Wave: W6
+Wave: W7
 Source: DC study-chain plan (owner task 2026-12-03), spec `.scratch/dc-template-study-chain/spec.md`; owner decision DC-CHAIN-D1, DC-CHAIN-D8
 Confidentiality: SAGC-1 and GC-TEXT-1. Public grid codes and generic engineering only; no client, consultant or OEM names, scope text or client figures.
 
