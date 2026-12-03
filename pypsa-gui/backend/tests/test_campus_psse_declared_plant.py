@@ -37,6 +37,56 @@ SCRIPTS = [
     "run_fault_1ph_skmax_xrmax_v020.py",
     "run_fault_1ph_skmax_xrmax_v050.py",
     "run_fault_1ph_skmax_xrmin_v000.py",
+    "run_fault_1ph_skmax_xrmin_v020.py",
+    "run_fault_1ph_skmax_xrmin_v050.py",
+    "run_fault_1ph_skmin_xrmax_v000.py",
+    "run_fault_1ph_skmin_xrmax_v020.py",
+    "run_fault_1ph_skmin_xrmax_v050.py",
+    "run_fault_1ph_skmin_xrmin_v000.py",
+    "run_fault_1ph_skmin_xrmin_v020.py",
+    "run_fault_1ph_skmin_xrmin_v050.py",
+    "run_fault_3ph_skmax_xrmax_v000.py",
+    "run_fault_3ph_skmax_xrmax_v020.py",
+    "run_fault_3ph_skmax_xrmax_v050.py",
+    "run_fault_3ph_skmax_xrmin_v000.py",
+    "run_fault_3ph_skmax_xrmin_v020.py",
+    "run_fault_3ph_skmax_xrmin_v050.py",
+    "run_fault_3ph_skmin_xrmax_v000.py",
+    "run_fault_3ph_skmin_xrmax_v020.py",
+    "run_fault_3ph_skmin_xrmax_v050.py",
+    "run_fault_3ph_skmin_xrmin_v000.py",
+    "run_fault_3ph_skmin_xrmin_v020.py",
+    "run_fault_3ph_skmin_xrmin_v050.py",
+    "run_flat_skmax_xrmax.py",
+    "run_flat_skmax_xrmin.py",
+    "run_flat_skmin_xrmax.py",
+    "run_flat_skmin_xrmin.py",
+    "run_p_step_skmax_xrmax_down.py",
+    "run_p_step_skmax_xrmax_up.py",
+    "run_p_step_skmax_xrmin_down.py",
+    "run_p_step_skmax_xrmin_up.py",
+    "run_p_step_skmin_xrmax_down.py",
+    "run_p_step_skmin_xrmax_up.py",
+    "run_p_step_skmin_xrmin_down.py",
+    "run_p_step_skmin_xrmin_up.py",
+    "run_phase_jump_skmin_xrmin_down.py",
+    "run_phase_jump_skmin_xrmin_up.py",
+    "run_q_step_skmax_xrmax_down.py",
+    "run_q_step_skmax_xrmax_up.py",
+    "run_q_step_skmax_xrmin_down.py",
+    "run_q_step_skmax_xrmin_up.py",
+    "run_q_step_skmin_xrmax_down.py",
+    "run_q_step_skmin_xrmax_up.py",
+    "run_q_step_skmin_xrmin_down.py",
+    "run_q_step_skmin_xrmin_up.py",
+    "run_v_step_skmax_xrmax_down.py",
+    "run_v_step_skmax_xrmax_up.py",
+    "run_v_step_skmax_xrmin_down.py",
+    "run_v_step_skmax_xrmin_up.py",
+    "run_v_step_skmin_xrmax_down.py",
+    "run_v_step_skmin_xrmax_up.py",
+    "run_v_step_skmin_xrmin_down.py",
+    "run_v_step_skmin_xrmin_up.py",
 ]
 
 
@@ -222,7 +272,7 @@ def test_a_stored_model_set_whose_freeze_went_stale_is_not_cited(hub):
     _island_campus(hub)
     _declare(hub)
     _frozen(hub)
-    (ce.campus_dir(hub) / ce.LIBRARY_FILE).write_text("discount_rate: 0.1\n")
+    (ce.campus_dir(hub) / ce.LIBRARY_FILE).write_text("discount_rate: {value: 0.1, source: assumed}\n")
     assert tracker.citable_model_sets(hub) == frozenset()
     assert _status(_run(hub))["model_set"] is None
 
@@ -240,7 +290,7 @@ def test_a_campus_without_the_key_is_passed_as_before_whatever_the_store_holds(h
     cs.psse_campus(run, cs.island_hours(run))  # today's call, on the same run
     assert _tree(run / "psse") == mine
     for name, pack in _packs(run):
-        assert json.loads((pack / "manifest.json").read_text())["model_set"] is None
+        assert "model_set" not in json.loads((pack / "manifest.json").read_text())
         assert not list(pack.glob("run_*.py"))
 
 
