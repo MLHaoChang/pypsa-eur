@@ -253,3 +253,72 @@ def test_compute_block_leaves_the_investment_case_digest_unchanged(tmp_path, tid
         )[0]
 
     assert digest({"compute": comp}, "a") == digest({}, "b")
+
+
+def test_unread_spec_fields_are_ledgered_when_given_and_silent_when_not():
+    s = spec(
+        workload_shift_window_h=6.0,
+        gensets=[
+            {
+                "power_mw": 2.0,
+                "fuel_price_ref": {
+                    "id": "fp",
+                    "version": 1,
+                    "hash": "abcdef0123",
+                    "source": "test",
+                },
+            }
+        ],
+    )
+    items = [r["item"] for r in P.ledger(s, None)]
+    for text in ("workload shift window", "genset power_mw", "genset fuel_price_ref"):
+        assert any(text in i for i in items), text
+    quiet = " ".join(r["item"] for r in P.ledger(spec(), None))
+    assert "shift window" not in quiet and "genset" not in quiet
+
+
+def _unread_rows(s):
+    return [
+        (r["item"], r["value"], r["note"])
+        for r in P.ledger(s, None)
+        if r["item"].startswith("ignored:") and "waste" not in r["item"]
+    ]
+
+
+_REF = {"id": "fp", "version": 1, "hash": "abcdef0123", "source": "test"}
+
+
+def test_two_gensets_ledger_exact_rows():
+    s = spec(
+        workload_shift_window_h=6.0,
+        gensets=[
+            {"power_mw": 2.0, "fuel": "diesel", "fuel_price_ref": _REF},
+            {"power_mw": 3.5, "fuel": "gas", "fuel_price_ref": _REF},
+        ],
+    )
+    assert _unread_rows(s) == [
+        (
+            "ignored: workload shift window is not modelled",
+            "6 h",
+            "as entered; accepted and stored, moves no load (workload shifting is not modelled)",
+        ),
+        (
+            "ignored: genset power_mw does not size the fleet",
+            "2 MW",
+            "as entered; accepted and stored, the backup fleet size comes from the template, not this value",
+        ),
+        (
+            "ignored: genset fuel_price_ref does not price fuel",
+            "not modelled",
+            "as entered; accepted and stored, fuel is priced by the backup block's fuel_price_per_mwh_fuel",
+        ),
+        (
+            "ignored: gensets after the first are not modelled",
+            "1 more",
+            "as entered; only the first genset is read by the backup proof, later ones are accepted and stored",
+        ),
+    ]
+
+
+def test_no_gensets_no_genset_rows():
+    assert _unread_rows(spec()) == []

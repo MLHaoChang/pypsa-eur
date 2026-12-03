@@ -320,6 +320,8 @@ POST   /api/results/front/abort  write active
 POST   /api/results/front/apply  write active
 POST   /api/results/investment_case  write active
 POST   /api/results/investment_case/abort  write active
+POST   /api/results/investment_case/sensitivities  write active
+POST   /api/results/investment_case/sensitivities/abort  write active
 POST   /api/results/margin_loop  write active
 POST   /api/results/margin_loop/abort  write active
 POST   /api/results/mc  write active
