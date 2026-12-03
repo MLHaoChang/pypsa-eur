@@ -166,7 +166,7 @@ def test_an_entity_switch_keeps_window_basis_and_metrics(pair, chat, message):
     expected = {**first_scope(pair), "entity_id": "G2"}
     for key in ("profile", "project_id", "entity_id", "start", "end", "cost_basis"):
         assert receipt["request_scope"][key] == expected[key]
-    assert "40 EUR" in public_text(frames) and "78 EUR" not in public_text(frames)
+    assert "€\u00a040" in public_text(frames) and "€\u00a078" not in public_text(frames)
 
 
 def test_a_switch_keeps_an_explicit_metric_subset(pair, chat):
