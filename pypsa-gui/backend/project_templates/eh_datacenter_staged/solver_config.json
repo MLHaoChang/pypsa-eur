@@ -99,27 +99,12 @@
           "owner": "site"
         },
         {
-          "asset_id": "ccgt_new_2027",
-          "component": "Generator",
-          "owner": "site"
-        },
-        {
           "asset_id": "genset_new_2030",
           "component": "Generator",
           "owner": "site"
         },
         {
-          "asset_id": "ccgt_new_2030",
-          "component": "Generator",
-          "owner": "site"
-        },
-        {
           "asset_id": "genset_new_2035",
-          "component": "Generator",
-          "owner": "site"
-        },
-        {
-          "asset_id": "ccgt_new_2035",
           "component": "Generator",
           "owner": "site"
         },
@@ -154,8 +139,8 @@
           "owner": "site"
         }
       ],
-      "built_digest": "d3433f3a2cd423cc",
-      "built_inputs_digest": "06f28431424a26cb",
+      "built_digest": "dfdc98a23d61c930",
+      "built_inputs_digest": "725176b631641943",
       "connection_fee_payee": null,
       "export_revenue_to": "site_party",
       "externals": [
@@ -226,9 +211,6 @@
       "bess_new_2027": "afa_10",
       "bess_new_2030": "afa_10",
       "bess_new_2035": "afa_10",
-      "ccgt_new_2027": "afa_19",
-      "ccgt_new_2030": "afa_19",
-      "ccgt_new_2035": "afa_19",
       "genset_1": "afa_19",
       "genset_2": "afa_19",
       "genset_3": "afa_19",
@@ -333,9 +315,6 @@
         "bess_new_2027": "afa_10",
         "bess_new_2030": "afa_10",
         "bess_new_2035": "afa_10",
-        "ccgt_new_2027": "afa_19",
-        "ccgt_new_2030": "afa_19",
-        "ccgt_new_2035": "afa_19",
         "genset_1": "afa_19",
         "genset_2": "afa_19",
         "genset_3": "afa_19",

@@ -591,7 +591,7 @@ def run_hours(n) -> list[dict[str, Any]]:
     ``opex``. ``counted_from`` says how the hours were read: ``status`` (committable) or ``dispatch`` (output above
     1e-6 × capacity, `_on`). On a modular committable unit the status counts the modules on, so ``hours_run`` is
     module-hours and ``om_cost_eur`` is per module run, as the stand-by cost charges it; ``module_mw`` then states
-    the module size (None otherwise).
+    the module size (the key is absent otherwise).
     """
     from services.period_utils import snapshot_weights
 
@@ -607,8 +607,12 @@ def run_hours(n) -> list[dict[str, Any]]:
             else "dispatch",
             "hours_run": None,
             "om_cost_eur": None,
-            "module_mw": module_size(gens.loc[name]),
         }
+        mod = module_size(gens.loc[name])
+        if (
+            mod is not None
+        ):  # only a modular unit's row says so; others keep their fields
+            row["module_mw"] = mod
         rows.append(row)
         on = _on(n, name)
         if on is None:

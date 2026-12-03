@@ -202,8 +202,8 @@ class DataCentreLoadSpec(BaseModel):
     #: DC 27: the grid connection's energisation date; when set it is first power.
     #: Neither date is read by a solve.
     connection_date: date | None = None
-    #: DC study chain 02: offer the committable CCGT candidate to the expansion. None = the
-    #: template default (offered); False takes it out of the network.
+    #: DC study chain 02: offer the committable CCGT candidate to the expansion. True offers it;
+    #: None (the template default) and False leave it out.
     ccgt_candidate: bool | None = None
 
     @model_serializer(mode="wrap")

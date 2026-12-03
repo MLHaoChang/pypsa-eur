@@ -494,13 +494,6 @@ def test_every_template_and_redundancy_asset_keeps_its_price_but_the_electrolyse
         apply_redundancy_scenario(n, sid)
         now[f"redundancy:{sid}"] = _dump_priced(n)
     assert now.keys() == before.keys()
-    # The data centre's CCGT candidate (DC study chain 02) is new since the fixture: no price before.
-    added = {k: [a for a in now[k] if a.split(":", 1)[1].startswith("ccgt_new") and a not in before[k]] for k in now}
-    assert {k for k, a in added.items() if a} == {"eh_datacenter", "eh_datacenter_staged",
-                                                  *(k for k in now if k.startswith("redundancy:"))}
-    for k, assets in added.items():
-        for a in assets:
-            now[k].pop(a)
     # The data centre's existing campus is typed sunk since WALK-IMPROVE-1 b
     # (GK B2 condition 2 a): overnight cost 0 and nothing else, so it is
     # priced now and was not before; capital_cost stays 0.

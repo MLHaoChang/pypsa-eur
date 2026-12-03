@@ -405,3 +405,28 @@ def test_the_template_cost_of_seamless_with_the_bess_cap_lifted():
     out = island_study(n, island, scenarios=("ups_bridged", "seamless"))
     assert out["variants"]["seamless"]["objective"] == pytest.approx(7.128e7, rel=5e-3)
     assert out["cost_of_seamless"] == pytest.approx(7.128e7 - 3.975e7, rel=1e-2)
+
+
+def test_a_unit_commitment_solve_reports_its_binding_rows_as_not_available():
+    """DC study chain 02 (GK A on #2310): with the CCGT on, the solve is mixed-integer and has no duals, so
+    the binding rows read as not available, never as an empty list (none binding)."""
+    from models.flex_archetypes import DataCentreLoadSpec
+    from services.solver.island import BINDING_NOT_AVAILABLE
+
+    island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
+    spec = DataCentreLoadSpec.model_validate({**T.dc_load_preset("eh_datacenter"), "ccgt_candidate": True})
+    out = island_study(T.build_eh_datacenter(load_spec=spec), island)
+    v = out["variants"]["ups_bridged"]
+    assert v["status"] == "ok"
+    assert v["binding"] is None and v["binding_note"] == BINDING_NOT_AVAILABLE
+    # The linear default keeps its rows (test_the_template_cost_of_island_capability).
+    assert "binding_note" not in island_study(T.build_eh_datacenter(), island)["variants"]["ups_bridged"]
+
+
+def test_the_report_says_not_available_rather_than_no_limit_reached():
+    from services.campus_island_report import _binding
+    from services.solver.island import BINDING_NOT_AVAILABLE
+
+    study = {"variants": {"baseline": {"status": "ok", "binding": []},
+                          "ups_bridged": {"status": "ok", "binding": None, "binding_note": BINDING_NOT_AVAILABLE}}}
+    assert _binding(study)["rows"] == [["ups_bridged", BINDING_NOT_AVAILABLE, None, None]]

@@ -582,13 +582,24 @@ def binding_rows(n, tol=1e-6) -> list[dict]:
     return out
 
 
+BINDING_NOT_AVAILABLE = ("not available: a unit-commitment (mixed-integer) solve has no duals, so the "
+                         "binding island rows cannot be read")
+
+
+def _integer_solve(n) -> bool:
+    """The solved model has integer or binary variables (committable or modular units)."""
+    m = getattr(n, "model", None)
+    return m is not None and (len(m.binaries) > 0 or len(m.integers) > 0)
+
+
 def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
     """The islanding variants as separate solves of copies of ``n`` (Q3):
     a baseline with no island rows, and one solve per scenario (the
     sidecar's, or ``scenarios``). Reports each objective (the annualised
     cost), the **cost of island capability** (scenario − baseline), the
     **cost of seamless islanding** (seamless − ups_bridged), and the binding
-    rows with their hours and duals. A refused or failed variant is recorded
+    rows with their hours and duals (None, with ``binding_note``, after a
+    mixed-integer solve, which has no duals). A refused or failed variant is recorded
     with its reason and has no cost. ``solve(n, extra_functionality, **kw)``
     returns (status, condition); HiGHS by default."""
     import copy
@@ -636,6 +647,11 @@ def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
         variants[sc] = {"status": "ok", "condition": cond, "objective": float(c.objective),
                         "binding": binding_rows(c, tol),
                         "facts": getattr(c, "_island_facts", None)}
+        if _integer_solve(c):
+            # A unit-commitment (mixed-integer) solve has no duals: "none binding" would be a check that
+            # compared nothing (DC study chain 02, GK A on #2310), so the rows are not available.
+            variants[sc]["binding"] = None
+            variants[sc]["binding_note"] = BINDING_NOT_AVAILABLE
         # Ticket 08: the tiers set the order only where the sidecar gives no explicit blocks.
         if "pickup_blocks" not in one["requirements"]["values"]:
             variants[sc]["pickup_sequence"] = pickup_sequence(c)

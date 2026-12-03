@@ -27,7 +27,6 @@ TEMPLATES = pathlib.Path(__file__).resolve().parent.parent / "project_templates"
 #: (template, component, name) → the pack technology that prices it.
 PRICED = {
     ("eh_datacenter", "generators", "genset_new"): "gas-genset",
-    ("eh_datacenter", "generators", "ccgt_new"): "ccgt",            # DC study chain 02
     ("eh_datacenter", "storage_units", "bess_new"): "battery",
     ("eh_h2_hub", "generators", "wind_new"): "onwind",
     ("eh_h2_hub", "generators", "solar_new"): "solar-utility",

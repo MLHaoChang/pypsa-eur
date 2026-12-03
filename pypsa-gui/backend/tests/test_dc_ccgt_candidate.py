@@ -20,6 +20,14 @@ logging.getLogger("linopy").setLevel(logging.ERROR)
 GAS_CO2 = 0.20  # the template's gas carrier, t CO2 per MWh of fuel
 
 
+def _on(tid):
+    """The template with the CCGT offered: it is off by default (GK A on #2310)."""
+    from models.flex_archetypes import DataCentreLoadSpec
+
+    spec = {**T.dc_load_preset(tid), "ccgt_candidate": True}
+    return T.BUILDERS[tid](load_spec=DataCentreLoadSpec.model_validate(spec))
+
+
 def _run_sim(n):
     import queue
     import threading
@@ -81,7 +89,7 @@ def test_pack_rows_carry_the_dea_and_technology_data_values():
 
 
 def test_the_candidate_is_committable_modular_and_extendable():
-    n = T.BUILDERS["eh_datacenter"]()
+    n = _on("eh_datacenter")
     g = n.generators.loc["ccgt_new"]
     assert bool(g.committable) and bool(g.p_nom_extendable)
     assert g.p_nom_mod == g.p_nom_max == T.CCGT_UNIT_MW == 20.0
@@ -91,7 +99,7 @@ def test_the_candidate_is_committable_modular_and_extendable():
     )  # EUR/MW per start x the module
     assert g.up_time_before == 0  # never on before it is built
     assert g.overnight_cost == pytest.approx(1108716.6)
-    staged = T.BUILDERS["eh_datacenter_staged"]()
+    staged = _on("eh_datacenter_staged")
     assert sorted(x for x in staged.generators.index if x.startswith("ccgt")) == [
         "ccgt_new_2027",
         "ccgt_new_2030",
@@ -100,19 +108,31 @@ def test_the_candidate_is_committable_modular_and_extendable():
     assert "ccgt_new" not in staged.generators.index
 
 
-def test_the_toggle_takes_the_candidate_out():
+def test_the_candidate_is_off_unless_the_toggle_is_true():
     from models.flex_archetypes import DataCentreLoadSpec
 
     for tid in ("eh_datacenter", "eh_datacenter_staged"):
         raw = dict(T.dc_load_preset(tid))
-        on = T.BUILDERS[tid](load_spec=DataCentreLoadSpec.model_validate(raw))
-        off = T.BUILDERS[tid](
-            load_spec=DataCentreLoadSpec.model_validate(
-                {**raw, "ccgt_candidate": False}
+        assert not any(
+            x.startswith("ccgt") for x in T.BUILDERS[tid]().generators.index
+        ), tid
+        for flag in (None, False):
+            spec = DataCentreLoadSpec.model_validate({**raw, "ccgt_candidate": flag})
+            off = T.BUILDERS[tid](load_spec=spec)
+            assert not any(x.startswith("ccgt") for x in off.generators.index), (
+                tid,
+                flag,
             )
-        )
-        assert any(x.startswith("ccgt_new") for x in on.generators.index), tid
-        assert not any(x.startswith("ccgt") for x in off.generators.index), tid
+        assert any(x.startswith("ccgt_new") for x in _on(tid).generators.index), tid
+        # Its assumed ledger rows come with it, and only with it.
+        on_spec = DataCentreLoadSpec.model_validate({**raw, "ccgt_candidate": True})
+        assert any(
+            "ccgt" in str(r.get("entity", ""))
+            for r in T.template_meta(tid, load_spec=on_spec)["ledger"]
+        ), tid
+        assert not any(
+            "ccgt" in str(r.get("entity", "")) for r in T.template_meta(tid)["ledger"]
+        ), tid
         # Unset, the stored spec dumps as before the toggle existed.
         assert "ccgt_candidate" not in DataCentreLoadSpec.model_validate(
             raw
@@ -121,7 +141,7 @@ def test_the_toggle_takes_the_candidate_out():
 
 def test_the_unit_can_start_at_one_hour_snapshots():
     # GK A C4: no start or ramp limit is set (`_add_ccgt`), so nothing stops a start from 0 to its minimum load.
-    g = T.BUILDERS["eh_datacenter"]().generators.loc["ccgt_new"]
+    g = _on("eh_datacenter").generators.loc["ccgt_new"]
     for col in (
         "ramp_limit_up",
         "ramp_limit_down",
@@ -139,7 +159,7 @@ def test_two_segment_heat_rate_and_co2_follow_the_efficiency():
     no_load, slope = T.ccgt_heat_rate()
     assert (no_load, slope) == pytest.approx((0.183908, 1.540230), abs=1e-6)
     size = T.CCGT_UNIT_MW
-    n = T.BUILDERS["eh_datacenter"]()
+    n = _on("eh_datacenter")
     g = n.generators.loc["ccgt_new"]
     per_mwh = co2_override.flat_t_per_mwh(g, GAS_CO2)
 
@@ -204,7 +224,7 @@ def test_an_extendable_curve_without_a_module_is_still_refused():
 
 @pytest.mark.parametrize(("fuel_price", "built"), [(10.0, 20.0), (None, 0.0)])
 def test_the_template_builds_the_ccgt_when_gas_is_cheap(fuel_price, built):
-    n = T.BUILDERS["eh_datacenter"]()
+    n = _on("eh_datacenter")
     if fuel_price is not None:
         n.generators.at["ccgt_new", fuel_curve.PRICE] = fuel_price
     _run_sim(n)
@@ -217,7 +237,9 @@ def test_the_template_builds_the_ccgt_when_gas_is_cheap(fuel_price, built):
     assert (p[on > 0] >= 0.40 * 20.0 - 1e-6).all() and (p[on == 0] <= 1e-6).all()
     # The start cost is active: a start is priced at the week's weight (52.14), as the objective priced it.
     starts = n.generators_t.start_up["ccgt_new"]
-    assert starts.sum() >= 1
+    assert (
+        round(float(starts.sum())) >= 1
+    )  # the MIP returns 0.9999999999999998 for one start
     assert U.priced_start_cost(
         n, "Generator", "ccgt_new", "start_up_cost", starts
     ) == pytest.approx(1200.0 * T.WEIGHT * float(starts.sum()))
@@ -389,3 +411,32 @@ def test_unit_commitment_results_price_a_start_at_the_week_weight():
     )
     (row,) = out["generators"]
     assert row["n_starts"] == 1 and row["total_uc_cost_eur"] == pytest.approx(300.0)
+
+
+@pytest.mark.parametrize(
+    "tid, master",
+    [
+        ("eh_datacenter", "079a43990d280c7d"),
+        ("eh_datacenter_staged", "df5d4a1d39cff2fe"),
+    ],
+)
+def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master):
+    """GK A on #2310, condition 5: with the CCGT off by default, both DC templates build master's network
+    (every component's frames and time series and the weightings, digest taken on master 6c3bbedb). Only
+    the provenance stamps move, to the 2026-12-03 pack."""
+    import json
+
+    from tests.test_energy_hub_template_staged import _digest
+
+    n = T.BUILDERS[tid]()
+    assert _digest(n) == master
+    stamps = {
+        e["source"].split("#")[0]
+        for comp in n.meta["asset_params"].values()
+        for fields in comp.values()
+        for e in fields.values()
+    }
+    assert (
+        f"generic_defaults@{T.TEMPLATE_PACK_VERSION}" in stamps
+        and "2026-10-26" not in json.dumps(sorted(stamps))
+    )

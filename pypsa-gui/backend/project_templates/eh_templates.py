@@ -257,7 +257,11 @@ def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
     (0.5 h) is shorter than one, so neither binds at this resolution. With PyPSA 1.1.2's ramp rows set
     (up/down 1.0, start-up 0.5), this template never builds or starts the unit even at a 10 EUR/MWh gas
     price; a small modular network solves correctly, so the root cause is not isolated. The ramp and start
-    times are ledger rows (`ccgt_ledger`)."""
+    times are ledger rows (`ccgt_ledger`).
+
+    Off by default (`_ccgt_offered`). With it on, the CO2 limit goal is refused (the cap counts CO2 from the
+    efficiency, not the fuel curve; `fuel_curve.co2_cap_refusal`), and the solve is mixed-integer, so it has
+    no duals."""
     from services import fuel_curve
 
     no_load, slope = ccgt_heat_rate()
@@ -279,7 +283,9 @@ def _add_ccgt(n, name: str, *, build_year: int | None = None) -> None:
 
 
 def _ccgt_offered(load_spec) -> bool:
-    return getattr(load_spec, "ccgt_candidate", None) is not False
+    """Off by default (GK A on #2310): only ``ccgt_candidate=True`` offers it, so every default DC study keeps
+    master's results and stays a linear solve (duals for the island study and the risk views)."""
+    return getattr(load_spec, "ccgt_candidate", None) is True
 
 
 def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
@@ -324,6 +330,12 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
         row("ccgt_vom", "CCGT variable O&M", _ccgt_row("vom"), "EUR/MWh", None,
             "pack data only: the fuel curve owns the marginal cost (slope x gas price), so the variable O&M "
             "(about 5 % of it) is left out of the dispatch cost"),
+        row("ccgt_co2_goal", "CCGT under the CO2 limit goal", "refused", "status", None,
+            "the CO2 cap counts a generator's CO2 from its efficiency, the CCGT's fuel from its fuel curve, so "
+            "the goal with the CCGT on is refused before the solve (follow-up: the cap counts fuel-curve CO2)"),
+        row("ccgt_unit_commitment", "CCGT unit commitment", "mixed-integer", "solve type", "committable",
+            "a committable modular unit makes the solve a mixed-integer one, which has no duals: the island "
+            "study shows its binding rows as not available rather than as none binding"),
     ]
 
 
@@ -2437,9 +2449,7 @@ if "eh_concentrator_staged" in TEMPLATE_META:
 for _tid in ("eh_datacenter", "eh_datacenter_staged"):
     if _tid in TEMPLATE_META:
         TEMPLATE_META[_tid]["ledger"] = [*TEMPLATE_META[_tid]["ledger"],
-                                         *grid_supply_outage_ledger(),
-                                         *ccgt_ledger("ccgt_new" if _tid == "eh_datacenter" else
-                                                      f"ccgt_new_{NATIVE_PLANNING[_tid].years[0]}")]
+                                         *grid_supply_outage_ledger()]
 
 # Sidecar file names copied by POST /api/projects/from_template/<id>.
 META_FILE = "eh_template.json"
@@ -2467,6 +2477,10 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
             meta["ledger"] = [*meta["ledger"], *grid_readiness_ledger(template_id)]
     if template_id in _META_BUILT:
         _META_BUILT[template_id](meta)
+    if template_id in ("eh_datacenter", "eh_datacenter_staged") and _ccgt_offered(load_spec):
+        # DC study chain 02: the CCGT's assumed rows, only when the toggle offers it (off by default).
+        first = (p or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
+        meta["ledger"] = [*meta["ledger"], *ccgt_ledger("ccgt_new" if first is None else f"ccgt_new_{first}")]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
     return meta
 
