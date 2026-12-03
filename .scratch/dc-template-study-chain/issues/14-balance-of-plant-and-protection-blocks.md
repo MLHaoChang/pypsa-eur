@@ -3,7 +3,7 @@
 
 # 14 Balance of plant and protection blocks
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A

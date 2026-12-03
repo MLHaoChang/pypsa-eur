@@ -454,7 +454,7 @@ def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
     return Component(name, float(row["rate"]), float(row["mttr_hours"]), cap, source)
 
 
-def template_rbd(n) -> RBDModel:
+def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     """The site's RBD from its tags and topology, with no user input; no
     component is picked by its name.
 
@@ -486,6 +486,11 @@ def template_rbd(n) -> RBDModel:
     Outage data come from ``occurrence.resolve_outage_params``. A credited
     unit without any is taken as FAILED (q = 1) and flagged: unknown
     reliability on a supply path fails closed (GK A standing ruling).
+
+    With ``balance_of_plant`` (the default) the step-up transformers, fuel
+    supply, MV switchgear, cooling, controls and protection blocks of issue
+    14 are added (``bop.with_balance_of_plant``); without it the diagram is
+    the network's own branches and units only.
     """
     from services.adequacy.copt import solved_capacity, static_fold_factor
     from services.adequacy.eh_study import critical_buses
@@ -653,7 +658,7 @@ def template_rbd(n) -> RBDModel:
         ),
     )
     validate(root)
-    return RBDModel(
+    model = RBDModel(
         root=root,
         not_credited=tuple(not_credited),
         assumptions={
@@ -667,6 +672,11 @@ def template_rbd(n) -> RBDModel:
             ],
         },
     )
+    if not balance_of_plant:
+        return model
+    from services.adequacy.bop import with_balance_of_plant
+
+    return with_balance_of_plant(model, n)
 
 
 # ── The Expert RBD table ──────────────────────────────────────────────────
