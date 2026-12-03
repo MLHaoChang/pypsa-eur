@@ -169,6 +169,18 @@ def cached_input_fingerprint(ctx, *, exact: bool = False) -> str | None:
     return _cached_fingerprint(ctx, _stamp(ctx), exact=exact)
 
 
+def settled_input_fingerprint(ctx, *, exact: bool = False) -> tuple[bool, str | None]:
+    """`cached_input_fingerprint` read without any lock, as `read` reads it: `(True, fp)` when the network object
+    and the cache stamp stood still across the read, read again once when they moved; `(False, None)` when the
+    second read moved too."""
+    for _attempt in range(2):
+        network, stamp = ctx.network, _stamp(ctx)
+        fp = _cached_fingerprint(ctx, stamp, exact=exact)
+        if ctx.network is network and _stamp(ctx) == stamp:
+            return True, fp
+    return False, None
+
+
 def _clear_cache_for_tests() -> None:
     with _cache_lock:
         _cache.clear()

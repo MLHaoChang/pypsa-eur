@@ -4702,24 +4702,28 @@ def update_project_settings(
     # save racing this PATCH cannot write back the table it read before the
     # edit. No resident context means no save of this project is in flight.
     resident = PyPSAService.get_context(project_registry.registry_key(project))
-    with (resident.mutation_lock if resident is not None else contextlib.nullcontext(),
-          project_meta.locked(project_dir)):
-        meta = _read_meta(project_dir)
-        if not meta:
-            raise HTTPException(
-                409,
-                f"metadata.json for '{project.name}' is missing or unreadable; save the project and retry.",
-            )
-        table = meta.get(project_settings.SETTINGS_KEY)
-        if not isinstance(table, dict):
-            table = {}
-        for key, value in submitted.items():
-            if value is None:
-                table.pop(key, None)       # null = back to the default
-            else:
-                table[key] = value
-        meta[project_settings.SETTINGS_KEY] = table
-        _write_meta(project_dir, meta)
+    try:
+        with (resident.mutation_lock if resident is not None else contextlib.nullcontext(),
+              project_meta.locked(project_dir)):
+            meta = _read_meta(project_dir)
+            if not meta:
+                raise HTTPException(
+                    409,
+                    f"metadata.json for '{project.name}' is missing or unreadable; save the project and retry.",
+                )
+            table = meta.get(project_settings.SETTINGS_KEY)
+            if not isinstance(table, dict):
+                table = {}
+            for key, value in submitted.items():
+                if value is None:
+                    table.pop(key, None)       # null = back to the default
+                else:
+                    table[key] = value
+            meta[project_settings.SETTINGS_KEY] = table
+            _write_meta(project_dir, meta)
+    except TimeoutError as exc:
+        raise HTTPException(409, {"error_kind": project_meta.BUSY_KIND,
+                                  "message": project_meta.BUSY_MESSAGE}) from exc
 
     changed = ", ".join(f"{k}={v}" for k, v in submitted.items())
     change_log_service.log(
@@ -4926,8 +4930,8 @@ def _rename_project_db(db, user, name: str, req: RenameProjectRequest) -> Projec
                 meta["name"] = new_name
                 meta["last_saved"] = datetime.now(tz=timezone.utc).isoformat()
                 _write_meta(dest, meta)
-    except OSError:
-        pass
+    except OSError as exc:  # TimeoutError: the metadata lock stayed busy
+        logger.warning("rename: name pointer of '%s' not synced: %s", new_name, exc)
     for child in children:
         child_dir = project_registry.project_dir(child)
         try:
@@ -4936,8 +4940,8 @@ def _rename_project_db(db, user, name: str, req: RenameProjectRequest) -> Projec
                 if child_meta.get("parent_project") == old_name:
                     child_meta["parent_project"] = new_name
                     _write_meta(child_dir, child_meta)
-        except OSError:
-            pass
+        except OSError as exc:  # TimeoutError: the metadata lock stayed busy
+            logger.warning("rename: parent pointer of '%s' not synced: %s", child.name, exc)
 
     with PyPSAService.get_lock():
         if was_active:

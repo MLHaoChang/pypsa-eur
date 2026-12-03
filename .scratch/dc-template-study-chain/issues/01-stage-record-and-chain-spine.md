@@ -43,7 +43,7 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
   - **Save carry (GK A C1, GK B B1).** `_save_context` carries `study_chain` through `_carry_source_meta` (`_carried_study_chain`). Tests: save; Save-As and Save-a-Copy; save → export → import → save.
   - **One lock (C1, B2).** Every read-modify-write of metadata.json takes `project_meta.locked`: save, settings, scenario labels, scenario child, rename, and `record_stage`. Inside the save, the file lock sits beside `ctx.mutation_lock`, not in place of it. A record can be written for a project with no resident context, and only the file lock covers that case. Test: a `record_stage` that lands mid-save waits for the save, and both edits survive.
   - **Network input (C2, B4).** The six stages in `READS_NETWORK` pin the network's input fingerprint.
-    - The fingerprint is compared only on the project's own resident context (`loaded_project == name`), and never waits on its mutation lock (a busy lock reads "network busy").
+    - The fingerprint is compared only on the project's own resident context (`loaded_project == name`), and takes no lock: it reads the cached fingerprint as `runs.read` does, once more if the network moved, and reads "network busy" when it moved both times (D1).
     - When no compare can be made, the stage reads `unknown`, never fresh and never stale.
   - **Stable keys (C3).** Ledger rows are keyed by their own `key`, else by `component/entity/field`, else by `item`. A row's fingerprint covers its value fields, not its wording.
   - **Statuses (C4, B5).** Records are written only on success. Running and failed states are attempts stored beside the record. Upstream skipped settles its downstream stages; not_run, running, failed, out_of_date and unreadable taint them.
@@ -53,3 +53,8 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
   - **Forks.** A decision-study fork (`services/study/forks.py`) writes its metadata.json fresh, so it starts with no stage records. That is intended: each scenario fork runs its own chain (spec §2.3, issue 31). A scenario child made through `POST /scenarios` and a Save-As both carry the records through the save.
   - **Weather writers.** The weather-choice and cutout writers (`services/profile_gen/weather_prefs.py`) now hold the metadata lock as well.
   - **Network pin.** Stages pin `study_chain.current_network_fingerprint`, which is the same read the probe compares against.
+- 2026-12-03, GK A NOT OK at c82dea37 (D1–D4):
+  - **D1, polled path.** The Guided flow returns before any probe when nothing is stored (`study_chain.started`). The probe no longer takes the mutation lock (`runs.settled_input_fingerprint`). Tests: a spy shows a project with no chain is never probed; a held mutation lock still compares; a network that moves on both reads reads busy, and one that moves once is read again.
+  - **D2.** A store that cannot be read at all shows the one named warning in the Guided flow, with no stage rows.
+  - **D3.** A busy metadata lock answers 409 `project_metadata_busy` from the settings PATCH and the weather-choice PUT and DELETE. Rename logs a name or parent pointer it could not sync.
+  - **D4.** Race tests: `record_stage` against the weather-choice write and against the settings PATCH. Both keys land. The hand mutants H5 and H6 are killed, as are the removal of the D1 early return and the D2 return.

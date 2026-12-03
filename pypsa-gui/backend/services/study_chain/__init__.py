@@ -44,24 +44,23 @@ class NetworkProbe:
 
 def network_probe(name: str, registry_key: str) -> NetworkProbe:
     """The current network fingerprint of project ``name``, compared only on
-    its own resident context (``ctx.loaded_project == name``). It never waits
-    on the context's mutation lock (the route is polled): a held lock reads
-    ``network busy``. The fingerprint is the plain form of the provenance
-    graph's input fingerprint, the one a stage pins when it runs."""
+    its own resident context (``ctx.loaded_project == name``). It takes no
+    lock (the Guided flow polls it): it reads the provenance graph's cached
+    fingerprint the way ``runs.read`` does, and a network that moves during
+    the read twice reads ``network busy``. The fingerprint is the plain form
+    of the provenance graph's input fingerprint, the one a stage pins when it
+    runs."""
     from services.provenance_graph import runs
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.get_context(registry_key)
     if ctx is None or ctx.loaded_project != name:
         return NetworkProbe(None, NOT_OPEN)
-    if not ctx.mutation_lock.acquire(blocking=False):
+    # One hash per network state (the flow's own cache): a poll of an
+    # unchanged network costs a lookup, not a hash.
+    settled, fp = runs.settled_input_fingerprint(ctx, exact=False)
+    if not settled:
         return NetworkProbe(None, BUSY)
-    try:
-        # The flow's own cache (one hash per network state): a poll of an
-        # unchanged network costs a lookup, not a hash.
-        fp = runs.cached_input_fingerprint(ctx, exact=False)
-    finally:
-        ctx.mutation_lock.release()
     return NetworkProbe(fp, None) if fp else NetworkProbe(None, NO_FINGERPRINT)
 
 
@@ -117,6 +116,13 @@ def stored_records(project_dir) -> dict[str, dict]:
     """The valid stored records by stage."""
     records, _, _ = _parse(project_meta.read_key(project_dir, META_KEY))
     return _valid_records(records)
+
+
+def started(project_dir) -> bool:
+    """Whether anything is stored, readable or not (``chain_state``'s
+    ``started``): one metadata read, no network probe."""
+    stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
+    return stored is not None or problem is not None
 
 
 def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:

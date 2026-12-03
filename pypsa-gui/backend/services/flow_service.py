@@ -1157,11 +1157,15 @@ _STAGE_WORDS = {
 def study_chain_items(project_dir, *, name: str | None = None,
                       cache_key: str | None = None) -> list[dict]:
     """One readiness row per study-chain stage once anything is stored, plus
-    one warning naming what cannot be read. The rows read
-    ``study_chain.chain_state`` with the probe the Expert route uses, so
-    Guided and Expert show the same status and freshness. They never block."""
+    one warning naming what cannot be read; a store that cannot be read at
+    all is that warning alone. The rows read ``study_chain.chain_state``
+    with the probe the Expert route uses, so Guided and Expert show the same
+    status and freshness. A project with nothing stored is never probed (the
+    flow is polled). They never block."""
     from services import study_chain
 
+    if not study_chain.started(project_dir):
+        return []
     probe = (study_chain.network_probe(name, cache_key) if name and cache_key
              else study_chain.NetworkProbe())
     state = study_chain.chain_state(project_dir, probe)
@@ -1173,6 +1177,8 @@ def study_chain_items(project_dir, *, name: str | None = None,
                          "Study chain: part of the stored study cannot be read ("
                          + "; ".join(state["problems"]) + "). Run the affected steps again.",
                          "study_chain", "readiness", value="|".join(state["problems"])))
+    if not state["readable"]:
+        return out
     for i, row in enumerate(state["stages"], start=1):
         status = row["status"]
         severity, words = _STAGE_WORDS[status]

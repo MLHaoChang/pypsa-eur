@@ -60,6 +60,11 @@ def read_key(project_dir, key: str, default: Any = None) -> Any:
     return read_meta(project_dir).get(key, default)
 
 
+#: What a route answers (HTTP 409) when ``locked`` stays busy past its bound.
+BUSY_KIND = "project_metadata_busy"
+BUSY_MESSAGE = "The project's metadata is busy with another change; nothing was saved. Retry in a moment."
+
+
 def locked(project_dir, *, timeout: float = 5):
     """The cross-process lock every read-modify-write of metadata.json holds:
     this module's keyed writer and the whole-file writers in

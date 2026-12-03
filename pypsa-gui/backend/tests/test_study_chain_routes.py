@@ -154,10 +154,12 @@ def test_a_context_bound_to_another_name_is_not_compared(
     assert _chain(client, name)["network"]["note"] == study_chain.NOT_OPEN
 
 
-def test_a_busy_network_reads_busy_without_waiting(
+def test_a_held_mutation_lock_does_not_stop_the_comparison(
     client, api_project, project_storage_dir, net_of, key_of, ctx_of
 ):
-    name = api_project("chain_busy")
+    """D1: the probe takes no lock, so a poll during an edit neither waits nor
+    makes the edit wait on a hash."""
+    name = api_project("chain_held")
     _seed(project_storage_dir(name), net_of(name))
     ctx = ctx_of(name)
     held, release = threading.Event(), threading.Event()
@@ -177,8 +179,78 @@ def test_a_busy_network_reads_busy_without_waiting(
     finally:
         release.set()
         t.join(10)
+    assert body["network"] == {"compared": True, "note": None}
+    assert _st(body)["load"] == ("done", "fresh")
+
+
+def test_a_network_that_moves_during_both_reads_reads_busy(
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+):
+    from services.provenance_graph import runs
+
+    name = api_project("chain_busy")
+    _seed(project_storage_dir(name), net_of(name))
+    real = runs._cached_fingerprint
+    calls = []
+
+    def moving(c, stamp, *, exact):
+        calls.append(1)
+        fp = real(c, stamp, exact=exact)
+        c.network_revision = int(c.network_revision or 0) + 1
+        return fp
+
+    monkeypatch.setattr(runs, "_cached_fingerprint", moving)
+    body = _chain(client, name)
+    assert len(calls) == 2
     assert body["network"] == {"compared": False, "note": study_chain.BUSY}
     assert _st(body)["load"] == ("done", "unknown")
+
+
+def test_a_network_that_moves_once_is_read_again(
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+):
+    from services.provenance_graph import runs
+
+    name = api_project("chain_moved")
+    _seed(project_storage_dir(name), net_of(name))
+    real = runs._cached_fingerprint
+    calls = []
+
+    def moves_once(c, stamp, *, exact):
+        fp = real(c, stamp, exact=exact)
+        if not calls:
+            c.network_revision = int(c.network_revision or 0) + 1
+        calls.append(1)
+        return fp
+
+    monkeypatch.setattr(runs, "_cached_fingerprint", moves_once)
+    body = _chain(client, name)
+    assert len(calls) == 2
+    assert body["network"]["compared"] is True
+
+
+def test_a_flow_poll_of_a_project_without_a_chain_never_probes(
+    client, api_project, project_storage_dir, monkeypatch, key_of
+):
+    """D1: nothing stored, so the flow poll returns before any probe."""
+    name = api_project("chain_none")
+
+    def probe(*a, **k):
+        raise AssertionError("network_probe called for a project with no chain")
+
+    monkeypatch.setattr(study_chain, "network_probe", probe)
+    d = project_storage_dir(name)
+    assert flow_service.study_chain_items(d, name=name, cache_key=key_of(name)) == []
+    assert client.get(f"/api/projects/{name}/flow").status_code == 200
+
+
+def test_a_corrupt_metadata_file_is_one_flow_warning(api_project, project_storage_dir):
+    """D2: nothing parsed, so no stage rows: only the named warning."""
+    d = project_storage_dir(api_project("chain_corrupt"))
+    (d / "metadata.json").write_text("{not json")
+    rows = flow_service.study_chain_items(d)
+    assert [r["code"] for r in rows] == ["study_chain_unreadable"]
+    assert "metadata.json cannot be read" in rows[0]["message"]
 
 
 def test_an_uncomputable_fingerprint_reads_unknown(
@@ -205,7 +277,7 @@ def test_a_malformed_store_is_reported_and_left_alone(
     assert body["readable"] is False and len(body["problems"]) == 1
     assert {s["status"] for s in body["stages"]} == {"not_run"}
     rows = flow_service.study_chain_items(d)
-    assert rows[0]["code"] == "study_chain_unreadable"
+    assert [r["code"] for r in rows] == ["study_chain_unreadable"]
     assert rows[0]["severity"] == "warning" and rows[0]["blocking"] is False
     assert (d / "metadata.json").read_text() == before
 
@@ -430,3 +502,103 @@ def test_project_flow_carries_the_stage_rows(
     assert [i["code"] for i in items] == [f"study_chain_{s}" for s in R.STAGES]
     by = {i["code"]: i["message"] for i in items}
     assert "Not yet checked" not in by["study_chain_load"]
+
+
+def _busy_metadata(monkeypatch):
+    import contextlib
+
+    @contextlib.contextmanager
+    def busy(*a, **k):
+        raise TimeoutError("project metadata busy")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(project_meta, "locked", busy)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda c, n: c.patch(
+            f"/api/projects/{n}/settings", json={"derive_lengths_from_geometry": True}
+        ),
+        lambda c, n: c.put(
+            f"/api/projects/{n}/profiles/weather",
+            json={"source": "synthetic", "year": 2019},
+        ),
+        lambda c, n: c.delete(f"/api/projects/{n}/profiles/weather"),
+    ],
+    ids=["settings", "weather_put", "weather_delete"],
+)
+def test_a_busy_metadata_lock_is_a_named_409(client, api_project, monkeypatch, call):
+    """D3: the lock's timeout is a named answer, never a 500."""
+    name = api_project("chain_meta_busy")
+    _busy_metadata(monkeypatch)
+    r = call(client, name)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == {
+        "error_kind": project_meta.BUSY_KIND,
+        "message": project_meta.BUSY_MESSAGE,
+    }
+
+
+def test_rename_logs_a_name_sync_the_busy_lock_skipped(
+    client, api_project, monkeypatch, caplog
+):
+    """D3: a rename whose metadata lock stays busy still renames (the DB is
+    authoritative) and says which pointer it left unsynced."""
+    name = api_project("chain_rename_busy")
+    _busy_metadata(monkeypatch)
+    with caplog.at_level("WARNING", logger="routers.projects"):
+        r = client.post(f"/api/projects/{name}/rename", json={"new_name": name + "_2"})
+    assert r.status_code == 200, r.text
+    assert any("name pointer" in m and "not synced" in m for m in caplog.messages)
+
+
+def test_a_settings_patch_racing_a_record_keeps_both_keys(
+    client, api_project, project_storage_dir, monkeypatch, net_of
+):
+    """D4 / H6: the settings PATCH takes the metadata lock, so a
+    `record_stage` mid-write does not drop it, nor it the record."""
+    from services import project_settings
+
+    name = api_project("chain_settings_race")
+    d = project_storage_dir(name)
+    net = net_of(name)
+    real = project_meta.atomic_write_text
+    inside, go = threading.Event(), threading.Event()
+
+    def paused(path, text):
+        inside.set()
+        go.wait(10)
+        return real(path, text)
+
+    monkeypatch.setattr(project_meta, "atomic_write_text", paused)
+    results: dict = {}
+    recorder = threading.Thread(
+        target=lambda: study_chain.record_stage(d, "load", network_fingerprint=net),
+        daemon=True,
+    )
+    patcher = threading.Thread(
+        target=lambda: results.setdefault(
+            "patch",
+            client.patch(
+                f"/api/projects/{name}/settings",
+                json={"derive_lengths_from_geometry": True},
+            ),
+        ),
+        daemon=True,
+    )
+    recorder.start()
+    try:
+        assert inside.wait(5), "record_stage never reached its write"
+        patcher.start()
+        time.sleep(0.5)
+        assert patcher.is_alive(), "the settings PATCH did not wait for the lock"
+    finally:
+        go.set()
+        recorder.join(30)
+        patcher.join(30)
+    assert results["patch"].status_code == 200, results["patch"].text
+    meta = project_meta.read_meta(d)
+    assert meta[project_settings.SETTINGS_KEY]["derive_lengths_from_geometry"] is True
+    assert set(meta["study_chain"]["records"]) == {"load"}

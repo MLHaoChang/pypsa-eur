@@ -1701,6 +1701,8 @@ def put_weather_choice(
     except weather_prefs.WeatherChoiceError as exc:
         raise HTTPException(status_code=422, detail={"error_kind": "weather_choice",
                                                      "message": str(exc)}) from exc
+    except TimeoutError as exc:
+        raise _metadata_busy() from exc
     return _weather_answer(proj)
 
 
@@ -1712,8 +1714,19 @@ def clear_weather_choice(
 ):
     """Forget the saved choice: back to the snapshots' year."""
     _check_lock(proj, db, user)
-    weather_prefs.clear_choice(proj.directory)
+    try:
+        weather_prefs.clear_choice(proj.directory)
+    except TimeoutError as exc:
+        raise _metadata_busy() from exc
     return _weather_answer(proj)
+
+
+def _metadata_busy() -> HTTPException:
+    """The answer when metadata.json's lock stays busy past its bound."""
+    from services import project_meta
+
+    return HTTPException(status_code=409, detail={"error_kind": project_meta.BUSY_KIND,
+                                                  "message": project_meta.BUSY_MESSAGE})
 
 
 @project_router.get("/{name}/profiles/compare")

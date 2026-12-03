@@ -309,3 +309,43 @@ def test_attempts_are_dropped_from_the_store_once_cleared(proj):
     assert "attempts" in project_meta.read_key(proj, "study_chain")
     _record(proj, "inputs")
     assert "attempts" not in project_meta.read_key(proj, "study_chain")
+
+
+def _pause_record_inside_its_lock(monkeypatch):
+    """`record_stage` stops after it read metadata.json under the lock, until
+    ``go`` is set; ``inside`` says it got there."""
+    real = project_meta.atomic_write_text
+    inside, go = threading.Event(), threading.Event()
+
+    def paused(path, text):
+        inside.set()
+        go.wait(10)
+        return real(path, text)
+
+    monkeypatch.setattr(project_meta, "atomic_write_text", paused)
+    return inside, go
+
+
+def test_a_weather_choice_racing_a_record_keeps_both_keys(proj, monkeypatch):
+    """D4 / H5: the weather-choice writer takes the metadata lock, so a
+    `record_stage` mid-write does not drop it, nor it the record."""
+    from services.profile_gen import weather_prefs
+
+    inside, go = _pause_record_inside_its_lock(monkeypatch)
+    recorder = threading.Thread(target=_record, args=(proj, "inputs"), daemon=True)
+    chooser = threading.Thread(
+        target=weather_prefs.save_choice, args=(proj, "synthetic", 2019), daemon=True
+    )
+    recorder.start()
+    try:
+        assert inside.wait(5), "record_stage never reached its write"
+        chooser.start()
+        time.sleep(0.3)
+        assert chooser.is_alive(), "the weather choice did not wait for the lock"
+    finally:
+        go.set()
+        recorder.join(10)
+        chooser.join(10)
+    meta = project_meta.read_meta(proj)
+    assert meta[weather_prefs.META_KEY] == {"source": "synthetic", "year": 2019}
+    assert set(meta["study_chain"]["records"]) == {"inputs"}
