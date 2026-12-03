@@ -3,7 +3,7 @@
 
 # Harmonic emission screen follow-ups from gc 29 slice B
 
-Status: in-progress (items 1-2 in the PR; item 3 awaits an owner decision)
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK A
 Blocked by: none

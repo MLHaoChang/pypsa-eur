@@ -66,7 +66,7 @@ LIMITATION_REASONS = (
     'app-shell',             # health, local desktop settings, the project edit-lock heartbeat
     'live-stream',           # server-sent log streams; the assistant reads the same logs via snapshot tools
     'ui-local-state',        # layout/view persistence with no domain effect
-    'binary-transfer',       # raw file bytes the assistant reaches via typed upload/export tools
+    'binary-transfer',       # raw file bytes in or out (upload or download); the assistant has typed upload/export tools or a download link
     'held-by-spec',          # a frozen spec owns this route's chat disposition; ``issue`` names it (HELD_ISSUE_RE)
     'ui-pointer',            # an owner decision keeps this route out of chat control: chat points to the UI tab instead; ``decision`` names it
 )
