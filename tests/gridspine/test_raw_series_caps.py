@@ -368,6 +368,7 @@ def test_the_close_in_the_con_solves_as_the_capacitors_bypass(tmp_path):
         "CLOSE BRANCH FROM BUS 1 TO BUS 2 CIRCUIT '1'",  # a line, not a bypass
         "CLOSE BRANCH FROM BUS 4 TO BUS 3 CIRCUIT '1'",  # the capacitor itself
         "SET BUS 1 VOLTAGE TO 1.0",
+        "CHANGE BRANCH FROM BUS 1 TO BUS 2 CIRCUIT '1'",  # not an outage verb
     ],
 )
 def test_the_reader_lists_any_other_close_and_an_unknown_verb_as_unsupported(
