@@ -44,7 +44,7 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
 - C2: topology comes from tags and topology, never names. The site is the `eh_critical` buses. A branch counts only with a rating above 0. Grid supply is capped by its `grid_import` link. The existing site and import helpers are reused. Lines and transformers on the path are series elements with their own q.
 - C3: the `mc.py` refactor is byte-identical, pinned by a digest. `sample_unit_states` shares `sample_capacity`'s CRN stream draw for draw.
 - C4: capacity k-of-n is an exact DP with a stated literal tolerance, checked by brute force (n = 6, unequal MW, threshold on an exact sum).
-- C5: a repeated leaf is refused by name. The independence and cold-standby assumptions are stated. Shared components are a follow-up issue (53).
+- C5: a repeated leaf is refused by name. The independence and cold-standby assumptions are stated. Shared components are a follow-up issue (55).
 - C6: the standby closed form is checked against a null-space solve for asymmetric units. The MTTR floor at 1 h is tested with a literal.
 - C7: the MC agrees within the 95 % band at a fixed seed, with a negative control.
 - C8: mutants on `rbd.py`, with the survivors listed.
