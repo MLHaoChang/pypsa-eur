@@ -435,13 +435,8 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
     from gridspine.handoff.raw_writer import write_raw
     from gridspine.handoff.seq_writer import write_seq
     from gridspine.producers.pypsa_nodal import to_pypsa
-    from gridspine.static.loadflow import branch_keys
 
     campus = build_campus(cap_spec())
-    _refuses(
-        lambda: branch_keys(campus.net),
-        r"branch keys \(contingency, sensitivity and planning screens\)",
-    )
     _refuses(lambda: write_raw(campus.net, tmp_path / "unused.raw"), "PSS/E RAW writer")
     _refuses(lambda: to_pypsa(campus.net), "PyPSA nodal export")
     _refuses(
@@ -1117,3 +1112,276 @@ def test_fault_branches_refuses_buses_of_different_voltages_and_scales_to_sbase(
     net.bus.loc[net.bus["name"] == "MV1C", "vn_kv"] = 10.0
     with pytest.raises(ContractError, match="different voltages"):
         SC.fault_branches(net, 1.0)
+
+
+def test_a_solver_bypass_in_a_ring_is_one_node():
+    from gridspine.static import island_sc as ISC
+    from gridspine.static import island_sc_seq as SEQ
+
+    # SC1 shorts MV1-MV1C; a second bypassed capacitor MV1C-MV2 next to CB1 closes the ring
+    spec = cap_spec()
+    spec["campus"]["series_capacitors"]["SC2"] = {
+        "from_bus": "MV1C",
+        "to_bus": "MV2",
+        "xc_ohm": t(0.1),
+    }
+    campus = build_campus(spec)
+    sn = SEQ.sequence_net(campus, {}, island=False)
+    assert sn.node["MV1"] == sn.node["MV1C"] == sn.node["MV2"]
+    levels = SEQ.unbalanced_fault_levels(campus, ALL_UNITS, island=False).set_index(
+        "bus"
+    )
+    pd.testing.assert_series_equal(
+        levels.loc["MV1"], levels.loc["MV2"], check_names=False
+    )
+    net = ISC.machine_net(campus, GRID_UNITS, island=True)
+    bus = {n: i for i, n in net.bus["name"].items()}
+    res = ISC.current_source_fault(net, bus["MV2"], {bus["MV1"]: 1.0})
+    assert res.ik_ka == pytest.approx(1.0, rel=1e-12)
+    # CB1 runs inside the fused node: it carries nothing, and no capacitor has a row
+    rows = res.branch.set_index("branch")
+    assert float(rows.at["CB1", "i_ka"]) == 0.0
+    assert not {"SC1", "SC2"} & set(rows.index)
+
+
+# --- branch keys, N-1 = bypass (GC-01f slice 2a) -----------------------------
+
+
+def _mark(net, protection="none"):
+    net.impedance["series_cap"] = True
+    net.impedance["protection"] = protection
+    return net
+
+
+def test_branch_keys_put_the_capacitors_after_the_transformers_on_the_line_counter():
+    net = pp.create_empty_network(sn_mva=100)
+    b = {
+        k: pp.create_bus(net, 110 if k == "A" else 20, name=k)
+        for k in ("A", "B", "C", "D")
+    }
+    lt = dict(r_ohm_per_km=0.1, x_ohm_per_km=0.3, c_nf_per_km=0, max_i_ka=1.0)
+    pp.create_line_from_parameters(net, b["B"], b["C"], 1.0, **lt)
+    pp.create_line_from_parameters(net, b["C"], b["D"], 1.0, **lt)
+    pp.create_transformer_from_parameters(
+        net,
+        b["A"],
+        b["B"],
+        sn_mva=40,
+        vn_hv_kv=110,
+        vn_lv_kv=20,
+        vk_percent=12,
+        vkr_percent=0.4,
+        pfe_kw=0,
+        i0_percent=0,
+    )
+    pp.create_impedance(
+        net, b["C"], b["B"], rft_pu=0.0, xft_pu=-0.05, sn_mva=100, name="SCa"
+    )
+    pp.create_impedance(
+        net, b["D"], b["C"], rft_pu=0.0, xft_pu=-0.05, sn_mva=100, name="SCb"
+    )
+    _mark(net)
+    from gridspine.static.loadflow import branch_keys
+
+    got = [tuple(r) for r in branch_keys(net).itertuples(index=False)]
+    assert got == [
+        ("B", "C", "1", "line", 0),
+        ("C", "D", "1", "line", 1),
+        ("A", "B", "1", "trafo", 0),
+        ("C", "B", "2", "series_cap", 0),
+        ("D", "C", "2", "series_cap", 1),
+    ]
+
+
+def test_bypass_is_idempotent_and_refuses_an_unmarked_impedance():
+    from gridspine.static import series_caps as SC
+
+    net = SC.bypass_for_faults(copy.deepcopy(build_campus(cap_spec()).net))
+    i = net.impedance.index[0]
+    SC.bypass(net, i)
+    assert len(net.switch) == 1 and not bool(net.impedance.at[i, "in_service"])
+    fresh = copy.deepcopy(build_campus(cap_spec(protection="none")).net)
+    SC.bypass(fresh, i)
+    bus = {n: k for k, n in fresh.bus["name"].items()}
+    row = fresh.switch.iloc[0]
+    assert (
+        len(fresh.switch),
+        row.bus,
+        row.element,
+        row.et,
+        bool(row.closed),
+        row["name"],
+    ) == (
+        1,
+        bus["MV1"],
+        bus["MV1C"],
+        "b",
+        True,
+        "SC1~bypass",
+    )
+    fresh.impedance["series_cap"] = False
+    with pytest.raises(ContractError, match="not a series capacitor"):
+        SC.bypass(fresh, i)
+
+
+def test_an_in_service_capacitor_with_a_closed_switch_across_it_is_shorted():
+    from gridspine.static import harmonic_scan as HS
+    from gridspine.static import island_sc_seq as SEQ
+    from gridspine.static import series_caps as SC
+
+    campus = build_campus(cap_spec(protection="none"))
+    net = copy.deepcopy(campus.net)
+    bus = {n: k for k, n in net.bus["name"].items()}
+    pp.create_switch(net, bus["MV1C"], bus["MV1"], et="b", closed=True, name="coupler")
+    assert SC.fault_branches(net, 1.0) == [("SC1", bus["MV1"], bus["MV1C"], None)]
+    # the fault solvers: the same levels as the capacitor bypassed
+    coupled = _with_net(campus, net)
+    pd.testing.assert_frame_equal(
+        SEQ.unbalanced_fault_levels(coupled, ALL_UNITS, island=False),
+        SEQ.unbalanced_fault_levels(build_campus(cap_spec()), ALL_UNITS, island=False),
+    )
+    # the harmonic scan walks no switch: refused by name
+    with pytest.raises(
+        ContractError, match=r"\['SC1'\] have a closed bus-bus switch across them"
+    ):
+        HS.impedance_scan(net, bus["MV2"], {"max": (1000.0, 0.05)})
+
+
+def _planning_net():
+    from tests.gridspine.test_planning_criteria import _net
+
+    net = _net()
+    cb = pp.create_bus(net, 110, name="BUS_CB")
+    net.line.at[3, "from_bus"] = cb  # C -> SC1 -> CB -> line -> B
+    c = int(net.bus.index[net.bus["name"] == "BUS_C"][0])
+    pp.create_impedance(net, c, cb, rft_pu=0.0, xft_pu=-0.05, sn_mva=100, name="SC1")
+    return _mark(net), c, cb
+
+
+def test_a_capacitors_planning_n1_is_its_bypass_built_by_hand():
+    from gridspine.static import contingency_set as CS
+    from tests.gridspine.test_planning_criteria import _screen
+
+    net, c, cb = _planning_net()
+    cset = CS.branch_contingencies(net)
+    cap = cset[cset["element_type"] == "series_cap"].reset_index(drop=True)
+    assert list(cap["contingency_id"]) == ["BUS_C-BUS_CB-1"]
+    res, _ = _screen(net, cap)
+
+    # expected: the capacitor shorted by a switch built by hand (pandapower fuses its buses)
+    shorted = copy.deepcopy(net)
+    pp.create_switch(shorted, c, cb, et="b", closed=True, name="by hand")
+    expected, _ = _screen(shorted, cap)
+    pd.testing.assert_frame_equal(res, expected)
+    hand = copy.deepcopy(net)
+    hand.impedance.at[0, "in_service"] = False
+    pp.create_switch(hand, c, cb, et="b", closed=True, name="by hand")
+    pp.runpp(hand)
+    live = hand.bus.index[hand.bus["in_service"].astype(bool)]
+    assert float(res.at[0, "stage2_min_vm_pu"]) == pytest.approx(
+        float(hand.res_bus.loc[live, "vm_pu"].min()), abs=1e-9
+    )
+    # opening it instead would be another case
+    opened = copy.deepcopy(net)
+    opened.impedance.at[0, "in_service"] = False
+    pp.runpp(opened)
+    assert float(opened.res_bus["vm_pu"].min()) != pytest.approx(
+        float(hand.res_bus.loc[live, "vm_pu"].min()), abs=1e-6
+    )
+    assert len(net.switch) == 0 and bool(
+        net.impedance.at[0, "in_service"]
+    )  # caller's net untouched
+
+
+def test_the_load_flow_branch_frame_carries_the_capacitor_with_no_loading():
+    from gridspine.static.loadflow import _branch_flow
+
+    net, _, _ = _planning_net()
+    pp.runpp(net)
+    rows = _branch_flow(net).set_index(["from_bus", "to_bus", "ckt"])
+    row = rows.loc[("BUS_C", "BUS_CB", "1")]
+    assert float(row["p_from_mw"]) == pytest.approx(
+        float(net.res_impedance.at[0, "p_from_mw"])
+    )
+    assert math.isnan(float(row["loading_percent"]))
+
+
+@pytest.mark.parametrize("protection, changes", [("bypassed", False), ("none", True)])
+def test_a_strength_n1_of_a_capacitor_is_a_no_op_once_bypassed_for_faults(
+    protection, changes
+):
+    from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
+    from gridspine.static import strength_outages as SO
+    from tests.gridspine.test_strength_study import (
+        HOUR,
+        _hour_tables,
+        load_unit_templates,
+    )
+
+    net = load_case39_res()
+    bus = {n: k for k, n in net.bus["name"].items()}
+    k = int(
+        net.line.index[
+            (net.line["from_bus"] == bus["BUS_04"])
+            & (net.line["to_bus"] == bus["BUS_05"])
+        ][0]
+    )
+    cx = pp.create_bus(net, vn_kv=float(net.bus.at[bus["BUS_04"], "vn_kv"]), name="CX")
+    net.line.at[k, "from_bus"] = cx
+    pp.create_impedance(
+        net, bus["BUS_04"], cx, rft_pu=0.0, xft_pu=-0.005, sn_mva=100, name="SC1"
+    )
+    _mark(net, protection)
+    reg = registry_from_net(net)
+    d, l = _hour_tables(net, reg)
+    seen = {}
+    real = SO._solve
+
+    def spy(work, bus_idx, buses, what):
+        seen[what] = len(work.switch)
+        return real(work, bus_idx, buses, what)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(SO, "_solve", spy)
+        out = SO.outage_fault_levels(
+            net, d, l, HOUR, reg, load_unit_templates(), ["BUS_05"], cap=100
+        )
+    cid = "BUS_04-CX-1"
+    assert seen[f"outage {cid}"] == 1  # one bypass switch: shorted once, never twice
+    # the prescreen ranks lines and transformers only: a capacitor's N-1 is solved past it
+    few = SO.outage_fault_levels(
+        net, d, l, HOUR, reg, load_unit_templates(), ["BUS_05"], cap=1
+    )
+    assert cid in few.outages.index and len(few.outages) == 2
+    if protection == "none":
+        from gridspine.static.contingency_set import branch_contingencies
+
+        # exactly as many lines and transformers as the cap: all solved, the capacitor not counted
+        n_branches = int(
+            (branch_contingencies(net)["element_type"] != "series_cap").sum()
+        )
+        full = SO.outage_fault_levels(
+            net, d, l, HOUR, reg, load_unit_templates(), ["BUS_05"], cap=n_branches
+        )
+        assert full.method == SO.FULL_N1 and len(full.outages) == n_branches + 1
+    moved = abs(float(out.outages.at[cid, "BUS_05"]) - float(out.intact["BUS_05"]))
+    assert (moved > 1e-6 * float(out.intact["BUS_05"])) is changes
+
+
+def test_the_screens_waiting_for_slices_2b_and_2c_refuse_a_capacitor_by_name():
+    from gridspine.static import capacity as CAP
+    from gridspine.static import contingency as CON
+    from gridspine.static import lodf as LODF
+
+    net, _, _ = _planning_net()
+    pp.runpp(net)
+    where = r"series capacitor\(s\) \['SC1'\] not modelled here"
+    for call, what in (
+        (lambda: CON.gridmodel_for(net), r"AC contingency screen \(lightsim2grid\)"),
+        (lambda: LODF.dc_base(net), r"DC sensitivities \(PTDF/LODF\)"),
+        (lambda: CAP.capacity_dc(net, ["BUS_B"], "load"), "connection capacity"),
+        (lambda: CAP.dc_rows(net, 0), "connection capacity"),
+        (lambda: CAP.capacity_ac(net, "BUS_B", "load", None), "connection capacity"),
+    ):
+        with pytest.raises(ContractError, match=rf"{what}: {where}"):
+            call()

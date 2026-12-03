@@ -98,6 +98,13 @@ def _checked(sc, vn, where):
     return r, x
 
 
+def _switched(net) -> set:
+    """The bus pairs (frozensets) a closed bus-bus switch joins."""
+    sw = net.switch
+    live = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
+    return {frozenset((int(p), int(q))) for p, q in zip(live["bus"], live["element"])}
+
+
 def fault_branches(net, sbase: float, what: str = "fault solver") -> list:
     """
     ``[(name, from bus, to bus, z pu on sbase)]``, one per series capacitor
@@ -105,7 +112,8 @@ def fault_branches(net, sbase: float, what: str = "fault solver") -> list:
     sequence (a series capacitor is one per phase):
 
     * in service with ``protection: none``: r - jXc;
-    * ``bypassed`` and in service: z ``None``, a short (IEC 60909-0 neglects
+    * ``bypassed`` and in service, or in service with a closed bus-bus
+      switch across its two buses (the switch shorts it): z ``None``, a short (IEC 60909-0 neglects
       a capacitor with a voltage-limiting device in parallel), which a solver
       fuses its buses for (``fused``);
     * out of service with a closed bus-bus switch joining its two buses
@@ -114,20 +122,19 @@ def fault_branches(net, sbase: float, what: str = "fault solver") -> list:
       is shorted once, never kept at -jXc;
     * out of service without one: open, left out.
 
+    A bypassed capacitor's own current (the bypass device's duty) is not
+    reported by the solvers: it is a fused node, not a branch.
+
     A row ``_checked`` refuses is refused, naming it and ``what``.
     """
     vn = net.bus["vn_kv"].astype(float)
-    sw = net.switch
-    live = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
-    shorted = {
-        frozenset((int(p), int(q))) for p, q in zip(live["bus"], live["element"])
-    }
+    shorted = _switched(net)
     out = []
     for _, sc in series_caps(net, live_only=False).iterrows():
         name, a, b = str(sc["name"]), int(sc["from_bus"]), int(sc["to_bus"])
         r, x = _checked(sc, vn, f"{what}: series capacitor {name}")
         if bool(sc["in_service"]):
-            if sc[PROTECTION] == "none":
+            if sc[PROTECTION] == "none" and frozenset((a, b)) not in shorted:
                 z = complex(r, x) * float(sbase) / float(sc["sn_mva"])
             else:
                 z = None
@@ -182,6 +189,18 @@ def series_branches(net) -> list:
             f"service (bypassed for faults or switched out); this scan walks no bus-bus switch, so "
             f"scan the net with them in service"
         )
+    shorted = _switched(net)
+    across = [
+        str(sc["name"])
+        for _, sc in series_caps(net).iterrows()
+        if frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) in shorted
+    ]
+    if across:
+        raise ContractError(
+            f"harmonic impedance scan: series capacitor(s) {sorted(across)} have a closed bus-bus "
+            f"switch across them, which shorts them; this scan walks no bus-bus switch, so open it "
+            f"or take the capacitor out"
+        )
     vn = net.bus["vn_kv"].astype(float)
     out = []
     for _, sc in series_caps(net).iterrows():
@@ -200,19 +219,28 @@ def bypass_for_faults(net):
     of service and a closed bus-bus switch joins its buses. ``protection:
     none`` keeps it in. Returns ``net``.
     """
-    caps = series_caps(net)
-    for i, row in caps.iterrows():
-        if row[PROTECTION] == "none":
-            continue
-        net.impedance.at[i, "in_service"] = False
-        pp.create_switch(
-            net,
-            int(row["from_bus"]),
-            int(row["to_bus"]),
-            et="b",
-            closed=True,
-            name=f"{row['name']}~bypass",
-        )
+    for i, row in series_caps(net).iterrows():
+        if row[PROTECTION] != "none":
+            bypass(net, i)
+    return net
+
+
+def bypass(net, i):
+    """
+    Bypass the series capacitor at ``net.impedance`` index ``i`` in place:
+    its impedance goes out of service and a closed bus-bus switch
+    ``<name>~bypass`` joins its buses, unless a closed one already does
+    (idempotent). This is a capacitor's N-1 outage, whatever its
+    ``protection``: a bank leaves service through its bypass breaker, never
+    by opening. Returns ``net``.
+    """
+    if i not in series_caps(net, live_only=False).index:
+        raise ContractError(f"impedance index {i} is not a series capacitor")
+    row = net.impedance.loc[i]
+    a, b = int(row["from_bus"]), int(row["to_bus"])
+    net.impedance.at[i, "in_service"] = False
+    if frozenset((a, b)) not in _switched(net):
+        pp.create_switch(net, a, b, et="b", closed=True, name=f"{row['name']}~bypass")
     return net
 
 

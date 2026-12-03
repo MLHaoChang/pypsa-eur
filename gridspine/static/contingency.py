@@ -51,6 +51,7 @@ from gridspine.schema.contingency import (
 )
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.dispatch import validate_dispatch, validate_loads
+from gridspine.static import series_caps as SC
 from gridspine.static.loadflow import apply_snapshot, branch_keys, check_net_carries_hour
 from gridspine.static.lodf import dc_base, dc_loading_pct, n2_dc_flows
 
@@ -140,6 +141,8 @@ def gridmodel_for(work):
     net, so the ranking, the screen and the prune measurement all solve the grid
     pandapower solved.
     """
+    # lightsim2grid takes no pandapower impedance: a series capacitor waits for GC-01f slice 2b
+    SC.refuse(work, "AC contingency screen (lightsim2grid)")
     gm = init_from_pandapower(work)
     for i, on in enumerate(work.gen["in_service"].values):
         if not bool(on):
