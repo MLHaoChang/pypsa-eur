@@ -124,3 +124,26 @@ def test_an_unknown_stage_is_refused(dc):
 def test_a_user_without_access_is_refused(dc, _auth_db):
     stranger = gate._member(dc["session_local"], gate._org_of(dc))
     assert _kind(dc, "inputs", user=stranger) == "project_access_denied"
+
+
+def test_the_staged_template_is_served(dc):
+    (dc["path"] / "eh_template.json").write_text(json.dumps({"id": "eh_datacenter_staged", "ledger": []}))
+    rules = {r["rule"]: r for r in _result(dc, "inputs")["rules"]}
+    assert rules["dc.chain.template"]["verdict"] == "pass"
+
+
+@pytest.mark.parametrize("status,kind", [(404, "project_not_found"), (403, None)])
+def test_a_missing_project_is_named_and_other_refusals_pass_through(monkeypatch, status, kind):
+    from fastapi import HTTPException
+
+    from services.chat_dispatchers import study_chain_gate as D
+
+    def refuse():
+        raise HTTPException(status, detail="nope")
+
+    monkeypatch.setattr(chat_tools, "_report_project", refuse)
+    with pytest.raises(HTTPException) as exc:
+        D.study_chain_gate("inputs")
+    assert exc.value.status_code == status
+    detail = exc.value.detail
+    assert (detail.get("error_kind") if isinstance(detail, dict) else None) == kind

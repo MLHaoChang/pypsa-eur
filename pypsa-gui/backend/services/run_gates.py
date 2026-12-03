@@ -1129,6 +1129,62 @@ def _dc_campus_study(env):
     return "done" if step["status"] == "completed" else ((step.get("job") or {}).get("outcome") or "failed")
 
 
+# DC study chain 35 (owner decision DC-CHAIN-D8): the stages whose record may
+# be skipped with a reason and still count as settled. Any other skipped
+# stage is not settled, for its own gate and for the stages that read it.
+CHAIN_SKIPPABLE = ("dynamics",)
+
+
+def _chain_settled(row) -> bool:
+    from services.study_chain import record as R
+    return row["status"] == R.DONE or (row["status"] == R.SKIPPED and row["stage"] in CHAIN_SKIPPABLE)
+
+
+def _chain_rows(env) -> dict[str, dict]:
+    """DC study chain 35: the project's stage rows (`study_chain.chain_state`),
+    read once per gate. The network is compared only on the project's own
+    resident context; a record that cannot be compared is no evidence."""
+    if "study_chain" not in env.cache:
+        from services import project_registry, study_chain
+        probe = None
+        if env.project is not None:
+            probe = study_chain.network_probe(env.project.name, project_registry.registry_key(env.project))
+        state = study_chain.chain_state(env.project_dir, probe)
+        env.cache["study_chain"] = {row["stage"]: row for row in state["stages"]}
+    return env.cache["study_chain"]
+
+
+def _chain_status(stage):
+    def read(env):
+        from services.study_chain import record as R
+        row = _chain_rows(env)[stage]
+        if row["status"] in R.RECORD_STATUSES and row["freshness"] == R.UNKNOWN:
+            return NoEvidence(row["status"], "the record's inputs could not be compared with the "
+                                             "current network or ledger")
+        return row["status"]
+    return read
+
+
+def _chain_upstream_open(stage):
+    def read(env):
+        from services.study_chain import record as R
+        rows = _chain_rows(env)
+        return [f"{up}: {rows[up]['status']}" for up in R.UPSTREAM[stage] if not _chain_settled(rows[up])]
+    return read
+
+
+def _chain_facts() -> dict[str, Fact]:
+    from services.study_chain import record as R
+    facts: dict[str, Fact] = {}
+    for stage in R.STAGES:
+        facts[f"chain.{stage}.status"] = Fact("services.study_chain.chain_state", "status", None,
+                                              _chain_status(stage))
+        if R.UPSTREAM[stage]:
+            facts[f"chain.{stage}.upstream_open"] = Fact("services.study_chain.chain_state", "status", None,
+                                                         _chain_upstream_open(stage))
+    return facts
+
+
 def _dc_campus_contingency(env):
     """SH-10b (GK A CT-1..CT-6): the checks of the run's own campus study
     that fail in the intact case or a transformer N-1 after the taps and
@@ -1482,6 +1538,8 @@ FACTS: dict[str, Fact] = {
     "dc.gridcode.unchanged": Fact("services.campus_electrical_service.profile_fingerprint", "sha256", None,
                                   _dc_gridcode_unchanged),
     "dc.campus.study": Fact("services.run_actions.outcome", "outcome", None, _dc_campus_study),
+    # DC study chain 35: each stage record's status, and the stages it reads that are not settled.
+    **_chain_facts(),
     # Study harness 12b: the microgrid island (GK A (21) Q1-Q5; GK B (46) M10-M12).
     "mg.island.survival": Fact("services.run_actions.mg_outcome", "state", None, _mg_survival),
     "mg.fuel.autonomy": Fact("services.adequacy.island_survival.survival", "fuel", None, _mg_fuel),

@@ -144,6 +144,29 @@ def test_only_dynamics_may_be_skipped(proj):
     assert _gate(proj, "load")["dc.chain.load.record"]["verdict"] == "fail"
 
 
+def test_a_skipped_stage_other_than_dynamics_does_not_settle_its_readers(proj):
+    _run_through(proj, "time_base")
+    _record(proj, "ram", status=R.SKIPPED, reason="no failure data yet")
+    assert _gate(proj, "ram")["dc.chain.ram.record"]["verdict"] == "fail"
+    upstream = _gate(proj, "planning")["dc.chain.planning.upstream"]
+    assert upstream["verdict"] == "fail" and upstream["facts"][0]["value"] == ["ram: skipped"]
+
+
+def test_the_records_are_read_once_per_gate(proj, monkeypatch):
+    calls = []
+    real = study_chain.chain_state
+    monkeypatch.setattr(study_chain, "chain_state", lambda *a, **k: calls.append(1) or real(*a, **k))
+    _gate(proj, "report")
+    assert len(calls) == 1
+
+
+def test_the_chain_serves_both_data_centre_templates(proj):
+    assert run_profiles.DC_CHAIN_TEMPLATES == ("eh_datacenter", "eh_datacenter_staged")
+    marker = json.loads((proj / "eh_template.json").read_text())
+    (proj / "eh_template.json").write_text(json.dumps({**marker, "id": "eh_datacenter_staged"}))
+    assert _gate(proj, "inputs")["dc.chain.template"]["verdict"] == "pass"
+
+
 def test_an_unreadable_store_is_never_not_run(proj):
     (proj / "metadata.json").write_text(json.dumps({"name": "p", "study_chain": "garbage"}))
     record = _gate(proj, "inputs")["dc.chain.inputs.record"]
