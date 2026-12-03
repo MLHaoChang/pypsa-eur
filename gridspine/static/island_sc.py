@@ -273,6 +273,32 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
     return net
 
 
+def _fused_buses(net):
+    """GC-08i: the bus each bus becomes in pandapower's short-circuit
+    calculation. pandapower fuses the two buses of every closed bus-bus
+    switch without an impedance (``z_ohm`` <= 0) when both are in service,
+    and those buses share one K_G, so the fold groups on them. Returns a
+    Series bus -> the smallest bus index of its fused set."""
+    root = {b: b for b in net.bus.index}
+
+    def find(b):
+        while root[b] != b:
+            root[b] = root[root[b]]
+            b = root[b]
+        return b
+
+    sw = net.switch
+    if len(sw):
+        z = sw["z_ohm"].fillna(0.0) if "z_ohm" in sw else pd.Series(0.0, index=sw.index)
+        on = net.bus["in_service"].astype(bool)
+        fused = sw[(sw["et"] == "b") & sw["closed"].astype(bool) & (z <= 0)]
+        for a, b in zip(fused["bus"], fused["element"]):
+            if a in root and b in root and on.at[a] and on.at[b]:
+                ra, rb = find(a), find(b)
+                root[max(ra, rb)] = min(ra, rb)
+    return pd.Series({b: find(b) for b in net.bus.index}, dtype="int64")
+
+
 def fold_k_g_on_shared_buses(net):
     """GC-08f: pandapower sums the admittances of every ``gen`` on a bus and
     divides them by a single K_G per bus, the last generator's, so two
@@ -283,14 +309,22 @@ def fold_k_g_on_shared_buses(net):
     (1 + x''d sin phi_r), cos phi set to 1, so pandapower's K_G is
     c_max U_n / U_rG for all of them and each impedance comes out as K_G Z.
     The peak current's fictitious R (a fixed share of X) scales with it.
+    A "bus" here is the one pandapower calculates on: buses joined by a
+    closed bus-bus switch are fused into one (GC-08i, ``_fused_buses``).
     A gen alone on its bus (out-of-service gens not counted) is left as
     built. Works on the short-circuit copy only: ``machine_net`` deep-copies
     the campus net first. Mutates ``net``."""
     gen = net.gen[net.gen["in_service"].astype(bool)]
-    for bus, group in gen.groupby("bus"):
+    if len(gen) < 2:
+        return
+    fused = _fused_buses(net)
+    for _, group in gen.groupby(gen["bus"].map(fused)):
         if len(group) < 2:
             continue
-        where = f"bus {net.bus.at[bus, 'name']} (generators {', '.join(map(str, group['name']))})"
+        names = [str(net.bus.at[b, "name"]) for b in sorted(group["bus"].unique())]
+        machines = f"generators {', '.join(map(str, group['name']))}"
+        where = (f"bus {names[0]} ({machines})" if len(names) == 1
+                 else f"buses {', '.join(names)} (switch-fused; {machines})")
         if "power_station_trafo" in group and group["power_station_trafo"].notna().any():
             raise ValueError(f"{where}: a power station unit transformer on a shared bus; an IEC 60909 "
                              "power station unit is one generator behind its own transformer")
@@ -302,10 +336,14 @@ def fold_k_g_on_shared_buses(net):
         if not ((xd > 0).all() and (cos_phi > 0).all() and (cos_phi <= 1).all()):
             raise ValueError(f"{where}: x''d must be > 0 and cos phi in (0, 1] on every generator to fold "
                              "its K_G")
+        rdss = group["rdss_ohm"].astype(float)
+        if not (rdss >= 0).all():
+            raise ValueError(f"{where}: the stator R must be finite and >= 0 on every generator to fold "
+                             "its K_G")
         sin_phi = (1.0 - cos_phi ** 2) ** 0.5
         scale = 1.0 + xd * sin_phi
         net.gen.loc[group.index, "xdss_pu"] = xd / scale
-        net.gen.loc[group.index, "rdss_ohm"] = group["rdss_ohm"] / scale
+        net.gen.loc[group.index, "rdss_ohm"] = rdss / scale
         net.gen.loc[group.index, "cos_phi"] = 1.0
 
 

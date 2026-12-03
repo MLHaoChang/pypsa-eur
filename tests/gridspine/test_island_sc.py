@@ -315,6 +315,76 @@ def test_two_gensets_of_different_xd_on_one_bus_give_the_sum_of_their_admittance
     assert fl.at["PCC", "ikss_min_ka"] == pytest.approx(IK_BOTH_MIN_KA, rel=1e-6)
 
 
+# G2 at cos phi_rG 0.9 instead (G at 0.8), the same hand sum, c_max / c_min
+IK_BOTH_COS_MAX_KA, IK_BOTH_COS_MIN_KA = 2.344262043244247, 2.1311473120402242
+
+
+@pytest.mark.parametrize("order", [("G", "G2"), ("G2", "G")])
+def test_two_gensets_of_different_cos_phi_on_one_bus_give_the_sum_of_their_admittances(order):
+    """Each machine its own K_G from its own cos phi_rG, whatever the order."""
+    spec = two_gensets_one_bus(order)
+    spec["campus"]["units"]["G2"]["island"]["cos_phi_r"] = t(0.9)
+    camp = build_campus(spec)
+    fl = campus_fault_levels(camp, installed=set(order), island=True).set_index("bus")
+    assert fl.at["PCC", "ikss_max_ka"] == pytest.approx(IK_BOTH_COS_MAX_KA, rel=1e-6)
+    assert fl.at["PCC", "ikss_min_ka"] == pytest.approx(IK_BOTH_COS_MIN_KA, rel=1e-6)
+    row = bus_row(ISC.island_fault_levels(camp), "PCC")
+    assert row.ikss_max_ka == pytest.approx(IK_BOTH_COS_MAX_KA, rel=1e-6)
+
+
+def _two_gens_on_switched_buses(order=((12.5, 0.15), (8.0, 0.20)), closed=True, z_ohm=0.0):
+    """Two 33 kV buses A and B joined by a bus-bus switch, one generator on
+    each (the first of ``order`` on A), the fault at A."""
+    net = pp.create_empty_network()
+    buses = [pp.create_bus(net, 33.0, name=n) for n in ("A", "B")]
+    pp.create_switch(net, buses[0], buses[1], et="b", closed=closed, z_ohm=z_ohm)
+    for k, (b, (sn, xd)) in enumerate(zip(buses, order)):
+        pp.create_gen(net, b, p_mw=0.0, vm_pu=1.0, sn_mva=sn, vn_kv=33.0, xdss_pu=xd,
+                      rdss_ohm=0.07 * xd * 33.0 ** 2 / sn, cos_phi=0.8, name=f"G{k + 1}")
+    return net
+
+
+def test_canary_pandapower_still_fuses_a_closed_bus_bus_switch_into_one_k_g():
+    """If this fails, pandapower no longer fuses the two buses (or applies
+    K_G per generator): revisit the switch grouping in
+    ``island_sc.fold_k_g_on_shared_buses``."""
+    got = {}
+    for key, order in (("G2 last", ((12.5, 0.15), (8.0, 0.20))), ("G last", ((8.0, 0.20), (12.5, 0.15)))):
+        net = _two_gens_on_switched_buses(order)
+        sc.calc_sc(net, case="max")
+        got[key] = float(net.res_bus_sc.at[0, "ikss_ka"])
+    assert got == pytest.approx(IK_PANDAPOWER_LAST_KG_KA, rel=1e-9)
+
+
+@pytest.mark.parametrize("order", [((12.5, 0.15), (8.0, 0.20)), ((8.0, 0.20), (12.5, 0.15))])
+def test_gensets_on_buses_fused_by_a_closed_switch_give_the_sum_of_their_admittances(order):
+    """GC-08i: pandapower fuses buses joined by a closed bus-bus switch (a
+    bypassed series capacitor, say) into one bus with one K_G. Red before
+    the fix: -0.45 % (the unsafe side) or +1.8 %, by order."""
+    net = _two_gens_on_switched_buses(order)
+    ISC.fold_k_g_on_shared_buses(net)
+    sc.calc_sc(net, case="max")
+    assert float(net.res_bus_sc.at[0, "ikss_ka"]) == pytest.approx(IK_BOTH_MAX_KA, rel=1e-6)
+    assert float(net.res_bus_sc.at[1, "ikss_ka"]) == pytest.approx(IK_BOTH_MAX_KA, rel=1e-6)
+
+
+@pytest.mark.parametrize("switch", [{"closed": False}, {"z_ohm": 0.5}])
+def test_gensets_on_buses_the_switch_does_not_fuse_are_left_as_built(switch):
+    """An open switch, or one with an impedance, keeps two pandapower buses,
+    each with its own generator's K_G: nothing to fold."""
+    net = _two_gens_on_switched_buses(**switch)
+    before = net.gen.copy()
+    ISC.fold_k_g_on_shared_buses(net)
+    pd.testing.assert_frame_equal(net.gen, before)
+
+
+def test_the_fold_names_both_fused_buses_when_it_refuses():
+    net = _two_gens_on_switched_buses()
+    net.gen.at[1, "vn_kv"] = 34.0
+    with pytest.raises(ValueError, match=r"buses A, B \(switch-fused; generators G1, G2\): generators of"):
+        ISC.fold_k_g_on_shared_buses(net)
+
+
 def test_two_gensets_of_unequal_r_x_stay_at_or_below_the_sum_of_each_alone():
     """Unequal R/X: Ik'' is the hand admittance sum, below the sum of each
     alone. kappa comes from IEC 60909-0's fictitious R_Gf = 0.07 X''d for
@@ -371,6 +441,9 @@ def test_a_genset_alone_on_its_bus_is_left_as_built():
     ({"pg_percent": 5.0}, "rated voltage"),
     ({"xdss_pu": 0.0}, "x''d must be > 0"),
     ({"xdss_pu": float("nan")}, "x''d must be > 0"),
+    ({"xdss_pu": -0.15}, "x''d must be > 0"),
+    ({"rdss_ohm": float("nan")}, "R must be finite and >= 0"),
+    ({"rdss_ohm": -0.1}, "R must be finite and >= 0"),
     ({"cos_phi": 0.0}, "cos phi in"),
     ({"cos_phi": float("nan")}, "cos phi in"),
     ({"cos_phi": 1.2}, "cos phi in"),

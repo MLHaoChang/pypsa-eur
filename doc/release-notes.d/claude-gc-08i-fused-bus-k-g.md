@@ -1,0 +1,1 @@
+* Fix(gridspine): The IEC 60909 island fault levels give each genset its own K_G also when gensets sit on buses that a closed bus-bus switch (a bypassed series capacitor, for example) fuses into one bus; before, they shared one K_G, up to about 0.45 % low. The K_G fold also refuses a NaN or negative stator R by name.
