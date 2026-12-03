@@ -349,6 +349,16 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
             ),
             "The campus input cannot be frozen: campus.pcc.plant.transformer: 'TR9' is not a transformer",
         ),
+        (
+            CAMPUS.format(name="x").replace(
+                "  buses:\n    MV1: {vn_kv: 20.0}\n", "  buses: MV1\n"
+            ),
+            "The campus input cannot be frozen: campus.buses must be a mapping, got str",
+        ),
+        (
+            CAMPUS.format(name="x").split("  units:")[0] + "  units: [PV1]\n",
+            "The campus input cannot be frozen: campus.units must be a mapping, got list",
+        ),
     ],
 )
 def test_a_campus_input_that_does_not_load_is_refused_and_nothing_is_stored(

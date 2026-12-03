@@ -628,6 +628,9 @@ def build_campus(spec) -> Campus:
     if "bus" not in pcc or "vn_kv" not in pcc:
         raise ContractError("pcc: needs 'bus' and 'vn_kv'")
     buses = {str(pcc["bus"]): float(pcc["vn_kv"])}
+    for key in ("buses", "transformers", "cables", "units"):
+        if not isinstance(c.get(key) or {}, dict):
+            raise ContractError(f"campus.{key} must be a mapping, got {type(c[key]).__name__}")
     for b, bspec in (c.get("buses") or {}).items():
         _fields(f"buses.{b}", bspec, _BUS_OPTIONAL, ("vn_kv", "pypsa_name"))
         if str(b) in buses:
@@ -869,8 +872,9 @@ def _plant(campus, spec, pcc_bus):
     must be a grid-following converter (``psse_pack.grid_following``, the pack's
     own rule), on the declared transformer, which must touch the PCC bus (the
     PoC, the branch's grid end). A single aggregated unit only: a detailed
-    plant's ``members`` (GC-04b) is refused. The handoff imports are local to
-    keep ``build_campus`` light for the many callers that never declare a plant.
+    plant's ``members`` (GC-04b) is refused. The handoff imports are local by
+    layering: ``handoff`` imports ``ingest`` (``emt_workbook`` reads this
+    module), so only this declaration reaches up, at call time.
     """
     from gridspine.handoff.dyr_writer import PocBranch
     from gridspine.handoff.psse_pack import Plant, grid_following

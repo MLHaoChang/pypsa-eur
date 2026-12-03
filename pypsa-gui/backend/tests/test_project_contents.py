@@ -836,7 +836,8 @@ def test_the_declared_names_guard_reads_annotated_assignments(tmp_path, monkeypa
 def test_the_grid_compliance_tracker_travels_but_its_lock_stays_behind(
     client, api_project, project_storage_dir
 ):
-    """Bundle, import, Save-As and fork all carry tracker.json and leave tracker.lock."""
+    """Bundle, import, Save-As, fork and snapshot all carry tracker.json and the
+    model-set store and leave tracker.lock."""
     name = api_project("pc-tracker")
     src = project_storage_dir(name)
     (src / "grid_compliance").mkdir()
@@ -863,7 +864,7 @@ def test_the_grid_compliance_tracker_travels_but_its_lock_stays_behind(
         "m": 1
     }
 
-    for op in (PC.SAVE_AS, PC.FORK):
+    for op in (PC.SAVE_AS, PC.FORK, PC.SNAPSHOT):
         dst = src.parent / f"pc-tracker-{op}"
         dst.mkdir()
         projects._copy_bundle_dirs(src, dst, op=op)

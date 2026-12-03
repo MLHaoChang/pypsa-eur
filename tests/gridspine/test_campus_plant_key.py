@@ -148,3 +148,16 @@ def test_a_yaml_integer_transformer_name_is_compared_as_its_name():
     trafos[7] = trafos.pop("TR1")  # now pandapower trafo 1, after TR2
     s["campus"]["pcc"]["plant"] = {"unit": "PV1", "transformer": 7}
     assert build_campus(s).plant == Plant("PV1", PocBranch("trafo", 1, 0))
+
+
+@pytest.mark.parametrize("key", ["buses", "transformers", "cables", "units"])
+@pytest.mark.parametrize("bad, kind", [("oops", "str"), (["oops"], "list")])
+def test_a_section_that_is_not_a_mapping_is_refused_by_name(key, bad, kind):
+    """GK A2 M1: a string or list section is a ContractError naming it, not
+    an AttributeError the freeze would answer with a 500."""
+    spec = copy.deepcopy(campus_spec())
+    spec["campus"][key] = bad
+    with pytest.raises(
+        ContractError, match=rf"^campus\.{key} must be a mapping, got {kind}$"
+    ):
+        build_campus(spec)
