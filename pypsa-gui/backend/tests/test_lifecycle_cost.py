@@ -1257,3 +1257,74 @@ def test_only_a_generator_on_a_slack_carrier_is_unserved_energy():
             (f"Generator:{SLACK}", lc.UNSERVED_ENERGY): 40.0 * 5_000.0,
         }
     )
+
+
+def test_a_line_the_counterfactual_shares_is_not_a_cost():
+    """LIFECYCLE-RATE-1: a bill line the counterfactual also books stays
+    netted as a saving (`engine._asset_costs` skips it), so the block holds
+    no shared line and totals as if the line were not there."""
+    import dataclasses
+
+    from services.finance.case import Template, TemplateLine
+
+    res = _finance_result()
+    cf = (
+        Template(
+            first_year=2031,
+            lines=(TemplateLine("bill", "energy_import", -8_000.0, "tariff"),),
+            energy_mwh={},
+        ),
+    )
+    shared = _hand(res)
+    shared.case = dataclasses.replace(res.case, counterfactual=cf)
+    got = lc.from_finance_result(shared)
+    assert not any(x.technology == "bill" for x in got.rows)
+    lines = {k: v for k, v in res.op.lines.items() if k != "bill"}
+    without = lc.from_finance_result(_hand(res, lines=lines))
+    assert got.total == without.total
+    assert "bill" in {x.technology for x in lc.from_finance_result(res).rows}
+
+
+def test_operating_not_established_in_the_cash_is_refused_by_name():
+    """The operating cash is not established (e.g. a degradation rate missing
+    on the energy line only, its lines still set): never priced around."""
+    res = _finance_result()
+    reasons = {**res.op.reasons, "operating": ["degradation_missing:pv"]}
+    with pytest.raises(
+        lc.LifecycleCostRefused,
+        match="^operating_not_established: degradation_missing:pv$",
+    ):
+        lc.from_finance_result(_hand(res, reasons=reasons))
+
+
+def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
+    """M16/M23 class: on a multi-period network, fixed O&M is a `fixed_opex`
+    part of each period's cell and in the horizon total, years-weighted."""
+    import services.cost_totals as ct
+    from services.economics import statistics_fom_lookup
+    from services.solver.periodized_costs import periodized_cost_view
+    from services.solver_service import SolverConfig
+    from tests.test_cost_totals_contract import PERIODS, _multi_period_network
+
+    n = _multi_period_network()
+    n.generators.loc[["g", "pv"], "fom_cost"] = [15.0, 25.0]
+    n.optimize(solver_name="highs", multi_investment_periods=True)
+    cfg = SolverConfig(multi_investment_periods=True, investment_periods=PERIODS)
+    with periodized_cost_view(n, cfg) as view:
+        fom = statistics_fom_lookup(view)
+    cells = ct.horizon_cost_cells(n, cfg)
+    got = {}
+    for c in cells:
+        v = sum(x for t, x in c.parts if t == lc.FIXED_OPEX)
+        if v:
+            got[(c.technology, c.year)] = v
+    want = {(f"{comp}:{car}", p): v for (comp, car, p), v in fom.items() if v}
+    assert want and got == pytest.approx(want, rel=1e-12)
+    years = {c.year: c.years for c in cells}
+    rest = math.fsum(
+        x * c.years for c in cells for t, x in c.parts if t != lc.FIXED_OPEX
+    )
+    fom_total = math.fsum(v * years[p] for (_t, p), v in want.items())
+    assert fom_total > 0
+    total = ct.horizon_system_cost(n, cfg)
+    assert total - rest == pytest.approx(fom_total, rel=1e-9)

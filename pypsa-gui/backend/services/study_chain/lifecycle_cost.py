@@ -547,7 +547,8 @@ def from_finance_result(result) -> LifecycleCost:
     The cost side only, before tax, debt and incentives (those are the
     financing metrics': NPV, IRR, LCOE, unchanged). Each operating line's cost
     part (its negative years, as `engine._asset_costs` takes them) goes to its
-    stream's term (`STREAM_TERM`). Each owner asset's parts
+    stream's term (`STREAM_TERM`); a line the counterfactual shares, and the
+    degradation pair, are skipped as `_asset_costs` skips them. Each owner asset's parts
     (`case.effective_parts`) are investments at overnight cost × (1 +
     contingency), annualised over the part's life from the asset's COD; each
     booked replacement (`Operating.replacement_items`, escalated as the cash
@@ -579,6 +580,10 @@ def from_finance_result(result) -> LifecycleCost:
         )
     years = [int(y) for y in tl.years]
     items: list[CostItem] = []
+    # A line the counterfactual also books (the site's bill, commodity and
+    # connection lines) stays netted as a saving, not a cost of the investment:
+    # skipped, as `engine._asset_costs` skips it.
+    shared = {ln.key for t in case.counterfactual for ln in t.lines}
     for key, arr in sorted(op.lines.items()):
         if arr is None:
             raise LifecycleCostRefused(f"line_not_established: {key}")
@@ -586,6 +591,8 @@ def from_finance_result(result) -> LifecycleCost:
         if meta is not None and meta.source == DEGRADATION_SOURCE:
             # The C5 bill-effect pair is avoided-bill value, not a cost of the
             # investment: skipped, as `engine._asset_costs` skips it.
+            continue
+        if key in shared:
             continue
         stream = meta.stream if meta is not None else None
         cost = np.clip(-np.asarray(arr, dtype=float), 0.0, None)
