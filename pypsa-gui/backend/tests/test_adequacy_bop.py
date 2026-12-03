@@ -362,3 +362,148 @@ def test_unknown_voltage_fails_closed_and_unknown_fuel_is_listed(dc_network):
     assert b["no_fuel_path"] == ["genset_1"]
     names = [c.name for c in rbd.components(m.root)]
     assert "genset_1 step-up transformer" in names
+
+
+# ── mutant follow-ups (C7) ────────────────────────────────────────────────
+
+
+def test_boundaries_of_the_validation():
+    with pytest.raises(ValueError):
+        bop.unavailability(math.inf, 5.0)
+    assert bop.protection_fail_to_trip("all", [_c("z", 0.1)], prob=1.0).q > 0.0
+    assert bop.cooling_plant(units=2, needed=2).k == 2
+    assert bop.cooling_plant(units=2, needed=1).k == 1
+
+
+def test_a_1_kv_source_bus_needs_no_step_up(dc_network):
+    n = dc_network.copy()
+    n.buses.loc["dc_mv", "v_nom"] = 1.0
+    m = rbd.template_rbd(n)
+    assert m.assumptions["balance_of_plant"]["step_up_transformers"] is False
+
+
+def test_a_model_without_explicit_step_ups_still_builds(dc_network):
+    bare = rbd.template_rbd(dc_network, balance_of_plant=False)
+    a = dict(bare.assumptions)
+    del a["explicit_step_ups"]
+    m = bop.with_balance_of_plant(
+        rbd.RBDModel(bare.root, bare.not_credited, a), dc_network
+    )
+    assert rbd.availability(m.root) == pytest.approx(0.9944870649760871, abs=1e-12)
+
+
+def test_hydro_units_have_no_fuel_path_and_are_not_flagged(dc_network):
+    n = dc_network.copy()
+    n.generators.loc[[f"genset_{i}" for i in range(1, 5)], "carrier"] = "hydro"
+    m = rbd.template_rbd(n)
+    assert m.assumptions["balance_of_plant"]["no_fuel_path"] == []
+
+
+def _lv_network(dc_network, units):
+    """genset_1.. moved to a 0.69 kV bus behind one 25 MW step-up link."""
+    n = dc_network.copy()
+    n.add("Bus", "lv_1", v_nom=0.69, carrier="AC")
+    n.generators.loc[units, "bus"] = "lv_1"
+    n.add("Link", "step_up_1", bus0="lv_1", bus1="dc_mv", p_nom=25.0, efficiency=1.0)
+    for col in ("outage_rate_value", "outage_rate_basis", "mttr_hours"):
+        if col in n.links.columns:
+            n.links.at["step_up_1", col] = n.links.at["site_transformer", col]
+    return n
+
+
+def test_several_units_behind_one_step_up_and_mixed_fuel(dc_network):
+    n = _lv_network(dc_network, ["genset_1", "genset_2"])
+    bare = rbd.template_rbd(n, balance_of_plant=False)
+    block = next(c for c in bare.root.children[0].children if c.name.startswith("lv_1"))
+    units, link = block.children
+    assert isinstance(units, KofN) and [u.name for u in units.children] == [
+        "genset_1",
+        "genset_2",
+    ]
+    assert link.name == "step_up_1" and rbd.capacity_mw(block) == pytest.approx(20.0)
+    # Mixed fuels behind one step-up: no single fuel path; flagged, not pooled.
+    n.generators.at["genset_2", "carrier"] = "diesel"
+    m = rbd.template_rbd(n)
+    assert m.assumptions["balance_of_plant"]["no_fuel_path"] == ["lv_1 via step_up_1"]
+
+
+def test_a_step_up_bus_without_firm_units_adds_nothing(dc_network):
+    n = _lv_network(dc_network, [])
+    n.generators.at["rooftop_pv", "bus"] = "lv_1"  # variable: not credited
+    m = rbd.template_rbd(n, balance_of_plant=False)
+    assert m.assumptions["explicit_step_ups"] == []
+
+
+def test_a_low_voltage_grid_bus_is_never_a_step_up(dc_network):
+    n = dc_network.copy()
+    n.buses.loc["grid", "v_nom"] = 0.4
+    m = rbd.template_rbd(n, balance_of_plant=False)
+    assert m.assumptions["explicit_step_ups"] == []
+    assert m.root.children[0].children[0].name == "Grid interface (grid_import)"
+
+
+def _branches_net():
+    import pypsa
+
+    n = pypsa.Network()
+    for b, v in (("src", 33.0), ("crit", 11.0), ("a", 0.69), ("c", 0.69), ("e", 33.0)):
+        n.add("Bus", b, v_nom=v)
+    return n
+
+
+@pytest.mark.parametrize(
+    "build, skip, want",
+    [
+        # A link into the source bus delivers p_nom × efficiency.
+        (
+            lambda n: n.add(
+                "Link", "l", bus0="a", bus1="src", p_nom=10, efficiency=0.9
+            ),
+            set(),
+            {"a": ("links", "l", 9.0)},
+        ),
+        # A link out of the source bus is not a step-up into it.
+        (lambda n: n.add("Link", "l", bus0="src", bus1="a", p_nom=10), set(), {}),
+        # A link to another bus is not into the source bus.
+        (lambda n: n.add("Link", "l", bus0="a", bus1="c", p_nom=10), set(), {}),
+        # A transformer either way round.
+        (
+            lambda n: n.add("Transformer", "t", bus0="src", bus1="a", s_nom=7, x=0.1),
+            set(),
+            {"a": ("transformers", "t", 7.0)},
+        ),
+        (
+            lambda n: n.add("Transformer", "t", bus0="a", bus1="c", s_nom=7, x=0.1),
+            set(),
+            {},
+        ),
+        # Skipped (a grid import's upstream bus).
+        (lambda n: n.add("Link", "l", bus0="a", bus1="src", p_nom=10), {"a"}, {}),
+        # The site bus is never a unit's bus.
+        (
+            lambda n: n.add("Line", "ln", bus0="crit", bus1="src", s_nom=5, x=0.1),
+            set(),
+            {},
+        ),
+        # Two branches: not one unit's own step-up.
+        (
+            lambda n: (
+                n.add("Link", "l", bus0="a", bus1="src", p_nom=10),
+                n.add("Link", "l2", bus0="a", bus1="src", p_nom=10),
+            ),
+            set(),
+            {},
+        ),
+        # Same voltage: not a step-up.
+        (lambda n: n.add("Link", "l", bus0="e", bus1="src", p_nom=10), set(), {}),
+        # Unrated: nothing to carry.
+        (lambda n: n.add("Link", "l", bus0="a", bus1="src", p_nom=0), set(), {}),
+    ],
+)
+def test_step_up_branches(build, skip, want):
+    n = _branches_net()
+    build(n)
+    got = rbd._step_up_branches(n, "src", "crit", skip)
+    assert {b: (c, nm, pytest.approx(mw)) for b, (c, nm, mw) in got.items()} == {
+        b: (c, nm, pytest.approx(mw)) for b, (c, nm, mw) in want.items()
+    }
