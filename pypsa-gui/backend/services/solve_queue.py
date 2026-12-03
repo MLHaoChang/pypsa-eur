@@ -883,8 +883,8 @@ class SolveQueue:
         seeding and surfaced as a 404 two tests away.
         """
         events = []
-        in_flight_ids = [str(jid) for jid in self._running_ids]
         with self._lock:
+            in_flight_ids = [str(jid) for jid in self._running_ids]
             for jid in self._running_ids:
                 job = self._jobs.get(jid)
                 if job is not None and job.stop_event is not None:
