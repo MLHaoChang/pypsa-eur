@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 56 BESS capacity fade fed back into the dispatch
+# 57 BESS capacity fade fed back into the dispatch
 
 Status: needs-triage
 Model tier: opus

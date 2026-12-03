@@ -30,7 +30,7 @@ included, or "stated"), so degradation only ever shortens a life. A sunk
 part (overnight cost 0) is not degraded: the owner re-buys nothing.
 Years after the last template's first year repeat its cycling
 (`cycling_repeats_from`). The fade is not fed back into the dispatch: later
-years' energy is optimistic, disclosed as ignored (`IGNORED`; issue 56).
+years' energy is optimistic, disclosed as ignored (`IGNORED`; issue 57).
 This fade sets the part's LIFE only; the stated yearly output fade
 (`FinanceInputs.degradation_by_asset`, which the LCOS throughput and the bill
 effect read) is a separate input and is not derived from it here.
