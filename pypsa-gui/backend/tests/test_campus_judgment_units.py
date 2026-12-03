@@ -9,7 +9,6 @@ against them.
 
 import json
 import logging
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -105,7 +104,9 @@ def test_pack_dir_refuses_a_pack_that_is_a_file(psse):
 @pytest.fixture
 def profile_env(monkeypatch):
     prof = {"name": "p"}
-    monkeypatch.setattr(ce, "_profile_used", lambda run: {"profile": "gc", "sha256": "h"})
+    monkeypatch.setattr(
+        ce, "_profile_used", lambda run: {"profile": "gc", "sha256": "h"}
+    )
     monkeypatch.setattr(ce, "grid_codes_dir", lambda project: Path("/codes"))
     monkeypatch.setattr(ce, "_fingerprint", lambda p: "h")
     seen = {}
@@ -235,7 +236,14 @@ def test_check_files_refuses_a_battery_that_is_a_link(battery, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "error", [cj.ContractError("x"), ValueError("x"), KeyError("x"), TypeError("x"), AttributeError("x")]
+    "error",
+    [
+        cj.ContractError("x"),
+        ValueError("x"),
+        KeyError("x"),
+        TypeError("x"),
+        AttributeError("x"),
+    ],
 )
 def test_check_files_refuses_a_battery_that_cannot_be_read(battery, monkeypatch, error):
     def boom(text):
@@ -247,7 +255,17 @@ def test_check_files_refuses_a_battery_that_cannot_be_read(battery, monkeypatch,
 
 @pytest.mark.parametrize(
     "name",
-    ["", "a/c1.csv", "\\c1.csv", "c1..csv", ".c1.csv", "c1é.csv", "c1.csv ", " c1.csv", "c1.csv\n"],
+    [
+        "",
+        "a/c1.csv",
+        "\\c1.csv",
+        "c1..csv",
+        ".c1.csv",
+        "c1é.csv",
+        "c1.csv ",
+        " c1.csv",
+        "c1.csv\n",
+    ],
 )
 def test_check_files_refuses_a_name_that_is_not_plain(battery, name):
     msg = _refused(battery, [(name, b"x")], 422, "campus_result_name")
@@ -310,14 +328,18 @@ def test_swap_in_write_failure_leaves_the_old_results_and_no_stage(pack, monkeyp
         raise OSError("disk full")
 
     monkeypatch.setattr(Path, "write_bytes", full)
-    with pytest.raises(OSError, match="disk full"):  # the write's own error, not a later one
+    with pytest.raises(
+        OSError, match="disk full"
+    ):  # the write's own error, not a later one
         cj._swap_in(pack, [("c1.csv", b"x")])
     assert (pack / cj.RESULTS_DIR / "old.csv").read_text() == "old"
     assert list((pack.parents[2] / cj.STAGING_DIR).iterdir()) == []
 
 
 @pytest.mark.parametrize("had_results", [True, False])
-def test_swap_in_rename_failure_puts_the_old_results_back(pack, monkeypatch, had_results):
+def test_swap_in_rename_failure_puts_the_old_results_back(
+    pack, monkeypatch, had_results
+):
     if had_results:
         _old_results(pack)
     real = Path.rename
@@ -593,9 +615,18 @@ def test_a_judgment_that_no_longer_matches_is_stale(stale_env, judgment, bundle)
 
 @pytest.mark.parametrize(
     "error",
-    [HTTPException(404), cj.ContractError("x"), OSError("x"), ValueError("x"), KeyError("x"), TypeError("x")],
+    [
+        HTTPException(404),
+        cj.ContractError("x"),
+        OSError("x"),
+        ValueError("x"),
+        KeyError("x"),
+        TypeError("x"),
+    ],
 )
-def test_a_pack_that_cannot_be_read_makes_the_judgment_stale(stale_env, monkeypatch, error):
+def test_a_pack_that_cannot_be_read_makes_the_judgment_stale(
+    stale_env, monkeypatch, error
+):
     def boom(pack):
         raise error
 
@@ -639,7 +670,9 @@ def run_dir(tmp_path, monkeypatch):
 
 
 def _write(run, judgment, source=None):
-    (run / cj._rb.COMPLIANCE_DIR / cj._rb.JUDGMENT_JSON).write_text(json.dumps(judgment))
+    (run / cj._rb.COMPLIANCE_DIR / cj._rb.JUDGMENT_JSON).write_text(
+        json.dumps(judgment)
+    )
     if source is not None:
         (run / cj.JUDGMENT_SOURCE_FILE).write_text(
             source if isinstance(source, str) else json.dumps(source)
@@ -681,7 +714,8 @@ def test_stored_is_none_without_a_read_back(run_dir, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "bad", [[], "x", {"cases": None}, {"cases": {}}, {"cases": ["x"]}, {"cases": [{}, 1]}, {}]
+    "bad",
+    [[], "x", {"cases": None}, {"cases": {}}, {"cases": ["x"]}, {"cases": [{}, 1]}, {}],
 )
 def test_stored_refuses_a_file_that_is_not_a_judgment(run_dir, bad):
     _write(run_dir, bad)
