@@ -7,7 +7,9 @@ Hand years: 8760 hourly steps, a flat 3 MW renewable and a load of 10 MW, 20 MW 
 from __future__ import annotations
 
 import hashlib
+import json
 import pathlib
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -245,37 +247,105 @@ def _keyer(project_row):
     return lambda name: project_registry.registry_key(project_row(name))
 
 
-def test_the_route_reads_refuses_and_writes_nothing(
-    client, api_project, project_storage_dir, _keyer
-):
+@pytest.fixture
+def route(client, api_project, project_storage_dir, _keyer):
+    """The route's URL, the project's resident context, a setter for its network and its storage dir."""
     from services import study_chain
 
     name = api_project("tbf_route")
-    url = f"/api/projects/{name}/time-base-fidelity"
     ctx = study_chain._resident(name, _keyer(name))
     assert ctx is not None
-    # no linked-days setting: a plain-words refusal
-    r = client.get(url)
-    assert r.status_code == 409 and "linked representative days" in r.json()["detail"]
-    assert "lf_" not in r.json()["detail"]
     cfg = ctx.solver_state["solver_config"]
-    cfg.lf_time_base = "monthly_linked"
-    # the demo network is not a whole year: refused by name
-    r = client.get(url)
-    assert r.status_code == 409 and r.json()["detail"]
-    # a whole year: read, and the project's files are untouched
     original = ctx.network
-    ctx.network = _hand_net()
+    cfg.lf_time_base = "monthly_linked"
+
+    def get(network=None):
+        if network is not None:
+            ctx.network = network
+        return client.get(f"/api/projects/{name}/time-base-fidelity")
+
+    yield SimpleNamespace(
+        get=get, ctx=ctx, cfg=cfg, dir=project_storage_dir(name), name=name
+    )
+    ctx.network = original
+    cfg.lf_time_base = "clustered"
+
+
+def _detail(r):
+    assert r.status_code == 409, r.text
+    return r.json()["detail"]
+
+
+def test_the_route_reads_a_whole_year_and_writes_nothing(route):
+    before = _digest(route.dir)
+    r = route.get(_hand_net())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["score"]["value"] == 63 and body["n_days"] == 12
+    assert _digest(route.dir) == before
+
+
+def test_not_linked_is_refused_in_plain_words(route):
+    route.cfg.lf_time_base = "clustered"
+    assert _detail(route.get()) == (
+        "This project does not use linked representative days, so there is no time base to judge."
+    )
+
+
+def test_not_open_is_refused_in_plain_words(route, monkeypatch):
+    from services import study_chain
+
+    monkeypatch.setattr(study_chain, "_resident", lambda *a: None)
+    assert _detail(route.get()) == (
+        "The project is not open, so its time base cannot be read."
+    )
+
+
+def test_a_multi_period_network_is_refused_in_plain_words(route):
+    idx = pd.MultiIndex.from_product([[2030, 2040], HOURLY[:48]])
+    assert _detail(route.get(_net(snapshots=idx))) == (
+        "The time base needs a single-period project."
+    )
+
+
+def test_a_zero_weight_day_is_refused_in_plain_words(route):
+    n = _hand_net()
+    n.snapshot_weightings.loc[HOURLY[:24], :] = 0.0
+    assert _detail(route.get(n)) == (
+        "A day in the year has no weight, so the time base cannot be judged."
+    )
+
+
+def test_a_month_without_a_whole_day_is_refused_in_plain_words(route):
+    keep = HOURLY[(HOURLY.month != 2) | (HOURLY.day == 1) & (HOURLY.hour < 12)]
+    assert _detail(route.get(_hand_net(keep))) == (
+        "Every month needs at least one whole day of snapshots."
+    )
+
+
+def test_bad_stress_settings_are_refused_without_their_keys(route):
+    from services.adequacy import stress as ST
+
+    (route.dir / ST.SIDECAR_NAME).write_text(
+        json.dumps({"__schema__": ST.SCHEMA, "scenarios": [], "bundle": {"samples": 0}})
+    )
+    text = _detail(route.get(_hand_net()))
+    assert text == (
+        "The stress settings of this project cannot be used, so the stress cases cannot be built."
+    )
+    assert "samples" not in text
+
+
+def test_a_write_in_flight_gives_network_busy(route, monkeypatch):
+    from services import network_read
+
+    monkeypatch.setattr(network_read, "WAIT_S", 0.05)
+    route.ctx.write_epoch.begin()
     try:
-        before = _digest(project_storage_dir(name))
-        r = client.get(url)
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert body["score"]["value"] == 63 and body["n_days"] == 12
-        assert _digest(project_storage_dir(name)) == before
+        r = route.get(_hand_net())
     finally:
-        ctx.network = original
-        cfg.lf_time_base = "clustered"
+        route.ctx.write_epoch.end()
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "network_busy"
 
 
 def test_the_route_is_project_scoped(client):

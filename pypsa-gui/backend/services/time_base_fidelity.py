@@ -194,6 +194,10 @@ _REFUSALS = (
         "zero snapshot weight",
         "A day in the year has no weight, so the time base cannot be judged.",
     ),
+    (
+        "divides a day",
+        "The time steps do not divide a day, so the time base cannot be judged.",
+    ),
     ("whole day", "Every month needs at least one whole day of snapshots."),
 )
 
@@ -205,5 +209,5 @@ def plain_refusal(exc: Exception) -> str:
         if needle in text:
             return words
     if type(exc).__name__ == "StressValidationError":
-        return f"The stress settings could not be used: {text}"
+        return "The stress settings of this project cannot be used, so the stress cases cannot be built."
     return "The time base could not be read from the network of this project."
