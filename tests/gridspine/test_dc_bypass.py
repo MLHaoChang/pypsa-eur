@@ -665,6 +665,7 @@ def test_a_non_finite_transfer_is_refused_as_resonance_by_name():
     """GC-01f slice 6 (GK R-1): an exactly singular loop reaches the shared predicate as NaN."""
     LODF.refuse_resonance("x", ["SC8"], [0.5])  # taken
     with pytest.raises(
-        ContractError, match=r"x: series resonance - series capacitor\(s\) \['SC9'\] cancel"
+        ContractError,
+        match=r"x: series resonance - series capacitor\(s\) \['SC9'\] cancel",
     ):
         LODF.refuse_resonance("x", ["SC8", "SC9"], [0.5, np.nan])
