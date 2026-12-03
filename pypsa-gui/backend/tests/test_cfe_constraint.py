@@ -652,6 +652,18 @@ def test_a_shortfall_inside_the_solver_tolerance_is_not_called_short(monkeypatch
     assert "short" not in line
 
 
+def test_a_shortfall_of_exactly_the_tolerance_is_not_called_short(monkeypatch):
+    """The edge of the tolerance: a shortfall of exactly 1e-6 of the need is
+    inside it; just above it is short."""
+    assert "short" not in _hint(monkeypatch, 0.5, 2e6, 1e6 - 1.0)
+    assert "so it is 1.5 MWh short." in _hint(monkeypatch, 0.5, 2e6, 1e6 - 1.5)
+
+
+def test_equal_values_keep_four_figures():
+    assert CC._figures_apart(12349.0, 12349.0) == 4
+    assert CC._figures_apart(12349.0, 12346.0) == 5
+
+
 def test_a_need_and_reach_that_round_alike_print_apart(monkeypatch):
     """GK A: a need of 12,349 against a reach of 12,346 never reads "12,350"
     twice; the site's load takes the same figures."""
