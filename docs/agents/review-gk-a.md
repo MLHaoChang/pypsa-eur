@@ -80,3 +80,9 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 - An importer that meets an unverified attribute name lists the element as unmapped; it never refuses the whole file (#2294).
 - Tests never read git refs (`git show origin/master`); a master reference is a literal or a self-contained equivalent (#2294).
 - Reasons on a row are joined, never one hiding another (#2300, restating GK A (36)).
+
+## Standing rulings (GK A (42), recorded 2026-12-03)
+
+- An "ignored" ledger row discloses an unread spec field; it does not model it. The issue says "disclosed as ignored", and a follow-up to model or remove the field is filed (#2284).
+- A step or credit scaled by workload kind dispatches on the known kinds explicitly. Any other kind keeps the conservative value, never 0 (#2299 C2).
+- A polled read path (flow or readiness) never takes the mutation lock or hashes the network before it knows there is something to judge (#2306 D1).
