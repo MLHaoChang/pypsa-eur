@@ -60,7 +60,8 @@ relays as the island forms and once it is steady (``campus_island_sc.csv``,
 ``size_campus`` solves every selected hour, intact and transformer N-1
 (``gridspine.static.campus_flow``). It writes the per-hour results
 (``campus_lf_trafo.csv``, ``campus_lf_bus.csv`` and ``campus_lf_pcc.csv``,
-with a ``case`` column) and the transformer sizing
+with a ``case`` column; ``campus_lf_series_cap.csv`` too when the campus
+has a series capacitor, GC-01f) and the transformer sizing
 (``campus_sizing_trafo.csv``). It also corrects every selected hour into
 the PCC reactive band (``gridspine.static.campus_reactive``), writing
 ``campus_reactive.csv``, the compensation sizing
@@ -182,7 +183,13 @@ from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import SizingCriteria, held_transformers, size_transformers, solve_cases
+from gridspine.static.campus_flow import (
+    SERIES_CAP_COLUMNS,
+    SizingCriteria,
+    held_transformers,
+    size_transformers,
+    solve_cases,
+)
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
@@ -221,6 +228,8 @@ LF_TRAFO_CSV = "campus_lf_trafo.csv"
 LF_BUS_CSV = "campus_lf_bus.csv"
 LF_PCC_CSV = "campus_lf_pcc.csv"
 LF_LINE_CSV = "campus_lf_line.csv"
+#: Each series capacitor's current per hour and case (GC-01f); written only for a campus with one.
+LF_SERIES_CAP_CSV = "campus_lf_series_cap.csv"
 SWITCHGEAR_RATING_CSV = "campus_switchgear_rating.csv"
 CABLE_RATING_CSV = "campus_cable_rating.csv"
 RATING_ASSUMPTIONS_JSON = "campus_rating_assumptions.json"
@@ -821,6 +830,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     campus = load_run_campus(run_dir)
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
     flows, reactive, trafo_rows, bus_rows, pcc_rows, q_rows, line_rows = {}, {}, [], [], [], [], []
+    cap_rows = []
     for period, hour in selection[["period", "hour"]].itertuples(index=False):
         period, hour = int(period), int(hour)
         rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
@@ -833,6 +843,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             trafo_rows += [{**key, **r} for r in f.trafo.to_dict("records")]
             bus_rows += [{**key, **r} for r in f.bus.to_dict("records")]
             line_rows += [{**key, "cable": r["cable"], "i_ka": r["i_ka"]} for r in f.line.to_dict("records")]
+            cap_rows += [{**key, **r} for r in f.series_cap.to_dict("records")]
         r = reactive_need(campus, rows, req)
         reactive[(period, hour)] = r
         q_rows.append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
@@ -854,6 +865,11 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     _write_text_atomic(run_dir / LF_PCC_CSV, pd.DataFrame(pcc_rows).to_csv(index=False))
     _write_text_atomic(run_dir / LF_LINE_CSV,
                        pd.DataFrame(line_rows, columns=["period", "hour", "case", "cable", "i_ka"]).to_csv(index=False))
+    if campus.series_capacitors.empty:  # GC-01f: no file for a campus without one, and none left from before
+        (run_dir / LF_SERIES_CAP_CSV).unlink(missing_ok=True)
+    else:
+        _write_text_atomic(run_dir / LF_SERIES_CAP_CSV, pd.DataFrame(
+            cap_rows, columns=["period", "hour", "case", *SERIES_CAP_COLUMNS]).to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / REACTIVE_CSV, pd.DataFrame(q_rows).to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))

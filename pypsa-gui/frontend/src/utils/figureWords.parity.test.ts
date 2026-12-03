@@ -21,7 +21,8 @@ const label = (id: string) => HEADLINES.find(h => h.id === id)!.label
 describe('the one source', () => {
   it('the frontend reads exactly these figures', () => {
     expect(Object.keys(source.figures).sort()).toEqual([
-      'carrier_lcoe', 'expected_shortfall', 'lcoe_nominal', 'lcoe_real', 'project_npv', 'project_npv_pre_tax',
+      'carrier_lcoe', 'equity_irr', 'equity_irr_pre_tax', 'equity_npv', 'expected_shortfall', 'lcoe_nominal',
+      'lcoe_real', 'payback_years', 'project_irr', 'project_irr_pre_tax', 'project_npv', 'project_npv_pre_tax',
       'screening_eue', 'screening_shortfall', 'study_cost_per_mwh', 'system_cost_per_mwh',
     ])
   })
@@ -29,6 +30,11 @@ describe('the one source', () => {
   it('holds the ruled words (GK B (63), GR04-SHORTFALL-1)', () => {
     expect(figureName('project_npv')).toBe('Project NPV at the WACC, after tax (unlevered)')
     expect(figureName('project_npv_pre_tax')).toBe('Project NPV at the WACC, before tax (unlevered)')
+    expect(figureName('project_irr')).toBe('Project IRR, after tax (unlevered)')
+    expect(figureName('project_irr_pre_tax')).toBe('Project IRR, before tax (unlevered)')
+    expect(figureName('equity_irr')).toBe('Equity IRR, after tax')
+    expect(figureName('payback_years')).toBe('Payback (equity, after tax)')
+    expect(figureName('equity_npv')).toBe('Equity NPV, after tax (at cost of equity)')
     expect(figureName('expected_shortfall')).toBe('Expected shortfall')
     expect(figureUnit('expected_shortfall')).toBe('h/yr')
     expect(figureTag('expected_shortfall')).toBe('LOLE')
@@ -40,6 +46,19 @@ describe('the one source', () => {
   it('never fills a missing currency with a silent euro', () => {
     expect(figureUnit('lcoe_real')).toBe('report currency/MWh')
     expect(figureUnit('lcoe_real', 'USD')).toBe('USD/MWh')
+  })
+})
+
+describe('the Investment tab names its IRR, NPV and payback headlines from the one source (AA 35)', () => {
+  it.each([
+    ['project_irr_pre_tax', 'Project IRR, before tax (unlevered)'],
+    ['project_irr_post_tax', 'Project IRR, after tax (unlevered)'],
+    ['equity_irr_pre_tax', 'Equity IRR, before tax'],
+    ['equity_irr_post_tax', 'Equity IRR, after tax'],
+    ['equity_npv_post_tax', 'Equity NPV, after tax (at cost of equity)'],
+    ['payback_years', 'Payback (equity, after tax)'],
+  ])('%s reads %s', (id, words) => {
+    expect(label(id)).toBe(words)
   })
 })
 

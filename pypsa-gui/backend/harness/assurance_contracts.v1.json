@@ -5533,6 +5533,7 @@
         "investment-case/1",
         "investment-lcoe/1",
         "investment-case/2",
+        "investment-case/3",
         "investment-lcoe/2",
         "copt-screening/2",
         "copt-screening/1",
@@ -7311,6 +7312,36 @@
     "project_irr"
    ]
   },
+  "investment-case/3": {
+   "definitions": {
+    "equity_irr": {
+     "formula_id": "equity-post-tax-irr/1",
+     "label": "Equity IRR, after tax",
+     "unit": "/yr (0.01 = 1 %)"
+    },
+    "equity_npv": {
+     "formula_id": "equity-post-tax-npv/1",
+     "label": "Equity NPV, after tax (at cost of equity)",
+     "unit": "report currency"
+    },
+    "project_irr": {
+     "formula_id": "project-post-tax-irr/1",
+     "label": "Project IRR, after tax (unlevered)",
+     "unit": "/yr (0.01 = 1 %)"
+    },
+    "project_npv": {
+     "formula_id": "project-post-tax-npv/1",
+     "label": "Project NPV at the WACC, after tax (unlevered)",
+     "unit": "report currency"
+    }
+   },
+   "metrics": [
+    "equity_npv",
+    "project_npv",
+    "equity_irr",
+    "project_irr"
+   ]
+  },
   "investment-lcoe/1": {
    "definitions": {
     "lcoe_nominal": {
@@ -7998,6 +8029,7 @@
      "investment-case/1",
      "investment-lcoe/1",
      "investment-case/2",
+     "investment-case/3",
      "investment-lcoe/2",
      "copt-screening/2",
      "copt-screening/1",

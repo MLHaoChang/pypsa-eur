@@ -51,6 +51,7 @@ from services.user_timeseries import (
     _parse_upload,
     _reapply_user_ts_to_network,
     _reject_nonfinite_timeseries,
+    _reject_out_of_range_timeseries,
     _user_ts,
     _user_ts_lock,
     _user_ts_meta,
@@ -345,6 +346,9 @@ def _apply_profile_upload(n, comp_attr: str, attribute: str, display_class: str,
     # an unmatched one is discarded anyway and its blanks are not the user's
     # problem.
     _reject_nonfinite_timeseries(df[matched], display_class, attribute)
+    _reject_out_of_range_timeseries(
+        df[matched], display_class, attribute,
+        stored=getattr(n, f"{comp_attr}_t", {}).get(attribute))
     # One PyPSA-lock block, so the growth placeholders' prior peaks stay current.
     with PyPSAService.get_lock():
         prior = growth_placeholders.before(n, comp_attr, attribute, matched)

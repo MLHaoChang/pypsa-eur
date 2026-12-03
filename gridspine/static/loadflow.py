@@ -335,6 +335,23 @@ def branch_keys(net) -> pd.DataFrame:
     return out
 
 
+def _with_series_caps(net, loading: pd.DataFrame) -> pd.DataFrame:
+    """
+    ``loading`` with one ``S_xx`` row per series capacitor (GC-01f, impedance
+    index) after the transformers. A capacitor's loading is NaN: the net
+    holds no current rating for one. Only then is a ``flag`` column added,
+    naming it not evaluated, so a net without one keeps its frame as it was.
+    """
+    caps = SC.series_caps(net, live_only=False)
+    if caps.empty:
+        return loading
+    cap_loading = pd.DataFrame(
+        {"loading_percent": math.nan, "flag": SC.NOT_EVALUATED},
+        index=pd.Index([f"S_{i:02d}" for i in caps.index], name="branch"),
+    )
+    return pd.concat([loading.assign(flag=None), cap_loading])
+
+
 def _branch_flow(net) -> pd.DataFrame:
     """FROM-end flows on the ``branch_keys`` identity."""
     # Out-of-service branches are still written to the .raw (STAT=0), so they
@@ -404,7 +421,7 @@ def run_lf(net) -> LFResult:
     return LFResult(
         converged=bool(net.converged),
         bus=bus,
-        branch_loading=pd.concat([line_loading, trafo_loading]),
+        branch_loading=_with_series_caps(net, pd.concat([line_loading, trafo_loading])),
         slack_p_mw=float(net.res_ext_grid["p_mw"].sum()),
         branch_flow=_branch_flow(net),
     )

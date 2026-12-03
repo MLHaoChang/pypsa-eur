@@ -106,6 +106,7 @@ from services.user_timeseries import (  # noqa: F401
     _user_ts_meta,
     _user_ts_rename_asset,
     _reject_nonfinite_timeseries,
+    _reject_out_of_range_timeseries,
 )
 
 # Zone abbreviations refused like zone names. Day, month and AM/PM words are
@@ -1317,6 +1318,7 @@ def set_timeseries(component: str, attribute: str, body: dict):
         # Phase 12f: refuse before the store is touched, so a rejected write
         # leaves nothing behind.
         _reject_nonfinite_timeseries(df, component, attribute)
+        _reject_out_of_range_timeseries(df, component, attribute, stored=ts_store.get(attribute))
         prior = growth_placeholders.before(n, component, attribute, df.columns)
         ts_store[attribute] = df
         # Persist edits in _user_ts so they survive project reload.
@@ -1528,6 +1530,9 @@ async def upload_timeseries(
     # written. A CSV's blank cell is a NaN by the time `read_csv` is done, and
     # an entry that reaches `_user_ts` is re-injected on every solve.
     _reject_nonfinite_timeseries(df, component, attribute)
+    _reject_out_of_range_timeseries(
+        df, component, attribute,
+        stored=getattr(PyPSAService.get_network(), f"{component}_t", {}).get(attribute))
 
     # Partition the columns before anything is stored. A column naming no row
     # on the component's frame cannot be applied to anything, and storing it
