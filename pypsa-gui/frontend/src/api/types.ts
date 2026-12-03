@@ -251,8 +251,6 @@ export interface SolverConfig {
   /** Island limits in the optimisation (the hub solve reads island_config.json); off when absent. */
   island_constraints?: boolean
   min_renewable_fraction?: number | null
-  /** Minimum hourly-matched carbon-free energy share (DC chain 24), a fraction; null/0 = off. */
-  min_cfe_share?: number | null
   /** homer-parity 01b operating reserve shares (0–1), null or 0 off. */
   reserve_share_load?: number | null
   reserve_share_pv?: number | null

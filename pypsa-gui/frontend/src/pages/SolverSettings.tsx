@@ -1672,7 +1672,7 @@ export function ReliabilityAssumptions({
             </span>
             <ReliabilityGoalEditor mode="expert"
               goal={goal ?? goalFromDraft(draft)} edits={edits} onChange={onEdits}
-              co2Limit={draft.co2_limit_t_per_yr ?? null} cfeShare={draft.min_cfe_share ?? null} />
+              co2Limit={draft.co2_limit_t_per_yr ?? null} />
           </div>
           {ensTargetWarning(ensShown) && (
             <p className="text-[10px] text-danger mt-1">

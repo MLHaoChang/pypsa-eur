@@ -3,7 +3,7 @@
 
 # 24 CFE constraint
 
-Status: done
+Status: ready-for-agent
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A + UX

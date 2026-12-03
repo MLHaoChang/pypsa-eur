@@ -12,8 +12,8 @@ import { nk } from '../../../utils/queryKeys'
 import StressScenarioEditor from '../../results/StressScenarioEditor'
 import { useHubDesignStore } from '../hubDesignStore'
 import { useUIStore } from '../../../store/uiStore'
-import { assumedLole, CFE_TARGET, CO2_LIMIT, goalPatchFromEdits, useReliabilityGoal, type GoalEdits } from '../../../hooks/useReliabilityGoal'
-import { CfeTargetField, Co2LimitField, ReliabilityGoalEditor } from '../../../components/reliabilityGoal/ReliabilityGoalEditor'
+import { assumedLole, CO2_LIMIT, goalPatchFromEdits, useReliabilityGoal, type GoalEdits } from '../../../hooks/useReliabilityGoal'
+import { Co2LimitField, ReliabilityGoalEditor } from '../../../components/reliabilityGoal/ReliabilityGoalEditor'
 import { VOLL_TEXT } from '../delegate'
 import { GOAL_VOLL_LABEL, NO_LOAD_INTRO } from './goalCardWords'
 import { CardShell, DelegateButton } from '../shared/CardShell'
@@ -37,8 +37,7 @@ export function GoalCard() {
   const reliabilityOn = useInScope('reliability', 'goal_study')
   // A plant with no load (template-e2e 27): no shortfall to price and no study, only the optimisation.
   const noLoad = useNoLoadPlant()
-  const saved: GoalEdits = reliabilityOn ? edits : Object.fromEntries(
-    Object.entries(edits).filter(([k]) => k === CO2_LIMIT || k === CFE_TARGET))
+  const saved: GoalEdits = reliabilityOn ? edits : (CO2_LIMIT in edits ? { [CO2_LIMIT]: edits[CO2_LIMIT] } : {})
   const { patch, error: editError } = goalPatchFromEdits(saved)
   const edited = Object.keys(patch).length > 0
   const saveGoal = () => save.mutate(patch, { onSuccess: () => setEdits({}) })
@@ -63,7 +62,6 @@ export function GoalCard() {
     queryKey: nk(project, 'solverConfig'), queryFn: simulationApi.getSolverConfig, enabled: !!project,
   })
   const co2Limit = cfg ? (cfg.co2_limit_t_per_yr ?? null) : undefined
-  const cfeShare = cfg ? (cfg.min_cfe_share ?? null) : undefined
   // "No goal yet" only when there is none at all: no typed, saved or template
   // value and no site-type assumed goal (template-e2e 06).
   const loleText = edits.target_lole_h ?? (goal?.target_lole_h.source !== 'default'
@@ -96,9 +94,6 @@ export function GoalCard() {
       </div>}
       {co2Limit !== undefined && (
         <Co2LimitField mode="guided" co2Limit={co2Limit} edits={edits} onChange={setEdits} disabled={running || viewerReadOnly} />
-      )}
-      {cfeShare !== undefined && (
-        <CfeTargetField mode="guided" cfeShare={cfeShare} edits={edits} onChange={setEdits} disabled={running || viewerReadOnly} />
       )}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-testid="hub-goal-save" onClick={saveGoal}
