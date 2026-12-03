@@ -335,7 +335,10 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
 @pytest.mark.parametrize(
     "text, says",
     [
-        ("campus: [unclosed\n", "The campus input cannot be frozen: it is not readable YAML."),
+        (
+            "campus: [unclosed\n",
+            "The campus input cannot be frozen: it is not readable YAML.",
+        ),
         (
             "campus: {name: x}\n",
             "The campus input cannot be frozen: campus: missing 'pcc'",
