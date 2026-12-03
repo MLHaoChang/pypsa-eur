@@ -194,6 +194,7 @@ TABLE: tuple[Entry, ...] = (
 #: Module-level `SIDECAR_NAME` / `*_FILE` names that are NOT table entries, and why.
 NOT_CARRIED: dict[str, str] = {
     ".eh_template.lock": "a lock file",
+    ".metadata.lock": "a lock file",
     ".lock": "a lock file",
     ".uploads.lock": "a lock file",
     "install.json": "the app install record, not a project file",

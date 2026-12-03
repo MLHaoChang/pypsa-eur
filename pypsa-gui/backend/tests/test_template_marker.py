@@ -148,6 +148,26 @@ def test_a_case_whose_base_has_lost_its_marker_reads_as_a_plain_network(
     assert tm.resolve(eh_case) == tm.Marker(tm.NONE)
 
 
+def test_a_base_marker_that_is_a_folder_cannot_be_read(eh_base, eh_case):
+    """Only a missing marker is absent: one that is there but is not a file,
+    at a base the case reads through, cannot be read (never "no template")."""
+    from services import study_chain
+
+    (eh_base.dir / tm.MARKER_FILE).unlink()
+    (eh_base.dir / tm.MARKER_FILE).mkdir()
+    assert tm.resolve(eh_case) == tm.Marker(tm.UNREADABLE)
+    state = study_chain.chain_state(eh_case)
+    assert state["ledger"] == {
+        "compared": False,
+        "note": "the template marker cannot be read",
+    }
+
+
+def test_an_own_marker_that_is_a_folder_cannot_be_read(tmp_path):
+    (tmp_path / tm.MARKER_FILE).mkdir()
+    assert tm.resolve(tmp_path) == tm.Marker(tm.UNREADABLE)
+
+
 def test_a_case_whose_base_row_is_gone_reads_as_a_plain_network(eh_case):
     record = json.dumps({"baseline_id": str(uuid.uuid4())})
     (eh_case / tm.CASE_FILE).write_text(record)

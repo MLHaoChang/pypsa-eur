@@ -39,6 +39,8 @@ function ItemRow({ item }: { item: FlowItem }) {
         {item.message}
         {field && <span className="text-muted"> ({field})</span>}
       </span>
+      {/* A study-chain row has no field to open and no Expert place that lists it. */}
+      {item.source !== 'study_chain' && (<>
       <button type="button" data-testid="section-item-open"
         onClick={() => openFlowTargetInPlace(item.target)}
         title={`Open ${field ?? 'this field'} here`}
@@ -51,6 +53,7 @@ function ItemRow({ item }: { item: FlowItem }) {
         className="shrink-0 text-[11px] text-muted hover:text-link underline underline-offset-2">
         Open in Expert
       </button>
+      </>)}
     </li>
   )
 }

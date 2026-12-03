@@ -37,6 +37,7 @@ from models.schemas import (
 )
 from services import active_project, change_log_service
 from services import project_contents as PC
+from services import project_meta
 from services.atomic_io import (
     atomic_copy,
     atomic_write_bytes,
@@ -3018,6 +3019,19 @@ def _carried_weather(existing_meta: dict, bound_dir, loaded: str | None, name: s
     return {k: source_meta[k] for k in keys if k in source_meta}
 
 
+def _carried_study_chain(existing_meta: dict, bound_dir, loaded: str | None, name: str,
+                         dest: pathlib.Path) -> dict:
+    """The DC study chain's stage records (DC chain 01) a save writes into
+    ``dest``'s metadata.json, from the same source as `_carried_settings`:
+    the records describe the network's study, so they travel with it. Their
+    writer is `services.study_chain.record_stage`; a save never drops them."""
+    from services import study_chain
+
+    source_meta = _carry_source_meta(existing_meta, bound_dir, loaded, name, dest)
+    key = study_chain.META_KEY
+    return {key: source_meta[key]} if key in source_meta else {}
+
+
 def _check_save_allowed(
     ctx,
     name: str,
@@ -3131,6 +3145,18 @@ def _check_save_allowed(
     return n
 
 
+
+
+@contextlib.contextmanager
+def _meta_locked_or_409(project_dir, message: str | None = None):
+    """``project_meta.locked``; a lock still busy past its bound
+    (``MetadataBusy``) is HTTP 409 ``project_metadata_busy`` with ``message``.
+    Any other TimeoutError, from the block itself, passes on as it is."""
+    try:
+        with project_meta.locked(project_dir):
+            yield
+    except project_meta.MetadataBusy as exc:
+        raise HTTPException(409, project_meta.busy_detail(message)) from exc
 
 
 def _save_context(ctx, name: str, *args, **kwargs):
@@ -3472,7 +3498,10 @@ def _write_context(
     # in-memory network — save_project is one of the few mutating endpoints
     # that wasn't yet acquiring it. `last_saved` (`created_at`) carries the
     # original creation timestamp forward; only mtime conveys "last saved".
-    with ctx.mutation_lock:
+    # The metadata file lock (`project_meta.locked`) is the one every
+    # read-modify-write of metadata.json holds, so a key another writer sets
+    # mid-save (a study-chain record) is read here and carried.
+    with ctx.mutation_lock, _meta_locked_or_409(dest, project_meta.SAVE_BUSY_MESSAGE):
         existing_meta = _read_meta(dest)
         # Detect the silent-detachment hazard: a re-save of a project whose
         # network.nc exists but whose metadata.json is missing or corrupted
@@ -3555,6 +3584,7 @@ def _write_context(
             # dropped the key would silently reset the user's choice.
             **_carried_settings(existing_meta, bound_dir, loaded, name, dest),
             **_carried_weather(existing_meta, bound_dir, loaded, name, dest),
+            **_carried_study_chain(existing_meta, bound_dir, loaded, name, dest),
         })
     ts_columns_saved = len(user_ts_data) if isinstance(user_ts_data, dict) else 0
     # Flat-count the leaves of the nested {comp: {attr: {col: ...}}} structure.
@@ -4475,14 +4505,15 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         # Keep metadata.json's NAME pointer in sync with the DB parent id so
         # bundle export/import (which only carries the flat metadata) round-trips
         # the scenario tree. The DB parent_project_id remains authoritative.
-        meta = _read_meta(child_dir)
-        now = datetime.now(tz=timezone.utc).isoformat()
-        meta["parent_project"] = base_project.name
-        meta["scenario_description"] = desc
-        meta["scenario_type"] = scen_type
-        meta.setdefault("created_at", now)
-        meta["last_saved"] = now
-        _write_meta(child_dir, meta)
+        with project_meta.locked(child_dir):
+            meta = _read_meta(child_dir)
+            now = datetime.now(tz=timezone.utc).isoformat()
+            meta["parent_project"] = base_project.name
+            meta["scenario_description"] = desc
+            meta["scenario_type"] = scen_type
+            meta.setdefault("created_at", now)
+            meta["last_saved"] = now
+            _write_meta(child_dir, meta)
     except Exception:
         try:
             project_registry.delete_project_row(db, child)
@@ -4605,27 +4636,29 @@ def update_scenario_metadata(
                 "(the project has never been saved)", project.name,
             )
         else:
-            meta = _read_meta(project_dir)
-            if not meta:
-                # `_read_meta` flattens missing, corrupt AND unreadable to {} —
-                # and on macOS "unreadable" includes the ~/Documents TCC
-                # PermissionError this app hits after a rebuild. Skipping
-                # silently made a bundle export quietly disagree with the DB
-                # with nothing anywhere to explain it. We do not WRITE a fresh
-                # metadata.json here: this route owns two label fields, and
-                # inventing the other dozen keys (bus_count, objective,
-                # parent_project…) from nothing would replace a readable
-                # sidecar's worth of lost data with a wrong one.
-                logger.warning(
-                    "scenario metadata for '%s' not mirrored: metadata.json is "
-                    "missing or unreadable, so a bundle export of this project "
-                    "will not carry the edit until it is next saved",
-                    project.name,
-                )
-            else:
-                meta["scenario_description"] = project.scenario_description
-                meta["scenario_type"] = project.scenario_type
-                _write_meta(project_dir, meta)
+            # TimeoutError on a busy lock is an OSError: logged below.
+            with project_meta.locked(project_dir):
+                meta = _read_meta(project_dir)
+                if not meta:
+                    # `_read_meta` flattens missing, corrupt AND unreadable to {} —
+                    # and on macOS "unreadable" includes the ~/Documents TCC
+                    # PermissionError this app hits after a rebuild. Skipping
+                    # silently made a bundle export quietly disagree with the DB
+                    # with nothing anywhere to explain it. We do not WRITE a fresh
+                    # metadata.json here: this route owns two label fields, and
+                    # inventing the other dozen keys (bus_count, objective,
+                    # parent_project…) from nothing would replace a readable
+                    # sidecar's worth of lost data with a wrong one.
+                    logger.warning(
+                        "scenario metadata for '%s' not mirrored: metadata.json is "
+                        "missing or unreadable, so a bundle export of this project "
+                        "will not carry the edit until it is next saved",
+                        project.name,
+                    )
+                else:
+                    meta["scenario_description"] = project.scenario_description
+                    meta["scenario_type"] = project.scenario_type
+                    _write_meta(project_dir, meta)
     except OSError as exc:  # noqa: BLE001
         logger.warning(
             "could not mirror scenario metadata for '%s': %s", project.name, exc
@@ -4681,7 +4714,8 @@ def update_project_settings(
     # save racing this PATCH cannot write back the table it read before the
     # edit. No resident context means no save of this project is in flight.
     resident = PyPSAService.get_context(project_registry.registry_key(project))
-    with resident.mutation_lock if resident is not None else contextlib.nullcontext():
+    with (resident.mutation_lock if resident is not None else contextlib.nullcontext(),
+          _meta_locked_or_409(project_dir)):
         meta = _read_meta(project_dir)
         if not meta:
             raise HTTPException(
@@ -4897,23 +4931,25 @@ def _rename_project_db(db, user, name: str, req: RenameProjectRequest) -> Projec
     # Sync metadata.json name pointer on the renamed project + parent pointer
     # on direct children (best-effort; DB is authoritative).
     dest = project_registry.project_dir(project)
-    meta = _read_meta(dest)
-    if meta:
-        meta["name"] = new_name
-        meta["last_saved"] = datetime.now(tz=timezone.utc).isoformat()
-        try:
-            _write_meta(dest, meta)
-        except OSError:
-            pass
+    try:
+        with project_meta.locked(dest):
+            meta = _read_meta(dest)
+            if meta:
+                meta["name"] = new_name
+                meta["last_saved"] = datetime.now(tz=timezone.utc).isoformat()
+                _write_meta(dest, meta)
+    except OSError as exc:  # TimeoutError: the metadata lock stayed busy
+        logger.warning("rename: name pointer of '%s' not synced: %s", new_name, exc)
     for child in children:
         child_dir = project_registry.project_dir(child)
-        child_meta = _read_meta(child_dir)
-        if child_meta.get("parent_project") == old_name:
-            child_meta["parent_project"] = new_name
-            try:
-                _write_meta(child_dir, child_meta)
-            except OSError:
-                pass
+        try:
+            with project_meta.locked(child_dir):
+                child_meta = _read_meta(child_dir)
+                if child_meta.get("parent_project") == old_name:
+                    child_meta["parent_project"] = new_name
+                    _write_meta(child_dir, child_meta)
+        except OSError as exc:  # TimeoutError: the metadata lock stayed busy
+            logger.warning("rename: parent pointer of '%s' not synced: %s", child.name, exc)
 
     with PyPSAService.get_lock():
         if was_active:

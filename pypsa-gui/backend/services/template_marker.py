@@ -214,6 +214,9 @@ def resolve(project_dir) -> Marker:
         path = own_path(here)
         if path.is_file():
             return Marker(OWN if depth == 0 else BASE, path)
+        if path.exists():  # there, but not a file: it cannot be read, never "no marker"
+            _log.warning("template marker: %s is not a file", path)
+            return Marker(UNREADABLE)
         seen.append(here)
         try:
             base = _base_dir(here)

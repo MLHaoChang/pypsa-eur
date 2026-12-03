@@ -29,6 +29,22 @@ class WeatherChoiceError(ValueError):
     """A source or year the bar cannot save."""
 
 
+def _meta_locked(fn):
+    """Run a read-modify-write of metadata.json under `project_meta.locked`,
+    the lock every writer of that file holds (DC chain 01), so a key another
+    writer sets meanwhile is never written over."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(project_dir, *args, **kwargs):
+        from services import project_meta
+
+        with project_meta.locked(project_dir):
+            return fn(project_dir, *args, **kwargs)
+
+    return wrapper
+
+
 def _meta_file(project_dir: Path | str) -> Path:
     return Path(project_dir) / "metadata.json"
 
@@ -58,6 +74,7 @@ def validate(source: str, year: int) -> None:
             f"the {source} weather year is a completed year from {first} to {last}, not {year}")
 
 
+@_meta_locked
 def save_choice(project_dir: Path | str, source: str, year: int) -> None:
     validate(source, year)
     meta = _read(project_dir)
@@ -65,6 +82,7 @@ def save_choice(project_dir: Path | str, source: str, year: int) -> None:
     atomic_write_text(_meta_file(project_dir), json.dumps(meta, indent=2))
 
 
+@_meta_locked
 def clear_choice(project_dir: Path | str) -> None:
     meta = _read(project_dir)
     if meta.pop(META_KEY, None) is not None:
@@ -125,6 +143,7 @@ def _valid_entries(meta: dict[str, Any]) -> list[dict[str, Any]]:
     return [e for e in got if _valid_cutout(e)]
 
 
+@_meta_locked
 def record_cutouts(
     project_dir: Path | str,
     targets: list[tuple[str, str, str]],
@@ -175,6 +194,7 @@ def snapshot_cutouts(project_dir: Path | str) -> dict[str, Any] | None:
     return None if meta is None else {"value": meta.get(CUTOUTS_KEY)}
 
 
+@_meta_locked
 def restore_cutouts(project_dir: Path | str, snapshot: dict[str, Any] | None) -> None:
     """Undo: put back the record the undone step started from (GK B3 A1).
     Raises OSError when it cannot be written; a metadata file that cannot be
