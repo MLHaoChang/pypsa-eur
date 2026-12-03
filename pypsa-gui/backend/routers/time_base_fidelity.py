@@ -23,10 +23,15 @@ def get_time_base_fidelity(proj: AuthorizedProject = ProjectAccessDep) -> dict:
 
     ctx = study_chain._resident(proj.name, proj.registry_key)
     if ctx is None:
-        raise HTTPException(409, "The project is not open, so its time base cannot be read.")
+        raise HTTPException(
+            409, "The project is not open, so its time base cannot be read."
+        )
     config = (ctx.solver_state or {}).get("solver_config")
     if str(getattr(config, "lf_time_base", "clustered")) != "monthly_linked":
-        raise HTTPException(409, "This project does not use linked representative days, so there is no time base to judge.")
+        raise HTTPException(
+            409,
+            "This project does not use linked representative days, so there is no time base to judge.",
+        )
     try:
         return time_base_fidelity.build(ctx.network, proj.directory)
     except (ValueError, StressValidationError, AssertionError) as exc:

@@ -46,7 +46,9 @@ def test_error_per_metric_equals_a_hand_computation(tmp_path):
     assert m["peak_net_load"]["error_pct"] == pytest.approx(-10 / 27 * 100)
     assert m["renewable_yield"]["full"] == pytest.approx(3 * 8760)
     assert m["renewable_yield"]["error_pct"] == pytest.approx(0.0, abs=1e-9)
-    assert out["n_days"] == 12 and out["steps_linked"] == 288 and out["steps_full"] == 8760
+    assert (
+        out["n_days"] == 12 and out["steps_linked"] == 288 and out["steps_full"] == 8760
+    )
     assert out["score"]["value"] == 63 and out["score"]["band"] == "poor"
     assert out["score"]["worst_metric"] == "peak_net_load"
     assert out["score"]["worst_error_pct"] == pytest.approx(10 / 27 * 100)
@@ -54,7 +56,14 @@ def test_error_per_metric_equals_a_hand_computation(tmp_path):
 
 
 def _row(i, err):
-    return {"id": i, "label": i, "full": 1.0, "linked": 1.0, "error_pct": err, "reason": None}
+    return {
+        "id": i,
+        "label": i,
+        "full": 1.0,
+        "linked": 1.0,
+        "error_pct": err,
+        "reason": None,
+    }
 
 
 def test_the_score_is_the_worst_error_not_the_mean():
@@ -86,7 +95,12 @@ def test_every_missing_reason_is_kept():
     a = {**_row("a", None), "reason": "first reason."}
     b = {**_row("b", None), "reason": "second reason."}
     assert F.score_from([a, b])["reason"] == "first reason. second reason."
-    assert F.score_from([_row("a", float("nan")) | {"error_pct": None, "reason": "r"}])["value"] is None
+    assert (
+        F.score_from([_row("a", float("nan")) | {"error_pct": None, "reason": "r"}])[
+            "value"
+        ]
+        is None
+    )
 
 
 def test_a_non_finite_figure_has_no_error():
@@ -110,8 +124,12 @@ def test_both_curves_end_at_the_same_total_hours(tmp_path, snapshots, total):
         n.snapshot_weightings.loc[:, :] = 0.25
     out = F.build(n, tmp_path)
     full, linked = out["duration_curves"]["full"], out["duration_curves"]["linked"]
-    assert full["total_hours"] == pytest.approx(total) and linked["total_hours"] == pytest.approx(total)
-    assert full["hours"][-1] == pytest.approx(total) and linked["hours"][-1] == pytest.approx(total)
+    assert full["total_hours"] == pytest.approx(total) and linked[
+        "total_hours"
+    ] == pytest.approx(total)
+    assert full["hours"][-1] == pytest.approx(total) and linked["hours"][
+        -1
+    ] == pytest.approx(total)
     assert len(full["hours"]) == len(snapshots)
     assert len(linked["hours"]) == out["steps_linked"]
     assert full["net_load_mw"] == sorted(full["net_load_mw"], reverse=True)
@@ -126,12 +144,18 @@ def test_the_full_side_uses_each_steps_own_weight(tmp_path):
     quarter = F.build(n, tmp_path)
     for k in ("severity", "peak_net_load", "renewable_yield"):
         a, b = _metrics(hourly["metrics"])[k], _metrics(quarter["metrics"])[k]
-        assert b["full"] == pytest.approx(a["full"]) and b["linked"] == pytest.approx(a["linked"])
+        assert b["full"] == pytest.approx(a["full"]) and b["linked"] == pytest.approx(
+            a["linked"]
+        )
 
 
 def test_a_leap_year_judges_the_extra_day(tmp_path):
-    out = F.build(_hand_net(pd.date_range("2032-01-01", periods=8784, freq="h")), tmp_path)
-    assert _metrics(out["metrics"])["renewable_yield"]["full"] == pytest.approx(3 * 8784)
+    out = F.build(
+        _hand_net(pd.date_range("2032-01-01", periods=8784, freq="h")), tmp_path
+    )
+    assert _metrics(out["metrics"])["renewable_yield"]["full"] == pytest.approx(
+        3 * 8784
+    )
 
 
 def test_full_year_metrics_use_the_bundles_own_formula():
@@ -146,7 +170,10 @@ def test_stress_cases_and_traces_come_from_the_bundle(tmp_path):
     assert [c["id"] for c in out["stress_cases"]] == ["best", "average", "worst"]
     assert sum(c["probability"] for c in out["stress_cases"]) == pytest.approx(1.0)
     assert [t["id"] for t in out["member_traces"]] == ["best", "average", "worst"]
-    assert all(len(t["net_load_mw"]) == 288 == len(t["timestamps"]) for t in out["member_traces"])
+    assert all(
+        len(t["net_load_mw"]) == 288 == len(t["timestamps"])
+        for t in out["member_traces"]
+    )
 
 
 def test_a_non_finite_linked_figure_has_no_error():
@@ -156,23 +183,39 @@ def test_a_non_finite_linked_figure_has_no_error():
 
 def test_a_member_trace_is_load_times_multiplier_minus_renewable_times_multiplier():
     year = B.year_from_network(_hand_net())
-    member = {"id": "m", "name": "M", "time_base": [{
-        "start": year.timestamps[0].isoformat(), "load_multiplier": 2.0, "availability_multiplier": 0.5}]}
+    member = {
+        "id": "m",
+        "name": "M",
+        "time_base": [
+            {
+                "start": year.timestamps[0].isoformat(),
+                "load_multiplier": 2.0,
+                "availability_multiplier": 0.5,
+            }
+        ],
+    }
     t = F._trace(year, member)
     # 1 January: load 30, renewable 3 -> 2 * 30 - 0.5 * 3
     assert t["net_load_mw"] == [58.5] * 24 and len(t["timestamps"]) == 24
 
 
 def test_refusals_are_in_plain_words():
-    assert F.plain_refusal(ValueError("the stress bundle needs a single-period network")).startswith("The time base needs")
-    assert "bundle" not in F.plain_refusal(ValueError("stress bundle: 2030-03 is a partial month (3 of 31 whole days)"))
+    assert F.plain_refusal(
+        ValueError("the stress bundle needs a single-period network")
+    ).startswith("The time base needs")
+    assert "bundle" not in F.plain_refusal(
+        ValueError("stress bundle: 2030-03 is a partial month (3 of 31 whole days)")
+    )
     assert "'" not in F.plain_refusal(ValueError("something else"))
 
 
 @pytest.mark.parametrize(
     "make,word",
     [
-        (lambda: _hand_net(pd.date_range("2030-01-01", periods=24 * 100, freq="h")), "partial month"),
+        (
+            lambda: _hand_net(pd.date_range("2030-01-01", periods=24 * 100, freq="h")),
+            "partial month",
+        ),
         (lambda: _hand_net(pd.RangeIndex(8760)), "timestamped"),
     ],
 )
@@ -183,9 +226,13 @@ def test_unreadable_years_are_refused_by_name(tmp_path, make, word):
 
 # ── the route ──────────────────────────────────────────────────────────
 
+
 def _digest(root: pathlib.Path) -> dict:
     return {
-        str(p.relative_to(root)): (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
+        str(p.relative_to(root)): (
+            p.stat().st_mtime_ns,
+            hashlib.sha256(p.read_bytes()).hexdigest(),
+        )
         for p in sorted(root.rglob("*"))
         if p.is_file()
     }
@@ -198,7 +245,9 @@ def _keyer(project_row):
     return lambda name: project_registry.registry_key(project_row(name))
 
 
-def test_the_route_reads_refuses_and_writes_nothing(client, api_project, project_storage_dir, _keyer):
+def test_the_route_reads_refuses_and_writes_nothing(
+    client, api_project, project_storage_dir, _keyer
+):
     from services import study_chain
 
     name = api_project("tbf_route")
@@ -230,4 +279,7 @@ def test_the_route_reads_refuses_and_writes_nothing(client, api_project, project
 
 
 def test_the_route_is_project_scoped(client):
-    assert client.get("/api/projects/no_such_project/time-base-fidelity").status_code == 404
+    assert (
+        client.get("/api/projects/no_such_project/time-base-fidelity").status_code
+        == 404
+    )

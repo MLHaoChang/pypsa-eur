@@ -25,10 +25,10 @@ from services.adequacy import stress_bundle as sb
 TOLERANCE_PCT = 3.0
 FAIR_PCT = 10.0
 BASIS = "worst metric error"
-NOT_EVALUATED_NOTE = (
-    "Cost and storage throughput are not evaluated in this view. The score judges the net-load figures only."
+NOT_EVALUATED_NOTE = "Cost and storage throughput are not evaluated in this view. The score judges the net-load figures only."
+SWAPPED_SERIES_NOTE = (
+    "A stress scenario that swaps whole series is not applied to the stress cases."
 )
-SWAPPED_SERIES_NOTE = "A stress scenario that swaps whole series is not applied to the stress cases."
 METRICS = (
     ("severity", "severity_mwh", "Energy short of firm supply"),
     ("peak_net_load", "peak_net_load_mw", "Peak net load"),
@@ -42,11 +42,22 @@ def _round(a, nd: int = 3) -> list[float]:
 
 def _error_row(mid: str, key: str, label: str, full: dict, linked: dict) -> dict:
     f, k = float(full[key]), float(linked[key])
-    row = {"id": mid, "label": label, "full": f, "linked": k, "error_pct": None, "reason": None}
+    row = {
+        "id": mid,
+        "label": label,
+        "full": f,
+        "linked": k,
+        "error_pct": None,
+        "reason": None,
+    }
     if not (math.isfinite(f) and math.isfinite(k)):
-        row["reason"] = f"{label}: a figure could not be worked out, so no error is shown."
+        row["reason"] = (
+            f"{label}: a figure could not be worked out, so no error is shown."
+        )
     elif f == 0.0:
-        row["reason"] = f"{label}: the full year's figure is zero, so no error can be worked out."
+        row["reason"] = (
+            f"{label}: the full year's figure is zero, so no error can be worked out."
+        )
     else:
         row["error_pct"] = (k - f) / f * 100.0
     return row
@@ -56,13 +67,29 @@ def score_from(rows: list[dict]) -> dict:
     """The score block: value and band None, with the joined reasons, when any metric has no error."""
     missing = [r["reason"] for r in rows if r["error_pct"] is None]
     if missing:
-        return {"value": None, "band": None, "basis": BASIS, "worst_metric": None, "worst_error_pct": None,
-                "tolerance_pct": TOLERANCE_PCT, "fair_pct": FAIR_PCT, "reason": " ".join(missing)}
+        return {
+            "value": None,
+            "band": None,
+            "basis": BASIS,
+            "worst_metric": None,
+            "worst_error_pct": None,
+            "tolerance_pct": TOLERANCE_PCT,
+            "fair_pct": FAIR_PCT,
+            "reason": " ".join(missing),
+        }
     worst = max(rows, key=lambda r: abs(r["error_pct"]))
     err = abs(worst["error_pct"])
     band = "good" if err <= TOLERANCE_PCT else "fair" if err <= FAIR_PCT else "poor"
-    return {"value": max(0, round(100.0 - err)), "band": band, "basis": BASIS, "worst_metric": worst["id"],
-            "worst_error_pct": err, "tolerance_pct": TOLERANCE_PCT, "fair_pct": FAIR_PCT, "reason": None}
+    return {
+        "value": max(0, round(100.0 - err)),
+        "band": band,
+        "basis": BASIS,
+        "worst_metric": worst["id"],
+        "worst_error_pct": err,
+        "tolerance_pct": TOLERANCE_PCT,
+        "fair_pct": FAIR_PCT,
+        "reason": None,
+    }
 
 
 def _linked_rows(year: sb.BundleYear) -> tuple[np.ndarray, np.ndarray]:
@@ -78,8 +105,11 @@ def _linked_rows(year: sb.BundleYear) -> tuple[np.ndarray, np.ndarray]:
 
 def _curve(net: np.ndarray, hours: np.ndarray) -> dict:
     order = np.argsort(-net, kind="stable")
-    return {"hours": _round(np.cumsum(hours[order])), "net_load_mw": _round(net[order]),
-            "total_hours": float(hours.sum())}
+    return {
+        "hours": _round(np.cumsum(hours[order])),
+        "net_load_mw": _round(net[order]),
+        "total_hours": float(hours.sum()),
+    }
 
 
 def duration_curves(year: sb.BundleYear) -> dict:
@@ -97,8 +127,16 @@ def _trace(year: sb.BundleYear, member: dict) -> dict:
     for e in member["time_base"]:
         rows = starts[e["start"]]
         stamps += [year.timestamps[i].isoformat() for i in rows]
-        net += list(year.load[rows] * e["load_multiplier"] - year.renew[rows] * e["availability_multiplier"])
-    return {"id": member["id"], "name": member["name"], "timestamps": stamps, "net_load_mw": _round(net)}
+        net += list(
+            year.load[rows] * e["load_multiplier"]
+            - year.renew[rows] * e["availability_multiplier"]
+        )
+    return {
+        "id": member["id"],
+        "name": member["name"],
+        "timestamps": stamps,
+        "net_load_mw": _round(net),
+    }
 
 
 def build(n, project_dir: pathlib.Path) -> dict:
@@ -106,25 +144,41 @@ def build(n, project_dir: pathlib.Path) -> dict:
     from services.adequacy.stress import load_bundle_config, load_scenarios
 
     year = sb.year_from_network(n)
-    bundle = sb.build_bundle(year, load_scenarios(project_dir), load_bundle_config(project_dir))
+    bundle = sb.build_bundle(
+        year, load_scenarios(project_dir), load_bundle_config(project_dir)
+    )
     full, linked = sb.full_year_metrics(year), bundle["clustered_year"]
     rows = [_error_row(m, k, label, full, linked) for m, k, label in METRICS]
     return {
         "n_days": len(year.months),
-        "steps_linked": int(sum(len(year.months[mi][2][md]) for mi, (_, _, _, md) in enumerate(year.months))),
+        "steps_linked": int(
+            sum(
+                len(year.months[mi][2][md])
+                for mi, (_, _, _, md) in enumerate(year.months)
+            )
+        ),
         "steps_full": int(len(year.timestamps)),
         "total_hours": float(year.weight.sum()),
         "metrics": rows,
         "score": score_from(rows),
         "stress_cases": [
-            {"id": m["id"], "name": m["name"], "probability": m["probability"],
-             "severity_mwh": m["severity_mwh"], "peak_net_load_mw": m["peak_net_load_mw"],
-             "renewable_yield_mwh": m["renewable_yield_mwh"], "days": m["time_base"]}
+            {
+                "id": m["id"],
+                "name": m["name"],
+                "probability": m["probability"],
+                "severity_mwh": m["severity_mwh"],
+                "peak_net_load_mw": m["peak_net_load_mw"],
+                "renewable_yield_mwh": m["renewable_yield_mwh"],
+                "days": m["time_base"],
+            }
             for m in bundle["members"]
         ],
         "duration_curves": duration_curves(year),
         "member_traces": [_trace(year, m) for m in bundle["members"]],
-        "notes": [NOT_EVALUATED_NOTE, *([SWAPPED_SERIES_NOTE] if bundle["notes"] else [])],
+        "notes": [
+            NOT_EVALUATED_NOTE,
+            *([SWAPPED_SERIES_NOTE] if bundle["notes"] else []),
+        ],
     }
 
 
@@ -132,8 +186,14 @@ def build(n, project_dir: pathlib.Path) -> dict:
 _REFUSALS = (
     ("single-period", "The time base needs a single-period project."),
     ("timestamped", "The time base needs snapshots with calendar dates."),
-    ("partial month", "The year is not a whole calendar year: a month is missing days."),
-    ("zero snapshot weight", "A day in the year has no weight, so the time base cannot be judged."),
+    (
+        "partial month",
+        "The year is not a whole calendar year: a month is missing days.",
+    ),
+    (
+        "zero snapshot weight",
+        "A day in the year has no weight, so the time base cannot be judged.",
+    ),
     ("whole day", "Every month needs at least one whole day of snapshots."),
 )
 
