@@ -367,7 +367,7 @@ def test_the_network_total_is_cost_totals_and_the_sum_of_its_terms():
     fuel = next(x for x in d["guided"] if x["key"] == "fuel")
     assert fuel["value"] is None and "included in operation" in fuel["reason"]
     assert (d["discount_rate"], d["rate_basis"], d["base_year"]) == (0.0, "real", 2030)
-    assert d["scope"] == "whole system" and "tax" in d["excludes"]
+    assert d["scope"] == "whole system" and "income and profit tax" in d["excludes"]
     assert d["presentation"] == "undiscounted sum over the plan"
     assert "VOLL" in d["unserved_energy_basis"]
 
@@ -698,3 +698,64 @@ def test_the_callers_go_through_the_one_definition():
                 f"{path.relative_to(BACKEND)} totals cost without "
                 "services.study_chain.lifecycle_cost"
             )
+
+
+def test_an_infinite_life_needs_a_horizon():
+    inv = [Investment("x", 2030, 100.0, math.inf)]
+    with pytest.raises(ValueError, match="infinite life needs a horizon"):
+        lifecycle_cost(
+            investments=inv, discount_rate=0.05, base_year=2030, currency_year=2030
+        )
+    r = lifecycle_cost(
+        investments=inv,
+        discount_rate=0.05,
+        base_year=2030,
+        currency_year=2030,
+        horizon_years=3,
+    )
+    # A perpetuity: r × the overnight cost a year.
+    assert [round(x.amount, 9) for x in r.rows] == [5.0, 5.0, 5.0]
+
+
+def test_an_unknown_unavailable_term_is_refused():
+    with pytest.raises(ValueError, match="unknown unavailable term"):
+        lifecycle_cost(
+            [],
+            discount_rate=0.0,
+            base_year=2030,
+            currency_year=None,
+            unavailable={"tax": "x"},
+        )
+
+
+def test_a_fractional_part_life_with_a_rebuy_is_refused():
+    """S5 rounds the re-buy year; the annuity pays a fractional last year:
+    the two would overlap, so it is refused rather than counted twice."""
+    from services.finance.case import AssetPart
+
+    res = _finance_result(
+        parts=(AssetPart("inverter", 40_000.0, 4.4),),
+        life=4.4,
+        replacement_rule="part_lifetimes",
+    )
+    assert res.op.replacement_items
+    with pytest.raises(
+        lc.LifecycleCostRefused, match="fractional_part_life_with_rebuy"
+    ):
+        lc.from_finance_result(res)
+
+
+def test_the_network_path_takes_a_study_rate_and_keeps_replacement_in_capital():
+    from services.adequacy.slack import INVOLUNTARY_SLACK_CARRIER
+    from services.solver_service import SolverConfig
+
+    n = _network(INVOLUNTARY_SLACK_CARRIER)
+    r0 = lc.from_network(n, SolverConfig(), currency_year=2025)
+    r5 = lc.from_network(n, SolverConfig(), discount_rate=0.05, currency_year=2025)
+    # One flat year at the base year: undiscounted either way.
+    assert r5.total == pytest.approx(r0.total, rel=1e-12)
+    assert (r5.discount_rate, r5.rate_basis, r5.currency_year) == (0.05, "real", 2025)
+    assert r0.term_value(lc.REPLACEMENT) is None
+    assert "included in capital" in r0.unavailable[lc.REPLACEMENT]
+    capital = next(x for x in r0.guided() if x["key"] == "capital")
+    assert capital["value"] == pytest.approx(r0.by_term[lc.CAPEX])

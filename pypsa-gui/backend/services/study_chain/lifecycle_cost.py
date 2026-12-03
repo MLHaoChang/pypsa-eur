@@ -85,6 +85,11 @@ GUIDED_LINES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 BASES = ("nominal", "real")
 
+#: The flag a network carrier shared by a VOLL slack and a real generator
+#: carries (`cost_totals.horizon_cost_cells`): its unserved energy is not
+#: separated from its operation.
+UNSERVED_NOT_SEPARATED = "unserved_energy_not_separated"
+
 
 class LifecycleCostRefused(ValueError):
     """The inputs cannot give a lifecycle cost; the message names what is
@@ -399,23 +404,27 @@ def lifecycle_cost(
 
 #: What the network path leaves out of its total.
 NETWORK_EXCLUDES = (
-    "tax",
+    "income and profit tax",
     "financing (debt, equity return)",
     "revenue",
     "remaining value past the horizon",
 )
 
 
-def from_network(n, cfg, *, currency_year: int | None = None) -> LifecycleCost | None:
+def from_network(
+    n, cfg, *, discount_rate: float = 0.0, currency_year: int | None = None
+) -> LifecycleCost | None:
     """A solved network's lifecycle cost (the whole system's): the cells of
-    `cost_totals.horizon_cost_cells`, period-years weighted and undiscounted
-    (PyPSA's capital expenditure is already annualised by the LP, so it
-    enters as ``capex`` items, not as investments). Its total is
-    `cost_totals.horizon_system_cost` to rounding (that function folds the
-    same cells in the order `/results/cost_breakdown` uses). PyPSA's marginal
-    cost holds fuel and variable O&M as one number, so ``fuel`` is
-    unavailable (in ``variable_opex``). None when the network has no usable
-    statistics."""
+    `cost_totals.horizon_cost_cells`, each period's cell paid in each of its
+    years (PyPSA's capital expenditure is already annualised by the LP, so it
+    enters as ``capex`` items, not as investments). At the default rate of 0
+    its total is `cost_totals.horizon_system_cost` to rounding (that function
+    folds the same cells in the order `/results/cost_breakdown` uses); a
+    study passes its own real rate (the cost data are constant money).
+    PyPSA's marginal cost holds fuel and variable O&M as one number, so
+    ``fuel`` is unavailable (in ``variable_opex``); the LP's annuity runs in
+    every period, so re-buys are inside ``capex`` and ``replacement`` is
+    unavailable too. None when the network has no usable statistics."""
     from services.cost_totals import _base_year, horizon_cost_cells
 
     cells = horizon_cost_cells(n, cfg)
@@ -430,14 +439,15 @@ def from_network(n, cfg, *, currency_year: int | None = None) -> LifecycleCost |
     flags = sorted({f for c in cells for f in c.flags})
     unavailable = {
         FUEL: "included in operation (PyPSA's marginal cost holds fuel and "
-        "variable O&M as one number)"
+        "variable O&M as one number)",
+        REPLACEMENT: "included in capital (the LP's annuity is paid in every period)",
     }
-    mixed = [f for f in flags if f.startswith("unserved_energy_not_separated")]
+    mixed = [f for f in flags if f.startswith(UNSERVED_NOT_SEPARATED)]
     if mixed:
         unavailable[UNSERVED_ENERGY] = "; ".join(mixed)
     return lifecycle_cost(
         items,
-        discount_rate=0.0,
+        discount_rate=discount_rate,
         base_year=_base_year(n),
         currency_year=currency_year,
         cash_basis="real",
@@ -507,7 +517,7 @@ STREAM_TERM: dict[str, str] = {
 
 #: What the finance path leaves out of its total.
 FINANCE_EXCLUDES = (
-    "tax",
+    "income and profit tax (levies on the bill, stream `tax`, are fixed OPEX)",
     "debt service and fees",
     "incentives and grants",
     "revenue",
@@ -607,6 +617,12 @@ def from_finance_result(result) -> LifecycleCost:
             # over, or no service start the schedule states: never guess one.
             raise LifecycleCostRefused(
                 f"replacement_life_unknown: {x.asset}/{x.part} ({x.source}, {x.year})"
+            )
+        if life != math.floor(life):
+            # S5 rounds a fractional life to its re-buy year (half up) while the
+            # annuity pays a fractional last year: the two would overlap.
+            raise LifecycleCostRefused(
+                f"fractional_part_life_with_rebuy: {x.asset}/{x.part} ({life} years)"
             )
         # Under `part_lifetimes` a re-buy is paid in the LAST service year of the
         # purchase it replaces (`replacements` S5) and serves from the next one,

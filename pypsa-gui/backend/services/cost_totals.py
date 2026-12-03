@@ -218,7 +218,7 @@ def horizon_cost_cells(n, cfg) -> list[CostCell] | None:
             year = int(period) if period is not None else base
         except (TypeError, ValueError):
             year = base
-        flags = (f"unserved_energy_not_separated:{carrier}",) if carrier in mixed else ()
+        flags = (f"{lc.UNSERVED_NOT_SEPARATED}:{carrier}",) if carrier in mixed else ()
         cells.append(CostCell(tech, year, years(period) if period is not None else 1.0,
                               tuple(parts), flags))
 
