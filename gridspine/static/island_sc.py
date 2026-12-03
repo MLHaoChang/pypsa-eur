@@ -303,8 +303,8 @@ def fold_k_g_on_shared_buses(net):
             raise ValueError(f"{where}: x''d must be > 0 and cos phi in (0, 1] on every generator to fold "
                              "its K_G")
         sin_phi = (1.0 - cos_phi ** 2) ** 0.5
-        scale = 1.0 + group["xdss_pu"] * sin_phi
-        net.gen.loc[group.index, "xdss_pu"] = group["xdss_pu"] / scale
+        scale = 1.0 + xd * sin_phi
+        net.gen.loc[group.index, "xdss_pu"] = xd / scale
         net.gen.loc[group.index, "rdss_ohm"] = group["rdss_ohm"] / scale
         net.gen.loc[group.index, "cos_phi"] = 1.0
 

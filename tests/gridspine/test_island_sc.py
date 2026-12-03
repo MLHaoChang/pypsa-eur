@@ -14,6 +14,7 @@ import copy
 import math
 
 import pandapower as pp
+import pandas as pd
 import pandapower.shortcircuit as sc
 import pytest
 
@@ -253,8 +254,14 @@ IK_G_KA, IK_G2_KA = 1.5852919763909101, 0.7818834555117      # each alone, c = 1
 IK_BOTH_MAX_KA, IK_BOTH_MIN_KA = 2.36717543190261, 2.1519776653660085
 # the same with G2 at R/X 0.03 (G2 alone 0.7834442584534255 kA)
 IK_BOTH_RX_MAX_KA, IK_BOTH_RX_MIN_KA = 2.368318992687969, 2.153017266079972
-#: pandapower's bus-wide K_G, the last generator's (G2): what the fold undoes
-IK_PANDAPOWER_LAST_KG_KA = 2.4108073211610743
+#: pandapower's bus-wide K_G, the last generator's: G2's (G then G2) or G's
+#: (G2 then G). What the fold undoes.
+IK_PANDAPOWER_LAST_KG_KA = {"G2 last": 2.4108073211610743, "G last": 2.346232125058547}
+
+
+def _ip_alone_and_together(camp):
+    return {k: campus_fault_levels(camp, installed=set(k), island=True).set_index("bus").at["PCC", "ip_max_ka"]
+            for k in (("G",), ("G2",), ("G", "G2"))}
 
 
 def two_gensets_one_bus(order=("G", "G2"), rx2=0.07):
@@ -280,9 +287,11 @@ def _bare_two_gens(order=((12.5, 0.15), (8.0, 0.20)), vn=33.0, rx=0.07):
 def test_canary_pandapower_still_takes_one_k_g_per_bus():
     """If this fails, pandapower now applies K_G per generator: remove
     ``island_sc.fold_k_g_on_shared_buses`` (it would correct twice)."""
-    net = _bare_two_gens()
-    sc.calc_sc(net, case="max")
-    got = float(net.res_bus_sc.at[0, "ikss_ka"])
+    got = {}
+    for key, order in (("G2 last", ((12.5, 0.15), (8.0, 0.20))), ("G last", ((8.0, 0.20), (12.5, 0.15)))):
+        net = _bare_two_gens(order)
+        sc.calc_sc(net, case="max")
+        got[key] = float(net.res_bus_sc.at[0, "ikss_ka"])
     assert got == pytest.approx(IK_PANDAPOWER_LAST_KG_KA, rel=1e-9), (
         "pandapower no longer takes the last generator's K_G for the whole bus; "
         "drop island_sc.fold_k_g_on_shared_buses")
@@ -318,8 +327,7 @@ def test_two_gensets_of_unequal_r_x_stay_at_or_below_the_sum_of_each_alone():
     assert fl.at["PCC", "ikss_max_ka"] == pytest.approx(IK_BOTH_RX_MAX_KA, rel=1e-6)
     assert fl.at["PCC", "ikss_min_ka"] == pytest.approx(IK_BOTH_RX_MIN_KA, rel=1e-6)
     assert fl.at["PCC", "ikss_max_ka"] < IK_G_KA + 0.7834442584534255
-    ip = {k: campus_fault_levels(camp, installed=set(k), island=True).set_index("bus").at["PCC", "ip_max_ka"]
-          for k in (("G",), ("G2",), ("G", "G2"))}
+    ip = _ip_alone_and_together(camp)
     kappa = 1.02 + 0.98 * math.exp(-3 * 0.07)
     assert ip[("G", "G2")] == pytest.approx(kappa * math.sqrt(2) * IK_BOTH_RX_MAX_KA, rel=1e-6)
     assert ip[("G", "G2")] < ip[("G",)] + ip[("G2",)]
@@ -334,16 +342,14 @@ def test_the_fold_never_reaches_the_campus_tables():
     campus_fault_levels(camp, installed={"G", "G2"}, island=True)
     folded = ISC.machine_net(camp, {"G", "G2"}, island=True).gen.set_index("name")
     assert folded.at["G", "cos_phi"] == 1.0                   # the SC copy is folded
-    pd_testing = __import__("pandas").testing
     for table in ("gen", "sgen", "bus"):
-        pd_testing.assert_frame_equal(getattr(camp.net, table), getattr(net0, table))
-    pd_testing.assert_frame_equal(camp.params, params0)
+        pd.testing.assert_frame_equal(getattr(camp.net, table), getattr(net0, table))
+    pd.testing.assert_frame_equal(camp.params, params0)
 
 
 def test_with_equal_r_x_the_peak_of_two_gensets_is_the_sum_of_each_alone():
     camp = build_campus(two_gensets_one_bus())
-    ip = {k: campus_fault_levels(camp, installed=set(k), island=True).set_index("bus").at["PCC", "ip_max_ka"]
-          for k in (("G",), ("G2",), ("G", "G2"))}
+    ip = _ip_alone_and_together(camp)
     assert ip[("G", "G2")] == pytest.approx(ip[("G",)] + ip[("G2",)], rel=1e-6)
 
 
@@ -357,7 +363,7 @@ def test_a_genset_alone_on_its_bus_is_left_as_built():
     net.gen.at[1, "in_service"] = False
     before = net.gen.copy()
     ISC.fold_k_g_on_shared_buses(net)
-    __import__("pandas").testing.assert_frame_equal(net.gen, before)
+    pd.testing.assert_frame_equal(net.gen, before)
 
 
 @pytest.mark.parametrize("change, match", [
@@ -383,8 +389,8 @@ def test_the_fold_refuses_a_power_station_unit_on_a_shared_bus():
     transformer."""
     net = _bare_two_gens()
     hv = pp.create_bus(net, 132.0)
-    t_ = pp.create_transformer_from_parameters(net, hv, 0, 25.0, 132.0, 33.0, 0.5, 12.0, 0.0, 0.0)
-    net.gen.at[0, "power_station_trafo"] = t_
+    unit_trafo = pp.create_transformer_from_parameters(net, hv, 0, 25.0, 132.0, 33.0, 0.5, 12.0, 0.0, 0.0)
+    net.gen.at[0, "power_station_trafo"] = unit_trafo
     with pytest.raises(ValueError, match=r"bus B \(generators G1, G2\): a power station unit"):
         ISC.fold_k_g_on_shared_buses(net)
 
@@ -399,3 +405,19 @@ def test_the_fold_takes_cos_phi_one_and_an_empty_power_station_column():
     assert net.gen.at[1, "xdss_pu"] == pytest.approx(0.20)               # sin phi 0: as built
     assert net.gen.at[0, "xdss_pu"] == pytest.approx(0.15 / (1 + 0.15 * 0.6))
     assert list(net.gen["cos_phi"]) == [1.0, 1.0]
+
+
+def test_machine_net_refuses_a_unit_transformer_genset_sharing_its_bus():
+    """Through the campus: a genset behind its own unit transformer with a
+    second genset on its LV bus is not an IEC power station unit; the fault
+    run fails closed, naming the bus and both machines."""
+    spec = a_genset_island(with_unit_trafo=True)
+    g = spec["campus"]["units"]["G"]
+    g2 = copy.deepcopy(g) | {"p_mw": t(6.4), "s_mva": t(8.0), "xd_pp": t(0.20)}
+    g2["island"] = copy.deepcopy(g["island"]) | {"unit_transformer": False}
+    spec["campus"]["units"]["G2"] = g2
+    camp = build_campus(spec)
+    with pytest.raises(ValueError, match=r"bus GLV \(generators G, G2\): a power station unit"):
+        ISC.island_fault_levels(camp)
+    with pytest.raises(ValueError, match=r"bus GLV \(generators G, G2\): a power station unit"):
+        campus_fault_levels(camp, installed={"G", "G2"}, island=True)
