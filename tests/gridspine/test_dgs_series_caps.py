@@ -373,8 +373,16 @@ def test_the_reader_leaves_out_a_capacitor_a_closed_coupler_shorts(tmp_path):
     net = SC.bypass(_net(), 0)
     _, _, res = _round_trip(net, tmp_path)
     assert "series_cap" not in res.network.lines.columns
-    assert [u.reason for u in res.report.unmapped if "SC1" in u.source_item] == [
-        "a closed coupler joins both its terminals (bypassed): it carries nothing"
+    fused = [
+        (u.source_item.split(" (")[0], u.reason)
+        for u in res.report.unmapped
+        if u.source_item.startswith("ElmScap")
+    ]
+    assert fused == [
+        (
+            "ElmScap 'SC1'",
+            "a closed coupler joins both its terminals (bypassed): it carries nothing",
+        )
     ]
 
 
@@ -439,3 +447,24 @@ def test_the_notes_say_what_to_check_and_list_each_xc_in_ohm(tmp_path):
         "series capacitor SC1: Xc 0.2 ohm (ElmScap SC1)",
         "series capacitor SC2: Xc 0.4 ohm (ElmScap SC2)",
     )
+
+
+def test_the_reader_lists_the_rating_and_a_missing_resistance_as_assumed(tmp_path):
+    def no_rcap(lines):
+        out = []
+        for ln in lines:
+            if ln.startswith("$$ElmScap"):
+                ln = ln.replace(";rcap(r)", "")
+            elif ";SC1;" in ln and ";0.2;0.04;" in ln:
+                ln = ln.replace(";0.2;0.04;", ";0.2;")
+            out.append(ln)
+        return out
+
+    res = _edited(tmp_path, no_rcap)
+    assumed = sorted(
+        (a.parameter, a.value) for a in res.report.assumed if a.asset == "SC1"
+    )
+    # 10 x the loads' |S| (|8+j2| + |3+j1| = 11.41 MVA), rounded up: 115 MVA
+    assert assumed == [("Rating (MVA)", 115.0), ("Resistance", 0.0)]
+    assert res.network.lines.at["SC1", "r"] == 0.0
+    assert res.network.lines.at["SC1", "s_nom"] == 115.0
