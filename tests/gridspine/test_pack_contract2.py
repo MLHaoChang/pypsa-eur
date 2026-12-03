@@ -25,6 +25,7 @@ from gridspine.handoff.test_battery import (
     Case,
     battery_json,
     contract_channels,
+    files_hash,
 )
 from gridspine.readback.channels import STATUS_NOT_READ, read_csv
 from gridspine.readback.pack import (
@@ -308,6 +309,7 @@ def _frozen_v1(tmp_path):
     shutil.copytree(V1_PACK, pack, ignore=shutil.ignore_patterns("*.license"))
     m = json.loads((pack / "manifest.json").read_text())
     m["files"] = {n: h for n, h in m["files"].items() if (pack / n).is_file()}
+    m["data_hash"] = files_hash(m["files"])
     (pack / "manifest.json").write_text(json.dumps(m))
     return pack
 

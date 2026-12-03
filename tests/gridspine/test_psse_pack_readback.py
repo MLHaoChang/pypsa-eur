@@ -417,3 +417,15 @@ def test_the_data_hash_recipe_is_in_name_order_and_pinned():
         == files_hash({"a.txt": a, "b.txt": b})
         == want
     )
+
+
+def test_a_listed_symlink_out_of_the_pack_is_refused(fresh, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("x")
+    (fresh / "README.md").unlink()
+    (fresh / "README.md").symlink_to(outside)
+    m = json.loads((fresh / "manifest.json").read_text())
+    m["files"]["README.md"] = RB._sha256(outside)
+    (fresh / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ContractError, match="'README.md', which is not a file inside"):
+        judge_pack(fresh, PROFILE, RATINGS)

@@ -200,6 +200,10 @@ def _check_listed(pack_dir: Path, name, sha) -> None:
             f"{MANIFEST} lists {name!r}, which is not a file inside the pack"
         )
     path = pack_dir / name
+    if not path.resolve().is_relative_to(pack_dir.resolve()):  # e.g. a symlink out
+        raise ContractError(
+            f"{MANIFEST} lists {name!r}, which is not a file inside the pack"
+        )
     if not path.is_file():
         raise ContractError(f"{pack_dir}: {name} is listed in {MANIFEST} but missing")
     if _sha256(path) != sha:
