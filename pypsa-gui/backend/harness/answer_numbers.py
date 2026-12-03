@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from services.reports.chapters import MONEY_SYMBOL, fmt_money_short
@@ -30,12 +31,16 @@ NOT_AVAILABLE = "not available"
 _NBSP = " "
 # The IRR units /1 ("fraction/year") and /2, /3 (investment_calculations.IRR_UNIT) store.
 IRR_UNITS = frozenset({"fraction/year", "/yr (0.01 = 1 %)"})
-# The currencies a report can name (ISO 4217). An allow-list, since three capitals alone also
-# read as a physical unit ("MVA"); tests walk every live unit.
-CURRENCIES = frozenset(
-    "EUR USD GBP CHF JPY CNY CAD AUD NZD SEK NOK DKK PLN CZK HUF RON BGN TRY INR KRW BRL MXN ZAR "
-    "SGD HKD AED SAR ILS UAH ISK".split()
-)
+# Three capitals read as a currency code (finance accepts any ISO-style code) unless they are a
+# physical unit the profiles define; tests walk every live unit.
+_CODE = re.compile(r"^[A-Z]{3}$")
+_NOT_MONEY = frozenset({"MVA"})
+
+
+def _currency(code: str) -> bool:
+    return bool(_CODE.match(code)) and code not in _NOT_MONEY
+
+
 _PER = re.compile(r"^([A-Z]{3})/(\S+)$")
 _FEWEST, _MOST = 4, 10
 
@@ -102,9 +107,10 @@ def figure(v, unit: str) -> str:
         return NOT_AVAILABLE
     if unit in IRR_UNITS:
         return percent(v)
-    if unit in CURRENCIES:
+    if _currency(unit):
         return money(v, unit)
-    if per := _PER.match(unit):
+    per = _PER.match(unit)
+    if per and _currency(per[1]):
         currency, denominator = per.groups()
         if denominator == "year":
             return money(v, currency) + "/yr"
@@ -130,12 +136,11 @@ _STAMP = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})")
 
 
 def _valid(m) -> bool:
-    return (
-        1 <= int(m[2]) <= 12
-        and 1 <= int(m[3]) <= 31
-        and int(m[4]) < 24
-        and int(m[5]) < 60
-    )
+    try:
+        datetime(*(int(m[i]) for i in range(1, 6)))
+    except ValueError:
+        return False
+    return True
 
 
 def window(start, end) -> str:

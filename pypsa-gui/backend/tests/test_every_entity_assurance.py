@@ -14,6 +14,7 @@ import pytest
 
 from harness import assurance_scope, calculations
 from harness.assurance_shapes import RECEIPTS
+from services import assurance_records as records
 from services import workflow_tools
 from tests.assurance_acceptance.support import approval, public_text, text_turn
 from tests.test_answer_assurance import checked  # noqa: F401
@@ -696,7 +697,7 @@ def test_a_sectioned_line_shows_a_non_integer_value_as_the_app_does(grid, checke
 
 
 @pytest.mark.parametrize(
-    "scope_start, scope_end, shown",
+    "start, end, shown",
     [
         (
             "2026-13-01T00:00:00",
@@ -704,15 +705,31 @@ def test_a_sectioned_line_shows_a_non_integer_value_as_the_app_does(grid, checke
             "2026-13-01T00:00:00 to 2026-13-01T02:00:00",
         ),
         (
-            "2026-00-01T00:00:00",
-            "2026-00-01T02:00:00",
-            "2026-00-01T00:00:00 to 2026-00-01T02:00:00",
+            "2026-02-30T00:00:00",
+            "2026-02-30T02:00:00",
+            "2026-02-30T00:00:00 to 2026-02-30T02:00:00",
+        ),
+        (
+            "2026-01-01T00:00:00",
+            "2026-01-01T02:60:00",
+            "2026-01-01T00:00:00 to 2026-01-01T02:60:00",
         ),
     ],
 )
 def test_an_impossible_calendar_stamp_is_shown_as_recorded_in_the_scope_line(
-    scope_start, scope_end, shown
+    grid, checked, monkeypatch, start, end, shown
 ):
-    from harness import answer_numbers
+    """GK B: the scope line the real turn builds, with a recorded scope no calendar has."""
+    ctx = fleet(grid, 10)
+    save = records.save
 
-    assert answer_numbers.window(scope_start, scope_end) == shown
+    def stamped(record, *args, **kwargs):
+        if record.get("source_kind") == "scoped_result":
+            record["scope"]["start"], record["scope"]["end"] = start, end
+        return save(record, *args, **kwargs)
+
+    monkeypatch.setattr(records, "save", stamped)
+    frames, _ = ask(checked, every(ctx, metrics=["dispatch_energy"]))
+    assert public_text(frames).startswith(
+        f"All 10 generators. Requested snapshots ({shown}).\n"
+    )

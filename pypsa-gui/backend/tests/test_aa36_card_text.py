@@ -410,9 +410,19 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
 
 
 @pytest.mark.parametrize(
-    "unit, shown",
-    [("MVA", "8 MVA"), ("XYZ", "8 XYZ"), ("USD", "$\u00a08"), ("CHF", "CHF\u00a08")],
+    "currency", ["EUR", "USD", "GBP", "SEK", "CHF", "THB", "RUB", "IDR", "VND"]
 )
-def test_three_capitals_are_money_only_for_a_listed_currency(unit, shown):
-    """GK B: MVA is a physical unit; the allow-list, not a pattern, decides what is money."""
-    assert N.figure(8.0, unit) == shown
+def test_every_currency_the_finance_model_accepts_prints_as_money(currency):
+    """GK B: finance takes any three-capital code; the flat and the per-unit figure agree."""
+    symbol = {"EUR": "\u20ac", "USD": "$", "GBP": "\u00a3"}.get(currency, currency)
+    flat, per = N.figure(1234.0, currency), N.figure(12.0, f"{currency}/MWh")
+    assert flat.startswith(symbol + "\u00a0") and not flat.endswith(f" {currency}"), (
+        flat
+    )
+    assert per.startswith(symbol + "\u00a0") and per.endswith("/MWh"), per
+    assert N.figure(12.0, f"{currency}/year").endswith("/yr")
+
+
+@pytest.mark.parametrize("unit", ["MVA", "MVA/h"])
+def test_a_physical_unit_of_three_capitals_is_never_money(unit):
+    assert N.figure(8.0, unit) == f"8 {unit}"
