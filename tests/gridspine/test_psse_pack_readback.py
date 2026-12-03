@@ -287,7 +287,9 @@ def test_a_listed_file_that_is_missing_is_refused_by_name(fresh):
         judge_pack(fresh, PROFILE, RATINGS)
 
 
-@pytest.mark.parametrize("name", ["../outside.txt", "/etc/passwd", "sub/../../x"])
+@pytest.mark.parametrize(
+    "name", ["../outside.txt", "/etc/passwd", "sub/../../x", "", "..\\..\\x"]
+)
 def test_a_listed_name_outside_the_pack_is_refused(fresh, name):
     m = json.loads((fresh / "manifest.json").read_text())
     m["files"][name] = "0" * 64
@@ -355,3 +357,27 @@ def test_an_unrated_pack_without_caller_ratings_never_passes_a_loading_check(jud
     assert j["header"]["rated_p_base"] == "no rated P"
     assert j["header"]["ratings"]["rated_mw"] is None
     assert "rating_source" not in j["header"]
+
+
+@pytest.mark.parametrize("sha", [None, 123, ["0" * 64]])
+def test_a_files_entry_that_is_not_name_sha256_is_refused(fresh, sha):
+    m = json.loads((fresh / "manifest.json").read_text())
+    m["files"]["README.md"] = sha
+    (fresh / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ContractError, match="is not name: sha256"):
+        judge_pack(fresh, PROFILE, RATINGS)
+
+
+def test_the_data_hash_recipe_is_in_name_order_and_pinned():
+    import hashlib
+
+    from gridspine.handoff.test_battery import files_hash
+
+    a, b = "a" * 64, "b" * 64
+    text = f"a.txt:{a}\nb.txt:{b}\n"
+    want = hashlib.sha256(text.encode()).hexdigest()
+    assert (
+        files_hash({"b.txt": b, "a.txt": a})
+        == files_hash({"a.txt": a, "b.txt": b})
+        == want
+    )
