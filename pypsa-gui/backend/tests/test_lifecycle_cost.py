@@ -1307,6 +1307,27 @@ def test_a_shared_line_books_only_the_cost_the_investment_adds():
         assert booked.get(years[i], 0.0) - saving == a - c
 
 
+def test_a_counterfactual_revenue_on_a_shared_line_is_no_cost():
+    """SURVIVOR-ON-THE-FIX-1: the counterfactual's cost part is clipped like
+    the actual's. Its line is +5,000 (revenue), the actual's −3,000: the
+    investment adds 3,000 of cost, not 8,000."""
+    import numpy as np
+
+    from services.finance.case import TemplateLine
+
+    res = _finance_result()
+    years = [int(y) for y in res.tl.years]
+    actual = np.array([-3_000.0 if y >= 2031 else 0.0 for y in years])
+    got = lc.from_finance_result(
+        _with_counterfactual(
+            res,
+            TemplateLine("bill", "energy_import", 5_000.0, "tariff"),
+            lines={**res.op.lines, "bill": actual},
+        )
+    )
+    assert _booked(got, "bill") == {y: 3_000.0 for y in years if y >= 2031}
+
+
 def test_a_new_asset_line_the_counterfactual_shares_at_zero_is_booked_in_full():
     """The new asset's FOM, shared with a counterfactual that books it at 0
     (the asset absent there), stays a cost of the investment."""
