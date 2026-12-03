@@ -175,6 +175,10 @@ def _check_value(cid: str, spec: dict, rule: str, value: Any) -> Any:
             value is None or _text(value) or _finite(value),
             f"criterion {cid}: a reported value is empty, text or a finite number",
         )
+        _need(
+            not _finite(value) or lo <= value <= hi,
+            f"criterion {cid}: the value is outside {lo:g} to {hi:g}",
+        )
         return value
     if rule == WITHIN:
         _need(
@@ -428,84 +432,97 @@ def _poc_ramp(template: Mapping) -> dict:
         }
     from gridspine.templates.grid_codes import load_variation_limits
 
-    lim = load_variation_limits(_load_profile(PQ_PROFILE))["load_ramp_mw_per_min"]
-    return _from_limit(
-        _load_profile(PQ_PROFILE), lim, float(lim["value"]), "MW/min", AT_MOST
-    )
+    profile = _load_profile(PQ_PROFILE)
+    lim = load_variation_limits(profile)["load_ramp_mw_per_min"]
+    return _from_limit(profile, lim, float(lim["value"]), "MW/min", AT_MOST)
+
+
+def _unreadable(field: str) -> BasisError:
+    """A saved setting that is there but cannot be read is named, never read
+    as "not set" (review-gk N2b)."""
+    return BasisError(f"the solver settings' {field} cannot be read")
 
 
 def _co2(config: Mapping) -> dict:
     cap = config.get("co2_limit_t_per_yr")
-    if _finite(cap) and cap > 0:
+    if cap is None or cap == 0:
+        # None or 0 is "no cap" (reliability_goal.OFF_WHEN_FALSY).
         return {
-            "value": float(cap),
+            "value": None,
             "unit": "t/yr",
-            "pass_rule": AT_MOST,
+            "pass_rule": REPORTED,
             "source": USER_CHOICE,
-            "note": "the project's CO2 cap (solver settings)",
+            "note": "no CO2 cap set: emissions are reported, not judged",
         }
+    if not (_finite(cap) and cap > 0):
+        raise _unreadable("co2_limit_t_per_yr")
     return {
-        "value": None,
+        "value": float(cap),
         "unit": "t/yr",
-        "pass_rule": REPORTED,
+        "pass_rule": AT_MOST,
         "source": USER_CHOICE,
-        "note": "no CO2 cap set: emissions are reported, not judged",
+        "note": "the project's CO2 cap (solver settings)",
     }
 
 
 def _cfe(config: Mapping) -> dict:
     share = config.get("min_cfe_share")
-    if _finite(share) and 0 < share <= 1:
+    if share is None or share == 0:
+        # None or 0 is "off" (services.solver.cfe_constraint.target_of).
         return {
-            "value": round(100.0 * share, 9),
+            "value": None,
             "unit": "%",
-            "pass_rule": AT_LEAST,
+            "pass_rule": REPORTED,
             "source": USER_CHOICE,
-            "note": "the project's CFE target (solver settings)",
+            "note": "no CFE target set: the CFE share is reported, not judged",
         }
+    if not (_finite(share) and 0 < share <= 1):
+        raise _unreadable("min_cfe_share")
     return {
-        "value": None,
+        "value": round(100.0 * share, 9),
         "unit": "%",
-        "pass_rule": REPORTED,
+        "pass_rule": AT_LEAST,
         "source": USER_CHOICE,
-        "note": "no CFE target set: the CFE share is reported, not judged",
+        "note": "the project's CFE target (solver settings)",
     }
 
 
 def _cost_basis(config: Mapping) -> dict:
-    finance = (
-        config.get("finance") if isinstance(config.get("finance"), Mapping) else {}
-    )
-    currency = finance.get("currency") if _text(finance.get("currency")) else "EUR"
+    finance = config.get("finance", {})
+    if finance is None:
+        finance = {}
+    if not isinstance(finance, Mapping):
+        raise _unreadable("finance")
+    currency = finance.get("currency", "EUR")
+    if not _text(currency):
+        raise _unreadable("finance.currency")
     year = finance.get("currency_year")
-    if _finite(year):
+    if year is None:
         return {
-            "value": int(year),
+            "value": None,
             "unit": f"{currency} money year",
             "pass_rule": REPORTED,
             "source": USER_CHOICE,
-            "note": f"the project's cost basis: {currency} of {int(year)} (finance settings)",
+            "note": "no money year set in the project's finance settings",
         }
+    if not (_finite(year) and year == int(year) and year > 0):
+        raise _unreadable("finance.currency_year")
     return {
-        "value": None,
+        "value": int(year),
         "unit": f"{currency} money year",
         "pass_rule": REPORTED,
         "source": USER_CHOICE,
-        "note": "no money year set in the project's finance settings",
+        "note": f"the project's cost basis: {currency} of {int(year)} (finance settings)",
     }
 
 
-def _boundary_default(template: Mapping) -> dict:
-    from services.reliability_goal import DEFAULT_ARCHETYPE, valid_archetype
-
+def _boundary_default(template: Mapping, archetype: str) -> dict:
     ramp, fault = (
         _ledger_row(template, "connection_ramp"),
         _ledger_row(template, "fault_level"),
     )
     link = ramp.get("entity") if ramp is not None else None
     bus = fault.get("entity") if fault is not None else None
-    archetype = template.get("recommended_archetype")
-    archetype = archetype if valid_archetype(archetype) else DEFAULT_ARCHETYPE
     return {
         "poc": {"bus": bus, "link": link} if (bus or link) else None,
         "assets_in": ["every component in the project network"],
@@ -521,17 +538,23 @@ def default_basis(
     template marker (``eh_template.json``, None without one) and its solver
     settings: power quality and the voltage band from the ``PQ_PROFILE``
     grid-code profile, the frequency band from ``FREQUENCY_PROFILE``, the
-    ramp limit from the template's ledger, availability from
-    ``reliability_goal.availability_criterion`` and CO2, CFE and the cost
-    basis from the solver settings."""
-    from services.reliability_goal import availability_criterion
+    ramp limit from the template's ledger, availability and the grid role
+    from the project's reliability goal (``reliability_goal.effective_goal``)
+    and CO2, CFE and the cost basis from the solver settings. A setting that
+    is there but cannot be read raises BasisError naming it."""
+    from services.reliability_goal import availability_criterion, effective_goal
 
-    template = template or {}
-    config = solver_config or {}
+    template = dict(template or {})
+    config = dict(solver_config or {})
+    goal = effective_goal(config, template)
     pq = study_limits(_load_profile(PQ_PROFILE))
     freq = study_limits(_load_profile(FREQUENCY_PROFILE))
+    _need(
+        "frequency_band" in freq,
+        f"the {FREQUENCY_PROFILE} profile no longer states its continuous frequency band",
+    )
     criteria = {
-        "availability": availability_criterion(dict(template)),
+        "availability": availability_criterion(goal),
         "poc_ramp": _poc_ramp(template),
         "thd": pq["thd"],
         "pst": pq["pst"],
@@ -545,7 +568,7 @@ def default_basis(
     return validate(
         {
             "schema_version": SCHEMA_VERSION,
-            "boundary": _boundary_default(template),
+            "boundary": _boundary_default(template, goal["site_archetype"]["value"]),
             "criteria": criteria,
         }
     )

@@ -151,34 +151,25 @@ def pack_target_lole_h(archetype: str) -> float | None:
     return float(target) if target is not None else None
 
 
-def availability_criterion(template: dict | None) -> dict:
+def availability_criterion(goal: dict[str, dict[str, Any]]) -> dict:
     """The study basis's availability criterion (DC chain 40,
-    ``services.study_chain.basis``): LOLE in h/yr, judged ``<=``. The value is
-    the template's ``pack_overrides`` target, else its ``lole_goal`` ledger
-    row, else the site type's own pack target. With none of them the study
-    has no availability target and the criterion is ``reported`` with no
-    value. Each value is the app's or the user's choice of reliability
-    goal, never a grid-code figure, so the source is a user choice with a
-    note naming where it came from."""
+    ``services.study_chain.basis``) from ``effective_goal``'s result: LOLE in
+    h/yr, judged ``<=``. The stored or templated target is the value; without
+    one, the site type's own pack target (``assumed``). With neither the
+    study has no availability target, and the criterion is ``reported`` with
+    no value. Each is the user's or the app's choice of reliability goal,
+    never a grid-code figure, so the source is a user choice."""
     base = {"unit": "h/yr", "metric": "LOLE", "source": "user_choice"}
-    template = template or {}
-    override = ((template.get("pack_overrides") or {}).get("target_lole_h"))
-    if override is not None and valid_lole(override):
-        return {**base, "value": float(override), "pass_rule": "<=",
-                "note": "the template's own reliability goal (pack override)"}
-    for row in template.get("ledger") or []:
-        if (isinstance(row, dict) and row.get("item") == "lole_goal"
-                and valid_lole(row.get("value"))):
-            return {**base, "value": float(row["value"]), "pass_rule": "<=",
-                    "note": str(row.get("note") or "the template's reliability-goal row")}
-    archetype = template.get("recommended_archetype")
-    archetype = archetype if valid_archetype(archetype) else DEFAULT_ARCHETYPE
-    target = pack_target_lole_h(archetype)
-    if target is not None:
-        return {**base, "value": target, "pass_rule": "<=",
+    target, archetype = goal["target_lole_h"], goal["site_archetype"]["value"]
+    if target["value"] is not None:
+        where = "solver settings" if target["source"] == STORED else "template"
+        return {**base, "value": float(target["value"]), "pass_rule": "<=",
+                "note": f"the project's reliability goal ({where})"}
+    if target.get("assumed") is not None:
+        return {**base, "value": float(target["assumed"]), "pass_rule": "<=",
                 "note": f"assumed: the {archetype} pack's own LOLE target"}
     return {**base, "value": None, "pass_rule": "reported",
-            "note": f"no availability target: the {archetype} pack certifies none"}
+            "note": f"no availability target: the {archetype} pack gives none"}
 
 
 def active_goal(solver_state: dict) -> dict[str, dict[str, Any]]:

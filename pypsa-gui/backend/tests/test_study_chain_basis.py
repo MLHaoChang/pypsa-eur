@@ -13,6 +13,7 @@ import copy
 import json
 import math
 import pathlib
+import re
 import shutil
 
 import pytest
@@ -257,22 +258,6 @@ def test_a_project_without_a_template_still_has_a_complete_basis(tmp_path):
         state["basis"]["criteria"]["poc_ramp"]["value"] == 30.0
     )  # the generic profile's ramp
     assert state["basis"]["boundary"]["poc"] is None
-
-
-def test_availability_follows_pack_override_then_ledger_row_then_pack():
-    from services.reliability_goal import availability_criterion
-
-    row = {"item": "lole_goal", "value": 2.0, "note": "row"}
-    assert (
-        availability_criterion(
-            {"pack_overrides": {"target_lole_h": 1.5}, "ledger": [row]}
-        )["value"]
-        == 1.5
-    )
-    assert availability_criterion({"ledger": [row]})["value"] == 2.0
-    assert availability_criterion({"recommended_archetype": "off_grid"})["value"] == 3.0
-    none = availability_criterion(None)
-    assert (none["value"], none["pass_rule"]) == (None, "reported")
 
 
 # ── the reader ───────────────────────────────────────────────────────────────
@@ -603,19 +588,6 @@ def test_a_ramp_row_without_a_number_or_in_another_unit_falls_back_to_the_profil
     assert ramp["note"] == "the template's connection ramp row"
 
 
-@pytest.mark.parametrize(
-    "config, co2, cfe",
-    [
-        ({"co2_limit_t_per_yr": 0.0, "min_cfe_share": 0.0}, None, None),
-        ({"co2_limit_t_per_yr": math.inf, "min_cfe_share": 1.5}, None, None),
-        ({"co2_limit_t_per_yr": 5.0, "min_cfe_share": 1.0}, 5.0, 100.0),
-    ],
-)
-def test_co2_and_cfe_targets_need_a_positive_value(config, co2, cfe):
-    c = B.default_basis(None, config)["criteria"]
-    assert (c["co2"]["value"], c["cfe"]["value"]) == (co2, cfe)
-
-
 def test_the_cost_basis_reads_the_finance_settings():
     c = B.default_basis(None, {"finance": {"currency": "USD", "currency_year": 2024}})
     assert (
@@ -659,26 +631,6 @@ def test_profile_limits_without_a_number_are_left_out_and_a_missing_clause_is_em
     }
     out = B.study_limits(profile)
     assert "thd" not in out and out["pst"]["note"] == ""
-
-
-def test_availability_skips_bad_overrides_rows_and_archetypes():
-    from services.reliability_goal import availability_criterion
-
-    row = {"item": "lole_goal", "value": 2.0}
-    assert availability_criterion(
-        {"pack_overrides": {"target_lole_h": -1}, "ledger": ["junk", row]}
-    ) == {
-        "unit": "h/yr",
-        "metric": "LOLE",
-        "source": "user_choice",
-        "value": 2.0,
-        "pass_rule": "<=",
-        "note": "the template's reliability-goal row",
-    }
-    bad_row = {"item": "lole_goal", "value": -2.0}
-    off = availability_criterion({"ledger": [bad_row], "recommended_archetype": "nope"})
-    assert (off["value"], off["pass_rule"]) == (None, "reported")
-    assert "strong_grid" in off["note"]
 
 
 def test_an_unreadable_marker_or_store_is_a_basis_problem(proj):
@@ -727,8 +679,102 @@ def test_chain_state_names_the_basis_problem_beside_the_marker_problem(proj, bas
     assert any("pst" in p for p in problems)
 
 
-def test_the_ledger_row_note_is_the_availability_note():
-    from services.reliability_goal import availability_criterion
+@pytest.mark.parametrize(
+    "config, co2, cfe",
+    [
+        ({"co2_limit_t_per_yr": 0.0, "min_cfe_share": 0.0}, None, None),
+        ({"co2_limit_t_per_yr": None, "min_cfe_share": None}, None, None),
+        ({"co2_limit_t_per_yr": 5.0, "min_cfe_share": 1.0}, 5.0, 100.0),
+    ],
+)
+def test_co2_and_cfe_targets_none_or_zero_is_off(config, co2, cfe):
+    c = B.default_basis(None, config)["criteria"]
+    assert (c["co2"]["value"], c["cfe"]["value"]) == (co2, cfe)
 
-    row = {"item": "lole_goal", "value": 2.0, "note": "row note"}
-    assert availability_criterion({"ledger": [row]})["note"] == "row note"
+
+@pytest.mark.parametrize(
+    "config, field",
+    [
+        ({"co2_limit_t_per_yr": "500"}, "co2_limit_t_per_yr"),
+        ({"co2_limit_t_per_yr": math.inf}, "co2_limit_t_per_yr"),
+        ({"co2_limit_t_per_yr": -1.0}, "co2_limit_t_per_yr"),
+        ({"min_cfe_share": 1.5}, "min_cfe_share"),
+        ({"min_cfe_share": "0.9"}, "min_cfe_share"),
+        ({"finance": []}, "finance"),
+        ({"finance": {"currency": 3}}, "finance.currency"),
+        ({"finance": {"currency_year": 2025.5}}, "finance.currency_year"),
+        ({"finance": {"currency_year": "2025"}}, "finance.currency_year"),
+    ],
+)
+def test_a_setting_that_cannot_be_read_is_named_never_read_as_not_set(config, field):
+    with pytest.raises(
+        B.BasisError, match=f"settings' {re.escape(field)} cannot be read"
+    ):
+        B.default_basis(None, config)
+
+
+def test_an_unreadable_setting_is_the_projects_basis_problem(proj):
+    config = json.loads((proj / "solver_config.json").read_text())
+    (proj / "solver_config.json").write_text(json.dumps({**config, "min_cfe_share": 2}))
+    state = study_chain.study_basis(proj)
+    assert state["basis"] is None and "min_cfe_share cannot be read" in state["problem"]
+
+
+def test_availability_reads_the_projects_reliability_goal():
+    """Stored goal, then the template's pack override, then the pack's own
+    target, through reliability_goal.effective_goal (one reader)."""
+    t = {
+        "recommended_archetype": "weak_flexible",
+        "pack_overrides": {"target_lole_h": 1.5},
+    }
+    c = B.default_basis(t, {"target_lole_h": 0.5})["criteria"]["availability"]
+    assert (c["value"], c["note"]) == (
+        0.5,
+        "the project's reliability goal (solver settings)",
+    )
+    c = B.default_basis(t, {})["criteria"]["availability"]
+    assert (c["value"], c["note"]) == (1.5, "the project's reliability goal (template)")
+    c = B.default_basis({"recommended_archetype": "off_grid"})["criteria"][
+        "availability"
+    ]
+    assert (c["value"], c["note"]) == (
+        3.0,
+        "assumed: the off_grid pack's own LOLE target",
+    )
+    c = B.default_basis(None)["criteria"]["availability"]
+    assert (c["value"], c["pass_rule"]) == (None, "reported")
+    assert "strong_grid" in c["note"]
+
+
+def test_the_grid_role_follows_the_stored_site_type():
+    t = {"recommended_archetype": "weak_flexible"}
+    assert B.default_basis(t)["boundary"]["grid_role"] == "both"
+    assert (
+        B.default_basis(t, {"site_archetype": "off_grid"})["boundary"]["grid_role"]
+        == "island"
+    )
+
+
+def test_a_reported_value_keeps_to_its_range(basis):
+    for cid in ("co2", "availability"):
+        with pytest.raises(B.BasisError, match=f"{cid}: the value is outside"):
+            B.validate(_with(basis, cid, value=-3.0, pass_rule="reported"))
+    with pytest.raises(B.BasisError, match="co2: the value is outside"):
+        B.override(basis, "co2", -3.0, "n")
+
+
+def test_a_profile_without_the_frequency_band_is_a_named_refusal(monkeypatch):
+    real = B._load_profile
+    monkeypatch.setattr(
+        B,
+        "_load_profile",
+        lambda name: (
+            {**real(name), "dynamic_requirements": []}
+            if name == B.FREQUENCY_PROFILE
+            else real(name)
+        ),
+    )
+    with pytest.raises(
+        B.BasisError, match="no longer states its continuous frequency band"
+    ):
+        B.default_basis(None)

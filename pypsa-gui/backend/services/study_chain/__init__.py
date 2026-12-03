@@ -219,7 +219,10 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
     config, problem = _solver_config(project_dir)
     if config is None:
         return None, f"{problem}, so the default study basis cannot be built", True
-    return B.default_basis(marker, config), None, True
+    try:
+        return B.default_basis(marker, config), None, True
+    except B.BasisError as exc:
+        return None, f"{exc}, so the default study basis cannot be built", True
 
 
 def study_basis(project_dir) -> dict:
