@@ -26,8 +26,8 @@ from gridspine.handoff.dyr_writer import _machines
 from gridspine.handoff.raw_writer import _bus_numbers, cap_ids
 from gridspine.schema.contingency import COMPOUND_SEPARATORS, validate_contingency_set
 from gridspine.schema.contracts import ContractError
-from gridspine.static.contingency_set import _branch_element_id, branch_contingencies
 from gridspine.static import series_caps as SC
+from gridspine.static.contingency_set import _branch_element_id, branch_contingencies
 from gridspine.static.loadflow import branch_keys
 
 ELEMENT_SEP = "|"

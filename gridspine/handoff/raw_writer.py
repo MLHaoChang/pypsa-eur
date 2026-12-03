@@ -327,7 +327,8 @@ def _cap_records(net, version) -> list:
     breaker (``cap_ids``): the capacitor R + jX on its own ``sn_mva`` rebased
     to SBASE, unrated, ST from ``in_service``; the bypass R = 0, X =
     ``BYPASS_X_PU``, closed (ST = 1) only when a closed bus-bus switch already
-    joins the capacitor's buses (``SC.bypass``)."""
+    joins the capacitor's buses. Any closed bus-bus switch on that pair counts
+    as the bypass, whether ``SC.bypass`` made it or the source net had it."""
     ids = cap_ids(net)
     if not ids:
         return []
