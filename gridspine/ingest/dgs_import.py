@@ -45,7 +45,9 @@ or 7.x) or its Excel form (``dgs_xlsx``) and returns the shared
   assumed, when absent), b and g 0. The file carries no rating, so s_nom is
   the never-binding bound an external grid gets, listed as assumed. One whose
   two terminals a closed coupler joins (its bypass) carries nothing and is
-  reported unmapped. ``xcap`` must be above zero and ``rcap`` not negative.
+  reported unmapped, and so is one in a table with no ``xcap`` column (the
+  name is unverified, so the rest of the file still imports). A present
+  ``xcap`` must be above zero and ``rcap`` not negative.
   This proves the writer and this reader agree; the names are pending
   verification (``dgs_writer.SCAP_PENDING_VERIFICATION``).
 - ``TypHmccur`` pointed at by a load's or static generator's ``phmc`` → that
@@ -1062,6 +1064,15 @@ class _Mapper:
                     oid,
                     row,
                     "a closed coupler joins both its terminals (bypassed): it carries nothing",
+                )
+                continue
+            if "xcap" not in row.index:  # the unverified name absent: list it, keep the rest
+                self.skip(
+                    "ElmScap",
+                    oid,
+                    row,
+                    "no reactance attribute 'xcap' in the file (its name is pending "
+                    "verification): not imported",
                 )
                 continue
             xc = _finite(

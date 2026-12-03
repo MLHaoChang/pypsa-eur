@@ -761,6 +761,7 @@ def _series_caps(net, rows, names, ids, nm, grid, cubic, keys) -> tuple:
     for k, sc in caps.iterrows():
         a, b = int(sc["from_bus"]), int(sc["to_bus"])
         r, x = cap_pu(net, k, WHAT)
+        # from-bus kV for Z base and ucn: checked_pu (in cap_pu) refuses unequal vn_kv
         ohm = float(vn.at[a]) ** 2 / SBASE_MVA
         name = str(_val(sc, "name", ""))
         eid = next(ids)
