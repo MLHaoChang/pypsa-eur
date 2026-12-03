@@ -1066,7 +1066,8 @@ class _Mapper:
                     "a closed coupler joins both its terminals (bypassed): it carries nothing",
                 )
                 continue
-            if "xcap" not in row.index:  # the unverified name absent: list it, keep the rest
+            # the unverified name absent: list it, keep the rest
+            if "xcap" not in row.index:
                 self.skip(
                     "ElmScap",
                     oid,
