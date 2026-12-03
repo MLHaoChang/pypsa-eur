@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, WrapValidator, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
 from models.commercial import CommercialConfig
 from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
@@ -35,6 +35,24 @@ StrictFinite = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 # margin credited 0. Refused at the boundary like every other finite-default
 # input (12g); `null` is still "unset → carrier default".
 OutageRate = Annotated[float, Field(ge=0.0, lt=1.0, allow_inf_nan=False)]
+
+# The mean time to repair is a duration in hours: finite and >= 0 (0 is a valid
+# instant repair). Same boundary rule as OutageRate; `null` stays "unset".
+MTTR_TEXT = "Repair time (MTTR) must be a whole or decimal number of hours, 0 or more."
+
+
+def _mttr_sentence(v, handler):
+    """One plain sentence for every refusal (the form, chat and import show it), not Pydantic's wording."""
+    from pydantic import ValidationError
+    from pydantic_core import PydanticCustomError
+
+    try:
+        return handler(v)
+    except ValidationError:
+        raise PydanticCustomError("mttr_hours", MTTR_TEXT) from None
+
+
+MttrHours = Annotated[float, Field(ge=0.0, allow_inf_nan=False), WrapValidator(_mttr_sentence)]
 
 
 def _blank_basis_is_none(v):
@@ -88,6 +106,10 @@ class BusCreate(BaseModel):
     unit: str = "MW"
     control: str = "PQ"
     sub_network: str = ""
+    # Load-flow voltage set point and band, per unit; written only when sent (expert-catalogue 10).
+    v_mag_pu_set: float | None = None
+    v_mag_pu_min: float | None = None
+    v_mag_pu_max: float | None = None
     # Tonne factor of an energy product bus counted in MWh (CONTEXT.md, Product); written only when sent.
     mwh_per_t: float | None = None
     # Value of one unit of the product, EUR per bus unit (ticket 04); written only when sent.
@@ -135,7 +157,7 @@ class LineCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus0: str
     bus1: str
     length: Finite = 1.0
@@ -143,6 +165,9 @@ class LineCreate(BaseModel):
     r: Finite = 0.0
     x: Finite = 0.01
     b: Finite = 0.0
+    g: Finite = 0.0
+    s_max_pu: Finite = 1.0
+    num_parallel: Finite = 1.0
     s_nom: Finite = 0.0
     s_nom_extendable: bool = False
     s_nom_min: Finite = 0.0
@@ -228,7 +253,7 @@ class LinkCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus0: str
     bus1: str
     bus2: str = ""
@@ -337,7 +362,7 @@ class GeneratorCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     # Phase 12h. "The availability I gave this asset ALREADY includes forced
     # outages" — PyPSA-Eur's nuclear capacity-factor table is the case. Set,
     # the adequacy engines and the reserve margin alike credit the unit at
@@ -446,7 +471,7 @@ class StorageUnitCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus: str
     carrier: str = ""
     p_nom: Finite = 0.0
@@ -505,7 +530,7 @@ class StoreCreate(BaseModel):
     # with reserve-shutdown hours and are never silently converted.
     outage_rate_value: OutageRate | None = None
     outage_rate_basis: OutageBasis = None
-    mttr_hours: float | None = None
+    mttr_hours: MttrHours | None = None
     bus: str
     carrier: str = ""
     e_nom: Finite = 0.0
@@ -561,6 +586,11 @@ class TransformerCreate(BaseModel):
     x: Finite = 0.1
     tap_ratio: Finite = 1.0
     tap_side: int = 0
+    tap_position: int = 0
+    b: Finite = 0.0
+    g: Finite = 0.0
+    s_max_pu: Finite = 1.0
+    num_parallel: Finite = 1.0
     phase_shift: Finite = 0.0
     s_nom_extendable: bool = False
     s_nom_min: Finite = 0.0

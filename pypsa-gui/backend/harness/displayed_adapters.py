@@ -25,8 +25,10 @@ from collections.abc import Callable, Mapping
 class DisplayedAdapter:
     """How one results tab proves the data it displayed."""
 
-    # The tab's default view as the browser fetches it: {"status", "binding", ...}.
-    current: Callable[[], dict]
+    # The view as the browser fetches it: {"status", "binding", ...}. With no
+    # arguments the tab's default; a windowed view takes the navigation's own
+    # view arguments (AA 33, `navigation.VIEW_PARAMS`).
+    current: Callable[..., dict]
     # The same view again, read from the binding the browser echoed.
     reread: Callable[[dict], dict]
     # The exact keys of the v2 `source_binding` this tab renders.
@@ -53,6 +55,10 @@ class DisplayedAdapter:
     # S3b-2: a read whose ref depends on its get_results kind, called with
     # (result, kind) in place of `read_ref` (Dispatch: its series look alike).
     kind_read_ref: Callable[[Any, str | None], dict | None] | None = None
+    # AA 33: when the read is a bounded summary of the payload shown, what a
+    # match lets the words claim: the tab shows the payload the summary was cut
+    # from, never that every number shown was read.
+    read_scope: str | None = None
 
 
 # ── Load flow (live-voice 07, LC-03) ────────────────────────────────────────
@@ -202,22 +208,42 @@ ADAPTERS = MappingProxyType(
 
 
 def _params_view(tab, keys):
-    """Issue time reads the tab's default view (every index null); the ACK
-    re-reads with exactly the indexes the binding recorded."""
+    """Issue time reads the view the navigation names (`args`; none: the tab's
+    default, every index null); the ACK re-reads with exactly the indexes the
+    binding recorded."""
 
-    def read(binding=None):
+    def read(binding=None, **args):
         from routers import results_displayed
 
-        args = {} if binding is None else {k: binding[k] for k in keys}
+        if binding is not None:
+            args = {k: binding[k] for k in keys}
         return results_displayed.VIEWS[tab](**args)
 
     return read
 
 
 def _no_read_ref(_result):
-    """The chat read is a bounded summary of the route payload, not the payload,
-    so its facts cannot be matched to the displayed hash: the words say "opened"."""
+    """No read of this tool names the displayed payload by itself (a tab whose
+    read is told apart by its get_results kind uses `kind_read_ref`)."""
     return None
+
+
+def _summary_ref(tab):
+    """AA 33: the Energy flow and Load shape reads are bounded summaries, but
+    each names (`ui_reference.data_sha256`) the hash of the whole route payload
+    it was cut from, in the view's encoding. A match means the tab shows the
+    payload the turn's summary came from."""
+
+    def ref(result):
+        if not isinstance(result, dict) or result.get("status") != "ok":
+            return None
+        reference = result.get("ui_reference")
+        if not isinstance(reference, dict) or reference.get("results_tab") != tab:
+            return None
+        digest = reference.get("data_sha256")
+        return {"data_sha256": digest} if isinstance(digest, str) else None
+
+    return ref
 
 
 _SERIES = frozenset({"index", "periods", "columns", "data", "range"})
@@ -236,12 +262,17 @@ def _is_curtailment(result):
 
 _WINDOW = ("window_from", "window_to")
 _S3A = {
-    "flows": (("period", *_WINDOW), "get_energy_flows", ("data_sha256",), _no_read_ref),
+    "flows": (
+        ("period", *_WINDOW),
+        "get_energy_flows",
+        ("data_sha256",),
+        _summary_ref("flows"),
+    ),
     "loadshape": (
         ("period", *_WINDOW, "week"),
         "get_load_shape",
         ("data_sha256",),
-        _no_read_ref,
+        _summary_ref("loadshape"),
     ),
     "curtailment": (
         _WINDOW,
@@ -270,12 +301,19 @@ ADAPTERS = MappingProxyType(
         },
     }
 )
+SUMMARY_SCOPE = (
+    "The tab shows the payload this turn's summary was cut from; the summary "
+    "read only part of it, so not every number shown was read."
+)
+
 ADAPTERS = MappingProxyType(
     {
         **ADAPTERS,
         "curtailment": replace(
             ADAPTERS["curtailment"], read_kinds=frozenset({"curtailment"})
         ),
+        "flows": replace(ADAPTERS["flows"], read_scope=SUMMARY_SCOPE),
+        "loadshape": replace(ADAPTERS["loadshape"], read_scope=SUMMARY_SCOPE),
     }
 )
 
@@ -323,6 +361,21 @@ def _capex_read_ref(result):
     return None
 
 
+def _kind_payload_ref(refs):
+    """A get_results read's ref by its kind: `refs` maps each kind this tab
+    renders to the binding key holding that payload's hash. A no-data answer,
+    or a read whose kind is unknown or not rendered here, claims nothing."""
+
+    def ref(result, kind):
+        if kind not in refs or not isinstance(result, dict):
+            return None
+        if result.get("status") == "no_data":
+            return None
+        return _payload_ref(lambda _r: True, refs[kind])(result)
+
+    return ref
+
+
 _PRICE_KEYS = ("source", *_WINDOW, "threshold", "limit")
 _STORAGE_KEYS = ("source", *_WINDOW)
 
@@ -354,9 +407,9 @@ ADAPTERS = MappingProxyType(
             read_ref=_capex_read_ref,
             read_kinds=frozenset({"cost_breakdown", "economics_by_carrier"}),
         ),
-        # The chat's storage read is the state of charge, not this dispatch
-        # series, so nothing it reads is the payload shown: the words say
-        # "opened" (adding storage_dispatch to the view's reads is a follow-up).
+        # The tab renders /results/storage_dispatch: only a get_results read
+        # of that kind names its payload (AA 33). A "storage" read is the state
+        # of charge, another payload, so it claims nothing here.
         "storage": DisplayedAdapter(
             current=_params_view("storage", _STORAGE_KEYS),
             reread=_params_view("storage", _STORAGE_KEYS),
@@ -364,8 +417,10 @@ ADAPTERS = MappingProxyType(
             read_tool="get_results",
             ref_keys=("data_sha256",),
             read_ref=_no_read_ref,
+            kind_read_ref=_kind_payload_ref({"storage_dispatch": "data_sha256"}),
             index_keys=frozenset(_WINDOW),
             sources=frozenset({"lopf"}),
+            read_kinds=frozenset({"storage_dispatch"}),
         ),
     }
 )
@@ -391,15 +446,23 @@ _DISPATCH_REFS = tuple(f"{part}_sha256" for part in DISPATCH_PARTS)
 _DISPATCH_KEYS = ("source", *_WINDOW)
 
 
-def _dispatch_read_ref(result, kind):
-    """The hash of the one part a get_results read names (by its kind: the
-    series share one shape), so it claims that part and no other. A no-data
-    answer, or a read whose kind is unknown, claims nothing."""
-    if kind not in DISPATCH_PARTS or not isinstance(result, dict):
-        return None
-    if result.get("status") == "no_data":
-        return None
-    return _payload_ref(lambda _r: True, f"{kind}_sha256")(result)
+# The hash of the one part a get_results read names (by its kind: the series
+# share one shape), so it claims that part and no other.
+_dispatch_read_ref = _kind_payload_ref(
+    {part: f"{part}_sha256" for part in DISPATCH_PARTS}
+)
+
+# The multi-period Overview's parts (routers/results_displayed.overview_view),
+# each the whole-horizon LP payload of the get_results kind of the same name.
+OVERVIEW_PARTS = (
+    "generators",
+    "storage_dispatch",
+    "loads",
+    "curtailment",
+    "lost_load",
+    "cost_breakdown",
+)
+_OVERVIEW_REFS = tuple(f"{part}_sha256" for part in OVERVIEW_PARTS)
 
 
 ADAPTERS = MappingProxyType(
@@ -419,15 +482,20 @@ ADAPTERS = MappingProxyType(
             sources=frozenset({"lopf", "ac_pf"}),
             read_kinds=frozenset(DISPATCH_PARTS),
         ),
-        # The chat's Overview read is get_vintage_results (the build per
-        # vintage), not these payloads: the words say "opened".
+        # Overview renders six whole-horizon payloads. get_vintage_results
+        # (the build per vintage) is none of them; a get_results read of one
+        # part's kind (default source, no window) names that part (AA 33).
         "overview": DisplayedAdapter(
             current=_params_view("overview", ()),
             reread=_params_view("overview", ()),
-            binding_keys=_VIEW_BINDING,
-            read_tool="get_vintage_results",
-            ref_keys=("data_sha256",),
+            binding_keys=_VIEW_BINDING | set(_OVERVIEW_REFS),
+            read_tool="get_results",
+            ref_keys=_OVERVIEW_REFS,
             read_ref=_no_read_ref,
+            kind_read_ref=_kind_payload_ref(
+                {part: f"{part}_sha256" for part in OVERVIEW_PARTS}
+            ),
+            read_kinds=frozenset(OVERVIEW_PARTS),
         ),
     }
 )

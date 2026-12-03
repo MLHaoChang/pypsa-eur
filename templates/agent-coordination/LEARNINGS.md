@@ -390,6 +390,15 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
   - Fix: `brief.py` names each open PR's files (first 6, then "+N") and no longer warns about a missing stream block; `handoff.py` strips the framing and indent; retiring a session is one `archive_session` call (the board row holds the title).
   - Lives in: `scripts/coord/brief.py`, `scripts/coord/handoff.py`, coordinator "Tool hygiene".
 
+## 2 Dec 2026: "all success" before the main workflow has created its checks
+
+- **`premerge.sh` and `ciwait.sh` reported green on a head whose main Test workflow had created only the quick checks** (#1947, #1949, 24 Nov 2026). A matrix of later jobs appears in stages, so "no check pending" held for a while.
+  - Fix: `ci_required.py` names the check runs a head must have: "Changes", then "GUI backend" and "GUI frontend" once Changes exists (a skipped job still has a check run). Both scripts treat a missing one as not ready and print `not created yet: ...`; the READY/FAIL/RESULT lines are unchanged. Adapt the names in `ci_required.py` to the project's workflow.
+  - Lives in: `scripts/coord/ci_required.py`, `premerge.sh`, `ciwait.sh`.
+- **Pre-push did not run a test that imports a module under another name.** `workflow_tools.py` maps only to `test_workflow_tools*.py`, so `test_exact_frame_json_parity.py` was skipped.
+  - Fix: an explicit `EXTRA_TESTS` table in `overlap_tests.py` (reference repo; the template has no `overlap_tests.py`), covered by `tests/test_coord_ci_required.py`.
+  - Lives in: reference repo `scripts/coord/overlap_tests.py`.
+
 ## 2 Dec 2026: the new coordinator rebinds the routines itself (ROUTINE-AUTO-1)
 
 - **The owner rebound the sweep routine by hand at rotations.** `update_trigger` cannot repoint a routine to a new session, a `create_trigger` copy was sometimes refused, and coordinators fell back to asking the owner.
@@ -401,3 +410,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Full-size screenshots committed under `.scratch/` bloated the repo and cost context every time a session loaded one.**
   - Fix: builders commit only the `.small` copy (longest side 800 px); the full-size image stays in the builder's scratch. A guard fails a PR that adds or changes any other PNG under `.scratch/`, checking only the PR's own files so old images stay. It reads the PNG header, so it needs no image library; a byte cap fails because a `.small` copy of a small image can be larger in bytes than its source.
   - Lives in: steward step 2, UX reviewer rules, `.github/scripts/shots_guard.py` in the Guards job (reference repo; owner decision SHOTS-SMALL-1).
+
+## 2 Dec 2026: must-read docs grew until they dominated context (RETRO-TOKENS-1)
+
+- **Cache reads were ~97% of tokens, and long-lived sessions carried big docs on every turn.** The chat-harness README had grown to 200 KB (~50k tokens) of per-feature reference behind an "AGENTS.md: read it first" pointer; the gatekeeper rule file to 72 KB of rulings from both review areas.
+  - Fix: a must-read doc holds only what every reader needs (the contract, the shared rules) plus a one-line index; per-feature or per-area material moves to its own file, read only when the change touches it. A CI guard caps each must-read file's bytes, so it cannot regrow: the fix for "over cap" is another split, not a higher cap.
+  - Lives in: reference repo `.github/scripts/doc_size_guard.py` (Guards job), `pypsa-gui/backend/harness/docs/`, `docs/agents/review-gk-a.md` / `review-gk-b.md`.

@@ -1606,7 +1606,14 @@ export function LinePanel({ name }: { name: string }) {
   // capital cost and fixed O&M from it times the length. The topology stays
   // read-only here, and r/x/b keep their own per-km block (they scale with
   // the length too, but are stored as totals).
-  const { data: schema } = useAssetSchema('Line')
+  const { data: fullSchema } = useAssetSchema('Line')
+  // r/x/b are entered per km in the block below and saved as totals, so the
+  // catalogue's total-Ohm/Siemens rows stay out of this form (they would be
+  // ignored on save).
+  const schema = useMemo(() => fullSchema && ({
+    ...fullSchema,
+    groups: fullSchema.groups.map(g => ({ ...g, fields: g.fields.filter(f => !['r', 'x', 'b'].includes(f.key)) })),
+  }), [fullSchema])
   // U3: each field's provenance (default from the pack, customised, measured).
   const provenance = useAssetProvenance('Line', name)
   const specs = schemaFields(schema)
@@ -1708,9 +1715,9 @@ export function LinePanel({ name }: { name: string }) {
     )
     return (
       <>
-        {row('r_per_km', 'Resistance r', 'Ω', 'Ω', docTip('line.r'))}
-        {row('x_per_km', 'Reactance x', 'Ω', 'Ω', docTip('line.x'))}
-        {row('b_per_km', 'Susceptance b', 'S', 'S', docTip('line.b'))}
+        {row('r_per_km', 'Resistance r', 'Ω', 'Ω', docTip('line.r_per_km'))}
+        {row('x_per_km', 'Reactance x', 'Ω', 'Ω', docTip('line.x_per_km'))}
+        {row('b_per_km', 'Susceptance b', 'S', 'S', docTip('line.b_per_km'))}
       </>
     )
   }
@@ -1782,11 +1789,11 @@ export function LinePanel({ name }: { name: string }) {
             {/* Per-km + total pairs. PyPSA stores absolute Ohm / Siemens, but
                 the natural physical quantity is per-km — show both so the user
                 can sanity-check what's actually in the LP. */}
-            <Row label="r (per km)"   value={perKm(line.r)} unit=" Ω/km" tip={docTip('line.r')} />
+            <Row label="r (per km)"   value={perKm(line.r)} unit=" Ω/km" tip={docTip('line.r_per_km')} />
             <Row label="r (total)"    value={line.r ?? null} unit=" Ω" />
-            <Row label="x (per km)"   value={perKm(line.x)} unit=" Ω/km" tip={docTip('line.x')} />
+            <Row label="x (per km)"   value={perKm(line.x)} unit=" Ω/km" tip={docTip('line.x_per_km')} />
             <Row label="x (total)"    value={line.x ?? null} unit=" Ω" />
-            <Row label="b (per km)"   value={perKm(line.b)} unit=" S/km" tip={docTip('line.b')} />
+            <Row label="b (per km)"   value={perKm(line.b)} unit=" S/km" tip={docTip('line.b_per_km')} />
             <Row label="b (total)"    value={line.b ?? null} unit=" S" />
           </Section>
           <button onClick={startEdit}

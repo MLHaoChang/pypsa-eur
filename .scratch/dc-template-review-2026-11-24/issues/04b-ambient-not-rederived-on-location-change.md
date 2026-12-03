@@ -3,7 +3,7 @@
 
 # 04b The data-centre ambient is not re-derived when the site location changes
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A + UX
 Blocked by: none

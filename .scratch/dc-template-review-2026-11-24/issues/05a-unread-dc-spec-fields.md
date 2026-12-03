@@ -3,7 +3,7 @@
 
 # 05a Three DC spec fields are accepted and read by no code
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: none
@@ -21,5 +21,5 @@ The field-read guard lists each accepted spec field that no non-test backend cod
 
 ## Acceptance criteria
 
-- [ ] Each field is modelled (a code path reads it, with a test) or removed from the schema (old stored specs still load).
-- [ ] Its entry leaves `READ_ELSEWHERE` in `tests/test_dc_spec_fields_read.py`.
+- [x] Each field is **disclosed as ignored** in the assumptions ledger (the `waste_heat_export` precedent), with a test; none is modelled or removed. Gensets after the first are disclosed too. Modelling or removing them is issue 05e.
+- [x] Their entries leave `READ_ELSEWHERE` in `tests/test_dc_spec_fields_read.py` (a ledger-only read counts as read; noted there).

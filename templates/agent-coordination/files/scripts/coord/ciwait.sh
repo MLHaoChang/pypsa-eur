@@ -36,7 +36,8 @@
 #                                  only the job's runner_id decides.
 #   TIMEOUT                        nothing hit within the limit (board mode: the
 #                                  limit passed; a PR line already printed stays)
-# A head with no check run yet is not ready.
+# A head with no check run yet, or without the "Changes", "GUI backend" or "GUI frontend"
+# check run (the main Test workflow has not created them yet), is not ready.
 #
 # Environment: PREMERGE_REMOTE (default origin), PREMERGE_REPO (default
 # MLHaoChang/pypsa-eur), CIWAIT_INTERVAL (seconds, default 240).
@@ -80,6 +81,10 @@ check() {
     && !($2 == "cancelled" && $3 == "Integration (macos)") { print $3, $2; exit }' <<<"$runs")
   if [[ -n $fail ]]; then hit="FAIL $pr $fail"; return 0; fi
   pending=$(awk -F'\t' '$1 != "completed" { print $3 }' <<<"$runs")
+  # The Test workflow adds its check runs in stages: until "Changes" and the GUI
+  # checks exist, "none pending" is not ready (ci_required.py).
+  missing=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci_required.py" <<<"$runs" | tr '\n' ' ')
+  [[ -z $pending && -n $missing ]] && return 0
   if [[ -z $pending ]]; then hit="READY $pr $sha"; return 0; fi
   if [[ $pending == "Integration (macos)" ]]; then
     IFS=$'\t' read -r since mid < <(awk -F'\t' '$3 == "Integration (macos)" { print $4 "\t" $5; exit }' <<<"$runs")

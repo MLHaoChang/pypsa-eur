@@ -65,8 +65,11 @@ def _annual(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{k: _r(v, 1) for k, v in row.items()} for row in rows]
 
 
-def shape(payload: dict[str, Any], *, view: str, series: str, inputs_changed: bool | None) -> dict[str, Any]:
-    """The module's payload, one view of it, bounded; every value is the module's own."""
+def shape(payload: dict[str, Any], *, view: str, series: str, inputs_changed: bool | None,
+          data_sha256: str | None = None) -> dict[str, Any]:
+    """The module's payload, one view of it, bounded; every value is the module's own.
+    `data_sha256` names the whole payload in the Load shape tab's displayed
+    hash, so a navigation ACK can tell the tab shows what this read summarized."""
     window = payload.get("window") or {}
     base = {"view": view, "unit": payload.get("unit", "MW"), "period": payload.get("period"),
             "periods": payload.get("periods"), "window": window, "inputs_changed_since_solve": inputs_changed}
@@ -77,6 +80,8 @@ def shape(payload: dict[str, Any], *, view: str, series: str, inputs_changed: bo
     out: dict[str, Any] = {"status": "ok", **base, "series_status": _states(payload.get("series_status") or {}),
                            "claim_limits": CLAIM_LIMITS,
                            "ui_reference": {"results_tab": "loadshape", "period": payload.get("period")}}
+    if data_sha256 is not None:
+        out["ui_reference"]["data_sha256"] = data_sha256
     week = payload.get("week") or {}
     heat = payload.get("heatmaps") or {}
     monthly = payload.get("monthly") or {}
@@ -138,6 +143,7 @@ def get_load_shape(view: str = "summary", period: int | None = None, window_from
     from fastapi import Response
 
     from routers.results import _load_shape_payload
+    from routers.results_displayed import _sha256
 
     if view not in VIEWS:
         view = "summary"
@@ -147,4 +153,5 @@ def get_load_shape(view: str = "summary", period: int | None = None, window_from
     if isinstance(payload, Response):
         return {"status": "unavailable", "unavailable_kind": "not_solved",
                 "message": "There are no solved results yet; run the simulation first."}
-    return shape(payload, view=view, series=series, inputs_changed=_inputs_changed())
+    return shape(payload, view=view, series=series, inputs_changed=_inputs_changed(),
+                 data_sha256=_sha256(payload))

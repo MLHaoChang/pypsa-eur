@@ -20,6 +20,9 @@ name: Guards
 # - Screenshots: fails a PR that adds or changes a PNG under .scratch/ that is
 #   not a `.small.png` or has a side over 800 px (SHOTS-SMALL-1). Existing
 #   full-size PNGs on master are exempt. See .github/scripts/shots_guard.py.
+# - Doc size: agent must-read docs (the harness README, the gatekeeper rule
+#   files) stay under a byte cap, since sessions carry them in context on every
+#   turn (RETRO-TOKENS-1). See .github/scripts/doc_size_guard.py.
 
 on:
   pull_request:
@@ -77,3 +80,7 @@ jobs:
     - name: Screenshot guard - only .small.png images under .scratch/
       if: ${{ !cancelled() }}
       run: python .github/scripts/shots_guard.py "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
+
+    - name: Doc size guard - agent must-read docs stay small
+      if: ${{ !cancelled() }}
+      run: python .github/scripts/doc_size_guard.py

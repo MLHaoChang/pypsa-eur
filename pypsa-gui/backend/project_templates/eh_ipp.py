@@ -22,6 +22,10 @@ kept, 29 Feb dropped) and taken as start-year money, no conversion; the ledger s
 """
 from __future__ import annotations
 
+import importlib.util
+import pathlib
+import sys
+
 import numpy as np
 import pandas as pd
 
@@ -108,6 +112,19 @@ def profiles(year: int = YEAR) -> tuple[pd.Series, pd.Series]:
     return (pd.Series(wind.to_numpy(dtype=float), index=idx), pd.Series(pv, index=idx))
 
 
+def _cpu_stable_fn():
+    """``eh_templates._cpu_stable`` (the one copy), via the module key eh_site uses."""
+    key = "_eh_templates_for_site"
+    mod = sys.modules.get(key)
+    if mod is None:
+        path = pathlib.Path(__file__).resolve().with_name("eh_templates.py")
+        spec = importlib.util.spec_from_file_location(key, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        spec.loader.exec_module(mod)
+    return mod._cpu_stable
+
+
 def price_shape(case: str = "base", year: int = YEAR) -> pd.Series:
     """An illustrative hourly day-ahead price (EUR/MWh, 2030 money, UTC): never market data.
     Another ``year`` gets the same values re-dated (hour of year kept)."""
@@ -119,9 +136,12 @@ def price_shape(case: str = "base", year: int = YEAR) -> pd.Series:
     if case == "cannibalised":
         s["solar_dip"] = CANNIBALISED_SOLAR_DIP
     rng = np.random.default_rng(PRICE_SEED)
-    p = (s["level"] + s["winter"] * np.cos(2 * np.pi * (doy - 15) / 365.25)
-         + s["evening"] * np.exp(-((h - 19) ** 2) / 6.0)
-         + s["morning"] * np.exp(-((h - 8) ** 2) / 4.0)
+    stable = _cpu_stable_fn()
+    # Array np.exp/np.sin/np.cos last bit depends on the CPU's SIMD kernel; the exact fingerprint hashes
+    # float.hex, so round right after the call (#1881, _cpu_stable).
+    p = (s["level"] + s["winter"] * stable(np.cos(2 * np.pi * (doy - 15) / 365.25))
+         + s["evening"] * stable(np.exp(-((h - 19) ** 2) / 6.0))
+         + s["morning"] * stable(np.exp(-((h - 8) ** 2) / 4.0))
          - s["solar_dip"] * sun.to_numpy()
          - s["wind_dip"] * (wind.to_numpy() - wind.mean())
          + rng.normal(0.0, s["noise"], len(idx)))

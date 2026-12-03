@@ -119,6 +119,9 @@ type NavigationRequest = {
   loadflow_source?: string | null
   window_from?: number | null
   window_to?: number | null
+  /** AA 33: Energy flow / Load shape investment period and Load shape week. */
+  results_period?: number | null
+  results_week?: number | null
   highlight?: { component?: string; name?: string } | null
   /** LC-17: scenario rows to highlight (project ids), with panel scenarios. */
   highlight_projects?: string[]
@@ -148,6 +151,9 @@ export function navigationAnnouncement(d: NavigationRequest, startedAt?: string 
   if ((d.kind ?? 'navigate') !== 'navigate' && d.kind !== 'open_panel') return null
   return label ? `Showing ${label}` : null
 }
+
+/** The Results tabs, besides Load flow, a navigate may name a window for (backend navigation.VIEW_PARAMS). */
+const SHARED_WINDOW_TABS = new Set(['dispatch', 'storage', 'curtailment', 'prices'])
 
 export function applyUiNavigate(d: NavigationRequest, expectedEpoch?: number,
   opts?: { fromModelTurn?: boolean }): boolean {
@@ -315,6 +321,28 @@ function apply(d: NavigationRequest, modelTurn: number | null = null) {
     }
     if (d.highlight?.component && d.highlight.name) {
       ui.setResultsHighlight({ component: d.highlight.component, name: d.highlight.name })
+    }
+  } else if (d.results_tab === 'flows' || d.results_tab === 'loadshape') {
+    // AA 33: these tabs hold their own period, window and week; the tab opens on
+    // the ones the ACK was bound to. With no params, Energy flow is left as it
+    // is (as on master); Load shape opens on week 0, which its ACK binds.
+    const hasWindow = typeof d.window_from === 'number' && typeof d.window_to === 'number'
+    if (d.results_tab === 'loadshape' || hasWindow || typeof d.results_period === 'number' || typeof d.results_week === 'number') {
+      ui.requestResultsView({
+        tab: d.results_tab,
+        period: typeof d.results_period === 'number' ? d.results_period : null,
+        window: hasWindow ? [d.window_from as number, d.window_to as number] : null,
+        week: typeof d.results_week === 'number' ? d.results_week : 0,
+      })
+    }
+  } else if (d.results_tab && SHARED_WINDOW_TABS.has(d.results_tab)) {
+    // AA 33: these tabs read the shared Results window (Dispatch also the
+    // LP / AC power flow source), so they open on the view the ACK was bound to.
+    if (d.results_tab === 'dispatch' && (d.loadflow_source === 'lopf' || d.loadflow_source === 'ac_pf')) {
+      ui.setResultSource(d.loadflow_source)
+    }
+    if (typeof d.window_from === 'number' && typeof d.window_to === 'number') {
+      ui.requestResultsWindow({ fromIndex: d.window_from, toIndex: d.window_to })
     }
   }
   if (panel === 'scenarios' && Array.isArray(d.highlight_projects) && d.highlight_projects.length) {

@@ -26,13 +26,7 @@ SPECS = [
 #: Files that define or only validate the specs do not count as readers.
 DEFINITIONS = {"models/flex_archetypes.py", "models/dc_compute_spec.py"}
 #: field -> why it is accepted without a backend reader.
-READ_ELSEWHERE: dict[str, str] = {
-    # Found by this guard on its first run; accepted-but-unread today, outside DC 05's
-    # scope, so listed here and reported in the PR as a follow-up issue .scratch/dc-template-review-2026-11-24/issues/05a-unread-dc-spec-fields.md (remove or model each).
-    "DataCentreLoadSpec.workload_shift_window_h": "KNOWN UNREAD: documented in dc_it_energy as moving no load (DC 06); follow-up: issue 05a",
-    "GensetSpec.power_mw": "KNOWN UNREAD on GensetSpec: the fleet size comes from the template, the spec value is only a constructor placeholder; follow-up: issue 05a",
-    "GensetSpec.fuel_price_ref": "KNOWN UNREAD on GensetSpec: the fuel price is the backup block's fuel_price_per_mwh_fuel; follow-up: issue 05a",
-}
+READ_ELSEWHERE: dict[str, str] = {}
 
 
 def _sources() -> dict[str, str]:
@@ -53,6 +47,8 @@ def _fields():
             yield model.__name__, name
 
 
+# A ledger-only read (dc_load_profile.ledger echoing a field as "ignored") counts as a read
+# here: it discloses the field, it does not model it. Issue 05e tracks modelling them.
 def _read(name: str, sources: dict[str, str]) -> bool:
     # An attribute read or a getattr on the spec only: a bare quoted name (a ledger
     # label, a SOURCES key) is not a read.

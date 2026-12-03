@@ -3,7 +3,7 @@
 
 # The other eh_* template modules still build profiles with unrounded array np.exp
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

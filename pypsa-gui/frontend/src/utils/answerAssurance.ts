@@ -206,20 +206,30 @@ export function hasWarning(receipt: Pick<AnswerReceipt, 'result_slots'>): boolea
 
 type ResultSlot = NonNullable<AnswerReceipt['result_slots']>[number]
 
-/** Plain text per warning reason code (the code before " (k of n …)", `ac_branch_calculations`). */
+/** Plain text per warning reason code (the code before " (k of n …)", `ac_branch_calculations` and `run_evidence.PARTLY_CONVERGED`). */
 const WARNING_TEXT: Record<string, (excluded: number, total: number) => string> = {
   ac_pf_not_converged: (x, n) => `AC power flow did not converge for ${x} of ${n} snapshots in the window.`,
   ac_pf_convergence_unknown: (x, n) => `AC power flow convergence is unknown for ${x} of ${n} snapshots in the window.`,
+  // AA-25: a run's key results (`run-metrics/2`), the run's AC power flow after LOPF.
+  partly_converged: (x, n) => `the run's AC power flow did not converge for ${x} of ${n} snapshots.`,
 }
 export const WARNING_REASON_CODES = Object.keys(WARNING_TEXT)
+
+/** What the values cover, where it is not every value of a window (AA-25): a run's
+ * key results mix LOPF numbers over every snapshot with AC power-flow ones. */
+const COVER_TEXT: Record<string, (kept: number, total: number) => string> = {
+  partly_converged: (k, n) => `Results from the AC power flow cover ${k} of ${n} snapshots.`,
+}
 
 /** "Warning: <what is excluded>. The values cover k of n snapshots." for one warning slot. */
 export function warningText(slot: ResultSlot): string {
   const total = slot.requested_snapshots ?? 0
   const kept = slot.valid_snapshots ?? 0
-  const text = WARNING_TEXT[(slot.reason ?? '').split(' ')[0]]
+  const code = (slot.reason ?? '').split(' ')[0]
+  const text = WARNING_TEXT[code]
   const what = text ? text(total - kept, total) : `${total - kept} of ${total} snapshots in the window are excluded.`
-  return `Warning: ${what} The values cover ${kept} of ${total} snapshots.`
+  const cover = COVER_TEXT[code]?.(kept, total) ?? `The values cover ${kept} of ${total} snapshots.`
+  return `Warning: ${what} ${cover}`
 }
 
 /** Policy "5" (AA-13): the warning slots come first, each names what it excludes, and the request is incomplete. */

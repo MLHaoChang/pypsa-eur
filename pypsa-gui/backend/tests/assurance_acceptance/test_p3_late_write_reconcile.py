@@ -123,13 +123,23 @@ def _refusal(task_id):
 
 def test_a_late_return_with_an_extra_edit_stores_no_receipt(session, monkeypatch, slow):
     """`_late_receipt` with the write's own read-back: the late worker also
-    edited Bus B1, so its return reads partial/extra_edits and leaves no
-    receipt; a confirmed `resolve_task_step(completed)` is refused."""
+    edited Bus B1, so the write gate rolls it back (AA 39 (b)): its return
+    reads denied/extra_edits, never landed on the handler's word, and leaves
+    no receipt; a confirmed `resolve_task_step(completed)` is refused."""
     release, late = slow
     late["extra"] = True
     task = _plan("aa45-late-extra")
+    blocks = []
+    real = tasks._late_receipt
+
+    def spy(path, ticket, result, block=None):
+        blocks.append(block)
+        return real(path, ticket, result, block)
+
+    monkeypatch.setattr(tasks, "_late_receipt", spy)
     step = _time_out_and_land(session, monkeypatch, release, task["task_id"])
-    assert _net().buses.at["B1", "v_nom"] == 220.0  # the late write did land
+    assert _net().buses.at["B1", "v_nom"] != 220.0  # rolled back on the worker
+    assert [(b["outcome"], b["reason"]) for b in blocks] == [("denied", "extra_edits")]
     assert "late_receipt" not in step
     assert _refusal(task["task_id"])["error_kind"] == "task_resolution_unverifiable"
 
@@ -344,7 +354,11 @@ def test_a_reread_never_completes_a_step_whose_write_had_extra_edits(
 ):
     """`_native_evidence`: the card's rows still read right, but the step's
     write changed a path it did not name; the confirmed reconcile is refused
-    and the refusal names that path for the user."""
+    and the refusal names that path for the user. Over the write gate's size
+    cap (AA 39 (b)), where the extra edit stands and reads partial."""
+    from harness import write_gate
+
+    monkeypatch.setattr(write_gate, "MAX_BACKUP_CELLS", 0)
     task, step = _uncertain_with(session, monkeypatch, True)
     assert step["status"] == "uncertain"
     assert isinstance(step.get("receipt"), dict)
@@ -353,6 +367,17 @@ def test_a_reread_never_completes_a_step_whose_write_had_extra_edits(
     assert "/Bus/B1/v_nom" in detail["message"]
     _, stored = tasks._read(task["task_id"])
     assert stored["steps"][0]["status"] == "uncertain"
+
+
+def test_a_gated_step_whose_write_had_extra_edits_fails_with_nothing_changed(
+    session, monkeypatch
+):
+    """AA 39 (b): under the cap the gate undid the write, so the step reads
+    failed (a known state, not uncertain) and its rows stand as before."""
+    task, step = _uncertain_with(session, monkeypatch, True)
+    assert step["status"] == "failed"
+    assert "was undone" in step["error"]
+    assert _net().buses.at["B1", "v_nom"] != 220.0
 
 
 def test_a_partial_write_with_no_extra_paths_still_rereads(session, monkeypatch):

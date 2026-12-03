@@ -556,8 +556,7 @@ def test_the_rate_source_names_the_shipped_wacc_on_a_finance_rate_only():
 def test_the_tariff_is_shipped_only_while_it_equals_the_templates():
     from project_templates import eh_templates as T
 
-    # The staged campus ships a tariff; the single-year one ships none (#1711), so
-    # nothing of its own is ever "shipped".
+    # The staged and the single-year campus each ship a tariff (AS-20).
     tid = "eh_datacenter_staged"
     cfg = T.solver_config(tid)
     tpl = SimpleNamespace(solver_config=lambda tid, plan: cfg)
@@ -568,16 +567,10 @@ def test_the_tariff_is_shipped_only_while_it_equals_the_templates():
     for commercial in (None, {}, {"import_tariff": None}):
         assert A._tariff_is_shipped(tpl, tid, None, commercial) is False
     single = T.solver_config("eh_datacenter")
-    assert single["commercial"]["import_tariff"] is None
-    assert (
-        A._tariff_is_shipped(
-            SimpleNamespace(solver_config=lambda t, plan: single),
-            "eh_datacenter",
-            None,
-            own,
-        )
-        is False
-    )
+    mine = json.loads(json.dumps(single["commercial"]))
+    single_tpl = SimpleNamespace(solver_config=lambda t, plan: single)
+    assert A._tariff_is_shipped(single_tpl, "eh_datacenter", None, mine) is True
+    assert A._tariff_is_shipped(single_tpl, "eh_datacenter", None, own) is False
     # A template that ships no tariff, or one its model refuses, marks nothing shipped.
     bare = SimpleNamespace(solver_config=lambda tid, plan: {})
     assert A._tariff_is_shipped(bare, tid, None, cfg["commercial"]) is False
@@ -871,12 +864,14 @@ def test_compare_route_writes_nothing_and_answers_every_architecture(
         for v in body["variants"]
     )
     assert _snapshot(d) == before and _network_input_fingerprint(ctx) == fp
-    # The single-year template ships no tariff (the sizing loop and intent comparison
-    # would size on a cheaper import than the solve, #1711): no price entered, no
-    # assumed default, the route asks for one and writes nothing.
+    # The single-year template ships its tariff again (AS-20: the sizing loop and intent
+    # comparison apply it per solve): no price entered, the price is the tariff's
+    # energy component, marked assumed, and the route writes nothing.
     r = client.post(f"/api/campus-electrical/{name}/dc-architecture/compare", json={})
-    assert r.status_code == 422, r.text
-    assert r.json()["detail"]["error_kind"] == "dc_architecture_no_energy_price"
+    assert r.status_code == 200, r.text
+    price = r.json()["price"]
+    assert price["assumed"] is True
+    assert "the template's default tariff, assumed" in price["source"]
     assert _snapshot(d) == before
     # Once the user's own tariff stands, the price read from it is not assumed.
     import copy

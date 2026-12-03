@@ -41,6 +41,7 @@ import pandas as pd
 
 from gridspine.schema.contingency import COMPOUND_SEPARATORS, validate_contingency_set
 from gridspine.schema.contracts import ContractError
+from gridspine.static import series_caps as SC
 from gridspine.static.loadflow import branch_keys
 
 UNIT_KINDS = frozenset({"gen", "ext_grid", "res"})
@@ -70,12 +71,27 @@ def _branch_element_id(from_bus: str, to_bus: str, ckt: str) -> str:
     return f"{from_bus}-{to_bus}-{ckt}"
 
 
+#: The pandapower table each ``branch_keys`` element type lives in.
+BRANCH_TABLE = {"line": "line", "trafo": "trafo", "series_cap": "impedance"}
+
+
+def take_out(work, etype: str, eidx: int) -> None:
+    """Apply one branch outage to ``work`` in place: a line or transformer
+    goes out of service; a series capacitor is bypassed, never opened
+    (``series_caps.bypass``, GC-01f)."""
+    if etype == "series_cap":
+        SC.bypass(work, eidx)
+    else:
+        work[BRANCH_TABLE[etype]].at[eidx, "in_service"] = False
+
+
 def branch_contingencies(net) -> pd.DataFrame:
-    """One N-1 row per IN-SERVICE line and transformer, keyed as the RAW is."""
+    """One N-1 row per IN-SERVICE line, transformer and series capacitor,
+    keyed as the RAW is. A capacitor's N-1 is its bypass (GC-01f)."""
     keys = branch_keys(net)  # every branch, dead ones included — see module docstring
     in_service = []
     for etype, eidx in zip(keys["element_type"], keys["element_index"]):
-        table = net.line if etype == "line" else net.trafo
+        table = net[BRANCH_TABLE[etype]]
         in_service.append(bool(table.at[eidx, "in_service"]))
     keys = keys[pd.Series(in_service, index=keys.index)].reset_index(drop=True)
 

@@ -110,7 +110,7 @@ def claim_push_slot(window_s: float = COALESCE_WINDOW_S) -> bool:
 
 
 def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = None,
-         profile_cutouts: dict | None = None) -> None:
+         profile_cutouts: dict | None = None) -> tuple:
     """
     Serialize network + time-series state and push onto the active stack.
     ``template_meta``: the project's ``eh_template.json`` bytes, which a
@@ -121,6 +121,8 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
     Evicts oldest entries when cumulative payload size would exceed MAX_BYTES.
     Always retains at least one entry so a single-step undo is always available
     regardless of network size.
+
+    Returns the entry itself: a token ``discard`` matches by identity (AA 39 (b)).
     """
     payload = pickle.dumps({"netcdf": netcdf_bytes, "user_ts": user_ts_data,
                             "template_meta": template_meta,
@@ -131,7 +133,8 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
         # deque(maxlen=MAX_STEPS) auto-drops the leftmost when we exceed
         # MAX_STEPS — subtract that from `total_bytes` before appending.
         evicted = u.stack[0] if len(u.stack) == MAX_STEPS else None
-        u.stack.append((payload, size))
+        entry = (payload, size)
+        u.stack.append(entry)
         u.total_bytes += size
         if evicted is not None:
             u.total_bytes -= evicted[1]
@@ -154,6 +157,21 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
             evicted_bytes / (1024 * 1024),
             MAX_BYTES // (1024 * 1024),
         )
+    return entry
+
+
+def discard(token: tuple, state: _UndoState | None = None) -> bool:
+    """Drop the one entry ``push`` returned as ``token``, wherever it sits, by
+    identity, never "the last one" (AA 39 (b): a rolled-back write's own step).
+    Not an undo, so ``pops`` does not move. False when it is gone already."""
+    u = state if state is not None else _active()
+    with u.lock:
+        for i, entry in enumerate(u.stack):
+            if entry is token:
+                del u.stack[i]
+                u.total_bytes -= entry[1]
+                return True
+    return False
 
 
 def pop() -> tuple[bytes, dict] | None:

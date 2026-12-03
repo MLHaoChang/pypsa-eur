@@ -191,11 +191,14 @@ def _profiles() -> dict[str, np.ndarray]:
     idx = year_index()
     hod = idx.hour.to_numpy()
     doy = idx.dayofyear.to_numpy()
-    season = 0.75 + 0.25 * np.cos(2 * np.pi * (doy - 172) / 365)
-    cloud = 0.75 + 0.25 * np.cos(2 * np.pi * doy / 7.3)
-    pv = np.round(np.clip(np.sin(np.pi * (hod - 6) / 12), 0, None) * season * cloud, 6)
-    price = (70.0 + 40.0 * np.exp(-((hod - 19) ** 2) / 8.0)
-             + 15.0 * np.cos(2 * np.pi * (doy - 15) / 365))
+    stable = _site()._cpu_stable
+    # Array np.exp/np.sin/np.cos last bit depends on the CPU's SIMD kernel; the exact fingerprint hashes
+    # float.hex, so round right after the call (#1881, _cpu_stable).
+    season = 0.75 + 0.25 * stable(np.cos(2 * np.pi * (doy - 172) / 365))
+    cloud = 0.75 + 0.25 * stable(np.cos(2 * np.pi * doy / 7.3))
+    pv = np.round(np.clip(stable(np.sin(np.pi * (hod - 6) / 12)), 0, None) * season * cloud, 6)
+    price = (70.0 + 40.0 * stable(np.exp(-((hod - 19) ** 2) / 8.0))
+             + 15.0 * stable(np.cos(2 * np.pi * (doy - 15) / 365)))
     return {"pv": pv, "price": price}
 
 

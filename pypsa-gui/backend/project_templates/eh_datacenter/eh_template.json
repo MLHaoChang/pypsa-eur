@@ -95,6 +95,12 @@
       "value": 0.487
     },
     {
+      "item": "import tariff",
+      "note": "as the staged campus: an illustrative network-use charge on the metered import, on top of the wholesale price the grid supply carries; no demand charge (the template models one week); clock UTC; replace with the site's tariff; synthetic, illustrative",
+      "source": "synthetic",
+      "value": "dc_network_tariff_synthetic: network energy charge 35 EUR/MWh 08-20 h, 20 EUR/MWh otherwise"
+    },
+    {
       "item": "finance inputs",
       "note": "every asset in service on 2030-01-01; the week weighs a year and stands for each operating year, so nothing is annualised",
       "source": "assumed",

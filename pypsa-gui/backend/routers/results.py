@@ -2384,7 +2384,8 @@ def _growth_flags_of(meta: dict | None) -> tuple[str, ...]:
 
 
 def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource | None = None,
-                   growth_flags: tuple[str, ...] = ()):
+                   growth_flags: tuple[str, ...] = (), result_df=None, project_dir=None,
+                   lock=None):
     """The adapter closure the runner calls in its worker (plan C1). A seam:
     tests replace this factory with one returning a fake `build_case`.
     `campus` (IC G3 R-2) is the request's campus source: its refusal is raised
@@ -2398,12 +2399,20 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
     GK B (60) A2: `run_envelope.case_baseline_reserved`). Each call writes
     the baseline LPs it ran (0 on a cache hit or with no baseline; absent
     while unknown) into the runner's per-call `BUILD_STATS`, which the runner
-    keeps on the case's record (study-harness issue 52)."""
+    keeps on the case's record (study-harness issue 52).
+
+    A sensitivity step (business-case 20, `services.ic_sensitivity`)
+    builds on an off-to-the-side copy: it passes the copy's ``result_df``
+    reader, its ``project_dir`` and a private ``lock`` in place of the active
+    project's."""
     from services import assistant_tasks
 
     # The project directory is read here, on the request, not in the worker.
-    from services.network_lengths import active_project_dir
-    project_dir = active_project_dir()
+    if project_dir is None:
+        from services.network_lengths import active_project_dir
+        project_dir = active_project_dir()
+    read_df = _result_df if result_df is None else result_df
+    net_lock = PyPSAService.get_lock if lock is None else (lambda: lock)
 
     in_run = assistant_tasks.RUN_CONTEXT.get() is not None
     if in_run:
@@ -2432,7 +2441,7 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
         # cached.
         from services.workflow_tools import _network_copy
 
-        with PyPSAService.get_lock():
+        with net_lock():
             plan = baseline_plan(n, cfg, owner)
             if in_run and plan is not None and plan.needed:
                 raise FinanceRefused("baseline_solve", "the case would re-solve the baseline, "
@@ -2453,8 +2462,8 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
                 stats["baseline_solves"] = exc.solves
                 raise FinanceRefused(exc.code, exc.detail) from exc
             stats["baseline_solves"] = base.solves
-        with PyPSAService.get_lock():
-            case = build_finance_case(n, cfg, fin, result_df=_result_df, lost_load=lost_load,
+        with net_lock():
+            case = build_finance_case(n, cfg, fin, result_df=read_df, lost_load=lost_load,
                                       owner=owner,
                                       extra_assets=campus.extras if campus is not None else (),
                                       baseline=base)
@@ -2642,6 +2651,145 @@ def post_investment_case(body: InvestmentCaseRequest | None = None,
         requester=_run_requester(user),
         needs=known,
     )
+
+
+def _ics_refuse(detail: dict, status: int = 409):
+    """Each call writes its `{"error_kind": ..., "message": ...}` as a literal,
+    so the error-kind manifest test finds the kind (ERROR-KIND-KEY-1)."""
+    raise HTTPException(status, detail)
+
+
+def _ics_stored_report() -> dict | None:
+    stored = _state.get("investment_case_report")
+    if stored is not None and hasattr(stored, "model_dump"):
+        stored = stored.model_dump(mode="json")
+    return stored
+
+
+def _ics_project_payload(stored: dict) -> dict:
+    """The stored report's project section payload ({} without one)."""
+    return ((stored.get("sections") or {}).get("project") or {}).get("payload") or {}
+
+
+def _ics_owner(stored: dict) -> str | None:
+    return (_ics_project_payload(stored).get("provenance") or {}).get("owner")
+
+
+@results_router.post("/investment_case/sensitivities")
+def post_investment_case_sensitivities(user: User | None = Depends(optional_user)):
+    """
+    Start the investment case's sensitivities (business-case 20, TRIAGE-1201):
+    five drivers stepped low and high, each step re-solving a copy of the
+    SAVED project through the run queue, one step at a time
+    (`services.ic_sensitivity`). Results land in
+    `GET /results/investment_case/sensitivities`. 409 (`error_kind`) while a
+    solve runs, without a current investment case with an NPV, with unsaved
+    edits, with campus equipment in the case, or with another job of the
+    project queued. Not reachable from chat (the Results panel only).
+    """
+    from services import dirty_state
+    from services.finance.investment_case_runner import staleness
+    from services import ic_sensitivity as ics
+    from services.workflow_tools import _network_input_fingerprint
+
+    if _solver_in_flight():
+        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "a solve is running; wait for it to finish"})
+    rec = _state.get("investment_case")
+    if isinstance(rec, dict) and rec.get("status") == "running":
+        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "the investment case is running; wait for it"})
+    stored = _ics_stored_report()
+    if not stored or stored.get("npv_at_wacc") is None:
+        _ics_refuse({"error_kind": "ic_sensitivity_no_case", "message":
+                    "run the investment case first: the sensitivities step from its NPV"})
+    current, why = _ic_current_assumptions()
+    if current is None or staleness(stored, current, reason=why).get("stale"):
+        _ics_refuse({"error_kind": "ic_sensitivity_case_stale", "message":
+                    "the investment case is out of date: run it again first"})
+    ctx = PyPSAService.get_active_context()
+    if not ctx.storage_dir or not ctx.loaded_project:
+        _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message": "save the project first: the steps solve its saved copy"})
+    if dirty_state.is_dirty(ctx):
+        _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message":
+                    "save the project first: the steps solve its saved copy, and it has unsaved edits"})
+    cfg = _state.get("solver_config")
+    campus = _ic_read_campus(getattr(cfg, "finance", None))
+    if campus.extras:
+        _ics_refuse({"error_kind": "ic_sensitivity_campus_unsupported", "message":
+                    "the case buys campus equipment, which the sensitivities do not re-price yet"})
+    lock = PyPSAService.get_lock()
+    if not lock.acquire(timeout=_IC_LOCK_WAIT_S):
+        _ics_refuse({"error_kind": "ic_sensitivity_network_busy", "message": "the network is busy; try again in a moment"})
+    try:
+        from services.workflow_tools import _network_copy
+
+        live_fp = _network_input_fingerprint(ctx)
+        live_n = _network_copy(PyPSAService.get_network())
+    finally:
+        lock.release()
+    # The steps solve the SAVED project: it must be the live base the report
+    # was built on, and they then compare against its own key (GK B (80) C2).
+    try:
+        saved_hash, fingerprint = ics.saved_base(
+            str(ctx.storage_dir), ctx.loaded_project, live_network=live_n,
+            live_parts=current[1], live_fingerprint=live_fp, campus_digest=campus.digest)
+    except ics.StepStale as exc:
+        _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message": exc.reason})
+    base = {
+        "assumptions_hash": saved_hash,
+        "report_hash": stored.get("assumptions_hash"),
+        "fingerprint": fingerprint,
+        "campus_digest": campus.digest,
+        "owner": _ics_owner(stored),
+        "growth_flags": list(_ic_growth_flags()),
+        "npv": stored.get("npv_at_wacc"),
+        "irr": stored.get("project_irr_post_tax"),
+        "currency": _ics_project_payload(stored).get("currency"),
+    }
+    uid = _run_requester(user)[0]
+    return ics.start(project_name=ctx.loaded_project, project_key=ctx.registry_key,
+                     storage_dir=str(ctx.storage_dir), base=base, user_id=uid)
+
+
+@results_router.get("/investment_case/sensitivities")
+def get_investment_case_sensitivities():
+    """
+    The investment case's sensitivities: the stored run (base NPV and IRR,
+    the drivers and step sizes, each step's state and values), with
+    `out_of_date` true when the investment case changed since the run started
+    (its report's assumptions hash differs, or the report is stale). 204 when
+    no run is recorded.
+    """
+    from services.finance.investment_case_runner import staleness
+
+    from services import ic_sensitivity as ics
+
+    ctx = PyPSAService.get_active_context()
+    rec = ics.settle(str(ctx.storage_dir)) if ctx.storage_dir else None
+    if not rec:
+        return Response(status_code=204)
+    stored = _ics_stored_report()
+    if not stored or stored.get("assumptions_hash") != (rec.get("base") or {}).get("report_hash"):
+        out_of_date = True
+    else:
+        current, why = _ic_current_assumptions()
+        out_of_date = bool(staleness(stored, current, reason=why).get("stale"))
+    base = {k: v for k, v in (rec.get("base") or {}).items()
+            if k in ("npv", "irr", "currency", "owner")}
+    return {**{k: v for k, v in rec.items() if k != "base"}, "base": base,
+            "out_of_date": out_of_date}
+
+
+@results_router.post("/investment_case/sensitivities/abort")
+def post_investment_case_sensitivities_abort():
+    """Stop the running sensitivities: every unfinished step reads stopped and
+    no partial result is written. 409 when none runs."""
+    from services import ic_sensitivity as ics
+
+    ctx = PyPSAService.get_active_context()
+    got = ics.abort(str(ctx.storage_dir)) if ctx.storage_dir else None
+    if got is None:
+        _ics_refuse({"error_kind": "ic_sensitivity_not_running", "message": "no sensitivities are running"})
+    return {"status": got.get("status"), "run_id": got.get("run_id")}
 
 
 @results_router.get("/investment_case/report")

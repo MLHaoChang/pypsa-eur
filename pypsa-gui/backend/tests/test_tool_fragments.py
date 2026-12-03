@@ -1030,6 +1030,33 @@ def test_the_bundle_check_refuses_a_bundle_missing_a_fragment(tmp_path, skip):
     assert cb.check_fragments(tmp_path / "_internal" / "harness") != []
 
 
+def _fake_app_bundle(app, data_dir, skip=None):
+    """A macOS ``.app``-shaped tree: the frozen data sits under ``Contents/<data_dir>``
+    (``Frameworks`` or ``Resources``) instead of onedir's ``_internal``.
+
+    Synthetic: CI has no macOS freeze, so this is the layout as documented for
+    PyInstaller's BUNDLE, not a real build output."""
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    _fake_bundle(app / "_tmp", skip=skip)
+    (app / "_tmp" / "_internal").rename(app / "Contents" / data_dir)
+    (app / "_tmp").rmdir()
+    return app
+
+
+@pytest.mark.parametrize("data_dir", ["Frameworks", "Resources"])
+def test_the_bundle_check_passes_a_macos_app_with_every_fragment(tmp_path, data_dir):
+    app = _fake_app_bundle(tmp_path / "PyPSA Studio.app", data_dir)
+    assert _check_bundle().check_fragments(app) == []
+
+
+@pytest.mark.parametrize("data_dir", ["Frameworks", "Resources"])
+def test_the_bundle_check_refuses_a_macos_app_missing_a_fragment(tmp_path, data_dir):
+    skip = "services/chat_dispatchers/report_templates.py"
+    app = _fake_app_bundle(tmp_path / "PyPSA Studio.app", data_dir, skip=skip)
+    problems = _check_bundle().check_fragments(app)
+    assert len(problems) == 1 and skip in problems[0], problems
+
+
 # ── a new fragment pair is gated like every other tool ──────────────────────
 
 _PROBE_SCHEMA = """

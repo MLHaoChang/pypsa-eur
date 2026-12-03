@@ -902,6 +902,8 @@ def test_a_derived_form_field_is_not_a_form_column():
     [
         ("outage_rate_value", 1.5, "Generators · Forced-outage rate"),
         ("outage_rate_basis", "EFOR", "Generators · Outage-rate basis"),
+        ("mttr_hours", -1.0, "Generators · Mean time to repair"),
+        ("mttr_hours", float("inf"), "Generators · Mean time to repair"),
     ],
 )
 def test_a_form_value_the_asset_form_refuses_refuses_the_import(

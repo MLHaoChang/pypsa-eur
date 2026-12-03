@@ -16,8 +16,11 @@ voltage rises.
 """
 
 import copy
+import math
 
+import numpy as np
 import pandapower as pp
+import pandas as pd
 import pytest
 
 from gridspine.ingest.campus import build_campus
@@ -433,25 +436,8 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
     from gridspine.handoff.raw_writer import write_raw
     from gridspine.handoff.seq_writer import write_seq
     from gridspine.producers.pypsa_nodal import to_pypsa
-    from gridspine.static import island_sc as ISC
-    from gridspine.static import island_sc_seq as SEQ
-    from gridspine.static.loadflow import branch_keys
 
     campus = build_campus(cap_spec())
-    _refuses(
-        lambda: branch_keys(campus.net),
-        r"branch keys \(contingency, sensitivity and planning screens\)",
-    )
-    _refuses(lambda: ISC._branches(campus.net, 1.0), "island fault levels")
-    # a bypassed capacitor is a bus-bus switch, which these walkers do not read either
-    _refuses(
-        lambda: ISC._branches(ISC.machine_net(campus, ALL_UNITS), 1.0),
-        "island fault levels",
-    )
-    _refuses(
-        lambda: SEQ.sequence_net(campus, {}),
-        r"sequence networks \(unbalanced faults, earthing\)",
-    )
     _refuses(lambda: write_raw(campus.net, tmp_path / "unused.raw"), "PSS/E RAW writer")
     _refuses(lambda: to_pypsa(campus.net), "PyPSA nodal export")
     _refuses(
@@ -708,17 +694,30 @@ def test_a_capacitor_in_a_ring_with_unequal_distances_is_refused_too(
         _screens(tmp_path, monkeypatch, spec)
 
 
-def test_the_harmonic_scan_refuses_a_campus_with_a_series_capacitor_naming_it():
+def test_the_harmonic_scan_carries_a_campus_series_capacitor():
     from gridspine.static import harmonic_scan as hs
 
     campus = build_campus(cap_spec())
     bus, cases, _ = hs.campus_cases(campus)
-    _refuses(
-        lambda: hs.impedance_scan(campus.net, bus, cases), "harmonic impedance scan"
+    from gridspine.static import series_caps as SC
+
+    # one Xc for both scans: the harmonic scan's pu branch, back in ohm at its from bus, is the
+    # campus's xc_ohm, which the sub-synchronous scan reads (Campus.series_caps)
+    net = campus.net
+    ((a, b, r, x, name),) = SC.series_branches(net)
+    zbase = float(net.bus.at[a, "vn_kv"]) ** 2 / float(net.sn_mva)
+    assert (name, r) == ("SC1", 0.0)
+    assert -x * zbase == pytest.approx(
+        campus.series_capacitors.at["SC1", "xc_ohm"], rel=1e-12
     )
-    plain = build_campus(campus_spec())
-    bus, cases, _ = hs.campus_cases(plain)
-    assert not hs.impedance_scan(plain.net, bus, cases).envelope.empty
+    assert [(a, b, -x * zbase)] == [
+        (fa, fb, pytest.approx(xc, rel=1e-12)) for fa, fb, xc in campus.series_caps
+    ]
+    with_cap = hs.impedance_scan(campus.net, bus, cases).scan
+    plain = build_campus(campus_spec())  # the cable straight from MV1, no capacitor
+    without = hs.impedance_scan(plain.net, *hs.campus_cases(plain)[:2]).scan
+    assert not with_cap.empty and len(with_cap) == len(without)
+    assert (with_cap["z_ohm"] - without["z_ohm"]).abs().max() > 1e-6
 
 
 def test_a_line_that_is_not_a_name_is_refused():
@@ -775,3 +774,1105 @@ def test_far_side_walks_a_closed_bus_bus_switch():
     net.trafo.loc[net.trafo["lv_bus"] == bus["MV1"], "lv_bus"] = mvx
     pp.create_switch(net, mvx, bus["MV1"], et="b", closed=True)
     assert SC.far_side(net, pcc) == [("SC1", bus["MV1C"])]
+
+
+# --- island fault solvers model the capacitor (GC-01f) -------------------------
+
+GRID_UNITS = ("BESS1", "PV1")  # no genset online: the current-source solve
+
+
+def _levels(campus, online, island=True):
+    from gridspine.static import island_sc as ISC
+    from gridspine.static import island_sc_seq as SEQ
+
+    seq = SEQ.unbalanced_fault_levels(campus, online, island=island).set_index("bus")
+    cols = [
+        "ik3_max_ka",
+        "ik3_min_ka",
+        "ik2_max_ka",
+        "ik2_min_ka",
+        "ik1_max_ka",
+        "ik1_min_ka",
+    ]
+    out = {b: [float(seq.at[b, c]) for c in cols] for b in seq.index}
+    if island:
+        isl = ISC.island_fault_levels(campus, online).set_index("bus")
+        for b in out:
+            out[b] += [float(isl.at[b, c]) for c in ("ikss_max_ka", "ikss_min_ka")]
+    return out
+
+
+@pytest.mark.parametrize(
+    "online, island", [(ALL_UNITS, True), (GRID_UNITS, True), (ALL_UNITS, False)]
+)
+def test_a_bypassed_capacitor_is_a_short_in_the_island_fault_solvers(online, island):
+    plain = _levels(build_campus(campus_spec()), online, island)
+    capped = _levels(build_campus(cap_spec(xc_ohm=t(0.2))), online, island)
+    for bus in ("PCC", "MV1", "MV2"):
+        assert capped[bus] == pytest.approx(plain[bus], rel=1e-9, nan_ok=True)
+    # MV1C sits on MV1 once the capacitor is shorted.
+    assert capped["MV1C"] == pytest.approx(plain["MV1"], rel=1e-9, nan_ok=True)
+
+
+def _compensated_cable_spec():
+    """
+    ``campus_spec`` with CB1's reactance cut by Xc = 0.1 ohm: the
+    protection-none capacitor folded into the cable.
+    """
+    spec = campus_spec()
+    spec["campus"]["cables"]["CB1"]["x_ohm_per_km"] = t((X_CB1 - 0.1) / 2.0)
+    return spec
+
+
+@pytest.mark.parametrize(
+    "online, island", [(ALL_UNITS, True), (GRID_UNITS, True), (ALL_UNITS, False)]
+)
+def test_a_protection_none_capacitor_adds_minus_j_xc_in_series(online, island):
+    folded = _levels(build_campus(_compensated_cable_spec()), online, island)
+    kept = _levels(build_campus(cap_spec(protection="none")), online, island)
+    # positive and negative sequence (3- and 2-phase faults, and the island levels) see
+    # cable + capacitor as the cable with X - Xc; the 1-phase fault does not (cable Z0)
+    for bus in ("PCC", "MV1", "MV2"):
+        assert kept[bus][:4] + kept[bus][6:] == pytest.approx(
+            folded[bus][:4] + folded[bus][6:], rel=1e-6, abs=1e-12, nan_ok=True
+        )
+
+
+def test_the_capacitor_is_minus_j_xc_in_all_three_sequence_networks():
+    from gridspine.static import island_sc_seq as SEQ
+
+    campus = build_campus(cap_spec(protection="none"))
+    sn = SEQ.sequence_net(campus, {}, island=False)
+    a, b = sn.node["MV1"], sn.node["MV1C"]
+    yb = 1.0 / complex(0.0, -0.1 / (20.0**2 / float(campus.net.sn_mva)))
+    for y in (sn.y1, sn.y2, sn.y0):
+        assert y[a, b] == pytest.approx(-yb, rel=1e-9)
+    (br,) = [x for x in sn.branches if x.name == "SC1"]
+    assert (br.kind, br.y1, br.y0) == (
+        "series_cap",
+        pytest.approx(yb),
+        pytest.approx(yb),
+    )
+    # bypassed, it is a node: MV1 and MV1C share one, and no branch is listed
+    sn = SEQ.sequence_net(build_campus(cap_spec()), {}, island=False)
+    assert sn.node["MV1"] == sn.node["MV1C"] and len(sn.vn) == len(sn.buses) - 1
+    assert "SC1" not in [x.name for x in sn.branches]
+
+
+def test_a_protection_none_capacitor_carries_its_branch_current_and_a_bypassed_one_is_a_node():
+    from gridspine.static import island_sc as ISC
+
+    for protection, rows_sc1 in (("none", True), ("bypassed", False)):
+        campus = build_campus(cap_spec(protection=protection))
+        net = ISC.machine_net(campus, GRID_UNITS, island=True)
+        bus = {n: i for i, n in net.bus["name"].items()}
+        # 1 kA injected at MV2 all flows MV2 -> CB1 -> MV1C -> SC1 -> MV1 into a fault at MV1
+        res = ISC.current_source_fault(net, bus["MV1"], {bus["MV2"]: 1.0})
+        rows = res.branch.set_index("branch")
+        assert float(rows.at["CB1", "i_ka"]) == pytest.approx(1.0, rel=1e-9)
+        assert ("SC1" in rows.index) is rows_sc1
+        if rows_sc1:
+            assert rows.at["SC1", "kind"] == "series_cap"
+            assert float(rows.at["SC1", "i_ka"]) == pytest.approx(1.0, rel=1e-9)
+        # a fault at MV1C is the fault at MV1 when the capacitor is shorted
+        far = ISC.current_source_fault(net, bus["MV1C"], {bus["MV2"]: 1.0})
+        assert far.ik_ka == pytest.approx(1.0, rel=1e-9)
+
+
+def test_fault_branches_shorts_a_bypassed_capacitor_and_leaves_a_switched_out_one_open():
+    from gridspine.static import series_caps as SC
+
+    campus = build_campus(cap_spec(protection="none"))
+    net = copy.deepcopy(campus.net)
+    bus = {n: i for i, n in net.bus["name"].items()}
+    ((name, a, b, z),) = SC.fault_branches(net, 1.0)
+    assert (name, a, b) == ("SC1", bus["MV1"], bus["MV1C"])
+    assert z == pytest.approx(complex(0.0, -0.1 / 20.0**2))
+    net.impedance["in_service"] = False
+    assert SC.fault_branches(net, 1.0) == []
+    for net in (
+        build_campus(cap_spec()).net,
+        SC.bypass_for_faults(copy.deepcopy(build_campus(cap_spec()).net)),
+    ):
+        assert SC.fault_branches(net, 1.0) == [("SC1", bus["MV1"], bus["MV1C"], None)]
+        assert SC.fused(SC.fault_branches(net, 1.0)) == {
+            bus["MV1"]: bus["MV1"],
+            bus["MV1C"]: bus["MV1"],
+        }
+
+
+def test_fused_joins_a_chain_of_shorts_onto_its_smallest_bus():
+    from gridspine.static import series_caps as SC
+
+    shorts = [("A", 5, 3, None), ("B", 3, 7, None), ("C", 9, 8, 1j), ("D", 8, 7, None)]
+    assert SC.fused(shorts) == {3: 3, 5: 3, 7: 3, 8: 3}
+
+
+def test_the_inverter_only_two_phase_case_stays_not_determinable_with_a_bypassed_capacitor():
+    from gridspine.static import island_sc_seq as SEQ
+
+    for spec in (campus_spec(), cap_spec()):
+        fl = SEQ.unbalanced_fault_levels(build_campus(spec), GRID_UNITS).set_index(
+            "bus"
+        )
+        assert math.isnan(float(fl.at["MV1", "ik2_max_ka"]))
+
+
+def test_both_buses_of_a_fused_pair_get_identical_rows_in_every_report():
+    from gridspine.static import island_sc as ISC
+    from gridspine.static import island_sc_seq as SEQ
+
+    campus = build_campus(cap_spec())
+    for online in (ALL_UNITS, GRID_UNITS):
+        for frame in (
+            SEQ.unbalanced_fault_levels(campus, online),
+            SEQ.unbalanced_fault_levels(campus, online, island=False),
+            ISC.island_fault_levels(campus, online),
+            SEQ.earth_reference(campus, online),
+        ):
+            rows = frame.set_index("bus")
+            pd.testing.assert_series_equal(
+                rows.loc["MV1"], rows.loc["MV1C"], check_names=False
+            )
+
+
+def test_fused_closes_a_ring_of_shorts_and_a_short_onto_itself():
+    from gridspine.static import series_caps as SC
+
+    ring = [("A", 4, 2, None), ("B", 2, 3, None), ("C", 3, 4, None), ("D", 2, 2, None)]
+    assert SC.fused(ring) == {2: 2, 3: 2, 4: 2}
+
+
+def test_a_switched_out_capacitor_is_shorted_by_any_closed_switch_across_it_and_open_without_one():
+    from gridspine.static import series_caps as SC
+
+    net = SC.bypass_for_faults(copy.deepcopy(build_campus(cap_spec()).net))
+    bus = {n: i for i, n in net.bus["name"].items()}
+    net.switch["name"] = "whatever"  # found by topology, not name
+    assert SC.fault_branches(net, 1.0) == [("SC1", bus["MV1"], bus["MV1C"], None)]
+    net.switch.at[net.switch.index[0], "element"] = bus[
+        "MV2"
+    ]  # across other buses: not a bypass
+    assert SC.fault_branches(net, 1.0) == []
+    net.switch.at[net.switch.index[0], "element"] = bus["MV1C"]
+    net.switch["closed"] = False
+    assert SC.fault_branches(net, 1.0) == []
+
+
+def _with_net(campus, net):
+    out = copy.deepcopy(campus)
+    out.net = net
+    return out
+
+
+def test_an_open_capacitor_leaves_the_far_side_on_its_own_sources_without_a_crash():
+    from gridspine.static import island_sc_seq as SEQ
+
+    campus = build_campus(cap_spec())
+    net = copy.deepcopy(campus.net)
+    net.impedance["in_service"] = False
+    opened = SEQ.unbalanced_fault_levels(
+        _with_net(campus, net), ALL_UNITS, island=False
+    ).set_index("bus")
+    shorted = SEQ.unbalanced_fault_levels(campus, ALL_UNITS, island=False).set_index(
+        "bus"
+    )
+    # MV1C and MV2 keep only GEN1: their 3-phase level drops, and MV1's loses GEN1's share
+    for bus in ("MV1C", "MV2", "MV1"):
+        assert (
+            0.0
+            < float(opened.at[bus, "ik3_max_ka"])
+            < float(shorted.at[bus, "ik3_max_ka"])
+        )
+    assert float(opened.at["MV1C", "ik3_max_ka"]) == pytest.approx(
+        float(opened.at["MV2", "ik3_max_ka"]), rel=0.05
+    )
+
+
+def test_a_net_bypassed_beforehand_gives_the_same_levels_shorted_once():
+    from gridspine.static import island_sc_seq as SEQ
+    from gridspine.static import series_caps as SC
+
+    campus = build_campus(cap_spec())
+    pre = _with_net(campus, SC.bypass_for_faults(copy.deepcopy(campus.net)))
+    for island in (True, False):
+        pd.testing.assert_frame_equal(
+            SEQ.unbalanced_fault_levels(pre, ALL_UNITS, island=island),
+            SEQ.unbalanced_fault_levels(campus, ALL_UNITS, island=island),
+        )
+
+
+def test_a_capacitor_cancelling_the_reactance_in_front_of_a_bus_is_refused_as_series_resonance():
+    from gridspine.static import island_sc as ISC
+    from gridspine.static import island_sc_seq as SEQ
+
+    # MV2's positive-sequence Thevenin reactance, grid-connected, with the capacitor shorted:
+    # about 1.03 ohm (0.86 ohm zero-sequence)
+    near = build_campus(cap_spec(xc_ohm=t(1.0), protection="none"))
+    with pytest.raises(
+        ContractError,
+        match=r"series capacitor\(s\) \['SC1'\] cancel .* bus MV.*series resonance",
+    ):
+        SEQ.unbalanced_fault_levels(near, ALL_UNITS, island=False)
+    # islanded, MV1 sees GEN1 behind the cable and the capacitor: about 5.06 ohm shorted
+    with pytest.raises(ContractError, match="series resonance"):
+        ISC.island_fault_levels(
+            build_campus(cap_spec(xc_ohm=t(4.5), protection="none")), ALL_UNITS
+        )
+    with pytest.raises(ContractError, match="series resonance"):
+        ISC.island_fault_levels(
+            build_campus(_unearthed(cap_spec(xc_ohm=t(4.5), protection="none"))),
+            ALL_UNITS,
+        )
+    # 0.3 ohm of 0.64 or more leaves over half the reactance, above the floor: judged
+    small = build_campus(cap_spec(xc_ohm=t(0.3), protection="none"))
+    SEQ.unbalanced_fault_levels(small, ALL_UNITS, island=False)
+    ISC.island_fault_levels(small, ALL_UNITS)
+
+
+def _unearthed(spec):
+    """``spec`` with both transformers Dd0: MV1 has no zero-sequence earth."""
+    for tr in spec["campus"]["transformers"].values():
+        tr["vector_group"] = "Dd0"
+    return spec
+
+
+@pytest.mark.parametrize("seq", ["positive", "zero"])
+def test_the_resonance_floor_is_a_fifth_of_the_reactance_with_the_capacitor_shorted(
+    seq,
+):
+    import numpy as np
+
+    from gridspine.static import island_sc_seq as SEQ
+
+    # grid only: the feeder is radial, so MV1C sees X(MV1) - Xc and the floor binds there. X0 at
+    # MV1 is below X1, so the zero sequence binds; with Dd0 transformers it has no earth and the
+    # positive sequence binds.
+    shape = _unearthed if seq == "positive" else (lambda spec: spec)
+    sn = SEQ.sequence_net(build_campus(shape(campus_spec())), {}, island=False)
+    k = sn.node["MV1"]
+    y = sn.y1 if seq == "positive" else sn.y0
+    x_mv1 = float(np.linalg.inv(y)[k, k].imag) * 20.0**2 / sn.sbase
+    for share, refused in (
+        (0.79, False),
+        (0.81, True),
+    ):  # X left: 0.21 and 0.19 of X(MV1)
+        campus = build_campus(
+            shape(cap_spec(xc_ohm=t(share * x_mv1), protection="none"))
+        )
+        if refused:
+            with pytest.raises(
+                ContractError,
+                match=rf"{seq}-sequence reactance in front of bus MV1C .*series resonance",
+            ):
+                SEQ.sequence_net(campus, {}, island=False)
+        else:
+            SEQ.sequence_net(campus, {}, island=False)
+
+
+def test_an_inverter_only_island_is_not_judged_for_series_resonance():
+    from gridspine.static import island_sc as ISC
+    from gridspine.static import island_sc_seq as SEQ
+
+    # 4.5 ohm resonates with GEN1 online (see above); without a machine there is no source impedance
+    campus = build_campus(cap_spec(xc_ohm=t(4.5), protection="none"))
+    SEQ.unbalanced_fault_levels(campus, GRID_UNITS)
+    ISC.island_fault_levels(campus, GRID_UNITS)
+
+
+@pytest.mark.parametrize(
+    "column, value, match",
+    [
+        ("xft_pu", float("nan"), "non-finite"),
+        ("xtf_pu", -0.5, "not symmetric"),
+        ("xft_pu", 0.0, r"x < 0 and r >= 0"),
+        ("rft_pu", -0.01, r"x < 0 and r >= 0"),
+        ("sn_mva", 0.0, "sn_mva > 0"),
+    ],
+)
+def test_fault_branches_refuses_a_bad_row_naming_it(column, value, match):
+    from gridspine.static import series_caps as SC
+
+    net = copy.deepcopy(build_campus(cap_spec(protection="none")).net)
+    if column in ("xft_pu", "rft_pu"):  # keep it symmetric
+        net.impedance[column.replace("ft", "tf")] = value
+    net.impedance[column] = value
+    with pytest.raises(
+        ContractError, match=rf"island fault levels: series capacitor SC1 .*{match}"
+    ):
+        SC.fault_branches(net, 1.0, "island fault levels")
+
+
+def test_fault_branches_refuses_buses_of_different_voltages_and_scales_to_sbase():
+    from gridspine.static import series_caps as SC
+
+    net = copy.deepcopy(build_campus(cap_spec(protection="none")).net)
+    ((_, _, _, z1),) = SC.fault_branches(net, 1.0)
+    ((_, _, _, z10),) = SC.fault_branches(net, 10.0)
+    assert z10 == pytest.approx(10.0 * z1)
+    net.bus.loc[net.bus["name"] == "MV1C", "vn_kv"] = 10.0
+    with pytest.raises(ContractError, match="different voltages"):
+        SC.fault_branches(net, 1.0)
+
+
+def test_a_solver_bypass_in_a_ring_is_one_node():
+    from gridspine.static import island_sc as ISC
+    from gridspine.static import island_sc_seq as SEQ
+
+    # SC1 shorts MV1-MV1C; a second bypassed capacitor MV1C-MV2 next to CB1 closes the ring
+    spec = cap_spec()
+    spec["campus"]["series_capacitors"]["SC2"] = {
+        "from_bus": "MV1C",
+        "to_bus": "MV2",
+        "xc_ohm": t(0.1),
+    }
+    campus = build_campus(spec)
+    sn = SEQ.sequence_net(campus, {}, island=False)
+    assert sn.node["MV1"] == sn.node["MV1C"] == sn.node["MV2"]
+    levels = SEQ.unbalanced_fault_levels(campus, ALL_UNITS, island=False).set_index(
+        "bus"
+    )
+    pd.testing.assert_series_equal(
+        levels.loc["MV1"], levels.loc["MV2"], check_names=False
+    )
+    net = ISC.machine_net(campus, GRID_UNITS, island=True)
+    bus = {n: i for i, n in net.bus["name"].items()}
+    res = ISC.current_source_fault(net, bus["MV2"], {bus["MV1"]: 1.0})
+    assert res.ik_ka == pytest.approx(1.0, rel=1e-12)
+    # CB1 runs inside the fused node: it carries nothing, and no capacitor has a row
+    rows = res.branch.set_index("branch")
+    assert float(rows.at["CB1", "i_ka"]) == 0.0
+    assert not {"SC1", "SC2"} & set(rows.index)
+
+
+# --- branch keys, N-1 = bypass (GC-01f slice 2a) -----------------------------
+
+
+def _mark(net, protection="none"):
+    net.impedance["series_cap"] = True
+    net.impedance["protection"] = protection
+    return net
+
+
+def test_branch_keys_put_the_capacitors_after_the_transformers_on_the_line_counter():
+    net = pp.create_empty_network(sn_mva=100)
+    b = {
+        k: pp.create_bus(net, 110 if k == "A" else 20, name=k)
+        for k in ("A", "B", "C", "D")
+    }
+    lt = dict(r_ohm_per_km=0.1, x_ohm_per_km=0.3, c_nf_per_km=0, max_i_ka=1.0)
+    pp.create_line_from_parameters(net, b["B"], b["C"], 1.0, **lt)
+    pp.create_line_from_parameters(net, b["C"], b["D"], 1.0, **lt)
+    pp.create_transformer_from_parameters(
+        net,
+        b["A"],
+        b["B"],
+        sn_mva=40,
+        vn_hv_kv=110,
+        vn_lv_kv=20,
+        vk_percent=12,
+        vkr_percent=0.4,
+        pfe_kw=0,
+        i0_percent=0,
+    )
+    pp.create_impedance(
+        net, b["C"], b["B"], rft_pu=0.0, xft_pu=-0.05, sn_mva=100, name="SCa"
+    )
+    pp.create_impedance(
+        net, b["D"], b["C"], rft_pu=0.0, xft_pu=-0.05, sn_mva=100, name="SCb"
+    )
+    _mark(net)
+    from gridspine.static.loadflow import branch_keys
+
+    got = [tuple(r) for r in branch_keys(net).itertuples(index=False)]
+    assert got == [
+        ("B", "C", "1", "line", 0),
+        ("C", "D", "1", "line", 1),
+        ("A", "B", "1", "trafo", 0),
+        ("C", "B", "2", "series_cap", 0),
+        ("D", "C", "2", "series_cap", 1),
+    ]
+
+
+def test_bypass_is_idempotent_and_refuses_an_unmarked_impedance():
+    from gridspine.static import series_caps as SC
+
+    net = SC.bypass_for_faults(copy.deepcopy(build_campus(cap_spec()).net))
+    i = net.impedance.index[0]
+    SC.bypass(net, i)
+    assert len(net.switch) == 1 and not bool(net.impedance.at[i, "in_service"])
+    fresh = copy.deepcopy(build_campus(cap_spec(protection="none")).net)
+    SC.bypass(fresh, i)
+    bus = {n: k for k, n in fresh.bus["name"].items()}
+    row = fresh.switch.iloc[0]
+    assert (
+        len(fresh.switch),
+        row.bus,
+        row.element,
+        row.et,
+        bool(row.closed),
+        row["name"],
+    ) == (
+        1,
+        bus["MV1"],
+        bus["MV1C"],
+        "b",
+        True,
+        "SC1~bypass",
+    )
+    fresh.impedance["series_cap"] = False
+    with pytest.raises(ContractError, match="not a series capacitor"):
+        SC.bypass(fresh, i)
+
+
+def test_an_in_service_capacitor_with_a_closed_switch_across_it_is_shorted():
+    from gridspine.static import harmonic_scan as HS
+    from gridspine.static import island_sc_seq as SEQ
+    from gridspine.static import series_caps as SC
+
+    campus = build_campus(cap_spec(protection="none"))
+    net = copy.deepcopy(campus.net)
+    bus = {n: k for k, n in net.bus["name"].items()}
+    pp.create_switch(net, bus["MV1C"], bus["MV1"], et="b", closed=True, name="coupler")
+    assert SC.fault_branches(net, 1.0) == [("SC1", bus["MV1"], bus["MV1C"], None)]
+    # the fault solvers: the same levels as the capacitor bypassed
+    coupled = _with_net(campus, net)
+    pd.testing.assert_frame_equal(
+        SEQ.unbalanced_fault_levels(coupled, ALL_UNITS, island=False),
+        SEQ.unbalanced_fault_levels(build_campus(cap_spec()), ALL_UNITS, island=False),
+    )
+    # the harmonic scan walks no switch: refused by name
+    with pytest.raises(
+        ContractError, match=r"\['SC1'\] have a closed bus-bus switch across them"
+    ):
+        HS.impedance_scan(net, bus["MV2"], {"max": (1000.0, 0.05)})
+
+
+def _planning_net():
+    from tests.gridspine.test_planning_criteria import _net
+
+    net = _net()
+    cb = pp.create_bus(net, 110, name="BUS_CB")
+    net.line.at[3, "from_bus"] = cb  # C -> SC1 -> CB -> line -> B
+    c = int(net.bus.index[net.bus["name"] == "BUS_C"][0])
+    pp.create_impedance(net, c, cb, rft_pu=0.0, xft_pu=-0.05, sn_mva=100, name="SC1")
+    return _mark(net), c, cb
+
+
+def test_a_capacitors_planning_n1_is_its_bypass_built_by_hand():
+    from gridspine.static import contingency_set as CS
+    from tests.gridspine.test_planning_criteria import _screen
+
+    net, c, cb = _planning_net()
+    cset = CS.branch_contingencies(net)
+    cap = cset[cset["element_type"] == "series_cap"].reset_index(drop=True)
+    assert list(cap["contingency_id"]) == ["BUS_C-BUS_CB-1"]
+    res, _ = _screen(net, cap)
+
+    # expected: the capacitor shorted by a switch built by hand (pandapower fuses its buses)
+    shorted = copy.deepcopy(net)
+    pp.create_switch(shorted, c, cb, et="b", closed=True, name="by hand")
+    expected, _ = _screen(shorted, cap)
+    pd.testing.assert_frame_equal(res, expected)
+    hand = copy.deepcopy(net)
+    hand.impedance.at[0, "in_service"] = False
+    pp.create_switch(hand, c, cb, et="b", closed=True, name="by hand")
+    pp.runpp(hand)
+    live = hand.bus.index[hand.bus["in_service"].astype(bool)]
+    assert float(res.at[0, "stage2_min_vm_pu"]) == pytest.approx(
+        float(hand.res_bus.loc[live, "vm_pu"].min()), abs=1e-9
+    )
+    # opening it instead would be another case
+    opened = copy.deepcopy(net)
+    opened.impedance.at[0, "in_service"] = False
+    pp.runpp(opened)
+    assert float(opened.res_bus["vm_pu"].min()) != pytest.approx(
+        float(hand.res_bus.loc[live, "vm_pu"].min()), abs=1e-6
+    )
+    assert len(net.switch) == 0 and bool(
+        net.impedance.at[0, "in_service"]
+    )  # caller's net untouched
+
+
+def test_the_load_flow_branch_frame_carries_the_capacitor_with_no_loading():
+    from gridspine.static.loadflow import _branch_flow
+
+    net, _, _ = _planning_net()
+    pp.runpp(net)
+    rows = _branch_flow(net).set_index(["from_bus", "to_bus", "ckt"])
+    row = rows.loc[("BUS_C", "BUS_CB", "1")]
+    assert float(row["p_from_mw"]) == pytest.approx(
+        float(net.res_impedance.at[0, "p_from_mw"])
+    )
+    assert math.isnan(float(row["loading_percent"]))
+
+
+@pytest.mark.parametrize("protection, changes", [("bypassed", False), ("none", True)])
+def test_a_strength_n1_of_a_capacitor_is_a_no_op_once_bypassed_for_faults(
+    protection, changes
+):
+    from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
+    from gridspine.static import strength_outages as SO
+    from tests.gridspine.test_strength_study import (
+        HOUR,
+        _hour_tables,
+        load_unit_templates,
+    )
+
+    net = load_case39_res()
+    bus = {n: k for k, n in net.bus["name"].items()}
+    k = int(
+        net.line.index[
+            (net.line["from_bus"] == bus["BUS_04"])
+            & (net.line["to_bus"] == bus["BUS_05"])
+        ][0]
+    )
+    cx = pp.create_bus(net, vn_kv=float(net.bus.at[bus["BUS_04"], "vn_kv"]), name="CX")
+    net.line.at[k, "from_bus"] = cx
+    pp.create_impedance(
+        net, bus["BUS_04"], cx, rft_pu=0.0, xft_pu=-0.005, sn_mva=100, name="SC1"
+    )
+    _mark(net, protection)
+    reg = registry_from_net(net)
+    d, l = _hour_tables(net, reg)
+    seen = {}
+    real = SO._solve
+
+    def spy(work, bus_idx, buses, what):
+        seen[what] = len(work.switch)
+        return real(work, bus_idx, buses, what)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(SO, "_solve", spy)
+        out = SO.outage_fault_levels(
+            net, d, l, HOUR, reg, load_unit_templates(), ["BUS_05"], cap=100
+        )
+    cid = "BUS_04-CX-1"
+    assert seen[f"outage {cid}"] == 1  # one bypass switch: shorted once, never twice
+    # the prescreen ranks lines and transformers only: a capacitor's N-1 is solved past it
+    few = SO.outage_fault_levels(
+        net, d, l, HOUR, reg, load_unit_templates(), ["BUS_05"], cap=1
+    )
+    assert cid in few.outages.index and len(few.outages) == 2
+    if protection == "none":
+        from gridspine.static.contingency_set import branch_contingencies
+
+        # exactly as many lines and transformers as the cap: all solved, the capacitor not counted
+        n_branches = int(
+            (branch_contingencies(net)["element_type"] != "series_cap").sum()
+        )
+        full = SO.outage_fault_levels(
+            net, d, l, HOUR, reg, load_unit_templates(), ["BUS_05"], cap=n_branches
+        )
+        assert full.method == SO.FULL_N1 and len(full.outages) == n_branches + 1
+    moved = abs(float(out.outages.at[cid, "BUS_05"]) - float(out.intact["BUS_05"]))
+    assert (moved > 1e-6 * float(out.intact["BUS_05"])) is changes
+
+
+def test_the_screens_waiting_for_slice_2c_refuse_a_capacitor_by_name():
+    from gridspine.static import capacity as CAP
+    from gridspine.static import lodf as LODF
+
+    net, _, _ = _planning_net()
+    pp.runpp(net)
+    where = r"series capacitor\(s\) \['SC1'\] not modelled here"
+    for call, what in (
+        (lambda: LODF.dc_base(net), r"DC sensitivities \(PTDF/LODF\)"),
+        (
+            lambda: CAP.capacity_dc(net, ["BUS_B"], "load"),
+            r"connection capacity \(DC\)",
+        ),
+        (lambda: CAP.dc_rows(net, 0), r"connection capacity \(DC\)"),
+    ):
+        with pytest.raises(ContractError, match=rf"{what}: {where}"):
+            call()
+
+
+# ---------------------------------------------------------------------------
+# GC-01f slice 2b: the lightsim2grid screens (GK A2 conditions L1-L4)
+# ---------------------------------------------------------------------------
+
+
+def _ls_net():
+    """
+    The planning net with its capacitor SC1, base case solved. Its shunt is
+    at step 1: lightsim2grid 0.10.1 ignores the shunt step, fixed on its own
+    (.scratch/grid-compliance/issues/01j-lightsim-shunt-step.md, GK A2 Q2 ruling);
+    these tests pin the capacitor path, not that.
+    """
+    net, c, cb = _planning_net()
+    net.shunt.at[0, "step"] = 1
+    pp.runpp(net)
+    return net, c, cb
+
+
+def _hand_bypassed(net, c, cb):
+    """SC1 bypassed by hand: impedance out, a closed switch joining its buses."""
+    hand = copy.deepcopy(net)
+    hand.impedance.at[0, "in_service"] = False
+    pp.create_switch(hand, c, cb, et="b", closed=True, name="by hand")
+    return hand
+
+
+def _row_of(net, outage=None):
+    """(converged, islanded, loading, vm) of a pandapower run, as the screen returns it."""
+    from gridspine.static.contingency import branch_loading_pct
+
+    work = copy.deepcopy(net)
+    if outage is not None:
+        table, idx = outage
+        work[table].at[idx, "in_service"] = False
+    pp.runpp(work)
+    ld = branch_loading_pct(
+        work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values
+    )
+    return True, False, ld, work.res_bus["vm_pu"].to_numpy(dtype=float)
+
+
+def _same_row(got, want, tol):
+    assert got[:2] == want[:2]
+    assert len(got[2]) == len(want[2]) and len(got[3]) == len(want[3])
+    assert list(got[2]) == pytest.approx(list(want[2]), abs=tol)
+    assert list(got[3]) == pytest.approx(list(want[3]), abs=tol)
+
+
+def test_ls2g_order_maps_the_keys_onto_lines_caps_then_trafos():
+    from gridspine.static import contingency as CON
+
+    n = pp.create_empty_network(sn_mva=100)
+    b = [pp.create_bus(n, 110, name=f"B{i}") for i in range(4)]
+    lv = pp.create_bus(n, 20, name="LV")
+    pp.create_ext_grid(n, b[0])
+    lt = dict(r_ohm_per_km=0.05, x_ohm_per_km=0.4, c_nf_per_km=10, max_i_ka=1)
+    pp.create_line_from_parameters(n, b[0], b[1], 10, **lt)
+    pp.create_line_from_parameters(n, b[1], b[2], 10, **lt)
+    pp.create_transformer_from_parameters(
+        n,
+        b[2],
+        lv,
+        sn_mva=40,
+        vn_hv_kv=110,
+        vn_lv_kv=20,
+        vkr_percent=0.5,
+        vk_percent=12,
+        pfe_kw=0,
+        i0_percent=0,
+    )
+    pp.create_impedance(n, b[3], b[2], rft_pu=0.0, xft_pu=-0.05, sn_mva=100, name="SCX")
+    pp.create_impedance(
+        n,
+        b[0],
+        b[3],
+        rft_pu=0.0,
+        xft_pu=-0.04,
+        sn_mva=100,
+        name="SCY",
+        in_service=False,
+    )
+    _mark(n)
+    # keys: L0 L1 T0 SCX SCY; lightsim: L0 L1 SCX SCY T0 (a dead capacitor keeps its id)
+    assert list(CON.ls2g_order(n)) == [0, 1, 4, 2, 3]
+    gm = CON.gridmodel_for(n)
+    assert len(gm.get_lines()) == 4 and len(gm.get_trafos()) == 1
+
+
+def test_lightsim_base_flows_with_a_capacitor_match_pandapower():
+    from gridspine.static import contingency as CON
+
+    net, _, _ = _ls_net()
+    net.impedance.loc[0, ["rft_pu", "rtf_pu"]] = (
+        0.004  # a lossy bank, so r is scaled too
+    )
+    pp.runpp(net)
+    gm = CON.gridmodel_for(net)
+    v = np.asarray(gm.ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
+    assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
+    p_line = np.asarray(gm.get_lineor_res()[0])
+    nl = len(net.line)
+    assert p_line[:nl] == pytest.approx(net.res_line["p_from_mw"].to_numpy(), abs=1e-6)
+    assert p_line[nl] == pytest.approx(
+        float(net.res_impedance.at[0, "p_from_mw"]), abs=1e-6
+    )
+    assert np.asarray(gm.get_trafohv_res()[0]) == pytest.approx(
+        net.res_trafo["p_hv_mw"].to_numpy(), abs=1e-6
+    )
+    assert (
+        bool(net.impedance.at[0, "in_service"]) and len(net.line) == nl
+    )  # caller's net untouched
+
+
+def test_a_dead_capacitor_stays_dead_in_the_lightsim_copy():
+    from gridspine.static import contingency as CON
+
+    net, _, _ = _ls_net()
+    live_vm = net.res_bus["vm_pu"].to_numpy().copy()
+    net.impedance.at[0, "in_service"] = False  # BUS_CB then hangs off its line alone
+    pp.runpp(net)
+    gm = CON.gridmodel_for(net)
+    v = np.abs(np.asarray(gm.ac_pf(net._ppc["internal"]["V"], 30, 1e-10)))
+    live = net.res_bus["vm_pu"].notna().to_numpy()
+    assert v[live] == pytest.approx(net.res_bus["vm_pu"].to_numpy()[live], abs=1e-6)
+    assert (
+        np.nanmax(np.abs(v[live] - live_vm[live])) > 1e-3
+    )  # and the live cap's flows differ
+
+
+def test_lightsim_n1_rows_on_a_capacitor_net_equal_pandapower_built_by_hand():
+    from gridspine.static import contingency as CON
+    from gridspine.static import contingency_set as CS
+
+    net, c, cb = _ls_net()
+    cset = CS.branch_contingencies(net)
+    gm = CON.gridmodel_for(net)
+    out = CON._branch_outcomes(net, gm, net._ppc["internal"]["V"], cset)
+    assert set(out) == set(cset["contingency_id"])
+    for r in cset.itertuples(index=False):
+        got = out[r.contingency_id]
+        if r.element_type == "series_cap":
+            _same_row(got, _row_of(_hand_bypassed(net, c, cb)), 1e-9)
+            opened = _row_of(net, ("impedance", 0))
+            assert np.nanmin(got[3]) != pytest.approx(np.nanmin(opened[3]), abs=1e-6)
+        elif r.contingency_id == "BUS_B-BUS_S-1":
+            assert got == (False, True, None, None)  # radial feeder: islands
+        else:
+            _same_row(got, _row_of(net, (r.element_type, r.element_index)), 1e-6)
+
+
+def test_a_unit_outage_on_a_capacitor_net_equals_pandapower():
+    from gridspine.static import contingency as CON
+
+    net, _, _ = _ls_net()
+    gm = CON.gridmodel_for(net)
+    units = pd.DataFrame({"contingency_id": ["G1"], "element_ids": [["G1"]]})
+    got = CON._unit_outcomes(net, gm, net._ppc["internal"]["V"], units)["G1"]
+    _same_row(got, _row_of(net, ("gen", 0)), 1e-6)
+
+
+def test_an_n2_pair_on_a_capacitor_net_is_read_in_key_order():
+    from gridspine.static import contingency as CON
+    from gridspine.static.loadflow import branch_keys
+
+    net, _, _ = _ls_net()
+    keys = branch_keys(net)
+    pos = {
+        (k.element_type, k.element_index): i
+        for i, k in enumerate(keys.itertuples(index=False))
+    }
+    a, b = (
+        pos[("line", 0)],
+        pos[("trafo", 1)],
+    )  # trafo 1 sits after the capacitor in lightsim
+    amps, volts, conn = CON._ac_pairs(net, [(a, b)])
+    hand = copy.deepcopy(net)
+    hand.line.at[0, "in_service"] = False
+    want = _row_of(hand, ("trafo", 1))
+    assert bool(conn[0])
+    _same_row(
+        (True, False, CON._keyed_loading(net, amps[0]), np.abs(volts[0])), want, 1e-6
+    )
+
+
+def test_an_n2_pair_naming_a_capacitor_is_refused_rather_than_opened():
+    from gridspine.static import contingency as CON
+    from gridspine.static.loadflow import branch_keys
+
+    net, _, _ = _ls_net()
+    keys = branch_keys(net)
+    cap = int(keys.index[keys["element_type"] == "series_cap"][0])
+    with pytest.raises(
+        ContractError, match=rf"branch position\(s\) \[{cap}\] are series capacitors"
+    ):
+        CON._ac_pairs(net, [(0, cap)])
+    with pytest.raises(ContractError, match=rf"\[{cap}\]"):
+        CON._ac_pairs(net, [(cap, 0)])
+
+
+def test_a_closed_bus_coupler_is_refused_by_name_in_the_lightsim_screens():
+    from gridspine.static import contingency as CON
+
+    net, c, cb = _ls_net()
+    pp.create_switch(net, c, cb, et="b", closed=False, name="open one")
+    CON.gridmodel_for(net)  # an open coupler joins nothing: fine
+    pp.create_switch(net, c, cb, et="b", closed=True, name="CPL1")
+    with pytest.raises(
+        ContractError,
+        match=r"closed bus-bus switch\(es\) \['CPL1'\]; the contingency screen can't model bus couplers yet",
+    ):
+        CON.gridmodel_for(net)
+    # an unnamed one is named by its index: None, empty and NaN names alike
+    made = [
+        pp.create_switch(net, c, cb, et="b", closed=True, name=n)
+        for n in (None, "", "  ")
+    ]
+    net.switch.at[made[-1], "name"] = float("nan")
+    assert made == [2, 3, 4]
+    with pytest.raises(
+        ContractError, match=r"\['CPL1', 'switch 2', 'switch 3', 'switch 4'\]"
+    ):
+        CON.gridmodel_for(net)
+
+
+def test_capacity_ac_takes_a_capacitor_net_and_its_n1_is_the_bypass(monkeypatch):
+    from gridspine.static import capacity as CAP
+    from gridspine.static import contingency as CON
+    from gridspine.static import contingency_set as CS
+
+    net, c, cb = _ls_net()
+    cset = CS.branch_contingencies(net)
+    cap = cset[cset["element_type"] == "series_cap"].reset_index(drop=True)
+    seen = []
+    real = CON._bypass_outcome
+    monkeypatch.setattr(
+        CON, "_bypass_outcome", lambda w, i: seen.append(i) or real(w, i)
+    )
+    res = CAP.capacity_ac(net, "BUS_B", "load", cap)
+    assert seen and set(seen) == {0}
+    # expected: the same search on SC1's bypass fused by hand (lightsim takes no coupler):
+    # its line starts at BUS_C again, BUS_CB and SC1 are gone, and no outage is left to take
+    hand = copy.deepcopy(net)
+    hand.line.at[3, "from_bus"] = c
+    hand.impedance = hand.impedance.drop(index=0)
+    hand.bus.at[cb, "in_service"] = False
+    want = CAP.capacity_ac(hand, "BUS_B", "load", cap.iloc[0:0])
+    assert 0 < want["capacity_mw"] < CAP.DEFAULT_CRITERIA.cap_mw
+    assert res["capacity_mw"] == pytest.approx(
+        want["capacity_mw"], abs=CAP.DEFAULT_CRITERIA.tol_mw
+    )
+
+
+def test_cap_free_lightsim_outcomes_are_master_s_byte_for_byte():
+    """GK A2 L4 / GK A (32): pinned literal of master's output, not the same code re-run."""
+    from gridspine.static import contingency as CON
+    from gridspine.static import contingency_set as CS
+    from tests.gridspine.test_planning_criteria import _net
+
+    net = _net()
+    pp.runpp(net)
+    gm = CON.gridmodel_for(net)
+    v0 = net._ppc["internal"]["V"]
+    out = dict(CON._branch_outcomes(net, gm, v0, CS.branch_contingencies(net)))
+    units = pd.DataFrame({"contingency_id": ["G1"], "element_ids": [["G1"]]})
+    out.update(CON._unit_outcomes(net, gm, v0, units))
+    amps, volts, conn = CON._ac_pairs(net, [(0, 2), (3, 7)])
+    r = lambda a: None if a is None else [float(f"{x:.12g}") for x in a]  # noqa: E731
+    got = [(k, c, i, r(ld), r(vm)) for k, (c, i, ld, vm) in sorted(out.items())]
+    got += [
+        (
+            "pair",
+            i,
+            bool(conn[i]),
+            r(CON._keyed_loading(net, amps[i])),
+            r(np.abs(volts[i])),
+        )
+        for i in range(2)
+    ]
+    assert tuple(got) == _CAP_FREE_MASTER
+
+
+_CAP_FREE_MASTER = (  # master's output with GC-01j (shunt at its step) on test_planning_criteria._net, 12 significant digits
+    (
+        "BUS_A-BUS_B-1",
+        True,
+        False,
+        [
+            0.0,
+            59.3570351424,
+            18.087081736,
+            19.060640519,
+            5.56452856368,
+            16.8841440263,
+            24.7061097856,
+            58.5750411802,
+        ],
+        [1.0, 0.957666656323, 1.0, 0.956505211456, 0.945619105447, 0.971643655835],
+    ),
+    (
+        "BUS_A-BUS_B-2",
+        True,
+        False,
+        [
+            59.3570351424,
+            0.0,
+            18.087081736,
+            19.060640519,
+            5.56452856368,
+            16.8841440263,
+            24.7061097856,
+            58.5750411802,
+        ],
+        [1.0, 0.957666656323, 1.0, 0.956505211456, 0.945619105447, 0.971643655835],
+    ),
+    (
+        "BUS_A-BUS_C-1",
+        True,
+        False,
+        [
+            38.1024797094,
+            38.1024797094,
+            0.0,
+            5.94078719612,
+            5.46094370817,
+            5.18970189994,
+            36.3315584806,
+            46.5583482493,
+        ],
+        [1.0, 0.975597343145, 1.0, 0.974459519676, 0.962954236399, 0.973377037817],
+    ),
+    (
+        "BUS_B-BUS_D1-1",
+        True,
+        False,
+        [
+            31.7459911716,
+            31.7459911716,
+            13.0334004001,
+            8.15743558527,
+            5.44365213159,
+            49.2051043223,
+            0.0,
+            87.4124146735,
+        ],
+        [1.0, 0.978656175548, 1.0, 0.977522297533, 0.872158377801, 0.95275994341],
+    ),
+    ("BUS_B-BUS_S-1", False, True, None, None),
+    (
+        "BUS_C-BUS_B-1",
+        True,
+        False,
+        [
+            38.6734541211,
+            38.6734541211,
+            0.934263057353,
+            0.0,
+            5.49918929171,
+            16.3899836649,
+            25.3204730932,
+            57.775760096,
+        ],
+        [1.0, 0.968899285673, 1.0, 0.967752738014, 0.953925482212, 0.974734158773],
+    ),
+    (
+        "BUS_C-BUS_D2-1",
+        True,
+        False,
+        [
+            37.4120875786,
+            37.4120875786,
+            4.48464340267,
+            15.9854508012,
+            5.50013261024,
+            60.483300223,
+            92.8065598935,
+            0.0,
+        ],
+        [1.0, 0.968735242206, 1.0, 0.967588479408, 0.916531528982, 0.815477526615],
+    ),
+    (
+        "BUS_D1-BUS_D2-1",
+        True,
+        False,
+        [
+            33.9927197812,
+            33.9927197812,
+            8.81768533017,
+            11.6852686932,
+            5.46351864543,
+            0.0,
+            38.8329399594,
+            43.6446710617,
+        ],
+        [1.0, 0.975143479465, 1.0, 0.974005068525, 0.957052747155, 0.978814083996],
+    ),
+    (
+        "G1",
+        True,
+        False,
+        [
+            36.1078692643,
+            36.1078692643,
+            16.6816726827,
+            6.79063799669,
+            5.48464332966,
+            4.86798459172,
+            34.9825416034,
+            48.5522903994,
+        ],
+        [
+            1.0,
+            0.971435889667,
+            0.981383470651,
+            0.970292659702,
+            0.9537962944,
+            0.959116187822,
+        ],
+    ),
+    (
+        "pair",
+        0,
+        True,
+        [
+            0.0,
+            77.2387255385,
+            0.0,
+            11.0832286907,
+            5.5766425006,
+            10.1785984573,
+            35.4622368324,
+            49.4127191814,
+        ],
+        [1.0, 0.955612695099, 1.0, 0.954448489259, 0.947825493715, 0.968078368403],
+    ),
+    (
+        "pair",
+        1,
+        True,
+        [
+            46.0266594503,
+            46.0266594503,
+            10.5421322975,
+            0.0,
+            5.55505142555,
+            61.3891162846,
+            94.0499340894,
+            0.0,
+        ],
+        [1.0, 0.959279708887, 1.0, 0.958120424231, 0.906112124913, 0.803447317455],
+    ),
+)
+
+
+def test_a_capacitor_flow_row_round_trips_the_bundle_reader_with_a_nan_loading(
+    tmp_path,
+):
+    """
+    GK A2 on 2a/2b: a cap row's NaN loading, written as ``handoff/bundle.py`` writes
+    ``lf_branch_flow.csv``, reads back through ``load_bundle_lf`` as NaN, and
+    ``compare_branch_flows`` carries it as ``loading_percent_pp`` NaN, judging p/q only.
+    """
+    import json
+
+    from gridspine.readback.pf_compare import compare_branch_flows
+    from gridspine.readback.results import load_bundle_lf
+    from gridspine.static.loadflow import run_lf
+
+    net, _, _ = _ls_net()
+    lf = run_lf(net)
+    lf.bus.to_csv(
+        tmp_path / "lf_bus.csv", index_label="bus"
+    )  # as handoff/bundle.py writes them
+    lf.branch_flow.to_csv(tmp_path / "lf_branch_flow.csv", index=False)
+    (tmp_path / "manifest.json").write_text(json.dumps({"converged": True, "hour": 0}))
+    back = load_bundle_lf(tmp_path)
+    key = ("BUS_C", "BUS_CB", "1")
+    pf_csv = tmp_path / "pf_branch.csv"
+    lf.branch_flow.to_csv(
+        pf_csv, index=False
+    )  # a PowerFactory reading equal to pandapower's
+    cmp = compare_branch_flows(back, pf_csv)
+    assert math.isnan(cmp.loc[key, "loading_percent_pp"])
+    assert cmp.drop(index=[key])["loading_percent_pp"].notna().all()
+    assert bool(cmp.loc[key, "ok"]) and cmp["ok"].all()
+    flows = back.branch_flow.set_index(["from_bus", "to_bus", "ckt"])
+    assert flows.loc[key, "p_from_mw"] == pytest.approx(
+        float(net.res_impedance.at[0, "p_from_mw"]), abs=1e-6
+    )
