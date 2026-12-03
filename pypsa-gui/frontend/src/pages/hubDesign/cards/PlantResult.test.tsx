@@ -187,7 +187,7 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('hub-plant-source-from').textContent).toMatch(/^From the optimisation, /)
     expect(screen.getByTestId('hub-plant-npv').textContent).toContain('Project NPV at the WACC')
     const irr = screen.getByTestId('hub-plant-irr')
-    expect(irr.textContent).toContain('Unlevered project IRR, post-tax')
+    expect(irr.textContent).toContain('Project IRR, after tax (unlevered)')
     expect(irr.textContent).toContain('8.1')
     expect(irr.textContent).toContain('%')
     expect(irr.getAttribute('data-state')).toBe('ready')
@@ -208,7 +208,7 @@ describe('Guided Results on a plant with no load', () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, project_irr_post_tax: null } as never)
     mount()
-    await waitFor(() => expect(screen.getByTestId('hub-plant-irr').textContent).toContain('pre-tax'))
+    await waitFor(() => expect(screen.getByTestId('hub-plant-irr').textContent).toContain('before tax'))
     expect(screen.getByTestId('hub-plant-irr').textContent).toContain('9.5')
   })
 

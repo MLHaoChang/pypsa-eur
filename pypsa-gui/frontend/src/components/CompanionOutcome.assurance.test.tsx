@@ -70,7 +70,7 @@ describe('closed companion publication', () => {
   }
 
   // AA 28: the /2 profiles carry the ruled figure names beside /1, and render like any checked answer.
-  it.each(['investment-case/2', 'investment-lcoe/2', 'copt-screening/2', 'investment-case/1'])(
+  it.each(['investment-case/2', 'investment-lcoe/2', 'copt-screening/2', 'investment-case/1', 'investment-case/3'])(
     'renders a checked answer of %s', async profile => {
       withProfile(profile)
       render(<CompanionOutcome />)
@@ -79,7 +79,7 @@ describe('closed companion publication', () => {
       expect(screen.getByTestId('companion-outcome').getAttribute('data-answer-id')).toBe('answer-1')
     })
 
-  it.each(['investment-case/3', 'copt-screening/0'])('does not render an answer of the unknown version %s', async profile => {
+  it.each(['investment-case/4', 'copt-screening/0'])('does not render an answer of the unknown version %s', async profile => {
     withProfile(profile)
     render(<CompanionOutcome />)
     await waitFor(() => expect(client.get).toHaveBeenCalled())

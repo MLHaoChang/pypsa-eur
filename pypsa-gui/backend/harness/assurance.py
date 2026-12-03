@@ -670,6 +670,7 @@ class Turn:
             assurance_metrics.investment.LCOE_PROFILE: "Network",
             assurance_metrics.copt_screen.PROFILE: "Network",
             assurance_metrics.investment.PROFILE_V2: "Network",
+            assurance_metrics.investment.PROFILE_V3: "Network",
             assurance_metrics.investment.LCOE_PROFILE_V2: "Network",
             assurance_metrics.copt_screen.PROFILE_V2: "Network",
             assurance_metrics.readiness.PROFILE: "Network",

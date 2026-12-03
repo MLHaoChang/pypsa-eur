@@ -30,6 +30,36 @@
       "unit": "{currency}",
       "basis": "Net present value of the project's cash before tax and before financing, discounted at the WACC"
     },
+    "project_irr": {
+      "name": "Project IRR, after tax (unlevered)",
+      "unit": "%",
+      "basis": "Internal rate of return of the project's after-tax cash before financing"
+    },
+    "project_irr_pre_tax": {
+      "name": "Project IRR, before tax (unlevered)",
+      "unit": "%",
+      "basis": "Internal rate of return of the project's cash before tax and before financing"
+    },
+    "equity_irr": {
+      "name": "Equity IRR, after tax",
+      "unit": "%",
+      "basis": "Internal rate of return of the equity cash after tax and financing"
+    },
+    "equity_irr_pre_tax": {
+      "name": "Equity IRR, before tax",
+      "unit": "%",
+      "basis": "Internal rate of return of the equity cash before tax, after financing"
+    },
+    "payback_years": {
+      "name": "Payback (equity, after tax)",
+      "unit": "years",
+      "basis": "Years until the cumulative equity cash after tax and financing turns positive"
+    },
+    "equity_npv": {
+      "name": "Equity NPV, after tax (at cost of equity)",
+      "unit": "{currency}",
+      "basis": "Net present value of the equity cash after tax and financing, discounted at the cost of equity"
+    },
     "lcoe_real": {
       "name": "LCOE (real)",
       "unit": "{currency}/MWh",

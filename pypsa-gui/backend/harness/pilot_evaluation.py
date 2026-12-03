@@ -145,8 +145,8 @@ ADDED = {
     "storage-cycles/1": ("storage unit Battery", "Show the cycles for", CYCLES, "window_discharged_energy"),
     "energy-balance/1": ("network", "Show the energy balance for", BALANCE, "generation_energy"),
     "site-import/1": ("network", "Show the grid import for", SITE, "grid_import_energy"),
-    # The chat now emits the /2 profiles (AA 28); /1 is covered by the replay and snapshot tests.
-    "investment-case/2": ("network", "Show the investment returns for", INVESTMENT, "equity_npv"),
+    # The chat now emits investment-case/3 (AA 35) and the other /2 profiles (AA 28); /1 is covered by the replay and snapshot tests.
+    "investment-case/3": ("network", "Show the investment returns for", INVESTMENT, "equity_npv"),
     "investment-lcoe/2": ("network", "Show the LCOE for", LCOE, "lcoe_nominal"),
     "copt-screening/2": ("network", "Show the COPT screening for", COPT, "screening_lole"),
     "grid-readiness/1": ("network", "Show the grid readiness for", GRID, "checked_pass"),
@@ -217,10 +217,19 @@ V2_LABELS = {
     "project_irr": "Unlevered project IRR, post-tax",
 }
 
+# investment-case/3 says "after tax" throughout (AA 35).
+V3_LABELS = {
+    **V2_LABELS,
+    "equity_npv": "Equity NPV, after tax (at cost of equity)", "equity_irr": "Equity IRR, after tax",
+    "project_irr": "Project IRR, after tax (unlevered)",
+}
+
 
 def public_label(case, metric):
     if metric == "total_cost" and case.profile == "storage-unit-cost/1":
         return "Total direct StorageUnit cost on the declared basis"
+    if case.profile == "investment-case/3" and metric in V3_LABELS:
+        return V3_LABELS[metric]
     if case.profile.endswith("/2") and metric in V2_LABELS:
         return V2_LABELS[metric]
     return LABELS.get(metric, metric)
