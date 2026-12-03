@@ -17,6 +17,7 @@ import routers.network as N
 from services import chat_tools
 from services.asset_schema import ranges
 from services.pypsa_service import PyPSAService
+from tests.test_workflow_tools import baseline  # noqa: F401
 
 
 def _net():
@@ -38,7 +39,9 @@ def _assert_refused(exc, cls, field):
     assert exc.value.status_code == 422
     assert d["error_kind"] == ranges.ERROR_KIND == "value_out_of_range"
     assert d["component"] == cls and d["field"] == field
-    assert d["message"] == ranges.problem(cls, field, float(d["value"]))
+    shown = d["value"]
+    value = {"infinity": float("inf"), "minus infinity": float("-inf")}.get(shown)
+    assert d["message"] == ranges.problem(cls, field, float(shown) if value is None else value)
 
 
 def _csv(n, col, vals):
@@ -103,11 +106,27 @@ def test_csv_upload_timeseries_route_refuses_and_writes_nothing():
     assert dict(N._user_ts) == before
 
 
-def test_chat_upload_timeseries_tool_refuses():
-    n = _net()
-    with pytest.raises(HTTPException) as e:
-        chat_tools.upload_timeseries("stores", "st", "standing_loss", _csv(n, "st", [0.0, 3.0, 0.0]))
-    _assert_refused(e, "Store", "standing_loss")
+def test_chat_upload_timeseries_tool_refuses_through_dispatch(baseline):
+    from harness.loop import dispatch_tool_call
+    from harness.session import ChatSession
+
+    n = PyPSAService.get_network()
+    n.add("Store", "st_rc", bus=n.buses.index[0], e_nom=10.0)
+    csv = "timestamp,st_rc\n" + "".join(f"{t},3.0\n" for t in n.snapshots[:3])
+    session = ChatSession()
+    frames = []
+    for event, data in dispatch_tool_call(
+        session,
+        {"id": "r1", "name": "upload_timeseries", "input": {
+            "component": "stores", "name": "st_rc", "attribute": "standing_loss",
+            "csv_content": csv}},
+        [], guided=True,
+    ):
+        frames.append((event, data))
+        if event == "tool_pending_confirmation":
+            session.record_decision(data["confirmation_token"], "approve")
+    blob = str(frames)
+    assert "value_out_of_range" in blob, frames
 
 
 def test_restore_never_checks():
@@ -122,3 +141,71 @@ def test_restore_never_checks():
         U._reapply_user_ts_to_network(n)
     finally:
         N._user_ts.pop(key, None)
+
+
+def test_unchanged_skip_pins_each_cell():
+    """A bad value stored at another hour is not 'unchanged' (per-cell compare)."""
+    n = _net()
+    n.stores_t["standing_loss"] = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=n.snapshots)
+    with pytest.raises(HTTPException) as e:
+        N.set_timeseries("stores", "standing_loss",
+                         {"index": _idx(n), "columns": ["st"], "data": [[1.5], [0.0], [0.0]]})
+    _assert_refused(e, "Store", "standing_loss")
+
+
+def test_legacy_unchanged_cell_not_refused_on_csv_and_profile_upload():
+    n = _net()
+    n.stores_t["standing_loss"] = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=n.snapshots)
+    same = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=n.snapshots)
+    N._apply_profile_upload(n, "stores", "standing_loss", "Store", same)
+    up = UploadFile(filename="x.csv", file=io.BytesIO(_csv(n, "st", [0.0, 1.5, 0.0]).encode()))
+    asyncio.run(N.upload_timeseries("stores", "standing_loss", up))
+
+
+def _multi_net():
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=3, freq="h")
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], hours]))
+    n.set_investment_periods([2030, 2040])
+    n.add("Bus", "b")
+    n.add("Store", "st", bus="b", e_nom=10.0)
+    PyPSAService.set_network(n)
+    return n, hours
+
+
+def test_multi_period_flat_upload_in_range_succeeds_on_both_paths():
+    n, hours = _multi_net()
+    n.stores_t["standing_loss"] = pd.DataFrame({"st": [0.1] * 6}, index=n.snapshots)
+    flat = pd.DataFrame({"st": [0.2, 0.3, 0.4]}, index=hours)
+    N._apply_profile_upload(n, "stores", "standing_loss", "Store", flat)
+    flat.index.name = "timestamp"
+    up = UploadFile(filename="x.csv", file=io.BytesIO(flat.to_csv().encode()))
+    asyncio.run(N.upload_timeseries("stores", "standing_loss", up))
+
+
+def test_multi_period_unchanged_bad_cell_not_refused_changed_one_is():
+    n, hours = _multi_net()
+    n.stores_t["standing_loss"] = pd.DataFrame({"st": [0.0, 1.5, 0.0] * 2}, index=n.snapshots)
+    same = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=hours)
+    N._apply_profile_upload(n, "stores", "standing_loss", "Store", same)
+    changed = pd.DataFrame({"st": [0.0, 2.5, 0.0]}, index=hours)
+    with pytest.raises(HTTPException) as e:
+        N._apply_profile_upload(n, "stores", "standing_loss", "Store", changed)
+    _assert_refused(e, "Store", "standing_loss")
+    changed.index.name = "timestamp"
+    up = UploadFile(filename="x.csv", file=io.BytesIO(changed.to_csv().encode()))
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(N.upload_timeseries("stores", "standing_loss", up))
+    _assert_refused(e, "Store", "standing_loss")
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf")])
+def test_infinite_ramp_limit_series_is_refused(bad):
+    """The non-finite gate lets inf through where the engine default is NaN; the
+    range check refuses it here, as it does on a static write."""
+    n = _net()
+    n.add("Generator", "g", bus="b", p_nom=10.0)
+    with pytest.raises(HTTPException) as e:
+        N.set_timeseries("generators", "ramp_limit_up",
+                         {"index": _idx(n), "columns": ["g"], "data": [[0.5], [bad], [0.5]]})
+    _assert_refused(e, "Generator", "ramp_limit_up")

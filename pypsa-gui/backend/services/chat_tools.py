@@ -7253,9 +7253,6 @@ def apply_demand_from_excel(
         from routers.network import _reject_nonfinite_timeseries
         _reject_nonfinite_timeseries(
             _pd.DataFrame({load_name: aligned}), "Load", "p_set")
-        from services.user_timeseries import _reject_out_of_range_timeseries
-        _reject_out_of_range_timeseries(
-            _pd.DataFrame({load_name: aligned}), "Load", "p_set")
     except ImportError:  # pragma: no cover — only if routers/network moves
         pass
 
