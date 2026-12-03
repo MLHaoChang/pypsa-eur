@@ -3,7 +3,7 @@
 
 # 13 Reliability-block diagram engine
 
-Status: ready-for-agent
+Status: done (#2311)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
