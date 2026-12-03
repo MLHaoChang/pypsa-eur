@@ -387,3 +387,15 @@ def test_the_fold_refuses_a_power_station_unit_on_a_shared_bus():
     net.gen.at[0, "power_station_trafo"] = t_
     with pytest.raises(ValueError, match=r"bus B \(generators G1, G2\): a power station unit"):
         ISC.fold_k_g_on_shared_buses(net)
+
+
+def test_the_fold_takes_cos_phi_one_and_an_empty_power_station_column():
+    """cos φ = 1 is a valid rating (K_G = c_max, nothing to fold), and a
+    ``power_station_trafo`` column with no unit set refuses nothing."""
+    net = _bare_two_gens()
+    net.gen["power_station_trafo"] = float("nan")
+    net.gen.at[1, "cos_phi"] = 1.0
+    ISC.fold_k_g_on_shared_buses(net)
+    assert net.gen.at[1, "xdss_pu"] == pytest.approx(0.20)               # sin phi 0: as built
+    assert net.gen.at[0, "xdss_pu"] == pytest.approx(0.15 / (1 + 0.15 * 0.6))
+    assert list(net.gen["cos_phi"]) == [1.0, 1.0]
