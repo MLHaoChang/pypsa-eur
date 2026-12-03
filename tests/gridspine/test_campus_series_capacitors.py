@@ -442,11 +442,11 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
         lambda: write_dgs(campus.net, tmp_path / "unused.dgs"),
         "PowerFactory DGS writer",
     )
-    _refuses(
-        lambda: write_seq(campus, tmp_path / "unused.seq"), "PSS/E sequence writer"
-    )
     _refuses(lambda: write_emt_pack(tmp_path / "emt", campus), "EMT pack")
     assert list(tmp_path.iterdir()) == []  # every walker refused before writing
+    # GC-01f: the sequence writer takes it (tests/gridspine/test_seq_writer_series_caps.py)
+    write_seq(campus, tmp_path / "c.seq")
+    assert "'1 ',0.0000000000,-0.0250000000," in (tmp_path / "c.seq").read_text()
 
 
 def test_island_hours_lists_an_assumed_series_capacitor_input():
