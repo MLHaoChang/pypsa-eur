@@ -122,7 +122,7 @@ class HiresWindow:
 def slew_limit(x: np.ndarray, max_step: float) -> np.ndarray:
     """``x`` with every sample-to-sample change capped at ``max_step``: it
     follows the input as fast as the limit lets it, never past it."""
-    if x.size == 0 or np.all(np.abs(np.diff(x)) <= max_step):
+    if x.size == 0:
         return x.copy()
     out = np.empty_like(x)
     out[0] = prev = x[0]
@@ -161,7 +161,7 @@ def event_hours(
 def _focus(it_mw: np.ndarray, dt: float, window_s: float) -> tuple[float, float]:
     """The event window: ``window_s`` around the steepest one-second change."""
     lag = max(1, round(1.0 / dt))
-    change = np.abs(it_mw[lag:] - it_mw[:-lag]) if it_mw.size > lag else np.zeros(1)
+    change = np.abs(it_mw[lag:] - it_mw[:-lag])  # an hour holds ≥ 3600 samples > lag
     centre = (int(np.argmax(change)) + lag / 2) * dt
     start = min(max(centre - window_s / 2, 0.0), HOUR_S - window_s)
     return start, start + window_s
@@ -216,15 +216,14 @@ def fit_to_mean(
     x: np.ndarray, target: float, lo: float, hi: float
 ) -> tuple[np.ndarray, float, float]:
     """``x`` held to the hour mean ``target`` inside ``[lo, hi]``; returns the
-    series, the shift and the deviation scale. A constant shift first (it
-    leaves every ΔP/Δt, swing and amplitude as they were); where the shift
-    would cross a bound, the deviation about the mean is scaled down by the
-    largest factor ≤ 1 that keeps it inside instead (slopes and swing only
-    shrink). Never a clip, which would move the mean."""
+    series, the shift and the deviation scale. The deviation about the mean
+    keeps its full size where it fits (a plain shift, which leaves every
+    ΔP/Δt, swing and amplitude as they were); where the shift would cross a
+    bound, it is scaled down by the largest factor ≤ 1 that keeps it inside
+    instead (slopes and swing only shrink), and to 0 when the target itself is
+    outside. Never a clip, which would move the mean."""
     mean = float(x.mean())
     shift = target - mean
-    if x.min() + shift >= lo and x.max() + shift <= hi:
-        return x + shift, shift, 1.0
     dev = x - mean
     scale = 1.0
     if dev.max() > 0:

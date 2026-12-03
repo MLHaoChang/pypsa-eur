@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from datetime import date
 
 import numpy as np
@@ -186,6 +187,7 @@ def test_an_hour_off_the_mean_duty_discloses_its_shift():
     assert H._fit_notes(0.2, 1.0, 40.0) == []
     assert H._fit_notes(-0.21, 1.0, 40.0) != []
     assert H._fit_notes(0.0, 0.996, 40.0) == []
+    assert H._fit_notes(0.0, 1.0 - H.SHIFT_NOTE_SHARE, 40.0) == []
     assert H._fit_notes(0.0, 0.9, 40.0) == [
         "the in-hour deviation is scaled by 0.9 to keep the hourly mean inside the "
         "idle-to-peak range"
@@ -340,6 +342,9 @@ def test_windows_are_stored_as_artefacts_beside_an_untouched_network(tmp_path):
     assert manifest["spec"] == run.spec.model_dump(mode="json")
     assert manifest["digest"] == run.digest
     assert manifest["event_hours"] == [w.snapshot.isoformat() for w in wins]
+    assert manifest["timezone"] is None
+    assert manifest["sources"] == H.SOURCES
+    assert "largest phase's IT MW" in manifest["basis"]
     assert manifest["source"] == "assumed"
     for a, b in zip(wins, back):
         np.testing.assert_array_equal(a.facility_mw, b.facility_mw)
@@ -618,3 +623,106 @@ def test_a_training_peak_reaches_the_envelope_top_and_never_exceeds_it(tmp_path)
     H.store_windows(tmp_path, run)
     manifest = json.loads((tmp_path / H.HIRES_DIR / H.MANIFEST).read_text())
     assert "full_share + oscillation_amplitude_share" in manifest["it_bounds"]
+
+
+def test_fit_to_mean_never_scales_up_and_handles_a_flat_series():
+    x = np.array([0.0, 1.0, 2.0, 3.0])
+    # A target outside the bounds: no deviation can fit, the series is the mean.
+    y, _, scale = H.fit_to_mean(x, 12.0, 0.0, 10.0)
+    assert scale == 0.0
+    np.testing.assert_array_equal(y, np.full(4, 12.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        y, _, scale = H.fit_to_mean(np.full(3, 2.0), 5.0, 5.0, 5.0)
+    assert scale == 1.0
+    np.testing.assert_array_equal(y, np.full(3, 5.0))
+
+
+def test_job_events_are_named_only_for_a_load_with_a_training_part():
+    start = H.TrainingHour(start=True)
+    assert H._event("ai_training", start, False) == "job start"
+    assert H._event("mixed", H.TrainingHour(stop=True), False) == "job stop"
+    assert H._event("inference", start, False) == "largest hourly step"
+    assert H._event("flat", start, False) == "largest hourly step"
+    assert H._event("ai_training", start, True) == "peak hour"
+
+
+def test_job_start_and_stop_hours_meet_idle_at_their_edges_and_a_running_hour_does_not():
+    spec, wins = _windows("ai_training", _S(n_windows=3))
+    w = spec.ai_workload
+    by = {x.event: x for x in wins}
+    assert by["job start"].it_mw[0] < IT_MW * (w.idle_share + 0.02)
+    assert by["peak hour"].it_mw[0] > IT_MW * (
+        w.full_share - w.oscillation_amplitude_share - 0.02
+    )
+    # The stop ramp reaches idle at the hour's end, one sample after the last.
+    one_step = IT_MW * (w.full_share - w.idle_share) * 0.1 / w.ramp_s
+    assert by["job stop"].it_mw[-1] < IT_MW * (w.idle_share + 0.02) + one_step
+    assert by["peak hour"].it_mw[-1] > IT_MW * (
+        w.full_share - w.oscillation_amplitude_share - 0.02
+    )
+
+
+def test_the_mix_shapes_the_in_hour_series():
+    one = pd.DatetimeIndex([pd.Timestamp("2028-07-18 12:00")])
+
+    def step_amplitude(share):
+        spec = _spec("mixed").model_copy(
+            update={"workload_mix": WorkloadMixSpec(training_share=share)}
+        )
+        (w,) = H.generate_windows(spec, _S(n_windows=1), snapshots=one).windows
+        power = np.abs(np.fft.rfft(w.it_mw - w.it_mw.mean())) / w.it_mw.size
+        freq = np.fft.rfftfreq(w.it_mw.size, w.resolution_s)
+        return power[np.argmin(np.abs(freq - 0.5))]
+
+    assert step_amplitude(0.8) / step_amplitude(0.5) == pytest.approx(1.6, rel=0.05)
+
+
+def test_cooling_is_the_lag_of_the_it_heat_scaled_to_the_cooling_share():
+    spec = _spec("ai_training")
+    s = _S(n_windows=1)
+    (w,) = H.generate_windows(spec, s, snapshots=_week()).windows
+    _, overhead = P.hourly_parts(spec, pd.DatetimeIndex([w.snapshot]), IT_MW)
+    cool_mean = (1 - s.aux_share) * overhead[0]
+    want = H.first_order_lag(s.cooling_time_constant_s)(
+        w.it_mw * cool_mean / w.it_mw.mean(), s.resolution_s
+    )
+    np.testing.assert_allclose(w.cooling_mw, want + cool_mean - want.mean(), rtol=1e-9)
+
+
+def test_a_zero_it_load_gives_finite_zero_cooling():
+    spec = _spec("flat").model_copy(
+        update={"workload_mix": WorkloadMixSpec(flat_share=0.0)}
+    )
+    (w,) = H.generate_windows(spec, _S(n_windows=1), snapshots=_week()).windows
+    assert np.isfinite(w.cooling_mw).all()
+    np.testing.assert_array_equal(w.cooling_mw, np.zeros_like(w.cooling_mw))
+
+
+def test_the_digest_covers_schema_spec_and_timezone_beyond_the_profile(monkeypatch):
+    # A flat load with no PUE slope: neither the clock nor the training terms
+    # move the hourly profile, so only the digest's head can tell them apart.
+    spec = _spec("flat").model_copy(update={"pue_temperature_slope_per_k": 0.0})
+    s, snaps = _S(), _week()
+    base = H.inputs_digest(spec, s, snapshots=snaps)
+    np.testing.assert_array_equal(
+        P.hourly_profile(spec, snaps, IT_MW),
+        P.hourly_profile(spec, snaps, IT_MW, "Asia/Tokyo"),
+    )
+    assert H.inputs_digest(spec, s, snapshots=snaps, timezone="Asia/Tokyo") != base
+    other = spec.model_copy(
+        update={"ai_workload": AiWorkloadSpec(oscillation_period_s=3.0)}
+    )
+    assert H.inputs_digest(other, s, snapshots=snaps) != base
+    monkeypatch.setattr(H, "HIRES_SCHEMA", H.HIRES_SCHEMA + 1)
+    assert H.inputs_digest(spec, s, snapshots=snaps) != base
+
+
+def test_a_manifest_cannot_point_outside_its_folder(tmp_path):
+    run = _run("flat", _S(n_windows=1))
+    root = H.store_windows(tmp_path, run)
+    (tmp_path / "elsewhere.npz").write_bytes((root / "window-0.npz").read_bytes())
+    manifest = json.loads((root / H.MANIFEST).read_text())
+    manifest["windows"][0]["file"] = "../elsewhere.npz"
+    (root / H.MANIFEST).write_text(json.dumps(manifest))
+    assert H.load_windows(tmp_path, run.digest) is None
