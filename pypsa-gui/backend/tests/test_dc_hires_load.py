@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import warnings
 from datetime import date
@@ -37,6 +38,9 @@ def _spec(kind="ai_training", **workload) -> DataCentreLoadSpec:
         curtailable_share=0.1,
         ai_workload=AiWorkloadSpec(**workload),
     )
+
+
+_NOON = pd.DatetimeIndex([pd.Timestamp("2028-07-18 12:00")])
 
 
 def _S(**kw) -> HiresLoadSettings:
@@ -188,7 +192,7 @@ def test_an_hour_off_the_mean_duty_discloses_its_shift():
     assert H._fit_notes(0.2, 1.0, 40.0) == []
     assert H._fit_notes(-0.21, 1.0, 40.0) != []
     assert H._fit_notes(0.0, 0.996, 40.0) == []
-    assert H._fit_notes(0.0, 1.0 - H.SHIFT_NOTE_SHARE, 40.0) == []
+    assert H._fit_notes(0.0, 0.995, 40.0) == []
     assert H._fit_notes(0.0, 0.9, 40.0) == [
         "the in-hour deviation is scaled by 0.9 to keep the hourly mean inside the "
         "idle-to-peak range"
@@ -330,11 +334,12 @@ def test_windows_are_stored_as_artefacts_beside_an_untouched_network(tmp_path):
     assert root == tmp_path / H.HIRES_DIR
     assert sorted(p.name for p in tmp_path.iterdir()) == [H.HIRES_DIR, "network.nc"]
     assert network.read_bytes() == b"netcdf bytes"
+    tag = run.digest[:16]
     assert sorted(p.name for p in root.iterdir()) == [
         "manifest.json",
-        "window-0.npz",
-        "window-1.npz",
-        "window-2.npz",
+        f"window-{tag}-0.npz",
+        f"window-{tag}-1.npz",
+        f"window-{tag}-2.npz",
     ]
     manifest, back = H.load_windows(tmp_path, run.digest)
     assert manifest["schema"] == H.HIRES_SCHEMA
@@ -359,7 +364,10 @@ def test_windows_are_stored_as_artefacts_beside_an_untouched_network(tmp_path):
     # A shorter rerun leaves no stale window behind.
     run.windows = wins[:1]
     H.store_windows(tmp_path, run)
-    assert sorted(p.name for p in root.iterdir()) == ["manifest.json", "window-0.npz"]
+    assert sorted(p.name for p in root.iterdir()) == [
+        "manifest.json",
+        f"window-{tag}-0.npz",
+    ]
     assert len(H.load_windows(tmp_path, run.digest)[1]) == 1
 
 
@@ -388,11 +396,13 @@ def test_changed_inputs_read_as_stale(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "spoil", ["schema", "not_a_dict", "row", "path", "missing_npz", "bad_npz", "json"]
+    "spoil",
+    ["schema", "not_a_dict", "row", "path", "missing_npz", "bad_npz", "json", "sha"],
 )
 def test_a_stale_or_malformed_artefact_reads_as_none(tmp_path, spoil):
     run = _run("flat", _S(n_windows=1))
     root = H.store_windows(tmp_path, run)
+    npz = root / f"window-{run.digest[:16]}-0.npz"
     manifest = json.loads((root / H.MANIFEST).read_text())
     if spoil == "schema":
         manifest["schema"] = H.HIRES_SCHEMA + 1
@@ -403,9 +413,12 @@ def test_a_stale_or_malformed_artefact_reads_as_none(tmp_path, spoil):
     elif spoil == "path":
         manifest["windows"][0]["file"] = "../network.nc"
     elif spoil == "missing_npz":
-        (root / "window-0.npz").unlink()
+        npz.unlink()
     elif spoil == "bad_npz":
-        (root / "window-0.npz").write_bytes(b"PK not a zip")
+        manifest["windows"][0]["sha256"] = hashlib.sha256(b"PK not a zip").hexdigest()
+        npz.write_bytes(b"PK not a zip")
+    elif spoil == "sha":
+        manifest["windows"][0]["sha256"] = "0" * 64
     if spoil == "json":
         (root / H.MANIFEST).write_text("{")
     else:
@@ -516,26 +529,26 @@ def test_an_hour_far_off_the_mean_duty_stays_inside_the_idle_to_peak_range():
     assert any("scaled by" in n for win in wins for n in win.notes)
 
 
-def test_the_raw_shape_exceeds_the_rate_and_the_output_is_limited():
+def test_the_raw_shape_exceeds_the_rate_and_the_output_is_limited(monkeypatch):
     # The oscillation is gated off during a drop: at 20 ms its restart is a
-    # jump far steeper than the envelope's rate.
+    # jump far steeper than the envelope's rate. The series checked is the one
+    # the generator itself passes to the limiter (its own seeded draw).
     spec = _spec("ai_training")
-    s = _S(n_windows=1, resolution_s=0.02)
-    t = np.arange(s.samples_per_hour) * s.resolution_s
-    raw = IT_MW * H.hires_utilisation(
-        "ai_training",
-        t,
-        hod=12,
-        hour=H.TrainingHour(),
-        w=spec.ai_workload,
-        mix=WorkloadMixSpec(),
-        s=s,
-        rng=np.random.default_rng(0),
-    )
+    # Seed 10 at noon: the gate restarts away from a zero crossing (seed 0's
+    # draw happens to meet the limit exactly, so it would not test it).
+    s = _S(n_windows=1, resolution_s=0.02, seed=10)
+    seen = []
+    real = H.slew_limit
+
+    def spy(x, max_step):
+        seen.append(x.copy())
+        return real(x, max_step)
+
+    monkeypatch.setattr(H, "slew_limit", spy)
+    (w,) = H.generate_windows(spec, s, snapshots=_NOON).windows
     limit = P.dynamic_envelope(spec)["max"]["max_dp_dt_mw_per_s"]
+    (raw,) = seen
     assert np.abs(np.diff(raw)).max() / s.resolution_s > 1.2 * limit
-    one = pd.DatetimeIndex([pd.Timestamp("2028-07-18 12:00")])
-    (w,) = H.generate_windows(spec, s, snapshots=one).windows
     assert np.abs(np.diff(w.it_mw)).max() / s.resolution_s <= limit * (1 + 1e-9)
 
 
@@ -723,7 +736,8 @@ def test_the_digest_covers_schema_spec_and_timezone_beyond_the_profile(monkeypat
 def test_a_manifest_cannot_point_outside_its_folder(tmp_path):
     run = _run("flat", _S(n_windows=1))
     root = H.store_windows(tmp_path, run)
-    (tmp_path / "elsewhere.npz").write_bytes((root / "window-0.npz").read_bytes())
+    npz = root / f"window-{run.digest[:16]}-0.npz"
+    (tmp_path / "elsewhere.npz").write_bytes(npz.read_bytes())
     manifest = json.loads((root / H.MANIFEST).read_text())
     manifest["windows"][0]["file"] = "../elsewhere.npz"
     (root / H.MANIFEST).write_text(json.dumps(manifest))
@@ -731,8 +745,6 @@ def test_a_manifest_cannot_point_outside_its_folder(tmp_path):
 
 
 # --- The in-hour shapes' statistics ----------------------------------------------------------
-
-_NOON = pd.DatetimeIndex([pd.Timestamp("2028-07-18 12:00")])
 
 
 def test_general_compute_noise_has_the_set_standard_deviation():
@@ -813,3 +825,61 @@ def test_drops_longer_than_the_interval_overlap_the_next_cycle():
     # idle + 0.75 of the swing; without the overlap it would reach full.
     assert level.max() == pytest.approx(w.idle_share + 0.75 * swing, abs=0.01)
     assert level.min() == pytest.approx(w.idle_share)
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("burst_rate_per_s", 0.0),
+        ("burst_mean_s", 0.0),
+        ("noise_corr_s", 0.0),
+        ("n_windows", 25),
+    ],
+)
+def test_settings_refuse_each_boundary_by_name(field, value):
+    with pytest.raises(ValidationError, match=field):
+        _S(**{field: value})
+
+
+def test_an_interrupted_store_leaves_the_previous_run_whole(tmp_path, monkeypatch):
+    a = _run("flat", _S(n_windows=2, seed=1))
+    b = _run("flat", _S(n_windows=2, seed=2))
+    H.store_windows(tmp_path, a)
+
+    def fail(path, text):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(H, "atomic_write_text", fail)
+    with pytest.raises(OSError):
+        H.store_windows(tmp_path, b)
+    _, back = H.load_windows(tmp_path, a.digest)
+    for x, y in zip(a.windows, back):
+        np.testing.assert_array_equal(x.it_mw, y.it_mw)
+    assert H.load_windows(tmp_path, b.digest) is None
+
+
+def test_the_cooling_model_is_part_of_the_inputs():
+    spec, s = _spec("flat"), _S(n_windows=1)
+    default = H.generate_windows(spec, s, snapshots=_week())
+    assert default.cooling == "first_order_lag(tau_s=120.0)"
+    assert default.digest == H.inputs_digest(spec, s, snapshots=_week())
+
+    def plant(heat, dt):
+        return heat
+
+    other = H.generate_windows(spec, s, snapshots=_week(), cooling=plant)
+    assert other.cooling.endswith("plant")
+    assert other.digest != default.digest
+    slower = H.first_order_lag(240.0)
+    assert H.cooling_identity(slower) == "first_order_lag(tau_s=240.0)"
+    assert H.inputs_digest(
+        spec, s, snapshots=_week(), cooling=H.cooling_identity(slower)
+    ) != (default.digest)
+
+
+def test_the_manifest_records_the_cooling_model(tmp_path):
+    run = _run("flat", _S(n_windows=1))
+    H.store_windows(tmp_path, run)
+    manifest, _ = H.load_windows(tmp_path, run.digest)
+    assert manifest["cooling"] == "first_order_lag(tau_s=120.0)"
+    assert all(len(r["sha256"]) == 64 for r in manifest["windows"])

@@ -34,6 +34,7 @@ settings and seed, the event hours and a digest of the inputs (``inputs_digest``
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 import zipfile
@@ -48,7 +49,7 @@ from scipy.signal import lfilter
 from models.dc_compute_spec import WorkloadMixSpec
 from models.dc_hires_spec import HOUR_S, HiresLoadSettings
 from models.flex_archetypes import DataCentreLoadSpec
-from services.atomic_io import atomic_write_text, atomic_write_with
+from services.atomic_io import atomic_write_bytes, atomic_write_text
 from services.dc_load_profile import (
     _basis_snapshots,
     dynamic_envelope,
@@ -84,8 +85,18 @@ SOURCES: dict[str, str] = {
 }
 
 #: A cooling model: the cooling load (MW) from the IT heat (MW) on a grid of
-#: ``dt_s``. The generator shifts its output to the hour's cooling mean.
+#: ``dt_s``. The generator shifts its output to the hour's cooling mean. A
+#: model may carry an ``identity`` string (its kind and parameters); it goes
+#: into the inputs digest, so a run made with another model reads stale.
 CoolingModel = Callable[[np.ndarray, float], np.ndarray]
+
+
+def cooling_identity(model: CoolingModel) -> str:
+    """The model's ``identity``, else its qualified name."""
+    ident = getattr(model, "identity", None)
+    return (
+        ident if isinstance(ident, str) else f"{model.__module__}.{model.__qualname__}"
+    )
 
 
 def first_order_lag(tau_s: float) -> CoolingModel:
@@ -97,6 +108,7 @@ def first_order_lag(tau_s: float) -> CoolingModel:
         start = float(heat_mw.mean())
         return lfilter([1.0 - keep], [1.0, -keep], heat_mw, zi=[keep * start])[0]
 
+    model.identity = f"first_order_lag(tau_s={float(tau_s)})"
     return model
 
 
@@ -184,6 +196,7 @@ class HiresRun:
     spec: DataCentreLoadSpec
     settings: HiresLoadSettings
     timezone: str | None
+    cooling: str
     digest: str
     windows: list[HiresWindow]
 
@@ -240,9 +253,11 @@ def inputs_digest(
     *,
     timezone: str | None = None,
     snapshots=None,
+    cooling: str | None = None,
 ) -> str:
     """A fingerprint of everything a run reads: the spec, the settings (the
-    seed among them), the time basis, and the source hourly year itself."""
+    seed among them), the time basis, the cooling model's identity (default:
+    the first-order lag at the settings' τ) and the source hourly year itself."""
     snaps = _snapshots(spec, snapshots)
     it_mw = max(p.it_mw for p in spec.phases)
     head = {
@@ -250,6 +265,8 @@ def inputs_digest(
         "spec": spec.model_dump(mode="json"),
         "settings": settings.model_dump(mode="json"),
         "timezone": timezone,
+        "cooling": cooling
+        or cooling_identity(first_order_lag(settings.cooling_time_constant_s)),
     }
     h = hashlib.sha256(json.dumps(head, sort_keys=True).encode())
     h.update(snaps.asi8.tobytes())
@@ -331,9 +348,15 @@ def generate_windows(
                 notes=notes + _fit_notes(shift, scale, it_mw),
             )
         )
-    digest = inputs_digest(spec, s, timezone=timezone, snapshots=snaps)
+    ident = cooling_identity(cool)
+    digest = inputs_digest(spec, s, timezone=timezone, snapshots=snaps, cooling=ident)
     return HiresRun(
-        spec=spec, settings=s, timezone=timezone, digest=digest, windows=out
+        spec=spec,
+        settings=s,
+        timezone=timezone,
+        cooling=ident,
+        digest=digest,
+        windows=out,
     )
 
 
@@ -361,32 +384,35 @@ def _fit_notes(shift: float, scale: float, it_mw: float) -> list[str]:
     return notes
 
 
-_FILE_RE = re.compile(r"window-\d+\.npz")
+_FILE_RE = re.compile(r"window-[0-9a-f]{16}-\d+\.npz")
 
 
-def _file(i: int) -> str:
-    return f"window-{i}.npz"
+def _file(digest: str, i: int) -> str:
+    """A window's file name, unique to the run's inputs: a store never
+    overwrites a file the current manifest names."""
+    return f"window-{digest[:16]}-{i}.npz"
 
 
 def store_windows(project_dir, run: HiresRun) -> pathlib.Path:
     """Write a run as artefacts under ``<project_dir>/dc_hires/``: one ``.npz``
-    per window, then the manifest (written last, so a reader never sees a
-    manifest naming a missing file), then any older window file is removed.
-    The manifest records the spec, the settings (the seed among them), the
-    inputs' digest and the event hours chosen."""
+    per window under a name unique to the run's digest, then the manifest
+    (written last and atomically: it is the commit point, so an interrupted
+    store leaves the previous run whole), then any file no longer named is
+    removed. The manifest records the spec, the settings (the seed among
+    them), the cooling model, the inputs' digest, the event hours and each
+    file's sha256, which ``load_windows`` checks."""
     root = pathlib.Path(project_dir) / HIRES_DIR
     root.mkdir(parents=True, exist_ok=True)
     rows = []
     for i, win in enumerate(run.windows):
-
-        def write(path, win=win):
-            with open(path, "wb") as fh:
-                np.savez_compressed(fh, it_mw=win.it_mw, cooling_mw=win.cooling_mw)
-
-        atomic_write_with(root / _file(i), write)
+        buf = io.BytesIO()
+        np.savez_compressed(buf, it_mw=win.it_mw, cooling_mw=win.cooling_mw)
+        data = buf.getvalue()
+        atomic_write_bytes(root / _file(run.digest, i), data)
         rows.append(
             {
-                "file": _file(i),
+                "file": _file(run.digest, i),
+                "sha256": hashlib.sha256(data).hexdigest(),
                 "snapshot": win.snapshot.isoformat(),
                 "event": win.event,
                 "resolution_s": win.resolution_s,
@@ -402,6 +428,7 @@ def store_windows(project_dir, run: HiresRun) -> pathlib.Path:
         "spec": run.spec.model_dump(mode="json"),
         "settings": run.settings.model_dump(mode="json"),
         "timezone": run.timezone,
+        "cooling": run.cooling,
         "event_hours": [r["snapshot"] for r in rows],
         "basis": (
             "IT + cooling + auxiliary load at the POC, before any UPS/BESS "
@@ -436,6 +463,7 @@ def _window_row(r) -> bool:
         "hourly_mw",
         "focus_s",
         "notes",
+        "sha256",
     }
     return (
         isinstance(r, dict)
@@ -462,7 +490,10 @@ def load_windows(project_dir, digest: str) -> tuple[dict, list[HiresWindow]] | N
             return None
         windows = []
         for r in rows:
-            with np.load(root / r["file"]) as arrays:
+            data = (root / r["file"]).read_bytes()
+            if hashlib.sha256(data).hexdigest() != r["sha256"]:
+                return None
+            with np.load(io.BytesIO(data)) as arrays:
                 it, cooling_mw = arrays["it_mw"], arrays["cooling_mw"]
             windows.append(
                 HiresWindow(
