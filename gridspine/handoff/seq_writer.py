@@ -48,7 +48,9 @@ What each element is:
   one per phase. Its bypass breaker R0 = 0, X0 = ``BYPASS_X_PU``, the RAW's
   zero-impedance tie. A .seq carries no status, so whether the bypass is
   closed, and so the zero sequence too, follows the RAW's status for it. A
-  capacitor the RAW refuses is refused here, by the same name.
+  capacitor the RAW refuses is refused here, by the same name. Known edge: the
+  files carry no ``protection``, so a ``bypassed`` capacitor is written as
+  -jXc with its bypass open, where island_sc_seq shorts it (IEC 60909-0).
 
 * zero-sequence transformer ``I,J,K,'ICKT',CZ0,CZG,CC,RG1,XG1,R01,X01,RG2,XG2,R02,X02,RNUTRL,XNUTRL``,
   winding 1 = HV (as the RAW writes I = hv bus). CZ0 = CZG = 1: pu on SBASE at
