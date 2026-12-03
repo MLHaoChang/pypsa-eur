@@ -1165,11 +1165,24 @@ def _chain_status(stage):
     return read
 
 
+def _chain_depends_on(stage) -> list[str]:
+    """Every stage `stage` reads, at any depth, in run order (GK B (82) on
+    #2340): a skipped stage two levels up is as unsettled as a direct one."""
+    from services.study_chain import record as R
+    seen: set[str] = set()
+    todo = list(R.UPSTREAM[stage])
+    while todo:
+        up = todo.pop()
+        if up not in seen:
+            seen.add(up)
+            todo.extend(R.UPSTREAM[up])
+    return [s for s in R.STAGES if s in seen]
+
+
 def _chain_upstream_open(stage):
     def read(env):
-        from services.study_chain import record as R
         rows = _chain_rows(env)
-        return [f"{up}: {rows[up]['status']}" for up in R.UPSTREAM[stage] if not _chain_settled(rows[up])]
+        return [f"{up}: {rows[up]['status']}" for up in _chain_depends_on(stage) if not _chain_settled(rows[up])]
     return read
 
 

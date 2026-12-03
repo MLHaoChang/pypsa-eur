@@ -856,7 +856,8 @@ def _dc_chain_gates() -> dict[str, list[dict]]:
         upstream = R.UPSTREAM[stage]
         if upstream:
             rules.append(_rule(f"dc.chain.{stage}.upstream", f"chain.{stage}.upstream_open", "empty",
-                               basis=f"Every stage this one reads ({', '.join(upstream)}) has a current "
+                               basis=f"Every stage this one depends on, directly ({', '.join(upstream)}) "
+                                     "or through them, has a current "
                                      "record: done, or for dynamics skipped with its reason."))
         if stage in DC_CHAIN_SKIPPABLE:
             rules.append(_rule(f"dc.chain.{stage}.record", f"chain.{stage}.status", "in",

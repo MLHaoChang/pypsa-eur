@@ -172,3 +172,40 @@ def test_a_missing_project_is_named_and_other_refusals_pass_through(
     assert exc.value.status_code == status
     detail = exc.value.detail
     assert (detail.get("error_kind") if isinstance(detail, dict) else None) == kind
+
+
+def test_a_held_mutation_lock_never_blocks_the_real_probe(world):
+    """GK B (82): the gate runs the real network probe while another thread
+    holds the project's mutation lock; it answers at once, and a record it
+    cannot compare reads not_evaluated, never a pass from a write in flight."""
+    import threading
+    import time
+
+    (world["path"] / "eh_template.json").write_text(
+        json.dumps({"id": "eh_datacenter", "ledger": []})
+    )
+    ctx = world["ctx"]
+    study_chain.record_stage(world["path"], "inputs")
+    study_chain.record_stage(
+        world["path"], "load", network_fingerprint="pinned-before-the-write"
+    )
+    held, release = threading.Event(), threading.Event()
+
+    def writer():
+        with ctx.mutation_lock:
+            held.set()
+            release.wait(10)
+
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        assert held.wait(5)
+        start = time.monotonic()
+        out = _result(world, "load")
+        assert time.monotonic() - start < 2.0
+        record = {r["rule"]: r for r in out["rules"]}["dc.chain.load.record"]
+        assert record["verdict"] in ("fail", "not_evaluated")
+        assert out["passed"] is False
+    finally:
+        release.set()
+        t.join(10)

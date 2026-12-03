@@ -277,3 +277,27 @@ PINNED = {
     "eh_datacenter@1": "ebb695f63f1c9cb861150fadc2bc5076c038c9b416e0fdd233da5b6400520ea7",
     "eh_datacenter_staged@1": "5a5822dc83610f2ad3c04d4bf6954b83121b455e760c4e01d8174e445a865580",
 }
+
+
+def test_a_skipped_stage_upstream_at_any_depth_fails_the_gate(proj):
+    """GK B (82) on #2340: ram skipped, planning and dispatch recorded ->
+    dispatch fails and names ram, though ram is not its direct upstream."""
+    _run_through(proj, "time_base")
+    _record(proj, "ram", status=R.SKIPPED, reason="no failure data yet")
+    _record(proj, "planning")
+    _record(proj, "dispatch")
+    upstream = _gate(proj, "dispatch")["dc.chain.dispatch.upstream"]
+    assert upstream["verdict"] == "fail"
+    assert upstream["facts"][0]["value"] == ["ram: skipped"]
+
+
+def test_a_skipped_time_base_fails_dynamics(proj):
+    _run_through(proj, "load")
+    _record(proj, "time_base", status=R.SKIPPED, reason="not yet")
+    for stage in ("ram", "planning", "dispatch"):
+        _record(proj, stage)
+    _record(proj, "dynamics", status=R.SKIPPED, reason="external studies not run yet")
+    upstream = _gate(proj, "dynamics")["dc.chain.dynamics.upstream"]
+    assert upstream["verdict"] == "fail" and upstream["facts"][0]["value"] == [
+        "time_base: skipped"
+    ]
