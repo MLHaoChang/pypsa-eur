@@ -3,7 +3,7 @@
 
 # GC-01g Harmonic-scan UI shows a series resonance as such
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: UX
 Blocked by: GC-01e (PR #2271)
