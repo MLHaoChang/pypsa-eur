@@ -16,6 +16,7 @@ from models.dc_hires_spec import HiresLoadSettings
 from models.flex_archetypes import AiWorkloadSpec, DataCentreLoadSpec, DcPhase
 from services import dc_hires_load as H
 from services import dc_load_profile as P
+from services import dc_workload_shapes as W
 
 KINDS = ("ai_training", "mixed", "inference", "flat")
 IT_MW = 40.0
@@ -433,6 +434,7 @@ def test_resolutions_from_20_ms_to_1_s(resolution):
         {"cooling_time_constant_s": 0},
         {"extra": 1},
         {"window_s": 0.05},
+        {"resolution_s": 0.07, "window_s": 0.7},
         {"resolution_s": 0.25, "window_s": 600.1},
         {"burst_share": -0.1},
         {"noise_share": float("nan")},
@@ -774,3 +776,40 @@ def test_no_checkpoint_duration_means_no_drop():
     assert (
         w.it_mw.min() >= IT_MW * (a.full_share - a.oscillation_amplitude_share) - 0.05
     )
+
+
+def test_a_mixed_peak_note_names_its_own_training_share():
+    spec = _spec("mixed").model_copy(
+        update={"workload_mix": WorkloadMixSpec(training_share=0.7)}
+    )
+    assert (
+        "the training part (0.7 of the load)" in P.dynamic_envelope(spec)["peak_note"]
+    )
+
+
+def _training_level(**workload):
+    """One running hour of the training share with no oscillation, at 0.1 s."""
+    w = AiWorkloadSpec(oscillation_amplitude_share=0.0, **workload)
+    t = np.arange(36000) * 0.1
+    return w, W.training_hires(t, w, W.TrainingHour(), np.random.default_rng(0))
+
+
+def test_checkpoint_drops_hold_idle_between_two_ramps():
+    # Two whole cycles in the hour: the mean is exact whatever the phase.
+    w, level = _training_level(ramp_s=5.0, checkpoint_duration_s=60.0)
+    swing = w.full_share - w.idle_share
+    assert level.mean() == pytest.approx(w.full_share - swing * 65.0 / 1800.0, rel=1e-4)
+    assert (level <= w.idle_share + 1e-12).sum() * 0.1 == pytest.approx(120.0, abs=1.0)
+
+
+def test_drops_longer_than_the_interval_overlap_the_next_cycle():
+    # A 105 s drop every 100 s: the next drop starts before the last has
+    # recovered, so the level never climbs back to full.
+    w, level = _training_level(
+        ramp_s=10.0, checkpoint_duration_s=85.0, checkpoint_interval_s=100.0
+    )
+    swing = w.full_share - w.idle_share
+    # The falling ramp meets the previous drop's rising tail 2.5 s in, at
+    # idle + 0.75 of the swing; without the overlap it would reach full.
+    assert level.max() == pytest.approx(w.idle_share + 0.75 * swing, abs=0.01)
+    assert level.min() == pytest.approx(w.idle_share)

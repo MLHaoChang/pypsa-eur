@@ -72,7 +72,7 @@ def training_hires(
     if hour.idle:
         return np.full(t.shape, lo)
     r, d, every = w.ramp_s, w.checkpoint_duration_s, w.checkpoint_interval_s
-    end = float(t[-1]) + (float(t[1] - t[0]) if t.size > 1 else 0.0)
+    end = float(t[-1] + (t[1] - t[0]))  # an hour holds ≥ 3600 samples
     level = np.full(t.shape, hi)
     if hour.start:
         level = np.minimum(level, np.interp(t, [0.0, r], [lo, hi]))
