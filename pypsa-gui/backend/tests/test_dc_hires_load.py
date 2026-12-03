@@ -726,3 +726,51 @@ def test_a_manifest_cannot_point_outside_its_folder(tmp_path):
     manifest["windows"][0]["file"] = "../elsewhere.npz"
     (root / H.MANIFEST).write_text(json.dumps(manifest))
     assert H.load_windows(tmp_path, run.digest) is None
+
+
+# --- The in-hour shapes' statistics ----------------------------------------------------------
+
+_NOON = pd.DatetimeIndex([pd.Timestamp("2028-07-18 12:00")])
+
+
+def test_general_compute_noise_has_the_set_standard_deviation():
+    s = _S(n_windows=1, noise_share=0.02)
+    (w,) = H.generate_windows(_spec("flat"), s, snapshots=_NOON).windows
+    assert w.it_mw.std() == pytest.approx(0.02 * IT_MW, rel=0.2)
+
+
+def test_inference_bursts_fluctuate_as_the_arrival_rate_sets():
+    # Shot noise of rectangular bursts of size a, exponential length of mean m,
+    # arriving at rate λ: the stationary standard deviation is a·√(λ m).
+    s = _S(n_windows=1)
+    (w,) = H.generate_windows(_spec("inference"), s, snapshots=_NOON).windows
+    want = s.burst_share * IT_MW * np.sqrt(s.burst_rate_per_s * s.burst_mean_s)
+    assert w.it_mw.std() == pytest.approx(want, rel=0.15)
+
+
+def test_large_bursts_are_clipped_to_half_the_training_swing_either_side():
+    s = _S(n_windows=1, burst_share=0.3, burst_rate_per_s=5.0)
+    a, mix = AiWorkloadSpec(), WorkloadMixSpec()
+    t = np.arange(s.samples_per_hour) * s.resolution_s
+    share = H.hires_utilisation(
+        "inference",
+        t,
+        hod=12,
+        hour=H.TrainingHour(),
+        w=a,
+        mix=mix,
+        s=s,
+        rng=np.random.default_rng(0),
+    )
+    half = 0.5 * (a.full_share - a.idle_share)
+    assert np.ptp(share) == pytest.approx(2 * half)
+
+
+def test_no_checkpoint_duration_means_no_drop():
+    spec, (w,) = _windows(
+        "ai_training", _S(n_windows=1), _NOON, checkpoint_duration_s=0.0
+    )
+    a = spec.ai_workload
+    assert (
+        w.it_mw.min() >= IT_MW * (a.full_share - a.oscillation_amplitude_share) - 0.05
+    )
