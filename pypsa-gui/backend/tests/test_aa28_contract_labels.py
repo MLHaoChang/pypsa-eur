@@ -317,7 +317,9 @@ def test_investment_case_3_carries_the_investment_disclosure_and_notes():
         "basis_statement": "nominal basis",
         "rates": {"cost_of_equity": 0.10, "wacc_nominal": 0.07},
     }
-    assert "(investment-lcoe/2)" in " ".join(inv.notes(raw, str))
+    assert "The LCOE is checked as a question of its own" in " ".join(
+        inv.notes(raw, str)
+    )
 
 
 def test_an_investment_request_in_chat_yields_investment_case_3():

@@ -13,6 +13,7 @@ cover ratios, the solved PPA price and the counterfactual are not checkable yet.
 import math
 import re
 
+from harness import answer_numbers
 from harness import profile_common as common
 from services import figure_words as FW
 
@@ -102,13 +103,13 @@ LCOE_DISCLOSURE = (
     "The investment case's LCOE as its engine defines it (SAM, generalised): the present value of the "
     "investment's value less that of the post-tax equity cash, divided by the present value of its "
     "generation, all at the cost of equity, rebuilt from the report's retained per-year series. The real "
-    "LCOE discounts the generation at (1 + r) / (1 + inflation) - 1; on a real price basis it equals the "
+    "LCOE discounts the generation at (1 + r) / (1 + inflation) - 1. On a real price basis it equals the "
     "nominal one."
 )
 DISCLOSURE = (
-    "Rebuilt from the stored investment-case report's cash rows: end-of-year discounting with the "
-    "financial-close year undiscounted, at the rates the report records; an IRR only when the cash "
-    "changes sign once. LCOE, payback, DSCR, LLCR, PLCR, the solved PPA price and the counterfactual "
+    "Rebuilt from the stored investment-case report's cash rows. Discounting is end-of-year, with the "
+    "financial-close year undiscounted, at the rates the report records. An IRR is given only when the "
+    "cash changes sign once. LCOE, payback, DSCR, LLCR, PLCR, the solved PPA price and the counterfactual "
     "are not checkable yet."
 )
 
@@ -328,18 +329,18 @@ def notes(raw, label):
     rates = raw["rates"]
 
     def pct(v):
-        return "not recorded" if v is None else f"{v:.4%}"
+        return "not recorded" if v is None else answer_numbers.percent(v)
 
-    first = raw["index"][0] if raw["index"] else "the first year"
+    first = str(raw["index"][0]) if raw["index"] else "The first year"
     # The report's own statement of its money basis (nominal cash is in each
     # year's money; costs may be real money of the base year).
     return [
         "Money basis, as the report states it: " + label(raw["basis_statement"] or "not stated") + ".",
-        f"Equity at the cost of equity {pct(rates['cost_of_equity'])}; project at the WACC "
-        f"{pct(rates['wacc_nominal'])}, as the report records them. End-of-year discounting; {first} "
-        "(financial close) is undiscounted.",
+        f"Cost of equity, for the equity: {pct(rates['cost_of_equity'])}. WACC, for the project: "
+        f"{pct(rates['wacc_nominal'])}. Both as the report records them.",
+        f"Discounting is end-of-year. {first}, the financial close, is undiscounted.",
     ] + ([
         "The LCOE is on the incremental value against the counterfactual, as the engine computes it."
     ] if raw["profile"] in LCOE_PROFILES and raw.get("has_counterfactual") else []) + ([] if raw["profile"] in LCOE_PROFILES else [
-        f"The LCOE is checked separately ({LCOE_PROFILE_V2 if raw['profile'] in (PROFILE_V2, PROFILE_V3) else LCOE_PROFILE}), from the series the report retains.",
+        "The LCOE is checked as a question of its own, from the series the report retains.",
     ])

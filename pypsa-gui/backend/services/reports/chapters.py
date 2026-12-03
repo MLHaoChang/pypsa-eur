@@ -534,10 +534,19 @@ def _sig(v: float, digits: int) -> str:
 def fmt_eur_short(eur: float) -> str:
     """The one money notation, unsigned: "€ 1.2 m", "€ 350 k", "€ 900" (the frontend's `utils/money.ts`;
     `money.cases.json` pins both)."""
-    a = abs(eur)
+    return fmt_money_short(eur, "EUR")
+
+
+# `utils/money.ts` SYMBOL: a code it does not map prints as itself ("CHF 900").
+MONEY_SYMBOL = {"EUR": "€", "USD": "$", "GBP": "£"}
+
+
+def fmt_money_short(v: float, currency: str) -> str:
+    """`money.ts` `money(v, currency)`, unsigned: "$ 4.13", "€ 350 k", "CHF 1.2 m"."""
+    a = abs(v)
     body = (f"{_sig(a / 1e6, 2)}{_NBSP}m" if a >= 1e6 else f"{_sig(a / 1e3, 3)}{_NBSP}k" if a >= 1e3
             else _sig(a, 3))
-    return f"€{_NBSP}{body}"
+    return f"{MONEY_SYMBOL.get(currency, currency)}{_NBSP}{body}"
 
 
 def _grid_risk_cell(c: Any) -> dict:

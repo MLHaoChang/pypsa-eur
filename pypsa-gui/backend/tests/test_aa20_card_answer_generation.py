@@ -72,7 +72,7 @@ def test_cost_cards_answered_on_new_generations_reach_the_checked_answer(
     assert client_chat.generations == [1, 2, 3]
     assert len(provider.requests) == 1
     assert approval(frames)["receipt"]["request_complete"]
-    assert "230 EUR" in public_text(frames)
+    assert "€\u00a0230" in public_text(frames)
 
 
 @pytest.fixture
@@ -159,4 +159,4 @@ def test_compare_after_a_repeat_on_new_generations_keeps_the_baseline(
     )
     assert client_chat.generations == [1, 2, 3]
     assert approval(frames)["receipt"]["request_complete"]
-    assert "30 EUR" in public_text(frames)
+    assert "€\u00a030" in public_text(frames)
