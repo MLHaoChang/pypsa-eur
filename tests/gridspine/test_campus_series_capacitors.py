@@ -17,7 +17,6 @@ voltage rises.
 
 import copy
 import math
-import re
 
 import numpy as np
 import pandapower as pp
@@ -451,24 +450,39 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
 
 
 @pytest.mark.parametrize("what", ["bundle", "pack"])
-def test_a_bundle_or_pack_refuses_a_capacitor_before_writing_any_file(tmp_path, what):
-    # the RAW takes the capacitor but the .seq does not yet: refused up front,
-    # so no half export (a .raw and .dyr without their .seq) is left behind
+def test_a_bundle_or_pack_with_a_capacitor_writes_every_file(tmp_path, what):
+    # GC-01f: the .seq takes the capacitor, so no half export; the EMT pack
+    # still refuses it, which the bundle records instead of dropping
+    import json
+
     from gridspine.handoff.campus_bundle import export_campus_bundle
-    from gridspine.handoff.psse_pack import write_psse_pack
+    from gridspine.handoff.psse_pack import SUBDIR, write_psse_pack
     from tests.gridspine.test_island_flow import rows
 
     campus = build_campus(cap_spec())
-    (tmp_path / "earlier.txt").write_text("kept")
     if what == "bundle":
-        call = lambda: export_campus_bundle(tmp_path, campus, rows(), "h18")  # noqa: E731
-        name = "campus bundle (PSS/E sequence writer)"
+        out = export_campus_bundle(tmp_path, campus, rows(), "h18").path
+        top = json.loads((out / "manifest.json").read_text())
+        assert "manifest.json" in top["files"]
+        assert all((out / f).is_file() for f in top["files"])
+        assert top["emt_pack"] == {
+            "not_written": "EMT pack: series capacitor(s) ['SC1'] not modelled here; it walks "
+            "only lines and transformers and would see their far side cut off"
+        }
+        assert not (out / "emt").exists()
+        pack = top["psse_pack"]
+        out = out / SUBDIR
     else:
-        call = lambda: write_psse_pack(tmp_path / "pack", campus, "c", [], None)  # noqa: E731
-        name = "PSS/E pack (PSS/E sequence writer)"
-    _refuses(call, re.escape(name))
-    assert [p.name for p in tmp_path.iterdir()] == ["earlier.txt"]
-    assert (tmp_path / "earlier.txt").read_text() == "kept"
+        out = tmp_path / "pack"
+        pack = write_psse_pack(out, campus, "c", [], None)
+    assert pack == json.loads((out / "manifest.json").read_text())
+    assert "manifest.json" in pack["files"]
+    assert all((out / f).is_file() for f in pack["files"])
+    (seq,) = [f for f in pack["files"] if f.endswith(".seq")]
+    text = (out / seq).read_text()
+    # SC1 MV1 (2) -> MV1C (4): the capacitor '1' and its bypass '2'
+    assert "\n2,4,'1 ',0.0000000000,-0.0250000000,0,0,0,0,0,0,0\n" in text
+    assert "\n2,4,'2 ',0.0,1.0000E-08,0,0,0,0,0,0,0\n" in text
 
 
 def test_island_hours_lists_an_assumed_series_capacitor_input():
