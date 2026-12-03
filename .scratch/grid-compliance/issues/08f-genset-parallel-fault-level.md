@@ -3,7 +3,7 @@
 
 # GC-08f Two gensets of different x''d on one bus: fault level above the sum
 
-Status: done
+Status: done (#2321)
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
