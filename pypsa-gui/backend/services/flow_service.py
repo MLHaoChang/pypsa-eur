@@ -1160,13 +1160,15 @@ def study_chain_items(project_dir, *, name: str | None = None,
     one warning naming what cannot be read; a store that cannot be read at
     all is that warning alone. The rows read ``study_chain.chain_state``
     with the probe the Expert route uses, so Guided and Expert show the same
-    status and freshness. A project with nothing stored is never probed (the
-    flow is polled). They never block."""
+    status and freshness. A project with nothing stored, or a store that
+    cannot be read, is never probed (the flow is polled). They never block."""
     from services import study_chain
 
-    if not study_chain.started(project_dir):
+    stored = study_chain.stored_state(project_dir)
+    if stored == "none":
         return []
-    probe = (study_chain.network_probe(name, cache_key) if name and cache_key
+    probe = (study_chain.network_probe(name, cache_key)
+             if stored == "readable" and name and cache_key
              else study_chain.NetworkProbe())
     state = study_chain.chain_state(project_dir, probe)
     if not state["started"]:

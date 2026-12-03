@@ -379,3 +379,30 @@ def test_a_project_without_a_marker_compares_an_empty_ledger(proj):
     state = study_chain.chain_state(proj, NET)
     assert state["ledger"] == {"compared": True, "note": None}
     assert state["problems"] == []
+
+
+def test_a_marker_that_is_a_folder_cannot_be_read(proj):
+    """GK B 2: only a missing marker is absent; one that is there but is not
+    a file is unreadable, never an empty ledger (a false stale)."""
+    _run_all(proj)
+    (proj / "eh_template.json").unlink()
+    (proj / "eh_template.json").mkdir()
+    state = study_chain.chain_state(proj, NET)
+    assert state["problems"] == ["the template marker cannot be read"]
+    assert all(r["freshness"] != "stale" for r in state["stages"])
+
+
+def test_a_project_folder_that_cannot_be_looked_into_reads_unreadable(
+    proj, monkeypatch
+):
+    from services import template_marker
+
+    _run_all(proj)
+
+    def denied(*a, **k):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(template_marker, "resolve", denied)
+    state = study_chain.chain_state(proj, NET)
+    assert state["problems"] == ["the template marker cannot be read"]
+    assert state["ledger"]["compared"] is False

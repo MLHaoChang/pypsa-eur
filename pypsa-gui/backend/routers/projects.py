@@ -3149,15 +3149,14 @@ def _check_save_allowed(
 
 @contextlib.contextmanager
 def _meta_locked_or_409(project_dir, message: str | None = None):
-    """``project_meta.locked``; a lock still busy past its bound is HTTP 409
-    ``project_metadata_busy`` with ``message``. Only the lock's own timeout
-    is mapped, never one raised inside the block."""
-    with contextlib.ExitStack() as held:
-        try:
-            held.enter_context(project_meta.locked(project_dir))
-        except TimeoutError as exc:
-            raise HTTPException(409, project_meta.busy_detail(message)) from exc
-        yield
+    """``project_meta.locked``; a lock still busy past its bound
+    (``MetadataBusy``) is HTTP 409 ``project_metadata_busy`` with ``message``.
+    Any other TimeoutError, from the block itself, passes on as it is."""
+    try:
+        with project_meta.locked(project_dir):
+            yield
+    except project_meta.MetadataBusy as exc:
+        raise HTTPException(409, project_meta.busy_detail(message)) from exc
 
 
 def _save_context(ctx, name: str, *args, **kwargs):

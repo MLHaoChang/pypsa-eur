@@ -42,47 +42,90 @@ class NetworkProbe:
     note: str | None = NOT_OPEN
 
 
+def _quiet(ctx) -> int | None:
+    """The context's write epoch while no write is in flight on it, else None.
+
+    A write is in flight while the write epoch is odd (a gated chat write) or
+    while anyone holds the mutation lock (a REST edit, a save, a gated write;
+    this thread included). The lock is only tried, never waited on, and let go
+    at once. The epoch changes when a gated write begins, so a token read
+    before and after a hash that differs means one ran in between."""
+    epoch = getattr(ctx.write_epoch, "value", 0)
+    if epoch % 2:
+        return None
+    lock = ctx.mutation_lock
+    owned = getattr(lock, "_is_owned", None)
+    if owned is not None and owned():
+        return None
+    if not lock.acquire(blocking=False):
+        return None
+    lock.release()
+    return epoch if ctx.write_epoch.value == epoch else None
+
+
 def network_probe(name: str, registry_key: str) -> NetworkProbe:
     """The current network fingerprint of project ``name``, compared only on
-    its own resident context (``ctx.loaded_project == name``). It takes no
-    lock (the Guided flow polls it): it reads the provenance graph's cached
-    fingerprint the way ``runs.read`` does, and a network that moves during
-    the read twice reads ``network busy``. The fingerprint is the plain form
-    of the provenance graph's input fingerprint, the one a stage pins when it
-    runs."""
+    its own resident context (``ctx.loaded_project == name``). It never waits
+    (the Guided flow polls it) and never reads a write in flight: while one
+    is (``_quiet``), it reads the fingerprint already cached for the last
+    committed state, else ``network busy``. Otherwise it hashes without a
+    lock and keeps the hash only if no write began meanwhile
+    (``runs.settled_input_fingerprint``). The fingerprint is the plain form of
+    the provenance graph's input fingerprint, the one a stage pins."""
     from services.provenance_graph import runs
-    from services.pypsa_service import PyPSAService
 
-    ctx = PyPSAService.get_context(registry_key)
-    if ctx is None or ctx.loaded_project != name:
+    ctx = _resident(name, registry_key)
+    if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
-    # One hash per network state (the flow's own cache): a poll of an
-    # unchanged network costs a lookup, not a hash.
-    settled, fp = runs.settled_input_fingerprint(ctx, exact=False)
+    settled, fp = runs.settled_input_fingerprint(ctx, lambda: _quiet(ctx))
     if not settled:
         return NetworkProbe(None, BUSY)
     return NetworkProbe(fp, None) if fp else NetworkProbe(None, NO_FINGERPRINT)
 
 
+def _resident(name: str, registry_key: str):
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_context(registry_key)
+    return ctx if ctx is not None and ctx.loaded_project == name else None
+
+
 def current_network_fingerprint(name: str, registry_key: str) -> str | None:
     """The fingerprint a stage that reads the network pins in its record
-    (``record_stage(network_fingerprint=...)``): the same read the probe
-    compares against, so a fresh record reads fresh. None when it cannot be
-    read; a stage that reads the network then has nothing to pin and does
-    not record."""
-    return network_probe(name, registry_key).fingerprint
+    (``record_stage(network_fingerprint=...)``). A stage is a writer: it
+    reads under the context's mutation lock (waiting for a write in flight
+    to end), so what it pins is a committed state, and the probe compares
+    against the same cached value. None when the project is not open or its
+    fingerprint cannot be computed; the stage then does not record."""
+    from services.provenance_graph import runs
+
+    ctx = _resident(name, registry_key)
+    if ctx is None:
+        return None
+    with ctx.mutation_lock:
+        return runs.cached_input_fingerprint(ctx, exact=False)
 
 
 def _ledger(project_dir) -> tuple[list | None, str | None]:
     """(ledger, problem): the template ledger, ``[]`` for a project with no
-    marker; None with the problem named when the marker cannot be read."""
+    marker; None with the problem named when the marker cannot be read. Only
+    a marker that is not there (FileNotFoundError) is absent: one that is
+    there but is not a readable file, or a folder that cannot be looked
+    into, cannot be read."""
     from services import template_marker
 
-    if template_marker.resolve(project_dir).state == template_marker.NONE:
+    unreadable = None, "the template marker cannot be read"
+    try:
+        if template_marker.resolve(project_dir).state == template_marker.NONE:
+            template_marker.own_path(project_dir).stat()
+            return unreadable  # there, but not a file
+    except FileNotFoundError:
         return [], None
+    except OSError:
+        return unreadable
     marker = template_marker.read_marker(project_dir)
     if marker is None:
-        return None, "the template marker cannot be read"
+        return unreadable
     ledger = marker.get("ledger", [])
     if not isinstance(ledger, list):
         return None, "the template marker's ledger is not a list"
@@ -126,11 +169,16 @@ def stored_records(project_dir) -> dict[str, dict]:
     return _valid_records(records)
 
 
-def started(project_dir) -> bool:
-    """Whether anything is stored, readable or not (``chain_state``'s
-    ``started``): one metadata read, no network probe."""
+def stored_state(project_dir) -> str:
+    """``"none"`` when nothing is stored, ``"unreadable"`` when the store
+    cannot be read, else ``"readable"``: one metadata read, no network
+    probe (``chain_state``'s ``started`` and ``readable``)."""
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
-    return stored is not None or problem is not None
+    if stored is None and problem is None:
+        return "none"
+    if problem is not None or _parse(stored)[2] is not None:
+        return "unreadable"
+    return "readable"
 
 
 def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:

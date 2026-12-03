@@ -166,10 +166,11 @@ def test_a_context_bound_to_another_name_is_not_compared(
 def test_a_held_mutation_lock_does_not_stop_the_comparison(
     client, api_project, project_storage_dir, net_of, key_of, ctx_of
 ):
-    """D1: the probe takes no lock, so a poll during an edit neither waits nor
-    makes the edit wait on a hash."""
+    """D1 / READ-EPOCH-1: a poll during an edit takes no lock and does not
+    wait; it compares against the committed state's cached fingerprint."""
     name = api_project("chain_held")
     _seed(project_storage_dir(name), net_of(name))
+    net_of(name)  # the committed state's fingerprint, cached before the edit
     ctx = ctx_of(name)
     held, release = threading.Event(), threading.Event()
 
@@ -192,23 +193,34 @@ def test_a_held_mutation_lock_does_not_stop_the_comparison(
     assert _st(body)["load"] == ("done", "fresh")
 
 
+def _hash_with(monkeypatch, during):
+    """Every input hash of the probe runs ``during(ctx)`` first; the cache
+    starts empty, so the probe hashes."""
+    from services.provenance_graph import runs
+
+    real = runs.input_fingerprint
+    calls = []
+
+    def hashing(c, *, exact=False):
+        calls.append(1)
+        during(c, len(calls))
+        return real(c, exact=exact)
+
+    runs._clear_cache_for_tests()
+    monkeypatch.setattr(runs, "input_fingerprint", hashing)
+    return calls
+
+
 def test_a_network_that_moves_during_both_reads_reads_busy(
     client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
 ):
-    from services.provenance_graph import runs
-
     name = api_project("chain_busy")
     _seed(project_storage_dir(name), net_of(name))
-    real = runs._cached_fingerprint
-    calls = []
 
-    def moving(c, stamp, *, exact):
-        calls.append(1)
-        fp = real(c, stamp, exact=exact)
+    def move(c, n):
         c.network_revision = int(c.network_revision or 0) + 1
-        return fp
 
-    monkeypatch.setattr(runs, "_cached_fingerprint", moving)
+    calls = _hash_with(monkeypatch, move)
     body = _chain(client, name)
     assert len(calls) == 2
     assert body["network"] == {"compared": False, "note": study_chain.BUSY}
@@ -218,24 +230,148 @@ def test_a_network_that_moves_during_both_reads_reads_busy(
 def test_a_network_that_moves_once_is_read_again(
     client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
 ):
-    from services.provenance_graph import runs
-
     name = api_project("chain_moved")
     _seed(project_storage_dir(name), net_of(name))
-    real = runs._cached_fingerprint
-    calls = []
 
-    def moves_once(c, stamp, *, exact):
-        fp = real(c, stamp, exact=exact)
-        if not calls:
+    def move_once(c, n):
+        if n == 1:
             c.network_revision = int(c.network_revision or 0) + 1
-        calls.append(1)
-        return fp
 
-    monkeypatch.setattr(runs, "_cached_fingerprint", moves_once)
+    calls = _hash_with(monkeypatch, move_once)
     body = _chain(client, name)
     assert len(calls) == 2
     assert body["network"]["compared"] is True
+
+
+def test_a_gated_write_that_runs_during_the_hash_is_not_kept(
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+):
+    """READ-EPOCH-1: a gated write that begins and ends during the hash moves
+    the epoch, so that hash is dropped and read again."""
+    name = api_project("chain_epoch_move")
+    _seed(project_storage_dir(name), net_of(name))
+
+    def gated_write(c, n):
+        if n == 1:
+            c.write_epoch.begin()
+            c.write_epoch.end()
+
+    calls = _hash_with(monkeypatch, gated_write)
+    body = _chain(client, name)
+    assert len(calls) == 2
+    assert body["network"]["compared"] is True
+
+
+def _bus_edit(ctx):
+    """Change one bus's v_nom in place; returns the undo."""
+    n = ctx.network
+    bus = n.buses.index[0]
+    before = n.buses.at[bus, "v_nom"]
+    n.buses.loc[bus, "v_nom"] = before * 2 + 1
+
+    def revert():
+        n.buses.loc[bus, "v_nom"] = before
+
+    return revert
+
+
+def test_a_write_in_flight_under_the_lock_is_never_read(
+    client, api_project, project_storage_dir, net_of, key_of, ctx_of
+):
+    """READ-EPOCH-1: under the mutation lock (a REST edit, this thread
+    included) the probe reads the committed fingerprint or busy, never the
+    edit; after the rollback it reads the committed one."""
+    from services.provenance_graph import runs
+
+    name = api_project("chain_inflight_lock")
+    committed = net_of(name)
+    ctx = ctx_of(name)
+    with ctx.mutation_lock:
+        revert = _bus_edit(ctx)
+        assert study_chain.network_probe(name, key_of(name)).fingerprint == committed
+        runs._clear_cache_for_tests()
+        assert study_chain.network_probe(
+            name, key_of(name)
+        ) == study_chain.NetworkProbe(None, study_chain.BUSY)
+        revert()
+    assert study_chain.network_probe(name, key_of(name)).fingerprint == committed
+
+
+def test_a_write_in_flight_under_the_epoch_is_never_read(
+    client, api_project, project_storage_dir, net_of, key_of, ctx_of
+):
+    """READ-EPOCH-1: while a gated write holds the epoch odd (on another
+    thread) the probe reads the committed fingerprint or busy, never the
+    edit, and does not wait; after the rollback it reads the committed one."""
+    from services.provenance_graph import runs
+
+    name = api_project("chain_inflight_epoch")
+    committed = net_of(name)
+    ctx = ctx_of(name)
+    began, done = threading.Event(), threading.Event()
+    reverts = []
+
+    def writer():
+        ctx.write_epoch.begin()
+        reverts.append(_bus_edit(ctx))
+        began.set()
+        done.wait(10)
+        reverts[0]()
+        ctx.write_epoch.end()
+
+    t = threading.Thread(target=writer, daemon=True)
+    t.start()
+    try:
+        assert began.wait(5)
+        assert study_chain.network_probe(name, key_of(name)).fingerprint == committed
+        runs._clear_cache_for_tests()
+        started = time.monotonic()
+        probe = study_chain.network_probe(name, key_of(name))
+        assert time.monotonic() - started < 1
+        assert probe == study_chain.NetworkProbe(None, study_chain.BUSY)
+    finally:
+        done.set()
+        t.join(10)
+    assert study_chain.network_probe(name, key_of(name)).fingerprint == committed
+
+
+def test_the_probe_never_blocks_a_writer(
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+):
+    """A writer that arrives during the hash takes the lock at once; the
+    hash it overlapped is not kept."""
+    name = api_project("chain_writer_first")
+    net_of(name)
+    ctx = ctx_of(name)
+    waited = []
+
+    def writer_arrives(c, n):
+        if n == 1:
+            got, release = threading.Event(), threading.Event()
+
+            def write():
+                started = time.monotonic()
+                with c.mutation_lock:
+                    waited.append(time.monotonic() - started)
+                    got.set()
+                    release.wait(10)
+
+            t = threading.Thread(target=write, daemon=True)
+            t.start()
+            assert got.wait(5)
+            writer_arrives.release, writer_arrives.thread = release, t
+
+    calls = _hash_with(monkeypatch, writer_arrives)
+    try:
+        probe = study_chain.network_probe(name, key_of(name))
+    finally:
+        writer_arrives.release.set()
+        writer_arrives.thread.join(10)
+    assert waited and waited[0] < 1
+    assert len(calls) == 1
+    assert probe == study_chain.NetworkProbe(None, study_chain.BUSY)
+    assert ctx.mutation_lock.acquire(blocking=False)
+    ctx.mutation_lock.release()
 
 
 def test_a_flow_poll_of_a_project_without_a_chain_never_probes(
@@ -269,7 +405,8 @@ def test_an_uncomputable_fingerprint_reads_unknown(
 
     name = api_project("chain_nofp")
     _seed(project_storage_dir(name), net_of(name))
-    monkeypatch.setattr(runs, "_cached_fingerprint", lambda *a, **k: None)
+    runs._clear_cache_for_tests()
+    monkeypatch.setattr(runs, "input_fingerprint", lambda *a, **k: None)
     body = _chain(client, name)
     assert body["network"] == {"compared": False, "note": study_chain.NO_FINGERPRINT}
     assert _st(body)["load"] == ("done", "unknown")
@@ -518,7 +655,7 @@ def _busy_metadata(monkeypatch):
 
     @contextlib.contextmanager
     def busy(*a, **k):
-        raise TimeoutError("project metadata busy")
+        raise project_meta.MetadataBusy("project metadata busy")
         yield  # pragma: no cover
 
     monkeypatch.setattr(project_meta, "locked", busy)
@@ -666,3 +803,88 @@ def test_a_scenario_child_writes_metadata_under_the_lock(
     )
     assert r.status_code in (200, 201), r.text
     assert project_storage_dir(child).resolve() in written
+
+
+@pytest.mark.parametrize(
+    "call, target",
+    [
+        (
+            lambda c, n: c.patch(
+                f"/api/projects/{n}/settings",
+                json={"derive_lengths_from_geometry": True},
+            ),
+            ("routers.projects", "_read_meta"),
+        ),
+        (
+            lambda c, n: c.put(
+                f"/api/projects/{n}/profiles/weather",
+                json={"source": "synthetic", "year": 2019},
+            ),
+            ("services.profile_gen.weather_prefs", "_read"),
+        ),
+        (
+            lambda c, n: c.delete(f"/api/projects/{n}/profiles/weather"),
+            ("services.profile_gen.weather_prefs", "_read"),
+        ),
+    ],
+    ids=["settings", "weather_put", "weather_delete"],
+)
+def test_a_timeout_inside_the_locked_block_is_not_metadata_busy(
+    client, api_project, monkeypatch, call, target
+):
+    """GK B 3: only the lock's own timeout is project_metadata_busy."""
+    import importlib
+
+    name = api_project("chain_body_timeout")
+
+    def slow(*a, **k):
+        raise TimeoutError("something else timed out")
+
+    monkeypatch.setattr(importlib.import_module(target[0]), target[1], slow)
+    try:
+        r = call(client, name)
+    except TimeoutError:
+        return  # passed on as it is
+    assert r.status_code == 500, r.text
+    assert "project_metadata_busy" not in r.text
+
+
+def test_rename_writes_the_childs_parent_pointer_under_the_lock(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    """GK B 4: a rename's sync of a child's parent pointer holds that child's
+    metadata lock."""
+    name = api_project("chain_rename_parent")
+    child = name + "_child"
+    r = client.post(
+        f"/api/projects/{name}/scenarios", json={"name": child, "description": "x"}
+    )
+    assert r.status_code in (200, 201), r.text
+    written = _writes_inside_the_meta_lock(monkeypatch)
+    r = client.post(f"/api/projects/{name}/rename", json={"new_name": name + "_2"})
+    assert r.status_code == 200, r.text
+    assert project_storage_dir(child).resolve() in written
+    assert (
+        project_meta.read_meta(project_storage_dir(child))["parent_project"]
+        == name + "_2"
+    )
+
+
+def test_a_flow_poll_of_an_unreadable_store_never_probes(
+    api_project, project_storage_dir, monkeypatch, key_of
+):
+    """GK A N1: a store that cannot be read is the one warning; the poll
+    never probes the network for it."""
+    name = api_project("chain_bad_noprobe")
+    d = project_storage_dir(name)
+
+    def probe(*a, **k):
+        raise AssertionError("network_probe called for an unreadable store")
+
+    monkeypatch.setattr(study_chain, "network_probe", probe)
+    (d / "metadata.json").write_text("{not json")
+    rows = flow_service.study_chain_items(d, name=name, cache_key=key_of(name))
+    assert [r["code"] for r in rows] == ["study_chain_unreadable"]
+    (d / "metadata.json").write_text(json.dumps({"study_chain": []}))
+    rows = flow_service.study_chain_items(d, name=name, cache_key=key_of(name))
+    assert [r["code"] for r in rows] == ["study_chain_unreadable"]

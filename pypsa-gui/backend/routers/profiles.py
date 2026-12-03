@@ -44,6 +44,7 @@ from db.models import Project, User
 from db.session import get_db
 from deps import optional_user
 from routers.deps import AuthorizedProject, ProjectAccessDep
+from services import project_meta
 from services import solve_queue as sq
 from services.profile_gen import engine, presets, shape, tuning, weather_prefs
 from services.profile_gen.tuning import InvalidTuningError
@@ -1701,7 +1702,7 @@ def put_weather_choice(
     except weather_prefs.WeatherChoiceError as exc:
         raise HTTPException(status_code=422, detail={"error_kind": "weather_choice",
                                                      "message": str(exc)}) from exc
-    except TimeoutError as exc:
+    except project_meta.MetadataBusy as exc:
         raise _metadata_busy() from exc
     return _weather_answer(proj)
 
@@ -1716,15 +1717,13 @@ def clear_weather_choice(
     _check_lock(proj, db, user)
     try:
         weather_prefs.clear_choice(proj.directory)
-    except TimeoutError as exc:
+    except project_meta.MetadataBusy as exc:
         raise _metadata_busy() from exc
     return _weather_answer(proj)
 
 
 def _metadata_busy() -> HTTPException:
     """The answer when metadata.json's lock stays busy past its bound."""
-    from services import project_meta
-
     return HTTPException(status_code=409, detail=project_meta.busy_detail())
 
 

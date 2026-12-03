@@ -29,6 +29,7 @@ import threading
 import weakref
 from dataclasses import dataclass
 from typing import Any
+from collections.abc import Callable
 
 from services.provenance_graph import pins
 from services.provenance_graph.types import Edge, Node, Verdict
@@ -152,15 +153,19 @@ def _cached_fingerprint(ctx, stamp: tuple, *, exact: bool) -> str | None:
         # Stored only when nothing moved during the hash: the entry stands for the state it was read from.
         if ctx.network is not network or _stamp(ctx) != stamp:
             return fp
-        try:
-            entry = (weakref.ref(ctx), weakref.ref(network), stamp, fp)
-        except TypeError:  # an object that takes no weak reference is never cached
-            return fp
-        with _cache_lock:
-            if len(_cache) > 16:
-                _cache.clear()
-            _cache[key] = entry
+        _store(key, ctx, network, stamp, fp)
         return fp
+
+
+def _store(key, ctx, network, stamp, fp) -> None:
+    try:
+        entry = (weakref.ref(ctx), weakref.ref(network), stamp, fp)
+    except TypeError:  # an object that takes no weak reference is never cached
+        return
+    with _cache_lock:
+        if len(_cache) > 16:
+            _cache.clear()
+        _cache[key] = entry
 
 
 def cached_input_fingerprint(ctx, *, exact: bool = False) -> str | None:
@@ -169,14 +174,27 @@ def cached_input_fingerprint(ctx, *, exact: bool = False) -> str | None:
     return _cached_fingerprint(ctx, _stamp(ctx), exact=exact)
 
 
-def settled_input_fingerprint(ctx, *, exact: bool = False) -> tuple[bool, str | None]:
-    """`cached_input_fingerprint` read without any lock, as `read` reads it: `(True, fp)` when the network object
-    and the cache stamp stood still across the read, read again once when they moved; `(False, None)` when the
-    second read moved too."""
+def settled_input_fingerprint(
+    ctx, quiet: Callable[[], Any], *, exact: bool = False
+) -> tuple[bool, str | None]:
+    """The input fingerprint of `ctx` read without taking any lock, never one of a write still in flight.
+
+    `quiet()` returns a token while no write is in flight on `ctx` (one that changes when a write begins), None
+    while one is. A fingerprint already cached for the current state (one read while nothing was written) is
+    returned as it is. Otherwise the network is hashed only between two equal tokens with nothing moved, and only
+    then cached: a write in flight, or one that began meanwhile, reads `(False, None)` after one more try."""
+    key = (id(ctx), exact)
     for _attempt in range(2):
         network, stamp = ctx.network, _stamp(ctx)
-        fp = _cached_fingerprint(ctx, stamp, exact=exact)
-        if ctx.network is network and _stamp(ctx) == stamp:
+        fp = _lookup(key, ctx, network, stamp)
+        if fp is not _MISS:
+            return True, fp
+        token = quiet()
+        if token is None:
+            return False, None
+        fp = input_fingerprint(ctx, exact=exact)
+        if ctx.network is network and _stamp(ctx) == stamp and quiet() == token:
+            _store(key, ctx, network, stamp, fp)
             return True, fp
     return False, None
 

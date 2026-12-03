@@ -10,6 +10,7 @@ project bundle, so a key written here round-trips through export and import.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 from typing import Any
@@ -75,19 +76,32 @@ def busy_detail(message: str | None = None) -> dict:
     return {"error_kind": "project_metadata_busy", "message": message or BUSY_MESSAGE}
 
 
+class MetadataBusy(TimeoutError):
+    """``locked`` stayed busy past its bound: the lock's own timeout, never a
+    TimeoutError raised inside the locked block."""
+
+
+@contextlib.contextmanager
 def locked(project_dir, *, timeout: float = 5):
     """The cross-process lock every read-modify-write of metadata.json holds:
     this module's keyed writer and the whole-file writers in
     ``routers/projects.py`` (save, settings, scenario labels, rename). Read
-    inside it, write inside it. Not re-entrant: never nest two. TimeoutError
-    (an OSError) when it stays busy."""
+    inside it, write inside it. Not re-entrant: never nest two. MetadataBusy
+    (a TimeoutError, an OSError) when it stays busy."""
     from harness.durable import file_lock
 
-    return file_lock(
-        pathlib.Path(project_dir) / LOCK_FILE,
-        timeout=timeout,
-        busy="project metadata busy",
-    )
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(
+                file_lock(
+                    pathlib.Path(project_dir) / LOCK_FILE,
+                    timeout=timeout,
+                    busy="project metadata busy",
+                )
+            )
+        except TimeoutError as exc:
+            raise MetadataBusy(str(exc)) from exc
+        yield
 
 
 def update_key(
