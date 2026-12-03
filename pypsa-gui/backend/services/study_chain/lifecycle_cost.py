@@ -216,6 +216,8 @@ class LifecycleCost:
                 line["reason"] = "; ".join(self.unavailable[t] for t in gone)
             else:
                 line["value"] = math.fsum(self.by_term[t] for t in terms)
+                if gone:
+                    line["excludes"] = {t: self.unavailable[t] for t in gone}
             out.append(line)
         return out
 
@@ -527,18 +529,14 @@ FINANCE_EXCLUDES = (
 
 
 def _finance_rate(fin) -> tuple[float, str]:
-    """The case's rate on its cash's basis: ``wacc_nominal`` on nominal cash;
-    on real cash the real WACC (1 + WACC) / (1 + inflation) − 1."""
+    """The rate the engine discounts this case's cash at, on that cash's
+    basis: ``wacc_nominal`` either way. A real-basis case states its real
+    rate there (the guided compile, C4, sets ``inflation`` to None); its cash
+    is constant money, so it is never deflated a second time."""
     r = fin.wacc_nominal
     if r is None:
         raise LifecycleCostRefused("wacc_nominal_missing")
-    if fin.price_basis == "real":
-        if fin.inflation is None:
-            raise LifecycleCostRefused(
-                "inflation_missing: a real case needs the real WACC"
-            )
-        return (1.0 + r) / (1.0 + fin.inflation) - 1.0, "real"
-    return float(r), "nominal"
+    return float(r), ("real" if fin.price_basis == "real" else "nominal")
 
 
 def from_finance_result(result) -> LifecycleCost:
@@ -562,12 +560,18 @@ def from_finance_result(result) -> LifecycleCost:
     no part life to annualise over."""
     import numpy as np
 
-    from services.finance.case import cod_year_of, effective_parts
+    from services.finance.case import DEGRADATION_SOURCE, cod_year_of, effective_parts
     from services.finance.replacements import PART_LIFETIMES
 
     case, op, tl = result.case, result.op, result.tl
     fin = case.inputs
     r, basis = _finance_rate(fin)
+    for section in ("capex", "operating"):
+        if op.reasons.get(section):
+            # The cash itself is not established: never price around it.
+            raise LifecycleCostRefused(
+                f"{section}_not_established: " + ", ".join(op.reasons[section])
+            )
     if case.extra_assets:
         raise LifecycleCostRefused(
             "campus_assets_not_supported: "
@@ -579,6 +583,10 @@ def from_finance_result(result) -> LifecycleCost:
         if arr is None:
             raise LifecycleCostRefused(f"line_not_established: {key}")
         meta = op.line_meta.get(key)
+        if meta is not None and meta.source == DEGRADATION_SOURCE:
+            # The C5 bill-effect pair is avoided-bill value, not a cost of the
+            # investment: skipped, as `engine._asset_costs` skips it.
+            continue
         stream = meta.stream if meta is not None else None
         cost = np.clip(-np.asarray(arr, dtype=float), 0.0, None)
         if not cost.any():
@@ -593,9 +601,20 @@ def from_finance_result(result) -> LifecycleCost:
         ]
     lives: dict[tuple[str, str], float | None] = {}
     invs: list[Investment] = []
-    cont = fin.contingency_share or 0.0
+    cont = fin.contingency_share
+    if cont is None:  # the cash refused above already; kept for a hand-built op
+        raise LifecycleCostRefused("contingency_share_missing")
+    # A later stage's capex is escalated by `capex` to the year it is paid, as
+    # the cash books it (`Operating.stage_items`); stage 1 is not escalated.
+    stage_factor = {
+        name: v / (a.overnight_cost * (1.0 + cont))
+        for name, _cod, _year, v in op.stage_items
+        for a in case.assets
+        if a.name == name and a.overnight_cost
+    }
     for a in case.assets:
         cod = cod_year_of(case, a.name, tl.cod_year)
+        esc = stage_factor.get(a.name, 1.0)
         for p in effective_parts(a):
             lives[(a.name, p.name)] = p.lifetime_years
             if p.overnight_cost is None:
@@ -605,7 +624,7 @@ def from_finance_result(result) -> LifecycleCost:
             if p.overnight_cost:
                 invs.append(
                     Investment(
-                        a.name, cod, p.overnight_cost * (1.0 + cont), p.lifetime_years
+                        a.name, cod, p.overnight_cost * (1.0 + cont) * esc, p.lifetime_years
                     )
                 )
     for x, v in op.replacement_items:

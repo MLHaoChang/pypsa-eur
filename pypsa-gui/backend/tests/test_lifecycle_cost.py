@@ -313,6 +313,7 @@ def _network(
     slack_name: str = "__voll_L",
     gas_carrier: str = "gas",
     weights=None,
+    fom_cost: float = 0.0,
 ) -> pypsa.Network:
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="h"))
@@ -330,6 +331,7 @@ def _network(
         carrier=gas_carrier,
         p_nom_extendable=True,
         capital_cost=120.0,
+        fom_cost=fom_cost,
         marginal_cost=10.0,
         p_nom_max=80.0,
     )
@@ -456,7 +458,7 @@ def test_an_unsolved_network_has_no_lifecycle_cost():
 # ── the finance caller (the report) ──────────────────────────────────────────
 
 
-def _finance_result(*, lines=None, parts=None, life=30.0, **fin_over):
+def _finance_result(*, lines=None, parts=None, life=30.0, more_assets=(), **fin_over):
     from models.finance import FinanceInputs
     from services.finance.case import AssetFinance, FinanceCase, Template, TemplateLine
     from services.finance.engine import run_case
@@ -494,7 +496,7 @@ def _finance_result(*, lines=None, parts=None, life=30.0, **fin_over):
         base_year=2031,
         cod=date(2031, 1, 1),
         templates=(Template(first_year=2031, lines=lines, energy_mwh={"pv": 4_000.0}),),
-        assets=(asset,),
+        assets=(asset, *more_assets),
     )
     layer = (
         TaxLayer(
@@ -531,23 +533,86 @@ def test_the_finance_lifecycle_cost_matches_a_hand_computation():
     )
 
 
-def test_a_real_case_is_discounted_at_the_real_wacc():
-    r = lc.from_finance_result(
-        _finance_result(
-            price_basis="real",
-            escalation={"opex": 0.0, "tariff": 0.0, "export": 0.0, "capex": 0.0},
+def test_a_real_case_is_discounted_at_the_rate_the_engine_uses():
+    """A real-basis case states its real rate in ``wacc_nominal`` (guided
+    compile C4: ``inflation`` None) and the engine discounts its constant-money
+    cash at it: the block does the same, never deflating a second time."""
+    zero = {"opex": 0.0, "tariff": 0.0, "export": 0.0, "capex": 0.0}
+    for inflation in (None, 0.02):
+        r = lc.from_finance_result(
+            _finance_result(price_basis="real", inflation=inflation, escalation=zero)
         )
+        assert (r.rate_basis, r.discount_rate) == ("real", 0.07)
+
+
+def test_the_degradation_pair_is_not_a_cost():
+    """F1: the C5 bill-effect pair is avoided-bill value (`engine._asset_costs`
+    skips it); only its negative leg would survive the cost clip."""
+    from services.finance.case import DEGRADATION_SOURCE, TemplateLine
+
+    base = (
+        TemplateLine("pv_fom", "fom", -2_000.0, "opex", source="asset"),
+        TemplateLine("bill", "energy_import", -5_000.0, "tariff"),
     )
-    assert r.rate_basis == "real"
-    assert r.discount_rate == pytest.approx(1.07 / 1.02 - 1.0, rel=1e-15)
-    with pytest.raises(lc.LifecycleCostRefused, match="inflation_missing"):
-        lc.from_finance_result(
-            _finance_result(
-                price_basis="real",
-                inflation=None,
-                escalation={"opex": 0.0, "tariff": 0.0, "export": 0.0, "capex": 0.0},
-            )
-        )
+    pair = (
+        TemplateLine(
+            "bill_degradation_base:pv",
+            "energy_import",
+            -700.0,
+            "tariff",
+            source=DEGRADATION_SOURCE,
+        ),
+        TemplateLine(
+            "bill_degradation_effect:pv",
+            "energy_import",
+            700.0,
+            "tariff",
+            source=DEGRADATION_SOURCE,
+        ),
+    )
+    without = lc.from_finance_result(_finance_result(lines=base))
+    with_pair = lc.from_finance_result(_finance_result(lines=base + pair))
+    assert not any(x.technology.startswith("bill_degradation") for x in with_pair.rows)
+    assert with_pair.total == without.total
+
+
+def test_capex_not_established_in_the_cash_is_refused_by_name():
+    """F3: no 0 % contingency stands in for a missing one."""
+    res = _finance_result(contingency_share=None)
+    assert "contingency_share_missing" in res.op.reasons["capex"]
+    with pytest.raises(
+        lc.LifecycleCostRefused, match="capex_not_established: .*contingency"
+    ):
+        lc.from_finance_result(res)
+
+
+def test_a_later_stage_is_annualised_at_its_escalated_capex():
+    """F4: a stage's capex is escalated to the year it is paid, as the cash
+    books it (`Operating.stage_items`); stage 1 is not escalated."""
+    from services.finance.engine import run_case
+    from tests.test_finance_staged import LAYER, _case
+
+    case = _case(
+        fin_over={
+            "escalation": {"opex": 0.0, "tariff": 0.0, "export": 0.0, "capex": 0.03}
+        }
+    )
+    res = run_case(case, layers=LAYER)
+    [(name, cod, year, paid)] = res.op.stage_items
+    assert name == "bess"
+    assert paid == pytest.approx(
+        500.0 * 1.1 * 1.03 ** (year - case.base_year), rel=1e-12
+    )
+    r = lc.from_finance_result(res)
+
+    def crf(life):
+        return 0.07 / (1 - 1.07**-life)
+
+    bess = [x for x in r.rows if x.technology == "bess" and x.term == lc.CAPEX]
+    assert bess[0].year == cod
+    assert bess[0].amount == pytest.approx(paid * crf(40.0), rel=1e-12)
+    pv = [x for x in r.rows if x.technology == "pv" and x.term == lc.CAPEX]
+    assert pv[0].amount == pytest.approx(1000.0 * 1.1 * crf(40.0), rel=1e-12)
 
 
 def test_a_part_shorter_than_the_horizon_is_annualised_once_then_rebought():
@@ -790,3 +855,90 @@ def test_campus_extra_assets_are_refused_by_name():
         lc.LifecycleCostRefused, match="campus_assets_not_supported: chiller"
     ):
         lc.from_finance_result(SimpleNamespace(case=case, op=res.op, tl=res.tl))
+
+
+def test_the_fold_is_per_cell_not_per_part():
+    """M3: cells [1e16, 1] then [1, 1]: master folds each cell (1e16 + 1 is
+    1e16; 1 + 1 is 2) and adds: 1e16 + 2."""
+    import services.cost_totals as ct
+
+    cells = [
+        ct.CostCell("a", 2030, 1.0, ((lc.CAPEX, 1e16), (lc.FIXED_OPEX, 1.0))),
+        ct.CostCell("b", 2030, 1.0, ((lc.CAPEX, 1.0), (lc.VARIABLE_OPEX, 1.0))),
+    ]
+    orig = ct.horizon_cost_cells
+    ct.horizon_cost_cells = lambda n, cfg: cells
+    try:
+        assert ct.horizon_system_cost(None, None) == 1.0000000000000002e16
+    finally:
+        ct.horizon_cost_cells = orig
+
+
+def test_fixed_om_is_its_own_term():
+    """M16/M23: a network with fixed O&M books it as fixed_opex, inside the
+    horizon total."""
+    from services.adequacy.slack import INVOLUNTARY_SLACK_CARRIER
+    from services.cost_totals import horizon_system_cost
+    from services.solver_service import SolverConfig
+
+    n = _network(INVOLUNTARY_SLACK_CARRIER, fom_cost=30.0)
+    r = lc.from_network(n, SolverConfig())
+    assert r.by_term[lc.FIXED_OPEX] == pytest.approx(80.0 * 30.0 * 4 / 8760)
+    assert r.by_term[lc.CAPEX] == pytest.approx(80.0 * 120.0 * 4 / 8760)
+    assert r.total == pytest.approx(horizon_system_cost(n, SolverConfig()), rel=1e-12)
+
+
+def test_commercial_cells_carry_capex_and_variable_opex(monkeypatch):
+    """M24: each commercial term's capital part is capex and its operating
+    part variable OPEX, for its period's years."""
+    import services.commercial.cost_rows as cr
+    import services.cost_totals as ct
+    from services.adequacy.slack import INVOLUNTARY_SLACK_CARRIER
+    from services.solver_service import SolverConfig
+
+    n = _network(INVOLUNTARY_SLACK_CARRIER)
+    base = ct.horizon_cost_cells(n, SolverConfig())
+    monkeypatch.setattr(
+        cr,
+        "commercial_cost_terms",
+        lambda n, c, **k: {"items": [("demand", None, 5.0, 7.0)]},
+    )
+    cells = ct.horizon_cost_cells(n, SolverConfig())
+    [extra] = cells[len(base) :]
+    assert extra.technology == "commercial:demand"
+    assert (
+        extra.parts == ((lc.CAPEX, 5.0), (lc.VARIABLE_OPEX, 7.0)) and extra.years == 1.0
+    )
+
+
+def test_a_user_objective_scale_leaves_the_reported_total_alone():
+    """L3: solved through `run_simulation` at a user objective scale ≠ 1, the
+    total `horizon_system_cost` reports (and the lifecycle total) equals the
+    `/results/cost_breakdown` total."""
+    import queue
+    import threading
+
+    import routers.simulation as sim_router
+    from routers.results import get_cost_breakdown
+    from services.cost_totals import horizon_system_cost
+    from services.solver_service import SolverConfig, run_simulation
+    from tests.conftest import install_network_into_backend
+    from tests.test_cost_totals_contract import _flat_network
+
+    n = install_network_into_backend(_flat_network())
+    cfg = SolverConfig(user_objective_scale=1e-3)
+    status, _cond = run_simulation(
+        cfg,
+        n,
+        threading.Lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **k: None,
+    )
+    assert status in ("ok", "optimal")
+    sim_router._state["solver_config"] = cfg
+    endpoint = float(get_cost_breakdown()["total"])
+    assert horizon_system_cost(n, cfg) == pytest.approx(endpoint, rel=1e-9)
+    assert lc.from_network(n, cfg).total == pytest.approx(endpoint, rel=1e-9)
+    # Not the scaled objective: the scale is undone before the cost is read.
+    assert endpoint > 1_000.0

@@ -10,6 +10,7 @@ and the HTTP view is the stable `export_investment_case` projection.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import numpy as np
@@ -18,6 +19,8 @@ from models.finance import InvestmentCaseReport, export_investment_case
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.debt import CFADS_DEFINITION
 from services.study_chain.lifecycle_cost import LifecycleCostRefused, from_finance_result
+
+logger = logging.getLogger(__name__)
 
 IC_REPORT_STORE_KEY = "investment_case_report"
 
@@ -303,6 +306,9 @@ def _lifecycle_cost_block(result) -> dict[str, Any]:
         return from_finance_result(result).to_dict()
     except LifecycleCostRefused as e:
         return {"not_established": str(e)}
+    except Exception as e:  # noqa: BLE001 — the block must never fail the report
+        logger.warning("lifecycle-cost block not established: %s", e, exc_info=True)
+        return {"not_established": f"error: {type(e).__name__}: {e}"}
 
 
 def _project_payload(result, case) -> dict[str, Any]:
