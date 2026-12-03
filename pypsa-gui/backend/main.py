@@ -290,6 +290,9 @@ _FOREIGN_LOCK_GATE_EXEMPT_EXACT = frozenset({
     "/api/results/investment_case/abort",  # same `_abort_study` stop event (LV08 B2a)
     "/api/results/business_case/abort",  # same `_abort_study` stop event (BC 08b)
     "/api/results/front/abort",  # same `_abort_study` stop event (DC 01)
+    # Stops the chained sensitivity steps (business-case 20): a foreign lock
+    # must not trap a run of queued re-solves either.
+    "/api/results/investment_case/sensitivities/abort",
 })
 #
 # The job-scoped patterns are anchored to the canonical dashed-UUID shape, not
