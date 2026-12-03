@@ -55,3 +55,5 @@ GK A (44) plan GO, 2026-12-03, conditions recorded verbatim:
 > Tests pin literals, never the module's own constants.
 
 Default ON for the guided (part_lifetimes) path accepted by GK A, subject to C7 and C8. Follow-up for C7: issue 56.
+
+Owner decision DC45-DEGR-ON-1 (2026-12-03, via the coordinator): degradation ON by default after the before/after table (eh_ipp_hybrid 29.33 → 12.89 M EUR post-tax NPV, named in the release note); the curve stays labelled "assumed" with its source in the ledger.
