@@ -3,7 +3,7 @@
 
 # 05a Three DC spec fields are accepted and read by no code
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: none
