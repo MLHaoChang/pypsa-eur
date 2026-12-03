@@ -27,14 +27,25 @@ XC_OHM = 4.0
 
 
 def _as_line(net):
-    """The same net with the capacitor written by hand as a 1 km line of
-    r = 0, x = -Xc, no charging: the equivalent GK A2 E4 names."""
+    """
+    The same net with the capacitor written by hand as a 1 km line of
+    r = 0, x = -Xc, no charging: the equivalent GK A2 E4 names.
+    """
     eq = copy.deepcopy(net)
     (i,) = eq.impedance.index
     a, b = int(eq.impedance.at[i, "from_bus"]), int(eq.impedance.at[i, "to_bus"])
     eq.impedance.drop(index=i, inplace=True)
-    pp.create_line_from_parameters(eq, a, b, length_km=1.0, r_ohm_per_km=0.0, x_ohm_per_km=-XC_OHM,
-                                   c_nf_per_km=0.0, max_i_ka=1.0, name="SC1_EQ")
+    pp.create_line_from_parameters(
+        eq,
+        a,
+        b,
+        length_km=1.0,
+        r_ohm_per_km=0.0,
+        x_ohm_per_km=-XC_OHM,
+        c_nf_per_km=0.0,
+        max_i_ka=1.0,
+        name="SC1_EQ",
+    )
     return eq
 
 
@@ -97,7 +108,9 @@ def test_an_out_of_service_capacitor_is_listed_as_such_never_as_0_a():
 
 
 def test_the_hour_flow_carries_the_frame_and_none_without_a_capacitor():
-    assert list(_solve(build_campus(cap_spec()).net).series_cap["series_cap"]) == ["SC1"]
+    assert list(_solve(build_campus(cap_spec()).net).series_cap["series_cap"]) == [
+        "SC1"
+    ]
     empty = _solve(build_campus(campus_spec()).net).series_cap
     assert empty.empty and list(empty.columns) == list(SERIES_CAP_COLUMNS)
 
@@ -106,7 +119,12 @@ def test_the_hour_flow_carries_the_frame_and_none_without_a_capacitor():
 
 
 def _sized_run(tmp_path, with_cap):
-    from gridspine.drivers.campus_study import draft_from_project, prepare_campus, rank_campus, size_campus
+    from gridspine.drivers.campus_study import (
+        draft_from_project,
+        prepare_campus,
+        rank_campus,
+        size_campus,
+    )
     from tests.gridspine.test_campus_hourly import solved_hub
 
     nc = tmp_path / "n.nc"
@@ -117,11 +135,23 @@ def _sized_run(tmp_path, with_cap):
     start = "MV"
     if with_cap:
         c["buses"]["MVC"] = {"vn_kv": 20.0}
-        c["series_capacitors"] = {"SC1": {"from_bus": "MV", "to_bus": "MVC", "xc_ohm": t(XC_OHM, "datasheet")}}
+        c["series_capacitors"] = {
+            "SC1": {"from_bus": "MV", "to_bus": "MVC", "xc_ohm": t(XC_OHM, "datasheet")}
+        }
         start = "MVC"
     # no charging, so the cable carries the capacitor's current at both ends
-    c["cables"] = {"CB1": {"from_bus": start, "to_bus": "MV2", "length_km": t(1.5), "r_ohm_per_km": t(0.125),
-                           "x_ohm_per_km": t(0.11), "c_nf_per_km": t(0.0), "max_i_ka": t(0.4), "parallel": 3}}
+    c["cables"] = {
+        "CB1": {
+            "from_bus": start,
+            "to_bus": "MV2",
+            "length_km": t(1.5),
+            "r_ohm_per_km": t(0.125),
+            "x_ohm_per_km": t(0.11),
+            "c_nf_per_km": t(0.0),
+            "max_i_ka": t(0.4),
+            "parallel": 3,
+        }
+    }
     c["units"]["DC_LOAD"]["bus"] = "MV2"
     run = tmp_path / "run"
     prepare_campus(run, spec, nc)
@@ -145,7 +175,9 @@ def test_the_study_writes_one_cap_row_per_cable_row_hour_and_case(tmp_path):
     assert (caps["flag"] == SERIES_CAP_NOT_EVALUATED).all()
 
 
-def test_a_study_without_a_capacitor_writes_no_cap_file_and_clears_a_stale_one(tmp_path):
+def test_a_study_without_a_capacitor_writes_no_cap_file_and_clears_a_stale_one(
+    tmp_path,
+):
     from gridspine.drivers.campus_study import LF_SERIES_CAP_CSV, size_campus
 
     run = _sized_run(tmp_path, with_cap=False)
@@ -174,7 +206,10 @@ def test_run_lf_lists_the_capacitor_as_not_evaluated_and_the_csv_keeps_it(tmp_pa
     # the reader that exists (planning.py writes it as lf_branch.csv): NaN stays NaN, never 0, flag kept
     bl.to_csv(tmp_path / "lf_branch.csv")
     back = pd.read_csv(tmp_path / "lf_branch.csv", index_col="branch")
-    assert math.isnan(back.at[s, "loading_percent"]) and back.at[s, "flag"] == SC.NOT_EVALUATED
+    assert (
+        math.isnan(back.at[s, "loading_percent"])
+        and back.at[s, "flag"] == SC.NOT_EVALUATED
+    )
 
 
 def test_run_lf_without_a_capacitor_keeps_its_frame():

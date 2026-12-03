@@ -30,7 +30,12 @@ SHEET = "series_capacitors"
 CSV = f"{SHEET}.csv"
 #: The EMT-only fields of the sheet, and the ones a bank with no
 #: voltage-limiting device has no use for.
-CAP_EMT = ("i_rated_ka", "mov_protective_level_kv", "mov_energy_mj", "damping_reactor_mh")
+CAP_EMT = (
+    "i_rated_ka",
+    "mov_protective_level_kv",
+    "mov_energy_mj",
+    "damping_reactor_mh",
+)
 DEVICE = ("mov_protective_level_kv", "mov_energy_mj", "damping_reactor_mh")
 
 
@@ -42,7 +47,11 @@ def cap_sheet(spec):
 def test_the_sheet_holds_xc_from_an_xc_entry_with_its_tag():
     sheet, _ = cap_sheet(cap_spec())
     row = sheet.loc["SC1"]
-    assert (row["from_bus"], row["to_bus"], row["protection"]) == ("MV1", "MV1C", "bypassed")
+    assert (row["from_bus"], row["to_bus"], row["protection"]) == (
+        "MV1",
+        "MV1C",
+        "bypassed",
+    )
     assert row["xc_ohm [ohm]"] == 0.1
     assert row["xc_ohm source"] == "datasheet"
 
@@ -80,7 +89,10 @@ def test_every_cap_field_has_a_unit_and_every_emt_one_a_public_citation():
         assert f in PARAM_UNITS, f
     for f in CAP_EMT:
         assert "IEC 60143" in EMT_ONLY[f] or "TRGC" in EMT_ONLY[f], f
-    assert (PARAM_UNITS["mov_energy_mj"], PARAM_UNITS["damping_reactor_mh"]) == ("MJ", "mH")
+    assert (PARAM_UNITS["mov_energy_mj"], PARAM_UNITS["damping_reactor_mh"]) == (
+        "MJ",
+        "mH",
+    )
 
 
 def test_a_campus_without_a_capacitor_gets_no_sheet_and_the_old_notes():
@@ -99,12 +111,16 @@ def test_the_pack_writes_the_sheet_and_hashes_it(tmp_path):
     notes = (p.path / RSCAD_NOTES).read_text()
     assert notes == rscad_notes(series_caps=True)
     assert f"`{CSV}`" in notes
-    assert set(p.to_be_supplied.loc[p.to_be_supplied["sheet"] == SHEET, "param"]) == set(CAP_EMT)
+    assert set(
+        p.to_be_supplied.loc[p.to_be_supplied["sheet"] == SHEET, "param"]
+    ) == set(CAP_EMT)
 
 
 def test_changing_xc_moves_the_data_hash(tmp_path):
     a = write_emt_pack(tmp_path / "a", build_campus(cap_spec()))
-    b = write_emt_pack(tmp_path / "b", build_campus(cap_spec(xc_ohm=t(0.2, "datasheet"))))
+    b = write_emt_pack(
+        tmp_path / "b", build_campus(cap_spec(xc_ohm=t(0.2, "datasheet")))
+    )
     assert a.manifest["files"][CSV] != b.manifest["files"][CSV]
     assert a.manifest["data_hash"] != b.manifest["data_hash"]
 
@@ -113,5 +129,8 @@ def test_the_bundle_writes_the_pack_for_a_capacitor_campus(tmp_path):
     out = export_campus_bundle(tmp_path, build_campus(cap_spec()), rows(), "h18").path
     top = json.loads((out / "manifest.json").read_text())
     emt = json.loads((out / "emt" / "manifest.json").read_text())
-    assert top["emt_pack"] == {"manifest": "emt/manifest.json", "data_hash": emt["data_hash"]}
+    assert top["emt_pack"] == {
+        "manifest": "emt/manifest.json",
+        "data_hash": emt["data_hash"],
+    }
     assert CSV in emt["files"]

@@ -463,10 +463,17 @@ def workbook(campus) -> tuple:
             emt = _emt(s.fields)
             if c["protection"] == "none":
                 emt = {f: why for f, why in emt.items() if f not in _CAP_DEVICE}
-            fixed = {"from_bus": c["from_bus"], "to_bus": c["to_bus"], "protection": c["protection"],
-                     "fault_model": _CAP_FAULT_MODEL[c["protection"]]}
+            fixed = {
+                "from_bus": c["from_bus"],
+                "to_bus": c["to_bus"],
+                "protection": c["protection"],
+                "fault_model": _CAP_FAULT_MODEL[c["protection"]],
+            }
             s.add(str(name), fixed, {**_schema(("xc_ohm",)), **emt})
-        sheets["series_capacitors"] = (s, ["from_bus", "to_bus", "protection", "fault_model"])
+        sheets["series_capacitors"] = (
+            s,
+            ["from_bus", "to_bus", "protection", "fault_model"],
+        )
 
     s = _Sheet("filters", held)
     for name, c in campus.compensation.sort_index().iterrows():
@@ -569,9 +576,12 @@ def rscad_notes(series_caps: bool = False) -> str:
         "| earthing_transformers | `earthing_transformers.csv` | zero-sequence earth reference: source impedance and neutral resistor, referred to the bus kV (header only when none entered) |",
         "| cables | `cables.csv` | PI or travelling-wave cable sections |",
         *(
-            ["| series_capacitors | `series_capacitors.csv` | series capacitor banks: Xc at the campus "
-             "frequency, the MOV, bypass and damping data (to be supplied) |"]
-            if series_caps else []
+            [
+                "| series_capacitors | `series_capacitors.csv` | series capacitor banks: Xc at the campus "
+                "frequency, the MOV, bypass and damping data (to be supplied) |"
+            ]
+            if series_caps
+            else []
         ),
         "| filters | `filters.csv` | capacitor banks and shunt reactors |",
         "| protection_relays | `protection_relays.csv` | relay settings for the protection under test |",
