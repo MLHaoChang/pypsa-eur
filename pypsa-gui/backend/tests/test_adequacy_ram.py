@@ -75,6 +75,35 @@ def test_a_perfect_and_a_failed_component():
     assert dead.as_dict()["mttr_h"] is None
 
 
+def test_spares_wait_alone_lowers_operational_availability():
+    row = ram.system_ram(_c("G", 0.02, 50.0), {"G": Support(spares_wait_h=50.0)})
+    assert row.operational == pytest.approx(2450.0 / 2550.0)
+    assert row.mdt_h == pytest.approx(100.0)
+
+
+def test_zero_support_leaves_ao_exactly_ai():
+    for q in (0.02, 0.0137, 0.3):
+        row = ram.system_ram(_c("G", q, 37.0))
+        assert row.operational == row.inherent
+
+
+def test_a_perfect_unit_with_delays_stays_perfect():
+    row = ram.system_ram(_c("P", 0.0), {"P": Support(logistic_delay_h=24.0)})
+    assert row.operational == 1.0 and row.mdt_h == 0.0
+
+
+def test_a_failed_unit_with_support_stays_failed():
+    sup = {
+        "D": Support(
+            logistic_delay_h=5.0,
+            planned_hours_per_year=10.0,
+            planned_events_per_year=1.0,
+        )
+    }
+    row = ram.system_ram(_c("D", 1.0), sup)
+    assert row.operational == 0.0 and row.inherent == 0.0
+
+
 def test_planned_only_unit_goes_down_for_its_planned_outages():
     sup = {"P": Support(planned_hours_per_year=48.0, planned_events_per_year=2.0)}
     row = ram.system_ram(_c("P", 0.0), sup)
@@ -291,6 +320,7 @@ def test_operational_component_keeps_availability_and_frequency():
             "under 8760",
         ),
         ({"G": Support(logistic_delay_h="5")}, "not a number"),
+        ({"G": Support(logistic_delay_h=True)}, "not a number"),
         ({"G": Support(spares_wait_h=float("inf"))}, "spares_wait_h"),
         (
             {"G": Support(planned_hours_per_year=-1.0, planned_events_per_year=1)},

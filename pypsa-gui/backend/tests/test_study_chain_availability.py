@@ -56,6 +56,24 @@ def test_bad_inputs_are_refused(call, msg):
         call()
 
 
+def test_eue_bounds_scale_with_the_load():
+    # A whole year down at 2 MW is 17,520 MWh: allowed, and availability 0.
+    assert av.availability_from_eue(8760.0 * 2.0, 2.0) == 0.0
+    with pytest.raises(av.MetricInputError, match="EUE"):
+        av.availability_from_eue(8760.0 * 2.0 + 1.0, 2.0)
+
+
+def test_target_is_validated_and_met_at_equality():
+    model = rbd.RBDModel(
+        root=rbd.Series("S", (rbd.Component("A", 0.25, 10.0),)),
+        assumptions={"critical_peak_mw": 1.0},
+    )
+    assert av.system_metric(model, target=0.75)["meets_target"] is True
+    for bad in (1.5, -0.1, float("nan")):
+        with pytest.raises(av.MetricInputError):
+            av.system_metric(model, target=bad)
+
+
 def test_metric_ref_is_the_one_definition():
     ref = av.metric_ref()
     assert ref["key"] == av.METRIC_KEY == av.AGREED_METRIC.key

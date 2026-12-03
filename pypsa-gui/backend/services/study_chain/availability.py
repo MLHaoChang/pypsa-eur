@@ -18,7 +18,7 @@ block is down the whole critical load is lost, so
 
 Owner decision DC43-METRIC-1 chose this metric (percent, downtime minutes
 beside it). The LOLE side reads "Expected shortfall (h/yr)" in UI text
-(GR04-SHORTFALL-1).
+(owner decision GR04 on the shortfall wording).
 
 Issues 17, 20 and 21 (and the study-basis record, issue 40, through
 ``metric_ref``) read this module; none defines its own metric
