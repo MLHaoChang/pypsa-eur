@@ -25,6 +25,20 @@ lightsim2grid's id order, so a column index means the same thing in all three.
 Every branch must be in service: pandapower drops dead branches from the ppc
 and the columns would silently shift.
 
+SERIES CAPACITORS (GC-01b; GC-01f slice 2c) are branches after the
+transformers, in impedance order (``branch_keys``, pandapower's ppc impedance
+rows). A capacitor's N-1 is its BYPASS, never its opening: its susceptance
+goes to infinity, so the angle across it goes to zero and
+
+    LODF[l, k]  = -D[l, k] / D[k, k],   LODF[k, k] = 1 / D[k, k] - 1
+
+where row k is the corridor's total flow afterwards (the bypass switch's).
+A bypass never islands. ``|D[k, k]| < _ISLAND_TOL`` (the capacitor cancelling
+its corridor in DC) is refused by name. A pair with a capacitor in it is
+solved on the transfers: an outage row keeps the branch's own flow at its
+transfer, a bypass row keeps it at zero. A capacitor has no rating in the
+net, so its ``rating_mva`` is NaN.
+
 Flows are FROM/HV-side MW and ratings are FROM-side MVA (lines: sqrt(3) x
 from-bus kV x max_i_ka x df x parallel; transformers: sn_mva x df x parallel),
 so DC loading here is the DC analogue of ``contingency.branch_loading_pct``.
@@ -79,6 +93,8 @@ class DCState:
     ref_bus: int                # position of the reference bus in bus-table order
     bus_names: list
     branch_keys: pd.DataFrame   # loadflow.branch_keys(net)
+    bypass: np.ndarray          # bool per branch: a series capacitor, whose N-1 is its bypass
+    transfer: np.ndarray        # D, n_branch x n_branch: flow on l per MW moved across k
 
 
 def _ratings(net) -> np.ndarray:
@@ -89,11 +105,31 @@ def _ratings(net) -> np.ndarray:
     line_mva = np.sqrt(3.0) * vn_from * line["max_i_ka"].values * l_df * l_par
     t_df = trafo["df"].values if "df" in trafo.columns else 1.0
     t_par = trafo["parallel"].values if "parallel" in trafo.columns else 1.0
-    return np.concatenate([line_mva, trafo["sn_mva"].values * t_df * t_par])
+    n_caps = len(SC.series_caps(net, live_only=False))
+    return np.concatenate([line_mva, trafo["sn_mva"].values * t_df * t_par, np.full(n_caps, np.nan)])
+
+
+def _check_caps(net) -> int:
+    """The series-capacitor count; refuses by name what would shift the ppc rows."""
+    imp = net.impedance
+    caps = SC.series_caps(net, live_only=False)
+    other = sorted(map(str, imp.loc[imp.index.difference(caps.index), "name"]))
+    if other:
+        raise ContractError(
+            f"dc_base: impedance(s) {other} are not series capacitors; only a capacitor has a "
+            "branch key, so their ppc rows would shift the LODF columns"
+        )
+    dead = sorted(map(str, caps.loc[~caps["in_service"].astype(bool), "name"]))
+    if dead:
+        raise ContractError(
+            f"dc_base: series capacitor(s) {dead} out of service (bypassed); dc_base requires "
+            "every branch in service, and a capacitor's bypass is its N-1 here"
+        )
+    return len(caps)
 
 
 def dc_base(net) -> DCState:
-    SC.refuse(net, "DC sensitivities (PTDF/LODF)")  # a capacitor's bypass column waits for GC-01f slice 2c
+    n_caps = _check_caps(net)
     if not (net.line["in_service"].all() and net.trafo["in_service"].all()):
         raise ContractError(
             "dc_base requires every branch in service: pandapower drops dead "
@@ -109,9 +145,15 @@ def dc_base(net) -> DCState:
     Bbus = internal["Bbus"].toarray() if hasattr(internal["Bbus"], "toarray") else np.asarray(internal["Bbus"])
     Bf = internal["Bf"].toarray() if hasattr(internal["Bf"], "toarray") else np.asarray(internal["Bf"])
     Pfinj = np.asarray(internal.get("Pfinj", np.zeros(Bf.shape[0]))).ravel()
-    n_branch = len(w.line) + len(w.trafo)
+    n_lt = len(w.line) + len(w.trafo)
+    n_branch = n_lt + n_caps
     if Bf.shape != (n_branch, n_bus):
         raise ContractError(f"DC model has {Bf.shape} but the net has {n_branch} branches x {n_bus} buses")
+    if n_caps and tuple(w._pd2ppc_lookups["branch"].get("impedance", ())) != (n_lt, n_branch):
+        raise ContractError(
+            f"dc_base: the ppc impedance rows are {w._pd2ppc_lookups['branch'].get('impedance')}, "
+            f"not ({n_lt}, {n_branch}) after the lines and transformers; the capacitor columns would shift"
+        )
 
     ref_ppc = int(np.where(bus[:, BUS_TYPE] == 3)[0][0])
     keep = np.arange(n_bus) != ref_ppc
@@ -132,17 +174,26 @@ def dc_base(net) -> DCState:
     f_idx = np.array([pos[b] for b in keys["from_bus"]])
     t_idx = np.array([pos[b] for b in keys["to_bus"]])
     D = ptdf[:, f_idx] - ptdf[:, t_idx]           # D[l, k]
-    denom = 1.0 - np.diag(D)
-    islanding = np.abs(denom) < _ISLAND_TOL
+    bypass = np.arange(n_branch) >= n_lt
+    dkk = np.diag(D)
+    resonant = bypass & (np.abs(dkk) < _ISLAND_TOL)
+    if resonant.any():
+        names = sorted(f"{r.from_bus}-{r.to_bus}-{r.ckt}" for r in keys[resonant].itertuples(index=False))
+        raise ContractError(
+            f"dc_base: series capacitor(s) {names} cancel their corridor's DC reactance "
+            f"(|D[k,k]| < {_ISLAND_TOL}); a bypass is undefined there"
+        )
+    denom = np.where(bypass, -dkk, 1.0 - dkk)
+    islanding = ~bypass & (np.abs(denom) < _ISLAND_TOL)
     lodf = np.full_like(D, np.nan)
     live = ~islanding
     lodf[:, live] = D[:, live] / denom[live][None, :]
-    lodf[live, live] = -1.0
+    lodf[live, live] = np.where(bypass[live], 1.0 / dkk[live] - 1.0, -1.0)
 
     return DCState(
         flows_mw=flows_mw, ptdf=ptdf, lodf=lodf, islanding=islanding,
         rating_mva=_ratings(w), ref_bus=ref_pd,
-        bus_names=list(w.bus["name"].values), branch_keys=keys,
+        bus_names=list(w.bus["name"].values), branch_keys=keys, bypass=bypass, transfer=D,
     )
 
 
@@ -162,7 +213,8 @@ def lodf_column(state: DCState, k: int) -> np.ndarray:
 def n1_dc_flows(state: DCState, k: int) -> np.ndarray:
     col = lodf_column(state, k)
     out = state.flows_mw + col * state.flows_mw[k]
-    out[k] = 0.0
+    if not state.bypass[k]:
+        out[k] = 0.0  # a bypassed capacitor's row is its corridor's flow (the lodf diagonal)
     return out
 
 
@@ -172,6 +224,8 @@ def n2_dc_flows(state: DCState, a: int, b: int):
         raise ContractError(f"a pair needs two distinct branches, got {a} twice")
     if state.islanding[a] or state.islanding[b]:
         return None, True
+    if state.bypass[a] or state.bypass[b]:
+        return _n2_on_transfers(state, a, b)
     L = state.lodf
     det = 1.0 - L[a, b] * L[b, a]
     if abs(det) < _ISLAND_TOL:
@@ -184,6 +238,28 @@ def n2_dc_flows(state: DCState, a: int, b: int):
     return out, False
 
 
+def _n2_on_transfers(state: DCState, a: int, b: int):
+    """A pair with a series capacitor in it, solved on the transfers t moved
+    across each member: an outage row's own flow equals its transfer (the
+    branch then carries nothing), a bypass row's own flow is zero (no angle
+    across it; the corridor's flow is -t, through the bypass)."""
+    idx = [a, b]
+    f, D = state.flows_mw, state.transfer
+    A = D[np.ix_(idx, idx)].copy()
+    for m, k in enumerate(idx):
+        if not state.bypass[k]:
+            A[m, m] -= 1.0
+    if abs(np.linalg.det(A)) < _ISLAND_TOL:
+        raise ContractError(
+            f"pair {_key(state, a)} + {_key(state, b)}: the 2x2 transfer system is singular "
+            "with a series capacitor's bypass in it"
+        )
+    t = np.linalg.solve(A, -f[idx])
+    out = f + D[:, idx] @ t
+    out[idx] -= t  # an outaged branch carries nothing; a bypassed corridor carries -t
+    return out, False
+
+
 def _key(state: DCState, k: int) -> str:
     r = state.branch_keys.iloc[k]
     return f"{r['from_bus']}-{r['to_bus']}-{r['ckt']}"
@@ -191,7 +267,16 @@ def _key(state: DCState, k: int) -> str:
 
 def to_sensitivities(state: DCState) -> DCSensitivities:
     """The engine-free artifact ``ranking/`` consumes; branch ids are the N-1
-    contingency ids, built from the keys rather than parsed."""
+    contingency ids, built from the keys rather than parsed. Known edge: a net
+    with a series capacitor is refused by name. The artifact has no bypass
+    mask, and ranking divides by a rating a capacitor does not have
+    (GC-01m)."""
+    if state.bypass.any():
+        names = [_key(state, k) for k in np.flatnonzero(state.bypass)]
+        raise ContractError(
+            f"DC sensitivities artifact: series capacitor(s) {names} not carried yet "
+            "(no bypass mask, no rating; GC-01m)"
+        )
     ids = [f"{r.from_bus}-{r.to_bus}-{r.ckt}" for r in state.branch_keys.itertuples(index=False)]
     return validate_dc_sensitivities(DCSensitivities(
         ptdf=state.ptdf, lodf=state.lodf, islanding=state.islanding, rating_mva=state.rating_mva,
