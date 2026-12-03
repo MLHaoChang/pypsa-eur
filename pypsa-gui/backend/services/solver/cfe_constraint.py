@@ -30,9 +30,10 @@ score ≥ f (never less):
   * the score takes the PoC export from on-site generation pro rata
     (``export × clean / all on-site``, a product of two variables); the rows
     take the whole export from the clean on-site generation instead;
-  * the score clips each flow at 0; the rows count export at
-    ``CfeShare-export`` ≥ max(0, p) and import and generation unclipped (a
-    negative import only lowers clean_h).
+  * the score clips each flow at 0; the rows count import and generation
+    unclipped (a negative import only lowers clean_h). The export is one-way
+    (the commercial bindings refuse a reversible export link), so its p is
+    already the score's clipped export.
 
 Without a PoC export the two are equal and a binding target reports exactly f.
 With one the LP pays for each exported MWh in clean supply, where the score
@@ -44,7 +45,11 @@ Off (None, 0, non-finite) leaves the LP untouched. A target with no
 commercial config is refused (``CfeShareRefusal``, code
 ``min_cfe_share_needs_meter``): the score has no meter, so no site, without one.
 Rolling and myopic solves are refused by validation
-(`validation_service._check_min_cfe_share`), as the renewable fraction is.
+(`validation_service._check_min_cfe_share`), as the renewable fraction is,
+and the sizing loop refuses the target (`sizing_loop_runner.refusals`): its
+inner rounds solve a reduced year, and a share met there is not the project's.
+LP slack generators (lost load, DC curtailment) are no clean supply
+(`cfe_score.definition`).
 """
 
 from __future__ import annotations
@@ -61,8 +66,9 @@ logger = logging.getLogger(__name__)
 ROW = "min_cfe_share"
 LABEL = "Carbon-free energy target"
 NEEDS_METER = "min_cfe_share_needs_meter"
+NO_DISPATCH = "min_cfe_share_no_dispatch"
+LOAD_UNKNOWN = "min_cfe_share_load_not_established"
 MATCHED = "CfeShare-matched"
-EXPORT = "CfeShare-export"
 # The facts the rows were built from, kept on the network while they exist.
 _BUILT = "_min_cfe_share_rows"
 
@@ -127,10 +133,12 @@ def _groups(sns, timezone) -> tuple[np.ndarray, list, list]:
     hour = hour_keys(sns, timezone)
     multi = isinstance(sns, pd.MultiIndex)
     period = list(sns.get_level_values(0)) if multi else [None] * len(sns)
-    codes, uniques = pd.factorize(
+    codes, _ = pd.factorize(
         pd.MultiIndex.from_arrays([pd.Index(period, dtype=object), hour])
     )
-    group_period = [u[0] for u in uniques]
+    # Each group's period from its first snapshot (factorize reads None as NaN).
+    first = np.unique(codes, return_index=True)[1]
+    group_period = [period[i] for i in first]
     periods = list(dict.fromkeys(period))
     return codes, group_period, periods
 
@@ -140,7 +148,8 @@ def _load_mw(n, loads, sns) -> np.ndarray:
     if not loads:
         return np.zeros(len(sns))
     ps = n.get_switchable_as_dense("Load", "p_set", sns)
-    return ps[loads].sum(axis=1).to_numpy(dtype=float)
+    # A NaN stays NaN (pandas' sum would skip it): the caller refuses it.
+    return ps[loads].to_numpy(dtype=float).sum(axis=1)
 
 
 def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
@@ -165,7 +174,7 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     )
     if snap_coord is None:
         raise CfeShareRefusal(
-            NEEDS_METER, f"{LABEL}: the LP has no dispatch to constrain."
+            NO_DISPATCH, f"{LABEL}: the LP has no dispatch to constrain."
         )
     if d.grid_cfe is None and d.import_links:
         _safe_log(
@@ -205,12 +214,10 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
             ),
         )
     if d.export_link and lvar is not None and d.export_link in lnames:
+        # The export runs one way: the commercial bindings refuse a reversible
+        # export link (`commercial.binding_invalid`), so p ≥ 0 is the score's
+        # clipped export.
         exp_v = lvar.sel(name=d.export_link)
-        lo = n.get_switchable_as_dense("Link", "p_min_pu", sns)[d.export_link]
-        if (lo < 0).any():
-            z = m.add_variables(lower=0.0, coords=[snap_coord.to_index()], name=EXPORT)
-            m.add_constraints(z - exp_v >= 0, name=f"{EXPORT}-def")
-            exp_v = z
         clean = add(
             clean,
             exp_v * xr.DataArray(w, dims=["snapshot"], coords={"snapshot": snap_coord}),
@@ -218,7 +225,15 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
         )
     clean_const = w * d.offsite_baseload_mw
     # Load per snapshot (MWh): the site loads' set points less DC curtailment.
-    load_const = w * _load_mw(n, d.loads, sns)
+    load_mw = _load_mw(n, d.loads, sns)
+    if np.isnan(load_mw).any():
+        # The score reads such a load as not established (None), never as 0.
+        raise CfeShareRefusal(
+            LOAD_UNKNOWN,
+            f"{LABEL}: the target of {_pct(f)} cannot be written: a site load's p_set "
+            "is not a number in some snapshots, so the load to match is unknown.",
+        )
+    load_const = w * load_mw
     curt = weighted(gvar, list(d.curtailment.values()))
 
     keys = xr.DataArray(
@@ -295,6 +310,49 @@ def wrap_lp(network, user_fn, cfg, log_queue=None):
     return wrapper
 
 
+def max_matched_mwh(n, cfg) -> dict:
+    """Per period, the most the plan's carbon-free supply could match:
+    Σ_h min(load_h, the most clean energy the hour could see), the clean
+    generators and PPA assets at p_nom_max (extendable) or p_nom, times
+    p_max_pu, plus baseload PPAs and the import links at capacity times the
+    grid's carbon-free share. ∞ when an extendable clean asset has no cap
+    and the hour has load."""
+    from services.results.cfe_score import definition
+
+    c = _commercial(cfg)
+    d = definition(n, c)
+    sns = n.snapshots
+    w = n.snapshot_weightings.objective.reindex(sns).to_numpy(dtype=float)
+    codes, group_period, periods = _groups(sns, c.timezone)
+
+    def cap_mw(component, names) -> np.ndarray:
+        out = np.zeros(len(sns))
+        df = n.static(component)
+        pmax = n.get_switchable_as_dense(component, "p_max_pu", sns)
+        for x in names:
+            if x not in df.index:
+                continue
+            ext = bool(df.at[x, "p_nom_extendable"])
+            cap = float(df.at[x, "p_nom_max"] if ext else df.at[x, "p_nom"])
+            pu = pmax[x].clip(lower=0.0).to_numpy(dtype=float)
+            out = out + np.where(pu > 0, pu * cap, 0.0)  # no output: 0, even uncapped
+        return out
+
+    clean = (
+        cap_mw("Generator", d.onsite_clean + d.offsite_assets) + d.offsite_baseload_mw
+    )
+    if d.grid_cfe is not None:
+        share = np.nan_to_num(d.grid_cfe.to_numpy(dtype=float))
+        clean = clean + np.where(share > 0, cap_mw("Link", d.import_links) * share, 0.0)
+    clean_h = np.bincount(codes, weights=w * clean, minlength=len(group_period))
+    load_h = np.bincount(
+        codes, weights=w * _load_mw(n, d.loads, sns), minlength=len(group_period)
+    )
+    per_h = np.minimum(load_h, clean_h)
+    gp = list(group_period)
+    return {P: float(sum(v for v, g in zip(per_h, gp) if g == P)) for P in periods}
+
+
 def infeasibility_lines(n, cfg) -> list[str]:
     """The hints of an infeasible solve with the target on: the row per
     period, the target and the matched energy it needs. Empty when off."""
@@ -308,16 +366,31 @@ def infeasibility_lines(n, cfg) -> list[str]:
             f"(row {ROW}) could not be met. Lower the target, or add carbon-free "
             "supply that runs in the hours the site uses it."
         ]
+    try:
+        reach = max_matched_mwh(n, cfg)
+    except Exception:  # noqa: BLE001 — the hint goes without the reach
+        reach = {}
     lines = []
     for P, demand in built.get("demand", {}).items():
         if demand <= 0:
             continue
         where = "" if P is None else f" in {P}"
+        need = f * demand
+        can = reach.get(P)
+        if can is None:
+            most = ""
+        elif math.isinf(can):
+            most = "; the carbon-free supply can match an unbounded amount"
+        else:
+            short = max(need - can, 0.0)
+            most = f"; the carbon-free supply can match at most {can:,.1f} MWh" + (
+                f", {short:,.1f} MWh short" if short > 0 else ""
+            )
         lines.append(
             f"{LABEL}: the target of {_pct(f)}{where} hourly-matched carbon-free energy "
-            f"(row {row_name(P)}) needs {f * demand:,.1f} MWh of the site's "
-            f"{demand:,.1f} MWh met by carbon-free supply in the same hour. Lower the "
-            "target, or add carbon-free supply (on-site, a clean PPA or a cleaner grid "
-            "share) that runs in the hours the site uses it."
+            f"(row {row_name(P)}) needs {need:,.1f} MWh of the site's "
+            f"{demand:,.1f} MWh met by carbon-free supply in the same hour{most}. "
+            "Lower the target, or add carbon-free supply (on-site, a clean PPA or a "
+            "cleaner grid share) that runs in the hours the site uses it."
         )
     return lines

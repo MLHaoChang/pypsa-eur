@@ -90,7 +90,13 @@ def definition(n, c, *, clean_carriers: list[str] | None = None) -> Definition:
     if unknown and clean_carriers is None:
         notes.append(f"carriers_not_defined_counted_not_clean:{','.join(unknown)}")
 
-    onsite = _lp.site_generators(n, c)
+    from services.adequacy.slack import is_slack_carrier, is_slack_name
+
+    # LP slacks (lost load, DC curtailment) are no assets: their carriers keep
+    # PyPSA's default co2_emissions of 0, and the LP rows would otherwise
+    # count them as clean supply while the solved network no longer has them.
+    onsite = [g for g in _lp.site_generators(n, c)
+              if not (is_slack_carrier(str(n.generators.at[g, "carrier"])) or is_slack_name(g))]
     # An on-site asset whose output the site SELLS under a PPA carries its
     # clean attribute away with it (review F12).
     sold = {a for k in c.contracts if k.type == "ppa" and _lp.same_party(k.seller, c.site_party)

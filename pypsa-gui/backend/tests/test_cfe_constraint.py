@@ -288,3 +288,372 @@ def test_solve_settings_carry_the_target_only_when_on():
     assert "min_cfe_share" not in _SINK["last_solve_settings"]
     assert _solve(_site(), min_cfe_share=0.2)[0] == "ok"
     assert _SINK["last_solve_settings"]["min_cfe_share"] == 0.2
+
+
+# ── GK A (42) conditions: one definition, every term ──────────────────────
+
+import math  # noqa: E402
+
+from services.adequacy.slack import DC_CURTAILMENT_CARRIER, DC_CURTAILMENT_PREFIX  # noqa: E402
+from services.commercial import lp_bindings as _lp  # noqa: E402
+from services.commercial import settlement_inputs as SI  # noqa: E402
+from services.results.cfe_score import definition, hour_keys  # noqa: E402
+from services.solver import cfe_constraint as CC  # noqa: E402
+
+REF = {"id": "cfe", "version": 1, "hash": "a" * 64, "source": "t"}
+
+
+def _rounded(x):
+    if isinstance(x, float):
+        return round(x, 9)
+    if isinstance(x, dict):
+        return {k: _rounded(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_rounded(v) for v in x]
+    return x
+
+
+def _digest(payload) -> str:
+    return hashlib.sha256(
+        json.dumps(_rounded(payload), sort_keys=True).encode()
+    ).hexdigest()
+
+
+def _rich_billing_site():
+    """The billing tests' hand-dispatched site plus a pay-as-produced and a
+    baseload off-site PPA, an on-site asset sold under a PPA and a grid share."""
+    from tests.test_results_billing import _cfe_site, _cfg
+
+    n = _cfe_site()[0]
+    n.add("Bus", "farm", carrier="AC")
+    n.add("Generator", "wind_farm", bus="farm", carrier="solar", p_nom=10.0)
+    n.add("Generator", "wind_b", bus="farm", carrier="solar", p_nom=10.0)
+    n.generators_t.p["wind_farm"] = np.full(96, 5.0)
+    n.generators_t.p["wind_b"] = np.linspace(0, 8, 96)
+    SI.write_reference_series(
+        n, {SI.CFE_COLUMN: (np.linspace(0.2, 0.6, 96), REF)}, frame=SI.CFE_ATTR
+    )
+    party = {"price": 40.0, "tenor_years": 10}
+    ppas = [
+        {
+            "type": "ppa",
+            "id": "vppa",
+            "kind": "pay_as_produced",
+            "seller": "Wind BV",
+            "buyer": "site",
+            "asset_ids": ["wind_farm"],
+            **party,
+        },
+        {
+            "type": "ppa",
+            "id": "base",
+            "kind": "baseload",
+            "baseload_mw": 3.0,
+            "seller": "Wind BV",
+            "buyer": "site",
+            "asset_ids": ["wind_b"],
+            **party,
+        },
+        {
+            "type": "ppa",
+            "id": "sold",
+            "kind": "pay_as_produced",
+            "seller": "site",
+            "buyer": "Other",
+            "asset_ids": ["pv"],
+            **party,
+        },
+    ]
+    return n, _cfg(grid_cfe_share_ref=REF, contracts=ppas)
+
+
+def test_the_refactored_score_is_master_s_payload():
+    """C2: the digests are master's (c1cd86cb) `compute_cfe_score` on the
+    same fixtures, floats rounded to 1e-9."""
+    from tests.test_results_billing import _cfe_site, _cfg
+
+    assert _digest(compute_cfe_score(_cfe_site()[0], _cfg())) == (
+        "710d4f9f3afa0f996ed60d254564c0cbeeac9e8c305ebd97bcc750cd62f4a7ce"
+    )
+    assert _digest(compute_cfe_score(*_rich_billing_site())) == (
+        "b366008e6afd91e67ab8edcbf94cc08c8cf5c2b58c139a9a673cdf26506053ef"
+    )
+
+
+def test_lp_slacks_are_not_clean_supply():
+    n = _site()
+    n.add("Carrier", DC_CURTAILMENT_CARRIER)  # PyPSA's default co2_emissions: 0
+    n.add(
+        "Generator",
+        f"{DC_CURTAILMENT_PREFIX}cooling",
+        bus="site",
+        carrier=DC_CURTAILMENT_CARRIER,
+        p_nom=10.0,
+    )
+    n.add("Generator", "__voll_x", bus="site", carrier="solar", p_nom=10.0)
+    d = definition(n, _lp._parse(COMMERCIAL))
+    assert d.onsite_clean == ["pv"]
+    assert f"{DC_CURTAILMENT_PREFIX}cooling" not in d.onsite
+
+
+@pytest.mark.parametrize("tz", [None, "Asia/Kolkata"])
+def test_sub_hourly_snapshots_group_into_the_score_s_local_hours(tz):
+    """C3: the rows' hour groups are the score's local-hour keys, per period."""
+    n = _site(freq="15min")
+    n.set_investment_periods([2030, 2035])
+    codes, group_period, periods = CC._groups(n.snapshots, tz)
+    keys = hour_keys(n.snapshots, tz)
+    per = n.snapshots.get_level_values(0)
+    pairs = list(zip(per, keys))
+    assert len(set(codes)) == len(set(pairs)) == len(group_period)
+    for code in set(codes):
+        members = {pairs[i] for i in np.flatnonzero(codes == code)}
+        assert len(members) == 1
+        assert group_period[code] == next(iter(members))[0]
+    assert periods == [2030, 2035]
+    # A +05:30 zone splits each UTC hour across two local hours.
+    assert len(group_period) == (2 * (HOURS + 1) if tz else 2 * HOURS)
+
+
+def test_off_site_and_baseload_ppas_count_and_a_sold_asset_does_not():
+    """Parity with the PPA terms: an off-site pay-as-produced asset, a baseload
+    volume and an on-site asset the site sells (not credited)."""
+    n = _site()
+    n.add("Bus", "farm", carrier="AC")
+    n.add("Link", "farm_line", bus0="farm", bus1="grid", p_nom=100.0, carrier="AC")
+    n.add("Generator", "wind_farm", bus="farm", carrier="solar", p_nom=5.0)
+    n.add("Generator", "wind_b", bus="farm", carrier="solar", p_nom=5.0)
+    n.add(
+        "Generator",
+        "pv_sold",
+        bus="site",
+        carrier="solar",
+        p_nom=40.0,
+        p_max_pu=pd.Series(PV_PU, index=n.snapshots),
+    )
+    party = {"price": 40.0, "tenor_years": 10}
+    commercial = {
+        **COMMERCIAL,
+        "contracts": [
+            {
+                "type": "ppa",
+                "id": "vppa",
+                "kind": "pay_as_produced",
+                "seller": "Wind BV",
+                "buyer": "site",
+                "asset_ids": ["wind_farm"],
+                **party,
+            },
+            {
+                "type": "ppa",
+                "id": "base",
+                "kind": "baseload",
+                "baseload_mw": 3.0,
+                "seller": "Wind BV",
+                "buyer": "site",
+                "asset_ids": ["wind_b"],
+                **party,
+            },
+            {
+                "type": "ppa",
+                "id": "sold",
+                "kind": "pay_as_produced",
+                "seller": "site",
+                "buyer": "Other",
+                "asset_ids": ["pv_sold"],
+                **party,
+            },
+        ],
+    }
+    status, _, log = _solve(n, min_cfe_share=0.3, commercial=commercial)
+    assert status == "ok", log
+    out = compute_cfe_score(n, SolverConfig(commercial=commercial))
+    per = out["per_period"]["_"]
+    assert per["offsite_ppa_mwh"] == pytest.approx(
+        float(n.generators_t.p["wind_farm"].sum()) + 3.0 * HOURS, abs=1e-6
+    )
+    assert per["offsite_ppa_mwh"] > 3.0 * HOURS
+    assert per["score"] == pytest.approx(0.3, abs=1e-6)
+    assert float(n.generators_t.p["pv_sold"].sum()) > 1.0  # it ran, uncredited
+    assert any("no grid carbon-free share" in line for line in log), log
+
+
+def test_sub_hourly_grid_share_in_a_local_timezone_binds_exactly():
+    n = _site(freq="15min")
+    SI.write_reference_series(
+        n, {SI.CFE_COLUMN: (np.linspace(0.1, 0.5, 4 * HOURS), REF)}, frame=SI.CFE_ATTR
+    )
+    commercial = {**COMMERCIAL, "grid_cfe_share_ref": REF, "timezone": "Asia/Kolkata"}
+    status, _, log = _solve(n, min_cfe_share=0.35, commercial=commercial)
+    assert status == "ok", log
+    out = compute_cfe_score(n, SolverConfig(commercial=commercial))["per_period"]["_"]
+    assert out["grid_clean_mwh"] > 0
+    assert out["hours"] == HOURS + 1
+    assert out["score"] == pytest.approx(0.35, abs=1e-6)
+
+
+def _storage_exporter() -> pypsa.Network:
+    """15-min, no gas on site: PV charges a battery by day; the grid's own
+    load is dear to serve from the grid, so the battery exports at night."""
+    n = _site(freq="15min", grid_load=20.0)
+    n.remove("Generator", "gas")
+    # The PoC takes exports only at night (a grid-side limit).
+    night = np.repeat(PV_PU, 4) == 0
+    n.links_t.p_max_pu["export"] = pd.Series(night.astype(float), index=n.snapshots)
+    n.add("Carrier", "battery", co2_emissions=0.0)
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=200.0,
+        max_hours=20.0,
+        cyclic_state_of_charge=True,
+    )
+    return n
+
+
+def test_a_night_export_from_storage_stays_feasible_and_lowers_its_hour():
+    """GK A addendum (1): an hour that exports with no clean supply has a
+    negative matched_h at the optimum (clean_h − export_h); the solve stays
+    feasible and the reported score is at or above the target."""
+    n = _storage_exporter()
+    status, _, log = _solve(n, min_cfe_share=0.1)
+    assert status == "ok", log
+    assert _score(n) >= 0.1 - 1e-6
+    exp = n.links_t.p0["export"].to_numpy()
+    pv = n.generators_t.p["pv"].to_numpy()
+    by_hour = (0.25 * exp).reshape(HOURS, 4).sum(axis=1)
+    clean_by_hour = (0.25 * pv).reshape(HOURS, 4).sum(axis=1)
+    night = [h for h in range(HOURS) if clean_by_hour[h] < 1e-9 and by_hour[h] > 1.0]
+    assert night, "fixture must export at night"
+    matched = n.model.variables[MATCHED].solution.to_numpy()
+    for h in night:
+        assert matched[h] == pytest.approx(-by_hour[h], abs=1e-6)
+        assert matched[h] < 0
+
+
+def _optimize_with_rows(n, cfg):
+    n.optimize(
+        extra_functionality=wrap_lp(n, None, cfg),
+        solver_name="highs",
+        include_objective_constant=False,
+    )
+    return n
+
+
+def test_dc_curtailment_lowers_the_load_and_is_no_clean_supply():
+    """The cooling load less its curtailment generator is the load the rows
+    match; the curtailment generator itself is no clean supply."""
+    n = _site()
+    n.add("Load", "cooling", bus="site", p_set=20.0)
+    n.add("Carrier", DC_CURTAILMENT_CARRIER)
+    gen = f"{DC_CURTAILMENT_PREFIX}cooling"
+    n.add(
+        "Generator",
+        gen,
+        bus="site",
+        carrier=DC_CURTAILMENT_CARRIER,
+        p_nom=20.0,
+        marginal_cost=30.0,
+    )
+    f = 0.3
+    _optimize_with_rows(n, SolverConfig(min_cfe_share=f, commercial=COMMERCIAL))
+    curt = n.generators_t.p[gen].to_numpy()
+    assert curt.sum() > 1.0, "fixture must curtail"
+    load = LOAD_MW + 20.0 - curt
+    clean = n.generators_t.p["pv"].to_numpy()
+    share = float(np.minimum(load, clean).sum() / load.sum())
+    assert share == pytest.approx(f, abs=1e-6)
+
+
+def test_multi_period_rows_split_by_period():
+    """Periods differ (2035's load is 50 % higher): each period's row holds on
+    its own hours, and the tighter one binds."""
+    n = _site()
+    n.set_investment_periods([2030, 2035])
+    per = n.snapshots.get_level_values(0)
+    n.loads_t.p_set["site_load"] = np.where(per == 2035, 1.5 * LOAD_MW, LOAD_MW)
+    status, _, log = _solve(n, min_cfe_share=0.3, multi_investment_periods=True)
+    assert status == "ok", log
+    out = compute_cfe_score(n, SolverConfig(commercial=COMMERCIAL))["per_period"]
+    scores = [out[k]["score"] for k in ("2030", "2035")]
+    assert min(scores) == pytest.approx(0.3, abs=1e-6)
+    assert all(s >= 0.3 - 1e-6 for s in scores)
+
+
+def test_no_clean_supply_at_full_target_names_the_target_and_the_shortfall():
+    """C7: f = 1 with no clean supply at all."""
+    n = _site()
+    n.remove("Generator", "pv")
+    status, _, log = _solve(n, min_cfe_share=1.0)
+    assert status != "ok"
+    hints = [line for line in log if line.startswith("[INFEASIBLE]")]
+    line = next(x for x in hints if LABEL in x)
+    assert "the target of 100%" in line and f"(row {row_name(None)})" in line
+    assert "needs 2,400.0 MWh of the site's 2,400.0 MWh" in line
+    assert "at most 0.0 MWh, 2,400.0 MWh short" in line
+
+
+def test_the_hint_counts_what_the_clean_supply_could_match():
+    n = _site(pv_max=10.0)  # 8 h × 10 MW of PV
+    _solve(n, min_cfe_share=0.9)
+    lines = CC.infeasibility_lines(
+        n, SolverConfig(min_cfe_share=0.9, commercial=COMMERCIAL)
+    )
+    assert len(lines) == 1
+    assert "needs 2,160.0 MWh of the site's 2,400.0 MWh" in lines[0]
+    assert "at most 80.0 MWh, 2,080.0 MWh short" in lines[0]
+    assert CC.max_matched_mwh(_site(), SolverConfig(commercial=COMMERCIAL)) == {
+        None: 800.0
+    }
+    uncapped = _site(pv_max=math.inf)
+    assert CC.max_matched_mwh(uncapped, SolverConfig(commercial=COMMERCIAL)) == {
+        None: 800.0
+    }
+
+
+def test_the_hint_is_empty_when_off():
+    assert CC.infeasibility_lines(_site(), SolverConfig(commercial=COMMERCIAL)) == []
+
+
+def test_the_rows_run_after_the_wrapped_function():
+    n = _site()
+    n.optimize.create_model()
+    seen = []
+    fn = wrap_lp(
+        n,
+        lambda net, sns: seen.append(MATCHED in net.model.variables),
+        SolverConfig(min_cfe_share=0.5, commercial=COMMERCIAL),
+    )
+    fn(n, n.snapshots)
+    assert seen == [False]
+    assert MATCHED in n.model.variables and row_name(None) in n.model.constraints
+
+
+def test_an_off_solve_adds_no_rows_and_no_variables():
+    n = _site()
+    assert _solve(n, min_cfe_share=0.0)[0] == "ok"
+    assert MATCHED not in n.model.variables
+    assert not [c for c in n.model.constraints if str(c).startswith(CC.ROW)]
+
+
+def test_an_unknown_load_is_refused_not_read_as_zero():
+    n = _site()
+    p = pd.Series(LOAD_MW, index=n.snapshots)
+    p.iloc[3] = np.nan
+    n.loads_t.p_set["site_load"] = p
+    n.optimize.create_model()
+    with pytest.raises(CfeShareRefusal) as exc:
+        wrap_lp(n, None, SolverConfig(min_cfe_share=0.5, commercial=COMMERCIAL))(
+            n, n.snapshots
+        )
+    assert exc.value.code == CC.LOAD_UNKNOWN
+
+
+def test_the_sizing_loop_refuses_the_target_by_name():
+    from services.adequacy.sizing_loop_runner import refusals
+
+    assert not any("carbon-free" in x for x in refusals(SolverConfig()))
+    lines = [x for x in refusals(SolverConfig(min_cfe_share=0.4)) if "carbon-free" in x]
+    assert len(lines) == 1 and "40% hourly matched" in lines[0]
