@@ -221,6 +221,8 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: change that means to alter the default output re-records these.
 #: GC-14 (IEC 60909 c in the Thevenin source) re-recorded the six marked entries.
 #: Its follow-up (the c note cites IEC 60909-0 Table 1) re-recorded the five EMT and top-level ones.
+#: GC-27 (the PSS/E pack names itself and lists each file with its SHA-256; the EMT pack is
+#: version 2) re-recorded the three manifests.
 MASTER_SHA256 = {
     "README.md": "697a8c45a0d7f303b1d194ed8721154a625eee2dacef5caa59d786d1a59575a6",
     "TEST_HUB_h18.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
@@ -233,7 +235,7 @@ MASTER_SHA256 = {
     "emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "emt/gensets.csv": "c3f9f15688f2c0b527af561171aacf8ef9b2732dde1debddcb84554441a6bb8e",
     "emt/insulation.csv": "28545e4d1ba616b621789a96554cdf91a8d23e555a4dbb6134665d9b47a3e940",
-    "emt/manifest.json": "99166506a34db6c97c5f5ecd738490c61524a60989bc561fcf8b226139b4b5a4",  # GC-14: assumptions carry the c-bracket C_NOTE; follow-up: IEC 60909-0 Table 1 basis
+    "emt/manifest.json": "106b543e48ca33aa4f95d1c4dddcd95da088938b3dd2e25a9ccd2539b08f6b19",  # GC-27: EMT pack_version 2 (data_hash unchanged)
     "emt/plant_units.csv": "6b419a3a3a03dd4179da259cb635987dce13ae850f95e0d2335aad2d5e0da542",
     "emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
     "emt/thevenin_set.csv": "f6cde30356a138b0b6edeb34de8b9bbfb02fbfaef349f2a43017c0c9e19792d5",  # GC-14: c column, |Z| = c·Un²/Sk, C_NOTE; follow-up: IEC 60909-0 Table 1 basis
@@ -242,7 +244,7 @@ MASTER_SHA256 = {
     "emt/to_be_supplied.csv": "5f38eedac5f8eb50f4ff2d0fc5c367d0bfdd8d464975a6ce7b5f0ed0d4013b74",
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "942ffe28f8f6332e61032831cc434789b584bb15cb06995dcba977da25f044a3",  # GC-14: only the EMT pack's data_hash moves (the default bundle's PSS/E pack has no battery)
+    "manifest.json": "ae693d59edfcb976b481944139b21c0a4881d12bdc94bdddd5d019b2af61a93b",  # GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files
     "psse_v35/README.md": "b05848f4a2932fcf9531d0ffeeaacec81affa1d62557c62a0a1014b7ee273259",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",
@@ -251,7 +253,7 @@ MASTER_SHA256 = {
     "psse_v35/TEST_HUB_h18.raw": "f0a2da11ff28cb02890c6c905c43a84978e92908c5479563a980aa142487acd0",
     "psse_v35/TEST_HUB_h18.seq": "4a2e6414ffe78e19b299e7490bfe2dbc2516e2b4d3be86e65a596f425bea547d",
     "psse_v35/TEST_HUB_h18.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
-    "psse_v35/manifest.json": "f1ec4db45decf47f4d5ec5166e20a6673aa373e4bdd03d8e225c1088be5641ad",
+    "psse_v35/manifest.json": "93a18ff15adca07d9797e8258d068095ad85b8ce1dd51ed9df8a9f089d2b34f3",
 }
 
 #: One psspy script per case of the default test battery (GC-04), by name.

@@ -39,6 +39,9 @@ from gridspine.schema.contracts import ContractError
 #: The marker columns ``ingest/campus.py`` writes on ``net.impedance``.
 MARK = "series_cap"
 PROTECTION = "protection"
+#: The flag a flow report puts on a capacitor's NaN loading: the campus input holds no
+#: current rating for one, so it is never judged (GC-01f).
+NOT_EVALUATED = "not_evaluated: no current rating held"
 
 
 def series_caps(net, live_only: bool = True) -> pd.DataFrame:

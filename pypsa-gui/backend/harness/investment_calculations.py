@@ -21,8 +21,9 @@ LCOE_PROFILE = "investment-lcoe/1"
 # /2 profiles carry the ruled figure names (AA 28); /1 stays as it was (AA-V1-CHANGE-1).
 PROFILE_V2 = "investment-case/2"
 LCOE_PROFILE_V2 = "investment-lcoe/2"
+PROFILE_V3 = "investment-case/3"
 LCOE_PROFILES = (LCOE_PROFILE, LCOE_PROFILE_V2)
-PROFILES = (PROFILE, LCOE_PROFILE, PROFILE_V2, LCOE_PROFILE_V2)
+PROFILES = (PROFILE, LCOE_PROFILE, PROFILE_V2, LCOE_PROFILE_V2, PROFILE_V3)
 LCOE_TOLERANCE = 1e-9  # relative, against the report's headline
 REL_TOLERANCE = 1e-6  # of the sum of |cash|
 IRR_TOLERANCE = 1e-8  # absolute, against the report's headline
@@ -72,8 +73,8 @@ LCOE_METRICS = {
 }
 # metric -> the ruled figure (figure_words.json) (/2 only).
 RULED_FIGURES = {"project_npv": "project_npv", "lcoe_nominal": "lcoe_nominal", "lcoe_real": "lcoe_real"}
-# The other /2 labels are the Investment tab's (financeModel.ts HEADLINES, pinned by
-# financeModel.contractLabels.test.ts); the card prints the unit as is, so IRRs carry display
+# The other /2 labels are the Investment tab's of the time (/2 keeps them as shipped; /3 reads figure_words.json,
+# pinned by financeModel.contractLabels.test.ts); the card prints the unit as is, so IRRs carry display
 # words within answerAssurance.ts's 16 characters (UX (32)).
 TAB_LABELS = {
     "equity_npv": "Equity NPV, post-tax (at cost of equity)",
@@ -89,6 +90,9 @@ METRICS_V2 = {
     }
     for m, d in METRICS.items()
 }
+# /3 (AA 35): one word for the tax basis, every label read from figure_words.json.
+RULED_FIGURES_V3 = {**RULED_FIGURES, "equity_npv": "equity_npv", "equity_irr": "equity_irr", "project_irr": "project_irr"}
+METRICS_V3 = {m: {**d, "label": FW.name(RULED_FIGURES_V3[m])} for m, d in METRICS_V2.items()}
 LCOE_METRICS_V2 = {
     m: ({**d, "label": FW.name(RULED_FIGURES[m])} if m in RULED_FIGURES else d) for m, d in LCOE_METRICS.items()
 }
@@ -315,7 +319,7 @@ def calculate(raw, scope):
             available[metric] = value
     # The currency is a user string: only an ISO-style code becomes a unit.
     currency = raw["currency"] if re.fullmatch(r"[A-Z]{3}", raw["currency"]) else "report currency"
-    metrics = METRICS_V2 if raw["profile"] == PROFILE_V2 else METRICS
+    metrics = {PROFILE_V3: METRICS_V3, PROFILE_V2: METRICS_V2}.get(raw["profile"], METRICS)
     definitions = {m: ({**d, "unit": currency} if m.endswith("_npv") else d) for m, d in metrics.items()}
     return common.facts_and_slots(scope, definitions, available, reasons, len(raw["index"]))
 
@@ -337,5 +341,5 @@ def notes(raw, label):
     ] + ([
         "The LCOE is on the incremental value against the counterfactual, as the engine computes it."
     ] if raw["profile"] in LCOE_PROFILES and raw.get("has_counterfactual") else []) + ([] if raw["profile"] in LCOE_PROFILES else [
-        f"The LCOE is checked separately ({LCOE_PROFILE_V2 if raw['profile'] == PROFILE_V2 else LCOE_PROFILE}), from the series the report retains.",
+        f"The LCOE is checked separately ({LCOE_PROFILE_V2 if raw['profile'] in (PROFILE_V2, PROFILE_V3) else LCOE_PROFILE}), from the series the report retains.",
     ])

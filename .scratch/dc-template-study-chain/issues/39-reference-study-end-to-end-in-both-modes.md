@@ -7,9 +7,9 @@ Status: ready-for-agent
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A + GK B + UX
-Blocked by: 30, 34, 36, 37, 38
+Blocked by: 30, 34, 36, 37, 38, 51
 Size: L
-Wave: W7
+Wave: W8
 Source: DC study-chain plan (owner task 2026-12-03), spec `.scratch/dc-template-study-chain/spec.md`
 Confidentiality: SAGC-1 and GC-TEXT-1. Public grid codes and generic engineering only; no client, consultant or OEM names, scope text or client figures.
 

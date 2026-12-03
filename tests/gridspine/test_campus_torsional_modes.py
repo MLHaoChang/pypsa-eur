@@ -297,6 +297,31 @@ def test_a_genset_without_modes_keeps_the_screen_from_reading_clear(
     assert out.subsync_verdict == "check"
 
 
+def test_a_row_held_by_an_out_of_band_mode_still_names_the_genset_without_modes(
+    tmp_path, monkeypatch
+):
+    # GC-08d (GK A2 M1): reasons are joined, never one hiding another
+    spec = _gen2(
+        _modes(cap_spec(xc_ohm=t(XC)), [t(12.0, "datasheet"), t(3.0, "datasheet")])
+    )
+    out, series = _screens(tmp_path, monkeypatch, spec)
+    assert set(series["verdict"]) == {"check"}
+    assert series["margin_hz"].isna().all()
+    from gridspine.static import harmonic_scan as hs
+    from gridspine.static import subsync_scan as ss
+
+    for note in series["note"]:
+        assert note.split("; ")[:5] == [
+            "no torsional modes given for genset(s) GEN2",
+            "the screen does not pass on the others alone",
+            hs.NO_NORMAL,
+            "torsional mode(s) GEN1 3 Hz not judged by the scan: it covers 5-45 Hz only, so a series "
+            "resonance whose complement lies at such a mode is not resolved",
+            ss.NO_CLEARANCE,
+        ]
+    assert out.subsync_verdict == "check"
+
+
 def test_a_flag_on_a_known_genset_stands_while_another_lacks_modes(
     tmp_path, monkeypatch
 ):
@@ -406,6 +431,27 @@ def test_a_capacitor_with_no_resonance_in_the_band_reads_clear_even_with_a_gense
         "clear in the 5-45 Hz scan band: series capacitor(s) ['SC1'] scanned, no series resonance"
     }
     assert out.subsync_verdict == "clear"
+
+
+@pytest.mark.parametrize("mode", [3.0, 46.0])
+def test_a_capacitor_with_no_resonance_in_the_band_reads_check_with_a_mode_outside_it(
+    tmp_path, monkeypatch, mode
+):
+    # GC-08d: Xc = 0.005 ohm resonates at 4.1 Hz, complement 45.9 Hz: a mode outside the 5-45 Hz band is never
+    # judged by the scan, so the far-side row does not pass on it and names it, and the screen's notes do too.
+    spec = _modes(cap_spec(xc_ohm=t(0.005)), [t(mode, "datasheet")])
+    out, series = _screens(tmp_path, monkeypatch, spec)
+    said = (
+        f"torsional mode(s) GEN1 {mode:g} Hz not judged by the scan: it covers 5-45 Hz only, so a series "
+        "resonance whose complement lies at such a mode is not resolved"
+    )
+    assert set(series["verdict"]) == {"check"}
+    assert set(series["note"]) == {
+        f"{said}; series capacitor(s) ['SC1'] scanned, no series resonance in the 5-45 Hz scan band"
+    }
+    assert series["margin_hz"].isna().all()
+    assert said in out.subsync.notes
+    assert out.subsync_verdict == "check"
 
 
 def test_the_aggregated_model_hash_is_masters():

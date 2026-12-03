@@ -9,7 +9,7 @@ Model tier: sonnet
 Review: GK B + GK A
 Blocked by: 21, 26, 29, 31
 Size: L
-Wave: W6
+Wave: W7
 Source: DC study-chain plan (owner task 2026-12-03), spec `.scratch/dc-template-study-chain/spec.md`
 Confidentiality: SAGC-1 and GC-TEXT-1. Public grid codes and generic engineering only; no client, consultant or OEM names, scope text or client figures.
 

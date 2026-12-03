@@ -290,6 +290,8 @@ SUFFIX_UNITS = (
     ("_mva", "MVA"),
     ("_mw", "MW"),
     ("_kw", "kW"),
+    ("_mj", "MJ"),
+    ("_mh", "mH"),
     ("_kv", "kV"),
     ("_ka", "kA"),
     ("_km", "km"),
@@ -542,7 +544,10 @@ def test_each_required_field_once_missing_is_a_gap_with_an_empty_cell(
 
 
 def test_every_pack_csv_has_lf_line_endings(tmp_path):
-    p = write_emt_pack(tmp_path, build_campus(campus_spec()))
+    from tests.gridspine.test_campus_series_capacitors import cap_spec
+
+    # a campus with a series capacitor, so the optional sheet is written too
+    p = write_emt_pack(tmp_path, build_campus(cap_spec()))
     csvs = sorted(p.path.glob("*.csv"))
     assert {f"{s}.csv" for s in SHEET_FIELDS} <= {c.name for c in csvs}
     for c in csvs:

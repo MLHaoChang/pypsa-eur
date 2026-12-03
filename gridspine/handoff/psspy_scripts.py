@@ -4,7 +4,8 @@ psspy run scripts for the test battery: one script per case (GC-04 item 6).
 Each ``run_<case_id>.py`` loads the pack's RAW, ``.seq`` and ``.dyr``, turns
 the grid source machine (a GENCLS with H = 0, an infinite bus) into the case's
 Thevenin source, applies the case's event at ``t_event_s`` and writes
-``<case_id>.out`` plus ``<case_id>.csv`` next to itself (TRGC 04/05).
+``<case_id>.out`` plus ``<case_id>.csv`` under ``results/`` beside itself,
+where the pack read-back looks for them (TRGC 04/05; GC-27).
 
 **Precondition.** The RAW already holds the SMIB: the grid is one GENCLS
 machine (``grid_machine``) at the PoC side, whose impedance the script sets
@@ -32,13 +33,15 @@ the PoC base kV; the generator converts them to pu on the grid machine's MBASE
 script refuses to run when the RAW machine's MBASE differs from the one the
 numbers were made on. Z2 = Z1 (test_battery module docstring).
 
-**Pack-local files.** A script names files only by basename and resolves each
-against its own directory; :func:`check_script` (also used by the pack) parses
+**Pack-local files.** A script names files only by basename (its outputs by
+``results/<basename>``) and resolves each against its own directory; :func:`check_script` (also used by the pack) parses
 a script with ``ast`` and refuses any other file, an absolute path, an import
 outside psspy/dyntools/os, ``open``/``eval``/``exec``/``__import__``, and
 any ``os`` call outside ``os.path`` (GK condition S1). The one ``open`` allowed
 is ``open(os.path.join(HERE, '<file>.csv'), 'w')`` on a pack file, with
-``HERE`` bound once to the script's own directory.
+``HERE`` bound once to the script's own directory. The one ``os`` call outside
+``os.path`` allowed is :data:`MAKEDIRS`, once, as a top-level statement: it
+creates ``results/`` before ``psspy.strt`` writes the ``.out`` there (GC-27).
 
 **Solved start.** The RAW is written flat (VM 1, VA 0). After setting the
 source impedance each script solves the power flow (``fnsl`` with
@@ -76,7 +79,7 @@ never sets it. Each ``.out`` sample takes the first poll at or after it
 (NPLT = 1), so the polls are never coarser than the samples (GK A P2). A
 version-1 script keeps master's ``t_s`` / bare-name / ``status`` CSV byte-equal
 and polls nothing; only version 2 writes the read-back dialect above. The reasons of failed polls go to the
-sidecar ``<case_id>.status.txt`` (text, read back as a reason, never as data).
+sidecar ``results/<case_id>.status.txt`` (text, read back as a reason, never as data).
 
 The psspy calls were written without a PSS/E licence: :data:`PENDING` is
 repeated in every script, :data:`EVENT_CALLS` / :data:`CHANNEL_CALLS`
@@ -263,6 +266,10 @@ _STEP_DT_S = 0.005
 EPS_S = 1e-9
 #: the per-case sidecar that carries failed-poll reasons (text, never data)
 STATUS_SIDECAR = "{case_id}.status.txt"
+#: the folder beside the scripts that every output goes to (GC-27; the read-back's)
+RESULTS_DIR = "results"
+#: the one statement that may call ``os`` outside ``os.path`` (GC-27, GK A2 K4)
+MAKEDIRS = f"os.makedirs(os.path.join(HERE, {RESULTS_DIR!r}), exist_ok=True)"
 _TWO_PI = 2.0 * math.pi
 
 
@@ -303,6 +310,24 @@ def _open_ok(node, allowed):
     )
 
 
+def _makedirs_ok(tree) -> tuple:
+    """
+    ``(exempt node ids, problems)``: the nodes of the one top-level
+    :data:`MAKEDIRS` statement, which the ``os`` rule then skips. A second one
+    is refused; any other form is refused by the ``os`` rule itself.
+    """
+    found = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.Expr)
+        and isinstance(n.value, ast.Call)
+        and ast.unparse(n.value) == MAKEDIRS
+    ]
+    if len(found) > 1:
+        return set(), [f"{MAKEDIRS} more than once"]
+    return {id(x) for n in found for x in ast.walk(n)}, []
+
+
 def _calls(node):
     return {_dotted(n.func) for n in ast.walk(node) if isinstance(n, ast.Call)}
 
@@ -336,7 +361,8 @@ def check_script(text, allowed_files, channels=()) -> set:
     extension, or holds a path separator; docstrings are skipped.
     """
     tree = ast.parse(text)
-    allowed, problems, files, literals = set(allowed_files), [], set(), set()
+    exempt, problems = _makedirs_ok(tree)
+    allowed, files, literals = set(allowed_files), set(), set()
     docs = {
         id(n.body[0].value)
         for n in ast.walk(tree)
@@ -376,8 +402,10 @@ def check_script(text, allowed_files, channels=()) -> set:
                 continue
             if name.split(".")[-1] in _FORBIDDEN_CALLS or "subprocess" in name:
                 problems.append(f"call to {name}")
-        elif isinstance(node, ast.Attribute) and not isinstance(
-            node.value, ast.Attribute
+        elif (
+            isinstance(node, ast.Attribute)
+            and not isinstance(node.value, ast.Attribute)
+            and id(node) not in exempt
         ):
             root = _dotted(node).split(".")[0]
             if root == "os" and node.attr != "path":
@@ -810,6 +838,7 @@ def _script(
     ]
     for var, name in files.items():
         lines.append(f"{var} = os.path.join(HERE, {name!r})")
+    lines.append(MAKEDIRS)
     lines += [
         f"POC_BUS, POC_KV = {poc_bus!r}, {float(poc_kv)!r}",
         f"GRID_BUS, GRID_ID, GRID_MBASE = {grid_machine[0]!r}, {grid_machine[1]!r}, "
@@ -1073,9 +1102,14 @@ def write_scripts(
     os.makedirs(pack_dir, exist_ok=True)
     written = {}
     for c in cases:
-        files = {"RAW": raw, "SEQ": seq, "DYR": dyr, "OUT": f"{c.case_id}.out"}
-        csv = f"{c.case_id}.csv"
-        sidecar = STATUS_SIDECAR.format(case_id=c.case_id)
+        files = {
+            "RAW": raw,
+            "SEQ": seq,
+            "DYR": dyr,
+            "OUT": f"{RESULTS_DIR}/{c.case_id}.out",
+        }
+        csv = f"{RESULTS_DIR}/{c.case_id}.csv"
+        sidecar = f"{RESULTS_DIR}/{STATUS_SIDECAR.format(case_id=c.case_id)}"
         text = _script(
             c,
             files,

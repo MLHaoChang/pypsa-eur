@@ -101,6 +101,7 @@ and re-serialises byte-equal.
 """
 
 import cmath
+import hashlib
 import json
 import math
 import re
@@ -873,6 +874,23 @@ def cases_from_json(text: str) -> tuple:
         )
     except (KeyError, TypeError, AttributeError) as exc:
         raise ContractError(f"battery JSON case is malformed: {exc!r}") from exc
+
+
+def file_sha256(data: bytes | str) -> str:
+    """The SHA-256 a pack manifest gives one file (its bytes; text as UTF-8)."""
+    if isinstance(data, str):
+        data = data.encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+def files_hash(files: Mapping) -> str:
+    """
+    A pack manifest's ``data_hash``: the SHA-256 of its ``{name: sha256}`` file
+    list, one ``name:sha256`` line per file in name order. Both pack writers
+    and the read-back call it, each file hashed from its bytes on disk
+    (:func:`file_sha256`; GC-27).
+    """
+    return file_sha256("".join(f"{n}:{h}\n" for n, h in sorted(files.items())))
 
 
 #: The pack file that holds the plant ratings (GC-13), hashed in the manifest.

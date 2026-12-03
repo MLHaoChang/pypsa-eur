@@ -692,7 +692,7 @@ def test_manifest_and_thevenin_keys_are_pinned(tmp_path):
     }
     assert (m["pack"], m["pack_version"], m["f_hz"], m["pcc_bus"], m["vn_kv"]) == (
         "pscad_emt",
-        "1",
+        "2",  # GC-27: files written as UTF-8 and hashed from their bytes
         50.0,
         "PCC",
         110.0,

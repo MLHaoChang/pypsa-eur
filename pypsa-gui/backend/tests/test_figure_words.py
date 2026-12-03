@@ -337,3 +337,28 @@ def test_the_money_words_follow_the_engine_basis():
         basis_statement(fin, 2027)
         == "nominal basis, costs in real 2027 USD (2020 price data)"
     )
+
+
+# AA 35 (GK B (81)): the whole name map is pinned, so one figure's words cannot drift unseen.
+FIGURE_NAMES = {
+    "expected_shortfall": "Expected shortfall",
+    "screening_shortfall": "Screening expected shortfall over the modelled horizon (COPT)",
+    "screening_eue": "Screening expected unserved energy over the modelled horizon (COPT)",
+    "project_npv": "Project NPV at the WACC, after tax (unlevered)",
+    "project_npv_pre_tax": "Project NPV at the WACC, before tax (unlevered)",
+    "project_irr": "Project IRR, after tax (unlevered)",
+    "project_irr_pre_tax": "Project IRR, before tax (unlevered)",
+    "equity_irr": "Equity IRR, after tax",
+    "equity_irr_pre_tax": "Equity IRR, before tax",
+    "payback_years": "Payback (equity, after tax)",
+    "equity_npv": "Equity NPV, after tax (at cost of equity)",
+    "lcoe_real": "LCOE (real)",
+    "lcoe_nominal": "LCOE (finance-consistent, nominal)",
+    "carrier_lcoe": "Carrier LCOE (before financing and tax)",
+    "study_cost_per_mwh": "Cost per MWh served (study)",
+    "system_cost_per_mwh": "System cost per MWh delivered (before financing and tax)",
+}
+
+
+def test_the_whole_figure_name_map_is_pinned():
+    assert {k: v["name"] for k, v in FW.FIGURES.items()} == FIGURE_NAMES
