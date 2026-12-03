@@ -61,7 +61,7 @@ def generate(source: Path) -> str:
         chain_stage = step.pop("chain_stage", None)
         if chain_stage is not None and "stage" in step:
             raise ValueError(
-                f"{source.name}: step {step['id']!r} names both a stage and a chain_stage"
+                f"{source.name}: step {step['id']} names both a stage and a chain_stage"
             )
         if chain_stage is not None:
             rules = [r["id"] for r in run_profiles.DC_CHAIN_GATES[chain_stage]]
@@ -77,7 +77,7 @@ def generate(source: Path) -> str:
             continue
         if profile is None:
             raise ValueError(
-                f"{source.name}: step {step['id']!r} names a stage but the source no profile"
+                f"{source.name}: step {step['id']} names a stage but the source names no profile"
             )
         rules, tools = _stage_facts(profile, stage)
         if rules:

@@ -24,7 +24,7 @@ def study_chain_gate(stage: str = "") -> dict:
             422,
             detail={
                 "error_kind": "unknown_study_chain_stage",
-                "message": f"stage must be one of {', '.join(R.STAGES)}, not {stage!r}.",
+                "message": f"stage must be one of {', '.join(R.STAGES)}, not {stage}.",
             },
         )
     try:
