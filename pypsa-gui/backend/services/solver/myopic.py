@@ -109,6 +109,11 @@ def _build_iteration_snapshots(n, current_period, all_periods, cfg):
     # per-(period, cfg-fingerprint) so subsequent rolling iterations don't
     # re-run the same clustering work.
     from services.time_aggregation_service import aggregate_period_snapshots
+    if str(getattr(cfg, "lf_time_base", "clustered")) == "monthly_linked":
+        # The linked days chain storage within one single-period solve (DC-CHAIN-D5); a future period's tail
+        # here has no SOC chain, so it would silently be twelve unlinked days.
+        raise ValueError("lf_time_base 'monthly_linked' is for single-period solves (the sizing loop's reduced "
+                         "rounds); the myopic future tail uses the clustered time base")
     future_periods = [p for p in all_periods if p > current_period]
     if not future_periods:
         return current_slice, None

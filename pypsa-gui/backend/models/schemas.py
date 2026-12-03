@@ -904,6 +904,14 @@ class SolverConfigSchema(BaseModel):
     lf_period_length_h: int = 168
     lf_cluster_method: str = "hierarchical"
     lf_include_extreme: bool = True
+    # Time base of a reduced solve (DC-CHAIN-D5): "clustered" is the tsam path
+    # above; "monthly_linked" takes one representative day per month (medoid, or
+    # the peak-load day), weighted by the month's days, with the storage SOC
+    # chained day to day (`lf_linkage`; off = each day cyclic on its own).
+    # See services/solver/linked_periods.py.
+    lf_time_base: Literal["clustered", "monthly_linked"] = "clustered"
+    lf_linkage: bool = True
+    lf_day_selection: Literal["medoid", "peak_load"] = "medoid"
     # MIP knobs. Only consumed when at least one generator has committable=True
     # (the LP becomes a MILP). mip_gap is a relative tolerance; 0 = exact;
     # 0.01 = stop within 1 % of optimal. mip_time_limit_s = 0 disables the cap.

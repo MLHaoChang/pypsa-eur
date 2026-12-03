@@ -319,6 +319,13 @@ def reduce_year(n, config) -> tuple[object, dict]:
         _forget(view)
     keep = n.snapshots[view.timesteps.get_indexer(agg.snapshots.get_level_values(1))]
     out = n.copy()
+    if agg.mode == "monthly_linked":
+        # Twelve linked days (DC-CHAIN-D5): the month weights and the SOC chain the LP reads (linked_periods).
+        from services.solver.linked_periods import apply_linked_days
+
+        apply_linked_days(out, agg, keep)
+        return out, {"snapshots": len(out.snapshots), "of": len(n.snapshots), "typical_periods": agg.typical_periods,
+                     "reduced": True, "time_base": "monthly_linked", "linkage": agg.linkage}
     reduced = len(keep) < len(n.snapshots)
     if reduced:
         # tsam's weight is cluster size x the objective weight; each column takes the cluster size x its own.
