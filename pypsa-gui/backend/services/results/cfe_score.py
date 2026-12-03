@@ -28,6 +28,7 @@ Pure service: imports neither routers nor `solver_service`.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import numpy as np
@@ -44,6 +45,112 @@ def _frame(n, attr: str, col: str) -> pd.DataFrame | None:
     return None if df is None or df.empty else df
 
 
+@dataclass
+class Definition:
+    """What the score counts, read from the network and the commercial config
+    alone (no dispatch): the score reads the dispatch through it, and the LP
+    constraint (`services.solver.cfe_constraint`, DC-CHAIN-D6) writes its rows
+    from it, so the two cannot drift apart."""
+
+    site_buses: list
+    loads: list            # loads behind the meter
+    curtailment: dict      # {site load: DC-curtailment generator} (LP side)
+    clean: set             # clean carriers
+    onsite: list           # every on-site generator
+    onsite_clean: list     # the clean ones whose output the site keeps
+    export_link: str | None
+    offsite_assets: list   # off-site clean PPA assets, output credited
+    offsite_baseload_mw: float
+    import_links: list
+    grid_cfe: pd.Series | None   # per snapshot; None = the grid counts 0
+    flags: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+
+
+def definition(n, c, *, clean_carriers: list[str] | None = None) -> Definition:
+    """The score's terms on ``n`` for the parsed commercial config ``c``."""
+    flags: list[str] = []
+    notes = list(_NOTES)
+    site_buses, _ = _lp._meter_sides(n, c)
+    loads = [str(l) for l in n.loads.index if str(n.loads.at[l, "bus"]) in site_buses]
+    from services.solver import dc_curtailment as _dc_curt
+
+    curtailment = ({_dc_curt.COOLING_LOAD: _dc_curt.GENERATOR}
+                   if _dc_curt.COOLING_LOAD in loads else {})
+
+    # Clean carriers.
+    if clean_carriers is None:
+        co2 = (n.carriers["co2_emissions"] if "co2_emissions" in n.carriers.columns
+               else pd.Series(dtype=float))
+        clean = {str(k) for k, v in co2.items() if float(v) == 0.0}
+    else:
+        clean = set(clean_carriers)
+    unknown = sorted({str(n.generators.at[g, "carrier"]) for g in n.generators.index}
+                     - set(map(str, n.carriers.index)))
+    if unknown and clean_carriers is None:
+        notes.append(f"carriers_not_defined_counted_not_clean:{','.join(unknown)}")
+
+    onsite = _lp.site_generators(n, c)
+    # An on-site asset whose output the site SELLS under a PPA carries its
+    # clean attribute away with it (review F12).
+    sold = {a for k in c.contracts if k.type == "ppa" and _lp.same_party(k.seller, c.site_party)
+            and k.kind != "baseload"   # a financial baseload PPA sells no output (R2-3)
+            for a in k.asset_ids}
+    onsite_clean = [g for g in onsite if str(n.generators.at[g, "carrier"]) in clean
+                    and g not in sold]
+    if sold & set(onsite):
+        notes.append(f"onsite_output_sold_under_ppa_not_credited:{','.join(sorted(sold))}")
+    if clean_carriers is None:
+        zero = sorted({str(n.generators.at[g, "carrier"]) for g in onsite_clean})
+        if zero:
+            # PyPSA's default co2_emissions is 0: say which carriers counted as
+            # clean on that basis, so a gas unit left at the default shows (F8).
+            notes.append(f"clean_by_zero_co2_emissions:{','.join(zero)}")
+
+    # Off-site PPAs the site buys, on clean assets.
+    offsite: list[str] = []
+    baseload = 0.0
+    for k in c.contracts:
+        if k.type != "ppa" or not _lp.same_party(k.buyer, c.site_party):
+            continue
+        assets = list(k.asset_ids)
+        if any(a in onsite for a in assets):
+            continue   # on-site PPA assets are in on-site generation already
+        if any(a not in n.generators.index or str(n.generators.at[a, "carrier"]) not in clean
+               for a in assets):
+            continue
+        if k.kind == "baseload":
+            if k.baseload_mw is None:
+                flags.append(f"ppa_volume_not_established:{k.id}")
+                continue
+            baseload += float(k.baseload_mw)
+        elif k.kind == "as_consumed_btm":
+            continue   # behind the meter by definition: not an off-site volume
+        else:
+            offsite += assets
+        if k.volume_cap_mwh_per_year is not None:
+            notes.append(f"ppa_volume_cap_not_applied:{k.id}")
+
+    cfe, cfe_flags = _SI.grid_cfe_share(n, c)
+    if cfe is None:
+        flags += cfe_flags
+    return Definition(
+        site_buses=sorted(site_buses), loads=loads, curtailment=curtailment, clean=clean,
+        onsite=list(onsite), onsite_clean=onsite_clean, export_link=c.export_link or None,
+        offsite_assets=offsite, offsite_baseload_mw=baseload,
+        import_links=list(_lp.import_links(c)),
+        grid_cfe=None if cfe is None else cfe.reindex(n.snapshots).astype(float),
+        flags=flags, notes=notes)
+
+
+def hour_keys(sns, timezone) -> np.ndarray:
+    """Each snapshot's local clock hour (int64 ns), the score's matching unit."""
+    local = _lp._local_clock(sns, timezone)
+    return np.asarray(local.floor("h").asi8) if local.tz is None else \
+        np.asarray(local.asi8 - (local.tz_localize(None).asi8
+                                 - local.tz_localize(None).floor("h").asi8))
+
+
 def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
                       clean_carriers: list[str] | None = None) -> dict | None:
     commercial = getattr(cfg, "commercial", None)
@@ -51,14 +158,18 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
     if not commercial or p is None:
         return None
     c = _lp._parse(commercial)
-    flags: list[str] = []
-    notes = list(_NOTES)
-    site_buses, _ = _lp._meter_sides(n, c)
+    d = definition(n, c, clean_carriers=clean_carriers)
+    flags = list(d.flags)
+    notes = d.notes
+    site_buses = set(d.site_buses)
+    loads = d.loads
+    clean = d.clean
+    onsite = d.onsite
+    onsite_clean = d.onsite_clean
     sns = n.snapshots
     w = n.snapshot_weightings.objective.reindex(sns).to_numpy(dtype=float)
 
     # Loads behind the meter (served power; the set point before a solve).
-    loads = [str(l) for l in n.loads.index if str(n.loads.at[l, "bus"]) in site_buses]
     served = _frame(n, "loads_t", "p")
     load_mw = np.zeros(len(sns))
     load_nan = np.zeros(len(sns), dtype=bool)
@@ -82,18 +193,6 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
         if l in loads:
             load_mw -= np.maximum(np.nan_to_num(mw.reindex(sns).to_numpy(dtype=float)), 0.0)
 
-    # Clean carriers.
-    if clean_carriers is None:
-        co2 = (n.carriers["co2_emissions"] if "co2_emissions" in n.carriers.columns
-               else pd.Series(dtype=float))
-        clean = {str(k) for k, v in co2.items() if float(v) == 0.0}
-    else:
-        clean = set(clean_carriers)
-    unknown = sorted({str(n.generators.at[g, "carrier"]) for g in n.generators.index}
-                     - set(map(str, n.carriers.index)))
-    if unknown and clean_carriers is None:
-        notes.append(f"carriers_not_defined_counted_not_clean:{','.join(unknown)}")
-
     def gen(names) -> np.ndarray:
         out = np.zeros(len(sns))
         for g in names:
@@ -101,22 +200,6 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
                 out += p[g].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
         return out
 
-    onsite = _lp.site_generators(n, c)
-    # An on-site asset whose output the site SELLS under a PPA carries its
-    # clean attribute away with it (review F12).
-    sold = {a for k in c.contracts if k.type == "ppa" and _lp.same_party(k.seller, c.site_party)
-            and k.kind != "baseload"   # a financial baseload PPA sells no output (R2-3)
-            for a in k.asset_ids}
-    onsite_clean = [g for g in onsite if str(n.generators.at[g, "carrier"]) in clean
-                    and g not in sold]
-    if sold & set(onsite):
-        notes.append(f"onsite_output_sold_under_ppa_not_credited:{','.join(sorted(sold))}")
-    if clean_carriers is None:
-        zero = sorted({str(n.generators.at[g, "carrier"]) for g in onsite_clean})
-        if zero:
-            # PyPSA's default co2_emissions is 0: say which carriers counted as
-            # clean on that basis, so a gas unit left at the default shows (F8).
-            notes.append(f"clean_by_zero_co2_emissions:{','.join(zero)}")
     total_site = gen(onsite)
     clean_site = gen(onsite_clean)
     p0 = _frame(n, "links_t", "p0")
@@ -126,47 +209,19 @@ def compute_cfe_score(n, cfg, *, result_df: Callable[..., Any] | None = None,
     share = np.divide(clean_site, total_site, out=np.zeros(len(sns)), where=total_site > 0)
     consumed = clean_site - np.minimum(clean_site, exp * share)
 
-    # Off-site PPAs the site buys, on clean assets.
-    offsite = np.zeros(len(sns))
-    for k in c.contracts:
-        if k.type != "ppa" or not _lp.same_party(k.buyer, c.site_party):
-            continue
-        assets = list(k.asset_ids)
-        if any(a in onsite for a in assets):
-            continue   # on-site PPA assets are in on-site generation already
-        if any(a not in n.generators.index or str(n.generators.at[a, "carrier"]) not in clean
-               for a in assets):
-            continue
-        if k.kind == "baseload":
-            if k.baseload_mw is None:
-                flags.append(f"ppa_volume_not_established:{k.id}")
-                continue
-            offsite += float(k.baseload_mw)
-        elif k.kind == "as_consumed_btm":
-            continue   # behind the meter by definition: not an off-site volume
-        else:
-            offsite += gen(assets)
-        if k.volume_cap_mwh_per_year is not None:
-            notes.append(f"ppa_volume_cap_not_applied:{k.id}")
+    offsite = gen(d.offsite_assets) + d.offsite_baseload_mw
 
     # Grid import × its carbon-free share.
     imp = np.zeros(len(sns))
     if p0 is not None:
-        for link in _lp.import_links(c):
+        for link in d.import_links:
             if link in p0.columns:
                 imp += p0[link].reindex(sns).fillna(0.0).to_numpy(dtype=float).clip(min=0.0)
-    cfe, cfe_flags = _SI.grid_cfe_share(n, c)
-    if cfe is None:
-        flags += cfe_flags
-        grid = np.zeros(len(sns))
-    else:
-        grid = imp * cfe.reindex(sns).to_numpy(dtype=float)
+    grid = (np.zeros(len(sns)) if d.grid_cfe is None
+            else imp * d.grid_cfe.to_numpy(dtype=float))
 
     # Energy per row, summed into local hours, per investment period.
-    local = _lp._local_clock(sns, c.timezone)
-    hour = np.asarray(local.floor("h").asi8) if local.tz is None else \
-        np.asarray(local.asi8 - (local.tz_localize(None).asi8
-                                 - local.tz_localize(None).floor("h").asi8))
+    hour = hour_keys(sns, c.timezone)
     multi = isinstance(sns, pd.MultiIndex)
     period = np.asarray(sns.get_level_values(0)) if multi else np.full(len(sns), None)
     frame = pd.DataFrame({"p": period, "h": hour, "load": load_mw * w, "nan": load_nan,

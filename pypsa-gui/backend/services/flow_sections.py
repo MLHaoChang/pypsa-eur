@@ -153,6 +153,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     "ens_zone_multiple_without_cap": "scenarios",
     "import_energy_cap_unsupported_strategy": "scenarios",
     "min_renewable_fraction_unsupported_strategy": "scenarios",
+    "min_cfe_share_unsupported_strategy": "scenarios",
+    "min_cfe_share_needs_meter": "scenarios",
     "reserve_margin_carrier_default_derating": "scenarios",
     "reserve_margin_myopic_report_is_partial": "scenarios",
     "reserve_margin_unpriceable_assets": "scenarios",
