@@ -120,6 +120,14 @@ class ScanStudy:
     notes: list
 
 
+def series_cap_note(names: list) -> str:
+    """The note on a series-resonance row: how it is judged and which series capacitors sit in the PCC's network."""
+    if not names:
+        return ""
+    return (f"Judged like a peak. Series {'capacitor' if len(names) == 1 else 'capacitors'} in the PCC's "
+            f"network: {', '.join(map(str, names))}.")
+
+
 def orders(h_max: float = H_MAX, dh: float = DH) -> np.ndarray:
     """The scanned orders 1, 1 + dh, ..., h_max."""
     if dh <= 0 or h_max < 1:
@@ -392,8 +400,7 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
     assumed = limit_h is None or limit_assumed
 
     near = sorted({c[4] for c in caps if c[0] in poc_component(net, poc_bus, series, caps)[0]})
-    series_note = (f"low-impedance (series) resonance: a |Z| minimum, judged like a peak; series "
-                   f"capacitor(s) {near} are in the PoC's network") if near else ""
+    series_note = series_cap_note(near)
     frames, res = [], []
     for case, (s_sc, rx) in cases.items():
         if not (s_sc and s_sc > 0) or rx is None or rx < 0:
