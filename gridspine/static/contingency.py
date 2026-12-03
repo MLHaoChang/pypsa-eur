@@ -422,6 +422,8 @@ def _dc_estimate(state, base_over, a, b):
 
 
 def _n2_prepare(net, candidates, dispatch, loads, hour, registry):
+    # the DC prune divides by a rating a series capacitor does not have: NaN would prune every pair
+    SC.refuse(net, "N-2 screen (DC prune)")
     cset = validate_contingency_set(candidates)
     dispatch = validate_dispatch(dispatch)
     loads = validate_loads(loads)

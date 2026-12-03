@@ -26,7 +26,15 @@ Z_BASE = 20.0**2 / 100.0  # ohm, the impedances' 100 MVA base at 20 kV
 
 def _cap(net, a, b, name, x_ohm):
     i = pp.create_impedance(
-        net, a, b, rft_pu=0.0, xft_pu=-x_ohm / Z_BASE, rtf_pu=0.0, xtf_pu=-x_ohm / Z_BASE, sn_mva=100.0, name=name
+        net,
+        a,
+        b,
+        rft_pu=0.0,
+        xft_pu=-x_ohm / Z_BASE,
+        rtf_pu=0.0,
+        xtf_pu=-x_ohm / Z_BASE,
+        sn_mva=100.0,
+        name=name,
     )
     net.impedance.loc[i, SC.MARK] = True
     net.impedance.loc[i, SC.PROTECTION] = "bypassed"
@@ -42,7 +50,12 @@ def _net():
     net = pp.create_empty_network(sn_mva=100.0)
     b = {n: pp.create_bus(net, 20.0, name=n) for n in "ABCDEFGH"}
     pp.create_ext_grid(net, b["A"])
-    for f, t, km in [("A", "B", 3.0), ("A", "D", 2.0), ("E", "C", 2.5), ("A", "F", 4.0)]:
+    for f, t, km in [
+        ("A", "B", 3.0),
+        ("A", "D", 2.0),
+        ("E", "C", 2.5),
+        ("A", "F", 4.0),
+    ]:
         pp.create_line(net, b[f], b[t], km, LINE, name=f"L{f}{t}")
     _cap(net, b["B"], b["C"], "SC1", 0.15)
     _cap(net, b["D"], b["E"], "SC2", 0.20)
@@ -58,7 +71,10 @@ def _net():
 def _keys(net):
     from gridspine.static.loadflow import branch_keys
 
-    return [f"{r.from_bus}-{r.to_bus}-{r.ckt}" for r in branch_keys(net).itertuples(index=False)]
+    return [
+        f"{r.from_bus}-{r.to_bus}-{r.ckt}"
+        for r in branch_keys(net).itertuples(index=False)
+    ]
 
 
 def _ref(net, outages=(), bypasses=()):
@@ -70,15 +86,19 @@ def _ref(net, outages=(), bypasses=()):
     for i in bypasses:
         SC.bypass(w, i)
     pp.rundcpp(w)
-    out = np.concatenate([
-        w.res_line["p_from_mw"].fillna(0.0).to_numpy(),
-        w.res_trafo["p_hv_mw"].fillna(0.0).to_numpy(),
-        w.res_impedance["p_from_mw"].fillna(0.0).to_numpy(),
-    ])
+    out = np.concatenate(
+        [
+            w.res_line["p_from_mw"].fillna(0.0).to_numpy(),
+            w.res_trafo["p_hv_mw"].fillna(0.0).to_numpy(),
+            w.res_impedance["p_from_mw"].fillna(0.0).to_numpy(),
+        ]
+    )
     nl = len(w.line) + len(w.trafo)
     sw = _switch_flows(w)
     for i in bypasses:  # the corridor's flow, through its bypass switch
-        out[nl + list(net.impedance.index).index(i)] = sw[f"{net.impedance.at[i, 'name']}~bypass"]
+        out[nl + list(net.impedance.index).index(i)] = sw[
+            f"{net.impedance.at[i, 'name']}~bypass"
+        ]
     return out
 
 
@@ -111,8 +131,28 @@ def _switch_flows(w):
     return dict(zip(sw["name"], x))
 
 
-def test_the_branch_keys_are_lines_then_capacitors_in_impedance_order():
-    assert _keys(_net()) == ["A-B-1", "A-D-1", "E-C-1", "A-F-1", "B-C-1", "D-E-1", "F-G-1", "G-C-1", "C-H-1"]
+def test_the_branch_keys_are_lines_then_transformers_then_capacitors_in_impedance_order():
+    net = _net()
+    t = pp.create_bus(net, 0.4, name="T")
+    pp.create_transformer(
+        net, net.bus.index[net.bus["name"] == "A"][0], t, "0.4 MVA 20/0.4 kV"
+    )
+    assert _keys(net) == [
+        "A-B-1",
+        "A-D-1",
+        "E-C-1",
+        "A-F-1",
+        "A-T-1",
+        "B-C-1",
+        "D-E-1",
+        "F-G-1",
+        "G-C-1",
+        "C-H-1",
+    ]
+    s = LODF.dc_base(net)
+    assert list(s.bypass) == [False] * 5 + [True] * 5 and s.flows_mw == pytest.approx(
+        _ref(net), abs=TOL
+    )
 
 
 def test_the_base_flows_equal_rundcpp_and_the_capacitors_are_unrated():
@@ -129,14 +169,18 @@ def test_a_capacitors_n1_is_its_bypass(cap):
     net = _net()
     s = LODF.dc_base(net)
     k = 4 + cap
-    assert LODF.n1_dc_flows(s, k) == pytest.approx(_ref(net, bypasses=[net.impedance.index[cap]]), abs=TOL)
+    assert LODF.n1_dc_flows(s, k) == pytest.approx(
+        _ref(net, bypasses=[net.impedance.index[cap]]), abs=TOL
+    )
 
 
 @pytest.mark.parametrize("line", [0, 1, 2, 3])
 def test_a_line_outage_beside_the_capacitors_equals_rundcpp(line):
     net = _net()
     s = LODF.dc_base(net)
-    assert LODF.n1_dc_flows(s, line) == pytest.approx(_ref(net, outages=[("line", line)]), abs=TOL)
+    assert LODF.n1_dc_flows(s, line) == pytest.approx(
+        _ref(net, outages=[("line", line)]), abs=TOL
+    )
 
 
 @pytest.mark.parametrize(
@@ -182,42 +226,81 @@ def test_the_resonance_limit_is_a_condition_number_of_1e7():
 
 def test_a_capacitor_that_cancels_its_loop_is_refused_by_name():
     net = _loop(1.0 + 1e-7)  # reduced Bbus condition number 1.2e8
-    with pytest.raises(ContractError, match=r"series resonance .* in \['SC9'\] cancels its loop"):
+    with pytest.raises(
+        ContractError,
+        match=r"series resonance .* series capacitors \['SC9'\] cancels its loop",
+    ):
         LODF.dc_base(net)
 
 
-def test_a_capacitor_just_outside_the_resonance_limit_still_equals_rundcpp():
+def test_a_capacitor_close_under_the_resonance_limit_is_taken():
+    LODF.dc_base(
+        _loop(1.0 + 1.5e-6)
+    )  # condition number 8e6: under 1e7, refused at 1.2e7 just below
+    with pytest.raises(ContractError, match="series resonance"):
+        LODF.dc_base(_loop(1.0 + 1e-6))
+
+
+def test_a_capacitor_well_outside_the_resonance_limit_still_equals_rundcpp():
     net = _loop(1.0 + 1e-5)  # condition number 1.2e6
     s = LODF.dc_base(net)
     assert s.flows_mw == pytest.approx(_ref(net), abs=TOL)
-    assert LODF.n1_dc_flows(s, 2) == pytest.approx(_ref(net, bypasses=[net.impedance.index[0]]), abs=TOL)
+    assert LODF.n1_dc_flows(s, 2) == pytest.approx(
+        _ref(net, bypasses=[net.impedance.index[0]]), abs=TOL
+    )
 
 
 def test_a_capacitor_whose_terminals_a_closed_switch_joins_is_refused_by_name():
     net = _net()
     i = net.impedance.index[0]
-    pp.create_switch(net, net.impedance.at[i, "from_bus"], net.impedance.at[i, "to_bus"], et="b", closed=True)
-    with pytest.raises(ContractError, match=r"series capacitor\(s\) \['SC1'\] have their terminals joined by a closed switch"):
+    pp.create_switch(
+        net,
+        net.impedance.at[i, "from_bus"],
+        net.impedance.at[i, "to_bus"],
+        et="b",
+        closed=True,
+    )
+    with pytest.raises(
+        ContractError,
+        match=r"series capacitor\(s\) \['SC1'\] have their terminals joined by a closed switch",
+    ):
         LODF.dc_base(net)
 
 
 def test_an_impedance_that_is_not_a_capacitor_is_refused_by_name():
     net = _net()
-    pp.create_impedance(net, 1, 2, rft_pu=0.0, xft_pu=0.01, rtf_pu=0.0, xtf_pu=0.01, sn_mva=100.0, name="DROOP")
-    with pytest.raises(ContractError, match=r"impedance\(s\) \['DROOP'\] are not series capacitors"):
+    pp.create_impedance(
+        net,
+        1,
+        2,
+        rft_pu=0.0,
+        xft_pu=0.01,
+        rtf_pu=0.0,
+        xtf_pu=0.01,
+        sn_mva=100.0,
+        name="DROOP",
+    )
+    with pytest.raises(
+        ContractError, match=r"impedance\(s\) \['DROOP'\] are not series capacitors"
+    ):
         LODF.dc_base(net)
 
 
 def test_an_out_of_service_capacitor_is_refused_by_name():
     net = _net()
     net.impedance.at[net.impedance.index[1], "in_service"] = False
-    with pytest.raises(ContractError, match=r"series capacitor\(s\) \['SC2'\] out of service"):
+    with pytest.raises(
+        ContractError, match=r"series capacitor\(s\) \['SC2'\] out of service"
+    ):
         LODF.dc_base(net)
 
 
 def test_the_sensitivities_artifact_refuses_a_net_with_capacitors_by_name():
     s = LODF.dc_base(_net())
-    with pytest.raises(ContractError, match=r"DC sensitivities artifact: series capacitor\(s\) \['B-C-1', 'D-E-1'"):
+    with pytest.raises(
+        ContractError,
+        match=r"DC sensitivities artifact: series capacitor\(s\) \['B-C-1', 'D-E-1'",
+    ):
         LODF.to_sensitivities(s)
 
 
@@ -244,7 +327,11 @@ def _brute_force_mw(net, bus, tol_mw):
     rating = np.sqrt(3.0) * 20.0 * net.line["max_i_ka"].to_numpy()
 
     def ok(p):
-        for case in [None, *[("line", i) for i in range(nl)], *[("cap", i) for i in net.impedance.index]]:
+        for case in [
+            None,
+            *[("line", i) for i in range(nl)],
+            *[("cap", i) for i in net.impedance.index],
+        ]:
             w = copy.deepcopy(net)
             pp.create_load(w, w.bus.index[w.bus["name"] == bus][0], p_mw=p)
             if case and case[0] == "line":
@@ -272,7 +359,9 @@ def test_dc_capacity_with_a_binding_capacitor_bypass_equals_a_rundcpp_bisection(
     out = CAP.capacity_dc(net, ["C"], "load")
     assert out.at["C", "dc_binding_element"] == "A-C-1"
     assert out.at["C", "dc_binding_contingency"] == "B-C-1"  # SC1's bypass decides it
-    assert out.at["C", "dc_estimate_mw"] == pytest.approx(_brute_force_mw(net, "C", 1e-7), abs=1e-6)
+    assert out.at["C", "dc_estimate_mw"] == pytest.approx(
+        _brute_force_mw(net, "C", 1e-7), abs=1e-6
+    )
 
 
 def test_dc_capacity_names_the_unmonitored_capacitors():
@@ -280,7 +369,7 @@ def test_dc_capacity_names_the_unmonitored_capacitors():
 
     net = _net()
     net.line["max_i_ka"] = 0.4
-    flag = "series capacitor(s) ['B-C-1', 'D-E-1', 'F-G-1', 'G-C-1', 'C-H-1'] unrated: loading not monitored"
+    flag = "series capacitor(s) B-C-1, D-E-1, F-G-1, G-C-1, C-H-1 unrated: loading not monitored"
     assert CAP.capacity_dc(net, ["C"], "load").at["C", "dc_not_evaluated"] == flag
     rows = CAP.dc_rows(net, 0)
     assert (rows["not_evaluated"] == flag).all() and len(rows) == 2 * len(net.bus)
@@ -308,5 +397,78 @@ def test_the_2a_planning_campus_with_a_capacitor_equals_rundcpp_for_every_n1():
             want = _ref(net, outages=[("trafo", net.trafo.index[k - len(net.line)])])
         else:
             want = _ref(net, bypasses=[net.impedance.index[k - nl]])
-        assert LODF.n1_dc_flows(s, k) == pytest.approx(want, abs=TOL), s.branch_keys.iloc[k].tolist()
+        assert LODF.n1_dc_flows(s, k) == pytest.approx(want, abs=TOL), (
+            s.branch_keys.iloc[k].tolist()
+        )
     assert s.bypass.sum() == 1
+
+
+def test_a_capacitor_across_a_zero_reactance_parallel_path_is_refused_by_name():
+    # SC8 B-C sits across B-M (line) + M-C (SC7, cancelling that line exactly): no DC reactance in parallel
+    net = pp.create_empty_network(sn_mva=100.0)
+    a, b, c, m = (pp.create_bus(net, 20.0, name=n) for n in "ABCM")
+    pp.create_ext_grid(net, a)
+    pp.create_line(net, a, b, 1.0, LINE, name="LAB")
+    pp.create_line(net, b, m, 2.0, LINE, name="LBM")
+    _cap(net, m, c, "SC7", 0.112 * 2.0)
+    _cap(net, b, c, "SC8", 0.05)
+    pp.create_load(net, c, p_mw=1.0)
+    with pytest.raises(
+        ContractError,
+        match=r"series capacitor\(s\) \['B-C-1'\] sit across a parallel path",
+    ):
+        LODF.dc_base(net)
+
+
+def test_a_three_winding_transformer_shifting_the_capacitor_rows_is_refused_by_name():
+    net = _net()
+    lv = pp.create_bus(net, 10.0, name="LV3")
+    hv = pp.create_bus(net, 110.0, name="HV3")
+    pp.create_transformer3w(
+        net,
+        hv,
+        net.bus.index[net.bus["name"] == "A"][0],
+        lv,
+        "63/25/38 MVA 110/20/10 kV",
+    )
+    with pytest.raises(
+        ContractError, match=r"the ppc impedance rows are \(7, 12\), not \(4, 9\)"
+    ):
+        LODF.dc_base(net)
+
+
+def test_two_parallel_capacitors_bypassed_together_are_refused_by_name():
+    net = _loop(0.5)
+    _cap(net, 0, 1, "SC10", 0.112 * 3.0 * 0.3)
+    s = LODF.dc_base(net)
+    with pytest.raises(
+        ContractError, match=r"pair A-B-2 \+ A-B-3: the 2x2 transfer system is singular"
+    ):
+        LODF.n2_dc_flows(s, 2, 3)
+
+
+def test_the_n2_screen_refuses_a_net_with_capacitors_by_name():
+    from gridspine.static import contingency as CON
+
+    with pytest.raises(
+        ContractError, match=r"N-2 screen \(DC prune\): series capacitor\(s\) \['SC1'"
+    ):
+        CON._n2_prepare(_net(), None, None, None, 0, None)
+
+
+def test_the_capacity_table_header_is_pinned():
+    from gridspine.schema.capacity import CAPACITY_COLUMNS
+
+    assert CAPACITY_COLUMNS == (
+        "bus",
+        "hour",
+        "kind",
+        "capacity_mw",
+        "dc_estimate_mw",
+        "binding_kind",
+        "binding_element",
+        "binding_contingency",
+        "binding_preexisting",
+        "method",
+        "not_evaluated",
+    )

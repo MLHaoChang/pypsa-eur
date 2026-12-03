@@ -61,12 +61,17 @@ from gridspine.static.contingency import (
 )
 from gridspine.static import series_caps as SC
 from gridspine.static.loadflow import branch_keys
-from gridspine.static.lodf import dc_base
+from gridspine.static.lodf import RESONANCE_COND, dc_base
 
 PROBE_NAME = "CAPACITY_PROBE"
 
 #: What every capacity number in a bundle rests on; the study ledger carries it.
 CAPACITY_LEDGER = (
+    "a series capacitor's N-1 is its BYPASS, never its opening: its DC column is "
+    "-D[l,k]/D[k,k] and its own row the corridor's flow, (1/D[k,k] - 1) x its own; "
+    "a capacitor is unrated, so its loading is not monitored and each row names it "
+    "(not_evaluated); a loop a capacitor cancels (reduced Bbus condition number "
+    f"above {RESONANCE_COND:g}) is refused",
     "connection capacity: the most MW at a bus that creates no new violation and "
     "worsens no existing one (by more than 0.5 % loading / 0.002 pu), intact and "
     "under every N-1 outage, on the N-1 screen's criteria (100 % loading, "
@@ -333,7 +338,7 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
 
     F0, R = state.flows_mw, state.rating_mva
     unrated = [ids[k] for k in np.flatnonzero(state.bypass)]  # a series capacitor's rating is NaN
-    unmonitored = f"series capacitor(s) {unrated} unrated: loading not monitored" if unrated else None
+    unmonitored = f"series capacitor(s) {', '.join(unrated)} unrated: loading not monitored" if unrated else None
     live = np.flatnonzero(~state.islanding)
     Lk = state.lodf[:, live]
     Fk = F0[:, None] + Lk * F0[None, live]

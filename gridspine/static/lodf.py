@@ -36,7 +36,10 @@ where row k is the corridor's total flow afterwards (the bypass switch's).
 A bypass never islands. Refused by name: a capacitor whose loop has (almost)
 no DC reactance left, so the reduced Bbus is singular (condition number above
 ``RESONANCE_COND``; flows run toward infinity), and one whose terminals a closed
-switch already joins (nothing to bypass). Past both, D[k, k] is nonzero. A pair with a capacitor in it is
+switch already joins, or a zero-reactance parallel path (another capacitor
+cancelling a line) shorts (``|D[k, k]| < _ISLAND_TOL``: nothing to bypass).
+The condition number is the whole matrix's, so the refusal names every
+capacitor as a candidate. A pair with a capacitor in it is
 solved on the transfers: an outage row keeps the branch's own flow at its
 transfer, a bypass row keeps it at zero. A capacitor has no rating in the
 net, so its ``rating_mva`` is NaN.
@@ -68,10 +71,6 @@ _ISLAND_TOL = 1e-8
 RESONANCE_COND = 1e7
 
 N2_LEDGER = (
-    "a series capacitor's N-1 is its BYPASS, never its opening: its DC column is "
-    "-D[l,k]/D[k,k] and its own row the corridor's flow, 1/D[k,k] - 1 times its "
-    "own; a capacitor is unrated (loading not monitored, named in the capacity "
-    "rows); a loop it cancels (reduced Bbus condition number above 1e7) is refused",
     "N-2 candidates are estimated with DC LODF before any AC solve: post-outage "
     "flows from the base-case DC solution and the line outage distribution "
     "factors; a pair is ISLANDED when either branch is radial (LODF denominator "
@@ -169,13 +168,13 @@ def dc_base(net) -> DCState:
     Pfinj = np.asarray(internal.get("Pfinj", np.zeros(Bf.shape[0]))).ravel()
     n_lt = len(w.line) + len(w.trafo)
     n_branch = n_lt + n_caps
-    if Bf.shape != (n_branch, n_bus):
-        raise ContractError(f"DC model has {Bf.shape} but the net has {n_branch} branches x {n_bus} buses")
     if n_caps and tuple(w._pd2ppc_lookups["branch"].get("impedance", ())) != (n_lt, n_branch):
         raise ContractError(
             f"dc_base: the ppc impedance rows are {w._pd2ppc_lookups['branch'].get('impedance')}, "
             f"not ({n_lt}, {n_branch}) after the lines and transformers; the capacitor columns would shift"
         )
+    if Bf.shape != (n_branch, n_bus):
+        raise ContractError(f"DC model has {Bf.shape} but the net has {n_branch} branches x {n_bus} buses")
 
     ref_ppc = int(np.where(bus[:, BUS_TYPE] == 3)[0][0])
     keep = np.arange(n_bus) != ref_ppc
@@ -183,7 +182,7 @@ def dc_base(net) -> DCState:
         names = sorted(map(str, SC.series_caps(net, live_only=False)["name"]))
         raise ContractError(
             f"dc_base: series resonance - the DC susceptance matrix is singular (condition number above "
-            f"{RESONANCE_COND:g}); a series capacitor in {names} cancels its loop's reactance"
+            f"{RESONANCE_COND:g}); one of the series capacitors {names} cancels its loop's reactance"
         )
     Binv = np.zeros((n_bus, n_bus))
     Binv[np.ix_(keep, keep)] = np.linalg.inv(Bbus[np.ix_(keep, keep)])
@@ -203,7 +202,14 @@ def dc_base(net) -> DCState:
     t_idx = np.array([pos[b] for b in keys["to_bus"]])
     D = ptdf[:, f_idx] - ptdf[:, t_idx]           # D[l, k]
     bypass = np.arange(n_branch) >= n_lt
-    dkk = np.diag(D)  # a capacitor's is nonzero: its terminals are not joined, and Bbus is not singular
+    dkk = np.diag(D)
+    shorted = bypass & (np.abs(dkk) < _ISLAND_TOL)
+    if shorted.any():
+        names = sorted(f"{r.from_bus}-{r.to_bus}-{r.ckt}" for r in keys[shorted].itertuples(index=False))
+        raise ContractError(
+            f"dc_base: series capacitor(s) {names} sit across a parallel path with no DC reactance "
+            f"(|D[k,k]| < {_ISLAND_TOL}, e.g. another capacitor cancelling a line); there is nothing to bypass"
+        )
     denom = np.where(bypass, -dkk, 1.0 - dkk)
     islanding = ~bypass & (np.abs(denom) < _ISLAND_TOL)
     lodf = np.full_like(D, np.nan)
@@ -291,12 +297,12 @@ def to_sensitivities(state: DCState) -> DCSensitivities:
     contingency ids, built from the keys rather than parsed. Known edge: a net
     with a series capacitor is refused by name. The artifact has no bypass
     mask, and ranking divides by a rating a capacitor does not have
-    (GC-01m)."""
+    (filed as GC-01m)."""
     if state.bypass.any():
         names = [_key(state, k) for k in np.flatnonzero(state.bypass)]
         raise ContractError(
             f"DC sensitivities artifact: series capacitor(s) {names} not carried yet "
-            "(no bypass mask, no rating; GC-01m)"
+            "(the artifact has no bypass mask, and ranking needs a rating a capacitor does not have)"
         )
     ids = [f"{r.from_bus}-{r.to_bus}-{r.ckt}" for r in state.branch_keys.itertuples(index=False)]
     return validate_dc_sensitivities(DCSensitivities(
