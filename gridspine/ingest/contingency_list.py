@@ -53,8 +53,8 @@ drops one silently:
 
 from __future__ import annotations
 
-import re
 import dataclasses
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -244,7 +244,8 @@ class _Element:
 def _parse_statement(toks: list[str], lineno: int, text: str) -> _Element:
     up = [t.upper() for t in toks]
     verb = up[0]
-    if verb == "CLOSE":  # only a bypass CLOSE is in the subset; any other form is unsupported
+    # only a bypass CLOSE is in the subset; any other form is unsupported
+    if verb == "CLOSE":
         try:
             el = _parse_statement(["OPEN", *toks[1:]], lineno, text)
         except ContractError:
@@ -372,7 +373,8 @@ def _branch(idx: _NetIndex, el: _Element):
     t, why = idx.bus(el.to_bus)
     if why:
         return None, "unsupported" if el.kind == "bypass" else why
-    if el.kind == "bypass":  # a CLOSE outside the capacitor bypasses is not in the subset
+    # a CLOSE outside the capacitor bypasses is not in the subset
+    if el.kind == "bypass":
         # an index over a network read from a RAW (``PsseNetIndex``) holds no capacitors
         hit = getattr(idx, "bypass", {}).get((f, t, el.ckt))
         return (hit, None) if hit is not None else (None, "unsupported")

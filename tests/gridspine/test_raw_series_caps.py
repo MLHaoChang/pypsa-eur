@@ -19,7 +19,6 @@ import pandapower as pp
 import pandas as pd
 import pytest
 
-from gridspine.handoff import raw_writer as RW
 from gridspine.handoff.contingencies import write_con
 from gridspine.handoff.raw_writer import BYPASS_X_PU, cap_ids, write_raw
 from gridspine.ingest.contingency_list import read_contingency_list
