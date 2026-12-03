@@ -1336,10 +1336,11 @@ def _unchanged_cells(new, old):
         if new_multi == old_multi:
             return close(v, o.reindex(new.index).to_numpy(dtype=float))
         if old_multi:  # flat upload over a multi-period store
-            g = o.groupby(level=-1)
-            lo = g.min().reindex(new.index).to_numpy(dtype=float)
-            hi = g.max().reindex(new.index).to_numpy(dtype=float)
-            return close(v, lo) & close(v, hi)
+            steps = o.index.get_level_values(-1)
+            wanted = pd.Series(v, index=new.index).reindex(steps).to_numpy(dtype=float)
+            every = pd.Series(close(o.to_numpy(dtype=float), wanted), index=steps)
+            every = every.groupby(level=0).all().reindex(new.index)
+            return every.fillna(False).to_numpy(dtype=bool)
         steps = new.index.get_level_values(-1)  # period upload over a flat store
         return close(v, o.reindex(steps).to_numpy(dtype=float))
     except (TypeError, ValueError):

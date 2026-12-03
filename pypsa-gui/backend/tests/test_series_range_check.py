@@ -162,8 +162,8 @@ def test_chat_upload_timeseries_tool_refuses_through_dispatch(baseline):  # noqa
         frames.append((event, data))
         if event == "tool_pending_confirmation":
             session.record_decision(data["confirmation_token"], "approve")
-    blob = str(frames)
-    assert "value_out_of_range" in blob, frames
+    errors = [d for e, d in frames if e == "tool_error"]
+    assert [d["error_kind"] for d in errors] == ["value_out_of_range"], frames
 
 
 def test_restore_never_checks():
@@ -250,8 +250,9 @@ def test_multi_period_unchanged_bad_cell_not_refused_changed_one_is():
     _assert_refused(e, "Store", "standing_loss")
 
 
+@pytest.mark.parametrize("attr", ["ramp_limit_up", "ramp_limit_down"])
 @pytest.mark.parametrize("bad", [float("inf"), float("-inf")])
-def test_infinite_ramp_limit_series_is_refused(bad):
+def test_infinite_ramp_limit_series_is_refused(attr, bad):
     """The non-finite gate lets inf through where the engine default is NaN; the
     range check refuses it here, as it does on a static write."""
     n = _net()
@@ -259,10 +260,10 @@ def test_infinite_ramp_limit_series_is_refused(bad):
     with pytest.raises(HTTPException) as e:
         N.set_timeseries(
             "generators",
-            "ramp_limit_up",
+            attr,
             {"index": _idx(n), "columns": ["g"], "data": [[0.5], [bad], [0.5]]},
         )
-    _assert_refused(e, "Generator", "ramp_limit_up")
+    _assert_refused(e, "Generator", attr)
 
 
 def test_unchanged_cells_matches_period_cells_on_a_multi_period_store():
@@ -273,3 +274,37 @@ def test_unchanged_cells_matches_period_cells_on_a_multi_period_store():
     old = pd.Series([0.0, 1.5, 0.0, 0.0, 0.0, 0.0], index=n.snapshots)
     new = pd.Series([0.0, 0.0, 0.0, 0.0, 0.0, 0.0], index=n.snapshots)
     assert _unchanged_cells(new, old).tolist() == [True, False, True, True, True, True]
+
+
+def _store_multi(n, rows):
+    n.stores_t["standing_loss"] = pd.DataFrame({"st": rows}, index=n.snapshots)
+
+
+def test_flat_over_multi_nan_in_one_period_is_not_unchanged():
+    """A NaN stored in one period must not let a bad flat cell through."""
+    n, hours = _multi_net()
+    _store_multi(n, [0.0, float("nan"), 0.0, 0.0, 1.5, 0.0])
+    flat = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=hours)
+    with pytest.raises(HTTPException) as e:
+        N._apply_profile_upload(n, "stores", "standing_loss", "Store", flat)
+    _assert_refused(e, "Store", "standing_loss")
+
+
+def test_flat_over_multi_every_period_must_match():
+    n, hours = _multi_net()
+    _store_multi(n, [0.0, 1.5, 0.0, 0.0, 0.0, 0.0])
+    flat = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=hours)
+    with pytest.raises(HTTPException) as e:
+        N._apply_profile_upload(n, "stores", "standing_loss", "Store", flat)
+    _assert_refused(e, "Store", "standing_loss")
+
+
+def test_unchanged_cells_unalignable_store_checks_every_cell():
+    from services.user_timeseries import _unchanged_cells
+
+    hours = pd.date_range("2030-01-01", periods=3, freq="h")
+    old = pd.Series(
+        [0.0, 1.5, 0.0, 9.0], index=hours.append(hours[:1])
+    )  # duplicate stamp
+    new = pd.Series([0.0, 1.5, 0.0], index=hours)
+    assert _unchanged_cells(new, old).tolist() == [False, False, False]
