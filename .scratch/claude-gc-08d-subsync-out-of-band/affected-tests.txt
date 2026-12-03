@@ -1,5 +1,3 @@
-# affected-tests 2026-12-03 09:05:40 1 files, 4 jobs
-tests/test_grid_readiness_subsync_out_of_band.py  PASS  1p 0f  7s
-DONE 1 pass, 0 fail, 7s
-tests/test_grid_readiness_subsync_out_of_band.py  PASS  1p 0f  7s
-DONE 1 pass, 0 fail, 7s
+# affected-tests 2026-12-03 09:33:09 1 files, 4 jobs
+tests/test_grid_readiness_subsync_out_of_band.py  PASS  2p 0f  8s
+DONE 1 pass, 0 fail, 8s
