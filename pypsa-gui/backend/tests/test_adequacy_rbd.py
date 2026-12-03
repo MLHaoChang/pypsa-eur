@@ -636,3 +636,9 @@ def test_sample_ctmc_states_edges():
 def test_switch_failure_probability_is_checked_at_the_block(p):
     with pytest.raises(ValueError, match="switch failure probability"):
         rbd.availability(Standby("sb", _c("a", 0.1), _c("b", 0.1), p))
+
+
+def test_ctmc_stationary_refuses_a_negative_rate_on_a_solvable_chain():
+    # Without the sign check this chain solves to a "distribution".
+    with pytest.raises(ValueError, match="non-negative"):
+        mc.ctmc_stationary([[0.0, -0.5, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]])
