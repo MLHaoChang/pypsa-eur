@@ -23,10 +23,11 @@ import numpy as np
 import pandas as pd
 
 from gridspine.handoff.dyr_writer import _machines
-from gridspine.handoff.raw_writer import _bus_numbers
+from gridspine.handoff.raw_writer import _bus_numbers, cap_ids
 from gridspine.schema.contingency import COMPOUND_SEPARATORS, validate_contingency_set
 from gridspine.schema.contracts import ContractError
-from gridspine.static.contingency_set import branch_contingencies
+from gridspine.static.contingency_set import _branch_element_id, branch_contingencies
+from gridspine.static.loadflow import branch_keys
 
 ELEMENT_SEP = "|"
 
@@ -172,7 +173,10 @@ def write_con(contingency_set: pd.DataFrame, net, path) -> list:
 
     Identity is the RAW's: a branch is ``OPEN BRANCH FROM BUS i TO BUS j
     CIRCUIT 'c '`` with the RAW's numbers and CKT (``branch_contingencies``,
-    the table GC-03's reader matches against); a unit is ``REMOVE MACHINE
+    the table GC-03's reader matches against); a series capacitor is ``CLOSE
+    BRANCH`` on its bypass breaker's CKT (``raw_writer.cap_ids``), never an
+    OPEN, as a bank leaves service through its bypass (GC-01f), and one already
+    out of service or bypassed is refused by name; a unit is ``REMOVE MACHINE
     'id' FROM BUS n`` with the RAW's per-bus machine ID; a bus section is
     ``DISCONNECT BUS n``. An element not on the network is refused and
     nothing is written (S2).
@@ -189,8 +193,18 @@ def write_con(contingency_set: pd.DataFrame, net, path) -> list:
     cset = validate_contingency_set(contingency_set)
     nums = _bus_numbers(net)
     branch = {}
-    for r in branch_contingencies(net).itertuples(index=False):
-        branch[r.element_ids[0]] = (nums[r.from_bus], nums[r.to_bus], str(r.ckt))
+    n1 = branch_contingencies(net)
+    byp = {k: ids[3] for k, ids in cap_ids(net).items()} if (n1["element_type"] == "series_cap").any() else {}
+    for r in n1.itertuples(index=False):
+        cap = r.element_type == "series_cap"
+        ckt = byp[int(r.element_index)] if cap else str(r.ckt)
+        branch[r.element_ids[0]] = (nums[r.from_bus], nums[r.to_bus], ckt, "CLOSE" if cap else "OPEN")
+    keys = branch_keys(net)
+    dead_caps = {
+        _branch_element_id(k.from_bus, k.to_bus, k.ckt): net.impedance.at[k.element_index, "name"]
+        for k in keys[keys["element_type"] == "series_cap"].itertuples(index=False)
+        if not bool(net.impedance.at[k.element_index, "in_service"])
+    }
     machine = {uid: (num, mid) for uid, num, mid, _mb, _sync in _machines(net)}
     lines, skipped, labels = [], [], []
     width = _label_width(sum(1 for k in cset["kind"] if k not in CON_NOT_WRITTEN))
@@ -201,10 +215,15 @@ def write_con(contingency_set: pd.DataFrame, net, path) -> list:
         body = []
         for el in r.element_ids:
             if r.kind == "branch":
+                if el in dead_caps:
+                    raise ContractError(
+                        f"contingency {r.contingency_id}: series capacitor {dead_caps[el]} ({el}) is "
+                        "already out of service or bypassed; its bypass would change nothing"
+                    )
                 if el not in branch:
                     raise ContractError(f"contingency {r.contingency_id}: branch {el} is not on the network")
-                i, j, ckt = branch[el]
-                body.append(f"   OPEN BRANCH FROM BUS {i} TO BUS {j} CIRCUIT '{ckt:<2s}'")
+                i, j, ckt, verb = branch[el]
+                body.append(f"   {verb} BRANCH FROM BUS {i} TO BUS {j} CIRCUIT '{ckt:<2s}'")
             elif r.kind == "unit":
                 if el not in machine:
                     raise ContractError(f"contingency {r.contingency_id}: unit {el} is not a machine on the network")

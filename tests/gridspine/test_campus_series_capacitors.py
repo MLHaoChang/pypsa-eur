@@ -433,12 +433,10 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
 ):
     from gridspine.handoff.dgs_writer import write_dgs
     from gridspine.handoff.emt_pack import write_emt_pack
-    from gridspine.handoff.raw_writer import write_raw
     from gridspine.handoff.seq_writer import write_seq
     from gridspine.producers.pypsa_nodal import to_pypsa
 
     campus = build_campus(cap_spec())
-    _refuses(lambda: write_raw(campus.net, tmp_path / "unused.raw"), "PSS/E RAW writer")
     _refuses(lambda: to_pypsa(campus.net), "PyPSA nodal export")
     _refuses(
         lambda: write_dgs(campus.net, tmp_path / "unused.dgs"),

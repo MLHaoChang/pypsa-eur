@@ -250,6 +250,111 @@ def branch_ids(net):
     return tuple(out)
 
 
+#: X (pu on SBASE) of a series capacitor's bypass breaker, written as a
+#: BRANCH with R = 0 beside the capacitor. Below the THRSHZ the GENERAL
+#: record sets (0.0001 pu), so PSS/E solves it as a zero-impedance line, a
+#: bus tie (PSS/E Program Operation Manual, "Zero Impedance Lines"); PSS/E
+#: wants X nonzero on a non-transformer branch, so it is never 0. A reader
+#: that solves it as a reactance errs by about P x 1e-8 rad.
+BYPASS_X_PU = 1e-8
+#: The widest CKT a RAW record holds.
+_CKT_WIDTH = 2
+#: Shunt fields a pandapower impedance may carry and a BRANCH record cannot.
+_CAP_SHUNTS = ("gf_pu", "bf_pu", "gt_pu", "bt_pu")
+
+
+def cap_ids(net) -> dict:
+    """
+    ``{impedance index: (I, J, cap CKT, bypass CKT)}`` for every series
+    capacitor (GC-01f), dead and bypassed ones included, as ``write_raw``
+    writes it: the capacitor is a BRANCH drawing its CKT from the line counter
+    after every line, in impedance order (``loadflow.branch_keys``), and its
+    bypass breaker is a BRANCH on the same pair drawing the next CKT after
+    every capacitor. Refused by name: a capacitor on a pair a transformer
+    also joins (PSS/E keeps one circuit-id space per pair), a CKT wider than
+    two characters, and a CKT that differs from ``branch_keys``'.
+    """
+    from gridspine.static.loadflow import branch_keys
+
+    caps = SC.series_caps(net, live_only=False)
+    if caps.empty:
+        return {}
+    nums = _bus_numbers(net)
+    name_of = net.bus["name"]
+
+    def pair(a, b):
+        i, j = nums[name_of.at[a]], nums[name_of.at[b]]
+        return i, j, (min(i, j), max(i, j))
+
+    ckts = _IdCounter()
+    for a, b in zip(net.line["from_bus"], net.line["to_bus"]):
+        ckts.next(pair(a, b)[2])
+    trafo_pairs = {pair(a, b)[2] for a, b in zip(net.trafo["hv_bus"], net.trafo["lv_bus"])}
+    out = {}
+    for k, sc in caps.iterrows():
+        i, j, key = pair(sc["from_bus"], sc["to_bus"])
+        if key in trafo_pairs:
+            raise ContractError(
+                f"PSS/E RAW writer: series capacitor {sc['name']} shares buses {i}-{j} with a "
+                f"transformer, whose circuit ids it would collide with"
+            )
+        out[k] = [i, j, ckts.next(key), None]
+    for k, sc in caps.iterrows():
+        out[k][3] = ckts.next(pair(sc["from_bus"], sc["to_bus"])[2])
+    keys = branch_keys(net)
+    keyed = keys[keys["element_type"] == "series_cap"].set_index("element_index")["ckt"]
+    for k, (i, j, ckt, byp) in out.items():
+        name = caps.at[k, "name"]
+        if max(len(ckt), len(byp)) > _CKT_WIDTH:
+            raise ContractError(
+                f"PSS/E RAW writer: series capacitor {name} needs circuit id {ckt!r} / bypass "
+                f"{byp!r}, wider than {_CKT_WIDTH} characters"
+            )
+        if ckt != keyed.get(k):
+            raise ContractError(
+                f"PSS/E RAW writer: series capacitor {name} is circuit {ckt!r} here but "
+                f"{keyed.get(k)!r} in branch_keys"
+            )
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def _cap_records(net, version) -> list:
+    """The BRANCH records of every series capacitor, then of every bypass
+    breaker (``cap_ids``): the capacitor R + jX on its own ``sn_mva`` rebased
+    to SBASE, unrated, ST from ``in_service``; the bypass R = 0, X =
+    ``BYPASS_X_PU``, closed (ST = 1) only when a closed bus-bus switch already
+    joins the capacitor's buses (``SC.bypass``)."""
+    ids = cap_ids(net)
+    if not ids:
+        return []
+    vn = net.bus["vn_kv"]
+    joined = SC._switched(net)
+    caps, bypasses = [], []
+    for k, (i, j, ckt, byp) in ids.items():
+        sc = net.impedance.loc[k]
+        where = f"PSS/E RAW writer: series capacitor {sc['name']}"
+        r, x = SC.checked_pu(sc, vn, where)
+        shunts = {c: float(sc[c]) for c in _CAP_SHUNTS if c in sc.index and float(sc[c]) != 0}
+        if shunts:
+            raise ContractError(f"{where} has shunt field(s) a BRANCH record cannot carry: {shunts}")
+        scale = SBASE_MVA / float(sc["sn_mva"])
+        name = str(sc["name"]).replace("'", "")
+        closed = frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) in joined
+        for out, c, rx, st, nm, rate in (
+            (caps, ckt, f"{r * scale:.10f},{x * scale:.10f}", 1 if sc["in_service"] else 0, name, 0.0),
+            (bypasses, byp, f"0.0,{BYPASS_X_PU:.4E}", 1 if closed else 0, f"{name}~bypass", 0.0),
+        ):
+            if version >= 35:
+                ratings = f"'{nm[:40]:<40s}'," + _rates(rate)
+            else:
+                ratings = f"{rate:8.2f},{rate:8.2f},{rate:8.2f},"
+            out.append(
+                f"{i},{j},'{c:<2s}',{rx},   0.00000,{ratings}"
+                f" 0.000, 0.000, 0.000, 0.000,{st},1, 0.00, 1,1.0000"
+            )
+    return caps + bypasses
+
+
 def _rates(rate):
     """RATE1..RATE12 for v35/v36: the one known rating in sets 1-3 (v33's A, B, C), 0 elsewhere."""
     return "".join(f"{rate if k < 3 else 0.0:8.2f}," for k in range(_N_RATES))
@@ -258,7 +363,6 @@ def _rates(rate):
 def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33):
     if version not in VERSIONS:
         raise ContractError(f"RAW version {version!r} not in {VERSIONS}")
-    SC.refuse(net, "PSS/E RAW writer")  # GC-01b: not written yet (follow-up)
     nums = _bus_numbers(net)
     name_of = net.bus["name"]
     slack_buses = set(net.ext_grid["bus"])
@@ -377,6 +481,7 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33):
             f"{r_pu:10.5f},{x_pu:10.5f},{b_pu:10.5f},{ratings}"
             f" 0.000, 0.000, 0.000, 0.000,{1 if ln['in_service'] else 0},1, 0.00, 1,1.0000"
         )
+    lines += _cap_records(net, version)  # GC-01f: after every line, on the line counter
     begin("TRANSFORMER")
 
     trafo_ckts = _IdCounter()
