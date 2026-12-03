@@ -17,7 +17,7 @@ from collections.abc import Callable
 
 from services.atomic_io import atomic_write_text
 
-META_FILE = "metadata.json"
+METADATA_FILE = "metadata.json"
 #: The lock file every keyed write holds; not a bundle file, so it never travels.
 LOCK_FILE = ".metadata.lock"
 
@@ -27,7 +27,7 @@ class ProjectMetaError(RuntimeError):
 
 
 def meta_path(project_dir) -> pathlib.Path:
-    return pathlib.Path(project_dir) / META_FILE
+    return pathlib.Path(project_dir) / METADATA_FILE
 
 
 def read_meta(project_dir) -> dict:
@@ -50,9 +50,9 @@ def read_key_checked(project_dir, key: str) -> tuple[Any, str | None]:
     except FileNotFoundError:
         return None, None
     except (json.JSONDecodeError, OSError, UnicodeDecodeError):
-        return None, f"{META_FILE} cannot be read"
+        return None, f"{METADATA_FILE} cannot be read"
     if not isinstance(data, dict):
-        return None, f"{META_FILE} is not a JSON object"
+        return None, f"{METADATA_FILE} is not a JSON object"
     return data.get(key), None
 
 
@@ -105,9 +105,9 @@ def update_key(
             try:
                 data = json.loads(path.read_text())
             except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-                raise ProjectMetaError(f"{META_FILE} cannot be read: {exc}") from exc
+                raise ProjectMetaError(f"{METADATA_FILE} cannot be read: {exc}") from exc
             if not isinstance(data, dict):
-                raise ProjectMetaError(f"{META_FILE} is not a JSON object")
+                raise ProjectMetaError(f"{METADATA_FILE} is not a JSON object")
         value = fn(data.get(key))
         data[key] = value
         atomic_write_text(path, json.dumps(data, indent=2))
