@@ -18,8 +18,10 @@ is '2'; the bypasses then take SC1 '3', SC2 '3' (on 4-3), SC3 '4'.
 """
 
 import ast
+import copy
 import json
 
+import pandapower as pp
 import pytest
 
 from gridspine.handoff import psse_pack as PP
@@ -73,6 +75,10 @@ def _readme_lines(out):
 def test_fault_bypasses_are_the_caps_the_fault_levels_short_on_their_bypass_ckt():
     net = build_campus(_spec()).net
     assert fault_bypasses(net) == [("SC1", 2, 4, "3"), ("SC3", 2, 4, "4")]
+    # a closed switch across MV1-MV1C, both caps in service: already bypassed
+    joined = copy.deepcopy(net)
+    pp.create_switch(joined, 1, 3, et="b", closed=True)
+    assert fault_bypasses(joined) == []
     # out of service (open in our fault levels too) or already bypassed by a
     # closed switch (the RAW writes the bypass closed): nothing to close
     net.impedance.at[0, "in_service"] = False

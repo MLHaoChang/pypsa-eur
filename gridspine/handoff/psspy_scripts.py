@@ -437,8 +437,7 @@ def _event_lines(case, poc_kv, polled=False, multi=False, bypass=False):
     p, kind = case.params, case.kind
     if kind == "flat":
         return ["# flat run: no event"]
-    if bypass and kind in FAULT_KINDS:
-        # the fault levels' IEC 60909-0 short of each bypassed series capacitor
+    if bypass:  # a fault case (``_script``): the fault levels' IEC 60909-0 short
         ev = _event_lines(case, poc_kv, polled, multi)
         return [
             "# close each bypassed series capacitor's bypass for the fault",
