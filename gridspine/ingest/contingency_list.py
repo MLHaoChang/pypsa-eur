@@ -43,6 +43,9 @@ drops one silently:
 - A contingency with any such element is left out of ``contingencies`` entirely.
   Its matched elements are listed with the reason ``partial``. Screening only the
   matched part would grade a smaller outage than the TSO's.
+- ``CLOSE BRANCH`` on a series capacitor's bypass breaker (the RAW's
+  ``raw_writer.cap_ids``) is that capacitor's N-1: a bank leaves service through
+  its bypass (GC-01f). A ``CLOSE`` of any other branch is ``unsupported``.
 - A valid PSS/E command outside the subset (``CLOSE``, ``SET``, ``CHANGE``,
   ``MOVE``, ``INCLUDE``, automatic ``SINGLE`` / ``DOUBLE`` …) is not malformed. It
   is listed as ``unsupported``.
@@ -50,6 +53,7 @@ drops one silently:
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,7 +62,7 @@ import pandas as pd
 
 from gridspine.handoff.contingencies import CON_MARK, conmap_path, read_conmap
 from gridspine.handoff.dyr_writer import _machines
-from gridspine.handoff.raw_writer import _bus_numbers
+from gridspine.handoff.raw_writer import _bus_numbers, cap_ids
 from gridspine.schema.contingency import COMPOUND_SEPARATORS, validate_contingency_set
 from gridspine.schema.contracts import ContractError
 from gridspine.static.contingency_set import branch_contingencies
@@ -151,6 +155,13 @@ class _NetIndex:
             for f, t in ((r.from_bus, r.to_bus), (r.to_bus, r.from_bus)):
                 self.branch[(f, t, str(r.ckt))] = r
                 self.pair.add((f, t))
+        # (from, to, bypass ckt) -> the live capacitor's n1 row, both directions
+        caps = n1[n1["element_type"] == "series_cap"]
+        byp = {k: ids[3] for k, ids in cap_ids(net).items()}
+        self.bypass = {}
+        for r in caps.itertuples(index=False):
+            for f, t in ((r.from_bus, r.to_bus), (r.to_bus, r.from_bus)):
+                self.bypass[(f, t, byp[int(r.element_index)])] = r
         self.machine = {}  # (bus number, machine id) -> (unit name, kind)
         gens = set(net.gen["name"].astype(str))
         sgens = set(net.sgen["name"].astype(str)) if hasattr(net, "sgen") else set()
@@ -220,7 +231,7 @@ def _bus_token(tok: str, lineno: int):
 
 @dataclass
 class _Element:
-    kind: str  # "branch" | "bus" | "machine" | "unsupported"
+    kind: str  # "branch" | "bypass" | "bus" | "machine" | "unsupported"
     line: int
     text: str
     from_bus: object = None
@@ -233,6 +244,15 @@ class _Element:
 def _parse_statement(toks: list[str], lineno: int, text: str) -> _Element:
     up = [t.upper() for t in toks]
     verb = up[0]
+    # only a bypass CLOSE is in the subset; any other form is unsupported
+    if verb == "CLOSE":
+        try:
+            el = _parse_statement(["OPEN", *toks[1:]], lineno, text)
+        except ContractError:
+            el = None
+        if el is None or el.kind != "branch":
+            return _Element("unsupported", lineno, text)
+        return dataclasses.replace(el, kind="bypass")
     if len(up) >= 2 and up[1] in ("BRANCH", "LINE") and verb in _BRANCH_VERBS:
         rest = up[2:]
         if (
@@ -349,10 +369,15 @@ def _branch(idx: _NetIndex, el: _Element):
     """(n1 row, None) or (None, reason)."""
     f, why = idx.bus(el.from_bus)
     if why:
-        return None, why
+        return None, "unsupported" if el.kind == "bypass" else why
     t, why = idx.bus(el.to_bus)
     if why:
-        return None, why
+        return None, "unsupported" if el.kind == "bypass" else why
+    # a CLOSE outside the capacitor bypasses is not in the subset
+    if el.kind == "bypass":
+        # an index over a network read from a RAW (``PsseNetIndex``) holds no capacitors
+        hit = getattr(idx, "bypass", {}).get((f, t, el.ckt))
+        return (hit, None) if hit is not None else (None, "unsupported")
     hit = idx.branch.get((f, t, el.ckt))
     if hit is not None:
         return hit, None
@@ -426,7 +451,7 @@ def _settle(idx: _NetIndex, label: str, line: int, cid: str, elements, unmatched
         if el.kind == "unsupported":
             missed.append((el, "unsupported"))
             continue
-        if el.kind == "branch":
+        if el.kind in ("branch", "bypass"):
             hit, why = _branch(idx, el)
             item = ("branch", hit)
         elif el.kind == "machine":

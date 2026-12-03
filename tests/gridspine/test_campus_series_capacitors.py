@@ -17,6 +17,7 @@ voltage rises.
 
 import copy
 import math
+import re
 
 import numpy as np
 import pandapower as pp
@@ -433,12 +434,10 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
 ):
     from gridspine.handoff.dgs_writer import write_dgs
     from gridspine.handoff.emt_pack import write_emt_pack
-    from gridspine.handoff.raw_writer import write_raw
     from gridspine.handoff.seq_writer import write_seq
     from gridspine.producers.pypsa_nodal import to_pypsa
 
     campus = build_campus(cap_spec())
-    _refuses(lambda: write_raw(campus.net, tmp_path / "unused.raw"), "PSS/E RAW writer")
     _refuses(lambda: to_pypsa(campus.net), "PyPSA nodal export")
     _refuses(
         lambda: write_dgs(campus.net, tmp_path / "unused.dgs"),
@@ -449,6 +448,27 @@ def test_every_line_and_transformer_walker_refuses_a_campus_with_a_series_capaci
     )
     _refuses(lambda: write_emt_pack(tmp_path / "emt", campus), "EMT pack")
     assert list(tmp_path.iterdir()) == []  # every walker refused before writing
+
+
+@pytest.mark.parametrize("what", ["bundle", "pack"])
+def test_a_bundle_or_pack_refuses_a_capacitor_before_writing_any_file(tmp_path, what):
+    # the RAW takes the capacitor but the .seq does not yet: refused up front,
+    # so no half export (a .raw and .dyr without their .seq) is left behind
+    from gridspine.handoff.campus_bundle import export_campus_bundle
+    from gridspine.handoff.psse_pack import write_psse_pack
+    from tests.gridspine.test_island_flow import rows
+
+    campus = build_campus(cap_spec())
+    (tmp_path / "earlier.txt").write_text("kept")
+    if what == "bundle":
+        call = lambda: export_campus_bundle(tmp_path, campus, rows(), "h18")  # noqa: E731
+        name = "campus bundle (PSS/E sequence writer)"
+    else:
+        call = lambda: write_psse_pack(tmp_path / "pack", campus, "c", [], None)  # noqa: E731
+        name = "PSS/E pack (PSS/E sequence writer)"
+    _refuses(call, re.escape(name))
+    assert [p.name for p in tmp_path.iterdir()] == ["earlier.txt"]
+    assert (tmp_path / "earlier.txt").read_text() == "kept"
 
 
 def test_island_hours_lists_an_assumed_series_capacitor_input():

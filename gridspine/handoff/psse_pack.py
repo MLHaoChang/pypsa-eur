@@ -54,6 +54,7 @@ from gridspine.handoff.test_battery import C_BRACKET_NOTE, build_battery
 from gridspine.ingest.pandapower_source import registry_from_net
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.model_set import manifest as model_set_manifest
+from gridspine.static import series_caps as SC
 from gridspine.static.contingency_set import (
     branch_contingencies,
     bus_section_contingencies,
@@ -77,6 +78,10 @@ VERSION = 35
 #: since each script polls ``connected``; caller-given ``cases`` must be built at it.
 PSSE_CONTRACT_VERSION = "2"
 SUBDIR = "psse_v35"
+#: The pack's writers that still refuse a series capacitor (GC-01f): the pack
+#: and the campus bundle refuse up front with these names, before any file is
+#: written, so a capacitor campus never leaves a .raw without its .seq.
+REFUSES_CAPS = "PSS/E sequence writer"
 BUSR_NOTE = "BUSR = BUS2, BUS1→BUS2 export: pending verification on first PSS/E load"
 #: The .mon voltage band. The campus carries no planning band of its own, so
 #: the pack uses this one and lists it as assumed.
@@ -246,6 +251,7 @@ def write_psse_pack(
         raise ContractError(
             "psse pack: give the GC-01 model_set and its variant together, or neither"
         )
+    SC.refuse(campus.net, f"PSS/E pack ({REFUSES_CAPS})")
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     net = campus.net
