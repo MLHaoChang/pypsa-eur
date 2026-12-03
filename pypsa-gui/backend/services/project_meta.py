@@ -105,7 +105,9 @@ def update_key(
             try:
                 data = json.loads(path.read_text())
             except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-                raise ProjectMetaError(f"{METADATA_FILE} cannot be read: {exc}") from exc
+                raise ProjectMetaError(
+                    f"{METADATA_FILE} cannot be read: {exc}"
+                ) from exc
             if not isinstance(data, dict):
                 raise ProjectMetaError(f"{METADATA_FILE} is not a JSON object")
         value = fn(data.get(key))
