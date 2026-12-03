@@ -45,10 +45,11 @@ MASTER_FP_EDGE = (
     "a02c34a9864a9920f79781b1f3ff3385806e122f40b1a9dee73dfda12836854a",
     "d6b1e08f9698c4e580b3424bec3aa38376186d966841977897d7562d2c622cb9",
 )
+# Recomputed when the concentrator profiles were rounded after exp/sin/cos (CPU-stable, #2282).
 # The full year is built after a Link port 2 is registered (`full_year_ctx`), as in any process that built one.
 MASTER_FP_FULL_YEAR = (
-    "bdb0aeb4bb2ae36f9a4ef28aa5cc2d4df0235b4fca29208e418484940ddc51f1",
-    "6232901daab6a01aa55b1b52181f43514808e4b762eeef9d2f229fc793ec5b39",
+    "f195cf621245c81cd1df1dcfd46a6bb29498c9f61eb2fe642c6c2ca49e688e84",
+    "6103318f86bb4793b4772cc035892adc3e6f4b0749e6b79979412e91f265e4c4",
 )
 # Master 5e8cbcdc's sha256 of "\n".join(_exact_frame_json(f) for f in frames()).
 MASTER_EXACT_TEXT = "4b92464b2bf24b18c82a0738f1f73b1cfddf5fe004525bea666d1e7fd55a06f5"
