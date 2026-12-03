@@ -40,7 +40,12 @@ import pandas as pd
 MARKER = "linked_days"
 COMPONENTS = (
     # component, SOC variable, cyclic flag, initial SOC
-    ("StorageUnit", "state_of_charge", "cyclic_state_of_charge", "state_of_charge_initial"),
+    (
+        "StorageUnit",
+        "state_of_charge",
+        "cyclic_state_of_charge",
+        "state_of_charge_initial",
+    ),
     ("Store", "e", "e_cyclic", "e_initial"),
 )
 
@@ -63,10 +68,12 @@ def apply_linked_days(n, result, keep=None) -> None:
     bounds = list(result.day_starts) + [len(keep)]
     count = np.empty(len(keep))
     for m, w in enumerate(result.day_weights):
-        count[bounds[m]:bounds[m + 1]] = float(w)
+        count[bounds[m] : bounds[m + 1]] = float(w)
     # Each column takes the day's count x its own weight; the store weight (the hours a step lasts) stays.
     for col in n.snapshot_weightings.columns:
-        n.snapshot_weightings[col] = orig[col].to_numpy(dtype=float) * (count if col != "stores" else 1.0)
+        n.snapshot_weightings[col] = orig[col].to_numpy(dtype=float) * (
+            count if col != "stores" else 1.0
+        )
     n.meta[MARKER] = {
         "day_starts": [int(s) for s in result.day_starts],
         "day_weights": [float(w) for w in result.day_weights],
@@ -110,36 +117,48 @@ def add_linked_storage_constraints(n, snapshots) -> None:
     if len(sns) != len(n.snapshots):
         raise ValueError("linked representative days solve the whole day set at once")
     bounds = list(lay["day_starts"]) + [len(sns)]
-    days = [(bounds[i], bounds[i + 1] - 1, float(w)) for i, w in enumerate(lay["day_weights"])]
+    days = [
+        (bounds[i], bounds[i + 1] - 1, float(w))
+        for i, w in enumerate(lay["day_weights"])
+    ]
     for comp, soc_attr, cyclic_attr, init_attr in COMPONENTS:
         var = f"{comp}-{soc_attr}"
         if var not in n.model.variables:
             continue
-        _rebuild(n, comp, soc_attr, cyclic_attr, init_attr, sns, days, bool(lay["linkage"]))
+        _rebuild(
+            n, comp, soc_attr, cyclic_attr, init_attr, sns, days, bool(lay["linkage"])
+        )
 
 
 def _dense(n, comp, attr, sns, names) -> pd.DataFrame:
-    return n.get_switchable_as_dense(comp, attr, sns).reindex(columns=names).astype(float)
+    return (
+        n.get_switchable_as_dense(comp, attr, sns).reindex(columns=names).astype(float)
+    )
 
 
 def _xr(df: pd.DataFrame):
     """A snapshot × name frame as the DataArray linopy multiplies a variable by."""
     import xarray as xr
 
-    return xr.DataArray(df.to_numpy(), coords={"snapshot": df.index, "name": df.columns},
-                        dims=("snapshot", "name"))
+    return xr.DataArray(
+        df.to_numpy(),
+        coords={"snapshot": df.index, "name": df.columns},
+        dims=("snapshot", "name"),
+    )
 
 
 def _along(values, sns):
     """`values` as a DataArray over the snapshots `sns`."""
     import xarray as xr
 
-    return xr.DataArray(np.asarray(values, dtype=float), coords={"snapshot": sns}, dims=("snapshot",))
+    return xr.DataArray(
+        np.asarray(values, dtype=float), coords={"snapshot": sns}, dims=("snapshot",)
+    )
 
 
 def _geom(L: float, k: float) -> float:
     """1 + L + … + L^(k−1) for a real k: the SOC change of k repeats of a day per unit of its own change."""
-    return k if abs(1.0 - L) < 1e-12 else (1.0 - L ** k) / (1.0 - L)
+    return k if abs(1.0 - L) < 1e-12 else (1.0 - L**k) / (1.0 - L)
 
 
 def _flows(n, comp, sns, names, eh):
@@ -151,7 +170,10 @@ def _flows(n, comp, sns, names, eh):
         return [(-ones, m["Store-p"])], ones * 0.0
     eff_d = _dense(n, comp, "efficiency_dispatch", sns, names)
     eff_s = _dense(n, comp, "efficiency_store", sns, names)
-    flows = [(-ones / eff_d, m[f"{comp}-p_dispatch"]), (ones * eff_s, m[f"{comp}-p_store"])]
+    flows = [
+        (-ones / eff_d, m[f"{comp}-p_dispatch"]),
+        (ones * eff_s, m[f"{comp}-p_store"]),
+    ]
     if f"{comp}-spill" in m.variables:
         flows.append((-ones, m[f"{comp}-spill"]))
     return flows, -_dense(n, comp, "inflow", sns, names) * ones
@@ -166,7 +188,11 @@ def _capacity(n, comp, name):
     """The SOC ceiling's capacity of one asset: the nominal size (a variable when extendable) and the per-unit
     factor (max_hours for a StorageUnit, 1 for a Store)."""
     static = n.static(comp)
-    attr, factor = ("p_nom", float(static.at[name, "max_hours"])) if comp == "StorageUnit" else ("e_nom", 1.0)
+    attr, factor = (
+        ("p_nom", float(static.at[name, "max_hours"]))
+        if comp == "StorageUnit"
+        else ("e_nom", 1.0)
+    )
     if bool(static.at[name, f"{attr}_extendable"]):
         return n.model[f"{comp}-{attr}"].sel(name=name), factor
     return float(static.at[name, attr]), factor
@@ -192,19 +218,28 @@ def _rebuild(n, comp, soc_attr, cyclic_attr, init_attr, sns, days, linkage) -> N
     if balance not in m.constraints:
         # PyPSA names this row (`define_storage_unit_constraints` / `define_store_constraints`); a version that
         # renames it would leave its own balance next to ours. Refuse rather than solve both.
-        raise RuntimeError(f"linked representative days: PyPSA's {balance} rows are missing, so they cannot be "
-                           "rebuilt on the day layout (PyPSA version change?)")
+        raise RuntimeError(
+            f"linked representative days: PyPSA's {balance} rows are missing, so they cannot be "
+            "rebuilt on the day layout (PyPSA version change?)"
+        )
     m.remove_constraints(balance)
     first = np.zeros(len(sns), dtype=bool)
     first[[a for a, _b, _w in days]] = True
     lhs = -1 * soc + _xr(eff_stand) * soc.shift(snapshot=1)
     for coef, v in flows:
         lhs = lhs + _xr(coef[_sub(v, names)]) * v
-    inside = pd.DataFrame(np.repeat(~first[:, None], len(names), axis=1), index=sns, columns=names)
-    m.add_constraints(lhs, "=", _xr(rhs), name=f"{comp}-energy_balance", mask=_xr(inside))
+    inside = pd.DataFrame(
+        np.repeat(~first[:, None], len(names), axis=1), index=sns, columns=names
+    )
+    m.add_constraints(
+        lhs, "=", _xr(rhs), name=f"{comp}-energy_balance", mask=_xr(inside)
+    )
 
     if linkage:
-        E = m.add_variables(coords=[pd.RangeIndex(len(days), name="day"), names.rename("name")], name=f"{MARKER}-{comp}-{soc_attr}")
+        E = m.add_variables(
+            coords=[pd.RangeIndex(len(days), name="day"), names.rename("name")],
+            name=f"{MARKER}-{comp}-{soc_attr}",
+        )
     for s in names:
         s_soc = soc.sel(name=s)
         cap, factor = _capacity(n, comp, s)
@@ -220,26 +255,40 @@ def _rebuild(n, comp, soc_attr, cyclic_attr, init_attr, sns, days, linkage) -> N
             m.add_constraints(row, "=", float(rhs.at[t0, s]), name=f"{tag}-start")
             if not linkage:
                 continue
-            decay = eff_stand[s].iloc[a:b + 1].cumprod()  # D(t), from the day's start to t
+            decay = (
+                eff_stand[s].iloc[a : b + 1].cumprod()
+            )  # D(t), from the day's start to t
             L = float(decay.iloc[-1])
             e_d = E.sel(name=s, day=d)
             delta = s_soc.sel(snapshot=t1) - L * e_d  # the day's own SOC change, Δ
-            nxt = E.sel(name=s, day=d + 1) if d + 1 < len(days) else (E.sel(name=s, day=0) if cyclic else None)
+            nxt = (
+                E.sel(name=s, day=d + 1)
+                if d + 1 < len(days)
+                else (E.sel(name=s, day=0) if cyclic else None)
+            )
             if nxt is not None:
-                m.add_constraints(nxt - L ** w * e_d - _geom(L, w) * delta, "=", 0.0, name=f"{tag}-link")
+                m.add_constraints(
+                    nxt - L**w * e_d - _geom(L, w) * delta, "=", 0.0, name=f"{tag}-link"
+                )
             if d == 0 and not cyclic:
                 # As PyPSA: the first step starts from the initial SOC itself, with no standing loss on it.
-                m.add_constraints(float(eff_stand.at[t0, s]) * e_d, "=", float(static.at[s, init_attr]),
-                                  name=f"{MARKER}-{comp}-{s}-init")
+                m.add_constraints(
+                    float(eff_stand.at[t0, s]) * e_d,
+                    "=",
+                    float(static.at[s, init_attr]),
+                    name=f"{MARKER}-{comp}-{s}-init",
+                )
             k = w - 1.0
             if k <= 1e-9:
                 continue
             # The day's last repeat in its month: soc[t] + D(t)·((L^k − 1)·E + g_k·Δ), within the SOC bounds.
-            shift = (L ** k - 1.0) * e_d + _geom(L, k) * delta
-            day_sns = sns[a:b + 1]
-            level = s_soc.sel(snapshot=day_sns) + _along(decay.to_numpy(), day_sns) * shift
-            lo = _along(lo_pu[s].iloc[a:b + 1].to_numpy() * factor, day_sns)
-            hi = _along(hi_pu[s].iloc[a:b + 1].to_numpy() * factor, day_sns)
+            shift = (L**k - 1.0) * e_d + _geom(L, k) * delta
+            day_sns = sns[a : b + 1]
+            level = (
+                s_soc.sel(snapshot=day_sns) + _along(decay.to_numpy(), day_sns) * shift
+            )
+            lo = _along(lo_pu[s].iloc[a : b + 1].to_numpy() * factor, day_sns)
+            hi = _along(hi_pu[s].iloc[a : b + 1].to_numpy() * factor, day_sns)
             if isinstance(cap, float):
                 m.add_constraints(level, ">=", lo * cap, name=f"{tag}-lower")
                 m.add_constraints(level, "<=", hi * cap, name=f"{tag}-upper")
