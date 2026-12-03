@@ -77,6 +77,14 @@ class Measured:
         return S.Trace(np.arange(self.p_mw.size) * self.dt_s, self.p_mw)
 
     @property
+    def series_sha256(self) -> str:
+        """A fingerprint of the parsed series and its interval: what a run reads (the
+        upload's bytes alone miss a unit change). Name and note are not in it."""
+        h = hashlib.sha256(np.ascontiguousarray(self.p_mw, dtype="<f8").tobytes())
+        h.update(repr(float(self.dt_s)).encode())
+        return h.hexdigest()
+
+    @property
     def max_step_mw(self) -> float:
         return float(np.max(np.abs(np.diff(self.p_mw))))
 
@@ -137,7 +145,7 @@ def store_measured(
         return stored
     root.mkdir(parents=True, exist_ok=True)
     npz = _npz_bytes(p)
-    if not same:
+    if not same or stored.unit != unit:  # the samples depend on the unit as well as the bytes
         atomic_write_bytes(root / MEASURED_NPZ, npz)
     meta = {
         "schema": MEASURED_SCHEMA,
@@ -146,7 +154,7 @@ def store_measured(
         "note": note,
         "unit": unit,
         "sha256": sha,
-        "npz_sha256": hashlib.sha256(npz).hexdigest(),
+        "npz_sha256": hashlib.sha256((root / MEASURED_NPZ).read_bytes()).hexdigest(),
         "dt_s": dt,
         "samples": int(p.size),
     }
@@ -171,8 +179,11 @@ def load_measured(project_dir) -> Measured | Unreadable | None:
         with np.load(io.BytesIO(data)) as arrays:
             p = np.asarray(arrays["p_mw"], float)
         dt = float(meta["dt_s"])
-        if p.ndim != 1 or p.size != meta["samples"] or not np.all(np.isfinite(p)) or not dt > 0:
+        if p.ndim != 1 or p.size != meta["samples"] or not np.all(np.isfinite(p)):
             return Unreadable("measured.npz holds a different series than measured.json states")
+        if not (MIN_DT_S <= dt <= MAX_DT_S) or p.size * dt < MIN_DURATION_S:
+            return Unreadable(f"measured.json states a sampling interval of {dt:g} s over {p.size} "
+                              "samples, outside what an upload may have")
         return Measured(p, dt, str(meta["sha256"]), str(meta["name"]), str(meta["note"]), meta.get("unit"))
     except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
         return Unreadable(f"the stored measured trace cannot be read: {exc}")

@@ -458,3 +458,21 @@ def test_an_analysis_the_spectrum_refuses_is_a_measured_error():
     short = _meas(_sine(n=200, dt=0.1), dt=0.1)  # 20 s: under the spectrum's 30 s for 0.1 Hz
     with pytest.raises(M.MeasuredError, match="too short"):
         M.fit_to_trace(_spec("ai_training"), _S(), short)
+
+
+def test_a_unit_change_on_the_same_bytes_rewrites_the_samples_and_changes_the_digest(tmp_path):
+    blob = _csv(_sine(), head="time_s,power")
+    a = M.store_measured(tmp_path, blob, name="n", unit="MW")
+    b = M.store_measured(tmp_path, blob, name="n", unit="kW")
+    got = M.load_measured(tmp_path)
+    assert isinstance(got, M.Measured) and got.p_mw.mean() == pytest.approx(a.p_mw.mean() / 1000)
+    assert a.sha256 == b.sha256 and _run(a).digest != _run(got).digest
+
+
+def test_a_json_with_an_interval_outside_the_range_is_unreadable(tmp_path):
+    _store(tmp_path)
+    path = tmp_path / "dc_hires/measured.json"
+    meta = json.loads(path.read_text())
+    path.write_text(json.dumps({**meta, "dt_s": 1e-6}))
+    got = M.load_measured(tmp_path)
+    assert isinstance(got, M.Unreadable) and "sampling interval" in got.reason

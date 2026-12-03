@@ -372,7 +372,7 @@ def generate_windows(
         timezone=timezone,
         snapshots=snaps,
         cooling=ident,
-        measured_sha=measured.sha256 if measured else None,
+        measured_sha=measured.series_sha256 if measured else None,
     )
     return HiresRun(
         spec=spec,
