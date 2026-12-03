@@ -3,7 +3,7 @@
 
 # GC-08d Torsional modes outside the sub-synchronous scan band
 
-Status: ready-for-agent
+Status: done (#PR; bullet 3 in 08d2)
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none

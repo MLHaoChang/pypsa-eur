@@ -66,7 +66,10 @@ NO_MODES = "no torsional modes given"
 NO_MACHINES = "synchronous machine impedance is not in the scan (the network's branches, banks and grid only)"
 NO_CLEARANCE = f"the grid code sets no torsional clearance: {DEFAULT_CLEARANCE_HZ:g} Hz is an assumed screening value"
 #: A mode outside the scan band: its complement is never scanned, so a resonance near it is never found (GC-08d).
-OUT_OF_BAND = "torsional mode(s) outside the {band} scan band, not judged by the scan: {modes}"
+OUT_OF_BAND = (
+    "torsional mode(s) {modes} not judged by the scan: it covers {band} only, so a series resonance "
+    "whose complement lies at such a mode is not resolved"
+)
 SCAN_COLUMNS = ("case", "f_hz", "r_ohm", "x_ohm", "z_ohm", "label")
 RESONANCE_COLUMNS = (
     "case",

@@ -416,7 +416,10 @@ def test_a_capacitor_with_no_resonance_in_the_band_reads_check_with_a_mode_outsi
     # judged by the scan, so the far-side row does not pass on it and names it, and the screen's notes do too.
     spec = _modes(cap_spec(xc_ohm=t(0.005)), [t(mode, "datasheet")])
     out, series = _screens(tmp_path, monkeypatch, spec)
-    said = f"torsional mode(s) outside the 5-45 Hz scan band, not judged by the scan: GEN1 {mode:g} Hz"
+    said = (
+        f"torsional mode(s) GEN1 {mode:g} Hz not judged by the scan: it covers 5-45 Hz only, so a series "
+        "resonance whose complement lies at such a mode is not resolved"
+    )
     assert set(series["verdict"]) == {"check"}
     assert set(series["note"]) == {
         f"{said}; series capacitor(s) ['SC1'] scanned, no series resonance in the 5-45 Hz scan band"
