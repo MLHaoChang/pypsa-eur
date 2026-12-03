@@ -174,14 +174,13 @@ def _evaluate(work, cset):
         pp.runpp(work)
     except pp.LoadflowNotConverged:
         return None
-    nl = len(work.line)
     loading = branch_loading_pct(work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values)
     vm = work.res_bus["vm_pu"].to_numpy(dtype=float)
     gm = gridmodel_for(work)
     v0 = work._ppc["internal"]["V"]
     n1 = {}
-    n1.update(_branch_outcomes(work, gm, v0, cset[cset["kind"] == "branch"], nl))
-    n1.update(_unit_outcomes(work, gm, v0, cset[cset["kind"] == "unit"], nl))
+    n1.update(_branch_outcomes(work, gm, v0, cset[cset["kind"] == "branch"]))
+    n1.update(_unit_outcomes(work, gm, v0, cset[cset["kind"] == "unit"]))
     return _State(loading=np.asarray(loading, dtype=float), vm=vm, n1=n1)
 
 
@@ -238,7 +237,6 @@ def capacity_ac(net, bus, kind, contingencies, criteria=DEFAULT_CRITERIA, start_
     number of AC evaluations. ``start_mw`` (the DC estimate, typically) only
     seeds the bracket; it never decides the answer.
     """
-    SC.refuse(net, "connection capacity")  # GC-01f slices 2b/2c
     _bus_index(net, bus)
     _check_kind(kind)
     cset = validate_contingency_set(contingencies)
@@ -309,7 +307,7 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
     ``dc_binding_element``, ``dc_binding_contingency`` (None when the intact
     case binds, and both None when nothing binds up to the cap).
     """
-    SC.refuse(net, "connection capacity")  # GC-01f slices 2b/2c
+    SC.refuse(net, "connection capacity (DC)")  # GC-01f slice 2c
     _check_kind(kind)
     for b in buses:
         _bus_index(net, b)
@@ -360,7 +358,7 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
 
 def dc_rows(net, hour: int, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
     """The in-study screen: every bus, both kinds, DC only. ``net`` carries ``hour``."""
-    SC.refuse(net, "connection capacity")  # GC-01f slices 2b/2c
+    SC.refuse(net, "connection capacity (DC)")  # GC-01f slice 2c
     buses = list(net.bus["name"])
     rows = []
     for kind in KINDS:

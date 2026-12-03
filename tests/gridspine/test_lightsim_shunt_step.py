@@ -74,7 +74,7 @@ def test_lightsim_n1_rows_with_a_switched_off_shunt_equal_runpp(which):
     pp.runpp(net)
     cset = branch_contingencies(net)
     gm = CON.gridmodel_for(net)
-    out = CON._branch_outcomes(net, gm, net._ppc["internal"]["V"], cset, len(net.line))
+    out = CON._branch_outcomes(net, gm, net._ppc["internal"]["V"], cset)
     compared = 0
     for r in cset.itertuples(index=False):
         conv, isl, ld, vm = out[r.contingency_id]
@@ -95,7 +95,7 @@ def test_a_unit_outage_with_a_switched_off_shunt_equals_runpp():
     gm = CON.gridmodel_for(net)
     units = pd.DataFrame({"contingency_id": ["G1"], "element_ids": [["G1"]]})
     conv, isl, ld, vm = CON._unit_outcomes(
-        net, gm, net._ppc["internal"]["V"], units, len(net.line)
+        net, gm, net._ppc["internal"]["V"], units
     )["G1"]
     hand = copy.deepcopy(net)
     hand.gen.at[0, "in_service"] = False
@@ -199,7 +199,7 @@ def test_n1_rows_on_a_tapped_transformer_beside_an_off_nominal_one_equal_runpp()
     pp.runpp(net)
     cset = branch_contingencies(net)
     out = CON._branch_outcomes(
-        net, CON.gridmodel_for(net), net._ppc["internal"]["V"], cset, len(net.line)
+        net, CON.gridmodel_for(net), net._ppc["internal"]["V"], cset
     )
     compared = 0
     for r in cset.itertuples(index=False):

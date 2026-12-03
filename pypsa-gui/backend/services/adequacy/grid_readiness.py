@@ -1421,7 +1421,7 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
 
 # ── the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ──
 
-SSTI_SCREENING = "Screening; the binding answer is the EMT study."
+SSTI_SCREENING = "Screening only. The binding answer is the EMT study."
 #: The engine's own comparisons, exactly (tolerance 0): UIF above the threshold flags (equal clears); a torsional
 #: margin below the clearance flags. The row takes the engine's verdict; the rule lets a checker recompute it.
 RULE_UIF = {"comparator": "<=", "otherwise": "warn", "tolerance": 0.0}
@@ -1482,8 +1482,9 @@ def _finite_number(v) -> float | None:
 
 
 def _ssti_shown(v) -> str:
-    """A value the run wrote, as a note shows it: plainly, with an empty cell named."""
-    if v is None or (isinstance(v, float) and math.isnan(v)):
+    """A value the run wrote, as a note shows it: plainly, with an empty or blank cell named (GC-08c: never
+    "( )")."""
+    if v is None or (isinstance(v, float) and math.isnan(v)) or (isinstance(v, str) and not v.strip()):
         return "an empty value"
     if not isinstance(v, (str, int, float)):
         return "an unreadable value"
@@ -1504,15 +1505,35 @@ def _ssti_verdict(screen: dict, verdicts: dict) -> tuple[str | None, str | None]
 
 
 def _ssti_notes(notes) -> str:
-    """The engine's notes as one reason: a string is one note; a list joins its string entries; anything
-    else reads unreadable (B4)."""
+    """The engine's notes as one reason: a string is one note; a list joins its string entries, skipping
+    blank ones as ``_subsync_reasons`` does (GC-08c); anything else reads unreadable (B4)."""
     if notes is None:
         return ""
     if isinstance(notes, str):
-        return notes
+        return ssti_words(notes.strip())
     if not isinstance(notes, list):
         return "the screen's notes are unreadable"
-    return "; ".join(x if isinstance(x, str) else "an unreadable note" for x in notes)
+    return "; ".join(ssti_words(x.strip()) if isinstance(x, str) else "an unreadable note"
+                     for x in notes if not isinstance(x, str) or x.strip())
+
+
+#: The engine's note for a normal case not given names its input field (``pcc.sk_normal_mva``); the app names
+#: none, so the scorecard and the pack say it in words (GC-08c, UX; the harmonic panel's ``_scan_note``).
+SSTI_NO_NORMAL = "no normal short-circuit level is entered, so the normal case is not scanned"
+#: The engine's scope note, said without its bracketed clause (GC-08c, UX).
+SSTI_NO_MACHINES = "the scan covers the network's branches, banks and grid only, not synchronous machine impedance"
+
+
+def ssti_words(note: str) -> str:
+    """An engine note in the app's words: each "; " clause that names an input field, or brackets its
+    scope, is said plainly."""
+    try:
+        from gridspine.static.harmonic_scan import NO_NORMAL
+        from gridspine.static.subsync_scan import NO_MACHINES
+    except ImportError:  # pragma: no cover - build-shape branch
+        return note
+    said = {NO_NORMAL: SSTI_NO_NORMAL, NO_MACHINES: SSTI_NO_MACHINES}
+    return "; ".join(said.get(c, c) for c in note.split("; "))
 
 
 def _subsync_reasons(resonance, series: str, verdict: str) -> str:
@@ -1525,7 +1546,7 @@ def _subsync_reasons(resonance, series: str, verdict: str) -> str:
     rows = resonance[(resonance["kind"].astype(str) == series) & (resonance["verdict"].astype(str) == verdict)]
     seen: list[str] = []
     for v in rows["note"]:
-        text = "" if pd.isna(v) else v.strip() if isinstance(v, str) else "an unreadable note"
+        text = "" if pd.isna(v) else ssti_words(v.strip()) if isinstance(v, str) else "an unreadable note"
         if text and text not in seen:
             seen.append(text)
     return "; ".join(seen)
@@ -1539,9 +1560,11 @@ def _ssti_hz(v) -> float | None:
 
 
 def _ssti_say(text: str) -> str:
-    """A screening row's note: ``text`` as a sentence, then the screening caveat."""
-    text = text.strip().rstrip(".") or "no reason given"
-    return f"{text[0].upper()}{text[1:]}. {SSTI_SCREENING}"
+    """A screening row's note: each "; " clause of ``text`` as its own sentence, then the screening caveat
+    (GC-08c, UX: short sentences, never a "; " chain)."""
+    clauses = [c.strip().rstrip(".").strip() for c in text.split("; ")]
+    clauses = [c for c in clauses if c] or ["no reason given"]
+    return " ".join(f"{c[0].upper()}{c[1:]}." for c in clauses) + f" {SSTI_SCREENING}"
 
 
 def _ssti_limit_source(screen: dict, what: str) -> tuple[str, bool]:
@@ -1904,7 +1927,7 @@ def _assumed_modes(series) -> str:
     return ""
 
 
-def _ssti_read(inp: _Inputs) -> dict:
+def _ssti_read(project_dir: pathlib.Path) -> dict:
     """The campus run's SSTI files, read once for the scorecard rows and the report pack (GC-08 slice B, GK A2
     S1). ``state`` is ``read`` (with ``meta``, a dict, and the ``uif`` and ``resonance`` tables, each a frame or
     None when unreadable), ``pending`` (no run with the screens yet), ``error`` (the stage failed or gridspine
@@ -1918,7 +1941,7 @@ def _ssti_read(inp: _Inputs) -> dict:
         return {"state": "error", "reason": f"The SSTI screens need gridspine ({exc})"}
     from services import campus_electrical_service as ce
 
-    run = inp.dir / ce.SUBDIR / "run"
+    run = pathlib.Path(project_dir) / ce.SUBDIR / "run"
     error = _read_json(run / ce.SSTI_SCREENS_ERROR)
     if isinstance(error, dict) or (run / ce.SSTI_SCREENS_ERROR).exists():
         reason = error.get("error") if isinstance(error, dict) else None
@@ -1927,6 +1950,9 @@ def _ssti_read(inp: _Inputs) -> dict:
                 else "no reason given" if reason is None else "its error is unreadable")
         return {"state": "error", "reason": f"The SSTI screens could not run: {text}"}
     meta = _read_json(run / ce.SSTI_SCREENS_META)
+    # a meta path that is there but not a file (a directory) is unreadable, as an error path is (GC-08c, N2)
+    if (run / ce.SSTI_SCREENS_META).exists() and not (run / ce.SSTI_SCREENS_META).is_file():
+        return {"state": "unreadable", "reason": SSTI_RECORD_UNREADABLE}
     if not (run / ce.SSTI_SCREENS_META).is_file():
         ran = run.is_dir() and any(run.iterdir())
         return {"state": "pending",
@@ -1945,9 +1971,17 @@ def _ssti_read(inp: _Inputs) -> dict:
             "files": {"uif": f"{ce.SUBDIR}/run/{SSTI_UIF_CSV}", "resonance": f"{ce.SUBDIR}/run/{SUBSYNC_RESONANCE_CSV}"}}
 
 
+def ssti_record(meta: dict, screen: str) -> dict | None:
+    """The run's record of one SSTI screen (``"uif"`` or ``"subsync"``), or None when it is not a record:
+    the one test the card and the report pack both use, so a defect in one screen's record blanks that
+    screen alone in both (GK A2 N1, N3; GC-08c)."""
+    record = meta.get(screen)
+    return record if isinstance(record, dict) else None
+
+
 def _ssti_rows(inp: _Inputs) -> list[dict]:
     """The three SSTI screening rows of the campus run (see ``_ssti_judged``)."""
-    return _ssti_judged(inp, _ssti_read(inp))
+    return _ssti_judged(inp, _ssti_read(inp.dir))
 
 
 def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
@@ -1975,14 +2009,14 @@ def _ssti_judged(inp: _Inputs, read: dict) -> list[dict]:
                     note=_ssti_say(SSTI_RECORD_UNREADABLE), **common)
 
     case = grid_case(inp)
-    uif = (_uif_row(inp, meta["uif"], read["uif"], common, case) if isinstance(meta.get("uif"), dict)
+    uif = (_uif_row(inp, meta["uif"], read["uif"], common, case) if ssti_record(meta, "uif") is not None
            else unreadable(SSTI_UIF))
     # an islanded project the run did not screen islanded: its grid rows count an infeed the island lacks
     if uif["verdict"] in ("pass", "warn") and uif_islanded(read["uif"], case) == "unscreened":
         uif.update(verdict="unknown", project_value=None,
                    note=_ssti_say(SSTI_ISLAND))
     sub = (_subsync_row(inp, meta["subsync"], read["resonance"], common)
-           if isinstance(meta.get("subsync"), dict) else unreadable(SUBSYNC_SR))
+           if ssti_record(meta, "subsync") is not None else unreadable(SUBSYNC_SR))
     ssci = _row(SSCI, _SSTI_REQ[SSCI], project_value=None, verdict="unknown",
                 note=_ssti_say(SSCI_REASON), **common)
     return [uif, sub, ssci]
@@ -2964,12 +2998,42 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
 def ssti_screens_for(project) -> dict:
     """The SSTI screens of a registered project as its saved scorecard reads them, for the report pack
     (GC-08 slice B, GK A2 S1, S2): ``read`` (the run's files, ``_ssti_read``), ``rows`` (the scorecard's three
-    SSTI rows, before the off-grid exclusions) and ``case`` (``grid_case``)."""
-    d, n, profile, codes, _ = _project_inputs(project, None, "saved")
+    SSTI rows, before the off-grid exclusions) and ``case`` (``grid_case``).
+
+    A project whose inputs cannot be read (settings that are not a record, an unknown profile, a network file
+    that does not load) reads ``pending`` while the run has no SSTI screens yet, else ``unreadable`` with a
+    plain reason; ``rows`` is then empty and ``case`` None (GC-08c, GK A2 N1)."""
+    from services import project_registry
+
+    try:
+        d, n, profile, codes, _ = _project_inputs(project, None, "saved")
+    except Exception as exc:  # noqa: BLE001 — every failure reads pending or a plain reason, never a traceback
+        logger.warning("GC-08: the project's inputs could not be read", exc_info=True)
+        read = _ssti_read(project_registry.project_dir(project))
+        why = _inputs_reason(exc)
+        if read["state"] == "read":
+            read = {"state": "unreadable", "reason": f"The SSTI screens cannot be judged: {why}"}
+        elif read["state"] == "pending":
+            # a broken settings file is never hidden behind "not run yet" (GK A2 C3)
+            read = dict(read, reason=f"{read['reason']}. {why[0].upper()}{why[1:]}")
+        return {"read": read, "rows": [], "case": None}
     loaded, error = _load_profile(profile, (codes,))
     inp = _Inputs(d, n, loaded, error, None, None)
-    read = _ssti_read(inp)
+    read = _ssti_read(d)
     return {"read": read, "rows": _ssti_judged(inp, read), "case": grid_case(inp)}
+
+
+def _inputs_reason(exc: Exception) -> str:
+    """The plain reason a project's unreadable inputs give in the pack, as a clause: an HTTP error's own
+    message (an unknown grid-code profile), else what could not be read and the error's kind; never a path
+    or a traceback."""
+    from fastapi import HTTPException
+
+    detail = exc.detail if isinstance(exc, HTTPException) else None
+    message = detail.get("message") if isinstance(detail, dict) else detail
+    if isinstance(message, str) and message.strip():
+        return message.strip()
+    return f"the saved project's settings or network could not be read ({type(exc).__name__})"
 
 
 def _project_inputs(project, profile: str | None, source: str):

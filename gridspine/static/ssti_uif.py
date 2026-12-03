@@ -79,7 +79,7 @@ PLANT_NOTE = (
     "S_plant is the sum at the bus of each converter-interfaced unit's s_mva and the rectifier-fed load's "
     "p_mw / pf (conservative)"
 )
-NO_THRESHOLD = "the grid code sets no UIF threshold; demo default"
+NO_THRESHOLD = f"the grid code sets no UIF threshold: {DEFAULT_THRESHOLD:g} is an assumed screening value"
 NO_MACHINES = "no synchronous machine (genset) in the campus: no SSTI screen"
 NO_CONVERTERS = "no converter-interfaced unit or load in the campus: no SSTI screen"
 CLAMPED = "SC_i above SC_tot within the rounding tolerance: taken as SC_tot"
