@@ -102,6 +102,12 @@ def test_the_single_year_template_is_unchanged():
     # master's NaN, give master's digest (test_dc_grid_supply_outage pins them).
     assert n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]].notna().all()
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
+    # DC study chain 02 adds the CCGT candidate and the fuel-curve columns it
+    # alone fills; without them the build is master's.
+    n.remove("Generator", "ccgt_new")
+    fc = ["fuel_curve_slope", "fuel_curve_no_load", "fuel_price"]
+    assert n.generators[fc].isna().all().all()
+    n.generators.drop(columns=fc, inplace=True)
     assert _digest(n) == "3a20073d9244fb53"
 
 
@@ -137,12 +143,15 @@ def test_the_import_follows_the_energization_schedule(staged):
 
 
 def test_one_candidate_per_period_that_outlives_the_horizon(staged):
-    gens = staged.generators[staged.generators.p_nom_extendable]
+    ext = staged.generators[staged.generators.p_nom_extendable]
+    ccgt = ext[ext.index.str.startswith("ccgt_new_")]          # DC study chain 02's candidate
+    gens = ext.drop(ccgt.index)
     bess = staged.storage_units[staged.storage_units.p_nom_extendable]
     assert sorted(gens.build_year) == YEARS and sorted(bess.build_year) == YEARS
+    assert sorted(ccgt.build_year) == YEARS
     assert "genset_new" not in staged.generators.index and "bess_new" not in staged.storage_units.index
     horizon_end = YEARS[-1] + T.DC_PERIOD_YEARS[YEARS[-1]]          # 2045
-    for df in (gens, bess):
+    for df in (gens, ccgt, bess):
         assert ((df.build_year + df.lifetime) >= horizon_end).all()
     # A part that ends inside the horizon (the battery inverter, 10 y) is
     # stated in the ledger, never hidden behind the row's 25-year lifetime.

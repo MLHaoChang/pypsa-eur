@@ -3,7 +3,7 @@
 
 # 02 Combined-cycle gas turbine candidate
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A

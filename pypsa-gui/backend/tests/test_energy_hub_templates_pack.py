@@ -27,6 +27,7 @@ TEMPLATES = pathlib.Path(__file__).resolve().parent.parent / "project_templates"
 #: (template, component, name) → the pack technology that prices it.
 PRICED = {
     ("eh_datacenter", "generators", "genset_new"): "gas-genset",
+    ("eh_datacenter", "generators", "ccgt_new"): "ccgt",            # DC study chain 02
     ("eh_datacenter", "storage_units", "bess_new"): "battery",
     ("eh_h2_hub", "generators", "wind_new"): "onwind",
     ("eh_h2_hub", "generators", "solar_new"): "solar-utility",
@@ -66,7 +67,7 @@ def _v(pack, key):
 
 
 def test_the_templates_name_the_pack_they_are_priced_from(eh, pack):
-    assert eh.TEMPLATE_PACK_VERSION == "2026-10-26"    # LG-02 re-pin to 2025 EUR (money-year 01)
+    assert eh.TEMPLATE_PACK_VERSION == "2026-12-03"    # 2026-10-26 (money-year 01), then DC study chain 02's CCGT
     assert pack.version == eh.TEMPLATE_PACK_VERSION
 
 

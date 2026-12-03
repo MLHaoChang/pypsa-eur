@@ -96,6 +96,7 @@ def test_a_cost_the_term_does_not_cover_is_still_refused():
 
 def test_objective_weight_is_pypsas_marginal_weighting():
     n = _net([0.0, 10.0], cost_attr="start_up_cost", cost=100.0, before=0, multi=True)
+    _solve(n)  # the weight follows PyPSA's own multi-invest flag, which a solve sets
     assert U.objective_weight(n).tolist() == [1.0, 1.5]
     assert U.objective_weight(n, n.snapshots[1:]).tolist() == [1.5]
 

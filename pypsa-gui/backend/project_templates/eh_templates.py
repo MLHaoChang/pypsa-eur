@@ -710,12 +710,13 @@ def _dc_finance(plan: _DcPlan) -> dict:
         "capex_phasing": [1.0], "stage_capex_lead_years": 1, "contingency_share": 0.0,
         "escalation": {c: 0.02 for c in ("opex", "fuel", "tariff", "ppa", "export", "capex")},
         # Every owned generator and battery needs an entry (the engine never reads
-        # a missing one as 0): PV 0.5 %/yr, the gensets and batteries none (the
-        # batteries on the no-degradation basis, as the guided case).
+        # a missing one as 0): PV 0.5 %/yr, the gensets, CCGT candidates and
+        # batteries none (the batteries on the no-degradation basis, as the
+        # guided case). A CCGT entry with the candidate toggled off is unread.
         "degradation_by_asset": {
             **{a: 0.0 for a in DC_EXISTING if a not in ("rooftop_pv", "site_transformer")},
             "rooftop_pv": 0.005,
-            **{f"{k}_new_{y}": 0.0 for y in p.years for k in ("genset", "bess")}},
+            **{f"{k}_new_{y}": 0.0 for y in p.years for k in ("genset", "ccgt", "bess")}},
         "analysis_years": p.analysis_years,                         # 2027-2044 natively
         "annualise": False,                                         # each period weighs 8,760 h
         "tax_losses": "offset_other_income", "financing_fee_tax": "not_deducted",
