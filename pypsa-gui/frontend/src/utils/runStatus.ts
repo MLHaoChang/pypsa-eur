@@ -18,6 +18,7 @@ export const RUN_NAME: Record<SolveJobKind, string> = {
   gridspine: 'Grid study',
   profile_gen: 'Generating profiles',
   blender_scene: 'Blender scene export',
+  ic_sensitivity: 'Investment case sensitivity',
 }
 
 export interface RunView {
