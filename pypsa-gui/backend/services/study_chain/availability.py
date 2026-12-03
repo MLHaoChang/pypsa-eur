@@ -1,0 +1,170 @@
+"""
+The agreed system availability metric of the data-centre study chain, defined
+once (DC chain issue 43).
+
+The metric is the **critical-load operational availability**: the fraction of
+the year the critical load is supplied, from the RBD's operational form
+(repair plus logistic delay and spares wait, plus planned maintenance; see
+``services/adequacy/ram.py``). It is quoted in percent, with downtime minutes
+per year beside it.
+
+It maps to the adequacy indices on the RBD's own semantics: when the system
+block is down the whole critical load is lost, so
+
+* ``LOLE [h/yr] = (1 − A) · 8760``;
+* ``EUE [MWh/yr] = LOLE · L``, with ``L`` the critical load in MW (the
+  template uses the critical peak, which over-states EUE when the load runs
+  below its peak).
+
+Issues 17, 20 and 21 (and the study-basis record, issue 40, through
+``metric_ref``) read this module; none defines its own metric
+(``tests/test_study_chain_availability.py`` checks).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+
+from services.adequacy import ram
+from services.adequacy.metrics import HOURS_PER_YEAR
+
+MINUTES_PER_YEAR = HOURS_PER_YEAR * 60.0
+
+
+@dataclass(frozen=True)
+class AvailabilityMetric:
+    key: str
+    label: str
+    unit: str
+    basis: str
+    definition: str
+    pass_rule: str
+    derived: tuple[str, ...]
+
+
+METRIC_KEY = "critical_load_availability"
+
+AGREED_METRIC = AvailabilityMetric(
+    key=METRIC_KEY,
+    label="Critical-load availability",
+    unit="%",
+    basis="operational",
+    definition=(
+        "Fraction of the year the critical load is supplied, from the "
+        "reliability-block diagram's operational availability (repair, "
+        "logistic delay, spares wait and planned maintenance)."
+    ),
+    pass_rule="availability >= target",
+    derived=(
+        "downtime_minutes_per_year",
+        "lole_hours_per_year",
+        "eue_mwh_per_year",
+    ),
+)
+
+
+def metric_ref() -> dict:
+    """The metric as a plain dict, for a record that names it."""
+    d = asdict(AGREED_METRIC)
+    d["derived"] = list(d["derived"])
+    return d
+
+
+# ── Conversions ───────────────────────────────────────────────────────────
+
+
+def _number(name: str, v: object) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError(f"{name} {v!r} is not a number")
+    v = float(v)
+    if not math.isfinite(v):
+        raise ValueError(f"{name} {v} is not finite")
+    return v
+
+
+def _availability(a: object) -> float:
+    a = _number("availability", a)
+    if not 0.0 <= a <= 1.0:
+        raise ValueError(f"availability {a} must be in [0, 1]")
+    return a
+
+
+def _load(load_mw: object) -> float:
+    load = _number("critical load", load_mw)
+    if load <= 0.0:
+        raise ValueError(f"critical load {load} MW must be positive")
+    return load
+
+
+def percent(availability: float) -> float:
+    return 100.0 * _availability(availability)
+
+
+def downtime_minutes(availability: float) -> float:
+    """Downtime minutes per year."""
+    return (1.0 - _availability(availability)) * MINUTES_PER_YEAR
+
+
+def lole_hours(availability: float) -> float:
+    """LOLE in hours per year."""
+    return (1.0 - _availability(availability)) * HOURS_PER_YEAR
+
+
+def availability_from_lole(lole_h: float) -> float:
+    lole = _number("LOLE", lole_h)
+    if not 0.0 <= lole <= HOURS_PER_YEAR:
+        raise ValueError(f"LOLE {lole} h/yr must be in [0, {HOURS_PER_YEAR:.0f}]")
+    return 1.0 - lole / HOURS_PER_YEAR
+
+
+def eue_mwh(availability: float, critical_load_mw: float) -> float:
+    """EUE in MWh per year: the whole critical load lost while down."""
+    return lole_hours(availability) * _load(critical_load_mw)
+
+
+def availability_from_eue(eue: float, critical_load_mw: float) -> float:
+    e = _number("EUE", eue)
+    load = _load(critical_load_mw)
+    if not 0.0 <= e <= HOURS_PER_YEAR * load:
+        raise ValueError(
+            f"EUE {e} MWh/yr must be in [0, {HOURS_PER_YEAR * load:g}] "
+            f"for a {load:g} MW critical load"
+        )
+    return availability_from_lole(e / load)
+
+
+# ── The system figure ─────────────────────────────────────────────────────
+
+
+def system_metric(
+    model,
+    support: Mapping[str, ram.Support] | None = None,
+    *,
+    target: float | None = None,
+) -> dict:
+    """The agreed metric for an ``rbd.RBDModel``: one headline value with the
+    target beside it (Guided) and its LOLE and EUE. ``critical_peak_mw`` from
+    the model's assumptions is the load; without it EUE is ``None``."""
+    if target is not None:
+        target = _availability(target)
+    sys_row = ram.system_ram(model.root, support)
+    a = sys_row.operational
+    load = (getattr(model, "assumptions", None) or {}).get("critical_peak_mw")
+    has_load = load is not None and _number("critical load", load) > 0.0
+    return {
+        "metric": METRIC_KEY,
+        "label": AGREED_METRIC.label,
+        "unit": AGREED_METRIC.unit,
+        "availability": a,
+        "value_pct": percent(a),
+        "target": target,
+        "target_pct": None if target is None else percent(target),
+        "meets_target": None if target is None else a >= target,
+        "downtime_minutes_per_year": downtime_minutes(a),
+        "lole_hours_per_year": lole_hours(a),
+        "eue_mwh_per_year": eue_mwh(a, load) if has_load else None,
+        "critical_load_mw": float(load) if has_load else None,
+        "inherent_availability": sys_row.inherent,
+    }
