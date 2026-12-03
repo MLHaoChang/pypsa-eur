@@ -400,9 +400,7 @@ def build_record(
                     for up in UPSTREAM[stage]
                     if up in records
                 },
-                "basis": {
-                    c: B.criterion_fingerprint(judged[c]) for c in criteria
-                },
+                "basis": {c: B.criterion_fingerprint(judged[c]) for c in criteria},
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),

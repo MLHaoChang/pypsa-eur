@@ -417,8 +417,12 @@ def _write_basis(project_dir, fn) -> dict:
         if problem:
             raise StudyChainStoreError(f"{problem}; not overwritten")
         basis = B.validate(fn(stored))
-        return {**(stored or {}), "schema_version": R.SCHEMA_VERSION,
-                "records": (stored or {}).get("records", {}), BASIS_KEY: basis}
+        return {
+            **(stored or {}),
+            "schema_version": R.SCHEMA_VERSION,
+            "records": (stored or {}).get("records", {}),
+            BASIS_KEY: basis,
+        }
 
     return project_meta.update_key(project_dir, META_KEY, write)[BASIS_KEY]
 

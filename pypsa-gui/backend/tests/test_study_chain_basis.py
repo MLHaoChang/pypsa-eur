@@ -29,10 +29,16 @@ NET = NetworkProbe("net-a", None)
 
 def _template_files(tid):
     d = TEMPLATES / tid
-    marker = json.loads((d / "eh_template.json").read_text()) if (d / "eh_template.json").exists() \
+    marker = (
+        json.loads((d / "eh_template.json").read_text())
+        if (d / "eh_template.json").exists()
         else TEMPLATE_META[tid]
-    config = json.loads((d / "solver_config.json").read_text()) \
-        if (d / "solver_config.json").exists() else {}
+    )
+    config = (
+        json.loads((d / "solver_config.json").read_text())
+        if (d / "solver_config.json").exists()
+        else {}
+    )
     return marker, config
 
 
@@ -41,7 +47,9 @@ def proj(tmp_path):
     """A project made from the data-centre template's own files."""
     for name in ("eh_template.json", "solver_config.json"):
         shutil.copy(TEMPLATES / "eh_datacenter" / name, tmp_path / name)
-    (tmp_path / "metadata.json").write_text(json.dumps({"name": "p", "parent_project": None}))
+    (tmp_path / "metadata.json").write_text(
+        json.dumps({"name": "p", "parent_project": None})
+    )
     return tmp_path
 
 
@@ -65,35 +73,71 @@ def _without(basis, cid, field):
 # ── validation ───────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("field, words", [
-    ("unit", "thd has no unit"),
-    ("source", "thd has no source"),
-    ("pass_rule", "thd has no pass rule"),
-])
-def test_a_criterion_missing_a_unit_source_or_pass_rule_is_refused_with_a_reason(basis, field, words):
+@pytest.mark.parametrize(
+    "field, words",
+    [
+        ("unit", "thd has no unit"),
+        ("source", "thd has no source"),
+        ("pass_rule", "thd has no pass rule"),
+    ],
+)
+def test_a_criterion_missing_a_unit_source_or_pass_rule_is_refused_with_a_reason(
+    basis, field, words
+):
     with pytest.raises(B.BasisError, match=words):
         B.validate(_without(basis, "thd", field))
 
 
-@pytest.mark.parametrize("cid, fields, words", [
-    ("thd", {"value": math.nan}, "thd: the value must be a finite number"),
-    ("thd", {"value": math.inf}, "thd: the value must be a finite number"),
-    ("voltage_band", {"value": [1.1, 0.9]}, "voltage_band: the band's low end is above its high end"),
-    ("voltage_band", {"value": [0.9, math.inf]}, "voltage_band: both band ends must be finite"),
-    ("poc_ramp", {"value": -1.0}, "poc_ramp: the value is outside 0 to inf"),
-    ("frequency_band", {"value": [-1.0, 51.0]}, "frequency_band: the band is outside"),
-    ("cfe", {"value": 101.0, "pass_rule": ">="}, "cfe: the value is outside 0 to 100"),
-    ("frequency_band", {"value": 50.0}, "frequency_band: the 'within' rule needs a band"),
-    ("thd", {"value": [1.0, 2.0]}, "thd: a band needs the 'within' rule, not '<='"),
-    ("thd", {"pass_rule": "within"}, "thd: the pass rule must be one of <="),
-    ("thd", {"unit": "pu"}, "thd: the unit must be %"),
-    ("thd", {"source": "code", "cite": " "}, "thd: a grid-code criterion cites"),
-    ("thd", {"source": "user_choice", "note": None}, "thd: a user choice says where"),
-    ("thd", {"source": "assumed"}, "thd: the source must be one of"),
-    ("thd", {"value": True}, "thd: the value must be a finite number"),
-])
-def test_each_bad_criterion_is_refused_naming_the_criterion_and_field(basis, cid, fields, words):
-    with pytest.raises(B.BasisError, match=words.replace("(", r"\(").replace("[", r"\[")):
+@pytest.mark.parametrize(
+    "cid, fields, words",
+    [
+        ("thd", {"value": math.nan}, "thd: the value must be a finite number"),
+        ("thd", {"value": math.inf}, "thd: the value must be a finite number"),
+        (
+            "voltage_band",
+            {"value": [1.1, 0.9]},
+            "voltage_band: the band's low end is above its high end",
+        ),
+        (
+            "voltage_band",
+            {"value": [0.9, math.inf]},
+            "voltage_band: both band ends must be finite",
+        ),
+        ("poc_ramp", {"value": -1.0}, "poc_ramp: the value is outside 0 to inf"),
+        (
+            "frequency_band",
+            {"value": [-1.0, 51.0]},
+            "frequency_band: the band is outside",
+        ),
+        (
+            "cfe",
+            {"value": 101.0, "pass_rule": ">="},
+            "cfe: the value is outside 0 to 100",
+        ),
+        (
+            "frequency_band",
+            {"value": 50.0},
+            "frequency_band: the 'within' rule needs a band",
+        ),
+        ("thd", {"value": [1.0, 2.0]}, "thd: a band needs the 'within' rule, not '<='"),
+        ("thd", {"pass_rule": "within"}, "thd: the pass rule must be one of <="),
+        ("thd", {"unit": "pu"}, "thd: the unit must be %"),
+        ("thd", {"source": "code", "cite": " "}, "thd: a grid-code criterion cites"),
+        (
+            "thd",
+            {"source": "user_choice", "note": None},
+            "thd: a user choice says where",
+        ),
+        ("thd", {"source": "assumed"}, "thd: the source must be one of"),
+        ("thd", {"value": True}, "thd: the value must be a finite number"),
+    ],
+)
+def test_each_bad_criterion_is_refused_naming_the_criterion_and_field(
+    basis, cid, fields, words
+):
+    with pytest.raises(
+        B.BasisError, match=words.replace("(", r"\(").replace("[", r"\[")
+    ):
         B.validate(_with(basis, cid, **fields))
 
 
@@ -102,7 +146,7 @@ def test_an_unknown_or_missing_criterion_id_is_refused(basis):
     unknown["criteria"]["client_secret_limit"] = basis["criteria"]["thd"]
     with pytest.raises(B.BasisError, match="unknown id") as exc:
         B.validate(unknown)
-    assert "client_secret_limit" not in str(exc.value)          # never echoes a stored key
+    assert "client_secret_limit" not in str(exc.value)  # never echoes a stored key
     missing = copy.deepcopy(basis)
     del missing["criteria"]["pst"]
     with pytest.raises(B.BasisError, match="the criteria miss pst"):
@@ -110,9 +154,11 @@ def test_an_unknown_or_missing_criterion_id_is_refused(basis):
 
 
 def test_the_boundary_is_validated(basis):
-    for bad in ({**basis["boundary"], "grid_role": "offshore"},
-                {**basis["boundary"], "assets_in": "everything"},
-                {**basis["boundary"], "poc": {"bus": 3}}):
+    for bad in (
+        {**basis["boundary"], "grid_role": "offshore"},
+        {**basis["boundary"], "assets_in": "everything"},
+        {**basis["boundary"], "poc": {"bus": 3}},
+    ):
         with pytest.raises(B.BasisError):
             B.validate({**basis, "boundary": bad})
 
@@ -130,18 +176,23 @@ def test_the_template_study_builds_a_default_basis_without_user_input(proj):
     state = study_chain.study_basis(proj)
     assert state["problem"] is None and state["default"] is True
     b = state["basis"]
-    assert b["boundary"] == {"poc": {"bus": "grid", "link": "grid_import"},
-                             "assets_in": ["every component in the project network"],
-                             "assets_out": ["the public network beyond the point of connection"],
-                             "grid_role": "both"}
+    assert b["boundary"] == {
+        "poc": {"bus": "grid", "link": "grid_import"},
+        "assets_in": ["every component in the project network"],
+        "assets_out": ["the public network beyond the point of connection"],
+        "grid_role": "both",
+    }
     c = b["criteria"]
     assert (c["availability"]["value"], c["availability"]["metric"]) == (3.0, "LOLE")
-    assert c["poc_ramp"]["value"] == 4.0                       # the template's connection_ramp row
+    assert c["poc_ramp"]["value"] == 4.0  # the template's connection_ramp row
     assert c["frequency_band"]["value"] == [49.0, 51.0]
     assert c["frequency_band"]["source"] == "code"
     assert c["voltage_band"]["value"] == [0.9, 1.1]
     assert (c["thd"]["value"], c["pst"]["value"]) == (3.0, 0.8)
-    assert (c["cost_basis"]["value"], c["cost_basis"]["unit"]) == (2025, "EUR money year")
+    assert (c["cost_basis"]["value"], c["cost_basis"]["unit"]) == (
+        2025,
+        "EUR money year",
+    )
     assert c["co2"]["pass_rule"] == c["cfe"]["pass_rule"] == "reported"
 
 
@@ -161,17 +212,29 @@ def test_a_profile_limit_tagged_assumed_becomes_a_user_choice_and_code_cites_its
     from gridspine.templates.grid_codes import load_grid_code
 
     generic = B.study_limits(load_grid_code("generic_assumed"))
-    assert {generic[c]["source"] for c in ("thd", "pst", "voltage_band")} == {"user_choice"}
-    assert generic["thd"]["note"] == load_grid_code("generic_assumed")["thd_limit_pct"]["clause"]
+    assert {generic[c]["source"] for c in ("thd", "pst", "voltage_band")} == {
+        "user_choice"
+    }
+    assert (
+        generic["thd"]["note"]
+        == load_grid_code("generic_assumed")["thd_limit_pct"]["clause"]
+    )
     eu = load_grid_code("eu_rfg_dcc_ce")
     freq = B.study_limits(eu)["frequency_band"]
     row = next(r for r in eu["dynamic_requirements"] if r["id"] == "frequency_ranges")
-    assert freq["source"] == "code" and row["clause"] in freq["cite"] and eu["title"] in freq["cite"]
+    assert (
+        freq["source"] == "code"
+        and row["clause"] in freq["cite"]
+        and eu["title"] in freq["cite"]
+    )
     assert B.study_limits(eu, poc_kv=380.0)["voltage_band"]["value"] == [0.90, 1.05]
 
 
 def test_extracted_limits_stay_user_choices_until_confirmed():
-    profile = {"title": "t", "thd_limit_pct": {"value": 2.5, "clause": "p. 4", "source": "extracted"}}
+    profile = {
+        "title": "t",
+        "thd_limit_pct": {"value": 2.5, "clause": "p. 4", "source": "extracted"},
+    }
     thd = B.study_limits(profile)["thd"]
     assert thd["source"] == "user_choice" and "not yet confirmed" in thd["note"]
 
@@ -187,8 +250,12 @@ def test_solver_settings_set_co2_cfe_and_the_cost_basis():
 def test_a_project_without_a_template_still_has_a_complete_basis(tmp_path):
     (tmp_path / "metadata.json").write_text(json.dumps({"name": "p"}))
     state = study_chain.study_basis(tmp_path)
-    assert state["problem"] is None and set(state["basis"]["criteria"]) == set(B.CRITERIA)
-    assert state["basis"]["criteria"]["poc_ramp"]["value"] == 30.0     # the generic profile's ramp
+    assert state["problem"] is None and set(state["basis"]["criteria"]) == set(
+        B.CRITERIA
+    )
+    assert (
+        state["basis"]["criteria"]["poc_ramp"]["value"] == 30.0
+    )  # the generic profile's ramp
     assert state["basis"]["boundary"]["poc"] is None
 
 
@@ -196,7 +263,12 @@ def test_availability_follows_pack_override_then_ledger_row_then_pack():
     from services.reliability_goal import availability_criterion
 
     row = {"item": "lole_goal", "value": 2.0, "note": "row"}
-    assert availability_criterion({"pack_overrides": {"target_lole_h": 1.5}, "ledger": [row]})["value"] == 1.5
+    assert (
+        availability_criterion(
+            {"pack_overrides": {"target_lole_h": 1.5}, "ledger": [row]}
+        )["value"]
+        == 1.5
+    )
     assert availability_criterion({"ledger": [row]})["value"] == 2.0
     assert availability_criterion({"recommended_archetype": "off_grid"})["value"] == 3.0
     none = availability_criterion(None)
@@ -215,14 +287,23 @@ def test_limits_for_returns_exactly_the_stage_criteria(basis, stage):
 
 READERS = ("planning", "ram", "load", "report")
 OVERRIDES = {
-    "availability": 0.5, "poc_ramp": 2.5, "thd": 1.5, "pst": 0.6, "unbalance": 1.0,
-    "frequency_band": [49.5, 50.5], "voltage_band": [0.95, 1.05], "co2": 7.0,
-    "cfe": 7.0, "cost_basis": 2030,
+    "availability": 0.5,
+    "poc_ramp": 2.5,
+    "thd": 1.5,
+    "pst": 0.6,
+    "unbalance": 1.0,
+    "frequency_band": [49.5, 50.5],
+    "voltage_band": [0.95, 1.05],
+    "co2": 7.0,
+    "cfe": 7.0,
+    "cost_basis": 2030,
 }
 
 
 @pytest.mark.parametrize("stage", READERS)
-def test_planning_adequacy_smoothing_and_the_report_read_each_override_from_the_record(proj, stage):
+def test_planning_adequacy_smoothing_and_the_report_read_each_override_from_the_record(
+    proj, stage
+):
     """The walk: each criterion a reader judges is overridden in the stored
     basis, and the reader returns the stored value, not the default."""
     assert set(OVERRIDES) == set(B.CRITERIA)
@@ -232,8 +313,15 @@ def test_planning_adequacy_smoothing_and_the_report_read_each_override_from_the_
         if cid in ("co2", "cfe", "availability"):
             # A reported criterion takes a target with its judged rule.
             rule = "<=" if cid != "cfe" else ">="
-            study_chain.store_basis(proj, _with(study_chain.study_basis(proj)["basis"], cid,
-                                                pass_rule=rule, value=value))
+            study_chain.store_basis(
+                proj,
+                _with(
+                    study_chain.study_basis(proj)["basis"],
+                    cid,
+                    pass_rule=rule,
+                    value=value,
+                ),
+            )
         else:
             study_chain.override_criterion(proj, cid, value, "set for the reader walk")
         stored = study_chain.study_basis(proj)
@@ -247,8 +335,13 @@ def test_planning_adequacy_smoothing_and_the_report_read_each_override_from_the_
 
 def test_override_keeps_unit_and_rule_and_validates(proj):
     out = study_chain.override_criterion(proj, "thd", 2.0, "the operator's allocation")
-    assert out["criteria"]["thd"] == {"value": 2.0, "unit": "%", "pass_rule": "<=",
-                                      "source": "user_choice", "note": "the operator's allocation"}
+    assert out["criteria"]["thd"] == {
+        "value": 2.0,
+        "unit": "%",
+        "pass_rule": "<=",
+        "source": "user_choice",
+        "note": "the operator's allocation",
+    }
     with pytest.raises(B.BasisError, match="thd: a band needs"):
         study_chain.override_criterion(proj, "thd", [1.0, 2.0], "x")
     with pytest.raises(B.BasisError, match="thd: the value is outside"):
@@ -261,7 +354,9 @@ def test_override_keeps_unit_and_rule_and_validates(proj):
 
 
 def test_a_code_criterion_overridden_drops_its_citation(proj):
-    out = study_chain.override_criterion(proj, "frequency_band", [49.5, 50.5], "site choice")
+    out = study_chain.override_criterion(
+        proj, "frequency_band", [49.5, 50.5], "site choice"
+    )
     assert out["criteria"]["frequency_band"]["source"] == "user_choice"
     assert "cite" not in out["criteria"]["frequency_band"]
 
@@ -275,28 +370,39 @@ def test_store_basis_refuses_an_invalid_basis_and_writes_nothing(proj, basis):
 def test_a_bad_stored_basis_is_reported_never_read_as_the_default(proj, basis):
     """A direct write of the meta key goes through the same check on read."""
     bad = _with(basis, "pst", value=-1.0)
-    project_meta.update_key(proj, study_chain.META_KEY,
-                            lambda _: {"schema_version": 1, "records": {}, "basis": bad})
+    project_meta.update_key(
+        proj,
+        study_chain.META_KEY,
+        lambda _: {"schema_version": 1, "records": {}, "basis": bad},
+    )
     state = study_chain.study_basis(proj)
     assert state["basis"] is None and state["default"] is False
     assert "pst" in state["problem"] and "invalid" in state["problem"]
     chain = study_chain.chain_state(proj, NET)
-    assert chain["basis"]["basis"] is None and any("pst" in p for p in chain["problems"])
+    assert chain["basis"]["basis"] is None and any(
+        "pst" in p for p in chain["problems"]
+    )
     with pytest.raises(study_chain.StudyChainStoreError, match="pst"):
         study_chain.override_criterion(proj, "thd", 2.0, "x")
     with pytest.raises(study_chain.StudyChainStoreError, match="nothing recorded"):
-        study_chain.record_stage(proj, "ram", network_fingerprint="net-a", criteria=["availability"])
-    study_chain.store_basis(proj, basis)                         # a whole valid basis repairs it
+        study_chain.record_stage(
+            proj, "ram", network_fingerprint="net-a", criteria=["availability"]
+        )
+    study_chain.store_basis(proj, basis)  # a whole valid basis repairs it
     assert study_chain.study_basis(proj)["basis"] == basis
 
 
 def test_only_an_absent_basis_reads_as_the_default(proj, basis):
     assert study_chain.study_basis(proj)["default"] is True
     study_chain.record_stage(proj, "inputs")
-    assert study_chain.study_basis(proj)["default"] is True          # records alone: still default
+    assert (
+        study_chain.study_basis(proj)["default"] is True
+    )  # records alone: still default
     study_chain.store_basis(proj, basis)
     assert study_chain.study_basis(proj)["default"] is False
-    assert study_chain.stored_records(proj)["inputs"]["stage"] == "inputs"   # records kept
+    assert (
+        study_chain.stored_records(proj)["inputs"]["stage"] == "inputs"
+    )  # records kept
 
 
 def test_an_unreadable_solver_config_is_a_problem(proj):
@@ -309,9 +415,16 @@ def test_an_unreadable_solver_config_is_a_problem(proj):
 
 #: A record as master stored it before the basis existed, and its fingerprint
 #: there (commit 05138c3c): a record that judged no criterion keeps it.
-OLD = {"stage": "ram", "status": "done", "reason": None, "ran_at": "2026-12-03T00:00:00+00:00",
-       "inputs": {"ledger": {"k": "a"}, "network": "net", "upstream": {"inputs": "b"}},
-       "artefacts": [{"kind": "run", "id": "r1"}], "assumptions": [], "constraints_out": []}
+OLD = {
+    "stage": "ram",
+    "status": "done",
+    "reason": None,
+    "ran_at": "2026-12-03T00:00:00+00:00",
+    "inputs": {"ledger": {"k": "a"}, "network": "net", "upstream": {"inputs": "b"}},
+    "artefacts": [{"kind": "run", "id": "r1"}],
+    "assumptions": [],
+    "constraints_out": [],
+}
 OLD_FP = "03b405f86d05a60b9762bc07d960da95fa0c308b1d872a5681cc592e85862f85"
 
 
@@ -324,9 +437,18 @@ def test_the_criterion_fingerprint_covers_value_unit_metric_and_rule_only(basis)
     thd = basis["criteria"]["thd"]
     fp = B.criterion_fingerprint(thd)
     assert B.FINGERPRINT_FIELDS == ("value", "unit", "metric", "pass_rule")
-    for field, value in (("cite", "another code"), ("note", "another note"), ("source", "code")):
+    for field, value in (
+        ("cite", "another code"),
+        ("note", "another note"),
+        ("source", "code"),
+    ):
         assert B.criterion_fingerprint({**thd, field: value}) == fp, field
-    for field, value in (("value", 2.9), ("unit", "pu"), ("metric", "THD95"), ("pass_rule", ">=")):
+    for field, value in (
+        ("value", 2.9),
+        ("unit", "pu"),
+        ("metric", "THD95"),
+        ("pass_rule", ">="),
+    ):
         assert B.criterion_fingerprint({**thd, field: value}) != fp, field
     assert B.criterion_fingerprint(None) != fp
 
@@ -345,21 +467,29 @@ def test_each_stage_reports_the_criteria_it_judged(proj):
     _run_chain(proj)
     states = _states(proj)
     for stage in R.STAGES:
-        assert states[stage]["status"] == "done" and states[stage]["freshness"] == "fresh"
+        assert (
+            states[stage]["status"] == "done" and states[stage]["freshness"] == "fresh"
+        )
         assert states[stage]["criteria_judged"] == sorted(B.STAGE_CRITERIA[stage])
 
 
-def test_a_changed_criterion_changes_the_record_fingerprint_and_stales_its_readers(proj):
+def test_a_changed_criterion_changes_the_record_fingerprint_and_stales_its_readers(
+    proj,
+):
     _run_chain(proj)
-    before = {s: R.record_fingerprint(r) for s, r in study_chain.stored_records(proj).items()}
+    before = {
+        s: R.record_fingerprint(r) for s, r in study_chain.stored_records(proj).items()
+    }
     study_chain.override_criterion(proj, "availability", 1.0, "tighter goal")
     states = _states(proj)
     assert states["ram"]["status"] == "out_of_date"
     assert states["ram"]["stale_because"] == ["basis:availability"]
     assert "basis:availability" in states["planning"]["stale_because"]
-    assert states["load"]["status"] == "done"            # load judged no availability
+    assert states["load"]["status"] == "done"  # load judged no availability
     assert states["inputs"]["status"] == "done"
-    study_chain.record_stage(proj, "ram", network_fingerprint="net-a", criteria=["availability"])
+    study_chain.record_stage(
+        proj, "ram", network_fingerprint="net-a", criteria=["availability"]
+    )
     after = R.record_fingerprint(study_chain.stored_records(proj)["ram"])
     assert after != before["ram"]
 
@@ -374,25 +504,34 @@ def test_a_criterion_no_stage_judged_stales_nothing(proj):
 
 
 def test_an_unchanged_override_is_no_change(proj):
+    """Re-sending the current value (a tuple band too) keeps the criterion
+    as it is: a code criterion keeps its source and citation."""
     _run_chain(proj)
-    current = study_chain.study_basis(proj)["basis"]["criteria"]["voltage_band"]["value"]
-    study_chain.override_criterion(proj, "voltage_band", tuple(current), "same again")
+    before = study_chain.study_basis(proj)["basis"]["criteria"]["frequency_band"]
+    study_chain.override_criterion(
+        proj, "frequency_band", tuple(before["value"]), "same again"
+    )
     assert {s["status"] for s in _states(proj).values()} == {"done"}
-    assert study_chain.study_basis(proj)["basis"]["criteria"]["voltage_band"]["source"] == "user_choice"
+    after = study_chain.study_basis(proj)["basis"]["criteria"]["frequency_band"]
+    assert after == before and after["source"] == "code"
 
 
 def test_the_pin_reads_the_stored_basis_at_write_time(proj, basis):
     study_chain.store_basis(proj, _with(basis, "availability", value=0.25))
-    rec = study_chain.record_stage(proj, "ram", network_fingerprint="net-a", criteria=["availability"])
+    rec = study_chain.record_stage(
+        proj, "ram", network_fingerprint="net-a", criteria=["availability"]
+    )
     stored = study_chain.study_basis(proj)["basis"]["criteria"]["availability"]
     assert rec["inputs"]["basis"] == {"availability": B.criterion_fingerprint(stored)}
     assert rec["inputs"]["basis"]["availability"] != B.criterion_fingerprint(
-        basis["criteria"]["availability"])
+        basis["criteria"]["availability"]
+    )
 
 
 def test_a_pinned_criterion_with_no_readable_basis_reads_unknown(basis):
-    rec = R.build_record("inputs", status="done", ledger=[], records={}, basis=basis,
-                         criteria=["thd"])
+    rec = R.build_record(
+        "inputs", status="done", ledger=[], records={}, basis=basis, criteria=["thd"]
+    )
     row = R.evaluate({"inputs": rec}, [], basis=None)[0]
     assert (row["status"], row["freshness"]) == ("done", "unknown")
     row = R.evaluate({"inputs": rec}, [], basis=basis)[0]
@@ -403,9 +542,165 @@ def test_build_record_refuses_criteria_without_a_basis_or_with_an_unknown_id(bas
     with pytest.raises(R.StageRecordError, match="needs the study basis"):
         R.build_record("inputs", status="done", ledger=[], records={}, criteria=["thd"])
     with pytest.raises(R.StageRecordError, match="unknown criterion id"):
-        R.build_record("inputs", status="done", ledger=[], records={}, basis=basis,
-                       criteria=["nope"])
+        R.build_record(
+            "inputs",
+            status="done",
+            ledger=[],
+            records={},
+            basis=basis,
+            criteria=["nope"],
+        )
     bad = {**R.validate(R.build_record("inputs", status="done", ledger=[], records={}))}
     bad["inputs"] = {**bad["inputs"], "basis": {"nope": "fp"}}
     with pytest.raises(R.StageRecordError, match="not a study-basis criterion"):
         R.validate(bad)
+
+
+# ── edges (each pins a branch the mutant run found untested) ────────────────
+
+
+def test_default_basis_takes_no_template_and_no_settings():
+    b = B.default_basis(None, None)
+    assert (
+        b["boundary"]["poc"] is None and b["boundary"]["grid_role"] == "grid_connected"
+    )
+    assert b["criteria"]["poc_ramp"]["value"] == 30.0
+
+
+@pytest.mark.parametrize(
+    "rows, poc",
+    [
+        (
+            [
+                {
+                    "item": "connection_ramp",
+                    "entity": "tie",
+                    "value": 1.0,
+                    "unit": "MW/min",
+                }
+            ],
+            {"bus": None, "link": "tie"},
+        ),
+        ([{"item": "fault_level", "entity": "hv"}], {"bus": "hv", "link": None}),
+    ],
+)
+def test_the_poc_names_whichever_of_bus_and_link_the_template_has(rows, poc):
+    assert B.default_basis({"ledger": rows})["boundary"]["poc"] == poc
+
+
+def test_a_ramp_row_without_a_number_or_in_another_unit_falls_back_to_the_profile():
+    generic = B.default_basis(None)["criteria"]["poc_ramp"]
+    for row in (
+        {"item": "connection_ramp", "value": "fast", "unit": "MW/min"},
+        {"item": "connection_ramp", "value": 4.0, "unit": "MW/s"},
+    ):
+        assert (
+            B.default_basis({"ledger": ["junk", row]})["criteria"]["poc_ramp"]
+            == generic
+        )
+    row = {"item": "connection_ramp", "value": 4.0, "unit": "MW/min"}
+    ramp = B.default_basis({"ledger": [row]})["criteria"]["poc_ramp"]
+    assert ramp["note"] == "the template's connection ramp row"
+
+
+@pytest.mark.parametrize(
+    "config, co2, cfe",
+    [
+        ({"co2_limit_t_per_yr": 0.0, "min_cfe_share": 0.0}, None, None),
+        ({"co2_limit_t_per_yr": math.inf, "min_cfe_share": 1.5}, None, None),
+        ({"co2_limit_t_per_yr": 5.0, "min_cfe_share": 1.0}, 5.0, 100.0),
+    ],
+)
+def test_co2_and_cfe_targets_need_a_positive_value(config, co2, cfe):
+    c = B.default_basis(None, config)["criteria"]
+    assert (c["co2"]["value"], c["cfe"]["value"]) == (co2, cfe)
+
+
+def test_the_cost_basis_reads_the_finance_settings():
+    c = B.default_basis(None, {"finance": {"currency": "USD", "currency_year": 2024}})
+    assert (
+        c["criteria"]["cost_basis"]["value"],
+        c["criteria"]["cost_basis"]["unit"],
+    ) == (2024, "USD money year")
+
+
+def test_edge_values_validate(basis):
+    for cid, value in (
+        ("thd", 0.0),
+        ("thd", 100.0),
+        ("frequency_band", [50.0, 50.0]),
+        ("voltage_band", [0.0, 1.1]),
+    ):
+        assert (
+            B.validate(_with(basis, cid, value=value))["criteria"][cid]["value"]
+            == value
+        )
+    text = _with(basis, "cost_basis", value="EUR of 2025")
+    assert B.validate(text)["criteria"]["cost_basis"]["value"] == "EUR of 2025"
+    with pytest.raises(B.BasisError, match="needs a band"):
+        B.validate(_with(basis, "voltage_band", value=[0.9, 1.0, 1.1]))
+
+
+def test_the_boundary_is_canonical_and_its_names_are_text(basis):
+    extra = {**basis["boundary"], "poc": {"bus": "grid", "link": None, "x": 1}}
+    assert B.validate({**basis, "boundary": extra})["boundary"]["poc"] == {
+        "bus": "grid",
+        "link": None,
+    }
+    with pytest.raises(B.BasisError, match="assets_in must be a list of names"):
+        B.validate({**basis, "boundary": {**basis["boundary"], "assets_in": ["a", ""]}})
+
+
+def test_profile_limits_without_a_number_are_left_out_and_a_missing_clause_is_empty():
+    profile = {
+        "title": "t",
+        "thd_limit_pct": {"value": "x", "source": "assumed"},
+        "pst_limit": {"value": 0.8, "source": "assumed"},
+    }
+    out = B.study_limits(profile)
+    assert "thd" not in out and out["pst"]["note"] == ""
+
+
+def test_availability_skips_bad_overrides_rows_and_archetypes():
+    from services.reliability_goal import availability_criterion
+
+    row = {"item": "lole_goal", "value": 2.0}
+    assert availability_criterion(
+        {"pack_overrides": {"target_lole_h": -1}, "ledger": ["junk", row]}
+    ) == {
+        "unit": "h/yr",
+        "metric": "LOLE",
+        "source": "user_choice",
+        "value": 2.0,
+        "pass_rule": "<=",
+        "note": "the template's reliability-goal row",
+    }
+    bad_row = {"item": "lole_goal", "value": -2.0}
+    off = availability_criterion({"ledger": [bad_row], "recommended_archetype": "nope"})
+    assert (off["value"], off["pass_rule"]) == (None, "reported")
+    assert "strong_grid" in off["note"]
+
+
+def test_an_unreadable_marker_or_store_is_a_basis_problem(proj):
+    (proj / "solver_config.json").write_text("[]")
+    assert "not an object" in study_chain.study_basis(proj)["problem"]
+    (proj / "solver_config.json").unlink()
+    (proj / "eh_template.json").write_text("{not json")
+    state = study_chain.study_basis(proj)
+    assert state["basis"] is None and "template marker" in state["problem"]
+    (proj / "eh_template.json").unlink()
+    project_meta.update_key(
+        proj, study_chain.META_KEY, lambda _: {"schema_version": 99}
+    )
+    state = study_chain.study_basis(proj)
+    assert state["basis"] is None and "schema version" in state["problem"]
+    with pytest.raises(study_chain.StudyChainStoreError, match="not overwritten"):
+        study_chain.override_criterion(proj, "thd", 2.0, "x")
+
+
+def test_storing_the_basis_keeps_records_and_attempts(proj, basis):
+    study_chain.record_stage(proj, "inputs")
+    study_chain.mark_attempt(proj, "load", "running")
+    study_chain.store_basis(proj, basis)
+    stored = project_meta.read_key(proj, study_chain.META_KEY)
+    assert set(stored["records"]) == {"inputs"} and set(stored["attempts"]) == {"load"}
