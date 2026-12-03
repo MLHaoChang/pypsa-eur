@@ -49,6 +49,16 @@ describe('What we assumed', () => {
     expect(nav.openFlowTargetInPlace).toHaveBeenCalledWith(
       expect.objectContaining({ section: 'loads', component: 'Load', entity: 'it_load' }))
   })
+  it('an IT-load edit link scrolls to the Data-centre set-up anchor once it mounts', async () => {
+    const block = document.createElement('div')
+    block.setAttribute('data-anchor', 'dc-setup-block')
+    block.scrollIntoView = vi.fn()
+    document.body.appendChild(block)
+    mount(<WhatWeAssumed />)
+    fireEvent.click(await screen.findByTestId('what-we-assumed-fix'))
+    expect(block.scrollIntoView).toHaveBeenCalled()
+    block.remove()
+  })
   it('the Expert table filters by stage and impact', async () => {
     mount(<AssumptionsTable />)
     await screen.findAllByTestId('assumptions-table-row')
