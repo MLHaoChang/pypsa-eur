@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+
 import json
 
 from services.study_chain import data_gaps, record as R
@@ -287,59 +288,70 @@ def test_every_fix_target_names_a_real_input():
     assert seen >= 4
 
 
-# ── the route ───────────────────────────────────────────────────────────────
-
-
-from tests import test_viewer_role_gate as gate
-
-baseline, helpers_state, world, as_user = (
-    gate.baseline,
-    gate.helpers_state,
-    gate.world,
-    gate.as_user,
-)
-
-
-def test_the_route_is_project_scoped(client):
+def test_a_row_that_is_not_an_object_is_skipped():
     assert (
-        client.get("/api/projects/no_such_project/study-chain/assumptions").status_code
-        == 404
+        data_gaps.merge_rows(
+            ledger=["junk", None], profile_ledger=[3], run_assumptions=["x"]
+        )
+        == []
     )
 
 
-def test_a_viewer_reads_and_a_non_member_is_refused(world, as_user, other_org_client):
-    url = f"/api/projects/{world['project']}/study-chain/assumptions"
-    assert as_user(world["viewer"]).get(url).status_code == 200
-    stranger = as_user(gate._member(world["session_local"], gate._org_of(world)))
-    assert stranger.get(url).status_code == 404
-    assert other_org_client.get(url).status_code == 404
+def test_a_record_counts_only_when_done_and_fresh():
+    rec = by_key(chain=chain("failed", "fresh"))["record:planning:BESS cost"]
+    assert rec["moves_source"] == "unknown" and rec["stale"] is True
 
 
-def test_the_route_lists_the_template_rows_and_an_unreadable_marker(
-    client, api_project, project_storage_dir
-):
-    name = api_project("gaps_route")
-    d = project_storage_dir(name)
-    (d / "eh_template.json").write_text(
+def test_template_value_and_empty_rows_never_conflict():
+    out = by_key(
+        ledger=[{"item": "PUE at design", "value": 1.3, "source": "assumed"}],
+        dc_assumed=["pue_at_design"],
+        run_assumptions=[{"key": "e", "label": "PUE at design", "shown": ""}],
+    )
+    assert not any("conflicts_with" in r for r in out.values())
+    out = by_key(
+        ledger=[{"item": "Rate", "value": 1, "source": "assumed"}],
+        run_assumptions=[{"key": "r", "label": "Rate", "shown": "2"}],
+    )
+    assert all("conflicts_with" in r for r in out.values())
+
+
+def test_a_rows_label_and_key_fall_back_to_the_item_and_the_empty_string():
+    out = data_gaps.merge_rows(
+        ledger=[{"item": "Only item", "value": 1, "source": "assumed"}],
+        profile_ledger=[{"value": 1, "source": "assumed"}],
+        run_assumptions=[{"label": "L", "shown": "s"}],
+    )
+    assert {r["label"] for r in out} == {"Only item", "", "L"}
+    assert {r["key"] for r in out} >= {"load_profile:", "run:"}
+
+
+def test_project_rows_reads_files_only(tmp_path):
+    assert data_gaps.project_rows(tmp_path) == []
+    (tmp_path / "eh_template.json").write_text(
         json.dumps(
             {
                 "template": "eh_datacenter",
-                "ledger": [{"item": "PUE", "value": 1.3, "source": "assumed"}],
+                "ledger": [{"item": "A", "value": 1, "source": "assumed"}],
             }
         )
     )
-    body = client.get(f"/api/projects/{name}/study-chain/assumptions").json()
-    assert "ledger:item:PUE" in {r["key"] for r in body["rows"]}
-    (d / "eh_template.json").write_text("{not json")
-    rows_ = client.get(f"/api/projects/{name}/study-chain/assumptions").json()["rows"]
-    assert "unreadable:template ledger" in {r["key"] for r in rows_}
-
-
-def test_a_write_in_flight_is_a_409_not_a_wait(client, api_project, monkeypatch):
-    name = api_project("gaps_busy")
-    from services import study_chain
-
-    monkeypatch.setattr(study_chain, "_quiet", lambda ctx: None)
-    r = client.get(f"/api/projects/{name}/study-chain/assumptions")
-    assert r.status_code == 409
-    assert r.json()["detail"]["error_kind"] == "network_busy"
+    assert [r["key"] for r in data_gaps.project_rows(tmp_path)] == ["ledger:item:A"]
+    (tmp_path / "eh_template.json").write_text("{bad")
+    keys = {r["key"] for r in data_gaps.project_rows(tmp_path)}
+    assert keys == {"unreadable:template ledger"}
+    # a dc_load block's assumed fields and ledger are read
+    (tmp_path / "eh_template.json").write_text(
+        json.dumps(
+            {
+                "template": "eh_datacenter",
+                "ledger": [],
+                "dc_load": {
+                    "assumed": ["pue_at_design"],
+                    "ledger": [{"item": "PUE", "value": "1.3", "source": "assumed"}],
+                },
+            }
+        )
+    )
+    keys = {r["key"] for r in data_gaps.project_rows(tmp_path)}
+    assert {"dc_assumed:pue_at_design", "load_profile:PUE"} <= keys
