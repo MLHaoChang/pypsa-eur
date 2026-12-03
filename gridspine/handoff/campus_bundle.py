@@ -49,7 +49,6 @@ import pandas as pd
 from gridspine.handoff.dyr_writer import DYR_CONS, format_record, machine_records
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.schema.contracts import ContractError
-from gridspine.static import series_caps as SC
 from gridspine.static.campus_flow import apply_hour
 from gridspine.templates.unit_params import _check_physics
 
@@ -173,9 +172,6 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     and ``model_set``/``variant`` (the GC-01 model set) go to the PSS/E
     pack, which then writes REPCA1, the psspy scripts and the citation;
     the bundle's own files do not change with them."""
-    from gridspine.handoff.psse_pack import REFUSES_CAPS  # noqa: PLC0415 (as below)
-
-    SC.refuse(campus.net, f"campus bundle ({REFUSES_CAPS})")  # before any file
     case = f"{campus.name}_{hour}"
     out = Path(outdir) / case
     out.mkdir(parents=True, exist_ok=True)

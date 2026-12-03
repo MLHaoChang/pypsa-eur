@@ -40,6 +40,22 @@ What each element is:
   ``c0_nf_per_km``, else R0 = R + 3 x 0.727 ohm/km, X0 = X, C0 = C (the
   island_sc_seq draft, assumed).
 
+* series capacitor (GC-01f), every one, in service or not, as the lines: two
+  zero-sequence line records on the RAW's ``(I, J, CKT)``
+  (``raw_writer.cap_ids``), after the lines, the capacitors first. The
+  capacitor's R0 + j X0 = its RAW BRANCH R + j X (``raw_writer.cap_rx``: X < 0,
+  pu on SBASE, ten decimals), B0 = 0: Z0 = Z1 for a passive series element,
+  one per phase. Its bypass breaker R0 = 0, X0 = ``BYPASS_X_PU``, the RAW's
+  zero-impedance tie. A .seq carries no status, so whether the bypass is
+  closed, and so the zero sequence too, follows the RAW's status for it. A
+  capacitor the RAW refuses is refused here, by the same name. Known edge: the
+  files carry no ``protection``, so a ``bypassed`` capacitor is written as
+  -jXc with its bypass open (the steady-state case), where island_sc_seq
+  shorts it (IEC 60909-0). The PSS/E pack lists those bypass branches
+  (``raw_writer.fault_bypasses``) and its fault scripts close them; a static
+  PSS/E fault study does not yet (GC-01p,
+  ``.scratch/grid-compliance/issues/01p-psse-fault-runs-bypassed-caps.md``).
+
 * zero-sequence transformer ``I,J,K,'ICKT',CZ0,CZG,CC,RG1,XG1,R01,X01,RG2,XG2,R02,X02,RNUTRL,XNUTRL``,
   winding 1 = HV (as the RAW writes I = hv bus). CZ0 = CZG = 1: pu on SBASE at
   the winding's bus voltage. R01 + j X01 = the transformer's Zk, as the RAW
@@ -72,9 +88,15 @@ assumptions it applied, one line each, for the pack's README.
 import math
 
 from gridspine.handoff.dyr_writer import machine_records
-from gridspine.handoff.raw_writer import SBASE_MVA, branch_ids, trafo_impedance
+from gridspine.handoff.raw_writer import (
+    BYPASS_RX,
+    SBASE_MVA,
+    branch_ids,
+    cap_ids,
+    cap_rx,
+    trafo_impedance,
+)
 from gridspine.schema.contracts import ContractError
-from gridspine.static import series_caps as SC
 from gridspine.static.island_sc import _param
 from gridspine.static.island_sc_seq import (
     DEFAULT_WINDINGS,
@@ -258,8 +280,6 @@ def write_seq(campus, path, version=35, case="max", f_hz=50.0) -> list:
     Write the .seq for ``campus.net`` (as ``write_raw`` numbers it, with the
     same ``f_hz`` for the zero-sequence charging); return the assumptions applied.
     """
-    # GC-01b: a series capacitor is not written yet (follow-up)
-    SC.refuse(campus.net, "PSS/E sequence writer")
     if version not in VERSIONS:
         raise ContractError(f"SEQ version {version!r} not in {VERSIONS}")
     if case not in CASES:
@@ -332,6 +352,12 @@ def write_seq(campus, path, version=35, case="max", f_hz=50.0) -> list:
                 ]
             )
         )
+
+    caps, bypasses = [], []
+    for k, (i, j, ckt, byp) in cap_ids(net).items():
+        caps.append(f"{i},{j},'{ckt:<2s}',{cap_rx(net, k)},0,0,0,0,0,0,0")
+        bypasses.append(f"{i},{j},'{byp:<2s}',{BYPASS_RX},0,0,0,0,0,0,0")
+    sec["ZERO SEQ. NON-TRANSFORMER BRANCH"] += caps + bypasses
 
     for (i, j, ckt), (_, tr) in zip(trafo_ids, net.trafo.iterrows()):
         name = str(tr["name"])

@@ -322,6 +322,52 @@ def cap_ids(net) -> dict:
     return {k: tuple(v) for k, v in out.items()}
 
 
+#: A bypass breaker's "R,X" fields (the RAW BRANCH and the .seq zero-sequence record).
+BYPASS_RX = f"0.0,{BYPASS_X_PU:.4E}"
+
+
+def cap_rx(net, k) -> str:
+    """
+    The ``"R,X"`` fields of series capacitor ``net.impedance`` row ``k``
+    as its BRANCH record writes them: R + jX on its own ``sn_mva`` rebased to
+    SBASE, ten decimals. Refused by name: a row ``SC.checked_pu`` refuses and
+    one with shunt fields a BRANCH record cannot carry.
+    """
+    sc = net.impedance.loc[k]
+    where = f"PSS/E RAW writer: series capacitor {sc['name']}"
+    r, x = SC.checked_pu(sc, net.bus["vn_kv"], where)
+    shunts = {c: float(sc[c]) for c in _CAP_SHUNTS if c in sc.index and float(sc[c]) != 0}
+    if shunts:
+        raise ContractError(f"{where} has shunt field(s) a BRANCH record cannot carry: {shunts}")
+    scale = SBASE_MVA / float(sc["sn_mva"])
+    return f"{r * scale:.10f},{x * scale:.10f}"
+
+
+def fault_bypasses(net) -> list:
+    """
+    ``[(name, I, J, bypass CKT)]``, in ``cap_ids`` order, of every series
+    capacitor our fault levels short but the RAW writes in, its bypass open
+    (the steady-state case): in service, ``protection`` not ``none``
+    (``SC.bypass_for_faults``'s rule), and no closed bus-bus switch already
+    joining its buses (``SC.fault_branches``). A PSS/E fault run closes these
+    bypass branches to match.
+    """
+    ids = cap_ids(net)
+    if not ids:
+        return []
+    joined = SC._switched(net)
+    out = []
+    for k, (i, j, _ckt, byp) in ids.items():
+        sc = net.impedance.loc[k]
+        if (
+            bool(sc["in_service"])
+            and sc[SC.PROTECTION] != "none"
+            and frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) not in joined
+        ):
+            out.append((str(sc["name"]), i, j, byp))
+    return out
+
+
 def _cap_records(net, version) -> list:
     """The BRANCH records of every series capacitor, then of every bypass
     breaker (``cap_ids``): the capacitor R + jX on its own ``sn_mva`` rebased
@@ -332,22 +378,15 @@ def _cap_records(net, version) -> list:
     ids = cap_ids(net)
     if not ids:
         return []
-    vn = net.bus["vn_kv"]
     joined = SC._switched(net)
     caps, bypasses = [], []
     for k, (i, j, ckt, byp) in ids.items():
         sc = net.impedance.loc[k]
-        where = f"PSS/E RAW writer: series capacitor {sc['name']}"
-        r, x = SC.checked_pu(sc, vn, where)
-        shunts = {c: float(sc[c]) for c in _CAP_SHUNTS if c in sc.index and float(sc[c]) != 0}
-        if shunts:
-            raise ContractError(f"{where} has shunt field(s) a BRANCH record cannot carry: {shunts}")
-        scale = SBASE_MVA / float(sc["sn_mva"])
         name = str(sc["name"]).replace("'", "")[:40 - len("~bypass")]  # the bypass keeps its suffix
         closed = frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) in joined
         for out, c, rx, st, nm, rate in (
-            (caps, ckt, f"{r * scale:.10f},{x * scale:.10f}", 1 if sc["in_service"] else 0, name, 0.0),
-            (bypasses, byp, f"0.0,{BYPASS_X_PU:.4E}", 1 if closed else 0, f"{name}~bypass", 0.0),
+            (caps, ckt, cap_rx(net, k), 1 if sc["in_service"] else 0, name, 0.0),
+            (bypasses, byp, BYPASS_RX, 1 if closed else 0, f"{name}~bypass", 0.0),
         ):
             if version >= 35:
                 ratings = f"'{nm[:40]:<40s}'," + _rates(rate)
