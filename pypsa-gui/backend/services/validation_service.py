@@ -2321,7 +2321,7 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
     """DC study chain 24: the carbon-free energy target is one row per
     investment period (rolling and myopic would build one per LP window) and
     is measured at the commercial meter (none: no site load to match)."""
-    from services.solver.cfe_constraint import NEEDS_METER, target_of
+    from services.solver.cfe_constraint import target_of
 
     if target_of(solver_config) is None:
         return []
@@ -2336,7 +2336,7 @@ def _check_min_cfe_share(solver_config) -> list[Issue]:
         ))
     if not getattr(solver_config, "commercial", None):
         out.append(_err(
-            NEEDS_METER, "", "",
+            "min_cfe_share_needs_meter", "", "",
             "The carbon-free energy target needs the site's commercial meter (the PoC "
             "link): without it there is no site load to match. Set up the meter, or "
             "unset the target.",

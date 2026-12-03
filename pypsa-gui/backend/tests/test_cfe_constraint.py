@@ -6,6 +6,7 @@ share `/results/cfe_score` reports are the same number: without a PoC export
 a binding target reports exactly the target; with one the rows are the
 conservative side (the reported score is never below the target).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -41,7 +42,9 @@ PV_PU = np.array([1.0 if 8 <= h < 16 else 0.0 for h in range(HOURS)])
 COMMERCIAL = {"poc_link": "import", "export_link": "export"}
 
 
-def _site(*, pv_max: float = 1000.0, grid_load: float = 0.0, freq: str = "h") -> pypsa.Network:
+def _site(
+    *, pv_max: float = 1000.0, grid_load: float = 0.0, freq: str = "h"
+) -> pypsa.Network:
     """A site behind its meter: a 100 MW load, extendable PV (clean, dear)
     and a gas genset (cheap) on the site bus; grid import over `import`,
     export over `export` to a grid bus whose own load (``grid_load``) is the
@@ -61,11 +64,27 @@ def _site(*, pv_max: float = 1000.0, grid_load: float = 0.0, freq: str = "h") ->
     n.add("Link", "import", bus0="grid", bus1="site", p_nom=500.0, carrier="AC")
     n.add("Link", "export", bus0="site", bus1="grid", p_nom=500.0, carrier="AC")
     pu = np.repeat(PV_PU, periods // HOURS)
-    n.add("Generator", "pv", bus="site", carrier="solar", p_nom_extendable=True,
-          p_nom_max=pv_max, capital_cost=500_000.0, p_max_pu=pd.Series(pu, index=idx))
-    n.add("Generator", "gas", bus="site", carrier="gas", p_nom=300.0, marginal_cost=40.0)
-    n.add("Generator", "grid_supply", bus="grid", carrier="gas", p_nom=1000.0,
-          marginal_cost=1000.0 if grid_load else 50.0)
+    n.add(
+        "Generator",
+        "pv",
+        bus="site",
+        carrier="solar",
+        p_nom_extendable=True,
+        p_nom_max=pv_max,
+        capital_cost=500_000.0,
+        p_max_pu=pd.Series(pu, index=idx),
+    )
+    n.add(
+        "Generator", "gas", bus="site", carrier="gas", p_nom=300.0, marginal_cost=40.0
+    )
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="grid",
+        carrier="gas",
+        p_nom=1000.0,
+        marginal_cost=1000.0 if grid_load else 50.0,
+    )
     n.add("Load", "site_load", bus="site", p_set=LOAD_MW)
     if grid_load:
         n.add("Load", "offtake", bus="grid", p_set=grid_load)
@@ -90,7 +109,11 @@ def _solve(n: pypsa.Network, **cfg_kw):
     q: queue.SimpleQueue = queue.SimpleQueue()
     sink: dict = {}
     status, condition = run_simulation(
-        SolverConfig(**cfg_kw), n, PyPSAService.get_lock(), threading.Event(), q,
+        SolverConfig(**cfg_kw),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        q,
         state_update=lambda **kw: sink.update(kw),
     )
     _SINK.clear()
@@ -163,8 +186,9 @@ def test_a_grid_carbon_free_share_counts_as_the_score_counts_it():
 
     n = _site()
     ref = {"id": "cfe", "version": 1, "hash": "a" * 64, "source": "t"}
-    SI.write_reference_series(n, {SI.CFE_COLUMN: (np.full(HOURS, 0.25), ref)},
-                              frame=SI.CFE_ATTR)
+    SI.write_reference_series(
+        n, {SI.CFE_COLUMN: (np.full(HOURS, 0.25), ref)}, frame=SI.CFE_ATTR
+    )
     commercial = {**COMMERCIAL, "grid_cfe_share_ref": ref}
     status, _, log = _solve(n, min_cfe_share=0.4, commercial=commercial)
     assert status == "ok", log
@@ -177,12 +201,13 @@ def test_a_grid_carbon_free_share_counts_as_the_score_counts_it():
 
 
 def test_an_unreachable_target_is_infeasible_and_names_the_target():
-    n = _site(pv_max=10.0)   # 80 MWh of PV against 2,400 MWh of load
+    n = _site(pv_max=10.0)  # 80 MWh of PV against 2,400 MWh of load
     status, condition, log = _solve(n, min_cfe_share=0.9)
     assert status != "ok" and "infeasible" in str(condition).lower()
     hints = [line for line in log if line.startswith("[INFEASIBLE]")]
-    assert any(LABEL in line and "90%" in line and row_name(None) in line
-               for line in hints), "\n".join(log)
+    assert any(
+        LABEL in line and "90%" in line and row_name(None) in line for line in hints
+    ), "\n".join(log)
 
 
 def test_a_target_without_the_meter_is_refused_by_name():
@@ -195,11 +220,17 @@ def test_a_target_without_the_meter_is_refused_by_name():
 def test_validation_refuses_rolling_and_a_missing_meter():
     from services.validation_service import _check_min_cfe_share
 
-    codes = {i.code if hasattr(i, "code") else i["code"]
-             for i in _check_min_cfe_share(SolverConfig(min_cfe_share=0.5,
-                                                        solve_strategy="rolling"))}
+    codes = {
+        i.code if hasattr(i, "code") else i["code"]
+        for i in _check_min_cfe_share(
+            SolverConfig(min_cfe_share=0.5, solve_strategy="rolling")
+        )
+    }
     assert codes == {"min_cfe_share_unsupported_strategy", NEEDS_METER}
-    assert _check_min_cfe_share(SolverConfig(min_cfe_share=0.5, commercial=COMMERCIAL)) == []
+    assert (
+        _check_min_cfe_share(SolverConfig(min_cfe_share=0.5, commercial=COMMERCIAL))
+        == []
+    )
     assert _check_min_cfe_share(SolverConfig()) == []
 
 
@@ -215,8 +246,9 @@ def test_off_leaves_the_lp_untouched(f):
 def test_one_row_per_investment_period():
     n = _site()
     n.set_investment_periods([2030, 2035])
-    cfg = SolverConfig(min_cfe_share=0.5, multi_investment_periods=True,
-                       commercial=COMMERCIAL)
+    cfg = SolverConfig(
+        min_cfe_share=0.5, multi_investment_periods=True, commercial=COMMERCIAL
+    )
     n.optimize.create_model(multi_investment_periods=True)
     wrap_lp(n, None, cfg)(n, n.snapshots)
     names = set(n.model.constraints)

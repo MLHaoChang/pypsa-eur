@@ -46,6 +46,7 @@ commercial config is refused (``CfeShareRefusal``, code
 Rolling and myopic solves are refused by validation
 (`validation_service._check_min_cfe_share`), as the renewable fraction is.
 """
+
 from __future__ import annotations
 
 import logging
@@ -126,8 +127,9 @@ def _groups(sns, timezone) -> tuple[np.ndarray, list, list]:
     hour = hour_keys(sns, timezone)
     multi = isinstance(sns, pd.MultiIndex)
     period = list(sns.get_level_values(0)) if multi else [None] * len(sns)
-    codes, uniques = pd.factorize(pd.MultiIndex.from_arrays(
-        [pd.Index(period, dtype=object), hour]))
+    codes, uniques = pd.factorize(
+        pd.MultiIndex.from_arrays([pd.Index(period, dtype=object), hour])
+    )
     group_period = [u[0] for u in uniques]
     periods = list(dict.fromkeys(period))
     return codes, group_period, periods
@@ -156,13 +158,21 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     lvar = m.variables["Link-p"] if "Link-p" in m.variables else None
     gnames = set(gvar.indexes["name"]) if gvar is not None else set()
     lnames = set(lvar.indexes["name"]) if lvar is not None else set()
-    snap_coord = (gvar if gvar is not None else lvar).coords["snapshot"] \
-        if (gvar is not None or lvar is not None) else None
+    snap_coord = (
+        (gvar if gvar is not None else lvar).coords["snapshot"]
+        if (gvar is not None or lvar is not None)
+        else None
+    )
     if snap_coord is None:
-        raise CfeShareRefusal(NEEDS_METER, f"{LABEL}: the LP has no dispatch to constrain.")
+        raise CfeShareRefusal(
+            NEEDS_METER, f"{LABEL}: the LP has no dispatch to constrain."
+        )
     if d.grid_cfe is None and d.import_links:
-        _safe_log(log_queue, f"{LABEL}: no grid carbon-free share is bound, so grid "
-                             "import counts as 0% carbon-free (as the reported score does).")
+        _safe_log(
+            log_queue,
+            f"{LABEL}: no grid carbon-free share is bound, so grid "
+            "import counts as 0% carbon-free (as the reported score does).",
+        )
 
     def weighted(var, names, coef_t: np.ndarray | None = None):
         """Σ_name w_t·coef_t·var[t, name] per snapshot, or None."""
@@ -170,9 +180,11 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
         if var is None or not names:
             return None
         k = w if coef_t is None else w * coef_t
-        da = xr.DataArray(np.repeat(k[:, None], len(names), axis=1),
-                          dims=["snapshot", "name"],
-                          coords={"snapshot": snap_coord, "name": names})
+        da = xr.DataArray(
+            np.repeat(k[:, None], len(names), axis=1),
+            dims=["snapshot", "name"],
+            coords={"snapshot": snap_coord, "name": names},
+        )
         return (var.sel(name=names) * da).sum("name")
 
     def add(a, b, sign=1.0):
@@ -186,8 +198,12 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     clean = weighted(gvar, d.onsite_clean)
     clean = add(clean, weighted(gvar, d.offsite_assets))
     if d.grid_cfe is not None:
-        clean = add(clean, weighted(lvar, d.import_links,
-                                    np.nan_to_num(d.grid_cfe.to_numpy(dtype=float))))
+        clean = add(
+            clean,
+            weighted(
+                lvar, d.import_links, np.nan_to_num(d.grid_cfe.to_numpy(dtype=float))
+            ),
+        )
     if d.export_link and lvar is not None and d.export_link in lnames:
         exp_v = lvar.sel(name=d.export_link)
         lo = n.get_switchable_as_dense("Link", "p_min_pu", sns)[d.export_link]
@@ -195,15 +211,19 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
             z = m.add_variables(lower=0.0, coords=[snap_coord.to_index()], name=EXPORT)
             m.add_constraints(z - exp_v >= 0, name=f"{EXPORT}-def")
             exp_v = z
-        clean = add(clean, exp_v * xr.DataArray(w, dims=["snapshot"],
-                                                coords={"snapshot": snap_coord}), sign=-1.0)
+        clean = add(
+            clean,
+            exp_v * xr.DataArray(w, dims=["snapshot"], coords={"snapshot": snap_coord}),
+            sign=-1.0,
+        )
     clean_const = w * d.offsite_baseload_mw
     # Load per snapshot (MWh): the site loads' set points less DC curtailment.
     load_const = w * _load_mw(n, d.loads, sns)
     curt = weighted(gvar, list(d.curtailment.values()))
 
-    keys = xr.DataArray(codes, dims=["snapshot"], coords={"snapshot": snap_coord},
-                        name="cfe_hour")
+    keys = xr.DataArray(
+        codes, dims=["snapshot"], coords={"snapshot": snap_coord}, name="cfe_hour"
+    )
     hours = pd.RangeIndex(len(group_period), name="cfe_hour")
     # Free below: an hour whose export exceeds its clean supply has a
     # negative clean_h here, and a bound at 0 would forbid that export
@@ -213,32 +233,43 @@ def _build(n, snapshots, f: float, cfg, log_queue) -> dict:
     base_h = np.bincount(codes, weights=clean_const, minlength=len(hours))
     hour_load = xr.DataArray(load_h, coords=[hours])
     if curt is not None:
-        m.add_constraints(matched + curt.groupby(keys).sum() <= hour_load,
-                          name=f"{MATCHED}-load")
+        m.add_constraints(
+            matched + curt.groupby(keys).sum() <= hour_load, name=f"{MATCHED}-load"
+        )
     else:
         m.add_constraints(matched <= hour_load, name=f"{MATCHED}-load")
     hour_base = xr.DataArray(base_h, coords=[hours])
     if clean is not None:
-        m.add_constraints(matched - clean.groupby(keys).sum() <= hour_base,
-                          name=f"{MATCHED}-clean")
+        m.add_constraints(
+            matched - clean.groupby(keys).sum() <= hour_base, name=f"{MATCHED}-clean"
+        )
     else:
         m.add_constraints(matched <= hour_base, name=f"{MATCHED}-clean")
 
     gp = np.asarray(group_period, dtype=object)
     demand: dict = {}
     for P in periods:
-        in_p = np.array([g == P for g in gp]) if P is not None else np.ones(len(gp), bool)
+        in_p = (
+            np.array([g == P for g in gp]) if P is not None else np.ones(len(gp), bool)
+        )
         total = float(load_h[in_p].sum())
         demand[P] = total
         if total <= 0:
-            _safe_log(log_queue, f"{LABEL}: no site load"
-                      + ("" if P is None else f" in {P}") + ", so no row is written.")
+            _safe_log(
+                log_queue,
+                f"{LABEL}: no site load"
+                + ("" if P is None else f" in {P}")
+                + ", so no row is written.",
+            )
             continue
         lhs = matched.sel(cfe_hour=hours[in_p]).sum()
         if curt is not None:
             snap_in = np.isin(codes, np.flatnonzero(in_p))
-            mask = xr.DataArray(snap_in.astype(float), dims=["snapshot"],
-                                coords={"snapshot": snap_coord})
+            mask = xr.DataArray(
+                snap_in.astype(float),
+                dims=["snapshot"],
+                coords={"snapshot": snap_coord},
+            )
             lhs = lhs + f * (curt * mask).sum()
         m.add_constraints(lhs >= f * total, name=row_name(P))
     return {"target": f, "demand": demand}
@@ -254,7 +285,7 @@ def wrap_lp(network, user_fn, cfg, log_queue=None):
         pass
     if f is None:
         return user_fn
-    _commercial(cfg)   # refuse before the LP is built
+    _commercial(cfg)  # refuse before the LP is built
 
     def wrapper(n, snapshots):
         if user_fn is not None:
@@ -272,9 +303,11 @@ def infeasibility_lines(n, cfg) -> list[str]:
         return []
     built = getattr(n, _BUILT, None) or {}
     if built.get("target") != f:
-        return [f"{LABEL}: the target of {_pct(f)} hourly-matched carbon-free energy "
-                f"(row {ROW}) could not be met. Lower the target, or add carbon-free "
-                "supply that runs in the hours the site uses it."]
+        return [
+            f"{LABEL}: the target of {_pct(f)} hourly-matched carbon-free energy "
+            f"(row {ROW}) could not be met. Lower the target, or add carbon-free "
+            "supply that runs in the hours the site uses it."
+        ]
     lines = []
     for P, demand in built.get("demand", {}).items():
         if demand <= 0:
