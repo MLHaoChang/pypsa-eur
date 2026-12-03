@@ -82,9 +82,16 @@ def test_spares_wait_alone_lowers_operational_availability():
 
 
 def test_zero_support_leaves_ao_exactly_ai():
-    for q in (0.02, 0.0137, 0.3):
-        row = ram.system_ram(_c("G", q, 37.0))
-        assert row.operational == row.inherent
+    """Exact equality over a seeded sweep: about a third of these pairs come
+    out a float ulp apart if they go through the operational formula instead
+    of the zero-support path."""
+    import numpy as np
+
+    rng = np.random.default_rng(43)
+    for _ in range(200):
+        q, mttr = float(rng.uniform(0.001, 0.5)), float(rng.uniform(1.5, 500.0))
+        row = ram.system_ram(_c("G", q, mttr))
+        assert row.operational == row.inherent, (q, mttr)
 
 
 def test_a_perfect_unit_with_delays_stays_perfect():
@@ -293,6 +300,20 @@ def test_operational_tree_uses_each_components_operational_form():
     assert rows["System"].pm_h_per_yr > 0.0 and rows["Feeds"].pm_h_per_yr == 0.0
 
 
+def test_planned_outage_on_one_parallel_leg_by_hand():
+    """Leg A: q 0.01, MTTR 10 h, PM 43.8 h/yr in two outages (p = 0.005), so
+    Ao_A = 1/(1 + 0.01/0.99 + 0.005) and Ac_A = 0.99; leg B has no support."""
+    legs = (_c("A", 0.01, 10.0), _c("B", 0.01, 10.0))
+    sup = {"A": Support(planned_hours_per_year=43.8, planned_events_per_year=2.0)}
+    rows = {r.name: r for r in ram.block_ram(rbd.Parallel("P", legs), sup)}
+    # Leg: (Ac − Ao)·8760 = (0.99 − Ao_A)·8760.
+    assert rows["A"].pm_h_per_yr == pytest.approx(42.71693119060626, rel=1e-9)
+    # Block: the planned outage counts only while B is down, (1 − Ao_A − 0.01)·0.01·8760.
+    assert rows["P"].pm_h_per_yr == pytest.approx(0.4271693119060634, rel=1e-9)
+    assert rows["P"].operational == pytest.approx(0.9998512363799194, rel=1e-12)
+    assert rows["B"].pm_h_per_yr == 0.0
+
+
 def test_operational_component_keeps_availability_and_frequency():
     c = _c("G", 0.02, 50.0)
     s = Support(
@@ -357,6 +378,9 @@ def test_template_table_ends_with_the_system_row(dc_model):
     table = ram.ram_table(dc_model)
     sys = table[-1]
     assert sys["block"] == dc_model.root.name
+    assert sys["inherent_availability"] == pytest.approx(
+        rbd.availability(dc_model.root), abs=1e-12
+    )
     # No support data on the template: Ao = Ai = issue 14's pin (48.3 h/yr).
     assert sys["inherent_availability"] == pytest.approx(0.9944870649760871, abs=1e-12)
     assert sys["operational_availability"] == pytest.approx(

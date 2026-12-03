@@ -153,6 +153,11 @@ def availability_from_eue(eue: float, critical_load_mw: float) -> float:
 # ── The system figure ─────────────────────────────────────────────────────
 
 
+def _no_support(support: Mapping[str, ram.Support] | None) -> bool:
+    """True when no component carries a non-zero maintenance input."""
+    return all(s == ram.NO_SUPPORT for s in (support or {}).values())
+
+
 def system_metric(
     model,
     support: Mapping[str, ram.Support] | None = None,
@@ -183,5 +188,5 @@ def system_metric(
         "eue_basis": EUE_BASIS,
         "critical_load_mw": load,
         "inherent_availability": sys_row.inherent,
-        "note": None if support else NO_SUPPORT_NOTE,
+        "note": NO_SUPPORT_NOTE if _no_support(support) else None,
     }

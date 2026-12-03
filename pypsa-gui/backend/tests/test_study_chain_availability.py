@@ -174,6 +174,8 @@ def test_a_small_model_by_hand():
     assert m["availability"] == pytest.approx(990.0 / 1010.0)
     assert m["eue_mwh_per_year"] == pytest.approx(20.0 / 1010.0 * 8760.0 * 2.0)
     assert m["note"] is None
+    zero = av.system_metric(model, {"A": Support()})
+    assert zero["note"] == "no maintenance inputs: operational equals inherent"
 
 
 # ── one definition (issues 17, 20, 21 read it; none defines its own) ──────
