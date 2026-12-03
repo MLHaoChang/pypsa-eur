@@ -1,0 +1,604 @@
+"""
+Reliability-block diagram (RBD): steady-state availability of a supply
+system built from series, parallel, k-of-n and standby blocks.
+
+Spec: ``.scratch/dc-template-study-chain/spec.md`` §2.1 stage 4 (RAM), issue
+13; owner decision DC-CHAIN-D2 (series, parallel, k-of-n and standby blocks,
+the closed form cross-checked by sequential Monte Carlo).
+
+The model is the textbook one (Billinton & Allan, *Reliability Evaluation of
+Engineering Systems*, ch. 9 and 11):
+
+* every **component** is a two-state repairable unit given by its forced
+  unavailability ``q`` and mean time to repair, the same pair the adequacy
+  engines read through ``occurrence.resolve_outage_params``;
+* components fail and are repaired **independently** (one repair crew each).
+  Common-cause groups (beta factor) and maintenance are issue 15, not here;
+* a **series** block is up when every child is up, a **parallel** block when
+  any child is, a **k-of-n** block when at least ``k`` children are up, or,
+  in its capacity form, when the up children's MW reach a threshold (the
+  generalised k-of-n a fleet of unequal units needs);
+* a **standby** block is one running primary and one cold spare (the spare
+  cannot fail while idle) behind a changeover that fails on demand with
+  probability ``p``. It is the one block whose members are NOT independent,
+  so its closed form is the stationary solution of its four-state Markov
+  chain, not a product of availabilities.
+
+The closed form needs each component to appear ONCE in the tree (a repeated
+component would be counted as two independent ones); ``validate`` refuses a
+repeated name.
+
+**The cross-check** (``cross_check``) simulates the same tree with the
+sequential MC's own machinery: ``mc.sample_unit_states`` runs every
+independent component on exactly the two-state chain ``mc.sample_capacity``
+uses, and ``mc.sample_ctmc_states`` runs each standby block's chain. Both
+start stationary, so each hour's marginal is the closed form's and the
+per-draw time-average is unbiased; the band is ``mc._mean_ci``'s 95 % normal
+interval across independent draws.
+
+``template_rbd`` builds the diagram from the network's tags alone, with no
+user input; ``rbd_table`` is the Expert RBD table.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+from services.adequacy import mc
+
+HOURS_PER_YEAR = 8760.0
+# Capacity sums are compared to the threshold with this slack so that float
+# dust (10 × 3.8 MW vs 38 MW) cannot fail a block that is exactly sufficient.
+MW_TOL = 1e-9
+
+# Standby chain states. "Running" names which unit carries the load.
+SB_BOTH_OK = 0       # primary running, spare idle and healthy
+SB_SPARE_RUNNING = 1  # primary under repair, spare running
+SB_BOTH_DOWN = 2     # nothing running: system down
+SB_SPARE_DOWN = 3    # primary running, spare under repair
+SB_UP_STATES = (SB_BOTH_OK, SB_SPARE_RUNNING, SB_SPARE_DOWN)
+
+
+# ── Blocks ────────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class Component:
+    """One repairable two-state unit (a leaf of the diagram).
+
+    ``q`` is the forced unavailability in [0, 1) and ``mttr_hours`` the mean
+    time to repair; ``capacity_mw`` weighs it in a capacity k-of-n block.
+    ``source`` and ``note`` carry the provenance to the RBD table."""
+    name: str
+    q: float
+    mttr_hours: float
+    capacity_mw: float = 0.0
+    source: str = ""
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Series:
+    name: str
+    children: tuple
+    capacity_mw: float | None = None
+
+
+@dataclass(frozen=True)
+class Parallel:
+    name: str
+    children: tuple
+    capacity_mw: float | None = None
+
+
+@dataclass(frozen=True)
+class KofN:
+    """Up when ``k`` children are up, or (capacity form) when the capacity of
+    the up children reaches ``threshold_mw``. Exactly one of the two is set."""
+    name: str
+    children: tuple
+    k: int | None = None
+    threshold_mw: float | None = None
+    capacity_mw: float | None = None
+
+
+@dataclass(frozen=True)
+class Standby:
+    """A running ``primary`` and a cold ``spare``: the changeover to the spare
+    fails with probability ``switch_failure_prob`` on each demand, and the
+    spare then waits for its own repair (a failed start). When the primary is
+    repaired it takes the load back and the spare returns to idle."""
+    name: str
+    primary: Component
+    spare: Component
+    switch_failure_prob: float = 0.0
+    capacity_mw: float | None = None
+
+
+Block = Component | Series | Parallel | KofN | Standby
+
+
+def _children(b) -> tuple:
+    if isinstance(b, Component):
+        return ()
+    if isinstance(b, Standby):
+        return (b.primary, b.spare)
+    return tuple(b.children)
+
+
+def components(b) -> list[Component]:
+    """Every component of the tree, depth first."""
+    if isinstance(b, Component):
+        return [b]
+    out: list[Component] = []
+    for c in _children(b):
+        out.extend(components(c))
+    return out
+
+
+def capacity_mw(b) -> float:
+    """A block's capacity: its own when set, else a component's nameplate, a
+    series block's smallest child (the bottleneck) or a standby block's
+    smaller unit. Parallel and k-of-n blocks have no implied capacity; give
+    one when such a block sits inside a capacity k-of-n."""
+    own = getattr(b, "capacity_mw", None)
+    if own is not None:
+        return float(own)
+    if isinstance(b, Series) and b.children:
+        return min(capacity_mw(c) for c in b.children)
+    if isinstance(b, Standby):
+        return min(capacity_mw(b.primary), capacity_mw(b.spare))
+    raise ValueError(f"block {b.name!r} has no capacity: set capacity_mw")
+
+
+def _finite(x) -> bool:
+    try:
+        return math.isfinite(float(x))
+    except (TypeError, ValueError):
+        return False
+
+
+def validate(b) -> None:
+    """Refuse a tree the closed form would silently misread."""
+    names = [c.name for c in components(b)]
+    seen, dup = set(), set()
+    for nm in names:
+        (dup if nm in seen else seen).add(nm)
+    if dup:
+        raise ValueError(f"component(s) {sorted(dup)} appear more than once; "
+                         "the closed form assumes each failure is independent")
+    _validate(b)
+
+
+def _validate(b) -> None:
+    if isinstance(b, Component):
+        if not _finite(b.q) or not 0.0 <= float(b.q) <= 1.0:
+            raise ValueError(f"component {b.name!r}: unavailability {b.q!r} "
+                             "must be in [0, 1]")
+        # q = 1 is a unit of UNKNOWN reliability taken as failed (fails
+        # closed); it has no repair process, so no MTTR is asked of it.
+        if float(b.q) < 1.0 and (not _finite(b.mttr_hours)
+                                 or float(b.mttr_hours) <= 0.0):
+            raise ValueError(f"component {b.name!r}: MTTR {b.mttr_hours!r} h "
+                             "must be positive")
+        if not _finite(b.capacity_mw) or float(b.capacity_mw) < 0.0:
+            raise ValueError(f"component {b.name!r}: capacity "
+                             f"{b.capacity_mw!r} MW must be non-negative")
+        return
+    if isinstance(b, Standby):
+        p = b.switch_failure_prob
+        if not _finite(p) or not 0.0 <= float(p) <= 1.0:
+            raise ValueError(f"standby {b.name!r}: switch failure probability "
+                             f"{p!r} must be in [0, 1]")
+        if not (isinstance(b.primary, Component)
+                and isinstance(b.spare, Component)):
+            raise ValueError(f"standby {b.name!r}: primary and spare must be "
+                             "components")
+        for c in (b.primary, b.spare):
+            if _finite(c.q) and float(c.q) >= 1.0:
+                raise ValueError(f"standby {b.name!r}: {c.name!r} has unknown "
+                                 "reliability (q = 1); a standby pair needs "
+                                 "both units' rates")
+    elif not isinstance(b, (Series, Parallel, KofN)):
+        raise TypeError(f"not an RBD block: {b!r}")
+    elif not b.children:
+        raise ValueError(f"block {b.name!r} has no children")
+    if isinstance(b, KofN):
+        if (b.k is None) == (b.threshold_mw is None):
+            raise ValueError(f"k-of-n {b.name!r}: set exactly one of k and "
+                             "threshold_mw")
+        if b.k is not None and not (isinstance(b.k, (int, np.integer))
+                                    and 1 <= b.k <= len(b.children)):
+            raise ValueError(f"k-of-n {b.name!r}: k={b.k!r} must be an integer "
+                             f"in 1..{len(b.children)}")
+        if b.threshold_mw is not None:
+            if not _finite(b.threshold_mw) or float(b.threshold_mw) <= 0.0:
+                raise ValueError(f"k-of-n {b.name!r}: threshold "
+                                 f"{b.threshold_mw!r} MW must be positive")
+            for c in b.children:
+                capacity_mw(c)  # raises when a child has none
+    for c in _children(b):
+        _validate(c)
+
+
+# ── Closed form ───────────────────────────────────────────────────────────
+
+def _rates(c: Component) -> tuple[float, float]:
+    """(failure rate λ, repair rate μ) per hour, from (q, MTTR) exactly as the
+    MC's chain reads them (MTTR floored at one hour, MTTF = MTTR(1−q)/q)."""
+    t = mc.transition_probs(c.q, c.mttr_hours, name=c.name)
+    lam = 0.0 if math.isinf(t.mttf_hours) else 1.0 / t.mttf_hours
+    return lam, 1.0 / t.mttr_hours
+
+
+def standby_rates(b: Standby) -> np.ndarray:
+    """The standby block's CTMC rate matrix (states ``SB_*``)."""
+    l1, m1 = _rates(b.primary)
+    l2, m2 = _rates(b.spare)
+    p = float(b.switch_failure_prob)
+    r = np.zeros((4, 4))
+    r[SB_BOTH_OK, SB_SPARE_RUNNING] = l1 * (1.0 - p)
+    r[SB_BOTH_OK, SB_BOTH_DOWN] = l1 * p
+    r[SB_SPARE_RUNNING, SB_BOTH_OK] = m1
+    r[SB_SPARE_RUNNING, SB_BOTH_DOWN] = l2
+    r[SB_BOTH_DOWN, SB_SPARE_DOWN] = m1
+    r[SB_BOTH_DOWN, SB_SPARE_RUNNING] = m2
+    r[SB_SPARE_DOWN, SB_BOTH_OK] = m2
+    r[SB_SPARE_DOWN, SB_BOTH_DOWN] = l1
+    return r
+
+
+def _at_least(avails, weights, threshold: float) -> float:
+    """P(Σ weightᵢ·upᵢ ≥ threshold) for independent children, exact: the
+    distribution of the up capacity is built one child at a time."""
+    dist = {0.0: 1.0}
+    for a, w in zip(avails, weights):
+        nxt: dict[float, float] = {}
+        for cap, p in dist.items():
+            up = round(cap + w, 9)
+            nxt[up] = nxt.get(up, 0.0) + p * a
+            nxt[cap] = nxt.get(cap, 0.0) + p * (1.0 - a)
+        dist = nxt
+    return sum(p for cap, p in dist.items() if cap >= threshold - MW_TOL)
+
+
+def _weights_threshold(b: KofN) -> tuple[list[float], float]:
+    if b.k is not None:
+        return [1.0] * len(b.children), float(b.k)
+    return [capacity_mw(c) for c in b.children], float(b.threshold_mw)
+
+
+def _availability(b) -> float:
+    if isinstance(b, Component):
+        return 1.0 - float(b.q)
+    if isinstance(b, Series):
+        return math.prod(_availability(c) for c in b.children)
+    if isinstance(b, Parallel):
+        return 1.0 - math.prod(1.0 - _availability(c) for c in b.children)
+    if isinstance(b, KofN):
+        w, thr = _weights_threshold(b)
+        return _at_least([_availability(c) for c in b.children], w, thr)
+    pi = mc.ctmc_stationary(standby_rates(b))
+    return float(sum(pi[s] for s in SB_UP_STATES))
+
+
+def availability(b) -> float:
+    """Steady-state availability of block ``b`` (closed form)."""
+    validate(b)
+    return min(1.0, max(0.0, _availability(b)))
+
+
+# ── Monte Carlo cross-check ───────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class CrossCheck:
+    closed_form: float
+    mc_mean: float
+    mc_ci: tuple[float, float]
+    mc_sem: float
+    draws: int
+    hours: int
+    seed: object
+
+    @property
+    def agrees(self) -> bool:
+        """The closed form lies inside the MC's 95 % band."""
+        lo, hi = self.mc_ci
+        return lo <= self.closed_form <= hi
+
+
+def _standbys(b) -> list[Standby]:
+    if isinstance(b, Component):
+        return []
+    if isinstance(b, Standby):
+        return [b]
+    out: list[Standby] = []
+    for c in b.children:
+        out.extend(_standbys(c))
+    return out
+
+
+def _independent(b) -> list[Component]:
+    if isinstance(b, Component):
+        return [b]
+    if isinstance(b, Standby):
+        return []
+    out: list[Component] = []
+    for c in b.children:
+        out.extend(_independent(c))
+    return out
+
+
+def _up_paths(b, comp_up: dict, sb_up: dict) -> np.ndarray:
+    if isinstance(b, Component):
+        return comp_up[b.name]
+    if isinstance(b, Standby):
+        return sb_up[b.name]
+    paths = [_up_paths(c, comp_up, sb_up) for c in b.children]
+    if isinstance(b, Series):
+        return np.logical_and.reduce(paths)
+    if isinstance(b, Parallel):
+        return np.logical_or.reduce(paths)
+    w, thr = _weights_threshold(b)
+    total = np.zeros(paths[0].shape)
+    for wi, p in zip(w, paths):
+        total += wi * p
+    return total >= thr - MW_TOL
+
+
+def simulate(b, *, hours: int = 8760, draws: int = 200, seed=0) -> np.ndarray:
+    """Per-draw availability (time-average over ``hours``), ``(draws,)``."""
+    validate(b)
+    hours, draws = int(hours), int(draws)
+    if hours <= 0 or draws <= 0:
+        raise ValueError("hours and draws must be positive")
+    unit_seed, standby_seed = np.random.SeedSequence(seed).spawn(2)
+    comps = [c for c in _independent(b) if float(c.q) < 1.0]
+    states = mc.sample_unit_states(comps, hours, draws, unit_seed)
+    comp_up = {c.name: states[i] for i, c in enumerate(comps)}
+    dead = np.zeros((draws, hours), dtype=bool)
+    comp_up.update({c.name: dead for c in _independent(b) if float(c.q) >= 1.0})
+    sbs = _standbys(b)
+    streams = np.random.default_rng(standby_seed).spawn(len(sbs)) if sbs else []
+    sb_up = {s.name: np.isin(mc.sample_ctmc_states(standby_rates(s), hours,
+                                                   draws, streams[j]),
+                             SB_UP_STATES)
+             for j, s in enumerate(sbs)}
+    return _up_paths(b, comp_up, sb_up).mean(axis=1)
+
+
+def cross_check(b, *, hours: int = 8760, draws: int = 200, seed=0) -> CrossCheck:
+    """Closed form against the sequential MC on the same tree."""
+    per_draw = simulate(b, hours=hours, draws=draws, seed=seed)
+    m, ci, sem = mc._mean_ci(per_draw)
+    return CrossCheck(closed_form=availability(b), mc_mean=m, mc_ci=ci,
+                      mc_sem=sem, draws=int(draws), hours=int(hours), seed=seed)
+
+
+# ── The template RBD, from network tags ───────────────────────────────────
+
+@dataclass(frozen=True)
+class RBDModel:
+    """A diagram built from a network, with what it left out and why."""
+    root: Series
+    not_credited: tuple = ()
+    assumptions: dict = field(default_factory=dict)
+
+
+def _critical_peak(n, critical: set) -> float:
+    loads = n.loads[n.loads.bus.isin(critical)]
+    total = pd.Series(0.0, index=n.snapshots)
+    for name, row in loads.iterrows():
+        if name in n.loads_t.p_set.columns:
+            total = total + n.loads_t.p_set[name].astype(float)
+        else:
+            total = total + float(row.get("p_set", 0.0) or 0.0)
+    return float(total.max()) if len(total) else 0.0
+
+
+def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
+    row = params.loc[name]
+    source = str(row["source"])
+    if source == "missing":
+        # GK A standing ruling (#1729 R2): unknown reliability on a supply
+        # path fails closed. Never "assumed always up".
+        return Component(name, 1.0, float("nan"), cap, source,
+                         "assumed failed: no outage data (fails closed)")
+    return Component(name, float(row["rate"]), float(row["mttr_hours"]), cap,
+                     source)
+
+
+def template_rbd(n) -> RBDModel:
+    """The site's RBD from its tags and topology, with no user input; no
+    component is picked by its name.
+
+    * **The site** is the bus tagged ``eh_critical`` (``eh_study.
+      critical_buses``, the firm-capacity cap's site rule); the success
+      criterion is its peak load (non-critical load is shed in an outage).
+      This version takes one such bus and refuses none or several.
+    * **The feeders** are the rated branches between the site and one other
+      bus, the **source bus**: links whose ``bus1`` is the site, and lines and
+      transformers with an end there. Together they must carry the peak (a
+      capacity k-of-n), each with its own outage data.
+    * **The supply** at the source bus is a capacity k-of-n over each **grid
+      interface** (a ``grid_import`` link, selected as the adequacy margin
+      selects it, in series with the generators on its upstream bus, so grid
+      supply is capped by its link) and the dispatchable generators on the
+      source bus. It must deliver the peak grossed up by the feeder losses.
+    * A branch or unit counts only with a capacity above 0
+      (``copt.solved_capacity``: an unsized extendable is 0 MW). Variable
+      generation (a ``p_max_pu`` series), storage (energy-limited: a UPS
+      rides through, it does not cover a repair time) and unsized units are
+      listed as not credited, each with its reason.
+
+    Outage data come from ``occurrence.resolve_outage_params``. A credited
+    unit without any is taken as FAILED (q = 1) and flagged: unknown
+    reliability on a supply path fails closed (GK A standing ruling).
+    """
+    from services.adequacy.copt import solved_capacity
+    from services.adequacy.eh_study import critical_buses
+    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.occurrence import resolve_outage_params
+    from services.solver.adequacy import _grid_imports
+
+    critical = critical_buses(n)
+    if len(critical) != 1:
+        raise ValueError("template RBD needs exactly one bus tagged "
+                         f"eh_critical, found {sorted(critical)}")
+    crit = critical[0]
+    peak = _critical_peak(n, {crit})
+    if peak <= 0.0:
+        raise ValueError(f"critical bus {crit!r} carries no load")
+
+    params = {c: resolve_outage_params(n, c)
+              for c in ("generators", "links", "lines", "transformers")
+              if not getattr(n, c).empty}
+
+    # Feeders: (component, name, far bus, delivered MW, efficiency).
+    feeders: list[tuple] = []
+    for name, row in n.links[n.links.bus1 == crit].iterrows():
+        eff = float(row.get("efficiency", 1.0))
+        feeders.append(("links", name, row.bus0, solved_capacity(row) * eff, eff))
+    for comp in ("lines", "transformers"):
+        df = getattr(n, comp)
+        for name, row in df[(df.bus0 == crit) | (df.bus1 == crit)].iterrows():
+            far = row.bus1 if row.bus0 == crit else row.bus0
+            nom = row.get("s_nom_opt", 0.0) if row.get("s_nom_extendable") else row.s_nom
+            feeders.append((comp, name, far, float(nom or 0.0), 1.0))
+    feeders = [f for f in feeders if f[3] > 0.0 and f[2] != crit]
+    if not feeders:
+        raise ValueError(f"no rated branch feeds the critical bus {crit!r}")
+    sources = {f[2] for f in feeders}
+    if len(sources) != 1:
+        raise ValueError("template RBD supports one source bus feeding the "
+                         f"critical bus, found {sorted(sources)}")
+    src = next(iter(sources))
+    feeder_block = KofN(
+        f"Feeders to {crit}",
+        tuple(_component(name, params[comp], cap)
+              for comp, name, _far, cap, _eff in feeders),
+        threshold_mw=peak)
+    source_demand = peak / min(f[4] for f in feeders)
+
+    gp = params.get("generators")
+    gens = n.generators
+    supply: list = []
+    elec = set(electrical_columns(n, list(n.buses.index)))
+    for name in _grid_imports(n, elec) or []:
+        row = n.links.loc[name]
+        if row.bus1 != src:
+            continue
+        cap = solved_capacity(row) * float(row.get("efficiency", 1.0))
+        if cap <= 0.0:
+            continue
+        parts = [_component(g, gp, solved_capacity(gr))
+                 for g, gr in gens[gens.bus == row.bus0].iterrows()
+                 if solved_capacity(gr) > 0.0]
+        if not parts:
+            continue  # nothing behind the import: no supply through it
+        parts.append(_component(name, params["links"], cap))
+        supply.append(Series(f"Grid interface ({name})", tuple(parts),
+                             capacity_mw=min(cap, sum(p.capacity_mw
+                                                      for p in parts[:-1]))))
+
+    not_credited: list[dict] = []
+    variable = set(n.generators_t.p_max_pu.columns)
+    for g, row in gens[gens.bus == src].iterrows():
+        cap = solved_capacity(row)
+        if g in variable:
+            not_credited.append({"name": g, "component": "Generator",
+                                 "capacity_mw": cap,
+                                 "note": "variable output: no firm credit"})
+        elif cap <= 0.0:
+            not_credited.append({"name": g, "component": "Generator",
+                                 "capacity_mw": cap,
+                                 "note": "no capacity (extendable, not yet sized)"})
+        else:
+            supply.append(_component(g, gp, cap))
+    for g, row in gens[gens.bus == crit].iterrows():
+        not_credited.append({"name": g, "component": "Generator",
+                             "capacity_mw": solved_capacity(row),
+                             "note": "on the critical bus: not in this diagram "
+                                     "(conservative)"})
+    su = n.storage_units
+    for s, row in su[su.bus.isin({src, crit})].iterrows():
+        cap = solved_capacity(row)
+        not_credited.append({"name": s, "component": "StorageUnit",
+                             "capacity_mw": cap,
+                             "note": ("energy-limited: rides through, does not "
+                                      "cover a repair time") if cap > 0.0
+                                     else "no capacity (extendable, not yet sized)"})
+    if not supply:
+        raise ValueError(f"nothing supplies the source bus {src!r}")
+
+    root = Series("System", (
+        KofN(f"Supply at {src}", tuple(supply), threshold_mw=source_demand),
+        feeder_block,
+    ))
+    validate(root)
+    return RBDModel(root=root, not_credited=tuple(not_credited), assumptions={
+        "critical_bus": crit,
+        "critical_peak_mw": peak,
+        "source_bus": src,
+        "source_demand_mw": source_demand,
+    })
+
+
+# ── The Expert RBD table ──────────────────────────────────────────────────
+
+def _kind_rule(b) -> tuple[str, str]:
+    if isinstance(b, Component):
+        return "component", ""
+    if isinstance(b, Series):
+        return "series", "all up"
+    if isinstance(b, Parallel):
+        return "parallel", "any up"
+    if isinstance(b, KofN):
+        if b.k is not None:
+            return "k-of-n", f"{b.k} of {len(b.children)}"
+        return "k-of-n", f"≥ {b.threshold_mw:.6g} MW of {len(b.children)}"
+    return "standby", (f"1 + 1 cold standby, changeover fails "
+                       f"{b.switch_failure_prob:.6g} per demand")
+
+
+def rbd_table(model) -> list[dict]:
+    """One row per block and component, depth first, then the not-credited
+    units. ``model`` is an ``RBDModel`` or a bare block."""
+    root = model.root if isinstance(model, RBDModel) else model
+    validate(root)
+    rows: list[dict] = []
+
+    def walk(b, path: str, depth: int) -> None:
+        a = _availability(b)
+        kind, rule = _kind_rule(b)
+        try:
+            cap = capacity_mw(b)
+        except ValueError:
+            cap = None
+        leaf = isinstance(b, Component)
+        rows.append({
+            "path": path, "depth": depth, "name": b.name, "kind": kind,
+            "rule": rule, "capacity_mw": cap,
+            "availability": a, "unavailability": 1.0 - a,
+            "downtime_h_per_year": (1.0 - a) * HOURS_PER_YEAR,
+            "mttr_hours": (float(b.mttr_hours)
+                           if leaf and _finite(b.mttr_hours) else None),
+            "source": b.source if leaf else "",
+            "note": b.note if leaf else "",
+        })
+        for c in _children(b):
+            walk(c, f"{path} / {c.name}", depth + 1)
+
+    walk(root, root.name, 0)
+    if isinstance(model, RBDModel):
+        for nc in model.not_credited:
+            rows.append({
+                "path": nc["name"], "depth": 0, "name": nc["name"],
+                "kind": "not credited", "rule": "",
+                "capacity_mw": nc["capacity_mw"], "availability": None,
+                "unavailability": None, "downtime_h_per_year": None,
+                "mttr_hours": None, "source": "", "note": nc["note"],
+            })
+    return rows
