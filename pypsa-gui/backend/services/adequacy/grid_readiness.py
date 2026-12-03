@@ -1466,7 +1466,7 @@ SSTI_ISLAND_ONLY = "the islanded state only"
 SSTI_ISLAND_PREDATES = "This run was saved before islanded cases were judged. Run the grid study again"
 #: Any disagreement between the run's island rows and its record: one plain line; the cause goes to the log
 #: (UX 29, UX-RULES-1122).
-SSTI_ISLAND_UNCHECKED = ("The islanded UIF result could not be checked: the run's results disagree with each "
+SSTI_ISLAND_UNCHECKED = ("The islanded UIF result could not be checked: the run's results are incomplete or disagree with each "
                          "other. Run the grid study again")
 #: An island bus no synchronous machine feeds (the engine's ``NO_ISLAND_SOURCE``): no UIF there.
 SSTI_ISLAND_UNFED = "no synchronous machine feeds {it} with the grid out"
@@ -1510,7 +1510,7 @@ def _ssti_unchecked(rid: str, what: str, cause: str, unknown: dict) -> dict:
     on the card, the cause in the log (UX 29, UX-RULES-1122, GC-08g)."""
     logger.warning("SSTI %s: the result could not be checked: %s", what, cause)
     return _row(rid, _SSTI_REQ[rid], note=_ssti_say(
-        f"The {what} result could not be checked: the run's results disagree with each other. "
+        f"The {what} result could not be checked: the run's results are incomplete or disagree with each other. "
         "Run the grid study again"), **unknown)
 
 

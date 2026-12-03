@@ -37,7 +37,7 @@ UIF = "UIF"
 def _unchecked(what):
     """The one plain line the card gives when a run's results disagree or cannot be read."""
     return (
-        f"The {what} result could not be checked: the run's results disagree with each other. "
+        f"The {what} result could not be checked: the run's results are incomplete or disagree with each other. "
         f"Run the grid study again. {SCREENING}"
     )
 
