@@ -234,7 +234,8 @@ def _diagnose_infeasibility(network, config, log_queue,
         for line in _cfe_lines(n, config):
             emit(f"[INFEASIBLE]   • {line}")
             body = line[len(_CFE_LABEL) + 2:] if line.startswith(f"{_CFE_LABEL}: ") else line
-            body = _regex.sub(r" \(row [^)]*\)", "", body.split(". ", 1)[0] + ".")
+            # The card keeps the cause and the reach; the advice stays in the log.
+            body = _regex.sub(r" \(row [^)]*\)", "", body.split(" Lower the target", 1)[0])
             add_constraint_hint(_CFE_LABEL, body, "goal")
             hints += 1
     except Exception:

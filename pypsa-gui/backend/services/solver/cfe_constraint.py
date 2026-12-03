@@ -108,7 +108,7 @@ def target_of(cfg: Any) -> float | None:
 
 
 def _pct(f: float) -> str:
-    return f"{f * 100:g}%"
+    return f"{f * 100:g} %"  # the app's percent spacing
 
 
 def _safe_log(log_queue, msg: str) -> None:
@@ -376,7 +376,7 @@ def infeasibility_lines(n, cfg) -> list[str]:
     built = getattr(n, _BUILT, None) or {}
     if built.get("target") != f:
         return [
-            f"{LABEL}: the target of {_pct(f)} hourly-matched carbon-free energy "
+            f"{LABEL}: {_pct(f)} hourly-matched carbon-free energy "
             f"(row {ROW}) could not be met. Lower the target, or add carbon-free "
             "supply that runs in the hours the site uses it."
         ]
@@ -394,16 +394,17 @@ def infeasibility_lines(n, cfg) -> list[str]:
         if can is None:
             most = ""
         elif math.isinf(can):
-            most = "; the carbon-free supply can match an unbounded amount"
+            most = " Carbon-free supply can match an unbounded amount."
         else:
             short = max(need - can, 0.0)
-            most = f"; the carbon-free supply can match at most {can:,.1f} MWh" + (
-                f", {short:,.1f} MWh short" if short > 0 else ""
+            most = f" Carbon-free supply can match at most {can:,.1f} MWh" + (
+                f", so it is {short:,.1f} MWh short." if short > 0 else "."
             )
+        # UX 39: short sentences, cause first; the card keeps all but the advice.
         lines.append(
-            f"{LABEL}: the target of {_pct(f)}{where} hourly-matched carbon-free energy "
+            f"{LABEL}: {_pct(f)}{where} hourly-matched carbon-free energy "
             f"(row {row_name(P)}) needs {need:,.1f} MWh of the site's "
-            f"{demand:,.1f} MWh met by carbon-free supply in the same hour{most}. "
+            f"{demand:,.1f} MWh met by carbon-free supply in the same hour.{most} "
             "Lower the target, or add carbon-free supply (on-site, a clean PPA or a "
             "cleaner grid share) that runs in the hours the site uses it."
         )

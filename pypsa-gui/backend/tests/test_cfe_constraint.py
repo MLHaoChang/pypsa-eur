@@ -206,7 +206,7 @@ def test_an_unreachable_target_is_infeasible_and_names_the_target():
     assert status != "ok" and "infeasible" in str(condition).lower()
     hints = [line for line in log if line.startswith("[INFEASIBLE]")]
     assert any(
-        LABEL in line and "90%" in line and row_name(None) in line for line in hints
+        LABEL in line and "90 %" in line and row_name(None) in line for line in hints
     ), "\n".join(log)
 
 
@@ -214,7 +214,7 @@ def test_a_target_without_the_meter_is_refused_by_name():
     with pytest.raises(CfeShareRefusal) as exc:
         wrap_lp(_site(), None, SolverConfig(min_cfe_share=0.5))
     assert exc.value.code == NEEDS_METER
-    assert LABEL in str(exc.value) and "50%" in str(exc.value)
+    assert LABEL in str(exc.value) and "50 %" in str(exc.value)
 
 
 def test_validation_refuses_rolling_and_a_missing_meter():
@@ -590,9 +590,11 @@ def test_no_clean_supply_at_full_target_names_the_target_and_the_shortfall():
     assert status != "ok"
     hints = [line for line in log if line.startswith("[INFEASIBLE]")]
     line = next(x for x in hints if LABEL in x)
-    assert "the target of 100%" in line and f"(row {row_name(None)})" in line
+    assert (
+        f"{LABEL}: 100 % hourly-matched" in line and f"(row {row_name(None)})" in line
+    )
     assert "needs 2,400.0 MWh of the site's 2,400.0 MWh" in line
-    assert "at most 0.0 MWh, 2,400.0 MWh short" in line
+    assert "at most 0.0 MWh, so it is 2,400.0 MWh short." in line
 
 
 def test_the_hint_counts_what_the_clean_supply_could_match():
@@ -603,7 +605,7 @@ def test_the_hint_counts_what_the_clean_supply_could_match():
     )
     assert len(lines) == 1
     assert "needs 2,160.0 MWh of the site's 2,400.0 MWh" in lines[0]
-    assert "at most 80.0 MWh, 2,080.0 MWh short" in lines[0]
+    assert "at most 80.0 MWh, so it is 2,080.0 MWh short." in lines[0]
     assert CC.max_matched_mwh(_site(), SolverConfig(commercial=COMMERCIAL)) == {
         None: 800.0
     }
@@ -656,7 +658,7 @@ def test_the_sizing_loop_refuses_the_target_by_name():
 
     assert not any("carbon-free" in x for x in refusals(SolverConfig()))
     lines = [x for x in refusals(SolverConfig(min_cfe_share=0.4)) if "carbon-free" in x]
-    assert len(lines) == 1 and "40% hourly matched" in lines[0]
+    assert len(lines) == 1 and "40 % hourly matched" in lines[0]
 
 
 # ── GK A (43) review of 5aa8cdf ───────────────────────────────────────────
@@ -713,7 +715,7 @@ def test_a_hint_before_the_rows_were_built_still_names_the_target():
     lines = CC.infeasibility_lines(
         _site(), SolverConfig(min_cfe_share=0.7, commercial=COMMERCIAL)
     )
-    assert len(lines) == 1 and "70%" in lines[0] and "could not be met" in lines[0]
+    assert len(lines) == 1 and "70 %" in lines[0] and "could not be met" in lines[0]
 
 
 def test_the_score_does_not_count_a_slack_left_in_the_network_as_clean():
@@ -730,3 +732,23 @@ def test_the_score_does_not_count_a_slack_left_in_the_network_as_clean():
     after = compute_cfe_score(n, _cfg())
     assert gen not in after["onsite_clean_generators"]
     assert after["per_period"]["_"] == before
+
+
+def test_the_failure_card_hint_says_the_cause_then_the_reach():
+    """UX 39: short sentences, cause first, "90 %"; the card keeps the reach
+    and drops the row name and the advice."""
+    n = _site(pv_max=10.0)
+    status, _, _ = _solve(n, min_cfe_share=0.9)
+    assert status != "ok"
+    hints = [
+        h for h in _SINK["last_failure"]["constraint_hints"] if h["constraint"] == LABEL
+    ]
+    assert hints == [
+        {
+            "constraint": LABEL,
+            "setting": "goal",
+            "text": "90 % hourly-matched carbon-free energy needs 2,160.0 MWh of the site's "
+            "2,400.0 MWh met by carbon-free supply in the same hour. Carbon-free "
+            "supply can match at most 80.0 MWh, so it is 2,080.0 MWh short.",
+        }
+    ]
