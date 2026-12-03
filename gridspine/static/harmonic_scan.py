@@ -94,7 +94,7 @@ LEDGER = (
     "transformers at their rated ratio (no off-nominal correction where a bus's kV differs from the "
     "winding's), without the magnetising branch",
     "a peak at or above h_max is not reported (the scan has no point beyond it)",
-    f"with a series capacitor in the PoC's network, each |Z| minimum whose neighbouring maxima both stand "
+    f"with a series capacitor in the PCC's network, each |Z| minimum whose neighbouring maxima both stand "
     f"{PEAK_RATIO} times above it is a resonance row of kind 'series' (z_peak_ohm holds the minimum), "
     "judged like a peak; a shallower minimum, or one at h = 1 or h_max, is not reported. Without one, "
     "minima are not reported",
