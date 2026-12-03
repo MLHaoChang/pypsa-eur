@@ -129,6 +129,8 @@ from services.solver.pcs_statcom import HORIZON_BASIS as _PQ_HORIZON_BASIS
 from services.solver.pcs_statcom import MAX_BASIS as _PQ_MAX_BASIS
 from services.solver import lost_production as _lost_production
 from services.solver import dc_curtailment as _dc_curtailment
+from services.solver import cfe_constraint as _cfe
+from services.solver import linked_periods as _linked_periods
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
@@ -244,6 +246,11 @@ class SolverConfig:
     # `SolverConfigSchema`. Dropped from fingerprints while off
     # (`reliability_goal.goal_free_config`), so old identities hold.
     min_renewable_fraction: float | None = None
+    # ── Minimum carbon-free energy share (DC study chain 24) ─────────────
+    # The hourly-matched share `cfe_score` reports, a FRACTION; None/0 = off.
+    # One row per period by `cfe_constraint.wrap_lp`. Dropped from fingerprints
+    # while off (`reliability_goal.OFF_WHEN_FALSY`).
+    min_cfe_share: float | None = None
     # ── Operating reserve (homer-parity 01b) ──────────────────────────────
     # FRACTIONS of load, PV output and wind output held as dispatchable
     # headroom each snapshot (`operating_reserve._wrap_with_operating_reserve`);
@@ -482,6 +489,14 @@ class SolverConfig:
     lf_period_length_h: int = 168           # 168 = weekly; 24 = daily
     lf_cluster_method: str = "hierarchical"  # tsam: hierarchical | k_means | k_medoids
     lf_include_extreme: bool = True         # append peak-load + renewable-drought period
+    # Time base of a reduced solve (DC-CHAIN-D5): "clustered" is the tsam path
+    # above; "monthly_linked" takes one representative day per month (medoid, or
+    # the peak-load day), weighted by the month's days, with the storage SOC
+    # chained day to day (`lf_linkage`; off = each day cyclic on its own).
+    # See services/solver/linked_periods.py.
+    lf_time_base: Literal["clustered", "monthly_linked"] = "clustered"
+    lf_linkage: bool = True
+    lf_day_selection: Literal["medoid", "peak_load"] = "medoid"
     # Edge Investment Case commercial layer (spec §5.1). A plain dict here;
     # the typed `CommercialConfig` lives on the API schema (P1 WP1.3). Any
     # Library ref nested in it is pinned by `services/library/bundle_pins`
@@ -603,6 +618,9 @@ def build_lp_chain(network, config, log_queue):
     scale last). `run_simulation` and the AS-06 sizing loop both build their LP from it, so the two cannot
     drift. Raises what `_compile_extra_functionality` raises."""
     extra_fn = _compile_extra_functionality(config.extra_functionality_code)
+    # Twelve linked representative days (DC-CHAIN-D5): the storage balance on the day layout, first so every
+    # later wrap sees the rebuilt rows. No-op unless the network is on linked days.
+    extra_fn = _linked_periods._wrap_with_linked_periods(network, extra_fn, log_queue=log_queue)
     # homer-parity 02a (GK B ruling 1): a fuel curve the LP cannot price refuses every solve path. Read here,
     # before the transient transforms; raised when the LP is built.
     extra_fn = fuel_curve.wrap_lp(network, extra_fn, log_queue)
@@ -636,6 +654,9 @@ def build_lp_chain(network, config, log_queue):
     # period. Adds work only when a target is set.
     extra_fn = _wrap_with_min_renewable_fraction(
         network, extra_fn, config, log_queue=log_queue)
+    # Minimum hourly-matched carbon-free energy share (DC study chain 24):
+    # rows per local hour and one per period. Adds work only when a target is set.
+    extra_fn = _cfe.wrap_lp(network, extra_fn, config, log_queue=log_queue)
     # Operating reserve (homer-parity 01b): one headroom row per snapshot.
     # Adds work only when a share is set.
     extra_fn = _wrap_with_operating_reserve(
@@ -721,6 +742,9 @@ def run_simulation(
     # Phase markers — defined first so the gate-error branch can use them.
     def phase(msg: str) -> None:
         log_queue.put(f"[PHASE] {msg}")
+
+    if (_linked_note := _linked_periods.plain_solve_note(config)) is not None:
+        phase(f"WARN: {_linked_note}")
 
     t_start = time.time()
     status, condition = "error", "unknown"
@@ -1623,6 +1647,8 @@ def run_simulation(
                     # Only when on: an off solve's settings stay byte-identical (01a R1).
                     **({"min_renewable_fraction": _rf_target}
                        if (_rf_target := _rf_target_of(config)) is not None else {}),
+                    **({"min_cfe_share": _cfe_target}
+                       if (_cfe_target := _cfe.target_of(config)) is not None else {}),
                     **({k: getattr(config, k, None) for k in _OR_SHARES}
                        if _or_shares_of(config) is not None else {}),
                     # assistant-assurance 17: an integer (MIP) solve's bus

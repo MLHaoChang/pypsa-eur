@@ -304,6 +304,14 @@ def _frozen_v1(tmp_path):
     return pack
 
 
+def test_the_frozen_v1_pack_as_shipped_is_read_without_its_other_files(tmp_path):
+    # GC-27: pscad_emt 1 is a legacy pack; only its battery (and ratings) are
+    # checked, as before, so the fixture that ships no other file still reads
+    pack = _frozen_v1(tmp_path)
+    assert not (pack / "RSCAD_NOTES.md").exists()
+    assert judge_pack(pack, PROFILE, RATINGS)["header"]["pack_version"] == "1"
+
+
 def test_the_frozen_v1_pack_is_real_v1():
     m = json.loads((V1_PACK / "manifest.json").read_text())
     b = json.loads((V1_PACK / "battery.json").read_text())

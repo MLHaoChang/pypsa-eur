@@ -1,6 +1,6 @@
 // The campus run's harmonic impedance scan from the PCC (DC-SURFACE-1, DC grid readiness 12 part 3): the
 // |Z|(h) envelope over the short-circuit cases and capacitor states, the characteristic orders marked, and each
-// parallel resonance against the grid code's clearance. Screening only: the run computes it after sizing; a
+// resonance (parallel |Z| peak or series |Z| minimum) against the grid code's clearance. Screening only: the run computes it after sizing; a
 // run from before the scan stage, or a scan that could not run, says so instead of drawing an empty chart.
 import {
   CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -46,6 +46,11 @@ export function capStateText(state: string | null | undefined): string | null {
   return `${banks.length === 1 ? 'Capacitor bank' : 'Capacitor banks'} ${banks.join(', ')}`
 }
 
+/** A run from before GC-01e has no `kind`: every row was a parallel resonance. */
+const isSeries = (r: HarmonicResonance): boolean => r.kind === 'series'
+
+const dotColour = (r: HarmonicResonance): string => r.verdict === 'flag' ? 'var(--color-warn)' : 'var(--color-muted)'
+
 function ResonanceRow({ r }: { r: HarmonicResonance }) {
   const caps = capStateText(r.cap_state)
   return (
@@ -55,7 +60,11 @@ function ResonanceRow({ r }: { r: HarmonicResonance }) {
         {caps && <span className="block text-muted">{caps}</span>}
       </td>
       <td className="pr-3 align-top whitespace-nowrap tabular-nums">
+        <span data-testid="scan-kind" className="block text-muted">
+          {isSeries(r) ? 'series · |Z| min' : 'parallel · |Z| peak'}
+        </span>
         h {fig(r.h_r)} · {figUnit(r.f_hz, 'Hz', 4)} · |Z| {figUnit(r.z_peak_ohm, 'Ω')}
+        {r.note && <span data-testid="scan-note" className="block whitespace-normal max-w-[28ch] text-muted">{r.note}</span>}
       </td>
       <td className="pr-3 align-top whitespace-nowrap tabular-nums">
         h {r.nearest_order} <span className="text-muted">({r.order_set})</span>
@@ -118,14 +127,15 @@ export default function CampusHarmonicScanSection({ scan }: { scan: HarmonicScan
                 stroke="var(--color-text)" strokeWidth={1.25} />
               {scan.resonance.map((r, i) => (
                 <ReferenceDot key={i} x={r.h_r} y={r.z_peak_ohm} r={3.5}
-                  fill={r.verdict === 'flag' ? 'var(--color-warn)' : 'var(--color-muted)'} stroke="none" />
+                  fill={isSeries(r) ? 'none' : dotColour(r)}
+                  stroke={isSeries(r) ? dotColour(r) : 'none'} strokeWidth={1.5} />
               ))}
             </LineChart>
           </ResponsiveContainer>
         </div>
         <p data-testid="scan-caption" className="text-[11px] text-muted">
-          Dotted lines: the characteristic orders 6k±1 (5, 7, 11, 13 …). Dots: the resonances, amber inside the
-          clearance.
+          Dotted lines: the characteristic orders 6k±1 (5, 7, 11, 13 …). Filled dots: parallel resonances (|Z| peaks).
+          Rings: series resonances (|Z| minima). Amber: inside the clearance.
         </p>
         {scan.resonance.length > 0 ? (
           <TableScroll>
@@ -144,7 +154,7 @@ export default function CampusHarmonicScanSection({ scan }: { scan: HarmonicScan
           </TableScroll>
         ) : (
           <p data-testid="scan-none" className="text-[12px] text-muted">
-            No parallel resonance up to h {fig(hMax)} in any case.
+            No parallel or series resonance up to h {fig(hMax)} in any case.
           </p>
         )}
         <div data-testid="scan-limit" className="text-[11px] text-muted flex items-start gap-1.5">

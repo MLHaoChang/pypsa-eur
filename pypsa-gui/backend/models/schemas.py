@@ -772,6 +772,11 @@ class SolverConfigSchema(BaseModel):
     # (`services/solver/renewable_fraction.py`). `allow_inf_nan=False`: a NaN
     # would read as "off" downstream, the same silent coercion as a negative.
     min_renewable_fraction: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    # Minimum hourly-matched carbon-free energy share (DC study chain 24,
+    # DC-CHAIN-D6): the share `cfe_score` reports, a FRACTION; None/0 = off.
+    # One LP row per investment period (`services/solver/cfe_constraint.py`);
+    # needs the commercial meter.
+    min_cfe_share: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     # CO2 limit goal (DC template review 02): t CO2 per year, None = off, 0 =
     # no emissions (`services/solver/co2_cap.py`). Finite: pydantic's ge=0
     # alone accepts inf, which would read as a limit that is never there.
@@ -904,6 +909,14 @@ class SolverConfigSchema(BaseModel):
     lf_period_length_h: int = 168
     lf_cluster_method: str = "hierarchical"
     lf_include_extreme: bool = True
+    # Time base of a reduced solve (DC-CHAIN-D5): "clustered" is the tsam path
+    # above; "monthly_linked" takes one representative day per month (medoid, or
+    # the peak-load day), weighted by the month's days, with the storage SOC
+    # chained day to day (`lf_linkage`; off = each day cyclic on its own).
+    # See services/solver/linked_periods.py.
+    lf_time_base: Literal["clustered", "monthly_linked"] = "clustered"
+    lf_linkage: bool = True
+    lf_day_selection: Literal["medoid", "peak_load"] = "medoid"
     # MIP knobs. Only consumed when at least one generator has committable=True
     # (the LP becomes a MILP). mip_gap is a relative tolerance; 0 = exact;
     # 0.01 = stop within 1 % of optimal. mip_time_limit_s = 0 disables the cap.

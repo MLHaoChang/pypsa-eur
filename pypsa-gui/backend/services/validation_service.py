@@ -2325,6 +2325,38 @@ def _check_min_renewable_fraction(solver_config) -> list[Issue]:
     )]
 
 
+def _check_min_cfe_share(solver_config) -> list[Issue]:
+    """DC study chain 24: the carbon-free energy target is one row per
+    investment period (rolling and myopic would build one per LP window) and
+    is measured at the commercial meter (none: no site load to match)."""
+    from services.solver.cfe_constraint import CfeShareRefusal, target_of
+
+    try:
+        f = target_of(solver_config)
+    except CfeShareRefusal as exc:
+        # Only a hand-made config carries one (the schema refuses it).
+        return [_err("min_cfe_share_invalid", "", "", str(exc))]
+    if f is None:
+        return []
+    out: list[Issue] = []
+    strategy = str(getattr(solver_config, "solve_strategy", "full") or "full")
+    if strategy in ("rolling", "myopic"):
+        out.append(_err(
+            "min_cfe_share_unsupported_strategy", "", "",
+            f"The carbon-free energy target is not supported with the '{strategy}' "
+            "solve strategy: each LP window would get its own target instead of one "
+            "per investment period. Use the full strategy, or unset the target.",
+        ))
+    if not getattr(solver_config, "commercial", None):
+        out.append(_err(
+            "min_cfe_share_needs_meter", "", "",
+            "The carbon-free energy target needs the site's commercial meter (the PoC "
+            "link): without it there is no site load to match. Set up the meter, or "
+            "unset the target.",
+        ))
+    return out
+
+
 def _check_reserve_margin(n, solver_config) -> list[Issue]:
     """
     Firm-capacity (reserve-margin) coherence — Phase 8 spec §3.
@@ -2774,6 +2806,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     issues += _check_ens_cap_coherence(solver_config)
     issues += _check_import_energy_cap(n, solver_config)
     issues += _check_min_renewable_fraction(solver_config)
+    issues += _check_min_cfe_share(solver_config)
     # Demand-response tier coherence (spec §4.4).
     issues += _check_dsr_coherence(n, solver_config)
 

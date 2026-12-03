@@ -7,7 +7,7 @@ export const CHECKED_PROFILES: ReadonlySet<string> = new Set(['generator-dispatc
   'branch-loading/1', 'network-loading/1', 'ac-branch-loading/1', 'lost-load/1',
   'bus-price/1', 'generator-emissions/1', 'network-emissions/1', 'curtailment/1',
   'capacity/1', 'storage-cycles/1', 'energy-balance/1', 'site-import/1', 'investment-case/1', 'investment-lcoe/1', 'copt-screening/1', 'grid-readiness/1',
-  'investment-case/2', 'investment-lcoe/2', 'copt-screening/2'])
+  'investment-case/2', 'investment-case/3', 'investment-lcoe/2', 'copt-screening/2'])
 
 export interface OwnedCheckedAnswer extends ApprovedAnswerFrame {
   text: string

@@ -765,3 +765,17 @@ def _undecided_rows(note):
             "margin_hz": float("nan"),
         }
     ]
+
+
+def test_a_band_only_pass_shows_its_band_rows_not_judged(tmp_path, monkeypatch):
+    """GC-08d2 (GK A2 H4): a run whose only series rows are far-side band rows passes on the card, its value
+    saying no series resonance lies in the band; the pack shows those rows not judged under that pass, its caption the card's own note."""
+    _write(tmp_path, subsync=_sub_meta("clear"), resonance=[_band_clear_row()])
+    row = _card(tmp_path)[0]["subsync_series_resonance"]
+    assert (row["verdict"], row["project_value"]) == ("pass", G.SUBSYNC_NO_RESONANCE)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    table = t["subsync_series_resonance"]
+    assert [r[6] for r in table.rows] == ["not judged"]
+    assert table.caption.startswith(row["note"].removesuffix(f" {G.SSTI_SCREENING}"))
+    assert "no torsional margin" not in table.caption
+    _no_repr(t)

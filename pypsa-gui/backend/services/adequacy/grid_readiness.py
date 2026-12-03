@@ -413,12 +413,16 @@ def _capacity_words(row: dict, architecture: str | None) -> str:
     return text
 
 
-def _in_hour_uplift_mw(inp: _Inputs, period: str) -> float | None:
+def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
     """The in-hour step above the hourly mean for the phase in service in
-    ``period``: IT MW × (full share − hourly-mean share) × PUE at design (DC 01's
-    ``peak_note``). None without an AI-training spec."""
+    ``period``, and its words for the note. The step is the training part's
+    (DC 01's ``peak_note``): IT MW × (full share − training hourly mean) × PUE at
+    design, times the training share of the stored kind (DC 05c): all of it for
+    AI training (and any kind not listed here), ``workload_mix.training_share``
+    for mixed, none modelled for inference and flat, whose hourly shape is the load. None without a readable spec."""
     if not inp.dc_spec:
         return None
+    from models.dc_compute_spec import WorkloadMixSpec
     from models.flex_archetypes import DataCentreLoadSpec
     from services.dc_load_profile import training_utilisation, workload
 
@@ -426,11 +430,21 @@ def _in_hour_uplift_mw(inp: _Inputs, period: str) -> float | None:
         spec = DataCentreLoadSpec.model_validate(inp.dc_spec)
     except ValueError:
         return None
+    kind = spec.utilisation
+    if kind in ("inference", "flat"):
+        return 0.0, (f"the {_KIND_WORDS[kind]}: no in-hour step is modelled above the hourly mean "
+                     "(its hourly shape is assumed)")
+    # Mixed: the training share of the same mix the hourly shape blends. Any
+    # other kind, AI training or one added later, keeps the full training step.
+    share = (spec.workload_mix or WorkloadMixSpec()).training_share if kind == "mixed" else 1.0
     w = workload(spec)
     year = int(period) if period.isdigit() else None
     live = [p for p in spec.phases if year is None or p.cod.year <= year] or list(spec.phases)
-    it = live[-1].it_mw
-    return it * (w.full_share - training_utilisation(w)) * spec.pue_at_design
+    mw = live[-1].it_mw * share * (w.full_share - training_utilisation(w)) * spec.pue_at_design
+    words = _KIND_WORDS.get(kind, "load")
+    load = f"{words} (its {share:g} training share)" if kind == "mixed" else words
+    return mw, (f"the in-hour step of the {load} is about {mw:.3g} MW above the hourly mean, so "
+                "headroom below that is a warning")
 
 
 def _peak_rows(inp: _Inputs) -> list[dict]:
@@ -467,7 +481,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                                    "until it is set; editing the period's series sets it"),
                              section="connection", target=target))
             continue
-        uplift = _in_hour_uplift_mw(inp, r["period"])
+        step = _in_hour_step(inp, r["period"])
+        uplift = None if step is None else step[0]
         if r["headroom_mw"] < -1e-9:
             verdict = "fail"
         elif uplift is not None and r["headroom_mw"] < uplift:
@@ -487,9 +502,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                  "fixed loads only (a flexible conversion unit is a decision, not counted)"]
         if r.get("not_electric"):
             notes.append("not electric load: " + ", ".join(r["not_electric"]))
-        if uplift is not None:
-            notes.append(f"the in-hour AI-training step is about {uplift:.3g} MW above the hourly "
-                         "mean, so headroom below that is a warning")
+        if step is not None:
+            notes.append(step[1])
         rows.append(_row(f"energization_peak:{r['period']}", f"{req} ({r['period']})",
                          limit=round(r["cap_mw"], 4), unit="MW",
                          source=("The energization schedule (a template assumption) and the island "
@@ -1537,7 +1551,7 @@ def ssti_words(note: str) -> str:
 
 
 def _subsync_reasons(resonance, series: str, verdict: str) -> str:
-    """The engine's own reasons for an undecided series-resonance verdict (GK A2 B7, GC-TEXT-1): the
+    """The engine's own reasons for a series-resonance verdict with no judged margin (GK A2 B7, GC-TEXT-1): the
     distinct notes on the series rows that carry that verdict, as plain text, in the run's order."""
     import pandas as pd
 
@@ -1848,6 +1862,12 @@ def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
             return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
                 f"The run's resonance table has a row with verdict {_ssti_shown(worse[0])}, worse than its "
                 f"verdict {_ssti_shown(verdict)}"), **unknown)
+        # only far-side rows with no crossing in the scan band (clear, no f_er, no margin): the run found no
+        # series resonance to judge a margin on, so the row passes on the band its notes name (GC-08d2)
+        band = _band_clear(series) if verdict == "clear" else None
+        if band is not None:
+            return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(_subsync_reasons(band, SERIES, "clear")),
+                        **dict(unknown, verdict=SSTI_VERDICTS[SUBSYNC_SR]["clear"], project_value=SUBSYNC_NO_RESONANCE))
         series = series[subsync_judged(series)]
     if series is None or series.empty or "margin_hz" not in series:
         return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR],
@@ -1892,6 +1912,24 @@ def subsync_judged(series):
     undecided = series["verdict"].astype(str).isin(("check", "not evaluated"))
     no_resonance = (series["f_er_hz"].isna() if "f_er_hz" in series else True) & series["margin_hz"].isna()
     return ~undecided & ~no_resonance
+
+
+#: The series-resonance row's value when the run found no series resonance in the scan band (GC-08d2): a pass
+#: with no margin to show says why, never "not known" beside it.
+SUBSYNC_NO_RESONANCE = "no series resonance in the scan band"
+
+
+def _band_clear(series):
+    """``series`` when every row is a far-side band row the engine wrote for a scan with no crossing
+    (``ssti_screens_campus``: verdict ``clear``, an empty f_er and margin, a note naming the band), else None
+    (GC-08d2, GK A2 H1-H3). A table without those columns has none, and a blank or unreadable note is not
+    one (fail closed)."""
+    if series.empty or not {"verdict", "f_er_hz", "margin_hz", "note"} <= set(series.columns):
+        return None
+    named = series["note"].map(lambda v: isinstance(v, str) and bool(v.strip()))
+    band = ((series["verdict"].astype(str) == "clear") & series["f_er_hz"].isna() & series["margin_hz"].isna()
+            & named)
+    return series if band.all() else None
 
 
 #: ``gridspine.drivers.campus_study.SUBSYNC_VERDICT_ORDER`` for a build without gridspine (worst first);

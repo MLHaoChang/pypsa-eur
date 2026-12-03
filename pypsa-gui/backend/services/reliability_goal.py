@@ -85,6 +85,7 @@ def invalid_goal_fields(data: dict) -> dict[str, Any]:
     checks = (("target_lole_h", valid_lole), ("mc_draws", valid_draws),
               ("site_archetype", valid_archetype),
               ("min_renewable_fraction", valid_fraction),
+              ("min_cfe_share", valid_fraction),
               ("reserve_share_load", valid_fraction),
               ("reserve_share_pv", valid_fraction),
               ("reserve_share_wind", valid_fraction))
@@ -169,11 +170,15 @@ def goal_sources(goal: dict, overridden: set[str] | frozenset[str] = frozenset()
 # Opt-in LP fields added after fingerprints existed: left out while off
 # (None or 0, which change no outcome), so every fingerprint and digest
 # computed before the field existed still matches (homer-parity 01a R1).
-OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "reserve_share_load",
+OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "min_cfe_share", "reserve_share_load",
                             "reserve_share_pv", "reserve_share_wind"})
 # Opt-in LP fields whose 0 is a setting (the CO2 limit's 0 means no
 # emissions): left out only while None, for the same reason.
 OFF_WHEN_NONE = frozenset({"co2_limit_t_per_yr"})
+# The linked representative days (DC-CHAIN-D5) are read only by the sizing loop's inner rounds, which run live
+# and keep no stamp; the plain solve never reads them (GK A (41): a setting enters a fingerprint only when the
+# solve behind it reads it). Always left out.
+LINKED_DAY_FIELDS = frozenset({"lf_time_base", "lf_linkage", "lf_day_selection"})
 
 
 def goal_free_config(cfg: Any) -> dict:
@@ -183,6 +188,7 @@ def goal_free_config(cfg: Any) -> dict:
     d = cfg if isinstance(cfg, dict) else asdict(cfg)
     return {k: v for k, v in d.items()
             if k not in GOAL_FIELDS and k not in NOT_LP_FIELDS
+            and k not in LINKED_DAY_FIELDS
             and not (k in OFF_WHEN_FALSY and _off(v))
             and not (k in OFF_WHEN_NONE and v is None)}
 

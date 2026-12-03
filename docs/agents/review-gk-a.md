@@ -72,3 +72,17 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 - A value shown as "assumed" is recorded at write (the omitted fields), never inferred at read by equality with the current preset, which drifts. A legacy record with no list uses the named equality fallback and is never written back (#2176).
 - A live-progress callback from a worker writes only to the record captured at start, under the lock captured from the study's own context (never re-resolved from the active project), and only while that record is still the slot's current one (#2186 L1/L2).
 - A response that serves an alternate source resolves the run once per response, and labels the source only on a 2xx other than 204 that actually served that source (#2217 F1/F4).
+
+## Standing rulings (GK A2 (10), recorded 2026-12-03)
+
+- A resonance check on series capacitors is per capacitor and unit-free (D[k,k] = Z_par/(x_k+Z_par) against a literal margin), before and after an outage, never a whole-network condition number (#2291).
+- A writer that newly accepts an element refuses up front, or stages, so that no bundle is left half-written when a later writer still refuses it (#2292).
+- An importer that meets an unverified attribute name lists the element as unmapped; it never refuses the whole file (#2294).
+- Tests never read git refs (`git show origin/master`); a master reference is a literal or a self-contained equivalent (#2294).
+- Reasons on a row are joined, never one hiding another (#2300, restating GK A (36)).
+
+## Standing rulings (GK A (42), recorded 2026-12-03)
+
+- An "ignored" ledger row discloses an unread spec field; it does not model it. The issue says "disclosed as ignored", and a follow-up to model or remove the field is filed (#2284).
+- A step or credit scaled by workload kind dispatches on the known kinds explicitly. Any other kind keeps the conservative value, never 0 (#2299 C2).
+- A polled read path (flow or readiness) never takes the mutation lock or hashes the network before it knows there is something to judge (#2306 D1).

@@ -60,7 +60,8 @@ relays as the island forms and once it is steady (``campus_island_sc.csv``,
 ``size_campus`` solves every selected hour, intact and transformer N-1
 (``gridspine.static.campus_flow``). It writes the per-hour results
 (``campus_lf_trafo.csv``, ``campus_lf_bus.csv`` and ``campus_lf_pcc.csv``,
-with a ``case`` column) and the transformer sizing
+with a ``case`` column; ``campus_lf_series_cap.csv`` too when the campus
+has a series capacitor, GC-01f) and the transformer sizing
 (``campus_sizing_trafo.csv``). It also corrects every selected hour into
 the PCC reactive band (``gridspine.static.campus_reactive``), writing
 ``campus_reactive.csv``, the compensation sizing
@@ -182,7 +183,13 @@ from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import SizingCriteria, held_transformers, size_transformers, solve_cases
+from gridspine.static.campus_flow import (
+    SERIES_CAP_COLUMNS,
+    SizingCriteria,
+    held_transformers,
+    size_transformers,
+    solve_cases,
+)
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
@@ -221,6 +228,8 @@ LF_TRAFO_CSV = "campus_lf_trafo.csv"
 LF_BUS_CSV = "campus_lf_bus.csv"
 LF_PCC_CSV = "campus_lf_pcc.csv"
 LF_LINE_CSV = "campus_lf_line.csv"
+#: Each series capacitor's current per hour and case (GC-01f); written only for a campus with one.
+LF_SERIES_CAP_CSV = "campus_lf_series_cap.csv"
 SWITCHGEAR_RATING_CSV = "campus_switchgear_rating.csv"
 CABLE_RATING_CSV = "campus_cable_rating.csv"
 RATING_ASSUMPTIONS_JSON = "campus_rating_assumptions.json"
@@ -821,6 +830,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     campus = load_run_campus(run_dir)
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
     flows, reactive, trafo_rows, bus_rows, pcc_rows, q_rows, line_rows = {}, {}, [], [], [], [], []
+    cap_rows = []
     for period, hour in selection[["period", "hour"]].itertuples(index=False):
         period, hour = int(period), int(hour)
         rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
@@ -833,6 +843,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
             trafo_rows += [{**key, **r} for r in f.trafo.to_dict("records")]
             bus_rows += [{**key, **r} for r in f.bus.to_dict("records")]
             line_rows += [{**key, "cable": r["cable"], "i_ka": r["i_ka"]} for r in f.line.to_dict("records")]
+            cap_rows += [{**key, **r} for r in f.series_cap.to_dict("records")]
         r = reactive_need(campus, rows, req)
         reactive[(period, hour)] = r
         q_rows.append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
@@ -854,6 +865,11 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     _write_text_atomic(run_dir / LF_PCC_CSV, pd.DataFrame(pcc_rows).to_csv(index=False))
     _write_text_atomic(run_dir / LF_LINE_CSV,
                        pd.DataFrame(line_rows, columns=["period", "hour", "case", "cable", "i_ka"]).to_csv(index=False))
+    if campus.series_capacitors.empty:  # GC-01f: no file for a campus without one, and none left from before
+        (run_dir / LF_SERIES_CAP_CSV).unlink(missing_ok=True)
+    else:
+        _write_text_atomic(run_dir / LF_SERIES_CAP_CSV, pd.DataFrame(
+            cap_rows, columns=["period", "hour", "case", *SERIES_CAP_COLUMNS]).to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / REACTIVE_CSV, pd.DataFrame(q_rows).to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
@@ -1451,8 +1467,12 @@ def _mode_coverage(campus, resonance):
     out.loc[judged, "mode_source"] = [source(r) for r in out[judged].itertuples()]
     out.loc[judged & (out["mode_source"] == "assumed"), "assumed"] = True
     clear = judged & (out["verdict"] == "clear")
+    # a judged row the scan already holds at check (a mode outside its band, GC-08d) still names the
+    # gensets without modes: reasons are joined, never one hiding another (GK A2 M1)
+    held = judged & (out["verdict"] == "check")
     if missing:
-        out.loc[clear, "note"] = [_join_note(NO_MODES_FOR.format(", ".join(missing)), n) for n in out.loc[clear, "note"]]
+        named = clear | held
+        out.loc[named, "note"] = [_join_note(NO_MODES_FOR.format(", ".join(missing)), n) for n in out.loc[named, "note"]]
         out.loc[clear, "verdict"] = "check"
         # not judged, so no margin shown for it (GK A2 ruling (b): a pack never shows a value the scorecard refused)
         out.loc[clear, "margin_hz"] = math.nan
@@ -1502,7 +1522,10 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     campus has no modes (``NO_MODES_FOR``: the screen never passes on the
     machines it knows only), and a ``clear`` resting on any ``assumed`` mode
     says so in its note (``ASSUMED_MODES``). A row with no series resonance in
-    the band is clear whatever the modes.
+    the band is clear whatever the modes in the band. A mode outside the scan
+    band (``subsync_scan.out_of_band_note``) is never judged by the scan: every
+    series row and the screen's notes name it, and no series row reads
+    ``clear`` while one is given (GC-08d).
     Screening only: the binding answer is the EMT study."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import series_caps as SC
@@ -1528,17 +1551,25 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     scan = pd.concat([s.scan.assign(bus=name[b]) for b, s in studies], ignore_index=True)
     resonance = _mode_coverage(campus, pd.concat([s.resonance.assign(bus=name[b]) for b, s in studies],
                                                  ignore_index=True))
-    # each far-side bus with no series crossing reads clear, naming the capacitors scanned from it
+    # each far-side bus with no series crossing reads clear (check with a mode outside the band), naming the
+    # capacitors scanned from it
     crossed = set(resonance.loc[resonance["kind"] == ss.SERIES, "bus"])
     band = f"{ss.F_MIN_HZ:g}-{float(net.f_hz) - ss.F_MIN_HZ:g} Hz"
     # the same clearance, assumed flag and label as the scan's own rows
     base = resonance.iloc[0][["clearance_hz", "assumed", "label"]].to_dict() if len(resonance) else {}
-    clear = [{"case": case, "kind": ss.SERIES, "verdict": "clear", "bus": name[b], **base,
-              "note": f"clear in the {band} scan band: series capacitor(s) "
-                      f"{sorted(c for c, fb in far if fb == b)} scanned, no series resonance"}
-             for b, _ in studies[1:] if name[b] not in crossed for case in cases]
-    if clear:
-        resonance = pd.concat([resonance, pd.DataFrame(clear)], ignore_index=True)
+    # a mode outside the band is never judged by the scan, so the row reads check and names it (GC-08d)
+    outside = ss.out_of_band_note(modes, float(net.f_hz))
+
+    def no_resonance(b):
+        caps_b = sorted(c for c, fb in far if fb == b)
+        if outside:
+            return "check", f"{outside}; series capacitor(s) {caps_b} scanned, no series resonance in the {band} scan band"
+        return "clear", f"clear in the {band} scan band: series capacitor(s) {caps_b} scanned, no series resonance"
+
+    far_rows = [{"case": case, "kind": ss.SERIES, "verdict": v, "bus": name[b], **base, "note": n}
+                for b, _ in studies[1:] if name[b] not in crossed for v, n in [no_resonance(b)] for case in cases]
+    if far_rows:
+        resonance = pd.concat([resonance, pd.DataFrame(far_rows)], ignore_index=True)
     sub = ss.SubsyncStudy(scan=scan, resonance=resonance, notes=studies[0][1].notes)
     series = sub.resonance[sub.resonance["kind"] == ss.SERIES]["verdict"]
     verdict = next(v for v in SUBSYNC_VERDICT_ORDER if v in set(series)) if len(series) else "not evaluated"

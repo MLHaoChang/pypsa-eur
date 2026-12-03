@@ -69,7 +69,6 @@ Generic engineering only; TRGC numbers are cited, nothing else.
 """
 
 import dataclasses
-import hashlib
 import json
 import math
 import shutil
@@ -91,15 +90,18 @@ from gridspine.handoff.test_battery import (
     contract_channels,
     corner_level,
     fault_impedance_ohm,
+    file_sha256,
+    files_hash,
     ratings_json,
     thevenin_impedances_ohm,
     validate_battery,
     voltage_factor,
 )
 from gridspine.schema.contracts import ContractError
-from gridspine.static import series_caps as SC
 
-PACK_VERSION = "1"
+#: 2 (GC-27): every file written as UTF-8 and hashed from its bytes on disk, so
+#: the read-back checks each one; version-1 packs hashed the text before writing.
+PACK_VERSION = "2"
 #: The battery contract this pack's schedule records: version 2, with
 #: `connected` (GC-12, GK A2 T1). Pinned here, not taken from the writers'
 #: default, so the pack never declares a channel it does not write.
@@ -590,10 +592,6 @@ if __name__ == "__main__":
 '''
 
 
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
 def write_emt_pack(
     outdir, campus, *, battery=None, stages=None, model_set_id=None, ratings=None
 ) -> EmtPack:
@@ -609,9 +607,6 @@ def write_emt_pack(
     hashed with the other files so the ``data_hash`` binds it, and its keys
     are repeated in the manifest; read-back then judges on them.
     """
-    SC.refuse(
-        campus.net, "EMT pack"
-    )  # GC-01b: the workbook has no series-capacitor sheet yet (GC-01f)
     out = Path(outdir)
     bus, vn_kv, pcc = pcc_data(campus)
     sources, gaps = study_sources(pcc)
@@ -680,7 +675,7 @@ def write_emt_pack(
     sheets, sheet_gaps = workbook(campus)
     for name, frame in sheets.items():
         texts[f"{name}.csv"] = frame.to_csv(index=False, lineterminator="\n")
-    texts[RSCAD_NOTES] = rscad_notes()
+    texts[RSCAD_NOTES] = rscad_notes(series_caps="series_capacitors" in sheets)
     texts[README] = readme_text(
         _readme_zero_sequence(battery_given, battery, z0_assumed, min_assumed)
     )
@@ -691,8 +686,9 @@ def write_emt_pack(
 
     out.mkdir(parents=True, exist_ok=True)
     for name, text in texts.items():
-        (out / name).write_text(text, newline="\n")
-    files = {name: _sha(text) for name, text in sorted(texts.items())}
+        (out / name).write_text(text, encoding="utf-8", newline="\n")
+    # the bytes on disk, through the read-back's recipe (GC-27)
+    files = {name: file_sha256((out / name).read_bytes()) for name in sorted(texts)}
     manifest = {
         "pack": "pscad_emt",
         "pack_version": PACK_VERSION,
@@ -701,7 +697,7 @@ def write_emt_pack(
         "pcc_bus": bus,
         "vn_kv": vn_kv,
         "files": files,
-        "data_hash": _sha("".join(f"{n}:{h}\n" for n, h in files.items())),
+        "data_hash": files_hash(files),
         "case_ids": [c.case_id for c in battery] if battery is not None else [],
         "channels": list(contract_channels(EMT_CONTRACT_VERSION)),
         "outputs": {f"{RESULTS_DIR}/": "PSCAD .inf/.out per case, named by case id"},
@@ -714,7 +710,7 @@ def write_emt_pack(
         manifest["model_set_id"] = str(model_set_id)
     if ratings is not None:
         manifest.update(ratings.as_dict())
-    (out / MANIFEST).write_text(_dumps(manifest), newline="\n")
+    (out / MANIFEST).write_text(_dumps(manifest), encoding="utf-8", newline="\n")
     return EmtPack(
         out, (*files, MANIFEST), pd.DataFrame(supply, columns=SUPPLY_COLUMNS), manifest
     )

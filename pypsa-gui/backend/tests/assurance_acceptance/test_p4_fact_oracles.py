@@ -149,6 +149,7 @@ PREPARE = {
     "branch-loading/1": overloaded,
     "investment-case/1": stored,
     "investment-case/2": stored,
+    "investment-case/3": stored,
 }
 
 

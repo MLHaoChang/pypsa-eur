@@ -214,6 +214,9 @@ DRIVERS = {
     "investment-case/2": Driver(
         "project", _stored(hand), _scope("investment-case/2", "network")
     ),
+    "investment-case/3": Driver(
+        "project", _stored(hand), _scope("investment-case/3", "network")
+    ),
     "investment-lcoe/2": Driver(
         "project", _stored(lcoe_hand), _scope("investment-lcoe/2", "network")
     ),

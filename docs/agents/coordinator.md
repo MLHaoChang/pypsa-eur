@@ -1,14 +1,14 @@
 # Coordinator
 
-Current coordinator session: `session_01G7qCuiw2JLyTZYQLodWapD`
+Current coordinator session: `session_01G7qCunwSiBAxnXN9uCZkNg`
 
-Engine gatekeeper A (42; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCumsAUMo8ySSTjB8wjy`
+Engine gatekeeper A (43; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCukoko9UP4WfPECDVqc`
 
 Engine gatekeeper B (81; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCunNCDCQKTAoHAU5VzJ`
 
 Engine gatekeeper B2 (9; finance and business case, ui-modern, other app fixes, GC-09 and app-backend packages opened from 2026-11-17 04:00Z; owner decision GKB2-1): `session_01G7qCuk4Bwcx2gJQLXw35oQ`
 
-Engine gatekeeper A2 (10; grid-compliance packages GC-01..GC-08 and the PowerFactory DGS import; owner decisions GC-PACE-1, IMPORTS-1): `session_01G7qCum4DTX6VZLmyaMJvm8`
+Engine gatekeeper A2 (11; grid-compliance packages GC-01..GC-08 and the PowerFactory DGS import; owner decisions GC-PACE-1, IMPORTS-1): `session_01G7qCuk12w34PEdayXumsxX`
 
 Engine gatekeeper B3 (8; new template-e2e, ux-next, project-io app side, project-viewer-role and site-scene reviews from 2026-11-17 13:00Z; owner decision SCALE-1): `session_01G7qCuinSd6QoXpseia96vi`
 

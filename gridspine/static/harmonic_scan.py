@@ -94,7 +94,7 @@ LEDGER = (
     "transformers at their rated ratio (no off-nominal correction where a bus's kV differs from the "
     "winding's), without the magnetising branch",
     "a peak at or above h_max is not reported (the scan has no point beyond it)",
-    f"with a series capacitor in the PoC's network, each |Z| minimum whose neighbouring maxima both stand "
+    f"with a series capacitor in the PCC's network, each |Z| minimum whose neighbouring maxima both stand "
     f"{PEAK_RATIO} times above it is a resonance row of kind 'series' (z_peak_ohm holds the minimum), "
     "judged like a peak; a shallower minimum, or one at h = 1 or h_max, is not reported. Without one, "
     "minima are not reported",
@@ -118,6 +118,14 @@ class ScanStudy:
     envelope: pd.DataFrame
     resonance: pd.DataFrame
     notes: list
+
+
+def series_cap_note(names: list) -> str:
+    """The note on a series-resonance row: how it is judged and which series capacitors sit in the PCC's network."""
+    if not names:
+        return ""
+    return (f"Judged like a peak. Series {'capacitor' if len(names) == 1 else 'capacitors'} in the PCC's "
+            f"network: {', '.join(map(str, names))}.")
 
 
 def orders(h_max: float = H_MAX, dh: float = DH) -> np.ndarray:
@@ -392,8 +400,7 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
     assumed = limit_h is None or limit_assumed
 
     near = sorted({c[4] for c in caps if c[0] in poc_component(net, poc_bus, series, caps)[0]})
-    series_note = (f"low-impedance (series) resonance: a |Z| minimum, judged like a peak; series "
-                   f"capacitor(s) {near} are in the PoC's network") if near else ""
+    series_note = series_cap_note(near)
     frames, res = [], []
     for case, (s_sc, rx) in cases.items():
         if not (s_sc and s_sc > 0) or rx is None or rx < 0:

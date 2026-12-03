@@ -281,6 +281,20 @@ SETTINGS: tuple[Setting, ...] = (
             f"{EH_STUDY} pack_overrides.target_lole_h",
         ),
     ),
+    # Carbon-free energy target (DC study chain 24, services/solver/cfe_constraint.py).
+    Setting(
+        "reliability",
+        _s(
+            "min_cfe_share",
+            "Carbon-free energy target",
+            "The share of the site's use that carbon-free supply must meet in the same hour.",
+            share=True,
+            aliases=("CFE", "24/7 carbon-free", "hourly matching"),
+        ),
+        "operation",
+        _DISPATCH,
+        writes=(f"{SOLVER_CONFIG} min_cfe_share",),
+    ),
     # Demand response.
     Setting(
         "demand_response",
@@ -609,6 +623,11 @@ SETTINGS: tuple[Setting, ...] = (
 #: Body fields of the settings routes that are server-owned, each with its reason (spec §3.5).
 NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} load_scalers_derived": "engine-internal: the server derives it from the growth rate; a sent value is dropped.",
+    # DC chain 10 (DC-CHAIN-D5): the linked-day time base of the sizing loop's reduced rounds. Its Expert
+    # control (method, linkage on or off) lands with the time-base fidelity view (DC chain 12).
+    f"{SOLVER_CONFIG} lf_time_base": "not offered yet: the sizing loop's linked-day time base gets its Expert control with DC chain 12.",
+    f"{SOLVER_CONFIG} lf_linkage": "not offered yet: the linked-day SOC linkage gets its Expert control with DC chain 12.",
+    f"{SOLVER_CONFIG} lf_day_selection": "not offered yet: the linked-day selection (medoid or peak load) gets its Expert control with DC chain 12.",
 }
 
 #: FLOW_TARGET_WORDS keys (frontend/src/catalogue/fieldWords.ts) that name no single entry, with the reason.
