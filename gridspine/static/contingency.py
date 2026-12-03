@@ -135,11 +135,20 @@ def _n_violations(loading_pct, vm_pu) -> int:
 
 
 
+def _label(kind, i, n) -> str:
+    """An element's name, or ``"<kind> <index>"`` when it has none."""
+    return str(n) if isinstance(n, str) and n.strip() else f"{kind} {i}"
+
+
 def _off_nominal(work):
     """Transformer index -> LV ratio tap (percent) for each one whose LV rating
     differs from its LV bus's kV. One whose HV rating differs, or that has a
     tap already, is refused by name: only an LV-side ratio maps exactly onto a
-    lightsim2grid tap (probed: HV-side off by 1.9e-3 pu)."""
+    lightsim2grid tap (probed: HV-side off by 1.9e-3 pu). Known edge:
+    ``ingest/campus.build_campus`` can build both refused shapes (a rating
+    within its winding tolerance of the bus kV, with or without a tap), but no
+    production caller sends a campus transformer net here today; an exact
+    mapping is GC-01l."""
     tr = work.trafo
     if tr.empty:
         return {}
@@ -148,7 +157,7 @@ def _off_nominal(work):
     hv = tr["vn_hv_kv"].astype(float).to_numpy() / vn.loc[tr["hv_bus"]].to_numpy()
     tapped = tr["tap_pos"].notna().to_numpy() if "tap_pos" in tr.columns else np.zeros(len(tr), dtype=bool)
     refused = [
-        str(n) if isinstance(n, str) and n.strip() else f"trafo {i}"
+        _label("trafo", i, n)
         for k, (i, n) in enumerate(tr["name"].items())
         if hv[k] != 1.0 or (tapped[k] and lv[k] != 1.0)
     ]
@@ -172,9 +181,8 @@ def _lightsim_copy(work):
       lightsim2grid ignores the rating (0.05 pu on a campus).
     A deep copy when either applies, so the caller's net is untouched;
     ``work`` itself otherwise."""
-    t3 = work.get("trafo3w")
-    if t3 is not None and len(t3):
-        names = sorted(str(n) if isinstance(n, str) and n.strip() else f"trafo3w {i}" for i, n in t3["name"].items())
+    if len(work.trafo3w):
+        names = sorted(_label("trafo3w", i, n) for i, n in work.trafo3w["name"].items())
         raise ContractError(
             f"AC contingency screen (lightsim2grid): three-winding transformer(s) {names}; "
             "lightsim2grid 0.10.1 does not solve one"
