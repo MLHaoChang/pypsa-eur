@@ -174,14 +174,14 @@ class BundleYear:
 def _profile_borne_available(n, snaps, elec: set) -> np.ndarray:
     """Σ capacity × p_max_pu over ``stress.profile_borne_generators``: the
     generators the class-C availability multiplier scales."""
+    from services.adequacy.copt import solved_capacity
     from services.adequacy.stress import profile_borne_generators
 
     gens = n.generators
     out = np.zeros(len(snaps))
     pmp_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
     for g in profile_borne_generators(n, elec):
-        opt = float(gens.at[g, "p_nom_opt"]) if "p_nom_opt" in gens.columns else 0.0
-        cap = opt if opt > 0 else float(gens.at[g, "p_nom"])
+        cap = solved_capacity(gens.loc[g])  # a declined extendable unit is 0 MW
         if pmp_t is not None and g in getattr(pmp_t, "columns", []):
             pu = pmp_t[g].reindex(snaps).to_numpy(dtype=float)
         else:
@@ -240,6 +240,12 @@ def year_from_network(n) -> BundleYear:
                 f"stress bundle: {m} is a partial month "
                 f"({len(days)} of {m.days_in_month} whole days)"
             )
+        for d in days:
+            if not float(weight[d].sum()) > 0:
+                # Its month would drop out of the severity: fail closed.
+                raise ValueError(
+                    f"stress bundle: {ts[d[0]].date()} has zero snapshot weight"
+                )
         months.append((str(m), month_weight, tuple(days), _pick_day(z, days, "medoid")))
     return BundleYear(ts, load, renew, weight, tuple(months))
 
@@ -299,8 +305,9 @@ def _days(year: BundleYear, mi: int, d: int) -> float:
     """The days that month ``mi`` has, in units of its day ``d``: the
     month's weight over that day's weight (issue 10's day weight)."""
     _, month_weight, days, _ = year.months[mi]
-    day_weight = float(year.weight[days[d]].sum())
-    return month_weight / day_weight if day_weight > 0 else 0.0
+    return month_weight / float(
+        year.weight[days[d]].sum()
+    )  # > 0, see year_from_network
 
 
 def _part(mi: int, d: int, count: float, event=None) -> dict:

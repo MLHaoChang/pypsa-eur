@@ -17,6 +17,20 @@ from services.adequacy import stress as ST
 from services.adequacy import stress_bundle as B
 
 YEAR = pd.date_range("2030-01-01", periods=8760, freq="h")
+#: The bundle defaults, written out (a template sidecar must carry exactly these).
+DEFAULTS = {
+    "seed": 20261203,
+    "samples": 200,
+    "method": "quantile",
+    "quantiles": [0.1, 0.5, 0.9],
+    "probabilities": [0.3, 0.4, 0.3],
+    "event_days": 7,
+    "members": [
+        {"id": "best", "name": "Best"},
+        {"id": "average", "name": "Average"},
+        {"id": "worst", "name": "Worst"},
+    ],
+}
 TEMPLATES = pathlib.Path(__file__).resolve().parents[1] / "project_templates"
 HEAT = {
     "id": "heatwave",
@@ -239,8 +253,8 @@ def test_year_refusals():
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
 def test_template_sidecar_carries_the_bundle_defaults(tid):
     raw = json.loads((TEMPLATES / tid / ST.SIDECAR_NAME).read_text())
-    assert raw["bundle"] == B.DEFAULT_BUNDLE
-    assert ST.load_bundle_config(TEMPLATES / tid) == B.DEFAULT_BUNDLE
+    assert raw["bundle"] == DEFAULTS
+    assert ST.load_bundle_config(TEMPLATES / tid) == DEFAULTS
 
 
 def test_only_the_datacenter_templates_write_a_bundle(tmp_path):
@@ -250,7 +264,7 @@ def test_only_the_datacenter_templates_write_a_bundle(tmp_path):
     T.write_sidecars(tmp_path / "mg", "eh_microgrid")
     assert (
         json.loads((tmp_path / "dc" / ST.SIDECAR_NAME).read_text())["bundle"]
-        == B.DEFAULT_BUNDLE
+        == DEFAULTS
     )
     assert "bundle" not in json.loads((tmp_path / "mg" / ST.SIDECAR_NAME).read_text())
 
@@ -267,10 +281,10 @@ def test_a_scenario_save_keeps_the_bundle(tmp_path):
 
 
 def test_bundle_config_reads(tmp_path):
-    assert ST.load_bundle_config(tmp_path) == B.DEFAULT_BUNDLE  # no sidecar: defaults
+    assert ST.load_bundle_config(tmp_path) == DEFAULTS  # no sidecar: defaults
     ST.save_scenarios(tmp_path, [HEAT])
     assert "bundle" not in json.loads((tmp_path / ST.SIDECAR_NAME).read_text())
-    assert ST.load_bundle_config(tmp_path) == B.DEFAULT_BUNDLE
+    assert ST.load_bundle_config(tmp_path) == DEFAULTS
     (tmp_path / ST.SIDECAR_NAME).write_text(
         json.dumps(
             {"__schema__": ST.SCHEMA, "scenarios": [], "bundle": {"method": "mean"}}
@@ -414,7 +428,7 @@ def test_ties_in_severity_break_by_sample_index(method, samples, picked):
         ({"quantiles": [0.1, 0.5, 1.0]}, "quantiles"),
         ({"quantiles": [0.1, 0.1, 0.9]}, "quantiles"),
         ({"samples": 0}, "samples"),
-        ({"samples": B.MAX_SAMPLES + 1}, "samples"),
+        ({"samples": 5001}, "samples"),
         ({"event_days": 29}, "event_days"),
         ({"event_days": 7.5}, "event_days"),
         ({"seed": "1"}, "seed"),
@@ -608,3 +622,49 @@ def test_the_class_c_sweep_is_byte_identical_with_or_without_the_block(
         )
         out.append(json.dumps(rows, sort_keys=True, default=str))
     assert out[0] == out[1] and "heatwave" in out[0]
+
+
+# ── GK A (44) review ──────────────────────────────────────────────────────
+
+
+def test_a_declined_extendable_unit_adds_no_renewables():
+    """The capacity is copt.solved_capacity: an extendable PV the LP sized to
+    0 is 0 MW, never its 50 MW nameplate."""
+    n = _net(load=np.full(8760, 10.0), pv=np.full(8760, 0.5))
+    n.add(
+        "Generator",
+        "pv_new",
+        bus="el",
+        p_nom=50.0,
+        p_nom_extendable=True,
+        p_max_pu=pd.Series(0.5, index=YEAR),
+    )
+    n.generators.at["pv_new", "p_nom_opt"] = 0.0
+    assert np.allclose(B.year_from_network(n).renew, 15.0 * 0.5)
+    n.generators.at["pv_new", "p_nom_opt"] = 8.0  # a built size counts
+    assert np.allclose(B.year_from_network(n).renew, 15.0 * 0.5 + 8.0 * 0.5)
+
+
+def test_interleaved_ties_keep_sample_order():
+    """20 samples, severities 0 and 1 alternating: a stable sort lists the
+    even samples, then the odd ones. An unstable sort may not."""
+    sev = np.array([i % 2 for i in range(20)], dtype=float)
+    q = B.validate_bundle_config({"samples": 20})
+    assert [s for s, _ in B._pick(sev, q)] == [4, 1, 15]  # ranks 2, 10, 17
+    a = B.validate_bundle_config({"samples": 20, "method": "sample_average"})
+    assert [s for s, _ in B._pick(sev, a)] == [0, 12, 9]  # bins [0,6) [6,14) [14,20)
+
+
+def test_quantile_ranks_round_half_up():
+    """6 samples: q·5 = 0.5, 2.5, 4.5 round half up to ranks 1, 3, 5
+    (Python's round would give 0, 2, 4)."""
+    sev = np.array([5.0, 4.0, 3.0, 2.0, 1.0, 0.0])
+    cfg = B.validate_bundle_config({"samples": 6})
+    assert B._pick(sev, cfg) == [(4, 0.3), (2, 0.4), (0, 0.3)]
+
+
+def test_a_zero_weight_day_is_refused_by_name():
+    n = _net()
+    n.snapshot_weightings.loc[YEAR[24 * 40 : 24 * 41], :] = 0.0  # 10 February
+    with pytest.raises(ValueError, match="2030-02-10 has zero snapshot weight"):
+        B.year_from_network(n)
