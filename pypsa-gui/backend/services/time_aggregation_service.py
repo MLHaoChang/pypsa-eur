@@ -242,8 +242,6 @@ def _monthly_linked(n, period_snapshots, cfg) -> AggregationResult:
         day_weights.append(count)
         positions.extend(int(p) for p in chosen)
         weights.extend(float(orig_w[p]) * count for p in chosen)
-    if not positions:
-        raise ValueError("monthly_linked found no whole day in any month of the period")
     snaps = period_snapshots[positions]
     logger.info("monthly_linked: %d representative day(s) = %d snapshots (was %d).",
                 len(starts), len(snaps), len(period_snapshots))
@@ -270,8 +268,7 @@ def _pick_day(z: pd.DataFrame, days: list, selection: str) -> int:
 
     if selection == "peak_load" and "load_total" in z.columns:
         return int(np.argmax([z["load_total"].to_numpy()[d].max() for d in days]))
-    if z.shape[1] == 0 or len(days) == 1:
-        return 0
+    # No features (or one day): every distance is 0 and the first day is taken.
     x = np.stack([z.to_numpy()[d].ravel() for d in days])
     dist = np.sqrt(((x[:, None, :] - x[None, :, :]) ** 2).sum(axis=2))
     return int(np.argmin(dist.sum(axis=1)))
