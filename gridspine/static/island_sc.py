@@ -283,20 +283,26 @@ def fold_k_g_on_shared_buses(net):
     (1 + x''d sin phi_r), cos phi set to 1, so pandapower's K_G is
     c_max U_n / U_rG for all of them and each impedance comes out as K_G Z.
     The peak current's fictitious R (a fixed share of X) scales with it.
-    A gen alone on its bus is left as built. Mutates ``net``."""
+    A gen alone on its bus (out-of-service gens not counted) is left as
+    built. Works on the short-circuit copy only: ``machine_net`` deep-copies
+    the campus net first. Mutates ``net``."""
     gen = net.gen[net.gen["in_service"].astype(bool)]
     for bus, group in gen.groupby("bus"):
         if len(group) < 2:
             continue
+        where = f"bus {net.bus.at[bus, 'name']} (generators {', '.join(map(str, group['name']))})"
         if "power_station_trafo" in group and group["power_station_trafo"].notna().any():
-            raise ValueError(f"bus {net.bus.at[bus, 'name']} has {len(group)} generators and a power station "
-                             "unit transformer; an IEC 60909 power station unit is one generator behind "
-                             "its own transformer")
+            raise ValueError(f"{where}: a power station unit transformer on a shared bus; an IEC 60909 "
+                             "power station unit is one generator behind its own transformer")
         pg = group["pg_percent"].fillna(0.0) if "pg_percent" in group else pd.Series(0.0, index=group.index)
         if group["vn_kv"].nunique() > 1 or pg.nunique() > 1:
-            raise ValueError(f"bus {net.bus.at[bus, 'name']}: generators of different rated voltage or "
-                             "voltage control range share one K_G in pandapower")
-        sin_phi = (1.0 - group["cos_phi"].clip(upper=1.0) ** 2) ** 0.5
+            raise ValueError(f"{where}: generators of different rated voltage or voltage control range "
+                             "share one K_G in pandapower")
+        xd, cos_phi = group["xdss_pu"].astype(float), group["cos_phi"].astype(float)
+        if not ((xd > 0).all() and (cos_phi > 0).all() and (cos_phi <= 1).all()):
+            raise ValueError(f"{where}: x''d must be > 0 and cos phi in (0, 1] on every generator to fold "
+                             "its K_G")
+        sin_phi = (1.0 - cos_phi ** 2) ** 0.5
         scale = 1.0 + group["xdss_pu"] * sin_phi
         net.gen.loc[group.index, "xdss_pu"] = group["xdss_pu"] / scale
         net.gen.loc[group.index, "rdss_ohm"] = group["rdss_ohm"] / scale
