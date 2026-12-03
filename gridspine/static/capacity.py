@@ -307,9 +307,11 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
 
     Index: bus name. Columns: ``dc_estimate_mw`` (capped at ``cap_mw``),
     ``dc_binding_element``, ``dc_binding_contingency`` (None when the intact
-    case binds, and both None when nothing binds up to the cap).
+    case binds, and both None when nothing binds up to the cap), and
+    ``dc_not_evaluated``: the series capacitors whose loading is not monitored
+    (no rating in the net), by branch id, or None. A capacitor's outage is its
+    bypass (``lodf``), screened like any other.
     """
-    SC.refuse(net, "connection capacity")  # GC-01f slices 2b/2c
     _check_kind(kind)
     for b in buses:
         _bus_index(net, b)
@@ -330,6 +332,8 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
     sign = -1.0 if kind == "load" else 1.0  # a load withdraws at B
 
     F0, R = state.flows_mw, state.rating_mva
+    unrated = [ids[k] for k in np.flatnonzero(state.bypass)]  # a series capacitor's rating is NaN
+    unmonitored = f"series capacitor(s) {unrated} unrated: loading not monitored" if unrated else None
     live = np.flatnonzero(~state.islanding)
     Lk = state.lodf[:, live]
     Fk = F0[:, None] + Lk * F0[None, live]
@@ -352,7 +356,8 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
         if not math.isfinite(best[0]) or best[0] >= criteria.cap_mw:
             best = (criteria.cap_mw, None, None, False)
         rows[b] = {"dc_estimate_mw": float(best[0]), "dc_binding_element": best[1],
-                   "dc_binding_contingency": best[2], "dc_binding_preexisting": best[3]}
+                   "dc_binding_contingency": best[2], "dc_binding_preexisting": best[3],
+                   "dc_not_evaluated": unmonitored}
     out = pd.DataFrame.from_dict(rows, orient="index")
     out.index.name = "bus"
     return out
@@ -360,7 +365,6 @@ def capacity_dc(net, buses, kind, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
 
 def dc_rows(net, hour: int, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
     """The in-study screen: every bus, both kinds, DC only. ``net`` carries ``hour``."""
-    SC.refuse(net, "connection capacity")  # GC-01f slices 2b/2c
     buses = list(net.bus["name"])
     rows = []
     for kind in KINDS:
@@ -375,5 +379,6 @@ def dc_rows(net, hour: int, criteria=DEFAULT_CRITERIA) -> pd.DataFrame:
                 "binding_element": r["dc_binding_element"],
                 "binding_contingency": r["dc_binding_contingency"],
                 "binding_preexisting": bool(r["dc_binding_preexisting"]), "method": "dc",
+                "not_evaluated": r["dc_not_evaluated"],
             })
     return validate_capacity(pd.DataFrame(rows))

@@ -1368,19 +1368,15 @@ def test_a_strength_n1_of_a_capacitor_is_a_no_op_once_bypassed_for_faults(
     assert (moved > 1e-6 * float(out.intact["BUS_05"])) is changes
 
 
-def test_the_screens_waiting_for_slices_2b_and_2c_refuse_a_capacitor_by_name():
+def test_the_screens_waiting_for_slice_2b_refuse_a_capacitor_by_name():
     from gridspine.static import capacity as CAP
     from gridspine.static import contingency as CON
-    from gridspine.static import lodf as LODF
 
     net, _, _ = _planning_net()
     pp.runpp(net)
     where = r"series capacitor\(s\) \['SC1'\] not modelled here"
     for call, what in (
         (lambda: CON.gridmodel_for(net), r"AC contingency screen \(lightsim2grid\)"),
-        (lambda: LODF.dc_base(net), r"DC sensitivities \(PTDF/LODF\)"),
-        (lambda: CAP.capacity_dc(net, ["BUS_B"], "load"), "connection capacity"),
-        (lambda: CAP.dc_rows(net, 0), "connection capacity"),
         (lambda: CAP.capacity_ac(net, "BUS_B", "load", None), "connection capacity"),
     ):
         with pytest.raises(ContractError, match=rf"{what}: {where}"):

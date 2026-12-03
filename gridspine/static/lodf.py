@@ -33,8 +33,10 @@ goes to infinity, so the angle across it goes to zero and
     LODF[l, k]  = -D[l, k] / D[k, k],   LODF[k, k] = 1 / D[k, k] - 1
 
 where row k is the corridor's total flow afterwards (the bypass switch's).
-A bypass never islands. ``|D[k, k]| < _ISLAND_TOL`` (the capacitor cancelling
-its corridor in DC) is refused by name. A pair with a capacitor in it is
+A bypass never islands. Refused by name: a capacitor whose loop has (almost)
+no DC reactance left, so the reduced Bbus is singular (condition number above
+``RESONANCE_COND``; flows run toward infinity), and one whose terminals a closed
+switch already joins (nothing to bypass). Past both, D[k, k] is nonzero. A pair with a capacitor in it is
 solved on the transfers: an outage row keeps the branch's own flow at its
 transfer, a bypass row keeps it at zero. A capacitor has no rating in the
 net, so its ``rating_mva`` is NaN.
@@ -59,8 +61,17 @@ from gridspine.static import series_caps as SC
 from gridspine.static.loadflow import branch_keys
 
 _ISLAND_TOL = 1e-8
+#: A series capacitor that cancels a loop's DC reactance makes Bbus singular; refused above this
+#: condition number. Tighter than the fault solvers' 1e12: probed on a two-branch loop, a bypass
+#: column matched rundcpp to 1e-10 MW at 1.2e6, 9e-10 at 1.2e7 and 2e-5 at 1.2e11, while the
+#: loop's flows were already 5e5x the load at 1.2e7.
+RESONANCE_COND = 1e7
 
 N2_LEDGER = (
+    "a series capacitor's N-1 is its BYPASS, never its opening: its DC column is "
+    "-D[l,k]/D[k,k] and its own row the corridor's flow, 1/D[k,k] - 1 times its "
+    "own; a capacitor is unrated (loading not monitored, named in the capacity "
+    "rows); a loop it cancels (reduced Bbus condition number above 1e7) is refused",
     "N-2 candidates are estimated with DC LODF before any AC solve: post-outage "
     "flows from the base-case DC solution and the line outage distribution "
     "factors; a pair is ISLANDED when either branch is radial (LODF denominator "
@@ -125,7 +136,18 @@ def _check_caps(net) -> int:
             f"dc_base: series capacitor(s) {dead} out of service (bypassed); dc_base requires "
             "every branch in service, and a capacitor's bypass is its N-1 here"
         )
+    joined = _switched_caps(net, caps)
+    if joined:
+        raise ContractError(
+            f"dc_base: series capacitor(s) {joined} have their terminals joined by a closed switch "
+            "already; there is nothing to bypass"
+        )
     return len(caps)
+
+
+def _switched_caps(net, caps) -> list:
+    pairs = SC._switched(net)
+    return sorted(str(r["name"]) for _, r in caps.iterrows() if frozenset((r["from_bus"], r["to_bus"])) in pairs)
 
 
 def dc_base(net) -> DCState:
@@ -157,6 +179,12 @@ def dc_base(net) -> DCState:
 
     ref_ppc = int(np.where(bus[:, BUS_TYPE] == 3)[0][0])
     keep = np.arange(n_bus) != ref_ppc
+    if n_caps and np.linalg.cond(Bbus[np.ix_(keep, keep)]) > RESONANCE_COND:
+        names = sorted(map(str, SC.series_caps(net, live_only=False)["name"]))
+        raise ContractError(
+            f"dc_base: series resonance - the DC susceptance matrix is singular (condition number above "
+            f"{RESONANCE_COND:g}); a series capacitor in {names} cancels its loop's reactance"
+        )
     Binv = np.zeros((n_bus, n_bus))
     Binv[np.ix_(keep, keep)] = np.linalg.inv(Bbus[np.ix_(keep, keep)])
     ptdf_ppc = Bf @ Binv
@@ -175,14 +203,7 @@ def dc_base(net) -> DCState:
     t_idx = np.array([pos[b] for b in keys["to_bus"]])
     D = ptdf[:, f_idx] - ptdf[:, t_idx]           # D[l, k]
     bypass = np.arange(n_branch) >= n_lt
-    dkk = np.diag(D)
-    resonant = bypass & (np.abs(dkk) < _ISLAND_TOL)
-    if resonant.any():
-        names = sorted(f"{r.from_bus}-{r.to_bus}-{r.ckt}" for r in keys[resonant].itertuples(index=False))
-        raise ContractError(
-            f"dc_base: series capacitor(s) {names} cancel their corridor's DC reactance "
-            f"(|D[k,k]| < {_ISLAND_TOL}); a bypass is undefined there"
-        )
+    dkk = np.diag(D)  # a capacitor's is nonzero: its terminals are not joined, and Bbus is not singular
     denom = np.where(bypass, -dkk, 1.0 - dkk)
     islanding = ~bypass & (np.abs(denom) < _ISLAND_TOL)
     lodf = np.full_like(D, np.nan)
