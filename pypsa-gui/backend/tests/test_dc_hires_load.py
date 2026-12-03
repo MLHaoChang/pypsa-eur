@@ -37,16 +37,26 @@ def _spec(kind="ai_training", **workload) -> DataCentreLoadSpec:
     )
 
 
+def _S(**kw) -> HiresLoadSettings:
+    return HiresLoadSettings(**{"seed": 0, **kw})
+
+
 def _week():
     return pd.date_range("2028-07-17", periods=168, freq="h")
 
 
 def _windows(kind="ai_training", settings=None, snapshots=None, **workload):
     spec = _spec(kind, **workload)
-    s = settings or HiresLoadSettings(n_windows=3)
-    return spec, H.generate_windows(
+    s = settings or _S(n_windows=3)
+    run = H.generate_windows(
         spec, s, snapshots=_week() if snapshots is None else snapshots
     )
+    return spec, run.windows
+
+
+def _run(kind="flat", settings=None):
+    spec = _spec(kind)
+    return H.generate_windows(spec, settings or _S(n_windows=3), snapshots=_week())
 
 
 # --- Acceptance: the hourly mean equals the hourly profile within 0.5 % -------------------
@@ -55,22 +65,25 @@ def _windows(kind="ai_training", settings=None, snapshots=None, **workload):
 @pytest.mark.parametrize("resolution", [0.02, 0.1, 1.0])
 @pytest.mark.parametrize("kind", KINDS)
 def test_hour_mean_equals_the_hourly_profile(kind, resolution):
-    spec, wins = _windows(kind, HiresLoadSettings(resolution_s=resolution, n_windows=3))
+    spec, wins = _windows(kind, _S(resolution_s=resolution, n_windows=3))
     assert len(wins) == 3
     for w in wins:
         assert w.it_mw.size == round(3600 / resolution)
         hourly = P.hourly_profile(spec, pd.DatetimeIndex([w.snapshot]), IT_MW)[0]
-        assert w.facility_mw.mean() == pytest.approx(hourly, rel=5e-3)
+        # Exact by construction (C1); the issue's bar is 0.5 %.
+        assert w.facility_mw.mean() == pytest.approx(hourly, rel=1e-9)
         assert w.hourly_mw == pytest.approx(hourly, rel=1e-12)
         it, overhead = P.hourly_parts(spec, pd.DatetimeIndex([w.snapshot]), IT_MW)
         assert w.it_mw.mean() == pytest.approx(it[0], rel=1e-9)
         assert w.cooling_mw.mean() + w.aux_mw == pytest.approx(overhead[0], rel=1e-9)
 
 
-def test_hourly_parts_sum_to_the_hourly_profile():
-    spec, snaps = _spec("mixed"), _week()
+@pytest.mark.parametrize("kind", KINDS)
+def test_hourly_parts_sum_to_the_hourly_profile(kind):
+    spec, snaps = _spec(kind), _week()
     it, overhead = P.hourly_parts(spec, snaps, IT_MW, "Europe/Berlin")
-    np.testing.assert_allclose(
+    # Exact: PUE ≤ 2 makes profile − IT exact in floating point (Sterbenz).
+    np.testing.assert_array_equal(
         it + overhead, P.hourly_profile(spec, snaps, IT_MW, "Europe/Berlin")
     )
     np.testing.assert_allclose(it, IT_MW * P.utilisation(spec, snaps, "Europe/Berlin"))
@@ -78,7 +91,7 @@ def test_hourly_parts_sum_to_the_hourly_profile():
 
 
 def test_aux_is_a_constant_share_and_cooling_the_rest():
-    spec, (w,) = _windows("flat", HiresLoadSettings(n_windows=1, aux_share=0.4))
+    spec, (w,) = _windows("flat", _S(n_windows=1, aux_share=0.4))
     _, overhead = P.hourly_parts(spec, pd.DatetimeIndex([w.snapshot]), IT_MW)
     assert w.aux_mw == pytest.approx(0.4 * overhead[0])
     assert w.cooling_mw.mean() == pytest.approx(0.6 * overhead[0])
@@ -93,7 +106,7 @@ def test_spectrum_peaks_at_the_step_period(kind, period):
     one_hour = pd.DatetimeIndex([pd.Timestamp("2028-07-18 12:00")])
     _, (w,) = _windows(
         kind,
-        HiresLoadSettings(n_windows=1),
+        _S(n_windows=1),
         one_hour,
         oscillation_period_s=period,
     )
@@ -103,15 +116,15 @@ def test_spectrum_peaks_at_the_step_period(kind, period):
 
 
 def test_an_unresolved_step_period_is_noted():
-    _, wins = _windows("ai_training", HiresLoadSettings(resolution_s=1.0, n_windows=1))
+    _, wins = _windows("ai_training", _S(resolution_s=1.0, n_windows=1))
     assert wins[0].notes == ["the 2 s step oscillation is not resolved at 1 s"]
     _, wins = _windows(
         "ai_training",
-        HiresLoadSettings(resolution_s=0.5, n_windows=1),
+        _S(resolution_s=0.5, n_windows=1),
         oscillation_period_s=5.0,
     )
     assert wins[0].notes == []
-    _, wins = _windows("flat", HiresLoadSettings(resolution_s=1.0, n_windows=1))
+    _, wins = _windows("flat", _S(resolution_s=1.0, n_windows=1))
     assert wins[0].notes == []
 
 
@@ -120,9 +133,9 @@ def test_an_unresolved_step_period_is_noted():
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_same_seed_same_series_other_seed_another(kind):
-    a = _windows(kind, HiresLoadSettings(seed=7, n_windows=2))[1]
-    b = _windows(kind, HiresLoadSettings(seed=7, n_windows=2))[1]
-    c = _windows(kind, HiresLoadSettings(seed=8, n_windows=2))[1]
+    a = _windows(kind, _S(seed=7, n_windows=2))[1]
+    b = _windows(kind, _S(seed=7, n_windows=2))[1]
+    c = _windows(kind, _S(seed=8, n_windows=2))[1]
     for x, y, z in zip(a, b, c):
         assert x.snapshot == y.snapshot == z.snapshot
         np.testing.assert_array_equal(x.it_mw, y.it_mw)
@@ -132,8 +145,8 @@ def test_same_seed_same_series_other_seed_another(kind):
 
 
 def test_a_window_does_not_depend_on_which_others_are_drawn():
-    _, few = _windows("inference", HiresLoadSettings(n_windows=1))
-    _, many = _windows("inference", HiresLoadSettings(n_windows=4))
+    _, few = _windows("inference", _S(n_windows=1))
+    _, many = _windows("inference", _S(n_windows=4))
     np.testing.assert_array_equal(few[0].it_mw, many[0].it_mw)
 
 
@@ -143,7 +156,7 @@ def test_a_window_does_not_depend_on_which_others_are_drawn():
 @pytest.mark.parametrize("resolution", [0.02, 0.1])
 @pytest.mark.parametrize("kind", KINDS)
 def test_it_load_stays_inside_the_dynamic_envelope(kind, resolution):
-    spec, wins = _windows(kind, HiresLoadSettings(resolution_s=resolution, n_windows=3))
+    spec, wins = _windows(kind, _S(resolution_s=resolution, n_windows=3))
     env = P.dynamic_envelope(spec)["max"]
     for w in wins:
         rate = np.abs(np.diff(w.it_mw)) / w.resolution_s
@@ -162,9 +175,7 @@ def test_it_load_stays_inside_the_dynamic_envelope(kind, resolution):
 
 def test_an_hour_off_the_mean_duty_discloses_its_shift():
     # Checkpoints every two hours: an hour holds no drop or one, never the mean half.
-    spec, wins = _windows(
-        "ai_training", HiresLoadSettings(n_windows=6), checkpoint_interval_s=7200
-    )
+    spec, wins = _windows("ai_training", _S(n_windows=6), checkpoint_interval_s=7200)
     shifted = [w for w in wins if w.notes]
     assert shifted
     for w in shifted:
@@ -172,8 +183,13 @@ def test_an_hour_off_the_mean_duty_discloses_its_shift():
         assert w.it_mw.mean() == pytest.approx(
             w.hourly_mw - w.cooling_mw.mean() - w.aux_mw
         )
-    assert H._shift_note(0.2, 40.0) == []
-    assert H._shift_note(-0.21, 40.0) != []
+    assert H._fit_notes(0.2, 1.0, 40.0) == []
+    assert H._fit_notes(-0.21, 1.0, 40.0) != []
+    assert H._fit_notes(0.0, 0.996, 40.0) == []
+    assert H._fit_notes(0.0, 0.9, 40.0) == [
+        "the in-hour deviation is scaled by 0.9 to keep the hourly mean inside the "
+        "idle-to-peak range"
+    ]
 
 
 def test_training_days_hold_for_non_contiguous_snapshots():
@@ -183,7 +199,7 @@ def test_training_days_hold_for_non_contiguous_snapshots():
         list(pd.date_range("2028-01-15 00:00", periods=3, freq="h"))
         + list(pd.date_range("2028-07-15 04:00", periods=20, freq="h"))
     )
-    _, wins = _windows("ai_training", HiresLoadSettings(n_windows=8), snaps)
+    _, wins = _windows("ai_training", _S(n_windows=8), snaps)
     for w in wins:
         if w.event == "job start":
             assert w.snapshot.hour == 4
@@ -193,7 +209,7 @@ def test_training_days_hold_for_non_contiguous_snapshots():
 
 
 def test_training_reaches_the_envelope_swing_rate_and_amplitude():
-    spec, (w,) = _windows("ai_training", HiresLoadSettings(n_windows=1))
+    spec, (w,) = _windows("ai_training", _S(n_windows=1))
     env = P.dynamic_envelope(spec)["max"]
     rate = np.abs(np.diff(w.it_mw)) / w.resolution_s
     assert rate.max() == pytest.approx(env["max_dp_dt_mw_per_s"], rel=1e-6)
@@ -204,7 +220,7 @@ def test_training_reaches_the_envelope_swing_rate_and_amplitude():
 
 
 def test_job_start_and_stop_ramp_at_the_hour_edges():
-    spec, wins = _windows("ai_training", HiresLoadSettings(n_windows=3))
+    spec, wins = _windows("ai_training", _S(n_windows=3))
     w = spec.ai_workload
     kinds = {x.event: x for x in wins}
     assert set(kinds) == {"peak hour", "job start", "job stop"}
@@ -238,7 +254,7 @@ def test_first_order_lag_reaches_63_percent_after_one_time_constant():
 
 
 def test_cooling_follows_it_heat_slower_than_it():
-    _, (w,) = _windows("ai_training", HiresLoadSettings(n_windows=1))
+    _, (w,) = _windows("ai_training", _S(n_windows=1))
     it_rate = np.abs(np.diff(w.it_mw)).max()
     cool_rate = np.abs(np.diff(w.cooling_mw)).max()
     assert 0 < cool_rate < it_rate / 50
@@ -253,8 +269,8 @@ def test_a_cooling_model_plugs_in_and_is_held_to_the_hour_mean():
         return np.full_like(heat, 123.0)
 
     (w,) = H.generate_windows(
-        spec, HiresLoadSettings(n_windows=1), snapshots=_week(), cooling=plant
-    )
+        spec, _S(n_windows=1), snapshots=_week(), cooling=plant
+    ).windows
     _, overhead = P.hourly_parts(spec, pd.DatetimeIndex([w.snapshot]), IT_MW)
     assert seen == [(36000, 0.1)]
     np.testing.assert_allclose(w.cooling_mw, 0.7 * overhead[0])
@@ -268,10 +284,13 @@ def test_event_hours_peak_first_then_largest_steps():
     # Hours 1–4 all border a step of 4; the higher load goes first.
     assert H.event_hours(total, 4) == [4, 2, 3, 1]
     assert H.event_hours(total, 2, skip=np.array([0, 0, 0, 0, 1, 0, 0], bool)) == [5, 2]
+    # Equal score and load: the earlier hour first (the rule is deterministic).
+    # Every hour borders a step of 1; hours 1 and 3 carry the higher load.
+    assert H.event_hours(np.array([1.0, 2.0, 1.0, 2.0]), 4) == [1, 3, 0, 2]
 
 
 def test_idle_training_hours_are_not_event_windows():
-    spec, wins = _windows("ai_training", HiresLoadSettings(n_windows=12))
+    spec, wins = _windows("ai_training", _S(n_windows=12))
     idle = P.training_idle(spec, np.array([w.snapshot.hour for w in wins]))
     assert not idle.any()
     assert len({w.snapshot for w in wins}) == 12
@@ -279,7 +298,7 @@ def test_idle_training_hours_are_not_event_windows():
 
 @pytest.mark.parametrize("window_s", [60.0, 600.0, 3600.0])
 def test_the_event_window_sits_in_the_hour_around_the_worst_step(window_s):
-    _, wins = _windows("ai_training", HiresLoadSettings(n_windows=3, window_s=window_s))
+    _, wins = _windows("ai_training", _S(n_windows=3, window_s=window_s))
     for w in wins:
         lo, hi = w.focus_s
         assert hi - lo == pytest.approx(window_s)
@@ -290,7 +309,7 @@ def test_the_event_window_sits_in_the_hour_around_the_worst_step(window_s):
 
 
 def test_the_largest_phase_sets_the_it_mw():
-    spec, (w,) = _windows("flat", HiresLoadSettings(n_windows=1))
+    spec, (w,) = _windows("flat", _S(n_windows=1))
     mix = WorkloadMixSpec()
     assert w.it_mw.mean() == pytest.approx(IT_MW * mix.flat_share)
 
@@ -301,9 +320,10 @@ def test_the_largest_phase_sets_the_it_mw():
 def test_windows_are_stored_as_artefacts_beside_an_untouched_network(tmp_path):
     network = tmp_path / "network.nc"
     network.write_bytes(b"netcdf bytes")
-    s = HiresLoadSettings(n_windows=3, seed=3)
-    _, wins = _windows("mixed", s)
-    root = H.store_windows(tmp_path, wins, s)
+    s = _S(n_windows=3, seed=3)
+    run = _run("mixed", s)
+    wins = run.windows
+    root = H.store_windows(tmp_path, run)
     assert root == tmp_path / H.HIRES_DIR
     assert sorted(p.name for p in tmp_path.iterdir()) == [H.HIRES_DIR, "network.nc"]
     assert network.read_bytes() == b"netcdf bytes"
@@ -313,9 +333,13 @@ def test_windows_are_stored_as_artefacts_beside_an_untouched_network(tmp_path):
         "window-1.npz",
         "window-2.npz",
     ]
-    manifest, back = H.load_windows(tmp_path)
+    manifest, back = H.load_windows(tmp_path, run.digest)
     assert manifest["schema"] == H.HIRES_SCHEMA
     assert manifest["settings"] == s.model_dump(mode="json")
+    assert manifest["settings"]["seed"] == 3
+    assert manifest["spec"] == run.spec.model_dump(mode="json")
+    assert manifest["digest"] == run.digest
+    assert manifest["event_hours"] == [w.snapshot.isoformat() for w in wins]
     assert manifest["source"] == "assumed"
     for a, b in zip(wins, back):
         np.testing.assert_array_equal(a.facility_mw, b.facility_mw)
@@ -327,21 +351,42 @@ def test_windows_are_stored_as_artefacts_beside_an_untouched_network(tmp_path):
             b.notes,
         )
     # A shorter rerun leaves no stale window behind.
-    H.store_windows(tmp_path, wins[:1], s)
+    run.windows = wins[:1]
+    H.store_windows(tmp_path, run)
     assert sorted(p.name for p in root.iterdir()) == ["manifest.json", "window-0.npz"]
-    assert len(H.load_windows(tmp_path)[1]) == 1
+    assert len(H.load_windows(tmp_path, run.digest)[1]) == 1
 
 
 def test_no_windows_stored_reads_as_none(tmp_path):
-    assert H.load_windows(tmp_path) is None
+    assert H.load_windows(tmp_path, "any") is None
+
+
+def test_changed_inputs_read_as_stale(tmp_path):
+    s = _S(n_windows=1)
+    run = _run("flat", s)
+    H.store_windows(tmp_path, run)
+    spec, snaps = run.spec, _week()
+    assert H.inputs_digest(spec, s, snapshots=snaps) == run.digest
+    assert H.load_windows(tmp_path, run.digest) is not None
+    others = [
+        H.inputs_digest(spec, _S(n_windows=1, seed=1), snapshots=snaps),
+        H.inputs_digest(spec, s, snapshots=snaps, timezone="Europe/Berlin"),
+        H.inputs_digest(spec, s, snapshots=snaps[:-1]),
+        H.inputs_digest(
+            _spec("flat").model_copy(update={"pue_at_design": 1.3}), s, snapshots=snaps
+        ),
+    ]
+    assert len(set(others) | {run.digest}) == 5
+    for other in others:
+        assert H.load_windows(tmp_path, other) is None
 
 
 @pytest.mark.parametrize(
     "spoil", ["schema", "not_a_dict", "row", "path", "missing_npz", "bad_npz", "json"]
 )
 def test_a_stale_or_malformed_artefact_reads_as_none(tmp_path, spoil):
-    s = HiresLoadSettings(n_windows=1)
-    root = H.store_windows(tmp_path, _windows("flat", s)[1], s)
+    run = _run("flat", _S(n_windows=1))
+    root = H.store_windows(tmp_path, run)
     manifest = json.loads((root / H.MANIFEST).read_text())
     if spoil == "schema":
         manifest["schema"] = H.HIRES_SCHEMA + 1
@@ -359,7 +404,7 @@ def test_a_stale_or_malformed_artefact_reads_as_none(tmp_path, spoil):
         (root / H.MANIFEST).write_text("{")
     else:
         (root / H.MANIFEST).write_text(json.dumps(manifest))
-    assert H.load_windows(tmp_path) is None
+    assert H.load_windows(tmp_path, run.digest) is None
 
 
 # --- Settings -----------------------------------------------------------------------------
@@ -367,9 +412,7 @@ def test_a_stale_or_malformed_artefact_reads_as_none(tmp_path, spoil):
 
 @pytest.mark.parametrize("resolution", [0.02, 0.05, 0.1, 0.25, 1.0])
 def test_resolutions_from_20_ms_to_1_s(resolution):
-    assert HiresLoadSettings(resolution_s=resolution).samples_per_hour == round(
-        3600 / resolution
-    )
+    assert _S(resolution_s=resolution).samples_per_hour == round(3600 / resolution)
 
 
 @pytest.mark.parametrize(
@@ -384,15 +427,25 @@ def test_resolutions_from_20_ms_to_1_s(resolution):
         {"aux_share": 1.1},
         {"cooling_time_constant_s": 0},
         {"extra": 1},
+        {"window_s": 0.05},
+        {"resolution_s": 0.25, "window_s": 600.1},
+        {"burst_share": -0.1},
+        {"noise_share": float("nan")},
+        {"window_s": float("inf")},
     ],
 )
 def test_settings_refuse_out_of_range(bad):
     with pytest.raises(ValidationError):
-        HiresLoadSettings(**bad)
+        _S(**bad)
+
+
+def test_the_seed_is_required():
+    with pytest.raises(ValidationError, match="seed"):
+        HiresLoadSettings()
 
 
 def test_default_resolution_is_100_ms():
-    assert HiresLoadSettings().resolution_s == 0.1
+    assert _S().resolution_s == 0.1
 
 
 # --- DC 05c follow-up: the envelope's peak note names the kind ----------------------------
@@ -414,3 +467,140 @@ def test_peak_note_names_the_workload_kind(kind, words):
     note = P.dynamic_envelope(_spec(kind))["peak_note"]
     assert note.startswith("the template's peak check reads the hourly mean; ")
     assert words in note
+
+
+# --- GK A conditions: bounds, the limiter, explicit kinds, results untouched -------------------
+
+
+def test_fit_to_mean_shifts_when_it_can_and_scales_when_it_must():
+    x = np.array([0.0, 1.0, 2.0, 3.0])
+    y, shift, scale = H.fit_to_mean(x, 2.0, 0.0, 10.0)
+    np.testing.assert_allclose(y, x + 0.5)
+    assert (shift, scale) == (0.5, 1.0)
+    # A shift of +2 would put the top at 5 > 4: the deviation is scaled instead.
+    y, shift, scale = H.fit_to_mean(x, 3.5, 0.0, 4.0)
+    assert y.mean() == pytest.approx(3.5, rel=1e-12)
+    assert y.max() == pytest.approx(4.0) and y.min() >= 0.0
+    assert scale == pytest.approx(0.5 / 1.5) and shift == 2.0
+    # And at the bottom.
+    y, _, scale = H.fit_to_mean(x, 0.5, 0.0, 10.0)
+    assert y.min() == pytest.approx(0.0) and y.mean() == pytest.approx(0.5)
+    assert scale == pytest.approx(0.5 / 1.5)
+
+
+def test_an_hour_far_off_the_mean_duty_stays_inside_the_idle_to_peak_range():
+    # Long checkpoints far apart: an hour without a drop sits well above the
+    # hourly mean; holding it to the mean must not leave the envelope's range.
+    spec, wins = _windows(
+        "ai_training",
+        _S(n_windows=6),
+        checkpoint_interval_s=7200,
+        checkpoint_duration_s=3000,
+    )
+    w = spec.ai_workload
+    for win in wins:
+        it, overhead = P.hourly_parts(spec, pd.DatetimeIndex([win.snapshot]), IT_MW)
+        assert win.it_mw.mean() == pytest.approx(it[0], rel=1e-9)
+        assert win.it_mw.min() >= IT_MW * w.idle_share - 1e-9
+        assert (
+            win.it_mw.max()
+            <= IT_MW * (w.full_share + w.oscillation_amplitude_share) + 1e-9
+        )
+    assert any("scaled by" in n for win in wins for n in win.notes)
+
+
+def test_the_raw_shape_exceeds_the_rate_and_the_output_is_limited():
+    # The oscillation is gated off during a drop: at 20 ms its restart is a
+    # jump far steeper than the envelope's rate.
+    spec = _spec("ai_training")
+    s = _S(n_windows=1, resolution_s=0.02)
+    t = np.arange(s.samples_per_hour) * s.resolution_s
+    raw = IT_MW * H.hires_utilisation(
+        "ai_training",
+        t,
+        hod=12,
+        hour=H.TrainingHour(),
+        w=spec.ai_workload,
+        mix=WorkloadMixSpec(),
+        s=s,
+        rng=np.random.default_rng(0),
+    )
+    limit = P.dynamic_envelope(spec)["max"]["max_dp_dt_mw_per_s"]
+    assert np.abs(np.diff(raw)).max() / s.resolution_s > 1.2 * limit
+    one = pd.DatetimeIndex([pd.Timestamp("2028-07-18 12:00")])
+    (w,) = H.generate_windows(spec, s, snapshots=one).windows
+    assert np.abs(np.diff(w.it_mw)).max() / s.resolution_s <= limit * (1 + 1e-9)
+
+
+@pytest.mark.parametrize("rate", [None, 0.0, float("nan"), "fast"])
+def test_no_usable_rate_in_the_envelope_is_refused_by_name(monkeypatch, rate):
+    real = P.dynamic_envelope
+
+    def envelope(spec):
+        env = real(spec)
+        env["max"] = {k: v for k, v in env["max"].items() if k != "max_dp_dt_mw_per_s"}
+        if rate is not None:
+            env["max"]["max_dp_dt_mw_per_s"] = rate
+        return env
+
+    monkeypatch.setattr(H, "dynamic_envelope", envelope)
+    with pytest.raises(ValueError, match="max_dp_dt_mw_per_s"):
+        H.generate_windows(_spec(), _S(n_windows=1), snapshots=_week())
+
+
+def test_an_unknown_kind_is_refused():
+    s = _S()
+    with pytest.raises(ValueError, match="unknown utilisation kind bursty"):
+        H.hires_utilisation(
+            "bursty",
+            np.arange(10) * 0.1,
+            hod=0,
+            hour=H.TrainingHour(),
+            w=AiWorkloadSpec(),
+            mix=WorkloadMixSpec(),
+            s=s,
+            rng=np.random.default_rng(0),
+        )
+
+
+#: hourly_profile on master (6e177d82) for these snapshots, Europe/Berlin
+#: clock: this change must leave the LP's load byte-identical.
+_PIN_SNAPS = [
+    "2028-01-15 02:00",
+    "2028-01-15 03:00",
+    "2028-01-15 04:00",
+    "2028-07-18 15:00",
+    "2028-07-18 20:00",
+]
+_PIN = {
+    "ai_training": [
+        15.0,
+        46.416666666666664,
+        46.416666666666664,
+        59.038428165746,
+        52.773044585445625,
+    ],
+    "mixed": [
+        21.66914287129832,
+        36.020833333333336,
+        34.855857689159,
+        54.4520546614591,
+        49.68972637509099,
+    ],
+    "inference": [
+        28.338285742596643,
+        25.625,
+        23.29504871165134,
+        49.8656811571722,
+        46.60640816473635,
+    ],
+    "flat": [40.0, 40.0, 40.0, 50.87692193816531, 45.4776685835079],
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_hourly_profile_is_unchanged_from_master(kind):
+    got = P.hourly_profile(
+        _spec(kind), pd.DatetimeIndex(_PIN_SNAPS), IT_MW, "Europe/Berlin"
+    )
+    assert [float(x) for x in got] == _PIN[kind]

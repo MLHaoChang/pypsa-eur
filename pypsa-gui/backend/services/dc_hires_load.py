@@ -9,7 +9,9 @@ worst steps are generated at ``resolution_s`` (100 ms by default, 20 ms to
 * IT: IT MW × the workload kind's in-hour share
   (``dc_workload_shapes.hires_utilisation``), slew-limited at the dynamic
   envelope's ``max_dp_dt_mw_per_s``, then shifted by a constant so its hour mean
-  is IT MW × u(t). A shift leaves every ΔP/Δt, swing and amplitude as they were.
+  is IT MW × u(t). A shift leaves every ΔP/Δt, swing and amplitude as they were;
+  where it would leave the idle-to-peak range, the deviation is scaled down
+  instead (``fit_to_mean``), never clipped.
 * cooling: a ``CoolingModel`` of the IT heat, by default a first-order thermal
   lag (``first_order_lag``), shifted so its hour mean is the cooling part of the
   hour's non-IT overhead. The DC 13 cooling plant replaces the default here
@@ -23,12 +25,15 @@ largest phase's IT MW. Inside each hour, the event window of ``window_s`` sits
 around the steepest one-second change of the IT load.
 
 The windows are artefacts under ``<project>/dc_hires/`` (a manifest and one
-``.npz`` per window), never in the network. Every shape default is assumed
+``.npz`` per window), never in the network. The manifest records the spec, the
+settings and seed, the event hours and a digest of the inputs (``inputs_digest``);
+``load_windows`` reads a run made from other inputs as stale. Every shape default is assumed
 (``SOURCES``); nothing here is a measured or vendor trace.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import zipfile
@@ -48,6 +53,7 @@ from services.dc_load_profile import (
     _basis_snapshots,
     dynamic_envelope,
     hourly_parts,
+    hourly_profile,
     local_hours,
     training_idle,
     workload,
@@ -169,28 +175,115 @@ def _event(kind: str, hour: TrainingHour, is_peak: bool) -> str:
     return "largest hourly step"
 
 
+@dataclass
+class HiresRun:
+    """One generation: the windows and what they were made from. ``digest``
+    fingerprints the inputs (``inputs_digest``); a stored run whose digest no
+    longer matches is stale."""
+
+    spec: DataCentreLoadSpec
+    settings: HiresLoadSettings
+    timezone: str | None
+    digest: str
+    windows: list[HiresWindow]
+
+
+def _max_step(spec: DataCentreLoadSpec, dt: float) -> float:
+    """The envelope's ΔP per sample. A missing or non-positive rate is refused
+    by name: the generator never runs unlimited."""
+    rate = dynamic_envelope(spec).get("max", {}).get("max_dp_dt_mw_per_s")
+    if not isinstance(rate, (int, float)) or not np.isfinite(rate) or rate <= 0:
+        raise ValueError(
+            f"dynamic_envelope gives no usable max_dp_dt_mw_per_s ({rate!r}) "
+            f"for the {spec.utilisation} load"
+        )
+    return float(rate) * dt
+
+
+def _bounds(w, u_h: float, it_mw: float) -> tuple[float, float]:
+    """The IT load's in-hour range: from the idle share to the full share plus
+    the oscillation's peak (the dynamic envelope's own top), widened only to
+    take an hourly mean outside it."""
+    lo = min(w.idle_share, u_h)
+    hi = max(w.full_share + w.oscillation_amplitude_share, u_h)
+    return lo * it_mw, hi * it_mw
+
+
+def fit_to_mean(
+    x: np.ndarray, target: float, lo: float, hi: float
+) -> tuple[np.ndarray, float, float]:
+    """``x`` held to the hour mean ``target`` inside ``[lo, hi]``; returns the
+    series, the shift and the deviation scale. A constant shift first (it
+    leaves every ΔP/Δt, swing and amplitude as they were); where the shift
+    would cross a bound, the deviation about the mean is scaled down by the
+    largest factor ≤ 1 that keeps it inside instead (slopes and swing only
+    shrink). Never a clip, which would move the mean."""
+    mean = float(x.mean())
+    shift = target - mean
+    if x.min() + shift >= lo and x.max() + shift <= hi:
+        return x + shift, shift, 1.0
+    dev = x - mean
+    scale = 1.0
+    if dev.max() > 0:
+        scale = min(scale, (hi - target) / dev.max())
+    if dev.min() < 0:
+        scale = min(scale, (target - lo) / -dev.min())
+    scale = max(scale, 0.0)
+    return target + scale * dev, shift, scale
+
+
+def inputs_digest(
+    spec: DataCentreLoadSpec,
+    settings: HiresLoadSettings,
+    *,
+    timezone: str | None = None,
+    snapshots=None,
+) -> str:
+    """A fingerprint of everything a run reads: the spec, the settings (the
+    seed among them), the time basis, and the source hourly year itself."""
+    snaps = _snapshots(spec, snapshots)
+    it_mw = max(p.it_mw for p in spec.phases)
+    head = {
+        "schema": HIRES_SCHEMA,
+        "spec": spec.model_dump(mode="json"),
+        "settings": settings.model_dump(mode="json"),
+        "timezone": timezone,
+    }
+    h = hashlib.sha256(json.dumps(head, sort_keys=True).encode())
+    h.update(snaps.asi8.tobytes())
+    h.update(
+        np.ascontiguousarray(hourly_profile(spec, snaps, it_mw, timezone)).tobytes()
+    )
+    return h.hexdigest()
+
+
+def _snapshots(spec: DataCentreLoadSpec, snapshots) -> pd.DatetimeIndex:
+    return pd.DatetimeIndex(
+        snapshots if snapshots is not None else _basis_snapshots(spec)
+    )
+
+
 def generate_windows(
     spec: DataCentreLoadSpec,
-    settings: HiresLoadSettings | None = None,
+    settings: HiresLoadSettings,
     *,
     timezone: str | None = None,
     snapshots=None,
     cooling: CoolingModel | None = None,
-) -> list[HiresWindow]:
+) -> HiresRun:
     """The event windows of ``spec`` over ``snapshots`` (default: the first
     phase's whole year of hours) for the largest phase's IT MW."""
-    s = settings or HiresLoadSettings()
-    snaps = pd.DatetimeIndex(
-        snapshots if snapshots is not None else _basis_snapshots(spec)
-    )
+    s = settings
+    snaps = _snapshots(spec, snapshots)
     it_mw = max(p.it_mw for p in spec.phases)
     it_h, overhead_h = hourly_parts(spec, snaps, it_mw, timezone)
+    u_h = it_h / it_mw
     hod = local_hours(snaps, timezone)
     hours = _training_hours(spec, hod)
     skip = training_idle(spec, hod) if spec.utilisation == "ai_training" else None
     picks = event_hours(it_h + overhead_h, s.n_windows, skip)
     w, mix = workload(spec), spec.workload_mix or WorkloadMixSpec()
-    max_step = dynamic_envelope(spec)["max"]["max_dp_dt_mw_per_s"] * s.resolution_s
+    max_step = _max_step(spec, s.resolution_s)
     cool = cooling or first_order_lag(s.cooling_time_constant_s)
     t = np.arange(s.samples_per_hour) * s.resolution_s
     notes = []
@@ -216,9 +309,8 @@ def generate_windows(
             s=s,
             rng=rng,
         )
-        it = slew_limit(it_mw * share, max_step)
-        shift = it_h[h] - it.mean()
-        it += shift
+        raw = slew_limit(it_mw * share, max_step)
+        it, shift, scale = fit_to_mean(raw, it_h[h], *_bounds(w, u_h[h], it_mw))
         aux = s.aux_share * overhead_h[h]
         cool_mean = overhead_h[h] - aux
         heat = it * (cool_mean / it_h[h]) if it_h[h] > 0 else np.zeros_like(it)
@@ -234,27 +326,37 @@ def generate_windows(
                 aux_mw=float(aux),
                 hourly_mw=float(it_h[h] + overhead_h[h]),
                 focus_s=_focus(it, s.resolution_s, s.window_s),
-                notes=notes + _shift_note(shift, it_mw),
+                notes=notes + _fit_notes(shift, scale, it_mw),
             )
         )
-    return out
+    digest = inputs_digest(spec, s, timezone=timezone, snapshots=snaps)
+    return HiresRun(
+        spec=spec, settings=s, timezone=timezone, digest=digest, windows=out
+    )
 
 
-#: A shift to the hourly mean above this share of IT MW is disclosed.
+#: A shift to the hourly mean above this share of IT MW, or a deviation scaled
+#: down by more than it, is disclosed.
 SHIFT_NOTE_SHARE = 0.005
 
 
-def _shift_note(shift: float, it_mw: float) -> list[str]:
-    """A note when holding the hour to its hourly mean moved the IT load by
+def _fit_notes(shift: float, scale: float, it_mw: float) -> list[str]:
+    """Notes on holding the hour to its hourly mean: a shift of the IT load by
     more than ``SHIFT_NOTE_SHARE`` of IT MW (an hour that holds more or fewer
-    checkpoint drops than the hourly mean's duty assumes): the in-hour levels
-    are then off the step model's by that much."""
-    if abs(shift) <= SHIFT_NOTE_SHARE * it_mw:
-        return []
-    return [
-        f"held to the hourly mean by a {shift:+.3g} MW shift of the IT load (this hour "
-        "holds more or fewer drops than the hourly mean assumes)"
-    ]
+    checkpoint drops than the hourly mean's duty assumes), and a scaled-down
+    deviation where the shift alone would have left the envelope's range."""
+    notes = []
+    if abs(shift) > SHIFT_NOTE_SHARE * it_mw:
+        notes.append(
+            f"held to the hourly mean by a {shift:+.3g} MW shift of the IT load (this hour "
+            "holds more or fewer drops than the hourly mean assumes)"
+        )
+    if scale < 1.0 - SHIFT_NOTE_SHARE:
+        notes.append(
+            f"the in-hour deviation is scaled by {scale:.3g} to keep the hourly mean inside "
+            "the idle-to-peak range"
+        )
+    return notes
 
 
 _FILE_RE = re.compile(r"window-\d+\.npz")
@@ -264,16 +366,16 @@ def _file(i: int) -> str:
     return f"window-{i}.npz"
 
 
-def store_windows(
-    project_dir, windows: list[HiresWindow], settings: HiresLoadSettings
-) -> pathlib.Path:
-    """Write the windows as artefacts under ``<project_dir>/dc_hires/``: one
-    ``.npz`` per window, then the manifest (written last, so a reader never sees
-    a manifest naming a missing file), then any older window file is removed."""
+def store_windows(project_dir, run: HiresRun) -> pathlib.Path:
+    """Write a run as artefacts under ``<project_dir>/dc_hires/``: one ``.npz``
+    per window, then the manifest (written last, so a reader never sees a
+    manifest naming a missing file), then any older window file is removed.
+    The manifest records the spec, the settings (the seed among them), the
+    inputs' digest and the event hours chosen."""
     root = pathlib.Path(project_dir) / HIRES_DIR
     root.mkdir(parents=True, exist_ok=True)
     rows = []
-    for i, win in enumerate(windows):
+    for i, win in enumerate(run.windows):
 
         def write(path, win=win):
             with open(path, "wb") as fh:
@@ -294,7 +396,11 @@ def store_windows(
         )
     manifest = {
         "schema": HIRES_SCHEMA,
-        "settings": settings.model_dump(mode="json"),
+        "digest": run.digest,
+        "spec": run.spec.model_dump(mode="json"),
+        "settings": run.settings.model_dump(mode="json"),
+        "timezone": run.timezone,
+        "event_hours": [r["snapshot"] for r in rows],
         "basis": (
             "IT + cooling + auxiliary load at the POC, before any UPS/BESS "
             "smoothing; each window is one event hour at the largest phase's IT MW on the "
@@ -332,14 +438,19 @@ def _window_row(r) -> bool:
     )
 
 
-def load_windows(project_dir) -> tuple[dict, list[HiresWindow]] | None:
-    """The stored manifest and windows, or None when none were generated or
-    what is stored is stale (another schema) or malformed: a reader then
-    regenerates, it never fails on an old artefact."""
+def load_windows(project_dir, digest: str) -> tuple[dict, list[HiresWindow]] | None:
+    """The stored manifest and windows when they were made from the inputs
+    ``digest`` fingerprints (``inputs_digest`` of the current spec and
+    settings); None when none were generated, or what is stored is stale
+    (other inputs, another schema) or malformed: a reader then regenerates, it
+    never takes an old artefact for current nor fails on one."""
     root = pathlib.Path(project_dir) / HIRES_DIR
     try:
         manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
-        rows = manifest["windows"] if manifest.get("schema") == HIRES_SCHEMA else None
+        current = (
+            manifest.get("schema") == HIRES_SCHEMA and manifest.get("digest") == digest
+        )
+        rows = manifest["windows"] if current else None
         if not isinstance(rows, list) or not all(_window_row(r) for r in rows):
             return None
         windows = []

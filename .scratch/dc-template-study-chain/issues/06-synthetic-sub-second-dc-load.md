@@ -45,3 +45,18 @@ New `services/dc_hires_load.py`, `services/dc_workload_shapes.py`, `services/dc_
 - Expert: Resolution, seed and window settings
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+GK A plan verdict (2026-12-03): GO, one PR, with these conditions.
+
+- C1 The hour mean, without breaking the bounds: after holding the hour to its mean, IT stays inside the idle-to-peak range; where a shift would cross it, a documented fallback (scale the deviation about the mean), never a silent clip. IT hour mean tested at 1e-9 relative.
+- C2 The slew limit is real: a test where the raw shape exceeds max_dp_dt and the output is limited; a missing max_dp_dt is refused by name.
+- C3 Kinds are explicit (GK A ruling #2299 C2): training / inference / flat / mixed; an unknown kind refuses, tested.
+- C4 Validation: every float Finite and bounded; a window_s or resolution_s that is not a whole number of samples refused, tested; the seed required and recorded.
+- C5 No hidden coupling to results: hourly_profile pinned to master's output for all four kinds; hourly_parts sums to it exactly; no network write, tested.
+- C6 Artefacts are honest about staleness: the manifest records the spec, the seed, the inputs' digest and the event hours; a reader with changed inputs reads stale; event-hour ties are deterministic (stated, tested); writes through atomic_io under the project directory.
+- C7 The cooling seam: FirstOrderLag tested on a step (63 % at τ) and on the hour mean; CoolingModel a typed callable, no plant logic.
+- C8 Mutants on dc_hires_load.py and the new shapes, survivors listed in the PR body.
+
+Skipped follow-ups, accepted and filed: 06b (Expert settings route), 06c (bundle carry of `dc_hires/`), 06d (stage-record wiring).

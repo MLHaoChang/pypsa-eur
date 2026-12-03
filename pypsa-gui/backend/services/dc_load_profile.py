@@ -197,9 +197,10 @@ def hourly_parts(spec: DataCentreLoadSpec, snapshots, it_mw: float,
                  timezone: str | None = None) -> tuple[np.ndarray, np.ndarray]:
     """``hourly_profile`` split in two (DC chain 06): the IT load, IT MW × u(t),
     and the rest of the facility, IT × (PUE(T(t)) − 1): cooling, auxiliaries and
-    the losses PUE carries. Their sum is the hourly profile."""
+    the losses PUE carries. The overhead is taken as the profile less the IT
+    load, so the two parts add back to ``hourly_profile`` itself."""
     it = it_mw * utilisation(spec, snapshots, timezone)
-    return it, it * (pue(spec, ambient_c(spec, snapshots, timezone)) - 1.0)
+    return it, hourly_profile(spec, snapshots, it_mw, timezone) - it
 
 
 def _phase_envelope(w: AiWorkloadSpec, phase: DcPhase) -> dict:

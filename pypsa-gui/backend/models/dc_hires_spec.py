@@ -15,13 +15,16 @@ HOUR_S = 3600.0
 
 
 class HiresLoadSettings(BaseModel):
-    """Expert settings: resolution, seed and windows, and the assumed shape terms."""
+    """Expert settings: resolution, seed and windows, and the assumed shape terms.
+    The seed has no default: every run states it, and the manifest records it.
+    A resolution or window that is not a whole number of samples is refused,
+    never rounded."""
 
     model_config = _FORBID
     #: Sample interval of a window (s); a whole number of samples per hour.
     resolution_s: Finite = Field(default=0.1, ge=0.02, le=1.0)
     #: The same seed gives the same series.
-    seed: int = Field(default=0, ge=0, strict=True)
+    seed: int = Field(ge=0, strict=True)
     #: How many event hours to generate (the peak hour, then the largest steps).
     n_windows: int = Field(default=3, ge=1, le=24, strict=True)
     #: Length of the event window marked around the worst step inside each hour (s).
@@ -47,6 +50,14 @@ class HiresLoadSettings(BaseModel):
             raise ValueError(
                 "resolution_s must divide the hour into a whole number of samples"
             )
+        if (
+            abs(
+                round(self.window_s / self.resolution_s) * self.resolution_s
+                - self.window_s
+            )
+            > 1e-6
+        ):
+            raise ValueError("window_s must be a whole number of resolution_s samples")
         return self
 
     @property
