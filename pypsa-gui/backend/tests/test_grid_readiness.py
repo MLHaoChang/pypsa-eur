@@ -622,11 +622,87 @@ def test_the_refusal_and_the_row_agree_on_both_data_center_templates(tmp_path, t
 def test_headroom_below_the_in_hour_step_is_a_warning(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter", dc_load={})
     (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
-    uplift = G._in_hour_uplift_mw(G._Inputs(d, n, None, None, None, None), row["period"])
+    uplift = _uplift(d, n, row["period"])
     assert uplift and uplift > 0
     n.links.at["grid_import", "p_nom"] -= (row["headroom_mw"] - uplift / 2) / 0.995
     (peak,) = [r for r in G.grid_readiness(d, n, PROFILE)["rows"] if r["id"].startswith("energization_peak")]
     assert peak["verdict"] == "warn" and "in-hour" in peak["note"]
+
+
+def _uplift(d, n, period):
+    step = G._in_hour_step(G._Inputs(d, n, None, None, None, None), period)
+    return None if step is None else step[0]
+
+
+def _peak_at_headroom(d, n, headroom_mw):
+    """The energization-peak row with the import cut to ``headroom_mw`` above the binding hour."""
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    n.links.at["grid_import", "p_nom"] -= (row["headroom_mw"] - headroom_mw) / row["efficiency"]
+    (peak,) = [r for r in G.grid_readiness(d, n, PROFILE)["rows"] if r["id"].startswith("energization_peak")]
+    return peak
+
+
+# DC 05c: the default spec's training step at the 2030 phase is 1.014 MW
+# (IT MW × (full − training hourly mean) × PUE); the boundaries pin literals.
+TRAINING_STEP_MW = 1.014
+
+
+@pytest.mark.parametrize("kind, verdict, words", [
+    ("ai_training", "warn", "the in-hour step of the AI-training load is about 1.01 MW above the hourly mean"),
+    ("inference", "pass", "the inference load: no in-hour step is modelled above the hourly mean"),
+    ("flat", "pass", "the load: no in-hour step is modelled above the hourly mean"),
+])
+def test_the_in_hour_step_follows_the_workload_kind(tmp_path, kind, verdict, words):
+    """Headroom of 0.5 MW, inside the training step: only a training load warns."""
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": kind})
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    assert _uplift(d, n, row["period"]) == pytest.approx(TRAINING_STEP_MW if kind == "ai_training" else 0.0)
+    peak = _peak_at_headroom(d, n, 0.5)
+    assert peak["verdict"] == verdict and words in peak["note"]
+    assert "AI-training step" not in peak["note"]
+
+
+@pytest.mark.parametrize("headroom, verdict", [(0.29, "warn"), (0.32, "pass")])
+def test_a_mixed_load_steps_by_its_training_share(tmp_path, headroom, verdict):
+    """0.3 × 1.014 = 0.3042 MW: just below warns, just above passes."""
+    d, n = _project(tmp_path, "eh_datacenter",
+                    dc_load={"utilisation": "mixed", "workload_mix": {"training_share": 0.3}})
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    assert _uplift(d, n, row["period"]) == pytest.approx(0.3042)
+    peak = _peak_at_headroom(d, n, headroom)
+    assert peak["verdict"] == verdict
+    assert "the in-hour step of the mixed load (its 0.3 training share) is about 0.304 MW" in peak["note"]
+
+
+def test_a_mixed_load_without_its_mix_takes_the_default_half(tmp_path):
+    """The default WorkloadMixSpec, as the hourly shape reads it: 0.5 × 1.014 MW."""
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "mixed"})
+    raw = json.loads((d / "eh_template.json").read_text())
+    raw["dc_load"]["spec"].pop("workload_mix", None)
+    (d / "eh_template.json").write_text(json.dumps(raw))
+    assert _uplift(d, n, "2030") == pytest.approx(0.507)
+
+
+def test_an_unreadable_spec_claims_no_step(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "ai_training"})
+    raw = json.loads((d / "eh_template.json").read_text())
+    raw["dc_load"]["spec"]["utilisation"] = "not-a-kind"
+    (d / "eh_template.json").write_text(json.dumps(raw))
+    assert _uplift(d, n, "2030") is None
+    peak = _peak_at_headroom(d, n, 0.5)
+    assert peak["verdict"] == "pass" and "in-hour" not in peak["note"]
+
+
+def test_a_kind_not_listed_keeps_the_training_step(tmp_path, monkeypatch):
+    """A kind added later is never read as stepless: it keeps the full training step."""
+    from models.flex_archetypes import DataCentreLoadSpec as Spec
+
+    d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "ai_training"})
+    real = Spec.model_validate.__func__
+    monkeypatch.setattr(Spec, "model_validate", classmethod(
+        lambda cls, raw, *a, **k: real(cls, raw, *a, **k).model_copy(update={"utilisation": "batch"})))
+    (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
+    assert _uplift(d, n, row["period"]) == pytest.approx(TRAINING_STEP_MW)
 
 
 # ── reactive range, support, grid former, ride-through ──────────────────────

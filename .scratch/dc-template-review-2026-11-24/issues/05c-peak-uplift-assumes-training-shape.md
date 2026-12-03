@@ -3,7 +3,7 @@
 
 # 05c The in-hour peak uplift applies the training share to every workload kind
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
