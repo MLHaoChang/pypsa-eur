@@ -65,9 +65,9 @@ export function stepStateText(s: SensitivityStep | undefined): string {
     case 'running': return 'Running'
     case 'done': return 'Finished'
     case 'failed': return `Failed: ${s.reason ?? 'the step stopped'}`
-    case 'stale': return 'Not run: out of date'
-    case 'stopped': return 'Not run: stopped'
-    default: return 'Not run'
+    case 'stale': return 'Out of date'
+    case 'stopped': return 'Stopped before it ran'
+    default: return 'Not run yet'
   }
 }
 

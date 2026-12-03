@@ -80,7 +80,7 @@ describe('a partial run', () => {
     const failed = await screen.findByTestId('ic-sens-step-capex-high')
     expect((failed).getAttribute('data-status')).toBe('failed')
     expect((failed).textContent).toContain('— Failed: the optimisation found no answer (infeasible)')
-    expect((screen.getByTestId('ic-sens-step-opex-low')).textContent).toContain('— Not run: stopped')
+    expect((screen.getByTestId('ic-sens-step-opex-low')).textContent).toContain('— Stopped before it ran')
     expect((screen.getByTestId('ic-sens-step-opex-high')).textContent).toContain('— Running')
     expect((screen.getByTestId('ic-sens-step-degradation-low')).textContent).toContain('— Waiting in queue')
     expect((screen.getByTestId('ic-sens-step-ppa_price-low')).textContent).toContain('Finished')
@@ -93,9 +93,9 @@ describe('a partial run', () => {
   })
 
   it('reads every state in plain words', () => {
-    expect(stepStateText({ status: 'stale' })).toBe('Not run: out of date')
+    expect(stepStateText({ status: 'stale' })).toBe('Out of date')
     expect(stepStateText({ status: 'failed' })).toBe('Failed: the step stopped')
-    expect(stepStateText(undefined)).toBe('Not run')
+    expect(stepStateText(undefined)).toBe('Not run yet')
   })
 
   it('counts all ten when the run is done', async () => {
