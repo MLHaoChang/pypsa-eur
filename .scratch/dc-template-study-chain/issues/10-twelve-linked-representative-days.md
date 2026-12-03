@@ -23,6 +23,8 @@ A `monthly_linked` mode in `time_aggregation_service`: one representative day pe
 - The SOC continuity constraint is tested
 - The mode is selectable for planning and for the sizing loop's inner rounds
 
+Scope as built (GK A plan condition C4): the time base is selectable for the sizing loop's inner rounds (`reduce_year`), which is the planning loop of the DC chain; the project's plain single-run solve does not read it, and rolling, myopic and SCLOPF projects are refused with it. The Expert control (method, linkage on or off) lands with 12; the three `lf_*` fields are API-only until then.
+
 ## Files
 
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, `pypsa-gui/frontend/` or `.scratch/`.

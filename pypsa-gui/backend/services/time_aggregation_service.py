@@ -192,14 +192,14 @@ def _monthly_linked(n, period_snapshots, cfg) -> AggregationResult:
     The day is the month's medoid (default): the whole day whose profile of
     the clustering features (z-scored over the period) has the least summed
     Euclidean distance to the month's other days. ``peak_load`` takes the
-    month's day with the highest load step instead. Only whole days are
-    candidates; a month without one is skipped and its hours are not
-    represented, so the caller sees it in ``day_weights``. Each step's weight
+    month's day with the highest load step instead (the medoid when the
+    network has no load). Only whole days are
+    candidates; a month without one is refused. Each step's weight
     is its own weight times (the month's total weight / the day's weight), so
     the weights sum to the period's original hours exactly.
 
     Raises ValueError when the period has no timestamps, a step does not
-    divide a day, the selection is unknown, or no month has a whole day.
+    divide a day, the selection is unknown, or a month has no whole day.
     """
     selection = str(getattr(cfg, "lf_day_selection", "medoid"))
     if selection not in DAY_SELECTIONS:
@@ -233,7 +233,8 @@ def _monthly_linked(n, period_snapshots, cfg) -> AggregationResult:
         days = [g.to_numpy() for _, g in in_month.groupby(day[in_month.to_numpy()])
                 if len(g) == steps_per_day and _consecutive(ts, g.to_numpy(), step_h)]
         if not days:
-            continue
+            # Skipping it would drop its hours and jump the SOC chain across the gap.
+            raise ValueError(f"monthly_linked: {m} has no whole day of {steps_per_day} steps to represent it")
         chosen = days[_pick_day(z, days, selection)]
         day_weight = float(orig_w[chosen].sum())
         count = month_weight / day_weight if day_weight > 0 else 0.0

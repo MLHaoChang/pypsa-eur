@@ -26,6 +26,9 @@ treat those days as a chained year rather than as twelve independent days:
   With linkage off each day is cyclic on its own (its first step follows its last), the classic typical-day
   form; no SOC moves between days.
 
+The rebuilt ``{StorageUnit,Store}-energy_balance`` rows skip each day's first step (its row is
+``linked_days-<component>-<asset>-d<m>-start``), so ``mu_energy_balance`` has no value there.
+
 Single-period networks only: a multi-investment network is refused.
 """
 

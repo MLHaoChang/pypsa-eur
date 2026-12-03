@@ -148,6 +148,14 @@ def test_no_whole_day_is_refused():
     tas.clear_cache()
 
 
+def test_a_month_without_a_whole_day_is_refused_not_dropped():
+    n = _seasonal()
+    n.set_snapshots(YEAR[24 * 31 - 5: 24 * 31 + 24 * 28])  # five hours of January, then all of February
+    with pytest.raises(ValueError, match="2030-01 has no whole day"):
+        tas.aggregate_period_snapshots(_PeriodView(n), 0, _cfg())
+    tas.clear_cache()
+
+
 def test_the_cache_tells_the_time_bases_apart():
     a = tas._cfg_fingerprint(_cfg())
     assert a != tas._cfg_fingerprint(_cfg(lf_linkage=False))
