@@ -198,12 +198,21 @@ class LifecycleCost:
         out = []
         for d in self.degradation:
             y = d["first_replacement_year"]
-            if not d.get("scheduled", True):
+            past = y is None or (end is not None and y >= end)
+            if d.get("not_scheduled") == "sunk":
+                out.append(
+                    f"{d['asset']}: existing battery does not reach end of life "
+                    "within the study"
+                    if past
+                    else f"{d['asset']}: end of life in year {y}; re-buy not costed "
+                    "(existing battery at zero cost)"
+                )
+            elif not d.get("scheduled", True):
                 out.append(
                     f"{d['asset']}: battery reaches end of life in year {y}, not "
                     "scheduled (the stated replacement entries govern)"
                 )
-            elif y is None or (end is not None and y >= end):
+            elif past:
                 out.append(f"{d['asset']}: battery not replaced within the study")
             else:
                 out.append(f"{d['asset']}: battery replaced in year {y}")

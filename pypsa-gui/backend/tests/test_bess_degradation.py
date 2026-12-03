@@ -620,7 +620,7 @@ def test_only_the_fading_part_of_a_storage_asset_is_degraded():
     assert case.degradation[0].part == "investment"
 
 
-def test_a_sunk_battery_is_not_degraded():
+def test_a_sunk_battery_keeps_its_life_and_discloses_its_end_of_life():
     base = _case(CYCLING)
     sunk = AssetFinance(
         "bess",
@@ -631,7 +631,30 @@ def test_a_sunk_battery_is_not_degraded():
     )
     case, flags = dg.apply(dataclasses.replace(base, assets=(sunk,)), P)
     assert flags == ["degradation_sunk_part:bess"]
-    assert case.assets == (sunk,) and case.degradation == ()
+    assert case.assets == (sunk,)
+    [d] = case.degradation
+    assert (d.life_years, d.first_replacement_year, d.scheduled, d.not_scheduled) == (
+        8.0,
+        2038,
+        False,
+        "sunk",
+    )
+    res = _run(case)
+    assert res.op.replacement_items == ()
+    out = lc.from_finance_result(res).to_dict()["degradation"]
+    assert out["guided"] == [
+        "bess: end of life in year 2038; re-buy not costed (existing battery at zero cost)"
+    ]
+    assert (
+        "an existing battery's re-buy at its end of life is not costed (it is in the "
+        "case at zero cost)" in out["disclosed_as_ignored"]
+    )
+    # Past the horizon it says so.
+    slow = dataclasses.replace(P, calendar_fade=0.0, cycle_life=40000.0)
+    late = dg.apply(dataclasses.replace(base, assets=(sunk,)), slow)[0]
+    assert lc.from_finance_result(_run(late)).to_dict()["degradation"]["guided"] == [
+        "bess: existing battery does not reach end of life within the study"
+    ]
 
 
 def test_the_guided_line_at_the_horizon_and_without_one():
@@ -702,6 +725,6 @@ def test_the_built_case_carries_the_cycling_and_its_flags(solved, monkeypatch): 
     assert d.asset == "bess" and d.params.source.startswith("assumed generic LFP")
     # `apply`'s flags reach the case's flags.
     monkeypatch.setattr(
-        F, "apply_degradation", lambda c: (c, ["degradation_probe:bess"])
+        F, "apply_degradation", lambda c, *_: (c, ["degradation_probe:bess"])
     )
     assert "degradation_probe:bess" in _build(n, cfg).flags

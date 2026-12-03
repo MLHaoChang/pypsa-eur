@@ -27,7 +27,8 @@ reaches end of life, never rounded up), so the re-buy year and the annuity
 agree. The effective life is the shorter of that and the part's stated
 lifetime (`binding`: "degradation", the fade model's life, calendar fade
 included, or "stated"), so degradation only ever shortens a life. A sunk
-part (overnight cost 0) is not degraded: the owner re-buys nothing.
+part (overnight cost 0, an existing battery) keeps its life: its end of life
+is reported, its re-buy is not costed and the ledger discloses that.
 Years after the last template's first year repeat its cycling
 (`cycling_repeats_from`). The fade is not fed back into the dispatch: later
 years' energy is optimistic, disclosed as ignored (`IGNORED`; issue 57).
@@ -62,6 +63,11 @@ _MAX_YEARS = 100
 IGNORED = (
     "capacity fade is not fed back into the dispatch: later years' battery "
     "energy and arbitrage are optimistic",
+)
+#: The disclosure an existing (zero-cost) battery adds.
+SUNK_IGNORED = (
+    "an existing battery's re-buy at its end of life is not costed (it is in "
+    "the case at zero cost)"
 )
 
 
@@ -280,9 +286,14 @@ class BessDegradation:
     first_replacement_year: int | None
     cycling_repeats_from: int | None
     by_year: tuple[FadeYear, ...]
-    #: False under `replacement_rule` `fixed`: the life is reported, the
-    #: stated entries are what the case pays.
-    scheduled: bool = True
+    #: Why the life is reported but not applied: "fixed" (`replacement_rule`
+    #: `fixed`: the stated entries are what the case pays) or "sunk" (the part
+    #: costs 0: an existing battery whose re-buy is not costed); None = applied.
+    not_scheduled: str | None = None
+
+    @property
+    def scheduled(self) -> bool:
+        return self.not_scheduled is None
 
     def to_dict(self) -> dict:
         return {
@@ -297,7 +308,9 @@ class BessDegradation:
             "cycling_repeats_from": self.cycling_repeats_from,
             "by_year": [dataclasses.asdict(y) for y in self.by_year],
             "scheduled": self.scheduled,
-            "ignored": list(IGNORED),
+            "not_scheduled": self.not_scheduled,
+            "ignored": list(IGNORED)
+            + ([SUNK_IGNORED] if self.not_scheduled == "sunk" else []),
         }
 
 
@@ -359,11 +372,6 @@ def apply(
         if p is None:
             flags.append(f"degradation_part_ambiguous:{a.name}")
             continue
-        if p.overnight_cost == 0:
-            # A sunk (existing) battery: the owner buys no replacement, so
-            # the case books none; a free "re-buy" would only mislead.
-            flags.append(f"degradation_sunk_part:{a.name}")
-            continue
         cod = cod_year_of(case, a.name, case.cod.year)
         years = _years(case, a.name, cod)
         if years is None:
@@ -379,7 +387,15 @@ def apply(
             table[: int(life)] if life is not None and math.isfinite(life) else table
         )
         repeats = max(cod, last_first) + 1
-        scheduled = case.inputs.replacement_rule == PART_LIFETIMES
+        if p.overnight_cost == 0:
+            # A sunk (existing) battery: the owner buys no replacement, so the
+            # case books none (a free "re-buy" would mislead); its end of life
+            # is still reported, with the uncosted re-buy disclosed.
+            not_scheduled = "sunk"
+        elif case.inputs.replacement_rule != PART_LIFETIMES:
+            not_scheduled = "fixed"
+        else:
+            not_scheduled = None
         reports.append(
             BessDegradation(
                 a.name,
@@ -394,10 +410,13 @@ def apply(
                 else None,
                 repeats if shown and shown[-1].year >= repeats else None,
                 shown,
-                scheduled,
+                not_scheduled,
             )
         )
-        if not scheduled:
+        if not_scheduled == "sunk":
+            flags.append(f"degradation_sunk_part:{a.name}")
+            continue
+        if not_scheduled == "fixed":
             flags.append(f"degradation_not_scheduled:{a.name}")
             continue
         if binding == "degradation" and life != stated:
