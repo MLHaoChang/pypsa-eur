@@ -220,7 +220,7 @@ from services.finance.case import (
     TemplateLine,
 )
 from services.finance.cashflow import esc_class_for
-from services.finance.degradation import GENERIC_LFP
+from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
 
@@ -2413,16 +2413,20 @@ def connection_need(cfg) -> str | None:
 def build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                        owner: str | None = None,
                        extra_assets: Sequence[ExtraOwnerAsset] = (),
-                       baseline=None) -> FinanceCase:
+                       baseline=None,
+                       degradation: DegradationParams | None = GENERIC_LFP) -> FinanceCase:
     """The owner's `FinanceCase`: see `_build_finance_case`."""
     return _build_finance_case(n, cfg, fin, result_df=result_df, lost_load=lost_load,
-                               owner=owner, extra_assets=extra_assets, baseline=baseline)
+                               owner=owner, extra_assets=extra_assets, baseline=baseline,
+                               degradation=degradation)
 
 
 def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                         owner: str | None = None,
                         extra_assets: Sequence[ExtraOwnerAsset] = (),
-                        baseline=None, side_only: bool = False) -> FinanceCase | _Side:
+                        baseline=None, side_only: bool = False,
+                        degradation: DegradationParams | None = GENERIC_LFP
+                        ) -> FinanceCase | _Side:
     """The owner's `FinanceCase` from the solved network `n`, its solver
     config `cfg` and the stored `FinanceInputs` `fin` (see the module
     docstring); `FinanceRefused(code)` when it cannot be stated.
@@ -2432,7 +2436,10 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     2026-10-15): the counterfactual is that solved baseline's own actual side
     (the site as it stands today), see `_baseline_counterfactual`; None keeps
     the analytic counterfactual. `side_only` returns the actual side only
-    (`_Side`), for the baseline itself."""
+    (`_Side`), for the baseline itself. `degradation` (DC chain 45) is the
+    battery cycle-life curve `degradation.apply` sets each cycling battery's
+    life from; None leaves every stated life as it is, with no degradation
+    report and no cycling flag (a degradation-free basis)."""
     from services.results.value_flows import value_flow_ledger
 
     try:
@@ -2665,7 +2672,12 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                        product_shortfall=shortfall)
     # DC chain 45: each cycling battery's fading part takes the life its
     # dispatch's cycling gives it, before any reader schedules a re-buy.
-    case, deg_flags = apply_degradation(case, GENERIC_LFP)   # the curve `assumptions_digest` keys
+    if degradation is None:
+        # A degradation-free basis: the cycling it was not established for
+        # is not a caveat of this case.
+        return dataclasses.replace(case, flags=tuple(
+            f for f in case.flags if not f.startswith("degradation_dispatch_not_established:")))
+    case, deg_flags = apply_degradation(case, degradation)   # GENERIC_LFP: the curve `assumptions_digest` keys
     if deg_flags:
         case = dataclasses.replace(case, flags=tuple(dict.fromkeys(case.flags + tuple(deg_flags))))
     return case

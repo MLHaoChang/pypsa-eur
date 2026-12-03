@@ -57,3 +57,5 @@ GK A (44) plan GO, 2026-12-03, conditions recorded verbatim:
 Default ON for the guided (part_lifetimes) path accepted by GK A, subject to C7 and C8. Follow-up for C7: issue 57 (56 was taken by #2339).
 
 Owner decision DC45-DEGR-ON-1 (2026-12-03, via the coordinator): degradation ON by default after the before/after table (eh_ipp_hybrid 29.33 → 12.89 M EUR post-tax NPV, named in the release note); the curve stays labelled "assumed" with its source in the ledger.
+
+GK A ruling on #2341 (2026-12-03), on the qa_decision_study failure: the guided decision study stays degradation-free in 45. Its own basis (`mvp_basis_no_degradation`, ledger rows 14–15 `not_used_in_mvp1`, the `no_degradation` note) says degradation is not modelled, and DC45-DEGR-ON-1 covers the guided and template finance path. The curve is an explicit parameter of `build_finance_case` (default `GENERIC_LFP`); only `engine_adapter.option_case` passes None. A test pins both sides. qa_decision_study passes unchanged. Follow-up: issue 58.
