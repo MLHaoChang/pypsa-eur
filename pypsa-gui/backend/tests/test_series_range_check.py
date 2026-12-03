@@ -308,3 +308,38 @@ def test_unchanged_cells_unalignable_store_checks_every_cell():
     )  # duplicate stamp
     new = pd.Series([0.0, 1.5, 0.0], index=hours)
     assert _unchanged_cells(new, old).tolist() == [False, False, False]
+
+
+def _check(df, stored):
+    from services.user_timeseries import _reject_out_of_range_timeseries
+
+    _reject_out_of_range_timeseries(df, "stores", "standing_loss", stored=stored)
+
+
+def test_flat_upload_bad_value_at_an_unstored_step_is_refused():
+    n, hours = _multi_net()
+    _store_multi(n, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    more = hours.append(pd.DatetimeIndex(["2030-01-01 05:00"]))
+    flat = pd.DataFrame({"st": [0.0, 0.0, 0.0, 1.5]}, index=more)
+    with pytest.raises(HTTPException) as e:
+        _check(flat, n.stores_t["standing_loss"])
+    _assert_refused(e, "Store", "standing_loss")
+
+
+def test_period_upload_over_a_flat_store_compares_per_cell():
+    n, hours = _multi_net()
+    stored = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=hours)
+    idx = pd.MultiIndex.from_product([[2030], hours])
+    _check(pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=idx), stored)  # unchanged legacy
+    with pytest.raises(HTTPException) as e:
+        _check(pd.DataFrame({"st": [0.0, 2.5, 0.0]}, index=idx), stored)
+    _assert_refused(e, "Store", "standing_loss")
+
+
+def test_unchanged_tolerance_is_tight():
+    """1.5005 is not float noise next to a stored 1.5."""
+    n = _net()
+    stored = pd.DataFrame({"st": [0.0, 1.5, 0.0]}, index=n.snapshots)
+    with pytest.raises(HTTPException) as e:
+        _check(pd.DataFrame({"st": [0.0, 1.5005, 0.0]}, index=n.snapshots), stored)
+    _assert_refused(e, "Store", "standing_loss")
