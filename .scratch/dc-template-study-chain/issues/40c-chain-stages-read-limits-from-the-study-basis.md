@@ -25,3 +25,7 @@ When each stage runner records its stage, it takes its limits from `limits_for` 
 - Each runner's limit is the basis value; a test overrides a criterion and watches the runner's result change.
 - No runner keeps a local constant for a limit the basis holds.
 - The before/after template results are stated when they move (MONEY-YR-SEED-1 pattern).
+
+## Solver-driven criteria (GK B on #2342)
+
+Once a basis is stored, `co2`, `cfe`, `cost_basis` and `availability` no longer follow later changes to the solver or finance settings or to the reliability goal: the stored values win. Decide whether these criteria read through to the settings until the user overrides them, or whether a settings change rewrites the stored basis.

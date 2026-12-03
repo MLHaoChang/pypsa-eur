@@ -23,3 +23,8 @@ Issue 40 stores the study basis (`services/study_chain/basis.py`, `study_chain.b
 - An invalid override is refused with the criterion and field named, and nothing is stored.
 - A stored basis that does not validate shows as a problem, never as the default.
 - Overriding a criterion a done stage judged shows that stage out of date (`basis:<id>`).
+
+## Settle before the write route (GK B on #2342)
+
+- An `override` on a `reported` criterion (a CO2 cap, a CFE target, an availability goal where the pack sets none) keeps the rule `reported`, so the new value is never judged and no error says so. The route must either set the criterion's judged rule (`<=` for co2 and availability, `>=` for cfe) with the value, or refuse it with the reason.
+- Re-sending the current value with a new note is a no-op today, so the note is dropped. Decide whether a note-only change is stored (it does not move the fingerprint: cite, note and source are outside it).
