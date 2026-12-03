@@ -169,11 +169,18 @@ def test_a_bypassed_or_dead_capacitor_is_still_written(tmp_path, state):
 # --- Q4-5: the RAW's refusals ------------------------------------------------
 
 
-def test_a_capacitor_the_raw_refuses_is_refused_by_name(tmp_path):
+@pytest.mark.parametrize(
+    "col, value, match",
+    [
+        ("xtf_pu", -0.0003, "is not symmetric"),
+        ("bf_pu", 0.001, r"has shunt field\(s\) a BRANCH record cannot carry"),
+    ],
+)
+def test_a_capacitor_the_raw_refuses_is_refused_by_name(tmp_path, col, value, match):
     campus = _campus()
-    campus.net.impedance.at[0, "xtf_pu"] = -0.0003
-    with pytest.raises(ContractError, match=r"series capacitor SC1 is not symmetric"):
+    campus.net.impedance.at[0, col] = value
+    with pytest.raises(ContractError, match=rf"series capacitor SC1 {match}"):
         write_seq(campus, tmp_path / "c.seq")
-    with pytest.raises(ContractError, match=r"series capacitor SC1 is not symmetric"):
+    with pytest.raises(ContractError, match=rf"series capacitor SC1 {match}"):
         write_raw(campus.net, tmp_path / "c.raw")
     assert list(tmp_path.iterdir()) == []
