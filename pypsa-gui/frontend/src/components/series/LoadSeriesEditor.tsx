@@ -8,12 +8,15 @@
 // energy, the preview, Apply. The archetype's own parameters and the
 // refinement ops sit under Advanced, open by default in Expert.
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Upload } from 'lucide-react'
 import { Btn, Seg } from '../PageKit'
 import { archetypeLabel, paramLabel } from '../../plainNames'
 import { seriesApi, type PendingSeries } from '../../api/profiles'
 import { resultsApi } from '../../api/simulation'
+import { siteSceneApi } from '../../api/siteScene'
+import { networkApi } from '../../api/network'
+import { campusApi, errorText } from '../../api/campusElectrical'
 import {
   CurrentSeriesLine, DisabledReason, INPUT, PendingCard, RefinePanel, GenerateError, ReplayToggle, useReplay,
   type EditorMode,
@@ -141,9 +144,34 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
     queryKey: ['eh-template', project], queryFn: () => resultsApi.getEhTemplate(project, { quiet: true }),
     staleTime: 60_000,
   })
-  const dcBlock = (eh as { dc_load?: { spec?: { pue_at_design?: number; phases?: { it_mw?: number }[] }; ambient?: AmbientBasis } } | null)
+  const dcBlock = (eh as { dc_load?: { spec?: { pue_at_design?: number; site_latitude?: number | null; phases?: { it_mw?: number }[] }; ambient?: AmbientBasis } } | null)
     ?.dc_load
   const dcSpec = dcBlock?.spec
+  const qc = useQueryClient()
+  // The ambient is fixed at create (04b): the card offers a re-derive from the
+  // site anchor's latitude once it differs from the one the ambient came from.
+  const { data: anchorDoc } = useQuery({
+    queryKey: ['site-anchor', project], queryFn: () => siteSceneApi.getAnchor(project),
+    enabled: !!dcBlock?.ambient && DC_OWNED_LOADS.includes(component), staleTime: 30_000,
+  })
+  const anchorLat = anchorDoc?.anchor?.lat ?? null
+  // Compare the rounded values the card prints, so two latitudes that read the
+  // same never offer a re-derive.
+  const round2 = (x: number) => Math.round(x * 100) / 100
+  const storedLat = dcSpec?.site_latitude ?? null
+  const siteMoved = dcBlock?.ambient != null && dcBlock.ambient.source !== 'entered' && anchorLat != null
+    && (storedLat == null || round2(anchorLat) !== round2(storedLat))
+  const rederive = useMutation({
+    mutationFn: (lat: number) => campusApi.setDcLoad(project, { site_latitude: lat }),
+    onSuccess: () => refresh(),
+  })
+  const undo = useMutation({ mutationFn: () => networkApi.undo(), onSuccess: () => { rederive.reset(); refresh() } })
+  // The "re-derived" notice lasts while the site is where it was re-derived for.
+  const rederiveShown = rederive.isSuccess && anchorLat != null && rederive.variables != null
+    && round2(rederive.variables) === round2(anchorLat)
+  function refresh() {
+    for (const queryKey of [['eh-template', project], ['series-current', project], ['loads']]) void qc.invalidateQueries({ queryKey })
+  }
   if (dcSpec && DC_OWNED_LOADS.includes(component)) {
     const it = dcSpec.phases?.map(p => p.it_mw).filter((v): v is number => typeof v === 'number').pop()
     const detail = [it != null ? `IT ${it} MW` : null, dcSpec.pue_at_design != null ? `PUE ${dcSpec.pue_at_design}` : null]
@@ -155,6 +183,36 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
           IT load; a profile cannot replace this load. The IT load itself is fixed when the project is created.
         </p>
         {dcBlock?.ambient && <p className="mt-1 text-muted" data-testid="dc-ambient-basis">{ambientBasisText(dcBlock.ambient)}</p>}
+        {dcBlock?.ambient && (
+          <div className="mt-1 text-muted" data-testid="dc-ambient-fixed">
+            <p>
+              The ambient was fixed when the project was created. Moving the site does not change it.
+              {siteMoved
+                ? ` The site is now at latitude ${anchorLat.toFixed(2)}°${storedLat != null ? `. The ambient came from ${storedLat.toFixed(2)}°` : ''}.`
+                : ''}
+            </p>
+            {siteMoved && (
+              <>
+                <button type="button" className="text-link underline underline-offset-2 disabled:opacity-50"
+                  disabled={rederive.isPending} onClick={() => rederive.mutate(anchorLat)}>
+                  {rederive.isPending ? 'Re-deriving…' : 'Re-derive from the site location'}
+                </button>
+                <span className="ml-2">Rebuilds the facility load. Undo restores it. Fields you entered stay.</span>
+              </>
+            )}
+            {rederiveShown && (
+              <p role="status" data-testid="dc-ambient-rederived">
+                The ambient and the facility load were re-derived from the site location.{' '}
+                <button type="button" className="text-link underline underline-offset-2 disabled:opacity-50"
+                  disabled={undo.isPending} onClick={() => undo.mutate()}>
+                  {undo.isPending ? 'Undoing…' : 'Undo'}
+                </button>
+              </p>
+            )}
+            {rederive.isError && <p role="alert" className="text-danger">{errorText(rederive.error)}</p>}
+            {undo.isError && <p role="alert" className="text-danger">{errorText(undo.error)}</p>}
+          </div>
+        )}
       </div>
     )
   }
