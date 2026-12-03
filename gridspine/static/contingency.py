@@ -98,12 +98,10 @@ N1_LEDGER = (
     f"[{V_MIN_PU}, {V_MAX_PU}] pu (assumed limits for the 39-bus case)",
     "severity = sum max(0, loading/100 - 1) + sum max(0, (Vmin - V)/0.1, "
     "(V - Vmax)/0.1); non-convergence and islanding carry NON_CONVERGED_SEVERITY",
-    "a series capacitor (GC-01f) is solved as a line of its own -Xc; its N-1 is its "
+    "a series capacitor is solved as a line of its own -Xc; its N-1 is its "
     "bypass, solved by a pandapower AC run, never an opening; it is NOT loading-judged: "
-    "the campus input carries no series-capacitor current rating (rated-current check: "
-    ".scratch/grid-compliance/issues/01h-series-capacitor-rated-current.md)",
-    "a net with a closed bus-bus switch is refused: lightsim2grid 0.10.1 drops bus "
-    "couplers (fusing them first: .scratch/grid-compliance/issues/01i-lightsim-bus-couplers.md)",
+    "the campus input carries no series-capacitor current rating",
+    "a net with a closed bus-bus switch is refused: lightsim2grid 0.10.1 drops bus couplers",
 )
 
 
@@ -160,19 +158,19 @@ def _with_caps_as_lines(work):
     caps = SC.series_caps(work, live_only=False)
     if caps.empty:
         return work
-    ls = copy.deepcopy(work)
+    ls_net = copy.deepcopy(work)
     vn = work.bus["vn_kv"].astype(float)
     for i, sc in caps.iterrows():
         a, b = int(sc["from_bus"]), int(sc["to_bus"])
         r, x = SC.checked_pu(sc, vn, f"AC contingency screen: series capacitor {sc['name']}")
         z_base = float(vn[a]) ** 2 / float(sc["sn_mva"])
         pp.create_line_from_parameters(
-            ls, a, b, length_km=1.0, r_ohm_per_km=r * z_base, x_ohm_per_km=x * z_base,
+            ls_net, a, b, length_km=1.0, r_ohm_per_km=r * z_base, x_ohm_per_km=x * z_base,
             c_nf_per_km=0.0, max_i_ka=float("nan"), name=str(sc["name"]),
             in_service=bool(sc["in_service"]),
         )
-    ls.impedance = ls.impedance.drop(index=caps.index)  # it refuses even a dead impedance row
-    return ls
+    ls_net.impedance = ls_net.impedance.drop(index=caps.index)  # it refuses even a dead impedance row
+    return ls_net
 
 
 def ls2g_order(work) -> np.ndarray:
@@ -270,18 +268,18 @@ def _branch_outcomes(work, gm, v0, branch_rows) -> dict:
     A series capacitor's row is its bypass, solved by ``_bypass_outcome``."""
     keys = branch_keys(work)
     order = ls2g_order(work)
-    at = {
+    by_key = {
         (k.from_bus, k.to_bus, k.ckt): (pos, k.element_type, k.element_index)
         for pos, k in enumerate(keys.itertuples(index=False))
     }
     wanted, out = {}, {}
     for r in branch_rows.itertuples(index=False):
         key = (r.from_bus, r.to_bus, str(r.ckt))
-        if key not in at:
+        if key not in by_key:
             raise ContractError(
                 f"contingency {r.contingency_id} names a branch not on the net: {key}"
             )
-        pos, etype, eidx = at[key]
+        pos, etype, eidx = by_key[key]
         if etype == "series_cap":
             out[r.contingency_id] = _bypass_outcome(work, eidx)
         else:
@@ -475,6 +473,14 @@ def _ac_pairs(work, pairs):
     """
     order = ls2g_order(work)
     n_branch = len(order)
+    n_kept = len(work.line) + len(work.trafo)  # keys put the series capacitors last
+    caps = sorted({int(p) for pair in pairs for p in pair if int(p) >= n_kept})
+    if caps:
+        # lightsim2grid's N-k would open the line standing in for it; a capacitor's outage is its bypass
+        raise ContractError(
+            f"AC N-2 verification: branch position(s) {caps} are series capacitors, whose outage is a "
+            "bypass this solver does not take; N-2 with a series capacitor waits for GC-01f slice 2c"
+        )
     n_bus = len(work.bus)
     amps = np.zeros((len(pairs), n_branch))
     volts = np.zeros((len(pairs), n_bus), dtype=complex)

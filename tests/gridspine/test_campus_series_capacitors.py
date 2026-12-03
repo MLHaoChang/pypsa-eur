@@ -1392,8 +1392,9 @@ def test_the_screens_waiting_for_slice_2c_refuse_a_capacitor_by_name():
 
 def _ls_net():
     """The planning net with its capacitor SC1, base case solved. Its shunt is
-    at step 1: lightsim2grid 0.10.1 ignores the shunt step (reported to GK A2
-    separately), and these tests pin the capacitor path, not that."""
+    at step 1: lightsim2grid 0.10.1 ignores the shunt step, fixed on its own
+    (.scratch/grid-compliance/issues/01j-lightsim-shunt-step.md, GK A2 Q2 ruling);
+    these tests pin the capacitor path, not that."""
     net, c, cb = _planning_net()
     net.shunt.at[0, "step"] = 1
     pp.runpp(net)
@@ -1515,6 +1516,19 @@ def test_an_n2_pair_on_a_capacitor_net_is_read_in_key_order():
     _same_row((True, False, CON._keyed_loading(net, amps[0]), np.abs(volts[0])), want, 1e-6)
 
 
+def test_an_n2_pair_naming_a_capacitor_is_refused_rather_than_opened():
+    from gridspine.static import contingency as CON
+    from gridspine.static.loadflow import branch_keys
+
+    net, _, _ = _ls_net()
+    keys = branch_keys(net)
+    cap = int(keys.index[keys["element_type"] == "series_cap"][0])
+    with pytest.raises(ContractError, match=rf"branch position\(s\) \[{cap}\] are series capacitors"):
+        CON._ac_pairs(net, [(0, cap)])
+    with pytest.raises(ContractError, match=rf"\[{cap}\]"):
+        CON._ac_pairs(net, [(cap, 0)])
+
+
 def test_a_closed_bus_coupler_is_refused_by_name_in_the_lightsim_screens():
     from gridspine.static import contingency as CON
 
@@ -1525,9 +1539,9 @@ def test_a_closed_bus_coupler_is_refused_by_name_in_the_lightsim_screens():
     with pytest.raises(ContractError, match=r"closed bus-bus switch\(es\) \['CPL1'\]; the contingency screen can't model bus couplers yet"):
         CON.gridmodel_for(net)
     # an unnamed one is named by its index: None, empty and NaN names alike
-    for name in (None, "", "  "):
-        pp.create_switch(net, c, cb, et="b", closed=True, name=name)
-    net.switch.at[4, "name"] = float("nan")
+    made = [pp.create_switch(net, c, cb, et="b", closed=True, name=n) for n in (None, "", "  ")]
+    net.switch.at[made[-1], "name"] = float("nan")
+    assert made == [2, 3, 4]
     with pytest.raises(ContractError, match=r"\['CPL1', 'switch 2', 'switch 3', 'switch 4'\]"):
         CON.gridmodel_for(net)
 
