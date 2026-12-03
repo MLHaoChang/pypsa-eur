@@ -164,13 +164,37 @@ def test_tiling_mirrors_without_a_seam_jump():
 
 
 def test_the_hours_seam_step_is_the_traces_own_max_step():
-    p = (
-        np.r_[np.zeros(50), np.ones(50) * 5.0, np.zeros(50)] + 10
-    )  # one 5 MW step, ends equal
-    p = p + np.linspace(0, 3, p.size)  # ends differ: a plain repeat would jump 3 MW
+    p = 20.0 + np.linspace(
+        0.0, 10.0, 150
+    )  # every step 10/149; end-to-start 10 MW if repeated
     shape, _ = M.hour_shape(_meas(p), 0.1)
     assert shape.size == 36000
-    assert np.max(np.abs(np.diff(shape))) == pytest.approx(np.max(np.abs(np.diff(p))))
+    assert np.max(np.abs(np.diff(shape))) == pytest.approx(10.0 / 149)
+    n = p.size
+    assert abs(shape[n] - shape[n - 1]) == pytest.approx(10.0 / 149)  # the seam itself
+    assert shape[n] == p[n - 2]  # mirrored, not repeated (a repeat gives p[0])
+
+
+def test_a_first_hour_with_no_positive_mean_is_refused():
+    p = np.r_[
+        np.zeros(3600), np.full(400, 5.0)
+    ]  # whole-trace mean > 0, first hour all zero
+    with pytest.raises(M.MeasuredError, match="first hour has no positive mean"):
+        M.hour_shape(_meas(p, dt=1.0), 1.0)
+
+
+def test_small_negatives_are_kept_and_noted_large_ones_refused():
+    base = _sine(a=2.0, mean=30.0)
+    for floor, ok in ((-0.29, True), (-0.31, False)):  # -1 % of the 30 MW mean is -0.3
+        p = base.copy()
+        p[10] = floor
+        if ok:
+            M.parse(_csv(p))
+            shape, notes = M.hour_shape(_meas(p), 0.1)
+            assert shape.min() == floor and any("kept, not clipped" in n for n in notes)
+        else:
+            with pytest.raises(M.MeasuredError, match="dips to"):
+                M.parse(_csv(p))
 
 
 # --- C6: refusals --------------------------------------------------------------------------
@@ -183,7 +207,7 @@ def test_the_hours_seam_step_is_the_traces_own_max_step():
         (_csv(_sine(n=200), dt=2.0), "outside 0.02"),
         (_csv(_sine(n=60), dt=0.1), "at least 10"),
         (_csv(np.full(400, 30.0)), "flat"),
-        (_csv(-np.abs(_sine())), "negative"),
+        (_csv(-np.abs(_sine())), "not positive"),
         (_csv(_sine(), head="time_s,power_mva"), "not an active-power unit"),
         (_csv(_sine(), head="time_s,power"), "no power unit"),
     ],
@@ -406,10 +430,10 @@ def test_sampling_and_duration_limits_are_inclusive():
 
 
 def test_flat_threshold_zero_mean_and_zero_minimum():
-    flat = 30 + np.r_[np.zeros(200), np.full(200, 0.5 * M.FLAT_PTP_MW)]
+    flat = 30 + np.r_[np.zeros(200), np.full(200, 0.5e-6)]
     with pytest.raises(M.MeasuredError, match="flat"):
         M.parse(_csv(flat))
-    ok = 30 + np.r_[np.zeros(200), np.full(200, 2 * M.FLAT_PTP_MW)]
+    ok = 30 + np.r_[np.zeros(200), np.full(200, 2 * 1e-6)]
     M.parse(_csv(ok))
     zero_min = np.abs(_sine(a=3.0, mean=0.0))  # touches 0, mean > 0
     M.parse(_csv(zero_min))

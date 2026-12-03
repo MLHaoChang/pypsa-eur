@@ -47,6 +47,9 @@ MEASURED_NPZ = "measured.npz"
 MEASURED_SCHEMA = 1
 #: Sampling interval accepted: the generator's own resolution range (HiresLoadSettings).
 MIN_DT_S, MAX_DT_S = 0.02, 1.0
+#: Sensor noise may take a load trace this far below zero (share of its mean); beyond it the
+#: trace is refused. Small negatives are kept unclipped and noted.
+NEGATIVE_TOLERANCE = 0.01
 #: A shorter trace is refused.
 MIN_DURATION_S = 10.0
 #: A trace whose peak-to-peak is at most this many MW (1 W) is flat.
@@ -118,12 +121,13 @@ def parse(blob: bytes, unit: str | None = None) -> tuple[np.ndarray, float]:
         raise MeasuredError(
             f"the trace is flat (peak-to-peak ≤ {FLAT_PTP_MW:g} MW): no fluctuation to use"
         )
-    if float(p.min()) < 0:
-        raise MeasuredError(
-            "the trace has negative power; a load trace is not negative"
-        )
     if not float(p.mean()) > 0:
         raise MeasuredError("the trace's mean power is not positive")
+    if float(p.min()) < -NEGATIVE_TOLERANCE * float(p.mean()):
+        raise MeasuredError(
+            f"the trace dips to {float(p.min()):.4g} MW, below -{NEGATIVE_TOLERANCE:.0%} of its "
+            f"mean ({float(p.mean()):.4g} MW); a load trace is not negative (a sign or unit error?)"
+        )
     return p, dt
 
 
@@ -266,13 +270,24 @@ def hour_shape(m: Measured, resolution_s: float) -> tuple[np.ndarray, list[str]]
     ]
     if note:
         notes.append(note)
+    if float(m.p_mw.min()) < 0:
+        notes.append(
+            f"the trace dips to {float(m.p_mw.min()):.4g} MW (within the "
+            f"{NEGATIVE_TOLERANCE:.0%} sensor tolerance); kept, not clipped"
+        )
     if x.size < n:
         notes.append(
             f"the {x.size * resolution_s:g} s trace is mirrored back and forth to fill the hour"
         )
     elif x.size > n:
         notes.append("only the first hour of the trace is used")
-    return tile_hour(x, n), notes
+    shape = tile_hour(x, n)
+    if not np.all(np.isfinite(shape)) or not float(shape.mean()) > 0:
+        raise MeasuredError(
+            "the trace's first hour has no positive mean power, so it cannot be scaled to the "
+            "hour's IT load"
+        )
+    return shape, notes
 
 
 def ledger_rows(m: Measured | None) -> list[dict]:
