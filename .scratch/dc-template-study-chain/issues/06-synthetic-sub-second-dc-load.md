@@ -3,7 +3,7 @@
 
 # 06 Synthetic sub-second DC load
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A

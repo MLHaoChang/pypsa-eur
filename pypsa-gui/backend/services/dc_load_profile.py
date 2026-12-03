@@ -166,12 +166,22 @@ def training_utilisation(w: AiWorkloadSpec) -> float:
     return w.full_share - (w.full_share - w.idle_share) * duty
 
 
+def local_hours(snapshots, timezone: str | None = None) -> np.ndarray:
+    """The hour of day of each snapshot on the clock the diurnal terms map to."""
+    return _local_index(pd.DatetimeIndex(snapshots), timezone).hour.to_numpy()
+
+
+def training_idle(spec: DataCentreLoadSpec, hod: np.ndarray) -> np.ndarray:
+    """Whether the training load sits in its daily idle window at each hour of day."""
+    w = workload(spec)
+    return ((np.asarray(hod) - w.idle_start_hour) % 24) < w.idle_hours_per_day
+
+
 def utilisation(spec: DataCentreLoadSpec, snapshots, timezone: str | None = None) -> np.ndarray:
     """u(t), the hourly mean share of IT MW."""
     w = workload(spec)
-    hod = _local_index(pd.DatetimeIndex(snapshots), timezone).hour.to_numpy()
-    idle = ((hod - w.idle_start_hour) % 24) < w.idle_hours_per_day
-    training = np.where(idle, w.idle_share, training_utilisation(w))
+    hod = local_hours(snapshots, timezone)
+    training = np.where(training_idle(spec, hod), w.idle_share, training_utilisation(w))
     return shape_utilisation(spec.utilisation, hod, training=training,
                              mix=spec.workload_mix or WorkloadMixSpec())
 
@@ -181,6 +191,15 @@ def hourly_profile(spec: DataCentreLoadSpec, snapshots, it_mw: float,
     """The facility load (MW) on each snapshot: IT MW × u(t) × PUE(T(t))."""
     u = utilisation(spec, snapshots, timezone)
     return it_mw * u * pue(spec, ambient_c(spec, snapshots, timezone))
+
+
+def hourly_parts(spec: DataCentreLoadSpec, snapshots, it_mw: float,
+                 timezone: str | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """``hourly_profile`` split in two (DC chain 06): the IT load, IT MW × u(t),
+    and the rest of the facility, IT × (PUE(T(t)) − 1): cooling, auxiliaries and
+    the losses PUE carries. Their sum is the hourly profile."""
+    it = it_mw * utilisation(spec, snapshots, timezone)
+    return it, it * (pue(spec, ambient_c(spec, snapshots, timezone)) - 1.0)
 
 
 def _phase_envelope(w: AiWorkloadSpec, phase: DcPhase) -> dict:
@@ -236,8 +255,7 @@ def dynamic_envelope(spec: DataCentreLoadSpec) -> dict:
                           "step model's, kept as an upper bound; the hourly profile follows "
                           f"the {spec.utilisation} shape")} if spec.utilisation != "ai_training" else {}),
         "phases": phases,
-        "peak_note": ("the template's peak check reads the hourly mean; within the hour the "
-                      "load sits at the full step, a few per cent above it"),
+        "peak_note": _peak_note(spec),
         "max": {
             "swing_mw": worst["swing_mw"],
             "max_dp_dt_mw_per_s": max(p["max_dp_dt_mw_per_s"] for p in phases),
@@ -247,6 +265,21 @@ def dynamic_envelope(spec: DataCentreLoadSpec) -> dict:
         },
         "sources": SOURCES,
     }
+
+
+def _peak_note(spec: DataCentreLoadSpec) -> str:
+    """The in-hour peak above the hourly mean, worded by the workload kind (as
+    ``grid_readiness._in_hour_step`` counts it, DC 05c)."""
+    head = "the template's peak check reads the hourly mean; "
+    kind = spec.utilisation
+    if kind in ("inference", "flat"):
+        return head + (f"no in-hour step is modelled above it for the {kind} shape (its hourly "
+                       "shape is assumed)")
+    if kind == "mixed":
+        share = (spec.workload_mix or WorkloadMixSpec()).training_share
+        return head + (f"within the hour the training part ({share:g} of the load) sits at the "
+                       "full step, a few per cent above it")
+    return head + "within the hour the load sits at the full step, a few per cent above it"
 
 
 def _mix_text(spec: DataCentreLoadSpec) -> str:

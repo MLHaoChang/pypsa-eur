@@ -1,0 +1,311 @@
+"""
+DC chain 06: the synthetic sub-second data-centre load, in event windows.
+
+Owner decision DC-CHAIN-D3: the hourly year stays the LP's load
+(``dc_load_profile.hourly_profile``); beside it, a few event hours around the
+worst steps are generated at ``resolution_s`` (100 ms by default, 20 ms to
+1 s) as IT + cooling + auxiliary load:
+
+* IT: IT MW × the workload kind's in-hour share
+  (``dc_workload_shapes.hires_utilisation``), slew-limited at the dynamic
+  envelope's ``max_dp_dt_mw_per_s``, then shifted by a constant so its hour mean
+  is IT MW × u(t). A shift leaves every ΔP/Δt, swing and amplitude as they were.
+* cooling: a ``CoolingModel`` of the IT heat, by default a first-order thermal
+  lag (``first_order_lag``), shifted so its hour mean is the cooling part of the
+  hour's non-IT overhead. The DC 13 cooling plant replaces the default here
+  (spec wave W5); every model's output is held to the same mean.
+* auxiliary: a constant ``aux_share`` of the hour's non-IT overhead.
+
+So each window's hour mean is the hourly profile's value for that hour (energy
+consistent by construction). The event hours are the year's peak hour, then the
+hours with the largest hour-to-hour steps of the hourly profile, for the
+largest phase's IT MW. Inside each hour, the event window of ``window_s`` sits
+around the steepest one-second change of the IT load.
+
+The windows are artefacts under ``<project>/dc_hires/`` (a manifest and one
+``.npz`` per window), never in the network. Every shape default is assumed
+(``SOURCES``); nothing here is a measured or vendor trace.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from dataclasses import dataclass, field
+from collections.abc import Callable
+
+import numpy as np
+import pandas as pd
+from scipy.signal import lfilter
+
+from models.dc_compute_spec import WorkloadMixSpec
+from models.dc_hires_spec import HOUR_S, HiresLoadSettings
+from models.flex_archetypes import DataCentreLoadSpec
+from services.atomic_io import atomic_write_text, atomic_write_with
+from services.dc_load_profile import (
+    _basis_snapshots,
+    dynamic_envelope,
+    hourly_parts,
+    local_hours,
+    training_idle,
+    workload,
+)
+from services.dc_workload_shapes import TrainingHour, hires_utilisation
+
+HIRES_DIR = "dc_hires"
+MANIFEST = "manifest.json"
+HIRES_SCHEMA = 1
+
+#: Where each assumed setting's order of magnitude comes from.
+SOURCES: dict[str, str] = {
+    "resolution_s": "owner decision DC-CHAIN-D3: 100 ms event windows, configurable 20 ms to 1 s",
+    "cooling_time_constant_s": (
+        "assumed; first-order thermal lag of the cooling plant's electric "
+        "load behind the IT heat, minutes for a chilled-water loop "
+        "(generic engineering); replaced by the DC 13 plant when present"
+    ),
+    "aux_share": (
+        "assumed; lighting, building services and the losses PUE carries as a constant "
+        "share of the non-IT overhead"
+    ),
+    "burst": (
+        "assumed; inference requests as Poisson arrivals of short bursts (generic queueing "
+        "model), no measured fleet data"
+    ),
+    "noise": "assumed; general compute as a flat load with correlated noise",
+}
+
+#: A cooling model: the cooling load (MW) from the IT heat (MW) on a grid of
+#: ``dt_s``. The generator shifts its output to the hour's cooling mean.
+CoolingModel = Callable[[np.ndarray, float], np.ndarray]
+
+
+def first_order_lag(tau_s: float) -> CoolingModel:
+    """Cooling that follows the IT heat with time constant ``tau_s``, starting
+    at the hour's mean (the plant in steady state)."""
+
+    def model(heat_mw: np.ndarray, dt_s: float) -> np.ndarray:
+        keep = float(np.exp(-dt_s / tau_s))
+        start = float(heat_mw.mean())
+        return lfilter([1.0 - keep], [1.0, -keep], heat_mw, zi=[keep * start])[0]
+
+    return model
+
+
+@dataclass
+class HiresWindow:
+    """One event hour at ``resolution_s``; ``focus_s`` is the event window in it."""
+
+    snapshot: pd.Timestamp
+    kind: str
+    resolution_s: float
+    it_mw: np.ndarray
+    cooling_mw: np.ndarray
+    aux_mw: float
+    hourly_mw: float
+    focus_s: tuple[float, float]
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def facility_mw(self) -> np.ndarray:
+        return self.it_mw + self.cooling_mw + self.aux_mw
+
+
+def slew_limit(x: np.ndarray, max_step: float) -> np.ndarray:
+    """``x`` with every sample-to-sample change capped at ``max_step``: it
+    follows the input as fast as the limit lets it, never past it."""
+    if x.size == 0 or np.all(np.abs(np.diff(x)) <= max_step):
+        return x.copy()
+    out = np.empty_like(x)
+    out[0] = prev = x[0]
+    for i in range(1, x.size):
+        prev += min(max(x[i] - prev, -max_step), max_step)
+        out[i] = prev
+    return out
+
+
+def _training_hours(spec: DataCentreLoadSpec, hod: np.ndarray) -> list[TrainingHour]:
+    idle = training_idle(spec, hod)
+    before, after = np.roll(idle, 1), np.roll(idle, -1)
+    return [
+        TrainingHour(idle=bool(i), start=bool(~i & b), stop=bool(~i & a))
+        for i, b, a in zip(idle, before, after)
+    ]
+
+
+def event_hours(
+    total_mw: np.ndarray, n: int, skip: np.ndarray | None = None
+) -> list[int]:
+    """The peak hour, then the hours with the largest step to or from a
+    neighbour (the higher load first on a tie), ``n`` in all; ``skip`` marks
+    hours with no in-hour step to look at."""
+    step = np.abs(np.diff(total_mw, prepend=total_mw[0]))
+    score = np.maximum(step, np.append(step[1:], 0.0))
+    usable = np.ones(total_mw.size, bool) if skip is None else ~skip
+    order = [int(h) for h in np.lexsort((-total_mw, -score)) if usable[h]]
+    peak = int(np.argmax(np.where(usable, total_mw, -np.inf)))
+    return ([peak] + [h for h in order if h != peak])[:n]
+
+
+def _focus(it_mw: np.ndarray, dt: float, window_s: float) -> tuple[float, float]:
+    """The event window: ``window_s`` around the steepest one-second change."""
+    lag = max(1, round(1.0 / dt))
+    change = np.abs(it_mw[lag:] - it_mw[:-lag]) if it_mw.size > lag else np.zeros(1)
+    centre = (int(np.argmax(change)) + lag / 2) * dt
+    start = min(max(centre - window_s / 2, 0.0), HOUR_S - window_s)
+    return start, start + window_s
+
+
+def _label(kind: str, hour: TrainingHour, is_peak: bool) -> str:
+    if is_peak:
+        return "peak hour"
+    if kind in ("ai_training", "mixed") and (hour.start or hour.stop):
+        return "job start" if hour.start else "job stop"
+    return "largest hourly step"
+
+
+def generate_windows(
+    spec: DataCentreLoadSpec,
+    settings: HiresLoadSettings | None = None,
+    *,
+    timezone: str | None = None,
+    snapshots=None,
+    cooling: CoolingModel | None = None,
+) -> list[HiresWindow]:
+    """The event windows of ``spec`` over ``snapshots`` (default: the first
+    phase's whole year of hours) for the largest phase's IT MW."""
+    s = settings or HiresLoadSettings()
+    snaps = pd.DatetimeIndex(
+        snapshots if snapshots is not None else _basis_snapshots(spec)
+    )
+    it_mw = max(p.it_mw for p in spec.phases)
+    it_h, overhead_h = hourly_parts(spec, snaps, it_mw, timezone)
+    hod = local_hours(snaps, timezone)
+    hours = _training_hours(spec, hod)
+    skip = training_idle(spec, hod) if spec.utilisation == "ai_training" else None
+    picks = event_hours(it_h + overhead_h, s.n_windows, skip)
+    w, mix = workload(spec), spec.workload_mix or WorkloadMixSpec()
+    max_step = dynamic_envelope(spec)["max"]["max_dp_dt_mw_per_s"] * s.resolution_s
+    cool = cooling or first_order_lag(s.cooling_time_constant_s)
+    t = np.arange(s.samples_per_hour) * s.resolution_s
+    notes = []
+    if s.resolution_s * 2 >= w.oscillation_period_s and spec.utilisation in (
+        "ai_training",
+        "mixed",
+    ):
+        notes.append(
+            f"the {w.oscillation_period_s:g} s step oscillation is not resolved at "
+            f"{s.resolution_s:g} s"
+        )
+    out = []
+    for rank, h in enumerate(picks):
+        stamp = snaps[h]
+        rng = np.random.default_rng([s.seed, int(stamp.value // 3_600_000_000_000)])
+        share = hires_utilisation(
+            spec.utilisation,
+            t,
+            hod=int(hod[h]),
+            hour=hours[h],
+            w=w,
+            mix=mix,
+            s=s,
+            rng=rng,
+        )
+        it = slew_limit(it_mw * share, max_step)
+        it += it_h[h] - it.mean()
+        aux = s.aux_share * overhead_h[h]
+        cool_mean = overhead_h[h] - aux
+        heat = it * (cool_mean / it_h[h]) if it_h[h] > 0 else np.zeros_like(it)
+        cooling_mw = cool(heat, s.resolution_s)
+        cooling_mw = cooling_mw + (cool_mean - cooling_mw.mean())
+        out.append(
+            HiresWindow(
+                snapshot=stamp,
+                kind=_label(spec.utilisation, hours[h], rank == 0),
+                resolution_s=s.resolution_s,
+                it_mw=it,
+                cooling_mw=cooling_mw,
+                aux_mw=float(aux),
+                hourly_mw=float(it_h[h] + overhead_h[h]),
+                focus_s=_focus(it, s.resolution_s, s.window_s),
+                notes=list(notes),
+            )
+        )
+    return out
+
+
+def _file(i: int) -> str:
+    return f"window-{i}.npz"
+
+
+def store_windows(
+    project_dir, windows: list[HiresWindow], settings: HiresLoadSettings
+) -> pathlib.Path:
+    """Write the windows as artefacts under ``<project_dir>/dc_hires/``: one
+    ``.npz`` per window, then the manifest (written last, so a reader never sees
+    a manifest naming a missing file), then any older window file is removed."""
+    root = pathlib.Path(project_dir) / HIRES_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for i, win in enumerate(windows):
+
+        def write(path, win=win):
+            with open(path, "wb") as fh:
+                np.savez_compressed(fh, it_mw=win.it_mw, cooling_mw=win.cooling_mw)
+
+        atomic_write_with(root / _file(i), write)
+        rows.append(
+            {
+                "file": _file(i),
+                "snapshot": win.snapshot.isoformat(),
+                "kind": win.kind,
+                "resolution_s": win.resolution_s,
+                "aux_mw": win.aux_mw,
+                "hourly_mw": win.hourly_mw,
+                "focus_s": list(win.focus_s),
+                "notes": win.notes,
+            }
+        )
+    manifest = {
+        "schema": HIRES_SCHEMA,
+        "settings": settings.model_dump(mode="json"),
+        "basis": (
+            "IT + cooling + auxiliary load at the POC, before any UPS/BESS "
+            "smoothing; each window's hour mean is the hourly profile's"
+        ),
+        "source": "assumed",
+        "sources": SOURCES,
+        "windows": rows,
+    }
+    atomic_write_text(root / MANIFEST, json.dumps(manifest, indent=1))
+    keep = {r["file"] for r in rows}
+    for old in root.glob("window-*.npz"):
+        if old.name not in keep:
+            old.unlink()
+    return root
+
+
+def load_windows(project_dir) -> tuple[dict, list[HiresWindow]] | None:
+    """The stored manifest and windows, or None when none were generated."""
+    root = pathlib.Path(project_dir) / HIRES_DIR
+    if not (root / MANIFEST).is_file():
+        return None
+    manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
+    windows = []
+    for r in manifest["windows"]:
+        with np.load(root / r["file"]) as arrays:
+            it, cooling_mw = arrays["it_mw"], arrays["cooling_mw"]
+        windows.append(
+            HiresWindow(
+                snapshot=pd.Timestamp(r["snapshot"]),
+                kind=r["kind"],
+                resolution_s=r["resolution_s"],
+                it_mw=it,
+                cooling_mw=cooling_mw,
+                aux_mw=r["aux_mw"],
+                hourly_mw=r["hourly_mw"],
+                focus_s=tuple(r["focus_s"]),
+                notes=r["notes"],
+            )
+        )
+    return manifest, windows
