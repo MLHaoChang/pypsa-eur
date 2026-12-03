@@ -169,7 +169,11 @@ def module_size(row: Mapping[str, Any]) -> float | None:
     modules on in its ``status`` (an integer), so the no-load term is per module: an extendable unit then has a
     fixed cost per committed module even though ``p_nom`` is chosen by the solve (DC study chain 02)."""
     size = _num(row.get("p_nom_mod"))
-    return size if (size is not None and size > 0 and _flag(row.get("committable"))) else None
+    return (
+        size
+        if (size is not None and size > 0 and _flag(row.get("committable")))
+        else None
+    )
 
 
 def committed_size(row: Mapping[str, Any]) -> float:
@@ -374,7 +378,10 @@ def derived_costs(row: Mapping[str, Any]) -> dict[str, float]:
     curve = curve_of(row)
     if curve is not None:
         slope, no_load, price = curve
-        out = {"marginal_cost": slope * price, "stand_by_cost": no_load * committed_size(row) * price}
+        out = {
+            "marginal_cost": slope * price,
+            "stand_by_cost": no_load * committed_size(row) * price,
+        }
     om = _num(row.get(OM_HOUR))
     if om is not None:
         out["stand_by_cost"] = out.get("stand_by_cost", 0.0) + om
