@@ -36,3 +36,16 @@ New `services/study_chain/record.py`, `services/project_meta*`, `routers/` (new 
 - Expert: None directly
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+- 2026-12-03, plan GO from GK A (42) and GK B (81), with these conditions and where each landed:
+  - **Save carry (GK A C1, GK B B1).** `_save_context` carries `study_chain` through `_carry_source_meta` (`_carried_study_chain`). Tests: save; Save-As and Save-a-Copy; save → export → import → save.
+  - **One lock (C1, B2).** Every read-modify-write of metadata.json takes `project_meta.locked`: save, settings, scenario labels, scenario child, rename, and `record_stage`. Inside the save, the file lock sits beside `ctx.mutation_lock`, not in place of it. A record can be written for a project with no resident context, and only the file lock covers that case. Test: a `record_stage` that lands mid-save waits for the save, and both edits survive.
+  - **Network input (C2, B4).** The six stages in `READS_NETWORK` pin the network's input fingerprint.
+    - The fingerprint is compared only on the project's own resident context (`loaded_project == name`), and never waits on its mutation lock (a busy lock reads "network busy").
+    - When no compare can be made, the stage reads `unknown`, never fresh and never stale.
+  - **Stable keys (C3).** Ledger rows are keyed by their own `key`, else by `component/entity/field`, else by `item`. A row's fingerprint covers its value fields, not its wording.
+  - **Statuses (C4, B5).** Records are written only on success. Running and failed states are attempts stored beside the record. Upstream skipped settles its downstream stages; not_run, running, failed, out_of_date and unreadable taint them.
+  - **Unreadable (C6, B3).** A malformed store reads as every stage not_run plus one named problem, and a malformed entry reads as an `unreadable` stage. Reads never write; writers refuse to overwrite a malformed store.
+  - **Fragments (C5, B6).** The route checks pass. There is no `golden_route_surfaces.d` row: that table covers only `routers/{results,simulation,compare,asset_results}.py`.
