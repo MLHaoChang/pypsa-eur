@@ -942,3 +942,318 @@ def test_a_user_objective_scale_leaves_the_reported_total_alone():
     assert lc.from_network(n, cfg).total == pytest.approx(endpoint, rel=1e-9)
     # Not the scaled objective: the scale is undone before the cost is read.
     assert endpoint > 1_000.0
+
+
+# ── refusals and edges on a hand-built finance result ────────────────────────
+
+
+def _hand(res, *, assets=None, fin=None, **op_over):
+    """The finance result with its case's assets or inputs, or its operating
+    cash's fields, replaced (as a caller could hand them over)."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    case = res.case
+    if assets is not None:
+        case = dataclasses.replace(case, assets=assets)
+    if fin is not None:
+        case = dataclasses.replace(case, inputs=case.inputs.model_copy(update=fin))
+    op = dataclasses.replace(res.op, **op_over)
+    return SimpleNamespace(case=case, op=op, tl=res.tl)
+
+
+def test_a_hand_built_case_without_contingency_is_refused():
+    res = _finance_result()
+    with pytest.raises(lc.LifecycleCostRefused, match="^contingency_share_missing$"):
+        lc.from_finance_result(_hand(res, fin={"contingency_share": None}))
+
+
+def test_mixed_bases_are_accepted_at_a_rate_of_zero():
+    r = lifecycle_cost(
+        [CostItem("a", 2031, lc.FUEL, 100.0)],
+        discount_rate=0.0,
+        base_year=2030,
+        currency_year=2030,
+        cash_basis="nominal",
+        rate_basis="real",
+    )
+    assert r.total == 100.0
+
+
+def test_a_line_not_established_is_refused_by_its_key():
+    res = _finance_result()
+    lines = {**res.op.lines, "bill": None}
+    with pytest.raises(lc.LifecycleCostRefused, match="^line_not_established: bill$"):
+        lc.from_finance_result(_hand(res, lines=lines))
+
+
+def test_a_line_with_no_cost_on_an_unknown_stream_is_skipped():
+    import numpy as np
+
+    from services.finance.case import TemplateLine
+
+    res = _finance_result()
+    n = len(res.tl.years)
+    lines = {**res.op.lines, "rev": np.full(n, 5.0), "nil": np.zeros(n)}
+    meta = {
+        **res.op.line_meta,
+        "rev": TemplateLine("rev", "product_revenue", 5.0, "export"),
+    }
+    r = lc.from_finance_result(_hand(res, lines=lines, line_meta=meta))
+    assert r.total == lc.from_finance_result(res).total
+    assert {row.technology for row in r.rows} == {"bill", "pv", "pv_fom"}
+
+
+def test_a_costed_line_without_meta_is_refused_naming_its_key():
+    res = _finance_result()
+    meta = {k: v for k, v in res.op.line_meta.items() if k != "bill"}
+    with pytest.raises(
+        lc.LifecycleCostRefused, match=r"^stream_has_no_term: bill \(line bill\)$"
+    ):
+        lc.from_finance_result(_hand(res, line_meta=meta))
+
+
+def test_a_part_without_cost_or_life_is_refused_by_name():
+    from services.finance.case import AssetFinance
+
+    res = _finance_result()
+    no_cost = (AssetFinance("pv", "Generator", None, 30.0),)
+    with pytest.raises(
+        lc.LifecycleCostRefused, match="^overnight_cost_missing: pv/investment$"
+    ):
+        lc.from_finance_result(_hand(res, assets=no_cost))
+    no_life = (AssetFinance("pv", "Generator", 100_000.0, None),)
+    with pytest.raises(
+        lc.LifecycleCostRefused, match="^part_lifetime_missing: pv/investment$"
+    ):
+        lc.from_finance_result(_hand(res, assets=no_life))
+
+
+def test_a_zero_replacement_with_no_life_is_skipped():
+    from services.finance.replacements import Replacement
+
+    res = _finance_result()
+    x = Replacement(2033, "pv", None, 0.0, "fixed")
+    r = lc.from_finance_result(_hand(res, replacement_items=((x, 0.0),)))
+    assert r.total == lc.from_finance_result(res).total
+    assert r.by_term[lc.REPLACEMENT] == 0.0
+
+
+@pytest.mark.parametrize(
+    "life,part,source",
+    [
+        (30.0, "investment", "fixed"),  # a stated renewal: no part life
+        (30.0, None, "part_lifetimes"),  # no part named
+        (30.0, "ghost", "part_lifetimes"),  # a part the asset does not have
+        (math.inf, "investment", "part_lifetimes"),  # never replaced
+    ],
+)
+def test_a_replacement_without_a_finite_part_life_is_refused(life, part, source):
+    from services.finance.replacements import Replacement
+
+    res = _finance_result(life=life)
+    x = Replacement(2033, "pv", part, 1_000.0, source)
+    with pytest.raises(
+        lc.LifecycleCostRefused,
+        match=rf"^replacement_life_unknown: pv/{part} \({source}, 2033\)$",
+    ):
+        lc.from_finance_result(_hand(res, replacement_items=((x, 1_000.0),)))
+
+
+@pytest.mark.parametrize(
+    "energy", [{}, {"pv": None}, {"pv": "established", "other": None}]
+)
+def test_energy_not_established_gives_no_levelised_cost(energy):
+    res = _finance_result()
+    energy = {k: res.op.energy_mwh["pv"] if v else v for k, v in energy.items()}
+    r = lc.from_finance_result(_hand(res, energy_mwh=energy))
+    assert (r.energy_mwh_pv, r.levelised_per_mwh) == (None, None)
+    assert r.total == lc.from_finance_result(res).total
+
+
+@pytest.mark.parametrize("mwh", [0.0, -5.0])
+def test_no_levelised_cost_on_zero_or_negative_energy(mwh):
+    r = lifecycle_cost(
+        [CostItem("a", 2030, lc.FUEL, 10.0)],
+        discount_rate=0.0,
+        base_year=2030,
+        currency_year=2030,
+        energy_mwh={2030: mwh},
+    )
+    assert r.energy_mwh_pv == mwh
+    assert r.levelised_per_mwh is None
+
+
+def test_an_infinite_rate_or_item_length_is_refused():
+    with pytest.raises(ValueError, match="discount_rate must be a finite number"):
+        lifecycle_cost([], discount_rate=math.inf, base_year=2030, currency_year=2030)
+    with pytest.raises(ValueError, match="years must be > 0, not inf"):
+        CostItem("a", 2030, lc.FUEL, 1.0, years=math.inf)
+
+
+def test_a_guided_line_names_the_terms_it_leaves_out():
+    r = lifecycle_cost(
+        [CostItem("a", 2030, lc.CAPEX, 10.0), CostItem("a", 2030, lc.FUEL, 3.0)],
+        discount_rate=0.0,
+        base_year=2030,
+        currency_year=None,
+        unavailable={lc.REPLACEMENT: "in capital"},
+    )
+    g = {x["key"]: x for x in r.guided()}
+    assert g["capital"] == {
+        "key": "capital",
+        "label": "Capital (annualised CAPEX and replacements)",
+        "value": 10.0,
+        "excludes": {lc.REPLACEMENT: "in capital"},
+    }
+    assert "excludes" not in g["operation"] and "excludes" not in g["fuel"]
+
+
+def test_a_zero_year_cell_is_dropped_from_the_network_cost(monkeypatch):
+    import services.cost_totals as ct
+    from services.solver_service import SolverConfig
+
+    cells = [
+        ct.CostCell("a", 2030, 0.0, ((lc.CAPEX, 7.0),)),
+        ct.CostCell("b", 2030, 2.0, ((lc.CAPEX, 3.0), (lc.FIXED_OPEX, 0.0))),
+    ]
+    monkeypatch.setattr(ct, "horizon_cost_cells", lambda n, cfg: cells)
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=1, freq="h"))
+    r = lc.from_network(n, SolverConfig())
+    assert [(x.technology, x.term, x.amount, x.years) for x in r.rows] == [
+        ("b", lc.CAPEX, 6.0, 2.0)
+    ]
+    assert r.total == 6.0
+
+
+def test_only_the_staged_asset_is_escalated():
+    """Several assets: the stage's factor applies to its own asset only, and
+    a zero-cost asset named by a stage divides by nothing."""
+    from services.finance.case import AssetFinance
+
+    res = _finance_result()
+    assets = (
+        res.case.assets[0],
+        AssetFinance("bess", "StorageUnit", 50_000.0, 30.0),
+        AssetFinance("spare", "Generator", 0.0, 30.0),
+    )
+    stages = (("pv", 2031, 2031, 100_000.0 * 1.1 * 1.5), ("spare", 2031, 2031, 0.0))
+    r = lc.from_finance_result(_hand(res, assets=assets, stage_items=stages))
+    crf = 0.07 / (1 - 1.07**-30)
+    first = {x.technology: x.amount for x in r.rows if x.term == lc.CAPEX}
+    assert first["pv"] == pytest.approx(165_000.0 * crf, rel=1e-12)
+    assert first["bess"] == pytest.approx(55_000.0 * crf, rel=1e-12)
+    assert "spare" not in first
+
+
+def test_rows_carry_the_undiscounted_amount_over_their_years():
+    r = lifecycle_cost(
+        [CostItem("a", 2030, lc.FUEL, 10.0, years=3)],
+        [Investment("x", 2030, 1_000.0, 2.5)],
+        discount_rate=0.0,
+        base_year=2030,
+        currency_year=2030,
+    )
+    assert [(x.technology, x.year, x.amount, x.years) for x in r.rows] == [
+        ("a", 2030, 30.0, 3),
+        ("x", 2030, 400.0, 1.0),
+        ("x", 2031, 400.0, 1.0),
+        ("x", 2032, 200.0, 0.5),
+    ]
+
+
+# ── cost_totals edges ────────────────────────────────────────────────────────
+
+
+def test_an_unsolved_network_has_no_horizon_cost():
+    from services.cost_totals import horizon_system_cost
+    from services.solver_service import SolverConfig
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.add("Bus", "B")
+    assert horizon_system_cost(n, SolverConfig()) is None
+
+
+def test_a_multi_year_cell_is_paid_in_each_of_its_years(monkeypatch):
+    import services.cost_totals as ct
+
+    cells = [ct.CostCell("a", 2030, 3.0, ((lc.CAPEX, 2.0), (lc.FIXED_OPEX, 1.0)))]
+    monkeypatch.setattr(ct, "horizon_cost_cells", lambda n, cfg: cells)
+    assert ct.horizon_system_cost(None, None) == 9.0
+
+
+def test_a_multi_period_network_starts_at_its_first_period():
+    import services.cost_totals as ct
+    from services.solver_service import SolverConfig
+    from tests.test_cost_totals_contract import PERIODS, _multi_period_network
+
+    n = _multi_period_network()
+    n.optimize(solver_name="highs", multi_investment_periods=True)
+    cfg = SolverConfig(multi_investment_periods=True, investment_periods=PERIODS)
+    assert ct._base_year(n) == 2030
+    cells = ct.horizon_cost_cells(n, cfg)
+    assert {(c.year, c.years) for c in cells} == {
+        (2030, 5.0),
+        (2035, 5.0),
+        (2040, 3.0),
+    }
+    assert lc.from_network(n, cfg).base_year == 2030
+
+
+def test_unserved_carriers_need_generators_with_a_carrier():
+    from types import SimpleNamespace
+
+    from services.cost_totals import _unserved_carriers
+
+    none = (frozenset(), frozenset())
+    assert _unserved_carriers(SimpleNamespace()) == none
+    assert _unserved_carriers(SimpleNamespace(generators=pd.DataFrame())) == none
+    no_carrier = pd.DataFrame({"p_nom": [1.0]}, index=["load_shedding_L"])
+    assert _unserved_carriers(SimpleNamespace(generators=no_carrier)) == none
+    assert _unserved_carriers(pypsa.Network()) == none
+
+
+def test_only_a_generator_on_a_slack_carrier_is_unserved_energy():
+    from services.adequacy.slack import INVOLUNTARY_SLACK_CARRIER as SLACK
+    from services.cost_totals import horizon_cost_cells
+    from services.solver_service import SolverConfig
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="h"))
+    n.add("Bus", "B")
+    n.add("Carrier", SLACK)
+    n.add("Load", "L", bus="B", p_set=20.0)
+    n.add(
+        "Generator",
+        "__voll_L",
+        bus="B",
+        carrier=SLACK,
+        p_nom=1_000.0,
+        marginal_cost=5_000.0,
+    )
+    n.add(
+        "StorageUnit",
+        "s",
+        bus="B",
+        carrier=SLACK,
+        p_nom=10.0,
+        max_hours=4.0,
+        state_of_charge_initial=40.0,
+        cyclic_state_of_charge=False,
+        marginal_cost=1.0,
+    )
+    n.optimize(solver_name="highs", include_objective_constant=False)
+    ops = {
+        (c.technology, t): v
+        for c in horizon_cost_cells(n, SolverConfig())
+        for t, v in c.parts
+        if t in (lc.VARIABLE_OPEX, lc.UNSERVED_ENERGY) and v
+    }
+    assert ops == pytest.approx(
+        {
+            (f"StorageUnit:{SLACK}", lc.VARIABLE_OPEX): 40.0,
+            (f"Generator:{SLACK}", lc.UNSERVED_ENERGY): 40.0 * 5_000.0,
+        }
+    )
