@@ -312,15 +312,22 @@ def generate_windows(
     cool = cooling or first_order_lag(s.cooling_time_constant_s)
     t = np.arange(s.samples_per_hour) * s.resolution_s
     notes = []
-    if measured is None and s.resolution_s * 2 >= w.oscillation_period_s and spec.utilisation in (
-        "ai_training",
-        "mixed",
+    if (
+        measured is None
+        and s.resolution_s * 2 >= w.oscillation_period_s
+        and spec.utilisation
+        in (
+            "ai_training",
+            "mixed",
+        )
     ):
         notes.append(
             f"the {w.oscillation_period_s:g} s step oscillation is not resolved at "
             f"{s.resolution_s:g} s"
         )
-    shape, shape_notes = hour_shape(measured, s.resolution_s) if measured else (None, [])
+    shape, shape_notes = (
+        hour_shape(measured, s.resolution_s) if measured else (None, [])
+    )
     out = []
     for rank, h in enumerate(picks):
         stamp = snaps[h]

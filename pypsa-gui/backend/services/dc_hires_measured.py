@@ -111,11 +111,17 @@ def parse(blob: bytes, unit: str | None = None) -> tuple[np.ndarray, float]:
         )
     duration = p.size * dt
     if duration < MIN_DURATION_S:
-        raise MeasuredError(f"the trace lasts {duration:g} s; it needs at least {MIN_DURATION_S:g} s")
+        raise MeasuredError(
+            f"the trace lasts {duration:g} s; it needs at least {MIN_DURATION_S:g} s"
+        )
     if float(np.ptp(p)) <= FLAT_PTP_MW:
-        raise MeasuredError(f"the trace is flat (peak-to-peak ≤ {FLAT_PTP_MW:g} MW): no fluctuation to use")
+        raise MeasuredError(
+            f"the trace is flat (peak-to-peak ≤ {FLAT_PTP_MW:g} MW): no fluctuation to use"
+        )
     if float(p.min()) < 0:
-        raise MeasuredError("the trace has negative power; a load trace is not negative")
+        raise MeasuredError(
+            "the trace has negative power; a load trace is not negative"
+        )
     if not float(p.mean()) > 0:
         raise MeasuredError("the trace's mean power is not positive")
     return p, dt
@@ -145,7 +151,9 @@ def store_measured(
         return stored
     root.mkdir(parents=True, exist_ok=True)
     npz = _npz_bytes(p)
-    if not same or stored.unit != unit:  # the samples depend on the unit as well as the bytes
+    if (
+        not same or stored.unit != unit
+    ):  # the samples depend on the unit as well as the bytes
         atomic_write_bytes(root / MEASURED_NPZ, npz)
     meta = {
         "schema": MEASURED_SCHEMA,
@@ -172,20 +180,43 @@ def load_measured(project_dir) -> Measured | Unreadable | None:
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         if meta.get("schema") != MEASURED_SCHEMA:
-            return Unreadable(f"measured.json has schema {meta.get('schema')!r}, expected {MEASURED_SCHEMA}")
+            return Unreadable(
+                f"measured.json has schema {meta.get('schema')}, expected {MEASURED_SCHEMA}"
+            )
         data = (root / MEASURED_NPZ).read_bytes()
         if hashlib.sha256(data).hexdigest() != meta["npz_sha256"]:
-            return Unreadable("measured.npz does not match the sha256 in measured.json (torn or edited)")
+            return Unreadable(
+                "measured.npz does not match the sha256 in measured.json (torn or edited)"
+            )
         with np.load(io.BytesIO(data)) as arrays:
             p = np.asarray(arrays["p_mw"], float)
         dt = float(meta["dt_s"])
         if p.ndim != 1 or p.size != meta["samples"] or not np.all(np.isfinite(p)):
-            return Unreadable("measured.npz holds a different series than measured.json states")
+            return Unreadable(
+                "measured.npz holds a different series than measured.json states"
+            )
         if not (MIN_DT_S <= dt <= MAX_DT_S) or p.size * dt < MIN_DURATION_S:
-            return Unreadable(f"measured.json states a sampling interval of {dt:g} s over {p.size} "
-                              "samples, outside what an upload may have")
-        return Measured(p, dt, str(meta["sha256"]), str(meta["name"]), str(meta["note"]), meta.get("unit"))
-    except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
+            return Unreadable(
+                f"measured.json states a sampling interval of {dt:g} s over {p.size} "
+                "samples, outside what an upload may have"
+            )
+        return Measured(
+            p,
+            dt,
+            str(meta["sha256"]),
+            str(meta["name"]),
+            str(meta["note"]),
+            meta.get("unit"),
+        )
+    except (
+        OSError,
+        EOFError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        zipfile.BadZipFile,
+    ) as exc:
         return Unreadable(f"the stored measured trace cannot be read: {exc}")
 
 
@@ -201,7 +232,10 @@ def resample(p: np.ndarray, dt_trace: float, dt_out: float) -> tuple[np.ndarray,
     if dt_trace > dt_out:
         m = int(np.floor((p.size - 1) * dt_trace / dt_out + 1e-9)) + 1
         out = np.interp(np.arange(m) * dt_out, np.arange(p.size) * dt_trace, p)
-        return out, f"the trace ({dt_trace:g} s) is interpolated linearly to {dt_out:g} s"
+        return (
+            out,
+            f"the trace ({dt_trace:g} s) is interpolated linearly to {dt_out:g} s",
+        )
     m = int(np.floor(p.size * dt_trace / dt_out + 1e-9))
     edges = np.arange(m + 1) * dt_out
     integral = np.concatenate([[0.0], np.cumsum(p)]) * dt_trace
@@ -227,11 +261,15 @@ def hour_shape(m: Measured, resolution_s: float) -> tuple[np.ndarray, list[str]]
     """The trace as one hour of samples at ``resolution_s`` (unscaled), and its notes."""
     n = round(HOUR_S / resolution_s)
     x, note = resample(m.p_mw, m.dt_s, resolution_s)
-    notes = [f"measured trace '{m.name}' ({m.dt_s:g} s sampling, sha256 {m.sha256[:12]})"]
+    notes = [
+        f"measured trace '{m.name}' ({m.dt_s:g} s sampling, sha256 {m.sha256[:12]})"
+    ]
     if note:
         notes.append(note)
     if x.size < n:
-        notes.append(f"the {x.size * resolution_s:g} s trace is mirrored back and forth to fill the hour")
+        notes.append(
+            f"the {x.size * resolution_s:g} s trace is mirrored back and forth to fill the hour"
+        )
     elif x.size > n:
         notes.append("only the first hour of the trace is used")
     return tile_hour(x, n), notes
@@ -241,10 +279,19 @@ def ledger_rows(m: Measured | None) -> list[dict]:
     """The ledger line of a stored trace; source "measured" (the synthetic rows stay "assumed")."""
     if m is None:
         return []
-    value = (f"'{m.name}': {m.p_mw.size} samples at {m.dt_s:g} s, mean {m.p_mw.mean():.4g} MW, "
-             f"sha256 {m.sha256[:12]}")
-    return [{"item": "measured load trace", "value": value, "source": "measured",
-             "note": m.note or "uploaded by the user; replaces the synthetic shape in the event windows"}]
+    value = (
+        f"'{m.name}': {m.p_mw.size} samples at {m.dt_s:g} s, mean {m.p_mw.mean():.4g} MW, "
+        f"sha256 {m.sha256[:12]}"
+    )
+    return [
+        {
+            "item": "measured load trace",
+            "value": value,
+            "source": "measured",
+            "note": m.note
+            or "uploaded by the user; replaces the synthetic shape in the event windows",
+        }
+    ]
 
 
 # --- calibration -----------------------------------------------------------------------
@@ -276,8 +323,13 @@ def _synthetic(spec, w, settings, n, dt) -> np.ndarray:
     drops left out, so the band energy is the oscillation's / fluctuation's alone."""
     quiet = w.model_copy(update={"checkpoint_duration_s": 0.0})
     return hires_utilisation(
-        spec.utilisation, np.arange(n) * dt, hod=12, hour=TrainingHour(), w=quiet,
-        mix=spec.workload_mix or WorkloadMixSpec(), s=settings,
+        spec.utilisation,
+        np.arange(n) * dt,
+        hod=12,
+        hour=TrainingHour(),
+        w=quiet,
+        mix=spec.workload_mix or WorkloadMixSpec(),
+        s=settings,
         rng=np.random.default_rng(settings.seed),
     )
 
@@ -293,8 +345,10 @@ def fit_to_trace(
     0.1 Hz to min(20 Hz, fs/2)."""
     fs = 1.0 / m.dt_s
     if fs / 2.0 < MIN_NYQUIST_HZ:
-        raise MeasuredError("sampling too coarse to calibrate oscillation: "
-                            f"Nyquist {fs / 2:g} Hz is below {MIN_NYQUIST_HZ:g} Hz")
+        raise MeasuredError(
+            "sampling too coarse to calibrate oscillation: "
+            f"Nyquist {fs / 2:g} Hz is below {MIN_NYQUIST_HZ:g} Hz"
+        )
     hi = min(CAL_BAND_HI_HZ, fs / 2.0)
     band = (CAL_BAND_LO_HZ, hi)
     try:
@@ -309,7 +363,10 @@ def fit_to_trace(
     if kind in ("ai_training", "mixed"):
         eq = analysis["equivalent_oscillation"]
         amp = min(eq["amplitude_mw"] / mean * w.full_share, w.full_share)
-        wup = {"oscillation_amplitude_share": amp, "oscillation_period_s": eq["period_s"]}
+        wup = {
+            "oscillation_amplitude_share": amp,
+            "oscillation_period_s": eq["period_s"],
+        }
         osc_slope = 2.0 * np.pi * (amp / w.full_share * mean) / eq["period_s"]
         rate = float(np.max(np.abs(np.diff(m.p_mw)))) / m.dt_s
         if rate > RAMP_OVER_OSC * osc_slope:
@@ -317,13 +374,19 @@ def fit_to_trace(
             wup["ramp_s"] = swing / (rate / mean * w.full_share)
             notes.append("the step ramp is fitted from the trace's steepest change")
         else:
-            notes.append("the trace has no step faster than its oscillation; ramp_s is kept")
+            notes.append(
+                "the trace has no step faster than its oscillation; ramp_s is kept"
+            )
     elif kind in ("inference", "flat"):
         key = "burst_share" if kind == "inference" else "noise_share"
         n = max(m.p_mw.size, round(HOUR_S / 4 / m.dt_s))
         probe = _synthetic(spec, w, s, n, m.dt_s)
         e = _norm_energy(np.arange(n) * m.dt_s, probe, *band)
-        sup[key] = min(getattr(s, key) * float(np.sqrt(target / e)), 1.0) if e > 0 else getattr(s, key)
+        sup[key] = (
+            min(getattr(s, key) * float(np.sqrt(target / e)), 1.0)
+            if e > 0
+            else getattr(s, key)
+        )
     fitted_w = AiWorkloadSpec(**{**w.model_dump(), **wup})
     fitted_s = s.model_copy(update=sup)
     HiresLoadSettings.model_validate(fitted_s.model_dump())
@@ -333,5 +396,7 @@ def fit_to_trace(
     after = _norm_energy(tt, _synthetic(spec, fitted_w, fitted_s, n, m.dt_s), *band)
     changes = {k: (getattr(w, k), v) for k, v in wup.items()}
     changes |= {k: (getattr(s, k), v) for k, v in sup.items()}
-    notes.append("the band energies compare the oscillation / fluctuation alone: checkpoint drops are left out")
+    notes.append(
+        "the band energies compare the oscillation / fluctuation alone: checkpoint drops are left out"
+    )
     return Calibration(fitted_w, fitted_s, band, target, before, after, changes, notes)

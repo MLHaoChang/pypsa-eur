@@ -6,13 +6,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import pathlib
 
 import numpy as np
-import pandas as pd
 import pytest
 
-from models.dc_hires_spec import HiresLoadSettings
 from services import dc_hires_load as H
 from services import dc_hires_measured as M
 from services.adequacy import spectrum as S
@@ -112,8 +109,13 @@ def test_an_exceeding_trace_is_not_clipped_and_the_manifest_carries_its_top(tmp_
     assert man["source"] == "measured"
     assert man["measured"]["it_max_mw"] == pytest.approx(top)
     assert man["measured"]["envelope_top_mw"] == pytest.approx(env)
-    assert "measured trace's maximum" in man["it_bounds"] and f"{top:.6g}" in man["it_bounds"]
-    assert any("above the synthetic envelope" in n for w in run.windows for n in w.notes)
+    assert (
+        "measured trace's maximum" in man["it_bounds"]
+        and f"{top:.6g}" in man["it_bounds"]
+    )
+    assert any(
+        "above the synthetic envelope" in n for w in run.windows for n in w.notes
+    )
 
 
 def test_a_trace_inside_the_envelope_keeps_the_envelope_bounds(tmp_path):
@@ -121,7 +123,9 @@ def test_a_trace_inside_the_envelope_keeps_the_envelope_bounds(tmp_path):
     H.store_windows(tmp_path, run)
     man = json.loads((tmp_path / "dc_hires/manifest.json").read_text())
     assert man["it_bounds"].startswith("IT MW × idle_share")
-    assert not any("above the synthetic envelope" in n for w in run.windows for n in w.notes)
+    assert not any(
+        "above the synthetic envelope" in n for w in run.windows for n in w.notes
+    )
     assert man["measured"]["it_max_mw"] <= man["measured"]["envelope_top_mw"]
 
 
@@ -160,7 +164,9 @@ def test_tiling_mirrors_without_a_seam_jump():
 
 
 def test_the_hours_seam_step_is_the_traces_own_max_step():
-    p = np.r_[np.zeros(50), np.ones(50) * 5.0, np.zeros(50)] + 10  # one 5 MW step, ends equal
+    p = (
+        np.r_[np.zeros(50), np.ones(50) * 5.0, np.zeros(50)] + 10
+    )  # one 5 MW step, ends equal
     p = p + np.linspace(0, 3, p.size)  # ends differ: a plain repeat would jump 3 MW
     shape, _ = M.hour_shape(_meas(p), 0.1)
     assert shape.size == 36000
@@ -239,7 +245,9 @@ def test_a_stored_trace_round_trips_with_its_provenance(tmp_path):
     assert meta["source"] == "measured" and meta["samples"] == 1200
 
 
-@pytest.mark.parametrize("spoil", ["npz_bytes", "npz_gone", "json_garbage", "json_schema", "json_samples"])
+@pytest.mark.parametrize(
+    "spoil", ["npz_bytes", "npz_gone", "json_garbage", "json_schema", "json_samples"]
+)
 def test_a_torn_or_tampered_store_is_unreadable_not_absent(tmp_path, spoil):
     _store(tmp_path)
     root = tmp_path / "dc_hires"
@@ -282,7 +290,9 @@ def test_the_same_bytes_write_nothing_and_a_new_name_keeps_the_sha(tmp_path):
     assert {p.stat().st_mtime_ns for p in root.iterdir()} == {1}
     renamed = _store(tmp_path, name="rig B")
     assert renamed.sha256 == first.sha256 and M.load_measured(tmp_path).name == "rig B"
-    assert (root / "measured.npz").stat().st_mtime_ns == 1  # the samples were not rewritten
+    assert (
+        root / "measured.npz"
+    ).stat().st_mtime_ns == 1  # the samples were not rewritten
     assert set(old) == {"measured.json", "measured.npz"}
 
 
@@ -300,7 +310,11 @@ def test_a_stored_trace_does_not_touch_the_windows_or_the_network_files(tmp_path
 def test_the_ledger_shows_measured():
     rows = M.ledger_rows(_meas())
     assert [r["source"] for r in rows] == ["measured"]
-    assert "rig A" in rows[0]["value"] and "0.1 s" in rows[0]["value"] and rows[0]["note"] == "bench run"
+    assert (
+        "rig A" in rows[0]["value"]
+        and "0.1 s" in rows[0]["value"]
+        and rows[0]["note"] == "bench run"
+    )
     assert M.ledger_rows(None) == []
 
 
@@ -325,7 +339,10 @@ def test_calibration_returns_a_diff_and_mutates_nothing():
     before = (spec.model_dump_json(), s.model_dump_json())
     cal = M.fit_to_trace(spec, s, _meas(_sine(a=0.06 * IT_MW, mean=0.95 * IT_MW)))
     assert (spec.model_dump_json(), s.model_dump_json()) == before
-    assert cal.workload is not spec.ai_workload and cal.changes["oscillation_period_s"][0] == 2.0
+    assert (
+        cal.workload is not spec.ai_workload
+        and cal.changes["oscillation_period_s"][0] == 2.0
+    )
     assert cal.changes["oscillation_amplitude_share"][0] == 0.10
 
 
@@ -337,7 +354,9 @@ def test_a_fast_step_in_the_trace_sets_the_ramp():
     assert "ramp_s" in cal.changes and cal.changes["ramp_s"][1] < 1.0
 
 
-@pytest.mark.parametrize("kind, key", [("flat", "noise_share"), ("inference", "burst_share")])
+@pytest.mark.parametrize(
+    "kind, key", [("flat", "noise_share"), ("inference", "burst_share")]
+)
 def test_calibration_moves_the_band_energy_toward_the_trace(kind, key):
     from services.dc_workload_shapes import burst_fluctuation, correlated_noise
 
@@ -353,14 +372,20 @@ def test_calibration_moves_the_band_energy_toward_the_trace(kind, key):
 
 
 def test_the_band_is_capped_at_nyquist_and_stated():
-    cal = M.fit_to_trace(_spec("ai_training"), _S(), _meas(_sine(dt=0.2, n=600), dt=0.2))
+    cal = M.fit_to_trace(
+        _spec("ai_training"), _S(), _meas(_sine(dt=0.2, n=600), dt=0.2)
+    )
     assert cal.band_hz == (0.1, 2.5)
-    cal = M.fit_to_trace(_spec("ai_training"), _S(), _meas(_sine(dt=0.02, n=6000), dt=0.02))
+    cal = M.fit_to_trace(
+        _spec("ai_training"), _S(), _meas(_sine(dt=0.02, n=6000), dt=0.02)
+    )
     assert cal.band_hz == (0.1, 20.0)
 
 
 def test_sampling_too_coarse_to_calibrate_is_refused():
-    with pytest.raises(M.MeasuredError, match="sampling too coarse to calibrate oscillation"):
+    with pytest.raises(
+        M.MeasuredError, match="sampling too coarse to calibrate oscillation"
+    ):
         M.fit_to_trace(_spec("ai_training"), _S(), _meas(_sine(dt=0.6, n=200), dt=0.6))
 
 
@@ -434,7 +459,9 @@ def test_a_non_unit_sampling_interval_sets_the_time_axis():
 
 
 def test_calibrated_amplitude_scales_with_full_share_and_mean():
-    spec = _spec("ai_training", full_share=0.8, idle_share=0.2, oscillation_amplitude_share=0.05)
+    spec = _spec(
+        "ai_training", full_share=0.8, idle_share=0.2, oscillation_amplitude_share=0.05
+    )
     tr = _meas(_sine(a=0.04 * IT_MW, mean=0.8 * IT_MW, period=4.0))
     cal = M.fit_to_trace(spec, _S(), tr)
     assert cal.workload.oscillation_amplitude_share == pytest.approx(0.04, rel=0.10)
@@ -455,17 +482,23 @@ def test_calibration_without_a_workload_mix_and_the_ramp_value():
 
 
 def test_an_analysis_the_spectrum_refuses_is_a_measured_error():
-    short = _meas(_sine(n=200, dt=0.1), dt=0.1)  # 20 s: under the spectrum's 30 s for 0.1 Hz
+    short = _meas(
+        _sine(n=200, dt=0.1), dt=0.1
+    )  # 20 s: under the spectrum's 30 s for 0.1 Hz
     with pytest.raises(M.MeasuredError, match="too short"):
         M.fit_to_trace(_spec("ai_training"), _S(), short)
 
 
-def test_a_unit_change_on_the_same_bytes_rewrites_the_samples_and_changes_the_digest(tmp_path):
+def test_a_unit_change_on_the_same_bytes_rewrites_the_samples_and_changes_the_digest(
+    tmp_path,
+):
     blob = _csv(_sine(), head="time_s,power")
     a = M.store_measured(tmp_path, blob, name="n", unit="MW")
     b = M.store_measured(tmp_path, blob, name="n", unit="kW")
     got = M.load_measured(tmp_path)
-    assert isinstance(got, M.Measured) and got.p_mw.mean() == pytest.approx(a.p_mw.mean() / 1000)
+    assert isinstance(got, M.Measured) and got.p_mw.mean() == pytest.approx(
+        a.p_mw.mean() / 1000
+    )
     assert a.sha256 == b.sha256 and _run(a).digest != _run(got).digest
 
 
