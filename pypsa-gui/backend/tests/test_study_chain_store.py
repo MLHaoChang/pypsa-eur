@@ -1,29 +1,45 @@
 """The study-chain store on the project meta (DC chain 01).
 
-`services.study_chain.record_stage` writes `metadata.json["study_chain"]`
-through `services.project_meta`; `chain_state` reads it against the template
-ledger in `eh_template.json`. Spec: `.scratch/dc-template-study-chain/spec.md` §2.2.
+`services.study_chain.record_stage` / `mark_attempt` write
+`metadata.json["study_chain"]` through `services.project_meta`; `chain_state`
+reads it against the template ledger in `eh_template.json` and a network
+probe. Spec: `.scratch/dc-template-study-chain/spec.md` §2.2.
 """
+
 from __future__ import annotations
 
 import json
+import threading
+import time
 
 import pytest
 
 from services import project_meta, study_chain
+from services.study_chain import NetworkProbe
 from services.study_chain import record as R
 
+NET = NetworkProbe("net-a", None)
 LEDGER = [
-    {"item": "it_load_mw", "value": 10, "unit": "MW", "source": "assumed"},
-    {"item": "pue", "value": 1.3, "source": "template"},
+    {
+        "item": "IT load",
+        "value": 10,
+        "unit": "MW",
+        "source": "assumed",
+        "field": "p_set",
+    },
+    {"item": "PUE", "value": 1.3, "source": "template"},
 ]
+IT, PUE = (R.ledger_key(r) for r in LEDGER)
 
 
 @pytest.fixture
 def proj(tmp_path):
-    (tmp_path / "eh_template.json").write_text(json.dumps({"template": "eh_datacenter",
-                                                           "ledger": LEDGER}))
-    (tmp_path / "metadata.json").write_text(json.dumps({"name": "p", "parent_project": None}))
+    (tmp_path / "eh_template.json").write_text(
+        json.dumps({"template": "eh_datacenter", "ledger": LEDGER})
+    )
+    (tmp_path / "metadata.json").write_text(
+        json.dumps({"name": "p", "parent_project": None})
+    )
     return tmp_path
 
 
@@ -35,47 +51,107 @@ def _edit_ledger(proj, item, value):
     (proj / "eh_template.json").write_text(json.dumps(marker))
 
 
-def _status(proj):
-    return {r["stage"]: r["status"] for r in study_chain.chain_state(proj)["stages"]}
+def _state(proj, probe=NET):
+    return {r["stage"]: r for r in study_chain.chain_state(proj, probe)["stages"]}
+
+
+def _status(proj, probe=NET):
+    return {s: r["status"] for s, r in _state(proj, probe).items()}
+
+
+def _record(proj, stage, **kw):
+    if stage in R.READS_NETWORK and kw.get("status", "done") == "done":
+        kw.setdefault("network_fingerprint", NET.fingerprint)
+    return study_chain.record_stage(proj, stage, **kw)
 
 
 def _run_all(proj):
-    study_chain.record_stage(proj, "inputs", status="done", ledger_items=["it_load_mw"],
-                             artefacts=[{"kind": "table", "id": "gaps-1"}])
-    study_chain.record_stage(proj, "load", status="done", ledger_items=["pue"],
-                             artefacts=[{"kind": "series", "id": "load-1"}])
+    _record(
+        proj, "inputs", ledger_keys=[IT], artefacts=[{"kind": "table", "id": "gaps-1"}]
+    )
+    _record(
+        proj, "load", ledger_keys=[PUE], artefacts=[{"kind": "series", "id": "load-1"}]
+    )
     for stage in R.STAGES[2:]:
-        study_chain.record_stage(proj, stage, status="done",
-                                 artefacts=[{"kind": "run", "id": f"{stage}-1"}])
+        _record(proj, stage, artefacts=[{"kind": "run", "id": f"{stage}-1"}])
 
 
 def test_an_empty_project_has_not_started(proj):
     state = study_chain.chain_state(proj)
-    assert state["started"] is False
+    assert state["started"] is False and state["readable"] is True
+    assert state["problems"] == []
+    assert state["network"] == {"compared": False, "note": study_chain.NOT_OPEN}
     assert {r["status"] for r in state["stages"]} == {"not_run"}
 
 
 def test_a_ledger_edit_on_disk_marks_downstream_out_of_date_and_keeps_artefacts(proj):
     _run_all(proj)
     assert set(_status(proj).values()) == {"done"}
-    before = study_chain.stored_records(proj)
-    _edit_ledger(proj, "pue", 1.45)
+    before = (proj / "metadata.json").read_text()
+    _edit_ledger(proj, "PUE", 1.45)
     st = _status(proj)
     assert st["inputs"] == st["ram"] == "done"
-    assert {st[s] for s in ("load", "time_base", "planning", "dispatch", "dynamics",
-                            "report")} == {"out_of_date"}
-    # The stored records, artefacts included, are untouched by the read.
-    assert study_chain.stored_records(proj) == before
-    rows = {r["stage"]: r for r in study_chain.chain_state(proj)["stages"]}
-    assert rows["load"]["record"]["artefacts"] == [{"kind": "series", "id": "load-1"}]
+    assert {
+        st[s]
+        for s in ("load", "time_base", "planning", "dispatch", "dynamics", "report")
+    } == {"out_of_date"}
+    # The read writes nothing: the stored records, artefacts included, stay.
+    assert (proj / "metadata.json").read_text() == before
+    assert _state(proj)["load"]["record"]["artefacts"] == [
+        {"kind": "series", "id": "load-1"}
+    ]
     # Running the stage again settles it.
-    study_chain.record_stage(proj, "load", status="done", ledger_items=["pue"])
+    _record(proj, "load", ledger_keys=[PUE])
     assert _status(proj)["load"] == "done"
     assert _status(proj)["time_base"] == "out_of_date"
 
 
+def test_a_network_change_marks_network_readers(proj):
+    _run_all(proj)
+    st = _status(proj, NetworkProbe("net-b", None))
+    assert st["inputs"] == "done"
+    assert {st[s] for s in R.STAGES if s != "inputs"} == {"out_of_date"}
+    unknown = study_chain.chain_state(proj, NetworkProbe(None, study_chain.BUSY))
+    assert unknown["network"] == {"compared": False, "note": study_chain.BUSY}
+    assert {r["freshness"] for r in unknown["stages"][1:]} == {"unknown"}
+    assert {r["status"] for r in unknown["stages"]} == {"done"}
+
+
+def test_a_failed_rerun_keeps_the_last_record(proj):
+    """B5: the record is written only on success; an attempt sits beside it."""
+    _run_all(proj)
+    rec = study_chain.stored_records(proj)["load"]
+    study_chain.mark_attempt(proj, "load", "running")
+    assert _status(proj)["load"] == "running"
+    study_chain.mark_attempt(proj, "load", "failed", reason="solver error")
+    row = _state(proj)["load"]
+    assert row["status"] == "failed"
+    assert row["record"] == rec
+    assert row["attempt"]["reason"] == "solver error"
+    assert _status(proj)["time_base"] == "out_of_date"
+    _record(proj, "load", ledger_keys=[PUE])
+    stored = project_meta.read_key(proj, "study_chain")
+    assert "attempts" not in stored
+    assert _status(proj)["load"] == "done"
+
+
+def test_the_writer_refuses_a_failed_status(proj):
+    with pytest.raises(R.StageRecordError, match="record's status"):
+        study_chain.record_stage(proj, "inputs", status="failed", reason="x")
+    with pytest.raises(R.StageRecordError, match="attempt's status"):
+        study_chain.mark_attempt(proj, "inputs", "done")
+    with pytest.raises(R.StageRecordError, match="stage must be"):
+        study_chain.mark_attempt(proj, "nope", "running")
+    assert "study_chain" not in project_meta.read_meta(proj)
+
+
+def test_a_network_reader_must_pin_the_network(proj):
+    with pytest.raises(R.StageRecordError, match="network fingerprint"):
+        study_chain.record_stage(proj, "planning")
+
+
 def test_the_writer_keeps_every_other_meta_key(proj):
-    study_chain.record_stage(proj, "inputs", status="done")
+    _record(proj, "inputs")
     meta = json.loads((proj / "metadata.json").read_text())
     assert meta["name"] == "p" and meta["parent_project"] is None
     assert meta["study_chain"]["schema_version"] == R.SCHEMA_VERSION
@@ -90,20 +166,28 @@ def test_the_writer_creates_missing_meta(tmp_path):
 def test_the_writer_refuses_a_corrupt_meta_rather_than_overwrite_it(proj):
     (proj / "metadata.json").write_text("{not json")
     with pytest.raises(project_meta.ProjectMetaError):
-        study_chain.record_stage(proj, "inputs", status="done")
+        _record(proj, "inputs")
     assert (proj / "metadata.json").read_text() == "{not json"
     (proj / "metadata.json").write_text("[1, 2]")
     with pytest.raises(project_meta.ProjectMetaError):
-        study_chain.record_stage(proj, "inputs", status="done")
+        _record(proj, "inputs")
 
 
-def test_a_bad_record_is_skipped_by_readers_and_kept_by_writers(proj):
-    project_meta.update_key(proj, "study_chain", lambda _: {
-        "records": {"ram": {"stage": "ram", "status": "bogus"},
-                    "load": {"stage": "inputs", "status": "done"}}})
-    assert study_chain.stored_records(proj) == {}
-    assert study_chain.chain_state(proj)["started"] is False
-    study_chain.record_stage(proj, "inputs", status="done")
+def test_a_bad_record_reads_unreadable_and_writers_keep_it(proj):
+    project_meta.update_key(
+        proj,
+        "study_chain",
+        lambda _: {
+            "schema_version": 1,
+            "records": {"ram": {"stage": "ram", "status": "bogus"}},
+        },
+    )
+    state = study_chain.chain_state(proj, NET)
+    assert state["started"] is True and state["readable"] is True
+    rows = {r["stage"]: r for r in state["stages"]}
+    assert rows["ram"]["status"] == "unreadable"
+    assert state["problems"] and state["problems"][0].startswith("ram: ")
+    _record(proj, "inputs")
     stored = project_meta.read_key(proj, "study_chain")["records"]
     assert stored["ram"] == {"stage": "ram", "status": "bogus"}
     assert set(study_chain.stored_records(proj)) == {"inputs"}
@@ -112,17 +196,36 @@ def test_a_bad_record_is_skipped_by_readers_and_kept_by_writers(proj):
 def test_an_invalid_write_changes_nothing(proj):
     before = (proj / "metadata.json").read_text()
     with pytest.raises(R.StageRecordError):
-        study_chain.record_stage(proj, "inputs", status="done",
-                                 artefacts=[{"kind": "blob", "id": "x"}])
+        _record(proj, "inputs", artefacts=[{"kind": "blob", "id": "x"}])
     assert (proj / "metadata.json").read_text() == before
 
 
-@pytest.mark.parametrize("stored", [None, [], {"records": []}, {"records": "x"}, "x"])
-def test_a_malformed_store_reads_as_not_started(proj, stored):
+@pytest.mark.parametrize(
+    "stored",
+    [
+        [],
+        "x",
+        3,
+        {"records": {}},
+        {"schema_version": 2, "records": {}},
+        {"schema_version": 1, "records": []},
+        {"schema_version": 1, "attempts": "x"},
+    ],
+)
+def test_a_malformed_store_is_reported_never_repaired(proj, stored):
+    """B3/C6: every stage not run plus one named problem; the read writes
+    nothing and a stage write refuses to overwrite it."""
     project_meta.update_key(proj, "study_chain", lambda _: stored)
-    assert study_chain.chain_state(proj)["started"] is False
-    study_chain.record_stage(proj, "inputs", status="done")
-    assert _status(proj)["inputs"] == "done"
+    before = (proj / "metadata.json").read_text()
+    state = study_chain.chain_state(proj, NET)
+    assert state["started"] is True and state["readable"] is False
+    assert len(state["problems"]) == 1
+    assert {r["status"] for r in state["stages"]} == {"not_run"}
+    with pytest.raises(study_chain.StudyChainStoreError, match="not overwritten"):
+        _record(proj, "inputs")
+    with pytest.raises(study_chain.StudyChainStoreError):
+        study_chain.mark_attempt(proj, "inputs", "running")
+    assert (proj / "metadata.json").read_text() == before
 
 
 def test_read_meta_tolerates_missing_and_corrupt(tmp_path):
@@ -132,3 +235,46 @@ def test_read_meta_tolerates_missing_and_corrupt(tmp_path):
     (tmp_path / "metadata.json").write_text("[1]")
     assert project_meta.read_meta(tmp_path) == {}
     assert project_meta.read_key(tmp_path, "x", 5) == 5
+
+
+def test_a_second_writer_waits_for_the_lock_and_no_key_is_lost(proj):
+    """B2: a whole-file writer holding `project_meta.locked` (as the save
+    does) makes `record_stage` wait; both edits land."""
+    started, done = threading.Event(), threading.Event()
+
+    def writer():
+        started.set()
+        _record(proj, "inputs")
+        done.set()
+
+    with project_meta.locked(proj):
+        meta = project_meta.read_meta(proj)
+        t = threading.Thread(target=writer, daemon=True)
+        t.start()
+        assert started.wait(5)
+        time.sleep(0.3)
+        assert not done.is_set(), "record_stage did not wait for the lock"
+        meta["objective"] = 123.0
+        (proj / "metadata.json").write_text(json.dumps(meta))
+    t.join(10)
+    assert done.is_set()
+    meta = project_meta.read_meta(proj)
+    assert meta["objective"] == 123.0
+    assert set(meta["study_chain"]["records"]) == {"inputs"}
+
+
+def test_a_busy_lock_times_out(proj):
+    with project_meta.locked(proj):
+        t = threading.Thread(
+            target=lambda: pytest.raises(
+                TimeoutError,
+                project_meta.update_key,
+                proj,
+                "k",
+                lambda v: 1,
+                timeout=0.2,
+            )
+        )
+        t.start()
+        t.join(5)
+    assert "k" not in project_meta.read_meta(proj)

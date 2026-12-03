@@ -2,8 +2,8 @@
 A locked read-modify-write of one key in a project's ``metadata.json``.
 
 ``routers/projects.py`` reads and overwrites the whole file (``_read_meta`` /
-``_write_meta``). A service that owns one key (the study chain's
-``study_chain``, DC chain 01) writes it here: under a cross-process lock, the
+``_write_meta``), under ``locked``. A service that owns one key (the study
+chain's ``study_chain``, DC chain 01) writes it here: under the same lock, the
 rest of the file left as it was, atomically. The file travels whole in a
 project bundle, so a key written here round-trips through export and import.
 """
@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import json
 import pathlib
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from services.atomic_io import atomic_write_text
 
@@ -44,17 +45,31 @@ def read_key(project_dir, key: str, default: Any = None) -> Any:
     return read_meta(project_dir).get(key, default)
 
 
-def update_key(project_dir, key: str, fn: Callable[[Any], Any], *, timeout: float = 5) -> Any:
+def locked(project_dir, *, timeout: float = 5):
+    """The cross-process lock every read-modify-write of metadata.json holds:
+    this module's keyed writer and the whole-file writers in
+    ``routers/projects.py`` (save, settings, scenario labels, rename). Read
+    inside it, write inside it. Not re-entrant: never nest two. TimeoutError
+    (an OSError) when it stays busy."""
+    from harness.durable import file_lock
+
+    return file_lock(
+        pathlib.Path(project_dir) / LOCK_FILE,
+        timeout=timeout,
+        busy="project metadata busy",
+    )
+
+
+def update_key(
+    project_dir, key: str, fn: Callable[[Any], Any], *, timeout: float = 5
+) -> Any:
     """Set ``key`` to ``fn(current value or None)`` and return the new value.
 
     Every other key is kept. A metadata.json that exists but cannot be parsed
     as an object raises ProjectMetaError rather than being overwritten; a busy
     lock raises TimeoutError."""
-    from harness.durable import file_lock
-
     path = meta_path(project_dir)
-    with file_lock(pathlib.Path(project_dir) / LOCK_FILE, timeout=timeout,
-                   busy="project metadata busy"):
+    with locked(project_dir, timeout=timeout):
         data: dict = {}
         if path.exists():
             try:

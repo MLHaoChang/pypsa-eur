@@ -1,20 +1,68 @@
 """
 The data-centre study chain (DC chain 01, `.scratch/dc-template-study-chain/spec.md`).
 
-One store, one reader. Stages write their record with ``record_stage``; the
-Expert route (``routers/study_chain.py``) and the Guided project flow
-(``services/flow_service.py`` readiness rows) both read ``chain_state``, so the
-two modes see the same records and the same freshness.
+One store, one reader. A stage writes its record with ``record_stage`` when it
+succeeds and its running or failed state with ``mark_attempt``. The Expert
+route (``routers/study_chain.py``) and the Guided project flow
+(``services/flow_service.py`` readiness rows) both read ``chain_state`` with
+the same ``network_probe``, so the two modes see the same records, statuses
+and freshness.
+
+The store is ``metadata.json["study_chain"]``::
+
+    {"schema_version": 1, "records": {stage: record}, "attempts": {stage: attempt}}
 """
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
+from collections.abc import Iterable, Mapping
 
 from services import project_meta
 from services.study_chain import record as R
 
 META_KEY = "study_chain"
+
+#: Why the network could not be compared (``NetworkProbe.note``).
+NOT_OPEN = "project not open"
+BUSY = "network busy"
+NO_FINGERPRINT = "network fingerprint not computable"
+
+
+class StudyChainStoreError(RuntimeError):
+    """The stored chain cannot be read, so a write would lose it."""
+
+
+@dataclass(frozen=True)
+class NetworkProbe:
+    """The network's current input fingerprint, or None with the reason."""
+
+    fingerprint: str | None = None
+    note: str | None = NOT_OPEN
+
+
+def network_probe(name: str, registry_key: str) -> NetworkProbe:
+    """The current network fingerprint of project ``name``, compared only on
+    its own resident context (``ctx.loaded_project == name``). It never waits
+    on the context's mutation lock (the route is polled): a held lock reads
+    ``network busy``. The fingerprint is the plain form of the provenance
+    graph's input fingerprint, the one a stage pins when it runs."""
+    from services.provenance_graph import runs
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_context(registry_key)
+    if ctx is None or ctx.loaded_project != name:
+        return NetworkProbe(None, NOT_OPEN)
+    if not ctx.mutation_lock.acquire(blocking=False):
+        return NetworkProbe(None, BUSY)
+    try:
+        # The flow's own cache (one hash per network state): a poll of an
+        # unchanged network costs a lookup, not a hash.
+        fp = runs._cached_fingerprint(ctx, runs._stamp(ctx), exact=False)
+    finally:
+        ctx.mutation_lock.release()
+    return NetworkProbe(fp, None) if fp else NetworkProbe(None, NO_FINGERPRINT)
 
 
 def _ledger(project_dir) -> list:
@@ -25,16 +73,28 @@ def _ledger(project_dir) -> list:
     return ledger if isinstance(ledger, list) else []
 
 
-def _records(stored: Any) -> dict[str, dict]:
-    """The stored records by stage; a malformed store reads as empty, and a
-    malformed record as not run (the reader never 500s on a bad file)."""
+def _parse(stored: Any) -> tuple[dict, dict, str | None]:
+    """(records, attempts, problem) of a stored value, entries as stored. A
+    store that is not the documented shape is a problem, read as empty."""
+    if stored is None:
+        return {}, {}, None
     if not isinstance(stored, Mapping):
-        return {}
-    raw = stored.get("records")
-    if not isinstance(raw, Mapping):
-        return {}
+        return {}, {}, "the stored study chain is not an object"
+    if stored.get("schema_version") != R.SCHEMA_VERSION:
+        return (
+            {},
+            {},
+            f"the stored study chain has schema version {stored.get('schema_version')!r}",
+        )
+    records, attempts = stored.get("records", {}), stored.get("attempts", {})
+    if not isinstance(records, Mapping) or not isinstance(attempts, Mapping):
+        return {}, {}, "the stored study chain's records or attempts are not objects"
+    return dict(records), dict(attempts), None
+
+
+def _valid_records(records: Mapping) -> dict[str, dict]:
     out: dict[str, dict] = {}
-    for stage, rec in raw.items():
+    for stage, rec in records.items():
         try:
             valid = R.validate(rec)
         except R.StageRecordError:
@@ -45,46 +105,105 @@ def _records(stored: Any) -> dict[str, dict]:
 
 
 def stored_records(project_dir) -> dict[str, dict]:
-    return _records(project_meta.read_key(project_dir, META_KEY))
+    """The valid stored records by stage."""
+    records, _, _ = _parse(project_meta.read_key(project_dir, META_KEY))
+    return _valid_records(records)
 
 
-def chain_state(project_dir) -> dict:
-    """Every stage with its effective status, its stored record and why it is
-    out of date; ``started`` is whether any stage has a record."""
-    records = stored_records(project_dir)
+def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
+    """Every stage with its status, freshness, stored record and attempt.
+
+    ``started`` is whether anything is stored. ``problems`` names what cannot
+    be read: a malformed store reads as every stage not run plus one problem,
+    a malformed entry as that stage ``unreadable``. Never writes."""
+    probe = probe or NetworkProbe()
+    stored = project_meta.read_key(project_dir, META_KEY)
+    records, attempts, problem = _parse(stored)
+    stages = R.evaluate(
+        records,
+        _ledger(project_dir),
+        network_fingerprint=probe.fingerprint,
+        attempts=attempts,
+    )
+    problems = [problem] if problem else []
+    problems += [f"{s['stage']}: {s['problem']}" for s in stages if s["problem"]]
     return {
         "schema_version": R.SCHEMA_VERSION,
-        "started": bool(records),
-        "stages": R.evaluate(records, _ledger(project_dir)),
+        "started": stored is not None,
+        "readable": problem is None,
+        "problems": problems,
+        "network": {"compared": probe.fingerprint is not None, "note": probe.note},
+        "stages": stages,
     }
+
+
+def _write(project_dir, stage: str, change) -> Any:
+    if stage not in R.STAGES:
+        raise R.StageRecordError(f"stage must be one of {R.STAGES}, not {stage!r}")
+
+    def write(stored: Any) -> dict:
+        records, attempts, problem = _parse(stored)
+        if problem:
+            raise StudyChainStoreError(f"{problem}; not overwritten")
+        change(records, attempts)
+        out = {"schema_version": R.SCHEMA_VERSION, "records": records}
+        if attempts:
+            out["attempts"] = attempts
+        return out
+
+    return project_meta.update_key(project_dir, META_KEY, write)
 
 
 def record_stage(
     project_dir,
     stage: str,
     *,
-    status: str,
-    ledger_items: Iterable[str] = (),
-    artefacts: Iterable[Mapping] | None = None,
+    status: str = R.DONE,
+    ledger_keys: Iterable[str] = (),
+    network_fingerprint: str | None = None,
+    artefacts: Iterable[Mapping] = (),
     assumptions: Iterable[Mapping] = (),
     constraints_out: Iterable[Mapping] = (),
     reason: str | None = None,
 ) -> dict:
-    """Write ``stage``'s record, pinned to the ledger rows and upstream records
-    as they are now, and return it. Other stages' records are left as they
-    are; ``evaluate`` marks the downstream ones out of date when they read it."""
+    """Write ``stage``'s record on its success (done, or skipped with a
+    reason), pinned to the ledger rows, the network and the upstream records
+    as they are now, and clear its attempt. Other stages' entries are kept as
+    stored; ``evaluate`` marks the downstream ones out of date."""
     ledger = _ledger(project_dir)
+    artefacts, assumptions, constraints_out = (
+        list(artefacts),
+        list(assumptions),
+        list(constraints_out),
+    )
 
-    def write(stored: Any) -> dict:
-        # Entries that do not validate are kept as stored, never dropped by a
-        # write to another stage; readers skip them.
-        old = stored.get("records") if isinstance(stored, Mapping) else None
-        raw = dict(old) if isinstance(old, Mapping) else {}
-        raw[stage] = R.build_record(
-            stage, status=status, ledger=ledger, records=_records(stored),
-            ledger_items=ledger_items, artefacts=artefacts, assumptions=assumptions,
-            constraints_out=constraints_out, reason=reason,
+    def change(records: dict, attempts: dict) -> None:
+        records[stage] = R.build_record(
+            stage,
+            status=status,
+            ledger=ledger,
+            records=_valid_records(records),
+            ledger_keys=ledger_keys,
+            network_fingerprint=network_fingerprint,
+            artefacts=artefacts,
+            assumptions=assumptions,
+            constraints_out=constraints_out,
+            reason=reason,
         )
-        return {"schema_version": R.SCHEMA_VERSION, "records": raw}
+        attempts.pop(stage, None)
 
-    return project_meta.update_key(project_dir, META_KEY, write)["records"][stage]
+    return _write(project_dir, stage, change)["records"][stage]
+
+
+def mark_attempt(
+    project_dir, stage: str, status: str, *, reason: str | None = None
+) -> dict:
+    """Mark ``stage`` running, or failed with a reason. Its last successful
+    record, artefacts included, is kept (STAMP-AT-SUCCESS-1)."""
+    attempt = R.build_attempt(status, reason=reason)
+
+    def change(records: dict, attempts: dict) -> None:
+        attempts[stage] = attempt
+
+    _write(project_dir, stage, change)
+    return attempt

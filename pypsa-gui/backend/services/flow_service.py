@@ -1147,28 +1147,43 @@ _STAGE_WORDS = {
     "running": ("info", "running."),
     "done": ("info", "done."),
     "skipped": ("info", "skipped: {reason}."),
+    "unreadable": ("warning", "its stored record cannot be read. Run it again."),
     "failed": ("warning", "failed: {reason}. Run it again."),
     "out_of_date": ("warning", "out of date: an input it used has changed. "
                     "Its results are kept; run it again."),
 }
 
 
-def study_chain_items(project_dir) -> list[dict]:
-    """One readiness row per study-chain stage, once any stage has a record.
-    The rows read ``study_chain.chain_state``, the state the Expert route
-    returns, so Guided and Expert show the same status. They never block."""
+def study_chain_items(project_dir, *, name: str | None = None,
+                      cache_key: str | None = None) -> list[dict]:
+    """One readiness row per study-chain stage once anything is stored, plus
+    one warning naming what cannot be read. The rows read
+    ``study_chain.chain_state`` with the probe the Expert route uses, so
+    Guided and Expert show the same status and freshness. They never block."""
     from services import study_chain
 
-    state = study_chain.chain_state(project_dir)
+    probe = (study_chain.network_probe(name, cache_key) if name and cache_key
+             else study_chain.NetworkProbe())
+    state = study_chain.chain_state(project_dir, probe)
     if not state["started"]:
         return []
     out: list[dict] = []
+    if state["problems"]:
+        out.append(_item("study_chain_unreadable", "warning",
+                         "Study chain: part of the stored study cannot be read ("
+                         + "; ".join(state["problems"]) + "). Run the affected steps again.",
+                         "study_chain", "readiness", value="|".join(state["problems"])))
     for i, row in enumerate(state["stages"], start=1):
-        severity, words = _STAGE_WORDS[row["status"]]
-        reason = (row["record"] or {}).get("reason") or ""
+        status = row["status"]
+        severity, words = _STAGE_WORDS[status]
+        reason = ((row["attempt"] or {}).get("reason")
+                  or (row["record"] or {}).get("reason") or "")
         message = f"Study step {i}, {row['label']}: " + words.format(reason=reason)
+        if row["freshness"] == "unknown":
+            message += f" Not yet checked against the current network ({probe.note})."
         out.append(_item(f"study_chain_{row['stage']}", severity, message, "study_chain",
-                         "readiness", value=f"{row['status']}|{','.join(row['stale_because'])}"))
+                         "readiness",
+                         value=f"{status}|{row['freshness']}|{','.join(row['stale_because'])}"))
     return out
 
 
@@ -1571,20 +1586,22 @@ def _pointer(row_label: str, it: dict) -> dict:
 
 
 def project_flow(project_dir: pathlib.Path, *, cache_key: str, db=None,
-                 org_id=None) -> dict:
+                 org_id=None, name: str | None = None) -> dict:
     """The flow payload for the open project at ``project_dir``:
     ``{sections, run_ready, run_blocker, run_request, verdicts, notes, deferred,
     deferred_reason}``.
 
     The caller has checked that ``project_dir`` IS the active project (the
     validator reads the foreground network). ``cache_key`` keys the
-    eh_readiness cache (the registry key)."""
-    payload, _items = _collect(project_dir, cache_key=cache_key, db=db, org_id=org_id)
+    eh_readiness cache (the registry key). ``name`` is the project's name,
+    which the study-chain rows' network compare checks the context against."""
+    payload, _items = _collect(project_dir, cache_key=cache_key, db=db, org_id=org_id,
+                               name=name)
     return payload
 
 
 def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
-             org_id=None) -> tuple[dict, list[dict]]:
+             org_id=None, name: str | None = None) -> tuple[dict, list[dict]]:
     from routers.simulation import _solver_in_flight, preflight_validate
     from services import study_state
     from services.pypsa_service import PyPSAService
@@ -1702,7 +1719,7 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
         if not loads_not_needed:
             items += _run_default_items(facts.run_defaults, template)
     items += _bind_items(facts, db, org_id, project_dir, n)
-    items += study_chain_items(project_dir)
+    items += study_chain_items(project_dir, name=name, cache_key=cache_key)
     # Load flow and N-1 security are on exactly when their solver settings are.
     scope = S.apply_settings(scope, facts.cfg_dict)
     _apply_scope(items, scope, study_requested=study_requested)
@@ -1820,9 +1837,11 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
 
 
 def acknowledge_item(project_dir: pathlib.Path, code: str, entity: str | None, *,
-                     cache_key: str, db=None, org_id=None) -> dict:
+                     cache_key: str, db=None, org_id=None,
+                     name: str | None = None) -> dict:
     """``POST …/flow/ack``: acknowledge a standing warning of the open project."""
-    payload, items = _collect(project_dir, cache_key=cache_key, db=db, org_id=org_id)
+    payload, items = _collect(project_dir, cache_key=cache_key, db=db, org_id=org_id,
+                              name=name)
     if payload["deferred"]:
         raise FlowAckError(409, "flow_deferred",
                            payload["deferred_reason"] or "validation deferred")
@@ -1830,9 +1849,11 @@ def acknowledge_item(project_dir: pathlib.Path, code: str, entity: str | None, *
 
 
 def acknowledge_items(project_dir: pathlib.Path, pairs: list[tuple[str, str | None]], *,
-                      cache_key: str, db=None, org_id=None) -> list[dict]:
+                      cache_key: str, db=None, org_id=None,
+                      name: str | None = None) -> list[dict]:
     """``POST …/flow/ack-many``: acknowledge several standing warnings at once."""
-    payload, items = _collect(project_dir, cache_key=cache_key, db=db, org_id=org_id)
+    payload, items = _collect(project_dir, cache_key=cache_key, db=db, org_id=org_id,
+                              name=name)
     if payload["deferred"]:
         raise FlowAckError(409, "flow_deferred",
                            payload["deferred_reason"] or "validation deferred")

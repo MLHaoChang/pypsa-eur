@@ -68,7 +68,7 @@ def get_project_flow(project: AuthorizedProject = ProjectAccessDep,
     is the Site 3D verdict block (SC-01a, ``_scene_block``)."""
     _require_open(project)
     payload = flow_service.project_flow(project.directory, cache_key=project.registry_key,
-                                        db=db, org_id=_org(project))
+                                        db=db, org_id=_org(project), name=project.name)
     # A new dict: the service may hand back its cached payload, which the
     # scene key must never enter (the electrical keys stay exactly as served).
     return {**payload, "scene": _scene_block(project, db, user)}
@@ -119,7 +119,7 @@ def ack_flow_item(body: FlowAck,
     try:
         ack = flow_service.acknowledge_item(project.directory, body.code, body.entity,
                                             cache_key=project.registry_key, db=db,
-                                            org_id=_org(project))
+                                            org_id=_org(project), name=project.name)
     except flow_service.FlowAckError as exc:
         raise HTTPException(exc.status, {"error_kind": exc.error_kind,
                                           "message": exc.message}) from exc
@@ -145,7 +145,8 @@ def ack_flow_items(body: FlowAckMany,
     try:
         acks = flow_service.acknowledge_items(
             project.directory, [(i.code, i.entity) for i in body.items],
-            cache_key=project.registry_key, db=db, org_id=_org(project))
+            cache_key=project.registry_key, db=db, org_id=_org(project),
+            name=project.name)
     except flow_service.FlowAckError as exc:
         raise HTTPException(exc.status, {"error_kind": exc.error_kind,
                                           "message": exc.message}) from exc

@@ -5,29 +5,34 @@ A data-centre study runs as eight stages. Each stage leaves one **stage record**
 on the project meta (``metadata.json``, key ``study_chain``; see
 ``services.project_meta``), the one governed object handed between stages:
 
-- ``stage``, ``status`` and ``ran_at``;
+- ``stage``, ``status`` (done, or skipped with a reason) and ``ran_at``;
 - ``inputs``: the fingerprints of the ledger rows the stage read
-  (``inputs.ledger``, by ledger ``item``) and of the upstream stage records
-  (``inputs.upstream``, by stage);
+  (``inputs.ledger``, by ``ledger_key``), of the network when the stage reads
+  it (``inputs.network``) and of the upstream stage records (``inputs.upstream``);
 - ``artefacts``: typed references (``kind`` + ``id``), never copies;
 - ``assumptions``: ledger rows the stage introduced or relied on, each with a
   provenance and a "moves the result" flag;
 - ``constraints_out``: what the stage hands to planning or dispatch, a sizing
   loop cut key (``CUT_DIRECTIONS``) or a derate, with source and direction.
 
-"Out of date" is never stored: ``evaluate`` derives it from the fingerprints,
-so an edit to a ledger row marks the stage that read it, and every stage
-downstream of that one, out of date. Nothing here deletes an artefact: an
-out-of-date record keeps its references until the stage runs again.
+A record is written only when its stage succeeds (STAMP-AT-SUCCESS-1). A stage
+that is running or failed leaves an **attempt** beside it, and its last
+successful record, artefacts included, stays.
 
-Fingerprints are ``harness.guards.fingerprint`` (sha256 of canonical JSON), the
-same helper the chat harness pins its idempotency keys with.
+"Out of date" is never stored. ``evaluate`` derives each stage's status and
+freshness from exact fingerprint compares: an edit to a ledger row or to the
+network marks the stage that read it, and every stage downstream, out of date.
+A compare that cannot be made (the network not open, busy or unreadable) reads
+``unknown``, never fresh and never stale. Nothing here deletes an artefact.
+
+Fingerprints are ``harness.guards.fingerprint`` (sha256 of canonical JSON).
 """
 
 from __future__ import annotations
 
 import datetime as _dt
-from typing import Any, Iterable, Mapping
+from typing import Any
+from collections.abc import Iterable, Mapping
 
 from harness.guards import fingerprint
 
@@ -37,7 +42,14 @@ SCHEMA_VERSION = 1
 #: The feedback loops (RAM and dynamics back into planning, spec §2.4) run as
 #: rounds of this order (issue 32); the graph itself stays acyclic.
 STAGES: tuple[str, ...] = (
-    "inputs", "load", "time_base", "ram", "planning", "dispatch", "dynamics", "report",
+    "inputs",
+    "load",
+    "time_base",
+    "ram",
+    "planning",
+    "dispatch",
+    "dynamics",
+    "report",
 )
 UPSTREAM: dict[str, tuple[str, ...]] = {
     "inputs": (),
@@ -47,8 +59,22 @@ UPSTREAM: dict[str, tuple[str, ...]] = {
     "planning": ("load", "time_base", "ram"),
     "dispatch": ("time_base", "planning"),
     "dynamics": ("load", "dispatch"),
-    "report": ("inputs", "load", "time_base", "ram", "planning", "dispatch", "dynamics"),
+    "report": (
+        "inputs",
+        "load",
+        "time_base",
+        "ram",
+        "planning",
+        "dispatch",
+        "dynamics",
+    ),
 }
+#: The stages whose result depends on the network model itself: a done record
+#: must pin the network's input fingerprint. The inputs stage reads the
+#: template ledger only; the report reads its upstream records only.
+READS_NETWORK: frozenset[str] = frozenset(
+    {"load", "time_base", "ram", "planning", "dispatch", "dynamics"}
+)
 STAGE_LABELS: dict[str, str] = {
     "inputs": "Inputs and assumptions",
     "load": "Load and load-side BESS",
@@ -66,12 +92,17 @@ DONE = "done"
 OUT_OF_DATE = "out_of_date"
 FAILED = "failed"
 SKIPPED = "skipped"
+UNREADABLE = "unreadable"
 #: Every status a reader sees.
-STATUSES = (NOT_RUN, RUNNING, DONE, OUT_OF_DATE, FAILED, SKIPPED)
-#: The statuses a stage writes; out of date and not run are derived.
-WRITABLE_STATUSES = (RUNNING, DONE, FAILED, SKIPPED)
-#: An upstream stage in one of these satisfies its downstream stages.
-_SETTLED = (DONE, SKIPPED)
+STATUSES = (NOT_RUN, RUNNING, DONE, OUT_OF_DATE, FAILED, SKIPPED, UNREADABLE)
+#: A record's own status: written only on success.
+RECORD_STATUSES = (DONE, SKIPPED)
+#: An attempt's status: a stage under way or one whose last run failed.
+ATTEMPT_STATUSES = (RUNNING, FAILED)
+
+FRESH = "fresh"
+STALE = "stale"
+UNKNOWN = "unknown"
 
 ARTEFACT_KINDS = ("series", "table", "run", "pack")
 PROVENANCES = ("library", "user", "imported", "measured", "assumed")
@@ -80,20 +111,62 @@ DERATE = "derate"
 #: Template-ledger ``source`` words → the record's provenance. A word not
 #: listed is "assumed": a row whose origin is unknown is never shown as sourced.
 _LEDGER_PROVENANCE = {
-    "user": "user", "entered": "user",
-    "observed": "measured", "measured": "measured",
+    "user": "user",
+    "entered": "user",
+    "observed": "measured",
+    "measured": "measured",
     "imported": "imported",
-    "library": "library", "sourced": "library", "pack": "library", "template": "library",
+    "library": "library",
+    "sourced": "library",
+    "pack": "library",
+    "template": "library",
 }
+#: The parts of a ledger row a stage's result depends on. The wording
+#: (``item``, ``label``, ``note``) is left out, so a reworded row stays fresh.
+_LEDGER_VALUE_FIELDS = ("value", "unit", "source", "component", "entity", "field")
 
 
 class StageRecordError(ValueError):
-    """A stage record that does not satisfy the schema."""
+    """A stage record (or attempt) that does not satisfy the schema."""
 
 
 def provenance_of(source: Any) -> str:
     """The record provenance of a template-ledger ``source`` word."""
     return _LEDGER_PROVENANCE.get(str(source or "").strip().lower(), "assumed")
+
+
+def ledger_key(row: Mapping) -> str | None:
+    """A ledger row's stable key: its own ``key``; else the model field it
+    sets (``field:<component>/<entity>/<field>``); else its ``item`` text
+    (``item:<item>``), the one key a rewording changes. None for a row with
+    none of them."""
+    if row.get("key"):
+        return f"key:{row['key']}"
+    if row.get("field"):
+        return "field:" + "/".join(
+            str(row.get(k) or "") for k in ("component", "entity", "field")
+        )
+    if row.get("item"):
+        return f"item:{row['item']}"
+    return None
+
+
+def ledger_index(ledger: Iterable[Any] | None) -> dict[str, Mapping]:
+    """The template ledger by ``ledger_key`` (a later duplicate wins)."""
+    out: dict[str, Mapping] = {}
+    for row in ledger or []:
+        if isinstance(row, Mapping):
+            key = ledger_key(row)
+            if key is not None:
+                out[key] = row
+    return out
+
+
+def ledger_fingerprint(row: Mapping | None) -> str:
+    """One ledger row's fingerprint over its value fields; an absent row has its own."""
+    if row is None:
+        return fingerprint(None)
+    return fingerprint({k: row.get(k) for k in _LEDGER_VALUE_FIELDS})
 
 
 def _cut_directions() -> dict[str, str]:
@@ -108,14 +181,20 @@ def _need(cond: bool, message: str) -> None:
 
 
 def _text(value: Any, what: str) -> str:
-    _need(isinstance(value, str) and value.strip() != "", f"{what} must be a non-empty string")
+    _need(
+        isinstance(value, str) and value.strip() != "",
+        f"{what} must be a non-empty string",
+    )
     return value
 
 
 def _artefact(raw: Any) -> dict:
     _need(isinstance(raw, Mapping), "an artefact must be an object")
     kind = raw.get("kind")
-    _need(kind in ARTEFACT_KINDS, f"artefact kind must be one of {ARTEFACT_KINDS}, not {kind!r}")
+    _need(
+        kind in ARTEFACT_KINDS,
+        f"artefact kind must be one of {ARTEFACT_KINDS}, not {kind!r}",
+    )
     out = {"kind": kind, "id": _text(raw.get("id"), "artefact id")}
     if raw.get("label") is not None:
         out["label"] = _text(raw.get("label"), "artefact label")
@@ -128,8 +207,11 @@ def _assumption(raw: Any) -> dict:
     _need(prov in PROVENANCES, f"provenance must be one of {PROVENANCES}, not {prov!r}")
     moves = raw.get("moves_result")
     _need(isinstance(moves, bool), "moves_result must be true or false")
-    out = {"item": _text(raw.get("item"), "assumption item"), "provenance": prov,
-           "moves_result": moves}
+    out = {
+        "item": _text(raw.get("item"), "assumption item"),
+        "provenance": prov,
+        "moves_result": moves,
+    }
     for key in ("value", "unit", "source"):
         if key in raw:
             out[key] = raw[key]
@@ -145,13 +227,25 @@ def _constraint(raw: Any) -> dict:
         _need(direction == "derate", "a derate's direction is 'derate'")
         _text(raw.get("target"), "a derate's target")
     else:
-        _need(key in cuts, f"constraint key {key!r} is neither a sizing-loop cut key nor {DERATE!r}")
-        _need(direction == cuts[key], f"cut {key!r} moves {cuts[key]!r}, not {direction!r}")
+        _need(
+            key in cuts,
+            f"constraint key {key!r} is neither a sizing-loop cut key nor {DERATE!r}",
+        )
+        _need(
+            direction == cuts[key],
+            f"cut {key!r} moves {cuts[key]!r}, not {direction!r}",
+        )
     value = raw.get("value")
-    _need(isinstance(value, (int, float)) and not isinstance(value, bool),
-          "a constraint value must be a number")
-    out = {"key": key, "direction": direction, "value": value,
-           "source": _text(raw.get("source"), "constraint source")}
+    _need(
+        isinstance(value, (int, float)) and not isinstance(value, bool),
+        "a constraint value must be a number",
+    )
+    out = {
+        "key": key,
+        "direction": direction,
+        "value": value,
+        "source": _text(raw.get("source"), "constraint source"),
+    }
     if key == DERATE:
         out["target"] = raw["target"]
     return out
@@ -162,9 +256,23 @@ def _fp_map(raw: Any, what: str, allowed: Iterable[str] | None = None) -> dict:
     allowed = set(allowed) if allowed is not None else None
     for k, v in raw.items():
         _text(k, f"{what} key")
-        _need(allowed is None or k in allowed, f"{what} names {k!r}, which is not upstream")
+        _need(
+            allowed is None or k in allowed,
+            f"{what} names {k!r}, which is not upstream",
+        )
         _text(v, f"{what} fingerprint")
     return dict(sorted(raw.items()))
+
+
+def _or_empty(value: Any) -> Any:
+    return {} if value is None else value
+
+
+def _list(value: Any, what: str) -> list:
+    if value is None:
+        return []
+    _need(isinstance(value, (list, tuple)), f"{what} must be a list")
+    return list(value)
 
 
 def validate(raw: Any) -> dict:
@@ -173,28 +281,58 @@ def validate(raw: Any) -> dict:
     stage = raw.get("stage")
     _need(stage in STAGES, f"stage must be one of {STAGES}, not {stage!r}")
     status = raw.get("status")
-    _need(status in WRITABLE_STATUSES,
-          f"a stored status must be one of {WRITABLE_STATUSES}, not {status!r}")
+    _need(
+        status in RECORD_STATUSES,
+        f"a record's status must be one of {RECORD_STATUSES}, not {status!r}",
+    )
     reason = raw.get("reason")
-    if status in (SKIPPED, FAILED):
-        _text(reason, f"a {status} stage's reason")
-    ran_at = raw.get("ran_at")
-    if ran_at is not None:
-        _text(ran_at, "ran_at")
-    inputs = raw.get("inputs") or {}
+    if status == SKIPPED:
+        _text(reason, "a skipped stage's reason")
+    _text(raw.get("ran_at"), "ran_at")
+    inputs = raw.get("inputs")
     _need(isinstance(inputs, Mapping), "inputs must be an object")
+    network = inputs.get("network")
+    if stage in READS_NETWORK and status == DONE:
+        _text(network, f"the {stage} stage's network fingerprint")
+    elif network is not None:
+        _text(network, "the network fingerprint")
     return {
         "stage": stage,
         "status": status,
-        "reason": reason if status in (SKIPPED, FAILED) else None,
-        "ran_at": ran_at,
+        "reason": reason if status == SKIPPED else None,
+        "ran_at": raw["ran_at"],
         "inputs": {
-            "ledger": _fp_map(inputs.get("ledger") or {}, "inputs.ledger"),
-            "upstream": _fp_map(inputs.get("upstream") or {}, "inputs.upstream", UPSTREAM[stage]),
+            "ledger": _fp_map(_or_empty(inputs.get("ledger")), "inputs.ledger"),
+            "network": network,
+            "upstream": _fp_map(
+                _or_empty(inputs.get("upstream")), "inputs.upstream", UPSTREAM[stage]
+            ),
         },
-        "artefacts": [_artefact(a) for a in raw.get("artefacts") or []],
-        "assumptions": [_assumption(a) for a in raw.get("assumptions") or []],
-        "constraints_out": [_constraint(c) for c in raw.get("constraints_out") or []],
+        "artefacts": [_artefact(a) for a in _list(raw.get("artefacts"), "artefacts")],
+        "assumptions": [
+            _assumption(a) for a in _list(raw.get("assumptions"), "assumptions")
+        ],
+        "constraints_out": [
+            _constraint(c) for c in _list(raw.get("constraints_out"), "constraints_out")
+        ],
+    }
+
+
+def validate_attempt(raw: Any) -> dict:
+    """A running or failed attempt; a failed one names its reason."""
+    _need(isinstance(raw, Mapping), "an attempt must be an object")
+    status = raw.get("status")
+    _need(
+        status in ATTEMPT_STATUSES,
+        f"an attempt's status must be one of {ATTEMPT_STATUSES}, not {status!r}",
+    )
+    reason = raw.get("reason")
+    if status == FAILED:
+        _text(reason, "a failed stage's reason")
+    return {
+        "status": status,
+        "reason": reason if status == FAILED else None,
+        "at": _text(raw.get("at"), "an attempt's time"),
     }
 
 
@@ -203,15 +341,8 @@ def record_fingerprint(record: Mapping) -> str:
     return fingerprint(validate(record))
 
 
-def ledger_index(ledger: Iterable[Any] | None) -> dict[str, dict]:
-    """The template ledger by ``item`` (a later duplicate wins, as the flow reads it)."""
-    return {str(r["item"]): r for r in ledger or []
-            if isinstance(r, Mapping) and r.get("item")}
-
-
-def ledger_fingerprint(row: Mapping | None) -> str:
-    """One ledger row's fingerprint; an absent row has its own."""
-    return fingerprint(dict(row) if row is not None else None)
+def _now(now: _dt.datetime | None) -> str:
+    return (now or _dt.datetime.now(_dt.UTC)).isoformat(timespec="seconds")
 
 
 def build_record(
@@ -220,70 +351,138 @@ def build_record(
     status: str,
     ledger: Iterable[Any] | None,
     records: Mapping[str, Mapping],
-    ledger_items: Iterable[str] = (),
-    artefacts: Iterable[Mapping] | None = None,
+    ledger_keys: Iterable[str] = (),
+    network_fingerprint: str | None = None,
+    artefacts: Iterable[Mapping] = (),
     assumptions: Iterable[Mapping] = (),
     constraints_out: Iterable[Mapping] = (),
     reason: str | None = None,
     now: _dt.datetime | None = None,
 ) -> dict:
-    """A new record for ``stage``, pinned to the current ledger rows it read and
-    the current upstream records. ``artefacts=None`` keeps the previous
-    record's references (a re-run that has not produced its own yet)."""
+    """A record for ``stage`` that has just succeeded, pinned to the ledger rows
+    it read (by ``ledger_key``), the network it ran on and the current upstream
+    records (each valid one in ``records``)."""
     _need(stage in STAGES, f"stage must be one of {STAGES}, not {stage!r}")
     rows = ledger_index(ledger)
-    previous = records.get(stage)
-    if artefacts is None:
-        artefacts = (previous or {}).get("artefacts") or []
-    when = (now or _dt.datetime.now(_dt.timezone.utc)).isoformat(timespec="seconds")
-    return validate({
+    return validate(
+        {
+            "stage": stage,
+            "status": status,
+            "reason": reason,
+            "ran_at": _now(now),
+            "inputs": {
+                "ledger": {
+                    key: ledger_fingerprint(rows.get(key)) for key in ledger_keys
+                },
+                "network": network_fingerprint,
+                "upstream": {
+                    up: record_fingerprint(records[up])
+                    for up in UPSTREAM[stage]
+                    if up in records
+                },
+            },
+            "artefacts": list(artefacts),
+            "assumptions": list(assumptions),
+            "constraints_out": list(constraints_out),
+        }
+    )
+
+
+def build_attempt(
+    status: str, *, reason: str | None = None, now: _dt.datetime | None = None
+) -> dict:
+    return validate_attempt({"status": status, "reason": reason, "at": _now(now)})
+
+
+def _row(stage, status, freshness, because, record, attempt, problem=None) -> dict:
+    return {
         "stage": stage,
+        "label": STAGE_LABELS[stage],
         "status": status,
-        "reason": reason,
-        "ran_at": when,
-        "inputs": {
-            "ledger": {item: ledger_fingerprint(rows.get(item)) for item in ledger_items},
-            "upstream": {up: record_fingerprint(records[up])
-                         for up in UPSTREAM[stage] if up in records},
-        },
-        "artefacts": list(artefacts),
-        "assumptions": list(assumptions),
-        "constraints_out": list(constraints_out),
-    })
+        "freshness": freshness,
+        "stale_because": because,
+        "record": record,
+        "attempt": attempt,
+        "problem": problem,
+    }
 
 
-def evaluate(records: Mapping[str, Mapping], ledger: Iterable[Any] | None) -> list[dict]:
-    """Every stage, in order, with its effective status and why.
+def evaluate(
+    records: Mapping[str, Any],
+    ledger: Iterable[Any] | None,
+    *,
+    network_fingerprint: str | None = None,
+    attempts: Mapping[str, Any] | None = None,
+) -> list[dict]:
+    """Every stage, in order, with its effective status and freshness.
 
-    A stage with no record is ``not_run``. A ``done`` (or ``skipped``) record is
-    ``out_of_date`` when a ledger row it read now fingerprints differently, an
-    upstream record differs from the one it pinned, or an upstream stage is not
-    settled (not run, running, failed or itself out of date). The walk runs in
-    stage order, so the mark reaches every stage downstream. Artefacts and the
-    stored record are returned unchanged."""
+    ``records`` and ``attempts`` are as stored (each entry is validated here);
+    ``network_fingerprint`` is the network's current input fingerprint, None
+    when it cannot be compared.
+
+    - No record and no attempt: ``not_run``. A record or attempt that does not
+      validate: ``unreadable``, with the problem named.
+    - An attempt (running or failed) is the status; the last record stays.
+    - A record is ``out_of_date`` (freshness ``stale``) when a ledger row it
+      read fingerprints differently or is gone, the network it pinned differs
+      from the current one, an upstream record differs from the one it pinned,
+      or an upstream stage is not settled (not run, running, failed, out of
+      date or unreadable). A skipped upstream is settled.
+    - Otherwise its own status, ``done`` or ``skipped``, with freshness
+      ``fresh`` only when every compare was made: a pinned network with no
+      current fingerprint, or an upstream whose freshness is unknown, reads
+      ``unknown``.
+
+    The walk runs in stage order, so a mark reaches every stage downstream.
+    Records and artefacts are returned as stored, never dropped."""
     rows = ledger_index(ledger)
-    effective: dict[str, str] = {}
+    attempts = attempts if isinstance(attempts, Mapping) else {}
+    status_of: dict[str, str] = {}
+    fresh_of: dict[str, str | None] = {}
     out: list[dict] = []
     for stage in STAGES:
-        raw = records.get(stage)
-        if raw is None:
-            effective[stage] = NOT_RUN
-            out.append({"stage": stage, "label": STAGE_LABELS[stage], "status": NOT_RUN,
-                        "stale_because": [], "record": None})
+        raw, raw_attempt = records.get(stage), attempts.get(stage)
+        try:
+            rec = validate(raw) if raw is not None else None
+            if rec is not None and rec["stage"] != stage:
+                raise StageRecordError(
+                    f"the record filed under {stage!r} is for {rec['stage']!r}"
+                )
+            attempt = validate_attempt(raw_attempt) if raw_attempt is not None else None
+        except StageRecordError as exc:
+            status_of[stage], fresh_of[stage] = UNREADABLE, None
+            out.append(_row(stage, UNREADABLE, None, [], None, None, str(exc)))
             continue
-        rec = validate(raw)
+        if attempt is not None:
+            status_of[stage], fresh_of[stage] = attempt["status"], None
+            out.append(_row(stage, attempt["status"], None, [], rec, attempt))
+            continue
+        if rec is None:
+            status_of[stage], fresh_of[stage] = NOT_RUN, None
+            out.append(_row(stage, NOT_RUN, None, [], None, None))
+            continue
         because: list[str] = []
-        if rec["status"] in _SETTLED:
-            for item, fp in rec["inputs"]["ledger"].items():
-                if ledger_fingerprint(rows.get(item)) != fp:
-                    because.append(f"ledger:{item}")
-            for up in UPSTREAM[stage]:
-                if effective[up] not in _SETTLED:
-                    because.append(f"upstream:{up}:{effective[up]}")
-                elif rec["inputs"]["upstream"].get(up) != record_fingerprint(records[up]):
-                    because.append(f"upstream:{up}:changed")
-        status = OUT_OF_DATE if because else rec["status"]
-        effective[stage] = status
-        out.append({"stage": stage, "label": STAGE_LABELS[stage], "status": status,
-                    "stale_because": because, "record": rec})
+        unknown = False
+        for key, fp in rec["inputs"]["ledger"].items():
+            if ledger_fingerprint(rows.get(key)) != fp:
+                because.append(f"ledger:{key}")
+        pinned = rec["inputs"]["network"]
+        if pinned is not None:
+            if network_fingerprint is None:
+                unknown = True
+            elif network_fingerprint != pinned:
+                because.append("network")
+        for up in UPSTREAM[stage]:
+            if status_of[up] not in RECORD_STATUSES:
+                because.append(f"upstream:{up}:{status_of[up]}")
+            elif rec["inputs"]["upstream"].get(up) != record_fingerprint(records[up]):
+                because.append(f"upstream:{up}:changed")
+            elif fresh_of[up] == UNKNOWN:
+                unknown = True
+        if because:
+            status, freshness = OUT_OF_DATE, STALE
+        else:
+            status, freshness = rec["status"], UNKNOWN if unknown else FRESH
+        status_of[stage], fresh_of[stage] = status, freshness
+        out.append(_row(stage, status, freshness, because, rec, None))
     return out
