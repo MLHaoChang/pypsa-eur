@@ -361,8 +361,8 @@ def check_script(text, allowed_files, channels=()) -> set:
     extension, or holds a path separator; docstrings are skipped.
     """
     tree = ast.parse(text)
-    allowed, problems, files, literals = set(allowed_files), [], set(), set()
     exempt, problems = _makedirs_ok(tree)
+    allowed, files, literals = set(allowed_files), set(), set()
     docs = {
         id(n.body[0].value)
         for n in ast.walk(tree)

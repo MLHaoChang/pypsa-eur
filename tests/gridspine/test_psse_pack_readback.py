@@ -23,31 +23,67 @@ from gridspine.schema.contracts import ContractError
 from tests.gridspine.test_pack import PROFILE, RATINGS
 from tests.gridspine.test_psse_pack import PLANT, _write
 
-CORNERS = ("skmin_xrmin", "skmin_xrmax", "skmax_xrmin", "skmax_xrmax")
-#: every case id of the fixture's battery, written out by hand (58)
-HAND_IDS = sorted(
-    [
-        *(
-            f"fault_{ph}_{c}_v{v}"
-            for ph in ("3ph", "1ph")
-            for c in CORNERS
-            for v in ("000", "020", "050")
-        ),
-        *(f"flat_{c}" for c in CORNERS),
-        *(
-            f"{k}_{c}_{d}"
-            for k in ("v_step", "q_step", "p_step")
-            for c in CORNERS
-            for d in ("up", "down")
-        ),
-        "f_step_skmax_xrmax_up",
-        "f_step_skmax_xrmax_down",
-        "f_ramp_skmax_xrmax_up",
-        "f_ramp_skmax_xrmax_down",
-        "phase_jump_skmin_xrmin_up",
-        "phase_jump_skmin_xrmin_down",
-    ]
-)
+#: every case id of the fixture's battery, written out by hand (58), in name order
+HAND_IDS = [
+    "f_ramp_skmax_xrmax_down",
+    "f_ramp_skmax_xrmax_up",
+    "f_step_skmax_xrmax_down",
+    "f_step_skmax_xrmax_up",
+    "fault_1ph_skmax_xrmax_v000",
+    "fault_1ph_skmax_xrmax_v020",
+    "fault_1ph_skmax_xrmax_v050",
+    "fault_1ph_skmax_xrmin_v000",
+    "fault_1ph_skmax_xrmin_v020",
+    "fault_1ph_skmax_xrmin_v050",
+    "fault_1ph_skmin_xrmax_v000",
+    "fault_1ph_skmin_xrmax_v020",
+    "fault_1ph_skmin_xrmax_v050",
+    "fault_1ph_skmin_xrmin_v000",
+    "fault_1ph_skmin_xrmin_v020",
+    "fault_1ph_skmin_xrmin_v050",
+    "fault_3ph_skmax_xrmax_v000",
+    "fault_3ph_skmax_xrmax_v020",
+    "fault_3ph_skmax_xrmax_v050",
+    "fault_3ph_skmax_xrmin_v000",
+    "fault_3ph_skmax_xrmin_v020",
+    "fault_3ph_skmax_xrmin_v050",
+    "fault_3ph_skmin_xrmax_v000",
+    "fault_3ph_skmin_xrmax_v020",
+    "fault_3ph_skmin_xrmax_v050",
+    "fault_3ph_skmin_xrmin_v000",
+    "fault_3ph_skmin_xrmin_v020",
+    "fault_3ph_skmin_xrmin_v050",
+    "flat_skmax_xrmax",
+    "flat_skmax_xrmin",
+    "flat_skmin_xrmax",
+    "flat_skmin_xrmin",
+    "p_step_skmax_xrmax_down",
+    "p_step_skmax_xrmax_up",
+    "p_step_skmax_xrmin_down",
+    "p_step_skmax_xrmin_up",
+    "p_step_skmin_xrmax_down",
+    "p_step_skmin_xrmax_up",
+    "p_step_skmin_xrmin_down",
+    "p_step_skmin_xrmin_up",
+    "phase_jump_skmin_xrmin_down",
+    "phase_jump_skmin_xrmin_up",
+    "q_step_skmax_xrmax_down",
+    "q_step_skmax_xrmax_up",
+    "q_step_skmax_xrmin_down",
+    "q_step_skmax_xrmin_up",
+    "q_step_skmin_xrmax_down",
+    "q_step_skmin_xrmax_up",
+    "q_step_skmin_xrmin_down",
+    "q_step_skmin_xrmin_up",
+    "v_step_skmax_xrmax_down",
+    "v_step_skmax_xrmax_up",
+    "v_step_skmax_xrmin_down",
+    "v_step_skmax_xrmin_up",
+    "v_step_skmin_xrmax_down",
+    "v_step_skmin_xrmax_up",
+    "v_step_skmin_xrmin_down",
+    "v_step_skmin_xrmin_up",
+]
 PASS_ID = "fault_3ph_skmax_xrmax_v050"
 TRIP_ID = "fault_3ph_skmin_xrmin_v050"
 POLL_ID = "fault_3ph_skmax_xrmin_v050"
