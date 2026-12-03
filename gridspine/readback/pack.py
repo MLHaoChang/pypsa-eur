@@ -4,7 +4,8 @@ Pack read-back (GC-07 part 5): judge the per-case results of a test pack.
 A pack is a directory written by a pack writer (GC-06 ``pscad_emt``, GC-27
 ``psse``): its ``manifest.json`` lists every other file with its SHA-256 and a
 ``data_hash`` over them (``test_battery.files_hash``), and every listed file
-must be present with those bytes; ``battery.json`` holds the GC-04 test battery (contract version in
+must be present with those bytes (``pscad_emt`` version 1, written before
+GC-27, has only its battery and ratings checked); ``battery.json`` holds the GC-04 test battery (contract version in
 ``test_battery.CONTRACT_VERSION``); the tool's results land in ``results/``,
 one per case id:
 
@@ -89,7 +90,11 @@ RESULTS_DIR = "results"
 #: How many characters of a status sidecar a detail quotes before it marks the rest truncated.
 POLL_LOG_CHARS = 2000
 #: Pack kinds and versions this reader knows.
-KNOWN_PACKS = {"pscad_emt": ("1",), "psse": ("1",)}
+KNOWN_PACKS = {"pscad_emt": ("1", "2"), "psse": ("1",)}
+#: packs written before GC-27 hashed each file's text, not its bytes on disk (a
+#: Windows write may differ), so only ``battery.json`` and ``ratings.json`` are
+#: checked for them, as before; every other known pack has each file checked
+LEGACY_PACKS = {("pscad_emt", "1")}
 #: Channel-contract versions this reader knows.
 KNOWN_CONTRACT_VERSIONS = CONTRACT_VERSIONS
 NOT_JUDGED = ("flat", "f_ramp", "phase_jump")
@@ -139,8 +144,9 @@ def read_manifest(pack_dir) -> dict:
     The pack's manifest, checked.
 
     A known pack and contract version, ``battery.json`` matching its SHA-256
-    entry, and every other listed file inside the pack and matching its entry
-    (GC-27): a missing or changed file is refused by name.
+    entry, and, except for a :data:`LEGACY_PACKS` pack, every other listed file
+    inside the pack and matching its entry (GC-27): a missing or changed file
+    is refused by name.
     """
     pack_dir = Path(pack_dir)
     path = pack_dir / MANIFEST
@@ -180,8 +186,9 @@ def read_manifest(pack_dir) -> dict:
             "is not the one this pack was written with"
         )
     pack_ratings(pack_dir, manifest)  # a ratings file that is not bound is refused here
-    for name, sha in sorted(files.items()):
-        _check_listed(pack_dir, name, sha)
+    if (pack, version) not in LEGACY_PACKS:
+        for name, sha in sorted(files.items()):
+            _check_listed(pack_dir, name, sha)
     return manifest
 
 

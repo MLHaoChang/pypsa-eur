@@ -886,9 +886,9 @@ def file_sha256(data: bytes | str) -> str:
 def files_hash(files: Mapping) -> str:
     """
     A pack manifest's ``data_hash``: the SHA-256 of its ``{name: sha256}`` file
-    list, one ``name:sha256`` line per file in name order. The PSS/E pack and
-    the read-back call it (GC-27); the EMT pack builds the same text itself
-    (``test_emt_pack`` pins it).
+    list, one ``name:sha256`` line per file in name order. Both pack writers
+    and the read-back call it, each file hashed from its bytes on disk
+    (:func:`file_sha256`; GC-27).
     """
     return file_sha256("".join(f"{n}:{h}\n" for n, h in sorted(files.items())))
 

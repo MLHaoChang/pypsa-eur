@@ -221,7 +221,8 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: change that means to alter the default output re-records these.
 #: GC-14 (IEC 60909 c in the Thevenin source) re-recorded the six marked entries.
 #: Its follow-up (the c note cites IEC 60909-0 Table 1) re-recorded the five EMT and top-level ones.
-#: GC-27 (the PSS/E pack names itself and lists each file with its SHA-256) re-recorded the two manifests.
+#: GC-27 (the PSS/E pack names itself and lists each file with its SHA-256; the EMT pack is
+#: version 2) re-recorded the three manifests.
 MASTER_SHA256 = {
     "README.md": "697a8c45a0d7f303b1d194ed8721154a625eee2dacef5caa59d786d1a59575a6",
     "TEST_HUB_h18.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
@@ -234,7 +235,7 @@ MASTER_SHA256 = {
     "emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "emt/gensets.csv": "c3f9f15688f2c0b527af561171aacf8ef9b2732dde1debddcb84554441a6bb8e",
     "emt/insulation.csv": "28545e4d1ba616b621789a96554cdf91a8d23e555a4dbb6134665d9b47a3e940",
-    "emt/manifest.json": "99166506a34db6c97c5f5ecd738490c61524a60989bc561fcf8b226139b4b5a4",  # GC-14: assumptions carry the c-bracket C_NOTE; follow-up: IEC 60909-0 Table 1 basis
+    "emt/manifest.json": "106b543e48ca33aa4f95d1c4dddcd95da088938b3dd2e25a9ccd2539b08f6b19",  # GC-27: EMT pack_version 2 (data_hash unchanged)
     "emt/plant_units.csv": "6b419a3a3a03dd4179da259cb635987dce13ae850f95e0d2335aad2d5e0da542",
     "emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
     "emt/thevenin_set.csv": "f6cde30356a138b0b6edeb34de8b9bbfb02fbfaef349f2a43017c0c9e19792d5",  # GC-14: c column, |Z| = c·Un²/Sk, C_NOTE; follow-up: IEC 60909-0 Table 1 basis
