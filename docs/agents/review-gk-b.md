@@ -118,3 +118,13 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - To see a raw request value, use a `field_validator(mode="before")`; never loosen the declared field type. Show that `app.openapi()` is unchanged (NO-SCHEMA-LOOSEN-1, #2225).
 - A durable reader that must not capture a rolled-back gated write reads under the per-ctx write epoch (a seqlock: bounded wait, retry once, then 409 `network_busy`), never a blocking `mutation_lock` acquire, because solves hold that lock for minutes (READ-EPOCH-1, AA 39).
 - When two OK'd PRs fix the same lines, the second takes the first's version verbatim at merge, and both OKs carry: `git diff origin/master -- <file>` is empty (SAME-LINES-1, #2227/#2230).
+
+## Standing rulings (GK B (81), recorded 2026-12-03)
+
+- A run that the UI shows as running has a live job behind it. A cancel, a restart or a chain failure stops it with a reason (RUN-NEVER-ORPHANED-1, from GK B (80)).
+- A newly offered field gets engine bounds on every write path in the same PR. Legacy stored values still load, and a value re-sent unchanged is no change (OFFERED-FIELD-BOUNDS-1, from GK B (80)).
+- A series "unchanged" skip compares per cell, NaN-aware, across every stored period. A step that cannot be aligned is checked, never skipped (UNCHANGED-CELL-1, #2275).
+- A durable pin (`record_stage`) hashes fresh under a bounded lock acquire and refuses on `write_epoch.held_here()`. It never reads a poll cache. A polled probe reads BUSY or the last committed fingerprint, never blocks a writer, and never caches mid-write. A stamp bumped after the write is not an epoch (PIN-FRESH-1, #2306, with GK A (43)).
+- Only `FileNotFoundError` means absent. An entry that exists but is not a readable file reads unreadable at every path the resolver walks (MARKER-UNREADABLE-1, #2306).
+- A currency the finance model accepts prints as money on every figure path. Physical units never do. A display allow-list narrower than the input validator is a regression (MONEY-UNITS-1, #2316).
+- A derived cost block discounts at the rate the engine discounts that same cash at. It skips the lines the engine skips (`DEGRADATION_SOURCE`), and honours the engine's not-established reasons rather than defaulting (LIFECYCLE-RATE-1, #2317).
