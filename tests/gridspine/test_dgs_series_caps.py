@@ -242,10 +242,9 @@ def test_a_closed_bus_bus_switch_is_named_in_the_notes_and_the_file_is_unchanged
     exp = write_dgs(net, tmp_path / "sw.dgs", title="caps")
     assert (tmp_path / "sw.dgs").read_bytes() == (tmp_path / "plain.dgs").read_bytes()
     assert exp.notes == (
-        "bus-bus switch Q1 (B-D): closed, not written; the .dgs keeps its buses "
-        "apart (GC-01q)",
+        "bus-bus switch Q1 (B-D): closed, not written; the .dgs keeps its buses apart",
         "bus-bus switch switch_2 (A-B): closed, not written; the .dgs keeps its "
-        "buses apart (GC-01q)",
+        "buses apart",
     )
 
 

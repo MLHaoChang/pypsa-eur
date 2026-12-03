@@ -50,7 +50,7 @@ The ``SCAP_PENDING_VERIFICATION`` names when a capacitor is written; each
 capacitor our fault levels short (``raw_writer.fault_shorted``: IEC 60909-0
 neglects a series capacitor with a voltage-limiting device in parallel), whose
 coupler a PowerFactory short-circuit run should close; and each closed bus-bus
-switch the file does not write (GC-01q), which a closed one across a
+switch the file does not write (follow-up GC-01q), which a closed one across a
 capacitor is not: that is its coupler.
 
 Names: every DGS ``loc_name`` is the pandapower name, with ``;`` (the field
@@ -804,7 +804,7 @@ def _series_caps(net, rows, names, ids, nm, grid, cubic, keys) -> tuple:
         label = _val(s, "name", None) or f"switch_{i}"
         notes.append(
             f"bus-bus switch {label} ({net.bus.at[a, 'name']}-{net.bus.at[b, 'name']}): "
-            "closed, not written; the .dgs keeps its buses apart (GC-01q)"
+            "closed, not written; the .dgs keeps its buses apart"
         )
     return tuple(notes)
 

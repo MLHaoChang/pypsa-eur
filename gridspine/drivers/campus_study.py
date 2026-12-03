@@ -2211,8 +2211,8 @@ def powerfactory_campus(run_dir, hours=None) -> list:
     (``lf_bus.csv``, ``lf_branch_flow.csv``) and ``manifest.json`` (its
     ``not_written``: each value the DGS could not carry, one record per
     ``DgsExport.not_written`` row with its ``NOT_WRITTEN_COLUMNS``, a
-    non-finite value as null; its ``notes``: ``DgsExport.notes``, e.g. the
-    series capacitors a short-circuit run should bypass) — so
+    non-finite value as null; its ``notes``, when there are any: ``DgsExport.notes``,
+    e.g. the series capacitors a short-circuit run should bypass) — so
     ``readback.results.read_back`` compares a PowerFactory export of it
     directly. Returns the directories."""
     import copy
@@ -2254,8 +2254,9 @@ def powerfactory_campus(run_dir, hours=None) -> list:
                               "lf_branch_flow.csv", "manifest.json"],
                     "no_spectrum": sorted(sources.loc[sources["status"] != "spectrum", "pp_name"]),
                     "not_written": _json_ready(exp.not_written[list(NOT_WRITTEN_COLUMNS)].to_dict("records")),
-                    "pending_verification": [PENDING_VERIFICATION],
-                    "notes": list(exp.notes)}
+                    "pending_verification": [PENDING_VERIFICATION]}
+        if exp.notes:  # only then, so a case without one keeps its bytes
+            manifest["notes"] = list(exp.notes)
         _write_text_atomic(out / "manifest.json", json.dumps(manifest, indent=2) + "\n")
         out_dirs.append(out)
     return out_dirs
