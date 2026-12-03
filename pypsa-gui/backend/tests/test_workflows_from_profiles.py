@@ -89,7 +89,9 @@ def test_each_study_chain_step_names_its_stage_gate_and_carries_its_gate_file():
 
 def test_a_step_with_both_a_stage_and_a_chain_stage_is_refused(tmp_path):
     bad = tmp_path / "x.md"
-    bad.write_text("---\nid: x\nprofile: eh_site@2\nsteps:\n  - id: a\n    title: A\n"
-                   "    done_when: d\n    stage: setup\n    chain_stage: inputs\n---\n\n## Step: a\nbody\n")
+    bad.write_text(
+        "---\nid: x\nprofile: eh_site@2\nsteps:\n  - id: a\n    title: A\n"
+        "    done_when: d\n    stage: setup\n    chain_stage: inputs\n---\n\n## Step: a\nbody\n"
+    )
     with pytest.raises(ValueError, match="both a stage and a chain_stage"):
         gen.generate(bad)

@@ -20,16 +20,28 @@ from services.study_chain import NetworkProbe
 from services.study_chain import record as R
 
 NET = NetworkProbe("net-a", None)
-LEDGER = [{"item": "IT load", "value": 10, "unit": "MW", "source": "assumed", "field": "p_set"},
-          {"item": "PUE", "value": 1.3, "source": "template"}]
+LEDGER = [
+    {
+        "item": "IT load",
+        "value": 10,
+        "unit": "MW",
+        "source": "assumed",
+        "field": "p_set",
+    },
+    {"item": "PUE", "value": 1.3, "source": "template"},
+]
 IT, PUE = (R.ledger_key(r) for r in LEDGER)
 PROBE: dict = {}  # what the network probe reads; set per test
 
 
 @pytest.fixture
 def proj(tmp_path, monkeypatch):
-    (tmp_path / "eh_template.json").write_text(json.dumps({"id": "eh_datacenter", "ledger": LEDGER}))
-    (tmp_path / "metadata.json").write_text(json.dumps({"name": "p", "parent_project": None}))
+    (tmp_path / "eh_template.json").write_text(
+        json.dumps({"id": "eh_datacenter", "ledger": LEDGER})
+    )
+    (tmp_path / "metadata.json").write_text(
+        json.dumps({"name": "p", "parent_project": None})
+    )
     PROBE["value"] = NET
     monkeypatch.setattr(study_chain, "network_probe", lambda name, key: PROBE["value"])
     return tmp_path
@@ -74,7 +86,9 @@ def test_every_stage_has_a_gate_whose_facts_exist():
         for rule in rules:
             assert run_gates.fact_for(rule["fact"]) is not None, rule["id"]
             assert rule["severity"] == "block" and rule["basis"]
-    assert "dc.chain.template" in [r["id"] for r in run_profiles.DC_CHAIN_GATES["inputs"]]
+    assert "dc.chain.template" in [
+        r["id"] for r in run_profiles.DC_CHAIN_GATES["inputs"]
+    ]
 
 
 def test_a_fresh_project_fails_every_record_rule_as_not_run(proj):
@@ -88,7 +102,9 @@ def test_a_current_record_passes_and_its_upstream_settled(proj):
     _run_through(proj, "planning")
     gate = _gate(proj, "planning")
     assert {r: g["verdict"] for r, g in gate.items()} == {
-        "dc.chain.planning.upstream": "pass", "dc.chain.planning.record": "pass"}
+        "dc.chain.planning.upstream": "pass",
+        "dc.chain.planning.record": "pass",
+    }
 
 
 def test_stale_is_not_done(proj):
@@ -100,10 +116,17 @@ def test_stale_is_not_done(proj):
     assert record["facts"][0]["value"] == R.OUT_OF_DATE
     assert gate["dc.chain.planning.upstream"]["verdict"] == "fail"
     assert gate["dc.chain.planning.upstream"]["facts"][0]["value"] == [
-        "load: out_of_date", "time_base: out_of_date"]
+        "load: out_of_date",
+        "time_base: out_of_date",
+    ]
     # The stale reason is on the stage row the tool returns.
-    row = {r["stage"]: r for r in study_chain.chain_state(proj, NET)["stages"]}["planning"]
-    assert row["stale_because"] == ["upstream:load:out_of_date", "upstream:time_base:out_of_date"]
+    row = {r["stage"]: r for r in study_chain.chain_state(proj, NET)["stages"]}[
+        "planning"
+    ]
+    assert row["stale_because"] == [
+        "upstream:load:out_of_date",
+        "upstream:time_base:out_of_date",
+    ]
 
 
 def test_a_network_change_makes_a_network_reader_stale(proj):
@@ -132,8 +155,17 @@ def test_dynamics_skipped_without_a_reason_fails(proj):
     with pytest.raises(R.StageRecordError):
         _record(proj, "dynamics", status=R.SKIPPED)
     # Stored by another writer, it cannot be read, and the rule fails on that.
-    project_meta.update_key(proj, study_chain.META_KEY, lambda s: {
-        **s, "records": {**s["records"], "dynamics": {"stage": "dynamics", "status": R.SKIPPED}}})
+    project_meta.update_key(
+        proj,
+        study_chain.META_KEY,
+        lambda s: {
+            **s,
+            "records": {
+                **s["records"],
+                "dynamics": {"stage": "dynamics", "status": R.SKIPPED},
+            },
+        },
+    )
     record = _gate(proj, "dynamics")["dc.chain.dynamics.record"]
     assert record["verdict"] == "fail" and record["facts"][0]["value"] == R.UNREADABLE
 
@@ -149,13 +181,17 @@ def test_a_skipped_stage_other_than_dynamics_does_not_settle_its_readers(proj):
     _record(proj, "ram", status=R.SKIPPED, reason="no failure data yet")
     assert _gate(proj, "ram")["dc.chain.ram.record"]["verdict"] == "fail"
     upstream = _gate(proj, "planning")["dc.chain.planning.upstream"]
-    assert upstream["verdict"] == "fail" and upstream["facts"][0]["value"] == ["ram: skipped"]
+    assert upstream["verdict"] == "fail" and upstream["facts"][0]["value"] == [
+        "ram: skipped"
+    ]
 
 
 def test_the_records_are_read_once_per_gate(proj, monkeypatch):
     calls = []
     real = study_chain.chain_state
-    monkeypatch.setattr(study_chain, "chain_state", lambda *a, **k: calls.append(1) or real(*a, **k))
+    monkeypatch.setattr(
+        study_chain, "chain_state", lambda *a, **k: calls.append(1) or real(*a, **k)
+    )
     _gate(proj, "report")
     assert len(calls) == 1
 
@@ -163,12 +199,16 @@ def test_the_records_are_read_once_per_gate(proj, monkeypatch):
 def test_the_chain_serves_both_data_centre_templates(proj):
     assert run_profiles.DC_CHAIN_TEMPLATES == ("eh_datacenter", "eh_datacenter_staged")
     marker = json.loads((proj / "eh_template.json").read_text())
-    (proj / "eh_template.json").write_text(json.dumps({**marker, "id": "eh_datacenter_staged"}))
+    (proj / "eh_template.json").write_text(
+        json.dumps({**marker, "id": "eh_datacenter_staged"})
+    )
     assert _gate(proj, "inputs")["dc.chain.template"]["verdict"] == "pass"
 
 
 def test_an_unreadable_store_is_never_not_run(proj):
-    (proj / "metadata.json").write_text(json.dumps({"name": "p", "study_chain": "garbage"}))
+    (proj / "metadata.json").write_text(
+        json.dumps({"name": "p", "study_chain": "garbage"})
+    )
     record = _gate(proj, "inputs")["dc.chain.inputs.record"]
     assert record["verdict"] == "fail"
     assert record["facts"][0]["value"] == R.UNREADABLE != R.NOT_RUN
@@ -196,7 +236,9 @@ def test_a_held_store_lock_does_not_block_the_gate(proj):
         release.wait(5)
         return _stored
 
-    t = threading.Thread(target=lambda: project_meta.update_key(proj, study_chain.META_KEY, writer))
+    t = threading.Thread(
+        target=lambda: project_meta.update_key(proj, study_chain.META_KEY, writer)
+    )
     t.start()
     try:
         assert held.wait(5)
@@ -219,7 +261,16 @@ def test_the_harness_run_profiles_are_unchanged():
         text = json.dumps(profile, sort_keys=True, default=str)
         assert hashlib.sha256(text.encode()).hexdigest() == digest, ref
     assert run_profiles.STAGES == (
-        "intake", "setup", "inputs", "input_gate", "solve", "result_gate", "explore", "report", "handoff")
+        "intake",
+        "setup",
+        "inputs",
+        "input_gate",
+        "solve",
+        "result_gate",
+        "explore",
+        "report",
+        "handoff",
+    )
 
 
 PINNED = {

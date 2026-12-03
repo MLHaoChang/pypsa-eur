@@ -26,8 +26,12 @@ world = gate.world
 
 @pytest.fixture
 def dc(world, monkeypatch):
-    (world["path"] / "eh_template.json").write_text(json.dumps({"id": "eh_datacenter", "ledger": []}))
-    monkeypatch.setattr(study_chain, "network_probe", lambda name, key: NetworkProbe("net-a", None))
+    (world["path"] / "eh_template.json").write_text(
+        json.dumps({"id": "eh_datacenter", "ledger": []})
+    )
+    monkeypatch.setattr(
+        study_chain, "network_probe", lambda name, key: NetworkProbe("net-a", None)
+    )
     return world
 
 
@@ -39,8 +43,13 @@ def _dispatch(world, user, stage):
     binding = PyPSAService.bind_request_context(world["ctx"])
     chat_tools.set_acting_user(user)
     try:
-        frames = list(dispatch_tool_call(
-            ChatSession(), {"id": "gate", "name": TOOL, "input": {"stage": stage}}, []))
+        frames = list(
+            dispatch_tool_call(
+                ChatSession(),
+                {"id": "gate", "name": TOOL, "input": {"stage": stage}},
+                [],
+            )
+        )
     finally:
         PyPSAService.reset_request_context(binding)
     errors = [d for e, d in frames if e == "tool_error"]
@@ -83,22 +92,34 @@ def test_each_call_reads_the_records_afresh(dc):
     assert _result(dc, "inputs")["passed"] is False
     study_chain.record_stage(dc["path"], "inputs")
     out = _result(dc, "inputs")
-    assert out["passed"] is True and out["status"] == R.DONE and out["freshness"] == R.FRESH
+    assert (
+        out["passed"] is True
+        and out["status"] == R.DONE
+        and out["freshness"] == R.FRESH
+    )
 
 
 def test_dynamics_skipped_reads_as_not_run_yet_with_its_reason(dc):
     for stage in R.STAGES[:6]:
         kw = {"network_fingerprint": "net-a"} if stage in R.READS_NETWORK else {}
         study_chain.record_stage(dc["path"], stage, **kw)
-    study_chain.record_stage(dc["path"], "dynamics", status=R.SKIPPED, reason="external studies not run yet")
+    study_chain.record_stage(
+        dc["path"], "dynamics", status=R.SKIPPED, reason="external studies not run yet"
+    )
     out = _result(dc, "dynamics")
     assert out["passed"] is True and out["status"] == R.SKIPPED
     assert out["skip_reason"] == "external studies not run yet"
 
 
 def test_an_unreadable_record_is_refused_never_not_run(dc):
-    project_meta.update_key(dc["path"], study_chain.META_KEY, lambda _: {
-        "schema_version": 1, "records": {"inputs": {"stage": "inputs", "status": "bogus"}}})
+    project_meta.update_key(
+        dc["path"],
+        study_chain.META_KEY,
+        lambda _: {
+            "schema_version": 1,
+            "records": {"inputs": {"stage": "inputs", "status": "bogus"}},
+        },
+    )
     assert _kind(dc, "inputs") == "study_chain_unreadable"
 
 
@@ -127,13 +148,17 @@ def test_a_user_without_access_is_refused(dc, _auth_db):
 
 
 def test_the_staged_template_is_served(dc):
-    (dc["path"] / "eh_template.json").write_text(json.dumps({"id": "eh_datacenter_staged", "ledger": []}))
+    (dc["path"] / "eh_template.json").write_text(
+        json.dumps({"id": "eh_datacenter_staged", "ledger": []})
+    )
     rules = {r["rule"]: r for r in _result(dc, "inputs")["rules"]}
     assert rules["dc.chain.template"]["verdict"] == "pass"
 
 
 @pytest.mark.parametrize("status,kind", [(404, "project_not_found"), (403, None)])
-def test_a_missing_project_is_named_and_other_refusals_pass_through(monkeypatch, status, kind):
+def test_a_missing_project_is_named_and_other_refusals_pass_through(
+    monkeypatch, status, kind
+):
     from fastapi import HTTPException
 
     from services.chat_dispatchers import study_chain_gate as D

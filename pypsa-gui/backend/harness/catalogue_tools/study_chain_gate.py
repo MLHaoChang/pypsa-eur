@@ -15,7 +15,16 @@ ORDER = 2026120301
 
 # A copy of `services.study_chain.record.STAGES` (schema fragments import only
 # catalogue_base); `tests/test_dc_study_chain_gate_tool.py` pins the two equal.
-STAGE_ENUM = ["inputs", "load", "time_base", "ram", "planning", "dispatch", "dynamics", "report"]
+STAGE_ENUM = [
+    "inputs",
+    "load",
+    "time_base",
+    "ram",
+    "planning",
+    "dispatch",
+    "dynamics",
+    "report",
+]
 
 TOOLS = [
     _t(
