@@ -112,17 +112,17 @@ class CostItem:
     def __post_init__(self) -> None:
         if self.term not in TERMS:
             raise ValueError(
-                f"unknown lifecycle-cost term {self.term!r}; one of {TERMS}"
+                f"unknown lifecycle-cost term {self.term}; one of {', '.join(TERMS)}"
             )
         if not math.isfinite(self.amount):
             raise ValueError(
                 f"{self.technology} {self.term} {self.year}: amount "
-                f"{self.amount!r} is not a finite number"
+                f"{self.amount} is not a finite number"
             )
         if not (math.isfinite(self.years) and self.years > 0):
             raise ValueError(
                 f"{self.technology} {self.term} {self.year}: years must be > 0, "
-                f"not {self.years!r}"
+                f"not {self.years}"
             )
 
 
@@ -142,15 +142,15 @@ class Investment:
     def __post_init__(self) -> None:
         if self.term not in (CAPEX, REPLACEMENT):
             raise ValueError(
-                f"{self.technology}: an investment is capex or replacement, not {self.term!r}"
+                f"{self.technology}: an investment is capex or replacement, not {self.term}"
             )
         if not math.isfinite(self.overnight):
             raise ValueError(
-                f"{self.technology}: overnight cost {self.overnight!r} is not finite"
+                f"{self.technology}: overnight cost {self.overnight} is not finite"
             )
         if not (self.life > 0):
             raise ValueError(
-                f"{self.technology}: life must be > 0 years, not {self.life!r}"
+                f"{self.technology}: life must be > 0 years, not {self.life}"
             )
 
 
@@ -334,11 +334,11 @@ def lifecycle_cost(
         and discount_rate > -1.0
     ):
         raise ValueError(
-            f"discount_rate must be a finite number above -100 %, not {discount_rate!r}"
+            f"discount_rate must be a finite number above -100 %, not {discount_rate}"
         )
     if cash_basis not in BASES or rate_basis not in BASES:
         raise ValueError(
-            f"cash and rate bases are one of {BASES}, not {cash_basis!r} / {rate_basis!r}"
+            f"cash and rate bases are one of {' or '.join(BASES)}, not {cash_basis} / {rate_basis}"
         )
     if cash_basis != rate_basis and discount_rate != 0:
         raise LifecycleCostRefused(
@@ -346,7 +346,7 @@ def lifecycle_cost(
             "discount nominal cash at a nominal rate and real cash at a real one"
         )
     if horizon_years is not None and horizon_years <= 0:
-        raise ValueError(f"horizon_years must be > 0, not {horizon_years!r}")
+        raise ValueError(f"horizon_years must be > 0, not {horizon_years}")
     unavailable = dict(unavailable or {})
     if set(unavailable) - set(TERMS):
         raise ValueError(
