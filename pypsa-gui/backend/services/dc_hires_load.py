@@ -194,7 +194,7 @@ def _max_step(spec: DataCentreLoadSpec, dt: float) -> float:
     rate = dynamic_envelope(spec).get("max", {}).get("max_dp_dt_mw_per_s")
     if not isinstance(rate, (int, float)) or not np.isfinite(rate) or rate <= 0:
         raise ValueError(
-            f"dynamic_envelope gives no usable max_dp_dt_mw_per_s ({rate!r}) "
+            f"dynamic_envelope gives no usable max_dp_dt_mw_per_s ({rate}) "
             f"for the {spec.utilisation} load"
         )
     return float(rate) * dt
