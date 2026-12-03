@@ -659,3 +659,12 @@ def test_the_capacity_table_refuses_a_missing_column_and_fills_a_missing_not_eva
         ContractError, match=r"capacity table missing columns: \['binding_kind'\]"
     ):
         validate_capacity(rows.drop(columns=["binding_kind"]))
+
+
+def test_a_non_finite_transfer_is_refused_as_resonance_by_name():
+    """GC-01f slice 6 (GK R-1): an exactly singular loop reaches the shared predicate as NaN."""
+    LODF.refuse_resonance("x", ["SC8"], [0.5])  # taken
+    with pytest.raises(
+        ContractError, match=r"x: series resonance - series capacitor\(s\) \['SC9'\] cancel"
+    ):
+        LODF.refuse_resonance("x", ["SC8", "SC9"], [0.5, np.nan])

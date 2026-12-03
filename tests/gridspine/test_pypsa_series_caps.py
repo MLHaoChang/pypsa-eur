@@ -385,3 +385,51 @@ def test_the_planning_slice_takes_a_capacitor_and_writes_every_artifact(
     assert sorted(f.name for f in tmp_path.iterdir()) == sorted(
         p.name for p in res.artifacts.values()
     )
+
+
+def _case39_bypassed(line):
+    """case39 with a capacitor beside ``line``, bypassed: its higher-indexed bus is merged away."""
+    from gridspine.ingest.pandapower_source import load_case39
+
+    net = load_case39()
+    a, b = int(net.line.at[line, "from_bus"]), int(net.line.at[line, "to_bus"])
+    zb = net.bus.at[a, "vn_kv"] ** 2 / net.sn_mva
+    x = -0.3 * net.line.at[line, "x_ohm_per_km"] / zb
+    SC.bypass(net, _cap(net, "SCP", a=a, b=b, x=x, r=0.0, sn=net.sn_mva))
+    return net
+
+
+def test_the_planning_slice_runs_with_a_bypassed_capacitor_and_nothing_merged_away(
+    tmp_path, monkeypatch
+):
+    """Line 6 is BUS_04 - BUS_05; BUS_05 has no load and no unit."""
+    from gridspine.drivers import planning
+
+    monkeypatch.setattr(planning, "load_case39", lambda: _case39_bypassed(6))
+    res = planning.run_39bus_slice(tmp_path)
+    assert res.converged
+    assert all(p.is_file() for p in res.artifacts.values())
+
+
+@pytest.mark.parametrize(
+    "line, what",
+    [
+        (2, r"loads on them \['LD_BUS_03'\], units on them \[\]"),  # BUS_02 - BUS_03
+        (29, r"loads on them \[\], units on them \['G_BUS_36'\]"),  # BUS_23 - BUS_36
+    ],
+)
+def test_the_planning_slice_refuses_a_load_or_unit_on_a_merged_away_bus_by_name(
+    tmp_path, monkeypatch, line, what
+):
+    from gridspine.drivers import planning
+
+    net = _case39_bypassed(line)
+    gone = net.bus.at[int(net.line.at[line, "to_bus"]), "name"]
+    monkeypatch.setattr(planning, "load_case39", lambda: net)
+    with pytest.raises(
+        ContractError,
+        match=rf"PyPSA nodal export merged bus\(es\) \['{gone}'\] into another bus "
+        rf"\(a series capacitor's closed bypass\).*{what}",
+    ):
+        planning.run_39bus_slice(tmp_path)
+    assert not (tmp_path / "loads.csv").exists()

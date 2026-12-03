@@ -300,6 +300,33 @@ def _refuse_resonance(n: pypsa.Network, caps: set) -> None:
     LODF.refuse_resonance(_WHAT, names, dkk)
 
 
+def _refuse_merged_away(n: pypsa.Network, net) -> None:
+    """
+    Refuse, naming them, the loads and units on a bus of ``net`` that
+    ``to_pypsa`` merged into another (a series capacitor's closed bypass):
+    they sit on a bus ``n`` does not have, so the identity map the planning
+    stages key on (load by bus, unit by bus) cannot hold.
+    """
+    gone = net.bus.index[~net.bus["name"].isin(n.buses.index)]
+    if gone.empty:
+        return
+    names = net.bus["name"]
+    loads = sorted(f"LD_{names.at[b]}" for b in set(net.load["bus"]) & set(gone))
+    units = sorted(
+        str(name)
+        for tbl in ("gen", "ext_grid", "sgen")
+        if tbl in net
+        for name, bus in zip(net[tbl]["name"], net[tbl]["bus"])
+        if bus in gone
+    )
+    if loads or units:
+        raise ContractError(
+            f"{_WHAT} merged bus(es) {sorted(map(str, names.loc[gone]))} into another bus "
+            f"(a series capacitor's closed bypass), so the identity map cannot hold for "
+            f"the loads on them {loads}, units on them {units}; open the bypass or move them"
+        )
+
+
 def to_loads_table(n: pypsa.Network, net) -> pd.DataFrame:
     """Solved-or-unsolved PyPSA network + its source grid -> validated LoadsTable.
 
@@ -326,6 +353,7 @@ def to_loads_table(n: pypsa.Network, net) -> pd.DataFrame:
     """
     from gridspine.schema.dispatch import validate_loads
 
+    _refuse_merged_away(n, net)
     bus_name = net.bus["name"]
     native = net.load.groupby("bus")[["p_mw", "q_mvar"]].sum()
     ratio = {}
