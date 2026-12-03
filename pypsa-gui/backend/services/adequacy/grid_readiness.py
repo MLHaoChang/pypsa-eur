@@ -1862,6 +1862,12 @@ def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
             return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
                 f"The run's resonance table has a row with verdict {_ssti_shown(worse[0])}, worse than its "
                 f"verdict {_ssti_shown(verdict)}"), **unknown)
+        # only far-side rows with no crossing in the scan band (clear, no f_er, no margin): the run found no
+        # series resonance to judge a margin on, so the row passes on the band its notes name (GC-08d2)
+        band = _band_clear(series) if verdict == "clear" else None
+        if band is not None and (said := _subsync_reasons(band, SERIES, "clear")):
+            return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(said),
+                        **dict(unknown, verdict=SSTI_VERDICTS[SUBSYNC_SR]["clear"]))
         series = series[subsync_judged(series)]
     if series is None or series.empty or "margin_hz" not in series:
         return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR],
@@ -1906,6 +1912,16 @@ def subsync_judged(series):
     undecided = series["verdict"].astype(str).isin(("check", "not evaluated"))
     no_resonance = (series["f_er_hz"].isna() if "f_er_hz" in series else True) & series["margin_hz"].isna()
     return ~undecided & ~no_resonance
+
+
+def _band_clear(series):
+    """``series`` when every row is a far-side band row the engine wrote for a scan with no crossing
+    (``ssti_screens_campus``: verdict ``clear``, an empty f_er and margin), else None (GC-08d2). A table
+    without those columns or verdicts has none (fail closed)."""
+    if series.empty or not {"verdict", "f_er_hz", "margin_hz"} <= set(series.columns):
+        return None
+    band = ((series["verdict"].astype(str) == "clear") & series["f_er_hz"].isna() & series["margin_hz"].isna())
+    return series if band.all() else None
 
 
 #: ``gridspine.drivers.campus_study.SUBSYNC_VERDICT_ORDER`` for a build without gridspine (worst first);

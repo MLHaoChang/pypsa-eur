@@ -436,6 +436,57 @@ def test_a_clear_beside_a_band_clear_row_passes(tmp_path):
     assert (row["verdict"], row["project_value"]) == ("pass", 3.0)
 
 
+def test_a_run_with_only_band_clear_rows_says_no_resonance_lies_in_the_band(tmp_path):
+    """GC-08d2: far-side rows with no crossing in the scan band are the whole series table; the card passes
+    and names the band and the capacitor(s) from the rows' notes, never "no torsional margin"."""
+    other = {**_band_clear_row(), "case": "min",
+             "note": "clear in the 5-45 Hz scan band: series capacitor(s) ['SC2'] scanned, no series resonance"}
+    _write(tmp_path, subsync=_sub_meta("clear"), resonance=[_band_clear_row(), dict(_band_clear_row()), other])
+    row = _card(tmp_path)[0]["subsync_series_resonance"]
+    assert (row["verdict"], row["project_value"], row["limit"], row["unit"]) == ("pass", None, 1.0, "Hz")
+    assert "rule" not in row
+    assert row["note"] == (
+        "Clear in the 5-45 Hz scan band: series capacitor(s) ['SC1'] scanned, no series resonance. "
+        "Clear in the 5-45 Hz scan band: series capacitor(s) ['SC2'] scanned, no series resonance. "
+        f"{SCREENING}"
+    )
+
+
+def test_a_clear_run_with_no_series_rows_still_reads_unknown(tmp_path):
+    _write(tmp_path, subsync=_sub_meta("clear"), resonance=_resonance(()))
+    row = _card(tmp_path)[0]["subsync_series_resonance"]
+    assert row["verdict"] == "unknown"
+    assert row["note"] == f"The run wrote no torsional margin for a series resonance. {SCREENING}"
+
+
+def _no_margin_row():
+    """A clear series row with a resonance but no margin: not a band row."""
+    return {**_band_clear_row(), "f_er_hz": 40.0, "note": "a resonance with no margin"}
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [_band_clear_row(), _no_margin_row()],  # a resonance the run gave no margin for
+        [{k: v for k, v in _band_clear_row().items() if k != "margin_hz"}],  # no margin column
+        [{k: v for k, v in _band_clear_row().items() if k != "f_er_hz"}],  # no f_er column
+        [{**_band_clear_row(), "note": "  "}],  # no note to name the band
+    ],
+)
+def test_a_clear_run_that_is_not_only_named_band_rows_reads_unknown(tmp_path, rows):
+    _write(tmp_path, subsync=_sub_meta("clear"), resonance=rows)
+    row = _card(tmp_path)[0]["subsync_series_resonance"]
+    assert row["verdict"] == "unknown" and "scan band" not in row["note"]
+
+
+def test_band_clear_rows_under_a_flag_verdict_read_unknown(tmp_path):
+    """A flag with no judged margin is not a pass, whatever the band rows say."""
+    _write(tmp_path, subsync=_sub_meta("flag"), resonance=[_band_clear_row()])
+    row = _card(tmp_path)[0]["subsync_series_resonance"]
+    assert row["verdict"] == "unknown"
+    assert row["note"] == f"The run wrote no torsional margin for a series resonance. {SCREENING}"
+
+
 def test_a_judged_row_without_a_margin_still_reads_unknown(tmp_path):
     rows = _resonance((0.4,))
     rows[0]["margin_hz"] = float("nan")
