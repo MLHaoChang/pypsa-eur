@@ -60,7 +60,7 @@ from gridspine.static.contingency import (
     gridmodel_for,
 )
 from gridspine.static.loadflow import branch_keys
-from gridspine.static.lodf import RESONANCE_COND, dc_base
+from gridspine.static.lodf import RESONANCE_MARGIN, dc_base
 
 PROBE_NAME = "CAPACITY_PROBE"
 
@@ -69,8 +69,8 @@ CAPACITY_LEDGER = (
     "a series capacitor's N-1 is its BYPASS, never its opening: its DC column is "
     "-D[l,k]/D[k,k] and its own row the corridor's flow, (1/D[k,k] - 1) x its own; "
     "a capacitor is unrated, so its loading is not monitored and each row names it "
-    "(not_evaluated); a loop a capacitor cancels (reduced Bbus condition number "
-    f"above {RESONANCE_COND:g}) is refused",
+    "(not_evaluated); a capacitor whose loop's DC reactance |x_k + Z_par| falls "
+    f"below {RESONANCE_MARGIN:g} of the parallel path's, intact or after an outage, is refused",
     "connection capacity: the most MW at a bus that creates no new violation and "
     "worsens no existing one (by more than 0.5 % loading / 0.002 pu), intact and "
     "under every N-1 outage, on the N-1 screen's criteria (100 % loading, "

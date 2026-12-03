@@ -34,12 +34,15 @@ goes to infinity, so the angle across it goes to zero and
 
 where row k is the corridor's total flow afterwards (the bypass switch's).
 A bypass never islands. Refused by name: a capacitor whose loop has (almost)
-no DC reactance left, so the reduced Bbus is singular (condition number above
-``RESONANCE_COND``; flows run toward infinity), and one whose terminals a closed
-switch already joins, or a zero-reactance parallel path (another capacitor
-cancelling a line) shorts (``|D[k, k]| < _ISLAND_TOL``: nothing to bypass).
-The condition number is the whole matrix's, so the refusal names every
-capacitor as a candidate. A pair with a capacitor in it is
+no DC reactance left (series resonance: with ``x_k`` its reactance and
+``Z_par`` the rest of the net's between its terminals, ``D[k, k] = Z_par /
+(x_k + Z_par)``, refused when ``|x_k + Z_par| < RESONANCE_MARGIN x |Z_par|``,
+i.e. ``|D[k, k]| > 1 / RESONANCE_MARGIN``; flows run toward infinity); a line
+whose outage leaves such a loop (its terminals stay connected, yet ``1 -
+D[l, l]`` vanishes, which is not islanding); and a capacitor whose terminals
+a closed switch already joins, or a zero-reactance parallel path (another
+capacitor cancelling a line) shorts (``|D[k, k]| < _ISLAND_TOL``: nothing to
+bypass). Each refusal names only the branches that trip it. A pair with a capacitor in it is
 solved on the transfers: an outage row keeps the branch's own flow at its
 transfer, a bypass row keeps it at zero. A capacitor has no rating in the
 net, so its ``rating_mva`` is NaN.
@@ -64,11 +67,12 @@ from gridspine.static import series_caps as SC
 from gridspine.static.loadflow import branch_keys
 
 _ISLAND_TOL = 1e-8
-#: A series capacitor that cancels a loop's DC reactance makes Bbus singular; refused above this
-#: condition number. Tighter than the fault solvers' 1e12: probed on a two-branch loop, a bypass
-#: column matched rundcpp to 1e-10 MW at 1.2e6, 9e-10 at 1.2e7 and 2e-5 at 1.2e11, while the
-#: loop's flows were already 5e5x the load at 1.2e7.
-RESONANCE_COND = 1e7
+#: Series resonance, per capacitor and unit-free: refused when its loop's net DC reactance
+#: |x_k + Z_par| is below this fraction of the parallel path's |Z_par| (|D[k,k]| above its
+#: inverse), or, for a line, when its outage leaves 1 - D[l,l] below it with the terminals still
+#: connected. Probed on a two-branch loop, a bypass column matched rundcpp to 1e-10 MW at a
+#: margin of 1e-5 and 2e-5 MW at 1e-10; the loop's flows are already 1e5x the load at 1e-5.
+RESONANCE_MARGIN = 1e-5
 
 N2_LEDGER = (
     "N-2 candidates are estimated with DC LODF before any AC solve: post-outage "
@@ -178,14 +182,17 @@ def dc_base(net) -> DCState:
 
     ref_ppc = int(np.where(bus[:, BUS_TYPE] == 3)[0][0])
     keep = np.arange(n_bus) != ref_ppc
-    if n_caps and np.linalg.cond(Bbus[np.ix_(keep, keep)]) > RESONANCE_COND:
+    Binv = np.zeros((n_bus, n_bus))
+    try:
+        Binv[np.ix_(keep, keep)] = np.linalg.inv(Bbus[np.ix_(keep, keep)])
+    except np.linalg.LinAlgError:
+        if not n_caps:
+            raise
         names = sorted(map(str, SC.series_caps(net, live_only=False)["name"]))
         raise ContractError(
-            f"dc_base: series resonance - the DC susceptance matrix is singular (condition number above "
-            f"{RESONANCE_COND:g}); one of the series capacitors {names} cancels its loop's reactance"
-        )
-    Binv = np.zeros((n_bus, n_bus))
-    Binv[np.ix_(keep, keep)] = np.linalg.inv(Bbus[np.ix_(keep, keep)])
+            f"dc_base: series resonance - the DC susceptance matrix is exactly singular; one of the "
+            f"series capacitors {names} cancels its loop's reactance"
+        ) from None
     ptdf_ppc = Bf @ Binv
 
     # ppc bus order -> bus-table order
@@ -210,7 +217,17 @@ def dc_base(net) -> DCState:
             f"dc_base: series capacitor(s) {names} sit across a parallel path with no DC reactance "
             f"(|D[k,k]| < {_ISLAND_TOL}, e.g. another capacitor cancelling a line); there is nothing to bypass"
         )
+    resonant = bypass & (np.abs(dkk) > 1.0 / RESONANCE_MARGIN)
+    if resonant.any():
+        names = sorted(str(net.impedance.at[i, "name"]) for i in keys.loc[resonant, "element_index"])
+        raise ContractError(
+            f"dc_base: series resonance - series capacitor(s) {names} cancel their loop's DC reactance "
+            f"(|x_k + Z_par| below {RESONANCE_MARGIN:g} of the parallel path's, |D[k,k]| > "
+            f"{1.0 / RESONANCE_MARGIN:g})"
+        )
     denom = np.where(bypass, -dkk, 1.0 - dkk)
+    if n_caps:
+        _refuse_post_outage_resonance(w, keys, ~bypass & (np.abs(denom) < RESONANCE_MARGIN))
     islanding = ~bypass & (np.abs(denom) < _ISLAND_TOL)
     lodf = np.full_like(D, np.nan)
     live = ~islanding
@@ -222,6 +239,45 @@ def dc_base(net) -> DCState:
         rating_mva=_ratings(w), ref_bus=ref_pd,
         bus_names=list(w.bus["name"].values), branch_keys=keys, bypass=bypass, transfer=D,
     )
+
+
+def _refuse_post_outage_resonance(net, keys, suspects) -> None:
+    """Refuse by name each line or transformer in ``suspects`` (``1 - D[l, l]``
+    under ``RESONANCE_MARGIN``) whose terminals stay connected without it, over
+    every other branch and closed bus-bus switch: its outage does not island,
+    a capacitor's loop resonates once it is gone."""
+    if not suspects.any():
+        return
+    edges = list(zip(keys["from_bus"], keys["to_bus"]))
+    name_of = net.bus["name"]
+    sw = net.switch
+    closed = sw[(sw["et"] == "b") & sw["closed"].astype(bool)]
+    edges += [(name_of.at[a], name_of.at[b]) for a, b in zip(closed["bus"], closed["element"])]
+    resonant = []
+    for k in np.flatnonzero(suspects):
+        parent = {}
+
+        def root(x):
+            while parent.get(x, x) != x:
+                x = parent[x]
+            return x
+
+        for m, (a, b) in enumerate(edges):
+            if m != k:
+                parent[root(a)] = root(b)
+        if root(edges[k][0]) == root(edges[k][1]):
+            resonant.append(_key_of(keys, k))
+    if resonant:
+        raise ContractError(
+            f"dc_base: series resonance after an outage - removing {sorted(resonant)} leaves its terminals "
+            f"connected but a series capacitor's loop with no DC reactance (1 - D[l,l] below "
+            f"{RESONANCE_MARGIN:g}); this is not islanding"
+        )
+
+
+def _key_of(keys, k: int) -> str:
+    r = keys.iloc[k]
+    return f"{r['from_bus']}-{r['to_bus']}-{r['ckt']}"
 
 
 def dc_loading_pct(state: DCState, flows_mw) -> np.ndarray:

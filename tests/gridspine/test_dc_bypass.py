@@ -220,34 +220,72 @@ def _loop(scale):
     return net
 
 
-def test_the_resonance_limit_is_a_condition_number_of_1e7():
-    assert LODF.RESONANCE_COND == 1e7
+def test_the_resonance_limit_is_a_margin_of_1e_5():
+    assert LODF.RESONANCE_MARGIN == 1e-5
 
 
 def test_a_capacitor_that_cancels_its_loop_is_refused_by_name():
-    net = _loop(1.0 + 1e-7)  # reduced Bbus condition number 1.2e8
+    net = _loop(1.0 + 1e-7)  # |x_k + Z_par| = 1e-7 x |Z_par|
     with pytest.raises(
         ContractError,
-        match=r"series resonance .* series capacitors \['SC9'\] cancels its loop",
+        match=r"series resonance - series capacitor\(s\) \['SC9'\] cancel their loop",
     ):
         LODF.dc_base(net)
 
 
-def test_a_capacitor_close_under_the_resonance_limit_is_taken():
-    LODF.dc_base(
-        _loop(1.0 + 1.5e-6)
-    )  # condition number 8e6: under 1e7, refused at 1.2e7 just below
-    with pytest.raises(ContractError, match="series resonance"):
-        LODF.dc_base(_loop(1.0 + 1e-6))
-
-
-def test_a_capacitor_well_outside_the_resonance_limit_still_equals_rundcpp():
-    net = _loop(1.0 + 1e-5)  # condition number 1.2e6
+def test_a_capacitor_just_outside_the_resonance_margin_is_taken_and_equals_rundcpp():
+    with pytest.raises(ContractError, match=r"\['SC9'\] cancel"):
+        LODF.dc_base(_loop(1.0 + 0.9e-5))  # margin 9e-6: inside 1e-5
+    net = _loop(1.0 + 1.1e-5)  # margin 1.1e-5: outside
     s = LODF.dc_base(net)
     assert s.flows_mw == pytest.approx(_ref(net), abs=TOL)
     assert LODF.n1_dc_flows(s, 2) == pytest.approx(
         _ref(net, bypasses=[net.impedance.index[0]]), abs=TOL
     )
+
+
+def test_a_capacitor_well_outside_the_resonance_limit_still_equals_rundcpp():
+    net = _loop(1.0 + 1e-3)
+    s = LODF.dc_base(net)
+    assert s.flows_mw == pytest.approx(_ref(net), abs=TOL)
+    assert LODF.n1_dc_flows(s, 2) == pytest.approx(
+        _ref(net, bypasses=[net.impedance.index[0]]), abs=TOL
+    )
+
+
+def test_a_short_cable_far_from_the_capacitors_is_not_resonance():
+    """GK N1: a 2 cm cable and a 0.25 MVA transformer make the whole Bbus ill-conditioned, not any loop."""
+    net = _net()
+    a = net.bus.index[0]
+    m = pp.create_bus(net, 20.0, name="M")
+    lv = pp.create_bus(net, 0.4, name="LV")
+    pp.create_line(net, a, m, 2e-5, LINE, name="CABLE")
+    pp.create_transformer(net, m, lv, "0.25 MVA 20/0.4 kV")
+    pp.create_load(net, lv, p_mw=0.1)
+    s = LODF.dc_base(net)
+    assert s.flows_mw == pytest.approx(_ref(net), abs=TOL)
+    for k in np.flatnonzero(s.bypass):
+        cap = net.impedance.index[k - len(net.line) - len(net.trafo)]
+        assert LODF.n1_dc_flows(s, k) == pytest.approx(
+            _ref(net, bypasses=[cap]), abs=TOL
+        )
+
+
+def test_a_loop_that_resonates_only_after_an_outage_is_refused_not_islanded():
+    """GK N2: A-B with lines x, x and a capacitor -x; out one line and x || -x has no reactance."""
+    net = pp.create_empty_network(sn_mva=100.0)
+    a, b, c = (pp.create_bus(net, 20.0, name=n) for n in "ABC")
+    pp.create_ext_grid(net, a)
+    pp.create_line(net, a, b, 3.0, LINE, name="L1")
+    pp.create_line(net, a, b, 3.0, LINE, name="L2")
+    pp.create_line(net, b, c, 1.0, LINE, name="L3")
+    _cap(net, a, b, "SC9", 0.112 * 3.0)
+    pp.create_load(net, c, p_mw=5.0)
+    with pytest.raises(
+        ContractError,
+        match=r"series resonance after an outage - removing \['A-B-1', 'A-B-2'\] .* this is not islanding",
+    ):
+        LODF.dc_base(net)
 
 
 def test_a_capacitor_whose_terminals_a_closed_switch_joins_is_refused_by_name():
@@ -475,7 +513,7 @@ def test_the_capacity_table_header_is_pinned():
 
 
 def test_a_net_without_capacitors_is_never_refused_for_its_condition_number():
-    # a 1 mm line beside a 50 km one: reduced Bbus condition number 5e7, above the resonance limit
+    # a 1 mm line beside a 50 km one: reduced Bbus condition number 5e7
     net = pp.create_empty_network(sn_mva=100.0)
     a, b, c = (pp.create_bus(net, 20.0, name=n) for n in "ABC")
     pp.create_ext_grid(net, a)
