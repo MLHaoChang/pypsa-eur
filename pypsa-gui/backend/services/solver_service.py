@@ -1441,7 +1441,8 @@ def run_simulation(
                             uc_kwargs = _process_uc.merge_uc_kwargs(island_uc_kwargs,
                                                                     proc_uc_kwargs)
                             plan_uc_kwargs = uc_kwargs
-                            _process_uc.refuse_linearised_modular(network, plan_uc_kwargs)
+                            # A modular committable unit was refused already: the process
+                            # units' keyword above, the island's inside _island_solve_uc.
                             _relaxed = _process_uc.island_relaxes_binary_note(
                                 network, config, island_uc_kwargs)
                             if _relaxed:
@@ -1914,6 +1915,16 @@ def run_simulation(
                 log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
         log_queue.put(f"[PHASE] Refused: {exc}")
         status, condition = "error", f"island_refused: {exc}"
+    except _process_uc.LinearisedModularRefusal as exc:
+        # A refusal, not a crash (DC study chain 02, GK A N2 on #2310): linearised UC
+        # with a modular committable unit, refused before the LP is built.
+        if restore_modelling is not None:
+            try:
+                restore_modelling()
+            except Exception as _rexc:
+                log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
+        log_queue.put(f"[PHASE] Refused: {exc}")
+        status, condition = "error", f"linearised_modular_refused: {exc}"
     except _dc_curtailment.DcCurtailmentRefused as exc:
         # A refusal, not a crash (DC 07 S2): the curtailable load cannot be modelled as asked.
         if restore_modelling is not None:

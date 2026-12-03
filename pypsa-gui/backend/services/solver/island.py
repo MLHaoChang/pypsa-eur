@@ -149,11 +149,17 @@ import pathlib
 import numpy as np
 import pandas as pd
 
+from services.solver.process_uc import LinearisedModularRefusal, refuse_linearised_modular
 from services.solver.runtime import _safe_log
 
 
 class IslandRefusal(ValueError):
     """The island rows cannot be built as asked; the message says why."""
+
+
+class IslandLinearisedModularRefusal(IslandRefusal, LinearisedModularRefusal):
+    """The island's linearised UC with a modular committable unit (GK A G1 on #2310): an
+    ``IslandRefusal`` for the island callers, a ``LinearisedModularRefusal`` for the plan's."""
 
 
 def strategy_refusal(*, solve_strategy: str, sclopf: bool) -> str | None:
@@ -528,6 +534,11 @@ def linearised_uc(n, island):
             saved.append((frame, g, frame.at[g, "committable"], frame.at[g, "p_min_pu"]))
             frame.at[g, "committable"] = True
             frame.at[g, "p_min_pu"] = float(p_min)
+        if committed:
+            # Every island caller (the plan, the campus island study, the survival check) passes
+            # this keyword to PyPSA, which rejects it with a modular committable unit (the DC CCGT).
+            refuse_linearised_modular(n, {"linearized_unit_commitment": True},
+                                      error=IslandLinearisedModularRefusal)
         yield {"linearized_unit_commitment": True} if committed else {}
     finally:
         for frame, g, was_committable, was_p_min in saved:

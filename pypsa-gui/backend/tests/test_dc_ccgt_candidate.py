@@ -483,3 +483,138 @@ def test_linearised_uc_with_the_ccgt_on_is_refused_by_name(monkeypatch):
         logs[-3:]
     )
     assert not any("cannot be used with modular committable" in m for m in logs)
+    # GK A N2: logged as a refusal, not a failure with a traceback.
+    assert any(
+        m.startswith("[PHASE] Refused: Linearised unit commitment") for m in logs
+    ), logs[-3:]
+    assert not any("Traceback" in m for m in logs)
+
+
+def _island_linearised():
+    """The DC template's island sidecar with the linearised UC on (GK A G1 on #2310)."""
+    from services.adequacy import island_config as IC
+
+    island = IC.validate(T.ISLAND_CONFIG["eh_datacenter"])
+    island["requirements"]["linearised_uc"] = True
+    return island
+
+
+def _never_solve(*_a, **_kw):
+    raise AssertionError("the refusal comes before the solve")
+
+
+def test_the_island_linearised_uc_refuses_the_ccgt_by_name():
+    from services.solver import island as I
+
+    n = _on("eh_datacenter")
+    p_min = n.generators["p_min_pu"].copy()
+    committable = n.generators["committable"].copy()
+    with pytest.raises(
+        I.IslandLinearisedModularRefusal, match="Generator:ccgt_new"
+    ) as e:
+        with I.linearised_uc(n, _island_linearised()):
+            pass
+    assert isinstance(e.value, I.IslandRefusal) and isinstance(
+        e.value, U.LinearisedModularRefusal
+    )
+    # The gensets it committed for the solve are restored.
+    pd.testing.assert_series_equal(n.generators["p_min_pu"], p_min)
+    pd.testing.assert_series_equal(n.generators["committable"], committable)
+    # Without the CCGT the island's linearised UC runs as before.
+    with I.linearised_uc(T.BUILDERS["eh_datacenter"](), _island_linearised()) as kw:
+        assert kw == {"linearized_unit_commitment": True}
+
+
+def test_the_campus_island_study_records_the_refusal_in_our_words():
+    from services.solver import island as I
+
+    out = I.island_study(
+        _on("eh_datacenter"),
+        _island_linearised(),
+        solve=lambda n, ef, **kw: (
+            _never_solve() if ef is not None else ("warning", "skipped")
+        ),
+    )
+    (sc,) = _island_linearised()["requirements"]["scenarios"]
+    v = out["variants"][sc]
+    assert v["status"] == "refused" and v["objective"] is None
+    assert (
+        "Linearised unit commitment" in v["reason"]
+        and "Generator:ccgt_new" in v["reason"]
+    )
+
+
+def test_the_island_survival_check_is_not_evaluated_in_our_words(monkeypatch):
+    from services.adequacy import island_survival as S
+
+    monkeypatch.setattr(S, "_solved", lambda _n: True)
+    monkeypatch.setattr(S, "fix_design", lambda _c: [])
+    out = S.survival(_on("eh_datacenter"), _island_linearised(), solve=_never_solve)
+    assert out["state"] == S.NOT_EVALUATED
+    assert out["reason"].startswith(
+        "the island rows could not be built: Linearised unit commitment"
+    )
+    assert "Generator:ccgt_new" in out["reason"]
+
+
+def test_run_simulation_refuses_the_island_linearised_uc_with_the_ccgt(monkeypatch):
+    # GK A G2: the plan's island path; the refusal is the island's own, raised in _island_solve_uc.
+    import queue
+    import threading
+
+    from services.pypsa_service import PyPSAService
+    from services.solver import island as I
+    from services.solver_service import run_simulation
+
+    monkeypatch.setattr(I, "load_project_island", _island_linearised)
+    n = _on("eh_datacenter")
+    q: queue.SimpleQueue = queue.SimpleQueue()
+    PyPSAService.set_network(n)
+    status, cond = run_simulation(
+        SolverConfig(island_constraints=True),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        q,
+        state_update=lambda **kw: None,
+    )
+    logs = []
+    while not q.empty():
+        logs.append(str(q.get_nowait()))
+    assert status == "error" and cond.startswith(
+        "island_refused: Linearised unit commitment"
+    ), cond
+    assert any(
+        m.startswith("[PHASE] Refused: Linearised unit commitment") for m in logs
+    ), logs[-3:]
+    assert not any(
+        "cannot be used with modular committable" in m or "Traceback" in m for m in logs
+    )
+
+
+def test_the_staged_ccgt_degradation_entries_ship_only_with_the_toggle(tmp_path):
+    # GK A N1 on #2310: the default staged settings are master's; the toggle adds one entry per stage.
+    import json
+
+    from models.flex_archetypes import DataCentreLoadSpec
+
+    tid = "eh_datacenter_staged"
+    on = DataCentreLoadSpec.model_validate(
+        {**T.dc_load_preset(tid), "ccgt_candidate": True}
+    )
+    T.write_sidecars(tmp_path / "off", tid)
+    T.write_sidecars(tmp_path / "on", tid, load_spec=on)
+    off_cfg = json.loads((tmp_path / "off" / T.SOLVER_FILE).read_text())
+    on_cfg = json.loads((tmp_path / "on" / T.SOLVER_FILE).read_text())
+    assert off_cfg == T.solver_config(tid)
+    assert not any(
+        k.startswith("ccgt_new") for k in off_cfg["finance"]["degradation_by_asset"]
+    )
+    stages = {f"ccgt_new_{y}" for y in T.NATIVE_PLANNING[tid].years}
+    built = set(_on(tid).generators.index)
+    assert stages <= built
+    for block in (
+        on_cfg["finance"]["degradation_by_asset"],
+        on_cfg["finance_assumed"]["degradation_by_asset"]["value"],
+    ):
+        assert {k: block[k] for k in stages} == dict.fromkeys(stages, 0.0)

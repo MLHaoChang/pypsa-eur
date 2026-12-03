@@ -253,15 +253,16 @@ def modular_committable(n) -> list[str]:
     return out
 
 
-def refuse_linearised_modular(n, uc_kwargs: dict | None) -> None:
+def refuse_linearised_modular(n, uc_kwargs: dict | None, error: type[ValueError] = LinearisedModularRefusal) -> None:
     """Refuse, naming the units and the setting, what PyPSA 1.1.2 would reject with its own error:
     ``linearized_unit_commitment=True`` with a modular committable unit (DC study chain 02's CCGT, GK A on
-    #2310). A guard of ours, so the message says which unit and which setting."""
+    #2310). A guard of ours, so the message says which unit and which setting. ``error`` is the class
+    raised: the island path (``solver/island.py:linearised_uc``) raises its own refusal subclass."""
     if not (uc_kwargs or {}).get("linearized_unit_commitment"):
         return
     units = modular_committable(n)
     if units:
-        raise LinearisedModularRefusal(
+        raise error(
             f"Linearised unit commitment (linearized_unit_commitment=True, set by the island's or the process "
             f"units' planning UC) cannot run with the modular committable unit(s) {', '.join(units)} (such as the "
             "data-centre CCGT candidate): turn the CCGT candidate off, or solve without linearised UC")

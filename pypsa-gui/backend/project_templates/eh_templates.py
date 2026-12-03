@@ -728,13 +728,14 @@ def _dc_finance(plan: _DcPlan) -> dict:
         "capex_phasing": [1.0], "stage_capex_lead_years": 1, "contingency_share": 0.0,
         "escalation": {c: 0.02 for c in ("opex", "fuel", "tariff", "ppa", "export", "capex")},
         # Every owned generator and battery needs an entry (the engine never reads
-        # a missing one as 0): PV 0.5 %/yr, the gensets, CCGT candidates and
-        # batteries none (the batteries on the no-degradation basis, as the
-        # guided case). A CCGT entry with the candidate toggled off is unread.
+        # a missing one as 0): PV 0.5 %/yr, the gensets and batteries none (the
+        # batteries on the no-degradation basis, as the guided case). The CCGT
+        # candidates' entries are added only where the toggle offers them
+        # (``_with_ccgt_degradation``), so the default build is master's.
         "degradation_by_asset": {
             **{a: 0.0 for a in DC_EXISTING if a not in ("rooftop_pv", "site_transformer")},
             "rooftop_pv": 0.005,
-            **{f"{k}_new_{y}": 0.0 for y in p.years for k in ("genset", "ccgt", "bess")}},
+            **{f"{k}_new_{y}": 0.0 for y in p.years for k in ("genset", "bess")}},
         "analysis_years": p.analysis_years,                         # 2027-2044 natively
         "annualise": False,                                         # each period weighs 8,760 h
         "tax_losses": "offset_other_income", "financing_fee_tax": "not_deducted",
@@ -2152,6 +2153,17 @@ def solver_config(template_id: str, planning: Planning | None = None) -> dict:
     return {**SOLVER_CONFIG, **SOLVER_CONFIG_EXTRA.get(template_id, {}), **built}
 
 
+def _with_ccgt_degradation(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
+    """``cfg`` with a 0 %/yr degradation entry per staged CCGT candidate, where the toggle offers
+    it (DC study chain 02, GK A N1 on #2310): the engine never reads a missing entry as 0, and the
+    default build keeps master's settings."""
+    if template_id != "eh_datacenter_staged" or not _ccgt_offered(load_spec) or "finance" not in cfg:
+        return cfg
+    keys = {f"ccgt_new_{y}": 0.0 for y in (planning or NATIVE_PLANNING[template_id]).years}
+    fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"], **keys}}
+    return {**cfg, "finance": fin, "finance_assumed": finance_assumed(fin)}
+
+
 def _planned(template_id: str, planning: Planning | None) -> Planning | None:
     """``planning`` when it differs from the template's own years, else None
     (the shipped template)."""
@@ -2574,8 +2586,9 @@ def write_sidecars(out_dir, template_id: str, planning: Planning | None = None, 
     (out_dir / STRESS_FILE).write_text(json.dumps(
         {"__schema__": SCHEMA, "scenarios": STRESS_SCENARIOS[template_id]},
         indent=2, sort_keys=True) + "\n")
-    (out_dir / SOLVER_FILE).write_text(
-        json.dumps(solver_config(template_id, planning), indent=2, sort_keys=True) + "\n")
+    (out_dir / SOLVER_FILE).write_text(json.dumps(
+        _with_ccgt_degradation(solver_config(template_id, planning), template_id, planning, load_spec),
+        indent=2, sort_keys=True) + "\n")
     if template_id in PRICE_SERIES:
         PRICE_SERIES[template_id](out_dir, _planned(template_id, planning))
     if template_id in CASES:
