@@ -25,120 +25,162 @@ from services.attribute_catalog import input_attributes
 PINNED_NOT_OFFERED = {
     "Bus": {
         "location": "unsupported: a free-text place name; the site holds the coordinates.",
-        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from the catalogue.",
-        "v_mag_pu_max": "pending: the voltage band for load flow; the PSS/E importer reads it (follow-up).",
-        "v_mag_pu_min": "pending: the voltage band for load flow; the PSS/E importer reads it (follow-up).",
-        "v_mag_pu_set": "pending: the voltage set point for load flow; the PSS/E importer reads it (follow-up).",
+        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from "
+        "the catalogue.",
     },
     "Carrier": {
-        "max_growth": "unsupported: a build-rate cap across investment periods is not offered.",
-        "max_relative_growth": "unsupported: a build-rate cap across investment periods is not offered.",
+        "max_growth": "unsupported: a build-rate cap across investment periods is not "
+        "offered.",
+        "max_relative_growth": "unsupported: a build-rate cap across investment periods is "
+        "not offered.",
     },
     "Generator": {
-        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes an asset instead.",
-        "down_time_before": "unsupported: the starting state of unit commitment; every solve starts from the engine default.",
-        "marginal_cost_quadratic": "unsupported: quadratic running cost is not offered; the solve is linear.",
-        "p_init": "unsupported: the starting state of unit commitment; every solve starts from the engine default.",
-        "p_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not offered.",
-        "p_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; the tool sizes through the size and its bounds.",
+        "active": "unsupported: an engine switch that drops the asset; the tool keeps or "
+        "removes an asset instead.",
+        "down_time_before": "unsupported: the starting state of unit commitment; every "
+        "solve starts from the engine default.",
+        "marginal_cost_quadratic": "unsupported: quadratic running cost is not offered; the "
+        "solve is linear.",
+        "p_init": "unsupported: the starting state of unit commitment; every solve starts "
+        "from the engine default.",
+        "p_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not "
+        "offered.",
+        "p_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; "
+        "the tool sizes through the size and its bounds.",
         "p_set": "time series: the fixed power comes from the asset's profile.",
-        "q_set": "time series: reactive power set points come from a profile; no study writes one value.",
-        "ramp_limit_shut_down": "unsupported: start-up and shut-down ramp limits; the ramp limits are offered.",
-        "ramp_limit_start_up": "unsupported: start-up and shut-down ramp limits; the ramp limits are offered.",
+        "q_set": "time series: reactive power set points come from a profile; no study "
+        "writes one value.",
+        "ramp_limit_shut_down": "unsupported: start-up and shut-down ramp limits; the ramp "
+        "limits are offered.",
+        "ramp_limit_start_up": "unsupported: start-up and shut-down ramp limits; the ramp "
+        "limits are offered.",
         "sign": "engine-internal: the sign convention PyPSA applies to the flow.",
-        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from the catalogue.",
-        "up_time_before": "unsupported: the starting state of unit commitment; every solve starts from the engine default.",
+        "type": "unsupported: a free-text engine tag no study reads; the asset type comes "
+        "from the catalogue.",
+        "up_time_before": "unsupported: the starting state of unit commitment; every solve "
+        "starts from the engine default.",
         "weight": "engine-internal: the weight PyPSA uses when it clusters a network.",
     },
     "Line": {
-        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes an asset instead.",
-        "b": "pending: line shunt susceptance for load flow; the PSS/E importer writes it (follow-up).",
-        "g": "pending: line shunt conductance for load flow; the PSS/E importer writes it (follow-up).",
-        "num_parallel": "pending: parallel circuits; today one branch row is one circuit.",
-        "overnight_cost": "unsupported: a line's building cost is set per km (cost per km × length).",
-        "r": "pending: line resistance for load flow; the PSS/E importer writes it (follow-up).",
-        "s_max_pu": "pending: the usable share of the rating (thermal margin); the rating is offered.",
+        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes "
+        "an asset instead.",
+        "overnight_cost": "unsupported: a line's building cost is set per km (cost per km × "
+        "length).",
         "s_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not offered.",
-        "s_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; the tool sizes through the size and its bounds.",
+        "s_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; the "
+        "tool sizes through the size and its bounds.",
         "terrain_factor": "unsupported: the terrain cost factor is folded into the per-km cost.",
-        "type": "pending: a standard line type that sets the impedances (follow-up).",
-        "v_ang_max": "unsupported: voltage angle limits for the linear power flow are not offered.",
-        "v_ang_min": "unsupported: voltage angle limits for the linear power flow are not offered.",
-        "x": "pending: line reactance for load flow; the PSS/E importer writes it (follow-up).",
+        "v_ang_max": "unsupported: voltage angle limits for the linear power flow are not "
+        "offered.",
+        "v_ang_min": "unsupported: voltage angle limits for the linear power flow are not "
+        "offered.",
     },
     "Link": {
-        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes an asset instead.",
-        "down_time_before": "unsupported: the starting state of unit commitment; every solve starts from the engine default.",
+        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes "
+        "an asset instead.",
+        "down_time_before": "unsupported: the starting state of unit commitment; every solve "
+        "starts from the engine default.",
         "length": "unsupported: a link's length feeds no cost or loss in the tool.",
-        "marginal_cost_quadratic": "unsupported: quadratic running cost is not offered; the solve is linear.",
-        "p_init": "unsupported: the starting state of unit commitment; every solve starts from the engine default.",
+        "marginal_cost_quadratic": "unsupported: quadratic running cost is not offered; the "
+        "solve is linear.",
+        "p_init": "unsupported: the starting state of unit commitment; every solve starts from "
+        "the engine default.",
         "p_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not offered.",
-        "p_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; the tool sizes through the size and its bounds.",
+        "p_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; the "
+        "tool sizes through the size and its bounds.",
         "p_set": "time series: the fixed power comes from the asset's profile.",
-        "ramp_limit_shut_down": "unsupported: start-up and shut-down ramp limits; the ramp limits are offered.",
-        "ramp_limit_start_up": "unsupported: start-up and shut-down ramp limits; the ramp limits are offered.",
+        "ramp_limit_shut_down": "unsupported: start-up and shut-down ramp limits; the ramp "
+        "limits are offered.",
+        "ramp_limit_start_up": "unsupported: start-up and shut-down ramp limits; the ramp limits "
+        "are offered.",
         "shut_down_cost": "unsupported: a shut-down cost; the start-up cost is offered.",
         "terrain_factor": "unsupported: the terrain cost factor is folded into the per-km cost.",
-        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from the catalogue.",
-        "up_time_before": "unsupported: the starting state of unit commitment; every solve starts from the engine default.",
+        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from "
+        "the catalogue.",
+        "up_time_before": "unsupported: the starting state of unit commitment; every solve "
+        "starts from the engine default.",
     },
     "Load": {
-        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes an asset instead.",
-        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from the catalogue.",
+        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes "
+        "an asset instead.",
+        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from "
+        "the catalogue.",
     },
     "ShuntImpedance": {
-        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes an asset instead.",
+        "active": "unsupported: an engine switch that drops the asset; the tool keeps "
+        "or removes an asset instead.",
         "sign": "engine-internal: the sign convention PyPSA applies to the flow.",
     },
     "StorageUnit": {
-        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes an asset instead.",
-        "control": "engine-internal: the load-flow control type PyPSA derives from the bus.",
-        "cyclic_state_of_charge_per_period": "unsupported: per-period storage cycling for multi-period expansion is not offered.",
-        "marginal_cost_quadratic": "unsupported: quadratic running cost is not offered; the solve is linear.",
-        "marginal_cost_storage": "unsupported: a cost per stored MWh per hour is not offered.",
-        "overnight_cost": "pending: a storage unit's building cost is set per part (power and energy); one total is a follow-up.",
+        "active": "unsupported: an engine switch that drops the asset; the tool keeps or "
+        "removes an asset instead.",
+        "control": "engine-internal: the load-flow control type PyPSA derives from the "
+        "bus.",
+        "cyclic_state_of_charge_per_period": "unsupported: per-period storage cycling for "
+        "multi-period expansion is not offered.",
+        "marginal_cost_quadratic": "unsupported: quadratic running cost is not offered; "
+        "the solve is linear.",
+        "marginal_cost_storage": "unsupported: a cost per stored MWh per hour is not "
+        "offered.",
+        "overnight_cost": "unsupported: a storage unit's building cost is entered per "
+        "part (power and energy); a total beside them would "
+        "double-count.",
         "p_dispatch_set": "time series: the fixed power comes from the asset's profile.",
         "p_max_pu": "time series: the availability comes from the asset's profile.",
-        "p_min_pu": "time series: the minimum output share comes from the asset's profile.",
-        "p_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not offered.",
-        "p_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; the tool sizes through the size and its bounds.",
+        "p_min_pu": "time series: the minimum output share comes from the asset's "
+        "profile.",
+        "p_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not "
+        "offered.",
+        "p_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; "
+        "the tool sizes through the size and its bounds.",
         "p_set": "time series: the fixed power comes from the asset's profile.",
         "p_store_set": "time series: the fixed power comes from the asset's profile.",
-        "q_set": "time series: reactive power set points come from a profile; no study writes one value.",
+        "q_set": "time series: reactive power set points come from a profile; no study "
+        "writes one value.",
         "sign": "engine-internal: the sign convention PyPSA applies to the flow.",
-        "spill_cost": "unsupported: spilling inflow is not modelled; the tool has no hydro inflow.",
-        "state_of_charge_initial_per_period": "unsupported: per-period storage cycling for multi-period expansion is not offered.",
-        "state_of_charge_set": "time series: a fixed state of charge comes from a profile.",
-        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from the catalogue.",
+        "spill_cost": "unsupported: spilling inflow is not modelled; the tool has no "
+        "hydro inflow.",
+        "state_of_charge_initial_per_period": "unsupported: per-period storage cycling "
+        "for multi-period expansion is not offered.",
+        "state_of_charge_set": "time series: a fixed state of charge comes from a "
+        "profile.",
+        "type": "unsupported: a free-text engine tag no study reads; the asset type comes "
+        "from the catalogue.",
     },
     "Store": {
-        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes an asset instead.",
-        "delivery_interval_h": "engine-internal: set by the process-unit builder from the delivery plan, never in a form.",
-        "e_cyclic_per_period": "unsupported: per-period storage cycling for multi-period expansion is not offered.",
-        "e_initial_per_period": "unsupported: per-period storage cycling for multi-period expansion is not offered.",
+        "active": "unsupported: an engine switch that drops the asset; the tool keeps or "
+        "removes an asset instead.",
+        "delivery_interval_h": "engine-internal: set by the process-unit builder from the "
+        "delivery plan, never in a form.",
+        "e_cyclic_per_period": "unsupported: per-period storage cycling for multi-period "
+        "expansion is not offered.",
+        "e_initial_per_period": "unsupported: per-period storage cycling for multi-period "
+        "expansion is not offered.",
         "e_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not offered.",
-        "e_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; the tool sizes through the size and its bounds.",
+        "e_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; the "
+        "tool sizes through the size and its bounds.",
         "e_set": "time series: a fixed energy level comes from a profile.",
-        "marginal_cost_quadratic": "unsupported: quadratic running cost is not offered; the solve is linear.",
+        "marginal_cost_quadratic": "unsupported: quadratic running cost is not offered; the "
+        "solve is linear.",
         "marginal_cost_storage": "unsupported: a cost per stored MWh per hour is not offered.",
         "p_set": "time series: the fixed power comes from the asset's profile.",
-        "q_set": "time series: reactive power set points come from a profile; no study writes one value.",
+        "q_set": "time series: reactive power set points come from a profile; no study writes "
+        "one value.",
         "sign": "engine-internal: the sign convention PyPSA applies to the flow.",
-        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from the catalogue.",
+        "type": "unsupported: a free-text engine tag no study reads; the asset type comes from "
+        "the catalogue.",
     },
     "Transformer": {
-        "active": "unsupported: an engine switch that drops the asset; the tool keeps or removes an asset instead.",
-        "b": "pending: magnetising susceptance for load flow; the PSS/E importer writes it (follow-up).",
-        "g": "pending: magnetising conductance for load flow; the PSS/E importer writes it (follow-up).",
-        "num_parallel": "pending: parallel circuits; today one branch row is one circuit.",
-        "s_max_pu": "pending: the usable share of the rating (thermal margin); the rating is offered.",
-        "s_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not offered.",
-        "s_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; the tool sizes through the size and its bounds.",
-        "tap_position": "pending: the tap step; the tap ratio is offered (follow-up).",
-        "tap_side": "pending: which winding carries the tap; the tap ratio is offered (follow-up).",
-        "type": "pending: a standard transformer type that sets the impedances (follow-up).",
-        "v_ang_max": "unsupported: voltage angle limits for the linear power flow are not offered.",
-        "v_ang_min": "unsupported: voltage angle limits for the linear power flow are not offered.",
+        "active": "unsupported: an engine switch that drops the asset; the tool keeps or "
+        "removes an asset instead.",
+        "s_nom_mod": "unsupported: modular expansion (sizes in fixed blocks) is not "
+        "offered.",
+        "s_nom_set": "engine-internal: a fixed-size override for PyPSA's iterative solve; "
+        "the tool sizes through the size and its bounds.",
+        "v_ang_max": "unsupported: voltage angle limits for the linear power flow are not "
+        "offered.",
+        "v_ang_min": "unsupported: voltage angle limits for the linear power flow are not "
+        "offered.",
     },
 }
 

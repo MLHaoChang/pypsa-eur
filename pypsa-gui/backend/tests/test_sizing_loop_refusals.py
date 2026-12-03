@@ -160,9 +160,11 @@ def test_a_tariff_that_does_not_validate_is_refused():
     assert len(lines) == 1 and "cannot be read" in lines[0]
 
 
-def test_the_single_year_dc_template_is_admitted_and_ships_no_tariff():
+def test_the_single_year_dc_template_ships_its_tariff_and_is_admitted():
     cfg = json.loads((TEMPLATES / "eh_datacenter" / "solver_config.json").read_text())
-    assert cfg["commercial"]["import_tariff"] is None
+    assert [i["kind"] for i in cfg["commercial"]["import_tariff"]["items"]] == [
+        "energy"
+    ]
     assert cfg["commercial"]["value_flows"]["tariff_payees"] == []
     assert _lines(cfg["commercial"]) == []
 

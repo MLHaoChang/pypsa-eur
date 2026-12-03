@@ -17,9 +17,16 @@ from __future__ import annotations
 
 #: The patch keys; anything else stays a creation input. ``phases`` changes
 #: only each phase's ``it_mw`` (te 20): the COD dates and the count stay.
-PATCH_KEYS = ("phases", "pue_at_design", "critical_share", "backup", "architecture")
+PATCH_KEYS = (
+    "phases",
+    "pue_at_design",
+    "critical_share",
+    "backup",
+    "architecture",
+    "site_latitude",
+)
 #: The keys whose change rewrites the IT and cooling series (one undo step).
-SERIES_KEYS = ("phases", "pue_at_design", "critical_share")
+SERIES_KEYS = ("phases", "pue_at_design", "critical_share", "site_latitude")
 _LOADS = ["it_load", "cooling"]
 
 
@@ -72,6 +79,10 @@ def update_dc_load(
     # ambient provenance stays as created (te 20).
     if "architecture" not in spec.model_fields_set:
         raw.pop("architecture", None)
+    provenance = {
+        "ambient_source": spec.ambient_source,
+        "ambient_entered": list(spec.ambient_entered),
+    }
     for key, value in patch.items():
         if key == "backup":
             if not isinstance(value, dict):
@@ -81,18 +92,15 @@ def update_dc_load(
             raw["backup"] = {**raw.get("backup", {}), **value}
         elif key == "phases":
             raw["phases"] = _phases(raw["phases"], value)
+        elif key == "site_latitude":
+            provenance = _rederive_ambient(tpl, raw, value)
         else:
             raw[key] = value
     try:
         checked = tpl.dc_load_spec(tid, raw, planning)
     except DcLoadError as exc:
         raise DcLoadUpdateError(str(exc), exc.field) from None
-    checked = checked.model_copy(
-        update={
-            "ambient_source": spec.ambient_source,
-            "ambient_entered": list(spec.ambient_entered),
-        }
-    )
+    checked = checked.model_copy(update=provenance)
 
     series_changed = any(
         getattr(checked, k) != getattr(spec, k) for k in SERIES_KEYS if k in patch
@@ -152,6 +160,31 @@ def update_dc_load(
             network.loads_t.p_set[_LOADS] = saved
         raise
     return {"spec": meta["dc_load"]["spec"], "series_changed": series_changed}
+
+
+def _rederive_ambient(tpl, raw: dict, latitude) -> dict:
+    """Set ``raw``'s site latitude and re-draw the ambient fields the user did
+    not enter from that latitude's climate zone (04b): the ambient is fixed at
+    create, and this is the one way it follows a moved site. The rule is
+    create's own (``_apply_ambient_source``), fed the fields the user entered,
+    so a re-derive gives the spec a create with the same entries would.
+
+    ``ambient_peak_day`` is never recorded as entered, so a peak day stated in
+    an API create body is re-drawn from the hemisphere. Returns the provenance
+    (``ambient_source``, ``ambient_entered``) to store."""
+    from services.dc_load_profile import DcLoadError
+
+    stated = {k: raw[k] for k in raw.get("ambient_entered", []) if k in raw}
+    merged: dict = {}
+    try:
+        tpl._apply_ambient_source(merged, {**stated, "site_latitude": latitude})
+    except DcLoadError as exc:
+        raise DcLoadUpdateError(
+            "Site latitude: must be a number from -90 to 90", exc.field
+        ) from None
+    provenance = {k: merged.pop(k) for k in ("ambient_source", "ambient_entered")}
+    raw.update(merged)
+    return provenance
 
 
 def _phases(stored: list, value) -> list:

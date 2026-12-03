@@ -64,7 +64,7 @@ SSCI_NOTE = (
 )
 NO_MODES = "no torsional modes given"
 NO_MACHINES = "synchronous machine impedance is not in the scan (the network's branches, banks and grid only)"
-NO_CLEARANCE = "the grid code sets no torsional clearance; demo default"
+NO_CLEARANCE = f"the grid code sets no torsional clearance: {DEFAULT_CLEARANCE_HZ:g} Hz is an assumed screening value"
 SCAN_COLUMNS = ("case", "f_hz", "r_ohm", "x_ohm", "z_ohm", "label")
 RESONANCE_COLUMNS = (
     "case",
@@ -282,7 +282,7 @@ def subsync_scan(
     """
     The scan of ``net`` from ``poc_bus`` for each case in ``cases`` (``{case: (s_sc_mva, rx)}``).
     ``torsional_modes`` is ``{machine: [Hz, ...]}``. ``clearance_hz`` None takes ``DEFAULT_CLEARANCE_HZ``
-    and marks every resonance row ``assumed``, as does ``clearance_assumed``. ``notes`` are carried onto
+    and marks every resonance row ``assumed``, as does ``clearance_assumed``. ``notes`` lead the note of
     the resonance rows.
     """
     f0 = float(net.f_hz)
@@ -297,12 +297,23 @@ def subsync_scan(
         raise ContractError(f"sub-synchronous scan: clearance must be > 0, got {limit}")
     assumed = clearance_hz is None or clearance_assumed
     series, line_notes = hs.branches(net, f0, 1.0)
-    notes = [*notes, NO_MACHINES, *line_notes]
+    given = list(notes)
+    notes = [*given, NO_MACHINES, *line_notes]
     base = {"clearance_hz": limit, "assumed": assumed, "label": LABEL}
 
     def note(*extra):
+        # the caller's notes name inputs the user can supply (a case not given), so they lead (GC-08c)
         return "; ".join(
-            filter(None, [*extra, NO_CLEARANCE if clearance_hz is None else "", *notes])
+            filter(
+                None,
+                [
+                    *given,
+                    *extra,
+                    NO_CLEARANCE if clearance_hz is None else "",
+                    NO_MACHINES,
+                    *line_notes,
+                ],
+            )
         )
 
     frames, res = [], []

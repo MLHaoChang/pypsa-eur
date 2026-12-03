@@ -54,10 +54,17 @@ def test_a_whole_horizon_window_binds_as_no_window(client, solved, tab):
     assert ack["source_binding"]["window_from"] is None
 
 
-@pytest.mark.parametrize("tab", WINDOW_TABS)
-def test_a_whole_horizon_window_and_no_window_bind_alike(client, solved, tab):
+@pytest.mark.parametrize(
+    "fixture,tab",
+    [("solved", tab) for tab in WINDOW_TABS]
+    # The multi-period fixture has no storage, so Storage cycling binds nothing there.
+    + [("periods", tab) for tab in WINDOW_TABS if tab != "storage"],
+)
+def test_a_whole_horizon_window_and_no_window_bind_alike(client, request, fixture, tab):
     """Both directions: an explicit whole-horizon window ACKs with the binding of
-    a navigation that names no window, and the reverse."""
+    a navigation that names no window, and the reverse. On a multi-period
+    network the whole horizon spans periods, yet it is no window, so it binds."""
+    solved = request.getfixturevalue(fixture)
     n = len(solved.network.snapshots)
     whole = _navigate(_turn(solved), tab, window_from=0, window_to=n - 1)
     plain = _navigate(_turn(solved), tab)
@@ -165,7 +172,6 @@ def test_an_ac_flow_navigation_with_no_flow_refuses(solved):
     [
         ("storage", {"loadflow_source": "lopf"}),  # only Dispatch takes a source
         ("emissions", {"window_from": 0, "window_to": 1}),  # no window
-        ("flows", {"window_from": 0, "window_to": 1}),  # its window is per period
         ("dispatch", {"window_from": 0}),  # half a window
         ("dispatch", {"highlight": {"component": "Line", "name": "x"}}),
     ],

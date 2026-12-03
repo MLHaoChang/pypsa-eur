@@ -1,0 +1,74 @@
+# Gatekeeper A: standing rulings
+
+Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process, IC/adequacy engine; owner decision GK-SPLIT-1), moved out of `review-gk.md` so each gatekeeper loads only its own area. Rules both gatekeepers apply stay in [`review-gk.md`](review-gk.md); read it first. New A rulings land here, newest last.
+
+## Standing rulings (GK A (32), recorded 2026-11-20)
+
+- A gate that admits on a frozen input binds the exact input's digest, never a summary of it (e.g. min/max per period). A test shows a reversed ramp with the same min/max is refused (#1773 E4).
+- A value read under a start lock and acted on by a worker after that lock is released is re-read under the lock the worker captures its revision under, and the worker fails on a mismatch (#1772 D1).
+- An input of unknown reliability (e.g. a no-data feeder) is taken as failing (q=1) wherever it lies on any supply→critical path. Those paths are found exactly (node-disjoint paths), never by sampling a few cut sets. A far side fed only back through the pocket counts as not supplied (#1729 R2′/R2″).
+- A byte-identity pin compares against a literal value or master's function, never against the same code run with an input monkeypatched to None (#1773 W1).
+
+## Standing rulings (GK A (33), recorded 2026-11-21)
+
+- A sizing or loop runner that skips the commercial layer admits a `commercial` block only on an allowlist of keys with no LP effect, never a deny-list. A test refuses an unknown key (#1711: a tariff adds €/MWh to the import Links' `marginal_cost` at solve time, which the loop does not apply).
+- A tolerance boundary test pins the literal tolerance, never the code's own constant (#1786 M6a).
+- A test of "an order change is refused" uses an exact permutation (`a[::-1]`), never a re-generated series (#1773 E4).
+
+## Standing rulings (GK A2 (4) and GK A2 (5), recorded 2026-11-21)
+
+- A pack never declares a channel it does not record (GK A2 (4)).
+- Two modules that share a file format get a writer→reader contract test (GK A2 (4)).
+- A contract error in one case reads "unknown" for that case only. The other cases are still judged (GK A2 (4)).
+- An open-tie screen reads "not evaluated" (GK A2 (4)).
+- An importer lists its defaults as assumed. A text value in an int field is a format error that names the field (GK A2 (4)).
+- When formats share a file extension, each format sniffs the content. A file that two formats claim is refused, and the refusal names both. Any fallback is an explicit flag, never "this format has no sniff" (#1731 X6).
+- A sniff or a reader turns any parser failure into a format refusal, never a raw exception (#1731).
+- A written file that needs a sidecar marks itself, so a reader refuses it without the sidecar. Hand-written files are unaffected. An importer takes the sidecar from the files it is given, not only from disk, and never reports a sidecar it used as unread (GC-19 #1743).
+- A docstring "known edge" states today's behaviour, and the edge is filed as an issue (#1742).
+- A test of a mapping compares whole dicts against a hand-written mapping, never against the code's own constants, and includes a blank value (#1767, #1790).
+
+## Standing rulings (GK A2 (7), recorded 2026-11-24)
+
+- A screen or pack that skips rows it cannot judge uses one shared predicate in the card and the pack (`subsync_judged`). A row worse than the meta verdict reads unknown (GK A2 (7), #1930 H1/H2/J1).
+- An output tree that a run replaces is staged in a unique directory per call, then swapped in by rename-aside, rename-in and deleting the aside copy. A run never clears a shared stage at entry (GK A2 (7), #1941 K1–K3).
+- Exported pack text (TSO-facing) cites the engineering basis, never an internal GK or ruling reference (GK A2 (7), #1916 → #1931).
+
+## Standing rulings (GK A (35), recorded 2026-11-24)
+
+- A pre-run gate that predicts Monte Carlo resolution judges at the draws the MC can actually reach (mc_adequacy runs adaptively to MAX_DRAWS unless max_draws is pinned), never the requested count. A comparison across points pins max_draws=draws (GK A (35), #1927, DRAW-FLOOR-1).
+
+## Standing rulings (GK A (36), recorded 2026-11-25)
+
+- A reader that filters a ratings/duty table on NaN must flag the bus or row as partly evaluated, naming what was skipped. Flags are joined, never one hiding another (#1980).
+- An emissions override per MWh of electric output wins over a fuel-curve slope on every CO2 surface, the LP price included. The slope or the carrier only fills snapshots with no override, and the no-load fuel stays at the carrier figure (#1965).
+- A switchgear short-time check refers Ith over Tk to the rated Tkr: Ith·√(max(Tk,Tkr)/Tkr) ≤ Ithr. A cable withstand uses Ith over the clearing time, never Ik''·√t (#1980).
+- A solve result is judged on the termination condition, never the status alone, and a study that judges the LP forces the AC PF stage off (#1979).
+
+## Standing rulings (GK A (37), recorded 2026-11-25)
+
+- A firm-capacity (reserve-margin) credit for supply that reaches the site only through a grid_import link is capped by that link, as a series: min(C_upstream, C_link) × a_upstream × a_link. The cap applies to the group behind each link, not to each generator, and uses each period's active link capacity. Which supply is behind a link is derived from topology, never from names. A copper-plate firm sum that credits supply beyond the PoC's rating is a defect (DC 01 PR2b-0).
+
+## Standing rulings (GK A2 (8), recorded 2026-11-26)
+
+- A strength row (SCR, ESCR, WSCR) judges the finite worst over the outages that do not island the PoC. It names each islanding outage as not evaluated and caps its verdict at unknown while any exists; when every outage islands the PoC it reads unknown with no value. The loss-of-supply fail stays on the planning-criteria row. An islanding outage never prints as SCR 0 (GK A2 (8), #2038 B2; reconciles GC-03 H4 with GK B4).
+
+## Standing rulings (GK A (38), recorded 2026-11-26)
+
+- In the grid_import firm-capacity cap, a branch counts as a path only if its rating in the period is > 0: s_nom × min s_max_pu for Lines and Transformers, p_nom × p_max_pu plus the direction for Links. An extendable branch counts as a path when its *_nom_max > 0 (#1998).
+- The site is the eh_critical buses when any bus is flagged. Otherwise it is the chain ends: a grid_import's bus1 that is not the bus0 of another grid_import active in the period. A Load never makes a site (#1998, #2013).
+- A wording key on a scorecard or report is emitted only where it changes the text, so unchanged reports keep their evidence hash (#2013 L1).
+
+## Standing rulings (GK A (39), recorded 2026-11-28)
+
+- A step sent to N shared plant controllers is ΔΣM/M_k on each controller's reference. Docs say "same reference MW", never "same MW" (GK A (39) ruling 1).
+- A guard the generated script runs (`SystemExit`) gets a test that executes the script's own statements with a fake `psspy`, not a string match (#2072 M1).
+- A pin of generated pack bytes or `data_hash` that differs between CI and local becomes a relative pin plus a report-level pin computed on master (#2062).
+
+## Standing rulings (GK A (41), recorded 2026-12-02)
+
+- A non-LP setting (a marker field the LP never reads) never enters `_network_input_fingerprint`. Its staleness goes on the stamp of the reader kind that consumes it (#2136 plan).
+- A create path that fills an omitted field builds the same project as the old prefilled form. A distinct "unset" state that readers treat differently (architecture: `behind_architecture(None)`) is a behaviour change, not provenance; the server fills the declared default as set (#2176 option C).
+- A value shown as "assumed" is recorded at write (the omitted fields), never inferred at read by equality with the current preset, which drifts. A legacy record with no list uses the named equality fallback and is never written back (#2176).
+- A live-progress callback from a worker writes only to the record captured at start, under the lock captured from the study's own context (never re-resolved from the active project), and only while that record is still the slot's current one (#2186 L1/L2).
+- A response that serves an alternate source resolves the run once per response, and labels the source only on a 2xx other than 204 that actually served that source (#2217 F1/F4).

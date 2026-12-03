@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The test-only solve-queue reset now retires dispatcher threads left over from a raised concurrency cap, which made the OJ-34 queue journey time out in CI when it ran after the non-blocking queue tests.

@@ -52,6 +52,15 @@ _FINITE_DEFAULT_BOUNDS = ("p_max_pu", "p_min_pu", "s_max_pu",
                           "e_max_pu", "e_min_pu")
 
 
+def _refuse_bad_mttr(col: str, coerced: float, value: Any) -> None:
+    """`mttr_hours` is a repair time in hours: finite and >= 0, as `schemas.MttrHours` says."""
+    if col == "mttr_hours" and not (math.isfinite(coerced) and coerced >= 0.0):
+        raise HTTPException(
+            422,
+            f"Repair time (MTTR) must be a whole or decimal number of hours, 0 or more: got {value}. "
+            "Send null to unset it.")
+
+
 def _finite_input_meta(component_class: str, col: str):
     """``(default, type)`` for ``col`` when it is a numeric INPUT attribute of
     ``component_class`` whose PyPSA class default is finite — the set Phase
@@ -237,6 +246,7 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
             # unavailability — finite and in [0, 1) — and the engines
             # convolve whatever number is here, so the bulk path refuses
             # exactly what the create/update schemas refuse.
+            _refuse_bad_mttr(col, coerced[col], value)
             if col == "outage_rate_value" and not (
                     math.isfinite(coerced[col]) and 0.0 <= coerced[col] < 1.0):
                 raise HTTPException(
@@ -268,6 +278,14 @@ def _coerce_bulk_value(df: pd.DataFrame, col: str, value: Any,
         # sent a number into a string column so dtype stays clean.
         if pd.api.types.is_string_dtype(col_dtype) or pd.api.types.is_object_dtype(col_dtype):
             coerced[col] = "" if value is None else str(value)
+            # Expert catalogue 10: a branch's `type` must be one PyPSA knows.
+            if targets is None:
+                asset_ranges.check(component_class, {col: coerced[col]})
+            else:
+                asset_ranges.check_column(
+                    component_class, col, coerced[col],
+                    [df.at[t, col] for t in targets
+                     if t in df.index and col in df.columns])
             continue
         coerced[col] = value
     return coerced.get(col, value)
@@ -537,6 +555,7 @@ def apply_bulk_update(body: dict) -> dict:
                     # unavailability — finite and in [0, 1) — and the engines
                     # convolve whatever number is here, so the bulk path refuses
                     # exactly what the create/update schemas refuse.
+                    _refuse_bad_mttr(col, coerced[col], value)
                     if col == "outage_rate_value" and not (
                             math.isfinite(coerced[col]) and 0.0 <= coerced[col] < 1.0):
                         raise HTTPException(
@@ -565,6 +584,10 @@ def apply_bulk_update(body: dict) -> dict:
                 # sent a number into a string column so dtype stays clean.
                 if pd.api.types.is_string_dtype(col_dtype) or pd.api.types.is_object_dtype(col_dtype):
                     coerced[col] = "" if value is None else str(value)
+                    # Expert catalogue 10: a branch's `type` must be one PyPSA knows.
+                    asset_ranges.check_column(
+                        component_class, col, coerced[col],
+                        [df.at[t, col] for t in _targets if col in df.columns])
                     continue
                 coerced[col] = value
 
@@ -574,9 +597,16 @@ def apply_bulk_update(body: dict) -> dict:
         # row, before the first write. (A row named twice is refused above, so no row has two batches.)
         from services.network_crud import _refuse_reversed_grid_strength
 
+        from services.transformer_rules import _sanitise_transformer_type
+
         for _targets, coerced in pending:
+            if component_class == "Transformer" and coerced.get("type"):
+                # As on the single edit: a GUI preset label is no PyPSA type, so it is dropped, not stored.
+                coerced["type"] = _sanitise_transformer_type(n, coerced)["type"]
             for t in _targets:
                 _refuse_reversed_grid_strength(component_class, {**df.loc[t].to_dict(), **coerced}, coerced)
+                # Expert catalogue 10: a pair such as the voltage band is judged on each target's merged row.
+                asset_ranges.check(component_class, coerced, df.loc[t].to_dict())
 
         # OPEN-ITEMS item 8: every carrier the batch would CREATE, checked
         # before the first write, so a bad one cannot leave a half-applied batch.

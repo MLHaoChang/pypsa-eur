@@ -17,6 +17,17 @@ import { RAIL_MIN_W } from '../pages/results/railWidth'
 import { appLog } from './simulationStore'
 import type { ProjectMismatch } from '../utils/projectMismatch'
 
+/** AA 33: the view a chat navigation opens Energy flow or Load shape on. */
+export interface ResultsViewRequest {
+  tab: 'flows' | 'loadshape'
+  /** The investment period; null leaves the tab on its first period. */
+  period: number | null
+  /** Positions inside the period's snapshots; null is the whole period. */
+  window: [number, number] | null
+  /** Load shape's week index (0 by default, as the tab opens). */
+  week: number
+}
+
 interface SelectedComponent { type: string; name: string }
 // The classes whose Properties card can be asked to open its editor: the
 // tagging tour (Bus, Link) and the schematic's asset-node double-click
@@ -548,6 +559,9 @@ interface UIStore {
   /** One-shot: the Results Horizon filter opens on this window (a checked chart's
    *  "Open in Results"), as snapshot labels. Consumed and cleared by the Results shell. */
   resultsWindowRequest: { start: string; end: string } | { fromIndex: number; toIndex: number } | null
+  /** AA 33: one-shot, Energy flow or Load shape opens on this period, window
+   *  (positions inside the period) and week. Consumed and cleared by that tab. */
+  resultsViewRequest: ResultsViewRequest | null
   /** Live-voice 07: the branch the assistant pointed at in Load flow's Branch
    *  loading table. Cleared by the next navigation, a tab, source or project
    *  change, or a row click in that table. */
@@ -782,6 +796,8 @@ interface UIStore {
   setResultsHighlight: (highlight: { component: string; name: string } | null) => void
   setScenariosHighlight: (ids: string[] | null) => void
   clearResultsWindowRequest: () => void
+  requestResultsView: (request: ResultsViewRequest) => void
+  clearResultsViewRequest: () => void
   requestEconomicsTab: (tab: 'basis' | 'assets' | 'tariffs') => void
   clearEconomicsTabRequest: () => void
   requestSolverBlock: (block: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve') => void
@@ -886,6 +902,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   resultsTabRequest: null,
   resultsSectionRequest: null,
   resultsWindowRequest: null,
+  resultsViewRequest: null,
   resultsHighlight: null,
   scenariosHighlight: null,
   economicsTabRequest: null,
@@ -1189,6 +1206,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
   clearResultsSectionRequest: () => set({ resultsSectionRequest: null }),
   requestResultsWindow: (window) => set({ resultsWindowRequest: window }),
   clearResultsWindowRequest: () => set({ resultsWindowRequest: null }),
+  requestResultsView: (request) => set({ resultsViewRequest: request }),
+  clearResultsViewRequest: () => set({ resultsViewRequest: null }),
   setResultsHighlight: (highlight) => set({ resultsHighlight: highlight }),
   setScenariosHighlight: (ids) => set({ scenariosHighlight: ids }),
   requestEconomicsTab: (tab) => set({ economicsTabRequest: tab }),
@@ -1234,10 +1253,12 @@ export const useUIStore = create<UIStore>((set, get) => ({
   clearAssetDetailRequest: () => set({ assetDetailRequest: null }),
   requestRunResult: (req) => { navigationChanged(); set({
     discussedRun: req,
+    // AA 33: a pending Energy flow / Load shape view belongs to the old run.
+    resultsViewRequest: null,
     activeSlidePanel: 'results',
     ...(req.resultsTab ? { resultsTabRequest: req.resultsTab } : {}),
   }) },
-  clearDiscussedRun: () => { navigationChanged(); set({ discussedRun: null }) },
+  clearDiscussedRun: () => { navigationChanged(); set({ discussedRun: null, resultsViewRequest: null }) },
   requestCompareNav: (nav) => { navigationChanged(); set({ compareNavRequest: nav }) },
   clearCompareNavRequest: () => set({ compareNavRequest: null }),
   requestIoModal: (tab, format) => set({ ioModalRequest: tab, ioModalFormat: format ?? null }),
@@ -1306,6 +1327,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
         assetDetailRequest: null,
         // Issue 06 — discussed run ids are project-scoped; drop on switch.
         discussedRun: null,
+        // AA 33: a pending Energy flow / Load shape view is the old project's.
+        resultsViewRequest: null,
         resultsHighlight: null,
         scenariosHighlight: null,
         // P30 gate S-2: the same hazard for a pending Edit request — it must

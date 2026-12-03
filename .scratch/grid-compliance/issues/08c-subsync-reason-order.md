@@ -3,7 +3,7 @@
 
 # GC-08c Sub-synchronous scan: the reason order and the screens' note texts
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A + UX
 Blocked by: none

@@ -80,6 +80,7 @@ HARD: dict[tuple[str, str], Range] = {
 #: (component class, column) → the infinity its engine default is (C11).
 #: Pinned in the tests against ``catalogue._engine_defaults``.
 INF_OK: dict[tuple[str, str], float] = {
+    ("Bus", "v_mag_pu_max"): math.inf,
     ("Generator", "e_sum_max"): math.inf,
     ("Generator", "e_sum_min"): -math.inf,
     ("Generator", "lifetime"): math.inf,
@@ -185,6 +186,80 @@ def _as_number(value: Any) -> float | None:
         return None
 
 
+_BRANCHES = ("Line", "Transformer")
+
+
+@lru_cache(maxsize=1)
+def _shipped_line_types() -> frozenset[str]:
+    import pypsa
+
+    return frozenset(map(str, pypsa.Network().line_types.index))
+
+
+def _line_types() -> frozenset[str]:
+    """The line types of the network being edited (``n.line_types``, which a project may extend); PyPSA's
+    shipped list when no network is open. A transformer's unknown ``type`` is a GUI preset label, which
+    ``transformer_rules._sanitise_transformer_type`` drops instead of refusing."""
+    try:
+        from services.pypsa_service import PyPSAService
+
+        return frozenset(map(str, PyPSAService.get_network().line_types.index))
+    except Exception:  # noqa: BLE001 - no open network: judge by PyPSA's own list
+        return _shipped_line_types()
+
+
+def _whole(v: float) -> bool:
+    return float(v).is_integer()
+
+
+def _extra_problem(
+    component_class: str, key: str, value: Any, row: Mapping[str, Any] | None
+) -> str | None:
+    """Refusals that a min/max range cannot say: a nonzero reactance, whole counts,
+    the tap side, the voltage band's order and a line type PyPSA knows (expert-catalogue 10).
+    A non-finite number is left to ``problem``'s own finite check."""
+    if key == "type" and component_class == "Line":
+        if value is None or (isinstance(value, float) and math.isnan(value)):
+            return None
+        name = str(value).strip()
+        if name and name not in _line_types():
+            return (
+                "Line type must be empty or one of the standard line types; "
+                f"got \u201c{name}\u201d."
+            )
+        return None
+    v = _as_number(value)
+    if v is None or math.isnan(v) or math.isinf(v):
+        return None
+    if component_class in _BRANCHES:
+        if key == "x" and v == 0:
+            return (
+                "Reactance must not be 0: the linear power flow divides by it; got 0.0."
+            )
+        if key == "num_parallel" and not (v > 0 and _whole(v)):
+            return f"Parallel circuits must be a whole number above 0; got {show(v)}."
+        if key == "s_max_pu" and v <= 0:
+            return f"Usable share of rating must be more than 0; got {show(v)}."
+    if component_class == "Transformer":
+        if key == "tap_side" and v not in (0.0, 1.0):
+            return f"Tap side must be 0 (the HV winding) or 1 (the LV winding); got {show(v)}."
+        if key == "tap_position" and not _whole(v):
+            return f"Tap position must be a whole number; got {show(v)}."
+    if component_class == "Bus":
+        if key == "v_mag_pu_max" and v <= 0:
+            return f"Maximum voltage must be more than 0; got {show(v)}."
+        pair = {"v_mag_pu_min": "v_mag_pu_max", "v_mag_pu_max": "v_mag_pu_min"}.get(key)
+        other = _as_number((row or {}).get(pair)) if pair else None
+        if other is not None and not math.isnan(other):
+            lo, hi = (v, other) if key == "v_mag_pu_min" else (other, v)
+            if lo > hi:
+                return (
+                    "Minimum voltage must not exceed the maximum voltage; "
+                    f"got {show(lo)} above {show(hi)}."
+                )
+    return None
+
+
 def problem(
     component_class: str, key: str, value: Any, row: Mapping[str, Any] | None = None
 ) -> str | None:
@@ -194,6 +269,9 @@ def problem(
     ``row`` is the component as it stands after the write. A NaN on a Link's
     ``efficiency{k}`` is an unused port only when ``row`` is known and its
     ``bus{k}`` is blank; with no row (a bulk write) it is refused."""
+    extra = _extra_problem(component_class, key, value, row)
+    if extra is not None:
+        return extra
     plain = _numeric_entries().get((component_class, key))
     if plain is None:
         return None
@@ -230,7 +308,10 @@ def same_value(new: Any, old: Any) -> bool:
     a number sent as a string count as the same value (R4)."""
     a, b = _as_number(new), _as_number(old)
     if a is None or b is None:
-        return False
+        # A text value (a line type) is unchanged when it reads the same.
+        return (
+            isinstance(new, str) and isinstance(old, str) and new.strip() == old.strip()
+        )
     if math.isnan(a) or math.isnan(b):
         return math.isnan(a) and math.isnan(b)
     if math.isinf(a) or math.isinf(b):

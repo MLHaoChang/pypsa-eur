@@ -96,7 +96,7 @@ from gridspine.static.contingency import (
     BaseCaseNotConverged,
     branch_loading_pct,
 )
-from gridspine.static.contingency_set import branch_contingencies
+from gridspine.static.contingency_set import BRANCH_TABLE, branch_contingencies, take_out
 from gridspine.static.loadflow import branch_keys, check_net_carries_hour
 from gridspine.templates.grid_codes import (
     ANGLE_LIMIT_MAX_DEG,
@@ -236,7 +236,11 @@ class AngleLimit:
 # ---------------------------------------------------------------------------
 
 def _branch_ids(net) -> list:
-    """Branch ids in ``branch_keys`` order (lines, then transformers)."""
+    """Branch ids in ``branch_keys`` order (lines, transformers, then series
+    capacitors). The per-branch loading arrays (``_branches_on``,
+    ``branch_loading_pct``) cover the lines and transformers only, so a
+    position below their length is the same branch in both; a capacitor has
+    no rating in the net and is not loading-judged."""
     keys = branch_keys(net)
     return [f"{f}-{t}-{c}" for f, t, c in zip(keys["from_bus"], keys["to_bus"], keys["ckt"])]
 
@@ -652,8 +656,7 @@ def _apply_branches(work, cid, elems, h: _Handles) -> None:
     for e in elems:
         if e not in h.branch:
             raise ContractError(f"contingency {cid} names a branch not on the net: {e}")
-        etype, eidx = h.branch[e]
-        work[etype].at[eidx, "in_service"] = False
+        take_out(work, *h.branch[e])
 
 
 def _apply_outage(work, r, h: _Handles) -> None:
@@ -748,9 +751,9 @@ def _angle_pairs(net, angle_limit: AngleLimit | None, keys, ids, h: _Handles) ->
     (bus, bus) pair."""
     ends = {}
     for bid, t, i in zip(ids, keys["element_type"], keys["element_index"]):
-        a, b = ("from_bus", "to_bus") if t == "line" else ("hv_bus", "lv_bus")
-        table = net.line if t == "line" else net.trafo
-        ends[bid] = (int(table.at[i, a]), int(table.at[i, b]), t, i)
+        a, b = ("hv_bus", "lv_bus") if t == "trafo" else ("from_bus", "to_bus")
+        t = BRANCH_TABLE[t]                            # the table its in_service lives in
+        ends[bid] = (int(net[t].at[i, a]), int(net[t].at[i, b]), t, i)
     default = angle_limit is None or not angle_limit.pairs
     named = tuple(ids) if default else angle_limit.pairs
     out = []

@@ -78,6 +78,8 @@ MAX_CONCURRENT_SOLVES: int = int(os.environ.get("PYPSA_GUI_MAX_CONCURRENT_SOLVES
 #: aborts in well under a second; the bound only stops a job that ignores its
 #: stop event from hanging the suite.
 _RESET_JOIN_TIMEOUT_S = 30.0
+# Queue item that tells one dispatcher thread to exit (test pool shrink).
+_RETIRE = object()
 
 
 def _row_epoch(value: Any) -> float:
@@ -926,6 +928,31 @@ class SolveQueue:
                     )
                     break
                 all_done.wait(remaining)
+        self._retire_surplus_dispatchers_for_tests()
+
+    def _retire_surplus_dispatchers_for_tests(self) -> None:
+        """Shrink the pool back to `MAX_CONCURRENT_SOLVES`.
+
+        `_ensure_dispatcher_locked` only tops the pool up, so a test that raised
+        the cap left extra dispatchers alive for the rest of the process. Two
+        dispatchers pop the queue concurrently, which loses FIFO start order for
+        every later test. A sentinel per surplus thread ends it; bounded wait.
+        """
+        if getattr(self._q, "all_tasks_done", None) is None:
+            return  # a stand-in `_q` dispatches nothing
+        with self._lock:
+            self._dispatchers = [t for t in self._dispatchers if t.is_alive()]
+            surplus = len(self._dispatchers) - max(1, MAX_CONCURRENT_SOLVES)
+            for _ in range(max(0, surplus)):
+                self._q.put(_RETIRE)
+        deadline = time.monotonic() + _RESET_JOIN_TIMEOUT_S
+        while time.monotonic() < deadline:
+            with self._lock:
+                alive = [t for t in self._dispatchers if t.is_alive()]
+                if len(alive) <= max(1, MAX_CONCURRENT_SOLVES):
+                    self._dispatchers = alive
+                    return
+            time.sleep(0.01)
 
     def restore(self, row: dict) -> tuple[SolveJob, bool]:
         """
@@ -1053,6 +1080,10 @@ class SolveQueue:
     def _dispatch_loop(self) -> None:
         while True:
             jid = self._q.get()
+            if jid is _RETIRE:
+                # `reset_for_tests` retiring a surplus dispatcher.
+                self._q.task_done()
+                return
             try:
                 # Honour a pause here — after the pop, before the claim. This
                 # worker now holds the head of the queue and blocks on it, so

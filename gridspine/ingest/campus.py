@@ -167,7 +167,7 @@ pandapower ``impedance`` of -Xc (``rft = rtf = 0``) and the
 ``bypassed`` (the default: a voltage-limiting device in parallel, as real
 installations have) or ``none``. IEC 60909-0 lets a bypassed capacitor be
 neglected in short-circuit calculations, so the fault-level paths short it
-(``static/series_caps.bypass_for_faults``); load flow and the sub-synchronous scan keep Xc.
+(``static/series_caps.bypass_for_faults``); load flow and the harmonic and sub-synchronous scans keep Xc.
 
 Any element may carry ``pypsa_name``, the name it has in the capacity-
 expansion project. It is a plain string and not a value, so it is untagged.

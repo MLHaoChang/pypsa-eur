@@ -24,11 +24,13 @@ from services.validation_service import _check_inventory_cadence
 TID = "eh_concentrator_staged"
 TEMPLATES = pathlib.Path(__file__).resolve().parents[1] / "project_templates"
 #: `_digests` of the year build on master cf9580c4, before the window (B2).
+# Recomputed when the profiles were rounded right after exp/sin/cos (eh_concentrator._profiles): the
+# 9-decimal round moves a few 1e-6 roundings of the price and PV series.
 YEAR_DIGESTS = {
     "buses": "3d8f7f9c792ba281",
     "generators": "7f10456b17c682ef",
-    "generators_t.marginal_cost": "716387248488ceaa",
-    "generators_t.p_max_pu": "1e2094834a24d69c",
+    "generators_t.marginal_cost": "331ae761530585d3",
+    "generators_t.p_max_pu": "03f89151b1ad4672",
     "links": "422465a1702d78aa",
     "links_t.eh_energization_mw": "ca4f4baa4e630d8e",
     "links_t.p_max_pu": "357798eefd4133eb",
