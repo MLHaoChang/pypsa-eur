@@ -282,6 +282,17 @@ def _evaluate(year: BundleYear, parts: list[dict]) -> dict:
     }
 
 
+def full_year_metrics(year: BundleYear) -> dict:
+    """The same three metrics over every step of the year (each day once, each
+    step at its own weight): the figures the clustered year is judged against."""
+    parts = [
+        _part(mi, d, 1.0)
+        for mi, (_, _, days, _) in enumerate(year.months)
+        for d in range(len(days))
+    ]
+    return _evaluate(year, parts)
+
+
 def _public(year: BundleYear, parts: list[dict]) -> list[dict]:
     out = []
     for p in parts:

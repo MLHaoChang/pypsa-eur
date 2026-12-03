@@ -1,0 +1,33 @@
+"""
+The time-base fidelity read route (DC chain 12): ``GET /api/projects/{name}/time-base-fidelity``.
+
+Read only: it takes no lock, writes nothing and solves nothing. It judges the project's linked representative
+days (``lf_time_base = monthly_linked``) against the full year, from the stress-bundle services
+(``services.time_base_fidelity``). A project that is not open, has no linked-days setting or has a network the
+bundle cannot read gets a 409 that names the cause in plain words.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException
+
+from routers.deps import AuthorizedProject, ProjectAccessDep
+from services import study_chain, time_base_fidelity
+
+router = APIRouter()
+
+
+@router.get("/{name}/time-base-fidelity")
+def get_time_base_fidelity(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    from services.adequacy.stress import StressValidationError
+
+    ctx = study_chain._resident(proj.name, proj.registry_key)
+    if ctx is None:
+        raise HTTPException(409, "The project is not open, so its time base cannot be read.")
+    config = (ctx.solver_state or {}).get("solver_config")
+    if str(getattr(config, "lf_time_base", "clustered")) != "monthly_linked":
+        raise HTTPException(409, "This project does not use linked representative days, so there is no time base to judge.")
+    try:
+        return time_base_fidelity.build(ctx.network, proj.directory, bool(getattr(config, "lf_linkage", True)))
+    except (ValueError, StressValidationError) as exc:
+        raise HTTPException(409, str(exc)) from exc

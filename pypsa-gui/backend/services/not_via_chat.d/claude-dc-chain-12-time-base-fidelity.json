@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "time_base_fidelity",
+  "title": "Time-base fidelity",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot read how well the linked representative days stand in for the year yet; a later slice adds the chat tool. Until then the study's time-base step shows the fidelity score and the stress cases.",
+  "page": "Project flow, Time base step",
+  "panel": "issues",
+  "keywords": ["time", "base", "fidelity", "representative", "days"],
+  "routes": [["GET", "/api/projects/{name}/time-base-fidelity"]]
+ }]
+}
