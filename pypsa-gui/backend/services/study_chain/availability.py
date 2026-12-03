@@ -13,8 +13,12 @@ block is down the whole critical load is lost, so
 
 * ``LOLE [h/yr] = (1 − A) · 8760``;
 * ``EUE [MWh/yr] = LOLE · L``, with ``L`` the critical load in MW (the
-  template uses the critical peak, which over-states EUE when the load runs
-  below its peak).
+  template uses the critical peak). This is the RBD's whole-critical-load-lost
+  semantics, a conservative upper bound, not an adequacy-engine EUE.
+
+Owner decision DC43-METRIC-1 chose this metric (percent, downtime minutes
+beside it). The LOLE side reads "Expected shortfall (h/yr)" in UI text
+(GR04-SHORTFALL-1).
 
 Issues 17, 20 and 21 (and the study-basis record, issue 40, through
 ``metric_ref``) read this module; none defines its own metric
@@ -31,6 +35,17 @@ from services.adequacy import ram
 from services.adequacy.metrics import HOURS_PER_YEAR
 
 MINUTES_PER_YEAR = HOURS_PER_YEAR * 60.0
+
+LOLE_LABEL = "Expected shortfall (h/yr)"
+EUE_BASIS = (
+    "whole critical load lost while the system block is down "
+    "(conservative upper bound, not an adequacy-engine EUE)"
+)
+NO_SUPPORT_NOTE = "no maintenance inputs: operational equals inherent"
+
+
+class MetricInputError(ValueError):
+    """An input the availability conversions refuse."""
 
 
 @dataclass(frozen=True)
@@ -77,24 +92,24 @@ def metric_ref() -> dict:
 
 def _number(name: str, v: object) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
-        raise ValueError(f"{name} {v!r} is not a number")
+        raise MetricInputError(f"{name} {v!r} is not a number")
     v = float(v)
     if not math.isfinite(v):
-        raise ValueError(f"{name} {v} is not finite")
+        raise MetricInputError(f"{name} {v} is not finite")
     return v
 
 
 def _availability(a: object) -> float:
     a = _number("availability", a)
     if not 0.0 <= a <= 1.0:
-        raise ValueError(f"availability {a} must be in [0, 1]")
+        raise MetricInputError(f"availability {a} must be in [0, 1]")
     return a
 
 
 def _load(load_mw: object) -> float:
     load = _number("critical load", load_mw)
     if load <= 0.0:
-        raise ValueError(f"critical load {load} MW must be positive")
+        raise MetricInputError(f"critical load {load} MW must be positive")
     return load
 
 
@@ -115,7 +130,7 @@ def lole_hours(availability: float) -> float:
 def availability_from_lole(lole_h: float) -> float:
     lole = _number("LOLE", lole_h)
     if not 0.0 <= lole <= HOURS_PER_YEAR:
-        raise ValueError(f"LOLE {lole} h/yr must be in [0, {HOURS_PER_YEAR:.0f}]")
+        raise MetricInputError(f"LOLE {lole} h/yr must be in [0, {HOURS_PER_YEAR:.0f}]")
     return 1.0 - lole / HOURS_PER_YEAR
 
 
@@ -128,7 +143,7 @@ def availability_from_eue(eue: float, critical_load_mw: float) -> float:
     e = _number("EUE", eue)
     load = _load(critical_load_mw)
     if not 0.0 <= e <= HOURS_PER_YEAR * load:
-        raise ValueError(
+        raise MetricInputError(
             f"EUE {e} MWh/yr must be in [0, {HOURS_PER_YEAR * load:g}] "
             f"for a {load:g} MW critical load"
         )
@@ -145,14 +160,13 @@ def system_metric(
     target: float | None = None,
 ) -> dict:
     """The agreed metric for an ``rbd.RBDModel``: one headline value with the
-    target beside it (Guided) and its LOLE and EUE. ``critical_peak_mw`` from
-    the model's assumptions is the load; without it EUE is ``None``."""
+    target beside it (Guided) and its LOLE and EUE. The load is the model's
+    ``critical_peak_mw``; a model without one is refused."""
     if target is not None:
         target = _availability(target)
+    load = _load(model.assumptions.get("critical_peak_mw"))
     sys_row = ram.system_ram(model.root, support)
     a = sys_row.operational
-    load = (getattr(model, "assumptions", None) or {}).get("critical_peak_mw")
-    has_load = load is not None and _number("critical load", load) > 0.0
     return {
         "metric": METRIC_KEY,
         "label": AGREED_METRIC.label,
@@ -164,7 +178,10 @@ def system_metric(
         "meets_target": None if target is None else a >= target,
         "downtime_minutes_per_year": downtime_minutes(a),
         "lole_hours_per_year": lole_hours(a),
-        "eue_mwh_per_year": eue_mwh(a, load) if has_load else None,
-        "critical_load_mw": float(load) if has_load else None,
+        "lole_label": LOLE_LABEL,
+        "eue_mwh_per_year": eue_mwh(a, load),
+        "eue_basis": EUE_BASIS,
+        "critical_load_mw": load,
         "inherent_availability": sys_row.inherent,
+        "note": None if support else NO_SUPPORT_NOTE,
     }

@@ -4,15 +4,18 @@ RAM metric set per block and per system over a reliability-block diagram.
 Spec: ``.scratch/dc-template-study-chain/issues/43-ram-metric-set-and-agreed-availability-metric.md``.
 
 For every block of an ``rbd`` tree (each component, each series, parallel,
-k-of-n and standby block, and the system root) this module gives:
+k-of-n and standby block, and the system root) this module gives the time
+measures of IEC 60050-192 (mean up time, mean down time, mean cycle time
+``1/f``), each meaning the same for a component as for a block:
 
-* **MTBF**: mean up time between failures, ``A / f``;
-* **MTTR**: mean time to restore after a forced outage, ``(1 − A) / f``
-  (for a component, its repair time as the MC's chain reads it);
-* **mean down time** (MDT): MTTR plus logistic delay and spares wait, and for
-  the operational form the planned outages too;
+* **MTBF**: the mean up time, ``A / f`` (for a component ``1/λ``);
+* **MTTR**: the inherent mean down time, ``(1 − Ai) / f`` (for a component,
+  its repair time as the MC's chain reads it);
+* **mean down time** (MDT): the corrective mean down time, ``(1 − Ac) / fc``
+  over the tree whose components carry repair plus logistic delay and spares
+  wait (for a component, exactly that sum); planned outages are not in it;
 * **planned-maintenance downtime**: block down hours per year that the
-  planned outages add;
+  planned outages add, ``(Ac − Ao) · 8760``;
 * **inherent availability** ``Ai = MTBF / (MTBF + MTTR)``;
 * **operational availability** ``Ao`` (Blanchard, *Logistics Engineering and
   Management*, ch. 2): with ``λ = 1/MTBF``, planned outage rate ``f_pm`` and
@@ -30,9 +33,16 @@ flow from the up states to the down state.
 
 **Operational tree.** Each component is replaced by the two-state unit with
 the same operational availability and outage frequency, and the same
-machinery runs on that tree. Planned outages of redundant units are thus
-taken as independent of each other: pessimistic against a schedule that never
+machinery runs on that tree. Planned maintenance thus enters as independent
+per-component unavailability through the block algebra, never multiplied onto
+the system figure, and a planned outage of one parallel leg is a system event
+only through its Birnbaum weight. Planned outages of redundant units are taken
+as independent of each other: conservative against a schedule that never
 overlaps them. Coordinated maintenance scenarios are issue 15.
+
+A standby block's chain models a cold spare that cannot fail while idle, so
+it has no place for planned outages or delays of its members yet: support on
+a standby block's primary or spare is refused by name.
 
 ``rbd.py`` is not changed here; this module reads its closed-form helpers.
 """
@@ -63,6 +73,10 @@ class Support:
 NO_SUPPORT = Support()
 
 
+class SupportError(ValueError):
+    """Support inputs the RAM metrics refuse, naming the component."""
+
+
 def _check_support(name: str, s: Support) -> None:
     for field_name in (
         "logistic_delay_h",
@@ -72,18 +86,18 @@ def _check_support(name: str, s: Support) -> None:
     ):
         v = getattr(s, field_name)
         if isinstance(v, bool) or not isinstance(v, (int, float)):
-            raise ValueError(f"component {name}: {field_name} {v!r} is not a number")
+            raise SupportError(f"component {name}: {field_name} {v!r} is not a number")
         if not math.isfinite(v) or v < 0.0:
-            raise ValueError(
+            raise SupportError(
                 f"component {name}: {field_name} {v} must be finite and non-negative"
             )
     if s.planned_hours_per_year >= HOURS_PER_YEAR:
-        raise ValueError(
+        raise SupportError(
             f"component {name}: planned maintenance {s.planned_hours_per_year} h/yr "
             f"must be under {HOURS_PER_YEAR:.0f} h"
         )
     if (s.planned_hours_per_year > 0.0) != (s.planned_events_per_year > 0.0):
-        raise ValueError(
+        raise SupportError(
             f"component {name}: planned maintenance needs both hours per year "
             "and outages per year, or neither"
         )
@@ -94,10 +108,17 @@ def _support_map(b, support: Mapping[str, Support] | None) -> dict[str, Support]
     names = {c.name for c in rbd.components(b)}
     unknown = sorted(set(support) - names)
     if unknown:
-        raise ValueError(f"support given for components not in the diagram: {unknown}")
+        raise SupportError(f"support given for components not in the diagram: {unknown}")
+    standby = sorted(
+        support.keys() & {c.name for sb in rbd._standbys(b) for c in rbd.components(sb)}
+    )
+    if standby:
+        raise SupportError(
+            f"support on standby block members is not modelled yet: {standby}"
+        )
     for name, s in support.items():
         if not isinstance(s, Support):
-            raise ValueError(f"component {name}: support must be a Support")
+            raise SupportError(f"component {name}: support must be a Support")
         _check_support(name, s)
     return support
 
@@ -122,15 +143,16 @@ def _effective_mttr(c: rbd.Component) -> float:
 def operational_component(c: rbd.Component, s: Support) -> rbd.Component:
     """The two-state unit with ``c``'s operational availability and outage
     frequency: same ``Ao`` and ``f``, so it drops into any block unchanged."""
-    if float(c.q) >= 1.0 or float(c.q) == 0.0 and s.planned_hours_per_year == 0.0:
-        return c
+    no_planned = s.planned_hours_per_year == 0.0
+    no_delay = s.logistic_delay_h == 0.0 and s.spares_wait_h == 0.0
+    if float(c.q) >= 1.0 or (no_planned and (no_delay or float(c.q) == 0.0)):
+        return c  # unchanged, so zero support gives Ao == Ai exactly
     a, f = _operational_af(c, s)
     return replace(c, q=1.0 - a, mttr_hours=(1.0 - a) / f)
 
 
 def _operational_af(c: rbd.Component, s: Support) -> tuple[float, float]:
-    if float(c.q) >= 1.0:
-        return 0.0, 0.0
+    """(Ao, outage frequency per hour) of a component with ``q < 1``."""
     lam = rbd._rates(c)[0]
     mdt = _effective_mttr(c) + s.logistic_delay_h + s.spares_wait_h
     f_pm = s.planned_events_per_year / HOURS_PER_YEAR
@@ -205,7 +227,8 @@ def _without_planned(support: dict[str, Support]) -> dict[str, Support]:
 
 @dataclass(frozen=True)
 class BlockRAM:
-    """One block's RAM figures. Hours, and hours per year for ``pm_h_per_yr``.
+    """One block's RAM figures (module docstring). Hours, and hours per year
+    for ``pm_h_per_yr``.
     ``mtbf_h`` is infinite for a block that never fails, ``mttr_h`` and
     ``mdt_h`` are infinite for one that is never up."""
 
@@ -253,21 +276,23 @@ def block_ram(b, support: Mapping[str, Support] | None = None) -> list[BlockRAM]
     last row is ``b`` itself (the system when ``b`` is the root)."""
     rbd.validate(b)
     sup = _support_map(b, support)
-    inh: list = []
-    op: list = []
-    corr: list = []
-    _walk(b, inh)
-    _walk(_operational_tree(b, sup), op)
-    _walk(_operational_tree(b, _without_planned(sup)), corr)
+    inherent: list = []
+    operational: list = []
+    corrective: list = []  # repair + logistic delay + spares, no planned outages
+    _walk(b, inherent)
+    _walk(_operational_tree(b, sup), operational)
+    _walk(_operational_tree(b, _without_planned(sup)), corrective)
     rows = []
-    for (blk, ai, fi), (_o, ao, fo), (_c, ac, _fc) in zip(inh, op, corr):
+    for (blk, ai, fi), (_o, ao, _fo), (_c, ac, fc) in zip(
+        inherent, operational, corrective
+    ):
         rows.append(
             BlockRAM(
                 name=blk.name,
                 kind=_kind(blk),
                 mtbf_h=_mean_up(ai, fi),
                 mttr_h=_mean_down(ai, fi),
-                mdt_h=_mean_down(ao, fo),
+                mdt_h=_mean_down(ac, fc),
                 pm_h_per_yr=max(0.0, (ac - ao) * HOURS_PER_YEAR),
                 inherent=ai,
                 operational=ao,

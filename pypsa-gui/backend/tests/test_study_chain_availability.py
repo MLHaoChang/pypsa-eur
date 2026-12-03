@@ -51,7 +51,7 @@ def test_round_trips(a):
     ],
 )
 def test_bad_inputs_are_refused(call, msg):
-    with pytest.raises(ValueError, match=msg):
+    with pytest.raises(av.MetricInputError, match=msg):
         call()
 
 
@@ -89,6 +89,30 @@ def test_template_metric_converts_to_and_from_lole_and_eue(dc_model):
     assert m["meets_target"] is False and m["target_pct"] == pytest.approx(99.9)
     assert av.system_metric(dc_model, target=0.99)["meets_target"] is True
     assert av.system_metric(dc_model)["meets_target"] is None
+    assert m["note"] == "no maintenance inputs: operational equals inherent"
+    assert m["availability"] == m["inherent_availability"]
+    assert m["lole_label"] == "Expected shortfall (h/yr)"
+    assert "upper bound" in m["eue_basis"]
+
+
+def test_the_metric_leaves_the_network_and_sidecars_alone(tmp_path):
+    """No solve input changes: the network fingerprint is the same after the
+    RAM table and the metric are read from it (sidecar byte-identity over
+    TEMPLATE_META is test_dc_time_to_power's test_native_sidecars_*)."""
+    from types import SimpleNamespace
+
+    from project_templates import eh_templates as T
+    from services.workflow_tools import _network_input_fingerprint
+
+    def fp(n):
+        return _network_input_fingerprint(SimpleNamespace(
+            network=n, solver_state={"solver_config": T.solver_config("eh_datacenter")},
+            user_ts={}, storage_dir=str(tmp_path)))
+
+    n = T.BUILDERS["eh_datacenter"]()
+    before = fp(n)
+    av.system_metric(rbd.template_rbd(n), target=0.999)
+    assert fp(n) == before
 
 
 def test_support_lowers_the_template_metric(dc_model):
@@ -99,14 +123,26 @@ def test_support_lowers_the_template_metric(dc_model):
     assert m["availability"] <= m["inherent_availability"]
 
 
-def test_a_model_without_a_load_has_no_eue():
-    class M:
-        root = rbd.Series("S", (rbd.Component("A", 0.01, 10.0),))
-        assumptions: dict = {}
+@pytest.mark.parametrize("load", [None, 0.0, -5.0, float("nan")])
+def test_a_model_without_a_usable_load_is_refused(load):
+    model = rbd.RBDModel(
+        root=rbd.Series("S", (rbd.Component("A", 0.01, 10.0),)),
+        assumptions={} if load is None else {"critical_peak_mw": load},
+    )
+    with pytest.raises(av.MetricInputError, match="critical load"):
+        av.system_metric(model)
 
-    m = av.system_metric(M())
-    assert m["eue_mwh_per_year"] is None and m["critical_load_mw"] is None
-    assert m["availability"] == pytest.approx(0.99)
+
+def test_a_small_model_by_hand():
+    model = rbd.RBDModel(
+        root=rbd.Series("S", (rbd.Component("A", 0.01, 10.0),)),
+        assumptions={"critical_peak_mw": 2.0},
+    )
+    m = av.system_metric(model, {"A": Support(logistic_delay_h=10.0)})
+    # Ao = MTBF/(MTBF + 20) with MTBF = 990 h.
+    assert m["availability"] == pytest.approx(990.0 / 1010.0)
+    assert m["eue_mwh_per_year"] == pytest.approx(20.0 / 1010.0 * 8760.0 * 2.0)
+    assert m["note"] is None
 
 
 # ── one definition (issues 17, 20, 21 read it; none defines its own) ──────
@@ -149,6 +185,18 @@ def test_no_second_definition_of_the_metric():
             elif isinstance(node, ast.Constant) and node.value == av.METRIC_KEY:
                 offenders.append(f"{path.relative_to(BACKEND)}: literal {av.METRIC_KEY!r}")
     assert offenders == [], "import services.study_chain.availability instead"
+
+
+def test_the_scan_covers_the_homes_of_17_20_21():
+    scanned = {p.relative_to(BACKEND).as_posix() for p in _python_files()}
+    for home in (
+        "services/adequacy/coupling.py",  # 17
+        "services/adequacy/frontier.py",  # 17
+        "services/solver/island.py",  # 20
+        "services/study/option_ranking.py",  # 21
+        "services/study/forks.py",  # 21
+    ):
+        assert home in scanned
 
 
 def test_the_scan_catches_a_second_definition():
