@@ -362,3 +362,99 @@ def test_the_band_is_capped_at_nyquist_and_stated():
 def test_sampling_too_coarse_to_calibrate_is_refused():
     with pytest.raises(M.MeasuredError, match="sampling too coarse to calibrate oscillation"):
         M.fit_to_trace(_spec("ai_training"), _S(), _meas(_sine(dt=0.6, n=200), dt=0.6))
+
+
+# --- mutant gaps: limits, integrity operands, notes, non-unit arithmetic -----------------
+
+
+def _edge(n, dt):
+    return _csv(_sine(n=n, dt=dt), dt=dt)
+
+
+def test_sampling_and_duration_limits_are_inclusive():
+    M.parse(_edge(500, 0.02))  # 10 s at 20 ms: both limits exactly
+    M.parse(_edge(10, 1.0))  # 10 s at 1 s
+    with pytest.raises(M.MeasuredError, match="at least 10"):
+        M.parse(_edge(499, 0.02))
+    with pytest.raises(M.MeasuredError, match="outside"):
+        M.parse(_edge(300, 1.01))
+
+
+def test_flat_threshold_zero_mean_and_zero_minimum():
+    flat = 30 + np.r_[np.zeros(200), np.full(200, 0.5 * M.FLAT_PTP_MW)]
+    with pytest.raises(M.MeasuredError, match="flat"):
+        M.parse(_csv(flat))
+    ok = 30 + np.r_[np.zeros(200), np.full(200, 2 * M.FLAT_PTP_MW)]
+    M.parse(_csv(ok))
+    zero_min = np.abs(_sine(a=3.0, mean=0.0))  # touches 0, mean > 0
+    M.parse(_csv(zero_min))
+    with pytest.raises(M.MeasuredError, match="flat|not positive"):
+        M.parse(_csv(np.zeros(400)))
+
+
+@pytest.mark.parametrize("spoil", ["nan", "two_d", "dt_zero"])
+def test_a_whole_sha_but_implausible_series_is_unreadable(tmp_path, spoil):
+    _store(tmp_path)
+    root = tmp_path / "dc_hires"
+    meta = json.loads((root / "measured.json").read_text())
+    p = _sine()
+    if spoil == "nan":
+        p[3] = np.nan
+    elif spoil == "two_d":
+        p = p.reshape(40, 30)
+    data = M._npz_bytes(p)
+    (root / "measured.npz").write_bytes(data)
+    meta["npz_sha256"] = hashlib.sha256(data).hexdigest()
+    meta["dt_s"] = 0.0 if spoil == "dt_zero" else meta["dt_s"]
+    (root / "measured.json").write_text(json.dumps(meta))
+    assert isinstance(M.load_measured(tmp_path), M.Unreadable)
+
+
+def test_the_unit_round_trips(tmp_path):
+    M.store_measured(tmp_path, _csv(_sine(), head="time_s,power"), name="n", unit="MW")
+    assert M.load_measured(tmp_path).unit == "MW"
+
+
+def test_hour_shape_notes_and_the_ledger_default():
+    short, notes = M.hour_shape(_meas(_sine(n=120, dt=0.5), dt=0.5), 1.0)
+    assert any("60 s trace is mirrored" in n for n in notes)
+    long, notes = M.hour_shape(_meas(_sine(n=4000, dt=1.0), dt=1.0), 1.0)
+    assert long.size == 3600 and any("only the first hour" in n for n in notes)
+    row = M.ledger_rows(_meas(note=""))[0]
+    assert "uploaded by the user" in row["note"]
+
+
+def test_a_non_unit_sampling_interval_sets_the_time_axis():
+    m = _meas(_sine(dt=0.5, n=240, period=8.0), dt=0.5)
+    assert m.trace.t_s[3] == 1.5
+    up, _ = M.resample(np.array([0.0, 3.0, 6.0]), 0.5, 0.25)
+    assert up.tolist() == [0, 1.5, 3, 4.5, 6]
+    cal = M.fit_to_trace(_spec("ai_training"), _S(resolution_s=0.5), m)
+    assert cal.workload.oscillation_period_s == pytest.approx(8.0, rel=0.05)
+
+
+def test_calibrated_amplitude_scales_with_full_share_and_mean():
+    spec = _spec("ai_training", full_share=0.8, idle_share=0.2, oscillation_amplitude_share=0.05)
+    tr = _meas(_sine(a=0.04 * IT_MW, mean=0.8 * IT_MW, period=4.0))
+    cal = M.fit_to_trace(spec, _S(), tr)
+    assert cal.workload.oscillation_amplitude_share == pytest.approx(0.04, rel=0.10)
+    assert cal.workload.full_share == 0.8
+
+
+def test_calibration_without_a_workload_mix_and_the_ramp_value():
+    spec = _spec("flat")
+    assert spec.workload_mix is None
+    p = IT_MW * 0.5 * (1 + 0.02 * np.sin(np.arange(1200) * 0.3))
+    M.fit_to_trace(spec, _S(), _meas(p))
+    step = np.full(1200, 20.0)
+    step[600:] = 38.0
+    step = step + 0.3 * np.sin(np.arange(1200) * 0.1 * 2 * np.pi / 3)
+    cal = M.fit_to_trace(_spec("ai_training"), _S(), _meas(step))
+    rate = np.max(np.abs(np.diff(step))) / 0.1 / step.mean() * 0.95
+    assert cal.changes["ramp_s"][1] == pytest.approx(0.65 / rate, rel=1e-6)
+
+
+def test_an_analysis_the_spectrum_refuses_is_a_measured_error():
+    short = _meas(_sine(n=200, dt=0.1), dt=0.1)  # 20 s: under the spectrum's 30 s for 0.1 Hz
+    with pytest.raises(M.MeasuredError, match="too short"):
+        M.fit_to_trace(_spec("ai_training"), _S(), short)

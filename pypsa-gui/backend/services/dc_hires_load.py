@@ -393,7 +393,6 @@ def _measured_it(
     slew-limited, scaled down or clipped (a measured series is not bounded by the
     synthetic envelope, issue 52: this exemption is the measured path's alone)."""
     it = shape * (it_hour_mw / float(shape.mean()))
-    it = it + (it_hour_mw - float(it.mean()))  # float-exact hour mean
     return it, shape_notes + [
         "measured shape scaled multiplicatively to the hour's IT mean, not clipped to the envelope"
     ]
