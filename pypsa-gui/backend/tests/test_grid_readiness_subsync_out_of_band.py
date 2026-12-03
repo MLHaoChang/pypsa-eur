@@ -58,3 +58,21 @@ def test_an_out_of_band_check_row_is_not_judged_and_the_card_gives_its_note(tmp_
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert f"{SAID[0].upper()}{SAID[1:]}" in row["note"]
+
+
+def test_the_pack_lists_the_out_of_band_check_row_unjudged_with_the_cards_reason(
+    tmp_path, monkeypatch
+):
+    """GK A2 nit on #2300: the pack reads the same row through ``subsync_judged``: listed, not judged, and
+    its caption is the card's note, which carries the out-of-band note."""
+    from tests.test_grid_compliance_ssti_source import _pack, _project, _saved
+
+    study = _study()
+    meta = dict(_sub_meta("check", clearance=0.5), notes=study.notes)
+    _write(tmp_path, subsync=meta, resonance=study.resonance.to_dict("records"))
+    rows, _ = _card(tmp_path)
+    _, t = _pack(_project(monkeypatch, tmp_path))
+    table = t["subsync_series_resonance"]
+    assert len(table.rows) == 1 and table.rows[0][6] == "not judged"
+    assert table.caption == _saved(rows["subsync_series_resonance"]["note"])
+    assert f"{SAID[0].upper()}{SAID[1:]}" in table.caption

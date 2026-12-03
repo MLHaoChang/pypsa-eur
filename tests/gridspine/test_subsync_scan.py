@@ -620,3 +620,20 @@ def test_every_mode_in_band_keeps_masters_notes_and_rows():
         "; ".join([ss.NO_SERIES_CAP, ss.NO_CLEARANCE, ss.NO_MACHINES]),
         ss.SSCI_NOTE,
     ]
+
+
+@pytest.mark.parametrize(("f0", "df"), [(50.0, 0.3), (60.0, 0.7), (50.0, 3.0)])
+def test_a_step_that_misses_the_upper_band_edge_is_refused(f0, df):
+    """
+    GK A2 nit on #2300: the band's upper edge f0 - F_MIN_HZ must be a scanned point, or a mode between
+    the last point and the edge would read in band yet never be scanned.
+    """
+    with pytest.raises(ContractError, match="must divide"):
+        ss.frequencies(f0, df)
+
+
+@pytest.mark.parametrize(
+    ("f0", "df"), [(50.0, 0.1), (60.0, 0.1), (50.0, 1.0), (60.0, 0.25)]
+)
+def test_a_step_that_divides_the_band_ends_on_its_upper_edge(f0, df):
+    assert ss.frequencies(f0, df)[-1] == pytest.approx(f0 - ss.F_MIN_HZ, abs=1e-9)

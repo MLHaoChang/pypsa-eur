@@ -297,6 +297,31 @@ def test_a_genset_without_modes_keeps_the_screen_from_reading_clear(
     assert out.subsync_verdict == "check"
 
 
+def test_a_row_held_by_an_out_of_band_mode_still_names_the_genset_without_modes(
+    tmp_path, monkeypatch
+):
+    # GC-08d (GK A2 M1): reasons are joined, never one hiding another
+    spec = _gen2(
+        _modes(cap_spec(xc_ohm=t(XC)), [t(12.0, "datasheet"), t(3.0, "datasheet")])
+    )
+    out, series = _screens(tmp_path, monkeypatch, spec)
+    assert set(series["verdict"]) == {"check"}
+    assert series["margin_hz"].isna().all()
+    from gridspine.static import harmonic_scan as hs
+    from gridspine.static import subsync_scan as ss
+
+    for note in series["note"]:
+        assert note.split("; ")[:5] == [
+            "no torsional modes given for genset(s) GEN2",
+            "the screen does not pass on the others alone",
+            hs.NO_NORMAL,
+            "torsional mode(s) GEN1 3 Hz not judged by the scan: it covers 5-45 Hz only, so a series "
+            "resonance whose complement lies at such a mode is not resolved",
+            ss.NO_CLEARANCE,
+        ]
+    assert out.subsync_verdict == "check"
+
+
 def test_a_flag_on_a_known_genset_stands_while_another_lacks_modes(
     tmp_path, monkeypatch
 ):

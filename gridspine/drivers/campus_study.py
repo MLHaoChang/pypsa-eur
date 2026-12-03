@@ -1467,8 +1467,12 @@ def _mode_coverage(campus, resonance):
     out.loc[judged, "mode_source"] = [source(r) for r in out[judged].itertuples()]
     out.loc[judged & (out["mode_source"] == "assumed"), "assumed"] = True
     clear = judged & (out["verdict"] == "clear")
+    # a judged row the scan already holds at check (a mode outside its band, GC-08d) still names the
+    # gensets without modes: reasons are joined, never one hiding another (GK A2 M1)
+    held = judged & (out["verdict"] == "check")
     if missing:
-        out.loc[clear, "note"] = [_join_note(NO_MODES_FOR.format(", ".join(missing)), n) for n in out.loc[clear, "note"]]
+        named = clear | held
+        out.loc[named, "note"] = [_join_note(NO_MODES_FOR.format(", ".join(missing)), n) for n in out.loc[named, "note"]]
         out.loc[clear, "verdict"] = "check"
         # not judged, so no margin shown for it (GK A2 ruling (b): a pack never shows a value the scorecard refused)
         out.loc[clear, "margin_hz"] = math.nan

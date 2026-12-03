@@ -114,6 +114,13 @@ def frequencies(f0: float, df: float = DF_HZ) -> np.ndarray:
         raise ContractError(
             f"sub-synchronous scan: need df > 0 and f0 >= {2 * F_MIN_HZ}, got df={df}, f0={f0}"
         )
+    # the upper edge f0 - F_MIN_HZ must be a scanned point: the band a mode is judged in ends there (GC-08d)
+    steps = (f0 - 2 * F_MIN_HZ) / df
+    if abs(steps - round(steps)) > 1e-6:
+        raise ContractError(
+            f"sub-synchronous scan: df must divide f0 - {2 * F_MIN_HZ:g} Hz so the scan ends on the band's "
+            f"upper edge, got df={df}, f0={f0}"
+        )
     return np.round(np.arange(F_MIN_HZ, f0 - F_MIN_HZ + df / 2, df), 9)
 
 
