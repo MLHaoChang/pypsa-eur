@@ -221,6 +221,7 @@ from services.finance.case import (
 )
 from services.finance.cashflow import esc_class_for
 from services.finance.degradation import apply as apply_degradation
+from services.finance.degradation import mean_depth
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -2166,32 +2167,36 @@ def _storage_years(n, parsed, sides, owned_list, result_df, accs: dict[str, dict
                               "lcos_charge_from_surplus_at_export_price:")
                              + f"{name}:{_num(sur_mwh * factors.get(k, 1.0))}")
             dis_mwh = float((w * di[m]).sum())
-            cyc, dod = _cycling(n, comp, name, m, dis_mwh, flags)
+            cyc, counts = _cycling(n, comp, name, m, dis_mwh, flags)
             out[k][name] = StorageYear(
                 discharge_mwh=dis_mwh, charge_mwh=float((w * ch[m]).sum()),
                 charge_import_cost=imp_cost, charge_surplus_cost=sur_cost, om_keys=om,
-                cycles=cyc, depth_of_discharge=dod)
+                cycles=cyc, depth_of_discharge=mean_depth(counts), cycle_counts=counts)
     return out
 
 
 def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
-             ) -> tuple[float | None, float | None]:
-    """(EFC, DoD) of a storage in one period (DC chain 45,
-    `degradation.cycling`): the weighted bus-side discharge taken back to the
-    store side over E, and the depth of the period's state-of-charge
-    discharges. (None, None), flagged `degradation_dispatch_not_established:
-    <asset>`, without a solved state of charge or with discharge the series
-    does not show."""
-    from services.finance.degradation import cycling
-    from services.solver.storage_inventory import energy_state
+             ) -> tuple[float | None, tuple[tuple[float, float], ...]]:
+    """(EFC, rainflow cycles) of a storage in one period (DC chain 45): the
+    weighted bus-side discharge taken back to the store side over the solved
+    energy capacity E, and the period's state of charge rainflow-counted
+    (`degradation.cycle_counts`), each count × Σ objective weight / Σ stores
+    weight (the hours the period represents over the hours its series spans:
+    a representative day, sub-hourly steps). (None, ()), flagged
+    `degradation_dispatch_not_established:<asset>`, without a solved state of
+    charge, with E ≤ 0, or with weightings that give no scale."""
+    from services.finance.degradation import cycle_counts
+    from services.solver.storage_inventory import state_of_charge
 
-    st = energy_state(n, comp, name)
-    if st is not None:
-        efc, dod = cycling(dis_mwh / st.eff_dispatch, st.soc_mwh.to_numpy()[m], st.e_nom_mwh)
-        if dod is not None or efc == 0:
-            return efc, dod
+    st = state_of_charge(n, comp, name)
+    sw = n.snapshot_weightings
+    obj = float(sw["objective"].to_numpy(dtype=float)[m].sum())
+    spans = float(sw["stores"].to_numpy(dtype=float)[m].sum()) if "stores" in sw else obj
+    if st is not None and obj > 0 and spans > 0 and math.isfinite(obj / spans):
+        counts = cycle_counts(st.soc_mwh.to_numpy(dtype=float)[m], st.e_nom_mwh, obj / spans)
+        return dis_mwh / st.eff_dispatch / st.e_nom_mwh, counts
     flags.append(f"degradation_dispatch_not_established:{name}")
-    return None, None
+    return None, ()
 
 
 def _scale_storage(years: dict[str, StorageYear], f: float, base_year: int
@@ -2202,7 +2207,9 @@ def _scale_storage(years: dict[str, StorageYear], f: float, base_year: int
                                    charge_mwh=sy.charge_mwh * f,
                                    charge_import_cost=x(sy.charge_import_cost),
                                    charge_surplus_cost=x(sy.charge_surplus_cost),
-                                   cycles=x(sy.cycles), money_year=base_year)
+                                   cycles=x(sy.cycles),
+                                   cycle_counts=tuple((d, c * f) for d, c in sy.cycle_counts),
+                                   money_year=base_year)
             for a, sy in years.items()}
 
 
@@ -2681,6 +2688,8 @@ def _canon(o):
             for k in ("cycles", "depth_of_discharge"):
                 if getattr(o, k) is None:
                     del out[k]
+            if o.cycle_counts == ():
+                del out["cycle_counts"]
         if isinstance(o, ExtraOwnerAsset):
             if o.renewals == ():
                 del out["renewals"]

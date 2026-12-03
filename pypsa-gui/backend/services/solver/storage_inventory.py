@@ -213,7 +213,7 @@ class EnergyState:
     eff_dispatch: float
 
 
-def energy_state(n: pypsa.Network, component: str, name: str) -> EnergyState | None:
+def state_of_charge(n: pypsa.Network, component: str, name: str) -> EnergyState | None:
     """The `EnergyState` of StorageUnit or Store `name` (`component` the class name), sized by
     `solved_capacity`'s rule as `list_storages` sizes it; None when the solve wrote no state of charge for it or
     its energy capacity is not positive."""

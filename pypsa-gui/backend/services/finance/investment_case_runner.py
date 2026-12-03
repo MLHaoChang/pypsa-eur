@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from models.finance import FinanceInputs
 from services import project_write_gate
 from services.finance.case import FinanceCase, FinanceRefused
+from services.finance.degradation import GENERIC_LFP
 from services.reliability_goal import goal_free_config
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -131,6 +132,10 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     (IC G3 R-4) the digest of the campus study the case takes its extra owner
     assets from, None when no study applies. Both parts are always present.
 
+    `degradation` (DC chain 45) is the digest of the battery degradation
+    curve and its source (`degradation.GENERIC_LFP`), which the case builds
+    with: always present.
+
     `energization` (template-e2e 02b W2) is the digest of the network's
     energization schedule (`energization.schedule_digest`): the case reads it
     at build time (`finance_case._import_capacity`), outside the dispatch.
@@ -150,6 +155,9 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         "packs": dict(sorted(packs.items())),
         "owner_assets": owner_assets,
         "extra_assets": extra_assets,
+        # DC chain 45 (GK A C6): the battery degradation curve the case builds
+        # with, and its source; a new curve marks the report stale.
+        "degradation": json_digest(GENERIC_LFP.to_dict()),
     }
     if energization is not None:
         parts["energization"] = energization

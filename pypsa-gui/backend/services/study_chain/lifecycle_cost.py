@@ -274,6 +274,9 @@ class LifecycleCost:
             "degradation": {
                 "guided": self.degradation_guided(),
                 "expert": [dict(d) for d in self.degradation],
+                "disclosed_as_ignored": sorted(
+                    {s for d in self.degradation for s in d.get("ignored", ())}
+                ),
             },
         }
 

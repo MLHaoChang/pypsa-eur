@@ -129,11 +129,13 @@ class StorageYear:
     money_year: int | None = None
     #: The year's cycling from the dispatch (DC chain 45): equivalent full
     #: cycles (store-side energy discharged / energy capacity) and the
-    #: throughput-weighted mean depth of its discharges (a fraction of the
-    #: capacity). None = not established: `degradation.apply` leaves the asset
-    #: at its stated life.
+    #: throughput-weighted mean cycle depth, both display figures, and the
+    #: rainflow cycles as (depth as a fraction of capacity, cycles in the
+    #: year), which the fade is summed over. `cycles` None = not established:
+    #: `degradation.apply` leaves the asset at its stated life.
     cycles: float | None = None
     depth_of_discharge: float | None = None
+    cycle_counts: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True)
