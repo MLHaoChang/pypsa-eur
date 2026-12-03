@@ -82,6 +82,9 @@ function ResonanceRow({ r }: { r: HarmonicResonance }) {
   )
 }
 
+/** The scan's own failure text is an exception message, never shown: one sentence for every cause (UX-RULES-1122). */
+export const SCAN_FAILED = 'The harmonic scan could not run for this campus. The sizing and checks above still stand.'
+
 export default function CampusHarmonicScanSection({ scan }: { scan: HarmonicScan | null | undefined }) {
   const title = 'Harmonic impedance scan from the PCC (screening)'
   if (scan == null) {
@@ -97,7 +100,7 @@ export default function CampusHarmonicScanSection({ scan }: { scan: HarmonicScan
     return (
       <PageSection title={title}>
         <p data-testid="scan-error" className="px-4 py-3 text-[12px] text-warn">
-          The scan could not run for this campus: {scan.error}. The sizing and checks above still stand.
+          {SCAN_FAILED}
         </p>
       </PageSection>
     )
