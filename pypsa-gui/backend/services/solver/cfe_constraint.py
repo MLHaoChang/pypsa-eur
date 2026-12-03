@@ -111,6 +111,17 @@ def _pct(f: float) -> str:
     return f"{f * 100:g} %"  # the app's percent spacing
 
 
+def _mwh(x: float) -> str:
+    """``x`` MWh in four significant figures with thousands separators and no
+    trailing ".0" (UX 39): 2,400, 80, 0.5, 12,350."""
+    v = float(f"{x:.4g}")
+    if v == 0:
+        return "0"
+    decimals = max(0, 3 - math.floor(math.log10(abs(v))))
+    text = f"{v:,.{decimals}f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def _safe_log(log_queue, msg: str) -> None:
     if log_queue is None:
         return
@@ -397,14 +408,14 @@ def infeasibility_lines(n, cfg) -> list[str]:
             most = " Carbon-free supply can match an unbounded amount."
         else:
             short = max(need - can, 0.0)
-            most = f" Carbon-free supply can match at most {can:,.1f} MWh" + (
-                f", so it is {short:,.1f} MWh short." if short > 0 else "."
+            most = f" Carbon-free supply can match at most {_mwh(can)} MWh" + (
+                f", so it is {_mwh(short)} MWh short." if short > 0 else "."
             )
         # UX 39: short sentences, cause first; the card keeps all but the advice.
         lines.append(
             f"{LABEL}: {_pct(f)}{where} hourly-matched carbon-free energy "
-            f"(row {row_name(P)}) needs {need:,.1f} MWh of the site's "
-            f"{demand:,.1f} MWh met by carbon-free supply in the same hour.{most} "
+            f"(row {row_name(P)}) needs {_mwh(need)} MWh of the site's "
+            f"{_mwh(demand)} MWh met by carbon-free supply in the same hour.{most} "
             "Lower the target, or add carbon-free supply (on-site, a clean PPA or a "
             "cleaner grid share) that runs in the hours the site uses it."
         )

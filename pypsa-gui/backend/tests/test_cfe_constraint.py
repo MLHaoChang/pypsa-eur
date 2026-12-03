@@ -593,8 +593,8 @@ def test_no_clean_supply_at_full_target_names_the_target_and_the_shortfall():
     assert (
         f"{LABEL}: 100 % hourly-matched" in line and f"(row {row_name(None)})" in line
     )
-    assert "needs 2,400.0 MWh of the site's 2,400.0 MWh" in line
-    assert "at most 0.0 MWh, so it is 2,400.0 MWh short." in line
+    assert "needs 2,400 MWh of the site's 2,400 MWh" in line
+    assert "at most 0 MWh, so it is 2,400 MWh short." in line
 
 
 def test_the_hint_counts_what_the_clean_supply_could_match():
@@ -604,8 +604,8 @@ def test_the_hint_counts_what_the_clean_supply_could_match():
         n, SolverConfig(min_cfe_share=0.9, commercial=COMMERCIAL)
     )
     assert len(lines) == 1
-    assert "needs 2,160.0 MWh of the site's 2,400.0 MWh" in lines[0]
-    assert "at most 80.0 MWh, so it is 2,080.0 MWh short." in lines[0]
+    assert "needs 2,160 MWh of the site's 2,400 MWh" in lines[0]
+    assert "at most 80 MWh, so it is 2,080 MWh short." in lines[0]
     assert CC.max_matched_mwh(_site(), SolverConfig(commercial=COMMERCIAL)) == {
         None: 800.0
     }
@@ -613,6 +613,15 @@ def test_the_hint_counts_what_the_clean_supply_could_match():
     assert CC.max_matched_mwh(uncapped, SolverConfig(commercial=COMMERCIAL)) == {
         None: 800.0
     }
+
+
+def test_the_hint_quotes_mwh_in_four_significant_figures():
+    """UX 39: four significant figures, thousands separators, no trailing ".0"."""
+    from services.solver.cfe_constraint import _mwh
+
+    assert [_mwh(x) for x in (0.0, 80.0, 2400.0, 2080.04, 12345.6, 1234567.0, 0.5, 1.23456, 99.99)] == [
+        "0", "80", "2,400", "2,080", "12,350", "1,235,000", "0.5", "1.235", "99.99",
+    ]
 
 
 def test_the_hint_is_empty_when_off():
@@ -747,8 +756,8 @@ def test_the_failure_card_hint_says_the_cause_then_the_reach():
         {
             "constraint": LABEL,
             "setting": "goal",
-            "text": "90 % hourly-matched carbon-free energy needs 2,160.0 MWh of the site's "
-            "2,400.0 MWh met by carbon-free supply in the same hour. Carbon-free "
-            "supply can match at most 80.0 MWh, so it is 2,080.0 MWh short.",
+            "text": "90 % hourly-matched carbon-free energy needs 2,160 MWh of the site's "
+            "2,400 MWh met by carbon-free supply in the same hour. Carbon-free "
+            "supply can match at most 80 MWh, so it is 2,080 MWh short.",
         }
     ]
