@@ -531,11 +531,20 @@ def _gc03_screen(run: Path, files, name: str, call, error_file: str, meta_file: 
     (run / meta_file).write_text(text)
 
 
-def _planning(run: Path, profile: str, profile_dirs) -> None:
-    """The planning-criteria screen of the sized run over the campus N-1 (``campus_study.planning_campus``):
-    ``campus_planning.csv`` and its summary in ``PLANNING_META``, or the reason in ``PLANNING_ERROR``."""
+def _planning(run: Path, profile: str, profile_dirs, contingency_list=(None, None)) -> None:
+    """The planning-criteria screen of the sized run (``campus_study.planning_campus``) over the TSO's
+    stored list when ``contingency_list`` (``_take_contingency_list``) names one, else the campus N-1:
+    ``campus_planning.csv`` and its summary in ``PLANNING_META``, or the reason in ``PLANNING_ERROR``.
+    A stored list that cannot be read is refused, never replaced by the campus N-1."""
+    path, source = contingency_list
+
+    def call():
+        if path is False:
+            raise ContractError(CONTINGENCY_UNREADABLE)
+        return cs.planning_campus(run, profile, profile_dirs, contingencies=path, source=source)
+
     _gc03_screen(run, (cs.PLANNING_CSV, PLANNING_META, PLANNING_ERROR), "planning-criteria",
-                 lambda: cs.planning_campus(run, profile, profile_dirs), PLANNING_ERROR, PLANNING_META)
+                 call, PLANNING_ERROR, PLANNING_META)
 
 
 def _tie_open(run: Path) -> bool:
@@ -956,6 +965,7 @@ def _stale(project, d: Path) -> bool:
         Pin("network", m.get("network_sha256"), lambda: _file_digest(nc)),
         *_library_pins(project, d),
         *_background_pins(project, d),
+        *_contingency_pins(project, d),
     ])
 
 
@@ -2281,7 +2291,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("ssti_screens")
                 _ssti_screens(work, s["profile"], profile_dirs)
                 stage("planning")
-                _planning(work, s["profile"], profile_dirs)
+                _planning(work, s["profile"], profile_dirs, _take_contingency_list(project, work))
                 stage("strength")
                 _strength(work, s["profile"], profile_dirs)
             except ContractError as exc:
@@ -3126,3 +3136,247 @@ def _harmonic_emission_results(run: Path) -> dict | None:
     if not meta.is_file():
         return None
     return {**json.loads(meta.read_text()), "rows": _read_csv(run / cs.HARMONICS_CSV) or []}
+
+
+# ── the TSO's contingency list (grid-compliance GC-26) ──────────────────────────
+#: The stored list lives under fixed names, so no uploaded name reaches a path: ``tso.con`` or ``tso.csv``,
+#: a marked ``.con``'s label map as ``tso.conmap.csv`` (``gridspine.handoff.contingencies.conmap_path``) and
+#: the record ``meta.json``, which names the format. A run copies them in under ``CONTINGENCY_RUN_STEM``.
+CONTINGENCY_DIR = "contingency_list"
+CONTINGENCY_META = "meta.json"
+CONTINGENCY_STEM = "tso"
+CONTINGENCY_RUN_STEM = "tso_contingencies"
+CONTINGENCY_USED_FILE = "contingency_list_used.json"
+CONTINGENCY_FORMATS = ("con", "csv")
+MAX_CONTINGENCY_BYTES = 1024 * 1024
+MAX_CONTINGENCY_NAME = 200
+#: Each ``contingency_list.REASONS`` key in words, for the upload report and the planning row.
+CONTINGENCY_REASONS = {
+    "unknown_bus": "no such bus in the campus",
+    "ambiguous_bus": "the bus name matches more than one bus",
+    "unknown_branch": "no such branch in the campus",
+    "unknown_circuit": "no branch with that circuit between those buses",
+    "unknown_machine": "no such machine in the campus",
+    "unsupported": "a command the screen does not support",
+    "not_representable": "an outage the screen cannot represent",
+    "partial": "left out with the rest of its contingency",
+}
+#: The planning screen's refusal when a list is stored but cannot be taken into the run (fail closed: the
+#: campus N-1 is never screened in its place).
+CONTINGENCY_UNREADABLE = ("The stored TSO contingency list cannot be read; remove it and upload it again, "
+                          "then rerun the campus study")
+
+
+def _contingency_dir(project) -> Path:
+    return campus_dir(project) / CONTINGENCY_DIR
+
+
+def _contingency_refusal(status: int, kind: str, message: str, field: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"error_kind": kind, "message": message, "field": field})
+
+
+def _contingency_files(fmt: str, stem: str = CONTINGENCY_STEM) -> tuple[str, str]:
+    """(list, label map) file names of a stored or run copy."""
+    return f"{stem}.{fmt}", f"{stem}.conmap.csv"
+
+
+def _contingency_stored(d: Path):
+    """The stored record, or None. Raises OSError / ValueError for a record that names a missing or
+    foreign file."""
+    meta_file = d / CONTINGENCY_META
+    if not meta_file.is_file():
+        return None
+    meta = json.loads(meta_file.read_text())
+    if not isinstance(meta, dict) or meta.get("format") not in CONTINGENCY_FORMATS:
+        raise ValueError("the record names no list format")
+    data, conmap = _contingency_files(meta["format"])
+    if not (d / data).is_file() or (meta.get("conmap") and not (d / conmap).is_file()):
+        raise ValueError("a stored file is missing")
+    return meta
+
+
+def _unmatched_rows(unmatched) -> list[dict]:
+    """``ImportedContingencies.unmatched`` as JSON rows, each with its reason in words."""
+    out = []
+    for r in unmatched.to_dict("records"):
+        cid = r["contingency_id"] if isinstance(r["contingency_id"], str) else ""
+        out.append({"contingency_id": cid, "line": int(r["line"]), "element": str(r["element"]),
+                    "reason": str(r["reason"]), "reason_text": CONTINGENCY_REASONS.get(str(r["reason"]), "")})
+    return out
+
+
+def _read_refusal(exc: ContractError) -> HTTPException:
+    """A list that does not read, as a fixed sentence: the line it names, never the importer's own text."""
+    if "label map" in str(exc):
+        return _contingency_refusal(
+            422, "campus_contingency_list_invalid",
+            "Label map: it does not match this .con. Upload the .conmap.csv written with this .con.", "conmap")
+    m = re.match(r"line (\d+):", str(exc))
+    where = f"line {m.group(1)} cannot be read" if m else "the list cannot be read to its end"
+    return _contingency_refusal(
+        422, "campus_contingency_list_invalid",
+        f"File: {where} as a PSS/E contingency command or CSV row. Correct it and upload the list again.", "file")
+
+
+def get_contingency_list(project) -> dict:
+    """The stored TSO contingency list's record (file name, format, upload time, its report), if any."""
+    require_capacity_expansion(project)
+    d = _contingency_dir(project)
+    with _lock(d):
+        try:
+            meta = _contingency_stored(d)
+        except (OSError, ValueError):
+            return {"has_list": True, "unreadable": True, "message": CONTINGENCY_UNREADABLE}
+    return {"has_list": False} if meta is None else {"has_list": True, **meta}
+
+
+def put_contingency_list(project, data: bytes, filename: str | None, conmap: bytes | None = None) -> dict:
+    """Check the list now against the saved campus (``ingest.contingency_list.read_contingency_list`` onto
+    its net) and keep it for the next run. A list that does not read is a 422 and nothing is stored; a list
+    that reads is stored with its unmatched and unsupported elements reported by line, since the planning
+    screen leaves each of them out and then cannot pass. Writes go file by file through temp files and a
+    rename inside the store's lock, the record last; a failed write puts the earlier files back."""
+    from gridspine.handoff.contingencies import CON_MARK
+    from gridspine.ingest.contingency_list import read_contingency_list
+    from services.campus_grid_code_service import _write_atomic
+
+    require_capacity_expansion(project)
+    for field, label, blob in (("file", "File", data), ("conmap", "Label map", conmap)):
+        if blob is not None and len(blob) > MAX_CONTINGENCY_BYTES:
+            raise _contingency_refusal(413, "campus_contingency_list_too_large",
+                                       f"{label}: larger than {MAX_CONTINGENCY_BYTES // (1024 * 1024)} MB",
+                                       field)
+    name = Path(filename).name if filename else ""
+    if len(name) > MAX_CONTINGENCY_NAME:
+        raise _contingency_refusal(422, "campus_contingency_list_invalid",
+                                   f"File: name longer than {MAX_CONTINGENCY_NAME} characters", "file")
+    fmt = Path(name).suffix.lower().lstrip(".")
+    if fmt not in CONTINGENCY_FORMATS:
+        raise _contingency_refusal(422, "campus_contingency_list_invalid",
+                                   "File: upload the list as a PSS/E .con file or a .csv file", "file")
+    if conmap is not None and fmt != "con":
+        raise _contingency_refusal(422, "campus_contingency_list_invalid",
+                                   "Label map: only a .con list takes a label map; upload the .con with it, "
+                                   "or leave the label map out", "conmap")
+    try:
+        text = data.decode("utf-8-sig")
+        conmap_text = conmap.decode("utf-8-sig") if conmap is not None else None
+    except UnicodeDecodeError as exc:
+        raise _contingency_refusal(422, "campus_contingency_list_invalid",
+                                   "File: not UTF-8 text; save the list as UTF-8 and upload it again",
+                                   "file") from exc
+    marked = fmt == "con" and text.lstrip().startswith(CON_MARK)
+    if marked and conmap_text is None:
+        raise _contingency_refusal(422, "campus_contingency_list_invalid",
+                                   "Label map: this .con was written with a label map; upload its "
+                                   ".conmap.csv file with it", "conmap")
+    if conmap_text is not None and not marked:
+        raise _contingency_refusal(422, "campus_contingency_list_invalid",
+                                   "Label map: this .con names its contingencies itself and takes no label "
+                                   "map; leave the label map out", "conmap")
+    campus_file = campus_dir(project) / CAMPUS_FILE
+    if not campus_file.is_file():
+        raise _contingency_refusal(422, "campus_contingency_list_no_campus",
+                                   "Save the campus first: the list is matched against its buses and branches",
+                                   "file")
+    try:
+        net = cs.build_campus(yaml.safe_load(campus_file.read_text())).net
+    except (ContractError, yaml.YAMLError) as exc:
+        raise _contingency_refusal(422, "campus_contingency_list_no_campus",
+                                   "The saved campus does not load: open the campus, correct it and save it, "
+                                   "then upload the list again", "file") from exc
+    try:
+        imported = read_contingency_list(text, net, fmt=fmt, conmap=conmap_text)
+    except ContractError as exc:
+        logger.info("campus contingency list refused: %s", exc)
+        raise _read_refusal(exc) from exc
+    report = {"matched": int(imported.contingencies["contingency_id"].nunique()),
+              "excluded": imported.excluded, "unmatched": _unmatched_rows(imported.unmatched)}
+    meta = {"filename": name, "format": fmt, "conmap": conmap is not None,
+            "sha256": hashlib.sha256(data + (conmap or b"")).hexdigest(),
+            "uploaded_at": datetime.now(timezone.utc).isoformat(), "report": report}
+    d = _contingency_dir(project)
+    list_name, map_name = _contingency_files(fmt)
+    new = {list_name: data, **({map_name: conmap} if conmap is not None else {})}
+    with _lock(d):
+        d.mkdir(parents=True, exist_ok=True)
+        earlier = {p.name: p.read_bytes() for p in d.iterdir() if p.is_file() and not p.name.startswith(".")}
+        try:
+            for fname, blob in new.items():
+                _write_atomic(d / fname, blob)
+            _write_atomic(d / CONTINGENCY_META, json.dumps(meta, sort_keys=True))
+        except BaseException:
+            for fname in new:
+                if fname in earlier:
+                    _write_atomic(d / fname, earlier[fname])
+                else:
+                    (d / fname).unlink(missing_ok=True)
+            raise
+        for fname in earlier:      # the earlier list's other files: the record now names only the new ones
+            if fname not in new and fname != CONTINGENCY_META:
+                (d / fname).unlink(missing_ok=True)
+    return {"has_list": True, **meta}
+
+
+def delete_contingency_list(project) -> dict:
+    """Remove the stored list, under the store's lock; the next run screens the campus N-1."""
+    require_capacity_expansion(project)
+    d = _contingency_dir(project)
+    with _lock(d):
+        (d / CONTINGENCY_META).unlink(missing_ok=True)   # the record first: files alone read as none stored
+        for fmt in CONTINGENCY_FORMATS:
+            for fname in _contingency_files(fmt):
+                (d / fname).unlink(missing_ok=True)
+    return {"has_list": False}
+
+
+def _take_contingency_list(project, work: Path):
+    """Into the run being built: the stored list's files under ``CONTINGENCY_RUN_STEM`` and
+    ``CONTINGENCY_USED_FILE`` (always written). Returns ``(path, source)`` for ``planning_campus``:
+    ``(None, None)`` with no list stored, the run copy and "<file>, uploaded <date>" with one, or
+    ``(False, None)`` for a stored list that cannot be read, which the planning screen refuses."""
+    from services.atomic_io import atomic_write_text
+
+    d = _contingency_dir(project)
+    with _lock(d):
+        try:
+            meta = _contingency_stored(d)
+            if meta is not None:
+                list_name, map_name = _contingency_files(meta["format"])
+                run_list, run_map = _contingency_files(meta["format"], CONTINGENCY_RUN_STEM)
+                shutil.copyfile(d / list_name, work / run_list)
+                if meta.get("conmap"):
+                    shutil.copyfile(d / map_name, work / run_map)
+        except (OSError, ValueError) as exc:
+            logger.warning("campus run: the stored contingency list in %s cannot be read: %s", d, exc)
+            atomic_write_text(work / CONTINGENCY_USED_FILE, json.dumps({"status": "unreadable"}))
+            return False, None
+    if meta is None:
+        atomic_write_text(work / CONTINGENCY_USED_FILE, json.dumps({"status": "none"}))
+        return None, None
+    source = f"{meta.get('filename') or list_name}, uploaded {str(meta.get('uploaded_at') or '')[:10]}"
+    atomic_write_text(work / CONTINGENCY_USED_FILE, json.dumps(
+        {"status": "used", "filename": meta.get("filename"), "sha256": meta.get("sha256"),
+         "uploaded_at": meta.get("uploaded_at")}))
+    return work / run_list, source
+
+
+def _contingency_pins(project, d: Path) -> list[Pin]:
+    """The TSO list the run took (its sha256, or "none") against the one stored now; none for a run from
+    before GC-26. An unreadable store breaks the pin: stale."""
+    try:
+        used = json.loads((d / "run" / CONTINGENCY_USED_FILE).read_text())
+    except (OSError, ValueError):
+        return []
+    if not isinstance(used, dict):
+        took = "unreadable"
+    else:
+        took = used.get("sha256") if used.get("status") == "used" else used.get("status")
+
+    def now():
+        c = _contingency_dir(project)
+        with _lock(c):  # never between a PUT's renames
+            meta = _contingency_stored(c)
+        return "none" if meta is None else meta.get("sha256")
+
+    return [Pin("contingency_list", took, now)]

@@ -2723,7 +2723,23 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     # the violations: failing cases and load flows that did not solve
     violations = meta["failures"] + len(meta["not_converged"])
     return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
-                 note=f"Contingencies from {source}. {note}", **common)]
+                 note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
+
+
+def _planning_unmatched(ce, meta: dict) -> str:
+    """The TSO list's elements the screen left out (GC-26), each by its line in the list and why; first
+    three, then a count. Empty for the campus N-1 or a run from before GC-26."""
+    rows = [r for r in meta.get("unmatched") or [] if isinstance(r, dict)]
+    if not rows:
+        return ""
+    words = []
+    for r in rows[:3]:
+        element = str(r.get("element") or "").strip()
+        element = element if len(element) <= 60 else f"{element[:59]}…"
+        why = ce.CONTINGENCY_REASONS.get(str(r.get("reason")), "not matched")
+        words.append(f"line {r.get('line')}, {element} ({why})")
+    more = f", and {len(rows) - 3} more" if len(rows) > 3 else ""
+    return f" Not screened from the list: {'; '.join(words)}{more}."
 
 
 def _islanding(v) -> list:
