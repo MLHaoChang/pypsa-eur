@@ -268,11 +268,8 @@ def campus_uif(
     """
     The UIF screen of a built campus (module docstring). ``fault_levels(campus, installed, island=False)``
     defaults to ``campus_sc.campus_fault_levels``; it is called with ``island=True`` only for a campus that
-    ``islands``.
-
-    Known edge (GC-08f): with the grid out, two gensets of unequal x''d on one bus get a combined Ik'' about
-    2-4 % above the sum of each alone from ``campus_fault_levels``, so SC_tot and the UIF are overstated
-    (the safe side); with equal x''d they add exactly.
+    ``islands``. Two gensets on one bus each take their own K_G there (GC-08f,
+    ``island_sc.fold_k_g_on_shared_buses``), so SC_tot is the IEC 60909 sum of their admittances.
     """
     from gridspine.static.harmonic_scan import grid_c
 
