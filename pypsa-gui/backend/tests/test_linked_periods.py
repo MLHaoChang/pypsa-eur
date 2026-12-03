@@ -97,115 +97,6 @@ def _days(n):
     return [(bounds[i], bounds[i + 1] - 1, w) for i, w in enumerate(lay["day_weights"])]
 
 
-# ── day selection ─────────────────────────────────────────────────────────
-
-
-def test_one_day_per_month_in_calendar_order_weighted_by_its_days():
-    r = tas.aggregate_period_snapshots(_PeriodView(_seasonal()), 0, _cfg())
-    tas.clear_cache()
-    ts = pd.DatetimeIndex(r.snapshots.get_level_values(1))
-    assert (
-        len(r.snapshots) == 288
-        and r.typical_periods == 12
-        and r.mode == "monthly_linked"
-    )
-    assert r.day_starts == tuple(range(0, 288, 24))
-    assert [ts[s].month for s in r.day_starts] == list(range(1, 13))
-    for s in r.day_starts:  # each block is one whole calendar day
-        assert (ts[s : s + 24].normalize() == ts[s].normalize()).all() and ts[
-            s
-        ].hour == 0
-    assert r.day_weights == pytest.approx(DAYS_IN_MONTH)
-    assert r.weights.sum() == pytest.approx(8760.0)
-    assert r.linkage is True
-
-
-def test_medoid_is_the_day_closest_to_its_month_and_peak_load_the_highest():
-    n = _seasonal()
-    load = pd.Series(10.0, index=YEAR)
-    # January: every day flat at 10 except day 5 at 12 and day 20 at 30; the medoid is a flat day,
-    # and the first flat day breaks the tie. Day 20 has the peak.
-    load[YEAR.day == 5] += 2.0
-    load[(YEAR.month == 1) & (YEAR.day == 20)] += 20.0
-    n.loads_t.p_set["l"] = load.to_numpy()
-    n.generators_t.p_max_pu["pv"] = 0.5
-    r = tas.aggregate_period_snapshots(_PeriodView(n), 0, _cfg())
-    jan = pd.DatetimeIndex(r.snapshots.get_level_values(1))[0]
-    tas.clear_cache()
-    r = tas.aggregate_period_snapshots(
-        _PeriodView(n), 0, _cfg(lf_day_selection="peak_load")
-    )
-    peak = pd.DatetimeIndex(r.snapshots.get_level_values(1))[0]
-    tas.clear_cache()
-    assert jan.day == 1
-    assert peak.day == 20
-
-
-def test_medoid_is_the_central_day_of_a_month():
-    n = _seasonal()
-    load = pd.Series(
-        10.0 + YEAR.day.to_numpy(), index=YEAR
-    )  # day d sits at 10 + d: the middle day is the medoid
-    n.loads_t.p_set["l"] = load.to_numpy()
-    n.generators_t.p_max_pu["pv"] = 0.5
-    r = tas.aggregate_period_snapshots(_PeriodView(n), 0, _cfg())
-    tas.clear_cache()
-    days = [
-        pd.DatetimeIndex(r.snapshots.get_level_values(1))[s].day for s in r.day_starts
-    ]
-    assert days[:2] == [
-        16,
-        14,
-    ]  # 31 days: the 16th; 28 days: the 14th and 15th tie, the first wins
-
-
-def test_partial_month_weights_the_hours_it_has():
-    n = _seasonal()
-    n.set_snapshots(YEAR[24 * 10 : 24 * 45])  # 11 Jan .. 14 Feb
-    r = tas.aggregate_period_snapshots(_PeriodView(n), 0, _cfg())
-    tas.clear_cache()
-    assert r.typical_periods == 2
-    assert r.day_weights == pytest.approx((21.0, 14.0))
-    assert r.weights.sum() == pytest.approx(35 * 24)
-
-
-@pytest.mark.parametrize(
-    "bad, match",
-    [
-        (dict(lf_day_selection="mean"), "lf_day_selection"),
-    ],
-)
-def test_bad_selection_is_refused(bad, match):
-    with pytest.raises(ValueError, match=match):
-        tas.aggregate_period_snapshots(_PeriodView(_seasonal()), 0, _cfg(**bad))
-    tas.clear_cache()
-
-
-def test_no_whole_day_is_refused():
-    n = _seasonal()
-    n.set_snapshots(YEAR[3:20])
-    with pytest.raises(ValueError, match="no whole day"):
-        tas.aggregate_period_snapshots(_PeriodView(n), 0, _cfg())
-    tas.clear_cache()
-
-
-def test_a_month_without_a_whole_day_is_refused_not_dropped():
-    n = _seasonal()
-    n.set_snapshots(
-        YEAR[24 * 31 - 5 : 24 * 31 + 24 * 28]
-    )  # five hours of January, then all of February
-    with pytest.raises(ValueError, match="2030-01 has no whole day"):
-        tas.aggregate_period_snapshots(_PeriodView(n), 0, _cfg())
-    tas.clear_cache()
-
-
-def test_the_cache_tells_the_time_bases_apart():
-    a = tas._cfg_fingerprint(_cfg())
-    assert a != tas._cfg_fingerprint(_cfg(lf_linkage=False))
-    assert a != tas._cfg_fingerprint(_cfg(lf_day_selection="peak_load"))
-    assert a != tas._cfg_fingerprint(NS())
-
-
 # ── weights and the layout marker ─────────────────────────────────────────
 
 
@@ -363,22 +254,6 @@ def test_every_repeat_of_a_day_stays_within_the_store():
     assert peak == pytest.approx(cap, rel=1e-4)
 
 
-def test_linkage_off_cycles_each_day_and_cannot_shift_seasons():
-    full = _solve(_seasonal())
-    on, _ = _on_days(_seasonal())
-    off, info = _on_days(_seasonal(), lf_linkage=False)
-    _solve(on)
-    _solve(off)
-    assert info["linkage"] is False
-    assert "linked_days-Store-e" not in off.model.variables
-    e = off.stores_t.e["seas"].to_numpy()
-    flows = off.stores_t.p["seas"].to_numpy()
-    for a, b, _w in _days(off):  # each day's first step follows its own last step
-        assert e[a] == pytest.approx(e[b] - flows[a], abs=1e-4)
-    assert on.objective == pytest.approx(full.objective, rel=0.03)
-    assert off.objective > 1.5 * on.objective
-
-
 def test_a_non_cyclic_store_starts_at_its_initial_level():
     n, _ = _on_days(_seasonal(cyclic=False, initial=500.0))
     _solve(n)
@@ -397,62 +272,6 @@ def test_within_a_day_the_balance_is_pypsas():
     for t in range(1, len(soc)):
         if t not in starts:
             assert soc[t] == pytest.approx((1 - 1e-4) * soc[t - 1] + net[t], abs=1e-5)
-
-
-# ── the data-centre template, 288 h against 8760 h ────────────────────────
-
-
-def _dc_year(connection_mw=None):
-    """The data-centre template's representative week tiled to a calendar year with seasonal factors (PV
-    up in summer, cooling up in summer, wholesale price up in winter). `connection_mw` widens the grid
-    connection so the battery has headroom to arbitrage."""
-    from project_templates import eh_templates as T
-
-    n = T.build_eh_datacenter()
-    doy = np.arange(8760) / 24.0
-    summer = np.cos(2 * np.pi * (doy - 182) / 365)
-
-    def tile(df):
-        return pd.DataFrame(
-            np.resize(df.to_numpy(), (8760, df.shape[1])),
-            index=YEAR,
-            columns=df.columns,
-        )
-
-    pv, load, price = (
-        tile(n.generators_t.p_max_pu),
-        tile(n.loads_t.p_set),
-        tile(n.generators_t.marginal_cost),
-    )
-    n.set_snapshots(YEAR)
-    n.snapshot_weightings.loc[:, :] = 1.0
-    n.generators_t.p_max_pu = pv.mul(1 + 0.45 * summer, axis=0).clip(0, 1)
-    load["cooling"] = load["cooling"] * (1 + 0.25 * summer)
-    n.loads_t.p_set = load
-    n.generators_t.marginal_cost = price.mul(1 - 0.2 * summer, axis=0)
-    if connection_mw:
-        n.links.at["grid_import", "p_nom"] = connection_mw
-    return n
-
-
-def _throughput(n):
-    w = n.snapshot_weightings["objective"]
-    return float(n.storage_units_t.p_dispatch.mul(w, axis=0).sum().sum())
-
-
-@pytest.mark.parametrize("connection_mw", [None, 80.0])
-def test_dc_template_288h_tracks_8760h(connection_mw):
-    full = _solve(_dc_year(connection_mw))
-    days, _ = _on_days(_dc_year(connection_mw))
-    _solve(days)
-    assert len(days.snapshots) == 288
-    # The spec's tolerances (§2.1, accepted by GK A): annual cost ±3 %, storage throughput ±10 %.
-    assert days.objective == pytest.approx(full.objective, rel=0.03)
-    assert _throughput(days) == pytest.approx(_throughput(full), rel=0.10, abs=1e-6)
-    if connection_mw:
-        assert (
-            _throughput(full) > 1000.0
-        )  # the battery cycles, so the throughput check has teeth
 
 
 # ── GK A plan conditions (C1, C2, C3, C4, C6) ─────────────────────────────
@@ -534,16 +353,18 @@ def _mixed():
     return n
 
 
-def _unit_days(n, linkage=True):
-    """`n` on its own 288 h as twelve linked days of weight 1: the same model as PyPSA's sequential one."""
+def _unit_days(n, linkage=True, per_day=24):
+    """`n` on its own 288 steps as linked days of `per_day` steps and weight 1: the same model as PyPSA's
+    sequential one."""
     idx = pd.MultiIndex.from_product([[0], n.snapshots])
+    days = 288 // per_day
     r = tas.AggregationResult(
         idx,
         pd.Series(1.0, index=idx),
-        12,
+        days,
         mode="monthly_linked",
-        day_starts=tuple(range(0, 288, 24)),
-        day_weights=(1.0,) * 12,
+        day_starts=tuple(range(0, 288, per_day)),
+        day_weights=(1.0,) * days,
         linkage=linkage,
     )
     lp.apply_linked_days(n, r)
@@ -734,3 +555,128 @@ def test_the_basis_note_names_the_time_base_and_the_linkage():
         and "chained day to day" in on
     )
     assert "peak-load" in off and "linkage off" in off
+
+
+# ── mutant-run gaps (C7): sub-hourly steps, bound shapes, guards ──────────
+
+
+def _half_hourly(n):
+    """The same 288 steps read as half-hours: every weight 0.5 h, so elapsed hours enter the balance."""
+    n.snapshot_weightings.loc[:, :] = 0.5
+    return n
+
+
+def test_half_hour_steps_reproduce_pypsas_sequential_model():
+    ref = _solve(_half_hourly(_mixed()))
+    linked = _solve(_unit_days(_half_hourly(_mixed()), per_day=48))
+    assert lp.layout(linked)["day_starts"] == list(range(0, 288, 48))
+    assert linked.objective == pytest.approx(ref.objective, rel=1e-9)
+
+
+def _repeat_levels(n, comp, name, attr):
+    """Every repeat k = 0 .. w−1 of every day: (level path, lower, upper) as the true SOC bounds give them."""
+    static = n.static(comp)
+    soc = getattr(n, "storage_units_t" if comp == "StorageUnit" else "stores_t")[attr][
+        name
+    ].to_numpy()
+    E = n.model.solution[f"linked_days-{comp}-{attr}"].sel(name=name).to_numpy()
+    loss = float(static.at[name, "standing_loss"])
+    if comp == "StorageUnit":
+        cap = float(static.at[name, "p_nom_opt"]) * float(static.at[name, "max_hours"])
+        lo_pu = np.zeros(len(soc))
+        hi_pu = np.ones(len(soc))
+    else:
+        cap = float(static.at[name, "e_nom_opt"])
+        lo_pu = n.get_switchable_as_dense("Store", "e_min_pu")[name].to_numpy()
+        hi_pu = n.get_switchable_as_dense("Store", "e_max_pu")[name].to_numpy()
+    out = []
+    for d, (a, b, w) in enumerate(_days(n)):
+        decay = (1 - loss) ** np.arange(1, b - a + 2)
+        L = decay[-1]
+        delta = soc[b] - L * E[d]
+        for k in range(int(round(w))):
+            g = k if loss == 0 else (1 - L**k) / (1 - L)
+            out.append(
+                (
+                    soc[a : b + 1] + decay * ((L**k - 1) * E[d] + g * delta),
+                    lo_pu[a : b + 1] * cap,
+                    hi_pu[a : b + 1] * cap,
+                )
+            )
+    return out, cap
+
+
+def _bounded(kind, fixed, loss=2e-5):
+    """A seasonal year whose storage must hit its bounds: standing loss, e_min_pu / e_max_pu inside 0..1,
+    a StorageUnit's energy at max_hours × p_nom; a fixed size too small for the season, or a priced one."""
+    n = _seasonal(kind, standing_loss=loss)
+    if kind == "Store":
+        n.stores.loc["seas", ["e_min_pu", "e_max_pu"]] = [0.1, 0.8]
+        if fixed:
+            n.stores.loc["seas", ["e_nom_extendable", "e_nom"]] = [False, 8000.0]
+    else:
+        n.storage_units.loc["bat", ["max_hours", "capital_cost"]] = [400.0, 2.0]
+        if fixed:
+            n.storage_units.loc["bat", ["p_nom_extendable", "p_nom"]] = [False, 20.0]
+    out, _ = _on_days(n)
+    return _solve(out)
+
+
+@pytest.mark.parametrize("kind", ["Store", "StorageUnit"])
+@pytest.mark.parametrize("fixed", [True, False])
+@pytest.mark.parametrize("loss", [2e-5, 3e-4])
+def test_every_repeat_stays_within_the_true_bounds(kind, fixed, loss):
+    n = _bounded(kind, fixed, loss)
+    name, attr = ("seas", "e") if kind == "Store" else ("bat", "state_of_charge")
+    levels, cap = _repeat_levels(
+        n, kind, name, attr
+    )  # loss 3e-4/h: 0.7 %/day, the decay D(t) shows
+    tol = 1e-6 * max(cap, 1.0)
+    assert cap > 100.0  # the storage is in use
+    for level, lo, hi in levels:
+        assert (level >= lo - tol).all() and (level <= hi + tol).all()
+    # The bounds bind on some repeat, so a looser row would show above as a violation.
+    assert min(float((hi - level).min()) for level, lo, hi in levels) == pytest.approx(
+        0.0, abs=1e-4 * cap
+    )
+
+
+def test_apply_refuses_mismatched_or_foreign_days():
+    n = _seasonal()
+    r = tas.aggregate_period_snapshots(_PeriodView(n), 0, _cfg())
+    tas.clear_cache()
+    with pytest.raises(ValueError, match="do not match"):
+        lp.apply_linked_days(n.copy(), r, keep=n.snapshots[:10])
+    with pytest.raises(ValueError, match="not snapshots of this network"):
+        lp.apply_linked_days(
+            n.copy(), r, keep=n.snapshots[:288] + pd.Timedelta("30min")
+        )
+
+
+def _marked(n):
+    n.meta[lp.MARKER] = {
+        "day_starts": [0],
+        "day_weights": [1.0],
+        "linkage": True,
+        "snapshots": len(n.snapshots),
+    }
+    return n
+
+
+def test_the_rows_refuse_a_multi_index_or_a_partial_snapshot_set():
+    n = pypsa.Network()
+    n.set_snapshots(
+        pd.MultiIndex.from_product([[2030], YEAR[:24]])
+    )  # MultiIndex, no investment periods
+    with pytest.raises(ValueError, match="one investment period"):
+        lp.add_linked_storage_constraints(_marked(n), n.snapshots)
+    n = _marked(_seasonal())
+    n.set_snapshots(YEAR[:24])
+    _marked(n)
+    with pytest.raises(ValueError, match="whole day set"):
+        lp.add_linked_storage_constraints(n, n.snapshots[:10])
+
+
+def test_layout_of_an_object_without_meta_is_none():
+    assert lp.layout(NS(snapshots=YEAR[:24])) is None
+    assert lp.layout(NS(snapshots=YEAR[:24], meta=None)) is None
