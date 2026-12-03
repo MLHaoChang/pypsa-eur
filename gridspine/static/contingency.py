@@ -1,5 +1,4 @@
-"""
-Stage 2: full AC N-1 screening of a snapshot-applied net.
+"""Stage 2: full AC N-1 screening of a snapshot-applied net.
 
 Branch outages run through lightsim2grid's ``ContingencyAnalysisCPP`` on a
 GridModel built from the pandapower net — one batched solve for every branch,
@@ -53,20 +52,13 @@ from gridspine.schema.contingency import (
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.dispatch import validate_dispatch, validate_loads
 from gridspine.static import series_caps as SC
-from gridspine.static.loadflow import (
-    apply_snapshot,
-    branch_keys,
-    check_net_carries_hour,
-)
+from gridspine.static.loadflow import apply_snapshot, branch_keys, check_net_carries_hour
 from gridspine.static.lodf import dc_base, dc_loading_pct, n2_dc_flows
 
-
 class BaseCaseNotConverged(ContractError):
-    """
-    The hour's own load flow does not converge, so there is nothing to screen.
+    """The hour's own load flow does not converge, so there is nothing to screen.
     A ContractError to the screen; the year pass (`n1_severity_ac`) catches this
-    one and records a NaN, because one bad hour must not lose the year.
-    """
+    one and records a NaN, because one bad hour must not lose the year."""
 
 
 V_MIN_PU = 0.9
@@ -144,12 +136,10 @@ def _n_violations(loading_pct, vm_pu) -> int:
 
 
 def _off_nominal(work):
-    """
-    Transformer index -> LV ratio tap (percent) for each one whose LV rating
+    """Transformer index -> LV ratio tap (percent) for each one whose LV rating
     differs from its LV bus's kV. One whose HV rating differs, or that has a
     tap already, is refused by name: only an LV-side ratio maps exactly onto a
-    lightsim2grid tap (probed: HV-side off by 1.9e-3 pu).
-    """
+    lightsim2grid tap (probed: HV-side off by 1.9e-3 pu)."""
     tr = work.trafo
     if tr.empty:
         return {}
@@ -172,8 +162,7 @@ def _off_nominal(work):
 
 
 def _lightsim_copy(work):
-    """
-    ``work`` as lightsim2grid 0.10.1 must see it to solve what runpp solves.
+    """``work`` as lightsim2grid 0.10.1 must see it to solve what runpp solves.
 
     - Each shunt carries its power at its present step, at step 1: pandapower
       3 injects ``step x (p_mw + j q_mvar)``, lightsim2grid ignores the step,
@@ -182,8 +171,7 @@ def _lightsim_copy(work):
       is rated at the bus's kV with an LV ratio tap of the same ratio:
       lightsim2grid ignores the rating (0.05 pu on a campus).
     A deep copy when either applies, so the caller's net is untouched;
-    ``work`` itself otherwise.
-    """
+    ``work`` itself otherwise."""
     sh = work.shunt
     step = sh["step"].astype(float) if "step" in sh.columns else pd.Series(1.0, index=sh.index)
     taps = _off_nominal(work)
@@ -205,8 +193,7 @@ def _lightsim_copy(work):
 
 
 def gridmodel_for(work):
-    """
-    The one place a lightsim2grid GridModel is built from a solved pandapower net.
+    """The one place a lightsim2grid GridModel is built from a solved pandapower net.
 
     lightsim2grid 0.10.1's `init_from_pandapower` applies `gen.in_service`, then
     — when the slack comes from `ext_grid` — its slack adder calls
@@ -258,13 +245,11 @@ def _row(cid, hour, *, converged, islanded, loading=None, vm=None):
 
 
 def _branch_outcomes(work, gm, v0, branch_rows, nl) -> dict:
-    """
-    One batched lightsim2grid solve on the shared GridModel. Returns, per
+    """One batched lightsim2grid solve on the shared GridModel. Returns, per
     contingency_id, ``(converged, islanded, loading_pct, vm_pu)`` — the raw
     per-branch loading and per-bus voltage, before any summary. The screen
     reduces these to a severity; the connection-capacity search compares them
-    element by element against the base case (``static/capacity.py``).
-    """
+    element by element against the base case (``static/capacity.py``)."""
     keys = branch_keys(work)
     # branch_keys is lines then trafos in table order — exactly lightsim2grid's ids.
     ls2g_id = {(k.from_bus, k.to_bus, k.ckt): pos for pos, k in enumerate(keys.itertuples(index=False))}
@@ -351,8 +336,7 @@ def _unit_outcomes(work, gm, v0, unit_rows, nl) -> dict:
 
 
 def _screen_units(work, gm, v0, unit_rows, hour, nl) -> dict:
-    """
-    Unit outages on the shared GridModel: deactivate, solve from the base-case
+    """Unit outages on the shared GridModel: deactivate, solve from the base-case
     voltages, read the from/HV-side currents, reactivate. lightsim2grid ids are
     the pandapower table positions (gens in table order, then the slack it adds
     from ext_grid; sgens in table order), so the mapping is positional and
@@ -367,8 +351,7 @@ def _screen_units(work, gm, v0, unit_rows, hour, nl) -> dict:
 
 
 def n1_severity_ac(net, contingencies, dispatch, loads, registry, hours=None, on_hour=None) -> pd.Series:
-    """
-    The AC screen's worst N-1 severity per hour, over the year — the column
+    """The AC screen's worst N-1 severity per hour, over the year — the column
     `max_n1_severity` ranks on.
 
     Per hour: `apply_snapshot` on a work copy of the net, `screen_n1`, and the
@@ -455,8 +438,7 @@ def _branch_positions(state):
 
 
 def _ac_pairs(work, pairs):
-    """
-    AC solve of the given (a, b) pairs, one analysis per pair on one GridModel.
+    """AC solve of the given (a, b) pairs, one analysis per pair on one GridModel.
 
     NOT batched on purpose. lightsim2grid deduplicates and reorders the
     contingencies it is given (probed: six requested pairs with one repeat came
@@ -531,10 +513,8 @@ def _n2_prepare(net, candidates, dispatch, loads, hour, registry):
 
 
 def screen_n2(net, candidates, dispatch, loads, hour, registry, prune_threshold_pct):
-    """
-    (results, prune_log). Results hold AC-verified and islanded pairs only;
-    pruned pairs appear in the log with their DC estimate and nowhere else.
-    """
+    """(results, prune_log). Results hold AC-verified and islanded pairs only;
+    pruned pairs appear in the log with their DC estimate and nowhere else."""
     cset, work, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
     nl = len(work.line)
 
@@ -576,11 +556,9 @@ def screen_n2(net, candidates, dispatch, loads, hour, registry, prune_threshold_
 
 
 def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
-    """
-    The plan's Step 5 as code: full AC N-2 as ground truth, threshold = the
+    """The plan's Step 5 as code: full AC N-2 as ground truth, threshold = the
     largest value that keeps every pair creating a violation the base case did
-    not already have. Returns (threshold, report).
-    """
+    not already have. Returns (threshold, report)."""
     cset, work, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
     nl = len(work.line)
     base_ld = branch_loading_pct(work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values)
