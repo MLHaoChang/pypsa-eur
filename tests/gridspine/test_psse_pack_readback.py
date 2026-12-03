@@ -324,7 +324,15 @@ def test_a_listed_file_that_is_missing_is_refused_by_name(fresh):
 
 
 @pytest.mark.parametrize(
-    "name", ["../outside.txt", "/etc/passwd", "sub/../../x", "", "..\\..\\x"]
+    "name",
+    [
+        "../outside.txt",
+        "/etc/passwd",
+        "sub/../../x",
+        "",
+        "..\\..\\x",
+        "sub/../README.md",
+    ],
 )
 def test_a_listed_name_outside_the_pack_is_refused(fresh, name):
     m = json.loads((fresh / "manifest.json").read_text())
