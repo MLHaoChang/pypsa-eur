@@ -13,8 +13,9 @@ from tools import generate_workflows as gen
 SOURCES = gen.sources()
 
 
-def test_the_three_workflows_are_generated():
+def test_the_four_workflows_are_generated():
     assert [s.stem for s in SOURCES] == [
+        "dc-study-chain",
         "hub-design",
         "investment-decision",
         "run-study",
@@ -63,4 +64,32 @@ def test_a_source_without_front_matter_is_refused(tmp_path):
     bad = tmp_path / "x.md"
     bad.write_text("no front matter\n")
     with pytest.raises(ValueError, match="missing front matter"):
+        gen.generate(bad)
+
+
+def test_each_study_chain_step_names_its_stage_gate_and_carries_its_gate_file():
+    """DC study chain 35: every step's done_when names the ids of its stage's
+    rules, and its body carries the stage's gate file."""
+    from services import run_profiles
+
+    source = next(s for s in SOURCES if s.stem == "dc-study-chain")
+    meta = yaml.safe_load(source.read_text().split("---\n")[1])
+    wf = get_workflow("dc-study-chain")
+    assert wf.templates == frozenset(run_profiles.DC_CHAIN_TEMPLATES)
+    chain = {s["id"]: s["chain_stage"] for s in meta["steps"]}
+    assert list(chain.values()) == list(run_profiles.DC_CHAIN_GATES)
+    for step in wf.steps:
+        stage = chain[step.id]
+        for rule in run_profiles.DC_CHAIN_GATES[stage]:
+            assert rule["id"] in step.done_when, (step.id, rule["id"])
+        gate_file = gen.PROFILES / gen.CHAIN_PROFILE / f"chain_{stage}.md"
+        assert gate_file.read_text().strip() in step.body
+        assert "`study_chain_gate`" in step.body
+
+
+def test_a_step_with_both_a_stage_and_a_chain_stage_is_refused(tmp_path):
+    bad = tmp_path / "x.md"
+    bad.write_text("---\nid: x\nprofile: eh_site@2\nsteps:\n  - id: a\n    title: A\n"
+                   "    done_when: d\n    stage: setup\n    chain_stage: inputs\n---\n\n## Step: a\nbody\n")
+    with pytest.raises(ValueError, match="both a stage and a chain_stage"):
         gen.generate(bad)

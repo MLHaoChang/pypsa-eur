@@ -554,8 +554,14 @@ export interface WorkflowMenu {
   workflows: WorkflowMenuEntry[]
 }
 
-export async function getWorkflowMenu(context: WorkflowContext): Promise<WorkflowMenu> {
-  const r = await client.get('/chat/workflows', { params: { context } })
+/** `project` is the open project: the backend reads its template, so a
+ *  template-bound workflow (the data-centre study chain) is offered only there. */
+export async function getWorkflowMenu(
+  context: WorkflowContext,
+  project?: string | null,
+): Promise<WorkflowMenu> {
+  const params = project ? { context, project } : { context }
+  const r = await client.get('/chat/workflows', { params })
   return r.data
 }
 
