@@ -11,7 +11,7 @@ import { simulationApi } from '../../../api/simulation'
 import { networkApi } from '../../../api/network'
 import { useDispatchRun } from '../../../hooks/useDispatchRun'
 import { useProjectRun } from '../../../hooks/useProjectRun'
-import { openSectionInGuided, withReturnFrom } from '../../../layout/flowNavigation'
+import { openSectionInGuided, showResultsTab, withReturnFrom } from '../../../layout/flowNavigation'
 import { SECTION_META } from '../../../layout/flowSections'
 import { useUIStore } from '../../../store/uiStore'
 import { signedMoney } from '../../../utils/money'
@@ -31,6 +31,9 @@ export const NET_REVENUE_NOT_RUN = 'The optimisation writes the plant’s net re
 export const NET_REVENUE_RUNNING = 'The optimisation is running. The net revenue appears here when it finishes.'
 export const IC_NOT_RUN = 'NPV and IRR come from the investment case.'
 export const IC_WAITS = 'The optimisation is running. The investment case can run when it finishes.'
+// The NPV figure's way into the Investment case tab (its sensitivities, cash flows), as the
+// data-centre headline's NPV figure; Back returns here (business-case 20).
+const OPEN_CASE = { label: 'Investment case ›', onClick: () => showResultsTab('investment', { from: 'Results' }) }
 export const IC_NEEDS_SOLVE = 'NPV and IRR come from the investment case. It can run once the optimisation has run.'
 // Expert's word map (review-ux: card labels reuse the owning panel's words).
 const IRR_POST = HEADLINES.find(h => h.id === 'project_irr_post_tax')!.label
@@ -106,7 +109,8 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
         value={npv.value != null ? signedMoney(npv.value, 'EUR') : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
         basis={npv.id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS}
         reason={npv.value != null ? undefined
-          : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'} />
+          : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'}
+        link={OPEN_CASE} />
       <Kpi testId="hub-plant-irr" label={irr.label}
         value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
         reason={irr.value != null ? undefined
