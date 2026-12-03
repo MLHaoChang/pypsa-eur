@@ -439,20 +439,10 @@ def test_every_row_has_one_shape():
         assert isinstance(r["conflicts_with"], list)
 
 
-#: Fields the app writes through the component's own detail form or the
-#: reliability and connection cards before any column exists on the table.
-_WRITTEN_BY_THEIR_CARD = {
-    "outage_rate_basis",
-    "outage_rate_value",
-    "connection_ramp",
-    "oscillation",
-}
-
-
 def test_the_real_template_fix_targets_resolve():
     """eh_datacenter as built: each row's fix names a flow section, a component
     that exists, its first entity in the network, and a field that is a column
-    of that component's table, a field its own card writes, or the goal."""
+    of that component's table, or the goal."""
     from project_templates import eh_templates as T
     from services.adequacy.run_assumptions import run_assumptions
     from services.flow_sections import SECTION_IDS
@@ -466,7 +456,7 @@ def test_the_real_template_fix_targets_resolve():
         links=frozenset({"grid_import"}),
     )
     fixes = [r for r in out if r["fix"]]
-    assert len(fixes) >= 8
+    assert len(fixes) >= 5
     for r in out:
         f = r["fix"]
         if not f:
@@ -477,19 +467,14 @@ def test_the_real_template_fix_targets_resolve():
             continue
         static = n.components[f["component"]].static
         assert f["entity"] in static.index, (r["key"], f["entity"])
-        assert f["field"] in static.columns or f["field"] in _WRITTEN_BY_THEIR_CARD, r[
-            "key"
-        ]
+        assert f["field"] in static.columns, r["key"]
     by = {r["key"]: r for r in out}
     lole = by["ledger:field://target_lole_h"]
     assert (
         lole["fix"]["section"] == "scenarios"
         and lole["fix"]["field"] == "target_lole_h"
     )
-    assert (
-        by["ledger:field:Link/grid_import/connection_ramp"]["fix"]["section"]
-        == "connection"
-    )
+    assert by["ledger:field:Link/grid_import/connection_ramp"]["fix"] is None
 
 
 def test_a_dc_load_that_is_not_an_object_is_an_unreadable_row(tmp_path):
@@ -499,3 +484,37 @@ def test_a_dc_load_that_is_not_an_object_is_an_unreadable_row(tmp_path):
         )
         keys = {r["key"] for r in data_gaps.project_rows(tmp_path)}
         assert keys == {"unreadable:data-centre set-up"}
+
+
+def test_fields_no_write_route_is_checked_for_have_no_link():
+    for field in (
+        "outage_rate_basis",
+        "outage_rate_value",
+        "connection_ramp",
+        "oscillation",
+    ):
+        out = by_key(
+            ledger=[
+                {
+                    "item": "x",
+                    "value": 1,
+                    "source": "assumed",
+                    "component": "Link",
+                    "entity": "grid_import",
+                    "field": field,
+                }
+            ],
+            run_assumptions=[
+                {
+                    "key": "k",
+                    "label": "k",
+                    "shown": "1",
+                    "card": "reliability",
+                    "section": "assets",
+                    "component": "Generator",
+                    "entity": "g",
+                    "field": field,
+                }
+            ],
+        )
+        assert all(r["fix"] is None for r in out.values()), field
