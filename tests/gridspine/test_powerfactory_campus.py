@@ -498,9 +498,7 @@ def test_a_campus_with_a_series_capacitor_writes_it_and_its_notes(tmp_path):
     assert [(r["loc_name"], r["xcap"], r["outserv"]) for r in dgs["ElmScap"]] == [
         ("SC1", 0.5, 0)
     ]
-    assert [(r["loc_name"], r["on_off"]) for r in dgs["ElmCoup"]] == [
-        ("SC1~bypass", 0)
-    ]
+    assert [(r["loc_name"], r["on_off"]) for r in dgs["ElmCoup"]] == [("SC1~bypass", 0)]
     manifest = json.loads((case / "manifest.json").read_text())
     assert manifest["converged"]
     assert manifest["notes"] == [
