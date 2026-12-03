@@ -97,6 +97,12 @@ N1_LEDGER = (
     f"[{V_MIN_PU}, {V_MAX_PU}] pu (assumed limits for the 39-bus case)",
     "severity = sum max(0, loading/100 - 1) + sum max(0, (Vmin - V)/0.1, "
     "(V - Vmax)/0.1); non-convergence and islanding carry NON_CONVERGED_SEVERITY",
+    "shunts enter lightsim2grid at their present step (p and q times step, carried at "
+    "step 1): lightsim2grid 0.10.1 ignores pandapower's shunt step, so a switched-off "
+    "campus bank was solved with one full step in until this was corrected",
+    "a transformer rated off its LV bus's kV enters lightsim2grid at the bus's kV with an "
+    "equal LV ratio tap (lightsim2grid 0.10.1 ignores the rating: 0.05 pu on a campus); "
+    "an off-nominal HV rating, or an off-nominal rating with a tap, is refused",
 )
 
 
@@ -129,6 +135,63 @@ def _n_violations(loading_pct, vm_pu) -> int:
 
 
 
+def _off_nominal(work):
+    """Transformer index -> LV ratio tap (percent) for each one whose LV rating
+    differs from its LV bus's kV. One whose HV rating differs, or that has a
+    tap already, is refused by name: only an LV-side ratio maps exactly onto a
+    lightsim2grid tap (probed: HV-side off by 1.9e-3 pu)."""
+    tr = work.trafo
+    if tr.empty:
+        return {}
+    vn = work.bus["vn_kv"].astype(float)
+    lv = tr["vn_lv_kv"].astype(float).to_numpy() / vn.loc[tr["lv_bus"]].to_numpy()
+    hv = tr["vn_hv_kv"].astype(float).to_numpy() / vn.loc[tr["hv_bus"]].to_numpy()
+    tapped = tr["tap_pos"].notna().to_numpy() if "tap_pos" in tr.columns else np.zeros(len(tr), dtype=bool)
+    refused = [
+        str(n) if isinstance(n, str) and n.strip() else f"trafo {i}"
+        for k, (i, n) in enumerate(tr["name"].items())
+        if hv[k] != 1.0 or (tapped[k] and lv[k] != 1.0)
+    ]
+    if refused:
+        raise ContractError(
+            f"AC contingency screen (lightsim2grid): transformer(s) {sorted(refused)} have an off-nominal "
+            "HV rating, or an off-nominal rating and a tap; lightsim2grid 0.10.1 ignores the rating, and "
+            "only an untapped off-nominal LV rating is carried as a tap here"
+        )
+    return {i: (r - 1.0) * 100.0 for i, r in zip(tr.index, lv) if r != 1.0}
+
+
+def _lightsim_copy(work):
+    """``work`` as lightsim2grid 0.10.1 must see it to solve what runpp solves.
+
+    - Each shunt carries its power at its present step, at step 1: pandapower
+      3 injects ``step x (p_mw + j q_mvar)``, lightsim2grid ignores the step,
+      so a campus bank (built at step 0) was solved with one full step in.
+    - A transformer rated off its LV bus's kV (campus 110/21 kV onto 20 kV)
+      is rated at the bus's kV with an LV ratio tap of the same ratio:
+      lightsim2grid ignores the rating (0.05 pu on a campus).
+    A deep copy when either applies, so the caller's net is untouched;
+    ``work`` itself otherwise."""
+    sh = work.shunt
+    step = sh["step"].astype(float) if "step" in sh.columns else pd.Series(1.0, index=sh.index)
+    taps = _off_nominal(work)
+    if (step == 1.0).all() and not taps:
+        return work
+    out = copy.deepcopy(work)
+    out.shunt["p_mw"] = sh["p_mw"].astype(float) * step
+    out.shunt["q_mvar"] = sh["q_mvar"].astype(float) * step
+    out.shunt["step"] = 1
+    for i, pct in taps.items():
+        out.trafo.at[i, "vn_lv_kv"] = float(work.bus.at[work.trafo.at[i, "lv_bus"], "vn_kv"])
+        out.trafo.at[i, "tap_side"] = "lv"
+        out.trafo.at[i, "tap_neutral"] = 0
+        out.trafo.at[i, "tap_pos"] = 1
+        out.trafo.at[i, "tap_step_percent"] = pct
+        out.trafo.at[i, "tap_step_degree"] = 0.0
+        out.trafo.at[i, "tap_changer_type"] = "Ratio"
+    return out
+
+
 def gridmodel_for(work):
     """The one place a lightsim2grid GridModel is built from a solved pandapower net.
 
@@ -143,7 +206,7 @@ def gridmodel_for(work):
     """
     # lightsim2grid takes no pandapower impedance: a series capacitor waits for GC-01f slice 2b
     SC.refuse(work, "AC contingency screen (lightsim2grid)")
-    gm = init_from_pandapower(work)
+    gm = init_from_pandapower(_lightsim_copy(work))
     for i, on in enumerate(work.gen["in_service"].values):
         if not bool(on):
             gm.deactivate_gen(i)
