@@ -704,3 +704,31 @@ def test_storing_the_basis_keeps_records_and_attempts(proj, basis):
     study_chain.store_basis(proj, basis)
     stored = project_meta.read_key(proj, study_chain.META_KEY)
     assert set(stored["records"]) == {"inputs"} and set(stored["attempts"]) == {"load"}
+
+
+def test_chain_state_names_the_basis_problem_beside_the_marker_problem(proj, basis):
+    (proj / "solver_config.json").write_text("{not json")
+    assert any(
+        "solver settings" in p for p in study_chain.chain_state(proj, NET)["problems"]
+    )
+    (proj / "solver_config.json").unlink()
+    project_meta.update_key(
+        proj,
+        study_chain.META_KEY,
+        lambda _: {
+            "schema_version": 1,
+            "records": {},
+            "basis": _with(basis, "pst", value=-1.0),
+        },
+    )
+    (proj / "eh_template.json").write_text("{not json")
+    problems = study_chain.chain_state(proj, NET)["problems"]
+    assert any("template marker" in p for p in problems)
+    assert any("pst" in p for p in problems)
+
+
+def test_the_ledger_row_note_is_the_availability_note():
+    from services.reliability_goal import availability_criterion
+
+    row = {"item": "lole_goal", "value": 2.0, "note": "row note"}
+    assert availability_criterion({"ledger": [row]})["note"] == "row note"
