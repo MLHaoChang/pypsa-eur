@@ -272,7 +272,7 @@ def test_a_running_first_attempt_has_no_record():
         {
             "stage": "inputs",
             "status": "done",
-            "ran_at": "t",
+            "ran_at": "2026-12-03T00:00:00+00:00",
             "inputs": {},
         },  # filed under load
     ],
@@ -365,7 +365,12 @@ def test_full_record_fields_validate():
     assert rec["reason"] is None
 
 
-_OK = {"stage": "load", "status": "done", "ran_at": "t", "inputs": {"network": "n"}}
+_OK = {
+    "stage": "load",
+    "status": "done",
+    "ran_at": "2026-12-03T00:00:00+00:00",
+    "inputs": {"network": "n"},
+}
 
 
 @pytest.mark.parametrize(
@@ -378,6 +383,7 @@ _OK = {"stage": "load", "status": "done", "ran_at": "t", "inputs": {"network": "
         ({"status": "skipped"}, "reason"),
         ({"status": "skipped", "reason": " "}, "reason"),
         ({"ran_at": None}, "ran_at"),
+        ({"ran_at": "yesterday"}, "ISO 8601"),
         ({"inputs": None}, "inputs must be"),
         ({"inputs": {}}, "network fingerprint"),
         ({"stage": "inputs", "inputs": {"network": 3}}, "network fingerprint"),
@@ -492,8 +498,8 @@ def test_schema_refuses_a_non_object():
 @pytest.mark.parametrize(
     "raw, words",
     [
-        ({"status": "done", "at": "t"}, "attempt's status"),
-        ({"status": "failed", "at": "t"}, "reason"),
+        ({"status": "done", "at": "2026-12-03T00:00:00+00:00"}, "attempt's status"),
+        ({"status": "failed", "at": "2026-12-03T00:00:00+00:00"}, "reason"),
         ({"status": "running"}, "attempt's time"),
         ("x", "must be an object"),
     ],
@@ -505,7 +511,9 @@ def test_attempt_schema_refuses(raw, words):
 
 def test_attempt_drops_a_running_reason():
     assert (
-        R.validate_attempt({"status": "running", "reason": "x", "at": "t"})["reason"]
+        R.validate_attempt(
+            {"status": "running", "reason": "x", "at": "2026-12-03T00:00:00+00:00"}
+        )["reason"]
         is None
     )
 
@@ -513,25 +521,3 @@ def test_attempt_drops_a_running_reason():
 def test_build_record_refuses_an_unknown_stage():
     with pytest.raises(R.StageRecordError, match="stage must be"):
         R.build_record("nope", status="done", ledger=[], records={})
-
-
-@pytest.mark.parametrize(
-    "source, prov",
-    [
-        ("assumed", "assumed"),
-        ("demo", "assumed"),
-        ("illustrative", "assumed"),
-        (None, "assumed"),
-        ("user", "user"),
-        ("Entered", "user"),
-        ("observed", "measured"),
-        ("measured", "measured"),
-        ("sourced", "library"),
-        ("pack", "library"),
-        ("template", "library"),
-        ("library", "library"),
-        ("imported", "imported"),
-    ],
-)
-def test_ledger_source_maps_to_provenance(source, prov):
-    assert R.provenance_of(source) == prov

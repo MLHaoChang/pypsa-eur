@@ -163,6 +163,12 @@ def _cached_fingerprint(ctx, stamp: tuple, *, exact: bool) -> str | None:
         return fp
 
 
+def cached_input_fingerprint(ctx, *, exact: bool = False) -> str | None:
+    """`input_fingerprint` through this module's cache: one hash per network state, the read
+    the flow's pollers share. The caller holds no lock this needs."""
+    return _cached_fingerprint(ctx, _stamp(ctx), exact=exact)
+
+
 def _clear_cache_for_tests() -> None:
     with _cache_lock:
         _cache.clear()

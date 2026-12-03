@@ -108,19 +108,6 @@ ARTEFACT_KINDS = ("series", "table", "run", "pack")
 PROVENANCES = ("library", "user", "imported", "measured", "assumed")
 DERATE = "derate"
 
-#: Template-ledger ``source`` words → the record's provenance. A word not
-#: listed is "assumed": a row whose origin is unknown is never shown as sourced.
-_LEDGER_PROVENANCE = {
-    "user": "user",
-    "entered": "user",
-    "observed": "measured",
-    "measured": "measured",
-    "imported": "imported",
-    "library": "library",
-    "sourced": "library",
-    "pack": "library",
-    "template": "library",
-}
 #: The parts of a ledger row a stage's result depends on. The wording
 #: (``item``, ``label``, ``note``) is left out, so a reworded row stays fresh.
 _LEDGER_VALUE_FIELDS = ("value", "unit", "source", "component", "entity", "field")
@@ -128,11 +115,6 @@ _LEDGER_VALUE_FIELDS = ("value", "unit", "source", "component", "entity", "field
 
 class StageRecordError(ValueError):
     """A stage record (or attempt) that does not satisfy the schema."""
-
-
-def provenance_of(source: Any) -> str:
-    """The record provenance of a template-ledger ``source`` word."""
-    return _LEDGER_PROVENANCE.get(str(source or "").strip().lower(), "assumed")
 
 
 def ledger_key(row: Mapping) -> str | None:
@@ -185,6 +167,17 @@ def _text(value: Any, what: str) -> str:
         isinstance(value, str) and value.strip() != "",
         f"{what} must be a non-empty string",
     )
+    return value
+
+
+def _when(value: Any, what: str) -> str:
+    _text(value, what)
+    try:
+        _dt.datetime.fromisoformat(value)
+    except ValueError:
+        raise StageRecordError(
+            f"{what} must be an ISO 8601 time, not {value!r}"
+        ) from None
     return value
 
 
@@ -288,7 +281,7 @@ def validate(raw: Any) -> dict:
     reason = raw.get("reason")
     if status == SKIPPED:
         _text(reason, "a skipped stage's reason")
-    _text(raw.get("ran_at"), "ran_at")
+    _when(raw.get("ran_at"), "ran_at")
     inputs = raw.get("inputs")
     _need(isinstance(inputs, Mapping), "inputs must be an object")
     network = inputs.get("network")
@@ -332,7 +325,7 @@ def validate_attempt(raw: Any) -> dict:
     return {
         "status": status,
         "reason": reason if status == FAILED else None,
-        "at": _text(raw.get("at"), "an attempt's time"),
+        "at": _when(raw.get("at"), "an attempt's time"),
     }
 
 

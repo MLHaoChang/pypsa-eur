@@ -59,10 +59,19 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
     try:
         # The flow's own cache (one hash per network state): a poll of an
         # unchanged network costs a lookup, not a hash.
-        fp = runs._cached_fingerprint(ctx, runs._stamp(ctx), exact=False)
+        fp = runs.cached_input_fingerprint(ctx, exact=False)
     finally:
         ctx.mutation_lock.release()
     return NetworkProbe(fp, None) if fp else NetworkProbe(None, NO_FINGERPRINT)
+
+
+def current_network_fingerprint(name: str, registry_key: str) -> str | None:
+    """The fingerprint a stage that reads the network pins in its record
+    (``record_stage(network_fingerprint=...)``): the same read the probe
+    compares against, so a fresh record reads fresh. None when it cannot be
+    read; a stage that reads the network then has nothing to pin and does
+    not record."""
+    return network_probe(name, registry_key).fingerprint
 
 
 def _ledger(project_dir) -> list:
@@ -117,8 +126,9 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
     be read: a malformed store reads as every stage not run plus one problem,
     a malformed entry as that stage ``unreadable``. Never writes."""
     probe = probe or NetworkProbe()
-    stored = project_meta.read_key(project_dir, META_KEY)
-    records, attempts, problem = _parse(stored)
+    stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
+    records, attempts, parse_problem = _parse(stored)
+    problem = problem or parse_problem
     stages = R.evaluate(
         records,
         _ledger(project_dir),
@@ -129,7 +139,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
     problems += [f"{s['stage']}: {s['problem']}" for s in stages if s["problem"]]
     return {
         "schema_version": R.SCHEMA_VERSION,
-        "started": stored is not None,
+        "started": stored is not None or problem is not None,
         "readable": problem is None,
         "problems": problems,
         "network": {"compared": probe.fingerprint is not None, "note": probe.note},
@@ -146,9 +156,12 @@ def _write(project_dir, stage: str, change) -> Any:
         if problem:
             raise StudyChainStoreError(f"{problem}; not overwritten")
         change(records, attempts)
-        out = {"schema_version": R.SCHEMA_VERSION, "records": records}
+        # Keys a later schema adds are kept as stored.
+        out = {**(stored or {}), "schema_version": R.SCHEMA_VERSION, "records": records}
         if attempts:
             out["attempts"] = attempts
+        else:
+            out.pop("attempts", None)
         return out
 
     return project_meta.update_key(project_dir, META_KEY, write)
@@ -169,7 +182,10 @@ def record_stage(
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
     as they are now, and clear its attempt. Other stages' entries are kept as
-    stored; ``evaluate`` marks the downstream ones out of date."""
+    stored; ``evaluate`` marks the downstream ones out of date. A stage that
+    reads the network pins ``current_network_fingerprint``. An upstream stage
+    with no valid record is left out of the pins, so a stage recorded before
+    its upstream reads out of date until the upstream runs and it runs again."""
     ledger = _ledger(project_dir)
     artefacts, assumptions, constraints_out = (
         list(artefacts),

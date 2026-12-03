@@ -41,6 +41,21 @@ def read_meta(project_dir) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def read_key_checked(project_dir, key: str) -> tuple[Any, str | None]:
+    """``(value or None, problem)``: like ``read_key``, but a metadata.json
+    that exists and cannot be read as an object is a named problem, not {}."""
+    path = meta_path(project_dir)
+    try:
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None, None
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
+        return None, f"{META_FILE} cannot be read: {type(exc).__name__}"
+    if not isinstance(data, dict):
+        return None, f"{META_FILE} is not a JSON object"
+    return data.get(key), None
+
+
 def read_key(project_dir, key: str, default: Any = None) -> Any:
     return read_meta(project_dir).get(key, default)
 

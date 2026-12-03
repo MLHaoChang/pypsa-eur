@@ -49,3 +49,7 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
   - **Statuses (C4, B5).** Records are written only on success. Running and failed states are attempts stored beside the record. Upstream skipped settles its downstream stages; not_run, running, failed, out_of_date and unreadable taint them.
   - **Unreadable (C6, B3).** A malformed store reads as every stage not_run plus one named problem, and a malformed entry reads as an `unreadable` stage. Reads never write; writers refuse to overwrite a malformed store.
   - **Fragments (C5, B6).** The route checks pass. There is no `golden_route_surfaces.d` row: that table covers only `routers/{results,simulation,compare,asset_results}.py`.
+- 2026-12-03, from the self-review:
+  - **Forks.** A decision-study fork (`services/study/forks.py`) writes its metadata.json fresh, so it starts with no stage records. That is intended: each scenario fork runs its own chain (spec §2.3, issue 31). A scenario child made through `POST /scenarios` and a Save-As both carry the records through the save.
+  - **Weather writers.** The weather-choice and cutout writers (`services/profile_gen/weather_prefs.py`) now hold the metadata lock as well.
+  - **Network pin.** Stages pin `study_chain.current_network_fingerprint`, which is the same read the probe compares against.

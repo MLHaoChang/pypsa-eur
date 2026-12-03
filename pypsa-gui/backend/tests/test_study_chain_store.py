@@ -278,3 +278,34 @@ def test_a_busy_lock_times_out(proj):
         t.start()
         t.join(5)
     assert "k" not in project_meta.read_meta(proj)
+
+
+def test_a_corrupt_metadata_file_is_a_named_problem(proj):
+    """Readers name it, as writers refuse it (never "not started")."""
+    (proj / "metadata.json").write_text("{not json")
+    state = study_chain.chain_state(proj, NET)
+    assert state["started"] is True and state["readable"] is False
+    assert state["problems"] == ["metadata.json cannot be read: JSONDecodeError"]
+    (proj / "metadata.json").write_text("[1]")
+    assert study_chain.chain_state(proj, NET)["problems"] == [
+        "metadata.json is not a JSON object"
+    ]
+
+
+def test_the_writer_keeps_store_keys_it_does_not_know(proj):
+    project_meta.update_key(
+        proj,
+        "study_chain",
+        lambda _: {"schema_version": 1, "records": {}, "later_key": {"x": 1}},
+    )
+    _record(proj, "inputs")
+    stored = project_meta.read_key(proj, "study_chain")
+    assert stored["later_key"] == {"x": 1}
+    assert set(stored["records"]) == {"inputs"}
+
+
+def test_attempts_are_dropped_from_the_store_once_cleared(proj):
+    study_chain.mark_attempt(proj, "inputs", "running")
+    assert "attempts" in project_meta.read_key(proj, "study_chain")
+    _record(proj, "inputs")
+    assert "attempts" not in project_meta.read_key(proj, "study_chain")
