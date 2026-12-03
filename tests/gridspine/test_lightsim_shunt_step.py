@@ -164,3 +164,55 @@ def test_an_unnamed_refused_transformer_is_named_by_its_index(name):
     pp.runpp(net)
     with pytest.raises(ContractError, match=rf"transformer\(s\) \['trafo {i}'\] have an off-nominal"):
         CON.gridmodel_for(net)
+
+
+def test_n1_rows_on_a_tapped_transformer_beside_an_off_nominal_one_equal_runpp():
+    # R3: TR1 nominal with an LV tap in; TR2 untapped and rated 21 kV onto 20 kV (carried as a tap)
+    net = _campus_net()
+    i, j = net.trafo.index[:2]
+    net.trafo.at[i, "vn_lv_kv"] = 20.0
+    net.trafo.at[i, "tap_side"] = "lv"
+    net.trafo.at[i, "tap_neutral"] = 0
+    net.trafo.at[i, "tap_pos"] = -2
+    net.trafo.at[i, "tap_step_percent"] = 1.25
+    net.trafo.at[i, "tap_step_degree"] = 0.0
+    net.trafo.at[i, "tap_changer_type"] = "Ratio"
+    net.shunt["step"] = 2
+    pp.runpp(net)
+    cset = branch_contingencies(net)
+    out = CON._branch_outcomes(net, CON.gridmodel_for(net), net._ppc["internal"]["V"], cset, len(net.line))
+    compared = 0
+    for r in cset.itertuples(index=False):
+        conv, isl, ld, vm = out[r.contingency_id]
+        if r.element_type != "trafo":
+            continue
+        assert (conv, isl) == (True, False)
+        hand = copy.deepcopy(net)
+        hand.trafo.at[r.element_index, "in_service"] = False
+        pp.runpp(hand)
+        assert ld == pytest.approx(_loading(hand), abs=1e-6)
+        assert vm == pytest.approx(hand.res_bus["vm_pu"].to_numpy(), abs=1e-6)
+        compared += 1
+    assert compared == 2
+
+
+@pytest.mark.parametrize("lv_kv", [20.0, 21.0])
+def test_a_phase_shifting_transformer_equals_runpp(lv_kv):
+    # R7: shift_degree != 0, with and without the LV-rating tap mapping
+    net = _campus_net()
+    net.trafo["shift_degree"] = 30.0
+    net.trafo["vn_lv_kv"] = lv_kv
+    pp.runpp(net)
+    v = np.asarray(CON.gridmodel_for(net).ac_pf(net._ppc["internal"]["V"], 30, 1e-10))
+    assert np.abs(v) == pytest.approx(net.res_bus["vm_pu"].to_numpy(), abs=1e-6)
+    assert np.degrees(np.angle(v)) == pytest.approx(net.res_bus["va_degree"].to_numpy(), abs=1e-6)
+
+
+def test_a_three_winding_transformer_is_refused_by_name():
+    from gridspine.schema.contracts import ContractError
+
+    net = _campus_net()
+    b = pp.create_bus(net, vn_kv=10.0, name="LV3")
+    pp.create_transformer3w(net, 0, 2, b, std_type="63/25/38 MVA 110/20/10 kV", name="T3W")
+    with pytest.raises(ContractError, match=r"three-winding transformer\(s\) \['T3W'\]"):
+        CON.gridmodel_for(net)

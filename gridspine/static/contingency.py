@@ -172,6 +172,13 @@ def _lightsim_copy(work):
       lightsim2grid ignores the rating (0.05 pu on a campus).
     A deep copy when either applies, so the caller's net is untouched;
     ``work`` itself otherwise."""
+    t3 = work.get("trafo3w")
+    if t3 is not None and len(t3):
+        names = sorted(str(n) if isinstance(n, str) and n.strip() else f"trafo3w {i}" for i, n in t3["name"].items())
+        raise ContractError(
+            f"AC contingency screen (lightsim2grid): three-winding transformer(s) {names}; "
+            "lightsim2grid 0.10.1 does not solve one"
+        )
     sh = work.shunt
     step = sh["step"].astype(float) if "step" in sh.columns else pd.Series(1.0, index=sh.index)
     taps = _off_nominal(work)
