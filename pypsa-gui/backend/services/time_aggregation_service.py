@@ -203,7 +203,7 @@ def _monthly_linked(n, period_snapshots, cfg) -> AggregationResult:
     """
     selection = str(getattr(cfg, "lf_day_selection", "medoid"))
     if selection not in DAY_SELECTIONS:
-        raise ValueError(f"lf_day_selection must be one of {DAY_SELECTIONS}, got {selection!r}")
+        raise ValueError(f"lf_day_selection must be medoid or peak_load, got {selection}")
     try:
         ts = pd.DatetimeIndex(period_snapshots.get_level_values(1))
     except Exception as exc:  # noqa: BLE001 — any non-timestamp axis

@@ -11,7 +11,6 @@ fidelity of 288 h against 8760 h on the data-centre template (tolerances in
 
 from __future__ import annotations
 
-import logging
 from types import SimpleNamespace as NS
 
 import numpy as np
@@ -23,8 +22,6 @@ from services import time_aggregation_service as tas
 from services.adequacy.sizing_loop_runner import _PeriodView, reduce_year
 from services.solver import linked_periods as lp
 
-logging.getLogger("pypsa").setLevel(logging.ERROR)
-logging.getLogger("linopy").setLevel(logging.ERROR)
 
 YEAR = pd.date_range("2030-01-01", periods=8760, freq="h")
 DAYS_IN_MONTH = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
