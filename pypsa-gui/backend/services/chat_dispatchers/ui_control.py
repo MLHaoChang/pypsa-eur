@@ -126,7 +126,10 @@ _PANEL_SECTIONS: dict[str, tuple[str, frozenset[str]]] = {
             }
         ),
     ),
-    "campusStudy": ("the grid study", frozenset({"study_settings", "island", "grid_compliance"})),
+    "campusStudy": (
+        "the grid study",
+        frozenset({"study_settings", "island", "grid_compliance"}),
+    ),
     "campusResults": (
         "the grid study results",
         frozenset({"grid_code_results", "electrical_design"}),
