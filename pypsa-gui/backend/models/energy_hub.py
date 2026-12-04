@@ -32,10 +32,15 @@ EH_CONVERSION_ROLES: tuple[str, ...] = (
 EH_INTERNAL_ROLES: tuple[str, ...] = ("eh_n1_conversion",)
 EH_LINK_ROLES: tuple[str, ...] = (
     ("",) + EH_IMPORT_ROLES + EH_CONVERSION_ROLES + EH_INTERNAL_ROLES)
+# A battery's role (DC chain 04): load-side units smooth the load and ride through outages,
+# generation-side units shift energy and hold reserve, both does both; "" is unset (a readiness
+# gap on the DC template). `services/solver/bess_roles.py` maps each to its constraints.
+EH_BESS_ROLES: tuple[str, ...] = ("", "load_side", "generation_side", "both")
 
 # Custom (non-PyPSA) columns the GUI may write. Each maps to a kind:
 # "bool" (flag, default False), "float_nonneg" (MVA, default NaN) or
-# "role" (one of EH_LINK_ROLES, default ""). Read from the catalogue's tag
+# "role" (one of EH_LINK_ROLES, default "") or "bess_role" (one of EH_BESS_ROLES,
+# default ""). Read from the catalogue's tag
 # rows (services/asset_schema/settings.py `eh_kind`), in their order.
 EH_CUSTOM_COLUMNS: dict[str, dict[str, str]] = eh_custom_columns()
 

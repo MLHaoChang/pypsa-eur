@@ -727,6 +727,7 @@ def test_every_proxy_reaches_chat_tools_at_call_time(monkeypatch):
 # `_proxies` skips), fails here rather than only in the lock and ACL tests.
 PROXIES = {
     "report_templates": [],
+    "emt_judgment": ["_campus_route"],
     "lv08_bcampus": [
         "_acting",
         "_b2b_fit",
@@ -898,6 +899,7 @@ def test_the_circular_import_cases_are_exactly_the_discovered_fragments():
         "adequacy_studies",
         "asset_results",
         "campus_electrical",
+        "emt_judgment",
         "energization",
         "expert_catalogue",
         "explanation",

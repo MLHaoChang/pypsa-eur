@@ -73,6 +73,8 @@ _REFUSE_IMPORTING_MODULES: tuple[str, ...] = (
     "harness/edit_card_reports.py",
     "harness/edit_card_site.py",
 )
+# `_refuse(status, kind, message)`: the kind is the second argument (GC-30b).
+_STATUS_REFUSE_MODULES: tuple[str, ...] = ("services/campus_judgment.py",)
 _NON_LITERAL_REFUSE_CALLS: list[tuple[int, str]] = []
 
 
@@ -132,14 +134,14 @@ def _error_kind_dict_kinds(tree: ast.AST) -> set[str]:
     return found
 
 
-def _refuse_helper_kinds(tree: ast.AST) -> set[str]:
+def _refuse_helper_kinds(tree: ast.AST, kind_index: int = 0) -> set[str]:
     """Literal bare-helper calls only; dynamic kinds must be reviewed explicitly."""
     found: set[str] = set()
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                 and node.func.id == "_refuse"):
             continue
-        arg = node.args[0] if node.args else None
+        arg = node.args[kind_index] if len(node.args) > kind_index else None
         if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
             found.add(arg.value)
         else:
@@ -199,6 +201,8 @@ def derive_tool_error_kinds() -> set[str]:
         kinds |= _typed_refusal_kinds(tree)
         if path.relative_to(BACKEND).as_posix() in (*_REFUSE_HELPER_MODULES, *_REFUSE_IMPORTING_MODULES):
             kinds |= _refuse_helper_kinds(tree)
+        if path.relative_to(BACKEND).as_posix() in _STATUS_REFUSE_MODULES:
+            kinds |= _refuse_helper_kinds(tree, kind_index=1)
     return kinds
 
 
@@ -306,9 +310,12 @@ def test_each_refuse_helper_module_still_raises_its_kind(module):
 
 def test_refuse_helper_calls_use_literal_kinds():
     failures = []
-    for module in (*_REFUSE_HELPER_MODULES, *_REFUSE_IMPORTING_MODULES):
+    for module in (*_REFUSE_HELPER_MODULES, *_REFUSE_IMPORTING_MODULES, *_STATUS_REFUSE_MODULES):
         _NON_LITERAL_REFUSE_CALLS.clear()
-        _refuse_helper_kinds(ast.parse((BACKEND / module).read_text(encoding="utf-8")))
+        _refuse_helper_kinds(
+            ast.parse((BACKEND / module).read_text(encoding="utf-8")),
+            1 if module in _STATUS_REFUSE_MODULES else 0,
+        )
         failures.extend((module, line, call) for line, call in _NON_LITERAL_REFUSE_CALLS)
     assert not failures, f"Unclassified dynamic _refuse calls: {failures}"
 

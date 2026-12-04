@@ -98,7 +98,7 @@ def study(user_and_db):
 def test_every_action_refuses_a_project_of_another_kind(study, action):
     with pytest.raises(HTTPException) as exc:
         action(study)
-    assert exc.value.status_code == 409 and "capacity-expansion" in exc.value.detail
+    assert exc.value.status_code == 409 and exc.value.detail["error_kind"] == "campus_wrong_project_kind"
 
 
 def test_a_project_never_saved_cannot_be_drafted(user_and_db):

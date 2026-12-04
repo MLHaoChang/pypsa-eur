@@ -2689,8 +2689,9 @@ def _planning_rows(inp: _Inputs) -> list[dict]:
 
 def _planning_judged(inp: _Inputs) -> list[dict]:
     """The planning-criteria screen of the campus run (``campus_study.planning_campus``): thermal, voltage
-    and angle limits after each contingency of the campus N-1, at each period's maximum-import and
-    maximum-export hour. A pass needs every case screened and passing (fail closed)."""
+    and angle limits after each contingency of the campus N-1 or of the TSO's stored list (GC-26), at each
+    period's maximum-import and maximum-export hour. A pass needs every case screened and passing (fail
+    closed), and the run must have screened the list stored now."""
     import pandas as pd
 
     common = dict(limit=None, unit="violations", section="connection", target=_target("connection"),
@@ -2704,6 +2705,10 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
                      note=f"The planning screen needs gridspine ({exc})", **common)]
     error = _read_json(run / ce.PLANNING_ERROR)
     meta = _read_json(run / ce.PLANNING_META)
+    if (isinstance(error, dict) or isinstance(meta, dict)) and ce.contingency_list_changed(run.parent):
+        # GC-26: the run screened another list than the one stored now (or none): it no longer answers
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=ce.CONTINGENCY_CHANGED, **common)]
     if isinstance(error, dict):
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=_gc03_failed("planning", error),
@@ -2723,7 +2728,23 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     # the violations: failing cases and load flows that did not solve
     violations = meta["failures"] + len(meta["not_converged"])
     return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
-                 note=f"Contingencies from {source}. {note}", **common)]
+                 note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
+
+
+def _planning_unmatched(ce, meta: dict) -> str:
+    """The TSO list's elements the screen left out (GC-26), each by its line in the list and why; first
+    three, then a count. Empty for the campus N-1 or a run from before GC-26."""
+    rows = [r for r in meta.get("unmatched") or [] if isinstance(r, dict)]
+    if not rows:
+        return ""
+    words = []
+    for r in rows[:3]:
+        element = str(r.get("element") or "").strip()
+        element = element if len(element) <= 60 else f"{element[:59]}…"
+        why = ce.CONTINGENCY_REASONS.get(str(r.get("reason")), "not matched")
+        words.append(f"line {r.get('line')} “{element}”: {why}" if element else f"line {r.get('line')}: {why}")
+    more = f", and {len(rows) - 3} more" if len(rows) > 3 else ""
+    return f" Not screened from the list: {' · '.join(words)}{more}."
 
 
 def _islanding(v) -> list:

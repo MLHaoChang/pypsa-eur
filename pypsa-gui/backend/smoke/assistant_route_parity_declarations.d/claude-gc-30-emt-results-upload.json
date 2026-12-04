@@ -4,18 +4,6 @@
    "method": "POST",
    "path": "/api/campus-electrical/{name}/psse/{bundle}/emt/results",
    "reason": "binary-transfer"
-  },
-  {
-   "method": "GET",
-   "path": "/api/campus-electrical/{name}/judgment",
-   "reason": "held-by-spec",
-   "issue": ".scratch/grid-compliance/issues/30b-chat-tools-for-emt-judgment.md"
-  },
-  {
-   "method": "POST",
-   "path": "/api/campus-electrical/{name}/psse/{bundle}/emt/judge",
-   "reason": "held-by-spec",
-   "issue": ".scratch/grid-compliance/issues/30b-chat-tools-for-emt-judgment.md"
   }
  ]
 }

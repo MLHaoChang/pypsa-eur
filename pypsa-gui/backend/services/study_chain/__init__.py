@@ -10,7 +10,14 @@ and freshness.
 
 The store is ``metadata.json["study_chain"]``::
 
-    {"schema_version": 1, "records": {stage: record}, "attempts": {stage: attempt}}
+    {"schema_version": 1, "records": {stage: record}, "attempts": {stage: attempt},
+     "basis": study basis}
+
+The study basis (DC chain 40, ``basis.py``) lives in the same key, so it
+travels with the records. Only ``store_basis`` and ``override_criterion``
+write it, both through ``basis.validate``. An absent basis reads as the
+template's default; a stored one that does not validate is a problem, never
+the default.
 """
 
 from __future__ import annotations
@@ -20,9 +27,12 @@ from typing import Any
 from collections.abc import Iterable, Mapping
 
 from services import project_meta
+from services.study_chain import basis as B
 from services.study_chain import record as R
 
 META_KEY = "study_chain"
+BASIS_KEY = "basis"
+SOLVER_FILE = "solver_config.json"
 
 #: Why the network could not be compared (``NetworkProbe.note``).
 NOT_OPEN = "project not open"
@@ -122,14 +132,12 @@ def current_network_fingerprint(name: str, registry_key: str) -> str | None:
         lock.release()
 
 
-def _ledger(project_dir) -> tuple[list | None, str | None]:
-    """(ledger, problem): the template ledger, ``[]`` for a project with no
+def _marker(project_dir) -> tuple[dict | None, str | None]:
+    """(marker, problem): the template marker, ``{}`` for a project with no
     marker; None with the problem named when the marker cannot be read. Only
     a marker that is not there (FileNotFoundError) is absent: one that is
     there but is not a readable file, or a folder that cannot be looked
-    into, cannot be read. A scenario-bundle fork's ledger carries its
-    overrides (``bundle.ledger_for``), and overrides that cannot be read make
-    the ledger unreadable too."""
+    into, cannot be read."""
     from services import template_marker
 
     unreadable = None, "the template marker cannot be read"
@@ -137,14 +145,24 @@ def _ledger(project_dir) -> tuple[list | None, str | None]:
         # A marker path that is there but is not a file, at the project or
         # at a base it reads through, resolves UNREADABLE (read below).
         if template_marker.resolve(project_dir).state == template_marker.NONE:
-            from services.study_chain import bundle
-
-            return bundle.ledger_for(project_dir, [])
+            return {}, None
     except OSError:
         return unreadable
     marker = template_marker.read_marker(project_dir)
     if marker is None:
         return unreadable
+    return marker, None
+
+
+def _ledger(project_dir) -> tuple[list | None, str | None]:
+    """(ledger, problem): the template ledger, ``[]`` for a project with no
+    marker; None with the problem named when the marker cannot be read. A
+    scenario-bundle fork's ledger carries its overrides
+    (``bundle.ledger_for``), and overrides that cannot be read make the
+    ledger unreadable too."""
+    marker, problem = _marker(project_dir)
+    if marker is None:
+        return None, problem
     ledger = marker.get("ledger", [])
     if not isinstance(ledger, list):
         return None, "the template marker's ledger is not a list"
@@ -171,6 +189,58 @@ def _parse(stored: Any) -> tuple[dict, dict, str | None]:
     if not isinstance(records, Mapping) or not isinstance(attempts, Mapping):
         return {}, {}, "the stored study chain's records or attempts are not objects"
     return dict(records), dict(attempts), None
+
+
+def _solver_config(project_dir) -> tuple[dict | None, str | None]:
+    """(settings, problem): the project's solver settings, ``{}`` without a
+    file; None with the problem named when the file cannot be read."""
+    import json
+    import pathlib
+
+    path = pathlib.Path(project_dir) / SOLVER_FILE
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError):
+        return None, "the solver settings cannot be read"
+    if not isinstance(raw, dict):
+        return None, "the solver settings are not an object"
+    return raw, None
+
+
+def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
+    """(basis, problem, is_default) of a stored study-chain value: the stored
+    basis validated, or the template's default when none is stored. A stored
+    basis that does not validate is None with the problem naming the criterion
+    and field; it never reads as the default."""
+    if isinstance(stored, Mapping) and BASIS_KEY in stored:
+        try:
+            return B.validate(stored[BASIS_KEY]), None, False
+        except B.BasisError as exc:
+            return None, f"the stored study basis is invalid: {exc}", False
+    marker, problem = _marker(project_dir)
+    if marker is None:
+        return None, f"{problem}, so the default study basis cannot be built", True
+    config, problem = _solver_config(project_dir)
+    if config is None:
+        return None, f"{problem}, so the default study basis cannot be built", True
+    try:
+        return B.default_basis(marker, config), None, True
+    except B.BasisError as exc:
+        return None, f"{exc}, so the default study basis cannot be built", True
+
+
+def study_basis(project_dir) -> dict:
+    """``{"basis", "default", "problem"}``: the project's study basis (the
+    template default when none is stored), or None with the problem named."""
+    stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
+    if problem is None:
+        problem = _parse(stored)[2]
+    if problem is not None:
+        return {"basis": None, "default": False, "problem": problem}
+    basis, problem, default = _basis_of(project_dir, stored)
+    return {"basis": basis, "default": default, "problem": problem}
 
 
 def _valid_records(records: Mapping) -> dict[str, dict]:
@@ -216,17 +286,26 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
     records, attempts, parse_problem = _parse(stored)
     problem = problem or parse_problem
     ledger, ledger_problem = _ledger(project_dir)
+    if problem:
+        basis, basis_problem, basis_default = None, None, False
+    else:
+        basis, basis_problem, basis_default = _basis_of(project_dir, stored)
     stages = R.evaluate(
         records,
         ledger,
         network_fingerprint=probe.fingerprint,
         attempts=attempts,
         store_problem=problem,
+        basis=basis,
     )
     if problem:
         problems = [problem]
     else:
         problems = [ledger_problem] if ledger_problem else []
+        # A default basis that cannot be built for want of the marker is the
+        # marker's problem, already named.
+        if basis_problem and not (basis_default and ledger_problem):
+            problems.append(basis_problem)
         problems += [f"{s['stage']}: {s['problem']}" for s in stages if s["problem"]]
     return {
         "schema_version": R.SCHEMA_VERSION,
@@ -235,6 +314,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "problems": problems,
         "network": {"compared": probe.fingerprint is not None, "note": probe.note},
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
+        "basis": {"basis": basis, "default": basis_default, "problem": basis_problem},
         "stages": stages,
     }
 
@@ -249,7 +329,7 @@ def _write(project_dir, stage: str, change) -> Any:
         records, attempts, problem = _parse(stored)
         if problem:
             raise StudyChainStoreError(f"{problem}; not overwritten")
-        change(records, attempts)
+        change(records, attempts, stored)
         # Keys a later schema adds are kept as stored.
         out = {**(stored or {}), "schema_version": R.SCHEMA_VERSION, "records": records}
         if attempts:
@@ -272,6 +352,7 @@ def record_stage(
     assumptions: Iterable[Mapping] = (),
     constraints_out: Iterable[Mapping] = (),
     reason: str | None = None,
+    criteria: Iterable[str] = (),
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -281,18 +362,28 @@ def record_stage(
     with no valid record is left out of the pins, so a stage recorded before
     its upstream reads out of date until the upstream runs and it runs again.
     A stage that pins ledger rows while the template marker cannot be read
-    is refused (StudyChainStoreError): it has nothing true to pin."""
+    is refused (StudyChainStoreError): it has nothing true to pin.
+    ``criteria`` are the study-basis criteria the stage judged: they are
+    pinned from the basis as stored at write time, under the metadata lock
+    (the template default when none is stored); a basis that cannot be read
+    refuses the write."""
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = _ledger(project_dir)
     if ledger is None and ledger_keys:
         raise StudyChainStoreError(f"{ledger_problem}; nothing recorded")
-    artefacts, assumptions, constraints_out = (
+    artefacts, assumptions, constraints_out, criteria = (
         list(artefacts),
         list(assumptions),
         list(constraints_out),
+        list(criteria),
     )
 
-    def change(records: dict, attempts: dict) -> None:
+    def change(records: dict, attempts: dict, stored: Any) -> None:
+        basis = None
+        if criteria:
+            basis, problem, _ = _basis_of(project_dir, stored)
+            if basis is None:
+                raise StudyChainStoreError(f"{problem}; nothing recorded")
         records[stage] = R.build_record(
             stage,
             status=status,
@@ -304,6 +395,8 @@ def record_stage(
             assumptions=assumptions,
             constraints_out=constraints_out,
             reason=reason,
+            basis=basis,
+            criteria=criteria,
         )
         attempts.pop(stage, None)
 
@@ -317,8 +410,49 @@ def mark_attempt(
     record, artefacts included, is kept (STAMP-AT-SUCCESS-1)."""
     attempt = R.build_attempt(status, reason=reason)
 
-    def change(records: dict, attempts: dict) -> None:
+    def change(records: dict, attempts: dict, stored: Any) -> None:
         attempts[stage] = attempt
 
     _write(project_dir, stage, change)
     return attempt
+
+
+def _write_basis(project_dir, fn) -> dict:
+    """Set the stored basis to ``fn(current basis)``, validated, under the
+    metadata lock. Records and attempts are kept as stored."""
+
+    def write(stored: Any) -> dict:
+        _, _, problem = _parse(stored)
+        if problem:
+            raise StudyChainStoreError(f"{problem}; not overwritten")
+        basis = B.validate(fn(stored))
+        return {
+            **(stored or {}),
+            "schema_version": R.SCHEMA_VERSION,
+            "records": (stored or {}).get("records", {}),
+            BASIS_KEY: basis,
+        }
+
+    return project_meta.update_key(project_dir, META_KEY, write)[BASIS_KEY]
+
+
+def store_basis(project_dir, basis: Mapping) -> dict:
+    """Store ``basis`` whole (BasisError when it does not validate, nothing
+    written). It replaces a stored basis that does not validate too."""
+    B.validate(basis)
+    return _write_basis(project_dir, lambda stored: basis)
+
+
+def override_criterion(project_dir, cid: str, value: Any, note: str) -> dict:
+    """Set criterion ``cid`` to ``value`` as a user choice (``basis.override``:
+    unit and pass rule stay, the result validates) on the current basis, the
+    template default when none is stored. A stored basis that cannot be read
+    is refused (StudyChainStoreError), never replaced by the default."""
+
+    def fn(stored: Any) -> dict:
+        current, problem, _ = _basis_of(project_dir, stored)
+        if current is None:
+            raise StudyChainStoreError(f"{problem}; not overwritten")
+        return B.override(current, cid, value, note)
+
+    return _write_basis(project_dir, fn)

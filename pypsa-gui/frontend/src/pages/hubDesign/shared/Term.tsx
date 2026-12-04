@@ -25,6 +25,8 @@ export const TERM_FALLBACK = {
     "The demand that must keep running even when the grid connection fails, for example servers, operating theatres or cooling.",
   grid_strength:
     "How strong the public grid is where the site connects. A weak grid limits how much solar, wind and battery equipment the site can safely connect.",
+  bess_role:
+    "What each battery is for. A load side battery smooths the site's demand and carries it through a grid failure. A generation side battery moves cheap energy to dear hours and keeps spare power in reserve. Both sides does both.",
   outage_data:
     "How often each generator or connection breaks down and how long a repair takes. The study needs this to estimate shortfall.",
   shortfall_hours:

@@ -3,12 +3,20 @@
 // "Template assumptions" chapter lists the same rows (template ledger rows marked assumed, then the study
 // run's own defaults). Chips come from AssumedChip (#1734 / issue 13); no second label.
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import ResultState from '../../../components/ResultState'
+import { SkeletonLines } from '../../../components/Skeleton'
 import { paramLabel } from '../../../plainNames'
 import { signedMoney } from '../../../utils/money'
 import { evidenceValue } from '../plainWords'
 import { AssumedChip } from '../../../components/AssumedChip'
 import type { EhStudyAssumption } from '../../../api/simulation'
 import { useHubStudy, useHubTemplate } from '../useHubData'
+import { studyChainApi, type AssumptionRow } from '../../../api/studyChain'
+import type { FlowSectionId, FlowTarget } from '../../../api/flow'
+import { openFlowTargetInPlace } from '../../../layout/flowNavigation'
+import { useUIStore } from '../../../store/uiStore'
+import { nk } from '../../../utils/queryKeys'
 
 export const SYNTHETIC_TEXT = 'Synthetic illustrative data unless you set your own: these results are not site-specific.'
 
@@ -76,6 +84,188 @@ export function AssumptionsBehindResult({ testId = 'results-assumptions' }: { te
             : <><span className="text-muted">({rows.length - FOLDED_AT} more)</span> <span className="text-text underline">Show all</span></>}
         </button>
       )}
+    </div>
+  )
+}
+
+// ── "What we assumed" (DC chain 05): the service's merged rows, one list for Guided and Expert ──
+
+/** The chain's step titles; never the engine's stage ids. */
+export const STAGE_WORDS: Record<string, string> = {
+  inputs: 'Inputs', load: 'Load', time_base: 'Time base', ram: 'Reliability', planning: 'Planning',
+  dispatch: 'Dispatch', dynamics: 'Dynamics', report: 'Report',
+}
+/** The app's words for a provenance (AssumedChip's "Assumed" / "Stated"). */
+export const PROVENANCE_WORDS: Record<string, string> = {
+  assumed: 'Assumed', user: 'Stated', library: 'Library', imported: 'Imported', measured: 'Measured',
+}
+export const MOVES_WORDS = { yes: 'Moves the result', no: 'Does not move it', unknown: 'Not tested' } as const
+export const MOVES_KEY = 'Moves the result: changing it changes the answer. Not tested: nothing has checked yet. '
+  + '(expected): the app expects this, no run has measured it.'
+
+/** Measured only while a current stage record says so; a static flag is an expectation. */
+export function movesWord(r: AssumptionRow): string {
+  if (r.moves_result === null) return MOVES_WORDS.unknown
+  const word = r.moves_result ? MOVES_WORDS.yes : MOVES_WORDS.no
+  return r.moves_source === 'static' ? `${word} (expected)` : word
+}
+
+function movesClass(r: AssumptionRow): string {
+  return r.moves_result === true ? 'text-warn' : 'text-muted'
+}
+
+function noteOf(r: AssumptionRow): string | null {
+  if (r.unreadable) return 'Could not be read'
+  if (r.conflicts_with.length) return 'Another source gives a different value'
+  return null
+}
+
+export function useAssumptionRows() {
+  const project = useUIStore(s => s.currentProject)
+  const q = useQuery({
+    queryKey: nk(project, 'study-chain', 'assumptions'),
+    queryFn: () => studyChainApi.getAssumptions(project as string),
+    enabled: !!project,
+  })
+  return { rows: q.data ?? [], isPending: q.isPending, isError: q.isError, refetch: q.refetch }
+}
+
+/** The IT load's "Data-centre set-up" block, scrolled to once its panel has mounted. */
+export const DC_SETUP_ANCHOR = 'dc-setup-block'
+function scrollToDcSetup(tries = 20): void {
+  const el = document.querySelector(`[data-anchor="${DC_SETUP_ANCHOR}"]`)
+  if (el) { el.scrollIntoView({ block: 'start' }); return }
+  if (tries > 0) requestAnimationFrame(() => scrollToDcSetup(tries - 1))
+}
+
+/** The one "›" of a row: only a row with a fix target has it (rule #1252), and it edits the real input.
+ *  PUE, critical share and IT load sit in the IT load's "Data-centre set-up" block; backup mode and
+ *  architecture in the Assets section. */
+function FixLink({ row, testId }: { row: AssumptionRow, testId: string }) {
+  if (!row.fix) return null
+  const f = row.fix
+  const inLoad = f.card === 'dc_load' && f.section === 'loads'
+  const target: FlowTarget = { section: f.section as FlowSectionId, panel: null,
+    component: inLoad ? 'Load' : f.component || null, entity: inLoad ? 'it_load' : f.entity || null,
+    field: inLoad ? null : f.field || null }
+  const open = () => { openFlowTargetInPlace(target); if (inLoad) scrollToDcSetup() }
+  return (
+    <button type="button" data-testid={testId} onClick={open}
+      title={`Edit ${row.label} here`} className="whitespace-nowrap text-[11px] text-link underline underline-offset-2">
+      Edit ›
+    </button>
+  )
+}
+
+const FOLDED = 5
+
+/** The synthetic-data line stands once while a template default still does (as in the older list above). */
+/** Pending shows a skeleton, an error says so with "Try again": the list never just vanishes. */
+function LoadGate({ testId, isPending, isError, refetch }: { testId: string, isPending: boolean, isError: boolean, refetch: () => unknown }) {
+  return (
+    <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
+      <SyntheticLine testId={testId} />
+      {isPending
+        ? <SkeletonLines what="the assumptions" testId={`${testId}-loading`} />
+        : <ResultState state="unavailable" reason="The assumptions could not be read. Try again in a moment."
+            action={{ label: 'Try again', onClick: () => { void refetch() } }} />}
+    </div>
+  )
+}
+
+function SyntheticLine({ testId }: { testId: string }) {
+  const { template } = useHubTemplate()
+  const synthetic = (template?.ledger ?? []).some(r => r.source === 'assumed' || r.source === 'illustrative')
+  return synthetic ? <p data-testid={`${testId}-synthetic`} className="text-muted">{SYNTHETIC_TEXT}</p> : null
+}
+
+/** Guided: the assumptions that move the result first, each with its edit link. */
+export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string }) {
+  const { rows, isPending, isError, refetch } = useAssumptionRows()
+  const [open, setOpen] = useState(false)
+  if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} refetch={refetch} />
+  const shown = open ? rows : rows.slice(0, FOLDED)
+  return (
+    <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
+      <SyntheticLine testId={testId} />
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">What we assumed ({rows.length})</span>
+      {rows.length === 0 ? <p data-testid={`${testId}-none`} className="text-muted">No assumed inputs.</p> : (
+        <ul className="flex flex-col gap-1">
+          {shown.map(r => (
+            <li key={r.key} data-testid={`${testId}-row`} className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-text">{r.label}{r.shown ? `: ${r.shown}` : ''}</span>
+              <span className={movesClass(r)} data-testid={`${testId}-moves`}>{movesWord(r)}</span>
+              {noteOf(r) && <span className="text-muted" data-testid={`${testId}-note`}>{noteOf(r)}</span>}
+              <FixLink row={r} testId={`${testId}-fix`} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows.length > FOLDED && (
+        <button type="button" data-testid={`${testId}-toggle`} onClick={() => setOpen(o => !o)} className="self-start">
+          {open ? <span className="underline">Show fewer</span>
+            : <><span className="text-muted">({rows.length - FOLDED} more)</span> <span className="text-text underline">Show all</span></>}
+        </button>
+      )}
+      <p data-testid={`${testId}-key`} className="text-[10.5px] text-muted">{MOVES_KEY}</p>
+    </div>
+  )
+}
+
+/** Expert: the same words as Guided, in a table filterable by stage, provenance and impact. */
+export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: string }) {
+  const { rows, isPending, isError, refetch } = useAssumptionRows()
+  const [stage, setStage] = useState('')
+  const [moves, setMoves] = useState('')
+  const [prov, setProv] = useState('')
+  if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} refetch={refetch} />
+  const stages = [...new Set(rows.map(r => r.stage))]
+  const provs = [...new Set(rows.map(r => r.provenance))]
+  const kept = rows.filter(r => (!stage || r.stage === stage) && (!prov || r.provenance === prov)
+    && (!moves || movesWord(r).startsWith(moves)))
+  const sel = 'rounded border border-border bg-surface px-1 py-0.5 text-[11px]'
+  return (
+    <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
+      <SyntheticLine testId={testId} />
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">What we assumed ({kept.length} of {rows.length})</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1">Stage
+          <select data-testid={`${testId}-stage`} className={sel} value={stage} onChange={e => setStage(e.target.value)}>
+            <option value="">All</option>
+            {stages.map(x => <option key={x} value={x}>{STAGE_WORDS[x] ?? x}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-1">Provenance
+          <select data-testid={`${testId}-prov`} className={sel} value={prov} onChange={e => setProv(e.target.value)}>
+            <option value="">All</option>
+            {provs.map(x => <option key={x} value={x}>{PROVENANCE_WORDS[x] ?? x}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-1">Moves the result
+          <select data-testid={`${testId}-moves`} className={sel} value={moves} onChange={e => setMoves(e.target.value)}>
+            <option value="">All</option>
+            {Object.values(MOVES_WORDS).map(x => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+      </div>
+      <table className="w-full text-left">
+        <thead className="text-[11px] text-muted">
+          <tr className="[&>th]:whitespace-nowrap [&>th]:pr-4"><th>Step</th><th>Assumption</th><th>Value</th><th>Provenance</th><th>Moves the result</th><th>Edit</th></tr>
+        </thead>
+        <tbody>
+          {kept.map(r => (
+            <tr key={r.key} data-testid={`${testId}-row`} className="align-top [&>td]:pr-4">
+              <td>{STAGE_WORDS[r.stage] ?? r.stage}</td>
+              <td>{r.label}{noteOf(r) ? <span className="block text-muted">{noteOf(r)}</span> : null}</td>
+              <td>{r.shown}</td>
+              <td>{PROVENANCE_WORDS[r.provenance] ?? r.provenance}</td>
+              <td className={movesClass(r)}>{movesWord(r)}</td>
+              <td className="whitespace-nowrap"><FixLink row={r} testId={`${testId}-fix`} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p data-testid={`${testId}-key`} className="text-[10.5px] text-muted">{MOVES_KEY}</p>
     </div>
   )
 }

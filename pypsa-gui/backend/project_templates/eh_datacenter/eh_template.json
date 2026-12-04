@@ -95,6 +95,12 @@
       "value": 0.487
     },
     {
+      "item": "load-side BESS",
+      "note": "ride-through is sub-hourly; issue 07. The UPS and the smoothing battery are load-side: the hourly plan and the adequacy Monte Carlo give them no discharge until the smoothing schedule sets one. Ride-through comes from the UPS: the smoothing battery is grid-following and does not carry the island",
+      "source": "assumed",
+      "value": "no hourly discharge credited"
+    },
+    {
       "item": "import tariff",
       "note": "as the staged campus: an illustrative network-use charge on the metered import, on top of the wholesale price the grid supply carries; no demand charge (the template models one week); clock UTC; replace with the site's tariff; synthetic, illustrative",
       "source": "synthetic",

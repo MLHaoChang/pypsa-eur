@@ -65,6 +65,15 @@ EH_ROLE_OPTIONS: tuple[tuple[str, str], ...] = (
     ("eh_n1_conversion", "Redundancy study copy"),
 )
 
+#: Battery roles in the order of `models.energy_hub.EH_BESS_ROLES`, with their plain names (a test keeps the
+#: two in step).
+EH_BESS_ROLE_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("", "Not set"),
+    ("load_side", "Load side (smoothing, ride-through)"),
+    ("generation_side", "Generation side (shifting, reserve)"),
+    ("both", "Both sides"),
+)
+
 #: Island control modes and the words the frontend shows today (`frontend/src/plainNames.ts`).
 CONTROL_MODES: tuple[tuple[str, str], ...] = (
     ("gfl_pq", "Grid-following, fixed power (P/Q)"),
@@ -92,7 +101,9 @@ class Setting:
         str, ...
     ] = ()  # "<METHOD> <path> <body field>"; "*" for an undeclared body
     default: Any = None  # the engine's own default, shown never written; None: none
-    eh_kind: str = ""  # bool | float_nonneg | role: an EH_CUSTOM_COLUMNS column
+    eh_kind: str = (
+        ""  # bool | float_nonneg | role | bess_role: an EH_CUSTOM_COLUMNS column
+    )
 
 
 def _s(
@@ -212,6 +223,21 @@ SETTINGS: tuple[Setting, ...] = (
         {F.ADEQUACY: "uses", F.DISPATCH: "uses"},
         default="",
         eh_kind="role",
+    ),
+    Setting(
+        "StorageUnit",
+        _s(
+            "eh_bess_role",
+            "Battery role",
+            "What this battery is for: load side smooths the load and rides through outages, "
+            "generation side shifts energy and holds reserve, or both.",
+            kind="enum",
+            **_opts(EH_BESS_ROLE_OPTIONS),
+        ),
+        "general",
+        {F.ADEQUACY: "uses", F.DISPATCH: "uses"},
+        default="",
+        eh_kind="bess_role",
     ),
     # The grid connection.
     Setting(

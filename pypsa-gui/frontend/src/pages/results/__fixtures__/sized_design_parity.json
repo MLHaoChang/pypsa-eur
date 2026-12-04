@@ -20,15 +20,28 @@
     "unit": "MW",
     "max_hours": 4.0,
     "built_mwh": 60.0
+   },
+   {
+    "component": "StorageUnit",
+    "name": "bess_smoothing_new",
+    "carrier": "battery",
+    "built_mw": 15.0,
+    "min_mw": 0.0,
+    "max_mw": 30.0,
+    "unit": "MW",
+    "max_hours": 1.0,
+    "built_mwh": 15.0
    }
   ],
   "built": {
    "genset_new": "20 MW",
-   "bess_new": "15 MW · 60 MWh (4 h)"
+   "bess_new": "15 MW · 60 MWh (4 h)",
+   "bess_smoothing_new": "15 MW · 15 MWh (1 h)"
   },
   "range": {
    "genset_new": "0–40 MW",
-   "bess_new": "0–30 MW"
+   "bess_new": "0–30 MW",
+   "bess_smoothing_new": "0–30 MW"
   },
   "sizing": {
    "grid_connection_mw": 40.0,
@@ -81,6 +94,18 @@
    },
    {
     "component": "StorageUnit",
+    "name": "bess_smoothing_new",
+    "carrier": "battery",
+    "built_mw": 15.0,
+    "min_mw": 0.0,
+    "max_mw": 30.0,
+    "unit": "MW",
+    "stage": 2027,
+    "max_hours": 1.0,
+    "built_mwh": 15.0
+   },
+   {
+    "component": "StorageUnit",
     "name": "bess_new_2027",
     "carrier": "battery",
     "built_mw": 15.0,
@@ -118,6 +143,7 @@
   ],
   "built": {
    "genset_new_2027": "20 MW",
+   "bess_smoothing_new": "15 MW · 15 MWh (1 h)",
    "bess_new_2027": "15 MW · 60 MWh (4 h)",
    "genset_new_2030": "20 MW",
    "bess_new_2030": "15 MW · 60 MWh (4 h)",
@@ -126,6 +152,7 @@
   },
   "range": {
    "genset_new_2027": "0–40 MW",
+   "bess_smoothing_new": "0–30 MW",
    "bess_new_2027": "0–30 MW",
    "genset_new_2030": "0–40 MW",
    "bess_new_2030": "0–30 MW",

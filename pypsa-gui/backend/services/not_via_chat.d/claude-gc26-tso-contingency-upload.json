@@ -1,0 +1,31 @@
+{
+ "entries": [
+  {
+   "id": "campus_tso_contingency_list",
+   "title": "TSO contingency list for the campus planning screen",
+   "disposition": "manual",
+   "reason": "A contingency list file (PSS/E .con or CSV) the user uploads in the app; chat cannot take a file. The next campus run's planning screen (TRGC 15) screens it.",
+   "page": "Grid readiness, connection",
+   "panel": null,
+   "keywords": [
+    "contingency",
+    "tso",
+    "planning"
+   ],
+   "routes": [
+    [
+     "GET",
+     "/api/campus-electrical/{name}/contingency-list"
+    ],
+    [
+     "PUT",
+     "/api/campus-electrical/{name}/contingency-list"
+    ],
+    [
+     "DELETE",
+     "/api/campus-electrical/{name}/contingency-list"
+    ]
+   ]
+  }
+ ]
+}

@@ -202,6 +202,7 @@ shunt_impedance.name
 shunt_impedance.susceptance
 site.site_coordinates
 site.site_time_zone
+storage_unit.battery_role
 storage_unit.build_year
 storage_unit.carrier
 storage_unit.charging_efficiency

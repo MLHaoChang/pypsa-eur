@@ -646,6 +646,38 @@ def delete_background_harmonics(proj: AuthorizedProject = ProjectAccessDep, db: 
     return ce.delete_background(_row(proj, db))
 
 
+@router.get("/{name}/contingency-list")
+def get_contingency_list(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The stored TSO contingency list's record and its upload report (grid compliance GC-26), if any."""
+    return ce.get_contingency_list(_row(proj, db))
+
+
+@router.put("/{name}/contingency-list")
+async def put_contingency_list(
+    file: UploadFile = File(...),
+    conmap: UploadFile | None = File(None),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """The TSO's contingency list (a PSS/E ``.con``, with its ``.conmap.csv`` label map when the ``.con`` is
+    marked, or a CSV), checked now against the saved campus and taken by the next campus run's planning
+    screen. The answer reports each unmatched or unsupported element with its line. At most the cap plus one
+    byte of each file is read into memory, so the service refuses anything longer by its length."""
+    _check_lock(proj, db, user)
+    data = await file.read(ce.MAX_CONTINGENCY_BYTES + 1)
+    mapping = await conmap.read(ce.MAX_CONTINGENCY_BYTES + 1) if conmap is not None else None
+    return await run_in_threadpool(ce.put_contingency_list, _row(proj, db), data, file.filename, mapping)
+
+
+@router.delete("/{name}/contingency-list")
+def delete_contingency_list(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db),
+                            user: User | None = Depends(optional_user)):
+    """Remove the stored list; the next campus run screens the campus N-1."""
+    _check_lock(proj, db, user)
+    return ce.delete_contingency_list(_row(proj, db))
+
+
 # ── the island sidecar and study (campus island plan, I9a) ──────────────────
 
 @router.get("/{name}/island")

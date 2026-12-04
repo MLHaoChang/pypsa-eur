@@ -67,9 +67,11 @@ import {
   NumInput,
   EhBusInputs,
   EhLinkInputs,
+  EhStorageInputs,
   ehBusFS,
   ehBusPayload,
   ehLinkPayload,
+  ehStoragePayload,
   useGlobalDiscountRate,
   useBuildYearOptions,
   defaultLifetime,
@@ -373,6 +375,7 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
       payload.bus = (form.bus as string | undefined)?.trim() || su.bus
       payload.carrier = form.carrier || current.carrier
       // Extras last: a value the user just typed in the extras picker wins.
+      Object.assign(payload, ehStoragePayload(form, current))
       Object.assign(payload, extrasPatch(form, loadExtras(editScope('StorageUnit'))))
       // 05d U1: a bus move that leaves the costs as seeded keeps them as stored and sends no claim.
       for (const key of claim.dropCosts) delete (payload as Record<string, unknown>)[key]
@@ -395,7 +398,8 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
   })
 
   const startEdit = () => {
-    setForm(seedExtras(su, seedForm(specs, asset), loadExtras(editScope('StorageUnit'))))
+    setForm(seedExtras(su, { ...seedForm(specs, asset), eh_bess_role: su.eh_bess_role ?? '' },
+      loadExtras(editScope('StorageUnit'))))
     setOpen(true)
   }
 
@@ -497,6 +501,8 @@ export function StorageUnitCard({ su, onRename, mode = 'card', title }: {
       {vintageOpen && (
         <VintagePeriodBoundsModal componentClass="StorageUnit" name={su.name} onClose={() => setVintageOpen(false)} />
       )}
+      <SectionHdr title="Energy Hub" />
+      <EhStorageInputs fs={form} set={setForm} />
       <ExtrasSection
         componentClass="StorageUnit"
         fs={form}
@@ -2106,9 +2112,11 @@ function LoadPanel({ name }: { name: string }) {
         </Section>
       )}
       {currentProject && load.name === 'it_load' && (
-        <Section title="Data-centre set-up">
-          <DcLoadFields />
-        </Section>
+        <div data-anchor="dc-setup-block">
+          <Section title="Data-centre set-up">
+            <DcLoadFields />
+          </Section>
+        </div>
       )}
     </div>
   )

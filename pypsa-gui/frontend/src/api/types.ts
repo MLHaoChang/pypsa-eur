@@ -121,6 +121,8 @@ export interface StorageUnit {
   discount_rate: number | null
   build_year: number
   lifetime: number | null
+  /** Battery role (DC chain 04): '' unset, load_side, generation_side or both. */
+  eh_bess_role?: string
 }
 export interface Store {
   // Adequacy occurrence attributes (custom GUI columns, spec §5.4).

@@ -116,6 +116,7 @@ from services.solver.island import (  # noqa: F401  (re-exported)
 )
 from services.solver.island import solve_uc as _island_solve_uc
 from services.solver.split_storage import _wrap_with_split_storage
+from services.solver.bess_roles import _wrap_with_bess_roles
 from services.solver.envelope_floors import _wrap_with_envelope_floors
 from services.solver.pcs_statcom import _wrap_with_pcs_statcom
 from services.solver.reserve_products import ReserveRefusal as _ReserveRefusal
@@ -668,6 +669,8 @@ def build_lp_chain(network, config, log_queue):
     # Split power/energy storage (AS-02): the E/P-hour range, C-rate cap and
     # power tie of each Store tagged by `split_storage`. No-op when none is.
     extra_fn = _wrap_with_split_storage(network, extra_fn, log_queue=log_queue)
+    # Battery roles (DC chain 04): a load-side unit follows the smoothing schedule. No-op when none is.
+    extra_fn = _wrap_with_bess_roles(network, extra_fn, log_queue=log_queue)
     # Envelope floors, headroom, backup reserve and run-hour caps (AS-03). No-op when unset.
     extra_fn = _wrap_with_envelope_floors(network, extra_fn, config, log_queue=log_queue)
     extra_fn = _wrap_with_pcs_statcom(network, extra_fn, log_queue=log_queue)  # AS-05 PCS/STATCOM rows

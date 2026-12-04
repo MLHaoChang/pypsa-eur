@@ -796,6 +796,13 @@ def _walk_digests(ctx, forms):
         if tags is not None:
             both(label)
             frame(tags)
+    # DC chain 04: the StorageUnit battery roles and the load-side smoothing schedule change the LP
+    # rows (a Store's role does not; the MC stamp reads it). Not PyPSA inputs, so the loop above skips them;
+    # appended only when a role or a schedule is set, so a network without either stays byte-identical.
+    from services.solver.bess_roles import fingerprint_tags as _bess_role_tags
+    for label, tags in _bess_role_tags(n):
+        both(label)
+        frame(tags, iso=label.startswith("bess-schedule"))
     # DC 07 S2: the curtailable load's price, share and duration come from the saved DC
     # spec, outside the network and the config; appended only when curtailment is on.
     from services.solver import dc_curtailment as _dcc

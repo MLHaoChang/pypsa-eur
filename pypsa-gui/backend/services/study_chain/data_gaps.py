@@ -124,8 +124,8 @@ def _unreadable(source: str, stage: str, why: str) -> dict:
     return {
         "key": f"unreadable:{source}",
         "stage": stage,
-        "label": f"{source} could not be read",
-        "shown": why,
+        "label": source[:1].upper() + source[1:],
+        "shown": "",
         "provenance": "assumed",
         **_moves(None),
         "source": why,

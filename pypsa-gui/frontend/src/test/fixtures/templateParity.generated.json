@@ -9950,6 +9950,51 @@
     "short_help": "What this link does in the Energy Hub: a grid import, a conversion or neither.",
     "unit_display": "",
     "unit_storage": ""
+   },
+   {
+    "aliases": [],
+    "blank": "keep",
+    "default": {
+     "source": "engine",
+     "value": ""
+    },
+    "depth": "basic",
+    "derived": false,
+    "former_ids": [],
+    "functions": {
+     "adequacy": "uses",
+     "dispatch": "uses"
+    },
+    "group": "general",
+    "guide": "## What it means\n\nWhat this battery does in the Energy Hub studies. A load side battery smooths the site's load and rides through short outages. It does no hourly trading and holds no reserve. A generation side battery shifts energy between hours and can hold reserve. A battery set to both sides does all of these. Left unset, a battery is treated as generation side.\n\n## Example\n\nA data centre's UPS battery and its smoothing battery are load side. A grid-scale battery that buys cheap power at night and sells it at the evening peak is generation side.\n",
+    "id": "storage_unit.battery_role",
+    "kind": "enum",
+    "legacy_group": "identity",
+    "model_name": "eh_bess_role",
+    "options": [
+     "",
+     "load_side",
+     "generation_side",
+     "both"
+    ],
+    "options_plain": [
+     "Not set",
+     "Load side (smoothing, ride-through)",
+     "Generation side (shifting, reserve)",
+     "Both sides"
+    ],
+    "order": 29,
+    "part": null,
+    "plain_name": "Battery role",
+    "range": null,
+    "related": [],
+    "required": false,
+    "reveal_when": null,
+    "scale": 1.0,
+    "scope": "StorageUnit",
+    "short_help": "What this battery is for: load side smooths the load and rides through outages, generation side shifts energy and holds reserve, or both.",
+    "unit_display": "",
+    "unit_storage": ""
    }
   ],
   "functions": [
@@ -10061,7 +10106,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "f75fa016658bb6891f90c6c694c0b4e24facefdfd8bc4c757b87f67de5e3b2c7"
+  "version": "be98069f88c21a3c0c835e289680a7c1603f271dda0439b29709a2fb6ecf67b0"
  },
  "schemas": {
   "Bus": {
@@ -16825,6 +16870,38 @@
    },
    {
     "component": "StorageUnit",
+    "name": "bess_smoothing_new",
+    "values": {
+     "build_year": 0,
+     "bus": "it_bus",
+     "capital_cost": 46750.59077574218,
+     "carrier": "battery",
+     "cyclic_state_of_charge": true,
+     "discount_rate": 0.07,
+     "efficiency_dispatch": 0.95,
+     "efficiency_store": 0.95,
+     "fom_cost": 722.0066625000001,
+     "inflow": 0.0,
+     "inv_energy_fom_share": null,
+     "inv_energy_lifetime": 25.0,
+     "inv_energy_overnight": 189861.0,
+     "inv_power_fom_share": 0.0033750000000000004,
+     "inv_power_lifetime": 10.0,
+     "inv_power_overnight": 213927.9,
+     "lifetime": 25.0,
+     "marginal_cost": 0.0,
+     "max_hours": 1.0,
+     "name": "bess_smoothing_new",
+     "p_nom": 0.0,
+     "p_nom_extendable": true,
+     "p_nom_max": 30.0,
+     "p_nom_min": 0.0,
+     "standing_loss": 0.0,
+     "state_of_charge_initial": 0.0
+    }
+   },
+   {
+    "component": "StorageUnit",
     "name": "ups_battery",
     "values": {
      "build_year": 0,
@@ -17426,6 +17503,38 @@
      "marginal_cost": 0.0,
      "max_hours": 4.0,
      "name": "bess_new_2035",
+     "p_nom": 0.0,
+     "p_nom_extendable": true,
+     "p_nom_max": 30.0,
+     "p_nom_min": 0.0,
+     "standing_loss": 0.0,
+     "state_of_charge_initial": 0.0
+    }
+   },
+   {
+    "component": "StorageUnit",
+    "name": "bess_smoothing_new",
+    "values": {
+     "build_year": 2027,
+     "bus": "it_bus",
+     "capital_cost": 46750.59077574218,
+     "carrier": "battery",
+     "cyclic_state_of_charge": true,
+     "discount_rate": 0.07,
+     "efficiency_dispatch": 0.95,
+     "efficiency_store": 0.95,
+     "fom_cost": 722.0066625000001,
+     "inflow": 0.0,
+     "inv_energy_fom_share": null,
+     "inv_energy_lifetime": 25.0,
+     "inv_energy_overnight": 189861.0,
+     "inv_power_fom_share": 0.0033750000000000004,
+     "inv_power_lifetime": 10.0,
+     "inv_power_overnight": 213927.9,
+     "lifetime": 25.0,
+     "marginal_cost": 0.0,
+     "max_hours": 1.0,
+     "name": "bess_smoothing_new",
      "p_nom": 0.0,
      "p_nom_extendable": true,
      "p_nom_max": 30.0,

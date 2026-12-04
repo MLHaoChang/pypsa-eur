@@ -26,6 +26,10 @@ CAMPUS_FILES = {
     "campus_electrical/island_study.json": '{"cost_of_seamless": 1000.0}',
     "campus_electrical/background/measurement.csv": "order,u_h_pct_p95\n5,1.0\n",
     "campus_electrical/background/meta.json": '{"source": "survey"}',
+    "campus_electrical/contingency_list/tso.con": "0 / END OF BUS DATA\nEND\n",
+    "campus_electrical/contingency_list/tso.csv": "contingency_id,element\n",
+    "campus_electrical/contingency_list/tso.conmap.csv": "label,contingency_id\n",
+    "campus_electrical/contingency_list/meta.json": '{"format": "con"}',
 }
 NOT_CARRIED = {
     "campus_electrical/settings.json": "{}",
@@ -61,6 +65,9 @@ def test_the_tuple_names_the_services_files():
     assert f"{campus_dir}/{ce.ISLAND_STUDY_FILE}" in _BUNDLE_CAMPUS_FILES
     for name in (ce.BACKGROUND_DATA, ce.BACKGROUND_META):
         assert f"{campus_dir}/{ce.BACKGROUND_DIR}/{name}" in _BUNDLE_CAMPUS_FILES, name
+    stored = [ce.CONTINGENCY_META] + [n for fmt in ce.CONTINGENCY_FORMATS for n in ce._contingency_files(fmt) if n]
+    for name in stored:
+        assert f"{campus_dir}/{ce.CONTINGENCY_DIR}/{name}" in _BUNDLE_CAMPUS_FILES, name
     assert set(_BUNDLE_CAMPUS_FILES) == set(CAMPUS_FILES)
 
 

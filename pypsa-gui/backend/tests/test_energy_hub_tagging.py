@@ -198,10 +198,11 @@ def test_normaliser_is_idempotent_and_only_touches_present_columns():
 
 
 def test_whitelist_shape():
-    assert set(EH_CUSTOM_COLUMNS) == {"Bus", "Link"}
+    assert set(EH_CUSTOM_COLUMNS) == {"Bus", "Link", "StorageUnit"}
     assert set(EH_CUSTOM_COLUMNS["Bus"]) == {
         "eh_poc", "eh_critical", "eh_sk_mva", "eh_ibr_mva"}
     assert set(EH_CUSTOM_COLUMNS["Link"]) == {"eh_role"}
+    assert set(EH_CUSTOM_COLUMNS["StorageUnit"]) == {"eh_bess_role"}
 
 
 # ── readiness preflight: predicts what the driver then does ─────────────────
@@ -474,6 +475,8 @@ _P24_READINESS_KEYS = {"pack_defaults", "outage_units", "import_p_nom_mw"}
 # E2E slice 8 (additive): the import firm in every period of a connection
 # energized in steps; None without an energization schedule.
 _E2E_READINESS_KEYS = {"import_firm_mw"}
+# DC chain 04 (additive): the battery roles; present only when the network uses them.
+_BESS_ROLE_READINESS_KEYS = {"bess_roles"}
 
 
 def _datacenter_readiness(client, install_network, **over):
@@ -497,7 +500,8 @@ def _datacenter_readiness(client, install_network, **over):
 
 def test_readiness_p24_keys_are_additive(client, install_network):
     body, _n, _meta, _ov = _datacenter_readiness(client, install_network)
-    assert set(body) == _PRE_P24_READINESS_KEYS | _P24_READINESS_KEYS | _E2E_READINESS_KEYS
+    assert set(body) == (_PRE_P24_READINESS_KEYS | _P24_READINESS_KEYS
+                         | _E2E_READINESS_KEYS | _BESS_ROLE_READINESS_KEYS)
     assert body["import_firm_mw"] is None          # the single-year campus has no schedule
     # the pre-existing keys keep their shape and values on the template
     assert body["archetype"] == "weak_flexible"

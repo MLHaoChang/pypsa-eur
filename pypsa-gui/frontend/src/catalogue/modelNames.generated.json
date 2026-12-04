@@ -196,6 +196,7 @@
     "discount_rate": "Discount rate",
     "efficiency_dispatch": "Discharging efficiency",
     "efficiency_store": "Charging efficiency",
+    "eh_bess_role": "Battery role",
     "fom_cost": "Fixed O&M (total)",
     "inflow": "Inflow",
     "inv_energy_fom_share": "Energy part: fixed O&M",
