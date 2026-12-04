@@ -6,8 +6,8 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { goal } from '../../test/fixtures/reliabilityGoal'
-import { ENS_HINT, ReliabilityGoalEditor, SHORTFALL_LABEL } from './ReliabilityGoalEditor'
-import { GOAL_DEFAULT_KEY } from '../../hooks/useReliabilityGoal'
+import { cfePercentText, ENS_HINT, ReliabilityGoalEditor, SHORTFALL_LABEL } from './ReliabilityGoalEditor'
+import { GOAL_DEFAULT_KEY, goalPatchFromEdits } from '../../hooks/useReliabilityGoal'
 import { GOAL_KEY_SITE_TYPE } from '../../pages/hubDesign/cards/goalCardWords'
 
 afterEach(() => cleanup())
@@ -143,5 +143,36 @@ describe('ReliabilityGoalEditor', () => {
     })
     await user.hover(trigger)
     expect(await screen.findByText(/allowed loss-of-load hours per year/)).toBeTruthy()
+  })
+})
+
+describe('the carbon-free energy target (DC study chain 24)', () => {
+  it.each([['guided', 'hub-goal'], ['expert', 'solver-goal']] as const)(
+    '%s shows the stored fraction in %, and only when given', (mode, g) => {
+      const { unmount } = render(<ReliabilityGoalEditor mode={mode} goal={G} edits={{}} onChange={vi.fn()} />)
+      expect(screen.queryByTestId(`${g}-cfe`)).toBeNull()
+      unmount()
+      render(<ReliabilityGoalEditor mode={mode} goal={G} edits={{}} onChange={vi.fn()} cfeShare={0.725} />)
+      expect(input(`${g}-cfe`).value).toBe('72.5')
+    })
+
+  it('a typed target is reported as an edit, and its error stays under its own field', () => {
+    const onChange = vi.fn()
+    render(<ReliabilityGoalEditor mode="expert" goal={G} edits={{ min_cfe_share: '-1' }}
+      onChange={onChange} cfeShare={null} />)
+    expect(screen.getByTestId('solver-goal-cfe-error')).toBeTruthy()
+    expect(screen.queryByTestId('solver-goal-error')).toBeNull()
+    fireEvent.change(input('solver-goal-cfe'), { target: { value: '60' } })
+    expect(onChange).toHaveBeenCalledWith({ min_cfe_share: '60' })
+  })
+
+  it('the patch stores a fraction; blank and 0 are no target; out of range is refused', () => {
+    expect(goalPatchFromEdits({ min_cfe_share: '60' }).patch).toEqual({ min_cfe_share: 0.6 })
+    expect(goalPatchFromEdits({ min_cfe_share: '100' }).patch).toEqual({ min_cfe_share: 1 })
+    expect(goalPatchFromEdits({ min_cfe_share: '' }).patch).toEqual({ min_cfe_share: null })
+    expect(goalPatchFromEdits({ min_cfe_share: '0' }).patch).toEqual({ min_cfe_share: null })
+    for (const bad of ['-1', '100.5', 'x']) expect(goalPatchFromEdits({ min_cfe_share: bad }).error).not.toBeNull()
+    expect(cfePercentText(null)).toBe('')
+    expect(cfePercentText(0.07)).toBe('7')
   })
 })

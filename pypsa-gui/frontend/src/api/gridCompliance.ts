@@ -11,7 +11,8 @@ export type GcStatus =
 
 export type FreezeState = 'none' | 'fresh' | 'stale' | 'refreeze_needed' | 'unreadable' | 'submitted'
 
-export interface Freeze { model_set_id: string; data_hash: string; frozen_at: string; source: string }
+/** `data_hash` is the tracker digest of the inputs; `model_set_data_hash` the GC-01 model set's own hash (GC-04e), null on an older freeze. */
+export interface Freeze { model_set_id: string; data_hash: string; model_set_data_hash: string | null; frozen_at: string; source: string }
 
 export interface DataItem {
   item_id: string

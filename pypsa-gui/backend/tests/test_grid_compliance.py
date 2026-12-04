@@ -14,6 +14,7 @@ import zipfile
 from contextlib import contextmanager
 
 import pytest
+import yaml
 from sqlalchemy import select
 
 from db.models import Project
@@ -21,7 +22,7 @@ from services import campus_electrical_service as ce
 from services import project_registry
 from services.grid_compliance import catalogue as cat
 from services.grid_compliance import pack as gc_pack
-from services.grid_compliance import revision_log, sources, store, tracker
+from services.grid_compliance import model_sets, revision_log, sources, store, tracker
 from tests.test_worksheet_foreign_lock import _is_lock_refusal, same_org_other_user  # noqa: F401
 
 #: A distinctive name, so the no-identity check cannot pass by accident.
@@ -51,7 +52,44 @@ def _network(project):
     return PyPSAService.get_context(project_registry.registry_key(project)).network
 
 
-def _campus(project, text="campus: {name: x}\n"):
+#: The smallest campus input a GC-01 freeze loads (GC-04e): a PCC, one
+#: transformer and one PV unit; ``{name}`` is its name, so an edit is a rename.
+CAMPUS = """campus:
+  name: {name}
+  pcc:
+    bus: PCC
+    vn_kv: 110.0
+    vm_pu: {{value: 1.0, source: assumed}}
+    sk_max_mva: {{value: 3000.0, source: measured}}
+    sk_min_mva: {{value: 2000.0, source: measured}}
+    rx_max: {{value: 0.1, source: assumed}}
+    rx_min: {{value: 0.12, source: assumed}}
+  buses:
+    MV1: {{vn_kv: 20.0}}
+  transformers:
+    TR1:
+      hv_bus: PCC
+      lv_bus: MV1
+      sn_mva: {{value: 40.0, source: datasheet}}
+      vn_hv_kv: {{value: 110.0, source: datasheet}}
+      vn_lv_kv: {{value: 21.0, source: datasheet}}
+      vk_percent: {{value: 12.0, source: datasheet}}
+      vkr_percent: {{value: 0.4, source: datasheet}}
+      pfe_kw: {{value: 25.0, source: assumed}}
+      i0_percent: {{value: 0.05, source: assumed}}
+  units:
+    PV1:
+      kind: pv
+      bus: MV1
+      p_mw: {{value: 15.0, source: assumed}}
+      s_mva: {{value: 16.5, source: assumed}}
+      k_sc: {{value: 1.1, source: assumed}}
+      rx_sc: {{value: 0.1, source: assumed}}
+"""
+
+
+def _campus(project, text=None, *, name="x"):
+    text = CAMPUS.format(name=name) if text is None else text
     (ce.campus_dir(project) / ce.CAMPUS_FILE).write_text(text)
 
 
@@ -154,7 +192,7 @@ def test_submission_waits_for_a_fresh_freeze(client, hub):
     resp = _set(client, "14", "submitted")
     assert resp.status_code == 409 and _kind(resp) == "gc_freeze_not_fresh"
     _freeze(client, hub, "14")
-    _campus(hub, "campus: {name: edited}\n")
+    _campus(hub, name="edited")
     resp = _set(client, "14", "submitted")
     assert resp.status_code == 409 and _kind(resp) == "gc_freeze_not_fresh"
     _freeze(client, hub, "14")
@@ -269,11 +307,20 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
     assert resp.status_code == 409 and _kind(resp) == "gc_no_campus_input"
     row = _freeze(client, hub, "04")
     frozen = row["freeze"]
-    assert frozen["model_set_id"] == "ms-" + frozen["data_hash"][:12]
+    stored = tracker.model_sets_dir(hub) / f"{frozen['model_set_id']}.json"
+    ms = model_sets.read(stored)  # GC-04e: the id is the stored GC-01 model set's
+    assert frozen["model_set_data_hash"] == ms.data_hash != frozen["data_hash"]
+    assert (
+        frozen["model_set_id"] == "ms-" + ms.data_hash[:12]
+        and frozen["source"] == "gc-01"
+    )
+    assert ms.specs["detailed"] == yaml.safe_load(CAMPUS.format(name="x"))
+    assert ms.params == {"network": tracker.network_fingerprint(hub)}
+    assert ms.model_hashes["aggregated"] is None  # the detailed model only
     assert row["freeze_state"] == "fresh" and row["stale"] is False
     assert _row(client, "05")["freeze"] is None
 
-    _campus(hub, "campus: {name: y}\n")
+    _campus(hub, name="y")
     row = _row(client, "04")
     assert (
         row["freeze_state"] == "stale"
@@ -283,6 +330,101 @@ def test_freeze_stores_the_model_set_id_and_a_campus_edit_marks_it_stale(client,
     again = _freeze(client, hub, "04")
     assert again["freeze"]["model_set_id"] != frozen["model_set_id"]
     assert again["freeze_state"] == "fresh"
+
+
+@pytest.mark.parametrize(
+    "text, says, logged",
+    [
+        ("campus: [unclosed\n", "UNREADABLE", "ParserError"),
+        ("campus: {name: x}\n", "OFF_LAYOUT", "campus: missing 'pcc'"),
+        (
+            CAMPUS.format(name="x").replace(
+                "  buses:", "    plant: {unit: PV1, transformer: TR9}\n  buses:"
+            ),
+            "OFF_LAYOUT",
+            "campus.pcc.plant.transformer: 'TR9' is not a transformer",
+        ),
+        (
+            CAMPUS.format(name="x").replace(
+                "  buses:\n    MV1: {vn_kv: 20.0}\n", "  buses: MV1\n"
+            ),
+            "OFF_LAYOUT",
+            "campus.buses must be a mapping, got str",
+        ),
+        (
+            CAMPUS.format(name="x").split("  units:")[0] + "  units: [PV1]\n",
+            "OFF_LAYOUT",
+            "campus.units must be a mapping, got list",
+        ),
+    ],
+)
+def test_a_campus_input_that_does_not_load_is_refused_and_nothing_is_stored(
+    client, hub, caplog, text, says, logged
+):
+    """The refusal shows under the Freeze button: one plain sentence with a
+    next step (UX 39), no engine key path or quote; the engine's message goes
+    to the log."""
+    _campus(hub, text)
+    with caplog.at_level("INFO", logger=tracker.__name__):
+        resp = client.post(f"{BASE}/deliverables/04/freeze")
+    assert resp.status_code == 422 and _kind(resp) == "gc_freeze_refused", resp.text
+    message = resp.json()["detail"]["message"]
+    assert message == getattr(tracker, says)
+    assert "campus." not in message and "'" not in message
+    assert logged in caplog.text
+    assert _row(client, "04")["freeze"] is None
+    assert not tracker.model_sets_dir(hub).exists()
+
+
+def test_a_lookup_error_in_the_engine_is_refused_in_a_plain_sentence(monkeypatch):
+    """A bare KeyError or TypeError from the engine never reaches the user as
+    ``'buses'``: it gets the same plain sentence as a contract refusal."""
+    import gridspine.ingest.aggregate as agg
+
+    for error in (KeyError("buses"), TypeError("'int' object is not subscriptable")):
+
+        def boom(*_a, _e=error, **_k):
+            raise _e
+
+        monkeypatch.setattr(agg, "freeze", boom)
+        with pytest.raises(tracker.GridComplianceError) as caught:
+            tracker._model_set(b"campus: {}\n", "net")
+        assert (caught.value.kind, caught.value.status) == ("gc_freeze_refused", 422)
+        assert caught.value.message == tracker.OFF_LAYOUT
+
+
+def test_the_freeze_reads_the_campus_once_for_both_hashes(client, hub, monkeypatch):
+    """GK A2 G7: an edit landing between the digest and the model set never
+    gives a freeze whose id and digest describe two different inputs."""
+    _campus(hub)
+    real = tracker._model_set
+
+    def edited_meanwhile(campus_bytes, network):
+        _campus(hub, name="edited")  # lands after the bytes were read
+        return real(campus_bytes, network)
+
+    monkeypatch.setattr(tracker, "_model_set", edited_meanwhile)
+    frozen = _freeze(client, hub, "04")["freeze"]
+    ms = model_sets.read(tracker.model_sets_dir(hub) / f"{frozen['model_set_id']}.json")
+    assert ms.specs["detailed"]["campus"]["name"] == "x"
+    assert frozen["data_hash"] != tracker.data_hash(
+        hub
+    )  # the digest is of the same "x" bytes
+    _campus(hub, name="x")
+    assert frozen["data_hash"] == tracker.data_hash(hub)
+
+
+def test_only_a_fresh_freeze_is_citable(client, hub):
+    _campus(hub)
+    first = _freeze(client, hub, "04")["freeze"]["model_set_id"]
+    assert tracker.citable_model_sets(hub) == {first}
+    _campus(hub, name="y")
+    assert (
+        tracker.citable_model_sets(hub) == frozenset()
+    )  # stale: the store still holds it
+    assert (tracker.model_sets_dir(hub) / f"{first}.json").is_file()
+    second = _freeze(client, hub, "05")["freeze"]["model_set_id"]
+    assert tracker.citable_model_sets(hub) == {second} and second != first
 
 
 def test_the_freeze_covers_the_asset_library(client, hub):
@@ -301,7 +443,7 @@ def test_a_freeze_by_another_method_reads_refreeze_needed(client, hub):
     _judge(client, "13")
     _freeze(client, hub, "14")
     t = store.load(hub)
-    t.deliverables["14"].freeze.source = "gc-01"
+    t.deliverables["14"].freeze.source = "interim"  # made before GC-04e's GC-01 freeze
     _tracker_file(hub).write_text(t.model_dump_json())
     assert _row(client, "14")["freeze_state"] == "refreeze_needed"
     assert _kind(_set(client, "14", "submitted")) == "gc_freeze_not_fresh"
@@ -731,7 +873,7 @@ def test_the_pack_contents_follow_the_tracker(client, hub, monkeypatch):
         caption="Strength at the PoC",
     )
     monkeypatch.setitem(sources.SOURCES, "GC-03", lambda project: [table])
-    _campus(hub, "campus: {name: edited}\n")
+    _campus(hub, name="edited")
     _, z = _pack(client, "15")
     assert z.read("data_list.csv") == (
         b"item_id,label,supplier,due,status\n"
@@ -837,7 +979,9 @@ def test_unreadable_inputs_are_not_compared_with_the_submission(
 def test_a_record_by_another_method_is_not_compared_with_the_submission(client, hub):
     _submit_14(client, hub)
     t = store.load(hub)
-    t.deliverables["14"].submissions[-1].source = "gc-01"
+    t.deliverables["14"].submissions[
+        -1
+    ].source = "interim"  # made before GC-04e's GC-01 freeze
     _tracker_file(hub).write_text(t.model_dump_json())
     want = {
         "inputs": "not_compared",
@@ -861,7 +1005,7 @@ def test_a_resubmission_keeps_the_earlier_record_next_to_the_new_one(client, hub
     _judge(client, "13")
     first = _freeze(client, hub, "14")["freeze"]
     assert _set(client, "14", "submitted").status_code == 200
-    _campus(hub, "campus: {name: revised}\n")
+    _campus(hub, name="revised")
     assert _set(client, "14", "judged").status_code == 200
     # back below submitted, the edited inputs need a fresh freeze again
     assert _kind(_set(client, "14", "submitted")) == "gc_freeze_not_fresh"
@@ -998,3 +1142,18 @@ def test_an_invalid_field_is_named_in_the_refusal(client, hub):
     assert resp.status_code == 422 and _kind(resp) == "gc_invalid"
     assert resp.json()["detail"]["field"] == "due"
     assert resp.json()["detail"]["message"].startswith("due: ")
+
+
+def test_the_pack_names_each_hash_it_shows(client, hub):
+    """GK A2 G8: the model-set id is shown beside its own data hash, and the
+    tracker digest is labelled as what it is, never as the model set's hash."""
+    frozen = _freeze(client, hub, "06")["freeze"]
+    _, z = _pack(client, "06")
+    doc = _document(z, "06")
+    for label, value in (
+        (b"Model set", frozen["model_set_id"]),
+        (b"Model-set data hash", frozen["model_set_data_hash"]),
+        (b"Inputs digest (campus files and network)", frozen["data_hash"]),
+    ):
+        assert label in doc and value.encode() in doc
+    assert b"Data hash" not in doc

@@ -44,7 +44,7 @@ def test_full_cost_independent_230_eur_oracle(solved, checked):
     receipt = approval(frames)["receipt"]
     assert approval(frames)["verdict"] == "passed"
     assert receipt["request_complete"] is True
-    assert "Total cost on the declared basis: 230 EUR" in public_text(frames)
+    assert "Total cost on the declared basis: €\u00a0230" in public_text(frames)
     assert "not the solver objective" in public_text(frames)
     assert "price year 2026" in public_text(frames)
 
@@ -124,7 +124,7 @@ def test_missing_basis_cannot_be_inferred(solved, checked):
     )
     assert approval(frames)["verdict"] == "limited"
     assert "explicit_cost_basis_required" in public_text(frames)
-    assert "230 EUR" not in public_text(frames)
+    assert "€\u00a0230" not in public_text(frames)
 
 
 @pytest.mark.parametrize(
@@ -174,7 +174,7 @@ def test_retained_run_survives_foreground_edit_and_fresh_lookup(solved, checked)
     # Fresh disk lookup/recalculation, independent of a session/provider cache.
     result = checked.client.get("/api/chat/answers/" + approved["answer_id"])
     assert result.status_code == 200
-    assert "retained run" in result.json()["text"]
+    assert "Retained run" in result.json()["text"]
     frames = checked.run(
         NumericalProvider(VALUES),
         checked_scope={**request_scope, "evidence_id": evidence_id},
@@ -221,7 +221,7 @@ def test_network_population_cost_and_supported_component_boundaries(solved, chec
         ),
     )
     assert approval(frames)["verdict"] == "limited"
-    assert "230 EUR" not in public_text(frames)
+    assert "€\u00a0230" not in public_text(frames)
 
 
 @pytest.mark.parametrize("fault", [None, "capacity", "balance"])
@@ -256,7 +256,7 @@ def test_passive_branch_cost_and_physical_limits_have_independent_oracle(
     )
     assert approval(frames)["verdict"] == ("limited" if fault else "passed")
     assert approval(frames)["receipt"]["request_complete"] is (fault is None)
-    assert ("250 EUR" in public_text(frames)) is (fault is None)
+    assert ("€\u00a0250" in public_text(frames)) is (fault is None)
 
 
 def test_retained_raw_corruption_is_rejected(solved, checked):
@@ -704,7 +704,7 @@ def test_cost_grammar_is_useful_without_client_scope(solved, checked):
         message="Show me total cost for generator G1; price year 2026; annual fixed cost fraction 1",
     )
     assert approval(frames)["verdict"] == "passed"
-    assert "230 EUR" in public_text(frames)
+    assert "€\u00a0230" in public_text(frames)
     assert approval(frames)["receipt"]["request_scope"]["metrics"] == ["total_cost"]
 
 
@@ -781,7 +781,7 @@ def test_signed_comparison_uses_identical_basis_and_baseline_denominator(
     frames = checked.run(NumericalProvider(values), checked_scope=request_scope)
     assert approval(frames)["verdict"] == "passed"
     assert "candidate minus baseline" in public_text(frames)
-    assert "-30 EUR" in public_text(frames)
+    assert "-€\u00a030" in public_text(frames)
     bad_scope = {
         **request_scope,
         "cost_basis": {**request_scope["cost_basis"], "price_year": 2025},
@@ -903,7 +903,7 @@ def test_in_bounds_but_unbalanced_network_output_cannot_supply_cost(solved, chec
         next(s for s in slots if s["metric"] == "total_cost")["disposition"]
         == "unavailable"
     )
-    assert "230 EUR" not in public_text(frames)
+    assert "€\u00a0230" not in public_text(frames)
 
 
 @pytest.mark.parametrize(

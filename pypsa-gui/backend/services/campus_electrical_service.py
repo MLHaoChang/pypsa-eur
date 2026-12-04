@@ -2079,24 +2079,67 @@ PSSE_STATUS_FILE = "psse_status.json"
 PSSE_NO_HOURS = "no island critical hours in this run"
 
 
-def _psse_bundles(run_dir: Path) -> None:
+def _psse_bundles(run_dir: Path, project) -> None:
     """The PSS/E hand-off bundles of a ranked run (grid-compliance 23): one per
     island critical hour, under ``psse/``, written by ``cs.psse_campus`` and
     never changing what the other stages read. ``PSSE_STATUS_FILE`` records the
     outcome: ``{"bundles": [names]}``, ``{"skipped": why}`` or ``{"error": why}``.
     A contract or file error here is recorded and the study goes on; any other
-    error fails the study as before."""
+    error fails the study as before.
+
+    A campus that declares its plant (``pcc.plant``, GC-04e) passes it to every
+    pack, with the model set in ``project``'s store that this run's campus is a
+    frozen variant of, when a fresh freeze names it: the packs then hold REPCA1,
+    the psspy scripts and the model-set citation. Its status adds ``"plant"``
+    (its unit) and ``"model_set"`` (the id cited, or None with
+    ``"model_set_note"`` saying why), beside ``bundles`` or ``error``. A campus
+    that declares none is passed as before, and its status is too."""
     path = run_dir / PSSE_STATUS_FILE
+    status = {}
     try:
         hours = cs.island_hours(run_dir)
         if not hours:
             status = {"skipped": PSSE_NO_HOURS}
         else:
-            status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours)]}
+            plant = cs.load_run_campus(run_dir).plant
+            if plant is None:
+                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours)]}
+            else:
+                ms, variant, note = _psse_citation(run_dir, project)
+                status = {"plant": plant.unit_id, "model_set": None if ms is None else ms.model_set_id}
+                if note is not None:
+                    status["model_set_note"] = note
+                bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant)
+                status = {"bundles": [b.path.name for b in bundles], **status}
     except (ContractError, OSError) as exc:
         logger.warning("campus PSS/E bundles not written: %s", exc)
-        status = {"error": str(exc)}
+        status = {"error": str(exc), **status}  # a declared plant's citation stays beside the error
     path.write_text(json.dumps(status))
+
+
+#: What a declared plant's status adds (GC-04e), as ``psse_bundles`` lists it.
+PSSE_CITATION_KEYS = ("plant", "model_set", "model_set_note")
+PSSE_TRACKER_UNREADABLE = ("the Grid compliance tracker cannot be read, so no frozen model set "
+                           "could be checked for this run's campus")
+PSSE_NOT_CITED = ("no fresh freeze of this run's campus: freeze the campus input "
+                  "(Grid compliance) and run the study again to cite its model set")
+
+
+def _psse_citation(run_dir: Path, project) -> tuple:
+    """``(model_set, variant, note)`` a declared plant's packs cite (GC-04e): the
+    stored model set of this run's campus that a fresh tracker freeze names, or
+    ``(None, None, why)``. An unreadable tracker cites nothing and says so; it
+    never fails the study."""
+    from services.grid_compliance import model_sets, tracker
+    from services.grid_compliance.store import GridComplianceError
+
+    try:
+        citable = tracker.citable_model_sets(project)
+    except GridComplianceError as exc:
+        logger.warning("campus PSS/E bundles not cited: the tracker cannot be read: %s", exc)
+        return None, None, PSSE_TRACKER_UNREADABLE
+    found = model_sets.matching(tracker.model_sets_dir(project), cs._run_campus_spec(run_dir), citable)
+    return (*found, None) if found is not None else (None, None, PSSE_NOT_CITED)
 
 
 @contextlib.contextmanager
@@ -2215,7 +2258,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("cuts")
                 if frequency:
                     _run_cuts(work, should_stop)
-                _psse_bundles(work)          # grid-compliance 23, inside the cuts stage
+                _psse_bundles(work, project)  # grid-compliance 23 / GC-04e, inside the cuts stage
                 _powerfactory_bundles(work)  # grid-compliance 09 item 6 (GC-05), inside the cuts stage
                 stage("size")
                 cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)
@@ -2665,11 +2708,13 @@ def _psse_bundle_dirs(root: Path) -> list:
 def psse_bundles(project) -> dict:
     """``{status, stale, run_at, bundles}``: the latest campus run's PSS/E
     bundles (name, period, hour, files with sizes), whether the run is older
-    than the last edit, and ``skipped``/``error`` when the run wrote none."""
-    return _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE)
+    than the last edit, and ``skipped``/``error`` when the run wrote none;
+    ``PSSE_CITATION_KEYS`` (GC-04e) say which plant the packs hold and which
+    model set they cite, or why none (all None when the campus declares no plant)."""
+    return _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS)
 
 
-def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None) -> dict:
+def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None, extra: tuple = ()) -> dict:
     """The listing of one kind of hand-off bundle of the latest run, under ``run/<subdir>``.
     With ``unreadable``, a status file that does not parse lists that as the
     ``error`` (and no bundle) instead of raising."""
@@ -2678,7 +2723,8 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
     run_dir = d / "run"
     manifest = run_dir / cs.CAMPUS_MANIFEST
     if not manifest.is_file():
-        return {"has_run": False, "stale": False, "run_at": None, "bundles": [], "skipped": None, "error": None}
+        return {"has_run": False, "stale": False, "run_at": None, "bundles": [], "skipped": None, "error": None,
+                **dict.fromkeys(extra)}
     status_file = run_dir / status_name
     try:
         status = json.loads(status_file.read_text()) if status_file.is_file() else {}
@@ -2699,7 +2745,7 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
                         "size": sum(f.stat().st_size for f, _ in files)})
     run_at = datetime.fromtimestamp(manifest.stat().st_mtime, tz=timezone.utc).isoformat()
     return {"has_run": True, "stale": _stale(project, d), "run_at": run_at, "bundles": bundles,
-            "skipped": status.get("skipped"), "error": status.get("error")}
+            "skipped": status.get("skipped"), "error": status.get("error"), **{k: status.get(k) for k in extra}}
 
 
 def psse_bundle_zip(project, name: str) -> tuple:

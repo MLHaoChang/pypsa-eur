@@ -88,6 +88,7 @@ from routers import (
     eh_front,
     flow,
     study_chain,
+    time_base_fidelity,
     site_scene,
     compare,
     gridspine,
@@ -1537,6 +1538,12 @@ app.include_router(
 # and their freshness, read only. Same guard; before the catch-all.
 app.include_router(
     study_chain.router, prefix="/api/projects", tags=["study-chain"],
+    dependencies=_projects_router_guard,
+)
+# Time-base fidelity (DC chain 12): `/{name}/time-base-fidelity`, read only.
+# Same guard; before the catch-all.
+app.include_router(
+    time_base_fidelity.router, prefix="/api/projects", tags=["time-base-fidelity"],
     dependencies=_projects_router_guard,
 )
 # Report generation (WP3): `/{name}/reports/generate…` and the per-section

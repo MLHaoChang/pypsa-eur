@@ -1,0 +1,21 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 06b Expert settings route for the sub-second load
+
+Status: needs-triage
+Review: GK B
+Blocked by: 06-synthetic-sub-second-dc-load.md
+Size: S
+Source: DC chain 06 skipped follow-up, accepted by GK A at plan review (2026-12-03)
+Confidentiality: SAGC-1. Public grid codes and generic engineering only.
+
+## What
+
+Issue 06 ships `models/dc_hires_spec.HiresLoadSettings` (resolution, seed, windows and shape terms) and `services/dc_hires_load` (`generate_windows`, `store_windows`, `load_windows`), but no route or Expert form. Expose the settings on the Expert surface ("Resolution, seed and window settings") with a route that generates and stores the windows for a project, and reads them back through `load_windows` with the current `inputs_digest`, so a stale run shows as stale.
+
+## Acceptance
+
+- A route accepts `HiresLoadSettings` (seed required) and stores a run under `<project>/dc_hires/`
+- The read route answers "stale" when the spec or settings changed since the run
+- Route-parity and write-lock fragments as the steward skill lists

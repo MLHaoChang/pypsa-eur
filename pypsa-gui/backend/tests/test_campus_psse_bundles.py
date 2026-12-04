@@ -85,7 +85,7 @@ def test_the_step_changes_nothing_the_other_stages_read(hub, monkeypatch):
     _sidecar(hub)
     _island_campus(hub)
     with_step = _tree(_run(hub))
-    monkeypatch.setattr(ce, "_psse_bundles", lambda run_dir: None)
+    monkeypatch.setattr(ce, "_psse_bundles", lambda run_dir, project=None: None)
     without = _tree(_run(hub))
     own = lambda n: n.startswith("psse/") or n == ce.PSSE_STATUS_FILE  # noqa: E731
     assert {k: v for k, v in with_step.items() if not own(k)} == without
@@ -112,6 +112,9 @@ def test_no_run_means_no_bundles_and_no_stale_flag(hub):
         "bundles": [],
         "skipped": None,
         "error": None,
+        "plant": None,
+        "model_set": None,
+        "model_set_note": None,
     }
 
 

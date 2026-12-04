@@ -12,7 +12,8 @@ export const EMISSION_FAILED = 'The emission screen could not run for this campu
 
 /** "static screen; binding answer is …" as sentences: "Static screen. The binding answer is …". */
 export function basisText(label: string): string {
-  return label.split('; ').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join('. ') + '.'
+  return label.split('; ').map(p => p.trim().replace(/\.+$/, '')).filter(Boolean)
+    .map(p => p.charAt(0).toUpperCase() + p.slice(1)).join('. ') + '.'
 }
 
 const TITLE = 'Harmonic emission (screening)'

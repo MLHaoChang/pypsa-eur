@@ -84,7 +84,7 @@ def test_direct_storage_cost_uses_independent_51_eur_oracle(priced, checked):
         VALUES, rel=REL_TOLERANCE
     )
     text = public_text(frames)
-    assert "StorageUnit Battery" in text and "51 EUR" in text
+    assert "StorageUnit Battery" in text and "€\u00a051" in text
     assert "charging electricity" in text and "price year 2026" in text
     assert "not the solver objective" in text
 
@@ -133,7 +133,7 @@ def test_fixed_allocation_is_explicit_not_inferred_from_snapshot_count(
         ),
     )
     assert approval(frames)["receipt"]["request_complete"]
-    assert f"{total} EUR" in public_text(frames)
+    assert f"€\u00a0{total}" in public_text(frames)
 
 
 def test_extendable_capacity_uses_solved_power_capacity_not_energy_capacity(

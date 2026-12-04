@@ -28,6 +28,11 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "adequacy/sweep.py": (3, "same occurrence formula as occurrence.py — a unit"),
     "adequacy/eh_stages.py": (1, "common-mode occurrence 8760·q/MTTR events/yr — the "
                                  "occurrence.py formula, a unit"),
+    "adequacy/bop.py": (4, "8760 h/yr in q = λr/(8760 + λr) and λ = 8760·q/((1−q)·MTTR), "
+                           "the docstrings naming the hour-year convention — a unit"),
+    "adequacy/ram.py": (2, "docstrings: planned downtime (Ac − Ao)·8760 and Ao with PM/8760, "
+                           "hours per year — a unit"),
+    "study_chain/availability.py": (1, "docstring: LOLE = (1 − A)·8760 h/yr — a unit"),
     "adequacy/eh_study.py": (1, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
                                 "weights in hours) — a unit"),
     "adequacy/sizing_loop_runner.py": (1, "AS-06: a RangeIndex has no step, so the tsam view reads it as hourly "
@@ -192,6 +197,8 @@ def test_the_inventory_is_pinned():
     # SCU06 S1a: market_prices.py (3), the ENTSO-E series' own UTC-year axis.
     # DC review 02: solver/co2_cap.py (3) annualises the CO2 limit's constant.
     # AA-10 R3: harness/system_cost_calculations.py (2) and harness/fact_identity.py (1), nyears.
-    assert sum(c for c, _ in ALLOWED.values()) == 103
-    assert len(ALLOWED) == 55
+    # DC chain 14: adequacy/bop.py (4) names the hour-year convention.
+    # DC chain 43: adequacy/ram.py (2) and study_chain/availability.py (1), docstrings.
+    assert sum(c for c, _ in ALLOWED.values()) == 110
+    assert len(ALLOWED) == 58
     assert all(reason for _, reason in ALLOWED.values())

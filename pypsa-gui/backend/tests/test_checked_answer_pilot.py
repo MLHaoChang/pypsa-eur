@@ -26,7 +26,7 @@ def test_pilot_checks_storage_cost_only_for_an_explicit_checked_request(
         checked_scope=scope(priced, metrics=["total_cost"]),
     )
     assert approval(frames)["receipt"]["request_complete"]
-    assert "51 EUR" in public_text(frames)
+    assert "€\u00a051" in public_text(frames)
     init = next(data for event, data in frames if event == "session_init")
     assert init["assurance"] == {"version": 1, "mode": "strict", "state": "checking"}
     checked.install([text_turn("Ordinary pilot reply.")])

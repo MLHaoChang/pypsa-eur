@@ -14,8 +14,9 @@ each period reports its binding hour (least headroom), where
   (``electric_loads``: all but those on a product bus or a non-electric
   energy carrier such as H2, gas or heat, which are offtakes; a flexible
   conversion unit such as an electrolyser is a decision and is not counted;
-  the in-hour peak of an AI-training load is a few per cent higher, which the
-  scorecard reports separately);
+  the in-hour peak of an AI-training load, or of a mixed load's training part,
+  is a few per cent higher, which the scorecard reports separately; inference
+  and flat loads have no in-hour step modelled, DC 05c);
 * the energized import is min(p_nom × the Link's p_max_pu(t), the
   energization schedule's E(t)) per import Link and hour
   (``services.adequacy.energization.capped_mw``); a normally open tie supplies 0;

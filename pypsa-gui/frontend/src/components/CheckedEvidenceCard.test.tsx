@@ -190,3 +190,9 @@ it('RAW-NAMES-1: a single fact reads "1 fact", an answered slot reads as words',
   expect(screen.getByText(/^2 facts checked against evidence/)).toBeTruthy()
   expect(document.body.textContent).not.toMatch(/;/)
 })
+
+it('AA 36: the card says the answer rounds and the download has the exact values', () => {
+  render(<CheckedEvidenceCard answerId="answer-1" receipt={receipt} />)
+  expect(screen.getByText(/The answer rounds its figures\. The download below has the exact values\.$/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Download checked values and evidence' })).toBeTruthy()
+})

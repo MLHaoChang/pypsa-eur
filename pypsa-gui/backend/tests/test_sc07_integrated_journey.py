@@ -397,9 +397,10 @@ def test_the_results_answer_is_the_networks_value_then_says_out_of_date(
 @pytest.mark.parametrize("mode", MODES)
 def test_an_edit_through_the_network_route_leaves_no_number(client, scene, mode):
     """
-    The same input edit through `PUT /api/network/loads/{name}`: what is right is
-    asserted here. The reason the gate gives is not (it reads the solve as never
-    run): manifest row `LC-D01.site_scene_results_after_route_edit`, ticket
+    The same input edit through `PUT /api/network/loads/{name}`: the solve was
+    done, so the gate says its results are out of date (`results_not_current`),
+    never that nothing was solved. Manifest row
+    `LC-D01.site_scene_results_after_route_edit`, ticket
     .scratch/site-scene-generation/issues/10-put-edit-resets-solve-to-idle.md.
     """
     _bind(client, ASSOCIATIONS, [PLANT])
@@ -420,6 +421,7 @@ def test_an_edit_through_the_network_route_leaves_no_number(client, scene, mode)
         )
         assert not list(_floats({"features": out["features"], "groups": out["groups"]}))
         assert out["run"]["current"] is False and out["run"]["digest"] is None
+        assert out["run"]["reason"] == "results_not_current" and out["stale"] is True
 
 
 # ── session loss, reload and a project switch (V66) ─────────────────────────

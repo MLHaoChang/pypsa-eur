@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "time_base_fidelity",
+  "title": "Time-base fidelity",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot read how well the linked days stand in for the year yet; a later slice adds the chat tool. Until then the study's time-base step shows it.",
+  "page": "Project flow, Time base step",
+  "panel": "issues",
+  "keywords": ["fidelity", "representative"],
+  "routes": [["GET", "/api/projects/{name}/time-base-fidelity"]]
+ }]
+}

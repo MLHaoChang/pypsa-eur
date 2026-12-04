@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A read-only route, `GET /api/projects/{name}/time-base-fidelity`, reports how well the 12 linked representative days stand in for the year: the error per net-load metric, a fidelity score with its band, the three stress cases, both duration curves and the members' traces.

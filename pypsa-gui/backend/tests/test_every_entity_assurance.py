@@ -14,6 +14,7 @@ import pytest
 
 from harness import assurance_scope, calculations
 from harness.assurance_shapes import RECEIPTS
+from services import assurance_records as records
 from services import workflow_tools
 from tests.assurance_acceptance.support import approval, public_text, text_turn
 from tests.test_answer_assurance import checked  # noqa: F401
@@ -24,14 +25,14 @@ GEN, BRANCH = "generator-dispatch/1", "branch-loading/1"
 
 # K2: recorded on master 4a00498b, before this change, from the same fixtures.
 MASTER_GENERATOR = (
-    "Generator G1; requested snapshots (2026-01-01T00:00:00 to 2026-01-01T02:00:00).\n"
-    "Generator energy: 28 MWh.\nMarginal dispatch expenditure: 160 EUR.\nPeak generator output: 8 MW.\n"
+    "Generator G1. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
+    "Generator energy: 28 MWh.\nMarginal dispatch expenditure: €\u00a0160.\nPeak generator output: 8 MW.\n"
     "Energy uses generator snapshot weights; expenditure uses objective snapshot weights. "
     "Expenditure excludes fixed, startup, shutdown and quadratic costs; it is not total system cost. "
     "Currency follows the model's EUR convention; no price year is inferred."
 )
 MASTER_BRANCH = (
-    "Branch L12; requested snapshots (2026-01-01T00:00:00 to 2026-01-01T02:00:00).\n"
+    "Branch L12. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
     "1 Lines and 0 Transformers; 0 Links excluded.\nPeak loading against the rating: 100 %.\n"
     "Weighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\n"
     "Rating (s_nom_opt if extendable, else s_nom): 8 MVA.\n"
@@ -131,7 +132,7 @@ def sections_of(record):
     return record["receipt"].get("sections")
 
 
-# --- K2: one-entity answers are byte-identical to master. ---
+# --- K2: one-entity answers are byte-identical to master (AA 36 changed the pinned text on purpose). ---
 
 
 def test_one_generator_answer_is_byte_identical_to_master(grid, checked):
@@ -343,7 +344,9 @@ def test_twenty_slots_is_one_section_without_a_heading(grid, checked):
     assert [s["heading"] for s in sections] == [None]
     assert len(sections[0]["result_slots"]) == 20
     text = public_text(frames)
-    assert text.startswith("All 10 generators; requested snapshots")
+    assert text.startswith(
+        "All 10 generators. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
+    )
     assert "of 10" not in text
     RECEIPTS["4"].model_validate(record["receipt"])
 
@@ -375,7 +378,7 @@ def test_every_line_is_sectioned_with_its_links_line(grid, checked):
     ]
     text = public_text(frames)
     assert (
-        "All 6 lines; requested snapshots" in text and "\n0 Links excluded.\n" in text
+        "All 6 lines. Requested snapshots" in text and "\n0 Links excluded.\n" in text
     )
 
 
@@ -679,3 +682,54 @@ def test_a_population_answer_clears_the_retained_context(grid, checked, monkeypa
     # Parity: a refused one-entity scope clears it the same way.
     assert send(one) is not None
     assert send({**one, "entity_id": "nobody"}) is None
+
+
+def test_a_sectioned_line_shows_a_non_integer_value_as_the_app_does(grid, checked):
+    """GK B: a sectioned slot goes through figure(), so a fractional figure reads in the app's
+    notation, not as a repr."""
+    grid.network.generators.loc["G2", "marginal_cost"] = 100.37
+    ctx = fleet(grid, 10)
+    frames, _ = ask(checked, every(ctx, metrics=["marginal_expenditure"]))
+    lines = [ln for ln in public_text(frames).splitlines() if ln.startswith("G2, ")]
+    assert len(lines) == 1 and re.fullmatch(
+        r"G2, Marginal dispatch expenditure: €\u00a0[\d.]+( k| m)?\.", lines[0]
+    ), lines
+
+
+@pytest.mark.parametrize(
+    "start, end, shown",
+    [
+        (
+            "2026-13-01T00:00:00",
+            "2026-13-01T02:00:00",
+            "2026-13-01T00:00:00 to 2026-13-01T02:00:00",
+        ),
+        (
+            "2026-02-30T00:00:00",
+            "2026-02-30T02:00:00",
+            "2026-02-30T00:00:00 to 2026-02-30T02:00:00",
+        ),
+        (
+            "2026-01-01T00:00:00",
+            "2026-01-01T02:60:00",
+            "2026-01-01T00:00:00 to 2026-01-01T02:60:00",
+        ),
+    ],
+)
+def test_an_impossible_calendar_stamp_is_shown_as_recorded_in_the_scope_line(
+    grid, checked, monkeypatch, start, end, shown
+):
+    """GK B: the scope line the real turn builds, with a recorded scope no calendar has."""
+    ctx = fleet(grid, 10)
+    save = records.save
+
+    def stamped(record, *args, **kwargs):
+        if record.get("source_kind") == "scoped_result":
+            record["scope"]["start"], record["scope"]["end"] = start, end
+        return save(record, *args, **kwargs)
+
+    monkeypatch.setattr(records, "save", stamped)
+    frames, _ = ask(checked, every(ctx, metrics=["dispatch_energy"]))
+    assert public_text(frames).startswith(
+        f"All 10 generators. Requested snapshots ({shown}).\n"
+    )

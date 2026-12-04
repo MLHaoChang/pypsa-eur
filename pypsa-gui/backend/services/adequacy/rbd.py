@@ -454,7 +454,82 @@ def _component(name: str, params: pd.DataFrame, cap: float) -> Component:
     return Component(name, float(row["rate"]), float(row["mttr_hours"]), cap, source)
 
 
-def template_rbd(n) -> RBDModel:
+def _step_up_branches(n, src, crit, skip: set) -> tuple[dict, dict]:
+    """Buses that reach the source bus through one explicit step-up branch,
+    and why each other bus does not.
+
+    Returns ``(step_ups, refused)``: ``step_ups`` is ``{bus: (component,
+    name, MW delivered)}`` for each bus outside the site, the source and
+    ``skip``, below the source bus's voltage, whose only branch is a rated
+    transformer or line to the source bus, or a rated link from it into the
+    source bus (issue 14, GK C1: that branch is the unit's step-up, so no
+    library block is added for it); ``refused`` is ``{bus: reason}`` for
+    every other bus outside the site, the source and ``skip``. A branch is
+    rated at ``s_nom × min s_max_pu`` (a link at ``p_nom × min p_max_pu ×
+    efficiency``, in its own direction), the least it delivers in any hour.
+    Topology and voltage only, never names."""
+    from services.adequacy.copt import solved_capacity
+
+    def min_pu(comp: str, attr: str, name) -> float:
+        dense = n.get_switchable_as_dense(comp, attr)
+        return float(dense[name].min()) if name in dense.columns else 1.0
+
+    touching: dict = {}
+    for name, row in n.links.iterrows():
+        cap = (
+            solved_capacity(row)
+            * min_pu("Link", "p_max_pu", name)
+            * float(row.get("efficiency", 1.0))
+        )
+        for b in {row.bus0, row.bus1}:
+            if row.bus0 == b and row.bus1 == src:
+                way = "into"
+            elif row.bus1 == b and row.bus0 == src:
+                way = "reversed"
+            else:
+                way = "elsewhere"
+            touching.setdefault(b, []).append(("links", name, way, cap))
+    for comp, cls in (("lines", "Line"), ("transformers", "Transformer")):
+        for name, row in getattr(n, comp).iterrows():
+            nom = row.s_nom_opt if row.s_nom_extendable else row.s_nom
+            cap = float(nom) * min_pu(cls, "s_max_pu", name)
+            for b, far in ((row.bus0, row.bus1), (row.bus1, row.bus0)):
+                way = "into" if far == src else "elsewhere"
+                touching.setdefault(b, []).append((comp, name, way, cap))
+    v = n.buses.v_nom.astype(float)
+    out: dict = {}
+    refused: dict = {}
+    for b in n.buses.index:
+        if b in skip or b in (src, crit):
+            continue
+        branches = touching.get(b, [])
+        if not branches:
+            refused[b] = "its bus has no branch to the source bus"
+        elif len(branches) > 1:
+            refused[b] = (
+                "its bus has several branches (parallel or onward): "
+                "not one step-up into the source bus"
+            )
+        # A step-UP: the unit's bus is below the source bus's voltage.
+        elif not v[b] < v[src]:
+            refused[b] = "its bus is not below the source bus's voltage: not a step-up"
+        else:
+            comp, name, way, cap = branches[0]
+            if way == "reversed":
+                refused[b] = f"its link {name} runs out of the source bus (reversed)"
+            elif way != "into":
+                refused[b] = (
+                    f"its branch {name} does not reach the source bus "
+                    "(a chain of branches)"
+                )
+            elif not cap > 0.0:
+                refused[b] = f"its step-up branch {name} has no rating"
+            else:
+                out[b] = (comp, name, cap)
+    return out, refused
+
+
+def template_rbd(n, *, balance_of_plant: bool = True) -> RBDModel:
     """The site's RBD from its tags and topology, with no user input; no
     component is picked by its name.
 
@@ -486,6 +561,11 @@ def template_rbd(n) -> RBDModel:
     Outage data come from ``occurrence.resolve_outage_params``. A credited
     unit without any is taken as FAILED (q = 1) and flagged: unknown
     reliability on a supply path fails closed (GK A standing ruling).
+
+    With ``balance_of_plant`` (the default) the step-up transformers, fuel
+    supply, MV switchgear, cooling, controls and protection blocks of issue
+    14 are added (``bop.with_balance_of_plant``); without it the diagram is
+    the network's own branches and units only.
     """
     from services.adequacy.copt import solved_capacity, static_fold_factor
     from services.adequacy.eh_study import critical_buses
@@ -624,6 +704,39 @@ def template_rbd(n) -> RBDModel:
     for g, row in gens[gens.bus == src].iterrows():
         if (u := firm_unit(g, row)) is not None:
             supply.append(u)
+    # Units behind their own explicit step-up branch (issue 14, GK C1): the
+    # branch is in series with them, as the grid interface's link is.
+    explicit_step_ups: list[str] = []
+    imports_upstream = {n.links.at[g, "bus0"] for g in (_grid_imports(n, elec) or [])}
+    step_ups, refused = _step_up_branches(n, src, crit, imports_upstream)
+    for g, row in gens[gens.bus.isin(set(refused))].iterrows():
+        not_credited.append(
+            _not_credited(
+                g,
+                "Generator",
+                solved_capacity(row),
+                f"{refused[row.bus]}: not in this diagram (conservative)",
+            )
+        )
+    for bus, (comp, bname, cap) in step_ups.items():
+        units = [
+            u
+            for g, gr in gens[gens.bus == bus].iterrows()
+            if (u := firm_unit(g, gr)) is not None
+        ]
+        if not units:
+            continue
+        mw = min(cap, sum(u.capacity_mw for u in units))
+        pool = (
+            units[0]
+            if len(units) == 1
+            else KofN(f"Units on {bus}", tuple(units), threshold_mw=mw, capacity_mw=mw)
+        )
+        block = f"{bus} via {bname}"
+        explicit_step_ups.append(block)
+        supply.append(
+            Series(block, (pool, _component(bname, params[comp], cap)), capacity_mw=mw)
+        )
     for g, row in gens[gens.bus == crit].iterrows():
         not_credited.append(
             _not_credited(
@@ -653,7 +766,7 @@ def template_rbd(n) -> RBDModel:
         ),
     )
     validate(root)
-    return RBDModel(
+    model = RBDModel(
         root=root,
         not_credited=tuple(not_credited),
         assumptions={
@@ -665,8 +778,15 @@ def template_rbd(n) -> RBDModel:
             "assumed_failed": [
                 c.name for c in components(root) if c.source == "missing"
             ],
+            # Supply blocks behind an explicit step-up branch (issue 14).
+            "explicit_step_ups": explicit_step_ups,
         },
     )
+    if not balance_of_plant:
+        return model
+    from services.adequacy.bop import with_balance_of_plant
+
+    return with_balance_of_plant(model, n)
 
 
 # ── The Expert RBD table ──────────────────────────────────────────────────
@@ -731,6 +851,16 @@ def rbd_table(model) -> list[dict]:
             rows[0]["note"] = "assumed failed for want of outage data: " + ", ".join(
                 failed
             )
+        if model.assumptions.get("balance_of_plant"):
+            bop_note = (
+                "balance-of-plant and protection values are assumed "
+                "(library defaults, issue 14)"
+            )
+            fuel = model.assumptions["balance_of_plant"].get("fuel_notes") or []
+            bop_note = "; ".join(
+                [bop_note] + [f"{f['name']}: {f['reason']}" for f in fuel]
+            )
+            rows[0]["note"] = "; ".join(x for x in (rows[0]["note"], bop_note) if x)
         for nc in model.not_credited:
             rows.append(
                 {

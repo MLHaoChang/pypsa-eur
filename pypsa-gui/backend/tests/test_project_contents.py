@@ -836,25 +836,35 @@ def test_the_declared_names_guard_reads_annotated_assignments(tmp_path, monkeypa
 def test_the_grid_compliance_tracker_travels_but_its_lock_stays_behind(
     client, api_project, project_storage_dir
 ):
-    """Bundle, import, Save-As and fork all carry tracker.json and leave tracker.lock."""
+    """Bundle, import, Save-As, fork and snapshot all carry tracker.json and the
+    model-set store and leave tracker.lock."""
     name = api_project("pc-tracker")
     src = project_storage_dir(name)
     (src / "grid_compliance").mkdir()
     (src / "grid_compliance" / "tracker.json").write_text(json.dumps({"t": 1}))
     (src / "grid_compliance" / "tracker.lock").write_text("")
+    # GC-04e: the model-set store lives under the tracker's folder, so it travels with it
+    (src / "grid_compliance" / "model_sets").mkdir()
+    (src / "grid_compliance" / "model_sets" / "ms-0123456789ab.json").write_text(
+        '{"m": 1}'
+    )
 
     r = client.get(f"/api/projects/{name}/bundle")
     assert r.status_code == 200, r.text
     members = set(zipfile.ZipFile(io.BytesIO(r.content)).namelist())
     assert "grid_compliance/tracker.json" in members
     assert "grid_compliance/tracker.lock" not in members
+    assert "grid_compliance/model_sets/ms-0123456789ab.json" in members
 
     r = _post(client, r.content, "pc_tracker_dst")
     assert r.status_code in (200, 201), r.text
     back = project_storage_dir("pc_tracker_dst") / "grid_compliance"
     assert json.loads((back / "tracker.json").read_text()) == {"t": 1}
+    assert json.loads((back / "model_sets" / "ms-0123456789ab.json").read_text()) == {
+        "m": 1
+    }
 
-    for op in (PC.SAVE_AS, PC.FORK):
+    for op in (PC.SAVE_AS, PC.FORK, PC.SNAPSHOT):
         dst = src.parent / f"pc-tracker-{op}"
         dst.mkdir()
         projects._copy_bundle_dirs(src, dst, op=op)
@@ -862,3 +872,8 @@ def test_the_grid_compliance_tracker_travels_but_its_lock_stays_behind(
             "t": 1
         }
         assert not (dst / "grid_compliance" / "tracker.lock").exists()
+        assert json.loads(
+            (
+                dst / "grid_compliance" / "model_sets" / "ms-0123456789ab.json"
+            ).read_text()
+        ) == {"m": 1}
