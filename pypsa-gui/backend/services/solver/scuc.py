@@ -313,7 +313,7 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
         _safe_log(
             log_queue,
             f"{LABEL}: WARNING committable and extendable generator(s) {', '.join(unbounded)} have no finite "
-            "p_nom_max, so they hold no contingency response here.",
+            "p_nom_max, so they hold no reserve here.",
         )
     bounded = [g for g in both if g not in unbounded]
     holders = [g for g in disp if g not in set(unbounded)]

@@ -330,3 +330,82 @@ def test_runtime_is_reported():
     assert "_built_at" not in build
     assert rec["build_s"] == pytest.approx(build["build_s"])
     assert rec["solve_s"] == pytest.approx(build["solve_s"])
+
+
+# ── parity with the operating reserve's headroom forms (GK A S2) ───────────
+
+
+def _aux_bounds(m, var: str):
+    """Each auxiliary variable's tightest upper bound at the solved point, from every ≤ row it sits in:
+    ``x + (rhs − lhs)/coef`` for its positive coefficient. Rows on other variables are ignored."""
+    import xarray as xr
+
+    x = m.variables[var]
+    labels = x.labels
+    best = xr.full_like(x.solution, np.inf, dtype=float)
+    for name in m.constraints:
+        c = m.constraints[name]
+        if str(c.sign.values.flat[0]) != "<=" or "name" not in c.coeffs.dims:
+            continue
+        if "snapshot" not in c.coeffs.dims:
+            continue
+        lab = labels.sel(name=[nm for nm in labels.indexes["name"] if nm in c.coeffs.indexes["name"]])
+        if lab.sizes["name"] == 0:
+            continue
+        co = c.coeffs.sel(name=lab.indexes["name"])
+        vs = c.vars.sel(name=lab.indexes["name"])
+        k = co.where(vs == lab).fillna(0.0).sum("_term")
+        if not bool((k > 0).any()):
+            continue
+        slack = c.rhs.sel(name=lab.indexes["name"]) - c.lhs.solution.sel(name=lab.indexes["name"])
+        bound = x.solution.sel(name=lab.indexes["name"]) + (slack / k).where(k > 0, np.inf)
+        best.loc[dict(name=lab.indexes["name"])] = np.minimum(
+            best.sel(name=lab.indexes["name"]), bound
+        )
+    return best
+
+
+def _mixed_fleet():
+    from tests.test_homer_operating_reserve import _mixed_fleet as fleet
+
+    return fleet()
+
+
+def test_the_response_forms_match_the_operating_reserve():
+    from services.solver import operating_reserve as opres
+
+    n = _mixed_fleet()
+    a = 0.2
+    fn = build_lp_chain(n, SolverConfig(reserve_share_load=a, scuc=True), None)
+    status, _ = n.optimize(solver_name="highs", extra_functionality=fn)
+    assert status == "ok"
+    m = n.model
+    row = m.constraints[opres.ROW]
+    load = opres._load_mw(n, opres.assets(n)["loads"], n.snapshots).to_numpy()
+    # The reserve row's headroom: its LHS with each auxiliary at its bound, plus the fixed units' constant.
+    held = row.lhs.solution.to_numpy() + (a * load - row.rhs.to_numpy())
+    for aux in (opres._AUX, opres._AUX_G):
+        if aux in m.variables:
+            held = held - m.variables[aux].solution.sum("name").to_numpy()
+            held = held + _aux_bounds(m, aux).sum("name").to_numpy()
+    # SCUC's per-unit response bounds, summed.
+    resp = sum(
+        _aux_bounds(m, aux).sum("name").to_numpy() for aux in (scuc._AUX_G, scuc._AUX_S) if aux in m.variables
+    )
+    assert set(m.variables[scuc._AUX_G].indexes["name"]) == {"fix", "ext", "uc", "both"}
+    assert set(m.variables[scuc._AUX_S].indexes["name"]) == {"bess", "flex"}
+    np.testing.assert_allclose(resp, held, atol=1e-6)
+
+
+# ── fingerprints (GK A S8) ──────────────────────────────────────────────────
+
+
+def test_a_default_config_keeps_the_master_fingerprint():
+    from dataclasses import asdict
+
+    from services.reliability_goal import goal_free_config
+
+    cfg = goal_free_config(SolverConfig())
+    assert SolverConfig().scuc_response_min is None
+    assert not {"scuc", "scuc_contingencies", "scuc_response_min"} & set(cfg)
+    assert {"scuc", "scuc_contingencies", "scuc_response_min"} <= set(asdict(SolverConfig()))
