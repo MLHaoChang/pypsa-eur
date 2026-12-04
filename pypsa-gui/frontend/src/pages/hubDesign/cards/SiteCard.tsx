@@ -9,7 +9,7 @@
 import { SkeletonLines } from '../../../components/Skeleton'
 import { useEffect, useRef } from 'react'
 import { useUIStore } from '../../../store/uiStore'
-import type { BessRole, EhArchetype, EhReadiness, EhTemplateMeta } from '../../../api/simulation'
+import type { EhArchetype, EhReadiness, EhTemplateMeta } from '../../../api/simulation'
 import Kpi from '../../../components/Kpi'
 import Explain from '../../../components/Explain'
 import { kpiFigure } from '../../../utils/format'
@@ -41,36 +41,11 @@ const mw = (v: number) => `${Number(v.toPrecision(6))} MW`
 
 interface Row { value: string; gap: boolean; fix?: string }
 
-/** One sentence per battery role (DC chain 04), in this order: what each role's units are for. */
-/** [role, word, what they do, what it does]. */
-const BESS_ROLE_SENTENCE: [Exclude<BessRole, ''>, string, string, string][] = [
-  ['load_side', 'load-side', 'smooth the load and ride through outages', 'smooths the load and rides through outages'],
-  ['generation_side', 'generation-side', 'shift energy and hold reserve', 'shifts energy and holds reserve'],
-  ['both', 'load- and generation-side', 'smooth the load, ride through outages, shift energy and hold reserve',
-    'smooths the load, rides through outages, shifts energy and holds reserve'],
-]
-
-/** The battery-role row: one sentence per role present; a battery with no role is a gap. None when the network
- *  uses no roles (`bess_roles` null: every battery then shifts and holds reserve, as before roles existed). */
-function bessRoleRow(r: EhReadiness, names: (ids: string[]) => string): Row | undefined {
-  const b = r.bess_roles
-  if (!b) return undefined
-  const sentences = BESS_ROLE_SENTENCE.flatMap(([role, word, they, it]) => {
-    const ids = Object.keys(b.units).filter(u => b.units[u] === role)
-    return ids.length ? [`${names(ids)}: ${word}, ${ids.length > 1 ? `they ${they}` : `it ${it}`}`] : []
-  })
-  const n = b.missing.length
-  if (n) sentences.push(`${n} ${n > 1 ? 'batteries' : 'battery'} without a role (${names(b.missing)})`)
-  return { value: sentences.length ? sentences.join('. ') : 'no batteries', gap: n > 0,
-    fix: n ? siteFixText('bess_role', n) : undefined }
-}
-
-/** The rows in words; the battery-role row only when the network uses roles. Exported for the smoke's
- *  expectations. */
+/** The four rows in words. Exported for the smoke's expectations. */
 /** `limitMw`: the connection limit the server reads from the network (`useConnectionLimit`), never
  *  readiness's own sum of the links' capacity (GK B (64) 4). */
 export function siteRows(r: EhReadiness, archetype: EhArchetype,
-  limitMw: number | null = null): Record<Exclude<SiteFix, 'bess_role'>, Row> & { bess_role?: Row } {
+  limitMw: number | null = null): Record<SiteFix, Row> {
   const island = archetype === 'off_grid'
   const links = r.import?.links ?? []
   // Plain names in Guided, never the raw ids (UX S6, G1).
@@ -105,7 +80,7 @@ export function siteRows(r: EhReadiness, archetype: EhArchetype,
         fix: siteFixText('outage', missing.length) }
       : { value: `${ou.count} units`, gap: false }
 
-  return { grid, critical, strength, outage, bess_role: bessRoleRow(r, names) }
+  return { grid, critical, strength, outage }
 }
 
 const ROW_META: { k: SiteFix; term: TermKey; label: string }[] = [
@@ -113,7 +88,6 @@ const ROW_META: { k: SiteFix; term: TermKey; label: string }[] = [
   { k: 'critical', term: 'critical_load', label: 'Must stay on' },
   { k: 'strength', term: 'grid_strength', label: 'Grid strength' },
   { k: 'outage', term: 'outage_data', label: 'Outage data' },
-  { k: 'bess_role', term: 'bess_role', label: 'Battery roles' },
 ]
 
 function SiteRow({ k, term, label, row, liveStudy }: {
@@ -297,10 +271,7 @@ export function SiteCard() {
           </p>
         ) : rows ? (
           <ul className="flex flex-col gap-2">
-            {ROW_META.map(m => {
-              const row = rows[m.k]
-              return row && <SiteRow key={m.k} {...m} row={row} liveStudy={liveStudy} />
-            })}
+            {ROW_META.map(m => <SiteRow key={m.k} {...m} row={rows[m.k]} liveStudy={liveStudy} />)}
             {archetype !== 'off_grid' && <ConnectionLimitRows liveStudy={liveStudy} />}
             {archetype !== 'off_grid' && <BackgroundHarmonicsSummary liveStudy={liveStudy} onEdit={openBackgroundHarmonicsEditor} />}
           </ul>

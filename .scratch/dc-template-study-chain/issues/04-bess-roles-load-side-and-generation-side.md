@@ -3,7 +3,7 @@
 
 # 04 BESS roles: load-side and generation-side
 
-Status: done
+Status: ready-for-agent
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A + UX

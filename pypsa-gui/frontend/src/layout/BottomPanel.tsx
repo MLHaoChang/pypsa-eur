@@ -51,7 +51,7 @@ const TAB_COLUMNS: Record<Tab, string[]> = {
   Lines:        ['name', 'bus0', 'bus1', 'r', 'x', 's_nom', 'length', 'carrier'],
   Transformers: ['name', 'bus0', 'bus1', 'v_nom_0', 'v_nom_1', 's_nom', 'x', 'tap_ratio', 'type'],
   Generators:   ['name', 'bus', 'carrier', 'p_nom', 'p_nom_extendable', 'marginal_cost', 'capital_cost'],
-  Storage:      ['name', 'bus', 'carrier', 'eh_bess_role', 'p_nom', 'max_hours', 'efficiency_store', 'efficiency_dispatch'],
+  Storage:      ['name', 'bus', 'carrier', 'p_nom', 'max_hours', 'efficiency_store', 'efficiency_dispatch'],
   // Stores are pure energy reservoirs (no power-rating concept). Default
   // visible columns mirror the LOPF-relevant fields a user typically tunes.
   Stores:       ['name', 'bus', 'carrier', 'e_nom', 'e_nom_extendable', 'e_initial', 'e_cyclic', 'standing_loss', 'capital_cost'],
