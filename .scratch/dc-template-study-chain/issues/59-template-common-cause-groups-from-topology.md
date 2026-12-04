@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 57 Template common-cause groups from topology
+# 59 Template common-cause groups from topology
 
 Status: needs-triage
 Model tier: opus
