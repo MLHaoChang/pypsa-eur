@@ -12,6 +12,7 @@ from harness import assurance_scope, branch_calculations
 from services import workflow_tools
 from services.loadflow_summary import get_loadflow_summary
 from tests.assurance_acceptance.support import approval, public_text
+from tests.test_aa36_card_text import _clean
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_assurance_metrics import NumericalProvider
 from tests.test_workflow_tools import baseline  # noqa: F401
@@ -107,10 +108,11 @@ def test_line_loading_matches_the_hand_values_and_the_load_flow_tab(grid, checke
     assert row["util_pct"] == pytest.approx(LINE["peak_branch_utilisation"])
     assert row["h_over_limit"] == pytest.approx(LINE["hours_above_rating"])
     text = public_text(frames)
-    assert "Branch L12" in text and "Active power (P only)" in text
-    assert "no N-1 and no voltage limits" in text
+    assert "Branch L12" in text and "This is active power only" in text
+    assert "no N-1 check and no voltage limits" in text
     assert "any missing flow or zero limit in the window is unavailable" in text
-    assert "1 Lines and 0 Transformers; 0 Links excluded." in text
+    assert "1 lines and 0 transformers are counted. 0 links are excluded." in text
+    _clean(text)  # AA 53: no "; " chain, raw id or engine key
 
 
 def test_an_observed_overload_counts_weighted_hours_like_the_tab(grid, checked):
@@ -145,7 +147,7 @@ def test_q_left_by_an_earlier_power_flow_is_never_mixed_into_lopf_flow(grid, che
 def test_links_are_excluded_and_counted(grid, checked):
     grid.network.add("Link", "DC", bus0="B1", bus1="B2", p_nom=0)
     frames, _ = run(checked, solve(grid), "L12", LINE)
-    assert "1 Lines and 0 Transformers; 1 Links excluded." in public_text(frames)
+    assert "1 lines and 0 transformers are counted. 1 links are excluded." in public_text(frames)
 
 
 def test_a_missing_terminal_flow_makes_the_branch_unavailable(grid, checked):
@@ -206,7 +208,7 @@ def test_a_branch_named_network_needs_its_class(grid, checked):
     ctx = solve_named(grid, "network")
     frames = checked.run(NumericalProvider({"max_branch_utilisation": 100, "branches_above_rating": 0}),
                          message="Check loading.", checked_scope=scope(ctx, "network", NETWORK))
-    assert "A Line named network exists; name its class to check that branch." in public_text(frames)
+    assert "A line named network exists. Name its class to check that branch." in public_text(frames)
     _, answer = run_scope(checked, ctx, scope(ctx, "network", component_class="Line"), LINE)
     assert values(answer) == pytest.approx(LINE)
 

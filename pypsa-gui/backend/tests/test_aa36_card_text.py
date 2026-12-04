@@ -270,6 +270,14 @@ CLEAN_PROFILES = (
     "investment-lcoe/2",
     "copt-screening/1",
     "copt-screening/2",
+    # AA 53 PR2: emissions, system cost, price; branch and AC branch.
+    "generator-emissions/1",
+    "network-emissions/1",
+    "system-cost-breakdown/1",
+    "bus-price/1",
+    "branch-loading/1",
+    "network-loading/1",
+    "ac-branch-loading/1",
 )
 INVESTMENT = [p for p in CLEAN_PROFILES if p.startswith("investment-case/")]
 COPT = [p for p in CLEAN_PROFILES if p.startswith("copt-screening/")]

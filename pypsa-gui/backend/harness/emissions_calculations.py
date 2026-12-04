@@ -13,6 +13,7 @@ emissions, and the network total, are not established (`fuel_curve_generator`).
 
 import math
 
+from harness import answer_numbers
 from harness import profile_common as common
 
 GENERATOR_PROFILE = "generator-emissions/1"
@@ -43,9 +44,9 @@ NETWORK_METRICS = {
     },
 }
 DISCLOSURE = (
-    "Generator CO2 only: dispatch over the time-varying efficiency times the carrier's co2_emissions, "
-    "with generator snapshot weights. The shadow price is the observed dual of the CO2 cap, sign-flipped "
-    "to a positive EUR/tCO2."
+    "Only generator CO2 is counted. It is the dispatch over the time-varying efficiency times the carrier's CO2 emissions, "
+    "with the generator snapshot weights. The shadow price is the observed dual of the CO2 cap, "
+    "with its sign flipped to a positive price in EUR/tCO2."
 )
 
 
@@ -183,15 +184,15 @@ def notes(raw, label):
     curved = [g for g, u in raw["generators"].items() if u.get("fuel_curve") and u["co2"] != 0]
     if curved:
         lines.append(
-            f"{len(curved)} generators burn fuel by a fuel curve (slope and no-load fuel); this check counts "
-            "dispatch over efficiency only, so their CO2 is not checked here."
+            f"{len(curved)} generators burn fuel by a fuel curve, with a slope and a no-load fuel use. "
+            "This check counts dispatch over efficiency only, so their CO2 is not checked here."
         )
     undefined = [g for g, u in raw["generators"].items() if not u["defined"]]
     if undefined:
         lines.append(f"{len(undefined)} generators have no carrier entry and count as zero emissions, as in the LP.")
     if raw["entity_id"] != "network" and raw["co2_elsewhere"]:
-        lines.append(f"This generator only; {raw['co2_elsewhere']} Links or stores elsewhere carry CO2.")
+        lines.append(f"This generator only is counted. {raw['co2_elsewhere']} links or stores elsewhere carry CO2.")
     if raw["entity_id"] == "network" and raw["valid_solve"] and not raw["cap"] and (raw["co2_price"] or 0) > 0:
-        price = repr(raw["co2_price"]).removesuffix(".0")
-        lines.append(f"CO2 is priced at {price} EUR/tCO2 via co2_price (not a cap); no shadow price.")
+        price = answer_numbers.figure(raw["co2_price"], "EUR/tCO2")
+        lines.append(f"CO2 is priced at {price}, as a price and not as a cap. There is no shadow price.")
     return lines

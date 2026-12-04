@@ -698,3 +698,13 @@ def test_a_real_uneven_solve_reproduces_the_objective_within_the_tolerance(basel
         "Store",
         "StorageUnit",
     }
+
+
+def test_the_system_cost_note_and_disclosure_read_as_sentences(cost_case):
+    """AA 53: no "; " chain, raw id or engine key in the notes the card prints."""
+    from tests.test_aa36_card_text import _clean
+
+    raw = _raw(cost_case())
+    notes = system_cost.notes(raw, {"profile": system_cost.PROFILE}, lambda x: x)
+    assert notes[0].endswith("are counted. The figures cover the whole solved horizon.")
+    _clean("\n".join(notes))

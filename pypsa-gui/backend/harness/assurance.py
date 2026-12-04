@@ -798,8 +798,8 @@ class Turn:
                  f"({answer_numbers.window(record['scope']['start'], record['scope']['end'])})."]
         if scope["profile"] in calculations.branch.PROFILES:
             first = raw["members"][raw["entities"][0]]
-            lines.append(f"{first['links_excluded']} Links excluded.")
-            lines.append(f"{raw['transformers_excluded']} Transformers excluded.")
+            lines.append(f"{first['links_excluded']} links are excluded.")
+            lines.append(f"{raw['transformers_excluded']} transformers are excluded.")
         for section in sections:
             if section["heading"] is not None:
                 lines.append(section["heading"])
