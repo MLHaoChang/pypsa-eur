@@ -521,3 +521,44 @@ def test_the_polled_reads_never_wait_on_the_store_lock(drafted):
     assert got["stale"] is False and got["note"].startswith(
         "Contingencies from TSO list tso.con"
     )
+
+
+def _unmatched(n, element="OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 9"):
+    return {
+        "unmatched": [
+            {"line": i + 2, "element": element, "reason": "unknown_circuit"}
+            for i in range(n)
+        ]
+    }
+
+
+def test_exactly_three_left_out_are_all_named_with_no_count():
+    words = G._planning_unmatched(ce, _unmatched(3))
+    assert words.count("line ") == 3 and "more" not in words
+
+
+def test_an_element_is_cut_after_60_characters_and_a_missing_one_reads_empty():
+    sixty, longer = "X" * 60, "Y" * 61
+    assert f"line 2, {sixty} (" in G._planning_unmatched(ce, _unmatched(1, sixty))
+    assert f"line 2, {'Y' * 59}… (" in G._planning_unmatched(ce, _unmatched(1, longer))
+    assert G._planning_unmatched(ce, _unmatched(1, None)) == (
+        " Not screened from the list: line 2,  (no branch with that circuit between those buses)."
+    )
+    assert (
+        G._planning_unmatched(ce, {}) == ""
+        and G._planning_unmatched(ce, {"unmatched": None}) == ""
+    )
+
+
+def test_with_no_run_yet_a_stored_list_does_not_read_out_of_date(drafted):
+    ce.put_contingency_list(drafted, WITH_GHOST, "tso.con")
+    assert _planning_row(drafted)["note"] != ce.CONTINGENCY_CHANGED
+
+
+def test_a_refused_run_reads_out_of_date_once_the_list_is_replaced(drafted):
+    ce.put_contingency_list(drafted, WITH_GHOST, "tso.con")
+    (_store(drafted) / "meta.json").write_text("{not json")
+    ce.run(drafted, SETTINGS)
+    assert (ce.campus_dir(drafted) / "run" / ce.PLANNING_ERROR).is_file()
+    ce.put_contingency_list(drafted, (GOOD + "END\n").encode(), "good.con")
+    assert _planning_row(drafted)["note"] == ce.CONTINGENCY_CHANGED
