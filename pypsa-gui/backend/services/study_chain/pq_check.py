@@ -83,6 +83,20 @@ def _need(cond: bool, message: str) -> None:
         raise PqCheckError(message)
 
 
+def _gridspine():
+    """The screens and the grid-code profiles; PqCheckError when this build has
+    no gridspine (packaging test: OPTIONAL_AT_RUNTIME), so the check is a named
+    problem, never a 500."""
+    try:
+        from gridspine.static import current_tdd, flicker, harmonics
+        from gridspine.templates import grid_codes
+    except ImportError as exc:
+        raise PqCheckError(
+            "the power-quality screens need gridspine, which this build does not have"
+        ) from exc
+    return harmonics, flicker, current_tdd, grid_codes
+
+
 def _positive(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
@@ -193,7 +207,7 @@ def _intervals(
     none and a reason;
     it is never scaled up. A tail shorter than an interval is left out with a
     reason too, so it blocks a pass (it may hold the worst step)."""
-    from gridspine.static import flicker as fl
+    fl = _gridspine()[1]
 
     dt = float(window.resolution_s)
     p = window.facility_mw
@@ -244,7 +258,7 @@ def _flicker(
     unit per interval, each judged alone), the worst interval, Plt per window as
     the cubic mean of its interval Pst, and the intervals the analytic method
     does not cover. ``xr`` None (not supplied) takes the X/R-free bound."""
-    from gridspine.static import flicker as fl
+    fl = _gridspine()[1]
 
     # Voltage form of a change dP with dQ = tan φ · dP (flicker_inputs); without a
     # supplied X/R its maximum over every X/R, sqrt(1 + tan² φ), so an assumed X/R
@@ -315,10 +329,7 @@ def _cite(criterion: Mapping) -> str:
 def _limits(basis: Mapping):
     """(record criteria for the load stage, profile harmonic, flicker and TDD
     readings, profile name)."""
-    from gridspine.static import current_tdd as td
-    from gridspine.static import flicker as fl
-    from gridspine.static import harmonics as hm
-    from gridspine.templates import grid_codes
+    hm, fl, td, grid_codes = _gridspine()
 
     record = B.limits_for(STAGE, basis)
     profile = grid_codes.load_grid_code(B.PQ_PROFILE)
@@ -405,7 +416,7 @@ def _fingerprint(
     input: the point of connection, the emission set with the demo spectra its
     topologies take, the windows' samples, tan φ and the summation law. A change
     to any of them marks the check stale."""
-    from gridspine.static import harmonics as hm
+    hm = _gridspine()[0]
     from harness.guards import fingerprint
 
     topologies = sorted(
@@ -473,8 +484,7 @@ def check(
     margin as a share of its limit), the limit ``rows``, the ``emissions``
     table, the ``flicker`` intervals, the ``data_gaps``, the criteria judged,
     the ``fingerprint`` of every limit and input, and the ledger."""
-    from gridspine.static import current_tdd as td
-    from gridspine.static import harmonics as hm
+    hm, _, td, _ = _gridspine()
 
     _need(isinstance(poc, Mapping), "the point of connection must be an object")
     tan_phi = float(tan_phi_swing)

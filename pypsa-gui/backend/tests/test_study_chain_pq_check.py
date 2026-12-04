@@ -620,3 +620,11 @@ def test_a_blocked_row_is_never_the_worst_limit(case):
         rows[i]["margin"] / rows[i]["limit"] for i in ("pst", "plt")
     )
     assert result["worst"]["id"] in ("pst", "plt")
+
+
+def test_a_build_without_gridspine_is_a_named_problem(case, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "gridspine.static", None)
+    with pytest.raises(Q.PqCheckError, match="need gridspine"):
+        _check(case, STRONG)
