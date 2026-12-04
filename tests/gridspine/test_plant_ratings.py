@@ -210,3 +210,13 @@ def test_a_rated_psse_pack_of_another_plant_unit_is_refused(tmp_path):
     ):
         PSSE._write(tmp_path, s, plant=other, ratings=own())
     assert not (tmp_path / "pack").exists()
+
+
+def test_the_plant_unit_check_needs_both_plants(tmp_path):
+    # rated, no REPCA plant given: written; a plant given on a campus that declares none: written
+    _hc, m, _out = PSSE._write(tmp_path / "a", declared(PSSE.spec()), ratings=own())
+    assert m["rated_mw"] == 15.0
+    _hc, m, _out = PSSE._write(
+        tmp_path / "b", PSSE.spec(), plant=PSSE.PLANT, ratings=own(mw=99.0)
+    )
+    assert m["rated_mw"] == 99.0
