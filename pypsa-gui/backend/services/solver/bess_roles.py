@@ -109,15 +109,21 @@ def is_battery(carrier) -> bool:
 def notes(n: "pypsa.Network") -> list[str]:
     """Roles the engine flags by name: a role on a StorageUnit that is not a battery (applied as set, since the
     user chose it), and a load-side role on a Store, whose layout takes no schedule row (not enforced)."""
+    def role(frame, name):
+        try:
+            return role_of(frame, name)
+        except ValueError:
+            return ""  # a stale value: the readiness row asks for a role, the solve refuses it
+
     out = []
     su = n.storage_units
     for s in su.index:
-        if role_of(su, s) and not is_battery(su.at[s, "carrier"]):
+        if role(su, s) and not is_battery(su.at[s, "carrier"]):
             out.append(f"{s}: a battery role on a storage that is not a battery (carrier "
                        f"{su.at[s, 'carrier']!r}); applied as set")
     st = n.stores
     for s in st.index:
-        if not hourly_credit(role_of(st, s)):
+        if not hourly_credit(role(st, s)):
             out.append(f"{s}: role not enforced in this layout (a Store takes no smoothing-schedule row)")
     return out
 

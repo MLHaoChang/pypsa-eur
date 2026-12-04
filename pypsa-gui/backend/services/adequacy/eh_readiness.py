@@ -132,21 +132,26 @@ def _outage_units(net, import_links) -> dict[str, Any]:
 
 
 def _bess_roles(net) -> dict[str, Any] | None:
-    """Each StorageUnit's battery role (DC chain 04), or None when the network uses no roles (no
+    """Each battery's role on an electrical bus (DC chain 04), or None when the network uses no roles (no
     ``eh_bess_role`` column: every battery then takes reserve and shifting, as before roles existed). Once the
-    column is there (the DC template sets it), a unit with no role is a gap: ``missing`` names it."""
-    from services.solver.bess_roles import COLUMN, role_of
+    column is there (the DC template sets it), a battery with no role is a gap: ``missing`` names it.
+    ``flagged`` names a role the engine does not apply as a battery role (`bess_roles.notes`)."""
+    from services.solver.bess_roles import COLUMN, is_battery, notes, role_of
+    from services.solver.operating_reserve import _electrical_buses
 
     su = net.storage_units
     if COLUMN not in su.columns:
         return None
-    units: dict[str, str] = {}
+    elec = _electrical_buses(net)
+    units: dict[str, str | None] = {}
     for s in su.index:
+        if str(su.at[s, "bus"]) not in elec or not is_battery(su.at[s, "carrier"]):
+            continue
         try:
-            units[str(s)] = role_of(su, s)
+            units[str(s)] = role_of(su, s) or None
         except ValueError:
-            units[str(s)] = ""  # a stale value is no role: the fix sets one
-    return {"units": units, "missing": [s for s, r in units.items() if not r]}
+            units[str(s)] = None  # a stale value is no role: the fix sets one
+    return {"units": units, "missing": [s for s, r in units.items() if r is None], "flagged": notes(net)}
 
 
 def _is_open_tie(net, name) -> bool:

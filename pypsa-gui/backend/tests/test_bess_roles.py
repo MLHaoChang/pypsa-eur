@@ -210,10 +210,13 @@ def test_the_dc_template_has_no_role_gap_and_an_unset_unit_is_one():
     n = T.BUILDERS["eh_datacenter"]()
     assert _dc_readiness(n)["bess_roles"] == {
         "units": {"ups_battery": "load_side", "bess_new": "generation_side", "bess_smoothing_new": "load_side"},
-        "missing": []}
+        "missing": [], "flagged": []}
     n.add("StorageUnit", "added_bess", bus="it_bus", carrier="battery", p_nom=5.0, max_hours=2.0)
     n.storage_units.at["bess_new", R.COLUMN] = "sideways"  # a stale value reads as no role
-    assert _dc_readiness(n)["bess_roles"]["missing"] == ["bess_new", "added_bess"]
+    n.add("StorageUnit", "pumped", bus="it_bus", carrier="PHS", p_nom=5.0, max_hours=6.0)  # not a battery
+    ready = _dc_readiness(n)["bess_roles"]
+    assert ready["missing"] == ["bess_new", "added_bess"]
+    assert ready["units"]["added_bess"] is None and "pumped" not in ready["units"]
 
 
 def test_a_network_without_roles_reports_none():
