@@ -229,8 +229,8 @@ SETTINGS: tuple[Setting, ...] = (
         _s(
             "eh_bess_role",
             "Battery role",
-            "What this battery is for: load-side units smooth the load and ride through outages; "
-            "generation-side units shift energy and hold reserve; both does both.",
+            "What this battery is for: load-side smooths the load and rides through outages, "
+            "generation-side shifts energy and holds reserve, or both.",
             kind="enum",
             **_opts(EH_BESS_ROLE_OPTIONS),
         ),

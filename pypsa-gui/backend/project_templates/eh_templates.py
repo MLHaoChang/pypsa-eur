@@ -2240,6 +2240,9 @@ ISLAND_CONFIG: dict[str, dict] = {
             "bess_new": {"kind": "bess", "control": "gfm_droop", "pf_rated": _a(0.95),
                          "droop_pct": _a(4.0), "q_droop_pct": _a(4.0), "tau_f_s": _a(0.1),
                          "i_max_pu": _a(1.2), "k_gfm_min": _a(1.0)},
+            # The load-side smoothing candidate (DC chain 04) follows the load:
+            # grid-following, never forming the island or riding it through.
+            "bess_smoothing_new": {"kind": "bess", "control": "gfl_pq", "pf_rated": _a(0.95)},
             "ups_battery": {"kind": "ups", "it_load": ["it_load"], "walk_in_s": _a(15.0),
                             "f_window_hz": _a(2.0)},
             # Plan Q1: the critical load is the IT and the cooling it needs.

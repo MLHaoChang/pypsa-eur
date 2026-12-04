@@ -715,8 +715,11 @@ TEMPLATE_STATES = {
     # scenarios warning ("to check"). Its shipped finance inputs and tax rule
     # (WALK-IMPROVE-1 b) are assumed ledger rows → commercial warning; the
     # existing campus typed sunk (overnight cost 0) is one → assets warning.
+    # DC chain 04's assumed "load-side BESS" row (no hourly discharge credited)
+    # files with the load (study chain stage "Load and load-side BESS") → loads
+    # warning.
     "eh_datacenter": {"project": "complete", "carriers": "complete",
-                      "connection": "warning", "loads": "complete",
+                      "connection": "warning", "loads": "warning",
                       "assets": "warning", "profiles": "complete",
                       "commercial": "warning", "scenarios": "warning"},
     # Islanded: connection `not_needed`. Assumed island data → assets warning.
