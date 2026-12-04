@@ -218,10 +218,18 @@ def _pypsa_rows(n):
 @pytest.mark.parametrize(
     "units",
     [
-        # a fixed committable unit, a plain extendable unit with a ramp, and a CCGT-like unit with none (GK A G2)
+        # a fixed committable unit (without and with a module size), a plain extendable unit with a ramp, and a
+        # CCGT-like unit with none (GK A G2; the module-size case is GK A's ask 1 on #2372)
         {
             "fix": {
                 "p_nom": P,
+                "committable": True,
+                "p_min_pu": 0.4,
+                "ramp_limit_up": 0.5,
+            },
+            "fixmod": {
+                "p_nom": 2 * P,
+                "p_nom_mod": P,
                 "committable": True,
                 "p_min_pu": 0.4,
                 "ramp_limit_up": 0.5,
@@ -253,7 +261,7 @@ def test_every_other_unit_keeps_pypsas_rows(units):
     n = build()
     n.optimize.create_model(include_objective_constant=False)
     before = {k: v for k, v in _pypsa_rows(n).items() if k[2] != "gt"}
-    assert {k[2] for k in before} == {"fix", "ext2"}
+    assert {k[2] for k in before} == {"fix", "fixmod", "ext2"}
     R.add_rows(n, n.snapshots)
     after = _pypsa_rows(n)
     assert (
