@@ -39,8 +39,8 @@ TOOLS = [
         "Read the grid-compliance tracker of the active project. Without code: "
         "{statuses, has_campus_input, deliverables: [{code, title, status, "
         "blocked_by, freeze_state, open_comments}]} for all 25 TRGC deliverables; "
-        "a field left out is empty (no blockers, no freeze, no open comment). With code: that one deliverable in full, with its data "
-        "list, data freeze, TSO comments (with their ids) and pack versions. "
+        "a field left out is empty (no blockers, no freeze, no open comment). With code: that one deliverable in full: "
+        "its data freeze, TSO comments (with their ids), pack versions and, last, its data list (data_omitted counts items cut to fit). "
         "Call it before changing a deliverable. Safety: read.",
         {
             "code": {

@@ -142,6 +142,12 @@ NOT_EDITS = {
     "upload_series_file": "a pending profile; apply_generated_profile is the edit",
     # SC-07 S1
     "site_scene_cancel": "discards your own unapplied 3D site preview; site_scene_apply is the edit",
+    "grid_compliance_set_status": "a status the user declares in the compliance tracker file; no network input changes",
+    "grid_compliance_set_data": "the compliance tracker's data list; no network input changes",
+    "grid_compliance_freeze": "stamps a model-set id on the compliance tracker; the campus input is read, not changed",
+    "grid_compliance_log_comment": "a TSO comment record in the compliance tracker",
+    "grid_compliance_answer_comment": "a TSO comment record in the compliance tracker",
+    "grid_compliance_build_pack": "a report pack file and its version record",
 }
 
 

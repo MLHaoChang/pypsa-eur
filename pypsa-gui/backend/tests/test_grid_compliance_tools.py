@@ -8,6 +8,7 @@ and the tracker's guards, and every refusal keeps its `error_kind`.
 from __future__ import annotations
 
 import json
+import uuid
 
 import pytest
 
@@ -177,21 +178,61 @@ def test_an_unknown_deliverable_is_refused_on_a_read_and_a_write(world):
     assert _kind(world, "grid_compliance_set_status", {"code": "99", "status": "data"})
 
 
+def _seed_for_writes(world):
+    """What each write needs to get past its own earlier refusals: a campus
+    input that loads (freeze) and a logged comment (answer_comment)."""
+    from db.models import Project
+    from services import campus_electrical_service as ce
+    from tests.test_grid_compliance import CAMPUS
+
+    with world["session_local"]() as db:
+        project = db.get(Project, uuid.UUID(str(world["project"])))
+        db.expunge(project)
+    (ce.campus_dir(project) / ce.CAMPUS_FILE).write_text(CAMPUS.format(name="x"))
+    return _ok(
+        world, "grid_compliance_log_comment", WRITES["grid_compliance_log_comment"]
+    )["comment_id"]
+
+
 @pytest.mark.parametrize("tool", sorted(WRITES))
 def test_a_write_is_refused_under_a_foreign_lock_and_changes_nothing(
     world, client, tool
 ):
-    before = _ok(world, "grid_compliance_get", {})
+    cid = _seed_for_writes(world)
+    args = {
+        **WRITES[tool],
+        **({"comment_id": cid} if "comment_id" in WRITES[tool] else {}),
+    }
+    # Without the lock the very same call succeeds: the refusal below is the lock's.
+    assert not _dispatch(world, world["editor"], tool, args)[0], tool
+    before = _ok(world, "grid_compliance_get", {"code": "01"})
     assert client.post(f"/api/projects/{world['project']}/lock").status_code == 200
-    errors, _ = _dispatch(world, world["editor"], tool, WRITES[tool])
-    assert errors, f"{tool} wrote under a lock another user holds"
-    assert _ok(world, "grid_compliance_get", {}, user=world["editor"]) == before
+    errors, _ = _dispatch(world, world["editor"], tool, args)
+    assert [e.get("error_kind") for e in errors] == ["project_locked"], (tool, errors)
+    assert _ok(world, "grid_compliance_get", {"code": "01"}) == before
 
 
 @pytest.mark.parametrize("tool", sorted(WRITES))
 def test_a_viewer_cannot_write(world, tool):
     errors, _ = _dispatch(world, world["viewer"], tool, WRITES[tool])
-    assert errors
+    assert [e.get("error_kind") for e in errors] == ["project_view_only"], (
+        tool,
+        errors,
+    )
+
+
+def test_a_full_row_keeps_its_comment_ids_in_view_when_the_data_list_is_long(world):
+    items = [
+        {"item_id": f"item-{i}", "label": "Datasheet " + "x" * 150} for i in range(200)
+    ]
+    _ok(world, "grid_compliance_set_data", {"code": "01", "items": items})
+    cid = _ok(
+        world, "grid_compliance_log_comment", WRITES["grid_compliance_log_comment"]
+    )["comment_id"]
+    row = _row(world, "01")
+    assert "_truncated" not in row
+    assert [c["comment_id"] for c in row["comments"]] == [cid]
+    assert 0 < len(row["data"]) < 200 and row["data_omitted"] == 200 - len(row["data"])
 
 
 def test_a_viewer_can_read(world):

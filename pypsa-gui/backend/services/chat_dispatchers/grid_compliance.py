@@ -14,6 +14,8 @@ this module at its end, so a top-level import would be circular.
 
 from __future__ import annotations
 
+import json
+
 from fastapi import HTTPException
 
 
@@ -36,7 +38,22 @@ def grid_compliance_get(code: str | None = None) -> dict:
                     "message": f"TRGC {code} is not a deliverable; grid_compliance_get lists them.",
                 },
             )
-        return row
+        # The data list goes last and is cut to fit: a result past 4,000
+        # characters is truncated at its tail, and the comment ids that
+        # grid_compliance_answer_comment needs must stay in view.
+        data = row["data"]
+        full = {k: v for k, v in row.items() if k != "data"}
+        room = 3500 - len(json.dumps(full, default=str))
+        kept = []
+        for item in data:
+            room -= len(json.dumps(item, default=str)) + 2
+            if room < 0:
+                break
+            kept.append(item)
+        full["data"] = kept
+        if len(kept) < len(data):
+            full["data_omitted"] = len(data) - len(kept)
+        return full
     return {
         "statuses": state["statuses"],
         "has_campus_input": state["has_campus_input"],
