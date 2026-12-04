@@ -55,6 +55,10 @@
   "campus_results_empty": {
    "surface": "inline",
    "why": "Raised while results are added to a pack (the GUI upload; no chat tool uploads): no result files were sent (422)."
+  },
+  "campus_plant_ratings_mismatch": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack: the EMT results were run with other plant ratings than the campus declares (422); tell the user to run the EMT cases again."
   }
  }
 }
