@@ -140,6 +140,8 @@ def test_initially_up_without_a_known_output_has_no_first_row():
     m = _model(_net(ramp_limit_start_up=0.5, up_time_before=1))
     assert int(m.constraints[R.OWN_UP].labels.sel(snapshot=0, name="gt")) == -1
     assert int(m.constraints[R.OWN_UP].labels.sel(snapshot=1, name="gt")) >= 0
+    _, _, rhs = _row(m, R.OWN_UP, 1)
+    assert rhs == 0.0  # an unknown p_init leaves no constant on the later rows
 
 
 def test_two_modules_scale_with_the_modules_on():
@@ -468,3 +470,51 @@ def test_the_solve_chain_carries_the_rows():
     n.optimize.create_model(include_objective_constant=False)
     fn(n, n.snapshots)
     assert R.OWN_UP in n.model.constraints and _masked(n.model, R.UP)
+
+
+def test_a_covered_unit_with_scenarios_is_refused():
+    """GK A G1: never a silent no-op where PyPSA's wrong rows would stand."""
+    n = _net(ramp_limit_start_up=0.5)
+    n.set_scenarios({"a": 0.5, "b": 0.5})
+    with pytest.raises(R.ScenariosNotCovered, match="gt"):
+        R.wrap_lp(n, None)
+
+
+def test_a_rate_without_a_start_time_keeps_the_static_limits():
+    """Both columns are needed to derive the limits; with one, the unit's own ramp attributes stand."""
+    n = _net(ramp_limit_start_up=0.5, ramp_limit_up=0.3)
+    n.generators.loc["gt", R.RATE] = 0.30
+    coeffs, _, _ = _row(_model(n), R.OWN_UP, 1)
+    assert coeffs[("Generator-status", 1)] == pytest.approx(
+        -10.0
+    )  # RSU 0.5, not 1 − start/1 h
+    n = _net(ramp_limit_start_up=0.5, ramp_limit_up=0.3)
+    n.generators.loc["gt", R.START_H] = 5 / 60
+    coeffs, _, _ = _row(_model(n), R.OWN_UP, 1)
+    assert coeffs[("Generator-status", 0)] == pytest.approx(-0.3 * P + 0.5 * P)
+
+
+def test_a_re_solve_of_a_solved_network_starts_from_up_time_before():
+    """A full-horizon solve is not a rolling window, even when the network holds an earlier dispatch."""
+    n = _net(ramp_limit_start_up=0.5)
+    n.generators_t.p = pd.DataFrame({"gt": [20.0] * 4}, index=n.snapshots)
+    n.generators_t.status = pd.DataFrame({"gt": [1.0] * 4}, index=n.snapshots)
+    coeffs, _, rhs = _row(_model(n), R.OWN_UP, 0)
+    assert coeffs == {
+        ("Generator-p", 0): 1.0,
+        ("Generator-status", 0): pytest.approx(-10.0),
+    }
+    assert rhs == 0.0
+
+
+def test_a_later_window_without_an_earlier_dispatch_starts_from_up_time_before():
+    n = _net(ramp_limit_start_up=0.5)
+    sns = n.snapshots[2:]
+    n.optimize.create_model(snapshots=sns, include_objective_constant=False)
+    R.add_rows(n, sns)
+    coeffs, _, rhs = _row(n.model, R.OWN_UP, 2)
+    assert coeffs == {
+        ("Generator-p", 2): 1.0,
+        ("Generator-status", 2): pytest.approx(-10.0),
+    }
+    assert rhs == 0.0

@@ -475,7 +475,7 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
             "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT"),
         row("scgt_co2_goal", "Gas turbine (simple cycle) under the CO2 limit goal", "refused", "status", None,
             "the CO2 cap counts a generator's CO2 from its efficiency, this unit's fuel from its fuel curve, so the "
-            "goal with it on is refused before the solve (follow-up issue 54)"),
+            "goal with it on is refused before the solve"),
         row("scgt_unit_commitment", "Gas turbine (simple cycle) unit commitment", "mixed-integer", "solve type",
             "committable", "a committable modular unit makes the solve a mixed-integer one, which has no duals"),
     ]

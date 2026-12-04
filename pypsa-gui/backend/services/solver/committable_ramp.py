@@ -54,6 +54,10 @@ class RampRowsMissing(RuntimeError):
     """PyPSA built no ramp row for a unit this module would replace (`add_rows`)."""
 
 
+class ScenariosNotCovered(RuntimeError):
+    """A covered unit on a network with scenarios: PyPSA's wrong rows would stand, so the solve stops."""
+
+
 def _flag(s: pd.Series) -> pd.Series:
     return s.fillna(False).astype(bool)
 
@@ -192,7 +196,7 @@ def add_rows(n, sns) -> int:
         p_init = c.da.p_init.sel(**sel).where(initially_up, 0)
         s_init = initially_up.astype(float)
         active = active.copy()
-        active[0] = active[0] & p_init.notnull()
+        active[{"snapshot": 0}] = active.isel(snapshot=0) & p_init.notnull()
         p_init = p_init.fillna(0.0)
 
     p = m["Generator-p"].sel(**sel)
@@ -216,10 +220,16 @@ def add_rows(n, sns) -> int:
 
 
 def wrap_lp(network, user_fn, log_queue=None):
-    """Chain `add_rows` after ``user_fn``; ``user_fn`` unchanged when no unit is covered or the network has
-    scenarios (PyPSA's rows stand there: not covered)."""
-    if units(network).empty or getattr(network, "has_scenarios", False):
+    """Chain `add_rows` after ``user_fn``; ``user_fn`` unchanged when no unit is covered. A covered unit on a
+    network with scenarios raises `ScenariosNotCovered` (not covered here; PyPSA's rows would be wrong)."""
+    covered = units(network)
+    if covered.empty:
         return user_fn
+    if getattr(network, "has_scenarios", False):
+        raise ScenariosNotCovered(
+            f"the ramp rows of committable modular generator(s) {list(covered)} are not written on a network "
+            "with scenarios (PyPSA 1.1.2 drops their status); remove the ramp limits or the scenarios"
+        )
 
     def ramp_fn(n, snapshots):
         if user_fn is not None:

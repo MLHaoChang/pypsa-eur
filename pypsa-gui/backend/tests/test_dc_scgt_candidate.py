@@ -300,13 +300,36 @@ def test_a_plan_with_the_candidate_commits_and_ramps_within_its_limits():
     assert ((p - pp) <= ru * 20.0 * sp + rsu * 20.0 * (s - sp) + 1e-6).all()
     assert ((p - pp) >= -ru * 20.0 * s - 1.0 * 20.0 * (sp - s) - 1e-6).all()
     starts = n.generators_t.start_up["scgt_new"]
-    if round(float(starts.sum())) >= 1:
-        assert (p[starts.round() > 0] <= rsu * 20.0 + 1e-6).all()
-        assert U.priced_start_cost(
-            n, "Generator", "scgt_new", "start_up_cost", starts
-        ) == pytest.approx(
-            T._scgt_row("start_cost") * 20.0 * T.WEIGHT * float(starts.sum())
-        )
+    assert (
+        round(float(starts.sum())) == 1
+    )  # off before the horizon (up_time_before = 0): one start
+    # The start-up row binds: the start hour runs at 0.9167 x 20 MW, not at full output.
+    assert p[starts.round() > 0].tolist() == pytest.approx([rsu * 20.0])
+    assert U.priced_start_cost(
+        n, "Generator", "scgt_new", "start_up_cost", starts
+    ) == pytest.approx(
+        T._scgt_row("start_cost") * 20.0 * T.WEIGHT * float(starts.sum())
+    )
+
+
+def test_the_staged_plan_builds_and_ramps_the_candidate_across_periods():
+    """Multi-period: each period's unit is active from its build year; every row holds across the period
+    boundaries, and a unit whose first active snapshot is a start runs at most the start-up ramp there."""
+    n = _on("eh_datacenter_staged")
+    units = [x for x in n.generators.index if x.startswith("scgt_new_")]
+    n.generators.loc[units, fuel_curve.PRICE] = 5.0
+    fuel_curve.apply(n, units, stamp=False)
+    _run_sim(n)
+    built = n.generators.loc[units, "p_nom_opt"].round(6)
+    assert built.max() == pytest.approx(20.0), built.to_dict()
+    ru, rsu = T.scgt_ramp()
+    for u in built.index[built > 0]:
+        p = n.generators_t.p[u]
+        s = n.generators_t.status[u].round()
+        assert (p[s > 0] >= 0.20 * 20.0 - 1e-6).all() and (p[s == 0] <= 1e-6).all(), u
+        pp, sp = p.shift(1).fillna(0.0), s.shift(1).fillna(0.0)
+        assert ((p - pp) <= ru * 20.0 * sp + rsu * 20.0 * (s - sp) + 1e-6).all(), u
+        assert ((p - pp) >= -ru * 20.0 * s - 20.0 * (sp - s) - 1e-6).all(), u
 
 
 def test_the_heat_rate_is_convex_and_counts_modules_and_module_starts():
