@@ -34,6 +34,15 @@ def _seconds(x: Any) -> float | None:
     return v if math.isfinite(v) and v >= 0 else None
 
 
+def _count(x: Any) -> int:
+    """A non-negative whole count, else 0 (a missing or unreadable field)."""
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return 0
+    return int(v) if math.isfinite(v) and v >= 0 else 0
+
+
 def _total(values: list[float | None]) -> float | None:
     """The sum, or None when any part is missing: a partial sum would under-report the runtime."""
     if not values or any(v is None for v in values):
@@ -50,8 +59,8 @@ def read(n) -> dict[str, Any]:
     windows = [
         {
             "window": b.get("window"),
-            "snapshots": int(b.get("snapshots") or 0),
-            "rows": int(b.get("rows") or 0),
+            "snapshots": _count(b.get("snapshots")),
+            "rows": _count(b.get("rows")),
             "build_s": _seconds(b.get("build_s")),
             "solve_s": _seconds(b.get("solve_s")),
         }

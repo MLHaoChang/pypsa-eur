@@ -215,3 +215,17 @@ def test_an_unmapped_component_never_shows_its_class_name():
     assert "Store" not in json.dumps(out) and "None" not in json.dumps(
         out["losses"][1]["kind"]
     )
+
+
+def test_an_unreadable_count_reads_as_zero():
+    n = _fleet()
+    n.meta[scuc.META_KEY] = {
+        "response_min": 10.0,
+        "builds": [
+            {"snapshots": "many", "rows": float("nan"), "build_s": 0.1, "solve_s": 0.2},
+            {"snapshots": -3, "rows": "12", "build_s": 0.1, "solve_s": 0.2},
+        ],
+    }
+    out = _record(n)
+    assert [(w["snapshots"], w["rows"]) for w in out["windows"]] == [(0, 0), (0, 12)]
+    assert out["rows"] == 12
