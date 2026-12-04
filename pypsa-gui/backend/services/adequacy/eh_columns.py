@@ -112,7 +112,7 @@ def coerce_eh_value(component_class: str, col: str, value):
         v = "" if value is None else str(value).strip()
         if v not in EH_BESS_ROLES:
             raise ValueError(
-                f"{col}: {v!r} is not a battery role; expected one of {[r for r in EH_BESS_ROLES if r]} (or empty)")
+                f"{col}: '{v}' is not a battery role; expected one of {', '.join(r for r in EH_BESS_ROLES if r)} (or empty)")
         return v
     if kind == "tier":
         v = "" if value is None else str(value).strip()

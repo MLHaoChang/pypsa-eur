@@ -101,7 +101,9 @@ class Setting:
         str, ...
     ] = ()  # "<METHOD> <path> <body field>"; "*" for an undeclared body
     default: Any = None  # the engine's own default, shown never written; None: none
-    eh_kind: str = ""  # bool | float_nonneg | role | bess_role: an EH_CUSTOM_COLUMNS column
+    eh_kind: str = (
+        ""  # bool | float_nonneg | role | bess_role: an EH_CUSTOM_COLUMNS column
+    )
 
 
 def _s(

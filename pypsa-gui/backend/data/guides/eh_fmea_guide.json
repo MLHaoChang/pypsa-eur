@@ -284,6 +284,7 @@
     "eh_sk_mva": "Grid short-circuit level at this PoC in MVA — the SCR gate's numerator.",
     "eh_ibr_mva": "Inverter-based capacity at this PoC in MVA — the SCR gate's denominator (defaults to installed IBR generators when blank).",
     "eh_role": "grid_import = the import the packs cap or island; electrolyser / fuel_cell / conversion = conversion units for redundancy and the multi-energy report.",
+    "eh_bess_role": "What each battery is for. A load-side battery smooths the site's demand and carries it through a grid failure; a generation-side battery moves cheap energy to dear hours and keeps spare power in reserve.",
     "failure_class": "A = generator forced outages (COPT screening); B = Link outages (LP re-solve); C = stress scenarios; D = expert entry.",
     "criticality": "Expected cost per year = occurrence (events/yr) × severity (€ per event).",
     "mitigability": "Your note on how a mode is mitigated; stored with the project, survives re-solves.",

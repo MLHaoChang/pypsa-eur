@@ -117,7 +117,9 @@ def assets(n) -> dict[str, list[str]]:
             if _has(_carrier(n, g), _WIND_KW) and not _has(_carrier(n, g), _PV_KW)
         ),
         # A load-side battery (DC chain 04) holds its headroom for smoothing and ride-through.
-        "storage_units": sorted(s for s in su.index if str(su.at[s, "bus"]) in elec and takes(n, s, RESERVE)),
+        "storage_units": sorted(
+            s for s in su.index if str(su.at[s, "bus"]) in elec and takes(n, s, RESERVE)
+        ),
         "not_counted": sorted(
             s
             for s in stores.index

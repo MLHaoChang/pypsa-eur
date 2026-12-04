@@ -51,7 +51,9 @@ def role_of(frame: pd.DataFrame, name: str) -> str:
     v = frame.at[name, COLUMN]
     v = "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v).strip()
     if v not in _SETS:
-        raise ValueError(f"{name}: {v!r} is not a battery role; expected one of {[r for r in EH_BESS_ROLES if r]}")
+        raise ValueError(
+            f"{name}: '{v}' is not a battery role; expected one of {', '.join(r for r in EH_BESS_ROLES if r)}"
+        )
     return v
 
 
@@ -67,18 +69,18 @@ def hourly_credit(role: str) -> bool:
     return SHIFTING in constraint_sets(role)
 
 
-def takes(n: "pypsa.Network", name: str, what: str) -> bool:
+def takes(n: pypsa.Network, name: str, what: str) -> bool:
     """Whether StorageUnit ``name`` takes constraint set ``what``."""
     return what in constraint_sets(role_of(n.storage_units, name))
 
 
-def scheduled(n: "pypsa.Network") -> list[str]:
+def scheduled(n: pypsa.Network) -> list[str]:
     """The StorageUnits that get the schedule row: smoothing without shifting (load-side only)."""
     su = n.storage_units
     return [s for s in su.index if not hourly_credit(role_of(su, s))]
 
 
-def schedule(n: "pypsa.Network", names: list[str], snapshots) -> pd.DataFrame:
+def schedule(n: pypsa.Network, names: list[str], snapshots) -> pd.DataFrame:
     """``s(t)`` per unit at ``snapshots``: the smoothing controller's series where it has a column, else 0.
     ValueError names the unit whose series does not cover the network's snapshots one to one or holds a
     gap (NaN): a schedule is never padded or guessed."""
@@ -91,11 +93,15 @@ def schedule(n: "pypsa.Network", names: list[str], snapshots) -> pd.DataFrame:
             continue
         col = series[s]
         if len(col) != len(n.snapshots) or not col.index.equals(n.snapshots):
-            raise ValueError(f"{s}: the smoothing schedule ({SCHEDULE}) has {len(col)} rows that are not the "
-                             f"network's {len(n.snapshots)} snapshots")
+            raise ValueError(
+                f"{s}: the smoothing schedule ({SCHEDULE}) has {len(col)} rows that are not the "
+                f"network's {len(n.snapshots)} snapshots"
+            )
         if col.isna().any():
-            raise ValueError(f"{s}: the smoothing schedule ({SCHEDULE}) has a gap (NaN) at "
-                             f"{col.index[col.isna()][0]}")
+            raise ValueError(
+                f"{s}: the smoothing schedule ({SCHEDULE}) has a gap (NaN) at "
+                f"{col.index[col.isna()][0]}"
+            )
         out[s] = col.reindex(out.index).astype(float)
     return out
 
@@ -106,9 +112,10 @@ def is_battery(carrier) -> bool:
     return "batter" in c or "bess" in c
 
 
-def notes(n: "pypsa.Network") -> list[str]:
+def notes(n: pypsa.Network) -> list[str]:
     """Roles the engine flags by name: a role on a StorageUnit that is not a battery (applied as set, since the
     user chose it), and a load-side role on a Store, whose layout takes no schedule row (not enforced)."""
+
     def role(frame, name):
         try:
             return role_of(frame, name)
@@ -119,20 +126,27 @@ def notes(n: "pypsa.Network") -> list[str]:
     su = n.storage_units
     for s in su.index:
         if role(su, s) and not is_battery(su.at[s, "carrier"]):
-            out.append(f"{s}: a battery role on a storage that is not a battery (carrier "
-                       f"{su.at[s, 'carrier']!r}); applied as set")
+            out.append(
+                f"{s}: a battery role on a storage that is not a battery (carrier "
+                f"'{su.at[s, 'carrier']}'); applied as set"
+            )
     st = n.stores
     for s in st.index:
         if not hourly_credit(role(st, s)):
-            out.append(f"{s}: role not enforced in this layout (a Store takes no smoothing-schedule row)")
+            out.append(
+                f"{s}: role not enforced in this layout (a Store takes no smoothing-schedule row)"
+            )
     return out
 
 
-def fingerprint_tags(n: "pypsa.Network") -> list[tuple[str, pd.DataFrame]]:
+def fingerprint_tags(n: pypsa.Network) -> list[tuple[str, pd.DataFrame]]:
     """The role columns and the schedule, as `_network_input_fingerprint` hashes them: only those that hold a
     value, so a network without roles hashes as before they existed."""
     out: list[tuple[str, pd.DataFrame]] = []
-    for label, frame in (("bess-roles-storage-units/1", n.storage_units), ("bess-roles-stores/1", n.stores)):
+    for label, frame in (
+        ("bess-roles-storage-units/1", n.storage_units),
+        ("bess-roles-stores/1", n.stores),
+    ):
         if COLUMN in frame.columns:
             col = frame[[COLUMN]].fillna("").astype(str)
             if (col[COLUMN].str.strip() != "").any():
@@ -143,7 +157,7 @@ def fingerprint_tags(n: "pypsa.Network") -> list[tuple[str, pd.DataFrame]]:
     return out
 
 
-def _wrap_with_bess_roles(network: "pypsa.Network", user_fn, log_queue=None):
+def _wrap_with_bess_roles(network: pypsa.Network, user_fn, log_queue=None):
     """Chain the schedule rows after ``user_fn``; ``user_fn`` unchanged when no unit is load-side only. Every
     flagged role (`notes`) is logged by name; a bad schedule is refused here, before the solve."""
     for line in notes(network):
@@ -161,7 +175,7 @@ def _wrap_with_bess_roles(network: "pypsa.Network", user_fn, log_queue=None):
     return bess_roles_fn
 
 
-def add_rows(n: "pypsa.Network", log_queue=None) -> None:
+def add_rows(n: pypsa.Network, log_queue=None) -> None:
     import xarray as xr
 
     m = n.model
@@ -175,6 +189,11 @@ def add_rows(n: "pypsa.Network", log_queue=None) -> None:
     pst = m.variables["StorageUnit-p_store"].sel(name=names)
     sns = pdis.indexes["snapshot"]
     s = schedule(n, names, sns)
-    rhs = xr.DataArray(s.values, coords=[sns, pd.Index(names, name="name")], dims=["snapshot", "name"])
+    rhs = xr.DataArray(
+        s.values, coords=[sns, pd.Index(names, name="name")], dims=["snapshot", "name"]
+    )
     m.add_constraints(pdis - pst == rhs, name=ROW)
-    _safe_log(log_queue, f"[BESS ROLES] {len(names)} load-side unit(s) follow the smoothing schedule: {', '.join(names)}")
+    _safe_log(
+        log_queue,
+        f"[BESS ROLES] {len(names)} load-side unit(s) follow the smoothing schedule: {', '.join(names)}",
+    )

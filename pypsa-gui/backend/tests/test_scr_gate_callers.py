@@ -120,8 +120,12 @@ def test_the_dc_template_does_not_pass_the_gate_before_bess_new_is_sized():
     assert note.startswith(
         "Grid strength not confirmed: the lowest short-circuit ratio is "
     )
-    assert "at Grid, BESS new is not sized yet" in note and "bess_new" not in note
+    assert (
+        "at Grid, BESS new, BESS smoothing new are not sized yet" in note
+        and "bess_new" not in note
+    )
     n.storage_units.at["bess_new", "p_nom_opt"] = 10.0
+    n.storage_units.at["bess_smoothing_new", "p_nom_opt"] = 10.0
     assert G.evaluate_network_scr_gate(n)[1] == "ok"
 
 
