@@ -68,10 +68,8 @@ def test_c9_start_task_offers_v6():
     from harness import catalogue
 
     tool = next(t for t in catalogue.TOOLS if t["name"] == "start_task")
-    assert (
-        tool["input_schema"]["properties"]["run"]["properties"]["profile"]["enum"][-1]
-        == REF
-    )
+    enum = tool["input_schema"]["properties"]["run"]["properties"]["profile"]["enum"]
+    assert REF in enum and enum.index(REF) == len(enum) - 2  # eh_site@7 follows it
 
 
 # ── fixtures ─────────────────────────────────────────────────────────────────
