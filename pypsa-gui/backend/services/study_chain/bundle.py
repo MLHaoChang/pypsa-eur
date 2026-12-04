@@ -30,7 +30,7 @@ same one an opened fork reads (GK A C3).
 - ``fuel_price`` scales the fuel cost of generators on a fuel carrier (a
   carrier with ``co2_emissions > 0``) that supply a fuel bus or burn the
   fuel (``efficiency`` below 1, or a fuel curve); an emitting supply onto a
-  non-fuel bus at efficiency 1 is an energy import and keeps its price. A generator with a fuel curve has its
+  non-fuel bus at efficiency 1 keeps its price and is named in the run notes ("no fuel path identified"). A generator with a fuel curve has its
   ``fuel_price`` scaled, and the solve staging derives the cost columns from
   it (``services/fuel_curve.py``). For one without a curve, ``marginal_cost``
   (static and time-varying) is scaled as a whole, since PyPSA keeps fuel and
@@ -362,6 +362,7 @@ def apply_fuel_price(n, f: float) -> list[str]:
     notes: list[str] = []
     gens = n.generators
     fed_buses: set[str] = set()
+    unpathed: list[str] = []
     curve, whole = [], []
     bus_carrier = (
         n.buses["carrier"].astype(str) if not n.buses.empty else pd.Series(dtype=str)
@@ -375,7 +376,9 @@ def apply_fuel_price(n, f: float) -> list[str]:
         burns = has_curve or (pd.notna(eff) and float(eff) < 1.0)
         if not (on_fuel_bus or burns):
             # An emitting supply onto a non-fuel bus at efficiency 1 is an
-            # energy import (a grid supply), not a fuel: its price stays.
+            # energy import (a grid supply) or a genset modelled without its
+            # fuel: its price stays, and the run notes name it (C4).
+            unpathed.append(str(g))
             continue
         fed_buses.add(str(gens.at[g, "bus"]))
         if has_curve:
@@ -418,6 +421,10 @@ def apply_fuel_price(n, f: float) -> list[str]:
     if stores:
         notes.append(
             "fuel price: not scaled (no fuel price to scale): " + ", ".join(stores)
+        )
+    if unpathed:
+        notes.append(
+            "fuel price: not scaled (no fuel path identified): " + ", ".join(unpathed)
         )
     return notes
 

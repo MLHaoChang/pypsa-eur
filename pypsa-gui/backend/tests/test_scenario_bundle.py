@@ -265,6 +265,7 @@ def test_fuel_price_scales_the_fuel_part_chosen_by_carrier_attribute():
     assert notes == [
         "fuel price: marginal cost scaled whole (fuel and O&M are one number) for genset, fuel_supply",
         "fuel price: not scaled on links whose fuel is priced at its supply generator: ccgt",
+        "fuel price: not scaled (no fuel path identified): grid_import",
     ]
 
 
@@ -278,6 +279,25 @@ def test_fuel_price_leaves_the_dc_templates_grid_supply_alone():
     pd.testing.assert_series_equal(n.generators_t.marginal_cost["grid_supply"], grid)
     assert n.generators.at["grid_supply", "marginal_cost"] == 0.0
     assert (n.generators.loc[gas.index, "marginal_cost"] == gas * 2.0).all()
+
+
+def test_an_emitting_unit_with_no_fuel_path_is_named_as_not_scaled():
+    """C4: a genset modelled at efficiency 1, with no fuel curve and no fuel
+    bus, keeps its cost and is listed in the run notes."""
+    n = _net()
+    n.add(
+        "Generator",
+        "plain_genset",
+        bus="el",
+        carrier="fossil_x",
+        p_nom=5,
+        marginal_cost=150.0,
+    )
+    notes = B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["plain_genset", "marginal_cost"] == 150.0
+    assert notes[-1] == (
+        "fuel price: not scaled (no fuel path identified): grid_import, plain_genset"
+    )
 
 
 def test_fuel_price_scales_a_time_varying_marginal_cost():
