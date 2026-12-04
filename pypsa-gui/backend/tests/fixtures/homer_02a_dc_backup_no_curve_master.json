@@ -27,7 +27,7 @@
    {
     "assumed": false,
     "key": "heat_rate",
-    "source": "1 / gas-genset.investment.efficiency 0.41 (defaults pack generic_defaults 2026-12-03)",
+    "source": "1 / gas-genset.investment.efficiency 0.41 (defaults pack generic_defaults 2026-12-04)",
     "unit": "MWh_th/MWh_e",
     "value": 2.4390243902439024
    },
@@ -48,63 +48,63 @@
    {
     "assumed": false,
     "key": "gas-genset.investment.overnight",
-    "source": "defaults pack generic_defaults 2026-12-03",
+    "source": "defaults pack generic_defaults 2026-12-04",
     "unit": "",
     "value": 581394.9
    },
    {
     "assumed": false,
     "key": "gas-genset.investment.fom_share",
-    "source": "defaults pack generic_defaults 2026-12-03",
+    "source": "defaults pack generic_defaults 2026-12-04",
     "unit": "",
     "value": 0.017795000000000002
    },
    {
     "assumed": false,
     "key": "gas-genset.investment.lifetime",
-    "source": "defaults pack generic_defaults 2026-12-03",
+    "source": "defaults pack generic_defaults 2026-12-04",
     "unit": "",
     "value": 25.0
    },
    {
     "assumed": false,
     "key": "battery.power.overnight",
-    "source": "defaults pack generic_defaults 2026-12-03",
+    "source": "defaults pack generic_defaults 2026-12-04",
     "unit": "",
     "value": 213927.9
    },
    {
     "assumed": false,
     "key": "battery.power.fom_share",
-    "source": "defaults pack generic_defaults 2026-12-03",
+    "source": "defaults pack generic_defaults 2026-12-04",
     "unit": "",
     "value": 0.0033750000000000004
    },
    {
     "assumed": false,
     "key": "battery.power.lifetime",
-    "source": "defaults pack generic_defaults 2026-12-03",
+    "source": "defaults pack generic_defaults 2026-12-04",
     "unit": "",
     "value": 10.0
    },
    {
     "assumed": false,
     "key": "battery.energy.overnight",
-    "source": "defaults pack generic_defaults 2026-12-03",
+    "source": "defaults pack generic_defaults 2026-12-04",
     "unit": "",
     "value": 189861.0
    },
    {
     "assumed": false,
     "key": "battery.energy.fom_share",
-    "source": "defaults pack generic_defaults 2026-12-03",
+    "source": "defaults pack generic_defaults 2026-12-04",
     "unit": "",
     "value": 0.0
    },
    {
     "assumed": false,
     "key": "battery.energy.lifetime",
-    "source": "defaults pack generic_defaults 2026-12-03",
+    "source": "defaults pack generic_defaults 2026-12-04",
     "unit": "",
     "value": 25.0
    }
@@ -186,7 +186,7 @@
   "npv_genset": 27851038.06646309,
   "run_hours_avoided_per_year": 50.0,
   "run_hours_per_year": 50.0,
-  "source": "defaults pack generic_defaults 2026-12-03",
+  "source": "defaults pack generic_defaults 2026-12-04",
   "years": 20
  },
  "notes": [
