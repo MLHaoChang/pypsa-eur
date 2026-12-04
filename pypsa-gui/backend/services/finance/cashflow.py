@@ -25,6 +25,7 @@ from services.finance.replacements import (
     Replacement, TerminalTerm, on_axis, remaining_life_terms, schedule,
 )
 from services.finance.replacements import notes as replacement_notes
+from services.finance.metrics import powers
 from services.finance.timeline import Timeline
 
 # The escalation class of each ledger stream (plan WP4.1). Contract streams
@@ -143,7 +144,7 @@ def degradation_factor(spec, k: np.ndarray) -> np.ndarray:
                 out[i] = cum[kk - 1]
         return out
     d = float(spec)
-    return np.where(k > 0, (1.0 - d) ** np.maximum(k - 1, 0), 0.0)
+    return np.where(k > 0, powers(1.0 - d, np.maximum(k - 1, 0)), 0.0)
 
 
 def _two_legs(ln: TemplateLine, r: float, r_ref: float | None, dy: int) -> tuple[float, float]:

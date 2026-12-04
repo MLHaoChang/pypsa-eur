@@ -208,6 +208,9 @@ ISSUE_TITLES: dict[str, str] = {
     "operational_rolling_user_code": "Your custom constraint code runs once per rolling window",
     "operational_rolling_multi_period": "A rolling run on fixed sizes cannot span investment periods",
     "operational_rolling_sclopf": "A rolling run on fixed sizes cannot run N-1",
+    # Cover the loss of a unit (DC study chain 22)
+    "scuc_contingency_unknown": "Losses to cover names something that is not in the network",
+    "scuc_response_time": "Response time is not a positive number of minutes",
     "operational_still_sizeable": "A rolling run on fixed sizes found a size left open",
     "fixed_sizes_no_capacity_run": "Sizing off needs a capacity run of this network first",
     "fixed_sizes_source_changed": "Network sizes no longer match the capacity run",

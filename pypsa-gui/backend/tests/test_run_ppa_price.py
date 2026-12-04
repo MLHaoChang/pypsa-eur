@@ -289,13 +289,13 @@ def test_the_template_target_is_frozen_with_its_value_unit_year_contract_and_sou
     )
     words = [r["note"] for r in step["card"]["rows"]]
     assert words == [
-        "Target equity IRR (post-tax): 8%",
+        "Target equity IRR, after tax: 8%",
         "Reached in operating year 25",
         "Contract priced: Wind PPA",
         "Runs no solve: it reads the price from this run's investment case",
         "Source: investment settings · finance.solve_ppa.target_irr",
     ]
-    assert step["card"]["says"] == "PPA price for a target equity IRR (post-tax) of 8%"
+    assert step["card"]["says"] == "PPA price · Target equity IRR, after tax: 8%"
     assert not any(
         re.search(r"[0-9a-f]{12}", w) or "ppa_wind" in w for w in words
     )  # UX #1332
@@ -322,7 +322,7 @@ def test_no_or_a_non_finite_target_reads_not_evaluated_never_a_default(
     step = _read(path)["steps"][1]
     assert step["frozen"]["target"] is None and step["card"]["rows"][0][
         "note"
-    ].startswith("Target equity IRR (post-tax): no target set")
+    ].startswith("Target equity IRR, after tax: no target set")
     assert not any("finance." in r["note"] for r in step["card"]["rows"][:-1])
     rec = _record(path)
     assert (
@@ -1039,7 +1039,7 @@ def test_the_monitor_shows_a_priced_run(tmp_path, world):
     assert shown["state"] == "priced" and shown["text"] == "€ 62.5 per MWh, 2024 money"
     assert (
         shown["title"] == "PPA price"
-        and shown["lines"][0] == "Target equity IRR (post-tax): 8%"
+        and shown["lines"][0] == "Target equity IRR, after tax: 8%"
     )
     assert run_ppa.gap_line(_read(path)) is None
 
@@ -1051,7 +1051,7 @@ def test_the_monitor_shows_no_target_set(tmp_path, world):
         "not_evaluated",
         "Not evaluated: no target set",
     )
-    assert shown["lines"][0] == "Target equity IRR (post-tax): no target set"
+    assert shown["lines"][0] == "Target equity IRR, after tax: no target set"
     assert run_ppa.gap_line(_read(path)) == "PPA price · Not evaluated: no target set"
 
 
@@ -1163,3 +1163,27 @@ def test_the_frontend_fixture_is_the_backends_words(tmp_path, world, monkeypatch
         FIXTURE.write_text(json.dumps(blocks, indent=2, ensure_ascii=False) + "\n")
     assert json.loads(FIXTURE.read_text()) == blocks
     assert [b["state"] for b in blocks.values()] == list(blocks)
+
+
+def test_a_run_frozen_before_the_after_tax_words_still_runs_on_its_old_card(
+    tmp_path, world
+):
+    """AA 51: the dispatch re-renders the stored card; a pre-merge record has no
+    `irr_words`, so its old card ("post-tax") must still match, not refuse."""
+    ctx = _ctx()
+    path = _task(tmp_path, ctx)
+    task = _read(path)
+    step = task["steps"][1]
+    step["frozen"].pop("irr_words")
+    step["card"] = {
+        **step["card"],
+        "rows": [
+            {**r, "note": r["note"].replace(", after tax:", " (post-tax):")}
+            for r in step["card"]["rows"]
+        ],
+        "says": "PPA price for a target equity IRR (post-tax) of 8%",
+    }
+    assert step["card"]["rows"][0]["note"] == "Target equity IRR (post-tax): 8%"
+    assert step["card"] == run_actions._card_for(K, step["frozen"])
+    path.write_text(json.dumps(task))
+    assert run_actions.start(path, ctx, step, instance=None) == run_actions.PPA_PRICE

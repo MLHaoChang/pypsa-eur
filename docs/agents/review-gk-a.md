@@ -111,3 +111,13 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 - A pass with no numeric value (e.g. far-side "no resonance in band") requires every row to qualify, fails closed on missing columns, and never shows an empty note (#2314).
 - pandapower applies one K_G per (switch-fused) bus. The fault copy folds each generator's own K_G into its impedance, with a canary test pinning pandapower's behaviour clause by clause (#2321, #2327, #2330).
 - A polled staleness check may read a recorded hash lock-free when the metadata is the commit point written last and a missing or unreadable record reads stale (#2354).
+
+## Standing rulings (GK A (45), recorded 2026-12-04)
+
+- A safety cap or truncation in an enumeration never yields a claim of absence. The result reads "not established", and the payload says it was capped (#2367).
+- A check that can't judge a criterion returns "incomplete", never pass, and the worst limit is chosen among judged rows only (DC 46 P3).
+- Slicing a time series into intervals must not drop events at slice boundaries: detect changes over the whole series, then assign them to intervals (#2377).
+- A simulation over selected windows carries its state across adjacent windows, or refuses them. A per-window restart can hide ramp breaches and under-size energy (#2379).
+- A patch over a library bug fails loudly if the library's rows are missing or renamed, and is tested to leave out-of-scope units byte-identical (#2372 G1/G2).
+- When two constraint families share headroom (operating reserve and N-1), one unit of headroom never satisfies both: the requirement is added on the right-hand side (#2369 S1).
+- A preparation step that splits rates (common-cause β) refuses a second application, and every consumer that can't model the split fails closed (#2356).

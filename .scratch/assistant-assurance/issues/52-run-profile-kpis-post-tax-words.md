@@ -3,7 +3,7 @@
 
 # Run-profile KPIs still say "Project IRR (post-tax)" / "(pre-tax)"
 
-Status: ready-for-agent
+Status: done
 Review: UX + GK B
 Blocked by: none
 Size: S

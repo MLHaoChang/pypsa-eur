@@ -52,7 +52,7 @@ describe('RunMonitor PPA price', () => {
       const block = await screen.findByTestId('run-ppa')
       expect(block.dataset.state).toBe(key)
       expect(screen.getByTestId('run-ppa-text').textContent).toBe(text)
-      expect(screen.getAllByTestId('run-ppa-line')[0].textContent).toMatch(/^Target equity IRR \(post-tax\): /)
+      expect(screen.getAllByTestId('run-ppa-line')[0].textContent).toMatch(/^Target equity IRR, after tax: /)
       expect(block.textContent).not.toMatch(/stale|not_evaluated|out_of_date/)
       // The engine key only in the Source row (UX).
       const lines = screen.getAllByTestId('run-ppa-line').map(l => l.textContent ?? '')

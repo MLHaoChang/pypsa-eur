@@ -350,6 +350,7 @@ FIGURE_NAMES = {
     "project_irr_pre_tax": "Project IRR, before tax (unlevered)",
     "equity_irr": "Equity IRR, after tax",
     "equity_irr_pre_tax": "Equity IRR, before tax",
+    "target_equity_irr": "Target equity IRR, after tax",
     "payback_years": "Payback (equity, after tax)",
     "equity_npv": "Equity NPV, after tax (at cost of equity)",
     "lcoe_real": "LCOE (real)",

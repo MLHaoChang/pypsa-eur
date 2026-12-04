@@ -39,9 +39,10 @@ def _mentions(text: str, names: set[str]) -> list[str]:
 
 
 def test_one_entry_per_field_row():
-    """One entry per asset-form row plus the 36 settings rows (01a-2: shape-preserving update; DC chain 04 adds the battery role)."""
+    """One entry per asset-form row plus the 39 settings rows (01a-2: shape-preserving update; DC chain 04 adds the battery role;
+    DC chain 22 the three SCUC settings)."""
     rows = sum(len(fields_for(c)) for c in known_components())
-    assert len(ENTRIES) == rows + 36
+    assert len(ENTRIES) == rows + 39
 
 
 @pytest.mark.parametrize("e", ENTRIES, ids=lambda e: e.id)

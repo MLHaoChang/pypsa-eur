@@ -22,6 +22,7 @@ import {
   rateOrListText, triText, triValue, withKey, type FinanceDraft,
 } from './financeModel'
 import { ACTION } from './actionStyle'
+import { figureName } from '../../../utils/figureWords'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 const ESCALATION: EscalationClass[] = ['opex', 'fuel', 'tariff', 'ppa', 'export', 'capex']
@@ -534,7 +535,7 @@ function Form({ d, set, errors, report, assets }: {
             <TextField label="PPA contract" hint="(blank: the case's single owner-sold PPA)"
                        value={sp.contract_id} errors={e('solve_ppa.contract_id')}
                        onChange={v => set('solve_ppa', withKey(sp, 'contract_id', v))} />
-            <NumField label="Target equity IRR (post-tax)" hint="(share)" value={sp.target_irr}
+            <NumField label={figureName('target_equity_irr')} hint="(share)" value={sp.target_irr}
                       errors={e('solve_ppa.target_irr')}
                       onChange={v => set('solve_ppa', withKey(sp, 'target_irr', v))} />
             <NumField label="Target year" hint="(operating year)" int value={sp.target_year}
