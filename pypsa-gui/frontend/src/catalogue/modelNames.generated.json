@@ -313,6 +313,9 @@
   },
   "reliability": {
     "min_cfe_share": "Carbon-free energy target",
+    "scuc": "Cover the loss of a unit",
+    "scuc_contingencies": "Losses to cover",
+    "scuc_response_min": "Response time",
     "target_lole_h": "Allowed shortfall"
   },
   "site": {
