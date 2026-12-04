@@ -960,3 +960,24 @@ def test_a_carrier_with_no_readable_co2_counts_none_in_the_row(co2):
     assert co2_cap._flat_t_per_mwh(n, "grid") == 0.0
     n.generators.loc["grid", "carrier"] = "unlisted"
     assert co2_cap._flat_t_per_mwh(n, "grid") == 0.0
+
+
+def test_the_co2_goal_refuses_the_dc_template_with_the_ccgt_on():
+    """DC study chain 02, GK A on #2310: the CCGT (off by default) prices its fuel through a fuel curve, which
+    the CO2 cap cannot count (`fuel_curve.co2_cap_refusal`), so the goal with the CCGT on is refused up front,
+    naming the CCGT and the goal's cap row, before any LP is built."""
+    from models.flex_archetypes import DataCentreLoadSpec
+
+    spec = DataCentreLoadSpec.model_validate(
+        {**T.dc_load_preset("eh_datacenter"), "ccgt_candidate": True}
+    )
+    n = T.build_eh_datacenter(load_spec=spec)
+    with pytest.raises(fuel_curve.FuelCurveError) as e:
+        co2_cap.apply(n, SolverConfig(co2_limit_t_per_yr=1000.0), lambda _m: None, {})
+    assert "ccgt_new" in str(e.value) and "CO2 cap co2_cap" in str(e.value)
+    assert n.global_constraints.empty
+    status, _, _, logs = _solve(
+        T.build_eh_datacenter(load_spec=spec), voll=5000.0, co2_limit_t_per_yr=1000.0
+    )
+    assert status == "error"
+    assert any("ccgt_new" in m and "CO2 cap" in m for m in logs), logs[-3:]

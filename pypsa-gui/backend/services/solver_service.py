@@ -624,6 +624,11 @@ def build_lp_chain(network, config, log_queue):
     # homer-parity 02a (GK B ruling 1): a fuel curve the LP cannot price refuses every solve path. Read here,
     # before the transient transforms; raised when the LP is built.
     extra_fn = fuel_curve.wrap_lp(network, extra_fn, log_queue)
+    # DC study chain 02 (GK A C1-C3): PyPSA leaves start-up and shut-down costs unweighted; weight them
+    # like a marginal cost on a representative week or multi-period solve. No-op when unweighted.
+    from services.solver.process_uc import wrap_start_cost_weighting
+
+    extra_fn = wrap_start_cost_weighting(network, extra_fn, log_queue)
     # Wrap whatever the user wrote (or nothing) with our auto-curtailment-cost
     # callback if any generator carries a non-zero `curtailment_cost`. This
     # mirrors the user's expectation that "set curtailment_cost on a renewable
@@ -1181,6 +1186,7 @@ def run_simulation(
                 # branch adds the island's); the binary check runs after a
                 # linearised plan, or a plain one on the year base.
                 plan_uc_kwargs = dict(proc_uc_kwargs)
+                _process_uc.refuse_linearised_modular(network, plan_uc_kwargs)
                 _uc_mode = _process_uc.planning_uc_mode(network, config)
                 _plain = _uc_mode == "plain"
                 # Solve-strategy dispatch. Three modes share the same lifecycle
@@ -1459,6 +1465,8 @@ def run_simulation(
                             uc_kwargs = _process_uc.merge_uc_kwargs(island_uc_kwargs,
                                                                     proc_uc_kwargs)
                             plan_uc_kwargs = uc_kwargs
+                            # A modular committable unit was refused already: the process
+                            # units' keyword above, the island's inside _island_solve_uc.
                             _relaxed = _process_uc.island_relaxes_binary_note(
                                 network, config, island_uc_kwargs)
                             if _relaxed:
@@ -1933,6 +1941,16 @@ def run_simulation(
                 log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
         log_queue.put(f"[PHASE] Refused: {exc}")
         status, condition = "error", f"island_refused: {exc}"
+    except _process_uc.LinearisedModularRefusal as exc:
+        # A refusal, not a crash (DC study chain 02, GK A N2 on #2310): linearised UC
+        # with a modular committable unit, refused before the LP is built.
+        if restore_modelling is not None:
+            try:
+                restore_modelling()
+            except Exception as _rexc:
+                log_queue.put(f"[PHASE] WARN: modelling restore after refusal failed: {_rexc}")
+        log_queue.put(f"[PHASE] Refused: {exc}")
+        status, condition = "error", f"linearised_modular_refused: {exc}"
     except _dc_curtailment.DcCurtailmentRefused as exc:
         # A refusal, not a crash (DC 07 S2): the curtailable load cannot be modelled as asked.
         if restore_modelling is not None:

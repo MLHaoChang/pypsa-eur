@@ -103,6 +103,8 @@ export interface CostBreakdown {
   run_hours?: Array<{
     generator: string; carrier: string; counted_from: 'status' | 'dispatch'
     hours_run: number | null; om_cost_eur: number | null
+    /** A modular committable unit only: its module size; `hours_run` is then module-hours. */
+    module_mw?: number
   }>
   storage_capex_expansion: number | null
   storage_capex_expansion_lifetime: number | null

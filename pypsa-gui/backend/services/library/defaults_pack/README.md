@@ -47,6 +47,11 @@ two faces" §3 rule 4). The pack holds:
   losses from OPTCL's 220/132 kV tender caps, scaled x1.25 as assumed autotransformers and tagged
   `assumed` (campus-library-gaps 03, CLG03-SOURCE-2): the pack carries no loss, so every 2026-11-10
   row is unchanged and only the manifest's campus sha256 moves;
+- from version 2026-12-03, a combined-cycle gas turbine (`ccgt`, DC study chain 02): overnight
+  cost, FOM, lifetime, full-load efficiency and variable O&M from technology-data v0.14.0, and the
+  minimum load, start-up times, ramp rate and start cost from the DEA technology catalogue (sheet
+  05). The efficiency at minimum load, the hot start time and the start cost are `illustrative`.
+  Every 2026-11-13 row is unchanged. Read by the `ccgt_new` Energy Hub data-centre candidate;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;
@@ -206,6 +211,10 @@ are:
 | EUR/bay | EUR/bay (basis `per_bay`) | ×1 |
 | share/year | share/year (a campus `opex_frac`) | ×1 |
 | USD/kW, CAD/kW, GBP/kW | USD/MW, CAD/MW, GBP/MW (regional packs) | ×1000 |
+| EUR/MWh | EUR/MWh (a variable O&M) | ×1 |
+| h | h (a start-up time) | ×1 |
+| EUR/MW/start | EUR/MW/start (a start cost per MW of capacity) | ×1 |
+| %/min | per unit/min (a ramp rate) | ×0.01 |
 
 Each row carries its own money year in `currency` and `money_year` (`currency_year` in the legacy versions): 2020 for the catalogue rows
 (technology-data v0.14.0), the campus library's `price_year` for the campus equipment rows (2026 up

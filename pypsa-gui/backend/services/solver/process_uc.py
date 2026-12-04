@@ -32,8 +32,12 @@ A process unit is a Link with ``eh_process=True``. When one is committable:
 weighting (``pypsa/optimization/optimize.py:301-316``), while marginal and stand-by costs are
 weighted (``:211-216``, ``:257-275``). On a representative week standing for 52 weeks × years the
 start-up cost is undercounted by the weight. The app does not pre-scale (weights may differ per
-snapshot and the user would see a number that is not the real cost): the template rules refuse
-the cost on a weighted network and the solver warns on a user network (``weighted_start_cost_units``).
+snapshot and the user would see a number that is not the real cost). Instead the solve adds the
+missing Σ (w − 1) × cost × var term (``add_start_cost_weighting``, chained in every solve path by
+``solver_service.build_lp_chain``; DC study chain 02), and the results price a start with the same
+weight (``priced_start_cost``). Only a cost the term does not cover is still refused by the
+template rules and warned about on a user network (``unweighted_start_cost_units``): a process
+unit's (it prices a restart as lost production) and any on a network with scenarios.
 """
 from __future__ import annotations
 
@@ -234,6 +238,36 @@ def merge_uc_kwargs(island_kw: dict, process_kw: dict) -> dict:
     return {**(island_kw or {}), **(process_kw or {})}
 
 
+class LinearisedModularRefusal(ValueError):
+    """A solve refused before its LP is built: linearised unit commitment on a modular committable unit."""
+
+
+def modular_committable(n) -> list[str]:
+    """``"<Component>:<name>"`` for each committable unit with a module size (``p_nom_mod`` > 0)."""
+    out = []
+    for comp, df in (("Generator", n.generators), ("Link", n.links)):
+        if df.empty or "committable" not in df.columns or "p_nom_mod" not in df.columns:
+            continue
+        mask = df["committable"].astype(bool) & (pd.to_numeric(df["p_nom_mod"], errors="coerce").fillna(0.0) > 0)
+        out += [f"{comp}:{name}" for name in df.index[mask]]
+    return out
+
+
+def refuse_linearised_modular(n, uc_kwargs: dict | None, error: type[ValueError] = LinearisedModularRefusal) -> None:
+    """Refuse, naming the units and the setting, what PyPSA 1.1.2 would reject with its own error:
+    ``linearized_unit_commitment=True`` with a modular committable unit (DC study chain 02's CCGT, GK A on
+    #2310). A guard of ours, so the message says which unit and which setting. ``error`` is the class
+    raised: the island path (``solver/island.py:linearised_uc``) raises its own refusal subclass."""
+    if not (uc_kwargs or {}).get("linearized_unit_commitment"):
+        return
+    units = modular_committable(n)
+    if units:
+        raise error(
+            f"Linearised unit commitment (linearized_unit_commitment=True, set by the island's or the process "
+            f"units' planning UC) cannot run with the modular committable unit(s) {', '.join(units)} (such as the "
+            "data-centre CCGT candidate): turn the CCGT candidate off, or solve without linearised UC")
+
+
 def island_relaxes_binary_note(n, cfg, island_kw: dict) -> str | None:
     """The WARN line when the island's linearised UC relaxes process units the plan meant to
     keep binary (the keyword is network-wide), or None."""
@@ -286,6 +320,106 @@ def weighted_start_cost_units(n) -> list[tuple[str, str, str, float]]:
             for name in df.index[cmt & (vals > 0)]:
                 out.append((comp, str(name), attr, float(vals[name])))
     return out
+
+
+# ── the start-cost weighting term (DC study chain 02, GK A plan C1-C3) ─────
+
+#: The commitment costs PyPSA 1.1.2 leaves unweighted, with their LP variable. ``stand_by_cost`` is not here:
+#: PyPSA multiplies it by the same weighting as a marginal cost.
+UNWEIGHTED_COSTS = {"start_up_cost": "start_up", "shut_down_cost": "shut_down"}
+
+
+def objective_weight(n, snapshots=None) -> pd.Series:
+    """PyPSA's own marginal-cost weighting per snapshot: the snapshot objective weight, times the investment
+    period's objective weight on a multi-period solve (so its discount is included)."""
+    w = n.snapshot_weightings["objective"]
+    multi = getattr(n, "_multi_invest", None)            # PyPSA's own flag once a solve has set it
+    if multi is None:
+        multi = isinstance(n.snapshots, pd.MultiIndex) and len(getattr(n, "investment_periods", []))
+    if multi:
+        w = w.mul(n.investment_period_weightings["objective"], level=0)
+    return (w if snapshots is None else w.loc[snapshots]).astype(float)
+
+
+def _term_covers(n, comp: str, name: str) -> bool:
+    """A committable Generator, or a Link that is not a process unit, on a network without scenarios.
+    A process unit is left out: it prices a restart as lost production (grid-to-process 03), so its start
+    cost stays refused; a stochastic network's weighting is per scenario, which this term does not read."""
+    if getattr(n, "has_scenarios", False):
+        return False
+    if comp == "Generator":
+        return True
+    return comp == "Link" and not bool(process_mask(n.links.loc[[name]]).iloc[0])
+
+
+def start_cost_term_units(n) -> list[tuple[str, str, str, float]]:
+    """The `weighted_start_cost_units` the LP term (`add_start_cost_weighting`) weights."""
+    return [u for u in weighted_start_cost_units(n) if _term_covers(n, u[0], u[1])]
+
+
+def unweighted_start_cost_units(n) -> list[tuple[str, str, str, float]]:
+    """The `weighted_start_cost_units` the term does not cover: the template rules refuse them and the
+    validation warns, as before the term existed."""
+    return [u for u in weighted_start_cost_units(n) if not _term_covers(n, u[0], u[1])]
+
+
+def add_start_cost_weighting(n, snapshots) -> int:
+    """Add Σ (w_s − 1) × cost × var_s to the objective for each `start_cost_term_units` cost, so a start-up or
+    shut-down is weighted like a marginal cost (w = `objective_weight`). Read at LP build, so per-period
+    vintage rows count. A unit whose variable is absent (relaxed to plain) adds nothing. Returns the number
+    of terms added."""
+    import xarray as xr
+
+    m = n.model
+    extra = objective_weight(n, snapshots) - 1.0
+    if np.allclose(extra.to_numpy(float), 0.0):
+        return 0
+    w = xr.DataArray(extra.to_numpy(float), coords={"snapshot": snapshots}, dims=["snapshot"])
+    added = 0
+    for comp, name, attr, cost in start_cost_term_units(n):
+        var_name = f"{comp}-{UNWEIGHTED_COSTS[attr]}"
+        if var_name not in m.variables or name not in m[var_name].coords["name"].values:
+            continue
+        var = m[var_name].sel(name=name, snapshot=snapshots)
+        m.objective += (var * (w * cost)).sum()
+        added += 1
+    return added
+
+
+def wrap_start_cost_weighting(network, user_fn, log_queue=None):
+    """Chain `add_start_cost_weighting` after ``user_fn`` (`solver_service.build_lp_chain`, so every solve path
+    gets it); ``user_fn`` unchanged on an unweighted network or one with no start cost."""
+    if not is_weighted(network) or not start_cost_term_units(network):
+        return user_fn
+
+    def start_cost_fn(n, snapshots):
+        if user_fn is not None:
+            user_fn(n, snapshots)
+        k = add_start_cost_weighting(n, snapshots)
+        if k and log_queue is not None:
+            try:
+                log_queue.put(f"[UC] start-up/shut-down cost weighted by the snapshot weighting ({k} term(s))")
+            except Exception:  # noqa: BLE001 - a log is never a reason to fail differently
+                pass
+
+    return start_cost_fn
+
+
+def priced_start_cost(n, comp: str, name: str, attr: str, var: pd.Series | None) -> float:
+    """The reader twin of the term: what the objective priced for ``attr`` of one unit, from the solved
+    ``var`` (start-ups or shut-downs per snapshot). Weighted by `objective_weight` where the term covers the
+    unit, unweighted otherwise (as PyPSA prices it then)."""
+    if var is None:
+        return 0.0
+    df = n.generators if comp == "Generator" else n.links
+    cost = float(pd.to_numeric(pd.Series([df.at[name, attr] if attr in df.columns else 0.0]),
+                               errors="coerce").fillna(0.0).iloc[0])
+    if cost == 0.0:
+        return 0.0
+    v = var.fillna(0.0).astype(float)
+    if is_weighted(n) and _term_covers(n, comp, name) and bool(committable_mask(df.loc[[name]]).iloc[0]):
+        v = v * objective_weight(n, v.index).to_numpy(float)
+    return float(v.sum() * cost)
 
 
 # ── the binary operational check ───────────────────────────────────────────
