@@ -78,7 +78,7 @@ export function ContractsTable({ payload, cfe, currency }: {
       <CfeScoreLine cfe={cfe} />
       {periods.map(k => {
         const rows = rowsOf(payload, k)
-        const noPrice = rows.some(r => r.price == null && r.mwh != null)
+        const noPrice = rows.some(r => r.price == null)
         return (
           <section key={k} className="rounded-card border border-border bg-bg overflow-hidden" data-testid={`contracts-period-${k}`}>
             <header className="px-4 py-2.5 border-b border-border bg-bg-2 flex justify-between items-center">

@@ -38,3 +38,5 @@ A user who set tariffs and PPAs in section 7 cannot see the bill or the contract
 ## Comments
 
 Triage 2026-12-01: Owner decision TRIAGE-1201: Bill + Contracts now, Parties after the party board.
+
+Claude session 2026-12-04 (option 1, GR08-EXPORT-1): Bill and Contracts & revenue shipped in the PR on `claude/guided-results-08-commercial-tabs`, with a small read-only `export` block on `GET /results/billing`. Parties is not built: this issue stays open for it, after the party board.
