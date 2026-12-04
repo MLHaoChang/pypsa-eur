@@ -58,6 +58,7 @@ def _builds():
     - the data centers' hybrid backup, which adds the backup batteries
       ("bess" only removes gensets and is refused by the default load's peak
       check; "genset" is the default);
+    - the data centers with the CCGT candidate on (DC study chain 02; off by default);
     - each site type, and a site with every existing option at its maximum."""
     for tid in sorted(eh.BUILDERS):
         yield f"{tid}:default", tid, lambda tid=tid: eh.BUILDERS[tid]()
@@ -65,6 +66,13 @@ def _builds():
             yield f"{tid}:planned", tid, lambda tid=tid: _planned(tid)
         if tid.startswith("eh_datacenter"):
             yield f"{tid}:hybrid", tid, lambda tid=tid: _dc_hybrid(tid)
+            yield (
+                f"{tid}:ccgt",
+                tid,
+                lambda tid=tid: eh.BUILDERS[tid](
+                    load_spec=eh.dc_load_spec(tid, {"ccgt_candidate": True})
+                ),
+            )
     for st in eh_site.SITE_TYPES:
         yield (
             f"eh_site:{st}",

@@ -128,6 +128,9 @@ def _costs(study) -> dict:
 def _binding(study) -> dict:
     rows = []
     for sc, v in study["variants"].items():
+        if v.get("binding_note"):                  # a mixed-integer solve: no duals, so never "none reached"
+            rows.append([sc, v["binding_note"], None, None])
+            continue
         for b in (v.get("binding") or []):
             hours = b["hours"]
             rows.append([sc, b["row"], len(hours) if hours is not None else "static",

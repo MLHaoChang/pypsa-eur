@@ -701,7 +701,10 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
 
     ``plant`` (a ``psse_pack.Plant``) and ``model_set``/``variant`` (the
     GC-01 model set the run's campus is a variant of) go to every bundle's
-    PSS/E pack (GC-04d). The bundles are written aside and replace ``psse/``
+    PSS/E pack (GC-04d). A campus that declares its plant (``pcc.plant``)
+    gives every bundle's PSS/E and EMT pack that plant's ratings, bound to
+    this run's campus (``test_battery.plant_ratings``, GC-28); one that
+    declares none writes unrated packs, as before. The bundles are written aside and replace ``psse/``
     only once all are written, so a refusal keeps the previous tree and
     leaves no partial one, and a new call never mixes with an older one.
     No hours: no ``psse/`` is written and an earlier one is left as it is."""
@@ -714,6 +717,12 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
     else:  # one without the other: the pack refuses it, before psse/ is touched
         campus = load_run_campus(run_dir)
     hourly, _ = campus_tables(run_dir)
+    ratings = None
+    if campus.plant is not None:
+        from gridspine.drivers.readback import run_data_hash
+        from gridspine.handoff.test_battery import plant_ratings
+
+        ratings = plant_ratings(campus, run_data_hash(run_dir))
     out = run_dir / PSSE_DIR
     stage = _aside(run_dir, "partial")  # this call's own: a concurrent call never touches it (GK A2 K1)
     stage.mkdir()
@@ -724,7 +733,8 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
             if rows.empty:
                 raise ContractError(f"the run has no hour {hour} in period {period}")
             bundles.append(export_campus_bundle(stage, campus, rows.reset_index(drop=True), f"p{period}_h{hour}",
-                                                ledger=LEDGER, plant=plant, model_set=model_set, variant=variant))
+                                                ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
+                                                ratings=ratings))
         if bundles:
             _swap_in(stage, out)
     finally:

@@ -1,14 +1,14 @@
 # Coordinator
 
-Current coordinator session: `session_01G7qCumNjS6aBdxgeBdebNo`
+Current coordinator session: `session_01G7qCujqKHoRFzoXGAtshuv`
 
-Engine gatekeeper A (44; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCukKNW68wBGxVV7v6cE`
+Engine gatekeeper A (45; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCuidmUrcLW4wKmNuTcL`
 
-Engine gatekeeper B (82; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCuioLC9kESvkTbENPXG`
+Engine gatekeeper B (83; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCumJN1QfbeZizi8gtDY`
 
 Engine gatekeeper B2 (9; finance and business case, ui-modern, other app fixes, GC-09 and app-backend packages opened from 2026-11-17 04:00Z; owner decision GKB2-1): `session_01G7qCuk4Bwcx2gJQLXw35oQ`
 
-Engine gatekeeper A2 (11; grid-compliance packages GC-01..GC-08 and the PowerFactory DGS import; owner decisions GC-PACE-1, IMPORTS-1): `session_01G7qCuk12w34PEdayXumsxX`
+Engine gatekeeper A2 (12; grid-compliance packages GC-01..GC-08 and the PowerFactory DGS import; owner decisions GC-PACE-1, IMPORTS-1): `session_01G7qCumLdBe3FapoKQkiLfA`
 
 Engine gatekeeper B3 (8; new template-e2e, ux-next, project-io app side, project-viewer-role and site-scene reviews from 2026-11-17 13:00Z; owner decision SCALE-1): `session_01G7qCuinSd6QoXpseia96vi`
 

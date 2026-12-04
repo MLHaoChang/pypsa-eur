@@ -174,7 +174,10 @@ def _scenario_parent_dir(here: pathlib.Path) -> pathlib.Path | None:
     in its own organisation (U1, as for a case), and not be a study option
     or variant fork of that parent (``owner_base_project``, the rule of
     ``study.forks.is_study_owned``): a fork runs a changed network that
-    every reader has always treated as not a template. A row or parent that
+    every reader has always treated as not a template. A scenario-bundle
+    fork (``owner_bundle_base``, DC chain 31) reads its parent's marker, so it
+    shares the base's ledger, but only when that key names its database
+    parent: a copy with another parent reads none. A row or parent that
     is gone, or a lookup that fails, reads as no parent, never an error."""
     meta = _read_json(here / "metadata.json")
     if not isinstance(meta, dict) or not meta.get("parent_project"):
@@ -197,6 +200,13 @@ def _scenario_parent_dir(here: pathlib.Path) -> pathlib.Path | None:
                     continue
                 if meta.get("owner_base_project") == str(row.parent_project_id):
                     return None  # a study fork of its parent
+                bundle_base = meta.get("owner_bundle_base")
+                if bundle_base is not None and bundle_base != str(
+                    row.parent_project_id
+                ):
+                    return (
+                        None  # a scenario-bundle fork reads only its own base (DC 31)
+                    )
                 parent = db.get(Project, row.parent_project_id)
                 if parent is None or parent.org_id != row.org_id:
                     return None

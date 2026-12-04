@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): RAM metric set per reliability block and per system (MTBF, MTTR, mean down time with logistic delay and spares wait, planned-maintenance downtime, inherent and operational availability), and one agreed system availability metric, critical-load operational availability, that converts to and from LOLE and EUE (DC study chain issue 43).

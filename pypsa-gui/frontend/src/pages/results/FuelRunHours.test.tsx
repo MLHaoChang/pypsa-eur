@@ -31,3 +31,19 @@ it('shows one row per generator with fuel and hours, and "not solved" for null f
   expect(within(screen.getByTestId('fuel-run-hours-row-unsolved')).getAllByText('not solved')).toHaveLength(3)
   expect(within(screen.getByTestId('fuel-run-hours-row-hours_only')).getAllByText('–')).toHaveLength(3)
 })
+
+it('reads a modular unit in module-hours and names its module size (DC chain 02, UX on #2310)', () => {
+  render(<FuelRunHours cost={{
+    run_hours: [
+      { generator: 'ccgt_new', carrier: 'gas', counted_from: 'status', hours_run: 9200, om_cost_eur: 46000, module_mw: 50 },
+      { generator: 'genset', carrier: 'diesel', counted_from: 'status', hours_run: 800, om_cost_eur: 4000 },
+    ],
+  }} />)
+  const modular = screen.getByTestId('fuel-run-hours-hours-ccgt_new')
+  expect(modular.textContent).toBe('9,200 module-h')
+  expect(modular.getAttribute('title')).toBe('Module-hours: each 50 MW module counts its own hours on')
+  expect(screen.getByTestId('fuel-run-hours-modules-ccgt_new').textContent).toContain('ccgt_new: modules of 50 MW')
+  // A plain unit keeps its hours, with no module note.
+  expect(screen.getByTestId('fuel-run-hours-hours-genset').textContent).toBe('800')
+  expect(screen.queryByTestId('fuel-run-hours-modules-genset')).toBeNull()
+})

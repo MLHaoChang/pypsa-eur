@@ -122,6 +122,13 @@ _HISTORY_DIRS = PC.names(PC.SAVE_AS, group=PC.HISTORY)
 _STUDY_FORK_META_KEYS = ("owner_study_id", "owner_base_project", "owner_option_id",
                          "owner_variant_id", "throwaway")
 
+# A scenario-bundle fork's owner keys and overrides, and a base's bundle
+# index (DC chain 31): round-tripped only by a save into the project's own
+# directory, like the study-fork keys. `tests/test_scenario_bundle.py` pins
+# them to `forks.BUNDLE_OWNER_KEYS` and `study_chain.bundle`'s two keys.
+_SCENARIO_BUNDLE_META_KEYS = ("owner_bundle_id", "owner_bundle_base", "scenario_overrides",
+                              "scenario_bundle")
+
 # The bundle files `_save_context` writes itself on every save. `_carry_sidecars_on_move`
 # copies every OTHER `_BUNDLE_FILES` entry from the source project; these it must
 # not touch, or it would overwrite the freshly written network with the source's.
@@ -992,6 +999,11 @@ def _mark_study_owned(info: ProjectInfo, project_dir: pathlib.Path, parent) -> N
     it None, never fails the list.
     """
     meta = _read_meta(project_dir)
+    bundle_id = meta.get("owner_bundle_id")
+    if bundle_id and meta.get("owner_bundle_base") == str(parent.id):
+        # A scenario-bundle fork (DC chain 31), the rule of `forks.is_bundle_owned`.
+        info.bundle_owned = True
+        info.owner_bundle_id = str(bundle_id)
     study_id = meta.get("owner_study_id")
     if not study_id or meta.get("owner_base_project") != str(parent.id):
         return
@@ -3576,7 +3588,7 @@ def _write_context(
             # directory drops it (gate S4 [N], S9): the directory now holds
             # the user's work, which a re-run or the study's delete would
             # otherwise remove as the study's.
-            **({k: existing_meta[k] for k in _STUDY_FORK_META_KEYS
+            **({k: existing_meta[k] for k in (*_STUDY_FORK_META_KEYS, *_SCENARIO_BUNDLE_META_KEYS)
                 if k in existing_meta}
                if _saves_its_own_directory(bound_dir, loaded, name, dest) else {}),
             # Per-project settings (plan M2, AS-AUTONOMY-1) round-trip:

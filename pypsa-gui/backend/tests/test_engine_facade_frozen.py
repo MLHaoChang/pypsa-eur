@@ -20,7 +20,8 @@ the G2 additions of `2026-10-07-ic-g1-g2-campus-equipment.md` G-11:
 2026-11-06: the `series_meta` keyword of `bind_commercial` and
 `CommercialConfig.reserve_products`; and investment walk 03 case B of 2026-11-22:
 `AssetFinance.terminal_lifetime_years`; and SCU06 K8b of 2026-11-23:
-`CommercialConfig.reserve_no_backup_storages`).
+`CommercialConfig.reserve_no_backup_storages`; and DC chain 45 of 2026-12-03:
+the `degradation` keyword of `build_finance_case` and `FinanceCase.degradation`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -63,7 +64,11 @@ SIGNATURES: dict[str, str] = {
         "(name: 'str', n, commercial: 'CommercialConfig', *, dsr_buses=()) -> 'TemplateResult'",
     "services.results.finance_case.build_finance_case":
         "(n, cfg, fin, *, result_df, lost_load=None, owner: 'str | None' = None, "
-        "extra_assets: 'Sequence[ExtraOwnerAsset]' = (), baseline=None) -> 'FinanceCase'",
+        "extra_assets: 'Sequence[ExtraOwnerAsset]' = (), baseline=None, "
+        # DC chain 45 (2026-12-03, owner DC45-DEGR-ON-1): BESS degradation, on by default.
+        "degradation: 'DegradationParams | None' = DegradationParams(cycle_life=6000.0, reference_dod=0.8, dod_exponent=1.5, calendar_fade=0.005, eol_fade=0.2, "
+        'source="assumed generic LFP placeholder: power-law cycle-depth stress N(d) = N_ref·(d_ref/d)^k with Miner\'s rule (Xu et al., \'Modeling of lithium-ion battery degradation for cell life assessment\', IEEE Trans. Smart Grid 9(2), 2018); end of life at 80 % state of health; replace with the supplier\'s cycle-life curve"'
+        ", assumed=True)) -> 'FinanceCase'",
     # The site-today baseline (2026-10-15): which owned rows a baseline removes or keeps.
     "services.results.finance_case.baseline_plan": "(n, cfg, owner: 'str | None' = None)",
     # IC G2 (plan G-11): campus equipment as owner capex.
@@ -275,7 +280,7 @@ DATACLASS_FIELDS: dict[str, tuple[str, ...]] = {
     "services.finance.case.FinanceCase": (
         "inputs", "owner", "base_year", "cod", "templates", "assets", "flags", "counterfactual",
         "lp_basis", "counterfactual_hash", "conservation_ok", "extra_assets", "campus",
-        "asset_cod", "product_shortfall"),
+        "asset_cod", "product_shortfall", "degradation"),
 }
 
 # The literal choices the guided study compiles to (IC S0b plan S7: C2 compiles

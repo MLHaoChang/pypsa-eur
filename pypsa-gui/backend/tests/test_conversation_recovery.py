@@ -213,7 +213,7 @@ def test_restart_previous_distinct_run_and_comparison_slots(
     )
     receipt = approval(frames)["receipt"]
     assert receipt["request_complete"]
-    assert "-30 EUR" in public_text(frames) and "-11.538" in public_text(frames)
+    assert "-€\u00a030" in public_text(frames) and "-11.54 %" in public_text(frames)
     baseline_id = receipt["request_scope"]["comparison_evidence_id"]
     restart(checked, conversation)
     frames, _ = conversation("Show those results again.", values, binding_generation=10)
@@ -274,7 +274,9 @@ def test_restart_historical_selection_after_unsolved_edit(
         receipt["request_complete"]
         and receipt["request_scope"]["evidence_id"] == evidence_id
     )
-    assert "230 EUR" in public_text(frames) and "260 EUR" not in public_text(frames)
+    assert "€\u00a0230" in public_text(frames) and "€\u00a0260" not in public_text(
+        frames
+    )
 
 
 def test_live_history_cannot_replace_context_or_binding(solved, checked, conversation):
@@ -546,7 +548,7 @@ def test_optional_checkpoint_failure_keeps_checked_answer_but_no_resume(
         patch.setattr(assurance_records, "save", fail)
         frames, _ = conversation("Show those results again.", VALUES)
         assert approval(frames)["receipt"]["request_complete"]
-        assert "230 EUR" in public_text(frames)
+        assert "€\u00a0230" in public_text(frames)
         assert chat_service.get_session(conversation.sid).assurance_context is None
     restart(checked, conversation)
     frames, provider = conversation("Show those results again.")

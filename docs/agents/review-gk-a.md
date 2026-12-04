@@ -94,3 +94,20 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 - A setting read by only one reader (the sizing loop) never enters the shared network fingerprint. A plain solve that ignores it warns that it does (#2304 L1, applying GK A (41)).
 - A durable pin reader hashes afresh under a bounded acquire (`LOCK_TIMEOUT_SECONDS`), with a `held_here()` refusal; never the poll cache and never a bare `with mutation_lock` (#2306 B1, joint with GK B under READ-EPOCH-1).
 - An availability engine credits a unit at the same capacity the adequacy engines use: static `p_max_pu` folded in, and units with outages inside `p_max_pu` not credited as never-failing (#2311 R1).
+
+## Standing rulings (GK A (44), recorded 2026-12-04)
+
+- A read route judges the network through `ctx_read` (`services/network_read.py`), never a bare `ctx.network`, so a gated write during a read gives 409 `network_busy`, not a 500 or a mixed state (#2339).
+- Downsampling a measured series uses a block mean, which keeps the energy, and records the largest step it hides. A real trace is never clipped to a synthetic envelope; its max becomes the recorded top (#2345).
+- Cycle-life damage is rainflow counting (ASTM E1049) plus Miner's sum over the cycles, never N(mean DoD) (#2341 C1/C2).
+- A digest part is gated by the same predicate the consumer uses to act on it, never a parallel check. Over-reporting staleness is acceptable; under-reporting is not (#2341).
+- A result compared across project forks is ranked only when it is judged fresh against that fork's own saved inputs. "Unknown" freshness is not current (#2347 F1).
+- A default-on modelling change does not silently enter a feature whose own basis discloses it as not modelled. It stays out, and the follow-up is filed (#2341 → issue 58).
+
+## Standing rulings (GK A2 (11), recorded 2026-12-04)
+
+- A read-back that newly checks more files must not refuse packs master accepted. The writer hashes the bytes on disk with explicit UTF-8; older pack versions keep master's check behind a version gate (#2301, coordinator option 1).
+- A citation of a frozen set binds to a tracker freeze in state fresh. The freeze reads its inputs once, outside the lock, and derives both hashes from that read (#2313 G6/G7, #1345).
+- A pass with no numeric value (e.g. far-side "no resonance in band") requires every row to qualify, fails closed on missing columns, and never shows an empty note (#2314).
+- pandapower applies one K_G per (switch-fused) bus. The fault copy folds each generator's own K_G into its impedance, with a canary test pinning pandapower's behaviour clause by clause (#2321, #2327, #2330).
+- A polled staleness check may read a recorded hash lock-free when the metadata is the commit point written last and a missing or unreadable record reads stale (#2354).

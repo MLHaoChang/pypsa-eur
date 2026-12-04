@@ -1,3 +1,4 @@
+import TimeBaseFidelity from '../../components/timeBase/TimeBaseFidelity'
 import type { ReactNode } from 'react'
 import { AlertTriangle, Info, XCircle } from 'lucide-react'
 import { FlowStateDot } from '../../components/FlowStateDot'
@@ -182,6 +183,7 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
     <div data-testid={`hub-card-${id}`} className="flex flex-col gap-3 rounded border border-border bg-panel p-4">
       <SectionHoldings id={id} holds={s?.holds} total={s?.holds_total} pending={isPending} failed={isError}
         deferred={flow?.deferred === true} sized={sized} />
+      {id === 'profiles' && <TimeBaseFidelity mode="guided" />}
       {id === 'assets' && <BackupInputs />}
       {id === 'assets' && <DcBackupArchFields />}
       <div>

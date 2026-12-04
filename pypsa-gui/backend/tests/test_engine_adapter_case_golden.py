@@ -424,3 +424,33 @@ def test_bill_lives_in_the_models_with_a_fidelity(bundles):
     b = bundles["bess_2h"]
     assert isinstance(b.bills["option"], Bill) and b.bills["option"].fidelity == "full_study"
     assert b.bills["option"].engine == "tariff_engine"
+
+
+def test_the_study_case_is_degradation_free_while_the_default_curve_would_report(monkeypatch):
+    """
+    DC chain 45 (GK A ruling on #2341): the decision study's basis is
+    degradation-free (`mvp_basis_no_degradation`, ledger rows 14-15
+    `not_used_in_mvp1`, the `no_degradation` note), so its case takes no
+    cycle-life curve: no degradation report, no degradation flag, and the note
+    kept. The same case built with the default curve (every other caller)
+    carries the battery's report, so the study is the one opt-out. Bringing
+    degradation into the study is issue 58.
+    """
+    from services.results import finance_case as FC
+
+    real = FC.build_finance_case
+    seen: dict = {}
+
+    def spy(*a, **kw):
+        seen["degradation"] = kw.get("degradation", "default")
+        seen["with_curve"] = real(*a, **{**kw, "degradation": FC.GENERIC_LFP})
+        return real(*a, **kw)
+
+    monkeypatch.setattr(FC, "build_finance_case", spy)
+    b = _bundle("bess_2h")
+    assert seen["degradation"] is None
+    assert b.case.degradation == ()
+    assert not any(f.startswith("degradation_") for f in b.case.flags)
+    assert "no_degradation" in b.view.honesty_notes
+    reports = seen["with_curve"].degradation
+    assert reports and all(r.params == FC.GENERIC_LFP for r in reports)
