@@ -1243,14 +1243,18 @@ def get_fmea_modes():
 
 
 def _fmeca_payload() -> dict:
+    # AA 39: read through the context's write epoch (409 network_busy during
+    # a gated write) and under the mutation lock, like /fmea_modes: a solve
+    # scales the load frame in place for its duration.
     from services.adequacy.fmea_sweep_runner import build_fmeca_payload
+    from services.network_read import ctx_read
+
+    def read(n):
+        with PyPSAService.get_lock():
+            return build_fmeca_payload(n, _state.get("solver_config"),
+                                       sweep_record=_state.get("fmea_sweep"))
     try:
-        return build_fmeca_payload(
-            PyPSAService.get_network(),
-            _state.get("solver_config"),
-            sweep_record=_state.get("fmea_sweep"),
-            get_lock=PyPSAService.get_lock,
-        )
+        return ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 

@@ -279,8 +279,8 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     from services.adequacy import fmeca
     from services.adequacy.fmea_sweep_runner import build_fmeca_payload
     try:
-        p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                get_lock=get_lock)
+        with get_lock():
+            p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"))
     except ValueError as exc:
         return None, f"FMECA: no reliability-block diagram for this network ({exc})."
     frame = pd.DataFrame([{label: r.get(key) for key, label in fmeca.COLUMNS}
@@ -288,8 +288,10 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
                          columns=[label for _key, label in fmeca.COLUMNS])
     return (Table("FMECA", "", frame, labels=6),
             "FMECA: the site's reliability-block diagram, one row per failure mode, ranked by "
-            "criticality (€ per year: the availability the element costs × 8760 h × the "
-            "critical peak × VoLL); SPOF marks a minimal cut set of order 1.")
+            f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: the availability the "
+            "element costs × 8760 h × the critical peak × VoLL); SPOF marks a minimal cut set "
+            "of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
+                            if p["truncated"] else "") + ".")
 
 
 _view("adequacy", "Adequacy", _adequacy)

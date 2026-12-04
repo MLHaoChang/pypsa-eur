@@ -23,17 +23,11 @@ def dc_network():
     return T.BUILDERS["eh_datacenter"]()
 
 
-def _nolock():
-    import contextlib
-
-    return contextlib.nullcontext()
-
-
 def _payload(n, voll=VOLL, sweep=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return build_fmeca_payload(
-            n, SimpleNamespace(voll=voll), sweep_record=sweep, get_lock=_nolock
+            n, SimpleNamespace(voll=voll), sweep_record=sweep
         )
 
 
@@ -45,13 +39,20 @@ def _sheet_rows(blob: bytes) -> list[dict]:
     return [dict(zip(labels, v)) for v in values[1:]]
 
 
+def _cell(v):
+    if v is None:
+        return NOT_ESTABLISHED
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    return v
+
+
 def _expected(rows: list[dict]) -> list[dict]:
     out = []
     for r in rows:
         out.append(
             {
-                label: (NOT_ESTABLISHED if r.get(key) is None else r.get(key))
-                for key, label in fmeca.COLUMNS
+                label: _cell(r.get(key)) for key, label in fmeca.COLUMNS
             }
         )
     return out
@@ -101,23 +102,72 @@ def test_no_voll_prices_nothing(dc_network):
     assert all(r["criticality_eur_per_year"] is None for r in p["rows"])
 
 
-def test_sweep_class_b_criticality_is_attached(dc_network):
-    sweep = {
+def _sweep(revision):
+    return {
         "status": "done",
+        "network_revision": revision,
         "rows": [
             {"failure_mode": {"failure_class": "B", "name": "site_transformer",
-                              "criticality_eur_per_year": 123.0}},
+                              "criticality_eur_per_year": 123.0,
+                              "criticality_basis": "annualised"}},
             {"failure_mode": {"failure_class": "C", "name": "grid_import",
                               "criticality_eur_per_year": 9.0}},
             {"failure_mode": None},
         ],
     }
-    by = {r["name"]: r for r in _payload(dc_network, sweep=sweep)["rows"]}
-    assert by["site_transformer"]["sweep_criticality_eur_per_year"] == 123.0
+
+
+def test_a_current_sweep_attaches_its_class_b_figure_on_its_own_basis(
+        dc_network, monkeypatch):
+    from services import dirty_state
+
+    monkeypatch.setattr(dirty_state, "revision", lambda *a, **k: 7)
+    p = _payload(dc_network, sweep=_sweep(7))
+    assert p["sweep_reference"] == "current"
+    by = {r["name"]: r for r in p["rows"]}
+    t = by["site_transformer"]
+    assert t["sweep_criticality_eur_per_year"] == 123.0
+    assert t["sweep_criticality_basis"] == "annualised"
+    # Never merged: the RBD's own figure stays its own.
+    assert t["criticality_eur_per_year"] != 123.0
+    assert t["criticality_basis"] == fmeca.CRITICALITY_BASIS
     assert by["grid_import"]["sweep_criticality_eur_per_year"] is None
-    running = {**sweep, "status": "running"}
-    by = {r["name"]: r for r in _payload(dc_network, sweep=running)["rows"]}
-    assert by["site_transformer"]["sweep_criticality_eur_per_year"] is None
+
+
+@pytest.mark.parametrize("record, state", [
+    (lambda: _sweep(6), "stale"),           # the network was edited since
+    (lambda: _sweep(None), "unknown"),      # no captured revision: never current
+    (lambda: {**_sweep(7), "status": "running"}, "none"),
+    (lambda: None, "none"),
+])
+def test_a_sweep_that_is_not_current_gives_no_number(dc_network, monkeypatch, record, state):
+    from services import dirty_state
+
+    monkeypatch.setattr(dirty_state, "revision", lambda *a, **k: 7)
+    p = _payload(dc_network, sweep=record())
+    assert p["sweep_reference"] == state
+    assert all(r["sweep_criticality_eur_per_year"] is None for r in p["rows"])
+
+
+def test_formula_looking_names_are_written_as_text():
+    # F7: a name starting with = + - @ is text in the sheet, not a formula.
+    names = ["=SUM(A1:A2)", "+1", "-cmd", "@x"]
+    rows = [{"name": nm, "spof": True, "criticality_eur_per_year": 1.0} for nm in names]
+    ws = load_workbook(io.BytesIO(fmeca_workbook({"rows": rows})))["FMECA"]
+    for i, nm in enumerate(names, start=2):
+        cell = ws.cell(row=i, column=1)
+        assert cell.data_type == "s", (nm, cell.data_type)
+        assert str(cell.value).lstrip("'") == nm or nm in str(cell.value)
+
+
+def test_payload_discloses_the_basis_and_truncation(dc_network):
+    p = _payload(dc_network)
+    assert p["criticality_basis_text"].startswith("annualised upper bound")
+    assert p["max_cut_order"] == fmeca.MAX_ORDER
+    assert isinstance(p["truncated"], bool)
+    about = load_workbook(io.BytesIO(fmeca_workbook(p)))["About"]
+    text = " ".join(str(c) for row in about.iter_rows(values_only=True) for c in row if c)
+    assert "annualised upper bound" in text
 
 
 def test_workbook_holds_the_payload_rows_in_order(dc_network):
@@ -126,7 +176,7 @@ def test_workbook_holds_the_payload_rows_in_order(dc_network):
     unpriced = _payload(dc_network, voll=0.0)
     got = _sheet_rows(fmeca_workbook(unpriced))
     _assert_same(got, _expected(unpriced["rows"]))
-    assert all(r["Criticality €/yr"] == NOT_ESTABLISHED for r in got)
+    assert all(r["Criticality (€ per year)"] == NOT_ESTABLISHED for r in got)
 
 
 def test_routes_serve_the_same_rows(client, install_network, dc_network):
@@ -183,3 +233,36 @@ def test_results_workbook_fmea_sheet_carries_the_fmeca_rows(install_network, dc_
     # The FMECA table lists each element once, in the route's order (the
     # failure-mode table above it may name generators too).
     assert names[-len(want):] == want
+
+
+def test_the_sweep_record_captures_the_network_revision(monkeypatch):
+    # F5: the sweep worker stores the edit counter it started on, so the
+    # FMECA can tell a current sweep from a stale one.
+    import pandas as pd
+    import pypsa
+
+    import routers.results as R
+    from routers.simulation import _state
+    from services import study_state
+    from services.adequacy import sweep as SW_MOD
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    monkeypatch.setattr(SW_MOD, "run_class_b_sweep", lambda *a, **k: (
+        [], {"base_restored": True, "base_restore_status": "ok", "aborted": False}))
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.add("Bus", "b", carrier="AC")
+    n.add("Load", "l", bus="b", p_set=10.0)
+    n.add("Generator", "g", bus="b", p_nom=100.0, marginal_cost=50.0, carrier="gas")
+    PyPSAService.set_network(n)
+    _state.pop("fmea_sweep", None)
+    _state["solver_config"] = SolverConfig(voll=VOLL)
+    _state["status"] = "idle"
+    assert R.post_fmea_sweep(body=R.FmeaSweepRequest())["status"] == "running"
+    _state["fmea_sweep"]["thread"].join(timeout=60)
+    rec = _state["fmea_sweep"]
+    assert rec["status"] == "done"
+    assert isinstance(rec["network_revision"], int)
+    assert study_state.edited_since(rec) is False
+    _state.pop("fmea_sweep", None)

@@ -69,11 +69,18 @@ def start_fmea_sweep(
     stop_event = _threading.Event()
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
+                    "network_revision": None,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
+    study_ctx = PyPSAService.get_active_context()
+
     def worker():
         try:
+            # DC chain 16 (GK A F5): the edit counter when the sweep started,
+            # so the FMECA can tell whether its rows are still current.
+            from services import dirty_state
+            dirty_state.capture(record, study_ctx, lock=lock)
             # Class B first with a private final sink; the LAST sweep's
             # closing base re-solve writes the REAL state sink, so
             # /results/lost_load etc. reflect base afterwards.
@@ -160,38 +167,59 @@ def fmeca_roles(n, model) -> dict:
     return roles
 
 
-def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, get_lock) -> dict:
+def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
+    """``(state, {branch name: its class-B failure mode})``: the contingency
+    sweep's measured rows, and whether they describe the current network
+    ("current"), an edited one ("stale"), cannot tell ("unknown": a record
+    with no captured revision, which is never taken as current), or there is
+    no finished sweep ("none")."""
+    from services import study_state
+
+    if not sweep_record or sweep_record.get("status") not in ("done", "aborted"):
+        return "none", {}
+    edited = study_state.edited_since(sweep_record)
+    if edited is None:
+        return "unknown", {}
+    if edited:
+        return "stale", {}
+    swept: dict = {}
+    for r in sweep_record.get("rows") or []:
+        fm = r.get("failure_mode") or {}
+        if fm.get("failure_class") == "B" and fm.get("name"):
+            swept[str(fm["name"])] = fm
+    return "current", swept
+
+
+def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
     """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
-    failure mode of the site's template RBD (``fmeca.fmeca_rows``), each row
-    with its SPOF flag and, for a SPOF, the redundancy step. A finished (or
-    aborted) contingency sweep's measured class-B criticality is attached to
-    the row of the branch it outaged, as a cross-check on the RBD's figure.
+    failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
+    with its SPOF flag and, for a SPOF, the redundancy step.
 
-    The network is read under ``get_lock()``, like ``/fmea_modes``: a solve
-    scales the load frame in place for its duration.
+    A finished (or aborted) contingency sweep's measured class-B criticality
+    is attached to the row of the branch it outaged, on its own basis, as a
+    cross-check that is never merged with the RBD's figure, and only while
+    the sweep is current against the network's edits (GK A F4, F5).
 
+    ``n`` is read as given: the route reads it through ``ctx_read``.
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
     from services.adequacy import fmeca, rbd
     from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
 
-    with get_lock():
-        model = rbd.template_rbd(n)
-        roles = fmeca_roles(n, model)
+    model = rbd.template_rbd(n)
+    roles = fmeca_roles(n, model)
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
     peak = float(model.assumptions["critical_peak_mw"])
-    rows = fmeca.fmeca_rows(
+    table = fmeca.fmeca_table(
         model, critical_peak_mw=peak, voll_eur_per_mwh=voll, roles=roles
     )
-    swept: dict = {}
-    if sweep_record and sweep_record.get("status") in ("done", "aborted"):
-        for r in sweep_record.get("rows") or []:
-            fm = r.get("failure_mode") or {}
-            if fm.get("failure_class") == "B" and fm.get("name"):
-                swept[str(fm["name"])] = fm.get("criticality_eur_per_year")
+    rows = table["rows"]
+    sweep_state, swept = _sweep_reference(sweep_record)
     for r in rows:
-        r["sweep_criticality_eur_per_year"] = swept.get(r["name"])
+        fm = swept.get(r["name"]) or {}
+        r["sweep_criticality_eur_per_year"] = fm.get("criticality_eur_per_year") if priced else None
+        r["sweep_criticality_basis"] = fm.get("criticality_basis") if fm else None
     return {
         "rows": rows,
         "spofs": [r["name"] for r in rows if r["spof"]],
@@ -199,7 +227,11 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, get_lock) -> dict:
         "critical_peak_mw": peak,
         "voll_eur_per_mwh": voll,
         "system_availability": rbd.availability(model.root),
-        "max_cut_order": fmeca.MAX_ORDER,
+        "criticality_basis": fmeca.CRITICALITY_BASIS,
+        "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
+        "max_cut_order": table["max_order"],
+        "truncated": table["truncated"],
+        "sweep_reference": sweep_state,
         "not_credited": [dict(nc) for nc in model.not_credited],
         "assumptions": [] if priced else [voll_missing_row()],
     }
@@ -222,7 +254,8 @@ def fmeca_workbook(payload: dict) -> bytes:
     heading(ws, 1, [label for _key, label in fmeca.COLUMNS])
     for i, r in enumerate(payload.get("rows") or [], start=2):
         for j, (key, _label) in enumerate(fmeca.COLUMNS, start=1):
-            put(ws, i, j, r.get(key))
+            v = r.get(key)
+            put(ws, i, j, ("Yes" if v else "No") if isinstance(v, bool) else v)
     width(ws, {"A": 34, "B": 16, "C": 30, "D": 48, "L": 60})
     ws.freeze_panes = "B2"
     about = wb.create_sheet("About")
@@ -234,12 +267,19 @@ def fmeca_workbook(payload: dict) -> bytes:
         ("Critical peak (MW)", payload.get("critical_peak_mw")),
         ("VoLL (€/MWh)", voll),
         ("System availability", payload.get("system_availability")),
-        ("Criticality basis", "annualised: (availability with the element never "
-                              "failing − availability) × 8760 h × critical peak × VoLL"),
+        ("Criticality basis", f"{fmeca.CRITICALITY_BASIS_TEXT}: (availability with the "
+                              "element never failing − availability) × 8760 h × critical "
+                              "peak × VoLL"),
+        ("Contingency sweep criticality", "the last contingency sweep's measured class-B "
+                                          "figure for that branch, on the sweep's own basis; "
+                                          "shown only while the sweep is current "
+                                          f"(now: {payload.get('sweep_reference')})"),
         ("Severity", "criticality ÷ occurrence: the cost of one occurrence"),
         ("Detection", "1 = always detected before it matters … 10 = found only by the demand"),
-        ("SPOF", f"the element is a minimal cut set of order 1 (cut sets enumerated to "
-                 f"order {payload.get('max_cut_order')})"),
+        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets enumerated to "
+                 f"order {payload.get('max_cut_order')}"
+                 + ("; some larger ones were left out, their rows read '>N'"
+                    if payload.get("truncated") else "") + ")"),
     ]
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
