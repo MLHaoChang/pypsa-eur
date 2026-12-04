@@ -52,7 +52,7 @@ from collections.abc import Mapping
 
 from services.adequacy import common_cause, rbd
 from services.adequacy.metrics import HOURS_PER_YEAR
-from services.adequacy.rbd import Component, KofN, Parallel, Series, Standby
+from services.adequacy.rbd import Component, Parallel, Series, Standby
 
 # Cut sets above this order are not enumerated: a SPOF is order 1 and the
 # worksheet reports the lowest order each element is in, so a cap keeps a
@@ -102,7 +102,9 @@ _COMMON_CAUSE_RECOMMENDATION = (
     "separate the shared cause (a diverse supply, segregated switchgear or cooling) "
     "so one event cannot take down every leg"
 )
-_GENERIC_RECOMMENDATION = "add a parallel path (N+1) so this element is no longer a single point of failure"
+_GENERIC_RECOMMENDATION = (
+    "add a parallel path (N+1) so this element is no longer a single point of failure"
+)
 
 
 # The worksheet's columns, in order: the UI grid and the xlsx both read this.
@@ -117,7 +119,10 @@ COLUMNS: tuple[tuple[str, str], ...] = (
     ("severity_eur", "Severity (€)"),
     ("detection", "Detection (1 to 10)"),
     ("criticality_eur_per_year", "Criticality (€ per year)"),
-    ("sweep_criticality_eur_per_year", "Criticality from the contingency sweep (€ per year)"),
+    (
+        "sweep_criticality_eur_per_year",
+        "Criticality from the contingency sweep (€ per year)",
+    ),
     ("sweep_criticality_basis", "Contingency sweep basis"),
     ("recommendation", "Recommendation"),
 )
@@ -173,7 +178,9 @@ def _minimise(sets) -> list[frozenset]:
     return out
 
 
-def _product(groups: list[list[frozenset]], max_order: int, t: _Truncation) -> list[frozenset]:
+def _product(
+    groups: list[list[frozenset]], max_order: int, t: _Truncation
+) -> list[frozenset]:
     """Every union of one cut set per group, up to ``max_order`` elements."""
     acc = [frozenset()]
     for g in groups:
@@ -297,11 +304,14 @@ def _shock_tree(b, shocks: Mapping[str, tuple]):
         return Series(b.name, legs, capacity_mw=b.capacity_mw)
     if isinstance(b, Standby):
         return b  # common_cause refuses standby members
-    return dataclasses.replace(b, children=tuple(_shock_tree(c, shocks) for c in b.children))
+    return dataclasses.replace(
+        b, children=tuple(_shock_tree(c, shocks) for c in b.children)
+    )
 
 
-def cut_sets(b, max_order: int = MAX_ORDER, *, shocks: Mapping[str, tuple] | None = None
-             ) -> tuple[list[frozenset], bool]:
+def cut_sets(
+    b, max_order: int = MAX_ORDER, *, shocks: Mapping[str, tuple] | None = None
+) -> tuple[list[frozenset], bool]:
     """``(minimal cut sets up to max_order elements, lowest order first;
     whether any set above the order was left out)``. Elements are component
     names, each standby's ``changeover_name`` when its changeover can fail,
@@ -409,9 +419,14 @@ def fmeca_rows(
     whose members then fail on their own at (1−β)λ; ``voll_eur_per_mwh``
     None or ≤ 0 leaves every € figure None. ``fmeca_table`` adds whether a
     cut set was left out above ``max_order``."""
-    return fmeca_table(model, critical_peak_mw=critical_peak_mw,
-                       voll_eur_per_mwh=voll_eur_per_mwh, roles=roles, groups=groups,
-                       max_order=max_order)["rows"]
+    return fmeca_table(
+        model,
+        critical_peak_mw=critical_peak_mw,
+        voll_eur_per_mwh=voll_eur_per_mwh,
+        roles=roles,
+        groups=groups,
+        max_order=max_order,
+    )["rows"]
 
 
 def fmeca_table(
@@ -457,7 +472,10 @@ def fmeca_table(
         if c.name in standby:
             role, mode = ROLE_STANDBY_SPARE, "fails to start or run on demand"
         else:
-            role, mode = roles.get(c.name, ROLE_BALANCE_OF_PLANT), "forced outage in service"
+            role, mode = (
+                roles.get(c.name, ROLE_BALANCE_OF_PLANT),
+                "forced outage in service",
+            )
         elements.append((c.name, role, mode, _occurrence(c), parents.get(c.name)))
         if c.name in standby and standby[c.name].switch_failure_prob > 0:
             sb = standby[c.name]
@@ -473,8 +491,15 @@ def fmeca_table(
             )
     for e in events:
         lam, _mttr = common_cause._rates(e)
-        elements.append((e.name, ROLE_COMMON_CAUSE, "common-cause shock",
-                         lam * HOURS_PER_YEAR, None))
+        elements.append(
+            (
+                e.name,
+                ROLE_COMMON_CAUSE,
+                "common-cause shock",
+                lam * HOURS_PER_YEAR,
+                None,
+            )
+        )
 
     rows: list[dict] = []
     for name, role, mode, occ, parent in elements:
@@ -485,12 +510,17 @@ def fmeca_table(
         if spof:
             effect = "loss of supply to the critical load"
         elif order is None:
-            effect = (f"loss of redundancy in {parent or root.name} (no cut set of order "
-                      f"{max_order} or less)" if truncated
-                      else "no effect on supply: in no minimal cut set")
+            effect = (
+                f"loss of redundancy in {parent or root.name} (no cut set of order "
+                f"{max_order} or less)"
+                if truncated
+                else "no effect on supply: in no minimal cut set"
+            )
         else:
-            effect = (f"loss of redundancy in {parent or root.name} (fails it with "
-                      f"{order - 1} more failure{'s' if order > 2 else ''})")
+            effect = (
+                f"loss of redundancy in {parent or root.name} (fails it with "
+                f"{order - 1} more failure{'s' if order > 2 else ''})"
+            )
         kind = RECOMMENDATION_KIND.get(role) if spof else None
         if not spof:
             recommendation = None
@@ -509,7 +539,9 @@ def fmeca_table(
                 "effect": effect,
                 "parent_block": parent,
                 "lowest_cut_order": (
-                    order if order is not None else (f">{max_order}" if truncated else None)
+                    order
+                    if order is not None
+                    else (f">{max_order}" if truncated else None)
                 ),
                 "spof": spof,
                 "occurrence_per_year": occ,

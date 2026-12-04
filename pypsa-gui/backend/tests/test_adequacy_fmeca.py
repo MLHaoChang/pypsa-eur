@@ -69,7 +69,12 @@ def test_nested_cut_sets_are_minimised_and_truncated():
     # Series(x, Parallel(Series(a, b), c)): {x}, {a, c}, {b, c}.
     b = Series(
         "root",
-        (_c("x", 0.01), Parallel("p", (Series("ab", (_c("a", 0.01), _c("b", 0.01))), _c("c", 0.01)))),
+        (
+            _c("x", 0.01),
+            Parallel(
+                "p", (Series("ab", (_c("a", 0.01), _c("b", 0.01))), _c("c", 0.01))
+            ),
+        ),
     )
     assert set(fmeca.minimal_cut_sets(b)) == _sets("x", "ac", "bc")
     assert set(fmeca.minimal_cut_sets(b, max_order=1)) == _sets("x")
@@ -94,7 +99,12 @@ def _system():
         (
             _c("feeder", 0.002, mttr=20.0),
             Parallel("gens", (_c("g1", 0.05, mttr=40.0), _c("g2", 0.05, mttr=40.0))),
-            Standby("pumps", _c("pump A", 0.01), _c("pump B", 0.01), switch_failure_prob=0.02),
+            Standby(
+                "pumps",
+                _c("pump A", 0.01),
+                _c("pump B", 0.01),
+                switch_failure_prob=0.02,
+            ),
         ),
     )
 
@@ -142,7 +152,12 @@ def test_rank_follows_criticality_not_occurrence():
     # The frequent but redundant unit ranks below the rare series one.
     root = Series(
         "r",
-        (_c("rare", 0.01), Parallel("p", (_c("often a", 0.02, mttr=1.0), _c("often b", 0.02, mttr=1.0)))),
+        (
+            _c("rare", 0.01),
+            Parallel(
+                "p", (_c("often a", 0.02, mttr=1.0), _c("often b", 0.02, mttr=1.0))
+            ),
+        ),
     )
     rows = fmeca.fmeca_rows(root, critical_peak_mw=1.0, voll_eur_per_mwh=100.0)
     assert rows[0]["name"] == "rare"
@@ -180,11 +195,21 @@ def test_standby_rows_carry_hidden_detection_and_changeover():
 
 
 def test_roles_set_detection_and_redundancy_scenario():
-    root = Series("r", (_c("gen", 0.01), _c("bess", 0.01), _c("el", 0.01), _c("trafo", 0.01)))
-    roles = {"gen": fmeca.ROLE_GENERATION, "bess": fmeca.ROLE_STORAGE,
-             "el": fmeca.ROLE_CONVERSION, "trafo": fmeca.ROLE_BRANCH}
-    by = {r["name"]: r for r in fmeca.fmeca_rows(
-        root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0, roles=roles)}
+    root = Series(
+        "r", (_c("gen", 0.01), _c("bess", 0.01), _c("el", 0.01), _c("trafo", 0.01))
+    )
+    roles = {
+        "gen": fmeca.ROLE_GENERATION,
+        "bess": fmeca.ROLE_STORAGE,
+        "el": fmeca.ROLE_CONVERSION,
+        "trafo": fmeca.ROLE_BRANCH,
+    }
+    by = {
+        r["name"]: r
+        for r in fmeca.fmeca_rows(
+            root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0, roles=roles
+        )
+    }
     assert by["gen"]["redundancy_scenario"] == "n1_generation"
     assert by["bess"]["redundancy_scenario"] == "parallel_storage"
     assert by["el"]["redundancy_scenario"] == "n1_conversion"
@@ -192,8 +217,9 @@ def test_roles_set_detection_and_redundancy_scenario():
     assert "parallel path" in by["trafo"]["recommendation"]
     assert by["gen"]["detection"] == 2
     # A role the caller did not give reads as balance of plant.
-    unknown = fmeca.fmeca_rows(Series("r", (_c("x", 0.01),)), critical_peak_mw=1.0,
-                               voll_eur_per_mwh=1.0)[0]
+    unknown = fmeca.fmeca_rows(
+        Series("r", (_c("x", 0.01),)), critical_peak_mw=1.0, voll_eur_per_mwh=1.0
+    )[0]
     assert unknown["role"] == fmeca.ROLE_BALANCE_OF_PLANT
     assert unknown["detection"] == fmeca.DETECTION[fmeca.ROLE_BALANCE_OF_PLANT]
 
@@ -218,8 +244,10 @@ def test_a_component_without_outage_data_reads_unknown_occurrence():
     # rbd's fail-closed unit: q = 1, no MTTR. It is always down, so it is the
     # whole system's unavailability; its rate is unknown, never NaN.
     root = Series("r", (_c("known", 0.01), Component("unknown", 1.0, float("nan"))))
-    rows = {r["name"]: r for r in fmeca.fmeca_rows(
-        root, critical_peak_mw=2.0, voll_eur_per_mwh=100.0)}
+    rows = {
+        r["name"]: r
+        for r in fmeca.fmeca_rows(root, critical_peak_mw=2.0, voll_eur_per_mwh=100.0)
+    }
     u = rows["unknown"]
     assert u["occurrence_per_year"] is None and u["severity_eur"] is None
     assert u["spof"]
@@ -234,16 +262,27 @@ def test_changeover_is_never_a_spof_alone_but_its_standby_in_series_is_order_two
     # F1: inside a standby the changeover needs the primary down too.
     sb = Standby("sb", _c("p", 0.01), _c("s", 0.02), switch_failure_prob=0.5)
     root = Series("r", (_c("x", 0.001), sb))
-    rows = {r["name"]: r for r in fmeca.fmeca_rows(
-        root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)}
+    rows = {
+        r["name"]: r
+        for r in fmeca.fmeca_rows(root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
+    }
     assert not rows["sb changeover"]["spof"]
     assert rows["sb changeover"]["lowest_cut_order"] == 2
     assert {n for n, r in rows.items() if r["spof"]} == {"x"}
     # A changeover modelled as its own series component IS a SPOF.
-    root2 = Series("r", (_c("x", 0.001), _c("ats", 0.001),
-                         Parallel("p", (_c("a", 0.01), _c("b", 0.01)))))
-    spofs = {r["name"] for r in fmeca.fmeca_rows(
-        root2, critical_peak_mw=1.0, voll_eur_per_mwh=1.0) if r["spof"]}
+    root2 = Series(
+        "r",
+        (
+            _c("x", 0.001),
+            _c("ats", 0.001),
+            Parallel("p", (_c("a", 0.01), _c("b", 0.01))),
+        ),
+    )
+    spofs = {
+        r["name"]
+        for r in fmeca.fmeca_rows(root2, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
+        if r["spof"]
+    }
     assert spofs == {"x", "ats"}
 
 
@@ -266,8 +305,12 @@ def test_truncation_is_disclosed_and_does_not_change_the_ranking():
     assert set(sets) == _sets(["feeder"], "ab")
     full, cut = fmeca.cut_sets(_wide(), 4)
     assert not cut and frozenset({"u0", "u1", "u2", "u3"}) in full
-    t3 = fmeca.fmeca_table(_wide(), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, max_order=3)
-    t4 = fmeca.fmeca_table(_wide(), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, max_order=4)
+    t3 = fmeca.fmeca_table(
+        _wide(), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, max_order=3
+    )
+    t4 = fmeca.fmeca_table(
+        _wide(), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, max_order=4
+    )
     assert t3["truncated"] and not t4["truncated"]
     r3 = {r["name"]: r for r in t3["rows"]}
     assert r3["u0"]["lowest_cut_order"] == ">3"
@@ -292,8 +335,10 @@ def test_k_of_n_needing_more_failures_than_the_order_is_disclosed():
 
 def test_a_capacity_unit_that_never_matters_is_in_no_cut_set():
     b = KofN("k", (_c("big", 0.01, cap=50), _c("tiny", 0.01, cap=1)), threshold_mw=40)
-    rows = {r["name"]: r for r in fmeca.fmeca_rows(
-        b, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)}
+    rows = {
+        r["name"]: r
+        for r in fmeca.fmeca_rows(b, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
+    }
     assert rows["tiny"]["lowest_cut_order"] is None
     assert rows["tiny"]["effect"].startswith("no effect on supply")
     assert rows["tiny"]["unavailability_contribution"] == 0.0
@@ -309,8 +354,12 @@ def test_common_cause_shock_is_a_spof_when_it_takes_every_leg():
     shock = fmeca.shock_name("gas")
     sets, _ = fmeca.cut_sets(root, shocks={"g1": (shock,), "g2": (shock,)})
     assert set(sets) == _sets(["feeder"], [shock], ["g1", "g2"])
-    rows = {r["name"]: r for r in fmeca.fmeca_rows(
-        root, critical_peak_mw=10.0, voll_eur_per_mwh=1000.0, groups=(g,))}
+    rows = {
+        r["name"]: r
+        for r in fmeca.fmeca_rows(
+            root, critical_peak_mw=10.0, voll_eur_per_mwh=1000.0, groups=(g,)
+        )
+    }
     assert rows[shock]["spof"] and rows[shock]["role"] == fmeca.ROLE_COMMON_CAUSE
     assert rows[shock]["failure_mode"] == "common-cause shock"
     assert "shared cause" in rows[shock]["recommendation"]
@@ -322,9 +371,13 @@ def test_common_cause_shock_is_a_spof_when_it_takes_every_leg():
     assert rows[shock]["unavailability_contribution"] == pytest.approx(want, rel=1e-9)
     # Members fail on their own at (1 − β)λ.
     lam, _ = rbd._rates(_c("g1", 0.05, mttr=40.0))
-    assert rows["g1"]["occurrence_per_year"] == pytest.approx(0.9 * lam * HOURS_PER_YEAR)
+    assert rows["g1"]["occurrence_per_year"] == pytest.approx(
+        0.9 * lam * HOURS_PER_YEAR
+    )
     # The shock's rate is β × the members' mean λ.
-    assert rows[shock]["occurrence_per_year"] == pytest.approx(0.1 * lam * HOURS_PER_YEAR)
+    assert rows[shock]["occurrence_per_year"] == pytest.approx(
+        0.1 * lam * HOURS_PER_YEAR
+    )
     # The ranking total matches the grouped system unavailability's gain.
     assert sum(r["unavailability_contribution"] for r in rows.values()) > 0
 
@@ -333,10 +386,18 @@ def test_a_shock_over_a_wide_bank_survives_truncation():
     from services.adequacy import common_cause
 
     bank = Parallel("bank", tuple(_c(f"u{i}", 0.1) for i in range(5)))
-    g = common_cause.CommonCauseGroup("cool", "shared_cooling",
-                                      tuple(f"u{i}" for i in range(5)), 0.05)
-    rows = {r["name"]: r for r in fmeca.fmeca_rows(
-        Series("r", (bank,)), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, groups=(g,))}
+    g = common_cause.CommonCauseGroup(
+        "cool", "shared_cooling", tuple(f"u{i}" for i in range(5)), 0.05
+    )
+    rows = {
+        r["name"]: r
+        for r in fmeca.fmeca_rows(
+            Series("r", (bank,)),
+            critical_peak_mw=1.0,
+            voll_eur_per_mwh=1.0,
+            groups=(g,),
+        )
+    }
     assert rows[fmeca.shock_name("cool")]["spof"]
     assert rows["u0"]["lowest_cut_order"] == ">3"
 
@@ -347,14 +408,20 @@ def test_occurrence_uses_per_hour_rates():
     lam, mu = rbd._rates(c)
     assert mu == pytest.approx(1 / 10.0)  # per hour
     assert lam == pytest.approx(0.01 / (0.99 * 10.0))
-    row = fmeca.fmeca_rows(Series("r", (c,)), critical_peak_mw=1.0, voll_eur_per_mwh=1.0)[0]
+    row = fmeca.fmeca_rows(
+        Series("r", (c,)), critical_peak_mw=1.0, voll_eur_per_mwh=1.0
+    )[0]
     assert row["occurrence_per_year"] == pytest.approx(lam * 8760.0)
     assert row["criticality_basis"] == "annualised_upper_bound"
 
 
 def test_an_unknown_role_falls_back_to_a_parallel_path():
-    row = fmeca.fmeca_rows(Series("r", (_c("x", 0.01),)), critical_peak_mw=1.0,
-                           voll_eur_per_mwh=1.0, roles={"x": "something new"})[0]
+    row = fmeca.fmeca_rows(
+        Series("r", (_c("x", 0.01),)),
+        critical_peak_mw=1.0,
+        voll_eur_per_mwh=1.0,
+        roles={"x": "something new"},
+    )[0]
     assert row["redundancy_scenario"] is None
     assert "parallel path (N+1)" in row["recommendation"]
     assert row["detection"] == fmeca.DETECTION_DEFAULT
@@ -369,12 +436,17 @@ def test_a_shock_over_every_leg_is_a_spof_past_the_combination_cap(width):
 
     names = tuple(f"u{i}" for i in range(width))
     g = common_cause.CommonCauseGroup("gas", "gas_supply", names, 0.05)
-    for bank in (Parallel("bank", tuple(_c(nm, 0.05) for nm in names)),
-                 KofN("bank", tuple(_c(nm, 0.05) for nm in names), k=13),
-                 KofN("bank", tuple(_c(nm, 0.05, cap=10) for nm in names),
-                      threshold_mw=130)):
-        t = fmeca.fmeca_table(Series("r", (bank,)), critical_peak_mw=1.0,
-                              voll_eur_per_mwh=1.0, groups=(g,))
+    for bank in (
+        Parallel("bank", tuple(_c(nm, 0.05) for nm in names)),
+        KofN("bank", tuple(_c(nm, 0.05) for nm in names), k=13),
+        KofN("bank", tuple(_c(nm, 0.05, cap=10) for nm in names), threshold_mw=130),
+    ):
+        t = fmeca.fmeca_table(
+            Series("r", (bank,)),
+            critical_peak_mw=1.0,
+            voll_eur_per_mwh=1.0,
+            groups=(g,),
+        )
         by = {r["name"]: r for r in t["rows"]}
         assert by[fmeca.shock_name("gas")]["spof"], bank
         assert t["truncated"]
@@ -385,8 +457,15 @@ def test_a_shock_over_too_few_legs_is_not_a_spof():
 
     bank = KofN("bank", tuple(_c(f"u{i}", 0.05) for i in range(4)), k=2)
     g = common_cause.CommonCauseGroup("sw", "shared_switchgear", ("u0", "u1"), 0.05)
-    by = {r["name"]: r for r in fmeca.fmeca_rows(
-        Series("r", (bank,)), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, groups=(g,))}
+    by = {
+        r["name"]: r
+        for r in fmeca.fmeca_rows(
+            Series("r", (bank,)),
+            critical_peak_mw=1.0,
+            voll_eur_per_mwh=1.0,
+            groups=(g,),
+        )
+    }
     # Two of four legs down leaves two: 2-of-4 still up; the shock is order 2.
     assert not by[fmeca.shock_name("sw")]["spof"]
     assert by[fmeca.shock_name("sw")]["lowest_cut_order"] == 2
@@ -402,13 +481,25 @@ def test_worksheet_cells_read_flags_as_words():
 def test_shocks_leave_a_standby_elsewhere_in_the_tree_alone():
     from services.adequacy import common_cause
 
-    root = Series("site", (
-        Parallel("gens", (_c("g1", 0.05), _c("g2", 0.05))),
-        Standby("pumps", _c("pump A", 0.01), _c("pump B", 0.01), switch_failure_prob=0.02),
-    ))
+    root = Series(
+        "site",
+        (
+            Parallel("gens", (_c("g1", 0.05), _c("g2", 0.05))),
+            Standby(
+                "pumps",
+                _c("pump A", 0.01),
+                _c("pump B", 0.01),
+                switch_failure_prob=0.02,
+            ),
+        ),
+    )
     g = common_cause.CommonCauseGroup("gas", "gas_supply", ("g1", "g2"), 0.1)
-    by = {r["name"]: r for r in fmeca.fmeca_rows(
-        root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0, groups=(g,))}
+    by = {
+        r["name"]: r
+        for r in fmeca.fmeca_rows(
+            root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0, groups=(g,)
+        )
+    }
     assert by[fmeca.shock_name("gas")]["spof"]
     assert by["pumps changeover"]["lowest_cut_order"] == 2
     assert by["pumps changeover"]["parent_block"] == "pumps"
