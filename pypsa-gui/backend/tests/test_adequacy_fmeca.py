@@ -503,3 +503,67 @@ def test_shocks_leave_a_standby_elsewhere_in_the_tree_alone():
     assert by[fmeca.shock_name("gas")]["spof"]
     assert by["pumps changeover"]["lowest_cut_order"] == 2
     assert by["pumps changeover"]["parent_block"] == "pumps"
+
+
+# ── F10 mutant survivors ─────────────────────────────────────────────────
+
+
+def test_a_shock_lets_a_parallel_wider_than_the_order_give_a_cut_within_it():
+    # Four legs need four failures, past order 3; a shock over two of them
+    # makes {shock, g3, g4} an order-3 cut, found exactly and not truncated.
+    pair = Parallel("p", tuple(_c(f"g{i}", 0.05) for i in range(1, 5)))
+    shock = fmeca.shock_name("s")
+    sets, truncated = fmeca.cut_sets(pair, 3, shocks={"g1": (shock,), "g2": (shock,)})
+    assert frozenset({shock, "g3", "g4"}) in set(sets)
+    # The all-four set itself is past the order, and that is disclosed.
+    assert truncated
+
+
+def test_a_shock_lets_a_capacity_bank_wider_than_the_exact_width_cut_within_the_order():
+    # 13 x 1 MW for 8.5 MW: five units must fail, past order 3 and wider than
+    # EXACT_WIDTH. A shock over three units leaves two more to an order-3 cut.
+    assert 13 > fmeca.EXACT_WIDTH
+    bank = KofN(
+        "b", tuple(_c(f"u{i}", 0.01, cap=1.0) for i in range(13)), threshold_mw=8.5
+    )
+    shock = fmeca.shock_name("s")
+    shocks = {f"u{i}": (shock,) for i in range(3)}
+    sets, _ = fmeca.cut_sets(bank, 3, shocks=shocks)
+    assert frozenset({shock, "u3", "u4"}) in set(sets)
+
+
+@pytest.mark.parametrize("width", [5, 12])
+def test_a_capacity_bank_up_to_the_exact_width_is_walked_whole_and_not_truncated(width):
+    # Every unit alone is a shortfall: all cut sets are order 1, so nothing
+    # past the order was lost and the flag stays down, up to EXACT_WIDTH.
+    assert width <= fmeca.EXACT_WIDTH
+    bank = KofN(
+        "b",
+        tuple(_c(f"u{i}", 0.01, cap=1.0) for i in range(width)),
+        threshold_mw=width - 0.5,
+    )
+    sets, truncated = fmeca.cut_sets(bank, 3)
+    assert set(sets) == {frozenset({f"u{i}"}) for i in range(width)}
+    assert not truncated
+
+
+def test_a_unit_with_q_one_reads_unknown_occurrence_even_with_an_mttr():
+    # q = 1 alone makes the rate unknown; an MTTR beside it does not.
+    unit = Component("q1", 1.0, 10.0)
+    root = Series("r", (_c("known", 0.01), unit))
+    rows = {
+        r["name"]: r
+        for r in fmeca.fmeca_rows(root, critical_peak_mw=2.0, voll_eur_per_mwh=100.0)
+    }
+    assert rows[unit.name]["occurrence_per_year"] is None
+
+
+def test_a_changeover_that_never_fails_has_no_row():
+    sb = Standby("sb", _c("main", 0.02), _c("spare", 0.05), switch_failure_prob=0.0)
+    root = Series("r", (_c("feeder", 0.001), sb))
+    names = {
+        r["name"]
+        for r in fmeca.fmeca_rows(root, critical_peak_mw=2.0, voll_eur_per_mwh=1.0)
+    }
+    assert fmeca.changeover_name(sb) not in names
+    assert {"main", "spare"} <= names
