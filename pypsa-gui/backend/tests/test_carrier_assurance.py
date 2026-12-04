@@ -13,6 +13,7 @@ from harness.storage_calculations import REL_TOLERANCE
 from services import workflow_tools
 from tests.assurance_acceptance.support import approval, public_text
 from tests.test_answer_assurance import checked  # noqa: F401
+from tests.test_aa36_card_text import _clean
 from tests.test_assurance_metrics import NumericalProvider
 from tests.test_workflow_tools import baseline  # noqa: F401
 
@@ -101,10 +102,11 @@ def test_wind_carrier_energy_matches_the_hand_sum(wind, checked):
     assert {b["metric"]: b["value"] for b in answer["blocks"]} == pytest.approx(WIND)
     text = public_text(frames)
     assert "Carrier wind" in text
-    assert "2 generators and 0 StorageUnits of this carrier" in text
-    assert "0 Links and 0 Stores of this carrier excluded" in text
-    assert "Link outputs and Stores are excluded" in text
+    assert "2 generators and 0 storage units of this carrier" in text
+    assert "0 links and 0 stores of this carrier are excluded" in text
+    assert "Link outputs and stores are excluded" in text
     assert "weights differ" not in text
+    _clean(text)  # AA 53: no "; " chain, raw id or engine key
 
 
 def test_whole_message_grammar_selects_the_carrier_profile(wind, checked):
@@ -121,8 +123,8 @@ def test_battery_carrier_reads_split_storage_power_and_an_empty_generator_set(ba
     assert answer["receipt"]["request_complete"], answer["receipt"]["result_slots"]
     assert {b["metric"]: b["value"] for b in answer["blocks"]} == pytest.approx(BATTERY, rel=REL_TOLERANCE)
     text = public_text(frames)
-    assert "0 generators and 1 StorageUnits of this carrier" in text
-    assert "Storage energy uses store weights; generator energy uses generator weights" in text
+    assert "0 generators and 1 storage units of this carrier" in text
+    assert "Storage energy uses the store weights, and generator energy uses the generator weights" in text
     # Store weights 2, 1, 1 differ from generator weights 3, 4, 5.
     assert "Store and generator weights differ in this window" in text
 
@@ -147,7 +149,7 @@ def test_a_carrier_link_is_disclosed_and_not_counted(wind, checked):
     frames, answer = run(checked, _solve(wind), "gas", zero)
     assert answer["receipt"]["request_complete"]
     assert {b["metric"]: b["value"] for b in answer["blocks"]} == pytest.approx(zero)
-    assert "1 generators and 0 StorageUnits of this carrier; 1 Links and 0 Stores of this carrier excluded" in (
+    assert "1 generators and 0 storage units of this carrier are counted. 1 links and 0 stores of this carrier are excluded" in (
         public_text(frames))
 
 
@@ -218,3 +220,33 @@ def test_carrier_scope_refuses_a_cost_basis():
                                   "entity_id": "wind", "cost_basis": {
                                       "currency": "EUR", "price_year": 2026,
                                       "annual_fixed_cost_fraction": 1}})
+
+
+def test_a_record_stored_by_masters_code_replays_with_its_own_text(wind, checked):
+    """AA 53 (GK B (83) 2): the fixture is master's carrier-energy/1 answer and evidence records for
+    this module's wind fixture, captured at a2b5a20a. Owner and project ids are this run's and the
+    expiry is reset; every other byte is master's. Stored text is served as stored, never re-rendered."""
+    import hashlib
+    import json
+    import pathlib
+    import time
+
+    from services import assurance_records as records
+
+    captured = json.loads(
+        (pathlib.Path(__file__).parent / "fixtures" / "aa53" / "carrier-energy-master.json").read_text()
+    )
+    ctx = _solve(wind)
+    raw = json.dumps(captured["records"]).replace(captured["owner_id"], records.actor_id()).replace(
+        captured["project_id"], ctx.project_uuid
+    )
+    for record_id, record in json.loads(raw).items():
+        record["expires_at"] = time.time() + 3600
+        records.save(record, record_id)
+    old_text = captured["records"][captured["answer_id"]]["text"]
+    assert "2 generators and 0 StorageUnits of this carrier; 0 Links" in old_text  # master's wording, kept
+    response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["text"] == old_text
+    assert answer["receipt"]["content_sha256"] == hashlib.sha256(old_text.encode()).hexdigest()

@@ -270,6 +270,13 @@ CLEAN_PROFILES = (
     "investment-lcoe/2",
     "copt-screening/1",
     "copt-screening/2",
+    # AA 53 PR1: carrier, curtailment, renewable share; lost load, balance, losses.
+    "carrier-energy/1",
+    "curtailment/1",
+    "renewable-share/1",
+    "lost-load/1",
+    "energy-balance/1",
+    "branch-losses/1",
 )
 INVESTMENT = [p for p in CLEAN_PROFILES if p.startswith("investment-case/")]
 COPT = [p for p in CLEAN_PROFILES if p.startswith("copt-screening/")]

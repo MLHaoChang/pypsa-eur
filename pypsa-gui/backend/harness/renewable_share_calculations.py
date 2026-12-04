@@ -244,7 +244,7 @@ def notes(raw, scope, label):
     del scope, label
     count = lambda members: "too many" if members is None else len(members)  # noqa: E731
     return [
-        f"{count(raw['generators'])} non-renewable Generators and {count(raw['loads'])} Loads counted; "
-        f"{count(raw['renewable_generators'])} renewable Generators supply the rest.",
-        "The share is in percent; the difference between two shares is in percentage points.",
+        f"{count(raw['generators'])} non-renewable generators and {count(raw['loads'])} loads are counted. "
+        f"{count(raw['renewable_generators'])} renewable generators supply the rest.",
+        "The share is in percent. The difference between two shares is in percentage points.",
     ]

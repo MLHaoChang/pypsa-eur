@@ -13,6 +13,7 @@ import math
 
 import numpy as np
 
+from harness import answer_numbers
 from harness import profile_common as common
 
 PROFILE = "energy-balance/1"
@@ -51,9 +52,10 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Totals of the Energy flow tab, rebuilt from the solve: generator weights for energy, the storage "
-    "state change converted as the tab does. The mix by source and route is the tab's attribution and "
-    "is not checked. A per-bus balance of every component must close for any figure to be given."
+    "These are the totals of the Energy flow tab, rebuilt from the solve. "
+    "Energy uses the generator weights, and the storage state change is converted as the tab does. "
+    "The mix by source and route is the tab's attribution and is not checked. "
+    "A per-bus balance of every component must close for any figure to be given."
 )
 
 
@@ -326,10 +328,10 @@ def _by_carrier(raw, scope):
 
 def notes(raw, scope, label):
     lines = [
-        "Totals only: the Energy flow tab's split by source and route is its own attribution and is "
+        "These are totals only. The Energy flow tab's split by source and route is its own attribution and is "
         "not checked.",
-        "Export, losses and conversion is derived (generation minus served minus storage change), "
-        "not separately measured.",
+        "Export, losses and conversion is derived as generation minus served minus storage change, "
+        "and is not separately measured.",
     ]
     facts, _ = calculate(raw, {k: v for k, v in scope.items() if k != "metrics"})
     if len(facts) != len(METRICS):  # the split only beside a full, checked set of totals
@@ -337,8 +339,9 @@ def notes(raw, scope, label):
     split = _by_carrier(raw, scope)
     if len(split) > 1:
         def fmt(kind):
-            return ", ".join(f"{label(c)} {repr(round(v[kind], 9)).removesuffix('.0')}"
+            return ", ".join(f"{label(c)} {answer_numbers.figure(v[kind], 'MWh')}"
                              for c, v in sorted(split.items()) if v[kind])
-        lines.append("These totals add MWh of different carriers. Generation: " + (fmt("generation") or "none")
-                     + "; served: " + (fmt("served") or "none") + "; unserved: " + (fmt("unserved") or "none") + ".")
+        lines.append("These totals add MWh of different carriers.")
+        for kind, word in (("generation", "Generation"), ("served", "Served"), ("unserved", "Unserved")):
+            lines.append(f"{word} by carrier: " + (fmt(kind) or "none") + ".")
     return lines

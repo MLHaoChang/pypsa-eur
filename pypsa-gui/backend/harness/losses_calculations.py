@@ -71,10 +71,10 @@ METRICS = {
 }
 NETWORK_ONLY = frozenset({"demand_energy", "loss_pct_of_demand"})
 DISCLOSURE = (
-    "Losses are the LP's own loss variables (transmission_losses on the solve), weighted by generator "
-    "snapshot weights; AC power-flow losses are not covered. A Line, Transformer or Load with a missing, "
-    "infinite, absent or misaligned value anywhere in the solved horizon gives no figure, and the network "
-    "totals and the share of demand need every one of them complete."
+    "Losses are the optimisation's own transmission loss variables, weighted by the generator snapshot weights. "
+    "Losses from an AC power flow are not covered. "
+    "A line, transformer or load with a missing, infinite, absent or misaligned value anywhere in the solved horizon gives no figure. "
+    "The network totals and the share of demand need every one of them complete."
 )
 
 

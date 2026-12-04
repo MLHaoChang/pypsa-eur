@@ -38,9 +38,9 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Generators with a time-varying availability (p_max_pu) only; generator snapshot weights; capacity "
-    "is p_nom_opt if extendable, else p_nom. The Curtailment tab also lists renewables with a constant "
-    "availability, which this check does not."
+    "Only generators with a time-varying availability are counted. Energy uses the generator snapshot weights. "
+    "Capacity is the optimised capacity when the generator is extendable, and the nominal capacity otherwise. "
+    "The Curtailment tab also lists renewables with a constant availability, which this check does not."
 )
 
 
