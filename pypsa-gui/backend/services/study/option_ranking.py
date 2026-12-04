@@ -234,3 +234,133 @@ def table_rows(r: Ranking) -> list[list[str]]:
         [str(x.rank) if x.rank is not None else "—", name(x), *_cells(x)]
         for x in everyone
     ]
+
+
+# ── the scenario bundle's comparison (DC chain 31) ────────────────────────
+
+LOWEST_LIFECYCLE_COST = "lowest_lifecycle_cost"
+NO_COST_REASON = "no lifecycle cost: the fork has no current planning record"
+PLANNING = "planning"
+
+
+def _planning_row(state: dict | None) -> dict | None:
+    for s in (state or {}).get("stages") or []:
+        if s.get("stage") == PLANNING:
+            return s
+    return None
+
+
+def _skipped_before_planning(state: dict | None) -> list[str]:
+    """Labels of the stages ahead of planning that were recorded ``skipped``
+    (no runner yet), in chain order."""
+    out = []
+    for s in (state or {}).get("stages") or []:
+        if s.get("stage") == PLANNING:
+            break
+        if s.get("status") == "skipped":
+            out.append(s.get("label") or s.get("stage"))
+    return out
+
+
+def _judged_on(skipped: list[str]) -> str | None:
+    if not skipped:
+        return None
+    names = (
+        skipped[0]
+        if len(skipped) == 1
+        else ", ".join(skipped[:-1]) + " and " + skipped[-1]
+    )
+    return f"judged on capacity planning with {names} not run"
+
+
+def bundle_figures(forks: list[dict]) -> list[dict]:
+    """Each fork's lifecycle cost, read from the fork's OWN planning record.
+
+    ``forks`` entries carry ``option_id``, ``label``, ``state`` (the fork's
+    ``study_chain.chain_state``) and ``result`` (the table its planning
+    record's artefact names, read from the fork's folder, or None). The
+    caller passes ``bundle_chain.comparison_state`` as ``state``, so a fork
+    that is not open is judged against its saved network (GK A C6). A fork
+    whose planning record is missing, not done, out of date, not compared
+    (freshness ``unknown``: the network or ledger note says why) or does not
+    name that table gets no cost, and its reason says why. ``skipped_stages``
+    and ``judged_on`` name the stages ahead of planning that were skipped
+    for want of a runner (C7′)."""
+    out = []
+    for f in forks:
+        state = f.get("state") or {}
+        row = _planning_row(state)
+        cost, reason = None, None
+        result = f.get("result")
+        if row is None or row.get("status") == "not_run":
+            reason = NO_COST_REASON
+        elif row.get("status") != "done":
+            reason = f"no lifecycle cost: the planning stage is {row['status'].replace('_', ' ')}"
+        elif row.get("freshness") != "fresh":
+            why = (state.get("network") or {}).get("note") or (
+                state.get("ledger") or {}
+            ).get("note")
+            reason = "no lifecycle cost: the planning record was not compared" + (
+                f" ({why})" if why else ""
+            )
+        else:
+            ids = [
+                a.get("id") for a in (row.get("record") or {}).get("artefacts") or []
+            ]
+            if not isinstance(result, dict) or result.get("artefact_id") not in ids:
+                reason = "no lifecycle cost: the planning record's table cannot be read"
+            else:
+                cost = _finite((result.get("lifecycle_cost") or {}).get("total"))
+                if cost is None:
+                    reason = "no lifecycle cost: the planning table has no total"
+        skipped = _skipped_before_planning(f.get("state"))
+        out.append(
+            {
+                "option_id": f["option_id"],
+                "label": f["label"],
+                "cost": cost,
+                "reason": reason,
+                "skipped_stages": skipped,
+                "judged_on": _judged_on(skipped),
+            }
+        )
+    return out
+
+
+def rank_lifecycle_cost(figures: list[dict]) -> dict:
+    """Rank by lifecycle cost, lowest first, with ``rank``'s tie rule (equal
+    costs share a rank; ties break on the option id for order only) and its
+    too-few refusal. Every fork without a cost is listed after, unranked,
+    with its reason; ``judged`` is how many forks were ranked."""
+    have = sorted(
+        (f for f in figures if f["cost"] is not None),
+        key=lambda f: (f["cost"], f["option_id"]),
+    )
+    lacking = sorted(
+        (f for f in figures if f["cost"] is None), key=lambda f: f["option_id"]
+    )
+    if len(have) < 2:
+        names = ", ".join(_names(lacking)) or "none"
+        raise VariantError(
+            "bundle_too_few_forks",
+            f"Fewer than 2 forks have a current lifecycle cost to rank. Left out: {names}.",
+        )
+    rows, rank_no, prev = [], 0, None
+    for i, f in enumerate(have):
+        if f["cost"] != prev:
+            rank_no, prev = i + 1, f["cost"]
+        rows.append({**f, "rank": rank_no})
+    rule = (
+        "Ranks the forks by lifecycle cost, lowest first. From each fork's own "
+        f"planning record. Judged {len(have)} of {len(figures)} forks."
+    )
+    if lacking:
+        rule += (
+            " Forks without a current lifecycle cost are listed last and not ranked."
+        )
+    return {
+        "variant": LOWEST_LIFECYCLE_COST,
+        "rule": rule,
+        "judged": len(have),
+        "rows": rows + [{**f, "rank": None} for f in lacking],
+    }
