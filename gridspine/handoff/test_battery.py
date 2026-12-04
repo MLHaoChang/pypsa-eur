@@ -996,7 +996,9 @@ def check_plant_ratings(ratings: PackRatings, campus) -> str | None:
     """
     Refuse pack ratings that are not the campus's declared plant ratings
     (GC-28), naming both. Returns the plant's unit when they match, None
-    when the campus declares no plant (nothing to check against).
+    when the campus declares no plant (nothing to check against). Equality
+    is exact: both sides copy the same tagged campus value (JSON keeps a
+    float's bits), so 15 and 15.0 match and 15.001 does not.
     """
     if not isinstance(ratings, PackRatings):
         raise ContractError(

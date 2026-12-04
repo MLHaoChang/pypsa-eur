@@ -60,6 +60,14 @@ def test_a_rating_that_is_not_the_plants_is_refused_naming_both(field):
     assert "Write the pack with the plant's ratings" in text
 
 
+def test_equality_is_exact_an_int_matches_its_float_and_a_thousandth_off_does_not():
+    campus = build_campus(declared(EMT.spec()))
+    assert check_plant_ratings(own(mw=15, mva=16.5), campus) == "PV1"
+    for over in ({"mw": 15.001}, {"mva": 16.501}):
+        with pytest.raises(ContractError, match="unit PV1"):
+            check_plant_ratings(own(**over), campus)
+
+
 def test_ratings_that_are_not_pack_ratings_are_refused():
     with pytest.raises(ContractError, match="must be a PackRatings"):
         check_plant_ratings({"rated_mw": 15.0}, build_campus(declared(EMT.spec())))
@@ -116,3 +124,46 @@ def test_a_campus_without_a_plant_flags_the_ratings_as_not_checked(tmp_path):
     run, _ = _run(tmp_path)
     j = judge_pack_results(run, _rated(tmp_path, campus_data_hash=run_data_hash(run)), PROFILE)
     assert j["header"]["plant_ratings"] == "not checked: this campus does not declare its plant"
+
+
+def test_an_unrated_pack_is_judged_as_on_master(tmp_path):
+    # GC-13 R6: no plant_ratings key, the judgment is judge_pack's own
+    from gridspine.readback.pack import judge_pack
+    from tests.gridspine.test_pack import RATINGS, _full_pack
+
+    pack = _full_pack(tmp_path / "plain")
+    j = judge_pack_results(tmp_path / "bare", pack, PROFILE, RATINGS)
+    assert "plant_ratings" not in j["header"]
+    assert j == judge_pack(pack, PROFILE, RATINGS)
+
+
+def test_the_study_rates_its_packs_from_the_declared_plant(tmp_path, monkeypatch):
+    # R1: psse_campus is plant_ratings' caller; it passes them to every bundle
+    from gridspine.drivers import campus_study as cs
+
+    seen = []
+    campus = build_campus(declared(EMT.spec()))
+    monkeypatch.setattr(cs, "load_run_campus", lambda run: campus)
+    monkeypatch.setattr(cs, "campus_tables", lambda run: (_hourly(), None))
+    monkeypatch.setattr("gridspine.drivers.readback.run_data_hash", lambda run: H)
+    monkeypatch.setattr(
+        "gridspine.handoff.campus_bundle.export_campus_bundle",
+        lambda *a, ratings=None, **k: seen.append(ratings) or _stop(),
+    )
+    with pytest.raises(_Stop):
+        cs.psse_campus(tmp_path, hours=[(0, 0)])
+    assert seen == [PackRatings(15.0, 16.5, PV1_SOURCE, H)]
+
+
+class _Stop(Exception):
+    """Ends psse_campus once the first bundle has been asked for."""
+
+
+def _stop():
+    raise _Stop
+
+
+def _hourly():
+    import pandas as pd
+
+    return pd.DataFrame({"period": [0], "hour": [0], "unit_id": ["PV1"], "p_mw": [1.0], "status": [1]})
