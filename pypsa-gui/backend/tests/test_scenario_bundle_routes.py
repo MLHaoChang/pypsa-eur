@@ -620,6 +620,7 @@ def test_a_fork_deleted_mid_run_is_failed_by_name_and_the_run_goes_on(
     run = BR.read(made.base.dir)["run"]
     assert run["steps"]["2"] == {
         "status": "failed",
+        "error_kind": "fork_deleted",
         "reason": "the fork 'Tool Baseline-future-2' was deleted",
     }
     assert queued == [3]
@@ -769,6 +770,7 @@ def test_deleting_a_fork_mid_run_fails_its_step_by_name(client, made, monkeypatc
     assert run["status"] == "running"
     assert run["steps"]["3"] == {
         "status": "failed",
+        "error_kind": "fork_deleted",
         "reason": "the fork 'Tool Baseline-future-3' was deleted",
     }
     queued = []
@@ -837,3 +839,97 @@ def test_a_non_member_gets_the_same_refusal_for_base_fork_and_unknown(
         assert r.status_code == 404, (name, r.text)
     r = other_org_client.post("/api/projects/Tool Baseline/scenario-bundle/run")
     assert r.status_code == 404
+
+
+def test_a_busy_read_reports_a_gone_job_as_interrupted_and_writes_nothing(
+    client, made, monkeypatch
+):
+    """GK B (c): a GET that cannot take the bundle lock still never shows a
+    run whose job is gone as running. It computes `interrupted` and writes
+    nothing; the next read that gets the lock persists it."""
+    from services import solve_queue as sq
+
+    bid = made.view["bundle"]["bundle_id"]
+    _running(made, 1)
+    BR._update(made.base.dir, bid, lambda i: i["run"].__setitem__("job_id", JOB_1))
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: None)
+    meta = made.base.dir / "metadata.json"
+    stamp = meta.stat().st_mtime_ns
+    assert BR._LOCK.acquire(timeout=30)
+    try:
+        run = client.get(URL).json()["bundle"]["run"]
+        assert (run["status"], run["reason"]) == ("interrupted", BR._GONE_REASON)
+        assert meta.stat().st_mtime_ns == stamp
+        assert BR.read(made.base.dir)["run"]["status"] == "running"
+    finally:
+        BR._LOCK.release()
+    run = client.get(URL).json()["bundle"]["run"]
+    assert (run["status"], run["reason"]) == ("interrupted", BR._GONE_REASON)
+    stored = BR.read(made.base.dir)["run"]
+    assert (stored["status"], stored["reason"]) == ("interrupted", BR._GONE_REASON)
+
+
+def test_a_busy_read_of_a_starting_run_still_says_running(client, made, monkeypatch):
+    """A run with no job id yet is a start holding the lock, not a gone job."""
+    from services import solve_queue as sq
+
+    _running(made, 1)
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: None)
+    assert BR._LOCK.acquire(timeout=30)
+    try:
+        assert client.get(URL).json()["bundle"]["run"]["status"] == "running"
+    finally:
+        BR._LOCK.release()
+
+
+def test_a_step_whose_fork_directory_is_gone_fails_as_fork_deleted(client, made):
+    """GK B (d): the fork's folder deleted after its step was queued. The
+    step fails by name and the chain ends the run as any failed step does."""
+    import shutil
+
+    bid = made.view["bundle"]["bundle_id"]
+    _running(made, 3)
+    BR._set_step(made.base.dir, bid, "r9", 2, status="done")
+    shutil.rmtree(made.dirs[2])
+    job = _job(made, 3, "r9")
+    assert BR.run_queued(job, threading.Event()) == "failed"
+    step = BR.read(made.base.dir)["run"]["steps"]["3"]
+    assert (step["status"], step["error_kind"], step["reason"]) == (
+        "failed",
+        "fork_deleted",
+        "the fork 'Tool Baseline-future-3' was deleted",
+    )
+    BR.chain(job)
+    run = BR.read(made.base.dir)["run"]
+    assert (run["status"], run["reason"]) == ("done", "futures 3 did not finish")
+
+
+def test_a_step_whose_fork_row_is_gone_fails_as_fork_deleted(client, made, monkeypatch):
+    """GK B (d): the fork's row deleted directly, bypassing the delete route
+    and its hook. The step never runs on the orphaned folder; the chain goes
+    on to the next fork."""
+    queued = []
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (
+            queued.append(fork["slot"]) or SimpleNamespace(id=JOB_2),
+            True,
+        ),
+    )
+    _running(made, 2)
+    with chat_tools._acting() as (db, user):
+        row = project_registry.resolve_project(db, user, "Tool Baseline-future-2")
+        project_registry.delete_project_row(db, row)
+    job = _job(made, 2, "r9")
+    assert BR.run_queued(job, threading.Event()) == "failed"
+    assert not (made.dirs[1] / BC.RESULT_FILE).exists()
+    step = BR.read(made.base.dir)["run"]["steps"]["2"]
+    assert (step["status"], step["error_kind"], step["reason"]) == (
+        "failed",
+        "fork_deleted",
+        "the fork 'Tool Baseline-future-2' was deleted",
+    )
+    BR.chain(job)
+    assert queued == [3]
+    assert BR.read(made.base.dir)["run"]["status"] == "running"

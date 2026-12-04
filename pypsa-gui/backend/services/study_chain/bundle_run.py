@@ -28,8 +28,13 @@ A run shown as running always has a live job (RUN-NEVER-ORPHANED-1):
   is stopped by the next read too;
 - a fork deleted while the run waits for it (``forget_fork``, the project
   delete's hook) is marked failed by name, and the run goes on to the next
-  fork; ``chain`` does the same for a fork whose row is gone. A deleted base
-  takes the index with it, so the chain finds nothing to queue.
+  fork; ``chain`` does the same for a fork whose row is gone, and
+  ``run_queued`` for a step whose fork's row or folder went after its job
+  was queued (``fork_deleted``). A deleted base takes the index with it,
+  so the chain finds nothing to queue;
+- a read that cannot take ``_LOCK`` (``peek``) shows a run whose job is
+  gone as it will be stopped, without writing; the next read that gets the
+  lock writes it.
 
 Locks: ``_LOCK`` (this process's bundle lock) is always taken first. Under
 it a path may take the network lock (``delete``'s fork deletes), the
@@ -70,6 +75,16 @@ _LOCK = threading.Lock()
 #: one of them that ended completed or failed has no job left to move it.
 _CHAINED: deque[str] = deque(maxlen=1024)
 _UNQUEUED_REASON = "the next fork could not be queued"
+#: A step whose fork's row or folder is gone (GK B d).
+FORK_DELETED = "fork_deleted"
+
+
+def _deleted_step(name: str) -> dict:
+    return {
+        "status": "failed",
+        "error_kind": FORK_DELETED,
+        "reason": f"the fork '{name}' was deleted",
+    }
 
 
 def _now() -> str:
@@ -334,10 +349,7 @@ def forget_fork(base_dir, fork_id: str) -> None:
             steps = run.setdefault("steps", {})
             for f in gone:
                 if steps.get(str(f["slot"]), {}).get("status") in (None, "queued"):
-                    steps[str(f["slot"])] = {
-                        "status": "failed",
-                        "reason": f"the fork '{f['name']}' was deleted",
-                    }
+                    steps[str(f["slot"])] = _deleted_step(f["name"])
 
         _update(base_dir, idx["bundle_id"], change)
 
@@ -376,6 +388,14 @@ def _enqueue(
     )
 
 
+def _stopped(run: dict, *, status: str, reason: str | None) -> None:
+    """Mark ``run`` (a dict) stopped, in place."""
+    run.update(status=status, reason=reason, finished_at=_now())
+    for step in run.get("steps", {}).values():
+        if step.get("status") in ("queued", "running"):
+            step["status"] = "stopped"
+
+
 def _stop(
     base_dir, bundle_id: str, run_id: str, *, status: str, reason: str | None
 ) -> dict | None:
@@ -383,10 +403,7 @@ def _stop(
         run = idx.get("run") or {}
         if run.get("run_id") != run_id or run.get("status") != "running":
             return
-        run.update(status=status, reason=reason, finished_at=_now())
-        for step in run.get("steps", {}).values():
-            if step.get("status") in ("queued", "running"):
-                step["status"] = "stopped"
+        _stopped(run, status=status, reason=reason)
 
     return _update(base_dir, bundle_id, change)
 
@@ -396,42 +413,66 @@ def settle(base_dir, *, wait: bool = True) -> dict | None:
 
     Under ``_LOCK``, so it never reads a run between ``start``'s record and
     its job's id, nor a ``chain`` between its steps. ``wait=False`` (the
-    GET) reads the index as it is when the lock is busy: its holder is
-    moving the run, and the next read settles. Writes only when it stops
-    the run."""
+    GET) does not wait when the lock is busy: it returns ``peek``, and the
+    next read that gets the lock settles. Writes only when it stops the
+    run."""
     if not _LOCK.acquire(blocking=wait):
-        return read(base_dir)
+        return peek(base_dir)
     try:
         return _settle(base_dir)
     finally:
         _LOCK.release()
 
 
-def _settle(base_dir) -> dict | None:
-    """``settle`` with ``_LOCK`` held."""
-    from services import solve_queue as sq
-
+def peek(base_dir) -> dict | None:
+    """The index as ``settle`` would leave it, computed and never written
+    (GK B c): a run whose job is gone reads ``interrupted`` even while
+    ``_LOCK`` is busy. A run with no job id yet is a ``start`` holding the
+    lock, so it reads as it is."""
     idx = read(base_dir)
     run = (idx or {}).get("run") or {}
-    if run.get("status") != "running":
+    if run.get("status") != "running" or not run.get("job_id"):
         return idx
+    verdict = _verdict(run)
+    if verdict is None:
+        return idx
+    shown = copy.deepcopy(idx)
+    _stopped(shown["run"], status=verdict[0], reason=verdict[1])
+    return shown
+
+
+def _verdict(run: Mapping) -> tuple[str, str] | None:
+    """(status, reason) to stop a running ``run`` with, None while its job
+    still moves it. Reads only: the job table and ``_CHAINED``."""
+    from services import solve_queue as sq
+
     job_id = run.get("job_id") or ""
     try:
         job = sq.solve_queue.get_job(uuid.UUID(job_id))
     except ValueError:
         job = None  # a start that died before its job was queued
     state = (job or {}).get("status")
-    if job is None or state == "interrupted":
-        status = "interrupted"
-        reason = (
-            _GONE_REASON if job is None else "the app restarted while the bundle ran"
-        )
-    elif state == "aborted":
-        status, reason = "aborted", _GONE_REASON
-    elif state in ("completed", "failed") and job_id in _CHAINED:
-        status, reason = "aborted", _UNQUEUED_REASON
-    else:
+    if job is None:
+        return "interrupted", _GONE_REASON
+    if state == "interrupted":
+        return "interrupted", "the app restarted while the bundle ran"
+    if state == "aborted":
+        return "aborted", _GONE_REASON
+    if state in ("completed", "failed") and job_id in _CHAINED:
+        return "aborted", _UNQUEUED_REASON
+    return None
+
+
+def _settle(base_dir) -> dict | None:
+    """``settle`` with ``_LOCK`` held."""
+    idx = read(base_dir)
+    run = (idx or {}).get("run") or {}
+    if run.get("status") != "running":
         return idx
+    verdict = _verdict(run)
+    if verdict is None:
+        return idx
+    status, reason = verdict
     got = _stop(base_dir, idx["bundle_id"], run["run_id"], status=status, reason=reason)
     if got is not None and status == "interrupted":
         _fail_attempts(got, run)
@@ -591,6 +632,13 @@ def run_queued(job, stop_event: threading.Event, *, solve=None) -> str:
         return "aborted"  # superseded, stopped, or the base is gone
     idx, run = got
     bid, rid, slot = idx["bundle_id"], run["run_id"], spec["slot"]
+    fork = next((f for f in idx["forks"] if f["slot"] == slot), None)
+    if not _fork_present(fork, bid, job.storage_dir):
+        # Deleted after its job was queued, perhaps past the delete route's
+        # checks (GK B d): never run on an orphaned folder.
+        name = (fork or {}).get("name") or str(job.project_id)
+        _set_step(base_dir, bid, rid, slot, **_deleted_step(name))
+        return "failed"
     _set_step(base_dir, bid, rid, slot, status="running", job_id=str(job.id))
     try:
         notes = run_fork(job.storage_dir, job.project_id, rid, stop_event, solve=solve)
@@ -644,12 +692,7 @@ def _chain(job) -> None:
             row = _fork_by_id(db, fork, bid)
             if row is None:
                 _set_step(
-                    base_dir,
-                    bid,
-                    rid,
-                    fork["slot"],
-                    status="failed",
-                    reason=f"the fork '{fork['name']}' was deleted",
+                    base_dir, bid, rid, fork["slot"], **_deleted_step(fork["name"])
                 )
                 continue
             # The slot first: with more than one dispatcher the next job can
@@ -711,6 +754,24 @@ def _fork_by_id(db, fork: Mapping, bundle_id: str, base_id: str | None = None):
         return None
     base = base_id or str(row.parent_project_id)
     return row if F.is_bundle_owned(row, bundle_id=bundle_id, base_uuid=base) else None
+
+
+def _fork_present(fork: Mapping | None, bundle_id: str, storage_dir) -> bool:
+    """True when the fork is still in the index, its row is this bundle's,
+    and its folder is the job's and is there."""
+    from pathlib import Path
+
+    from db import session as _db
+    from services import project_registry
+
+    if fork is None:
+        return False
+    with _db.SessionLocal() as db:
+        row = _fork_by_id(db, fork, bundle_id)
+        if row is None:
+            return False
+        fork_dir = Path(project_registry.project_dir(row))
+    return fork_dir.is_dir() and fork_dir.resolve() == Path(storage_dir).resolve()
 
 
 def _finish(base_dir, bundle_id: str, run_id: str) -> None:

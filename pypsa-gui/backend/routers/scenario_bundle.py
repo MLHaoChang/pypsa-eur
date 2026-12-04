@@ -137,7 +137,7 @@ def get_scenario_bundle(
     except B.BundleError as exc:
         return {"bundle": None, "forks": [], "comparison": None, "problem": exc.message}
     except TimeoutError:
-        idx = BR.read(proj.directory)  # the settle waits for the next read
+        idx = BR.peek(proj.directory)  # the settle waits for the next read
     return _view(db, proj, idx)
 
 
