@@ -3,6 +3,7 @@ import { useUIStore, type CanvasView, type PropertiesEditRequest, type SitePartS
 import { onManualNavigation } from '../utils/navigationEpoch'
 import { fieldWords } from '../utils/flowItems'
 import { RECIPE_FIELD } from '../pages/hubDesign/holdWords'
+import { SCENARIO_BUNDLE_FIELD } from '../pages/scenarioBundle/bundleWords'
 import { PANEL_SECTION, SECTION_OPEN, sectionMeta } from './flowSections'
 import { useScorecardOpen } from '../components/gridReadiness/GridReadinessScorecard'
 
@@ -195,6 +196,19 @@ export function openEconomicAssumptions(): void {
   if (ui.uiMode === 'guided') {
     openFlowTargetInPlace({ section: 'scenarios', panel: 'simparams', component: null,
       entity: null, field: null })
+    return
+  }
+  withReturn(null, () => openSectionInExpert('scenarios'))
+}
+
+/** "Three futures" (DC chain 31) from the Improve card: the manager in place
+ *  in Guided, compact, never flipping the mode; Back names the card. In Expert
+ *  its one place is the Scenarios tree's bundle node. */
+export function openThreeFutures(): void {
+  if (useUIStore.getState().uiMode === 'guided') {
+    const target: FlowTarget = { section: 'scenarios', panel: 'scenarios', component: null,
+      entity: 'Three futures', field: SCENARIO_BUNDLE_FIELD, entityLabel: 'Three futures' }
+    withReturn(target, () => openFlowTargetInPlaceNow(target), false, 'Improve')
     return
   }
   withReturn(null, () => openSectionInExpert('scenarios'))

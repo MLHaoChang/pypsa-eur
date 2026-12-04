@@ -401,7 +401,7 @@ describe('ImproveCard — Open in Expert', () => {
     expect(ui.uiMode).toBe('expert')
     expect(ui.activeSlidePanel).toBe('results')
     expect(ui.resultsTabRequest).toBe('adequacy')
-    expect(ui.flowReturn).not.toBeNull()
+    expect(ui.flowReturn?.label).toBe('Improve')
     const { useImprovePrefillStore } = await import('../improvePrefill')
     expect(useImprovePrefillStore.getState().prefill?.pack?.stages)
       .toEqual(['dtc_stress', 'dtc_planning'])
@@ -483,5 +483,29 @@ describe('ImproveCard cheaper battery duration', () => {
     await screen.findByTestId('hub-improve-certification_fail')
     await waitFor(() => expect(resultsApi.getEhLevers).toHaveBeenCalled())
     expect(screen.queryByTestId('hub-improve-cheaper-duration')).toBeNull()
+  })
+})
+
+// DC chain 31 PR B (UX (41) Q1, 9): "Three futures", the bundle's one Guided
+// entry, on a study-chain template only; it opens in place, never in Expert.
+describe('ImproveCard: Three futures', () => {
+  it('opens the manager in a Guided drawer, with Back to the card', async () => {
+    useUIStore.setState({ uiMode: 'guided', currentProject: 'site', fieldDrawer: null, flowReturn: null })
+    const user = mount()
+    const link = await screen.findByTestId('hub-improve-open-futures')
+    expect(link.textContent).toBe('Three futures >')
+    expect(screen.getByTestId('hub-improve-futures-row').textContent).toContain('Compare the plan under three futures')
+    await user.click(link)
+    const ui = useUIStore.getState()
+    expect(ui.uiMode).toBe('guided')
+    expect(ui.fieldDrawer).toMatchObject({ section: 'scenarios', field: 'scenario_bundle', entityLabel: 'Three futures' })
+    expect(ui.flowReturn?.label).toBe('Improve')
+  })
+  it('shows nothing on a template without a study chain', async () => {
+    vi.mocked(resultsApi.getEhTemplate).mockResolvedValue({ ...DC_TEMPLATE, id: 'eh_site' })
+    mount()
+    await screen.findByTestId('hub-improve-stress-row')
+    await waitFor(() => expect(resultsApi.getEhTemplate).toHaveBeenCalled())
+    expect(screen.queryByTestId('hub-improve-futures-row')).toBeNull()
   })
 })

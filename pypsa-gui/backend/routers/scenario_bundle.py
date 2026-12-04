@@ -158,6 +158,17 @@ def _view(db: DBSession, proj: AuthorizedProject, idx: dict | None) -> dict:
 def get_scenario_bundle(
     proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)
 ) -> dict:
+    # The editor's hints (DC 31 PR B, GK B (83) Q3): the bounds are the very
+    # object the writes validate with, and the members the stress picker
+    # offers. The server stays the only check.
+    return {
+        **_read_view(proj, db),
+        "override_bounds": B.BOUNDS,
+        "stress_members": B.member_ids(proj.directory),
+    }
+
+
+def _read_view(proj: AuthorizedProject, db: DBSession) -> dict:
     try:
         idx = BR.settle(proj.directory, wait=False)
     except B.BundleError as exc:

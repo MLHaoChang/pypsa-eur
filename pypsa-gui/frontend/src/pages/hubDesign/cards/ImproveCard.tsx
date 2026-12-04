@@ -25,6 +25,8 @@ import { formatElapsed, useElapsed } from '../../../hooks/useElapsed'
 import { useHubLevers, useHubReport, useHubReview, useHubStudy, useHubTemplate } from '../useHubData'
 import { DEST_WHERE, improvePlan, openImproveInExpert, openStressScenarios, type ImprovePlan } from '../improvePrefill'
 import { cheaperDuration, leversFinding } from '../cheaperDuration'
+import { hasStudyChain } from '../../scenarioBundle/bundleWords'
+import { openThreeFutures } from '../../../layout/flowNavigation'
 
 export function openFmeaTab(): void {
   const ui = useUIStore.getState()
@@ -225,6 +227,16 @@ export function ImproveCard() {
           <DelegateButton testId="hub-improve-add-stress" text={stressScenarioText(context)}
             label="Add a stress scenario" />
         </div>
+        {/* DC chain 31: the bundle's one Guided entry, a study-chain template only. */}
+        {hasStudyChain(template?.id) && (
+          <div data-testid="hub-improve-futures-row" className="flex flex-wrap items-baseline gap-2">
+            <button type="button" data-testid="hub-improve-open-futures" onClick={openThreeFutures}
+              className="text-text underline underline-offset-2 hover:text-accent">
+              Three futures &gt;
+            </button>
+            <span className="text-muted">Compare the plan under three futures</span>
+          </div>
+        )}
       </div>
     </CardShell>
   )
