@@ -17,11 +17,12 @@ from services.solver.scuc import META_KEY
 
 TITLE = "Cover the loss of a unit"
 OFF = (
-    "This run did not cover the loss of a unit. Turn on Cover the loss of a unit in Solver settings › Network › "
+    "This run did not cover the loss of a unit. Turn on Cover the loss of a unit in Solver settings, Network tab, "
     "Reliability, then run again."
 )
-# One plain noun per contingency component; an unknown component reads as its own name.
+# One plain noun per contingency component; any other component reads as a plain "Asset", never its class name.
 KIND = {"Generator": "Unit", "StorageUnit": "Battery", "Link": "Grid link"}
+OTHER = "Asset"
 
 
 def _seconds(x: Any) -> float | None:
@@ -63,7 +64,7 @@ def read(n) -> dict[str, Any]:
         "response_min": rec.get("response_min"),
         "losses": [
             {
-                "kind": KIND.get(str(c.get("component")), str(c.get("component"))),
+                "kind": KIND.get(str(c.get("component")), OTHER),
                 "name": str(c.get("name")),
             }
             for c in rec.get("contingencies") or []

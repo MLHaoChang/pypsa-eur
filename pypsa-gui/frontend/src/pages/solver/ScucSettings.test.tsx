@@ -68,6 +68,8 @@ describe('Cover the loss of a unit settings', () => {
     await screen.findByText('BESS A')
     expect(screen.queryByTestId('solver-scuc-none-picked')).toBeNull()
     expect(screen.getByTestId('solver-scuc-gone').textContent).toContain('Old unit')
+    expect(screen.getByTestId('solver-scuc-gone').textContent).toContain('Not in this network: untick it to run.')
+    expect(screen.getByTestId('solver-scuc').textContent).toContain('covers the loss of any one of the Losses to cover')
     fireEvent.click(screen.getByTestId('solver-scuc-gone').querySelector('input')!)
     expect(patch).toHaveBeenCalledWith({ scuc_contingencies: ['GT 3'] })
   })

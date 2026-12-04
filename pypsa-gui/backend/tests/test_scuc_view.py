@@ -195,3 +195,23 @@ def test_a_malformed_record_reads_safely():
     assert [w["build_s"] for w in out["windows"]] == [0.0, None]
     assert [w["solve_s"] for w in out["windows"]] == [None, None]
     assert out["losses"] == []
+
+
+def test_an_unmapped_component_never_shows_its_class_name():
+    n = _fleet()
+    n.meta[scuc.META_KEY] = {
+        "response_min": 10.0,
+        "contingencies": [
+            {"component": "Store", "name": "tank"},
+            {"component": None, "name": "x"},
+        ],
+        "builds": [],
+    }
+    out = _record(n)
+    assert out["losses"] == [
+        {"kind": scuc_view.OTHER, "name": "tank"},
+        {"kind": "Asset", "name": "x"},
+    ]
+    assert "Store" not in json.dumps(out) and "None" not in json.dumps(
+        out["losses"][1]["kind"]
+    )

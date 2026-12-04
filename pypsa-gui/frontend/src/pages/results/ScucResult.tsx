@@ -122,10 +122,10 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
                       {windows.map((w, i) => (
                         <tr key={i} data-testid={`scuc-window-${i}`}>
                           <td className="py-0.5 pr-2 text-text">{windowName(w)}</td>
-                          <td className="text-right tabular-nums">{w.snapshots}</td>
-                          <td className="text-right tabular-nums">{w.rows}</td>
-                          <td className="text-right tabular-nums">{seconds(w.build_s)}</td>
-                          <td className="text-right tabular-nums">{seconds(w.solve_s)}</td>
+                          <td className="text-right font-mono tabular-nums">{w.snapshots}</td>
+                          <td className="text-right font-mono tabular-nums">{w.rows}</td>
+                          <td className="text-right font-mono tabular-nums">{seconds(w.build_s)}</td>
+                          <td className="text-right font-mono tabular-nums">{seconds(w.solve_s)}</td>
                         </tr>
                       ))}
                     </tbody>

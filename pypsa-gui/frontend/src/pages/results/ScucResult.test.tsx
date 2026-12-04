@@ -98,6 +98,8 @@ describe('Cover the loss of a unit card', () => {
     const cells = (i: number) => [...screen.getByTestId(`scuc-window-${i}`).querySelectorAll('td')].map(td => td.textContent)
     expect(cells(0)).toEqual(['Window 1', '24', '72', '0.10 s', '1.00 s'])
     expect(cells(1)).toEqual(['Window 2', '24', '72', '0.20 s', '—'])
+    const figures = [...screen.getByTestId('scuc-window-0').querySelectorAll('td')].slice(1)
+    expect(figures.every(td => td.className.includes('font-mono'))).toBe(true)
     expect(screen.getByTestId('scuc-unfinished').textContent).toBe(UNFINISHED)
   })
 

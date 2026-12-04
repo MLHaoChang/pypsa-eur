@@ -84,8 +84,8 @@ export function ScucSettings({ draft, patch, onError }: {
         {SCUC_WORDS.title}
       </label>
       <p className="text-[10px] text-muted">
-        Keep enough response online that losing the largest unit, battery or grid import is covered by the
-        rest of the fleet within the response time. The run commits more units, so it costs more.
+        Keep enough response online that the rest of the fleet covers the loss of any one of the Losses to
+        cover within the response time. The run commits more units, so it costs more.
       </p>
       <fieldset disabled={!on} className="flex flex-col gap-1 disabled:opacity-60" data-testid="solver-scuc-losses">
         <legend className="text-[10px] text-muted">{SCUC_WORDS.losses}</legend>
@@ -104,7 +104,7 @@ export function ScucSettings({ draft, patch, onError }: {
               <label key={`gone:${n}`} className="flex items-center gap-2 text-[11px]" data-testid="solver-scuc-gone">
                 <input type="checkbox" checked onChange={() => toggle(n, false)} />
                 <span className="text-text">{n}</span>
-                <span className="text-warn">not in this network; clear it to run</span>
+                <span className="text-warn">Not in this network: untick it to run.</span>
               </label>
             ))}
             {options.length > SHOWN_AT_FIRST && (
