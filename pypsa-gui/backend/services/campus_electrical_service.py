@@ -3202,8 +3202,15 @@ def _contingency_refusal(status: int, detail: dict) -> HTTPException:
     return HTTPException(status_code=status, detail=detail)
 
 
+#: The stored (list, label map) file names per format, literal so the project bundle (``project_contents``)
+#: can name them.
+CONTINGENCY_STORED = {"con": ("tso.con", "tso.conmap.csv"), "csv": ("tso.csv", "tso.conmap.csv")}
+
+
 def _contingency_files(fmt: str, stem: str = CONTINGENCY_STEM) -> tuple[str, str]:
     """(list, label map) file names of a stored or run copy."""
+    if stem == CONTINGENCY_STEM:
+        return CONTINGENCY_STORED[fmt]
     return f"{stem}.{fmt}", f"{stem}.conmap.csv"
 
 
