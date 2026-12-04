@@ -250,7 +250,7 @@ def test_template_rbd_builds_from_tags_without_input(dc_network):
         "rooftop_pv",
         "genset_new",
         "ups_battery",
-        "bess_new",
+        "bess_new",        "bess_smoothing_new",  # DC chain 04: the load-side candidate, no capacity until sized
     }
     peak = m.assumptions["critical_peak_mw"]
     assert supply.threshold_mw == pytest.approx(peak / 0.99)
@@ -304,7 +304,7 @@ def test_rbd_table_rows(dc_network):
         "rooftop_pv",
         "genset_new",
         "ups_battery",
-        "bess_new",
+        "bess_new",        "bess_smoothing_new",  # DC chain 04: the load-side candidate, no capacity until sized
     ]
     sb = rbd.rbd_table(Standby("sb", _c("a", 0.1), _c("b", 0.1), 0.2))
     assert sb[0]["kind"] == "standby" and "0.2" in sb[0]["rule"]

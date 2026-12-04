@@ -38,7 +38,7 @@ export function delegateTitle(mode: UiMode): string {
     : 'Runs and deletions ask you to confirm; in Expert mode, edits apply without a confirmation card.')
 }
 
-export type SiteFix = 'grid' | 'critical' | 'strength' | 'outage'
+export type SiteFix = 'grid' | 'critical' | 'strength' | 'outage' | 'bess_role'
 
 /** A field's plain name, the catalogue's word (RAW-NAMES-1): the request shows in
  *  the transcript as the user's message, and the assistant maps it back. */
@@ -55,6 +55,8 @@ export function siteFixText(kind: SiteFix, n = 0): string {
       return `On the Site card, grid-strength data is missing. Ask me for the short-circuit level (MVA) at the point of connection and set it as that bus's ${field('Bus', 'eh_sk_mva')} after I confirm.`
     case 'outage':
       return `On the Site card, ${n} units have no outage data. List them and ask me for outage rate and repair time per unit, then set their ${field('Generator', 'outage_rate_value')} and ${field('Generator', 'mttr_hours')} after I confirm.`
+    case 'bess_role':
+      return `On the Site card, ${n} ${n === 1 ? 'battery has' : 'batteries have'} no role. List them, propose for each whether it is load-side (smoothing and ride-through), generation-side (shifting and reserve) or both, and set its ${field('StorageUnit', 'eh_bess_role')} after I confirm.`
   }
 }
 
