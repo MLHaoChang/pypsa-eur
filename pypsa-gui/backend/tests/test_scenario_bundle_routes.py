@@ -395,7 +395,11 @@ def test_the_save_of_a_fork_and_of_the_base_keep_their_bundle_keys(client, made)
 # ── the durable run ───────────────────────────────────────────────────────
 
 
-def _wait_run(client, status_in=("done", "aborted", "interrupted"), timeout=240):
+def _wait_run(
+    client,
+    status_in=("done", "done_with_failures", "aborted", "interrupted"),
+    timeout=240,
+):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         run = (client.get(URL).json()["bundle"] or {}).get("run") or {}
@@ -415,7 +419,7 @@ def test_the_run_chains_every_fork_on_the_queue(client, made):
         "scenario_bundle_running",
     )
     run = _wait_run(client)
-    assert run["status"] == "done" and run["reason"] is None
+    assert (run["status"], run["reason"], run["failed"]) == ("done", None, [])
     assert [run["steps"][s]["status"] for s in ("1", "2", "3")] == ["done"] * 3
     assert client.get(URL).json()["comparison"]["judged"] == 3
 
@@ -439,7 +443,10 @@ def test_a_failing_fork_leaves_the_others_records(client, made, monkeypatch):
     assert (
         run["steps"]["2"]["reason"] == "the optimisation found no answer (infeasible)"
     )
-    assert run["reason"] == "futures 2 did not finish"
+    assert (run["status"], run["reason"]) == (
+        "done_with_failures",
+        "futures 2 did not finish",
+    )
     view = client.get(URL).json()
     assert [_stage(view, s, "planning")["status"] for s in (1, 2, 3)] == [
         "done",
@@ -630,8 +637,11 @@ def test_the_last_fork_finishes_the_run(client, made):
     _running(made, 3)
     BR.chain(_job(made, 3, "r9"))
     run = BR.read(made.base.dir)["run"]
-    assert run["status"] == "done"
-    assert (run["status"], run["reason"]) == ("done", "futures 2, 3 did not finish")
+    assert (run["status"], run["reason"]) == (
+        "done_with_failures",
+        "futures 2, 3 did not finish",
+    )
+    assert [f["slot"] for f in run["failed"]] == [2, 3]
 
 
 JOB_1 = "00000000-0000-0000-0000-000000000001"
@@ -789,10 +799,23 @@ def test_deleting_a_fork_mid_run_fails_its_step_by_name(client, made, monkeypatc
     )
     BR.chain(_job(made, 2, "r9"))
     run = BR.read(made.base.dir)["run"]
-    assert (run["status"], run["reason"]) == ("done", "futures 3 did not finish")
-    assert (
-        run["steps"]["3"]["reason"] == "the fork 'Tool Baseline-future-3' was deleted"
+    assert (run["status"], run["reason"]) == (
+        "done_with_failures",
+        "futures 3 did not finish",
     )
+    assert run["failed"] == [
+        {
+            "slot": 3,
+            "status": "failed",
+            "error_kind": "fork_deleted",
+            "reason": "the fork 'Tool Baseline-future-3' was deleted",
+        }
+    ]
+    # No results for the missing future (GK B d): deleting it took it out
+    # of the index, so neither the forks nor the comparison list it.
+    view = client.get(URL).json()
+    assert [f["slot"] for f in view["forks"]] == [1, 2]
+    assert "future-3" not in {r["option_id"] for r in view["comparison"]["rows"]}
 
 
 def test_a_bundle_delete_and_a_start_never_interleave(client, made, monkeypatch):
@@ -901,7 +924,10 @@ def test_a_step_whose_fork_directory_is_gone_fails_as_fork_deleted(client, made)
     )
     BR.chain(job)
     run = BR.read(made.base.dir)["run"]
-    assert (run["status"], run["reason"]) == ("done", "futures 3 did not finish")
+    assert (run["status"], run["reason"]) == (
+        "done_with_failures",
+        "futures 3 did not finish",
+    )
 
 
 def test_a_step_whose_fork_row_is_gone_fails_as_fork_deleted(client, made, monkeypatch):

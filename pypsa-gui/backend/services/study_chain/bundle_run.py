@@ -81,6 +81,8 @@ _PENDING: set[str] = set()
 _UNQUEUED_REASON = "the next fork could not be queued"
 #: A step whose fork's row or folder is gone (GK B d).
 FORK_DELETED = "fork_deleted"
+#: A finished run in which at least one future did not finish (GK B d).
+DONE_WITH_FAILURES = "done_with_failures"
 
 
 def _deleted_step(name: str) -> dict:
@@ -793,10 +795,21 @@ def _finish(base_dir, bundle_id: str, run_id: str) -> None:
         if run.get("run_id") != run_id or run.get("status") != "running":
             return
         failed = [s for s, v in run["steps"].items() if v.get("status") != "done"]
+        # A run with a failed future never reads as a plain "done" (GK B d):
+        # its own status, and each failed future with its reason as data.
         run.update(
-            status="done",
+            status=DONE_WITH_FAILURES if failed else "done",
             finished_at=_now(),
             reason=(f"futures {', '.join(failed)} did not finish" if failed else None),
+            failed=[
+                {
+                    "slot": int(s),
+                    "status": run["steps"][s].get("status"),
+                    "error_kind": run["steps"][s].get("error_kind"),
+                    "reason": run["steps"][s].get("reason"),
+                }
+                for s in failed
+            ],
         )
 
     _update(base_dir, bundle_id, change)
