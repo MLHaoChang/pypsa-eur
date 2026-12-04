@@ -13,7 +13,7 @@ import { useUIStore } from '../../store/uiStore'
 import { readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../../utils/mutationGuard'
 import {
   costWords, failureBanner, failureRow, fromPercent, labelled, OUT_OF_DATE, OVERRIDE_LABELS,
-  MAKING_REASON, planningOutOfDate, reasonWords, runWords, RUNNING_REASON, skippedSentence, stepWords, toPercent,
+  BLANK_HINT, MAKING_REASON, memberWords, planningOutOfDate, reasonWords, runWords, RUNNING_REASON, skippedSentence, stepWords, toPercent,
   type Tone,
 } from './bundleWords'
 
@@ -192,25 +192,30 @@ export default function ScenarioBundleManager({ project, compact = false, readOn
 function ComparisonTable({ comparison, forks }: { comparison: Comparison | null; forks: BundleFork[] }) {
   if (!comparison) return null
   const stale = forks.some(f => planningOutOfDate(f.chain?.stages))
+  // The skipped-stage sentence once, above the table, when every row shares it.
+  const sentences = comparison.rows.map(r => skippedSentence(r.skipped_stages ?? []))
+  const shared = sentences.length > 1 && sentences.every(s => s && s === sentences[0]) ? sentences[0] : null
   return (
     <section data-testid="bundle-comparison" aria-label="Lowest lifecycle cost">
       <h3 className="text-[11px] font-semibold text-text">Lowest lifecycle cost</h3>
-      {stale && <p data-testid="bundle-out-of-date" className="text-warn">{OUT_OF_DATE}</p>}
+      {/* Out of date: the sentence in place of the table, never stale ranks (UX (41) 8). */}
+      {stale ? <p data-testid="bundle-out-of-date" className="text-warn">{OUT_OF_DATE}</p> : <>
       {comparison.refused && (
         <p data-testid="bundle-refused" className="text-muted">{reasonWords(comparison.refused.message)}</p>
       )}
       <p data-testid="bundle-judged" className="text-muted">Judged {comparison.judged} of {forks.length}</p>
+      {shared && <p data-testid="bundle-skipped-shared" className="text-muted">{shared}</p>}
       <table className="mt-1 w-full border-collapse">
         <thead>
           <tr className="text-muted">
             <th scope="col" className="py-0.5 pr-3 text-left font-normal">Rank</th>
             <th scope="col" className="py-0.5 pr-3 text-left font-normal">Future</th>
-            <th scope="col" className="py-0.5 text-right font-normal whitespace-nowrap">Lifecycle cost</th>
+            <th scope="col" className="py-0.5 text-right font-normal whitespace-nowrap">Lifecycle cost (€)</th>
           </tr>
         </thead>
         <tbody>
           {comparison.rows.map(r => {
-            const skipped = skippedSentence(r.skipped_stages ?? [])
+            const skipped = shared ? null : skippedSentence(r.skipped_stages ?? [])
             return (
               <tr key={r.option_id} data-testid="bundle-row" className="align-top border-t border-border">
                 <td className="py-0.5 pr-3 text-left whitespace-nowrap">{r.rank ?? 'Not ranked'}</td>
@@ -226,6 +231,7 @@ function ComparisonTable({ comparison, forks }: { comparison: Comparison | null;
           })}
         </tbody>
       </table>
+      </>}
     </section>
   )
 }
@@ -279,9 +285,6 @@ function FutureColumn({ project, fork, view, step, locked, onSaved }: {
   const changed = !sameOverrides(next, fork.overrides)
   const bounds = view.override_bounds ?? {}
   const members = view.stress_members ?? null
-  const skipped = skippedSentence(
-    (fork.chain?.stages ?? []).filter(s => s.status === 'skipped' && stageBeforePlanning(fork, s.stage)).map(s => s.label),
-  )
   const num = (k: 'load_growth' | 'fuel_price' | 'availability_target') => {
     const b = bounds[k]
     const pct = k === 'availability_target'
@@ -293,6 +296,7 @@ function FutureColumn({ project, fork, view, step, locked, onSaved }: {
           step={pct ? 0.01 : 0.05}
           min={b ? (pct ? toPercent(b[0]) : b[0]) : undefined}
           max={b ? (pct ? toPercent(b[1]) : b[1]) : undefined}
+          placeholder={BLANK_HINT}
           value={draft[k]} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))}
           className="h-[26px] rounded-control border border-border bg-bg px-2 font-mono text-text" />
       </label>
@@ -314,15 +318,14 @@ function FutureColumn({ project, fork, view, step, locked, onSaved }: {
           disabled={locked || !members} value={draft.stress_member}
           onChange={e => setDraft(d => ({ ...d, stress_member: e.target.value }))}
           className="h-[26px] rounded-control border border-border bg-bg px-1 text-text">
-          <option value="">None</option>
-          {(members ?? (draft.stress_member ? [draft.stress_member] : [])).map(m => <option key={m} value={m}>{m}</option>)}
+          <option value="">No stress event</option>
+          {(members ?? (draft.stress_member ? [draft.stress_member] : [])).map(m => <option key={m} value={m}>{memberWords(m)}</option>)}
         </select>
         {!members && <span className="text-muted">The stress members cannot be read.</span>}
       </label>
       {num('load_growth')}
       {num('fuel_price')}
       {num('availability_target')}
-      {skipped && <p className="text-muted">{skipped}</p>}
       {error && <p role="alert" data-testid={`bundle-${fork.slot}-error`} className="text-danger">{error}</p>}
       <div>
         <Btn data-testid={`bundle-${fork.slot}-save`} disabled={locked || !changed || save.isPending}
@@ -330,11 +333,4 @@ function FutureColumn({ project, fork, view, step, locked, onSaved }: {
       </div>
     </div>
   )
-}
-
-function stageBeforePlanning(fork: BundleFork, stage: string): boolean {
-  const stages = fork.chain?.stages ?? []
-  const i = stages.findIndex(s => s.stage === stage)
-  const p = stages.findIndex(s => s.stage === 'planning')
-  return i >= 0 && (p < 0 || i < p)
 }

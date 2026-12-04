@@ -232,7 +232,7 @@ export function ImproveCard() {
           <div data-testid="hub-improve-futures-row" className="flex flex-wrap items-baseline gap-2">
             <button type="button" data-testid="hub-improve-open-futures" onClick={openThreeFutures}
               className="text-text underline underline-offset-2 hover:text-accent">
-              Three futures &gt;
+              Three futures ›
             </button>
             <span className="text-muted">Compare the plan under three futures</span>
           </div>

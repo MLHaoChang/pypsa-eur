@@ -26,7 +26,9 @@ def _keys(name: str) -> set[str]:
     text = WORDS.read_text()
     start = text.index(f"export const {name}")
     body = text[text.index("= {", start) + 3 : text.index("\n}", start)]
-    return set(re.findall(r"^\s*([a-z_]+):", body, re.M))
+    bare = re.findall(r"^\s*([a-z_]+):", body, re.M)
+    quoted = re.findall(r"^\s*'([^']+)':", body, re.M)
+    return set(bare) | set(quoted)
 
 
 def _array(name: str) -> list[str]:
@@ -79,3 +81,10 @@ def test_every_error_kind_has_words():
     kinds |= set(re.findall(r'error_kind="([a-z_]+)"', SERVER.read_text()))
     assert kinds == {"fork_deleted"}
     assert kinds <= _keys("ERROR_KIND_WORDS")
+
+
+def test_every_stage_label_has_words():
+    """UX (41) 4: the skipped-stage sentence names stages in words."""
+    from services.study_chain import record as R
+
+    assert set(R.STAGE_LABELS.values()) <= _keys("STAGE_WORDS")

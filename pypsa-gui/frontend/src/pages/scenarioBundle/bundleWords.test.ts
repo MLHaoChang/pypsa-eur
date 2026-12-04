@@ -2,6 +2,7 @@
 // for every run status, step status and error kind; no raw key on screen.
 import { describe, expect, it } from 'vitest'
 import {
+  memberWords, stageWords,
   costWords, errorKindWords, failureBanner, failureRow, fromPercent, labelled, planningOutOfDate,
   reasonWords, runWords, skippedSentence, stepWords, toPercent,
 } from './bundleWords'
@@ -57,7 +58,7 @@ describe('done_with_failures', () => {
 describe('sentences', () => {
   it('names skipped stages in one sentence with a colon', () => {
     expect(skippedSentence(['Load and load-side BESS', 'Time base', 'Reliability (RAM)'])).toBe(
-      'Judged on capacity planning: load and load-side BESS, time base and reliability (RAM) not run yet.')
+      'Judged on capacity planning: load and load-side battery, time base and reliability (RAM) not run yet.')
     expect(skippedSentence(['Time base'])).toBe('Judged on capacity planning: time base not run yet.')
     expect(skippedSentence([])).toBeNull()
   })
@@ -69,6 +70,9 @@ describe('sentences', () => {
   it('reads the cause first, capitalised', () => {
     expect(reasonWords('no lifecycle cost: the planning stage is out of date')).toBe('The planning stage is out of date')
     expect(reasonWords(null)).toBe('No lifecycle cost')
+    expect(reasonWords('no lifecycle cost: this future is failed in the current run')).toBe('This future did not finish in the current run.')
+    expect(reasonWords('no lifecycle cost: this future is stopped in the current run')).toBe('This future did not finish in the current run.')
+    expect(reasonWords('no lifecycle cost: this future is running in the current run')).toBe('This future has not finished yet in the current run.')
   })
   it('writes money sign first, one notation', () => {
     expect(costWords(1_234_000)).toBe('€1.2 m')
@@ -82,5 +86,13 @@ describe('sentences', () => {
     expect(toPercent(0.99)).toBe(99)
     expect(toPercent(0.999999)).toBe(99.9999)
     expect(fromPercent(99.5)).toBe(0.995)
+  })
+})
+
+describe('display words', () => {
+  it('names stages and members in words, an unknown one as itself', () => {
+    expect(stageWords('Load and load-side BESS')).toBe('load and load-side battery')
+    expect(stageWords('New stage')).toBe('new stage')
+    expect(['best', 'average', 'worst', 'odd'].map(memberWords)).toEqual(['Best case', 'Average case', 'Worst case', 'odd'])
   })
 })

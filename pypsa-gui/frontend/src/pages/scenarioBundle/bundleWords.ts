@@ -99,11 +99,27 @@ export function labelled(message: string): string {
 
 const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
 
-/** "Judged on capacity planning: load and load-side BESS, time base and
+/** The study chain's stage labels (record.STAGE_LABELS) in a user's words;
+ *  backend/tests/test_scenario_bundle_words.py checks every label is here. */
+export const STAGE_WORDS = {
+  'Inputs and assumptions': 'inputs and assumptions',
+  'Load and load-side BESS': 'load and load-side battery',
+  'Time base': 'time base',
+  'Reliability (RAM)': 'reliability (RAM)',
+  'Capacity planning': 'capacity planning',
+  'Resilient dispatch': 'resilient dispatch',
+  'Dynamics': 'dynamics',
+  'Report': 'report',
+} as const
+
+export const stageWords = (label: string): string =>
+  has(STAGE_WORDS, label) ? STAGE_WORDS[label] : lowerFirst(label)
+
+/** "Judged on capacity planning: load and load-side battery, time base and
  *  reliability (RAM) not run yet." One sentence, a colon, no "; " chain. */
 export function skippedSentence(skipped: string[]): string | null {
   if (skipped.length === 0) return null
-  const names = skipped.map(lowerFirst)
+  const names = skipped.map(stageWords)
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
   return `Judged on capacity planning: ${list} not run yet.`
 }
@@ -124,6 +140,13 @@ export function costWords(cost: number): string {
 
 /** The server's reason, plain: it starts with its cause, capitalised. */
 export function reasonWords(reason: string | null | undefined): string {
+  // The view's "this future is <step status> in the current run" (UX (41) 5).
+  const step = /^no lifecycle cost: this future is (\w+) in the current run$/.exec(reason ?? '')?.[1]
+  if (step) {
+    return step === 'queued' || step === 'running'
+      ? 'This future has not finished yet in the current run.'
+      : 'This future did not finish in the current run.'
+  }
   const r = (reason ?? '').replace(/^no lifecycle cost: /, '')
   return r ? r[0].toUpperCase() + r.slice(1) : 'No lifecycle cost'
 }
@@ -139,3 +162,14 @@ export function hasStudyChain(templateId: string | null | undefined): boolean {
 
 /** The Guided drawer's field for "Three futures" (App.tsx renders the manager). */
 export const SCENARIO_BUNDLE_FIELD = 'scenario_bundle'
+
+/** What a blank override means (UX (41) 6). */
+export const BLANK_HINT = 'Blank: as the base project'
+
+/** The stress bundle's member ids in words; an unknown id reads as itself. */
+export const MEMBER_WORDS: Record<string, string> = {
+  best: 'Best case',
+  average: 'Average case',
+  worst: 'Worst case',
+}
+export const memberWords = (id: string): string => MEMBER_WORDS[id] ?? id

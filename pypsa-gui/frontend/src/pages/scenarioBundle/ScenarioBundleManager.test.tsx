@@ -51,6 +51,14 @@ const VIEW: BundleView = {
   stress_members: ['best', 'average', 'worst'],
 }
 
+// The same view with every planning record fresh, and future 3 failed in the run.
+const FRESH: BundleView = {
+  ...VIEW,
+  forks: VIEW.forks.map(f => ({ ...f, chain: { stages: stages({ status: 'done', freshness: 'fresh' }) } })),
+  comparison: { ...VIEW.comparison!, rows: VIEW.comparison!.rows.map(r => r.option_id === 'future-3'
+    ? { ...r, reason: 'no lifecycle cost: this future is failed in the current run' } : r) },
+}
+
 const mount = (props: Partial<Parameters<typeof ScenarioBundleManager>[0]> = {}) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}><ScenarioBundleManager project="site" {...props} /></QueryClientProvider>)
@@ -67,16 +75,31 @@ describe('a run that did not finish every future', () => {
     expect(screen.getAllByTestId('bundle-failure-row').map(r => r.textContent)).toEqual(['Dear fuel · failed · its copy was deleted'])
     expect(screen.getByTestId('bundle-run-chip').textContent).toBe('Finished, not all futures')
   })
-  it('lists the stale future as not ranked with its reason, and says out of date', async () => {
+  it('shows the out-of-date sentence in place of the table, never stale ranks', async () => {
+    mount()
+    expect((await screen.findByTestId('bundle-out-of-date')).textContent).toBe(
+      'Out of date: the inputs changed after the last run. Run again to see the figures.')
+    expect(screen.queryAllByTestId('bundle-row')).toHaveLength(0)
+    expect(screen.queryByTestId('bundle-judged')).toBeNull()
+  })
+  it('lists an unranked future with its reason, the skipped stages in the rows only', async () => {
+    vi.mocked(scenarioBundleApi.get).mockResolvedValue(FRESH)
     mount()
     const rows = await screen.findAllByTestId('bundle-row')
     expect(rows[2].textContent).toContain('Not ranked')
-    expect(rows[2].textContent).toContain('The planning stage is out of date')
+    expect(rows[2].textContent).toContain('This future did not finish in the current run.')
     expect(rows[0].textContent).toContain('€1.2 m')
     expect(rows[0].textContent).toContain('Judged on capacity planning: time base not run yet.')
     expect(screen.getByTestId('bundle-judged').textContent).toBe('Judged 2 of 3')
-    expect(screen.getByTestId('bundle-out-of-date').textContent).toBe(
-      'Out of date: the inputs changed after the last run. Run again to see the figures.')
+    expect(screen.getAllByText(/Judged on capacity planning/)).toHaveLength(1)
+  })
+  it('says a skipped-stage sentence every future shares once, above the table', async () => {
+    const rows = FRESH.comparison!.rows.map(r => ({ ...r, skipped_stages: ['Load and load-side BESS'] }))
+    vi.mocked(scenarioBundleApi.get).mockResolvedValue({ ...FRESH, comparison: { ...FRESH.comparison!, rows } })
+    mount()
+    expect((await screen.findByTestId('bundle-skipped-shared')).textContent).toBe(
+      'Judged on capacity planning: load and load-side battery not run yet.')
+    expect(screen.getAllByText(/Judged on capacity planning/)).toHaveLength(1)
   })
 })
 
@@ -142,7 +165,8 @@ describe('overrides', () => {
   it('offers the real stress members and the server bounds as hints', async () => {
     mount()
     const pick = await screen.findByTestId('bundle-1-stress_member')
-    expect([...pick.querySelectorAll('option')].map(o => o.textContent)).toEqual(['None', 'best', 'average', 'worst'])
+    expect([...pick.querySelectorAll('option')].map(o => o.textContent)).toEqual(['No stress event', 'Best case', 'Average case', 'Worst case'])
+    expect(screen.getByTestId('bundle-1-fuel_price').getAttribute('placeholder')).toBe('Blank: as the base project')
     expect(screen.getByTestId('bundle-1-load_growth').getAttribute('max')).toBe('3')
     expect(screen.getByTestId('bundle-1-availability_target').getAttribute('max')).toBe('99.9999')
   })

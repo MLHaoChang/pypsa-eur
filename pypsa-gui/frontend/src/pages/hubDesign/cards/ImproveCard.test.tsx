@@ -493,7 +493,7 @@ describe('ImproveCard: Three futures', () => {
     useUIStore.setState({ uiMode: 'guided', currentProject: 'site', fieldDrawer: null, flowReturn: null })
     const user = mount()
     const link = await screen.findByTestId('hub-improve-open-futures')
-    expect(link.textContent).toBe('Three futures >')
+    expect(link.textContent).toBe('Three futures ›')
     expect(screen.getByTestId('hub-improve-futures-row').textContent).toContain('Compare the plan under three futures')
     await user.click(link)
     const ui = useUIStore.getState()
