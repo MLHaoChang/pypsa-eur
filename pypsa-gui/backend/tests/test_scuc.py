@@ -632,6 +632,7 @@ def test_no_contingency_adds_no_row():
     assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
     assert not any(str(c).startswith(scuc.ROW) for c in n.model.constraints)
     assert n.meta[scuc.META_KEY]["builds"][0]["rows"] == 0
+    assert not any(str(v).startswith("SCUC") for v in n.model.variables)
 
 
 def test_an_unbounded_committable_extendable_unit_holds_nothing():

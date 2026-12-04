@@ -185,9 +185,8 @@ def snapshot_minutes(n, sns) -> float:
     generator weighting in hours (60 minutes when it is not positive)."""
     times = sns.get_level_values(-1) if isinstance(sns, pd.MultiIndex) else sns
     if isinstance(times, pd.DatetimeIndex):
+        # The most common step: a MultiIndex's jump back at each period, or a gap between days, is rarer.
         steps = pd.Series(times).diff().dropna()
-        # A MultiIndex restarts its timestamps at each period: that jump back is not a step.
-        steps = steps[steps > pd.Timedelta(0)]
         if len(steps):
             return float(steps.mode().iloc[0] / pd.Timedelta(minutes=1))
     w = float(n.snapshot_weightings["generators"].reindex(sns).astype(float).iloc[0])
@@ -256,11 +255,11 @@ def _window_index():
 
 def _close_last(n) -> None:
     """Stamp the solve time of the previous build: the time from its build's end to now."""
-    rec = n.meta.get(META_KEY) if isinstance(n.meta, dict) else None
-    if not isinstance(rec, dict) or not rec.get("builds"):
+    builds = n.meta[META_KEY]["builds"]
+    if not builds:
         return
-    last = rec["builds"][-1]
-    if last.get("solve_s") is None and "_built_at" in last:
+    last = builds[-1]
+    if "_built_at" in last:  # still open: its solve time is not stamped yet
         last["solve_s"] = round(time.perf_counter() - last.pop("_built_at"), 6)
 
 
@@ -290,13 +289,11 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
         else None
     )
     lvar = m.variables["Link-p"] if "Link-p" in m.variables else None
-    ref = next((v for v in (gvar, svar, lvar) if v is not None), None)
-    if ref is None or not listed:
-        _safe_log(
-            log_queue,
-            f"{LABEL}: no contingency or no dispatch in the LP; no row ({ROW}) added.",
-        )
+    if not listed:
+        _safe_log(log_queue, f"{LABEL}: no contingency to cover; no row ({ROW}) added.")
         return 0
+    # A listed element has its output variable in the LP (`issues` checked each name), so one exists.
+    ref = next(v for v in (gvar, svar, lvar) if v is not None)
     coord = ref.coords["snapshot"]
     sns = coord.to_index()
 
@@ -481,12 +478,6 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
     added = 0
     for i, (comp, name) in enumerate(listed):
         loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
-        if loss is None:
-            _safe_log(
-                log_queue,
-                f"{LABEL}: {comp} {name} has no output in this LP; no row for it.",
-            )
-            continue
         lhs = total
         if name in responders:  # responders is not empty, so lhs is not None
             lhs = lhs - responders[name]
@@ -507,8 +498,6 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
 
 def _loss(n, comp, name, gvar, svar, lvar, sns, da):
     var = {"Generator": gvar, "StorageUnit": svar, "Link": lvar}[comp]
-    if var is None or name not in var.indexes["name"]:
-        return None
     if comp == "Link":
         eff = _dense(n, "Link", "efficiency", sns, [name])
         return (var.sel(name=[name]) * da(eff, [name])).sum("name")
