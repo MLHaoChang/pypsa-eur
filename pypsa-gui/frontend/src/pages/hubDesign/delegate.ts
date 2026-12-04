@@ -11,7 +11,7 @@ import { useUIStore, type UiMode } from '../../store/uiStore'
 import type { HubStep } from './hubDesignStore'
 import { plainWords } from './plainWords'
 import { plainNameOf } from '../../catalogue/displayPlainNames'
-import { ehRoleLabel } from '../../plainNames'
+import { BESS_ROLES, bessRoleLabel, ehRoleLabel } from '../../plainNames'
 
 export function ask(text: string): void {
   useUIStore.getState().setAssistantDockOpen(true)
@@ -56,7 +56,7 @@ export function siteFixText(kind: SiteFix, n = 0): string {
     case 'outage':
       return `On the Site card, ${n} units have no outage data. List them and ask me for outage rate and repair time per unit, then set their ${field('Generator', 'outage_rate_value')} and ${field('Generator', 'mttr_hours')} after I confirm.`
     case 'bess_role':
-      return `On the Site card, ${n} ${n === 1 ? 'battery has' : 'batteries have'} no role. List them, propose for each whether it is load-side (smoothing and ride-through), generation-side (shifting and reserve) or both, and set its ${field('StorageUnit', 'eh_bess_role')} after I confirm.`
+      return `On the Site card, ${n} ${n === 1 ? 'battery has' : 'batteries have'} no ${field('StorageUnit', 'eh_bess_role').toLowerCase()}. List ${n === 1 ? 'it' : 'them'} and propose one for each, in these words: ${BESS_ROLES.filter(r => r).map(bessRoleLabel).join('; ')}. Explain each choice, show the proposed roles in the same words, and set them after I confirm.`
   }
 }
 

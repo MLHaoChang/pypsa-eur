@@ -1120,7 +1120,7 @@ export interface EhReadiness {
   /** The import available in every period when the connection is energized in steps. */
   import_firm_mw?: number | null
   /** Each battery's role (DC chain 04); null when the network uses no roles. `missing` has no role. */
-  bess_roles?: { units: Record<string, BessRole>; missing: string[] } | null
+  bess_roles?: { units: Record<string, BessRole | null>; missing: string[]; flagged: string[] } | null
 }
 
 /** A StorageUnit's `eh_bess_role` (`models.energy_hub.EH_BESS_ROLES`); '' is unset. */

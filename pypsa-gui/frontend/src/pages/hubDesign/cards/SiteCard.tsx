@@ -17,16 +17,17 @@ import { useHubDesignStore } from '../hubDesignStore'
 import { useReliabilityGoal } from '../../../hooks/useReliabilityGoal'
 import { SiteTypeSelect } from '../../../components/reliabilityGoal/SiteTypeSelect'
 import { siteFixText, type SiteFix } from '../delegate'
+import { bessRoleWord } from '../../../plainNames'
 import { CardShell, DelegateButton } from '../shared/CardShell'
 import { LIVE_STUDY_EDIT, useLiveStudyRunning } from '../../../hooks/useLiveStudyRunning'
 import { Term, type TermKey } from '../shared/Term'
 import { useConnectionLimit, useEnergization, useHubReadiness, useHubStudy, useHubTemplate } from '../useHubData'
 import { displayName } from '../../../utils/displayName'
-import { openBackgroundHarmonicsEditor, openConnectionLimitEditor } from '../../../layout/flowNavigation'
+import { openBackgroundHarmonicsEditor, openConnectionLimitEditor, openFlowTargetInPlace } from '../../../layout/flowNavigation'
 import { BackgroundHarmonicsSummary } from '../../../components/gridReadiness/BackgroundHarmonicsRow'
 import { useCapacityUnit, useImportLinks, useStagedConnection } from '../../../components/gridReadiness/ConnectionLimits'
 import type { Link } from '../../../api/types'
-import type { FlowEnergization } from '../../../api/flow'
+import type { FlowEnergization, FlowTarget } from '../../../api/flow'
 import { energizationSummary } from '../../../components/gridReadiness/EnergizationRows'
 import { EnergizationTimeline } from '../../../components/gridReadiness/EnergizationTimeline'
 import { withLedgerWords } from '../../../catalogue/fieldWords'
@@ -39,30 +40,47 @@ export { SITE_TYPES } from '../../../components/reliabilityGoal/SiteTypeSelect'
 
 const mw = (v: number) => `${Number(v.toPrecision(6))} MW`
 
-interface Row { value: string; gap: boolean; fix?: string }
+interface Row { value: string; gap: boolean; fix?: string; link?: { label: string; target: FlowTarget } }
 
-/** One sentence per battery role (DC chain 04), in this order: what each role's units are for. */
-/** [role, word, what they do, what it does]. */
-const BESS_ROLE_SENTENCE: [Exclude<BessRole, ''>, string, string, string][] = [
-  ['load_side', 'load-side', 'smooth the load and ride through outages', 'smooths the load and rides through outages'],
-  ['generation_side', 'generation-side', 'shift energy and hold reserve', 'shifts energy and holds reserve'],
-  ['both', 'load- and generation-side', 'smooth the load, ride through outages, shift energy and hold reserve',
-    'smooths the load, rides through outages, shifts energy and holds reserve'],
+/** One sentence per battery role (DC chain 04), in this order: [role, they do, it does]. The role's name is
+ *  the shared word map's (`bessRoleWord`), the same words as the Expert column and select. */
+const BESS_ROLE_SENTENCE: [Exclude<BessRole, ''>, string, string][] = [
+  ['load_side', 'They smooth the load and ride through outages.', 'It smooths the load and rides through outages.'],
+  ['generation_side', 'They shift energy and hold reserve.', 'It shifts energy and holds reserve.'],
+  ['both', 'They smooth the load, ride through outages, shift energy and hold reserve.',
+    'It smooths the load, rides through outages, shifts energy and holds reserve.'],
 ]
+/** Names shown before the rest fold into "(N more)". */
+const NAMES_SHOWN = 5
 
-/** The battery-role row: one sentence per role present; a battery with no role is a gap. None when the network
- *  uses no roles (`bess_roles` null: every battery then shifts and holds reserve, as before roles existed). */
-function bessRoleRow(r: EhReadiness, names: (ids: string[]) => string): Row | undefined {
+/** Plain names, comma-separated, the sixth on folded (UX 40 on DC 04). */
+export function foldedNames(ids: string[]): string {
+  const shown = ids.slice(0, NAMES_SHOWN).map(displayName).join(', ')
+  return ids.length > NAMES_SHOWN ? `${shown} (${ids.length - NAMES_SHOWN} more)` : shown
+}
+
+/** The battery-role row: one sentence per role present, grouped by role. A battery with no role is a gap (the
+ *  study treats it as generation side until one is set), with the assistant's fix and a link to the battery's
+ *  own role field. None when the network uses no roles (`bess_roles` null). */
+function bessRoleRow(r: EhReadiness): Row | undefined {
   const b = r.bess_roles
   if (!b) return undefined
-  const sentences = BESS_ROLE_SENTENCE.flatMap(([role, word, they, it]) => {
+  const sentences = BESS_ROLE_SENTENCE.flatMap(([role, they, it]) => {
     const ids = Object.keys(b.units).filter(u => b.units[u] === role)
-    return ids.length ? [`${names(ids)}: ${word}, ${ids.length > 1 ? `they ${they}` : `it ${it}`}`] : []
+    return ids.length ? [`${bessRoleWord(role)}: ${foldedNames(ids)}. ${ids.length > 1 ? they : it}`] : []
   })
   const n = b.missing.length
-  if (n) sentences.push(`${n} ${n > 1 ? 'batteries' : 'battery'} without a role (${names(b.missing)})`)
-  return { value: sentences.length ? sentences.join('. ') : 'no batteries', gap: n > 0,
-    fix: n ? siteFixText('bess_role', n) : undefined }
+  if (n) {
+    sentences.push(`${n} ${n > 1 ? 'batteries' : 'battery'} without a role: ${foldedNames(b.missing)}. `
+      + `The study treats ${n > 1 ? 'them' : 'it'} as generation side until a role is set.`)
+  }
+  return {
+    value: sentences.length ? sentences.join(' ') : 'no batteries', gap: n > 0,
+    fix: n ? siteFixText('bess_role', n) : undefined,
+    link: n ? { label: n > 1 ? 'Set roles' : 'Set role', target: {
+      section: 'assets', panel: null, component: 'StorageUnit', entity: b.missing[0], field: 'eh_bess_role',
+      entityLabel: displayName(b.missing[0]) } } : undefined,
+  }
 }
 
 /** The rows in words; the battery-role row only when the network uses roles. Exported for the smoke's
@@ -105,7 +123,7 @@ export function siteRows(r: EhReadiness, archetype: EhArchetype,
         fix: siteFixText('outage', missing.length) }
       : { value: `${ou.count} units`, gap: false }
 
-  return { grid, critical, strength, outage, bess_role: bessRoleRow(r, names) }
+  return { grid, critical, strength, outage, bess_role: bessRoleRow(r) }
 }
 
 const ROW_META: { k: SiteFix; term: TermKey; label: string }[] = [
@@ -128,6 +146,15 @@ function SiteRow({ k, term, label, row, liveStudy }: {
       {row.gap && row.fix && (
         <DelegateButton testId={`hub-site-fix-${k}`} text={row.fix} label="Fix with the assistant"
           disabled={liveStudy} disabledTitle={LIVE_STUDY_EDIT} />
+      )}
+      {row.gap && row.link && (
+        // The manual path, which works without the assistant: the battery's own role field, Back to here.
+        <span className="basis-full">
+          <button type="button" data-testid={`hub-site-open-${k}`} disabled={liveStudy}
+            title={liveStudy ? LIVE_STUDY_EDIT : undefined}
+            onClick={() => openFlowTargetInPlace(row.link!.target)}
+            className="text-[12px] text-accent underline disabled:opacity-50">{row.link.label} ›</button>
+        </span>
       )}
     </li>
   )

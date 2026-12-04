@@ -14,7 +14,7 @@ import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { siteFixText } from '../delegate'
 import { DC_TEMPLATE, MG_TEMPLATE, SITE_TEMPLATE, readiness } from '../testFixtures'
 import { goal } from '../../../test/fixtures/reliabilityGoal'
-import { SiteCard } from './SiteCard'
+import { SiteCard, foldedNames } from './SiteCard'
 import { nk } from '../../../utils/queryKeys'
 import { campusApi, type GridReadiness } from '../../../api/campusElectrical'
 import { networkApi } from '../../../api/network'
@@ -147,25 +147,35 @@ describe('SiteCard rows', () => {
   it('battery roles: one sentence per role, plain names, no fix when every battery has one (DC 04)', async () => {
     vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
       bess_roles: { units: { ups_battery: 'load_side', bess_new: 'generation_side',
-        bess_smoothing_new: 'load_side' }, missing: [] } }))
+        bess_smoothing_new: 'load_side' }, missing: [], flagged: [] } }))
     mount()
     await screen.findByTestId('hub-site-bess_role')
     expect(text('hub-site-bess_role')).toContain(
-      'UPS battery, BESS smoothing new: load-side, they smooth the load and ride through outages')
-    expect(text('hub-site-bess_role')).toContain('BESS new: generation-side, it shifts energy and holds reserve')
+      'Load side: UPS battery, BESS smoothing new. They smooth the load and ride through outages.')
+    expect(text('hub-site-bess_role')).toContain('Generation side: BESS new. It shifts energy and holds reserve.')
     expect(text('hub-site-bess_role')).not.toContain('bess_new')
+    expect(text('hub-site-bess_role')).not.toContain('—')
     expect(screen.queryByTestId('hub-site-fix-bess_role')).toBeNull()
+    expect(screen.queryByTestId('hub-site-open-bess_role')).toBeNull()
   })
 
-  it('a battery with no role is a gap whose fix asks the assistant to set it (DC 04)', async () => {
+  it('a battery with no role is a gap: the assistant fix and a link to its own role field (DC 04)', async () => {
     vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
-      bess_roles: { units: { ups_battery: 'load_side', added_bess: '' }, missing: ['added_bess'] } }))
+      bess_roles: { units: { ups_battery: 'load_side', added_bess: null }, missing: ['added_bess'], flagged: [] } }))
     const user = mount()
     await screen.findByTestId('hub-site-fix-bess_role')
-    expect(text('hub-site-bess_role')).toContain('1 battery without a role (Added BESS)')
+    expect(text('hub-site-bess_role')).toContain(
+      '1 battery without a role: Added BESS. The study treats it as generation side until a role is set.')
     await user.click(screen.getByTestId('hub-site-fix-bess_role'))
     expect(useChatStore.getState().requestQueue.map(r => r.text)).toEqual([siteFixText('bess_role', 1)])
-    expect(siteFixText('bess_role', 1)).toContain('1 battery has no role')
+    expect(siteFixText('bess_role', 1)).not.toContain('eh_bess_role')
+    expect(siteFixText('bess_role', 1)).toContain('Load side (smoothing, ride-through); Generation side')
+    expect(screen.getByTestId('hub-site-open-bess_role').textContent).toBe('Set role ›')
+  })
+
+  it('folds a long list of names after five', () => {
+    expect(foldedNames(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7'])).toBe('B1, B2, B3, B4, B5 (2 more)')
+    expect(foldedNames(['ups_battery'])).toBe('UPS battery')
   })
 
   it('a strong-grid site does not need grid-strength data', async () => {
