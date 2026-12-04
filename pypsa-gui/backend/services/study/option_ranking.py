@@ -278,21 +278,31 @@ def bundle_figures(forks: list[dict]) -> list[dict]:
 
     ``forks`` entries carry ``option_id``, ``label``, ``state`` (the fork's
     ``study_chain.chain_state``) and ``result`` (the table its planning
-    record's artefact names, read from the fork's folder, or None). A fork
-    whose planning record is missing, not done, out of date or does not name
-    that table gets no cost, and its reason says why; a record whose network
-    could not be compared (the fork is not open) keeps its cost and says so.
-    ``skipped_stages`` and ``judged_on`` name the stages ahead of planning
-    that were skipped for want of a runner (C7′)."""
+    record's artefact names, read from the fork's folder, or None). The
+    caller passes ``bundle_chain.comparison_state`` as ``state``, so a fork
+    that is not open is judged against its saved network (GK A C6). A fork
+    whose planning record is missing, not done, out of date, not compared
+    (freshness ``unknown``: the network or ledger note says why) or does not
+    name that table gets no cost, and its reason says why. ``skipped_stages``
+    and ``judged_on`` name the stages ahead of planning that were skipped
+    for want of a runner (C7′)."""
     out = []
     for f in forks:
-        row = _planning_row(f.get("state"))
-        cost, reason, note = None, None, None
+        state = f.get("state") or {}
+        row = _planning_row(state)
+        cost, reason = None, None
         result = f.get("result")
         if row is None or row.get("status") == "not_run":
             reason = NO_COST_REASON
         elif row.get("status") != "done":
             reason = f"no lifecycle cost: the planning stage is {row['status'].replace('_', ' ')}"
+        elif row.get("freshness") != "fresh":
+            why = (state.get("network") or {}).get("note") or (
+                state.get("ledger") or {}
+            ).get("note")
+            reason = "no lifecycle cost: the planning record was not compared" + (
+                f" ({why})" if why else ""
+            )
         else:
             ids = [
                 a.get("id") for a in (row.get("record") or {}).get("artefacts") or []
@@ -303,8 +313,6 @@ def bundle_figures(forks: list[dict]) -> list[dict]:
                 cost = _finite((result.get("lifecycle_cost") or {}).get("total"))
                 if cost is None:
                     reason = "no lifecycle cost: the planning table has no total"
-                elif row.get("freshness") == "unknown":
-                    note = "the network was not compared: the fork is not open"
         skipped = _skipped_before_planning(f.get("state"))
         out.append(
             {
@@ -312,7 +320,6 @@ def bundle_figures(forks: list[dict]) -> list[dict]:
                 "label": f["label"],
                 "cost": cost,
                 "reason": reason,
-                "note": note,
                 "skipped_stages": skipped,
                 "judged_on": _judged_on(skipped),
             }

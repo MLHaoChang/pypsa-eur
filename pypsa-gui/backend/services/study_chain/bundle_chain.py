@@ -20,7 +20,9 @@ downstream of it, out of date. Stages after the last runner stay not run.
   lifecycle cost (``lifecycle_cost.from_network``) to the fork's
   ``RESULT_FILE`` and records it as the planning record's table artefact,
   ``RESULT_FILE#<run id>``. The comparison reads that table only through the
-  fork's own record (``option_ranking.bundle_figures``).
+  fork's own record (``option_ranking.bundle_figures``), with the record
+  judged against the fork's saved network when the fork is not open
+  (``comparison_state``).
 
 The durable run that calls ``run_fork`` once per fork comes with
 ``bundle_run`` (DC chain 31, PR A2).
@@ -219,6 +221,48 @@ def run_fork(
             study_chain.mark_attempt(fork_dir, stage, R.FAILED, reason="internal error")
             raise
     return r.notes
+
+
+#: Why a fork's saved network could not be compared (``comparison_state``).
+SAVED_UNREADABLE = "the fork's saved network cannot be read"
+SAVED_NO_FINGERPRINT = "the fork's saved network cannot be fingerprinted"
+
+
+def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
+    """The fork's ``study_chain.chain_state`` as the comparison reads it (GK A C6).
+
+    A fork that is open is compared on its live network (``probe``, from
+    ``study_chain.network_probe``). A fork that is not open (no probe, or a
+    probe whose note is ``NOT_OPEN``) is judged against its saved network's
+    input fingerprint, loaded as ``run_fork`` loads it (``_load_saved``,
+    ``runs.input_fingerprint``), so an edit saved after the run marks its
+    planning record out of date (``stale_because`` names the network). A
+    saved network that cannot be loaded or fingerprinted is not compared,
+    the network note says why, and ``option_ranking.bundle_figures`` gives
+    the fork no cost."""
+    from services import ic_sensitivity as ics
+    from services import study_chain
+    from services.provenance_graph import runs
+
+    if probe is not None and (
+        probe.fingerprint is not None or probe.note != study_chain.NOT_OPEN
+    ):
+        return study_chain.chain_state(fork_dir, probe)
+    try:
+        ctx = ics._load_saved(str(fork_dir), fork_name)
+    except ics.StepStale as exc:
+        return study_chain.chain_state(
+            fork_dir, study_chain.NetworkProbe(None, exc.reason)
+        )
+    except Exception:  # a missing or corrupt save: never ranked, named
+        return study_chain.chain_state(
+            fork_dir, study_chain.NetworkProbe(None, SAVED_UNREADABLE)
+        )
+    fp = runs.input_fingerprint(ctx, exact=False)
+    return study_chain.chain_state(
+        fork_dir,
+        study_chain.NetworkProbe(fp or None, None if fp else SAVED_NO_FINGERPRINT),
+    )
 
 
 def read_result(fork_dir) -> dict | None:

@@ -512,6 +512,24 @@ def test_a_member_stresses_only_its_hours_with_the_scenarios_own_mutation():
     assert notes == ["stress 'heat' applied to 48 snapshots from 2026-01-10 00:00:00"]
 
 
+def test_a_stress_window_longer_than_its_month_is_the_whole_month():
+    """40 days in a 31-day January: capped at the month, from the 1st."""
+    snaps = pd.date_range("2025-12-01", periods=24 * 100, freq="h")
+    [(_, hours)] = B.stress_windows(_member("2026-01-10T00:00:00", 40.0), snaps)
+    assert hours[0] == pd.Timestamp("2026-01-01 00:00")
+    assert hours[-1] == pd.Timestamp("2026-01-31 23:00")
+    assert len(hours) == 31 * 24
+
+
+def test_a_stress_window_longer_than_the_rest_of_its_month_ends_at_month_end():
+    """20 days from 20 January: ends with January, starts 20 days before."""
+    snaps = pd.date_range("2025-12-01", periods=24 * 100, freq="h")
+    [(_, hours)] = B.stress_windows(_member("2026-01-20T00:00:00", 20.0), snaps)
+    assert hours[0] == pd.Timestamp("2026-01-12 00:00")
+    assert hours[-1] == pd.Timestamp("2026-01-31 23:00")
+    assert len(hours) == 20 * 24
+
+
 def test_a_stress_window_near_its_month_end_moves_back_and_keeps_its_weight():
     snaps = pd.date_range("2026-01-01", periods=24 * 40, freq="h")
     [(sid, hours)] = B.stress_windows(_member("2026-01-30T00:00:00", 7.0), snaps)
@@ -663,12 +681,26 @@ def test_a_table_the_record_does_not_name_gives_no_cost():
     )
 
 
-def test_a_fork_not_open_keeps_its_cost_and_says_so():
-    [fig] = OR.bundle_figures([_fork("1", 100.0, freshness="unknown")])
-    assert (fig["cost"], fig["note"]) == (
-        100.0,
-        "the network was not compared: the fork is not open",
+def test_a_record_not_compared_has_no_cost_and_names_why():
+    """GK A C6: a planning record whose network was not compared is never
+    ranked as current; the network note, else the ledger note, says why."""
+    fork = _fork("1", 100.0, freshness="unknown")
+    fork["state"]["network"] = {"compared": False, "note": "project not open"}
+    fork["state"]["ledger"] = {"compared": False, "note": "ledger gone"}
+    [fig] = OR.bundle_figures([fork])
+    assert (fig["cost"], fig["reason"]) == (
+        None,
+        "no lifecycle cost: the planning record was not compared (project not open)",
     )
+    del fork["state"]["network"]
+    [fig] = OR.bundle_figures([fork])
+    assert fig["reason"] == (
+        "no lifecycle cost: the planning record was not compared (ledger gone)"
+    )
+    del fork["state"]["ledger"]
+    [fig] = OR.bundle_figures([fork])
+    assert fig["reason"] == "no lifecycle cost: the planning record was not compared"
+    assert "note" not in fig
 
 
 def test_fewer_than_two_costs_is_refused_by_name():

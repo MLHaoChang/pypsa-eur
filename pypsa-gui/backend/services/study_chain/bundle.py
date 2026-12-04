@@ -206,15 +206,67 @@ def effective_ledger(base_ledger: Iterable[Any], overrides: Mapping[str, Any]) -
     return out
 
 
+#: The ledger row that pins what a fork's stress member is built from.
+STRESS_INPUTS = LEDGER_PREFIX + "stress_inputs"
+
+
+def stress_inputs_row(project_dir) -> tuple[dict | None, str | None]:
+    """(row, problem): the ledger row pinning a stress member's inputs (GK A C3).
+
+    A member is built (``stress_bundle.bundle_for_project``) from the fork's
+    network and its stress sidecar: the scenarios and the bundle settings.
+    The planning record already pins the network, so the row carries a
+    digest of the other two, as the run reads them. Pinning a digest of the
+    member itself would mean loading the network on every chain read; the
+    sidecar digest plus the network pin cover the same inputs. Being a
+    ledger row, it is pinned by the effective-ledger pin with no new
+    mechanism: an edit to a scenario or the bundle settings marks the
+    inputs and planning records out of date (``record.evaluate``). A
+    sidecar that cannot be read is a named problem."""
+    import pathlib
+
+    from harness.guards import fingerprint
+    from services.adequacy import stress
+
+    d = pathlib.Path(project_dir)
+    scenarios, error = stress.load_scenarios_checked(d)
+    if error:
+        return None, f"the stress scenarios cannot be read: {error}"
+    try:
+        config = stress.load_bundle_config(d)
+    except stress.StressValidationError as exc:
+        return None, f"the stress bundle settings cannot be read: {exc}"
+    return {
+        "key": STRESS_INPUTS,
+        "item": "Scenario stress member inputs",
+        "value": fingerprint({"scenarios": scenarios, "bundle": config}),
+        "source": "stress scenarios",
+        "provenance": "user",
+    }, None
+
+
 def ledger_for(project_dir, ledger: list | None) -> tuple[list | None, str | None]:
-    """The ledger a project's chain reads: ``ledger`` plus its overrides.
-    None with the problem when the overrides cannot be read."""
+    """The ledger a project's chain reads: ``ledger`` plus its overrides,
+    and for a stress member the row pinning its inputs (``stress_inputs_row``).
+    None with the problem when the overrides or that row cannot be read."""
     if ledger is None:
         return None, None
     overrides, problem = read_overrides(project_dir)
     if overrides is None:
         return None, problem
-    return (effective_ledger(ledger, overrides) if overrides else ledger), None
+    if not overrides:
+        return ledger, None
+    out = effective_ledger(ledger, overrides)
+    if STRESS_MEMBER in overrides:
+        row, problem = stress_inputs_row(project_dir)
+        if row is None:
+            return None, problem
+        out = [
+            r
+            for r in out
+            if not (isinstance(r, Mapping) and r.get("key") == STRESS_INPUTS)
+        ] + [row]
+    return out, None
 
 
 def assumptions(overrides: Mapping[str, Any]) -> list[dict]:

@@ -72,7 +72,7 @@ def _comparison(made):
             {
                 "option_id": f"future-{i}",
                 "label": name,
-                "state": study_chain.chain_state(d),
+                "state": BC.comparison_state(d, name),
                 "result": BC.read_result(d),
             }
             for i, (d, name) in enumerate(zip(made.dirs, made.names), 1)
@@ -255,6 +255,18 @@ def test_deleting_a_bundle_fork_checks_its_owner(made):
         assert F.delete_bundle_fork(db, row, bundle_id="b1", base_uuid=str(base.id))
         assert [r.name for r in F.bundle_forks(db, base, "b1")] == made.names[:2]
     assert not made.dirs[2].exists()
+
+
+def test_a_fork_whose_owner_key_names_another_base_is_not_listed_as_bundle_owned(
+    client, made
+):
+    """The list's mark needs the owner key to name the database parent, not
+    only a bundle id (``projects._mark_study_owned``)."""
+    _set_meta(made.dirs[0], owner_bundle_base="00000000-0000-0000-0000-000000000000")
+    rows = {p["name"]: p for p in client.get("/api/projects/").json()}
+    assert rows[made.names[0]]["bundle_owned"] is False
+    assert rows[made.names[0]].get("owner_bundle_id") is None
+    assert rows[made.names[1]]["bundle_owned"] is True
 
 
 def test_forks_are_listed_as_bundle_children(client, made):
@@ -614,3 +626,198 @@ def test_a_fork_stresses_its_own_member_not_the_first(made, monkeypatch, slot):
     monkeypatch.setattr(B, "apply_overrides", apply)
     assert _refusal(made) == "seen"
     assert seen == [want]
+
+
+# ── GK A C6: a closed fork is judged on its saved network ────────────────
+
+
+def _edit_saved_network(made, slot):
+    """Edit the fork's saved network without opening it: load the saved
+    project as a private context, change a load and save it as the app does."""
+    from routers import projects
+    from services import ic_sensitivity as ics
+
+    d, name = made.dirs[slot - 1], made.names[slot - 1]
+    ctx = ics._load_saved(str(d), name)
+    n = ctx.network
+    load = n.loads.index[0]
+    if load in n.loads_t.p_set.columns:
+        n.loads_t.p_set[load] = n.loads_t.p_set[load] * 2
+    else:
+        n.loads.loc[load, "p_set"] = n.loads.at[load, "p_set"] * 2 + 1.0
+    projects._save_context(ctx, name, storage_dir=d)
+
+
+def test_an_edited_and_closed_fork_is_out_of_date_and_not_ranked(made):
+    _run(made)
+    _edit_saved_network(made, 2)
+    state = BC.comparison_state(made.dirs[1], made.names[1])
+    planning = next(s for s in state["stages"] if s["stage"] == "planning")
+    assert (planning["status"], planning["freshness"]) == ("out_of_date", "stale")
+    assert "network" in planning["stale_because"]
+    figures = _comparison(made)
+    assert [f["cost"] is not None for f in figures] == [True, False, True]
+    assert (
+        figures[1]["reason"] == "no lifecycle cost: the planning stage is out of date"
+    )
+    out = OR.rank_lifecycle_cost(figures)
+    assert [(r["option_id"], r["rank"]) for r in out["rows"]] == [
+        ("future-1", 1),
+        ("future-3", 2),
+        ("future-2", None),
+    ]
+
+
+def test_an_unedited_closed_fork_reads_fresh_on_its_saved_network(made):
+    _run(made, slots=(1,))
+    state = BC.comparison_state(made.dirs[0], made.names[0])
+    planning = next(s for s in state["stages"] if s["stage"] == "planning")
+    assert (planning["status"], planning["freshness"]) == ("done", "fresh")
+    assert state["network"] == {"compared": True, "note": None}
+
+
+@pytest.mark.parametrize(
+    "fail,note",
+    [
+        ("stale", "the saved files changed during the load"),
+        ("broken", BC.SAVED_UNREADABLE),
+        ("no_fp", BC.SAVED_NO_FINGERPRINT),
+    ],
+)
+def test_a_closed_fork_whose_saved_network_cannot_be_compared_is_not_ranked(
+    made, monkeypatch, fail, note
+):
+    from services import ic_sensitivity as ics
+    from services.provenance_graph import runs
+
+    _run(made)
+
+    def load(*a):
+        if fail == "stale":
+            raise ics.StepStale("the saved files changed during the load")
+        raise OSError("gone")
+
+    if fail == "no_fp":
+        monkeypatch.setattr(runs, "input_fingerprint", lambda ctx, exact: "")
+    else:
+        monkeypatch.setattr(ics, "_load_saved", load)
+    for fig in _comparison(made):
+        assert (fig["cost"], fig["reason"]) == (
+            None,
+            f"no lifecycle cost: the planning record was not compared ({note})",
+        )
+
+
+def test_an_open_forks_live_probe_is_used_as_given(made, monkeypatch):
+    from services import ic_sensitivity as ics
+
+    _run(made, slots=(1,))
+    monkeypatch.setattr(ics, "_load_saved", lambda *a: pytest.fail("loaded"))
+    live = study_chain.NetworkProbe("other", None)
+    state = BC.comparison_state(made.dirs[0], made.names[0], live)
+    planning = next(s for s in state["stages"] if s["stage"] == "planning")
+    assert "network" in planning["stale_because"]
+    busy = study_chain.NetworkProbe(None, study_chain.BUSY)
+    state = BC.comparison_state(made.dirs[0], made.names[0], busy)
+    assert state["network"] == {"compared": False, "note": study_chain.BUSY}
+
+
+# ── GK A C3: a stress member's inputs are pinned ──────────────────────────
+
+
+def _heat(mult=1.3):
+    return {
+        "id": "heat",
+        "name": "Heat wave",
+        "kind": "parametric",
+        "frequency_per_year": 0.05,
+        "electrical_load_multiplier": mult,
+        "renewable_availability_multiplier": 0.5,
+    }
+
+
+def test_editing_a_forks_stress_scenario_marks_it_out_of_date(made, monkeypatch):
+    from services.adequacy import stress as ST
+
+    _members(monkeypatch)
+    ST.save_scenarios(made.dirs[0], [_heat()])
+    project_meta.update_key(
+        made.dirs[0], "scenario_overrides", lambda _: {"stress_member": "worst"}
+    )
+    _run(made, slots=(1, 2))
+    assert [_stage(d, "planning")["status"] for d in made.dirs[:2]] == ["done"] * 2
+    assert (
+        B.STRESS_INPUTS.replace("scenario/", "key:scenario/")
+        in (_stage(made.dirs[0], "planning")["record"]["inputs"]["ledger"])
+    )
+    ST.save_scenarios(made.dirs[0], [_heat(1.5)])
+    planning = _stage(made.dirs[0], "planning")
+    assert planning["status"] == "out_of_date"
+    inputs = _stage(made.dirs[0], "inputs")
+    assert inputs["stale_because"] == ["ledger:key:scenario/stress_inputs"]
+    # A fork without a stress member pins no sidecar: its own edit leaves it.
+    ST.save_scenarios(made.dirs[1], [_heat(1.5)])
+    assert _stage(made.dirs[1], "planning")["status"] == "done"
+    ledger, _ = study_chain._ledger(made.dirs[1])
+    assert B.STRESS_INPUTS not in [r.get("key") for r in ledger]
+
+
+def test_editing_the_stress_bundle_settings_marks_the_fork_out_of_date(
+    made, monkeypatch
+):
+    from services.adequacy import stress as ST
+
+    _members(monkeypatch)
+    project_meta.update_key(
+        made.dirs[0], "scenario_overrides", lambda _: {"stress_member": "worst"}
+    )
+    _run(made, slots=(1,))
+    assert _stage(made.dirs[0], "planning")["status"] == "done"
+    (made.dirs[0] / ST.SIDECAR_NAME).write_text(
+        json.dumps({"__schema__": ST.SCHEMA, "scenarios": [], "bundle": {"seed": 7}})
+    )
+    assert _stage(made.dirs[0], "planning")["status"] == "out_of_date"
+
+
+def test_an_unreadable_stress_sidecar_makes_a_stress_forks_ledger_unreadable(
+    made, monkeypatch
+):
+    from services.adequacy import stress as ST
+
+    project_meta.update_key(
+        made.dirs[0], "scenario_overrides", lambda _: {"stress_member": "worst"}
+    )
+    (made.dirs[0] / ST.SIDECAR_NAME).write_text("{not json")
+    ledger, problem = study_chain._ledger(made.dirs[0])
+    assert ledger is None
+    assert problem.startswith("the stress scenarios cannot be read: ")
+    (made.dirs[0] / ST.SIDECAR_NAME).write_text(
+        json.dumps({"__schema__": ST.SCHEMA, "scenarios": [], "bundle": {"x": 1}})
+    )
+    assert study_chain._ledger(made.dirs[0]) == (
+        None,
+        "the stress bundle settings cannot be read: bundle has unknown settings ['x']",
+    )
+    assert _refusal(made).startswith("the stress bundle settings cannot be read")
+
+
+# ── a corrupt metadata.json (disclosed in the PR body) ────────────────────
+
+
+def test_a_corrupt_metadata_file_makes_a_plain_projects_ledger_unreadable(made):
+    """The ledger now reads the project's overrides from metadata.json, so a
+    corrupt file names a ledger problem as well as the store problem it
+    already gave. The chain was unreadable before too."""
+    d = made.base.dir
+    (d / "metadata.json").write_text("{not json")
+    assert study_chain._ledger(d) == (None, "metadata.json cannot be read")
+    chain = study_chain.chain_state(d)
+    assert chain["readable"] is False
+    assert chain["ledger"] == {
+        "compared": False,
+        "note": "metadata.json cannot be read",
+    }
+    assert {s["status"] for s in chain["stages"]} == {"unreadable"}
+    with pytest.raises(study_chain.StudyChainStoreError) as err:
+        study_chain.record_stage(d, "inputs", ledger_keys=["item:scr_min"])
+    assert str(err.value) == "metadata.json cannot be read; nothing recorded"
