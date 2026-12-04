@@ -425,3 +425,44 @@ def test_the_export_block_is_empty_without_an_export_price():
     cfg = dict(compiled.commercial())
     cfg.pop("export_price_ref", None)
     assert export_block(n, cfg) == {}
+
+
+@pytest.mark.live_solve
+def test_the_export_block_weights_by_the_interval_and_never_invents_a_figure():
+    """Mutant-driven: the interval weight enters the volume; no flow or a NaN flow gives no
+    volume (None, not 0); a zero export gives no price (never a division); an unpriced period
+    keeps its volume but has no revenue and no price."""
+    import numpy as np
+    from services.results.value_flows import export_block
+    from tests.golden import site_fixture as sf
+
+    n, _cfg, compiled, _ledger = sf.site_case_option("bess_pv_2h")
+    c = compiled.config
+    link = compiled.commercial()["export_link"]
+    if getattr(n, "model", None) is not None:
+        n.model.solver_model = None                              # a solved network copies only without it
+
+    n.snapshot_weightings.loc[:, :] = 2.0                        # not 1: the weight matters
+    block = export_block(n, c)["_"]
+    assert block["volume_mwh"] == pytest.approx(2.0 * float(n.links_t.p0[link].sum()), rel=1e-12)
+    assert block["avg_price"] == pytest.approx(block["revenue"] / block["volume_mwh"], rel=1e-12)
+
+    n2 = n.copy()
+    n2.links_t.p0[link] = 0.0                                    # nothing exported
+    zero = export_block(n2, c)["_"]
+    assert zero["volume_mwh"] == 0.0 and zero["avg_price"] is None
+
+    n3 = n.copy()
+    n3.links_t.p0.loc[n3.snapshots[0], link] = np.nan            # an unknown flow is not 0
+    unknown = export_block(n3, c)["_"]
+    assert unknown["volume_mwh"] is None and unknown["avg_price"] is None
+
+    n4 = n.copy()
+    n4.links_t.p0 = n4.links_t.p0.drop(columns=[link])           # the flow is not in the results
+    assert export_block(n4, c)["_"]["volume_mwh"] is None
+
+    n5 = n.copy()
+    n5.links_t["ic_export_price"][link] = np.nan                 # a price that is unknown
+    unpriced = export_block(n5, c)["_"]
+    assert unpriced["revenue"] is None and unpriced["avg_price"] is None
+    assert unpriced["volume_mwh"] == pytest.approx(block["volume_mwh"], rel=1e-12)

@@ -249,7 +249,7 @@ def export_block(n, commercial) -> dict[str, dict[str, float | None]]:
     link = parsed.export_link
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)
     flow = (p0[link].reindex(n.snapshots).to_numpy(dtype=float)
-            if (p0 is not None or link in p0.columns) else None)
+            if p0 is not None and link in p0.columns else None)
     out: dict[str, dict[str, float | None]] = {}
     for p in _periods(n):
         key = _key(p)
