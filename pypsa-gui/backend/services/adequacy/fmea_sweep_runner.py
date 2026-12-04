@@ -167,6 +167,25 @@ def fmeca_roles(n, model) -> dict:
     return roles
 
 
+class FmecaRefusal(ValueError):
+    """The network has no RBD to analyse (no critical bus, or not one): the
+    route's 422. Any other error is a bug, never a 422."""
+
+
+# What the About sheet says about the sweep cross-reference.
+SWEEP_REFERENCE_WORDS = {
+    "current": "the last sweep describes the current network",
+    "stale": "the network was edited since the last sweep, so its figures are not shown",
+    "unknown": "it cannot be told whether the last sweep describes the current network, "
+               "so its figures are not shown",
+    "none": "no finished contingency sweep",
+}
+
+
+_BASIS_WORDS = {None: "per study horizon", "per_horizon": "per study horizon",
+                "per_event": "per event"}
+
+
 def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
     """``(state, {branch name: its class-B failure mode})``: the contingency
     sweep's measured rows, and whether they describe the current network
@@ -206,7 +225,10 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
     from services.adequacy import fmeca, rbd
     from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
 
-    model = rbd.template_rbd(n)
+    try:
+        model = rbd.template_rbd(n)
+    except ValueError as exc:
+        raise FmecaRefusal(str(exc)) from exc
     roles = fmeca_roles(n, model)
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
@@ -218,8 +240,14 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
     sweep_state, swept = _sweep_reference(sweep_record)
     for r in rows:
         fm = swept.get(r["name"]) or {}
-        r["sweep_criticality_eur_per_year"] = fm.get("criticality_eur_per_year") if priced else None
-        r["sweep_criticality_basis"] = fm.get("criticality_basis") if fm else None
+        # Only a per-year sweep figure sits under the per-year column; one on
+        # another basis is named, not shown (GK A F4: never merged).
+        per_year = fm.get("criticality_basis") == "annualised"
+        r["sweep_criticality_eur_per_year"] = (
+            fm.get("criticality_eur_per_year") if fm and per_year and priced else None)
+        r["sweep_criticality_basis"] = (
+            None if not fm else "per year, measured by the sweep" if per_year
+            else f"{_BASIS_WORDS.get(fm.get('criticality_basis'), 'another basis')}, not shown")
     return {
         "rows": rows,
         "spofs": [r["name"] for r in rows if r["spof"]],
@@ -237,6 +265,9 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
     }
 
 
+HEADER_ROW = 2
+
+
 def fmeca_workbook(payload: dict) -> bytes:
     """The FMECA worksheet as an xlsx: the payload's rows in its order, under
     ``fmeca.COLUMNS`` (the UI grid's columns), and an About sheet with the
@@ -251,13 +282,15 @@ def fmeca_workbook(payload: dict) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "FMECA"
-    heading(ws, 1, [label for _key, label in fmeca.COLUMNS])
-    for i, r in enumerate(payload.get("rows") or [], start=2):
-        for j, (key, _label) in enumerate(fmeca.COLUMNS, start=1):
-            v = r.get(key)
-            put(ws, i, j, ("Yes" if v else "No") if isinstance(v, bool) else v)
+    # GK A F4: the basis on the worksheet itself, above its header.
+    put(ws, 1, 1, f"Criticality (€ per year) is an {fmeca.CRITICALITY_BASIS_TEXT}: "
+                  f"{fmeca.CRITICALITY_FORMULA_TEXT}.")
+    heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
+    for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):
+        for j, v in enumerate(fmeca.worksheet_cells(r), start=1):
+            put(ws, i, j, v)
     width(ws, {"A": 34, "B": 16, "C": 30, "D": 48, "L": 60})
-    ws.freeze_panes = "B2"
+    ws.freeze_panes = f"B{HEADER_ROW + 1}"
     about = wb.create_sheet("About")
     voll = payload.get("voll_eur_per_mwh")
     lines = [
@@ -267,18 +300,18 @@ def fmeca_workbook(payload: dict) -> bytes:
         ("Critical peak (MW)", payload.get("critical_peak_mw")),
         ("VoLL (€/MWh)", voll),
         ("System availability", payload.get("system_availability")),
-        ("Criticality basis", f"{fmeca.CRITICALITY_BASIS_TEXT}: (availability with the "
-                              "element never failing − availability) × 8760 h × critical "
-                              "peak × VoLL"),
+        ("Criticality basis", f"{fmeca.CRITICALITY_BASIS_TEXT}: "
+                              f"{fmeca.CRITICALITY_FORMULA_TEXT}"),
         ("Contingency sweep criticality", "the last contingency sweep's measured class-B "
                                           "figure for that branch, on the sweep's own basis; "
                                           "shown only while the sweep is current "
-                                          f"(now: {payload.get('sweep_reference')})"),
+                                          f"(now: {SWEEP_REFERENCE_WORDS.get(payload.get('sweep_reference'), 'not known')})"),
         ("Severity", "criticality ÷ occurrence: the cost of one occurrence"),
         ("Detection", "1 = always detected before it matters … 10 = found only by the demand"),
         ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets enumerated to "
                  f"order {payload.get('max_cut_order')}"
-                 + ("; some larger ones were left out, their rows read '>N'"
+                 + ("; some larger ones may have been left out, and a row with none "
+                    f"within the order reads '>{payload.get('max_cut_order')}'"
                     if payload.get("truncated") else "") + ")"),
     ]
     if voll is None:

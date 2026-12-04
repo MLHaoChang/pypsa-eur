@@ -51,3 +51,5 @@ GK A (45), plan GO for the engine PR, 2026-12-04, conditions verbatim:
 - F10 TDD as listed, plus mutants on fmeca.py (MOCUS minimisation, the k-of-n subset size, the Birnbaum sign, the SPOF flag and the truncation flag), with survivors killed or argued in the body.
 
 UX (40), plan GO for the UI PR, 2026-12-04: FMEA tab as the interim home; conditions 1–9 (Guided SPOF sentences in the existing Guided FMEA home, headers in words, key line, role words, ResultState states, xlsx button, light and dark shots, vitest), carried in the UI PR body.
+
+Follow-up (F3): `fmeca.fmeca_table(..., groups=...)` takes common-cause groups, but `build_fmeca_payload` passes none, because no project carries groups yet. When issue 59 (`template_groups`) lands, pass its groups into `build_fmeca_payload`, so each shock gets its row on the route and the xlsx.

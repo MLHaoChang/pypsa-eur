@@ -69,8 +69,11 @@ ROLE_STANDBY_SPARE = "standby spare"
 ROLE_CHANGEOVER = "changeover"
 ROLE_COMMON_CAUSE = "common cause"
 
-# Generic detection ratings, 1 = certain to be detected before it matters,
-# 10 = cannot be detected before the demand finds it.
+# Generic detection ratings on the IEC 60812 style 1 to 10 scale: 1 = certain
+# to be detected before it matters, 10 = cannot be detected before the demand
+# finds it. Generic engineering judgement by how the failure shows itself
+# (self-announcing trip, alarmed symptom, or hidden until a demand or proof
+# test), not survey data.
 DETECTION: dict[str, int] = {
     ROLE_GENERATION: 2,  # a running unit's trip is alarmed at once
     ROLE_STORAGE: 2,
@@ -91,9 +94,9 @@ RECOMMENDATION_KIND: dict[str, str] = {
     ROLE_CONVERSION: "n1_conversion",
 }
 _RECOMMENDATION_TEXT: dict[str, str] = {
-    "n1_generation": "add an N+1 generating unit (redundancy scenario n1_generation)",
-    "parallel_storage": "add a parallel storage train (redundancy scenario parallel_storage)",
-    "n1_conversion": "add an N+1 conversion unit (redundancy scenario n1_conversion)",
+    "n1_generation": "add an N+1 generating unit",
+    "parallel_storage": "add a parallel storage train",
+    "n1_conversion": "add an N+1 conversion unit",
 }
 _COMMON_CAUSE_RECOMMENDATION = (
     "separate the shared cause (a diverse supply, segregated switchgear or cooling) "
@@ -115,6 +118,7 @@ COLUMNS: tuple[tuple[str, str], ...] = (
     ("detection", "Detection (1 to 10)"),
     ("criticality_eur_per_year", "Criticality (€ per year)"),
     ("sweep_criticality_eur_per_year", "Criticality from the contingency sweep (€ per year)"),
+    ("sweep_criticality_basis", "Contingency sweep basis"),
     ("recommendation", "Recommendation"),
 )
 
@@ -124,6 +128,22 @@ CRITICALITY_BASIS = "annualised_upper_bound"
 CRITICALITY_BASIS_TEXT = (
     "annualised upper bound: full critical peak lost for the expected outage hours"
 )
+
+
+CRITICALITY_FORMULA_TEXT = (
+    "(availability with the element never failing − availability) × 8760 h × "
+    "the critical peak × VoLL"
+)
+
+
+def worksheet_cells(row: Mapping) -> list:
+    """One row's cells under ``COLUMNS``, as the UI shows them: a flag reads
+    Yes or No; None stays None (the writer marks it not established)."""
+    out = []
+    for key, _label in COLUMNS:
+        v = row.get(key)
+        out.append(("Yes" if v else "No") if isinstance(v, bool) else v)
+    return out
 
 
 def shock_name(group: str) -> str:
@@ -175,18 +195,24 @@ def _product(groups: list[list[frozenset]], max_order: int, t: _Truncation) -> l
 # cut set (the shock repeats), so their combinations are walked, this many at
 # most per block; past it the walk stops and the truncation is disclosed.
 MAX_COMBINATIONS = 20_000
+# A capacity k-of-n this wide or narrower is walked at every size (2^12
+# subsets at most), so its truncation flag is exact: it is set only when a
+# minimal shortfall really needs more than ``max_order`` elements.
+EXACT_WIDTH = 12
 
 
 def _failing_children(b, max_order: int, t: _Truncation, deep: bool) -> list[tuple]:
     """The minimal sets of child indices whose failure fails ``b``. Without
-    shocks (``deep`` False) every element name is distinct, so a set of more
-    than ``max_order`` children cannot give a cut set within the order and is
-    not walked; with shocks, every size is walked up to ``MAX_COMBINATIONS``."""
+    shocks (``deep`` False) every element name is distinct, so more than
+    ``max_order`` failing children cannot give a cut set within the order: a
+    k-of-n needing them is not walked, and a capacity k-of-n wider than
+    ``EXACT_WIDTH`` is walked only to ``max_order``. With shocks, every size
+    is walked up to ``MAX_COMBINATIONS`` (``_single_shocks`` keeps the SPOFs
+    exact past it). Every skipped walk sets the truncation flag."""
     n = len(b.children)
-    limit = n if deep else min(n, max_order)
     if isinstance(b, Parallel) or b.k is not None:
         need = n if isinstance(b, Parallel) else n - b.k + 1
-        if need > limit or math.comb(n, need) > MAX_COMBINATIONS:
+        if (need > max_order and not deep) or math.comb(n, need) > MAX_COMBINATIONS:
             t.hit = True
             return []
         return list(itertools.combinations(range(n), need))
@@ -194,6 +220,7 @@ def _failing_children(b, max_order: int, t: _Truncation, deep: bool) -> list[tup
     total = sum(caps)
     found: list[tuple] = []
     walked = 0
+    limit = n if (deep or n <= EXACT_WIDTH) else max_order
     for size in range(1, limit + 1):
         for combo in itertools.combinations(range(n), size):
             walked += 1
@@ -228,7 +255,32 @@ def _cuts(b, max_order: int, t: _Truncation, deep: bool = False) -> list[frozens
     out: list[frozenset] = []
     for combo in _failing_children(b, max_order, t, deep):
         out += _product([child[i] for i in combo], max_order, t)
+    if deep:
+        out += _single_shocks(b, child)
     return _minimise(out)
+
+
+def _fails(b, down: set) -> bool:
+    """Is a parallel or k-of-n block down with the children ``down`` down?"""
+    n = len(b.children)
+    if isinstance(b, Parallel):
+        return len(down) == n
+    if b.k is not None:
+        return n - len(down) < b.k
+    up = sum(rbd.capacity_mw(c) for i, c in enumerate(b.children) if i not in down)
+    return up < b.threshold_mw - rbd.MW_TOL
+
+
+def _single_shocks(b, child: list[list[frozenset]]) -> list[frozenset]:
+    """The order-1 cut sets a shared shock gives a block by taking down
+    enough of its children, found directly so that no combination cap can
+    hide one (GK A F2: SPOF stays exact; F3)."""
+    legs: dict[str, set] = {}
+    for i, sets in enumerate(child):
+        for st in sets:
+            if len(st) == 1:
+                legs.setdefault(next(iter(st)), set()).add(i)
+    return [frozenset({x}) for x, down in legs.items() if _fails(b, down)]
 
 
 def _shock_tree(b, shocks: Mapping[str, tuple]):

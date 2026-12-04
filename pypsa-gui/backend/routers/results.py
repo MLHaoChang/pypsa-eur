@@ -1246,7 +1246,7 @@ def _fmeca_payload() -> dict:
     # AA 39: read through the context's write epoch (409 network_busy during
     # a gated write) and under the mutation lock, like /fmea_modes: a solve
     # scales the load frame in place for its duration.
-    from services.adequacy.fmea_sweep_runner import build_fmeca_payload
+    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
     from services.network_read import ctx_read
 
     def read(n):
@@ -1255,13 +1255,13 @@ def _fmeca_payload() -> dict:
                                        sweep_record=_state.get("fmea_sweep"))
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
-    except ValueError as exc:
+    except FmecaRefusal as exc:
         raise HTTPException(422, str(exc)) from exc
 
 
 @results_router.get("/fmeca")
 def get_fmeca():
-    """The FMECA worksheet (DC chain 16): one row per failure mode of the
+    """The FMECA worksheet: one row per failure mode of the
     site's reliability-block diagram, with occurrence, severity, detection,
     criticality (€ per year), the SPOF flag from its minimal cut sets and,
     for a SPOF, the redundancy step. Never solves. 422 when the network has

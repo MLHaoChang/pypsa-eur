@@ -358,3 +358,42 @@ def test_an_unknown_role_falls_back_to_a_parallel_path():
     assert row["redundancy_scenario"] is None
     assert "parallel path (N+1)" in row["recommendation"]
     assert row["detection"] == fmeca.DETECTION_DEFAULT
+
+
+@pytest.mark.parametrize("width", [25])
+def test_a_shock_over_every_leg_is_a_spof_past_the_combination_cap(width):
+    # Review finding: C(25, 25) is one set, but a 13-of-25 bank needs
+    # C(25, 13) > MAX_COMBINATIONS combinations; the shock that takes every
+    # leg is found directly, so the SPOF stays exact.
+    from services.adequacy import common_cause
+
+    names = tuple(f"u{i}" for i in range(width))
+    g = common_cause.CommonCauseGroup("gas", "gas_supply", names, 0.05)
+    for bank in (Parallel("bank", tuple(_c(nm, 0.05) for nm in names)),
+                 KofN("bank", tuple(_c(nm, 0.05) for nm in names), k=13),
+                 KofN("bank", tuple(_c(nm, 0.05, cap=10) for nm in names),
+                      threshold_mw=130)):
+        t = fmeca.fmeca_table(Series("r", (bank,)), critical_peak_mw=1.0,
+                              voll_eur_per_mwh=1.0, groups=(g,))
+        by = {r["name"]: r for r in t["rows"]}
+        assert by[fmeca.shock_name("gas")]["spof"], bank
+        assert t["truncated"]
+
+
+def test_a_shock_over_too_few_legs_is_not_a_spof():
+    from services.adequacy import common_cause
+
+    bank = KofN("bank", tuple(_c(f"u{i}", 0.05) for i in range(4)), k=2)
+    g = common_cause.CommonCauseGroup("sw", "shared_switchgear", ("u0", "u1"), 0.05)
+    by = {r["name"]: r for r in fmeca.fmeca_rows(
+        Series("r", (bank,)), critical_peak_mw=1.0, voll_eur_per_mwh=1.0, groups=(g,))}
+    # Two of four legs down leaves two: 2-of-4 still up; the shock is order 2.
+    assert not by[fmeca.shock_name("sw")]["spof"]
+    assert by[fmeca.shock_name("sw")]["lowest_cut_order"] == 2
+
+
+def test_worksheet_cells_read_flags_as_words():
+    row = {"name": "x", "spof": True, "lowest_cut_order": 1}
+    cells = dict(zip([k for k, _ in fmeca.COLUMNS], fmeca.worksheet_cells(row)))
+    assert cells["spof"] == "Yes" and cells["name"] == "x"
+    assert cells["criticality_eur_per_year"] is None

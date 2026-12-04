@@ -222,8 +222,13 @@ def _fmea(run) -> ViewData | None:
     # template-e2e 24: the study's own rows while it is the newest source, as the app shows them.
     p = build_fmea_modes_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
                                  get_lock=get_lock, **study_fmea_args(state))
+    fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
     if p is None:  # the route's 204: no failure mode from any source
-        return None
+        # DC chain 16: the FMECA reads the RBD, not the failure modes, so a
+        # network with a diagram still gets its table.
+        if fmeca_table is None:
+            return None
+        return ViewData(keys=[], tables=[fmeca_table], notes=[fmeca_note])
     modes = p.get("per_mode") or []
     rows = [_fmea_row(m) for m in modes]
     values = [*_FMEA_VALUES.values(), CRITICALITY, CRITICALITY_PER_YEAR, SEVERITY,
@@ -266,7 +271,6 @@ def _fmea(run) -> ViewData | None:
         notes.append("The sweep's closing base re-solve failed: the network is still on its "
                      "last contingency.")
     tables = [Table("Failure modes", "", frame, labels=len(_FMEA_LABELS))]
-    fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
     if fmeca_table is not None:
         tables.append(fmeca_table)
     notes.append(fmeca_note)
@@ -277,20 +281,19 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     """DC chain 16: the FMECA worksheet's rows (`GET /results/fmeca`), in its
     order and under its columns; a network with no RBD says why instead."""
     from services.adequacy import fmeca
-    from services.adequacy.fmea_sweep_runner import build_fmeca_payload
+    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
     try:
         with get_lock():
             p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"))
-    except ValueError as exc:
+    except FmecaRefusal as exc:
         return None, f"FMECA: no reliability-block diagram for this network ({exc})."
-    frame = pd.DataFrame([{label: r.get(key) for key, label in fmeca.COLUMNS}
-                          for r in p["rows"]],
+    frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],
                          columns=[label for _key, label in fmeca.COLUMNS])
     return (Table("FMECA", "", frame, labels=6),
             "FMECA: the site's reliability-block diagram, one row per failure mode, ranked by "
-            f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: the availability the "
-            "element costs × 8760 h × the critical peak × VoLL); SPOF marks a minimal cut set "
-            "of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
+            f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: "
+            f"{fmeca.CRITICALITY_FORMULA_TEXT}); a single point of failure is a minimal cut "
+            "set of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
                             if p["truncated"] else "") + ".")
 
 

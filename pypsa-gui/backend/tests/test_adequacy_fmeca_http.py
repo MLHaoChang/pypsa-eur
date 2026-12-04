@@ -35,8 +35,10 @@ def _sheet_rows(blob: bytes) -> list[dict]:
     ws = load_workbook(io.BytesIO(blob))["FMECA"]
     values = list(ws.iter_rows(values_only=True))
     labels = [label for _key, label in fmeca.COLUMNS]
-    assert list(values[0]) == labels
-    return [dict(zip(labels, v)) for v in values[1:]]
+    # Row 1 is the basis note (GK A F4), row 2 the header.
+    assert str(values[0][0]).startswith("Criticality (€ per year) is an annualised upper bound")
+    assert list(values[1]) == labels
+    return [dict(zip(labels, v)) for v in values[2:]]
 
 
 def _cell(v):
@@ -127,7 +129,7 @@ def test_a_current_sweep_attaches_its_class_b_figure_on_its_own_basis(
     by = {r["name"]: r for r in p["rows"]}
     t = by["site_transformer"]
     assert t["sweep_criticality_eur_per_year"] == 123.0
-    assert t["sweep_criticality_basis"] == "annualised"
+    assert t["sweep_criticality_basis"] == "per year, measured by the sweep"
     # Never merged: the RBD's own figure stays its own.
     assert t["criticality_eur_per_year"] != 123.0
     assert t["criticality_basis"] == fmeca.CRITICALITY_BASIS
@@ -154,7 +156,7 @@ def test_formula_looking_names_are_written_as_text():
     names = ["=SUM(A1:A2)", "+1", "-cmd", "@x"]
     rows = [{"name": nm, "spof": True, "criticality_eur_per_year": 1.0} for nm in names]
     ws = load_workbook(io.BytesIO(fmeca_workbook({"rows": rows})))["FMECA"]
-    for i, nm in enumerate(names, start=2):
+    for i, nm in enumerate(names, start=3):
         cell = ws.cell(row=i, column=1)
         assert cell.data_type == "s", (nm, cell.data_type)
         assert str(cell.value).lstrip("'") == nm or nm in str(cell.value)
@@ -266,3 +268,52 @@ def test_the_sweep_record_captures_the_network_revision(monkeypatch):
     assert isinstance(rec["network_revision"], int)
     assert study_state.edited_since(rec) is False
     _state.pop("fmea_sweep", None)
+
+
+def test_a_sweep_row_on_another_basis_is_named_not_shown(dc_network, monkeypatch):
+    from services import dirty_state
+
+    monkeypatch.setattr(dirty_state, "revision", lambda *a, **k: 7)
+    rec = _sweep(7)
+    rec["rows"][0]["failure_mode"]["criticality_basis"] = "per_horizon"
+    t = {r["name"]: r for r in _payload(dc_network, sweep=rec)["rows"]}["site_transformer"]
+    assert t["sweep_criticality_eur_per_year"] is None
+    assert t["sweep_criticality_basis"] == "per study horizon, not shown"
+
+
+def test_route_is_409_while_a_gated_write_runs(client, install_network, dc_network,
+                                               monkeypatch):
+    # F6: the read goes through ctx_read, whose NetworkBusy is the 409.
+    from services import network_read
+
+    install_network(dc_network.copy())
+
+    def busy(ctx, fn):
+        raise network_read.NetworkBusy()
+
+    monkeypatch.setattr(network_read, "ctx_read", busy)
+    for url in ("/api/results/fmeca", "/api/results/fmeca.xlsx"):
+        r = client.get(url)
+        assert r.status_code == 409, r.text
+
+
+def test_only_the_rbd_refusal_is_a_422(dc_network, monkeypatch):
+    # F6: any other ValueError is a bug, not a refusal.
+    from services.adequacy import fmeca as F
+    from services.adequacy.fmea_sweep_runner import FmecaRefusal
+
+    def boom(*a, **k):
+        raise ValueError("internal")
+
+    monkeypatch.setattr(F, "fmeca_table", boom)
+    with pytest.raises(ValueError) as exc:
+        _payload(dc_network)
+    assert not isinstance(exc.value, FmecaRefusal)
+
+
+def test_template_truncation_is_pinned(dc_network):
+    # The DC template's diagram, as built today: its widest k-of-n is within
+    # the order, so nothing is left out and no row reads ">3".
+    p = _payload(dc_network)
+    assert p["truncated"] is False
+    assert all(r["lowest_cut_order"] != f">{fmeca.MAX_ORDER}" for r in p["rows"])
