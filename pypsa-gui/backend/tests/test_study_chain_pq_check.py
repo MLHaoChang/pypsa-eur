@@ -115,13 +115,19 @@ def test_issue_06_step_pst_matches_the_flicker_screen(case):
     assert u["changes"] > 0 and u["step_mw"] > 0
     screen = fl.flicker_table(
         pd.DataFrame(
-            [{"unit": "x", "poc": "P", "step_mva": u["step_mva"],
-              "changes_per_min": u["changes_per_min"]}]
+            [
+                {
+                    "unit": "x",
+                    "poc": "P",
+                    "step_mva": u["step_mva"],
+                    "changes_per_min": u["changes_per_min"],
+                }
+            ]
         ),
         {"P": WEAK["sk_mva"]},
         fl.Limits(pst=0.8),
     ).units.iloc[0]
-    assert _rows(result)["pst"]["value"] == pytest.approx(screen["pst"], rel=1e-12)
+    assert _rows(result)["pst"]["value"] == screen["pst"]  # the screen's own number
     d = 100.0 * u["step_mva"] / WEAK["sk_mva"]
     assert screen["pst"] == pytest.approx(fl.pst(d, u["changes_per_min"]), rel=1e-12)
 
@@ -136,7 +142,9 @@ def _by_hand(case, poc):
         n = len(w.facility_mw) // per
         ps = []
         for j in range(n):
-            ch = fl.voltage_changes(w.facility_mw[j * per:(j + 1) * per], w.resolution_s, band)
+            ch = fl.voltage_changes(
+                w.facility_mw[j * per : (j + 1) * per], w.resolution_s, band
+            )
             d = [100.0 * k * abs(dp) / poc["sk_mva"] for _, dp in ch]
             ps.append((sum(2.3 * x**3.2 for x in d) / 600.0) ** (1 / 3.2))
         out.append(ps)
@@ -145,9 +153,11 @@ def _by_hand(case, poc):
 
 def test_pst_is_the_worst_10_min_interval_by_hand(case):
     by_hand = _by_hand(case, WEAK)
-    assert all(len(ps) == 6 for ps in by_hand)          # an hour is six intervals
+    assert all(len(ps) == 6 for ps in by_hand)  # an hour is six intervals
     rows = _rows(_check(case, WEAK))
-    assert rows["pst"]["value"] == pytest.approx(max(max(ps) for ps in by_hand), rel=1e-9)
+    assert rows["pst"]["value"] == pytest.approx(
+        max(max(ps) for ps in by_hand), rel=1e-9
+    )
 
 
 def test_plt_is_the_cubic_mean_of_the_window_intervals(case):
@@ -167,7 +177,10 @@ def test_a_tightened_thd_flips_the_verdict(case):
     result = _check(case, STRONG, basis=tight)
     assert _rows(result)["thd"]["verdict"] == "fail"
     assert result["verdict"] == "fail"
-    assert result["criteria_judged"]["thd"] != _check(case, STRONG)["criteria_judged"]["thd"]
+    assert (
+        result["criteria_judged"]["thd"]
+        != _check(case, STRONG)["criteria_judged"]["thd"]
+    )
 
 
 def test_a_tightened_pst_flips_the_verdict(case):
@@ -189,16 +202,22 @@ def test_every_template_default_carries_a_source(case):
         assert "assumed" in e["source"] and e["rated_mva"] > 0
     total = sum(e["rated_mva"] for e in em) * Q.TEMPLATE_PF
     spec = case["spec"]
-    assert total == pytest.approx(40.0 * (spec.pue_at_design + spec.ups_distribution_loss_share))
+    assert total == pytest.approx(
+        40.0 * (spec.pue_at_design + spec.ups_distribution_loss_share)
+    )
 
 
 def test_unsupplied_inputs_are_listed_as_data_gaps(case):
     result = _check(case)
     gaps = {g["key"]: g for g in result["data_gaps"]}
     assert set(gaps) == {
-        "pq:spectrum:ups_rectifiers", "pq:spectrum:cooling_drives",
-        "pq:power_factor:ups_rectifiers", "pq:power_factor:cooling_drives",
-        "pq:power_factor:auxiliary", "pq:i_l", "pq:hysteresis",
+        "pq:spectrum:ups_rectifiers",
+        "pq:spectrum:cooling_drives",
+        "pq:power_factor:ups_rectifiers",
+        "pq:power_factor:cooling_drives",
+        "pq:power_factor:auxiliary",
+        "pq:i_l",
+        "pq:hysteresis",
     }
     assert all(g["why"] for g in gaps.values())
     assert result["qualifier"] == "indicative (demo spectra)"
@@ -248,14 +267,18 @@ def test_no_windows_is_a_gap_and_flicker_unknown(case):
     assert "pq:windows" in {g["key"] for g in result["data_gaps"]}
     assert _rows(result)["pst"]["verdict"] == "unknown"
     # Every other limit passes: an unjudged one never leaves a pass.
-    assert {r["verdict"] for r in result["rows"] if r["id"] not in ("pst", "plt")} == {"pass"}
+    assert {r["verdict"] for r in result["rows"] if r["id"] not in ("pst", "plt")} == {
+        "pass"
+    }
     assert result["verdict"] == "incomplete"
     assert result["worst"]["id"] not in ("pst", "plt")
 
 
 def test_changes_under_a_second_apart_need_a_flicker_meter_study(case):
     t = np.arange(0, 600.0, 0.1)
-    fast = _window(30.0 + 15.0 * np.sign(np.sin(2 * np.pi * t / 1.0)))  # 2 changes a second
+    fast = _window(
+        30.0 + 15.0 * np.sign(np.sin(2 * np.pi * t / 1.0))
+    )  # 2 changes a second
     result = _check(case, STRONG, windows=[fast])
     assert result["flicker"]["outside"][0]["counted_per_min"] > 60.0
     assert "pq:flicker_meter" in {g["key"] for g in result["data_gaps"]}
@@ -271,7 +294,9 @@ def test_a_window_shorter_than_10_min_is_flagged_not_scaled(case):
 
 
 def test_one_short_window_blocks_a_pass_beside_a_full_one(case):
-    result = _check(case, STRONG, windows=[_window(np.full(6000, 30.0)), _window(np.full(10, 30.0))])
+    result = _check(
+        case, STRONG, windows=[_window(np.full(6000, 30.0)), _window(np.full(10, 30.0))]
+    )
     assert _rows(result)["pst"]["value"] == 0.0
     assert _rows(result)["pst"]["verdict"] == "unknown"
 
@@ -286,7 +311,10 @@ def test_bad_inputs_are_refused_by_name(case):
     with pytest.raises(Q.PqCheckError, match="empty"):
         _check(case, emissions=[])
     with pytest.raises(Q.PqCheckError, match="source"):
-        _check(case, emissions=[{"unit": "a", "rated_mva": 1.0, "harmonic_source": "linear"}])
+        _check(
+            case,
+            emissions=[{"unit": "a", "rated_mva": 1.0, "harmonic_source": "linear"}],
+        )
     with pytest.raises(Q.PqCheckError, match="tan phi"):
         Q.check(case["emissions"], [], case["basis"], STRONG, -1.0)
     with pytest.raises(Q.PqCheckError, match="auxiliary share"):
@@ -322,3 +350,219 @@ def test_nothing_is_written(case, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     _check(case)
     assert list(tmp_path.iterdir()) == []
+
+
+# --- review: assumed X/R, window tails, fingerprint inputs ------------------------------------
+
+
+def test_without_x_r_flicker_takes_the_x_r_free_bound(case):
+    no_xr = {k: v for k, v in WEAK.items() if k != "xr"}
+    bound, given = _check(case, no_xr), _check(case, WEAK)
+    assert bound["poc"]["xr_assumed"] is True and given["poc"]["xr_assumed"] is False
+    k_bound = np.hypot(1.0, case["tan_phi"])
+    assert bound["flicker"]["worst"]["step_mva"] == pytest.approx(
+        k_bound * bound["flicker"]["worst"]["step_mw"]
+    )
+    assert _rows(bound)["pst"]["value"] > _rows(given)["pst"]["value"]
+    # Harmonics do not use X/R: the same numbers.
+    assert _rows(bound)["thd"]["value"] == _rows(given)["thd"]["value"]
+
+
+def test_a_dropped_tail_blocks_a_pass(case):
+    result = _check(case, STRONG, windows=[_window(np.full(6500, 30.0))])
+    gap = [g for g in result["data_gaps"] if g["key"].startswith("pq:window:")]
+    assert gap and "50 s" in gap[0]["why"]
+    assert _rows(result)["pst"]["value"] == 0.0
+    assert _rows(result)["pst"]["verdict"] == "unknown"
+
+
+def test_a_short_window_reason_states_its_length(case):
+    result = _check(case, STRONG, windows=[_window(np.full(5999, 30.0))])
+    assert any("599.9 s" in g["why"] for g in result["data_gaps"])
+
+
+def test_one_interval_outside_the_method_blocks_a_pass_beside_a_judged_one(case):
+    t = np.arange(0, 600.0, 0.1)
+    fast = _window(30.0 + 15.0 * np.sign(np.sin(2 * np.pi * t / 1.0)))
+    result = _check(case, STRONG, windows=[_window(np.full(6000, 30.0)), fast])
+    assert _rows(result)["pst"]["value"] == 0.0
+    assert _rows(result)["pst"]["verdict"] == "unknown"
+    assert _rows(result)["plt"]["verdict"] == "unknown"
+    assert len(result["flicker"]["outside"]) == 1
+
+
+def test_a_step_above_the_methods_d_range_carries_the_screens_note(case):
+    step = _window(np.r_[np.zeros(3000), np.full(3000, 4000.0)])
+    result = _check(case, STRONG, windows=[step])
+    u = result["flicker"]["outside"][0]
+    assert u["pst"] is None and "flicker-meter study" in u["note"]
+    assert _rows(result)["pst"]["verdict"] == "unknown"
+
+
+def test_a_window_given_as_an_iterator_is_read_once(case):
+    assert "pq:windows" in {
+        g["key"] for g in _check(case, STRONG, windows=iter([]))["data_gaps"]
+    }
+    once = _check(case, STRONG, windows=iter(case["windows"]))
+    assert _rows(once)["pst"]["value"] == _rows(_check(case, STRONG))["pst"]["value"]
+    assert once["fingerprint"] == _check(case, STRONG)["fingerprint"]
+
+
+def test_the_fingerprint_covers_tan_phi_law_windows_and_demo_spectra(case, monkeypatch):
+    from gridspine.static import harmonics as hm
+
+    base = _check(case, STRONG)["fingerprint"]
+    other = Q.check(case["emissions"], case["windows"], case["basis"], STRONG, 0.2)
+    assert other["fingerprint"] != base
+    law = Q.check(
+        case["emissions"],
+        case["windows"],
+        case["basis"],
+        STRONG,
+        case["tan_phi"],
+        law="arithmetic",
+    )
+    assert law["fingerprint"] != base
+    w = case["windows"][0]
+    moved = SimpleNamespace(**{**vars(w), "facility_mw": w.facility_mw + 1e-6})
+    assert (
+        _check(case, STRONG, windows=[moved, *case["windows"][1:]])["fingerprint"]
+        != base
+    )
+    spectra = {**hm.DEFAULT_SPECTRA, "6-pulse": {5: 31.0}}
+    monkeypatch.setattr(hm, "DEFAULT_SPECTRA", spectra)
+    assert _check(case, STRONG)["fingerprint"] != base
+
+
+def test_the_fingerprint_covers_the_profiles_order_limits(case, monkeypatch):
+    from gridspine.templates import grid_codes
+
+    base = _check(case, STRONG)["fingerprint"]
+    real = grid_codes.load_grid_code
+
+    def orders_tighter(name):
+        p = real(name)
+        lim = p["harmonic_limits_pct"]
+        return {
+            **p,
+            "harmonic_limits_pct": {**lim, "orders": {**lim["orders"], 5: 0.1}},
+        }
+
+    monkeypatch.setattr(grid_codes, "load_grid_code", orders_tighter)
+    assert _check(case, STRONG)["fingerprint"] != base
+
+
+def test_a_profile_without_order_or_plt_limits_has_no_such_row(case, monkeypatch):
+    from gridspine.templates import grid_codes
+
+    real = grid_codes.load_grid_code
+    monkeypatch.setattr(
+        grid_codes,
+        "load_grid_code",
+        lambda name: {
+            k: v
+            for k, v in real(name).items()
+            if k not in ("harmonic_limits_pct", "plt_limit")
+        },
+    )
+    result = _check(case, STRONG)
+    assert set(_rows(result)) == {"thd", "tdd", "i_h", "pst"}
+    assert result["verdict"] == "pass"
+
+
+# --- review: sources, inputs and edge values -------------------------------------------------
+
+
+def test_a_code_criterion_cites_its_clause_and_a_user_choice_its_note(case):
+    basis = B.validate(case["basis"])
+    basis["criteria"]["thd"] = {
+        "value": 3.0,
+        "unit": "%",
+        "pass_rule": "<=",
+        "source": "code",
+        "cite": "SAGC (May 2026): harmonic voltage planning level",
+    }
+    rows = _rows(_check(case, STRONG, basis=basis))
+    assert rows["thd"]["source"] == "SAGC (May 2026): harmonic voltage planning level"
+    note = case["basis"]["criteria"]["pst"]["note"]
+    assert rows["pst"]["source"] == f"user choice: {note}"
+
+
+def test_a_zero_limit_exceeded_is_the_worst(case):
+    zero = B.override(case["basis"], "thd", 0.0, "test: none allowed")
+    result = _check(case, STRONG, basis=zero)
+    assert result["worst"]["id"] == "thd" and result["verdict"] == "fail"
+
+
+def test_a_row_without_a_limit_is_unknown():
+    assert Q._row("x", "x", 1.0, None, "%", "s", False)["verdict"] == "unknown"
+    assert Q._row("x", "x", None, 1.0, "%", "s", False)["verdict"] == "unknown"
+    assert Q._row("x", "x", 1.0, 1.0, "%", "s", False)["verdict"] == "pass"
+
+
+def test_none_reads_nan_as_missing_and_keeps_text():
+    assert Q._none(float("nan")) is None and Q._none(None) is None
+    assert Q._none(1.5) == 1.5 and Q._none("order 5") == "order 5"
+
+
+@pytest.mark.parametrize("bad", [True, float("inf"), 0.0, -5.0, "x", None])
+def test_a_short_circuit_level_that_is_not_positive_is_missing(case, bad):
+    result = _check(case, {**STRONG, "sk_mva": bad})
+    assert result["poc"]["sk_mva"] is None
+    assert "pq:sk_mva" in {g["key"] for g in result["data_gaps"]}
+
+
+def test_a_stated_demand_without_a_source_says_so(case):
+    rows = _rows(_check(case, {**STRONG, "i_l_mva": 60.0}))
+    assert "stated maximum demand" in rows["tdd"]["note"]
+
+
+def test_no_rated_mva_anywhere_leaves_i_l_unknown(case):
+    em = [dict(e, rated_mva=None) for e in case["emissions"]]
+    result = _check(case, STRONG, emissions=em)
+    assert result["poc"]["i_l_mva"] is None
+    assert _rows(result)["tdd"]["verdict"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "share, units",
+    [
+        (0.0, {"ups_rectifiers", "cooling_drives"}),
+        (1.0, {"ups_rectifiers", "auxiliary"}),
+    ],
+)
+def test_a_zero_share_unit_is_left_out(case, share, units):
+    assert {e["unit"] for e in Q.template_emission_set(case["spec"], share)} == units
+
+
+@pytest.mark.parametrize("bad", [float("nan"), -0.1])
+def test_a_bad_auxiliary_share_is_refused(case, bad):
+    with pytest.raises(Q.PqCheckError, match="auxiliary share"):
+        Q.template_emission_set(case["spec"], bad)
+
+
+@pytest.mark.parametrize(
+    "row, why",
+    [
+        ({"unit": 5, "source": "s"}, "unit name"),
+        ({"unit": "  ", "source": "s"}, "unit name"),
+        ({"unit": "a", "source": "  "}, "source"),
+        ({"unit": "a", "source": 3}, "source"),
+    ],
+)
+def test_an_emission_row_needs_a_name_and_a_source(case, row, why):
+    with pytest.raises(Q.PqCheckError, match=why):
+        _check(case, emissions=[{"rated_mva": 1.0, "harmonic_source": "linear", **row}])
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("nan")])
+def test_a_non_finite_tan_phi_is_refused(case, bad):
+    with pytest.raises(Q.PqCheckError, match="tan phi"):
+        Q.check(case["emissions"], [], case["basis"], STRONG, bad)
+
+
+def test_a_zero_tan_phi_is_accepted(case):
+    assert (
+        Q.check(case["emissions"], [], case["basis"], STRONG, 0.0)["verdict"]
+        == "incomplete"
+    )
