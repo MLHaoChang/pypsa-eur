@@ -48,7 +48,6 @@ import numpy as np
 import pandas as pd
 
 from services.solver.operating_reserve import (
-    _active,
     _avail,
     _dense,
     _load_mw,
@@ -114,11 +113,7 @@ def _is_battery(n, name) -> bool:
 def auto_contingencies(n) -> list[tuple[str, str]]:
     """``(component, name)`` of the automatic list (module docstring)."""
     gens = n.generators
-    committable = [
-        g
-        for g in gens.index
-        if "committable" in gens.columns and bool(gens.at[g, "committable"])
-    ]
+    committable = [str(g) for g in gens.index[gens["committable"].astype(bool)]]
     out = [("Generator", g) for g in _largest(gens, committable)]
     batteries = [s for s in assets(n)["storage_units"] if _is_battery(n, s)]
     out += [("StorageUnit", s) for s in _largest(n.storage_units, batteries)]
@@ -186,17 +181,17 @@ def contingencies(n, cfg) -> list[tuple[str, str]]:
 
 def snapshot_minutes(n, sns) -> float:
     """The snapshot length in minutes: the most common step between consecutive timestamps (a gap between
-    representative days is not a step); with one snapshot or no timestamps, the generator weighting in hours."""
+    representative days is not a step); with one snapshot or snapshots that are not timestamps, the first
+    generator weighting in hours (60 minutes when it is not positive)."""
     times = sns.get_level_values(-1) if isinstance(sns, pd.MultiIndex) else sns
-    try:
-        steps = pd.Series(pd.DatetimeIndex(times)).diff().dropna()
+    if isinstance(times, pd.DatetimeIndex):
+        steps = pd.Series(times).diff().dropna()
+        # A MultiIndex restarts its timestamps at each period: that jump back is not a step.
         steps = steps[steps > pd.Timedelta(0)]
-    except (TypeError, ValueError):
-        steps = pd.Series(dtype="timedelta64[ns]")
-    if len(steps):
-        return float(steps.mode().iloc[0] / pd.Timedelta(minutes=1))
-    w = n.snapshot_weightings["generators"].reindex(sns).astype(float)
-    return float(w.iloc[0]) * 60.0 if len(w) and w.iloc[0] > 0 else 60.0
+        if len(steps):
+            return float(steps.mode().iloc[0] / pd.Timedelta(minutes=1))
+    w = float(n.snapshot_weightings["generators"].reindex(sns).astype(float).iloc[0])
+    return w * 60.0 if w > 0 else 60.0
 
 
 # ── the rows ────────────────────────────────────────────────────────────────
@@ -256,7 +251,7 @@ def _window_index():
     from services.solver.operational import _WINDOW
 
     w = _WINDOW.get()
-    return int(w["index"]) if isinstance(w, dict) and "index" in w else None
+    return int(w["index"]) if isinstance(w, dict) else None
 
 
 def _close_last(n) -> None:
@@ -275,9 +270,11 @@ def finish(n) -> dict[str, Any] | None:
     if not isinstance(rec, dict):
         return None
     _close_last(n)
-    builds = rec.get("builds") or []
+    builds = rec[
+        "builds"
+    ]  # every build but the last was closed by the next one, the last just now
     rec["build_s"] = round(sum(b["build_s"] for b in builds), 6)
-    rec["solve_s"] = round(sum(b["solve_s"] or 0.0 for b in builds), 6)
+    rec["solve_s"] = round(sum(b["solve_s"] for b in builds), 6)
     return rec
 
 
@@ -334,8 +331,7 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
     ext_names = set(names_in(gext, disp))
     committed = [g for g in names_in(stat, disp) if g not in ext_names]
     both = [g for g in names_in(stat, disp) if g in ext_names]
-    extendable = [g for g in ext_names if g not in set(both)]
-    extendable = [g for g in disp if g in set(extendable)]
+    extendable = [g for g in disp if g in ext_names and g not in set(both)]
     fixed = [g for g in disp if g not in set(committed) | ext_names]
     big = gens.loc[both, "p_nom_max"].astype(float) if both else pd.Series(dtype=float)
     unbounded = [g for g in both if not math.isfinite(big[g])]
@@ -353,23 +349,12 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
             lower=0.0, coords=[sns, pd.Index(holders, name="name")], name=_AUX_G
         )
         p = gvar.sel(name=holders)
-        ramp = (
-            gens.loc[holders, "ramp_limit_up"].astype(float)
-            if "ramp_limit_up" in gens.columns
-            else None
-        )
-        ramped = [g for g in holders if ramp is not None and math.isfinite(ramp[g])]
-        rf = (
-            pd.DataFrame({g: ramp_factor * ramp[g] for g in ramped}, index=sns)
-            if ramped
-            else None
-        )
-        if ramped:
-            rf = rf * _active(n, "Generator", sns, ramped)
+        ramp = gens.loc[holders, "ramp_limit_up"].astype(float)
+        ramped = [g for g in holders if math.isfinite(ramp[g])]
+        # An inactive unit's headroom rows already hold its r at 0, so the ramp cap needs no activity factor.
+        rf = pd.DataFrame({g: ramp_factor * ramp[g] for g in ramped}, index=sns)
 
         def rows(group, rhs_var, coef: pd.DataFrame, tag):
-            if not group:
-                return
             m.add_constraints(
                 r.sel(name=group)
                 + p.sel(name=group)
@@ -503,7 +488,7 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
             )
             continue
         lhs = total
-        if name in responders and lhs is not None:
+        if name in responders:  # responders is not empty, so lhs is not None
             lhs = lhs - responders[name]
         expr = -loss if lhs is None else lhs - loss
         if req_var is not None:
@@ -521,11 +506,10 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
 
 
 def _loss(n, comp, name, gvar, svar, lvar, sns, da):
-    if comp == "Generator" and gvar is not None and name in gvar.indexes["name"]:
-        return gvar.sel(name=name)
-    if comp == "StorageUnit" and svar is not None and name in svar.indexes["name"]:
-        return svar.sel(name=name)
-    if comp == "Link" and lvar is not None and name in lvar.indexes["name"]:
+    var = {"Generator": gvar, "StorageUnit": svar, "Link": lvar}[comp]
+    if var is None or name not in var.indexes["name"]:
+        return None
+    if comp == "Link":
         eff = _dense(n, "Link", "efficiency", sns, [name])
-        return (lvar.sel(name=[name]) * da(eff, [name])).sum("name")
-    return None
+        return (var.sel(name=[name]) * da(eff, [name])).sum("name")
+    return var.sel(name=name)
