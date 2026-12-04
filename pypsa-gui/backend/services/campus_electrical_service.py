@@ -553,6 +553,7 @@ def _planning(run: Path, profile: str, profile_dirs, contingency_list: dict | No
     def call():
         if not contingency_list:
             return cs.planning_campus(run, profile, profile_dirs)
+        cs._unchanged_project(run)   # a changed project is refused as such before the list is read
         net = cs.load_run_campus(run).net
         try:   # read here, so an importer refusal reaches the row as a fixed sentence (GC-36)
             imported = read_contingency_list(contingency_list["path"], net)
