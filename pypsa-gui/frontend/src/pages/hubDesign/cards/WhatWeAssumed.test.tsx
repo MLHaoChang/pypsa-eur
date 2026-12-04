@@ -24,6 +24,23 @@ function mount(ui: React.ReactElement) {
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
+describe('What we assumed: loading and failure', () => {
+  it('shows a skeleton while pending and the synthetic line stays', async () => {
+    useUIStore.setState({ currentProject: 'p' } as never)
+    vi.spyOn(studyChainApi, 'getAssumptions').mockReturnValue(new Promise(() => {}))
+    render(<QueryClientProvider client={new QueryClient()}><WhatWeAssumed /></QueryClientProvider>)
+    expect(screen.getByTestId('what-we-assumed-loading')).toBeTruthy()
+  })
+  it('says it is unavailable on error and Try again reads it again', async () => {
+    useUIStore.setState({ currentProject: 'p' } as never)
+    const spy = vi.spyOn(studyChainApi, 'getAssumptions').mockRejectedValue(new Error('x'))
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AssumptionsTable /></QueryClientProvider>)
+    fireEvent.click(await screen.findByText('Try again'))
+    await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(1))
+    expect(screen.getByText('The assumptions could not be loaded.')).toBeTruthy()
+  })
+})
+
 describe('What we assumed', () => {
   it('folds to five rows with (N more) Show all', async () => {
     const many = Array.from({ length: 7 }, (_, i) => row({ key: `m${i}`, label: `Row ${i}` }))

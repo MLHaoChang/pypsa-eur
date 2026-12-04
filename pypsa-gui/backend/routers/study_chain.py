@@ -59,10 +59,8 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
                 links = frozenset(
                     flow_service._connection(ctx.network, cfg, template)[1]
                 )
-            except Exception as exc:  # noqa: BLE001 - an unreadable source is a row, not a 500
-                run_problem = (
-                    f"the run's assumed inputs could not be read ({type(exc).__name__})"
-                )
+            except Exception:  # noqa: BLE001 - an unreadable source is a row, not a 500
+                run_problem = "the run's assumed inputs could not be read"
                 break
             if study_chain._quiet(ctx) == epoch:
                 run_rows = rows
@@ -79,10 +77,8 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
         # No network open: the goal rows still stand (run_assumptions(None, ...)).
         try:
             run_rows = run_assumptions(None, cfg, read_template(proj.directory))
-        except Exception as exc:  # noqa: BLE001
-            run_problem = (
-                f"the run's assumed inputs could not be read ({type(exc).__name__})"
-            )
+        except Exception:  # noqa: BLE001
+            run_problem = "the run's assumed inputs could not be read"
     return {
         "rows": data_gaps.project_rows(
             proj.directory,

@@ -4,6 +4,7 @@
 // run's own defaults). Chips come from AssumedChip (#1734 / issue 13); no second label.
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import ResultState from '../../../components/ResultState'
 import { paramLabel } from '../../../plainNames'
 import { signedMoney } from '../../../utils/money'
 import { evidenceValue } from '../plainWords'
@@ -125,7 +126,7 @@ export function useAssumptionRows() {
     queryFn: () => studyChainApi.getAssumptions(project as string),
     enabled: !!project,
   })
-  return { rows: q.data ?? [], isPending: q.isPending, isError: q.isError }
+  return { rows: q.data ?? [], isPending: q.isPending, isError: q.isError, refetch: q.refetch }
 }
 
 /** The IT load's "Data-centre set-up" block, scrolled to once its panel has mounted. */
@@ -149,7 +150,7 @@ function FixLink({ row, testId }: { row: AssumptionRow, testId: string }) {
   const open = () => { openFlowTargetInPlace(target); if (inLoad) scrollToDcSetup() }
   return (
     <button type="button" data-testid={testId} onClick={open}
-      title={`Edit ${row.label} here`} className="text-[11px] text-link underline underline-offset-2">
+      title={`Edit ${row.label} here`} className="whitespace-nowrap text-[11px] text-link underline underline-offset-2">
       Edit ›
     </button>
   )
@@ -158,6 +159,19 @@ function FixLink({ row, testId }: { row: AssumptionRow, testId: string }) {
 const FOLDED = 5
 
 /** The synthetic-data line stands once while a template default still does (as in the older list above). */
+/** Pending shows a skeleton, an error says so with "Try again": the list never just vanishes. */
+function LoadGate({ testId, isPending, isError, refetch }: { testId: string, isPending: boolean, isError: boolean, refetch: () => unknown }) {
+  return (
+    <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
+      <SyntheticLine testId={testId} />
+      {isPending
+        ? <div data-testid={`${testId}-loading`} aria-busy="true" className="h-12 animate-pulse rounded bg-muted/12" />
+        : <ResultState state="unavailable" reason="The assumptions could not be loaded."
+            action={{ label: 'Try again', onClick: () => { void refetch() } }} />}
+    </div>
+  )
+}
+
 function SyntheticLine({ testId }: { testId: string }) {
   const { template } = useHubTemplate()
   const synthetic = (template?.ledger ?? []).some(r => r.source === 'assumed' || r.source === 'illustrative')
@@ -166,9 +180,9 @@ function SyntheticLine({ testId }: { testId: string }) {
 
 /** Guided: the assumptions that move the result first, each with its edit link. */
 export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string }) {
-  const { rows, isPending, isError } = useAssumptionRows()
+  const { rows, isPending, isError, refetch } = useAssumptionRows()
   const [open, setOpen] = useState(false)
-  if (isPending || isError) return null
+  if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} refetch={refetch} />
   const shown = open ? rows : rows.slice(0, FOLDED)
   return (
     <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
@@ -199,11 +213,11 @@ export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string 
 
 /** Expert: the same words as Guided, in a table filterable by stage, provenance and impact. */
 export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: string }) {
-  const { rows, isPending, isError } = useAssumptionRows()
+  const { rows, isPending, isError, refetch } = useAssumptionRows()
   const [stage, setStage] = useState('')
   const [moves, setMoves] = useState('')
   const [prov, setProv] = useState('')
-  if (isPending || isError) return null
+  if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} refetch={refetch} />
   const stages = [...new Set(rows.map(r => r.stage))]
   const provs = [...new Set(rows.map(r => r.provenance))]
   const kept = rows.filter(r => (!stage || r.stage === stage) && (!prov || r.provenance === prov)
@@ -235,11 +249,11 @@ export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: st
       </div>
       <table className="w-full text-left">
         <thead className="text-[11px] text-muted">
-          <tr className="[&>th]:pr-3"><th>Step</th><th>Assumption</th><th>Value</th><th>Provenance</th><th>Moves the result</th><th>Edit</th></tr>
+          <tr className="[&>th]:whitespace-nowrap [&>th]:pr-4"><th>Step</th><th>Assumption</th><th>Value</th><th>Provenance</th><th>Moves the result</th><th>Edit</th></tr>
         </thead>
         <tbody>
           {kept.map(r => (
-            <tr key={r.key} data-testid={`${testId}-row`} className="[&>td]:pr-3 align-top">
+            <tr key={r.key} data-testid={`${testId}-row`} className="align-top [&>td]:pr-4">
               <td>{STAGE_WORDS[r.stage] ?? r.stage}</td>
               <td>{r.label}{noteOf(r) ? <span className="block text-muted">{noteOf(r)}</span> : null}</td>
               <td>{r.shown}</td>
