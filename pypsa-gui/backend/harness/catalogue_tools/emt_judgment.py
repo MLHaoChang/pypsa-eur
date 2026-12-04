@@ -8,7 +8,7 @@ files stays a `binary-transfer` limitation (no tool).
 
 from __future__ import annotations
 
-from harness.catalogue_base import _SERVICE_CALL, _t  # noqa: F401  (_SERVICE_CALL kept for symmetry)
+from harness.catalogue_base import _t
 
 TOOLS = [
     _t(
@@ -49,8 +49,5 @@ ROUTES = {
         ("POST", "/api/campus-electrical/{name}/psse/{bundle}/emt/judge")
     ],
 }
-
-# The judgment is written under the project directory, not the live network.
-NON_NETWORK_WRITES = frozenset({"campus_rejudge_emt_pack"})
 
 EFFECTS = {"campus_rejudge_emt_pack": "unverified"}
