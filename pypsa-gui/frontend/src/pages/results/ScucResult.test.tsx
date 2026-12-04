@@ -18,6 +18,8 @@ vi.mock('../../api/scuc', async () => {
 })
 const stale = vi.hoisted(() => ({ value: false }))
 vi.mock('../../hooks/useResultsOutOfDate', () => ({ useResultsOutOfDate: () => stale.value }))
+const nav = vi.hoisted(() => ({ openScucSettings: vi.fn() }))
+vi.mock('../../layout/flowNavigation', () => nav)
 vi.mock('../../api/simulation', async () => {
   const real = await vi.importActual<typeof import('../../api/simulation')>('../../api/simulation')
   return { ...real, simulationApi: { ...real.simulationApi, getStatus: sim.getStatus } }
@@ -144,6 +146,20 @@ describe('Cover the loss of a unit card', () => {
     await waitFor(() => expect(api.get).toHaveBeenCalled())
     await waitFor(() => expect(sim.getStatus).toHaveBeenCalled())
     expect(screen.queryByTestId('summary-scuc')).toBeNull()
+  })
+
+  it('links to the settings in Expert, and offers no link in Guided', async () => {
+    api.get.mockResolvedValue(payload())
+    renderIt()
+    const link = await screen.findByTestId('scuc-open-settings')
+    expect(link.textContent).toBe('Reliability settings ›')
+    fireEvent.click(link)
+    expect(nav.openScucSettings).toHaveBeenCalledTimes(1)
+    cleanup()
+    useUIStore.setState({ uiMode: 'guided' })
+    renderIt()
+    await screen.findByTestId('summary-scuc')
+    expect(screen.queryByTestId('scuc-open-settings')).toBeNull()
   })
 
   it('formats seconds', () => {

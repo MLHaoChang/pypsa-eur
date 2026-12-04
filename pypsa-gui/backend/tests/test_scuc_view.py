@@ -155,3 +155,17 @@ def test_the_route_is_409_while_a_write_runs(client, monkeypatch):
 
 def test_the_route_is_get_only(client):
     assert client.post("/api/results/scuc").status_code == 405
+
+
+def test_the_card_title_is_the_settings_plain_name():
+    """The Results card, the Solver settings sub-block and the catalogue name the setting one way (UX 40/41)."""
+    from pathlib import Path
+
+    names = json.loads(
+        (
+            Path(__file__).resolve().parents[2]
+            / "frontend/src/catalogue/modelNames.generated.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert names["reliability"]["scuc"] == scuc_view.TITLE
+    assert scuc_view.TITLE in scuc_view.OFF

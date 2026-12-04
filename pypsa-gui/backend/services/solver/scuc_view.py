@@ -17,8 +17,8 @@ from services.solver.scuc import META_KEY
 
 TITLE = "Cover the loss of a unit"
 OFF = (
-    "This run did not cover the loss of a unit. Turn on Cover the loss of a unit under Reliability, "
-    "then run again."
+    "This run did not cover the loss of a unit. Turn on Cover the loss of a unit in Solver settings › Network › "
+    "Reliability, then run again."
 )
 # One plain noun per contingency component; an unknown component reads as its own name.
 KIND = {"Generator": "Unit", "StorageUnit": "Battery", "Link": "Grid link"}

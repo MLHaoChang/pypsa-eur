@@ -18,6 +18,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
+import { openScucSettings } from '../../layout/flowNavigation'
 
 /** Seconds in words: "0.42 s", "12.3 s", "—" when the build's solve never ended. */
 export function seconds(s: number | null | undefined): string {
@@ -60,6 +61,7 @@ function Fold({ open, onToggle, closed, testId }: {
 }
 
 export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload; outOfDate?: boolean }) {
+  const expert = useUIStore(s => s.uiMode) === 'expert'
   const [allLosses, setAllLosses] = useState(false)
   const [perWindow, setPerWindow] = useState(false)
   const losses = payload.losses ?? []
@@ -132,6 +134,13 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
             </>
           )}
         </>
+      )}
+      {/* Expert only: the inputs live in Solver settings; Guided has no home for them (UX 41). */}
+      {expert && (
+        <button type="button" data-testid="scuc-open-settings" onClick={openScucSettings}
+          className="self-start inline-flex items-center gap-1 text-[11px] text-link underline underline-offset-2">
+          Reliability settings ›
+        </button>
       )}
     </section>
   )
