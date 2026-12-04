@@ -1,0 +1,451 @@
+"""Generator-contingency SCUC (DC study chain 22).
+
+A security-constrained unit commitment on the committable fleet, alongside the branch-only SCLOPF. For each
+credible contingency ``k`` (the loss of one generator, battery or grid import) and each snapshot ``t``:
+
+    Σ_{j ≠ k} r_j(t) ≥ loss_k(t) + R_op(t)
+
+- ``loss_k(t)`` is the lost element's own output variable, so an extendable element is lost at its solved size:
+  ``Generator-p`` for a generator, ``StorageUnit-p_dispatch`` for a battery (a charging battery's loss sheds load
+  and is not a supply loss), and ``Link-p × efficiency`` for a grid import. Only the import direction counts: an
+  exporting import link has ``p < 0``, its row has a negative right-hand side and binds nothing.
+- ``R_op(t)`` is the operating-reserve requirement (`operating_reserve`: ``a·load + b·PV + c·wind``) when that
+  reserve is on, else 0, so one unit of headroom never satisfies both rows (GK A S1).
+- ``r_j(t) ≥ 0`` is the post-contingency response of responder ``j``, which never includes ``k`` itself:
+  - a dispatchable Generator (`operating_reserve.assets`): its headroom in the forms the operating reserve uses,
+    per unit: committed ``status·p_nom·avail − p``; extendable ``p_nom·avail − p``; fixed ``p_nom·avail − p``;
+    committable and extendable with a finite ``p_nom_max``: both ``p_nom·avail − p`` and
+    ``status·p_nom_max·avail − p``; committable and extendable without one holds none, with the same warning.
+    A unit with a finite ``ramp_limit_up`` (per unit of p_nom per snapshot, as PyPSA reads it) also gets
+    ``r ≤ (status·)p_nom·ramp_limit_up·T/Δ``, with ``T`` the response time and ``Δ`` the snapshot length in
+    minutes, taken from the snapshot spacing (its most common step), never assumed hourly.
+  - a StorageUnit the operating reserve counts (electrical bus; with DC 04, a battery whose role takes reserve):
+    the power it could still add, cancelling its charge included, capped by its stored energy, in the reserve's
+    three forms.
+
+``T`` is ``scuc_response_min`` (default 10 minutes: the post-contingency response window as the SAGC (May 2026)
+frames frequency containment, used here generically). The contingency list ``scuc_contingencies`` is editable:
+component names (Generator, StorageUnit or Link). Empty means the automatic list:
+
+- the largest committable Generator(s) by size: ``p_nom_max`` when extendable and finite, else ``p_nom``; every
+  unit tied at the largest size is listed;
+- the largest responding battery StorageUnit (carrier names a battery or BESS) by the same size rule;
+- every grid-import Link (``eh_role == "grid_import"``).
+
+A name that is not exactly one Generator, StorageUnit or Link, or a response time that is not a positive finite
+number, is refused before any build (`issues`, `ValidationRefused`). Each LP build appends a record to
+``n.meta["scuc"]["builds"]`` (one per rolling window, the reference run included) with its row count, build time
+and solve time in seconds, so the runtime of every window is reported.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from services.solver.operating_reserve import (
+    _active,
+    _avail,
+    _dense,
+    _load_mw,
+    assets,
+    shares_of,
+)
+from services.solver.runtime import _safe_log
+
+ROW = "scuc_contingency"
+LABEL = "Generator-contingency SCUC"
+META_KEY = "scuc"
+DEFAULT_RESPONSE_MIN = 10.0
+_AUX_G = "SCUC-response-generator"
+_AUX_S = "SCUC-response-storage"
+_COMPONENTS = (("Generator", "generators"), ("StorageUnit", "storage_units"), ("Link", "links"))
+_BATTERY_KW = ("batter", "bess")
+
+
+def _get(cfg, key, default=None):
+    return cfg.get(key, default) if isinstance(cfg, dict) else getattr(cfg, key, default)
+
+
+def enabled(cfg) -> bool:
+    return bool(_get(cfg, "scuc", False))
+
+
+def response_min(cfg) -> float:
+    v = _get(cfg, "scuc_response_min", None)
+    return DEFAULT_RESPONSE_MIN if v is None else float(v)
+
+
+# ── the contingency list ────────────────────────────────────────────────────
+
+
+def _size(df, name) -> float:
+    """``p_nom_max`` when extendable and finite, else ``p_nom`` (GK A S3)."""
+    if bool(df.at[name, "p_nom_extendable"]):
+        big = float(df.at[name, "p_nom_max"])
+        if math.isfinite(big):
+            return big
+    return float(df.at[name, "p_nom"])
+
+
+def _largest(df, names) -> list[str]:
+    if not names:
+        return []
+    sizes = {x: _size(df, x) for x in names}
+    top = max(sizes.values())
+    return sorted(x for x in names if sizes[x] == top and top > 0)
+
+
+def _is_battery(n, name) -> bool:
+    carrier = str(n.storage_units.at[name, "carrier"]).lower()
+    return any(k in carrier for k in _BATTERY_KW)
+
+
+def auto_contingencies(n) -> list[tuple[str, str]]:
+    """``(component, name)`` of the automatic list (module docstring)."""
+    gens = n.generators
+    committable = [
+        g for g in gens.index if "committable" in gens.columns and bool(gens.at[g, "committable"])
+    ]
+    out = [("Generator", g) for g in _largest(gens, committable)]
+    batteries = [s for s in assets(n)["storage_units"] if _is_battery(n, s)]
+    out += [("StorageUnit", s) for s in _largest(n.storage_units, batteries)]
+    links = n.links
+    if "eh_role" in links.columns:
+        out += [
+            ("Link", str(i)) for i in sorted(links.index) if str(links.at[i, "eh_role"]) == "grid_import"
+        ]
+    return out
+
+
+def issues(n, cfg) -> list[tuple[str, str, str, str]]:
+    """``(severity, code, name, message)`` for a SCUC run; empty when SCUC is off."""
+    if not enabled(cfg):
+        return []
+    out = []
+    try:
+        t = response_min(cfg)
+    except (TypeError, ValueError):
+        t = float("nan")
+    if not (math.isfinite(t) and t > 0):
+        out.append(
+            (
+                "error",
+                "scuc_response_time",
+                "",
+                f"The SCUC response time must be a positive number of minutes; got {_get(cfg, 'scuc_response_min')!r}.",
+            )
+        )
+    for name in _get(cfg, "scuc_contingencies", None) or []:
+        hits = [c for c, attr in _COMPONENTS if str(name) in getattr(n, attr).index]
+        if len(hits) != 1:
+            why = "is not a generator, battery or link" if not hits else f"names more than one component ({', '.join(hits)})"
+            out.append(
+                (
+                    "error",
+                    "scuc_contingency_unknown",
+                    str(name),
+                    f"The SCUC contingency {name!r} {why}. Edit the contingency list.",
+                )
+            )
+    return out
+
+
+def contingencies(n, cfg) -> list[tuple[str, str]]:
+    """The edited list when one is set, else the automatic list. Call `issues` first."""
+    named = [str(x) for x in (_get(cfg, "scuc_contingencies", None) or [])]
+    if not named:
+        return auto_contingencies(n)
+    out = []
+    for name in dict.fromkeys(named):
+        comp = next(c for c, attr in _COMPONENTS if name in getattr(n, attr).index)
+        out.append((comp, name))
+    return out
+
+
+# ── the snapshot length ─────────────────────────────────────────────────────
+
+
+def snapshot_minutes(n, sns) -> float:
+    """The snapshot length in minutes: the most common step between consecutive timestamps (a gap between
+    representative days is not a step); with one snapshot or no timestamps, the generator weighting in hours."""
+    times = sns.get_level_values(-1) if isinstance(sns, pd.MultiIndex) else sns
+    try:
+        steps = pd.Series(pd.DatetimeIndex(times)).diff().dropna()
+        steps = steps[steps > pd.Timedelta(0)]
+    except (TypeError, ValueError):
+        steps = pd.Series(dtype="timedelta64[ns]")
+    if len(steps):
+        return float(steps.mode().iloc[0] / pd.Timedelta(minutes=1))
+    w = n.snapshot_weightings["generators"].reindex(sns).astype(float)
+    return float(w.iloc[0]) * 60.0 if len(w) and w.iloc[0] > 0 else 60.0
+
+
+# ── the rows ────────────────────────────────────────────────────────────────
+
+
+def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
+    """Chain the contingency rows after ``user_fn``; ``user_fn`` unchanged when SCUC is off. Refuses an invalid
+    contingency list or response time before any build."""
+    if not enabled(cfg):
+        if isinstance(network.meta, dict):
+            network.meta.pop(META_KEY, None)  # no stale record from an earlier run
+        return user_fn
+    bad = issues(network, cfg)
+    if bad:
+        from services.solver.runtime import ValidationRefused
+        from services.validation_service import Issue
+
+        raise ValidationRefused(
+            "in the SCUC settings",
+            [Issue(severity=s, code=c, component_class="", name=nm, message=msg) for s, c, nm, msg in bad],
+        )
+    t = response_min(cfg)
+    listed = contingencies(network, cfg)
+    shares = shares_of(cfg)
+    network.meta[META_KEY] = {
+        "response_min": t,
+        "contingencies": [{"component": c, "name": x} for c, x in listed],
+        "builds": [],
+    }
+
+    def wrapped(n, snapshots):
+        if user_fn is not None:
+            user_fn(n, snapshots)
+        _close_last(n)
+        t0 = time.perf_counter()
+        rows = add_rows(n, snapshots, listed, t, shares, log_queue)
+        now = time.perf_counter()
+        n.meta[META_KEY]["builds"].append(
+            {
+                "window": _window_index(),
+                "snapshots": len(snapshots),
+                "rows": rows,
+                "build_s": round(now - t0, 6),
+                "solve_s": None,
+                "_built_at": now,
+            }
+        )
+
+    return wrapped
+
+
+def _window_index():
+    """The rolling window being built (`operational._WINDOW`), else None (a full-horizon or reference build)."""
+    from services.solver.operational import _WINDOW
+
+    w = _WINDOW.get()
+    return int(w["index"]) if isinstance(w, dict) and "index" in w else None
+
+
+def _close_last(n) -> None:
+    """Stamp the solve time of the previous build: the time from its build's end to now."""
+    rec = n.meta.get(META_KEY) if isinstance(n.meta, dict) else None
+    if not isinstance(rec, dict) or not rec.get("builds"):
+        return
+    last = rec["builds"][-1]
+    if last.get("solve_s") is None and "_built_at" in last:
+        last["solve_s"] = round(time.perf_counter() - last.pop("_built_at"), 6)
+
+
+def finish(n) -> dict[str, Any] | None:
+    """After the solve: stamp the last build's solve time and return the record (None when SCUC was off)."""
+    rec = n.meta.get(META_KEY) if isinstance(n.meta, dict) else None
+    if not isinstance(rec, dict):
+        return None
+    _close_last(n)
+    builds = rec.get("builds") or []
+    rec["build_s"] = round(sum(b["build_s"] for b in builds), 6)
+    rec["solve_s"] = round(sum(b["solve_s"] or 0.0 for b in builds), 6)
+    return rec
+
+
+def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
+    """Add one row per contingency and snapshot; returns the number of rows added."""
+    import xarray as xr
+
+    m = n.model
+    gvar = m.variables["Generator-p"] if "Generator-p" in m.variables else None
+    svar = m.variables["StorageUnit-p_dispatch"] if "StorageUnit-p_dispatch" in m.variables else None
+    lvar = m.variables["Link-p"] if "Link-p" in m.variables else None
+    ref = next((v for v in (gvar, svar, lvar) if v is not None), None)
+    if ref is None or not listed:
+        _safe_log(log_queue, f"{LABEL}: no contingency or no dispatch in the LP; no row ({ROW}) added.")
+        return 0
+    coord = ref.coords["snapshot"]
+    sns = coord.to_index()
+
+    def da(frame: pd.DataFrame, names):
+        return xr.DataArray(
+            frame[names].to_numpy(dtype=float),
+            dims=["snapshot", "name"],
+            coords={"snapshot": coord, "name": names},
+        )
+
+    def series(s: pd.Series):
+        return xr.DataArray(s.reindex(sns).to_numpy(dtype=float), dims=["snapshot"], coords={"snapshot": coord})
+
+    def names_in(var, wanted):
+        return [x for x in wanted if var is not None and x in var.indexes["name"]]
+
+    sel = assets(n)
+    ramp_factor = response / snapshot_minutes(n, sns)
+    responders: dict[str, Any] = {}  # name → its r_j(t) variable slice
+
+    # Generators: per-unit headroom in the operating reserve's forms, plus the response-time ramp cap.
+    gens = n.generators
+    disp = names_in(gvar, sel["dispatchable"])
+    stat = m.variables["Generator-status"] if "Generator-status" in m.variables else None
+    gext = m.variables["Generator-p_nom"] if "Generator-p_nom" in m.variables else None
+    ext_names = set(names_in(gext, disp))
+    committed = [g for g in names_in(stat, disp) if g not in ext_names]
+    both = [g for g in names_in(stat, disp) if g in ext_names]
+    extendable = [g for g in ext_names if g not in set(both)]
+    extendable = [g for g in disp if g in set(extendable)]
+    fixed = [g for g in disp if g not in set(committed) | ext_names]
+    big = gens.loc[both, "p_nom_max"].astype(float) if both else pd.Series(dtype=float)
+    unbounded = [g for g in both if not math.isfinite(big[g])]
+    if unbounded:
+        _safe_log(
+            log_queue,
+            f"{LABEL}: WARNING committable and extendable generator(s) {', '.join(unbounded)} have no finite "
+            "p_nom_max, so they hold no contingency response here.",
+        )
+    bounded = [g for g in both if g not in unbounded]
+    holders = [g for g in disp if g not in set(unbounded)]
+    if holders:
+        avail = _avail(n, "Generator", sns, holders)
+        r = m.add_variables(lower=0.0, coords=[sns, pd.Index(holders, name="name")], name=_AUX_G)
+        p = gvar.sel(name=holders)
+        ramp = gens.loc[holders, "ramp_limit_up"].astype(float) if "ramp_limit_up" in gens.columns else None
+        ramped = [g for g in holders if ramp is not None and math.isfinite(ramp[g])]
+        rf = pd.DataFrame({g: ramp_factor * ramp[g] for g in ramped}, index=sns) if ramped else None
+        if ramped:
+            rf = rf * _active(n, "Generator", sns, ramped)
+
+        def rows(group, rhs_var, coef: pd.DataFrame, tag):
+            if not group:
+                return
+            m.add_constraints(
+                r.sel(name=group) + p.sel(name=group) - rhs_var.sel(name=group) * da(coef, group) <= 0,
+                name=f"{_AUX_G}-{tag}",
+            )
+
+        if committed:
+            rows(committed, stat, avail[committed].mul(gens.loc[committed, "p_nom"]), "status")
+        if extendable:
+            rows(extendable, gext, avail, "capacity")
+        if bounded:
+            rows(bounded, gext, avail, "capacity-committable")
+            rows(bounded, stat, avail[bounded].mul(big[bounded]), "status-committable")
+        if fixed:
+            m.add_constraints(
+                r.sel(name=fixed) + p.sel(name=fixed) <= da(avail[fixed].mul(gens.loc[fixed, "p_nom"]), fixed),
+                name=f"{_AUX_G}-fixed",
+            )
+        for group, var, size, tag in (
+            ([g for g in ramped if g in set(committed)], stat, gens["p_nom"], "ramp-status"),
+            ([g for g in ramped if g in set(extendable) | set(bounded)], gext, None, "ramp-capacity"),
+        ):
+            if group:
+                coef = rf[group] if size is None else rf[group].mul(size[group])
+                m.add_constraints(
+                    r.sel(name=group) - var.sel(name=group) * da(coef, group) <= 0, name=f"{_AUX_G}-{tag}"
+                )
+        ramp_fixed = [g for g in ramped if g in set(fixed)]
+        if ramp_fixed:
+            m.add_constraints(
+                r.sel(name=ramp_fixed) <= da(rf[ramp_fixed].mul(gens.loc[ramp_fixed, "p_nom"]), ramp_fixed),
+                name=f"{_AUX_G}-ramp-fixed",
+            )
+        for g in holders:
+            responders[g] = r.sel(name=g)
+
+    # Storage: the operating reserve's three forms (power, energy, cancelled charge).
+    sus = names_in(svar, sel["storage_units"])
+    if sus:
+        su = n.storage_units
+        rs = m.add_variables(lower=0.0, coords=[sns, pd.Index(sus, name="name")], name=_AUX_S)
+        pdis = svar.sel(name=sus)
+        pst = m.variables["StorageUnit-p_store"].sel(name=sus)
+        soc = m.variables["StorageUnit-state_of_charge"].sel(name=sus)
+        su_avail = _avail(n, "StorageUnit", sns, sus)
+        sext = m.variables["StorageUnit-p_nom"] if "StorageUnit-p_nom" in m.variables else None
+        ext = names_in(sext, sus)
+        fix = [s for s in sus if s not in ext]
+        power = rs + pdis - pst
+        if fix:
+            m.add_constraints(
+                power.sel(name=fix) <= da(su_avail[fix].mul(su.loc[fix, "p_nom"]), fix),
+                name=f"{_AUX_S}-power-fixed",
+            )
+        if ext:
+            m.add_constraints(
+                power.sel(name=ext) - sext.sel(name=ext) * da(su_avail, ext) <= 0,
+                name=f"{_AUX_S}-power-ext",
+            )
+        w = n.snapshot_weightings["stores"].reindex(sns).astype(float)
+        eta_d = su.loc[sus, "efficiency_dispatch"].astype(float)
+        eta_s = su.loc[sus, "efficiency_store"].astype(float)
+        soc_coef = pd.DataFrame({s: eta_d[s] / w.where(w > 0, np.inf) for s in sus}, index=sns)
+        store_coef = pd.DataFrame({s: 1.0 - eta_d[s] * eta_s[s] for s in sus}, index=sns)
+        m.add_constraints(
+            rs - pst * da(store_coef, sus) - soc * da(soc_coef, sus) <= 0, name=f"{_AUX_S}-energy"
+        )
+        cancel_coef = pd.DataFrame({s: w * eta_s[s] for s in sus}, index=sns)
+        m.add_constraints(rs * da(cancel_coef, sus) - soc <= 0, name=f"{_AUX_S}-energy-cancel")
+        for s in sus:
+            responders[s] = rs.sel(name=s)
+
+    # R_op(t): the operating-reserve requirement, so the same headroom never satisfies both rows (GK A S1).
+    req_const = pd.Series(0.0, index=sns)
+    req_var = None
+    if shares is not None:
+        a, b, c = shares
+        req_const = a * _load_mw(n, sel["loads"], sns)
+        for share, group in ((b, names_in(gvar, sel["pv"])), (c, names_in(gvar, sel["wind"]))):
+            if share and group:
+                term = share * gvar.sel(name=group).sum("name")
+                req_var = term if req_var is None else req_var + term
+
+    total = None
+    for v in responders.values():
+        total = v if total is None else total + v
+
+    added = 0
+    for i, (comp, name) in enumerate(listed):
+        loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
+        if loss is None:
+            _safe_log(log_queue, f"{LABEL}: {comp} {name} has no output in this LP; no row for it.")
+            continue
+        lhs = total
+        if name in responders and lhs is not None:
+            lhs = lhs - responders[name]
+        expr = -loss if lhs is None else lhs - loss
+        if req_var is not None:
+            expr = expr - req_var
+        m.add_constraints(expr >= series(req_const), name=f"{ROW}-{i}")
+        added += len(sns)
+    _safe_log(
+        log_queue,
+        f"{LABEL} (rows {ROW}-*, one per contingency and snapshot): {len(listed)} contingency(ies) "
+        f"({', '.join(x for _, x in listed)}) covered by {len(responders)} responder(s) within {response:g} min"
+        + (" on top of the operating reserve" if shares is not None else "")
+        + ".",
+    )
+    return added
+
+
+def _loss(n, comp, name, gvar, svar, lvar, sns, da):
+    if comp == "Generator" and gvar is not None and name in gvar.indexes["name"]:
+        return gvar.sel(name=name)
+    if comp == "StorageUnit" and svar is not None and name in svar.indexes["name"]:
+        return svar.sel(name=name)
+    if comp == "Link" and lvar is not None and name in lvar.indexes["name"]:
+        eff = _dense(n, "Link", "efficiency", sns, [name])
+        return (lvar.sel(name=[name]) * da(eff, [name])).sum("name")
+    return None

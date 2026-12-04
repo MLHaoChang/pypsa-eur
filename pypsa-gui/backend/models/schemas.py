@@ -787,6 +787,12 @@ class SolverConfigSchema(BaseModel):
     reserve_share_load: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     reserve_share_pv: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     reserve_share_wind: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    # Generator-contingency SCUC (DC study chain 22): off by default; the
+    # contingency list (empty = automatic) and the response time in minutes
+    # (None = 10) (`services/solver/scuc.py`).
+    scuc: bool = False
+    scuc_contingencies: list[str] = Field(default_factory=list)
+    scuc_response_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     # Island ride-through rows (campus island I2a), opt-in per project (Q5).
     island_constraints: bool = False
     # Peak-coincidence window (snapshots) for must-take VRE credit; None ⇒ the
