@@ -17,6 +17,8 @@ Confidentiality: SAGC-1 and GC-TEXT-1. Public grid codes and generic engineering
 
 Read tools for the stage records, data gaps, BESS requirements, RBD and FMECA, and mix comparison; run tools per stage behind confirmation cards; capability inventory regenerated.
 
+The data-gap reader serves `GET /api/projects/{name}/study-chain/assumptions` (issue 05); its typed tool lands here.
+
 ## Acceptance
 
 - Harness tool tests

@@ -1,0 +1,1 @@
+Shots for DC chain 12 PR B, from `pypsa-gui/frontend/scripts/time-base-fidelity-shots.mjs` (route payload mocked with `services.time_base_fidelity.build` on the data-centre template's tiled year). Guided: the section-6 card. Expert: the Time Series panel's Time base block (top, then scrolled to the traces). Loading and unavailable states in light only.

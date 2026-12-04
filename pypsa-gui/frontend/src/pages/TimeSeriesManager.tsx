@@ -29,6 +29,7 @@ import { fieldLabel, fmt, sentence } from '../components/series/SeriesKit'
 import { errorText } from '../api/profiles'
 import DefaultsReview from '../components/series/DefaultsReview'
 import { WeatherBar } from '../components/series/WeatherBar'
+import TimeBaseBlock from '../components/timeBase/TimeBaseBlock'
 import RenewableTuner from '../components/series/RenewableTuner'
 import { generateAndApply, notReadyReason, readyRows } from '../components/series/renewableGeneration'
 import { MissingCoordinatesBanner, ReadinessBadge, UnrecordedSourceBanner } from '../components/series/RenewableReadiness'
@@ -1768,6 +1769,9 @@ export default function TimeSeriesManager() {
           <Btn onClick={() => setDefaultsOpen(true)}>Generate defaults for all</Btn>
         ) : undefined}
       />
+
+      {/* Time base (DC chain 12): how well the linked days stand in for the year. Expert only. */}
+      {uiMode === 'expert' && currentProject && <TimeBaseBlock />}
 
       {/* ── Tab bar ────────────────────────────────────────────────────── */}
       <div className="flex items-end gap-0 px-3 pt-2 border-b border-border shrink-0 bg-panel">

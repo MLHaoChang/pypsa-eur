@@ -92,12 +92,12 @@ def test_the_issue_rows_are_declared():
         'investment_case_sensitivities': ('manual', 'results'),  # business-case 20 (not_via_chat.d/)
         'campus_powerfactory_bundle_download': ('manual', None),  # grid-compliance 09 item 6 (not_via_chat.d/)
         'campus_background_harmonics': ('manual', None),  # grid-compliance 29 (not_via_chat.d/)
+        'campus_tso_contingency_list': ('manual', None),  # grid-compliance 26 (not_via_chat.d/)
         'co2_limit_goal_result': ('unbuilt', None),  # DC review 02 (not_via_chat.d/)
         'dc_load_after_creation': ('unbuilt', None),  # te 04 (not_via_chat.d/)
         'admin_invite_link_revoke': ('out of chat', None),  # accounts-onboarding 02 (not_via_chat.d/)
         'assumed_values_network_wide': ('unbuilt', None),  # expert-catalogue 04c (not_via_chat.d/)
         'study_chain_records': ('unbuilt', 'issues'),  # DC chain 01; chat tools in DC chain 38
-        'time_base_fidelity': ('unbuilt', 'issues'),  # DC chain 12 (not_via_chat.d/)
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

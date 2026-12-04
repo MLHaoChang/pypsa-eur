@@ -78,7 +78,10 @@ _DC = {
     **_DC_COMMON,
     **_rows(
         Generator={"genset_new": "New genset", "ccgt_new": "New CCGT"},
-        StorageUnit={"bess_new": "New battery"},
+        StorageUnit={
+            "bess_new": "New battery",
+            "bess_smoothing_new": "Smoothing battery",
+        },
     ),
 }
 
@@ -89,7 +92,10 @@ _DC_STAGED = {
             "genset_new_{y}": "New genset ({y})",
             "ccgt_new_{y}": "New CCGT ({y})",
         },
-        StorageUnit={"bess_new_{y}": "New battery ({y})"},
+        StorageUnit={
+            "bess_new_{y}": "New battery ({y})",
+            "bess_smoothing_new": "Smoothing battery",
+        },
     ),
 }
 

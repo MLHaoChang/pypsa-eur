@@ -17,11 +17,12 @@ from decimal import Decimal
 import numpy as np
 import pandas as pd
 
-from models.energy_hub import EH_CUSTOM_COLUMNS, EH_INTERNAL_ROLES, EH_LINK_ROLES
+from models.energy_hub import EH_BESS_ROLES, EH_CUSTOM_COLUMNS, EH_INTERNAL_ROLES, EH_LINK_ROLES
 from models.process_unit import (CRITICALITY_TIERS, DC_AC_RATIO_MAX, HARMONIC_SOURCES, PROCESS_CUSTOM_COLUMNS,
                                  PROCESS_GENERATOR_ROLES, START_METHODS)
 
-_ATTR_OF = {"Bus": "buses", "Link": "links", "Generator": "generators", "Store": "stores", "Load": "loads"}
+_ATTR_OF = {"Bus": "buses", "Link": "links", "Generator": "generators", "Store": "stores", "Load": "loads",
+           "StorageUnit": "storage_units"}
 _TRUE = ("true", "1", "yes", "y", "t")
 _FALSE = ("false", "0", "no", "n", "f", "")
 
@@ -106,6 +107,12 @@ def coerce_eh_value(component_class: str, col: str, value):
                 f"{col}: {v!r} is not an Energy Hub role; expected one of "
                 f"{[r for r in EH_LINK_ROLES if r and r not in EH_INTERNAL_ROLES]}"
                 " (or empty)")
+        return v
+    if kind == "bess_role":
+        v = "" if value is None else str(value).strip()
+        if v not in EH_BESS_ROLES:
+            raise ValueError(
+                f"{col}: '{v}' is not a battery role; expected one of {', '.join(r for r in EH_BESS_ROLES if r)} (or empty)")
         return v
     if kind == "tier":
         v = "" if value is None else str(value).strip()
@@ -229,7 +236,7 @@ def _checked_text(kind: str, value) -> str:
 
 
 def _default(kind: str):
-    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "role": "", "tier": "",
+    return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "role": "", "bess_role": "", "tier": "",
             "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": "",
             "start_method": "", "ride_through_curve": ""}[kind]
 

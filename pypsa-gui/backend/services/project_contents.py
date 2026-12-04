@@ -146,6 +146,11 @@ TABLE: tuple[Entry, ...] = (
             # The background harmonics measurement the user uploaded, and its record (grid-compliance 29).
             "background/measurement.csv",
             "background/meta.json",
+            # The TSO contingency list the user uploaded, its label map and its record (grid-compliance 26).
+            "contingency_list/tso.con",
+            "contingency_list/tso.csv",
+            "contingency_list/tso.conmap.csv",
+            "contingency_list/meta.json",
         )
     ),
     Entry("uploads", DIR, FOLDER, _ALL, "chat uploads"),
@@ -201,6 +206,7 @@ NOT_CARRIED: dict[str, str] = {
     "secret-key": "the app's session-signing key in the app-data dir (live-voice 18), never a project file",
     "chat.jsonl": "a per-conversation thread; forks copy it themselves",
     "investment_sensitivity.json": "the investment case's sensitivity run: its queue jobs and record belong to this project folder; a copy runs its own (business-case 20)",
+    "scenario_bundle_result.json": "a scenario-bundle fork's planning table: the fork's own stage record names it; a copy runs its own (DC chain 31)",
     # Inside a folder the table carries whole.
     "comments.json": "inside reports/",
     "context.json": "inside sites/",
@@ -215,6 +221,7 @@ NOT_CARRIED: dict[str, str] = {
     "campus_milp_summary.json": "campus: derived on every run",
     "campus_profile_used.json": "campus: derived on every run",
     "background_used.json": "campus: derived on every run (the background harmonics the run took)",
+    "contingency_list_used.json": "campus: derived on every run (the TSO contingency list the run took)",
     "campus_ratings_library.yaml": "campus: the library a run's ratings were priced from, kept with the run",
     "psse_status.json": "campus: derived on every run (the PSS/E bundle outcome)",
     "powerfactory_status.json": "campus: derived on every run (the PowerFactory bundle outcome)",

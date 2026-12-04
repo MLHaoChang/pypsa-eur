@@ -436,6 +436,84 @@ def test_an_imported_list_with_an_excluded_contingency_never_reads_pass(sized):
     assert summary["verdict"] == "incomplete" and summary["excluded"] == ["GHOST"]
 
 
+_GHOST_CON = (
+    "CONTINGENCY PV_OUT\n REMOVE MACHINE 1 FROM BUS 2\nEND\n"
+    "CONTINGENCY GHOST\n OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 9\nEND\nEND\n"
+)
+
+
+def test_a_stored_list_is_read_onto_the_run_campus_and_never_reads_pass(
+    sized, tmp_path
+):
+    stored = tmp_path / "tso.con"
+    stored.write_text(_GHOST_CON)
+    summary = planning_campus(sized, contingencies=stored, source="tso.con")
+    assert summary["verdict"] == "incomplete" and summary["excluded"] == ["GHOST"]
+    assert summary["source"] == "TSO list tso.con"
+    assert summary["unmatched"] == [
+        {
+            "contingency_id": "GHOST",
+            "line": 5,
+            "element": summary["unmatched"][0]["element"],
+            "reason": "unknown_circuit",
+        }
+    ]
+    assert "BRANCH" in summary["unmatched"][0]["element"]
+    assert set(pd.read_csv(sized / PLANNING_CSV)["contingency_id"]) == {"PV_OUT"}
+
+
+def test_a_stored_list_reads_as_the_imported_object_does(sized, tmp_path):
+    net = load_run_campus(sized).net
+    expected = read_contingency_list(_GHOST_CON, net, fmt="con")
+    stored = tmp_path / "tso.con"
+    stored.write_text(_GHOST_CON)
+    a = planning_campus(sized, contingencies=stored)
+    b = planning_campus(sized, contingencies=expected)
+    assert a["source"] == b["source"] == "TSO list"
+    assert a["excluded"] == b["excluded"] and a["unmatched"] == b["unmatched"]
+
+
+def test_a_marked_stored_list_without_its_map_is_refused(sized, tmp_path):
+    from gridspine.handoff.contingencies import CON_MARK
+
+    stored = tmp_path / "tso.con"
+    stored.write_text(f"{CON_MARK}\n" + _GHOST_CON)
+    with pytest.raises(ContractError, match="conmap"):
+        planning_campus(sized, contingencies=stored)
+
+
+def test_a_top_level_unsupported_command_is_carried_with_its_line(sized, tmp_path):
+    stored = tmp_path / "tso.con"
+    stored.write_text(
+        "CONTINGENCY PV_OUT\n REMOVE MACHINE 1 FROM BUS 2\nEND\nSINGLE BRANCH IN AREA 1\nEND\n"
+    )
+    summary = planning_campus(sized, contingencies=stored)
+    assert summary["verdict"] != "pass" and summary["excluded"] == ["line 4"]
+    assert [
+        (u["contingency_id"], u["line"], u["reason"]) for u in summary["unmatched"]
+    ] == [("", 4, "unsupported")]
+    json.dumps(summary)  # the summary is written as JSON by the app
+
+
+def test_the_campus_n1_summary_is_unchanged_by_the_tso_list(sized):
+    summary = planning_campus(sized)
+    assert list(summary) == [
+        "verdict",
+        "cases",
+        "failures",
+        "excluded",
+        "not_converged",
+        "unscreened",
+        "source",
+        "profile",
+        "notes",
+    ]
+    assert (
+        summary["source"] == "campus N-1 (branches and units)"
+        and summary["excluded"] == []
+    )
+
+
 @pytest.mark.parametrize(
     "row, verdict",
     [

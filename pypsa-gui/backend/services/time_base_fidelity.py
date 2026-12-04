@@ -30,7 +30,7 @@ SWAPPED_SERIES_NOTE = (
     "A stress scenario that swaps whole series is not applied to the stress cases."
 )
 METRICS = (
-    ("severity", "severity_mwh", "Energy short of firm supply"),
+    ("severity", "severity_mwh", "Energy from other sources"),
     ("peak_net_load", "peak_net_load_mw", "Peak net load"),
     ("renewable_yield", "renewable_yield_mwh", "Renewable yield"),
 )

@@ -273,6 +273,12 @@ as before and is left out of the case hash, so other cases keep their hash.
 `CommercialConfig` gains `reserve_no_backup_storages: list[str]` (storage the user attests carries no backup
 obligation, so it may earn reserve products on a backup floor of 0; owner SCU06-K8-1). Empty is dropped from the dump
 and left out of the hash, so every existing config dumps and hashes as before.
+**Changes (2026-12-03, DC chain 45, `.scratch/dc-template-study-chain/issues/45-bess-degradation-and-cycling-into-lifecycle-cost.md`, owner DC45-DEGR-ON-1):**
+`results.finance_case.build_finance_case` gains the trailing keyword `degradation: DegradationParams | None` whose
+default is the assumed generic LFP placeholder curve (`finance.degradation.DegradationParams`, `assumed=True`), so BESS
+degradation is ON by default; `degradation=None` builds the case without it (the guided decision study passes None,
+issue 58). `FinanceCase` gains the trailing field `degradation: tuple = ()` (after `product_shortfall`): each cycling
+storage asset's fade by year and the life it set. Cases without cycling storage keep their hash.
 
 ## 7. Coordination protocol
 

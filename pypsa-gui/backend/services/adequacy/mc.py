@@ -149,6 +149,11 @@ class MCInputs:
     # failing), and the Links it considered. Empty on `snapshot_inputs`.
     fleet_notes: tuple = ()
     supply_links: tuple = ()
+    # Issue 15: common-cause events (``common_cause.mc_inputs``), each a
+    # two-state chain with ``name``, ``q``, ``mttr_hours`` and ``members``
+    # (indices into ``units``, whose rates already carry (1 − β)). Empty: the
+    # fleet's outages are independent, exactly as before.
+    common_cause: tuple = ()
 
 
 def _storage_capacity(row) -> float:
@@ -322,6 +327,7 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         np.asarray(weights.reindex(snapshots).to_numpy(), dtype=np.float64))
 
     storage: list[StorageSpec] = []
+    from services.solver import bess_roles
     from services.solver.storage_inventory import SPLIT, list_storages, storage_notes
     entries = list_storages(n)
     notes = list(storage_notes(n, entries))
@@ -347,6 +353,11 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
             if is_slack_name(e.name) or is_slack_carrier(e.carrier):
                 continue
             if e.bus not in elec_buses:
+                continue
+            # DC chain 04 (GK A C5): the LP's role rule. A load-side battery's ride-through is sub-hourly, so the
+            # hourly walk credits it no discharge (`bess_roles.hourly_credit`).
+            if not bess_roles.hourly_credit(bess_roles.role_of(n.stores if e.layout == SPLIT else frame, e.name)):
+                notes.append(f"{e.name}: load-side BESS: no hourly discharge credited (ride-through is sub-hourly; issue 07)")
                 continue
             if e.power_component not in ctxs:
                 ctxs[e.power_component] = ActivityContext(n, e.power_component, blocks)
@@ -580,8 +591,35 @@ def _unit_chain(stream, u, H, draws, blocks, out) -> None:  # noqa: N803
             out[h] = state
 
 
+def _shock_paths(rng, units, common_cause, H, draws, blocks):  # noqa: N803
+    """Each common-cause event's up path ``(H, draws)`` and the event index of
+    each member unit. The events' streams are spawned from ``rng`` AFTER the
+    units', so every unit keeps its own stream (the CRN contract) and a fleet
+    without events draws exactly what it drew before."""
+    common_cause = tuple(common_cause)
+    if not common_cause:
+        return [], {}
+    member_of: dict[int, int] = {}
+    for j, ev in enumerate(common_cause):
+        for i in ev.members:
+            if not 0 <= int(i) < len(units):
+                raise ValueError(f"common-cause event {ev.name}: member index "
+                                 f"{i} is not a unit of the fleet")
+            if int(i) in member_of:
+                raise ValueError(f"unit {units[int(i)].name} is in more than "
+                                 "one common-cause event")
+            member_of[int(i)] = j
+    paths = []
+    for stream, ev in zip(rng.spawn(len(common_cause)), common_cause):
+        path = np.ones((H, draws), dtype=bool)
+        if float(ev.q) > 0.0:
+            _unit_chain(stream, ev, H, draws, blocks, path)
+        paths.append(path)
+    return paths, member_of
+
+
 def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
-                    periods=None) -> np.ndarray:
+                    periods=None, common_cause=()) -> np.ndarray:
     """
     Available capacity, ``(draws, H)`` float32, summed over the fleet.
 
@@ -621,6 +659,7 @@ def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
 
     rng = np.random.default_rng(seed)
     children = rng.spawn(len(units))
+    shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks)
     state_path = np.empty((H, draws), dtype=bool)
 
     for i, u in enumerate(units):
@@ -661,7 +700,8 @@ def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
             cap = cs.astype(np.float32)[:, None]
         q = float(u.q)
         included = i not in exclude
-        if q <= 0.0:
+        event = member_of.get(i)
+        if q <= 0.0 and event is None:
             # Deterministically up; children[i] is never advanced (see above).
             if included:
                 acc += cap
@@ -669,14 +709,21 @@ def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
 
         # One block of uniforms per unit, consumed identically whether or not
         # the unit is included — that identity IS the bit-identity guarantee.
-        _unit_chain(children[i], u, H, draws, blocks, state_path)
+        if q > 0.0:
+            _unit_chain(children[i], u, H, draws, blocks, state_path)
+        else:
+            state_path.fill(True)
+        if event is not None:
+            # Down whenever its common-cause event is (issue 15).
+            state_path &= shock[event]
         if included:
             np.add(acc, cap, out=acc, where=state_path)
 
     return np.ascontiguousarray(acc.T)
 
 
-def sample_unit_states(units, H, draws, seed, *, periods=None) -> np.ndarray:  # noqa: N803
+def sample_unit_states(units, H, draws, seed, *, periods=None,  # noqa: N803
+                       common_cause=()) -> np.ndarray:
     """Per-unit up/down paths, ``(units, draws, H)`` bool (True = up).
 
     The same chains as ``sample_capacity`` under the same CRN stream contract
@@ -693,12 +740,20 @@ def sample_unit_states(units, H, draws, seed, *, periods=None) -> np.ndarray:  #
     out = np.ones((len(units), draws, max(H, 0)), dtype=bool)
     if not units or draws <= 0 or H <= 0:
         return out
-    children = np.random.default_rng(seed).spawn(len(units))
+    rng = np.random.default_rng(seed)
+    children = rng.spawn(len(units))
+    shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks)
     state_path = np.empty((H, draws), dtype=bool)
     for i, u in enumerate(units):
-        if float(u.q) <= 0.0:
+        event = member_of.get(i)
+        if float(u.q) > 0.0:
+            _unit_chain(children[i], u, H, draws, blocks, state_path)
+        elif event is None:
             continue
-        _unit_chain(children[i], u, H, draws, blocks, state_path)
+        else:
+            state_path.fill(True)
+        if event is not None:
+            state_path &= shock[event]
         out[i] = state_path.T
     return out
 
@@ -889,8 +944,12 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     H = residual.size
     draws = int(draws)
 
+    # Only passed when set, so a sampler stand-in without the keyword (the
+    # tests' i.i.d. sampler) still runs a fleet without groups.
+    shared = ({"common_cause": inputs.common_cause} if inputs.common_cause
+              else {})
     capacity = sample_capacity(inputs.units, H, draws, seed, exclude=exclude,
-                               periods=inputs.periods)
+                               periods=inputs.periods, **shared)
     # Back to hour-major for the dispatch loop (see sample_capacity's note).
     cap_t = np.ascontiguousarray(capacity.T)
 
