@@ -132,9 +132,14 @@ def test_the_size_cap_is_named_and_refused_with_413(drafted):
     big = WITH_GHOST + b" " * (ce.MAX_CONTINGENCY_BYTES - len(WITH_GHOST) + 1)
     assert (
         _refused(drafted, 413, "campus_contingency_list_too_large", "file", data=big)
-        == "File: larger than 1 MB"
+        == "File: larger than 1 MB. Upload a list under 1 MB, or split it."
     )
-    _refused(drafted, 413, "campus_contingency_list_too_large", "conmap", conmap=big)
+    assert (
+        _refused(
+            drafted, 413, "campus_contingency_list_too_large", "conmap", conmap=big
+        )
+        == "Label map: larger than 1 MB. Upload a list under 1 MB, or split it."
+    )
 
 
 def test_exactly_at_the_cap_is_not_refused_for_size(drafted):
@@ -145,24 +150,40 @@ def test_exactly_at_the_cap_is_not_refused_for_size(drafted):
 @pytest.mark.parametrize(
     "kw, field, start",
     [
-        ({"filename": "tso.txt"}, "file", "File: upload the list as"),
-        ({"filename": None}, "file", "File: upload the list as"),
-        ({"filename": "f" * 197 + ".con"}, "file", "File: name longer"),
-        ({"data": b"\xff\xfe\x00bad"}, "file", "File: not UTF-8"),
+        (
+            {"filename": "tso.txt"},
+            "file",
+            "File: upload the list as a PSS/E .con file or a .csv file.",
+        ),
+        (
+            {"filename": None},
+            "file",
+            "File: upload the list as a PSS/E .con file or a .csv file.",
+        ),
+        (
+            {"filename": "f" * 197 + ".con"},
+            "file",
+            "File: name longer than 200 characters. Rename the file and upload it again.",
+        ),
+        (
+            {"data": b"\xff\xfe\x00bad"},
+            "file",
+            "File: not UTF-8 text; save it as UTF-8 and upload it again.",
+        ),
         (
             {"filename": "tso.csv", "conmap": b"label,contingency_id\n"},
             "conmap",
-            "Label map: only a .con",
+            "Label map: only a .con list takes a label map; upload the .con with it, or leave the label map out.",
         ),
         (
             {"conmap": b"label,contingency_id\nC1,X\n"},
             "conmap",
-            "Label map: this .con names",
+            "Label map: this .con names its contingencies itself and takes no label map; leave the label map out.",
         ),
         (
             {"data": b"COM gridspine conmap x.conmap.csv\n" + WITH_GHOST},
             "conmap",
-            "Label map: this .con was",
+            "Label map: this .con was written with a label map; upload its .conmap.csv file with it.",
         ),
         (
             {
@@ -170,26 +191,33 @@ def test_exactly_at_the_cap_is_not_refused_for_size(drafted):
                 "conmap": b"label,contingency_id\nC1,X\n",
             },
             "conmap",
-            "Label map: it does not match",
+            "Label map: it does not match this .con. Upload the .conmap.csv written with this .con.",
         ),
         (
             {"data": b"CONTINGENCY A\n OPEN BRANCH 1 2\nEND\nEND\n"},
             "file",
-            "File: line 2 cannot be read",
+            "File: line 2 cannot be read as a PSS/E contingency command or CSV row. Correct it and upload the list again.",
         ),
-        ({"data": GOOD.encode()}, "file", "File: the list cannot be read to its end"),
+        (
+            {"data": GOOD.encode()},
+            "file",
+            "File: the list does not read to its end. Correct it and upload the list again.",
+        ),
     ],
 )
 def test_a_list_that_does_not_read_is_a_422_that_names_the_field_and_stores_nothing(
     drafted, kw, field, start
 ):
     msg = _refused(drafted, 422, "campus_contingency_list_invalid", field, **kw)
-    assert msg.startswith(start), msg
+    assert msg == start
 
 
 def test_no_campus_yet_is_a_422(hub):  # noqa: F811
     msg = _refused(hub, 422, "campus_contingency_list_no_campus", "file")
-    assert msg.startswith("Save the campus first")
+    assert (
+        msg
+        == "Save the campus first: the list is matched against its buses and branches."
+    )
 
 
 def test_a_failed_record_write_leaves_the_earlier_list(drafted, monkeypatch):
@@ -251,8 +279,8 @@ def test_an_unmatched_branch_shows_on_the_row_and_the_row_never_reads_pass(draft
     assert row["note"] == (
         f"Contingencies from TSO list TSO 2026.con, uploaded {_today(drafted)}. 2 cases screened at each period's "
         "maximum-import and maximum-export hour. 2 fail. 1 contingency of the list was left out, so the screen "
-        "cannot pass (GHOST). Not screened from the list: line 5, OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 9 "
-        "(no branch with that circuit between those buses)."
+        "cannot pass (GHOST). Not screened from the list: line 5 “OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 9”: "
+        "no branch with that circuit between those buses."
     )
 
 
@@ -406,8 +434,8 @@ def test_a_list_uploaded_after_the_run_makes_the_row_out_of_date(drafted):
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert (
         row["note"]
-        == "The TSO contingency list changed after the campus run, so this result is out of date: "
-        "rerun the campus study"
+        == "Out of date: the TSO contingency list changed after the campus run. Run the campus study "
+        "again to see the result."
     )
     ce.delete_contingency_list(drafted)
     assert _planning_row(drafted)["note"].startswith("Contingencies from campus N-1")
@@ -439,8 +467,8 @@ def test_matching_is_judged_again_at_run_time_after_a_campus_edit(drafted):
     assert row["note"] == (
         f"Contingencies from TSO list tso.con, uploaded {_today(drafted)}. No contingency was screened, so the "
         "screen cannot pass. 2 hours had no contingency to screen. 1 contingency of the list was left out, so "
-        "the screen cannot pass (SECOND). Not screened from the list: line 2, OPEN BRANCH FROM BUS 1 TO BUS 2 "
-        "CKT 2 (no branch with that circuit between those buses)."
+        "the screen cannot pass (SECOND). Not screened from the list: line 2 “OPEN BRANCH FROM BUS 1 TO BUS 2 "
+        "CKT 2”: no branch with that circuit between those buses."
     )
 
 
@@ -452,8 +480,8 @@ def test_a_list_that_matches_nothing_is_never_a_pass(drafted):
     assert row["note"] == (
         f"Contingencies from TSO list ghost.con, uploaded {_today(drafted)}. No contingency was screened, so the "
         "screen cannot pass. 2 hours had no contingency to screen. 1 contingency of the list was left out, so the screen cannot pass (GHOST). "
-        "Not screened from the list: line 2, OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 9 "
-        "(no branch with that circuit between those buses)."
+        "Not screened from the list: line 2 “OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 9”: "
+        "no branch with that circuit between those buses."
     )
 
 
@@ -470,10 +498,9 @@ def test_more_than_three_left_out_are_counted(drafted):
         in note
     )
     assert note.endswith(
-        " Not screened from the list: line 5, OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 5 (no branch with that circuit "
-        "between those buses); line 8, OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 6 (no branch with that circuit between "
-        "those buses); line 11, OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 7 (no branch with that circuit between those "
-        "buses), and 2 more."
+        " Not screened from the list: line 5 “OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 5”: no branch with that circuit between those buses · "
+        "line 8 “OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 6”: no branch with that circuit between those buses · "
+        "line 11 “OPEN BRANCH FROM BUS 1 TO BUS 2 CKT 7”: no branch with that circuit between those buses, and 2 more."
     )
 
 
@@ -539,10 +566,10 @@ def test_exactly_three_left_out_are_all_named_with_no_count():
 
 def test_an_element_is_cut_after_60_characters_and_a_missing_one_reads_empty():
     sixty, longer = "X" * 60, "Y" * 61
-    assert f"line 2, {sixty} (" in G._planning_unmatched(ce, _unmatched(1, sixty))
-    assert f"line 2, {'Y' * 59}… (" in G._planning_unmatched(ce, _unmatched(1, longer))
+    assert f"line 2 “{sixty}”: " in G._planning_unmatched(ce, _unmatched(1, sixty))
+    assert f"line 2 “{'Y' * 59}…”: " in G._planning_unmatched(ce, _unmatched(1, longer))
     assert G._planning_unmatched(ce, _unmatched(1, None)) == (
-        " Not screened from the list: line 2,  (no branch with that circuit between those buses)."
+        " Not screened from the list: line 2: no branch with that circuit between those buses."
     )
     assert (
         G._planning_unmatched(ce, {}) == ""

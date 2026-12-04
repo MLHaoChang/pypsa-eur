@@ -3176,13 +3176,13 @@ CONTINGENCY_REASONS = {
 #: Why a stored list cannot be read: the GET's 409 and the planning screen's refusal (fail closed: the
 #: campus N-1 is never screened in its place).
 CONTINGENCY_UNREADABLE = ("The stored TSO contingency list cannot be read: remove it and upload it again, "
-                          "then rerun the campus study.")
+                          "then run the campus study again.")
 CONTINGENCY_MAP_MISSING = ("The stored .con's label map is missing: remove the list and upload the .con with "
-                           "its .conmap.csv file again, then rerun the campus study.")
+                           "its .conmap.csv file again, then run the campus study again.")
 #: The planning row's note when the list stored now is not the one the run screened (or one was added or
 #: removed since): the run's result no longer answers for the list.
-CONTINGENCY_CHANGED = ("The TSO contingency list changed after the campus run, so this result is out of date: "
-                       "rerun the campus study")
+CONTINGENCY_CHANGED = ("Out of date: the TSO contingency list changed after the campus run. Run the campus study "
+                       "again to see the result.")
 
 
 class ContingencyListUnreadable(ValueError):
@@ -3256,8 +3256,11 @@ def _read_refusal(exc: ContractError) -> HTTPException:
     if "label map" in str(exc):
         return _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: it does not match this .con. Upload the .conmap.csv written with this .con.", "field": "conmap"})
     m = re.match(r"line (\d+):", str(exc))
-    where = f"line {m.group(1)} cannot be read" if m else "the list cannot be read to its end"
-    return _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"File: {where} as a PSS/E contingency command or CSV row. Correct it and upload the list again.", "field": "file"})
+    message = (f"File: line {m.group(1)} cannot be read as a PSS/E contingency command or CSV row. Correct it "
+               "and upload the list again." if m else
+               "File: the list does not read to its end. Correct it and upload the list again.")
+    return _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": message,
+                                      "field": "file"})
 
 
 def _display_name(filename: str | None) -> str:
@@ -3294,37 +3297,38 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
     require_capacity_expansion(project)
     for field, label, blob in (("file", "File", data), ("conmap", "Label map", conmap)):
         if blob is not None and len(blob) > MAX_CONTINGENCY_BYTES:
-            raise _contingency_refusal(413, {"error_kind": "campus_contingency_list_too_large", "message": f"{label}: larger than {MAX_CONTINGENCY_BYTES // (1024 * 1024)} MB", "field": field})
+            raise _contingency_refusal(413, {"error_kind": "campus_contingency_list_too_large", "message": f"{label}: larger than {MAX_CONTINGENCY_BYTES // (1024 * 1024)} MB. Upload a list under "
+                                                  f"{MAX_CONTINGENCY_BYTES // (1024 * 1024)} MB, or split it.", "field": field})
     name = _display_name(filename)
     if len(name) > MAX_CONTINGENCY_NAME:
-        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"File: name longer than {MAX_CONTINGENCY_NAME} characters", "field": "file"})
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"File: name longer than {MAX_CONTINGENCY_NAME} characters. Rename the file and upload it again.", "field": "file"})
     fmt = Path(name).suffix.lower().lstrip(".")
     if fmt not in CONTINGENCY_FORMATS:
-        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "File: upload the list as a PSS/E .con file or a .csv file", "field": "file"})
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "File: upload the list as a PSS/E .con file or a .csv file.", "field": "file"})
     if conmap is not None and fmt != "con":
         raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: only a .con list takes a label map; upload the .con with it, "
-                                   "or leave the label map out", "field": "conmap"})
+                                   "or leave the label map out.", "field": "conmap"})
     texts = {}
     for field, label, blob in (("file", "File", data), ("conmap", "Label map", conmap)):
         try:
             texts[field] = blob.decode("utf-8-sig") if blob is not None else None
         except UnicodeDecodeError as exc:
-            raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"{label}: not UTF-8 text; save it as UTF-8 and upload it again", "field": field}) from exc
+            raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": f"{label}: not UTF-8 text; save it as UTF-8 and upload it again.", "field": field}) from exc
     marked = fmt == "con" and texts["file"].lstrip().startswith(CON_MARK)
     if marked and conmap is None:
         raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: this .con was written with a label map; upload its "
-                                   ".conmap.csv file with it", "field": "conmap"})
+                                   ".conmap.csv file with it.", "field": "conmap"})
     if conmap is not None and not marked:
         raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: this .con names its contingencies itself and takes no label "
-                                   "map; leave the label map out", "field": "conmap"})
+                                   "map; leave the label map out.", "field": "conmap"})
     campus_file = campus_dir(project) / CAMPUS_FILE
     if not campus_file.is_file():
-        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "Save the campus first: the list is matched against its buses and branches", "field": "file"})
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "Save the campus first: the list is matched against its buses and branches.", "field": "file"})
     try:
         net = cs.build_campus(yaml.safe_load(campus_file.read_text())).net
     except (ContractError, yaml.YAMLError) as exc:
         raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "The saved campus does not load: open the campus, correct it and save it, "
-                                   "then upload the list again", "field": "file"}) from exc
+                                   "then upload the list again.", "field": "file"}) from exc
     try:
         imported = read_contingency_list(texts["file"], net, fmt=fmt, conmap=texts["conmap"])
     except ContractError as exc:

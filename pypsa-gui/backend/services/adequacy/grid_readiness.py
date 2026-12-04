@@ -2742,9 +2742,9 @@ def _planning_unmatched(ce, meta: dict) -> str:
         element = str(r.get("element") or "").strip()
         element = element if len(element) <= 60 else f"{element[:59]}…"
         why = ce.CONTINGENCY_REASONS.get(str(r.get("reason")), "not matched")
-        words.append(f"line {r.get('line')}, {element} ({why})")
+        words.append(f"line {r.get('line')} “{element}”: {why}" if element else f"line {r.get('line')}: {why}")
     more = f", and {len(rows) - 3} more" if len(rows) > 3 else ""
-    return f" Not screened from the list: {'; '.join(words)}{more}."
+    return f" Not screened from the list: {' · '.join(words)}{more}."
 
 
 def _islanding(v) -> list:
