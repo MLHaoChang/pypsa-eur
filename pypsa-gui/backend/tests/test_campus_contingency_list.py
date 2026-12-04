@@ -589,3 +589,13 @@ def test_a_refused_run_reads_out_of_date_once_the_list_is_replaced(drafted):
     assert (ce.campus_dir(drafted) / "run" / ce.PLANNING_ERROR).is_file()
     ce.put_contingency_list(drafted, (GOOD + "END\n").encode(), "good.con")
     assert _planning_row(drafted)["note"] == ce.CONTINGENCY_CHANGED
+
+
+def test_the_row_cuts_a_long_file_name_after_60_characters(drafted):
+    name = "n" * 70 + ".con"
+    ce.put_contingency_list(drafted, WITH_GHOST, name)
+    ce.run(drafted, SETTINGS)
+    assert _planning_row(drafted)["note"].startswith(
+        f"Contingencies from TSO list {'n' * 59}…, uploaded "
+    )
+    assert ce._shown("x" * 60) == "x" * 60

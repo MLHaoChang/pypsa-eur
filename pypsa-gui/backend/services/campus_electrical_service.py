@@ -3408,7 +3408,12 @@ def _take_contingency_list(project, work: Path):
          "sha256": meta.get("sha256"), "conmap_sha256": meta.get("conmap_sha256"),
          "uploaded_at": meta.get("uploaded_at")}))
     return {"path": work / run_list, "sha256": meta.get("sha256"), "conmap_sha256": meta.get("conmap_sha256"),
-            "source": f"{meta.get('filename') or run_list}, uploaded {str(meta.get('uploaded_at') or '')[:10]}"}
+            "source": f"{_shown(meta.get('filename') or run_list)}, uploaded {str(meta.get('uploaded_at') or '')[:10]}"}
+
+
+def _shown(name: str) -> str:
+    """A file name as the planning row shows it: cut after 60 characters."""
+    return name if len(name) <= 60 else f"{name[:59]}…"
 
 
 def _contingency_took(campus: Path) -> str:
