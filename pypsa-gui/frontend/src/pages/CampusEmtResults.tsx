@@ -14,6 +14,7 @@ const REFUSALS: Record<string, string> = {
   campus_pack_results_link: "This case's results folder cannot be read. Download the PSS/E case again, then upload the results.",
   campus_judgment_unavailable: 'Judging EMT results is not available in this app.',
   campus_judgment_unreadable: 'The earlier judgment cannot be read. Upload the results again to judge them afresh.',
+  campus_plant_ratings_mismatch: "The EMT results were run with other plant ratings than the campus declares. Run the EMT cases again with the campus's plant, then upload them.",
 }
 const REFUSAL_FALLBACK = 'The EMT results could not be judged. Check the files are the ones the EMT tool wrote for this case, then upload again.'
 
@@ -32,6 +33,21 @@ export function emtCountLine(cases: EmtJudgmentCase[]): string {
   const n = { pass: 0, fail: 0, unknown: 0 }
   cases.forEach(c => { n[statusOf(c.status)] += 1 })
   return `${n.pass} pass · ${n.fail} fail · ${n.unknown} not judged`
+}
+
+/** The judgment header's `plant_ratings` (GC-28) in words: one fixed sentence per known value, never the raw value. */
+const PLANT_MATCH = 'match campus plant '
+const PLANT_WORDS: Record<string, string> = {
+  'not checked: this campus does not declare its plant': 'Plant ratings: not checked, because the campus does not declare its plant.',
+}
+const PLANT_UNKNOWN = 'Plant ratings: not stated in this judgment.'
+
+/** The plant-ratings line, or null when the pack carries no ratings (unrated packs show nothing). */
+export function plantRatingsLine(text: string | null | undefined): string | null {
+  if (!text) return null
+  const unit = text.startsWith(PLANT_MATCH) ? text.slice(PLANT_MATCH.length) : ''
+  if (unit) return `Plant ratings: from the campus's declared plant, unit ${unit}.`
+  return PLANT_WORDS[text] ?? PLANT_UNKNOWN
 }
 
 /** The EMT results of one PSS/E bundle: upload the engineer's result files, judge again, read the judgment.
@@ -81,6 +97,9 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
           )}
           {mine.cases!.length === 0 && <p data-testid={`emt-empty-${bundle}`} className="text-muted">This judgment has no cases, so nothing is judged.</p>}
           <p data-testid={`emt-counts-${bundle}`} className="tabular-nums">{emtCountLine(mine.cases!)}</p>
+          {plantRatingsLine(mine.header?.plant_ratings) && (
+            <p data-testid={`emt-plant-${bundle}`} className="text-[11px] text-muted">{plantRatingsLine(mine.header?.plant_ratings)}</p>
+          )}
           <p data-testid={`emt-key-${bundle}`} className="text-[11px] text-muted flex items-center gap-1.5 my-1">
             Key: <Tag tone="ok">pass</Tag> within the limits · <Tag tone="err">fail</Tag> outside a limit · <Tag>not judged</Tag> no usable result, the reason is given
           </p>
