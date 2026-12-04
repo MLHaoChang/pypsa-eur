@@ -127,12 +127,14 @@ HUB_FIELDS = (
     "fmea_engine", "fmea_severity", "fmea_occurrence", "fmea_criticality",
     # P30 (C12): the unit on the Goal card's price line.
     "mwh",
+    # DC chain 16: the FMECA table's cut-set column.
+    "fmeca_cut_order",
 )
 
 
 def test_hub_fields_present():
     fields = G.load_guide("eh_fmea")["fields"]
-    assert len(set(HUB_FIELDS)) == 29
+    assert len(set(HUB_FIELDS)) == 30
     missing = [k for k in HUB_FIELDS if not (fields.get(k) or "").strip()]
     assert not missing, missing
 

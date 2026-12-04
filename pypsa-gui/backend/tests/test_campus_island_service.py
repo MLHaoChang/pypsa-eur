@@ -124,7 +124,7 @@ study = _ces.study                                   # a project of another kind
 def test_every_island_action_refuses_a_project_of_another_kind(study, action):
     with pytest.raises(HTTPException) as exc:
         action(study)
-    assert exc.value.status_code == 409 and "capacity-expansion" in exc.value.detail
+    assert exc.value.status_code == 409 and exc.value.detail["error_kind"] == "campus_wrong_project_kind"
 
 
 # ── the study ───────────────────────────────────────────────────────────────

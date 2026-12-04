@@ -129,6 +129,7 @@ NOT_EDITS = {
     # LV08 B-campus
     "campus_cancel_milp": "stops a running job; it keeps its best point",
     "campus_cancel_island_cuts": "stops a running job after the trial in hand",
+    "campus_rejudge_emt_pack": "judges the pack again on the result files it already holds; no campus input changes",
     "gridspine_upload_readback": "compares an uploaded export with a bundle; no input changes",
     "campus_upload_grid_code_document": "stores a source document; a draft is the edit",
     # assistant-memory 02a

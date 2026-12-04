@@ -1,0 +1,251 @@
+// DC chain 16: the FMECA worksheet from the site's reliability-block diagram
+// (GET /results/fmeca), under the FMEA worksheet. Expert reads the whole table
+// in the xlsx's column order and words (backend `fmeca.COLUMNS`); Guided reads
+// the single points of failure as sentences. Read-only: nothing to complete.
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
+import { Download } from 'lucide-react'
+import { isAxiosError } from 'axios'
+import { resultsApi } from '../../api/simulation'
+import { useUIStore } from '../../store/uiStore'
+import { nk } from '../../utils/queryKeys'
+import { money } from '../../utils/money'
+import ResultState from '../../components/ResultState'
+import { SkeletonLines } from '../../components/Skeleton'
+import { Term } from '../hubDesign/shared/Term'
+import { assetLabel, sentenceStart } from './investment/financeModel'
+import { downloadBlob } from './shared'
+
+export interface FmecaRow {
+  mode_id: string
+  name: string
+  role: string
+  failure_mode: string
+  effect: string
+  spof: boolean
+  lowest_cut_order: number | string | null
+  occurrence_per_year: number | null
+  severity_eur: number | null
+  detection: number
+  criticality_eur_per_year: number | null
+  sweep_criticality_eur_per_year: number | null
+  sweep_criticality_basis: string | null
+  recommendation: string | null
+}
+
+export interface FmecaPayload {
+  rows: FmecaRow[]
+  spofs: string[]
+  voll_eur_per_mwh: number | null
+  truncated: boolean
+  /** A block too wide to search in full: its rows read 'not established'. */
+  capped?: boolean
+  max_cut_order: number
+  sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
+}
+
+/** The table's headers, in the xlsx's order (UX 40, condition 3). */
+export const FMECA_HEADERS = [
+  'Element', 'Role', 'Failure mode', 'Effect', 'Single point of failure', 'Lowest cut-set order',
+  'Occurrence (per year)', 'Severity (€)', 'Detection (1 to 10)', 'Criticality (€ per year)',
+  'Criticality from the contingency sweep (€ per year)', 'Contingency sweep basis', 'Recommendation',
+] as const
+
+/** The key under the table (UX 40, condition 4). */
+export const FMECA_KEY = [
+  'Detection: 1 means the failure is always noticed before it matters. 10 means only the demand finds it.',
+  'Criticality (€ per year): the yearly cost of the critical load this element leaves unserved in the '
+    + 'reliability diagram, an upper bound that loses the full critical peak for the expected outage hours.',
+  'Criticality from the contingency sweep: what the last contingency sweep measured by switching this '
+    + 'connection off and re-running the plan, on its own basis. It is shown only while the sweep is up to date.',
+  'Lowest cut-set order: how many failures, this one included, take the supply to the critical load down. '
+    + '1 means a single point of failure.',
+] as const
+
+const ROLE_WORDS: Record<string, string> = {
+  generation: 'Generation',
+  storage: 'Storage',
+  conversion: 'Conversion',
+  branch: 'Connection',
+  'balance of plant': 'Balance of plant',
+  protection: 'Protection',
+  'standby spare': 'Standby spare',
+  changeover: 'Changeover',
+  'common cause': 'Common cause',
+}
+
+export const roleWords = (role: string) => ROLE_WORDS[role] ?? 'Other equipment'
+
+const SWEEP_MISSING: Record<FmecaPayload['sweep_reference'], string> = {
+  current: 'Not switched off in the sweep',
+  stale: 'Sweep out of date',
+  unknown: 'Sweep date unknown',
+  none: 'No contingency sweep run',
+}
+
+/** Guided (UX 40, condition 2): two sentences per single point of failure. */
+export function spofSentences(rows: FmecaRow[]): string[] {
+  const spofs = rows.filter(r => r.spof)
+  if (spofs.length === 0) return ['No single element can cut supply to the critical load.']
+  return spofs.map(r => {
+    const rec = (r.recommendation ?? '').replace(/\.$/, '')
+    const fix = rec ? ` ${sentenceStart(rec)}.` : ''
+    return `${sentenceStart(assetLabel(r.name))} alone can cut supply to the critical load.${fix}`
+  })
+}
+
+const FOLD_AFTER = 5
+
+function cutOrderText(v: FmecaRow['lowest_cut_order']): string {
+  if (v === null) return 'Not in any cut set'
+  if (v === 'not established') return 'Not established'
+  if (typeof v === 'string') return `More than ${v.replace(/^>/, '')}`
+  return String(v)
+}
+
+const textCell = 'py-1 pr-2 text-left align-top'
+const figCell = 'py-1 pr-2 text-right font-mono align-top whitespace-nowrap'
+const missCell = 'py-1 pr-2 text-right text-muted align-top'
+const stickyCell = 'sticky left-0 z-[1] bg-bg-2'
+
+function Euro({ v, missing }: { v: number | null; missing: string }) {
+  return v === null
+    ? <td className={missCell}>{missing}</td>
+    : <td className={figCell}>{money(v, 'EUR')}</td>
+}
+
+function ExpertTable({ data }: { data: FmecaPayload }) {
+  const notPriced = data.voll_eur_per_mwh === null ? 'Not priced: no value of lost load set' : 'Not known'
+  return (
+    <>
+      <div className="overflow-x-auto max-w-full" data-testid="fmeca-scroll">
+        <table className="text-[10.5px] min-w-max" data-testid="fmeca-table">
+          <thead>
+            <tr className="text-muted border-b border-border">
+              {FMECA_HEADERS.map((h, i) => (
+                <th key={h} scope="col"
+                  className={`py-1 pr-2 font-semibold ${i === 0 ? `${stickyCell} text-left` : i >= 6 && i <= 10 ? 'text-right' : 'text-left'}`}>
+                  {h === 'Lowest cut-set order' ? <Term k="fmeca_cut_order">{h}</Term> : h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {(data.rows ?? []).map(r => (
+              <tr key={r.mode_id} className="border-b border-border/40">
+                <th scope="row" className={`${textCell} ${stickyCell} font-normal`}>{assetLabel(r.name)}</th>
+                <td className={textCell}>{roleWords(r.role)}</td>
+                <td className={textCell}>{r.failure_mode}</td>
+                <td className={`${textCell} min-w-[16rem]`}>{r.effect}</td>
+                <td className={textCell}>{r.spof ? 'Yes' : 'No'}</td>
+                <td className={textCell}>{cutOrderText(r.lowest_cut_order)}</td>
+                {r.occurrence_per_year === null
+                  ? <td className={missCell}>Not known: no outage data</td>
+                  : <td className={figCell}>{r.occurrence_per_year.toPrecision(3)}</td>}
+                <Euro v={r.severity_eur} missing={r.occurrence_per_year === null ? 'Not known: no outage data' : notPriced} />
+                <td className={figCell}>{r.detection}</td>
+                <Euro v={r.criticality_eur_per_year} missing={notPriced} />
+                <Euro v={r.sweep_criticality_eur_per_year}
+                  missing={r.sweep_criticality_basis ? 'On another basis' : SWEEP_MISSING[data.sweep_reference]} />
+                <td className={textCell}>{r.sweep_criticality_basis ?? 'None'}</td>
+                <td className={`${textCell} min-w-[16rem]`}>{r.recommendation ? sentenceStart(r.recommendation) : 'None needed: not a single point of failure'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className="mt-1.5 flex flex-col gap-0.5 text-[9.5px] text-muted" data-testid="fmeca-key">
+        {FMECA_KEY.map(k => <li key={k}>{k}</li>)}
+        {data.truncated && (
+          <li>Cut sets of more than {data.max_cut_order} failures were not all listed. An element
+            whose smallest cut set is larger reads “More than {data.max_cut_order}”.</li>
+        )}
+        {data.capped && (
+          <li>One block has too many combinations to search in full. Its elements read “Not established”
+            unless they are a single point of failure.</li>
+        )}
+      </ul>
+    </>
+  )
+}
+
+function GuidedSentences({ rows }: { rows: FmecaRow[] }) {
+  const [all, setAll] = useState(false)
+  const lines = spofSentences(rows)
+  const shown = all ? lines : lines.slice(0, FOLD_AFTER)
+  return (
+    <div data-testid="fmeca-guided">
+      <ul className="flex flex-col gap-1 text-[11px] text-text">
+        {shown.map(s => <li key={s}>{s}</li>)}
+      </ul>
+      {!all && lines.length > FOLD_AFTER && (
+        <button type="button" onClick={() => setAll(true)}
+          className="mt-1 text-[10.5px] text-link underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]">
+          ({lines.length - FOLD_AFTER} more) Show all
+        </button>
+      )}
+    </div>
+  )
+}
+
+export default function FmecaSection() {
+  const currentProject = useUIStore(s => s.currentProject)
+  const guided = useUIStore(s => s.uiMode) === 'guided'
+  const [busy, setBusy] = useState(false)
+  const { data, error, isLoading } = useQuery<FmecaPayload>({
+    queryKey: nk(currentProject, 'results', 'fmeca'),
+    queryFn: () => resultsApi.getFmeca(),
+    retry: false,
+  })
+
+  const download = async () => {
+    setBusy(true)
+    try {
+      downloadBlob('fmeca.xlsx', await resultsApi.getFmecaXlsx())
+    } catch {
+      toast.error('The FMECA workbook could not be downloaded. Try again in a moment.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const rows = data?.rows ?? []
+  let body
+  if (isLoading) {
+    body = <SkeletonLines what="the FMECA" testId="fmeca-loading" />
+  } else if (error) {
+    body = isAxiosError(error) && error.response?.status === 422
+      ? <ResultState state="not_applicable"
+          reason="The FMECA needs one bus marked as the critical load, and this network has none or several." />
+      : <ResultState state="unavailable" reason="The FMECA could not be read. Try again in a moment." />
+  } else if (guided) {
+    body = <GuidedSentences rows={rows} />
+  } else {
+    body = <ExpertTable data={data as FmecaPayload} />
+  }
+
+  return (
+    <section className="border border-border rounded p-2 mt-1 bg-bg-2" data-testid="fmeca-section">
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <h3 className="text-[10px] font-semibold text-muted uppercase tracking-wide">
+          {guided ? 'What can cut supply on its own' : 'FMECA'}
+        </h3>
+        {!guided && (
+          <div className="flex items-center gap-2">
+            {rows.length === 0 && !isLoading && (
+              <span className="text-[9.5px] text-muted" data-testid="fmeca-download-reason">
+                No rows to download yet
+              </span>
+            )}
+            <button type="button" onClick={download} disabled={rows.length === 0 || busy}
+              className="inline-flex items-center gap-1 px-2 py-1 border border-border-2 rounded text-[10px] font-semibold text-text hover:border-border-3 disabled:opacity-50">
+              <Download size={11} /> Download .xlsx
+            </button>
+          </div>
+        )}
+      </div>
+      {body}
+    </section>
+  )
+}
