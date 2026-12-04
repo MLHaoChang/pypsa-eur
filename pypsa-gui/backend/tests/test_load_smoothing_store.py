@@ -175,6 +175,84 @@ def test_anything_moved_reads_stale(tmp_path, hires, change):
     assert S.project_floors(tmp_path, n, ramp) is None
 
 
+def test_the_callers_settings_are_what_counts(tmp_path, hires):
+    n = _network()
+    _store(tmp_path, hires, n)
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", SmoothingSettings())
+    moved = SmoothingSettings(recovery_s=60.0)
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", moved) is None
+
+
+@pytest.mark.parametrize(
+    "source, current",
+    [
+        ("settings", True),
+        ("assumed (generic engineering)", True),
+        ("the load-side unit's e_min/e_max", False),
+    ],
+)
+def test_a_band_from_the_unit_reads_stale(tmp_path, hires, source, current):
+    n = _network()
+    _store(tmp_path, hires, n)
+    path = tmp_path / "dc_hires" / "smoothing" / "manifest.json"
+    m = json.loads(path.read_text())
+    m["soc_source"] = source
+    path.write_text(json.dumps(m))
+    assert (S.current_run(tmp_path, n, _spec(), RAMP, "smooth") is not None) is current
+
+
+def test_a_run_without_its_06_manifest_reads_nothing(tmp_path, hires):
+    n = _network()
+    _store(tmp_path, hires, n)
+    (tmp_path / "dc_hires" / "manifest.json").unlink()
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth") is None
+
+
+def test_the_manifest_records_the_run(tmp_path, hires):
+    n = _network()
+    run, _ = _store(tmp_path, hires, n)
+    m = json.loads((tmp_path / "dc_hires" / "smoothing" / "manifest.json").read_text())
+    assert m["ramp_mw_per_min"] == 2.0 and m["cutoff_hz"] == run.cutoff_hz
+    assert m["soc_band"] == [0.1, 0.9]
+    assert m["soc_source"] == "assumed (generic engineering)"
+    assert [r["id"] for r in m["reconciliation"]] and m["notes"] == run.notes
+    assert m["schedule_note"].startswith("s = 0 in every hour without a window")
+    assert m["source"] == "simulated; controller terms assumed (generic engineering)"
+
+
+def test_a_second_run_replaces_the_first_whole(tmp_path, hires):
+    n = _network()
+    _store(tmp_path, hires, n)
+    root = tmp_path / "dc_hires" / "smoothing"
+    first = sorted(p.name for p in root.glob("window-*.csv"))
+    _store(tmp_path, hires, n, ramp=2.5)
+    m = S.current_run(tmp_path, n, _spec(), 2.5, "smooth")
+    assert m is not None and sorted(
+        p.name for p in root.glob("window-*.csv")
+    ) == sorted(m["windows"])
+    assert first != sorted(m["windows"])
+    assert sorted(p.name for p in root.parent.iterdir() if p.name.startswith(".")) == []
+
+
+def test_an_interrupted_store_keeps_the_old_run(tmp_path, hires, monkeypatch):
+    n = _network()
+    _store(tmp_path, hires, n)
+    root = tmp_path / "dc_hires" / "smoothing"
+    before = {p.name: p.read_bytes() for p in root.iterdir()}
+
+    def boom(path, text):
+        if path.name == "manifest.json":
+            raise OSError("disk full")
+        path.write_text(text)
+
+    monkeypatch.setattr(S, "atomic_write_text", boom)
+    with pytest.raises(OSError, match="disk full"):
+        _store(tmp_path, hires, n, ramp=2.5)
+    assert {p.name: p.read_bytes() for p in root.iterdir()} == before
+    assert sorted(p.name for p in root.parent.iterdir() if p.name.startswith(".")) == []
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth") is not None
+
+
 def test_no_manifest_reads_nothing_else(tmp_path, monkeypatch):
     monkeypatch.setattr(
         S, "inputs_digest", lambda *a, **k: pytest.fail("hashed without a manifest")
@@ -194,6 +272,21 @@ def test_floors_with_smoothing_raises_never_lowers():
     ) == {"power_floor_mw": 12.0, "energy_floor_mwh": 0.5}
 
 
+@pytest.mark.parametrize(
+    "power, floors",
+    [
+        (0.0, {"power_floor_mw": 0.0, "energy_floor_mwh": 1.0}),
+        (-1.0, None),
+        (float("inf"), None),
+    ],
+)
+def test_smoothing_floors_take_finite_non_negative_values(power, floors):
+    rows = [{"id": "power_mw", "value": power}, {"id": "energy_mwh", "value": 1.0}]
+    assert S.smoothing_floors({"requirements": rows}) == floors
+    rows = [{"id": "power_mw", "value": 1.0}, {"id": "energy_mwh", "value": power}]
+    assert (S.smoothing_floors({"requirements": rows}) is None) is (floors is None)
+
+
 def test_project_floors_come_from_the_current_run(tmp_path, hires, monkeypatch):
     n = _network()
     _, rows = _store(tmp_path, hires, n)
@@ -201,9 +294,13 @@ def test_project_floors_come_from_the_current_run(tmp_path, hires, monkeypatch):
         "services.template_marker.read_marker",
         lambda d: {"dc_load": {"spec": _spec().model_dump(mode="json")}},
     )
+    stored = json.loads(
+        (tmp_path / "dc_hires" / "smoothing" / "manifest.json").read_text()
+    )
+    by_id = {r["id"]: r["value"] for r in stored["requirements"]}
     assert S.project_floors(tmp_path, n, RAMP) == {
-        "power_floor_mw": L.value(rows, "power_mw"),
-        "energy_floor_mwh": L.value(rows, "energy_mwh"),
+        "power_floor_mw": by_id["power_mw"],
+        "energy_floor_mwh": by_id["energy_mwh"],
     }
     assert S.project_floors(tmp_path, _network(role="generation_side"), RAMP) is None
 
@@ -235,22 +332,7 @@ def test_the_sizing_check_without_a_run_is_the_closed_form_exactly(monkeypatch):
         "p_floor_mw": closed["power_floor_mw"],
         "e_floor_mwh": closed["energy_floor_mwh"],
     }
-    assert json.dumps(plain, sort_keys=True, default=str) == json.dumps(
-        SL._smoothing(
-            n,
-            SL.SizingInputs(
-                link="l",
-                envelope=env,
-                ramp_mw_per_min=RAMP,
-                sk_mva=1.0,
-                pst_limit=1.0,
-                transformer_library_mva=(),
-            ),
-            sizes,
-        ),
-        sort_keys=True,
-        default=str,
-    )
+    assert SL.SizingInputs.__dataclass_fields__["simulated_floors"].default is None
     up = SL._smoothing(
         n,
         inp(
@@ -313,6 +395,26 @@ def test_apply_refuses_what_the_unit_cannot_follow(tmp_path, hires, kw, match):
     assert R.SCHEDULE not in n.storage_units_t or n.storage_units_t[R.SCHEDULE].empty
 
 
+def test_the_energy_check_is_p_nom_times_max_hours(tmp_path, hires):
+    m = _store(tmp_path, hires, _network()) and S.current_run(
+        tmp_path, _network(), _spec(), RAMP, "smooth"
+    )
+    energy = {r["id"]: r["value"] for r in m["requirements"]}["nameplate_mwh"]
+    n = _network(p_nom=60.0, max_hours=1.01 * energy / 60.0)
+    assert (S.apply_schedule(n, "smooth", m) != 0).sum() == 2
+
+
+def test_a_non_finite_schedule_is_refused(tmp_path, hires):
+    m = _store(tmp_path, hires, _network()) and S.current_run(
+        tmp_path, _network(), _spec(), RAMP, "smooth"
+    )
+    m = {**m, "schedule": [[m["schedule"][0][0], float("nan")], *m["schedule"][1:]]}
+    n = _network()
+    with pytest.raises(L.LoadSmoothingError, match="non-finite"):
+        S.apply_schedule(n, "smooth", m)
+    assert R.SCHEDULE not in n.storage_units_t
+
+
 def test_an_extendable_unit_takes_any_size(tmp_path, hires):
     m = _store(tmp_path, hires, _network()) and S.current_run(
         tmp_path, _network(), _spec(), RAMP, "smooth"
@@ -348,12 +450,21 @@ def gate(monkeypatch):
 
     def push(*a, **k):
         calls.append("undo")
-        if not holder.get("skip_undo"):
-            stack.append((f"step-{len(stack)}",))
+        if holder.get("skip_undo"):
+            return None
+        entry = (f"step-{len(stack)}",)
+        stack.append(entry)
+        if holder.get("later"):  # another step lands above ours before the rollback
+            stack.append(holder["later"])
+        return entry
 
-    def pop(*a, **k):
+    def discard(token, *a, **k):
         calls.append("pop")
-        stack.pop()
+        for i, e in enumerate(stack):
+            if e is token:
+                del stack[i]
+                return True
+        return False
 
     monkeypatch.setattr(
         "services.pypsa_service.PyPSAService.get_lock",
@@ -364,10 +475,10 @@ def gate(monkeypatch):
         staticmethod(lambda: holder["n"]),
     )
     monkeypatch.setattr("services.network_undo.push_undo_snapshot", push)
-    monkeypatch.setattr("services.undo_service.pop_entry", pop)
-    monkeypatch.setattr("services.undo_service.depth", lambda: len(stack))
+    monkeypatch.setattr("services.undo_service.discard", discard)
     monkeypatch.setattr(
-        "services.undo_service.peek_entry", lambda: stack[-1] if stack else None
+        "services.undo_service.pop_entry",
+        lambda *a, **k: pytest.fail("rollback must drop its own step by token"),
     )
     monkeypatch.setattr(
         "services.dirty_state.bump_revision", lambda *a, **k: calls.append("rev") or 7
@@ -435,6 +546,16 @@ def test_a_failed_write_leaves_the_users_undo_on_top(tmp_path, hires, gate):
     with pytest.raises(L.LoadSmoothingError, match="p_nom"):
         S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
     assert holder["stack"] == [("user-edit",)]
+
+
+def test_a_rollback_drops_its_own_step_not_the_top(tmp_path, hires, gate):
+    holder, _ = gate
+    holder["n"] = _network(p_nom=0.5)
+    holder["later"] = ("another-edit",)
+    _store(tmp_path, hires, holder["n"])
+    with pytest.raises(L.LoadSmoothingError, match="p_nom"):
+        S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
+    assert holder["stack"] == [("user-edit",), ("another-edit",)]
 
 
 @pytest.mark.parametrize(

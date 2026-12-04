@@ -3,14 +3,19 @@
 `store_run` writes a `load_smoothing` run under ``<project>/dc_hires/smoothing/``: the hourly schedule CSV, one
 CSV per window at full resolution, then ``manifest.json`` last and atomically (the commit point). The manifest
 records the requirements, the reconciliation and the digest of everything the run read (`run_digest`, GK A L4):
-the 06 run's digest, every controller setting, the PoC ramp limit, the unit's efficiencies and SOC window, and
-each window's resolution.
+the 06 run's digest, every controller setting, the PoC ramp limit, the unit's efficiencies and each window's
+resolution. StorageUnits carry no SOC window, so a run whose band came from the unit (not the settings or the
+assumed default) reads stale: there is nothing to re-read it from.
+
+The run's files are written into a fresh stage folder, then swapped in whole (rename aside, rename in, delete the
+aside copy; GK A2 (7)), so no reader sees a schedule from one run beside the manifest of another.
 
 `current_run` is a read: it never takes the network lock. It returns None when no manifest exists (checked
 first, so a project without a run costs one stat), and when anything it fingerprints has moved: the stored 06
 run is not the one the current spec makes, or the ramp, the unit's parameters or the settings differ. A run
 with a measured trace (06 ``measured``) reads stale, since the trace is not re-read here; staleness is
-over-reported, never under-reported. A stale or missing run is never used: the floors keep the closed form
+over-reported, never under-reported. The settings are compared as the caller passes them; with none passed
+(no project stores them until 09 / 06b), the run's own copy is used. A stale or missing run is never used: the floors keep the closed form
 (`smoothing_floors` gives None) and no schedule is written.
 
 `apply_schedule` writes s(t) as ``storage_units_t["eh_smoothing_mw"]`` for one load-side unit (`bess_roles`
@@ -26,6 +31,8 @@ import hashlib
 import json
 import math
 import pathlib
+import shutil
+import uuid
 
 import numpy as np
 import pandas as pd
@@ -94,10 +101,40 @@ def store_run(
     frame: pd.DataFrame,
     digest: str,
 ) -> pathlib.Path:
-    """Write the run's CSVs, then its manifest (last, atomic). ``frame`` is `hourly_schedule`'s; ``digest`` is
-    `run_digest` of the inputs the run was made from."""
+    """Write the run's CSVs and manifest into a stage folder of this call, then swap it in for the old run.
+    ``frame`` is `hourly_schedule`'s; ``digest`` is `run_digest` of the inputs the run was made from."""
     root = _root(project_dir)
-    root.mkdir(parents=True, exist_ok=True)
+    token = uuid.uuid4().hex
+    stage = root.with_name(f".{root.name}.stage.{token}")
+    stage.mkdir(parents=True)
+    try:
+        _write_run(stage, run, rows, reconciliation, frame, digest)
+        aside = None
+        if root.exists():
+            aside = root.with_name(f".{root.name}.aside.{token}")
+            root.rename(aside)
+        try:
+            stage.rename(root)
+        except BaseException:
+            if aside is not None:
+                aside.rename(root)
+            raise
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    if aside is not None:
+        shutil.rmtree(aside, ignore_errors=True)
+    return root
+
+
+def _write_run(
+    root: pathlib.Path,
+    run: SmoothingRun,
+    rows: list[dict],
+    reconciliation: list[dict],
+    frame: pd.DataFrame,
+    digest: str,
+) -> None:
     atomic_write_text(root / SCHEDULE_CSV, schedule_csv(frame))
     files = []
     for i, w in enumerate(run.windows):
@@ -121,10 +158,6 @@ def store_run(
         "source": "simulated; controller terms assumed (generic engineering)",
     }
     atomic_write_text(root / MANIFEST, json.dumps(manifest, indent=1))
-    for old in root.glob("window-*.csv"):
-        if old.name not in files:
-            old.unlink()
-    return root
 
 
 def _read(path: pathlib.Path) -> dict | None:
@@ -135,8 +168,18 @@ def _read(path: pathlib.Path) -> dict | None:
     return out if isinstance(out, dict) else None
 
 
+def _band_rereadable(source) -> bool:
+    """A band from the settings or the assumed default; one from the unit cannot be re-read (no SOC window)."""
+    return source == "settings" or str(source).startswith("assumed")
+
+
 def current_run(
-    project_dir, n, spec: DataCentreLoadSpec, ramp_mw_per_min: float, unit: str
+    project_dir,
+    n,
+    spec: DataCentreLoadSpec,
+    ramp_mw_per_min: float,
+    unit: str,
+    settings: SmoothingSettings | None = None,
 ) -> dict | None:
     """The stored run's manifest when it is current for these inputs, else None (see the module docstring).
     A read: it takes no lock and writes nothing."""
@@ -149,6 +192,7 @@ def current_run(
         or hires is None
         or stored.get("schema") != SMOOTHING_SCHEMA
         or "measured" in hires
+        or not _band_rereadable(stored.get("soc_source"))
     ):
         return None
     try:
@@ -161,7 +205,8 @@ def current_run(
         )
         if d6 != hires.get("digest"):
             return None
-        settings = SmoothingSettings(**stored["settings"])
+        if settings is None:
+            settings = SmoothingSettings(**stored["settings"])
         resolutions = [float(r["resolution_s"]) for r in hires["windows"]]
         digest = run_digest(
             d6, settings, ramp_mw_per_min, _unit_params(n, unit), resolutions
@@ -261,9 +306,8 @@ def apply_schedule_gated(
             )
         before = n.storage_units_t.get(bess_roles.SCHEDULE)
         before = None if before is None else before.copy()
-        top = (undo_service.depth(), (undo_service.peek_entry() or [None])[0])
-        push_undo_snapshot()
-        if (undo_service.depth(), (undo_service.peek_entry() or [None])[0]) == top:
+        token = push_undo_snapshot()
+        if token is None:
             raise LoadSmoothingError(
                 "the undo step could not be recorded; nothing was written"
             )
@@ -277,7 +321,7 @@ def apply_schedule_gated(
                 n.storage_units_t.pop(bess_roles.SCHEDULE, None)
             else:
                 n.storage_units_t[bess_roles.SCHEDULE] = before
-            undo_service.pop_entry()
+            undo_service.discard(token)
             raise
         finally:
             dirty_state.bump_inputs()
