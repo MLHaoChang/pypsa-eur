@@ -188,7 +188,9 @@ def _intervals(
     """One issue-06 window cut into whole 10-min intervals (``flicker.T_P_S``):
     per interval its largest step (MW and voltage-form MVA), its equivalent
     rate (``flicker.equivalent_rate``; 0 with no change, so Pst 0) and its
-    counted changes. A window shorter than one interval gives none and a reason;
+    counted changes. The changes come from one pass over the whole window and
+    belong to the interval they end in. A window shorter than one interval gives
+    none and a reason;
     it is never scaled up. A tail shorter than an interval is left out with a
     reason too, so it blocks a pass (it may hold the worst step)."""
     from gridspine.static import flicker as fl
@@ -204,10 +206,14 @@ def _intervals(
             f"{name}: {len(p) * dt:g} s, shorter than one {fl.T_P_S:g} s interval",
         )
     tail = (len(p) - n * per) * dt
+    # One pass over the whole window, so a step on an interval boundary or a ramp
+    # across one is one whole change; each change belongs to the interval it ends in.
+    by_interval: list[list[float]] = [[] for _ in range(n + 1)]
+    for t, dp in fl.voltage_changes(p, dt, hysteresis_mw):
+        by_interval[min(int(round(t / dt)) // per, n)].append(abs(dp))
     out = []
     for j in range(n):
-        changes = fl.voltage_changes(p[j * per : (j + 1) * per], dt, hysteresis_mw)
-        steps = [abs(dp) for _, dp in changes]
+        steps = by_interval[j]
         step = max(steps, default=0.0)
         out.append(
             {

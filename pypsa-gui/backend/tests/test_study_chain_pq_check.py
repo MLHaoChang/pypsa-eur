@@ -81,18 +81,35 @@ def _window(p, dt=0.1):
 def test_template_set_gives_a_verdict_per_limit(case):
     weak, strong = _rows(_check(case, WEAK)), _rows(_check(case, STRONG))
     assert set(weak) == {"thd", "u_h", "tdd", "i_h", "pst", "plt"}
-    assert {r["verdict"] for r in weak.values()} <= {"pass", "fail"}
+    harmonic = ("thd", "u_h", "tdd", "i_h")
+    assert {weak[i]["verdict"] for i in harmonic} <= {"pass", "fail"}
     assert {r["verdict"] for r in strong.values()} == {"pass"}
     # A weak grid sees the IT rectifiers' and drives' currents above IEEE 519's band.
     assert weak["tdd"]["verdict"] == "fail" and weak["thd"]["verdict"] == "pass"
-    for r in weak.values():
+    for r in [*(weak[i] for i in harmonic), *strong.values()]:
         assert r["margin"] == pytest.approx(r["limit"] - r["value"])
+
+
+def test_the_training_oscillation_is_at_the_methods_edge_on_a_weak_grid(case):
+    # On a weak grid the 2 s step-synchronous oscillation is counted (it exceeds the
+    # hysteresis band) at about one change a second, the analytic method's limit: an
+    # interval with more than 600 changes needs a flicker-meter study, never a pass.
+    result = _check(case, WEAK)
+    outside = result["flicker"]["outside"]
+    assert outside and all(u["counted_per_min"] > 60.0 for u in outside)
+    assert "pq:flicker_meter" in {g["key"] for g in result["data_gaps"]}
+    assert _rows(result)["pst"]["verdict"] == "unknown"
+    assert result["verdict"] == "fail"  # TDD fails: a fail outranks incomplete
 
 
 def test_overall_verdict_and_worst_limit(case):
     weak, strong = _check(case, WEAK), _check(case, STRONG)
     assert weak["verdict"] == "fail" and strong["verdict"] == "pass"
-    rel = {r["id"]: r["margin"] / r["limit"] for r in weak["rows"]}
+    rel = {
+        r["id"]: r["margin"] / r["limit"]
+        for r in weak["rows"]
+        if r["verdict"] != "unknown"
+    }
     assert weak["worst"]["id"] == min(rel, key=rel.get)
     assert weak["worst"]["margin"] < 0
 
@@ -110,7 +127,7 @@ def test_record_limits_are_the_basis_and_the_rest_say_profile(case):
 
 
 def test_issue_06_step_pst_matches_the_flicker_screen(case):
-    result = _check(case, WEAK)
+    result = _check(case, STRONG)
     u = result["flicker"]["worst"]
     assert u["changes"] > 0 and u["step_mw"] > 0
     screen = fl.flicker_table(
@@ -124,46 +141,42 @@ def test_issue_06_step_pst_matches_the_flicker_screen(case):
                 }
             ]
         ),
-        {"P": WEAK["sk_mva"]},
+        {"P": STRONG["sk_mva"]},
         fl.Limits(pst=0.8),
     ).units.iloc[0]
     assert _rows(result)["pst"]["value"] == screen["pst"]  # the screen's own number
-    d = 100.0 * u["step_mva"] / WEAK["sk_mva"]
+    d = 100.0 * u["step_mva"] / STRONG["sk_mva"]
     assert screen["pst"] == pytest.approx(fl.pst(d, u["changes_per_min"]), rel=1e-12)
 
 
 def _by_hand(case, poc):
-    """Pst per 10-min interval of each window, summed by hand (IEC 61000-3-3)."""
+    """Pst per 10-min interval of each window, summed by hand (IEC 61000-3-3):
+    one pass over the window, each change in the interval it ends in."""
     k = fi.voltage_form_mva(1.0, case["tan_phi"], poc["xr"])
     band = Q.HYSTERESIS_D_PCT / 100.0 * poc["sk_mva"] / k
     out = []
     for w in case["windows"]:
-        per = int(round(600.0 / w.resolution_s))
-        n = len(w.facility_mw) // per
-        ps = []
-        for j in range(n):
-            ch = fl.voltage_changes(
-                w.facility_mw[j * per : (j + 1) * per], w.resolution_s, band
-            )
-            d = [100.0 * k * abs(dp) / poc["sk_mva"] for _, dp in ch]
-            ps.append((sum(2.3 * x**3.2 for x in d) / 600.0) ** (1 / 3.2))
-        out.append(ps)
+        n = int(len(w.facility_mw) * w.resolution_s // 600.0)
+        d = [[] for _ in range(n)]
+        for t, dp in fl.voltage_changes(w.facility_mw, w.resolution_s, band):
+            d[min(int(t // 600.0), n - 1)].append(100.0 * k * abs(dp) / poc["sk_mva"])
+        out.append([(sum(2.3 * x**3.2 for x in ds) / 600.0) ** (1 / 3.2) for ds in d])
     return out
 
 
 def test_pst_is_the_worst_10_min_interval_by_hand(case):
-    by_hand = _by_hand(case, WEAK)
+    by_hand = _by_hand(case, STRONG)
     assert all(len(ps) == 6 for ps in by_hand)  # an hour is six intervals
-    rows = _rows(_check(case, WEAK))
+    rows = _rows(_check(case, STRONG))
     assert rows["pst"]["value"] == pytest.approx(
         max(max(ps) for ps in by_hand), rel=1e-9
     )
 
 
 def test_plt_is_the_cubic_mean_of_the_window_intervals(case):
-    by_hand = _by_hand(case, WEAK)
+    by_hand = _by_hand(case, STRONG)
     plt = max((sum(p**3 for p in ps) / len(ps)) ** (1 / 3) for ps in by_hand)
-    rows = _rows(_check(case, WEAK))
+    rows = _rows(_check(case, STRONG))
     assert rows["plt"]["value"] == pytest.approx(plt, rel=1e-9)
     assert rows["plt"]["value"] <= rows["pst"]["value"]
 
@@ -208,7 +221,7 @@ def test_every_template_default_carries_a_source(case):
 
 
 def test_unsupplied_inputs_are_listed_as_data_gaps(case):
-    result = _check(case)
+    result = _check(case, STRONG)
     gaps = {g["key"]: g for g in result["data_gaps"]}
     assert set(gaps) == {
         "pq:spectrum:ups_rectifiers",
@@ -566,3 +579,44 @@ def test_a_zero_tan_phi_is_accepted(case):
         Q.check(case["emissions"], [], case["basis"], STRONG, 0.0)["verdict"]
         == "incomplete"
     )
+
+
+# --- GK A NOT OK @13ec4f8d: interval boundaries and the worst limit ---------------------------
+
+
+def test_a_step_on_an_interval_boundary_is_counted(case):
+    # One rise exactly at 600 s in a 20-min window: the second interval holds it.
+    p = np.r_[np.full(6000, 30.0), np.full(6000, 60.0)]
+    result = _check(case, STRONG, windows=[_window(p)])
+    units = result["flicker"]["units"]
+    assert [u["changes"] for u in units] == [0, 1]
+    assert units[1]["step_mw"] == pytest.approx(30.0)
+    assert _rows(result)["pst"]["value"] > 0
+
+
+def test_a_ramp_across_an_interval_boundary_counts_whole(case):
+    # A 60 s ramp of 30 MW from 570 s to 630 s is one 30 MW change, not two halves.
+    p = np.r_[np.full(5700, 30.0), np.linspace(30.0, 60.0, 600), np.full(5700, 60.0)]
+    result = _check(case, STRONG, windows=[_window(p)])
+    steps = [u["step_mw"] for u in result["flicker"]["units"]]
+    assert max(steps) == pytest.approx(30.0, rel=1e-3)
+    assert sum(u["changes"] for u in result["flicker"]["units"]) == 1
+
+
+def test_a_blocked_row_is_never_the_worst_limit(case):
+    # A unit without input blocks every harmonic row (tdd and i_h have the smallest
+    # margins); the worst limit is then a judged flicker row.
+    em = [dict(e) for e in case["emissions"]] + [
+        {"unit": "rack_dc", "rated_mva": 5.0, "harmonic_source": None, "source": "test"}
+    ]
+    result = _check(case, STRONG, emissions=em)
+    rows = _rows(result)
+    blocked = [
+        r
+        for r in rows.values()
+        if r["verdict"] == "unknown" and r["margin"] is not None
+    ]
+    assert min(r["margin"] / r["limit"] for r in blocked) < min(
+        rows[i]["margin"] / rows[i]["limit"] for i in ("pst", "plt")
+    )
+    assert result["worst"]["id"] in ("pst", "plt")
