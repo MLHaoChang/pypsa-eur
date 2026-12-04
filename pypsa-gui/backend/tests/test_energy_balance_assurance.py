@@ -13,6 +13,7 @@ from harness.energy_balance_calculations import SERVED_TOL
 from services import workflow_tools
 from services.results.energy_flows import energy_flows
 from tests.assurance_acceptance.support import approval, public_text
+from tests.test_aa36_card_text import _clean
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_assurance_metrics import NumericalProvider
 from tests.test_workflow_tools import baseline  # noqa: F401
@@ -92,8 +93,11 @@ def test_mixed_carriers_are_split_beside_the_totals(shortfall, checked):
     values = {"generation_energy": 6, "served_energy": 6, "unserved_energy": 4,
               "storage_change": 0, "export_losses_and_conversion": 0}
     text = public_text(ask(checked, ctx, values))
-    assert ("These totals add MWh of different carriers. Generation: AC 6; served: NH3 6; "
-            "unserved: NH3 4.") in text
+    assert "These totals add MWh of different carriers." in text
+    assert "Generation by carrier: AC 6 MWh." in text
+    assert "Served by carrier: NH3 6 MWh." in text
+    assert "Unserved by carrier: NH3 4 MWh." in text
+    _clean(text)  # AA 53: no "; " chain, raw id or engine key
 
 
 def test_a_shortfall_comes_off_served_as_it_comes_off_generation(shortfall, checked):
@@ -110,7 +114,7 @@ def test_a_shortfall_comes_off_served_as_it_comes_off_generation(shortfall, chec
         assert values[metric] == pytest.approx(expected[metric], abs=SERVED_TOL)
     text = public_text(frames)
     assert "split by source and route is its own attribution" in text
-    assert "derived (generation minus served minus storage change), not separately measured" in text
+    assert "derived as generation minus served minus storage change, and is not separately measured" in text
 
 
 @pytest.fixture

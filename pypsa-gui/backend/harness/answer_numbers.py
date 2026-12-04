@@ -143,6 +143,11 @@ def _valid(m) -> bool:
     return True
 
 
+def noun(n, singular: str, plural: str | None = None) -> str:
+    """A count with its noun in agreement: "1 generator", "0 generators", "2 generators". Display only."""
+    return f"{n} {singular if n == 1 else plural or singular + 's'}"
+
+
 def window(start, end) -> str:
     """``utils/readableTime.ts`` ``readableWindow``: "1 Jan 2026, 00:00–01:00", or both dates when
     the window spans days. The snapshot's own wall time; an unparsed stamp ("2030") as recorded."""

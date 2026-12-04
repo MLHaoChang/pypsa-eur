@@ -259,6 +259,17 @@ def _sets(name):
         locale.setlocale(locale.LC_ALL, original)
 
 
+@pytest.mark.parametrize(
+    "n, shown",
+    [(0, "0 loads"), (1, "1 load"), (2, "2 loads")],
+)
+def test_a_count_agrees_with_its_noun(n, shown):
+    """AA 53 (UX 41 (1)): "1 load", never "1 loads"."""
+    assert N.noun(n, "load") == shown
+    assert N.noun(1, "branch", "branches") == "1 branch"
+    assert N.noun(2, "branch", "branches") == "2 branches"
+
+
 # ── The built text ───────────────────────────────────────────────────────────
 
 # The profiles whose whole card text is clean (UX (39) 3). AA 53 extends this list, one family per slice.
@@ -270,6 +281,13 @@ CLEAN_PROFILES = (
     "investment-lcoe/2",
     "copt-screening/1",
     "copt-screening/2",
+    # AA 53 PR1: carrier, curtailment, renewable share; lost load, balance, losses.
+    "carrier-energy/1",
+    "curtailment/1",
+    "renewable-share/1",
+    "lost-load/1",
+    "energy-balance/1",
+    "branch-losses/1",
 )
 INVESTMENT = [p for p in CLEAN_PROFILES if p.startswith("investment-case/")]
 COPT = [p for p in CLEAN_PROFILES if p.startswith("copt-screening/")]

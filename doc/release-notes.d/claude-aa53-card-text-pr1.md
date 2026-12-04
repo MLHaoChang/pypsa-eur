@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The checked-answer card text for the carrier, curtailment, renewable-share, lost-load, energy-balance and branch-losses profiles now reads as plain sentences, with measured figures in the app's notation and no raw engine terms.

@@ -1,0 +1,588 @@
+{
+ "answer_id": "75d4292a-2260-4593-8d9d-8a6514fcadbe",
+ "owner_id": "5c3a349a-0da4-4af9-8f3e-04015dbfe321",
+ "project_id": "a33b3a95-5efa-4d3f-94d3-0a1f605efb67",
+ "records": {
+  "043838e7-7438-4cbd-b228-7a7cf7eb5d49": {
+   "adapter_version": "carrier-energy/1",
+   "definition_hash": "sha256:ef63efb4b80eeee1a267c363224bb6bc20a94f8e484230a139d91f8c5eea0d83",
+   "evidence_id": "043838e7-7438-4cbd-b228-7a7cf7eb5d49",
+   "expires_at": 1796489209.736046,
+   "facts": [
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-generator-energy/1",
+     "metric": "carrier_generator_energy",
+     "path": "/carrier_generator_energy",
+     "unit": "MWh",
+     "value": 32.0
+    },
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-generator-peak/1",
+     "metric": "carrier_peak_generator_output",
+     "path": "/carrier_peak_generator_output",
+     "unit": "MW",
+     "value": 8.0
+    },
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-storage-discharge-energy/1",
+     "metric": "carrier_storage_discharged_energy",
+     "path": "/carrier_storage_discharged_energy",
+     "unit": "MWh",
+     "value": 0.0
+    },
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-storage-charge-energy/1",
+     "metric": "carrier_storage_charged_energy",
+     "path": "/carrier_storage_charged_energy",
+     "unit": "MWh",
+     "value": 0.0
+    }
+   ],
+   "org_id": "26093e00-a40d-4422-9f1b-6969ed0be562",
+   "owner_id": "5c3a349a-0da4-4af9-8f3e-04015dbfe321",
+   "project_id": "a33b3a95-5efa-4d3f-94d3-0a1f605efb67",
+   "raw": {
+    "carrier": "wind",
+    "energy_weight": [
+     2.0,
+     1.0,
+     3.0
+    ],
+    "excluded": {
+     "Link": 0,
+     "Store": 0
+    },
+    "generators": {
+     "G1": {
+      "bus": "B1",
+      "capacity": 20.0,
+      "capital_cost": 0.0,
+      "condition": "optimal",
+      "index": [
+       "2026-01-01T00:00:00",
+       "2026-01-01T01:00:00",
+       "2026-01-01T02:00:00"
+      ],
+      "input_fingerprint": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42",
+      "inputs": {
+       "energy_weight": [
+        2.0,
+        1.0,
+        3.0
+       ],
+       "marginal_cost": [
+        10.0,
+        10.0,
+        10.0
+       ],
+       "objective_weight": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "p": [
+        1.0,
+        3.0,
+        2.0
+       ],
+       "p_max": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "p_min": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "linear_cost": true,
+      "profile": "generator-dispatch/1",
+      "solved_fingerprint": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42",
+      "status": "completed",
+      "valid_solve": true
+     },
+     "G2": {
+      "bus": "B1",
+      "capacity": 10.0,
+      "capital_cost": 0.0,
+      "condition": "optimal",
+      "index": [
+       "2026-01-01T00:00:00",
+       "2026-01-01T01:00:00",
+       "2026-01-01T02:00:00"
+      ],
+      "input_fingerprint": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42",
+      "inputs": {
+       "energy_weight": [
+        2.0,
+        1.0,
+        3.0
+       ],
+       "marginal_cost": [
+        5.0,
+        5.0,
+        5.0
+       ],
+       "objective_weight": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "p": [
+        5.0,
+        5.0,
+        2.0
+       ],
+       "p_max": [
+        0.5,
+        0.5,
+        0.2
+       ],
+       "p_min": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "linear_cost": true,
+      "profile": "generator-dispatch/1",
+      "solved_fingerprint": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42",
+      "status": "completed",
+      "valid_solve": true
+     }
+    },
+    "index": [
+     "2026-01-01T00:00:00",
+     "2026-01-01T01:00:00",
+     "2026-01-01T02:00:00"
+    ],
+    "profile": "carrier-energy/1",
+    "solve": {
+     "disclosure": null,
+     "gap": 0.0,
+     "kind": "lp",
+     "objective": 120.0,
+     "optimal": true
+    },
+    "storage_units": {},
+    "version": 1
+   },
+   "record_kind": "evidence",
+   "request_scope": {
+    "end": "2026-01-01T02:00:00",
+    "entity_id": "wind",
+    "profile": "carrier-energy/1",
+    "project_id": "a33b3a95-5efa-4d3f-94d3-0a1f605efb67",
+    "retain": true,
+    "start": "2026-01-01T00:00:00",
+    "version": 1
+   },
+   "scope": {
+    "end": "2026-01-01T02:00:00",
+    "entity_id": "wind",
+    "kind": "retained_run",
+    "start": "2026-01-01T00:00:00"
+   },
+   "slots": [
+    {
+     "disposition": "answered",
+     "metric": "carrier_generator_energy",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "carrier_peak_generator_output",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "carrier_storage_discharged_energy",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "carrier_storage_charged_energy",
+     "requested_snapshots": 3
+    }
+   ],
+   "solve_stamp": {
+    "exact": "b1784291319491f5db135fc29fdd16d70a51132fe6534406672813ceba0f4d98",
+    "input": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42"
+   },
+   "source_kind": "scoped_result",
+   "source_sha256": "8c2f9fc994e31de7ad936fd5b3b09f4d6b9be7dc18b36cc106469234dbe02589",
+   "validity": {
+    "as_of": 1796402809.7360435,
+    "coverage": "requested_population",
+    "warnings": [
+     "Scope: generators and StorageUnits of this exact carrier; Link outputs and Stores are excluded. Storage energy uses store weights; generator energy uses generator weights. StorageUnit energy reads discharging (p_dispatch) and charging (p_store) separately, with the StorageUnit profile's validity checks. An empty population is exactly zero; one invalid member makes the metric unavailable."
+    ]
+   },
+   "version": 1,
+   "window": {
+    "end": "2026-01-01T02:00:00",
+    "snapshots": 3,
+    "start": "2026-01-01T00:00:00",
+    "weight_basis": {
+     "carrier_generator_energy": "generators",
+     "carrier_peak_generator_output": "none",
+     "carrier_storage_charged_energy": "stores",
+     "carrier_storage_discharged_energy": "stores"
+    }
+   }
+  },
+  "0d7e3b73-59db-498c-a458-9148cf3b05dd": {
+   "adapter_version": "carrier-energy/1",
+   "definition_hash": "sha256:ef63efb4b80eeee1a267c363224bb6bc20a94f8e484230a139d91f8c5eea0d83",
+   "evidence_id": "0d7e3b73-59db-498c-a458-9148cf3b05dd",
+   "expires_at": 1796489209.736046,
+   "facts": [
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-generator-energy/1",
+     "metric": "carrier_generator_energy",
+     "path": "/carrier_generator_energy",
+     "unit": "MWh",
+     "value": 32.0
+    },
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-generator-peak/1",
+     "metric": "carrier_peak_generator_output",
+     "path": "/carrier_peak_generator_output",
+     "unit": "MW",
+     "value": 8.0
+    },
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-storage-discharge-energy/1",
+     "metric": "carrier_storage_discharged_energy",
+     "path": "/carrier_storage_discharged_energy",
+     "unit": "MWh",
+     "value": 0.0
+    },
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-storage-charge-energy/1",
+     "metric": "carrier_storage_charged_energy",
+     "path": "/carrier_storage_charged_energy",
+     "unit": "MWh",
+     "value": 0.0
+    }
+   ],
+   "org_id": "26093e00-a40d-4422-9f1b-6969ed0be562",
+   "owner_id": "5c3a349a-0da4-4af9-8f3e-04015dbfe321",
+   "project_id": "a33b3a95-5efa-4d3f-94d3-0a1f605efb67",
+   "raw": {
+    "carrier": "wind",
+    "energy_weight": [
+     2.0,
+     1.0,
+     3.0
+    ],
+    "excluded": {
+     "Link": 0,
+     "Store": 0
+    },
+    "generators": {
+     "G1": {
+      "bus": "B1",
+      "capacity": 20.0,
+      "capital_cost": 0.0,
+      "condition": "optimal",
+      "index": [
+       "2026-01-01T00:00:00",
+       "2026-01-01T01:00:00",
+       "2026-01-01T02:00:00"
+      ],
+      "input_fingerprint": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42",
+      "inputs": {
+       "energy_weight": [
+        2.0,
+        1.0,
+        3.0
+       ],
+       "marginal_cost": [
+        10.0,
+        10.0,
+        10.0
+       ],
+       "objective_weight": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "p": [
+        1.0,
+        3.0,
+        2.0
+       ],
+       "p_max": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "p_min": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "linear_cost": true,
+      "profile": "generator-dispatch/1",
+      "solved_fingerprint": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42",
+      "status": "completed",
+      "valid_solve": true
+     },
+     "G2": {
+      "bus": "B1",
+      "capacity": 10.0,
+      "capital_cost": 0.0,
+      "condition": "optimal",
+      "index": [
+       "2026-01-01T00:00:00",
+       "2026-01-01T01:00:00",
+       "2026-01-01T02:00:00"
+      ],
+      "input_fingerprint": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42",
+      "inputs": {
+       "energy_weight": [
+        2.0,
+        1.0,
+        3.0
+       ],
+       "marginal_cost": [
+        5.0,
+        5.0,
+        5.0
+       ],
+       "objective_weight": [
+        1.0,
+        1.0,
+        1.0
+       ],
+       "p": [
+        5.0,
+        5.0,
+        2.0
+       ],
+       "p_max": [
+        0.5,
+        0.5,
+        0.2
+       ],
+       "p_min": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "linear_cost": true,
+      "profile": "generator-dispatch/1",
+      "solved_fingerprint": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42",
+      "status": "completed",
+      "valid_solve": true
+     }
+    },
+    "index": [
+     "2026-01-01T00:00:00",
+     "2026-01-01T01:00:00",
+     "2026-01-01T02:00:00"
+    ],
+    "profile": "carrier-energy/1",
+    "solve": {
+     "disclosure": null,
+     "gap": 0.0,
+     "kind": "lp",
+     "objective": 120.0,
+     "optimal": true
+    },
+    "storage_units": {},
+    "version": 1
+   },
+   "record_kind": "evidence",
+   "request_scope": {
+    "entity_id": "wind",
+    "profile": "carrier-energy/1",
+    "project_id": "a33b3a95-5efa-4d3f-94d3-0a1f605efb67",
+    "retain": false,
+    "version": 1
+   },
+   "scope": {
+    "end": "2026-01-01T02:00:00",
+    "entity_id": "wind",
+    "kind": "current_run",
+    "start": "2026-01-01T00:00:00"
+   },
+   "slots": [
+    {
+     "disposition": "answered",
+     "metric": "carrier_generator_energy",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "carrier_peak_generator_output",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "carrier_storage_discharged_energy",
+     "requested_snapshots": 3
+    },
+    {
+     "disposition": "answered",
+     "metric": "carrier_storage_charged_energy",
+     "requested_snapshots": 3
+    }
+   ],
+   "solve_stamp": {
+    "exact": "b1784291319491f5db135fc29fdd16d70a51132fe6534406672813ceba0f4d98",
+    "input": "d48593ff9d2161fe04867e1936ced348e712a7ce7e209708d54e1462eb427a42"
+   },
+   "source_kind": "scoped_result",
+   "source_sha256": "8c2f9fc994e31de7ad936fd5b3b09f4d6b9be7dc18b36cc106469234dbe02589",
+   "validity": {
+    "as_of": 1796402809.7360435,
+    "coverage": "requested_population",
+    "warnings": [
+     "Scope: generators and StorageUnits of this exact carrier; Link outputs and Stores are excluded. Storage energy uses store weights; generator energy uses generator weights. StorageUnit energy reads discharging (p_dispatch) and charging (p_store) separately, with the StorageUnit profile's validity checks. An empty population is exactly zero; one invalid member makes the metric unavailable."
+    ]
+   },
+   "version": 1,
+   "window": {
+    "end": "2026-01-01T02:00:00",
+    "snapshots": 3,
+    "start": "2026-01-01T00:00:00",
+    "weight_basis": {
+     "carrier_generator_energy": "generators",
+     "carrier_peak_generator_output": "none",
+     "carrier_storage_charged_energy": "stores",
+     "carrier_storage_discharged_energy": "stores"
+    }
+   }
+  },
+  "75d4292a-2260-4593-8d9d-8a6514fcadbe": {
+   "answer_id": "75d4292a-2260-4593-8d9d-8a6514fcadbe",
+   "blocks": [
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-generator-energy/1",
+     "id": "carrier_generator_energy",
+     "kind": "computed",
+     "metric": "carrier_generator_energy",
+     "path": "/carrier_generator_energy",
+     "source": {
+      "evidence_id": "0d7e3b73-59db-498c-a458-9148cf3b05dd",
+      "path": "/carrier_generator_energy"
+     },
+     "unit": "MWh",
+     "value": 32.0
+    },
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-generator-peak/1",
+     "id": "carrier_peak_generator_output",
+     "kind": "computed",
+     "metric": "carrier_peak_generator_output",
+     "path": "/carrier_peak_generator_output",
+     "source": {
+      "evidence_id": "0d7e3b73-59db-498c-a458-9148cf3b05dd",
+      "path": "/carrier_peak_generator_output"
+     },
+     "unit": "MW",
+     "value": 8.0
+    },
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-storage-discharge-energy/1",
+     "id": "carrier_storage_discharged_energy",
+     "kind": "computed",
+     "metric": "carrier_storage_discharged_energy",
+     "path": "/carrier_storage_discharged_energy",
+     "source": {
+      "evidence_id": "0d7e3b73-59db-498c-a458-9148cf3b05dd",
+      "path": "/carrier_storage_discharged_energy"
+     },
+     "unit": "MWh",
+     "value": 0.0
+    },
+    {
+     "entity_id": "wind",
+     "formula_id": "carrier-storage-charge-energy/1",
+     "id": "carrier_storage_charged_energy",
+     "kind": "computed",
+     "metric": "carrier_storage_charged_energy",
+     "path": "/carrier_storage_charged_energy",
+     "source": {
+      "evidence_id": "0d7e3b73-59db-498c-a458-9148cf3b05dd",
+      "path": "/carrier_storage_charged_energy"
+     },
+     "unit": "MWh",
+     "value": 0.0
+    }
+   ],
+   "definition_hash": "sha256:ef63efb4b80eeee1a267c363224bb6bc20a94f8e484230a139d91f8c5eea0d83",
+   "expires_at": 1796489209.9576762,
+   "interpretations": [],
+   "owner_id": "5c3a349a-0da4-4af9-8f3e-04015dbfe321",
+   "project_id": "a33b3a95-5efa-4d3f-94d3-0a1f605efb67",
+   "receipt": {
+    "checked_block_ids": [
+     "carrier_generator_energy",
+     "carrier_peak_generator_output",
+     "carrier_storage_discharged_energy",
+     "carrier_storage_charged_energy"
+    ],
+    "content_sha256": "91562ec0dc1f4a646df51572e0a6dded45de6d7366df226565074790292c7e12",
+    "evidence_ids": [
+     "0d7e3b73-59db-498c-a458-9148cf3b05dd"
+    ],
+    "limitations": [],
+    "policy_version": "1",
+    "request_complete": true,
+    "request_scope": {
+     "entity_id": "wind",
+     "profile": "carrier-energy/1",
+     "project_id": "a33b3a95-5efa-4d3f-94d3-0a1f605efb67",
+     "retain": false,
+     "version": 1
+    },
+    "result_slots": [
+     {
+      "disposition": "answered",
+      "metric": "carrier_generator_energy",
+      "requested_snapshots": 3
+     },
+     {
+      "disposition": "answered",
+      "metric": "carrier_peak_generator_output",
+      "requested_snapshots": 3
+     },
+     {
+      "disposition": "answered",
+      "metric": "carrier_storage_discharged_energy",
+      "requested_snapshots": 3
+     },
+     {
+      "disposition": "answered",
+      "metric": "carrier_storage_charged_energy",
+      "requested_snapshots": 3
+     }
+    ],
+    "reviewed_claim_ids": [],
+    "reviewer_status": "not_required"
+   },
+   "record_kind": "answer",
+   "text": "Carrier wind. Requested snapshots (1 Jan 2026, 00:00\u201302:00).\n2 generators and 0 StorageUnits of this carrier; 0 Links and 0 Stores of this carrier excluded.\nGenerator energy of the carrier: 32 MWh.\nPeak combined generator output of the carrier: 8 MW.\nStorageUnit discharged energy of the carrier (grid side): 0 MWh.\nStorageUnit charging energy of the carrier (grid side): 0 MWh.\nScope: generators and StorageUnits of this exact carrier; Link outputs and Stores are excluded. Storage energy uses store weights; generator energy uses generator weights. StorageUnit energy reads discharging (p_dispatch) and charging (p_store) separately, with the StorageUnit profile's validity checks. An empty population is exactly zero; one invalid member makes the metric unavailable.",
+   "turn_id": "eb426894-709e-40bb-a6ea-29ee3f1191c0",
+   "verdict": "passed",
+   "version": 1
+  }
+ }
+}

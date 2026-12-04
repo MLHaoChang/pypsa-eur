@@ -12,6 +12,7 @@ import pytest
 from harness import assurance_scope
 from services.solver_service import SolverConfig
 from tests.assurance_acceptance.support import approval, public_text
+from tests.test_aa36_card_text import _clean
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_assurance_metrics import NumericalProvider
 from tests.test_workflow_tools import baseline  # noqa: F401
@@ -80,7 +81,7 @@ def test_lost_load_matches_the_hand_values_from_a_real_solve(short, checked, cli
     assert answered(checked, frames) == pytest.approx(SHED)
     assert answered(checked, frames)["shed_hours"] == SHED["shed_hours"]
     text = public_text(frames)
-    assert "Load L1" in text and "demand response is excluded" in text
+    assert "Load L1" in text and "Demand response is excluded" in text
     assert "not checked against demand" in text
 
 
@@ -88,7 +89,7 @@ def test_network_entity_sums_the_electrical_loads(short, checked, client, sessio
     solve(client, session_state)
     frames = ask(checked, short, SHED, entity="network")
     assert answered(checked, frames) == pytest.approx(SHED)
-    assert "1 Loads with a VoLL slack; shed hours count the 1 electrical Loads only" in public_text(frames)
+    assert "1 load can shed load at the value of lost load. Shed hours count the 1 electrical load only" in public_text(frames)
 
 
 def test_several_carriers_show_each_carriers_energy_beside_the_total(short, checked, client, session_state):
@@ -102,7 +103,8 @@ def test_several_carriers_show_each_carriers_energy_beside_the_total(short, chec
     frames = ask(checked, short, values, entity="network")
     assert answered(checked, frames) == pytest.approx(values)
     text = public_text(frames)
-    assert "Energy by carrier: AC 15 MWh, H2 12 MWh" in text
+    assert "Energy by carrier: AC 15 MWh, H2 12 MWh." in text
+    _clean(text)  # AA 53: no "; " chain, raw id or engine key
     assert "Peak shed is the peak of the summed shed, all carriers." in text
 
 
