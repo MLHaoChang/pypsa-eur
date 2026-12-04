@@ -567,3 +567,45 @@ def test_a_changeover_that_never_fails_has_no_row():
     }
     assert fmeca.changeover_name(sb) not in names
     assert {"main", "spare"} <= names
+
+
+def test_effects_name_the_block_and_count_the_failures_left():
+    pair = Parallel("pair", (_c("a", 0.01), _c("b", 0.01)))
+    trio = Parallel("trio", (_c("x", 0.01), _c("y", 0.01), _c("z", 0.01)))
+    wide = Parallel("wide", tuple(_c(f"u{i}", 0.01) for i in range(4)))
+    root = Series("site", (pair, trio, wide))
+    rows = {
+        r["name"]: r["effect"]
+        for r in fmeca.fmeca_rows(root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
+    }
+    assert rows["a"] == "loss of redundancy in pair (fails it with 1 more failure)"
+    assert rows["x"] == "loss of redundancy in trio (fails it with 2 more failures)"
+    assert rows["u0"] == "loss of redundancy in wide (no cut set of order 3 or less)"
+
+
+def test_a_shock_with_no_parent_block_names_the_root():
+    # A shock over one leg of each pair is order 2 and belongs to no block
+    # of its own, so its effect names the whole tree.
+    from services.adequacy import common_cause
+
+    p1 = Parallel("p1", (_c("g1", 0.05), _c("h1", 0.05)))
+    p2 = Parallel("p2", (_c("g2", 0.05), _c("h2", 0.05)))
+    root = Series("site", (p1, p2))
+    g = common_cause.CommonCauseGroup("gas", "gas_supply", ("g1", "g2"), 0.1)
+    rows = {
+        r["name"]: r["effect"]
+        for r in fmeca.fmeca_rows(
+            root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0, groups=(g,)
+        )
+    }
+    assert rows[fmeca.shock_name("gas")] == (
+        "loss of redundancy in site (fails it with 1 more failure)"
+    )
+
+
+def test_cut_sets_carry_no_duplicates():
+    # The shock is found by the walk and by the single-shock pass; once only.
+    pair = Parallel("gens", (_c("g1", 0.05), _c("g2", 0.05)))
+    shock = fmeca.shock_name("gas")
+    sets, _ = fmeca.cut_sets(pair, shocks={"g1": (shock,), "g2": (shock,)})
+    assert len(sets) == len(set(sets))
