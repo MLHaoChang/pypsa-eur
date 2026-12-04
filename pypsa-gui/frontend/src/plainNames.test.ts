@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { archetypeLabel, BESS_ROLES, bessRoleLabel, bessRoleWord, controlModeLabel, islandScenarioLabel, ehRoleLabel, librarySeriesLabel, paramLabel } from './plainNames'
 import { CLOSED_SETS, closedSetLabel } from './utils/attributeCatalog'
@@ -33,11 +35,9 @@ describe('plain names (RAW-NAMES-1)', () => {
 })
 
 describe('battery roles: one word map (DC 04, UX 40 item 5)', () => {
-  it('is the backend catalogue options, id for id and word for word', async () => {
-    const { readFileSync } = await import('node:fs')
-    const { fileURLToPath } = await import('node:url')
-    const settings = readFileSync(fileURLToPath(new URL(
-      '../../backend/services/asset_schema/settings.py', import.meta.url)), 'utf8')
+  it('is the backend catalogue options, id for id and word for word', () => {
+    const settings = readFileSync(
+      resolve(__dirname, '../../backend/services/asset_schema/settings.py'), 'utf8')
     const block = settings.slice(settings.indexOf('EH_BESS_ROLE_OPTIONS'), settings.indexOf('\n)\n',
       settings.indexOf('EH_BESS_ROLE_OPTIONS')))
     const backend = [...block.matchAll(/\("([a-z_]*)", "([^"]+)"\)/g)].map(m => [m[1], m[2]])
