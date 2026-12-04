@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The campus study's stored TSO contingency list now reads as unreadable after an upload that died between writing the list and its record, so the planning row never shows the earlier result as current; a list the run cannot read shows a fixed sentence with its line number on the planning row, never the list's own text.
