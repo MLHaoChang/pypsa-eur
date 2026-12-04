@@ -224,8 +224,9 @@ def test_an_unreadable_count_reads_as_zero():
         "builds": [
             {"snapshots": "many", "rows": float("nan"), "build_s": 0.1, "solve_s": 0.2},
             {"snapshots": -3, "rows": "12", "build_s": 0.1, "solve_s": 0.2},
+            {"snapshots": float("inf"), "rows": 0, "build_s": 0.1, "solve_s": 0.2},
         ],
     }
     out = _record(n)
-    assert [(w["snapshots"], w["rows"]) for w in out["windows"]] == [(0, 0), (0, 12)]
+    assert [(w["snapshots"], w["rows"]) for w in out["windows"]] == [(0, 0), (0, 12), (0, 0)]
     assert out["rows"] == 12
