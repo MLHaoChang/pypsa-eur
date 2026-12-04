@@ -938,9 +938,12 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     H = residual.size
     draws = int(draws)
 
+    # Only passed when set, so a sampler stand-in without the keyword (the
+    # tests' i.i.d. sampler) still runs a fleet without groups.
+    shared = ({"common_cause": inputs.common_cause} if inputs.common_cause
+              else {})
     capacity = sample_capacity(inputs.units, H, draws, seed, exclude=exclude,
-                               periods=inputs.periods,
-                               common_cause=inputs.common_cause)
+                               periods=inputs.periods, **shared)
     # Back to hour-major for the dispatch loop (see sample_capacity's note).
     cap_t = np.ascontiguousarray(capacity.T)
 

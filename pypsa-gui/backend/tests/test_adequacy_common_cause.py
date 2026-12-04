@@ -1,99 +1,172 @@
 """DC chain issue 15: common-cause groups (beta factor) and maintenance
-windows coupled to failures (``services/adequacy/common_cause.py``)."""
+windows coupled to failures (``services/adequacy/common_cause.py``).
+
+Every expected value is a hand literal or a pin of master's output, never
+the module's own constants (GK A plan conditions C1–C10 on issue 15)."""
 
 from __future__ import annotations
+
+import hashlib
 
 import numpy as np
 import pytest
 
 from services.adequacy import common_cause as cc
-from services.adequacy import copt, mc, rbd
+from services.adequacy import copt, mc, ram, rbd
 
 C = rbd.Component
 Q, MTTR, BETA = 0.02, 24.0, 0.1
 
+# Hand values for an equal pair (q = 0.02, MTTR = 24 h, β = 0.1):
+# λ = q / (MTTR·(1 − q)); q′ = (1−β)λ·MTTR / (1 + (1−β)λ·MTTR);
+# q_cc = βλ·MTTR / (1 + βλ·MTTR); U = 1 − (1 − q_cc)(1 − q′²).
+Q_IND = 0.018036072144288578
+Q_CC = 0.0020366598778004076
+U_PAIR = 0.0023612972509431396
 
-def _pair():
-    return rbd.Parallel("N+1", (C("A", Q, MTTR, 1.0), C("B", Q, MTTR, 1.0)))
+
+def _sha(a) -> str:
+    return hashlib.sha256(np.ascontiguousarray(a).tobytes()).hexdigest()[:16]
 
 
-def _gas(beta=BETA, members=("A", "B"), name="gas"):
-    return cc.CommonCauseGroup(name, "gas_supply", members, beta)
+def _pair(q=Q):
+    return rbd.Parallel("N+1", (C("A", q, MTTR, 1.0), C("B", q, MTTR, 1.0)))
 
 
-# ── Closed form ────────────────────────────────────────────────────────────
+def _gas(beta=BETA, members=("A", "B"), name="gas", kind="gas_supply"):
+    return cc.CommonCauseGroup(name, kind, members, beta)
+
+
+def _units(n=2, q=Q):
+    names = "ABCDEFGH"
+    return tuple(copt.CoptUnit(names[i], 10.0, q, mttr_hours=MTTR) for i in range(n))
+
+
+def _fleet(H=8760, units=None):
+    return mc.MCInputs(
+        units=units or _units(),
+        residual=np.full(H, 10.0),
+        weights=np.ones(H),
+        periods=(("ALL", 0, H),),
+    )
+
+
+# ── C1: no groups is master, bit for bit ───────────────────────────────────
+
+
+def test_rbd_without_groups_is_masters_output():
+    # Literals recorded from master 0fee749d on this exact call.
+    pair = _pair(q=0.2)
+    assert _sha(rbd.simulate(pair, hours=500, draws=20, seed=3)) == "2451c27d0fc2f7fa"
+    x = rbd.cross_check(pair, hours=500, draws=20, seed=3)
+    assert (x.mc_mean, x.mc_sem) == (0.9441, 0.010373523991392703)
+
+
+def test_mc_without_groups_is_masters_output():
+    units = _units()
+    assert _sha(mc.sample_capacity(units, 300, 8, 11)) == "45df83929214f086"
+    assert _sha(mc.sample_unit_states(units, 300, 8, 11)) == "26179e8c988d024b"
+    lole, eue = mc.simulate(_fleet(H=2000), draws=20, seed=5)
+    assert (float(lole.sum()), float(eue.sum())) == (43.0, 430.0)
+    assert _sha(lole) == "495c78200b9e551c"
+
+
+def test_group_streams_leave_every_units_own_stream_alone():
+    units = _units(3, q=0.2)
+    alone = mc.sample_unit_states(units, 400, 6, 7)
+    ev = cc.SharedEvent("gas", 0.3, 24.0, (0, 1))
+    shared = mc.sample_unit_states(units, 400, 6, 7, common_cause=(ev,))
+    assert np.array_equal(shared[2], alone[2])  # not a member: untouched
+    for i in (0, 1):  # a member is its own path AND the event's
+        assert not (shared[i] & ~alone[i]).any()
+        assert (alone[i] & ~shared[i]).any()
+    # The event's path is the same for both members.
+    assert np.array_equal(shared[0] | alone[0] != alone[0], np.zeros_like(alone[0]))
+    down_by_event = alone[0] & ~shared[0]
+    assert not (down_by_event & shared[1]).any()
+
+
+def test_template_pins_are_untouched():
+    # The BoP pins live in tests/test_adequacy_bop.py; this module adds no
+    # default group, so with groups=() the closed form is rbd's.
+    b = _pair()
+    assert cc.availability(b) == rbd.availability(b) == pytest.approx(0.9996)
+
+
+# ── C2/C3: the closed form ─────────────────────────────────────────────────
 
 
 def test_group_lowers_n_plus_1_availability_as_beta_factor_predicts():
-    lam = Q / (MTTR * (1 - Q))
-    q_ind = (1 - BETA) * lam * MTTR / (1 + (1 - BETA) * lam * MTTR)
-    q_cc = BETA * lam * MTTR / (1 + BETA * lam * MTTR)
-    expected = (1 - q_cc) * (1 - q_ind**2)
     got = cc.availability(_pair(), [_gas()])
-    assert got == pytest.approx(expected, rel=1e-12)
-    assert 1 - got == pytest.approx(
-        cc.n_plus_1_unavailability(Q, MTTR, BETA), rel=1e-12
-    )
-    # The textbook first-order form U ≈ q² + β·q, and a real loss against N+1.
-    assert 1 - got == pytest.approx(Q**2 + BETA * Q, rel=0.02)
-    independent = rbd.availability(_pair())
-    assert independent == pytest.approx(1 - Q**2)
-    assert (1 - got) / (1 - independent) > 5
+    assert 1 - got == pytest.approx(U_PAIR, rel=1e-12)
+    # Textbook first order, U ≈ q′² + β·q = 0.000325 + 0.002.
+    assert 1 - got == pytest.approx(0.002325, rel=0.02)
+    assert rbd.availability(_pair()) == pytest.approx(0.9996)  # N+1 without
 
 
-def test_beta_zero_is_the_independent_diagram():
-    b = _pair()
-    assert cc.availability(b, [_gas(beta=0.0)]) == pytest.approx(rbd.availability(b))
-    assert cc.availability(b) == rbd.availability(b)
-
-
-def test_series_member_keeps_its_availability_to_first_order():
-    # A group on two units in series hardly changes the series: the shared
-    # event takes down what one failure already took down.
-    b = rbd.Series("chain", (C("A", Q, MTTR), C("B", Q, MTTR)))
-    assert cc.availability(b, [_gas()]) == pytest.approx(rbd.availability(b), rel=2e-3)
-    assert cc.availability(b, [_gas()]) > rbd.availability(b)
-
-
-def test_pivot_is_exact_for_a_group_inside_a_wider_k_of_n():
-    # 2-of-3 where only A and B share a cause: brute force over all states.
-    b = rbd.KofN("2oo3", (C("A", Q, MTTR), C("B", Q, MTTR), C("X", 0.05, 10.0)), k=2)
-    tree, (ev,) = cc.split_tree(b, [_gas()])
-    qa = next(c.q for c in rbd.components(tree) if c.name == "A")
-    up = 0.0
-    for cc_up in (True, False):
-        for a in (True, False):
-            for bb in (True, False):
-                for x in (True, False):
-                    p = (1 - ev.q if cc_up else ev.q) * (1 - qa if a else qa)
-                    p *= (1 - qa if bb else qa) * (0.95 if x else 0.05)
-                    if (a and cc_up) + (bb and cc_up) + x >= 2:
-                        up += p
-    assert cc.availability(b, [_gas()]) == pytest.approx(up, rel=1e-12)
+def test_split_gives_the_hand_rates():
+    tree, (ev,) = cc.split_tree(_pair(), [_gas()])
+    assert [c.q for c in rbd.components(tree)] == pytest.approx([Q_IND, Q_IND])
+    assert ev.q == pytest.approx(Q_CC, rel=1e-12)
+    assert ev.mttr_hours == 24.0 and ev.members == ("A", "B")
 
 
 def test_unequal_members_use_the_mean_rate():
     b = rbd.Parallel("p", (C("A", 0.01, 10.0), C("B", 0.03, 30.0)))
     _, (ev,) = cc.split_tree(b, [_gas()])
-    la, lb = 0.01 / (10 * 0.99), 0.03 / (30 * 0.97)
-    lam_cc, mttr = BETA * (la + lb) / 2, 20.0
-    assert ev.mttr_hours == pytest.approx(mttr)
-    assert ev.q == pytest.approx(lam_cc * mttr / (1 + lam_cc * mttr))
-    assert ev.members == ("A", "B")
+    # λ_A = 0.01/9.9, λ_B = 0.03/29.1; λ_cc = 0.1·mean = 1.0205e-4 /h;
+    # MTTR = 20 h; q_cc = λ_cc·20 / (1 + λ_cc·20).
+    assert ev.mttr_hours == 20.0
+    lam_cc = 0.1 * (0.01 / 9.9 + 0.03 / 29.1) / 2
+    assert ev.q == pytest.approx(lam_cc * 20 / (1 + lam_cc * 20), rel=1e-12)
+    assert ev.q == pytest.approx(0.0020369, rel=1e-4)
+
+
+def test_beta_zero_is_the_independent_diagram():
+    assert cc.availability(_pair(), [_gas(beta=0.0)]) == pytest.approx(0.9996)
+
+
+def test_pivot_is_exact_for_a_group_inside_a_2_of_3():
+    # 2-of-3 where only A and B share a cause: brute force over 16 states
+    # with the hand q′ and q_cc above; X is independent at q = 0.05.
+    b = rbd.KofN("2oo3", (C("A", Q, MTTR), C("B", Q, MTTR), C("X", 0.05, 10.0)), k=2)
+    up = 0.0
+    for e in (True, False):
+        for a in (True, False):
+            for bb in (True, False):
+                for x in (True, False):
+                    p = (1 - Q_CC if e else Q_CC) * (1 - Q_IND if a else Q_IND)
+                    p *= (1 - Q_IND if bb else Q_IND) * (0.95 if x else 0.05)
+                    if (a and e) + (bb and e) + x >= 2:
+                        up += p
+    assert cc.availability(b, [_gas()]) == pytest.approx(up, rel=1e-12)
+
+
+def test_series_pair_hardly_changes():
+    b = rbd.Series("chain", (C("A", Q, MTTR), C("B", Q, MTTR)))
+    assert cc.availability(b, [_gas()]) == pytest.approx(0.9604, rel=2e-3)
+    assert cc.availability(b, [_gas()]) > 0.9604
+
+
+# ── C4: validation fails closed by name ────────────────────────────────────
 
 
 @pytest.mark.parametrize(
     "groups, match",
     [
+        ([_gas(members=("A", "Z"))], "Z is not in the diagram"),
         ([_gas(members=("A",))], "two or more"),
         ([_gas(members=("A", "A"))], "two or more"),
-        ([_gas(members=("A", "Z"))], "not in the diagram"),
+        (
+            [_gas(), _gas(name="gas2", kind="shared_cooling")],
+            "A is in groups gas and gas2",
+        ),
         ([_gas(beta=1.0)], r"\[0, 1\)"),
         ([_gas(beta=-0.1)], r"\[0, 1\)"),
         ([_gas(beta=float("nan"))], r"\[0, 1\)"),
+        ([_gas(beta=float("inf"))], r"\[0, 1\)"),
         ([_gas(beta=True)], r"\[0, 1\)"),
-        ([cc.CommonCauseGroup("g", "lightning", ("A", "B"), 0.1)], "kind"),
-        ([_gas(), _gas(name="gas2")], "disjoint"),
+        ([_gas(kind="lightning")], "kind 'lightning'"),
         ([_gas(), _gas()], "name used twice"),
         (["gas"], "not a CommonCauseGroup"),
     ],
@@ -103,46 +176,86 @@ def test_bad_groups_are_refused(groups, match):
         cc.availability(_pair(), groups)
 
 
-def test_standby_and_unknown_reliability_members_are_refused():
-    sb = rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR))
-    with pytest.raises(cc.CommonCauseError, match="standby"):
-        cc.availability(rbd.Series("s", (sb,)), [_gas()])
+def test_standby_member_is_refused():
+    sb = rbd.Series("s", (rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)),))
+    with pytest.raises(cc.CommonCauseError, match="A is in a standby block"):
+        cc.availability(sb, [_gas()])
+
+
+def test_unknown_reliability_member_is_refused():
     dead = rbd.Parallel("p", (C("A", 1.0, MTTR), C("B", Q, MTTR)))
-    with pytest.raises(cc.CommonCauseError, match="q = 1"):
+    with pytest.raises(cc.CommonCauseError, match="A has unknown reliability"):
         cc.availability(dead, [_gas()])
 
 
-def test_too_many_groups_are_refused():
-    comps = tuple(C(f"u{i}", Q, MTTR) for i in range(2 * (cc.MAX_GROUPS + 1)))
+def test_more_than_ten_groups_are_refused():
+    comps = tuple(C(f"u{i}", Q, MTTR) for i in range(22))
     groups = [
-        _gas(members=(f"u{2 * i}", f"u{2 * i + 1}"), name=f"g{i}")
-        for i in range(cc.MAX_GROUPS + 1)
+        _gas(members=(f"u{2 * i}", f"u{2 * i + 1}"), name=f"g{i}") for i in range(11)
     ]
-    with pytest.raises(cc.CommonCauseError, match="at most"):
+    with pytest.raises(cc.CommonCauseError, match="11 common-cause groups; at most 10"):
         cc.availability(rbd.Parallel("p", comps), groups)
 
 
-# ── Monte Carlo ────────────────────────────────────────────────────────────
-
-
-def test_rbd_mc_with_common_cause_matches_closed_form_on_two_units():
-    x = cc.cross_check(_pair(), [_gas()], hours=8760, draws=200, seed=1)
-    assert x.agrees
-    assert x.closed_form == pytest.approx(1 - cc.n_plus_1_unavailability(Q, MTTR, BETA))
-    # The band excludes the independent figure: the MC sees the shared event.
-    assert x.mc_ci[1] < rbd.availability(_pair())
-
-
-def test_rbd_without_shocks_is_bit_identical():
-    b = _pair()
-    assert np.array_equal(
-        rbd.simulate(b, hours=500, draws=20, seed=3),
-        rbd.system_paths(b, hours=500, draws=20, seed=3, shocks=()).mean(axis=1),
+def test_not_credited_member_is_refused():
+    model = rbd.RBDModel(
+        root=rbd.Series("site", (_pair(),)),
+        not_credited=(
+            {
+                "name": "C",
+                "component": "Generator",
+                "capacity_mw": 1.0,
+                "note": "variable output: no firm credit",
+            },
+        ),
     )
+    with pytest.raises(
+        cc.CommonCauseError, match=r"C is not credited in the model \(variable"
+    ):
+        cc.availability(model, [_gas(members=("A", "C"))])
+    assert cc.availability(model, [_gas()]) == pytest.approx(1 - U_PAIR, rel=1e-12)
 
 
-def test_system_paths_refuses_unknown_and_misshaped_inputs():
+def test_member_with_outages_in_p_max_pu_is_refused():
+    a, b = _units()
+    inputs = _fleet(
+        units=(
+            a,
+            copt.CoptUnit(
+                "B", 10.0, 0.0, mttr_hours=MTTR, outages_in_availability=True
+            ),
+        )
+    )
+    with pytest.raises(cc.CommonCauseError, match="B has its outages inside p_max_pu"):
+        cc.mc_inputs(inputs, [_gas()])
+
+
+def test_duplicate_unit_names_are_refused():
+    u = _units()[0]
+    with pytest.raises(cc.CommonCauseError, match="unit name A is not unique"):
+        cc.mc_inputs(_fleet(units=(u, u)), [_gas()])
+
+
+def test_mc_refuses_bad_member_indices():
+    units = _units()
+    with pytest.raises(ValueError, match="member index 7 is not a unit"):
+        mc.sample_capacity(
+            units, 10, 2, 0, common_cause=(cc.SharedEvent("g", 0.1, 5, (0, 7)),)
+        )
+    two = (cc.SharedEvent("g", 0.1, 5, (0, 1)), cc.SharedEvent("h", 0.1, 5, (1,)))
+    with pytest.raises(ValueError, match="'B' is in more than one"):
+        mc.sample_unit_states(units, 10, 2, 0, common_cause=two)
+
+
+def test_rbd_paths_refuse_unknown_names_and_misshaped_masks():
     with pytest.raises(ValueError, match="not components"):
+        rbd.component_paths(
+            _pair(),
+            hours=10,
+            draws=2,
+            shocks=(cc.SharedEvent("g", 0.1, 5, ("A", "Z")),),
+        )
+    with pytest.raises(ValueError, match="Z is not a component"):
         rbd.system_paths(
             _pair(), hours=10, draws=2, planned_down={"Z": np.zeros(10, bool)}
         )
@@ -152,36 +265,22 @@ def test_system_paths_refuses_unknown_and_misshaped_inputs():
         )
 
 
-def _fleet(q=Q):
-    units = (
-        copt.CoptUnit("A", 10.0, q, mttr_hours=MTTR),
-        copt.CoptUnit("B", 10.0, q, mttr_hours=MTTR),
-    )
-    H = 8760
-    return mc.MCInputs(
-        units=units,
-        residual=np.full(H, 10.0),
-        weights=np.ones(H),
-        periods=(("ALL", 0, H),),
-    )
+# ── C5: one group, both engines, closed form inside both bands ─────────────
 
 
-def test_adequacy_mc_with_common_cause_matches_closed_form_on_two_units():
-    inputs = cc.mc_inputs(_fleet(), [_gas()])
-    lole, _ = mc.simulate(inputs, draws=200, seed=5)
-    m, (lo, hi), _ = mc._mean_ci(lole / 8760)
-    u = cc.n_plus_1_unavailability(Q, MTTR, BETA)
-    assert lo <= u <= hi
-    base, _ = mc.simulate(_fleet(), draws=200, seed=5)
-    assert base.mean() / 8760 < lo  # independent LOLP Q² is far below
+def test_two_unit_case_matches_closed_form_in_both_engines():
+    # Tolerance: each engine's 95 % normal band, mean ± 1.96·SE over its
+    # draws (mc._mean_ci). Both run a fixed 200 draws (no adaptive stop) at
+    # a pinned seed; the same group, resolved by name, drives both.
+    group = [_gas()]
+    x = cc.cross_check(_pair(), group, hours=8760, draws=200, seed=1)
+    assert x.mc_ci[0] <= 1 - U_PAIR <= x.mc_ci[1]
+    assert x.mc_ci[1] < 0.9996  # the band excludes the independent pair
 
-
-def test_adequacy_mc_without_groups_is_bit_identical():
-    a = mc.sample_capacity(_fleet().units, 300, 8, 11)
-    b = mc.sample_capacity(_fleet().units, 300, 8, 11, common_cause=())
-    assert np.array_equal(a, b)
-    s = mc.sample_unit_states(_fleet().units, 300, 8, 11)
-    assert np.array_equal((s * 10.0).sum(0), a)
+    lole, _ = mc.simulate(cc.mc_inputs(_fleet(), group), draws=200, seed=5)
+    _, (lo, hi), _ = mc._mean_ci(lole / 8760)
+    assert lo <= U_PAIR <= hi
+    assert lo > 0.0004  # and the independent LOLP q² = 0.0004 is below it
 
 
 def test_shared_event_takes_a_zero_rate_member_down():
@@ -197,110 +296,167 @@ def test_shared_event_takes_a_zero_rate_member_down():
     assert np.array_equal((s * 10.0).sum(0), cap)
 
 
-def test_mc_refuses_bad_member_indices():
-    units = _fleet().units
-    with pytest.raises(ValueError, match="not a unit"):
-        mc.sample_capacity(
-            units, 10, 2, 0, common_cause=(cc.SharedEvent("g", 0.1, 5, (0, 7)),)
-        )
-    two = (cc.SharedEvent("g", 0.1, 5, (0, 1)), cc.SharedEvent("h", 0.1, 5, (1,)))
-    with pytest.raises(ValueError, match="more than one"):
-        mc.sample_unit_states(units, 10, 2, 0, common_cause=two)
+# ── C6/C7: maintenance windows ─────────────────────────────────────────────
 
 
-def test_mc_inputs_refuses_duplicate_unit_names():
-    inputs = _fleet()
-    dup = mc.MCInputs(
-        units=(inputs.units[0], inputs.units[0]),
-        residual=inputs.residual,
-        weights=inputs.weights,
-        periods=inputs.periods,
+def _trio():
+    return rbd.Parallel("1oo3", tuple(C(n, 0.1, 10.0) for n in "ABX"))
+
+
+def test_calendar_with_two_overlapping_windows_is_the_hand_figure():
+    # 1-of-3 at q = 0.1: A out [0, 100), B out [50, 150). Spans: A alone
+    # 50 h, A and B 50 h, B alone 50 h, nobody 8610 h.
+    a, ov = cc.calendar_availability(_trio(), {"A": [(0, 100)], "B": [(50, 150)]})
+    assert a == pytest.approx((8610 * 0.999 + 100 * 0.99 + 50 * 0.9) / 8760, rel=1e-12)
+    # Overlap: alone, the out unit's two others, one at least down with
+    # 1 − 0.9² = 0.19 (100 h); with A and B both out, only X counts, 0.1
+    # (50 h): a unit already out adds nothing by also failing.
+    assert ov == pytest.approx(100 * 0.19 + 50 * 0.1, rel=1e-12)
+    o = cc.maintenance_overlap(
+        _trio(), {"A": [(0, 100)], "B": [(50, 150)]}, draws=400, seed=6, hours=2000
     )
-    with pytest.raises(cc.CommonCauseError, match="not unique"):
-        cc.mc_inputs(dup, [_gas()])
+    assert o.overlap_h == pytest.approx(24.0, rel=1e-12)
+    assert o.mc_overlap_ci[0] <= 24.0 <= o.mc_overlap_ci[1]
 
 
-# ── Maintenance ────────────────────────────────────────────────────────────
-
-
-def test_maintenance_overlap_is_counted():
-    # A out for 720 h: in that span the pair is B alone (with the shared
-    # event), so the failure-during-maintenance hours are 720 · (1 − A_B).
-    lam = Q / (MTTR * (1 - Q))
-    q_ind = (1 - BETA) * lam * MTTR / (1 + (1 - BETA) * lam * MTTR)
-    q_cc = BETA * lam * MTTR / (1 + BETA * lam * MTTR)
-    a_b = (1 - q_cc) * (1 - q_ind)
-    o = cc.maintenance_overlap(_pair(), {"A": [(0, 720)]}, [_gas()], draws=200, seed=2)
-    assert o.overlap_h == pytest.approx(720 * (1 - a_b), rel=1e-9)
-    lo, hi = o.mc_overlap_ci
-    assert lo <= o.overlap_h <= hi and o.mc_overlap_h > 0
-    assert o.maintenance_h == 720
-    a_out = cc.availability(_pair(), [_gas()])
-    assert o.availability == pytest.approx(((8760 - 720) * a_out + 720 * a_b) / 8760)
-    assert abs(o.mc_availability - o.availability) < 1e-3
-
-
-def test_no_windows_is_the_steady_state():
-    a, ov = cc.calendar_availability(_pair(), {}, [_gas()])
-    assert a == pytest.approx(cc.availability(_pair(), [_gas()])) and ov == 0.0
-
-
-def test_overlapping_windows_of_a_pair_are_the_worst_case():
-    apart = cc.calendar_availability(_pair(), {"A": [(0, 100)], "B": [(100, 200)]})
-    together = cc.calendar_availability(_pair(), {"A": [(0, 100)], "B": [(0, 100)]})
-    assert together[0] < apart[0]
-    assert together[1] == pytest.approx(100.0)  # both out: down every hour
+def test_year_end_wrap_is_two_windows():
+    wrap = cc.calendar_availability(_trio(), {"A": [(8700, 8760), (0, 40)]})
+    plain = cc.calendar_availability(_trio(), {"A": [(0, 100)]})
+    assert wrap == pytest.approx(plain, rel=1e-12)
 
 
 @pytest.mark.parametrize(
     "windows, match",
     [
-        ({"Z": [(0, 5)]}, "not in the diagram"),
-        ({"A": [(5, 5)]}, "start < end"),
-        ({"A": [(0, 9000)]}, "start < end"),
+        ({"Z": [(0, 5)]}, "window for Z, not in the diagram"),
+        ({"A": [(5, 5)]}, r"A: window \(5, 5\)"),
+        ({"A": [(-1, 5)]}, r"A: window \(-1, 5\)"),
+        ({"A": [(8700, 8800)]}, "two windows"),
         ({"A": [(0.5, 5)]}, "whole hours"),
+        ({"A": [(0, 10), (5, 20)]}, r"\(5, 20\) overlaps another of its windows"),
     ],
 )
 def test_bad_windows_are_refused(windows, match):
     with pytest.raises(cc.CommonCauseError, match=match):
-        cc.calendar_availability(_pair(), windows)
+        cc.calendar_availability(_trio(), windows)
 
 
 def test_standby_member_window_is_refused():
     sb = rbd.Series("s", (rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)),))
-    with pytest.raises(cc.CommonCauseError, match="standby"):
+    with pytest.raises(cc.CommonCauseError, match="A is in a standby block"):
         cc.calendar_availability(sb, {"A": [(0, 5)]})
+    beside = rbd.Parallel(
+        "p", (C("X", Q, MTTR), rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)))
+    )
+    with pytest.raises(
+        cc.CommonCauseError, match=r"standby block members \['A', 'B'\]"
+    ):
+        cc.calendar_availability(beside, {"X": [(0, 5)]})
 
 
-def test_place_maintenance_avoids_stress_and_never_overlaps_a_pair():
+def test_windows_and_planned_hours_on_one_member_are_refused():
+    support = {
+        "A": ram.Support(planned_hours_per_year=48.0, planned_events_per_year=1.0)
+    }
+    with pytest.raises(
+        cc.CommonCauseError, match="A: it has dated windows AND 48.0 h/yr"
+    ):
+        cc.calendar_availability(_trio(), {"A": [(0, 48)]}, support=support)
+    # Planned hours on a member without windows are ram.py's, not refused.
+    cc.calendar_availability(_trio(), {"B": [(0, 48)]}, support=support)
+
+
+def test_no_windows_is_the_steady_state():
+    a, ov = cc.calendar_availability(_pair(), {}, [_gas()])
+    assert a == pytest.approx(1 - U_PAIR, rel=1e-12) and ov == 0.0
+
+
+# ── C8: failure during maintenance, counted ────────────────────────────────
+
+
+def test_failure_during_maintenance_is_counted():
+    # A out [0, 720): B (its redundant set) is down by its own or the gas
+    # event with 1 − (1 − q_cc)(1 − q′) = 0.0200359986775996, so the
+    # overlap is 720 × that = 14.425919047871743 h, all of them shortfall.
+    o = cc.maintenance_overlap(_pair(), {"A": [(0, 720)]}, [_gas()], draws=200, seed=2)
+    assert o.overlap_h == pytest.approx(14.425919047871743, rel=1e-12)
+    assert o.mc_overlap_ci[0] <= 14.425919047871743 <= o.mc_overlap_ci[1]
+    assert o.mc_shortfall_ci[0] <= 14.425919047871743 <= o.mc_shortfall_ci[1]
+    assert o.mc_overlap_h > 0 and o.maintenance_h == 720
+    assert o.availability == pytest.approx(
+        (8040 * (1 - U_PAIR) + 720 * 0.9799640013224004) / 8760, rel=1e-12
+    )
+    assert abs(o.mc_availability - o.availability) < 1e-3
+
+
+def test_overlap_is_not_shortfall_when_a_third_leg_carries():
+    # 1-of-3: A out, B down is an overlap hour but X still carries.
+    o = cc.maintenance_overlap(
+        _trio(), {"A": [(0, 2000)]}, draws=100, seed=4, hours=4000
+    )
+    assert o.overlap_h == pytest.approx(2000 * 0.19, rel=1e-12)
+    assert o.mc_overlap_ci[0] <= 380.0 <= o.mc_overlap_ci[1]
+    assert o.mc_shortfall_ci[0] <= 2000 * 0.01 <= o.mc_shortfall_ci[1]
+
+
+def test_redundant_sets_come_from_the_tree():
+    tree = rbd.Series(
+        "site",
+        (
+            C("bus", Q, MTTR),
+            rbd.Parallel(
+                "p",
+                (
+                    rbd.Series("leg1", (C("A", Q, MTTR), C("T1", Q, MTTR))),
+                    C("B", Q, MTTR),
+                ),
+            ),
+        ),
+    )
+    red = cc.redundant_sets(tree)
+    assert red["A"] == red["T1"] == {"B"}
+    assert red["B"] == {"A", "T1"}
+    assert red["bus"] == frozenset()
+
+
+# ── C9: placement ──────────────────────────────────────────────────────────
+
+
+def test_place_maintenance_avoids_stress_and_never_overlaps():
     stress = np.ones(8760)
     stress[:4000] = 5.0  # a stress season
     stress[6000:6168] = 0.1  # the quietest week
-    placed = cc.place_maintenance(
-        {"A": 336, "B": 168, "C": 168}, stress, apart=[("A", "B")]
-    )
-    assert all(s >= 4000 for s, _ in placed.values())
-    (sa, ea), (sb, eb) = placed["A"], placed["B"]
-    assert eb <= sa or ea <= sb
-    # A (longest, first) takes the 336 h window holding the quiet week, B the
-    # first clear week after the season, C (unconstrained) the cheapest week.
+    b = rbd.Series("s", (_pair(), C("C", Q, MTTR)))
+    placed = cc.place_maintenance(b, {"A": 336, "B": 168, "C": 168}, stress)
+    # A (longest, first) takes the 336 h holding the quiet week; B, A's
+    # redundant leg, the first clear week after the season; C (alone in
+    # series) the cheapest week.
     assert placed == {"A": (5880, 6216), "B": (4032, 4200), "C": (6048, 6216)}
+
+
+def test_place_maintenance_keeps_a_group_apart():
+    b = rbd.Series("s", (C("A", Q, MTTR), C("B", Q, MTTR)))  # no redundancy
+    stress = np.arange(1000, dtype=float)
+    free = cc.place_maintenance(b, {"A": 100, "B": 100}, stress, step_h=100)
+    assert free == {"A": (0, 100), "B": (0, 100)}
+    apart = cc.place_maintenance(b, {"A": 100, "B": 100}, stress, [_gas()], step_h=100)
+    assert apart == {"A": (0, 100), "B": (100, 200)}
 
 
 def test_place_maintenance_takes_the_cheapest_week():
     stress = np.arange(8760, dtype=float)[::-1]
-    assert cc.place_maintenance({"A": 168}, stress) == {"A": (8568, 8736)}
+    assert cc.place_maintenance(_pair(), {"A": 168}, stress) == {"A": (8568, 8736)}
 
 
 def test_place_maintenance_refuses_what_cannot_fit():
-    with pytest.raises(cc.CommonCauseError, match="clear of"):
-        cc.place_maintenance(
-            {"A": 6, "B": 6}, np.ones(10), apart=[("A", "B")], step_h=1
-        )
-    for bad in ({"A": 0}, {"A": 11}, {"A": 2.5}):
+    with pytest.raises(cc.CommonCauseError, match=r"B: no 6 h window clear of \['A'\]"):
+        cc.place_maintenance(_pair(), {"A": 6, "B": 6}, np.ones(10), step_h=1)
+    for bad in ({"A": 0}, {"A": 11}, {"A": 2.5}, {"A": True}):
         with pytest.raises(cc.CommonCauseError, match="duration"):
-            cc.place_maintenance(bad, np.ones(10))
+            cc.place_maintenance(_pair(), bad, np.ones(10))
+    with pytest.raises(cc.CommonCauseError, match="Z: not in the diagram"):
+        cc.place_maintenance(_pair(), {"Z": 1}, np.ones(10))
     with pytest.raises(cc.CommonCauseError, match="stress"):
-        cc.place_maintenance({"A": 1}, [1.0, float("nan")])
+        cc.place_maintenance(_pair(), {"A": 1}, [1.0, float("nan")])
     with pytest.raises(cc.CommonCauseError, match="step"):
-        cc.place_maintenance({"A": 1}, np.ones(10), step_h=0)
+        cc.place_maintenance(_pair(), {"A": 1}, np.ones(10), step_h=0)

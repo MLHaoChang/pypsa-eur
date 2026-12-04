@@ -15,7 +15,7 @@ Engineering Systems*, ch. 9 and 11):
 * components fail and are repaired **independently** (one repair crew each).
   Common-cause groups (beta factor) and maintenance windows are issue 15's
   ``common_cause`` module, which conditions this closed form on the shared
-  events and feeds ``system_paths`` their ``shocks`` and ``planned_down``;
+  events and feeds ``component_paths`` their ``shocks``;
 * a **series** block is up when every child is up, a **parallel** block when
   any child is, a **k-of-n** block when at least ``k`` children are up, or,
   in its capacity form, when the up children's MW reach a threshold (the
@@ -369,25 +369,23 @@ def _up_paths(b, comp_up: dict, sb_up: dict) -> np.ndarray:
     return total >= thr - MW_TOL
 
 
-def system_paths(
+def component_paths(
     b,
     *,
     hours: int = int(HOURS_PER_YEAR),
     draws: int = 200,
     seed=0,
     shocks=(),
-    planned_down=None,
-) -> np.ndarray:
-    """System up/down path, ``(draws, hours)`` bool (True = up).
+) -> tuple[dict, dict]:
+    """Each component's and each standby block's up path, ``(draws, hours)``
+    bool (True = up), as ``({component: path}, {standby block: path})``.
 
     ``shocks`` are shared outage events (issue 15's common-cause groups):
     each has ``name``, ``q``, ``mttr_hours`` and ``members`` (component
     names) and runs the same two-state chain as a component, on a third
     stream spawned after the unit and standby streams, so a tree without
     shocks draws exactly what it drew before. A member is up when its own
-    chain AND every shock it belongs to are up. ``planned_down`` maps a
-    component name to an ``(hours,)`` bool mask of its planned outage hours;
-    the member is down in them whatever its chain says.
+    chain AND every shock it belongs to are up.
     """
     validate(b)
     hours, draws = int(hours), int(draws)
@@ -401,9 +399,7 @@ def system_paths(
     dead = np.zeros((draws, hours), dtype=bool)
     comp_up.update({c.name: dead for c in _independent(b) if float(c.q) >= 1.0})
     shocks = tuple(shocks)
-    planned_down = dict(planned_down or {})
-    named = {nm for sh in shocks for nm in sh.members} | set(planned_down)
-    unknown = sorted(named - comp_up.keys())
+    unknown = sorted({nm for sh in shocks for nm in sh.members} - comp_up.keys())
     if unknown:
         raise ValueError(
             f"{unknown} are not components outside a standby block of {b.name}"
@@ -414,14 +410,6 @@ def system_paths(
         for j, sh in enumerate(shocks):
             for name in sh.members:
                 comp_up[name] = comp_up[name] & shock_up[j]
-    for name, mask in planned_down.items():
-        mask = np.asarray(mask, dtype=bool)
-        if mask.shape != (hours,):
-            raise ValueError(
-                f"planned outage mask of {name} has shape {mask.shape}, "
-                f"expected ({hours},)"
-            )
-        comp_up[name] = comp_up[name] & ~mask
     sbs = _standbys(b)
     streams = np.random.default_rng(standby_seed).spawn(len(sbs)) if sbs else []
     sb_up = {
@@ -431,7 +419,42 @@ def system_paths(
         )
         for j, s in enumerate(sbs)
     }
-    return _up_paths(b, comp_up, sb_up)
+    return comp_up, sb_up
+
+
+def with_planned_down(comp_up: dict, planned_down) -> dict:
+    """``comp_up`` with each named component down in its planned outage
+    hours: ``planned_down`` maps a component to an ``(hours,)`` bool mask."""
+    out = dict(comp_up)
+    for name, mask in dict(planned_down or {}).items():
+        if name not in out:
+            raise ValueError(f"{name} is not a component outside a standby block")
+        mask = np.asarray(mask, dtype=bool)
+        hours = out[name].shape[-1]
+        if mask.shape != (hours,):
+            raise ValueError(
+                f"planned outage mask of {name} has shape {mask.shape}, "
+                f"expected ({hours},)"
+            )
+        out[name] = out[name] & ~mask
+    return out
+
+
+def system_paths(
+    b,
+    *,
+    hours: int = int(HOURS_PER_YEAR),
+    draws: int = 200,
+    seed=0,
+    shocks=(),
+    planned_down=None,
+) -> np.ndarray:
+    """System up path, ``(draws, hours)`` bool (True = up), from
+    ``component_paths`` with the ``planned_down`` masks applied."""
+    comp_up, sb_up = component_paths(
+        b, hours=hours, draws=draws, seed=seed, shocks=shocks
+    )
+    return _up_paths(b, with_planned_down(comp_up, planned_down), sb_up)
 
 
 def simulate(
