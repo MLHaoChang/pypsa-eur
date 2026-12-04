@@ -687,6 +687,23 @@ def _eh_site_v6() -> dict:
 
 EH_SITE_V6 = _eh_site_v6()
 
+# Assistant assurance 51/52 (AA-V1-CHANGE-1): eh_site@7 names the investment-case
+# IRR KPIs from `figure_words.json` ("after tax" / "before tax"); a changed label is
+# a changed definition, so eh_site@4-@6 stay byte-equal with the old words.
+_IC_IRR_FIGURES = {"ic_post_tax_irr": "project_irr", "ic_pre_tax_irr": "project_irr_pre_tax"}
+
+
+def _eh_site_v7() -> dict:
+    profile = copy.deepcopy(EH_SITE_V6)
+    profile["version"] = 7
+    for kpi in profile["kpis"]:
+        if kpi["id"] in _IC_IRR_FIGURES:
+            kpi["label"] = FW.name(_IC_IRR_FIGURES[kpi["id"]])
+    return profile
+
+
+EH_SITE_V7 = _eh_site_v7()
+
 # Study harness 10a (GK B (36) D1-D8, Q1-Q5): eh_datacenter@1. The solve stage
 # runs the solve, the EH study (LOLE as eh_site@2, Q5), the campus run held to
 # the run's frozen grid-code profile and the scorecard read with it
@@ -1549,7 +1566,7 @@ GRID_ONLY = _grid_only()
 
 PROFILES: dict[str, dict] = {"eh_site@1": EH_SITE, "eh_site@2": EH_SITE_V2, "eh_site@3": EH_SITE_V3,
                               "eh_site@4": EH_SITE_V4, "eh_site@5": EH_SITE_V5,
-                              "eh_site@6": EH_SITE_V6,
+                              "eh_site@6": EH_SITE_V6, "eh_site@7": EH_SITE_V7,
                               "eh_datacenter@1": EH_DATACENTER,
                               "eh_datacenter_staged@1": EH_DATACENTER_STAGED,
                               "eh_h2_hub@1": EH_H2_HUB, "eh_h2_hub_staged@1": EH_H2_HUB_STAGED,

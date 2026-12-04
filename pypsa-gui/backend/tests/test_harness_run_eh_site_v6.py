@@ -68,10 +68,8 @@ def test_c9_start_task_offers_v6():
     from harness import catalogue
 
     tool = next(t for t in catalogue.TOOLS if t["name"] == "start_task")
-    assert (
-        tool["input_schema"]["properties"]["run"]["properties"]["profile"]["enum"][-1]
-        == REF
-    )
+    enum = tool["input_schema"]["properties"]["run"]["properties"]["profile"]["enum"]
+    assert REF in enum and enum.index(REF) == len(enum) - 2  # eh_site@7 follows it
 
 
 # ── fixtures ─────────────────────────────────────────────────────────────────
@@ -1111,3 +1109,21 @@ def test_a_foreign_v1_under_the_granted_name_is_never_attached(project):
         run_envelope._match_fill(envelope, "attach_tariff", args, CARD, _ctx(), {})
         == "not_granted_source"
     )
+
+
+def test_eh_site_7_names_the_irr_kpis_after_and_before_tax_and_v6_keeps_its_words():
+    """AA 52 (AA-V1-CHANGE-1): the new words are a new version; @6 is unchanged."""
+    from services import run_profiles as rp
+
+    def lab(p):
+        return {k["id"]: k["label"] for k in p["kpis"]}
+
+    assert (
+        lab(rp.PROFILES["eh_site@7"])["ic_post_tax_irr"]
+        == "Project IRR, after tax (unlevered)"
+    )
+    assert (
+        lab(rp.PROFILES["eh_site@7"])["ic_pre_tax_irr"]
+        == "Project IRR, before tax (unlevered)"
+    )
+    assert lab(rp.PROFILES["eh_site@6"])["ic_post_tax_irr"] == "Project IRR (post-tax)"

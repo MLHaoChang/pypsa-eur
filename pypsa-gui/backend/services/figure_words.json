@@ -45,6 +45,11 @@
       "unit": "%",
       "basis": "Internal rate of return of the equity cash after tax and financing"
     },
+    "target_equity_irr": {
+      "name": "Target equity IRR, after tax",
+      "unit": "%",
+      "basis": "The after-tax equity IRR an owner-sold PPA price is solved for"
+    },
     "equity_irr_pre_tax": {
       "name": "Equity IRR, before tax",
       "unit": "%",
