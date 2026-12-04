@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ContingencyListRow, { ContingencyListSummary, reportLine, storedLine } from './ContingencyListRow'
 import { campusApi } from '../../api/campusElectrical'
 import { useUIStore } from '../../store/uiStore'
+import { LIVE_STUDY_EDIT } from '../../hooks/useLiveStudyRunning'
 
 const stored = { has_list: true as const, filename: 'tso.con', format: 'con' as const, uploaded_at: '2026-12-04T10:00:00+00:00',
   report: { matched: 3, excluded: [], unmatched: [
@@ -52,7 +53,7 @@ describe('ContingencyListRow', () => {
     wrap()
     const list = await screen.findByTestId('contingency-unmatched')
     expect(list.children.length).toBe(5)
-    fireEvent.click(screen.getByText('(2 more) Show all'))
+    fireEvent.click(screen.getByText('▸ (2 more) Show all'))
     expect(list.children.length).toBe(7)
   })
   it('names the chosen file and says it is uploading', async () => {
@@ -115,5 +116,12 @@ describe('ContingencyListSummary (Guided Site card)', () => {
     wrapSummary()
     expect((await screen.findByTestId('hub-site-contingency-list')).textContent).toBe('TSO contingency list: none')
     expect(screen.queryByTestId('hub-site-contingency-list-edit')).toBeNull()
+  })
+  it('while a live study runs, disables Edit and says why in a visible line', async () => {
+    vi.spyOn(campusApi, 'contingencyList').mockResolvedValue({ has_list: false })
+    wrapSummary(vi.fn(), true)
+    await screen.findByTestId('hub-site-contingency-list')
+    expect((screen.getByTestId('hub-site-contingency-list-edit') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('hub-site-contingency-list-paused').textContent).toBe(LIVE_STUDY_EDIT)
   })
 })

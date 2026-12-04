@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { campusApi, errorText, type ContingencyList, type ContingencyReport } from '../../api/campusElectrical'
 import { Btn } from '../PageKit'
 import { useUIStore } from '../../store/uiStore'
+import { LIVE_STUDY_EDIT } from '../../hooks/useLiveStudyRunning'
 
 const KEY = (project: string) => ['campusElectrical', 'contingency_list', project] as const
 const STATE_KEY = (project: string) => ['campusElectrical', 'state', project] as const
@@ -21,6 +22,9 @@ export function reportLine(r: ContingencyReport): string {
   const left = n === 0 ? 'every element matched' : `${n} ${n === 1 ? 'element' : 'elements'} left out`
   return `${r.matched} ${r.matched === 1 ? 'case' : 'cases'} matched · ${left}`
 }
+
+/** The one label for the list: the drawer's title and the Guided Site card's line. */
+export const CONTINGENCY_LIST_LABEL = 'TSO contingency list'
 
 const SHOWN_AT_FIRST = 5
 
@@ -69,7 +73,7 @@ export default function ContingencyListRow() {
   const status = upload.isPending ? 'Uploading and matching…' : remove.isPending ? 'Removing…' : ''
   return (
     <li data-testid="connection-limit-contingency_list" className="text-[12px]">
-      <span className="font-semibold">TSO contingency list</span>
+      <span className="font-semibold">{CONTINGENCY_LIST_LABEL}</span>
       {unreadable ? (
         <span className="block text-warn" data-testid="contingency-unreadable">
           {errorText(stored.error)}</span>
@@ -91,7 +95,7 @@ export default function ContingencyListRow() {
               {unmatched.length > SHOWN_AT_FIRST && (
                 <button type="button" className="ml-4 text-[11px] text-link underline underline-offset-2"
                   data-testid="contingency-unmatched-toggle" onClick={() => setOpen(o => !o)}>
-                  {open ? 'Show fewer' : `(${unmatched.length - SHOWN_AT_FIRST} more) Show all`}
+                  {open ? '▾ Show fewer' : `▸ (${unmatched.length - SHOWN_AT_FIRST} more) Show all`}
                 </button>
               )}
             </>
@@ -155,13 +159,16 @@ export function ContingencyListSummary({ onEdit, liveStudy }: { onEdit: () => vo
   return (
     <li data-testid="hub-site-contingency-list" className="flex flex-wrap items-center gap-2 text-[12px]">
       <span className="flex-1 min-w-[16rem]">
-        TSO contingency list:{' '}
+        {CONTINGENCY_LIST_LABEL}:{' '}
         <span className="text-text">{l.has_list ? `${storedLine(l)} · ${reportLine(l.report)}` : 'none'}</span>
         {l.out_of_date_note && <span className="block text-warn">{l.out_of_date_note}</span>}
       </span>
       {!readOnly && (
         <button type="button" data-testid="hub-site-contingency-list-edit" disabled={liveStudy} onClick={onEdit}
           className="shrink-0 text-[11px] text-text underline disabled:opacity-50">Edit ›</button>
+      )}
+      {!readOnly && liveStudy && (
+        <span data-testid="hub-site-contingency-list-paused" className="basis-full text-[11px] text-muted">{LIVE_STUDY_EDIT}</span>
       )}
     </li>
   )
