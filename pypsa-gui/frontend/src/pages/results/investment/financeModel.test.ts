@@ -339,6 +339,21 @@ describe('project finance flags in plain words', () => {
       'bess charges from 4.5 MWh of surplus generation, valued at the export price.',
     ])
   })
+  it('words the battery degradation flags, naming the asset and what is not applied or costed', () => {
+    expect(projectFlagWords([
+      'degradation_dispatch_not_established:bess_new',
+      'degradation_not_established:bess_new',
+      'degradation_part_ambiguous:bess_new',
+      'degradation_sunk_part:ups_battery',
+      'degradation_not_scheduled:bess_new',
+    ])).toEqual([
+      'The cycling of bess new is not established from the solved dispatch in at least one period.',
+      'The cycling of bess new is not established for every year in force, so its life from cycling is not applied.',
+      'Bess new has several parts and none is its energy part, so its life from cycling is not applied.',
+      'Ups battery is an existing battery: its end of life from cycling is reported, but the case does not cost buying it again.',
+      'The life of bess new from cycling is reported but not applied: the stated replacement entries govern.',
+    ])
+  })
   it('shows unknown flags as an undescribed line and only removes caveats already explained beside the figures', () => {
     const caveats = ['counterfactual_exceeds_connection', 'counterfactual_shed_at_voll:5',
       'counterfactual_buys:H2', 'co2_price_period:2030:2025:50', 'counterfactual_exceeds_supply']
@@ -415,6 +430,17 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       counterfactual: { basis: 'compared with an analytic baseline', counterfactual_basis: 'analytic' } } } } } as never
     expect(statedFlags(analytic)).toEqual(new Set())
   })
+  it('words the IRR sign check on each cash-flow stream (DC chain 04)', () => {
+    const streams = ['project_pre_tax', 'project_post_tax', 'equity_pre_tax', 'equity_post_tax']
+    expect(projectFlagWords(streams.map(s => `${s}:irr_multiple_sign_changes`))).toEqual([
+      'The project cash flow before tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+      'The project cash flow after tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+      'The equity cash flow before tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+      'The equity cash flow after tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+    ])
+    expect(projectFlagWords(['project_post_tax:something_new'])).toEqual([UNDESCRIBED_FLAG])
+  })
+
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
     expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)

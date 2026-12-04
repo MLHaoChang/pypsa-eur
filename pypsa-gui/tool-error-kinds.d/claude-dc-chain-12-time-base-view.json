@@ -1,0 +1,16 @@
+{
+ "kinds": {
+  "time_base_not_open": {
+   "surface": "inline",
+   "why": "get_time_base_fidelity refuses with 409 when the project is not open; the message says so and the assistant asks the user to open it."
+  },
+  "time_base_not_linked": {
+   "surface": "inline",
+   "why": "get_time_base_fidelity refuses with 409 for a project without linked representative days; there is no time base to judge, so the assistant says that and does not retry."
+  },
+  "time_base_unreadable": {
+   "surface": "inline",
+   "why": "get_time_base_fidelity refuses with 409 when the year or the stress settings cannot be read (partial year, no dates, more than one period); the message names the cause in plain words and the assistant relays it."
+  }
+ }
+}

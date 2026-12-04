@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A measured load trace can replace the synthetic sub-second data-centre load in the event windows, or calibrate its oscillation and fluctuation settings; stored with provenance and sampling interval, shown as "measured" in the ledger.

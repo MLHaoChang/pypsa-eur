@@ -262,6 +262,19 @@ def network_fingerprint(n) -> str:
                     if frame is n.links and ts is not None and row in ts.columns:
                         h.update(attr.encode() + b"_t")
                         h.update(np.ascontiguousarray(ts[row].to_numpy(dtype=np.float64)).tobytes())
+    # DC chain 04: the battery role decides whether the Monte Carlo credits a
+    # battery (`bess_roles.hourly_credit`), on a StorageUnit or on the Store
+    # of a split one. Hashed only where a role is set, so the fingerprint of
+    # a network without roles is unchanged.
+    from services.solver.bess_roles import role_column
+    for label, frame in (
+        (b"\x1dbess_roles_su", su),
+        (b"\x1dbess_roles_stores", getattr(n, "stores", None)),
+    ):
+        col = role_column(frame) if frame is not None else None
+        if col is not None:
+            h.update(label)
+            h.update("\x1f".join(f"{i}={v}" for i, v in col.iloc[:, 0].items()).encode())
     # Phase 12d: the persisted vintage breakdown decides the engines'
     # per-period capacity; a breakdown that changes under an unchanged frame
     # (another solve) is a report the block must not compare against (E10).

@@ -139,18 +139,23 @@ def notes(n: pypsa.Network) -> list[str]:
     return out
 
 
+def role_column(frame: pd.DataFrame) -> pd.DataFrame | None:
+    """``frame``'s role column as text, or None when the column is absent or holds no role, so a network
+    without roles hashes as before they existed."""
+    if COLUMN not in frame.columns:
+        return None
+    col = frame[[COLUMN]].fillna("").astype(str)
+    return col if (col[COLUMN].str.strip() != "").any() else None
+
+
 def fingerprint_tags(n: pypsa.Network) -> list[tuple[str, pd.DataFrame]]:
-    """The role columns and the schedule, as `_network_input_fingerprint` hashes them: only those that hold a
-    value, so a network without roles hashes as before they existed."""
+    """The StorageUnit role column and the schedule, as `_network_input_fingerprint` hashes them: only those
+    that hold a value. A Store's role is not here: the LP does not read it (no schedule row in that layout);
+    the adequacy Monte Carlo does, so it enters `services.adequacy.portfolio.network_fingerprint`."""
     out: list[tuple[str, pd.DataFrame]] = []
-    for label, frame in (
-        ("bess-roles-storage-units/1", n.storage_units),
-        ("bess-roles-stores/1", n.stores),
-    ):
-        if COLUMN in frame.columns:
-            col = frame[[COLUMN]].fillna("").astype(str)
-            if (col[COLUMN].str.strip() != "").any():
-                out.append((label, col))
+    col = role_column(n.storage_units)
+    if col is not None:
+        out.append(("bess-roles-storage-units/1", col))
     series = n.storage_units_t.get(SCHEDULE)
     if series is not None and not series.empty:
         out.append(("bess-schedule/1", series))

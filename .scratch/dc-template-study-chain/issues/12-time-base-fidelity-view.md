@@ -3,7 +3,7 @@
 
 # 12 Time-base fidelity view
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: UX
@@ -19,8 +19,8 @@ Step 3. Guided: "12 days stand in for the year" with a fidelity score and the th
 
 ## Acceptance
 
-- Shots
-- Error figures are read from the backend, not recomputed
+- [x] Shots: `.scratch/dc-template-study-chain/shots/12/` (Guided section-6 card and Expert Time base block, light and dark; loading and unavailable states in light)
+- [x] Error figures are read from the backend (`GET /api/projects/{name}/time-base-fidelity`, PR A), not recomputed
 
 ## Files
 
