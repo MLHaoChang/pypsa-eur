@@ -769,10 +769,11 @@ def test_one_cost_and_none_lacking_says_none_left_out():
 # ── no hidden coupling (GK A C3) ──────────────────────────────────────────
 
 # `_network_input_fingerprint(exact=True)` of each data-centre template, with
-# its sidecars, as master (dbb5f435) computes it.
+# its sidecars, as master (dbb5f435) computes it, with DC chain 04's battery
+# roles and smoothing unit.
 MASTER_FINGERPRINTS = {
-    "eh_datacenter": "5ddfb9b5a2b8f0e9ec24ccced0e7fa3025a5bb3f09bce0f4e6120967e01c8e02",
-    "eh_datacenter_staged": "aaa0a525921637a883b236b170e763db6fb1e37a0e3bb4206ffc1d2549b8a8d0",
+    "eh_datacenter": "a80cc549ae65c2fec04de998af742d0fd56fe5efb35e2b3b265e30cee7c76b69",
+    "eh_datacenter_staged": "c188a113d3968501a79d0866dd71d6bd7dca6fd764378a075d5ae3c2e0ac5f1d",
 }
 
 
@@ -818,10 +819,10 @@ def test_the_bundle_keys_move_no_template_fingerprint(tmp_path, tid):
 
 # `routers.results._ic_assumptions` hash (the IC digest half of
 # `ic_sensitivity._saved_key`) of each data-centre template, as master
-# (dbb5f435) computes it.
+# (dbb5f435) computes it, with DC chain 04's battery roles and smoothing unit.
 MASTER_IC_DIGESTS = {
-    "eh_datacenter": "21565990018f934d5f32bf280c1b6349",
-    "eh_datacenter_staged": "964b401a6a81f48f50ecc1875e424c11",
+    "eh_datacenter": "48271a4ac7a291511362ca2535ac7e96",
+    "eh_datacenter_staged": "22aeaab84ff4e842e66d7a157063424a",
 }
 
 
