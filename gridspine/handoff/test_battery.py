@@ -969,7 +969,9 @@ def _plant_rating(campus, field_name) -> tuple[float, str]:
     value = float(campus.units.at[unit, field_name])
     p = campus.params
     src = p.loc[(p["element"] == unit) & (p["param"] == field_name), "source"]
-    return value, (str(src.iloc[0]) if len(src) else "source not recorded")
+    return value, str(
+        src.iloc[0]
+    )  # ingest records a source with every tagged unit value
 
 
 def plant_ratings(campus, campus_data_hash: str) -> PackRatings | None:
@@ -981,9 +983,7 @@ def plant_ratings(campus, campus_data_hash: str) -> PackRatings | None:
     """
     if getattr(campus, "plant", None) is None:
         return None
-    (mw, mw_src), (mva, mva_src) = (
-        _plant_rating(campus, f) for f in ("p_mw", "s_mva")
-    )
+    (mw, mw_src), (mva, mva_src) = (_plant_rating(campus, f) for f in ("p_mw", "s_mva"))
     return PackRatings(
         rated_mw=mw,
         rated_mva=mva,
@@ -1004,17 +1004,14 @@ def check_plant_ratings(ratings: PackRatings, campus) -> str | None:
         raise ContractError(
             f"pack ratings must be a PackRatings, got {type(ratings).__name__}"
         )
-    if getattr(campus, "plant", None) is None:
+    plant = plant_ratings(campus, ratings.campus_data_hash)
+    if plant is None:
         return None
-    unit = campus.plant.unit_id
-    (mw, mw_src), (mva, mva_src) = (
-        _plant_rating(campus, f) for f in ("p_mw", "s_mva")
-    )
-    if ratings.rated_mw != mw or ratings.rated_mva != mva:
+    if (ratings.rated_mw, ratings.rated_mva) != (plant.rated_mw, plant.rated_mva):
         raise ContractError(
             f"The pack states {ratings.rated_mw} MW and {ratings.rated_mva} MVA "
-            f"(from {ratings.rating_source}), but this campus's plant, unit {unit}, "
-            f"is rated {mw} MW ({mw_src}) and {mva} MVA ({mva_src}). "
+            f"(from {ratings.rating_source}), but this campus's plant is rated "
+            f"{plant.rated_mw} MW and {plant.rated_mva} MVA ({plant.rating_source}). "
             "Write the pack with the plant's ratings, or correct the campus."
         )
-    return unit
+    return campus.plant.unit_id

@@ -69,7 +69,9 @@ def _setup(project, *, plant):
 def _rerate(pack, **over):
     """Rewrite the pack's ratings consistently (file, its SHA-256, the manifest copy, the data_hash)."""
     m = json.loads((pack / "manifest.json").read_text())
-    own = PackRatings(**{**{k: m.get(k) for k in PackRatings.__dataclass_fields__}, **over})
+    own = PackRatings(
+        **{**{k: m.get(k) for k in PackRatings.__dataclass_fields__}, **over}
+    )
     text = ratings_json(own)
     (pack / RATINGS_JSON).write_text(text)
     m["files"][RATINGS_JSON] = file_sha256(text)
@@ -88,13 +90,17 @@ def test_the_run_rates_its_packs_from_the_plant_and_the_judgment_says_they_match
     )
     assert own.rating_source.startswith(f"campus plant {unit}: p_mw ")
     cj.judge(hub, bundle)
-    assert cj.get_judgment(hub)["header"]["plant_ratings"] == f"match campus plant {unit}"
+    assert (
+        cj.get_judgment(hub)["header"]["plant_ratings"] == f"match campus plant {unit}"
+    )
 
 
 def test_the_judgment_checks_the_runs_campus_not_the_project_campus_edited_since(hub):
     run, bundle, unit = _setup(hub, plant=True)
     spec = _campus_spec(hub)
-    spec["campus"]["units"][unit]["p_mw"]["value"] = 0.5 * float(spec["campus"]["units"][unit]["p_mw"]["value"])
+    spec["campus"]["units"][unit]["p_mw"]["value"] = 0.5 * float(
+        spec["campus"]["units"][unit]["p_mw"]["value"]
+    )
     ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
     cj.judge(hub, bundle)
     got = cj.get_judgment(hub)
@@ -105,14 +111,24 @@ def test_the_judgment_checks_the_runs_campus_not_the_project_campus_edited_since
 def test_a_pack_whose_ratings_are_not_the_plants_is_a_plain_422_and_writes_nothing(hub):
     run, bundle, unit = _setup(hub, plant=True)
     pack = _pack(run, bundle)
-    _rerate(pack, rated_mw=json.loads((pack / "manifest.json").read_text())["rated_mw"] + 0.001)
+    cj.judge(hub, bundle)  # an earlier judgment that the refusal must leave as it is
+    before = {p.name: p.read_bytes() for p in (run / COMPLIANCE_DIR).iterdir()}
+    sidecar = (run / cj.JUDGMENT_SOURCE_FILE).read_bytes()
+    _rerate(
+        pack,
+        rated_mw=json.loads((pack / "manifest.json").read_text())["rated_mw"] + 0.001,
+    )
     with pytest.raises(HTTPException) as exc:
         cj.judge(hub, bundle)
     assert exc.value.status_code == 422
     text = json.dumps(exc.value.detail)
-    assert f"unit {unit}" in text and "Write the pack with the plant's ratings" in text
+    assert (
+        f"campus plant {unit}: p_mw" in text
+        and "Write the pack with the plant's ratings" in text
+    )
     assert "Traceback" not in text and "ContractError" not in text
-    assert not (run / COMPLIANCE_DIR).exists() and not (run / cj.JUDGMENT_SOURCE_FILE).exists()
+    assert {p.name: p.read_bytes() for p in (run / COMPLIANCE_DIR).iterdir()} == before
+    assert (run / cj.JUDGMENT_SOURCE_FILE).read_bytes() == sidecar
 
 
 def test_a_campus_without_a_plant_writes_unrated_packs(hub):

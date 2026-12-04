@@ -58,7 +58,7 @@ def test_a_rating_that_is_not_the_plants_is_refused_naming_both(field):
     with pytest.raises(ContractError) as exc:
         check_plant_ratings(own(**{field: 20.0}), campus)
     text = str(exc.value)
-    for part in ("20.0", "stated by the test", "unit PV1", "15.0 MW (datasheet)", "16.5 MVA (measured)"):
+    for part in ("20.0", "stated by the test", f"15.0 MW and 16.5 MVA ({PV1_SOURCE})"):
         assert part in text
     assert "Write the pack with the plant's ratings" in text
 
@@ -67,7 +67,7 @@ def test_equality_is_exact_an_int_matches_its_float_and_a_thousandth_off_does_no
     campus = build_campus(declared(EMT.spec()))
     assert check_plant_ratings(own(mw=15, mva=16.5), campus) == "PV1"
     for over in ({"mw": 15.001}, {"mva": 16.501}):
-        with pytest.raises(ContractError, match="unit PV1"):
+        with pytest.raises(ContractError, match="campus plant PV1"):
             check_plant_ratings(own(**over), campus)
 
 
@@ -79,7 +79,7 @@ def test_ratings_that_are_not_pack_ratings_are_refused():
 @pytest.mark.parametrize("field", ["mw", "mva"])
 def test_the_emt_writer_refuses_other_ratings_and_writes_nothing(tmp_path, field):
     campus = build_campus(declared(EMT.spec()))
-    with pytest.raises(ContractError, match="unit PV1"):
+    with pytest.raises(ContractError, match="campus plant PV1"):
         write_emt_pack(tmp_path / "emt", campus, ratings=own(**{field: 20.0}))
     assert not (tmp_path / "emt").exists()
     write_emt_pack(tmp_path / "emt", campus, ratings=plant_ratings(campus, H))
@@ -89,7 +89,7 @@ def test_the_emt_writer_refuses_other_ratings_and_writes_nothing(tmp_path, field
 @pytest.mark.parametrize("field", ["mw", "mva"])
 def test_the_psse_writer_refuses_other_ratings_and_writes_nothing(tmp_path, field):
     s = declared(PSSE.spec())
-    with pytest.raises(ContractError, match="unit PV1"):
+    with pytest.raises(ContractError, match="campus plant PV1"):
         PSSE._write(tmp_path, s, plant=PSSE.PLANT, ratings=own(**{field: 20.0}))
     assert not (tmp_path / "pack").exists()
     _hc, m, _out = PSSE._write(tmp_path, s, plant=PSSE.PLANT, ratings=own())
@@ -106,7 +106,9 @@ def _declared_run(tmp_path):
 def test_the_driver_judges_a_pack_on_its_campus_plant_ratings(tmp_path):
     run, h = _declared_run(tmp_path)
     j = judge_pack_results(
-        run, _rated(tmp_path, campus_data_hash=h, rated_mw=15.0, rated_mva=16.5), PROFILE
+        run,
+        _rated(tmp_path, campus_data_hash=h, rated_mw=15.0, rated_mva=16.5),
+        PROFILE,
     )
     assert j["header"]["plant_ratings"] == "match campus plant PV1"
 
@@ -119,14 +121,19 @@ def test_the_driver_refuses_a_pack_whose_ratings_are_not_the_plants(tmp_path, ov
     before = _snapshot(run / "compliance")
     with pytest.raises(ContractError) as exc:
         judge_pack_results(run, _rated(tmp_path / "x", **{**ok, **over}), PROFILE)
-    assert "20.0" in str(exc.value) and "unit PV1" in str(exc.value)
+    assert "20.0" in str(exc.value) and PV1_SOURCE in str(exc.value)
     assert _snapshot(run / "compliance") == before  # nothing written
 
 
 def test_a_campus_without_a_plant_flags_the_ratings_as_not_checked(tmp_path):
     run, _ = _run(tmp_path)
-    j = judge_pack_results(run, _rated(tmp_path, campus_data_hash=run_data_hash(run)), PROFILE)
-    assert j["header"]["plant_ratings"] == "not checked: this campus does not declare its plant"
+    j = judge_pack_results(
+        run, _rated(tmp_path, campus_data_hash=run_data_hash(run)), PROFILE
+    )
+    assert (
+        j["header"]["plant_ratings"]
+        == "not checked: this campus does not declare its plant"
+    )
 
 
 def test_an_unrated_pack_is_judged_as_on_master(tmp_path):
@@ -169,4 +176,37 @@ def _stop():
 def _hourly():
     import pandas as pd
 
-    return pd.DataFrame({"period": [0], "hour": [0], "unit_id": ["PV1"], "p_mw": [1.0], "status": [1]})
+    return pd.DataFrame(
+        {"period": [0], "hour": [0], "unit_id": ["PV1"], "p_mw": [1.0], "status": [1]}
+    )
+
+
+def test_a_run_campus_that_no_longer_builds_is_a_plain_refusal(tmp_path):
+    # a mapping that parses (so the hash matches) but is not a campus: refused, nothing written
+    import yaml
+
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "campus.yaml").write_text(yaml.safe_dump({"campus": {"name": "x"}}))
+    with pytest.raises(ContractError) as exc:
+        judge_pack_results(
+            run, _rated(tmp_path, campus_data_hash=run_data_hash(run)), PROFILE
+        )
+    assert str(exc.value) == (
+        "This run's campus description no longer builds, so the pack's ratings "
+        "cannot be checked against its plant. Run the campus study again."
+    )
+    assert not (run / "compliance").exists()
+
+
+def test_a_rated_psse_pack_of_another_plant_unit_is_refused(tmp_path):
+    from gridspine.handoff.psse_pack import Plant
+
+    s = declared(PSSE.spec())
+    other = Plant("BESS1", PSSE.PLANT.branch)
+    with pytest.raises(
+        ContractError,
+        match="models plant unit BESS1, but its ratings are this campus's plant, unit PV1",
+    ):
+        PSSE._write(tmp_path, s, plant=other, ratings=own())
+    assert not (tmp_path / "pack").exists()

@@ -131,7 +131,14 @@ def judge_pack_results(run_dir, pack_dir, profile: dict, ratings=None) -> dict:
         from gridspine.handoff.test_battery import check_plant_ratings
         from gridspine.ingest.campus import load_campus
 
-        plant = check_plant_ratings(own, load_campus(Path(run_dir) / CAMPUS_YAML))
+        try:
+            campus = load_campus(Path(run_dir) / CAMPUS_YAML)
+        except (ContractError, KeyError, ValueError, TypeError, AttributeError) as exc:
+            raise ContractError(
+                "This run's campus description no longer builds, so the pack's ratings "
+                "cannot be checked against its plant. Run the campus study again."
+            ) from exc
+        plant = check_plant_ratings(own, campus)
     judgment = judge_pack(pack_dir, profile, ratings)
     if own is not None:
         judgment["header"]["plant_ratings"] = (
