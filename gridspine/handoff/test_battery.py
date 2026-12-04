@@ -963,6 +963,10 @@ def ratings_from_json(text: str) -> PackRatings:
     return PackRatings(**doc)
 
 
+class PlantRatingsMismatch(ContractError):
+    """Pack ratings that are not the campus's declared plant ratings (GC-28)."""
+
+
 def _plant_rating(campus, field_name) -> tuple[float, str]:
     """The declared plant unit's ``field_name`` and its source (GC-28)."""
     unit = campus.plant.unit_id
@@ -1008,7 +1012,7 @@ def check_plant_ratings(ratings: PackRatings, campus) -> str | None:
     if plant is None:
         return None
     if (ratings.rated_mw, ratings.rated_mva) != (plant.rated_mw, plant.rated_mva):
-        raise ContractError(
+        raise PlantRatingsMismatch(
             f"The pack states {ratings.rated_mw} MW and {ratings.rated_mva} MVA "
             f"(from {ratings.rating_source}), but this campus's plant is rated "
             f"{plant.rated_mw} MW and {plant.rated_mva} MVA ({plant.rating_source}). "

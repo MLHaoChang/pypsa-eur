@@ -39,6 +39,15 @@ describe('EMT results of one PSS/E bundle', () => {
       .toBe('Plant ratings: not checked, because the campus does not declare its plant.')
     expect(plantRatingsLine(undefined)).toBeNull()
     expect(plantRatingsLine('')).toBeNull()
+    // an unknown value is never shown raw
+    expect(plantRatingsLine('some_new_state')).toBe('Plant ratings: not stated in this judgment.')
+    expect(plantRatingsLine('match campus plant ')).toBe('Plant ratings: not stated in this judgment.')
+  })
+
+  it('words the plant-ratings mismatch refusal with a next step', () => {
+    const err = { response: { data: { detail: { error_kind: 'campus_plant_ratings_mismatch', message: 'x' } } } }
+    expect(emtRefusal(err)).toBe(
+      "The EMT results were run with other plant ratings than the campus declares. Run the EMT cases again with the campus's plant, then upload them.")
   })
 
   it('shows the plant-ratings note under the counts only for a rated pack', async () => {

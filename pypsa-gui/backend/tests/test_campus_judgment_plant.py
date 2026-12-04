@@ -13,7 +13,7 @@ import yaml
 from fastapi import HTTPException
 
 from gridspine.drivers.readback import COMPLIANCE_DIR
-from gridspine.handoff.psse_pack import grid_following
+from gridspine.handoff.psse_pack import SUBDIR, grid_following
 from gridspine.handoff.test_battery import (
     RATINGS_JSON,
     PackRatings,
@@ -89,6 +89,15 @@ def test_the_run_rates_its_packs_from_the_plant_and_the_judgment_says_they_match
         float(campus.units.at[unit, "s_mva"]),
     )
     assert own.rating_source.startswith(f"campus plant {unit}: p_mw ")
+    # every bundle's PSS/E pack carries the same ratings, in its file and its manifest (GK A2 M1)
+    for b in ce.psse_bundles(hub)["bundles"]:
+        psse = run / ce.cs.PSSE_DIR / b["name"] / SUBDIR
+        assert ratings_from_json((psse / RATINGS_JSON).read_text()) == own
+        manifest = json.loads((psse / "manifest.json").read_text())
+        assert {k: manifest[k] for k in own.as_dict()} == own.as_dict()
+        assert (
+            ratings_from_json((_pack(run, b["name"]) / RATINGS_JSON).read_text()) == own
+        )
     cj.judge(hub, bundle)
     assert (
         cj.get_judgment(hub)["header"]["plant_ratings"] == f"match campus plant {unit}"
@@ -121,6 +130,7 @@ def test_a_pack_whose_ratings_are_not_the_plants_is_a_plain_422_and_writes_nothi
     with pytest.raises(HTTPException) as exc:
         cj.judge(hub, bundle)
     assert exc.value.status_code == 422
+    assert exc.value.detail["error_kind"] == "campus_plant_ratings_mismatch"
     text = json.dumps(exc.value.detail)
     assert (
         f"campus plant {unit}: p_mw" in text

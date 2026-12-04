@@ -133,7 +133,7 @@ def judge_pack_results(run_dir, pack_dir, profile: dict, ratings=None) -> dict:
 
         try:
             campus = load_campus(Path(run_dir) / CAMPUS_YAML)
-        except (ContractError, KeyError, ValueError, TypeError, AttributeError) as exc:
+        except (ContractError, KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
             raise ContractError(
                 "This run's campus description no longer builds, so the pack's ratings "
                 "cannot be checked against its plant. Run the campus study again."
