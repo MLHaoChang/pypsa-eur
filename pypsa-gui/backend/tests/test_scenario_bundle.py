@@ -91,6 +91,17 @@ def test_just_outside_the_bounds_is_refused(block):
         B.validate_overrides(block, MEMBERS)
 
 
+@pytest.mark.parametrize("raw", [["load_growth"], "load_growth=1.2", None])
+def test_overrides_that_are_not_an_object_are_one_named_problem(raw):
+    assert B.override_problems(raw, MEMBERS) == ["the overrides must be an object"]
+
+
+def test_a_member_checked_against_no_members_names_none():
+    assert B.override_problems({"stress_member": "worst"}, []) == [
+        "stress_member 'worst' is not a member of the stress bundle (none)"
+    ]
+
+
 def test_a_member_is_refused_when_the_bundle_cannot_be_read():
     assert B.override_problems({"stress_member": "best"}, None) == [
         "stress_member cannot be checked: the stress bundle cannot be read"
@@ -105,6 +116,9 @@ def test_three_forks_must_be_distinct_and_exactly_three():
         B.check_forks([{}, {"load_growth": 1.1}], MEMBERS)
     assert err.value.code == "scenario_bundle_fork_count"
     with pytest.raises(B.BundleError) as err:
+        B.check_forks({"a": {}, "b": {"load_growth": 1.1}, "c": {}}, MEMBERS)
+    assert err.value.code == "scenario_bundle_fork_count"
+    with pytest.raises(B.BundleError) as err:
         B.check_forks([{}, {"load_growth": 9}, {"x": 1}], MEMBERS)
     assert err.value.message.startswith("fork 2: load_growth must be between")
     assert "fork 3: unknown override 'x'" in err.value.message
@@ -116,8 +130,109 @@ def test_default_forks_are_one_per_member():
         {"stress_member": "average"},
         {"stress_member": "worst"},
     ]
-    with pytest.raises(B.BundleError):
-        B.default_fork_overrides(None)
+    for members in (None, ["best", "worst"], ["a", "b", "c", "d"]):
+        with pytest.raises(B.BundleError) as err:
+            B.default_fork_overrides(members)
+        assert err.value.code == "scenario_bundle_no_members"
+
+
+# ── reading the overrides and the index from metadata ─────────────────────
+
+
+def _meta_dir(tmp_path, meta):
+    import json
+
+    (tmp_path / "metadata.json").write_text(
+        meta if isinstance(meta, str) else json.dumps(meta)
+    )
+    return tmp_path
+
+
+def test_read_overrides_of_a_plain_project_is_no_overrides(tmp_path):
+    assert B.read_overrides(_meta_dir(tmp_path, {"name": "p"})) == ({}, None)
+
+
+def test_read_overrides_names_an_unreadable_metadata_file(tmp_path):
+    assert B.read_overrides(_meta_dir(tmp_path, "{not json")) == (
+        None,
+        "metadata.json cannot be read",
+    )
+
+
+def test_no_ledger_stays_no_ledger_whatever_the_overrides(tmp_path):
+    d = _meta_dir(tmp_path, {"scenario_overrides": {"load_growth": 1.2}})
+    assert B.ledger_for(d, None) == (None, None)
+
+
+INDEX = {"schema_version": 1, "bundle_id": "b1", "forks": []}
+ENTRY = {"project_id": "p1", "name": "Base-future-1", "overrides": {}}
+
+
+@pytest.mark.parametrize(
+    "raw,problem",
+    [
+        (["x"], "the scenario bundle index is not an object"),
+        (
+            {**INDEX, "schema_version": 2},
+            "the scenario bundle index has schema version 2",
+        ),
+        (
+            {"bundle_id": "b1", "forks": []},
+            "the scenario bundle index has schema version None",
+        ),
+        (
+            {"schema_version": 1, "forks": []},
+            "the scenario bundle index has no bundle id or fork list",
+        ),
+        (
+            {**INDEX, "forks": {}},
+            "the scenario bundle index has no bundle id or fork list",
+        ),
+        ({**INDEX, "forks": ["p1"]}, "a scenario bundle fork entry is not readable"),
+        (
+            {**INDEX, "forks": [{**ENTRY, "project_id": None}]},
+            "a scenario bundle fork entry is not readable",
+        ),
+        (
+            {**INDEX, "forks": [{**ENTRY, "name": 1}]},
+            "a scenario bundle fork entry is not readable",
+        ),
+        (
+            {**INDEX, "forks": [{**ENTRY, "overrides": []}]},
+            "a scenario bundle fork entry is not readable",
+        ),
+        ({**INDEX, "run": "r1"}, "the scenario bundle run record is not readable"),
+        (
+            {**INDEX, "run": {"run_id": 1}},
+            "the scenario bundle run record is not readable",
+        ),
+    ],
+)
+def test_an_index_of_the_wrong_shape_is_named(raw, problem):
+    assert B.index_problems(raw) == [problem]
+
+
+@pytest.mark.parametrize("run", [None, {"run_id": "r1"}])
+def test_an_index_of_the_documented_shape_has_no_problem(run):
+    raw = {**INDEX, "forks": [ENTRY], **({"run": run} if run else {})}
+    assert B.index_problems(raw) == []
+
+
+def test_read_index_reads_a_bundle_none_and_an_unreadable_file(tmp_path):
+    index = {**INDEX, "forks": [ENTRY], "run": {"run_id": "r1"}}
+    assert B.read_index(_meta_dir(tmp_path, {"scenario_bundle": index})) == (
+        index,
+        None,
+    )
+    assert B.read_index(_meta_dir(tmp_path, {"name": "p"})) == (None, None)
+    assert B.read_index(_meta_dir(tmp_path, {"scenario_bundle": [1]})) == (
+        None,
+        "the scenario bundle index is not an object",
+    )
+    assert B.read_index(_meta_dir(tmp_path, "[1]")) == (
+        None,
+        "metadata.json is not a JSON object",
+    )
 
 
 # ── the effective ledger ──────────────────────────────────────────────────
@@ -269,6 +384,41 @@ def test_fuel_price_scales_the_fuel_part_chosen_by_carrier_attribute():
     ]
 
 
+def test_a_fuel_price_of_one_changes_nothing_and_says_nothing():
+    n = _net()
+    before = n.generators.marginal_cost.copy()
+    assert B.apply_fuel_price(n, 1.0) == []
+    pd.testing.assert_series_equal(n.generators.marginal_cost, before)
+
+
+def test_fuel_price_leaves_non_fuel_units_links_and_stores_as_they_are():
+    n = _net()
+    n.add(
+        "Generator",
+        "biomass",
+        bus="el",
+        carrier="gas",
+        p_nom=5,
+        marginal_cost=80.0,
+        efficiency=0.35,
+    )
+    n.add("Bus", "h2", carrier="AC")
+    n.add("Link", "electrolyser", bus0="el", bus1="h2", p_nom=5, marginal_cost=5.0)
+    n.add("Store", "tank", bus="fuel_bus", carrier="fossil_x", marginal_cost=3.0)
+    n.add("Store", "free_tank", bus="fuel_bus", carrier="fossil_x")
+    n.add("Store", "battery", bus="el", carrier="AC", marginal_cost=1.0)
+    n.add(
+        "StorageUnit", "fuel_su", bus="fuel_bus", carrier="fossil_x", marginal_cost=2.0
+    )
+    notes = B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["biomass", "marginal_cost"] == 80.0  # co2 0: not a fuel
+    assert n.links.at["electrolyser", "marginal_cost"] == 5.0  # not from a fuel bus
+    assert notes[2] == (
+        "fuel price: not scaled (no fuel price to scale): StorageUnit fuel_su, "
+        "Store tank"
+    )
+
+
 def test_fuel_price_leaves_the_dc_templates_grid_supply_alone():
     from project_templates.eh_templates import build_eh_datacenter
 
@@ -405,6 +555,34 @@ def test_a_member_matches_the_stress_bundles_own_member():
     assert int((it == 10.0).sum()) == 8760 - hot
 
 
+def test_a_stress_window_outside_the_snapshots_adds_no_note():
+    n = _net()
+    assert B.apply_stress_member(n, _member("2026-03-10T00:00:00"), [HEAT]) == []
+    assert "it" not in n.loads_t.p_set.columns
+
+
+def test_a_stress_member_is_refused_on_a_multi_period_network():
+    n = _net()
+    n.set_investment_periods([2026])
+    with pytest.raises(B.BundleError) as err:
+        B.apply_stress_member(n, _member(), [HEAT])
+    assert err.value.code == "scenario_stress_multi_period"
+
+
+def test_the_overrides_apply_the_named_member_and_refuse_a_missing_one():
+    n = _net()
+    overrides = {"stress_member": "worst"}
+    assert B.apply_overrides(n, overrides, member=_member(), scenarios=[HEAT]) == [
+        "stress 'heat' applied to 48 snapshots from 2026-01-10 00:00:00"
+    ]
+    with pytest.raises(B.BundleError) as err:
+        B.apply_overrides(_net(), overrides, member=None, scenarios=[HEAT])
+    assert (err.value.code, err.value.message) == (
+        "scenario_stress_missing",
+        "the stress member 'worst' is not in the bundle",
+    )
+
+
 def test_a_member_naming_a_gone_scenario_is_refused():
     with pytest.raises(B.BundleError) as err:
         B.apply_stress_member(_net(), _member(), [])
@@ -500,6 +678,59 @@ def test_fewer_than_two_costs_is_refused_by_name():
     assert err.value.kind == "bundle_too_few_forks"
     assert err.value.message == (
         "Fewer than 2 forks have a current lifecycle cost to rank. Left out: Future 2."
+    )
+
+
+def test_only_stages_skipped_ahead_of_planning_are_named_by_label_or_id():
+    state = _state()
+    state["stages"] = [
+        {"stage": "load", "status": "skipped", "label": "Load"},
+        {"stage": "time_base", "status": "skipped"},
+        *state["stages"],
+        {"stage": "dispatch", "status": "skipped", "label": "Dispatch"},
+    ]
+    [fig] = OR.bundle_figures([{**_fork("1", 100.0), "state": state}])
+    assert fig["skipped_stages"] == ["Load", "time_base"]
+
+
+@pytest.mark.parametrize(
+    "state",
+    [None, {"stages": [{"stage": "inputs", "status": "done"}]}, _state("not_run")],
+)
+def test_a_fork_with_no_planning_record_has_no_cost(state):
+    [fig] = OR.bundle_figures([{**_fork("1", 100.0), "state": state}])
+    assert (fig["cost"], fig["reason"], fig["skipped_stages"]) == (
+        None,
+        "no lifecycle cost: the fork has no current planning record",
+        [],
+    )
+
+
+def test_no_table_or_no_record_reads_as_a_table_that_cannot_be_read():
+    no_result = {**_fork("1", 100.0), "result": None}
+    no_record = _fork("2", 100.0)
+    no_record["state"]["stages"][0]["record"] = None
+    for fig in OR.bundle_figures([no_result, no_record]):
+        assert (fig["cost"], fig["reason"]) == (
+            None,
+            "no lifecycle cost: the planning record's table cannot be read",
+        )
+
+
+def test_a_table_without_a_lifecycle_cost_has_no_total():
+    fork = {**_fork("1", 100.0), "result": {"artefact_id": "t#1"}}
+    [fig] = OR.bundle_figures([fork])
+    assert (fig["cost"], fig["reason"]) == (
+        None,
+        "no lifecycle cost: the planning table has no total",
+    )
+
+
+def test_one_cost_and_none_lacking_says_none_left_out():
+    with pytest.raises(OR.VariantError) as err:
+        OR.rank_lifecycle_cost(OR.bundle_figures([_fork("1", 100.0)]))
+    assert err.value.message == (
+        "Fewer than 2 forks have a current lifecycle cost to rank. Left out: none."
     )
 
 

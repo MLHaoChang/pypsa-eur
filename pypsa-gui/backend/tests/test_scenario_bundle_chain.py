@@ -199,6 +199,13 @@ def test_a_fork_whose_owner_key_names_another_base_reads_no_marker(made):
     assert tm.resolve(made.dirs[0]).state == tm.NONE
 
 
+def test_a_plain_branch_still_reads_its_parents_marker(made):
+    _set_meta(made.dirs[0], owner_bundle_base=None, owner_bundle_id=None)
+    assert tm.resolve(made.dirs[0]) == tm.Marker(
+        tm.BASE, made.base.dir / tm.MARKER_FILE
+    )
+
+
 def test_a_study_fork_of_the_same_base_still_reads_no_marker(made):
     _set_meta(made.dirs[0], owner_bundle_base=None, owner_base_project=made.base.id)
     assert tm.resolve(made.dirs[0]).state == tm.NONE
@@ -212,6 +219,13 @@ def test_ownership_needs_the_metadata_and_the_database_parent(made):
         assert not F.is_bundle_owned(row, bundle_id="b2", base_uuid=str(base.id))
         assert not F.is_study_owned(row, study_id="b1", base_uuid=str(base.id))
         assert [r.name for r in F.bundle_forks(db, base, "b1")] == made.names
+        # The metadata names the bundle and base; the database parent does not.
+        for parent in (None, row.id):
+            other = SimpleNamespace(
+                parent_project_id=parent, storage_path=row.storage_path
+            )
+            assert not F.is_bundle_owned(other, bundle_id="b1", base_uuid=str(base.id))
+        assert not F.is_bundle_owned(None, bundle_id="b1", base_uuid=str(base.id))
         _set_meta(made.dirs[0], owner_bundle_base="elsewhere")
         assert not F.is_bundle_owned(row, bundle_id="b1", base_uuid=str(base.id))
 
@@ -424,3 +438,179 @@ def test_a_save_of_a_fork_keeps_its_bundle_keys(client, made):
     meta = json.loads((made.dirs[1] / "metadata.json").read_text())
     assert meta["scenario_overrides"] == {"load_growth": 1.2}
     assert (meta["owner_bundle_id"], meta["owner_bundle_base"]) == ("b1", made.base.id)
+
+
+# ── run_fork's refusals and failures ──────────────────────────────────────
+
+
+def _refusal(made, **kw):
+    with pytest.raises(BC.StepRefused) as err:
+        BC.run_fork(made.dirs[0], made.names[0], "r1", threading.Event(), **kw)
+    return err.value.reason
+
+
+def test_overrides_that_cannot_be_read_without_a_problem_are_refused(made, monkeypatch):
+    monkeypatch.setattr(B, "read_overrides", lambda d: (None, None))
+    assert _refusal(made) == "the scenario overrides cannot be read"
+
+
+def test_a_stale_saved_fork_is_refused_with_its_reason(made, monkeypatch):
+    from services import ic_sensitivity as ics
+
+    def stale(*a):
+        raise ics.StepStale("the saved files changed during the load")
+
+    monkeypatch.setattr(ics, "_load_saved", stale)
+    assert _refusal(made) == "the saved files changed during the load"
+
+
+def test_a_network_without_a_fingerprint_is_refused(made, monkeypatch):
+    from services.provenance_graph import runs
+
+    monkeypatch.setattr(runs, "input_fingerprint", lambda ctx, exact: "")
+    assert _refusal(made) == "the fork's network cannot be fingerprinted"
+
+
+@pytest.mark.parametrize(
+    "problem,reason",
+    [
+        ("the template marker cannot be read", "the template marker cannot be read"),
+        (None, "the ledger cannot be read"),
+    ],
+)
+def test_an_unreadable_ledger_is_refused(made, monkeypatch, problem, reason):
+    monkeypatch.setattr(study_chain, "_ledger", lambda d: (None, problem))
+    assert _refusal(made) == reason
+    assert _stage(made.dirs[0], "inputs")["status"] == "not_run"
+
+
+def _members(monkeypatch):
+    """The base network is not hourly, so the stress bundle is stubbed."""
+    from services.adequacy import stress_bundle as SB
+
+    members = [{"id": m, "time_base": []} for m in ("best", "average", "worst")]
+    monkeypatch.setattr(SB, "bundle_for_project", lambda n, d: {"members": members})
+
+
+def test_a_member_gone_from_the_bundle_fails_planning_by_name(made, monkeypatch):
+    _members(monkeypatch)
+    project_meta.update_key(
+        made.dirs[0], "scenario_overrides", lambda _: {"stress_member": "hottest"}
+    )
+    reason = "the stress member 'hottest' is not in the bundle"
+    assert _refusal(made) == reason
+    planning = _stage(made.dirs[0], "planning")
+    assert (planning["status"], planning["attempt"]["reason"]) == ("failed", reason)
+
+
+def _solve_stub(calls, result=("ok", "optimal"), stop=False):
+    def solve(cfg, n, lock, stop_event, q, state_update):
+        calls.append(n)
+        if stop:
+            stop_event.set()
+        return result
+
+    return solve
+
+
+def test_a_stop_before_the_solve_never_solves(made, monkeypatch):
+    stop, calls = threading.Event(), []
+
+    def apply(n, overrides, *, member, scenarios):
+        stop.set()
+        return []
+
+    monkeypatch.setattr(B, "apply_overrides", apply)
+    with pytest.raises(BC.StepAborted):
+        BC.run_fork(made.dirs[0], made.names[0], "r1", stop, solve=_solve_stub(calls))
+    assert calls == []
+    planning = _stage(made.dirs[0], "planning")
+    assert (planning["status"], planning["attempt"]["reason"]) == ("failed", "stopped")
+
+
+def test_a_stop_during_the_solve_writes_no_table(made):
+    calls = []
+    with pytest.raises(BC.StepAborted):
+        BC.run_fork(
+            made.dirs[0],
+            made.names[0],
+            "r1",
+            threading.Event(),
+            solve=_solve_stub(calls, stop=True),
+        )
+    assert len(calls) == 1
+    assert not (made.dirs[0] / BC.RESULT_FILE).exists()
+    assert _stage(made.dirs[0], "planning")["attempt"]["reason"] == "stopped"
+
+
+@pytest.mark.parametrize(
+    "result,reason",
+    [
+        (("warning", "infeasible"), "the optimisation found no answer (infeasible)"),
+        (("warning", ""), "the optimisation found no answer (warning)"),
+    ],
+)
+def test_a_solve_with_no_answer_is_refused(made, result, reason):
+    assert _refusal(made, solve=_solve_stub([], result)) == reason
+    assert not (made.dirs[0] / BC.RESULT_FILE).exists()
+
+
+def test_a_solved_network_without_a_lifecycle_cost_is_refused(made, monkeypatch):
+    from services.study_chain import lifecycle_cost as LC
+
+    monkeypatch.setattr(LC, "from_network", lambda n, cfg: None)
+    assert _refusal(made, solve=_solve_stub([])) == (
+        "the solved network has no lifecycle cost"
+    )
+
+
+def test_the_table_carries_the_run_id_and_the_run_notes(made):
+    _run(made, slots=(1,))
+    table = BC.read_result(made.dirs[0])
+    assert (table["run_id"], table["notes"]) == ("r1", [])
+
+
+def test_only_a_skipped_stage_that_reads_the_network_pins_it(made, monkeypatch):
+    monkeypatch.delitem(BC.STAGE_RUNNERS, "inputs")
+    _run(made, slots=(1,))
+    stages = {s["stage"]: s for s in study_chain.chain_state(made.dirs[0])["stages"]}
+    assert stages["inputs"]["status"] == "skipped"
+    assert stages["inputs"]["record"]["inputs"]["network"] is None
+    fp = stages["planning"]["record"]["inputs"]["network"]
+    assert fp
+    for name in ("load", "time_base", "ram"):
+        assert stages[name]["record"]["inputs"]["network"] == fp
+
+
+@pytest.mark.parametrize(
+    "exc,reason", [(BC.StepAborted(), "stopped"), (RuntimeError("x"), "internal error")]
+)
+def test_a_runner_that_raises_marks_its_attempt_and_raises_on(
+    made, monkeypatch, exc, reason
+):
+    def boom(r):
+        raise exc
+
+    monkeypatch.setitem(BC.STAGE_RUNNERS, "planning", boom)
+    with pytest.raises(type(exc)):
+        _run(made, slots=(1,))
+    planning = _stage(made.dirs[0], "planning")
+    assert (planning["status"], planning["attempt"]["reason"]) == ("failed", reason)
+
+
+@pytest.mark.parametrize("slot", [2, 3])
+def test_a_fork_stresses_its_own_member_not_the_first(made, monkeypatch, slot):
+    _members(monkeypatch)
+    want = ("best", "average", "worst")[slot - 1]
+    project_meta.update_key(
+        made.dirs[0], "scenario_overrides", lambda _: {"stress_member": want}
+    )
+    seen = []
+
+    def apply(n, overrides, *, member, scenarios):
+        seen.append(member["id"])
+        raise B.BundleError("x", "seen")
+
+    monkeypatch.setattr(B, "apply_overrides", apply)
+    assert _refusal(made) == "seen"
+    assert seen == [want]
