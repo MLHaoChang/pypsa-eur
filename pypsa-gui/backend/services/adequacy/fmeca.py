@@ -48,6 +48,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import math
+import re
 from collections.abc import Mapping
 
 from services.adequacy import common_cause, rbd
@@ -394,6 +395,11 @@ def _standby_members(b, out: dict) -> None:
         _standby_members(c, out)
 
 
+def _plain(block: str) -> str:
+    """A block's name without the trailing ``(source id)`` that bop.py adds."""
+    return re.sub(r"\s*\([^()]*\)$", "", block) or block
+
+
 def _occurrence(c: Component) -> float | None:
     """Failures per year; None for a unit with no outage data (q = 1)."""
     if c.q >= 1.0 or not math.isfinite(c.mttr_hours):
@@ -507,20 +513,23 @@ def fmeca_table(
         spof = order == 1
         ip = improvement_potential(tree, name, events)
         crit = ip * eur_per_avail if priced else None
+        block = _plain(parent or root.name)
         if spof:
-            effect = "loss of supply to the critical load"
+            effect = "Loss of supply to the critical load."
         elif order is None:
             effect = (
-                f"loss of redundancy in {parent or root.name} (no cut set of order "
-                f"{max_order} or less)"
+                f"Loss of redundancy in {block}: no cut of {max_order} failures "
+                "or fewer; larger ones were not checked."
                 if truncated
-                else "no effect on supply: in no minimal cut set"
+                else "No effect on supply: in no minimal cut set."
             )
         else:
-            effect = (
-                f"loss of redundancy in {parent or root.name} (fails it with "
-                f"{order - 1} more failure{'s' if order > 2 else ''})"
+            more = (
+                "one more failure cuts"
+                if order == 2
+                else f"{order - 1} more failures cut"
             )
+            effect = f"Loss of redundancy in {block}: {more} supply."
         kind = RECOMMENDATION_KIND.get(role) if spof else None
         if not spof:
             recommendation = None
