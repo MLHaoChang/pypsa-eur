@@ -3294,7 +3294,11 @@ def get_contingency_list(project) -> dict:
             meta, _, _ = _contingency_stored(d)
         except ContingencyListUnreadable as exc:
             raise _contingency_refusal(409, {"error_kind": "campus_contingency_list_unreadable", "message": str(exc), "field": "file"}) from exc
-    return {"has_list": False} if meta is None else {"has_list": True, **meta}
+    out = {"has_list": False} if meta is None else {"has_list": True, **meta}
+    campus = campus_dir(project)
+    if (campus / "run" / cs.CAMPUS_MANIFEST).is_file() and contingency_list_changed(campus):
+        out["out_of_date_note"] = CONTINGENCY_CHANGED   # the planning row's sentence, so both places say one thing
+    return out
 
 
 def put_contingency_list(project, data: bytes, filename: str | None, conmap: bytes | None = None) -> dict:
