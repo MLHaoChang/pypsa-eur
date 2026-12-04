@@ -540,3 +540,146 @@ def test_the_poc_ramp_stays_below_the_limit_in_every_window(kind):
     assert (frame["poc_mw"] + frame["bess_mw"] == frame["load_mw"]).all()
     rec = L.reconcile(rows, env, limit)
     assert all(r["status"] == "meets floor" or r["reason"] for r in rec)
+
+
+# -- guards and notes (mutant kills) ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dt", [0.0, -0.1, float("nan"), float("inf")])
+def test_a_bad_resolution_is_refused(dt):
+    with pytest.raises(L.LoadSmoothingError, match="resolution_s"):
+        L.smooth(
+            np.full(10, 1.0),
+            dt,
+            _settings(),
+            ramp_mw_per_min=60.0,
+            cutoff_hz=0.01,
+            efficiency_store=1.0,
+            efficiency_dispatch=1.0,
+        )
+
+
+def test_a_two_dimensional_load_is_refused_and_a_list_is_read():
+    with pytest.raises(L.LoadSmoothingError, match="load"):
+        L.smooth(
+            np.full((3, 2), 1.0),
+            DT,
+            _settings(),
+            ramp_mw_per_min=60.0,
+            cutoff_hz=2.0,
+            efficiency_store=1.0,
+            efficiency_dispatch=1.0,
+        )
+    poc, _, _ = L.smooth(
+        [5, 5],
+        DT,
+        _settings(),
+        ramp_mw_per_min=60.0,
+        cutoff_hz=2.0,
+        efficiency_store=1.0,
+        efficiency_dispatch=1.0,
+    )
+    assert poc.tolist() == [5.0, 5.0]
+
+
+def test_notes_name_only_what_was_assumed():
+    w = [_window(np.full(10, 5.0))]
+    env = {"phases": [{"swing_mw": 10.0}]}
+    full = L.smooth_windows(w, SmoothingSettings(), ramp_mw_per_min=60.0, envelope=env)
+    assert len(full.notes) == 3 and full.soc_assumed
+    given = L.smooth_windows(
+        w,
+        _settings(
+            efficiency_store=0.9,
+            efficiency_dispatch=0.9,
+            soc_min_pu=0.1,
+            soc_max_pu=0.9,
+        ),
+        ramp_mw_per_min=60.0,
+        envelope=env,
+    )
+    assert given.notes == [] and not given.soc_assumed
+    one = L.smooth_windows(w, _settings(efficiency_store=0.9), ramp_mw_per_min=60.0)
+    assert not any("efficiencies assumed" in n for n in one.notes)
+    unit = L.smooth_windows(
+        w, _settings(), ramp_mw_per_min=60.0, unit_efficiency=(0.9, 0.9)
+    )
+    assert not any("efficiencies assumed" in n for n in unit.notes)
+    band = L.smooth_windows(
+        w, SmoothingSettings(filter="band"), ramp_mw_per_min=60.0, envelope=env
+    )
+    assert band.cutoff_hz is None and not any("cut-off" in n for n in band.notes)
+
+
+@pytest.mark.parametrize(
+    "band",
+    [(0.2, 0.2), (float("nan"), 0.5), (0.1, float("nan")), (-0.1, 0.5), (0.1, 1.1)],
+)
+def test_a_bad_unit_soc_band_is_refused(band):
+    with pytest.raises(L.LoadSmoothingError, match="unit_soc_band"):
+        L.smooth_windows(
+            [_window(np.full(10, 5.0))],
+            _settings(),
+            ramp_mw_per_min=60.0,
+            unit_soc_band=band,
+        )
+
+
+def test_the_edges_of_the_unit_ranges_are_accepted():
+    r = L.smooth_windows(
+        [_window(np.full(10, 5.0))],
+        _settings(),
+        ramp_mw_per_min=60.0,
+        unit_efficiency=(1.0, 1.0),
+        unit_soc_band=(0.0, 1.0),
+    )
+    assert (r.efficiency_store, r.soc_band) == (1.0, (0.0, 1.0))
+    with pytest.raises(L.LoadSmoothingError, match="efficiency_store"):
+        L.smooth_windows(
+            [_window(np.full(10, 5.0))],
+            _settings(),
+            ramp_mw_per_min=60.0,
+            unit_efficiency=(float("inf"), 0.9),
+        )
+
+
+def test_a_flat_load_has_no_cycles_even_with_active_hours():
+    run = L.smooth_windows(
+        [_window(np.full(10, 5.0))], _settings(), ramp_mw_per_min=60.0
+    )
+    rows = L.requirements(run, active_hours=1000)
+    assert (
+        L.value(rows, "nameplate_mwh") == 0.0
+        and L.value(rows, "equivalent_cycles_per_year") is None
+    )
+
+
+def test_reconcile_tolerance_edges():
+    floor = 200.0 / 7200.0
+    near = [
+        {"id": "power_mw", "value": 10.0 * (1 - 1e-9)},
+        {"id": "energy_mwh", "value": floor * (1 + 1e-9)},
+    ]
+    rec = {r["id"]: r for r in L.reconcile(near, ENV, 60.0)}
+    assert (rec["power_mw"]["status"], rec["power_mw"]["reason"]) == ("meets floor", "")
+    assert rec["energy_mwh"]["reason"] == ""
+    above = [
+        {"id": "power_mw", "value": 10.0},
+        {"id": "energy_mwh", "value": 0.03},
+    ]  # above a floor below 1
+    assert (
+        "lags"
+        in {r["id"]: r for r in L.reconcile(above, ENV, 60.0)}["energy_mwh"]["reason"]
+    )
+
+
+def test_a_window_at_the_hour_mean_edge_and_a_str_path(tmp_path):
+    load = np.r_[
+        np.full(10, 50.0), np.full(10, 50.5)
+    ]  # mean 50.25: 0.5 % of 50 exactly
+    run = L.smooth_windows(
+        [_window(load, hourly=50.0)], _settings(), ramp_mw_per_min=6.0
+    )
+    frame = L.hourly_schedule(run, _hourly())
+    path = L.write_schedule(str(tmp_path / "s.csv"), frame)
+    assert path.read_text().startswith("snapshot,load_mw,bess_mw,poc_mw")
