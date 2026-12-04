@@ -3,7 +3,7 @@
 
 # A timed-out write is not held for a second chat on the same project
 
-Status: ready-for-agent
+Status: done
 Model: Opus
 Review: GK B
 Blocked by: none

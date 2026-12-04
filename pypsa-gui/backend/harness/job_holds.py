@@ -333,7 +333,10 @@ def _forget(hold: Hold) -> None:
         job_hold_store.delete(hold.id)
     except Exception as exc:  # noqa: BLE001 - the entry stays for the next reader
         logger.warning(
-            "job hold %s record not deleted: %s", hold.id, type(exc).__name__
+            "job hold %s record not deleted: %s",
+            hold.id,
+            type(exc).__name__,
+            exc_info=True,
         )
         return
     with _REGISTRY_LOCK:
@@ -379,11 +382,13 @@ def open_on_timeout(session, tool, fingerprint, tool_use_id, future) -> Hold | N
 
 # ── Issue 11 S3: timed-out untasked writes (GK B (77) S3 plan GO) ──────────
 #
-# A write's hold is kept in this chat's memory only, never in job_hold_store:
-# a chat session is bound to its replica, and a restart kills the orphaned
-# worker with it, so no effect can land after the hold is lost. Another chat on
-# the same project is not held (a known gap); the write commit lock still
-# serializes the writes themselves.
+# A write's hold lives on this chat's session, which serves its late result.
+# Issue 46: on a saved project it is also a job_hold_store record, so another
+# chat on the project is denied the same tool while the worker may still land
+# (`_other_chat_write`). The worker's done-callback deletes the record for every
+# chat; time alone never does. A restart kills the orphaned worker with its
+# process, so a record whose owner stopped renewing its lease clears once the
+# lease lapses (`_ended_with_owner`: a write is in-process work).
 
 
 def is_write_tool(tool: str) -> bool:
@@ -426,6 +431,7 @@ def open_on_write_timeout(
         write_note=note,
         turn=_turn(session),
     )
+    _share(hold)  # issue 46: before the callback, which deletes the record
     with session._lock:
         _holds(session)[(hold.binding, tool)] = hold
     # Outside the lock: a future already done runs this in the caller's thread.
@@ -480,7 +486,13 @@ def _settle(session, hold: Hold, future) -> None:
                         "turn": _turn(session),
                     }
         finally:
-            hold.settled.set()
+            # Issue 46: the hold ends for every chat, outside the lock and
+            # before `settled`. A failed delete keeps the registry entry, whose
+            # `settled` the next reader finds, and deletes the record then.
+            try:
+                _forget(hold)
+            finally:
+                hold.settled.set()
         # Outside the lock: nothing is called while it is held.
         if not kept:
             _release(hold)
@@ -733,6 +745,8 @@ def _ended_with_owner(record: job_hold_store.Record) -> bool:
     """H1: whether the lapsed owner's operation has ended, by its tool's kind.
     Any read that fails raises; an unknown tool never ends here."""
     kind = JOB_KINDS.get(record.tool)
+    if kind is None and is_write_tool(record.tool):
+        kind = INPROC  # issue 46: a timed-out write's worker is the owner's thread
     if kind in (INPROC, INPROC_SOLVER):
         return True  # it died with its owner (K1: a solver child may not)
     if kind != QUEUE:
@@ -898,7 +912,7 @@ def _from_record(record, binding, project, **flags) -> Hold:
     )
 
 
-def _record_hold(session, tool, fingerprint) -> Hold | None:
+def _record_hold(session, tool, fingerprint, adopt: bool = True) -> Hold | None:
     """Issue 16: a hold another chat of this process opened on this project,
     read from its record. A row this process owns is checked on its
     registry evidence and, while open, adopted into this chat; one with no
@@ -916,7 +930,9 @@ def _record_hold(session, tool, fingerprint) -> Hold | None:
         me = security.replica_id()
         records = job_hold_store.active(project, tool)
     except Exception as exc:  # noqa: BLE001 - an unreadable record denies (N4, H6)
-        logger.warning("job hold records unreadable: %s", type(exc).__name__)
+        logger.warning(
+            "job hold records unreadable: %s", type(exc).__name__, exc_info=True
+        )
         return _unverified(tool, binding)
     for record in records:
         if record.owner_replica_id != me:
@@ -930,11 +946,25 @@ def _record_hold(session, tool, fingerprint) -> Hold | None:
             if gone:
                 continue
             hold = _from_record(record, binding, project, foreign=True)
-            with session._lock:
-                _holds(session)[(binding, tool)] = hold
+            if adopt:
+                with session._lock:
+                    _holds(session)[(binding, tool)] = hold
             return hold
         with _REGISTRY_LOCK:
             hold = _REGISTRY.get(record.id)
+        if hold is None and not adopt:
+            # Issue 46: a write's record with no evidence here has no repeat
+            # card to release it; its lease, no longer renewed, does.
+            try:
+                gone = clear_foreign(record, time.time())
+            except Exception as exc:  # noqa: BLE001 - unreadable evidence holds (N4)
+                logger.warning(
+                    "job hold %s evidence unreadable: %s", record.id, type(exc).__name__
+                )
+                gone = False
+            if gone:
+                continue
+            return _from_record(record, binding, project, orphan=True)
         if hold is None:
             hold = _from_record(record, binding, project, orphan=True)
         else:
@@ -945,8 +975,9 @@ def _record_hold(session, tool, fingerprint) -> Hold | None:
             if ended:
                 _forget(hold)
                 continue
-        with session._lock:
-            _holds(session)[(binding, tool)] = hold
+        if adopt:
+            with session._lock:
+                _holds(session)[(binding, tool)] = hold
         return hold
     return None
 
@@ -1047,6 +1078,26 @@ def _stop(hold: Hold) -> str:
     return "the job's own cancel"
 
 
+def _other_chat_write(session, tool, fingerprint):
+    """Issue 46: another chat's timed-out `tool` write on this project, read
+    from its record and never adopted: its late result and its ids stay with
+    the chat that made the call. A failed read denies (N4)."""
+    hold = _record_hold(session, tool, fingerprint, adopt=False)
+    if hold is None:
+        return None
+    if hold.unverified:
+        return PENDING, (
+            f"Whether an earlier {tool} request on this project may still be "
+            f"running could not be checked, so this one was not started. Try "
+            f"again shortly."
+        )
+    return (PENDING if hold.fingerprint == fingerprint else CONFLICT), (
+        f"A {tool} request from another chat on this project timed out and may "
+        f"still be running; its outcome is unknown, so this one was not started. "
+        f"Wait for it to end, then read the project back before trying again."
+    )
+
+
 def check(session, tool, args, fingerprint, card: dict | None = None):
     """`(kind, message)` when an open hold refuses this call, else None.
 
@@ -1058,9 +1109,9 @@ def check(session, tool, args, fingerprint, card: dict | None = None):
         return None
     hold = _held(session, tool)
     if write:
-        # Issue 11 S3: this chat's own write hold only; no store, no repeat card.
+        # Issue 11 S3: this chat's own write hold; no store, no repeat card.
         if hold is None:
-            return None
+            return _other_chat_write(session, tool, fingerprint)
         if hold.fingerprint == fingerprint:
             return PENDING, (
                 f"The same {tool} request from earlier timed out and may still be "
