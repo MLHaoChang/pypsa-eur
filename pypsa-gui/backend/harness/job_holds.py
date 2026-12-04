@@ -785,6 +785,11 @@ def _renew() -> None:
     with _REGISTRY_LOCK:
         holds = list(_REGISTRY.values())
     for hold in holds:
+        if hold.write and hold.settled.is_set():
+            # Issue 46: its worker ended but the delete failed; retry it rather
+            # than renew a lease that would hold other replicas' chats forever.
+            _forget(hold)
+            continue
         try:
             kept = job_hold_store.renew(hold.id, me, time.time() + lease_seconds())
         except Exception as exc:  # noqa: BLE001 - the next tick tries again (H2)
@@ -912,6 +917,20 @@ def _from_record(record, binding, project, **flags) -> Hold:
     )
 
 
+def _cleared_by_lease(record) -> bool:
+    """`clear_foreign`, with a failed read holding (N4)."""
+    try:
+        return clear_foreign(record, time.time())
+    except Exception as exc:  # noqa: BLE001 - unreadable evidence holds (N4)
+        logger.warning(
+            "job hold %s evidence unreadable: %s",
+            record.id,
+            type(exc).__name__,
+            exc_info=True,
+        )
+        return False
+
+
 def _record_hold(session, tool, fingerprint, adopt: bool = True) -> Hold | None:
     """Issue 16: a hold another chat of this process opened on this project,
     read from its record. A row this process owns is checked on its
@@ -936,14 +955,7 @@ def _record_hold(session, tool, fingerprint, adopt: bool = True) -> Hold | None:
         return _unverified(tool, binding)
     for record in records:
         if record.owner_replica_id != me:
-            try:
-                gone = clear_foreign(record, time.time())
-            except Exception as exc:  # noqa: BLE001 - unreadable evidence holds (N4)
-                logger.warning(
-                    "job hold %s evidence unreadable: %s", record.id, type(exc).__name__
-                )
-                gone = False
-            if gone:
+            if _cleared_by_lease(record):
                 continue
             hold = _from_record(record, binding, project, foreign=True)
             if adopt:
@@ -955,15 +967,14 @@ def _record_hold(session, tool, fingerprint, adopt: bool = True) -> Hold | None:
         if hold is None and not adopt:
             # Issue 46: a write's record with no evidence here has no repeat
             # card to release it; its lease, no longer renewed, does.
-            try:
-                gone = clear_foreign(record, time.time())
-            except Exception as exc:  # noqa: BLE001 - unreadable evidence holds (N4)
-                logger.warning(
-                    "job hold %s evidence unreadable: %s", record.id, type(exc).__name__
-                )
-                gone = False
-            if gone:
+            if _cleared_by_lease(record):
                 continue
+            try:
+                # Its done-callback may have deleted it since the read.
+                if not job_hold_store.exists(record.id):
+                    continue
+            except Exception:  # noqa: BLE001 - an unreadable record holds (N4)
+                logger.warning("job hold %s unreadable", record.id, exc_info=True)
             return _from_record(record, binding, project, orphan=True)
         if hold is None:
             hold = _from_record(record, binding, project, orphan=True)
@@ -1109,7 +1120,8 @@ def check(session, tool, args, fingerprint, card: dict | None = None):
         return None
     hold = _held(session, tool)
     if write:
-        # Issue 11 S3: this chat's own write hold; no store, no repeat card.
+        # Issue 11 S3: this chat's own write hold, no repeat card; issue 46:
+        # else another chat's, from its record.
         if hold is None:
             return _other_chat_write(session, tool, fingerprint)
         if hold.fingerprint == fingerprint:

@@ -226,6 +226,36 @@ def test_a_failed_delete_is_finished_by_the_next_reader(monkeypatch, project):  
     assert _rows(project) == []
 
 
+def test_the_renewer_retries_a_failed_delete_instead_of_renewing(
+    monkeypatch, project  # noqa: F811
+):
+    """A settled write hold whose delete failed is never renewed: another
+    replica would otherwise be held by a live lease forever."""
+    real = job_hold_store.delete
+    monkeypatch.setattr(job_hold_store, "delete", lambda _id: 1 / 0)
+    hold, future = _open()
+    future.set_result({})
+    (row,) = _rows(project)
+    monkeypatch.setattr(job_hold_store, "delete", real)
+    renewed = []
+    monkeypatch.setattr(job_hold_store, "renew", lambda *a: renewed.append(a) or True)
+    job_holds.renew_tick()
+    assert renewed == [] and _rows(project) == []
+    assert hold.id not in job_holds._REGISTRY
+
+
+def test_a_record_deleted_by_its_callback_after_the_read_does_not_hold(
+    monkeypatch, project  # noqa: F811
+):
+    """Reader B read A's row; A's callback then deleted row and registry
+    entry. B finds no registry entry, re-reads the row as gone and runs."""
+    hold, future = _open()
+    stale = _rows(project)
+    future.set_result({})
+    monkeypatch.setattr(job_hold_store, "active", lambda *_a: stale)
+    assert _check(ChatSession()) is None
+
+
 # ── A restart never leaves a write hold that blocks forever ─────────────────
 
 
