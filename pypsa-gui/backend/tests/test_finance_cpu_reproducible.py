@@ -76,7 +76,11 @@ def _run(disabled):
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-def test_the_finance_figures_do_not_depend_on_the_cpus_simd_features():
+def test_the_finance_figures_do_not_depend_on_the_cpus_simd_features(record_property):
+    from numpy._core._multiarray_umath import __cpu_features__
+
+    # On a host without AVX-512 both runs take the same path and this cannot go red: record which it was.
+    record_property("numpy_x86_v4", bool(__cpu_features__.get("X86_V4")))
     native, plain = _run(None), _run(NO_AVX512)
     moved = sorted(key for key in native if native[key] != plain[key])
     assert not moved, f"figures moved with numpy's AVX-512 paths off: {moved}"
