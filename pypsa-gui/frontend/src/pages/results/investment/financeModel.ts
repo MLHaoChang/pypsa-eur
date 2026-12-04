@@ -789,7 +789,7 @@ function campusLifeNotes(flags: string[]): string[] {
  *  colon-bearing line/asset ids; unknown future keys remain visible verbatim. */
 /** A cash-flow stream's own flags (`<stream>:<check>`, services/finance/metrics.py): today the IRR sign check. */
 const STREAM_FLAG = (stream: string) => (check: string) => check === 'irr_multiple_sign_changes'
-  ? `The ${stream} changes sign more than once, so its IRR is not unique; the NPV is unaffected.`
+  ? `The ${stream} changes sign more than once, so its IRR is not unique. The NPV is unaffected.`
   : UNDESCRIBED_FLAG
 
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
