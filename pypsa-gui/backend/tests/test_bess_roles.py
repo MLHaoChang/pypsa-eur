@@ -495,3 +495,174 @@ def test_the_reserve_result_drops_a_load_side_battery_by_a_literal():
         for r in operating_reserve_result(n, (0.2, 0.0, 0.0))["per_snapshot"]
     ]
     assert held == pytest.approx([11.0, 11.0, 19.0, 18.22], abs=1e-6)
+
+
+# ── GK A: the reserve margin applies the same rule ──────────────────────────
+
+
+@pytest.mark.parametrize(
+    "role, firm",
+    [
+        (None, 20.96),
+        ("", 20.96),
+        ("generation_side", 20.96),
+        ("both", 20.96),
+        ("sideways", 20.96),  # a stale value is credited as unset; the solve refuses it
+        ("load_side", 19.0),
+    ],
+)
+def test_a_load_side_battery_holds_no_reserve_margin_firm_capacity(role, firm):
+    """The 4 MW, 2 h battery is credited 4 x 0.5 (haircut, 2 h of 4) x 0.98 = 1.96 MW unless it is load-side."""
+    import types
+
+    from services.solver.adequacy import reserve_margin_facts
+
+    n = _network(role)
+    facts = reserve_margin_facts(n, types.SimpleNamespace(reserve_margin=0.1))
+    period = facts["stash"]["periods"]["ALL"]
+    assert period["firm_fixed_mw"] == pytest.approx(firm, abs=1e-9)
+    assert period["max_achievable_mw"] == pytest.approx(firm, abs=1e-9)
+    assert facts["unpriceable"] == []
+
+
+def test_the_dc_templates_load_side_units_drop_out_of_the_reserve_margin():
+    """ups_battery (fixed, 2.45 MW firm) and bess_smoothing_new (extendable, derate 0.245 x 30 MW) are
+    load-side on the template; read as generation-side they would add 2.45 MW firm and 9.8 MW achievable."""
+    import types
+
+    from services.solver.adequacy import reserve_margin_facts
+
+    cfg = types.SimpleNamespace(reserve_margin=0.1)
+    n = _dc().BUILDERS["eh_datacenter"]()
+    facts = reserve_margin_facts(n, cfg)
+    period = facts["stash"]["periods"]["ALL"]
+    assert [m["name"] for m, _d in facts["terms"]["ALL"]] == ["genset_new", "bess_new"]
+    assert period["firm_fixed_mw"] == pytest.approx(81.2533845786776, abs=1e-6)
+    assert period["max_achievable_mw"] == pytest.approx(149.4533845786776, abs=1e-6)
+    n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = (
+        "generation_side"
+    )
+    facts = reserve_margin_facts(n, cfg)
+    period = facts["stash"]["periods"]["ALL"]
+    assert [(m["name"], d) for m, d in facts["terms"]["ALL"]][-1] == (
+        "bess_smoothing_new",
+        pytest.approx(0.245, abs=1e-12),
+    )
+    assert period["firm_fixed_mw"] == pytest.approx(81.2533845786776 + 2.45, abs=1e-6)
+    assert period["max_achievable_mw"] == pytest.approx(
+        149.4533845786776 + 9.8, abs=1e-6
+    )
+
+
+# ── GK A: the MC staleness stamp reads the roles ────────────────────────────
+
+#: `portfolio.network_fingerprint(_toy_fp_network())` on master 746df4ad (before roles), plain and split.
+MASTER_MC_FP_NO_ROLES = (
+    "v2:94c8fa9581627ea825284cfad9723f5238a5b9e6d6558e18341e743f9ebbffb7"
+)
+MASTER_MC_FP_SPLIT_NO_ROLES = (
+    "v2:c9d4488bdc3cfdb4c13a9c58aa8b6f3dc7e925ead0b19cc23e6ad1f6061465be"
+)
+
+
+def test_the_mc_stamp_without_roles_is_masters():
+    from services.adequacy.portfolio import network_fingerprint
+
+    assert network_fingerprint(_toy_fp_network()) == MASTER_MC_FP_NO_ROLES
+    assert network_fingerprint(_toy_fp_network(role="")) == MASTER_MC_FP_NO_ROLES
+    n = _toy_fp_network()
+    migrate_storage_unit(n, "bess")
+    assert network_fingerprint(n) == MASTER_MC_FP_SPLIT_NO_ROLES
+
+
+def test_a_role_edit_moves_the_mc_stamp():
+    from services.adequacy.portfolio import network_fingerprint
+
+    assert network_fingerprint(_toy_fp_network(role="load_side")) == (
+        "v2:72b574683bdcf3b0a73fad7eb6be430bca1960e3260d29e0e2b9e35d5449d941"
+    )
+    assert network_fingerprint(_toy_fp_network(role="generation_side")) == (
+        "v2:5a7ad569768e516cdf45b211691e48fd823832f0da5eeb721fc37ad6e957ee63"
+    )
+
+
+def test_a_store_role_moves_the_mc_stamp_and_not_the_lp_fingerprint():
+    from services.adequacy.portfolio import network_fingerprint
+
+    n = _toy_fp_network(role="generation_side")
+    migrate_storage_unit(n, "bess")
+    mc, lp = network_fingerprint(n), _fps(n)
+    assert mc != MASTER_MC_FP_SPLIT_NO_ROLES
+    n.stores.at["bess", "eh_bess_role"] = "load_side"
+    assert network_fingerprint(n) != mc
+    assert _fps(n) == lp
+    n.stores.at["bess", "eh_bess_role"] = ""
+    assert network_fingerprint(n) == MASTER_MC_FP_SPLIT_NO_ROLES
+
+
+# ── GK A: the smoothing candidate and the template objective, as literals ───
+
+
+def test_the_smoothing_candidate_is_pinned():
+    T = _dc()
+    row = T.BUILDERS["eh_datacenter"]().storage_units.loc["bess_smoothing_new"]
+    assert {
+        k: row[k]
+        for k in (
+            "bus",
+            "carrier",
+            "p_nom",
+            "p_nom_extendable",
+            "p_nom_min",
+            "p_nom_max",
+            "max_hours",
+            "efficiency_store",
+            "efficiency_dispatch",
+            "standing_loss",
+            "marginal_cost",
+            "cyclic_state_of_charge",
+            "build_year",
+            "lifetime",
+            "p_min_pu",
+            "p_max_pu",
+            "eh_bess_role",
+        )
+    } == {
+        "bus": "it_bus",
+        "carrier": "battery",
+        "p_nom": 0.0,
+        "p_nom_extendable": True,
+        "p_nom_min": 0.0,
+        "p_nom_max": 30.0,
+        "max_hours": 1.0,
+        "efficiency_store": 0.95,
+        "efficiency_dispatch": 0.95,
+        "standing_loss": 0.0,
+        "marginal_cost": 0.0,
+        "cyclic_state_of_charge": True,
+        "build_year": 0,
+        "lifetime": 25.0,
+        "p_min_pu": -1.0,
+        "p_max_pu": 1.0,
+        "eh_bess_role": "load_side",
+    }
+    assert row["capital_cost"] == pytest.approx(46750.59077574218, rel=1e-12)
+    staged = T.BUILDERS["eh_datacenter_staged"]()
+    srow = staged.storage_units.loc["bess_smoothing_new"]
+    assert list(staged.investment_periods) == [2027, 2030, 2035]
+    assert (
+        srow["build_year"],
+        srow["lifetime"],
+        srow["p_nom_extendable"],
+        srow["p_nom_max"],
+    ) == (2027, 25.0, True, 30.0)
+    assert srow["capital_cost"] == pytest.approx(46750.59077574218, rel=1e-12)
+
+
+@pytest.mark.live_solve
+def test_the_dc_template_objective_is_unchanged():
+    """Plain LP of the single-period template, HiGHS: 37,538,332.182 EUR on master and here (nothing built)."""
+    n = _dc().BUILDERS["eh_datacenter"]()
+    status, cond = n.optimize(solver_name="highs")
+    assert (status, cond) == ("ok", "optimal")
+    assert n.objective == pytest.approx(37538332.182, abs=1.0)

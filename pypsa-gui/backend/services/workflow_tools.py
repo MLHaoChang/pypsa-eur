@@ -796,8 +796,8 @@ def _walk_digests(ctx, forms):
         if tags is not None:
             both(label)
             frame(tags)
-    # DC chain 04: the battery roles (StorageUnits, and Stores a migration carried one onto) and the
-    # load-side smoothing schedule change the LP rows. Not PyPSA inputs, so the loop above skips them;
+    # DC chain 04: the StorageUnit battery roles and the load-side smoothing schedule change the LP
+    # rows (a Store's role does not; the MC stamp reads it). Not PyPSA inputs, so the loop above skips them;
     # appended only when a role or a schedule is set, so a network without either stays byte-identical.
     from services.solver.bess_roles import fingerprint_tags as _bess_role_tags
     for label, tags in _bess_role_tags(n):
