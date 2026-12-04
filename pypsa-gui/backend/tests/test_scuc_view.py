@@ -228,5 +228,9 @@ def test_an_unreadable_count_reads_as_zero():
         ],
     }
     out = _record(n)
-    assert [(w["snapshots"], w["rows"]) for w in out["windows"]] == [(0, 0), (0, 12), (0, 0)]
+    assert [(w["snapshots"], w["rows"]) for w in out["windows"]] == [
+        (0, 0),
+        (0, 12),
+        (0, 0),
+    ]
     assert out["rows"] == 12
