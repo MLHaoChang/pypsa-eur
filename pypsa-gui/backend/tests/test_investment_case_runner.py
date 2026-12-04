@@ -260,8 +260,7 @@ def test_assumptions_digest_moves_with_each_part():
     h0, parts = assumptions_digest(**base)
     # IC G3 (R-4, F-2): `owner_assets` and `extra_assets` are always present (None unstated).
     assert set(parts) == {"finance", "value_flows", "commercial", "solver_config",
-                          "dispatch", "packs", "owner_assets", "extra_assets",
-                          "degradation"}
+                          "dispatch", "packs", "owner_assets", "extra_assets"}
     assert parts["owner_assets"] is None and parts["extra_assets"] is None
     assert assumptions_digest(**base)[0] == h0                       # deterministic
     for key, val in (("finance", {"a": 2}), ("dispatch", "d1"), ("packs", {"us_federal": "h2"}),
@@ -384,7 +383,7 @@ def test_b1_the_solver_config_is_part_of_the_staleness_key():
     h0, parts = assumptions_digest(**base)
     # IC G3: the two new parts (R-4, F-2) are in every key.
     assert set(parts) == {"finance", "value_flows", "commercial", "solver_config", "dispatch",
-                          "packs", "owner_assets", "extra_assets", "degradation"}
+                          "packs", "owner_assets", "extra_assets"}
     for field, val in (("discount_rate", 0.05), ("inflation_rate", 0.02),
                        ("auto_discount_periods", True), ("voll", 5000.0),
                        ("dsr_price_eur_per_mwh", 300.0), ("dsr_share_of_load", 0.1),

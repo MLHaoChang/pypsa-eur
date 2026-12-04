@@ -2189,7 +2189,7 @@ def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
     from services.finance.degradation import cycle_counts
     from services.solver.storage_inventory import state_of_charge
 
-    st = state_of_charge(n, comp, name)
+    st = state_of_charge(n, comp, name) if can_degrade(n, comp, name) else None
     sw = n.snapshot_weightings
     obj = float(sw["objective"].to_numpy(dtype=float)[m].sum())
     spans = float(sw["stores"].to_numpy(dtype=float)[m].sum()) if "stores" in sw else obj
@@ -2198,6 +2198,42 @@ def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
         return dis_mwh / st.eff_dispatch / st.e_nom_mwh, counts
     flags.append(f"degradation_dispatch_not_established:{name}")
     return None, ()
+
+
+def can_degrade(n, comp: str, name: str) -> bool:
+    """Whether the degradation curve can reach storage asset `name` of class
+    `comp` (DC chain 45, GK A): a StorageUnit or Store whose solve wrote a
+    state of charge over a positive energy capacity (`state_of_charge`). The
+    one predicate `_cycling` gates its count on (so `degradation.apply` sees
+    cycles only where it holds) and `degradation_digest` keys the report on."""
+    from services.solver.storage_inventory import state_of_charge
+
+    return comp in _STORAGE_FRAMES and state_of_charge(n, comp, name) is not None
+
+
+def degradation_digest(n, commercial) -> str | None:
+    """The investment-case key's `degradation` part (DC chain 45, GK A C6):
+    the curve's digest (`degradation.GENERIC_LFP` and its source) when some
+    `value_flows.asset_owners` entry of the raw commercial config `can_degrade`;
+    None otherwise, so a case the curve cannot reach (a hand or SAM case, no
+    owned storage, storage without a solved state of charge) keeps its key.
+    Never raises (an error digests as such); the caller holds the network lock."""
+    from services.finance import degradation as dg
+    from services.finance.investment_case_runner import json_digest
+
+    try:
+        vf = commercial.get("value_flows") if isinstance(commercial, dict) else None
+        entries = vf.get("asset_owners") if isinstance(vf, dict) else None
+        for o in entries if isinstance(entries, list) else ():
+            comp = o.get("component") if isinstance(o, dict) else None
+            name = o.get("asset_id") if isinstance(o, dict) else None
+            if comp not in _STORAGE_FRAMES or not isinstance(name, str):
+                continue
+            if name in getattr(n, _STORAGE_FRAMES[comp][0]).index and can_degrade(n, comp, name):
+                return json_digest(dg.GENERIC_LFP.to_dict())
+        return None
+    except Exception as exc:                        # noqa: BLE001 — a digest never raises
+        return json_digest({"error": type(exc).__name__})
 
 
 def _scale_storage(years: dict[str, StorageYear], f: float, base_year: int

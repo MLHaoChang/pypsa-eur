@@ -423,20 +423,78 @@ def test_the_state_of_charge_of_a_store():
 # ── digests (C6) ────────────────────────────────────────────────────────────
 
 
-def test_the_curve_and_its_source_enter_the_finance_digest(monkeypatch):
+#: The storage asset `_net` builds, owned in the raw commercial config.
+OWNS_SU = {
+    "value_flows": {"asset_owners": [{"component": "StorageUnit", "asset_id": "su"}]}
+}
+
+
+def _ic_key(degradation):
     from services.finance import investment_case_runner as icr
 
-    def key():
-        return icr.assumptions_digest(
-            finance=None, commercial=None, dispatch=None, packs={}
-        )
+    return icr.assumptions_digest(
+        finance=None, commercial=None, dispatch=None, packs={}, degradation=degradation
+    )
 
-    h, parts = key()
+
+def test_a_cycling_battery_keys_the_curve_and_a_new_curve_moves_the_key(monkeypatch):
+    """C6 (GK A): the curve and its source enter the key of a case the curve can reach."""
+    from services.results.finance_case import can_degrade, degradation_digest
+
+    n = _net(24, DAY, 1.0, 1.0)
+    assert can_degrade(n, "StorageUnit", "su")
+    d = degradation_digest(n, OWNS_SU)
+    assert d == DEFAULT_CURVE_DIGEST
+    h, parts = _ic_key(d)
     assert parts["degradation"] == DEFAULT_CURVE_DIGEST
     monkeypatch.setattr(
-        icr, "GENERIC_LFP", dataclasses.replace(dg.GENERIC_LFP, source="other")
+        dg, "GENERIC_LFP", dataclasses.replace(dg.GENERIC_LFP, source="other")
     )
-    assert key()[1]["degradation"] != DEFAULT_CURVE_DIGEST and key()[0] != h
+    d2 = degradation_digest(n, OWNS_SU)
+    assert d2 != DEFAULT_CURVE_DIGEST and _ic_key(d2)[0] != h
+
+
+def test_a_case_the_curve_cannot_reach_keeps_the_key_from_before_the_chain():
+    """C8 (GK A): a hand or SAM case (no commercial config), a network whose owned
+    assets hold no storage, and storage nobody owns get no `degradation` part:
+    the key is master's, pinned as a literal."""
+    from services.results.finance_case import degradation_digest
+
+    n = _net(24, DAY, 1.0, 1.0)
+    assert degradation_digest(n, None) is None
+    assert degradation_digest(n, {"value_flows": {"asset_owners": []}}) is None
+    gen = {
+        "value_flows": {"asset_owners": [{"component": "Generator", "asset_id": "su"}]}
+    }
+    assert degradation_digest(n, gen) is None
+    gone = {
+        "value_flows": {"asset_owners": [{"component": "StorageUnit", "asset_id": "x"}]}
+    }
+    assert degradation_digest(n, gone) is None
+    h, parts = _ic_key(None)
+    assert "degradation" not in parts
+    assert h == "00afe5571ec4fde80ae00a32122e2492"  # master's key for these inputs
+
+
+@pytest.mark.parametrize("break_it", ["no_soc", "zero_e"])
+def test_storage_without_a_solved_state_of_charge_cannot_degrade_so_has_no_part(
+    break_it,
+):
+    """(c): storage the solve wrote no state of charge for (or with no energy
+    capacity) gets no cycles, so `apply` leaves it at its stated life, and the
+    shared predicate gives its case no `degradation` part either."""
+    from services.results.finance_case import _cycling, can_degrade, degradation_digest
+
+    n = _net(24, DAY, 1.0, 1.0)
+    if break_it == "no_soc":
+        n.storage_units_t.state_of_charge = n.storage_units_t.state_of_charge.drop(
+            columns="su"
+        )
+    else:
+        n.storage_units.loc["su", "max_hours"] = 0.0
+    assert not can_degrade(n, "StorageUnit", "su")
+    assert _cycling(n, "StorageUnit", "su", np.ones(24, bool), 9.0, []) == (None, ())
+    assert degradation_digest(n, OWNS_SU) is None
 
 
 DEFAULT_CURVE_DIGEST = "b6c5fa6a21d94def95acbe91adfda3f9"

@@ -497,11 +497,9 @@ def test_a_run_stores_the_report_and_it_is_current(client, install_network, sess
     assert isinstance(stored, dict) and stored["excludes_shed_cost"] is True
     prov = stored["sections"]["project"]["payload"]["provenance"]
     assert prov["finance_case_hash"] == "case-hash-for-test"
-    # IC G3: the owner assets' investment columns (F-2) and the campus study (R-4);
-    # DC chain 45: the battery cycle-life curve.
+    # IC G3: the owner assets' investment columns (F-2) and the campus study (R-4).
     assert set(prov["inputs"]) == {"finance", "value_flows", "commercial", "solver_config",
-                                   "dispatch", "packs", "owner_assets", "extra_assets",
-                                   "degradation"}
+                                   "dispatch", "packs", "owner_assets", "extra_assets"}
     assert stored["cashflow_lines"], "cashflow lines missing"
     # detail=full: the sections with payloads and the cashflow lines (WP4.7b).
     full = client.get(REPORT_URL, params={"detail": "full"}).json()

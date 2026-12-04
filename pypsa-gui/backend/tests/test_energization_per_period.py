@@ -440,11 +440,8 @@ def test_g2_the_investment_case_reads_the_schedule_under_its_lock(monkeypatch):
 
 # GK B D2a / D2b: the investment case's status across the update. A record
 # made before 02b holds the parts and the hash without `energization`.
-# `degradation` (DC chain 45: the battery cycle-life curve's digest) is a part
-# of every key since that chain, whether or not the network has a schedule.
 
 PRE_02B_PARTS = {
-    "degradation",
     "finance",
     "value_flows",
     "commercial",

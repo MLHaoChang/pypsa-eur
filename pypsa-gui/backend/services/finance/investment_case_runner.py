@@ -45,7 +45,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from models.finance import FinanceInputs
 from services import project_write_gate
 from services.finance.case import FinanceCase, FinanceRefused
-from services.finance.degradation import GENERIC_LFP
 from services.reliability_goal import goal_free_config
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -117,7 +116,8 @@ def pack_versions(fin: FinanceInputs | None, *, load_pack=None) -> dict[str, str
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,
                        packs: dict[str, str], solver: dict | None = None,
                        owner_assets: str | None = None, extra_assets: str | None = None,
-                       energization: str | None = None) -> tuple[str, dict[str, Any]]:
+                       energization: str | None = None,
+                       degradation: str | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
     (so `GET /results/investment_case` can say WHICH input changed).
 
@@ -133,8 +133,9 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     assets from, None when no study applies. Both parts are always present.
 
     `degradation` (DC chain 45) is the digest of the battery degradation
-    curve and its source (`degradation.GENERIC_LFP`), which the case builds
-    with: always present.
+    curve and its source (`finance_case.degradation_digest`): present only
+    when the curve can reach the case (`finance_case.can_degrade`), so a key
+    the curve cannot affect is the key from before the chain.
 
     `energization` (template-e2e 02b W2) is the digest of the network's
     energization schedule (`energization.schedule_digest`): the case reads it
@@ -155,12 +156,14 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         "packs": dict(sorted(packs.items())),
         "owner_assets": owner_assets,
         "extra_assets": extra_assets,
-        # DC chain 45 (GK A C6): the battery degradation curve the case builds
-        # with, and its source; a new curve marks the report stale.
-        "degradation": json_digest(GENERIC_LFP.to_dict()),
     }
     if energization is not None:
         parts["energization"] = energization
+    if degradation is not None:
+        # DC chain 45 (GK A C6): the battery degradation curve the case builds
+        # with, and its source (`finance_case.degradation_digest`), only when it
+        # can reach the case; a new curve marks such a report stale.
+        parts["degradation"] = degradation
     return json_digest(parts), parts
 
 
