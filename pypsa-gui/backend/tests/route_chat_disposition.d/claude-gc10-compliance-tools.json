@@ -1,0 +1,11 @@
+{
+ "served_by_tool": {
+  "GET /api/grid-compliance/{name}": "grid_compliance_get",
+  "PUT /api/grid-compliance/{name}/deliverables/{code}/status": "grid_compliance_set_status",
+  "PUT /api/grid-compliance/{name}/deliverables/{code}/data": "grid_compliance_set_data",
+  "POST /api/grid-compliance/{name}/deliverables/{code}/freeze": "grid_compliance_freeze",
+  "POST /api/grid-compliance/{name}/deliverables/{code}/comments": "grid_compliance_log_comment",
+  "PATCH /api/grid-compliance/{name}/deliverables/{code}/comments/{comment_id}": "grid_compliance_answer_comment",
+  "POST /api/grid-compliance/{name}/deliverables/{code}/pack": "grid_compliance_build_pack"
+ }
+}
