@@ -636,3 +636,7 @@ def test_an_effect_reads_underscores_as_spaces():
     assert rows["a"] == (
         "Loss of redundancy in genset 1 with step-up: one more failure cuts supply."
     )
+
+
+def test_a_block_named_only_in_brackets_keeps_its_name():
+    assert fmeca._plain("(grid_import)") == "(grid import)"
