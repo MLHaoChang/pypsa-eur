@@ -1,0 +1,40 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/projects/{name}/scenario-bundle",
+   "reason": "held-by-spec",
+   "issue": ".scratch/dc-template-study-chain/issues/31b-scenario-bundle-in-chat.md"
+  },
+  {
+   "method": "POST",
+   "path": "/api/projects/{name}/scenario-bundle",
+   "reason": "held-by-spec",
+   "issue": ".scratch/dc-template-study-chain/issues/31b-scenario-bundle-in-chat.md"
+  },
+  {
+   "method": "DELETE",
+   "path": "/api/projects/{name}/scenario-bundle",
+   "reason": "held-by-spec",
+   "issue": ".scratch/dc-template-study-chain/issues/31b-scenario-bundle-in-chat.md"
+  },
+  {
+   "method": "POST",
+   "path": "/api/projects/{name}/scenario-bundle/run",
+   "reason": "held-by-spec",
+   "issue": ".scratch/dc-template-study-chain/issues/31b-scenario-bundle-in-chat.md"
+  },
+  {
+   "method": "POST",
+   "path": "/api/projects/{name}/scenario-bundle/abort",
+   "reason": "held-by-spec",
+   "issue": ".scratch/dc-template-study-chain/issues/31b-scenario-bundle-in-chat.md"
+  },
+  {
+   "method": "PATCH",
+   "path": "/api/projects/{name}/scenario-bundle/forks/{slot}",
+   "reason": "held-by-spec",
+   "issue": ".scratch/dc-template-study-chain/issues/31b-scenario-bundle-in-chat.md"
+  }
+ ]
+}
