@@ -116,12 +116,12 @@ def test_every_order_one_cut_set_is_a_spof():
     assert order_one == {"feeder"}
     assert {r["name"] for r in rows if r["spof"]} == order_one
     feeder = next(r for r in rows if r["name"] == "feeder")
-    assert feeder["effect"] == "loss of supply to the critical load"
+    assert feeder["effect"] == "Loss of supply to the critical load."
     assert feeder["recommendation"]
     g1 = next(r for r in rows if r["name"] == "g1")
     assert not g1["spof"] and g1["recommendation"] is None
     assert g1["lowest_cut_order"] == 2
-    assert g1["effect"].startswith("loss of redundancy in gens")
+    assert g1["effect"].startswith("Loss of redundancy in gens")
 
 
 def test_criticality_is_birnbaum_times_q_and_ranks_rows():
@@ -340,7 +340,7 @@ def test_a_capacity_unit_that_never_matters_is_in_no_cut_set():
         for r in fmeca.fmeca_rows(b, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
     }
     assert rows["tiny"]["lowest_cut_order"] is None
-    assert rows["tiny"]["effect"].startswith("no effect on supply")
+    assert rows["tiny"]["effect"].startswith("No effect on supply")
     assert rows["tiny"]["unavailability_contribution"] == 0.0
 
 
@@ -578,9 +578,12 @@ def test_effects_name_the_block_and_count_the_failures_left():
         r["name"]: r["effect"]
         for r in fmeca.fmeca_rows(root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
     }
-    assert rows["a"] == "loss of redundancy in pair (fails it with 1 more failure)"
-    assert rows["x"] == "loss of redundancy in trio (fails it with 2 more failures)"
-    assert rows["u0"] == "loss of redundancy in wide (no cut set of order 3 or less)"
+    assert rows["a"] == "Loss of redundancy in pair: one more failure cuts supply."
+    assert rows["x"] == "Loss of redundancy in trio: 2 more failures cut supply."
+    assert rows["u0"] == (
+        "Loss of redundancy in wide: no cut of 3 failures or fewer; "
+        "larger ones were not checked."
+    )
 
 
 def test_a_shock_with_no_parent_block_names_the_root():
@@ -599,7 +602,7 @@ def test_a_shock_with_no_parent_block_names_the_root():
         )
     }
     assert rows[fmeca.shock_name("gas")] == (
-        "loss of redundancy in site (fails it with 1 more failure)"
+        "Loss of redundancy in site: one more failure cuts supply."
     )
 
 
@@ -609,3 +612,16 @@ def test_cut_sets_carry_no_duplicates():
     shock = fmeca.shock_name("gas")
     sets, _ = fmeca.cut_sets(pair, shocks={"g1": (shock,), "g2": (shock,)})
     assert len(sets) == len(set(sets))
+
+
+def test_an_effect_names_the_block_without_its_source_id():
+    # bop.py names a block "<label> (<source id>)"; the effect reads the label.
+    gens = Parallel("Grid interface (grid_import)", (_c("a", 0.01), _c("b", 0.01)))
+    rows = {
+        r["name"]: r["effect"]
+        for r in fmeca.fmeca_rows(gens, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
+    }
+    assert (
+        rows["a"]
+        == "Loss of redundancy in Grid interface: one more failure cuts supply."
+    )
