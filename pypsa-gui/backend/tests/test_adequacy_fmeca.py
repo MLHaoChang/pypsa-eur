@@ -581,8 +581,8 @@ def test_effects_name_the_block_and_count_the_failures_left():
     assert rows["a"] == "Loss of redundancy in pair: one more failure cuts supply."
     assert rows["x"] == "Loss of redundancy in trio: 2 more failures cut supply."
     assert rows["u0"] == (
-        "Loss of redundancy in wide: no cut of 3 failures or fewer; "
-        "larger ones were not checked."
+        "Loss of redundancy in wide: no cut of 3 failures or fewer. "
+        "Larger ones were not checked."
     )
 
 

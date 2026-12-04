@@ -520,7 +520,7 @@ def fmeca_table(
         elif order is None:
             effect = (
                 f"Loss of redundancy in {block}: no cut of {max_order} failures "
-                "or fewer; larger ones were not checked."
+                "or fewer. Larger ones were not checked."
                 if truncated
                 else "No effect on supply: in no minimal cut set."
             )
