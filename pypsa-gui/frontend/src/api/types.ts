@@ -259,6 +259,12 @@ export interface SolverConfig {
   reserve_share_load?: number | null
   reserve_share_pv?: number | null
   reserve_share_wind?: number | null
+  /** Cover the loss of a unit (DC chain 22, `services/solver/scuc.py`): off by default. */
+  scuc?: boolean
+  /** Generator, StorageUnit or Link names whose loss is covered; empty = the largest of each. */
+  scuc_contingencies?: string[]
+  /** Minutes the rest of the fleet has to make up the loss; null = 10. */
+  scuc_response_min?: number | null
   // Demand-response tier (spec §4.4): voluntary, volume-capped, opt-in.
   dsr_price_eur_per_mwh?: number
   dsr_share_of_load?: number

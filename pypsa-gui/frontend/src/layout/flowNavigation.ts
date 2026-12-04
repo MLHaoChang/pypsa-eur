@@ -226,6 +226,17 @@ export function openReliabilityGoal(): void {
   })
 }
 
+/** Show the "Cover the loss of a unit" inputs (DC chain 22): Expert's Solver
+ *  settings › Network › Reliability, scrolled to that sub-block. Expert only:
+ *  Guided has no home for it (UX 41), so its callers offer no link there.
+ *  Back returns to the view it left. */
+export function openScucSettings(): void {
+  withReturn(null, () => {
+    useUIStore.getState().requestSolverBlock('scuc')
+    openSectionInExpert('scenarios')
+  })
+}
+
 /** Show the carbon-free energy target field (DC chain 24): Guided's Goal
  *  card, or Expert's Solver settings › the reliability goal editor, scrolled
  *  to the field. Never flips the mode; Back returns to the view it left. */
