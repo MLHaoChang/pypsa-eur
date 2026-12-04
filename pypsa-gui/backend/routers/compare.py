@@ -481,6 +481,7 @@ from services.compare.support import (  # noqa: F401
     _to_pv_dict,
 )
 from services.solver_service import SolverConfig
+from services.solver.load_smoothing_store import project_floors
 from routers.results import _result_df
 
 
@@ -738,6 +739,8 @@ def post_intent_comparison(
         # intent's run take the same inputs.
         inputs = project_inputs(sizing, project.directory)
         sources["xr"] = inputs["xr_source"]
+        # DC chain 07: a current smoothing run raises the closed-form smoothing floors (`sizing_floor`).
+        inputs["simulated_floors"] = project_floors(project.directory, network, inputs.get("ramp_mw_per_min"))
         _check_inputs(network, SizingInputs(**inputs))
         if refusals(config):
             # Each line opens with its setting's label (UX 2): no "cannot run" prefix.

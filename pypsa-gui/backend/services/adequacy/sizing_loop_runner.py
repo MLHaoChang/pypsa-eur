@@ -48,7 +48,7 @@ import dataclasses
 import logging
 import math
 import threading
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -57,6 +57,7 @@ from services.adequacy import sizing_loop as sl
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _flagged, floors_from_envelope
+from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import pcs_statcom_tags, solution
 from services.solver.runtime import _AbortWatcher
 from services.solver.vintage_store import _frozen_vintage_store
@@ -233,6 +234,10 @@ class SizingInputs:
     harmonics: Callable | None = None
     campus: dict = dataclasses.field(default_factory=dict)
     dyr_path: str | None = None
+    #: DC chain 07: `{power_floor_mw, energy_floor_mwh}` a current smoothing run simulated
+    #: (`load_smoothing_store.smoothing_floors`); each raises its closed-form floor (`sizing_floor`). None: the
+    #: closed form alone.
+    simulated_floors: dict | None = None
 
     def __post_init__(self):
         if self.xr is None:
@@ -611,7 +616,7 @@ def _escr(n, inp, sizes) -> dict:
 
 
 def _smoothing(n, inp, sizes) -> dict:
-    floors = floors_from_envelope(inp.envelope, inp.ramp_mw_per_min)
+    floors = floors_with_smoothing(floors_from_envelope(inp.envelope, inp.ramp_mw_per_min), inp.simulated_floors)
     p_floor, e_floor = floors["power_floor_mw"], floors["energy_floor_mwh"]
     ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
     if ok:

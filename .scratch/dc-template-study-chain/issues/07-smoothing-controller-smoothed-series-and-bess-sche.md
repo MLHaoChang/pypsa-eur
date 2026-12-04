@@ -53,3 +53,13 @@ GK A (45) plan GO for PR1 (engine) and PR2 (wiring), 2026-12-04, conditions reco
 > L8 SOC band: 0.1–0.9 is assumed unless the unit gives e_min/e_max. It carries a source string and a ledger row. nameplate = usable / band.
 > L9 Scope: PR1 writes nothing and changes no template result. PR2 changes the DC template only when a current run exists; the default pins are identical, stated with the pinned objective. No edits to study_chain or bundle_run (#2361, DC 46).
 > L10 Public SAGC (May 2026) and generic engineering only. Literal tests, mutants.py with survivors argued, and an mp-code-review against issue 07. Send me each PR's number and head SHA.
+
+GK A (45) on Q4 (PR2 scope), 2026-12-04, verbatim:
+
+> GK A (45) → DC 07: Q4 is (a), with three additions.
+> (i) current_run checks for a manifest cheaply first, and hashes the network or inputs only when a manifest exists. It never takes the mutation lock (GK A ruling on read paths), because compare.py calls it on a read.
+> (ii) apply_schedule must take the gated mutation path (lock, undo snapshot, bump_revision/inputs) and must re-check current_run under the lock before writing. A stale run is refused by name, never written.
+> (iii) The PR body states that apply_schedule has no caller outside tests until 09/06b, and names the follow-up that adds the route plus the _project_write_rules row.
+> SizingInputs.simulated_floors=None must give the closed form byte-for-byte, with a test.
+
+Owner question open (GK A, via the coordinator): Q1 replace vs max(floor, simulated). Built as max behind `envelope_floors.sizing_floor`.

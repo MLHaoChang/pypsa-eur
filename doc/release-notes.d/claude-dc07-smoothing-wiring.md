@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): DC study chain 07 (wiring): a smoothing run is stored under the project's `dc_hires/smoothing/` with a digest of everything it read, so a changed load, ramp limit, battery or setting reads it stale; a current run raises the sizing loop's smoothing floors, and its hourly schedule can be written onto the load-side battery through the gated, undoable network edit.
