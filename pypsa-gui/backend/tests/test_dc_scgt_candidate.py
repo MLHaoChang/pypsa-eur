@@ -175,6 +175,27 @@ def test_the_start_up_ramp_is_at_least_the_minimum_load(monkeypatch):
     assert T.scgt_ramp() == (pytest.approx(0.6), 0.5)
 
 
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
+def test_linearised_uc_with_only_the_scgt_on_names_the_scgt(tid):
+    # GK A ask 3 on #2372: the refusal names the candidate that is on, not the CCGT.
+    n = _on(tid)
+    with pytest.raises(U.LinearisedModularRefusal, match="Generator:scgt_new") as e:
+        U.refuse_linearised_modular(n, {"linearized_unit_commitment": True})
+    msg = str(e.value)
+    assert "turn the simple-cycle gas turbine (SCGT) candidate off" in msg
+    assert "CCGT" not in msg
+
+
+def test_linearised_uc_with_both_candidates_on_names_both():
+    n = _on("eh_datacenter", ccgt_candidate=True)
+    with pytest.raises(U.LinearisedModularRefusal) as e:
+        U.refuse_linearised_modular(n, {"linearized_unit_commitment": True})
+    assert (
+        "turn the CCGT candidate and the simple-cycle gas turbine (SCGT) candidate off"
+        in str(e.value)
+    )
+
+
 def test_the_candidate_is_off_unless_the_toggle_is_true():
     from models.flex_archetypes import DataCentreLoadSpec
 

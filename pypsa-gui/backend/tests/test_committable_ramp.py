@@ -351,6 +351,10 @@ def test_without_a_plain_extendable_the_rows_equal_pypsas():
             {"p_nom_extendable": False, "p_nom": 20.0, "p_nom_mod": 0.0},
             False,
         ),  # fixed committable
+        (
+            {"p_nom_extendable": False, "p_nom": 40.0, "p_nom_mod": 20.0},
+            False,
+        ),  # fixed modular committable: PyPSA's p_nom rows stay (GK A ask 1 on #2372)
     ],
 )
 def test_which_units_are_covered(gt, covered):
