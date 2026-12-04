@@ -4351,8 +4351,11 @@ def _dispatch_real_tool_call(
                     )
                 elif write_hold_scope and task_ticket is None:
                     # Issue 11 S3: the orphaned worker may still land the write.
-                    job_holds.open_on_write_timeout(
-                        session, tool_name, bound_args, tool_use_id, future, write_note
+                    # Issue 46: a hold other chats cannot see says so (H4).
+                    hold_note = job_holds.unshared_note(
+                        job_holds.open_on_write_timeout(
+                            session, tool_name, bound_args, tool_use_id, future, write_note
+                        )
                     )
                 elif task_ticket is not None and write_note is not None:
                     # Issue 45: a plan step's late return completes it only
