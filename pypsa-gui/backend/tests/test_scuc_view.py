@@ -169,3 +169,29 @@ def test_the_card_title_is_the_settings_plain_name():
     )
     assert names["reliability"]["scuc"] == scuc_view.TITLE
     assert scuc_view.TITLE in scuc_view.OFF
+
+
+def test_a_malformed_record_reads_safely():
+    """Missing lists and counts read as empty; a time that is not a finite, non-negative number reads as None;
+    no build at all leaves the totals open rather than 0."""
+    n = _fleet()
+    n.meta[scuc.META_KEY] = {
+        "response_min": 10.0,
+        "contingencies": None,
+        "builds": None,
+    }
+    out = _record(n)
+    assert out["losses"] == [] and out["windows"] == [] and out["rows"] == 0
+    assert out["build_s"] is None and out["solve_s"] is None
+    n.meta[scuc.META_KEY] = {
+        "response_min": 10.0,
+        "builds": [
+            {"build_s": 0.0, "solve_s": float("inf")},
+            {"build_s": -1.0, "solve_s": float("nan")},
+        ],
+    }
+    out = _record(n)
+    assert [(w["snapshots"], w["rows"]) for w in out["windows"]] == [(0, 0), (0, 0)]
+    assert [w["build_s"] for w in out["windows"]] == [0.0, None]
+    assert [w["solve_s"] for w in out["windows"]] == [None, None]
+    assert out["losses"] == []
