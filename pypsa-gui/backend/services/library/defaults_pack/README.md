@@ -52,6 +52,12 @@ two faces" §3 rule 4). The pack holds:
   minimum load, start-up times, ramp rate and start cost from the DEA technology catalogue (sheet
   05). The efficiency at minimum load, the hot start time and the start cost are `illustrative`.
   Every 2026-11-13 row is unchanged. Read by the `ccgt_new` Energy Hub data-centre candidate;
+- from version 2026-12-04, a simple-cycle gas turbine (`scgt`, DC study chain 42): overnight cost, FOM,
+  lifetime, full-load efficiency and variable O&M from technology-data v0.14.0 (its `OCGT` rows, DEA sheet 52),
+  and the minimum load, warm and cold start-up times (stated in minutes), ramp rate and start cost from the DEA
+  sheet '52 OCGT - Natural gas' (2030 column; the start cost from the sheet's 2015 EUR by technology-data's own
+  factor for the sheet, 1.3358). The efficiency at minimum load is `illustrative`. Every 2026-12-03 row is
+  unchanged. Read by the `scgt_new` Energy Hub data-centre candidate;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;

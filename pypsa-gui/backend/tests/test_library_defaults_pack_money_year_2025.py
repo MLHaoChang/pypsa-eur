@@ -127,8 +127,8 @@ def test_every_pin_moved_and_the_co2_path_keeps_2020():
 
     assert {eh_ammonia.AMMONIA_PACK_VERSION, eh_ipp.PACK_VERSION,
             redundancy.REDUNDANCY_PACK_VERSION, library.PACK_VERSION} == {NEW}
-    # The templates moved on to DC study chain 02's pack (2026-10-26 + the later rows + the CCGT), still 2025 money.
-    assert eh_templates.TEMPLATE_PACK_VERSION == "2026-12-03"
+    # The templates moved on to DC study chain 02's pack (2026-10-26 + the later rows + the CCGT + the SCGT), still 2025 money.
+    assert eh_templates.TEMPLATE_PACK_VERSION == "2026-12-04"
     assert redundancy.REDUNDANCY_COST_BASIS == f"defaults_pack:{NEW}"
     assert eh_staged_hubs.CO2_PRICE["money_year"] == 2020      # its own source year; inflated by the case
     assert eh_ipp.YEAR == 2030                                 # the IPP's case year is E1d's, untouched

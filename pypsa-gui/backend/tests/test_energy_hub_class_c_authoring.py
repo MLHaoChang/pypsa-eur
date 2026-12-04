@@ -205,7 +205,8 @@ def test_bundle_check_requires_the_pack_at_the_frozen_root(tmp_path):
                     "2026-11-07",                                            # DC-05 power architecture
                     "2026-11-10",                                            # DC BC 02 cost defaults
                     "2026-11-13",                                            # CLG 03 220/110 kV losses
-                    "2026-12-03"):                                           # DC chain 02 CCGT
+                    "2026-12-03",                                            # DC chain 02 CCGT
+                    "2026-12-04"):                                           # DC chain 42 SCGT
         pack = root / "services" / "library" / "defaults_pack" / "versions" / version
         pack.mkdir(parents=True)
         (pack / "manifest.json").write_text("{}")
