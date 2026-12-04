@@ -49,6 +49,7 @@ from __future__ import annotations
 import numpy as np
 
 from services.finance.case import FinanceCase, cod_year_of, effective_parts
+from services.finance.metrics import powers
 from services.finance.cashflow import Operating, _templates_by_year, degradation_factor
 from services.finance.replacements import on_axis, remaining_life_terms, schedule
 from services.finance.timeline import Timeline
@@ -69,7 +70,7 @@ CHARGING_BASIS = (
 
 
 def _pv(arr: np.ndarray, rate: float) -> float:
-    return float(np.sum(arr / (1.0 + rate) ** np.arange(len(arr))))
+    return float(np.sum(arr / powers(1.0 + rate, np.arange(len(arr)))))
 
 
 def storage_lcos(case: FinanceCase, op: Operating, tl: Timeline) -> dict:

@@ -380,10 +380,24 @@ def test_the_copt_text(classical, checked, profile, monkeypatch):
 def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, checked):
     """The fixture is master's investment-case/3 answer and evidence records, unsealed (captured at
     7fdb5ac1 by running this module's investment ask). The owner and project ids are this run's;
-    the expiry is reset; every other byte is master's. Stored text is served as stored, never re-rendered."""
-    store(project, hand)
-    published(project, HAND, "investment-case/3")
+    the expiry is reset; every other byte is master's. Stored text is served as stored, never re-rendered.
+    The stored report is master's too: its cash, rates and headlines are the evidence's captured raw,
+    verbatim, never recomputed on this host (a recompute is host-dependent before
+    .scratch/finance-engine/03, and differs in the last bits from master's after it)."""
     captured = json.loads(MASTER.read_text())
+    (master_raw,) = [
+        r["raw"] for r in captured["records"].values() if r["record_kind"] == "evidence"
+    ]
+
+    def as_master_stored(payload):
+        hand(payload)
+        payload["cash"].update(master_raw["cash"])
+        payload.update(master_raw["rates"])
+        payload.update(master_raw["headlines"])
+
+    seeded = store(project, as_master_stored)
+    assert seeded["project_post_tax_irr"] == 0.11250840301929513  # master's bits, not a recompute
+    published(project, HAND, "investment-case/3")
     raw = json.dumps(captured["records"])
     raw = raw.replace(captured["owner_id"], records.actor_id()).replace(
         captured["project_id"], project.project_uuid
