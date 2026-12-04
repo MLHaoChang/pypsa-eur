@@ -23,7 +23,7 @@ describe('the one source', () => {
     expect(Object.keys(source.figures).sort()).toEqual([
       'carrier_lcoe', 'equity_irr', 'equity_irr_pre_tax', 'equity_npv', 'expected_shortfall', 'lcoe_nominal',
       'lcoe_real', 'payback_years', 'project_irr', 'project_irr_pre_tax', 'project_npv', 'project_npv_pre_tax',
-      'screening_eue', 'screening_shortfall', 'study_cost_per_mwh', 'system_cost_per_mwh',
+      'screening_eue', 'screening_shortfall', 'study_cost_per_mwh', 'system_cost_per_mwh', 'target_equity_irr',
     ])
   })
 

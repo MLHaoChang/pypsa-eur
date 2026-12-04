@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): DC study chain 07 (engine): a load-side BESS smoothing controller (ramp-rate limit, low-pass or band filter, SOC recovery) on the sub-second DC event windows, with the battery's operating requirements, their reconciliation with the closed-form envelope floors, and the hourly smoothing schedule as CSV.

@@ -104,6 +104,9 @@ ALLOWED: dict[str, tuple[int, str]] = {
                                    "year); `annualise` scales by 8760 / those hours — units"),
     "results/asset_economics.py": (1, "capacity factor = energy / (8760 × p_nom × years) — a unit"),
     "serialization.py": (1, "prose about payload size"),
+    "solver/load_smoothing.py": (1, "DC chain 07: each 06 high-res window covers one hour (len × resolution "
+                                    "= 3600 s is checked beside it), so windows one hour apart are adjacent "
+                                    "and the controller runs through the boundary"),
     "solver/myopic.py": (1, "prose: nyears = Σ hours / 8760"),
     "solver/process_uc.py": (1, "YEAR_HOURS: the year time base is 8,760 hourly snapshots per period by "
                                 "construction (eh_site.stage_network); is_year_base counts snapshots, so a "
@@ -202,6 +205,7 @@ def test_the_inventory_is_pinned():
     # DC chain 14: adequacy/bop.py (4) names the hour-year convention.
     # DC chain 43: adequacy/ram.py (2) and study_chain/availability.py (1), docstrings.
     # DC chain 40: study_chain/basis.py (1), the LOLE criterion's [0, 8760] h/yr range.
-    assert sum(c for c, _ in ALLOWED.values()) == 111
-    assert len(ALLOWED) == 59
+    # DC chain 07: solver/load_smoothing.py (1), adjacent one-hour high-res windows.
+    assert sum(c for c, _ in ALLOWED.values()) == 112
+    assert len(ALLOWED) == 60
     assert all(reason for _, reason in ALLOWED.values())

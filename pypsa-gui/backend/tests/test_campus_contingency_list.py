@@ -353,6 +353,23 @@ def test_a_new_or_removed_list_marks_the_run_stale(drafted):
     assert ce.get_state(drafted)["stale"] is True
 
 
+def test_the_stored_record_carries_the_planning_rows_out_of_date_sentence(drafted):
+    assert "out_of_date_note" not in ce.get_contingency_list(drafted)  # no run yet
+    ce.run(drafted, SETTINGS)
+    assert "out_of_date_note" not in ce.get_contingency_list(drafted)
+    ce.put_contingency_list(drafted, WITH_GHOST, "tso.con")
+    assert (
+        ce.get_contingency_list(drafted)["out_of_date_note"] == ce.CONTINGENCY_CHANGED
+    )
+    ce.run(drafted, SETTINGS)
+    assert "out_of_date_note" not in ce.get_contingency_list(drafted)
+    ce.delete_contingency_list(drafted)
+    assert ce.get_contingency_list(drafted) == {
+        "has_list": False,
+        "out_of_date_note": ce.CONTINGENCY_CHANGED,
+    }
+
+
 @pytest.mark.parametrize(
     "damage",
     [
@@ -523,25 +540,192 @@ def test_more_than_three_left_out_are_counted(drafted):
     )
 
 
-def test_a_contract_refusal_at_run_reads_unknown(drafted, monkeypatch):
-    from gridspine.ingest import contingency_list as cl
-
+@pytest.mark.parametrize(
+    "refusal, sentence",
+    [
+        (
+            "line 3: not a contingency command: 'TRIP BUS SECRET-7'",
+            "The stored TSO list: line 3 cannot be read as a PSS/E contingency command or CSV row. "
+            "Correct it, upload the list again, then run the campus study again.",
+        ),
+        (
+            "label map entry 'SECRET-7' has no block in the .con",
+            "The label map of the stored TSO list does not match its .con. Upload the .con with the "
+            ".conmap.csv written with it, then run the campus study again.",
+        ),
+        (
+            "the list ends inside contingency 'SECRET-7'",
+            "The stored TSO list does not read to its end. Correct it, upload the list again, then "
+            "run the campus study again.",
+        ),
+    ],
+)
+def test_a_contract_refusal_at_run_reads_unknown_with_a_fixed_sentence(
+    drafted, monkeypatch, refusal, sentence
+):
+    """GC-36: the importer's text quotes the list; the row gets the line number and the next step only."""
     ce.put_contingency_list(drafted, WITH_GHOST, "tso.con")
 
     def refuse(*a, **kw):
-        raise ce.ContractError("line 3: refused at run")
+        raise ce.ContractError(refusal)
 
-    monkeypatch.setattr(cl, "read_contingency_list", refuse)
+    monkeypatch.setattr(ce, "read_contingency_list", refuse)
     ce.run(drafted, SETTINGS)
     run = ce.campus_dir(drafted) / "run"
-    assert json.loads((run / ce.PLANNING_ERROR).read_text()) == {
-        "error": "line 3: refused at run"
-    }
+    assert json.loads((run / ce.PLANNING_ERROR).read_text()) == {"error": sentence}
     row = _planning_row(drafted)
-    assert (
-        row["verdict"] == "unknown"
-        and row["note"] == "The planning screen could not run: line 3: refused at run"
+    assert row["verdict"] == "unknown"
+    assert row["note"] == f"The planning screen could not run: {sentence}"
+    assert "SECRET" not in row["note"] and "'" not in row["note"]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="the kill needs os.fork")
+def test_a_write_killed_between_the_list_and_the_record_never_reads_the_earlier_result_as_current(
+    drafted,
+):
+    """GC-36: the process dies after the new list's rename and before the record's (same format). The
+    row reads out of date, then the run refuses the store, and an upload makes it whole again."""
+    ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
+    ce.run(drafted, SETTINGS)
+    assert _planning_row(drafted)["note"].startswith(
+        "Contingencies from TSO list first.con"
     )
+    second = (GOOD + "END\n").encode()
+    pid = os.fork()
+    if pid == 0:  # the child: dies at the record's rename, with no clean-up of any kind
+        try:
+            real = os.replace
+
+            def killed(src, dst):
+                if str(dst).endswith(ce.CONTINGENCY_META):
+                    os._exit(7)
+                return real(src, dst)
+
+            os.replace = killed
+            ce.put_contingency_list(drafted, second, "second.con")
+        finally:
+            os._exit(1)
+    import signal
+    import time
+
+    deadline = (
+        time.monotonic() + 120
+    )  # a child stuck on a lock taken across the fork fails, never hangs
+    while (done := os.waitpid(pid, os.WNOHANG))[0] == 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if done[0] == 0:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        pytest.fail("the forked upload did not finish within 120 s")
+    assert os.waitstatus_to_exitcode(done[1]) == 7, (
+        "the write was not killed at the record rename"
+    )
+    store = _store(drafted)
+    assert (
+        store / "tso.con"
+    ).read_bytes() == second  # the new list beside the earlier record
+    assert (
+        json.loads((store / ce.CONTINGENCY_META).read_text())["filename"] == "first.con"
+    )
+
+    row = _planning_row(drafted)
+    assert row["verdict"] == "unknown" and row["note"] == ce.CONTINGENCY_CHANGED
+    assert ce.get_state(drafted)["stale"] is True
+    with pytest.raises(HTTPException) as e:
+        ce.get_contingency_list(drafted)
+    assert e.value.status_code == 409
+    assert e.value.detail["error_kind"] == "campus_contingency_list_unreadable"
+
+    ce.run(
+        drafted, SETTINGS
+    )  # the run refuses the store, never screens the N-1 in its place
+    row = _planning_row(drafted)
+    assert row["verdict"] == "unknown" and ce.CONTINGENCY_UNREADABLE in row["note"]
+
+    ce.put_contingency_list(
+        drafted, second, "second.con"
+    )  # the same bytes again: a whole unit
+    assert not (store / ce.CONTINGENCY_WRITING).exists()
+    assert ce.get_contingency_list(drafted)["filename"] == "second.con"
+    ce.run(drafted, SETTINGS)
+    assert _planning_row(drafted)["note"].startswith(
+        "Contingencies from TSO list second.con"
+    )
+
+
+def test_a_failed_write_that_put_the_earlier_files_back_leaves_no_marker(
+    drafted, monkeypatch
+):
+    ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
+    ce.run(drafted, SETTINGS)
+    real = os.replace
+
+    def failing(src, dst):
+        if str(dst).endswith(ce.CONTINGENCY_META):
+            raise OSError("disk full")
+        return real(src, dst)
+
+    monkeypatch.setattr(os, "replace", failing)
+    with pytest.raises(OSError):
+        ce.put_contingency_list(drafted, (GOOD + "END\n").encode(), "second.con")
+    monkeypatch.setattr(os, "replace", real)
+    assert not (_store(drafted) / ce.CONTINGENCY_WRITING).exists()
+    assert ce.get_state(drafted)["stale"] is False
+    assert _planning_row(drafted)["note"].startswith(
+        "Contingencies from TSO list first.con"
+    )
+
+
+def test_a_failed_upload_over_a_killed_write_keeps_the_store_unreadable(
+    drafted, monkeypatch
+):
+    """A failed retry puts the crashed files back: the marker stays, so they never read as whole."""
+    ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
+    store = _store(drafted)
+    (store / "tso.con").write_bytes(
+        (GOOD + "END\n").encode()
+    )  # what a killed write leaves
+    (store / ce.CONTINGENCY_WRITING).touch()
+    real = os.replace
+
+    def failing(src, dst):
+        if str(dst).endswith(ce.CONTINGENCY_META):
+            raise OSError("disk full")
+        return real(src, dst)
+
+    monkeypatch.setattr(os, "replace", failing)
+    with pytest.raises(OSError):
+        ce.put_contingency_list(drafted, WITH_GHOST + b"\n", "third.con")
+    monkeypatch.setattr(os, "replace", real)
+    assert (store / ce.CONTINGENCY_WRITING).exists()
+    assert ce._contingency_now(ce.campus_dir(drafted)) == "unreadable"
+    with pytest.raises(HTTPException) as e:
+        ce.get_contingency_list(drafted)
+    assert e.value.status_code == 409
+
+
+def test_an_intact_list_with_a_marker_is_refused_by_the_run_and_the_get(drafted):
+    """A write killed before its first rename (or after the record's) leaves whole files and the marker.
+    The run and the GET refuse it like the polled read, so the row shows the refusal, never a result that
+    reads out of date after every run."""
+    ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
+    (_store(drafted) / ce.CONTINGENCY_WRITING).touch()
+    with pytest.raises(HTTPException) as e:
+        ce.get_contingency_list(drafted)
+    assert e.value.status_code == 409
+    ce.run(drafted, SETTINGS)
+    row = _planning_row(drafted)
+    assert row["verdict"] == "unknown" and ce.CONTINGENCY_UNREADABLE in row["note"]
+    assert ce.get_state(drafted)["stale"] is False
+
+
+def test_remove_clears_a_marker_left_by_a_killed_write(drafted):
+    ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
+    (_store(drafted) / ce.CONTINGENCY_WRITING).touch()
+    assert ce._contingency_now(ce.campus_dir(drafted)) == "unreadable"
+    ce.delete_contingency_list(drafted)
+    assert not (_store(drafted) / ce.CONTINGENCY_WRITING).exists()
+    assert ce.get_contingency_list(drafted) == {"has_list": False}
 
 
 def _today(project):

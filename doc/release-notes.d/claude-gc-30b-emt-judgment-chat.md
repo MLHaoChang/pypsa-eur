@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant can read the stored EMT pack judgment of a campus run (`campus_get_emt_judgment`) and judge a bundle's pack again on the results it holds (`campus_rejudge_emt_pack`), as the GC-30 panel does.

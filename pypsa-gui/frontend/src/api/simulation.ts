@@ -1935,6 +1935,11 @@ export const resultsApi = {
     manual_rows: Array<Record<string, unknown>>
     overlays: Record<string, { mitigability?: string; notes?: string }>
   }) => client.put(`/projects/${encodeURIComponent(project)}/worksheet`, body).then(r => r.data),
+  // DC chain 16: the FMECA worksheet from the reliability-block diagram, and
+  // the same rows as xlsx. Its states are drawn by FmecaSection, so no toast.
+  getFmeca: () => client.get('/results/fmeca', { skipErrorToast: true }).then(r => r.data),
+  getFmecaXlsx: () => client.get('/results/fmeca.xlsx', { skipErrorToast: true, responseType: 'blob' })
+    .then(r => r.data as Blob),
   // All computed failure-mode rows (A + last sweep's B/C) on one list.
   getFmeaModes: () => client.get('/results/fmea_modes')
     .then(r => (r.status === 204 ? null : r.data)),

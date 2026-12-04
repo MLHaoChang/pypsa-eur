@@ -323,6 +323,7 @@
     "fmea_severity": "What one event costs: the energy that cannot be delivered, priced at what undelivered energy is worth to you.",
     "fmea_occurrence": "How often the failure happens, in events per year. For equipment it comes from how often it breaks down and how long a repair takes.",
     "fmea_criticality": "The yearly risk: how often the failure happens times what one event costs. The table is ranked by it, largest first.",
+    "fmeca_cut_order": "How many failures, this one included, take the supply to the critical load down. 1 means one failure is enough: a single point of failure.",
     "mwh": "A megawatt-hour: the energy of one megawatt of power delivered for one hour, the same as 1 000 kilowatt-hours."
   }
 }

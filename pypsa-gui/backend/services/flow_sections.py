@@ -178,6 +178,8 @@ CODE_SECTION: Final[dict[str, str]] = {
     "operational_rolling_user_code": "scenarios",
     "operational_rolling_multi_period": "scenarios",
     "operational_rolling_sclopf": "scenarios",
+    "scuc_contingency_unknown": "scenarios",
+    "scuc_response_time": "scenarios",
     "operational_still_sizeable": "scenarios",
     "fixed_sizes_pf_mode": "scenarios",
     "fixed_sizes_nameplate_empty": "scenarios",

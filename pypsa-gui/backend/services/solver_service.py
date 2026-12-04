@@ -132,6 +132,7 @@ from services.solver import lost_production as _lost_production
 from services.solver import dc_curtailment as _dc_curtailment
 from services.solver import cfe_constraint as _cfe
 from services.solver import linked_periods as _linked_periods
+from services.solver import scuc as _scuc
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
 # Edge Investment Case commercial layer (spec §5.1): the PoC price writer and
@@ -259,6 +260,14 @@ class SolverConfig:
     reserve_share_load: float | None = None
     reserve_share_pv: float | None = None
     reserve_share_wind: float | None = None
+    # ── Generator-contingency SCUC (DC study chain 22) ────────────────────
+    # Off by default. When on, each listed contingency (empty = the largest
+    # committable unit, the largest responding battery, the grid import) must
+    # be covered by the others' response within `scuc_response_min` minutes
+    # (`services/solver/scuc.py`).
+    scuc: bool = False
+    scuc_contingencies: list[str] = field(default_factory=list)
+    scuc_response_min: float | None = None
     # ── Island ride-through (campus island plan 2026-10-07, I2a) ──────────
     # Opt-in per project (owner Q5): the ride-through, bridge and fuel rows of
     # `services/solver/island.py`, read from the project's island_config.json.
@@ -667,6 +676,9 @@ def build_lp_chain(network, config, log_queue):
     # Adds work only when a share is set.
     extra_fn = _wrap_with_operating_reserve(
         network, extra_fn, config, log_queue=log_queue)
+    # Generator-contingency SCUC (DC study chain 22): one row per contingency
+    # and snapshot, on top of the operating reserve. Adds work only when on.
+    extra_fn = _scuc._wrap_with_scuc(network, extra_fn, config, log_queue=log_queue)
     # Island ride-through, bridge and fuel rows (campus island I2a).
     # Opt-in; refused, with the reason, on a path that is not the plain
     # LOPF as it will actually run (see `_wrap_with_island`).
@@ -1535,6 +1547,12 @@ def run_simulation(
                     # KeyboardInterrupt that already landed propagates as normal;
                     # any further abort signal is a no-op here).
                     _abort_watcher.disarm()
+                    # DC 22: stamp the SCUC solve time; report the runtime.
+                    _scuc_rec = _scuc.finish(network)
+                    if _scuc_rec is not None:
+                        phase(f"SCUC runtime: {len(_scuc_rec['builds'])} build(s), "
+                              f"{_scuc_rec['build_s']:.2f} s building rows, "
+                              f"{_scuc_rec['solve_s']:.2f} s solving.")
                     try:
                         _undo_plain()
                     except Exception as exc:

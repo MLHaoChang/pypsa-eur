@@ -2,7 +2,7 @@
   "priced": {
     "title": "PPA price",
     "lines": [
-      "Target equity IRR (post-tax): 8%",
+      "Target equity IRR, after tax: 8%",
       "Reached in operating year 25",
       "Contract priced: Wind PPA",
       "Runs no solve: it reads the price from this run's investment case",
@@ -14,7 +14,7 @@
   "not_evaluated": {
     "title": "PPA price",
     "lines": [
-      "Target equity IRR (post-tax): no target set",
+      "Target equity IRR, after tax: no target set",
       "Runs no solve: it reads the price from this run's investment case",
       "Source: investment settings · finance.solve_ppa.target_irr"
     ],
@@ -24,7 +24,7 @@
   "out_of_date": {
     "title": "PPA price",
     "lines": [
-      "Target equity IRR (post-tax): 8%",
+      "Target equity IRR, after tax: 8%",
       "Reached in operating year 25",
       "Contract priced: Wind PPA",
       "Runs no solve: it reads the price from this run's investment case",

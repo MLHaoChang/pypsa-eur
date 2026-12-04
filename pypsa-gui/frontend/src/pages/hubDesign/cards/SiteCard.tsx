@@ -23,8 +23,9 @@ import { LIVE_STUDY_EDIT, useLiveStudyRunning } from '../../../hooks/useLiveStud
 import { Term, type TermKey } from '../shared/Term'
 import { useConnectionLimit, useEnergization, useHubReadiness, useHubStudy, useHubTemplate } from '../useHubData'
 import { displayName } from '../../../utils/displayName'
-import { openBackgroundHarmonicsEditor, openConnectionLimitEditor, openFlowTargetInPlace } from '../../../layout/flowNavigation'
+import { openBackgroundHarmonicsEditor, openConnectionLimitEditor, openContingencyListEditor, openFlowTargetInPlace } from '../../../layout/flowNavigation'
 import { BackgroundHarmonicsSummary } from '../../../components/gridReadiness/BackgroundHarmonicsRow'
+import { ContingencyListSummary } from '../../../components/gridReadiness/ContingencyListRow'
 import { useCapacityUnit, useImportLinks, useStagedConnection } from '../../../components/gridReadiness/ConnectionLimits'
 import type { Link } from '../../../api/types'
 import type { FlowEnergization, FlowTarget } from '../../../api/flow'
@@ -330,6 +331,7 @@ export function SiteCard() {
             })}
             {archetype !== 'off_grid' && <ConnectionLimitRows liveStudy={liveStudy} />}
             {archetype !== 'off_grid' && <BackgroundHarmonicsSummary liveStudy={liveStudy} onEdit={openBackgroundHarmonicsEditor} />}
+            {archetype !== 'off_grid' && <ContingencyListSummary liveStudy={liveStudy} onEdit={openContingencyListEditor} />}
           </ul>
         ) : (
           isError ? (

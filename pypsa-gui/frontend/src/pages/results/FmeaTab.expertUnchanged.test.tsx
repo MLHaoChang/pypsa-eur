@@ -22,6 +22,8 @@ vi.mock('../../api/simulation', async (importOriginal) => {
   }
 })
 // The stress editor has its own suites; keep this snapshot to the worksheet.
+vi.mock('./FmecaSection', () => ({ default: () => null }))
+
 vi.mock('./StressScenarioEditor', () => ({
   default: () => <div data-testid="stress-editor-stub" />,
 }))

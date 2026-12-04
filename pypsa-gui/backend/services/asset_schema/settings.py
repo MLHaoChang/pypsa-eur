@@ -321,6 +321,48 @@ SETTINGS: tuple[Setting, ...] = (
         _DISPATCH,
         writes=(f"{SOLVER_CONFIG} min_cfe_share",),
     ),
+    # Generator-contingency SCUC (DC study chain 22, services/solver/scuc.py).
+    Setting(
+        "reliability",
+        _s(
+            "scuc",
+            "Cover the loss of a unit",
+            "Keep enough response online that losing the largest unit, battery or grid import is covered.",
+            kind="bool",
+            aliases=("SCUC", "N-1 generation", "security-constrained unit commitment"),
+        ),
+        "operation",
+        _DISPATCH,
+        writes=(f"{SOLVER_CONFIG} scuc",),
+        default=False,
+    ),
+    Setting(
+        "reliability",
+        _s(
+            "scuc_contingencies",
+            "Losses to cover",
+            "The units, batteries or grid links whose loss must be covered. Empty: the largest of each.",
+            kind="list",
+            depth="advanced",
+        ),
+        "operation",
+        _DISPATCH,
+        writes=(f"{SOLVER_CONFIG} scuc_contingencies",),
+    ),
+    Setting(
+        "reliability",
+        _s(
+            "scuc_response_min",
+            "Response time",
+            "How soon the rest of the fleet must make up a lost unit's output.",
+            unit="min",
+            depth="advanced",
+        ),
+        "operation",
+        _DISPATCH,
+        writes=(f"{SOLVER_CONFIG} scuc_response_min",),
+        default=10.0,
+    ),
     # Demand response.
     Setting(
         "demand_response",
