@@ -73,6 +73,8 @@ describe('Expert FMECA table', () => {
     renderIt('expert')
     const key = await screen.findByTestId('fmeca-key')
     for (const k of FMECA_KEY) expect(key.textContent).toContain(k)
+    // UX 40 ask 3: each key line is whole sentences, never joined by a semicolon.
+    for (const k of FMECA_KEY) expect(k).not.toContain('; ')
   })
 
   it('says why a figure is not priced without a value of lost load', async () => {
@@ -128,10 +130,11 @@ describe('states', () => {
 describe('Guided sentences', () => {
   it('writes two sentences per single point of failure, no dash, plain names', () => {
     expect(spofSentences(ROWS)).toEqual([
-      'site transformer alone can cut supply to the critical load. '
+      'Site transformer alone can cut supply to the critical load. '
         + 'Add a parallel path (N+1) so this element is no longer a single point of failure.',
     ])
     for (const s of spofSentences(ROWS)) expect(s).not.toMatch(/[—–]/)
+    for (const s of spofSentences(ROWS)) expect(s.charAt(0)).toBe(s.charAt(0).toUpperCase())
   })
 
   it('says so when no element can cut supply alone', () => {

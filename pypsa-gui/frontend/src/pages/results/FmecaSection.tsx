@@ -14,7 +14,7 @@ import { money } from '../../utils/money'
 import ResultState from '../../components/ResultState'
 import { SkeletonLines } from '../../components/Skeleton'
 import { Term } from '../hubDesign/shared/Term'
-import { assetLabel } from './investment/financeModel'
+import { assetLabel, sentenceStart } from './investment/financeModel'
 import { downloadBlob } from './shared'
 
 export interface FmecaRow {
@@ -52,7 +52,7 @@ export const FMECA_HEADERS = [
 
 /** The key under the table (UX 40, condition 4). */
 export const FMECA_KEY = [
-  'Detection: 1 means the failure is always noticed before it matters; 10 means only the demand finds it.',
+  'Detection: 1 means the failure is always noticed before it matters. 10 means only the demand finds it.',
   'Criticality (€ per year): the yearly cost of the critical load this element leaves unserved in the '
     + 'reliability diagram, an upper bound that loses the full critical peak for the expected outage hours.',
   'Criticality from the contingency sweep: what the last contingency sweep measured by switching this '
@@ -88,8 +88,8 @@ export function spofSentences(rows: FmecaRow[]): string[] {
   if (spofs.length === 0) return ['No single element can cut supply to the critical load.']
   return spofs.map(r => {
     const rec = (r.recommendation ?? '').replace(/\.$/, '')
-    const fix = rec ? ` ${rec.charAt(0).toUpperCase()}${rec.slice(1)}.` : ''
-    return `${assetLabel(r.name)} alone can cut supply to the critical load.${fix}`
+    const fix = rec ? ` ${sentenceStart(rec)}.` : ''
+    return `${sentenceStart(assetLabel(r.name))} alone can cut supply to the critical load.${fix}`
   })
 }
 
@@ -155,7 +155,7 @@ function ExpertTable({ data }: { data: FmecaPayload }) {
       <ul className="mt-1.5 flex flex-col gap-0.5 text-[9.5px] text-muted" data-testid="fmeca-key">
         {FMECA_KEY.map(k => <li key={k}>{k}</li>)}
         {data.truncated && (
-          <li>Cut sets of more than {data.max_cut_order} failures were not all listed; an element
+          <li>Cut sets of more than {data.max_cut_order} failures were not all listed. An element
             whose smallest cut set is larger reads “More than {data.max_cut_order}”.</li>
         )}
       </ul>
