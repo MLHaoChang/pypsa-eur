@@ -424,8 +424,23 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
           efficiency_store=0.95, efficiency_dispatch=0.95,
           cyclic_state_of_charge=True)
     _price(n, "storage_units", "bess_new", "battery")
+    # The load-side candidate (DC chain 04): it smooths the IT load at the PoC, so
+    # it follows the smoothing schedule and holds no operating reserve
+    # (`services.solver.bess_roles`). Same pack price and efficiencies as the
+    # generation-side unit; an hour of storage, sized by the smoothing stage.
+    n.add("StorageUnit", "bess_smoothing_new", bus="it_bus", carrier="battery",
+          p_nom=0.0, p_nom_extendable=True, p_nom_max=30.0, max_hours=1.0,
+          efficiency_store=0.95, efficiency_dispatch=0.95,
+          cyclic_state_of_charge=True)
+    _price(n, "storage_units", "bess_smoothing_new", "battery")
 
     _tag_columns(n)
+    # Battery roles (DC chain 04): the UPS rides through outages and the
+    # smoothing unit smooths the load (load-side); the new BESS shifts energy
+    # and holds reserve (generation-side).
+    n.storage_units["eh_bess_role"] = ""
+    n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = "load_side"
+    n.storage_units.at["bess_new", "eh_bess_role"] = "generation_side"
     n.buses.at["grid", "eh_poc"] = True
     # SCR gate input at the PoC: a 250 MVA fault level. The inverter-based
     # capacity is not stated: the SCR gate derives it from the converter-coupled
@@ -794,7 +809,9 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
             [DC_GRID_CO2_T_PER_MWH.get(y, DC_GRID_CO2_DEFAULT) for y in years], len(SNAPSHOTS))},
         index=snaps)
     n.remove("Generator", [g for g in ("genset_new", "ccgt_new") if g in n.generators.index])
-    n.remove("StorageUnit", "bess_new")
+    # The staged plan builds generation-side BESS per period; its load-side unit
+    # is the UPS (the smoothing candidate is sized by the single-year study).
+    n.remove("StorageUnit", ["bess_new", "bess_smoothing_new"])
     n.links.at["grid_import", "p_nom"] = _DC_POC_MW
     # The investment case's counterfactual bill is the served load at the
     # meter (`finance_case._lossy_poc`): with a lossy PoC chain it is not the
@@ -824,6 +841,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
               p_nom_max=30.0, max_hours=4.0, efficiency_store=0.95, efficiency_dispatch=0.95,
               cyclic_state_of_charge=True, build_year=y)
         _price(n, "storage_units", b, "battery")
+        n.storage_units.at[b, "eh_bess_role"] = "generation_side"
     # Storage cycles within each period: each period's week stands for 3-10
     # years, so no state of charge is carried into the next period
     # (gatekeeper review of #304; the same rule as eh_site.stage_network).

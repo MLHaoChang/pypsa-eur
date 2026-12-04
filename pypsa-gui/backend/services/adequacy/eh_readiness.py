@@ -131,6 +131,24 @@ def _outage_units(net, import_links) -> dict[str, Any]:
             "missing": missing[:_OUTAGE_MISSING_CAP]}
 
 
+def _bess_roles(net) -> dict[str, Any] | None:
+    """Each StorageUnit's battery role (DC chain 04), or None when the network uses no roles (no
+    ``eh_bess_role`` column: every battery then takes reserve and shifting, as before roles existed). Once the
+    column is there (the DC template sets it), a unit with no role is a gap: ``missing`` names it."""
+    from services.solver.bess_roles import COLUMN, role_of
+
+    su = net.storage_units
+    if COLUMN not in su.columns:
+        return None
+    units: dict[str, str] = {}
+    for s in su.index:
+        try:
+            units[str(s)] = role_of(su, s)
+        except ValueError:
+            units[str(s)] = ""  # a stale value is no role: the fix sets one
+    return {"units": units, "missing": [s for s, r in units.items() if not r]}
+
+
 def _is_open_tie(net, name) -> bool:
     """True when a Link carries nothing: its static ``p_max_pu`` is 0 and no
     ``links_t.p_max_pu`` series overrides it with a non-zero value."""
@@ -368,6 +386,8 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
         # A connection energized in steps (E2E slice 8): the MW available in
         # every period, so the Site card never reads the full rating as firm.
         "import_firm_mw": _import_firm_mw(net, links),
+        # DC chain 04: the Site card's battery-role row; None when the network uses no roles.
+        "bess_roles": _bess_roles(net),
     }
 
 
