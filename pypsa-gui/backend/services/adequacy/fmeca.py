@@ -137,8 +137,8 @@ CRITICALITY_BASIS_TEXT = (
 
 
 CRITICALITY_FORMULA_TEXT = (
-    "(availability with the element never failing − availability) × 8760 h × "
-    "the critical peak × VoLL"
+    "(availability with the element never failing − availability) × "
+    f"{HOURS_PER_YEAR:g} h × the critical peak × VoLL"
 )
 
 
