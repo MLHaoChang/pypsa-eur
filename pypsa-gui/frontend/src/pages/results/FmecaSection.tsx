@@ -146,7 +146,7 @@ function ExpertTable({ data }: { data: FmecaPayload }) {
                 <Euro v={r.sweep_criticality_eur_per_year}
                   missing={r.sweep_criticality_basis ? 'On another basis' : SWEEP_MISSING[data.sweep_reference]} />
                 <td className={textCell}>{r.sweep_criticality_basis ?? 'None'}</td>
-                <td className={`${textCell} min-w-[16rem]`}>{r.recommendation ?? 'None needed: not a single point of failure'}</td>
+                <td className={`${textCell} min-w-[16rem]`}>{r.recommendation ? sentenceStart(r.recommendation) : 'None needed: not a single point of failure'}</td>
               </tr>
             ))}
           </tbody>
