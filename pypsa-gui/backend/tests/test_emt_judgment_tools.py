@@ -258,3 +258,54 @@ def test_a_project_of_another_kind_is_refused_with_a_manifest_kind(hub, monkeypa
     ):
         got = _error(_dispatch(tool, args)).get("error_kind")
         assert got == "campus_wrong_project_kind" and got in tool_error_kinds(), tool
+
+
+def test_a_handler_the_routers_do_not_serve_counts_as_a_write(
+    hub, _auth_db, seeded_identity
+):
+    from services.project_write_gate import KIND
+    from tests.test_viewer_role_gate import _grant, _member
+
+    def stray(proj, db):  # on neither router
+        pytest.fail("a viewer reached an unplaced handler")
+
+    _engine, session_local = _auth_db
+    viewer = _member(session_local, seeded_identity["org_id"])
+    _grant(session_local, hub.id, viewer, "view", by=seeded_identity["user_id"])
+    chat_tools.set_acting_user(viewer)
+    assert chat_tools._campus_route_writes(stray)
+    with pytest.raises(HTTPException) as exc:
+        chat_tools._campus_route(stray, "Chat Hub")
+    assert exc.value.detail["error_kind"] == KIND
+
+
+def test_every_handler_the_campus_dispatchers_pass_resolves_to_a_route():
+    """Each `from routers.campus_electrical|gridspine import <handler> as _h` the dispatchers
+    hand to `_campus_route` serves a route, so its method set is never empty."""
+    import ast
+    from importlib import import_module
+    from pathlib import Path
+
+    root = Path(chat_tools.__file__).parent
+    files = [
+        root / "chat_tools.py",
+        *sorted((root / "chat_dispatchers").glob("[!_]*.py")),
+    ]
+    seen = 0
+    for path in files:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (
+                isinstance(node, ast.ImportFrom)
+                and node.module in ("routers.campus_electrical", "routers.gridspine")
+            ):
+                continue
+            for alias in node.names:
+                if alias.asname != "_h":
+                    continue
+                handler = getattr(import_module(node.module), alias.name)
+                assert chat_tools._campus_route_methods(handler), (
+                    path.name,
+                    alias.name,
+                )
+                seen += 1
+    assert seen > 20
