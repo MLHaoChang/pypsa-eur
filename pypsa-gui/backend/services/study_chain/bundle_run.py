@@ -74,6 +74,10 @@ _LOCK = threading.Lock()
 #: Jobs whose ``chain`` has had its turn (under ``_LOCK``): a run still on
 #: one of them that ended completed or failed has no job left to move it.
 _CHAINED: deque[str] = deque(maxlen=1024)
+#: Jobs marked before they go terminal whose ``chain`` is still to come
+#: (GK A (45) 3): ``clear_finished`` can drop such a job from the queue while
+#: its ``chain`` waits on ``_LOCK``, and that is not a gone job.
+_PENDING: set[str] = set()
 _UNQUEUED_REASON = "the next fork could not be queued"
 #: A step whose fork's row or folder is gone (GK B d).
 FORK_DELETED = "fork_deleted"
@@ -453,6 +457,8 @@ def _verdict(run: Mapping) -> tuple[str, str] | None:
         job = None  # a start that died before its job was queued
     state = (job or {}).get("status")
     if job is None:
+        if job_id in _PENDING:
+            return None  # cleared from the queue; its chain is still to come
         return "interrupted", _GONE_REASON
     if state == "interrupted":
         return "interrupted", "the app restarted while the bundle ran"
@@ -663,6 +669,12 @@ def run_queued(job, stop_event: threading.Event, *, solve=None) -> str:
     return "completed"
 
 
+def chain_pending(job) -> None:
+    """Mark ``job`` as one whose ``chain`` will run, before it goes terminal,
+    so a read never takes it for gone in between (``_verdict``)."""
+    _PENDING.add(str(job.id))
+
+
 def chain(job) -> None:
     """After a fork's job is terminal: queue the next fork, or finish the run.
     Under ``_LOCK``, so a stop and a new start never land between its read
@@ -673,6 +685,7 @@ def chain(job) -> None:
             _chain(job)
         finally:
             _CHAINED.append(str(job.id))
+            _PENDING.discard(str(job.id))
 
 
 def _chain(job) -> None:

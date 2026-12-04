@@ -1469,6 +1469,8 @@ class SolveQueue:
             logger.exception("solve_queue: scenario_bundle job %s failed", job.id)
         finally:
             log_queue.put(None)
+            if status != "aborted":
+                br.chain_pending(job)  # before terminal: a cleared job is not gone
             self._finish(job, status, error=error)
             if status != "aborted":
                 try:

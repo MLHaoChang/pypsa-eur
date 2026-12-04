@@ -933,3 +933,116 @@ def test_a_step_whose_fork_row_is_gone_fails_as_fork_deleted(client, made, monke
     BR.chain(job)
     assert queued == [3]
     assert BR.read(made.base.dir)["run"]["status"] == "running"
+
+
+# ── GK A (45) asks on d12a81c9 ────────────────────────────────────────────
+
+
+def test_a_stale_fork_shows_no_old_planning_table(client, made):
+    """GK A (45) 1: the fork's raw table carries a cost only while the
+    comparison judges that fork current."""
+    _run_all(made.dirs)
+    before = {f["slot"]: f["result"] for f in client.get(URL).json()["forks"]}
+    assert before[2] is not None and before[1] is not None
+    _edit_saved_fork(2)
+    after = {f["slot"]: f["result"] for f in client.get(URL).json()["forks"]}
+    assert after[2] is None
+    assert after[1] == before[1]
+
+
+def test_a_read_of_a_bundle_with_no_record_loads_no_network(client, made, monkeypatch):
+    """GK A (45) 2: a polled read of a bundle that has not run probes,
+    loads and hashes nothing; once a record exists it judges each fork."""
+    judged = []
+    real = BC.comparison_state
+    monkeypatch.setattr(
+        BC, "comparison_state", lambda *a, **kw: judged.append(a[1]) or real(*a, **kw)
+    )
+
+    def no_probe(*a, **kw):
+        raise AssertionError("probed with no record to judge")
+
+    monkeypatch.setattr(study_chain, "network_probe", no_probe)
+    view = client.get(URL).json()
+    assert judged == []
+    assert _stage(view, 1, "planning")["status"] == "not_run"
+    monkeypatch.undo()
+    monkeypatch.setattr(
+        BC, "comparison_state", lambda *a, **kw: judged.append(a[1]) or real(*a, **kw)
+    )
+    _run_all(made.dirs)
+    client.get(URL)
+    assert judged == [f"Tool Baseline-future-{i}" for i in (1, 2, 3)]
+
+
+def test_a_job_cleared_before_its_chain_ran_does_not_stop_the_run(
+    client, made, monkeypatch
+):
+    """GK A (45) 3: the job is terminal, `clear_finished` dropped it, and
+    its `chain` still waits on the bundle lock: a read leaves the run."""
+    from services import solve_queue as sq
+
+    bid = made.view["bundle"]["bundle_id"]
+    _running(made, 1)
+    BR._update(made.base.dir, bid, lambda i: i["run"].__setitem__("job_id", JOB_1))
+    job = _job(made, 1, "r9")
+    job.id = JOB_1
+    BR.chain_pending(job)
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: None)
+    assert client.get(URL).json()["bundle"]["run"]["status"] == "running"
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (SimpleNamespace(id=JOB_2), True),
+    )
+    BR.chain(job)
+    assert JOB_1 not in BR._PENDING
+    monkeypatch.setattr(
+        sq.solve_queue,
+        "get_job",
+        lambda _id: _queued(_id) if str(_id) == JOB_2 else None,
+    )
+    run = client.get(URL).json()["bundle"]["run"]
+    assert (run["status"], run["slot"], run["job_id"]) == ("running", 2, JOB_2)
+
+
+def test_the_queue_marks_the_chain_pending_before_the_job_is_terminal(
+    monkeypatch,
+):
+    """GK A (45) 3: `_finish` (after which `clear_finished` may drop the
+    job) runs only once the job is marked chain-pending."""
+    from services import solve_queue as sq
+
+    job = SimpleNamespace(
+        id="00000000-0000-0000-0000-0000000000f1", storage_dir="x", project_id="p"
+    )
+    seen = []
+    monkeypatch.setattr(sq.solve_queue, "_claim", lambda *a: "claimed")
+    monkeypatch.setattr(BR, "run_queued", lambda j, ev: "completed")
+    monkeypatch.setattr(
+        sq.solve_queue,
+        "_finish",
+        lambda j, status, error=None: seen.append(str(j.id) in BR._PENDING),
+    )
+    monkeypatch.setattr(BR, "chain", lambda j: BR._PENDING.discard(str(j.id)))
+    sq.solve_queue._run_scenario_bundle_job(job)
+    assert seen == [True]
+
+
+def test_an_unreadable_index_on_a_busy_read_is_a_named_problem(
+    client, eh_base, monkeypatch
+):
+    """GK A (45) 4: the timeout fallback reads the index guarded, never a 500."""
+    meta = json.loads((eh_base.dir / "metadata.json").read_text())
+    meta["scenario_bundle"] = {"schema_version": 7}
+    (eh_base.dir / "metadata.json").write_text(json.dumps(meta))
+
+    def busy(*a, **kw):
+        raise TimeoutError("project metadata busy")
+
+    monkeypatch.setattr(BR, "settle", busy)
+    r = client.get(URL)
+    assert (r.status_code, r.json()["problem"]) == (
+        200,
+        "the scenario bundle index has schema version 7",
+    )

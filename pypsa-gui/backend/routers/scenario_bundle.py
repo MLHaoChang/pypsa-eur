@@ -90,8 +90,15 @@ def _fork_view(db: DBSession, idx: dict, fork: dict, base_id: str) -> dict:
     if row is None:
         return out
     fork_dir = project_registry.project_dir(row)
-    probe = study_chain.network_probe(row.name, project_registry.registry_key(row))
-    out["chain"] = BC.comparison_state(fork_dir, row.name, probe)
+    # The cheap read first (GK A (45) 2): with no stored record there is
+    # nothing to judge, so no network is probed, loaded or hashed.
+    state = study_chain.chain_state(
+        fork_dir, study_chain.NetworkProbe(None, study_chain.NOT_OPEN)
+    )
+    if any(s["record"] is not None for s in state["stages"]):
+        probe = study_chain.network_probe(row.name, project_registry.registry_key(row))
+        state = BC.comparison_state(fork_dir, row.name, probe)
+    out["chain"] = state
     overrides, problem = B.read_overrides(fork_dir)
     out["overrides"] = overrides if overrides is not None else fork["overrides"]
     out["overrides_problem"] = problem
@@ -124,6 +131,12 @@ def _view(db: DBSession, proj: AuthorizedProject, idx: dict | None) -> dict:
             "refused": {"error_kind": exc.kind, "message": exc.message},
             "rows": [{**f, "rank": None} for f in figures],
         }
+    # A fork's planning table only with a current cost (GK A (45) 1): a
+    # stale or unjudged fork never shows its old lifecycle cost.
+    costed = {r["option_id"] for r in figures if r.get("cost") is not None}
+    for f in forks:
+        if f"future-{f['slot']}" not in costed:
+            f["result"] = None
     bundle = {k: v for k, v in idx.items() if k != "forks"}
     return {"bundle": bundle, "forks": forks, "comparison": comparison}
 
@@ -137,7 +150,15 @@ def get_scenario_bundle(
     except B.BundleError as exc:
         return {"bundle": None, "forks": [], "comparison": None, "problem": exc.message}
     except TimeoutError:
-        idx = BR.peek(proj.directory)  # the settle waits for the next read
+        try:
+            idx = BR.peek(proj.directory)  # the settle waits for the next read
+        except B.BundleError as exc:
+            return {
+                "bundle": None,
+                "forks": [],
+                "comparison": None,
+                "problem": exc.message,
+            }
     return _view(db, proj, idx)
 
 
