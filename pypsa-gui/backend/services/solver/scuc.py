@@ -34,7 +34,7 @@ component names (Generator, StorageUnit or Link). Empty means the automatic list
 
 A name that is not exactly one Generator, StorageUnit or Link, or a response time that is not a positive finite
 number, is refused before any build (`issues`, `ValidationRefused`). Each LP build appends a record to
-``n.meta["scuc"]["builds"]`` (one per rolling window, the reference run included) with its row count, build time
+``n.meta["scuc"]["builds"]`` (one per LP build: one per rolling window; the rolling run's reference solve works on a copy and is not recorded) with its row count, build time
 and solve time in seconds, so the runtime of every window is reported.
 """
 
@@ -311,7 +311,8 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
 
     sel = assets(n)
     ramp_factor = response / snapshot_minutes(n, sns)
-    responders: dict[str, Any] = {}  # name → its r_j(t) variable slice
+    # (component, name) → its r_j(t) variable slice: a Generator and a StorageUnit may share a name.
+    responders: dict[tuple[str, str], Any] = {}
 
     # Generators: per-unit headroom in the operating reserve's forms, plus the response-time ramp cap.
     gens = n.generators
@@ -401,7 +402,7 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
                 name=f"{_AUX_G}-ramp-fixed",
             )
         for g in holders:
-            responders[g] = r.sel(name=g)
+            responders[("Generator", g)] = r.sel(name=g)
 
     # Storage: the operating reserve's three forms (power, energy, cancelled charge).
     sus = names_in(svar, sel["storage_units"])
@@ -450,7 +451,7 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
             rs * da(cancel_coef, sus) - soc <= 0, name=f"{_AUX_S}-energy-cancel"
         )
         for s in sus:
-            responders[s] = rs.sel(name=s)
+            responders[("StorageUnit", s)] = rs.sel(name=s)
 
     # R_op(t): the operating-reserve requirement, so the same headroom never satisfies both rows (GK A S1).
     req_const = pd.Series(0.0, index=sns)
@@ -474,8 +475,8 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
     for i, (comp, name) in enumerate(listed):
         loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
         lhs = total
-        if name in responders:  # responders is not empty, so lhs is not None
-            lhs = lhs - responders[name]
+        if (comp, name) in responders:  # responders is not empty, so lhs is not None
+            lhs = lhs - responders[(comp, name)]
         expr = -loss if lhs is None else lhs - loss
         if req_var is not None:
             expr = expr - req_var

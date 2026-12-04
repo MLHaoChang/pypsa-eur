@@ -499,6 +499,8 @@ def _mixed_fleet():
     n.storage_units.loc["flex", "p_nom_min"] = (
         5.0  # a sized extendable battery, so its rows bound something
     )
+    # The committable unit is the cheapest, so it is committed in some snapshots and its form bounds something.
+    n.generators.loc["uc", "marginal_cost"] = 1.0
     return n
 
 
@@ -521,6 +523,7 @@ def test_each_response_row_matches_its_reserve_row():
     n = _mixed_fleet()
     fn = build_lp_chain(n, SolverConfig(reserve_share_load=0.2, scuc=True), None)
     assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
+    assert n.generators_t.status["uc"].sum() >= 1  # the committed form is exercised
     m = n.model
     pairs = [
         (f"{opres._AUX}-{t}", opres._AUX, f"{scuc._AUX_S}-{t}", scuc._AUX_S)
@@ -767,3 +770,47 @@ def test_the_record_closes_once():
     first = n.meta[scuc.META_KEY]["builds"][0]["solve_s"]
     scuc.finish(n)
     assert n.meta[scuc.META_KEY]["builds"][0]["solve_s"] == first
+
+
+def test_a_generator_and_a_battery_may_share_a_name():
+    # Responders are keyed by (component, name): losing Generator "x" keeps StorageUnit "x" as a responder.
+    n = _fleet(units=2, load=50.0)
+    n.add(
+        "Generator",
+        "x",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom=UNIT,
+        p_min_pu=0.3,
+        marginal_cost=10.0,
+        stand_by_cost=100.0,
+    )
+    n.add(
+        "StorageUnit",
+        "x",
+        bus="site",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=2.0,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=120.0,
+    )
+    q: queue.SimpleQueue = queue.SimpleQueue()
+    n.optimize.create_model()
+    scuc._wrap_with_scuc(n, None, {"scuc": True}, q)(n, n.snapshots)
+    m = n.model
+    rows = [str(c) for c in m.constraints if str(c).startswith(scuc.ROW)]
+    listed = n.meta[scuc.META_KEY]["contingencies"]
+    i = listed.index({"component": "Generator", "name": "x"})
+    c = m.constraints[f"{scuc.ROW}-{i}"]
+    t = n.snapshots[0]
+    terms = c.vars.sel(snapshot=t).values.ravel()
+    su = m.variables[scuc._AUX_S].labels.sel(name="x", snapshot=t).item()
+    gen = m.variables[scuc._AUX_G].labels.sel(name="x", snapshot=t).item()
+    co = c.coeffs.sel(snapshot=t).values.ravel()
+    assert (
+        float(co[terms == su].sum()) == 1.0
+    )  # the battery still responds to the generator's loss
+    assert float(co[terms == gen].sum()) == 0.0  # the lost generator does not
+    assert rows
