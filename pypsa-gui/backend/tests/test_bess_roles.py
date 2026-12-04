@@ -59,11 +59,17 @@ def _net_exchange(n, name="bess") -> pd.Series:
 
 
 def test_every_role_maps_to_its_constraint_sets():
-    assert set(R._SETS) == set(EH_BESS_ROLES)
-    assert R.constraint_sets("load_side") == {R.SMOOTHING}
-    assert R.constraint_sets("generation_side") == {R.RESERVE, R.SHIFTING}
-    assert R.constraint_sets("both") == {R.SMOOTHING, R.RESERVE, R.SHIFTING}
-    assert R.constraint_sets("") == {R.RESERVE, R.SHIFTING}
+    assert set(R._SETS) == {"", "load_side", "generation_side", "both"}
+    assert R.constraint_sets("load_side") == {"smoothing"}
+    assert R.constraint_sets("generation_side") == {"reserve", "shifting"}
+    assert R.constraint_sets("both") == {"smoothing", "reserve", "shifting"}
+    assert R.constraint_sets("") == {"reserve", "shifting"}
+
+
+def test_a_missing_role_value_reads_as_unset_and_bess_is_a_battery():
+    frame = pd.DataFrame({R.COLUMN: [None, float("nan"), "both"]}, index=["a", "b", "c"])
+    assert [R.role_of(frame, x) for x in "abc"] == ["", "", "both"]
+    assert R.is_battery("BESS") and R.is_battery("Li-ion battery") and not R.is_battery("PHS")
 
 
 def test_the_column_is_a_storage_unit_tag_and_refuses_an_unknown_role():
@@ -322,6 +328,12 @@ def test_a_bad_schedule_is_refused_before_the_solve(series, why):
     n.storage_units_t[R.SCHEDULE] = frame
     with pytest.raises(ValueError, match=f"bess: the smoothing schedule .*{why}"):
         R._wrap_with_bess_roles(n, None)
+
+
+def test_a_unit_missing_from_the_schedule_frame_holds_its_energy():
+    n = _network("load_side")
+    n.storage_units_t[R.SCHEDULE] = pd.DataFrame({"other": [1.0, 2.0, 3.0, 4.0]}, index=n.snapshots)
+    assert R.schedule(n, ["bess"], n.snapshots)["bess"].tolist() == [0.0, 0.0, 0.0, 0.0]
 
 
 def test_the_row_sign_is_dispatch_minus_store():
