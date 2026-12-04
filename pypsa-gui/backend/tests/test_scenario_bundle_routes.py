@@ -629,7 +629,194 @@ def test_the_last_fork_finishes_the_run(client, made):
     _running(made, 3)
     BR.chain(_job(made, 3, "r9"))
     run = BR.read(made.base.dir)["run"]
+    assert run["status"] == "done"
     assert (run["status"], run["reason"]) == ("done", "futures 2, 3 did not finish")
+
+
+JOB_1 = "00000000-0000-0000-0000-000000000001"
+JOB_2 = "00000000-0000-0000-0000-000000000002"
+
+
+def _queued(_id):
+    return {"status": "queued"}
+
+
+def test_a_read_while_the_run_starts_never_stops_it(client, made, monkeypatch):
+    """GK B 1: a GET between the run's record and its job's id settles
+    nothing; the run keeps its job."""
+    from services import solve_queue as sq
+
+    reads = []
+
+    def enqueue(fork, **kw):
+        t = threading.Thread(target=lambda: reads.append(client.get(URL).status_code))
+        t.start()
+        t.join(30)
+        return SimpleNamespace(id=JOB_1, kind="scenario_bundle", status="queued"), True
+
+    monkeypatch.setattr(BR, "_enqueue", enqueue)
+    monkeypatch.setattr(sq.solve_queue, "get_job", _queued)
+    r = client.post(f"{URL}/run")
+    assert r.status_code == 200, r.text
+    assert reads == [200]
+    run = BR.read(made.base.dir)["run"]
+    assert (run["status"], run["job_id"], run["reason"]) == ("running", JOB_1, None)
+
+
+def test_a_chain_never_moves_a_run_that_replaced_its_own(client, made, monkeypatch):
+    """A stop and a new start while the chain queues the next fork: the new
+    run keeps its slot and job."""
+    bid = made.view["bundle"]["bundle_id"]
+
+    def enqueue(fork, **kw):
+        def replaced(i):
+            i["run"] = {**i["run"], "run_id": "r10", "slot": 1, "job_id": "new"}
+
+        BR._update(made.base.dir, bid, replaced)
+        return SimpleNamespace(id=JOB_2), True
+
+    monkeypatch.setattr(BR, "_enqueue", enqueue)
+    _running(made, 1)
+    BR.chain(_job(made, 1, "r9"))
+    run = BR.read(made.base.dir)["run"]
+    assert (run["run_id"], run["slot"], run["job_id"]) == ("r10", 1, "new")
+
+
+def test_the_next_forks_slot_is_written_before_it_is_queued(client, made, monkeypatch):
+    """Another dispatcher may run the next fork's job before the chain
+    returns: the run must already name its slot."""
+    seen = []
+
+    def enqueue(fork, **kw):
+        seen.append(BR.read(made.base.dir)["run"]["slot"])
+        return SimpleNamespace(id=JOB_2), True
+
+    monkeypatch.setattr(BR, "_enqueue", enqueue)
+    _running(made, 1)
+    BR.chain(_job(made, 1, "r9"))
+    assert seen == [2]
+    assert BR.read(made.base.dir)["run"]["job_id"] == JOB_2
+
+
+def test_a_run_whose_chain_could_not_run_is_stopped_on_the_next_read(
+    client, made, monkeypatch
+):
+    """RUN-NEVER-ORPHANED-1: the job is terminal, `chain` and `chain_failed`
+    both raised, so nothing will queue the next fork."""
+    from services import solve_queue as sq
+
+    bid = made.view["bundle"]["bundle_id"]
+    _running(made, 1)
+    BR._update(made.base.dir, bid, lambda i: i["run"].__setitem__("job_id", JOB_1))
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: {"status": "completed"})
+    # Before the chain has had its turn the run is left to it.
+    assert client.get(URL).json()["bundle"]["run"]["status"] == "running"
+
+    def busy(fork, **kw):
+        raise TimeoutError("project metadata busy")
+
+    monkeypatch.setattr(BR, "_enqueue", busy)
+    job = _job(made, 1, "r9")
+    job.id = JOB_1
+    with pytest.raises(TimeoutError):
+        BR.chain(job)
+    run = client.get(URL).json()["bundle"]["run"]
+    assert (run["status"], run["reason"]) == (
+        "aborted",
+        "the next fork could not be queued",
+    )
+
+
+def test_an_interrupted_run_fails_the_forks_running_stage(client, made, monkeypatch):
+    """GK A C5: after a restart the fork does not read running for ever."""
+    from services import solve_queue as sq
+
+    _running(made, 2)
+    study_chain.mark_attempt(made.dirs[1], "planning", "running")
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: None)
+    assert client.get(URL).json()["bundle"]["run"]["status"] == "interrupted"
+    [planning] = [
+        s
+        for s in study_chain.chain_state(made.dirs[1])["stages"]
+        if s["stage"] == "planning"
+    ]
+    assert (planning["attempt"]["status"], planning["attempt"]["reason"]) == (
+        "failed",
+        "interrupted",
+    )
+
+
+def test_a_read_of_a_live_run_writes_nothing(client, made, monkeypatch):
+    """C9: a GET settles only a run whose job is gone."""
+    from services import solve_queue as sq
+
+    bid = made.view["bundle"]["bundle_id"]
+    _running(made, 1)
+    BR._update(made.base.dir, bid, lambda i: i["run"].__setitem__("job_id", JOB_1))
+    monkeypatch.setattr(sq.solve_queue, "get_job", _queued)
+    meta = made.base.dir / "metadata.json"
+    stamp = meta.stat().st_mtime_ns
+    assert client.get(URL).json()["bundle"]["run"]["status"] == "running"
+    assert meta.stat().st_mtime_ns == stamp
+
+
+def test_deleting_a_fork_mid_run_fails_its_step_by_name(client, made, monkeypatch):
+    """GK B 1, through the project delete route and its hook."""
+    _running(made, 1)
+    r = client.delete("/api/projects/Tool Baseline-future-3")
+    assert r.status_code == 200, r.text
+    run = BR.read(made.base.dir)["run"]
+    assert run["status"] == "running"
+    assert run["steps"]["3"] == {
+        "status": "failed",
+        "reason": "the fork 'Tool Baseline-future-3' was deleted",
+    }
+    queued = []
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (
+            queued.append(fork["slot"]) or SimpleNamespace(id=JOB_2),
+            True,
+        ),
+    )
+    BR.chain(_job(made, 1, "r9"))
+    assert queued == [2]
+    BR._set_step(
+        made.base.dir, made.view["bundle"]["bundle_id"], "r9", 2, status="done"
+    )
+    BR.chain(_job(made, 2, "r9"))
+    run = BR.read(made.base.dir)["run"]
+    assert (run["status"], run["reason"]) == ("done", "futures 3 did not finish")
+    assert (
+        run["steps"]["3"]["reason"] == "the fork 'Tool Baseline-future-3' was deleted"
+    )
+
+
+def test_a_bundle_delete_and_a_start_never_interleave(client, made, monkeypatch):
+    """The not-running check and the fork deletes are one step against a
+    concurrent start."""
+    real, started = F.delete_bundle_fork, []
+    monkeypatch.setattr(
+        BR, "_enqueue", lambda fork, **kw: (SimpleNamespace(id=JOB_1), True)
+    )
+
+    def delete(*a, **kw):
+        if not started:
+            t = threading.Thread(
+                target=lambda: started.append(client.post(f"{URL}/run").status_code)
+            )
+            started.append(t)
+            t.start()
+            t.join(2)
+            assert t.is_alive(), "a start ran while the bundle was being deleted"
+        return real(*a, **kw)
+
+    monkeypatch.setattr(F, "delete_bundle_fork", delete)
+    r = client.delete(URL)
+    assert r.status_code == 200, r.text
+    started[0].join(30)
+    assert started[1:] == [404]
 
 
 def test_a_job_of_a_superseded_run_does_nothing(client, made):

@@ -19,11 +19,23 @@ A run shown as running always has a live job (RUN-NEVER-ORPHANED-1):
 - a stop (``abort``) stops the run and aborts the job;
 - a failure to queue the next fork stops the run (``chain`` and
   ``chain_failed``);
-- a restart leaves a running job ``interrupted`` and drops a queued one from
-  memory, and the next read (``settle``) stops the run, naming why;
-- a fork deleted between steps is marked failed by name, and the run goes on
-  to the next fork. A deleted base takes the index with it, so the chain
-  finds nothing to queue.
+- a restart leaves a running job ``interrupted``, and the next read
+  (``settle``) stops the run, naming why, and fails the fork's stage that
+  was running. A queued job is restored from the job table on boot
+  (``solve_job_store.reconcile_on_boot``) and runs, so its run goes on;
+- a current job that ended completed or failed whose ``chain`` has had its
+  turn and left the run on it (``chain`` and ``chain_failed`` both raised)
+  is stopped by the next read too;
+- a fork deleted while the run waits for it (``forget_fork``, the project
+  delete's hook) is marked failed by name, and the run goes on to the next
+  fork; ``chain`` does the same for a fork whose row is gone. A deleted base
+  takes the index with it, so the chain finds nothing to queue.
+
+Locks: ``_LOCK`` (this process's bundle lock) is always taken first. Under
+it a path may take the network lock (``delete``'s fork deletes), the
+solve queue's own lock (``_enqueue``) and ``project_meta.locked`` (every
+index write), in that order; none of those is ever held while ``_LOCK`` is
+taken. ``run_queued`` and its step writes take only the metadata lock.
 
 A fork that fails is marked failed with its reason, and the other forks run
 and keep their records (GK A C5).
@@ -38,6 +50,7 @@ import json
 import logging
 import threading
 import uuid
+from collections import deque
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -49,10 +62,14 @@ from services.study_chain.bundle_chain import StepAborted, StepRefused, run_fork
 
 logger = logging.getLogger(__name__)
 
-#: A job in one of these states never runs or chains again.
-_JOB_GONE = ("aborted", "interrupted")
 _GONE_REASON = "the fork's run-queue job was stopped or the app restarted"
-_LOCK = threading.Lock()  # one start, stop or step update at a time in this process
+#: One start, stop, settle, chain or delete at a time in this process. Taken
+#: before any other lock, never under one (module docstring).
+_LOCK = threading.Lock()
+#: Jobs whose ``chain`` has had its turn (under ``_LOCK``): a run still on
+#: one of them that ended completed or failed has no job left to move it.
+_CHAINED: deque[str] = deque(maxlen=1024)
+_UNQUEUED_REASON = "the next fork could not be queued"
 
 
 def _now() -> str:
@@ -223,23 +240,24 @@ def delete(db, base_row) -> dict:
     from services.study import forks as F
 
     base_dir = project_registry.project_dir(base_row)
-    idx = settle(base_dir)
-    if idx is None:
-        raise B.BundleError(
-            "scenario_bundle_missing", "the project has no scenario bundle", 404
-        )
-    if (idx.get("run") or {}).get("status") == "running":
-        raise B.BundleError(
-            "scenario_bundle_running", "the bundle is running; stop it first", 409
-        )
-    for row in F.bundle_forks(db, base_row, idx["bundle_id"]):
-        try:
-            F.delete_bundle_fork(
-                db, row, bundle_id=idx["bundle_id"], base_uuid=str(base_row.id)
+    with _LOCK:  # the check and the deletes are one step against a start
+        idx = _settle(base_dir)
+        if idx is None:
+            raise B.BundleError(
+                "scenario_bundle_missing", "the project has no scenario bundle", 404
             )
-        except F.ForkError as exc:
-            raise B.BundleError(exc.code, exc.message, 409) from exc
-    _drop(base_dir, idx["bundle_id"])
+        if (idx.get("run") or {}).get("status") == "running":
+            raise B.BundleError(
+                "scenario_bundle_running", "the bundle is running; stop it first", 409
+            )
+        for row in F.bundle_forks(db, base_row, idx["bundle_id"]):
+            try:
+                F.delete_bundle_fork(
+                    db, row, bundle_id=idx["bundle_id"], base_uuid=str(base_row.id)
+                )
+            except F.ForkError as exc:
+                raise B.BundleError(exc.code, exc.message, 409) from exc
+        _drop(base_dir, idx["bundle_id"])
     return {"deleted": [f["name"] for f in idx.get("forks", [])]}
 
 
@@ -252,7 +270,7 @@ def set_overrides(db, base_row, slot: int, raw: Any) -> dict:
 
     base_dir = project_registry.project_dir(base_row)
     with _LOCK:
-        idx = settle(base_dir)
+        idx = _settle(base_dir)
         if idx is None:
             raise B.BundleError(
                 "scenario_bundle_missing", "the project has no scenario bundle", 404
@@ -299,15 +317,29 @@ def set_overrides(db, base_row, slot: int, raw: Any) -> dict:
 
 
 def forget_fork(base_dir, fork_id: str) -> None:
-    """Remove a deleted fork from the base's index (GK A C8)."""
-    idx, problem = B.read_index(base_dir)
-    if problem or idx is None:
-        return
+    """Remove a deleted fork from the base's index (GK A C8). A running run
+    marks the fork's waiting step failed by name (GK B 1), and its chain
+    goes on to the next fork."""
+    with _LOCK:
+        idx, problem = B.read_index(base_dir)
+        if problem or idx is None:
+            return
 
-    def change(new: dict) -> None:
-        new["forks"] = [f for f in new["forks"] if f.get("project_id") != fork_id]
+        def change(new: dict) -> None:
+            gone = [f for f in new["forks"] if f.get("project_id") == fork_id]
+            new["forks"] = [f for f in new["forks"] if f.get("project_id") != fork_id]
+            run = new.get("run") or {}
+            if run.get("status") != "running":
+                return
+            steps = run.setdefault("steps", {})
+            for f in gone:
+                if steps.get(str(f["slot"]), {}).get("status") in (None, "queued"):
+                    steps[str(f["slot"])] = {
+                        "status": "failed",
+                        "reason": f"the fork '{f['name']}' was deleted",
+                    }
 
-    _update(base_dir, idx["bundle_id"], change)
+        _update(base_dir, idx["bundle_id"], change)
 
 
 # ── the run ────────────────────────────────────────────────────────────────
@@ -359,33 +391,78 @@ def _stop(
     return _update(base_dir, bundle_id, change)
 
 
-def settle(base_dir) -> dict | None:
-    """The index, after stopping a running run whose current job is gone."""
+def settle(base_dir, *, wait: bool = True) -> dict | None:
+    """The index, after stopping a running run whose current job is gone.
+
+    Under ``_LOCK``, so it never reads a run between ``start``'s record and
+    its job's id, nor a ``chain`` between its steps. ``wait=False`` (the
+    GET) reads the index as it is when the lock is busy: its holder is
+    moving the run, and the next read settles. Writes only when it stops
+    the run."""
+    if not _LOCK.acquire(blocking=wait):
+        return read(base_dir)
+    try:
+        return _settle(base_dir)
+    finally:
+        _LOCK.release()
+
+
+def _settle(base_dir) -> dict | None:
+    """``settle`` with ``_LOCK`` held."""
     from services import solve_queue as sq
 
     idx = read(base_dir)
     run = (idx or {}).get("run") or {}
     if run.get("status") != "running":
         return idx
+    job_id = run.get("job_id") or ""
     try:
-        job = sq.solve_queue.get_job(uuid.UUID(run.get("job_id") or ""))
+        job = sq.solve_queue.get_job(uuid.UUID(job_id))
     except ValueError:
-        job = None
-    if job is not None and job.get("status") not in _JOB_GONE:
+        job = None  # a start that died before its job was queued
+    state = (job or {}).get("status")
+    if job is None or state == "interrupted":
+        status = "interrupted"
+        reason = (
+            _GONE_REASON if job is None else "the app restarted while the bundle ran"
+        )
+    elif state == "aborted":
+        status, reason = "aborted", _GONE_REASON
+    elif state in ("completed", "failed") and job_id in _CHAINED:
+        status, reason = "aborted", _UNQUEUED_REASON
+    else:
         return idx
-    reason = (
-        "the app restarted while the bundle ran"
-        if job is not None and job.get("status") == "interrupted"
-        else _GONE_REASON
-    )
-    status = (
-        "interrupted"
-        if job is None or job.get("status") == "interrupted"
-        else "aborted"
-    )
-    return _stop(
-        base_dir, idx["bundle_id"], run["run_id"], status=status, reason=reason
-    ) or read(base_dir)
+    got = _stop(base_dir, idx["bundle_id"], run["run_id"], status=status, reason=reason)
+    if got is not None and status == "interrupted":
+        _fail_attempts(got, run)
+    return got or read(base_dir)
+
+
+def _fail_attempts(idx: Mapping, run: Mapping) -> None:
+    """Mark the current fork's running stages failed: the process that ran
+    them is gone (GK A C5). Logged, never raised: the run is stopped."""
+    from db import session as _db
+    from services import project_registry, study_chain
+    from services.study_chain import record as R
+
+    fork = next((f for f in idx["forks"] if f["slot"] == run.get("slot")), None)
+    if fork is None:
+        return
+    try:
+        with _db.SessionLocal() as db:
+            row = _fork_by_id(db, fork, idx["bundle_id"])
+            if row is None:
+                return
+            fork_dir = project_registry.project_dir(row)
+        for stage in study_chain.chain_state(fork_dir)["stages"]:
+            if (stage.get("attempt") or {}).get("status") == R.RUNNING:
+                study_chain.mark_attempt(
+                    fork_dir, stage["stage"], R.FAILED, reason="interrupted"
+                )
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "scenario bundle: running stages of %s not marked failed", fork["name"]
+        )
 
 
 def start(db, user_id, base_row) -> dict:
@@ -395,7 +472,7 @@ def start(db, user_id, base_row) -> dict:
 
     base_dir = project_registry.project_dir(base_row)
     with _LOCK:
-        idx = settle(base_dir)
+        idx = _settle(base_dir)
         if idx is None:
             raise B.BundleError(
                 "scenario_bundle_missing", "the project has no scenario bundle", 404
@@ -430,15 +507,21 @@ def start(db, user_id, base_row) -> dict:
             "reason": None,
             "steps": {str(f["slot"]): {"status": "queued"} for f in forks},
         }
+        # The run is written before its job is queued, so the job finds it;
+        # `_LOCK` keeps `settle` off it until the job's id is written.
         _update(base_dir, idx["bundle_id"], lambda i: i.__setitem__("run", run))
-        job, created = _enqueue(
-            forks[0],
-            project_key=project_registry.registry_key(rows[0]),
-            storage_dir=str(project_registry.project_dir(rows[0])),
-            base_dir=base_dir,
-            run_id=run_id,
-            user_id=user_id,
-        )
+        try:
+            job, created = _enqueue(
+                forks[0],
+                project_key=project_registry.registry_key(rows[0]),
+                storage_dir=str(project_registry.project_dir(rows[0])),
+                base_dir=base_dir,
+                run_id=run_id,
+                user_id=user_id,
+            )
+        except BaseException:
+            _update(base_dir, idx["bundle_id"], lambda i: i.__setitem__("run", prev))
+            raise
         if not created:
             _update(base_dir, idx["bundle_id"], lambda i: i.__setitem__("run", prev))
             raise B.BundleError(
@@ -533,7 +616,18 @@ def run_queued(job, stop_event: threading.Event, *, solve=None) -> str:
 
 
 def chain(job) -> None:
-    """After a fork's job is terminal: queue the next fork, or finish the run."""
+    """After a fork's job is terminal: queue the next fork, or finish the run.
+    Under ``_LOCK``, so a stop and a new start never land between its read
+    of the run and its writes; once it has had its turn, ``settle`` stops a
+    run it left on this job (RUN-NEVER-ORPHANED-1)."""
+    with _LOCK:
+        try:
+            _chain(job)
+        finally:
+            _CHAINED.append(str(job.id))
+
+
+def _chain(job) -> None:
     from db import session as _db
     from services import project_registry
 
@@ -558,6 +652,18 @@ def chain(job) -> None:
                     reason=f"the fork '{fork['name']}' was deleted",
                 )
                 continue
+            # The slot first: with more than one dispatcher the next job can
+            # run before its id is written, and it must find its slot.
+            slot = fork["slot"]
+
+            def to_slot(i: dict, slot=slot) -> None:
+                r = i.get("run") or {}
+                if r.get("run_id") == rid and r.get("status") == "running":
+                    r["slot"] = slot
+
+            now = (_update(base_dir, bid, to_slot) or {}).get("run") or {}
+            if (now.get("run_id"), now.get("status")) != (rid, "running"):
+                return  # stopped, or replaced by a new run, meanwhile
             nxt, created = _enqueue(
                 fork,
                 project_key=project_registry.registry_key(row),
@@ -576,8 +682,14 @@ def chain(job) -> None:
                 )
                 return
 
-            def moved(i: dict, slot=fork["slot"], jid=str(nxt.id)) -> None:
-                i["run"].update(slot=slot, job_id=jid)
+            def moved(i: dict, slot=slot, jid=str(nxt.id)) -> None:
+                r = i.get("run") or {}
+                if (r.get("run_id"), r.get("status"), r.get("slot")) == (
+                    rid,
+                    "running",
+                    slot,
+                ):
+                    r["job_id"] = jid
 
             _update(base_dir, bid, moved)
             return
@@ -619,8 +731,10 @@ def _finish(base_dir, bundle_id: str, run_id: str) -> None:
 def job_cancelled(job) -> None:
     """The queue cancelled this fork's job before it ran: stop the run."""
     spec = _spec(job)
-    got = _current(spec.get("base_dir"), spec) if spec.get("base_dir") else None
-    if got:
+    with _LOCK:
+        got = _current(spec.get("base_dir"), spec) if spec.get("base_dir") else None
+        if not got:
+            return
         _stop(
             spec["base_dir"],
             got[0]["bundle_id"],
@@ -633,16 +747,17 @@ def job_cancelled(job) -> None:
 def chain_failed(job) -> None:
     """`chain` raised: no next fork will be queued, so stop the run."""
     spec = _spec(job)
-    try:
-        idx = read(spec.get("base_dir")) if spec.get("base_dir") else None
-    except B.BundleError:
-        return
-    run = (idx or {}).get("run") or {}
-    if run.get("run_id") == spec.get("run_id"):
-        _stop(
-            spec["base_dir"],
-            idx["bundle_id"],
-            run["run_id"],
-            status="aborted",
-            reason="the next fork could not be queued",
-        )
+    with _LOCK:
+        try:
+            idx = read(spec.get("base_dir")) if spec.get("base_dir") else None
+        except B.BundleError:
+            return
+        run = (idx or {}).get("run") or {}
+        if run.get("run_id") == spec.get("run_id"):
+            _stop(
+                spec["base_dir"],
+                idx["bundle_id"],
+                run["run_id"],
+                status="aborted",
+                reason=_UNQUEUED_REASON,
+            )

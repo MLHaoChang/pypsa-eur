@@ -7,11 +7,19 @@ reached only through the base's index and the ownership rule
 (``forks.is_bundle_owned``), never by a name the client sends.
 
 - ``GET``: the index, each fork's chain state and planning table, and the
-  comparison (``option_ranking.bundle_figures``). It settles a run whose job
-  is gone (``bundle_run.settle``) and takes no network lock: each fork's
-  state is ``bundle_chain.comparison_state``, which judges an open fork on
-  its own resident context (``study_chain.network_probe``) and a closed fork
-  on its saved network.
+  comparison (``option_ranking.bundle_figures``). It takes no network lock:
+  each fork's state is ``bundle_chain.comparison_state``, which judges an
+  open fork on its own resident context (``study_chain.network_probe``) and
+  a closed fork on its saved network.
+
+  It settles a run whose job is gone (``bundle_run.settle``), and that is
+  its one write. A crash or restart leaves a run recorded as running with
+  no job left to move it (RUN-NEVER-ORPHANED-1), and nothing else would
+  ever end it: the read that shows it is where it is noticed. ``settle``
+  writes only when it stops such a run (the index, and the fork's stage
+  that was running); a run with a live job, or none, is read and not
+  written. It does not wait for the bundle lock: while a start, stop or
+  chain holds it, the index is read as it is.
 - ``POST``: create the three forks. The body ``{"forks": [overrides × 3]}``
   is optional; without it the forks are the stress bundle's members.
 - ``POST .../run`` and ``POST .../abort``: start or stop the durable run.
@@ -125,7 +133,7 @@ def get_scenario_bundle(
     proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)
 ) -> dict:
     try:
-        idx = BR.settle(proj.directory)
+        idx = BR.settle(proj.directory, wait=False)
     except B.BundleError as exc:
         return {"bundle": None, "forks": [], "comparison": None, "problem": exc.message}
     except TimeoutError:
