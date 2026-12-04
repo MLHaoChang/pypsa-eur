@@ -1,0 +1,585 @@
+"""
+The study basis (DC chain 40): one project record of the system boundary and
+the study criteria, so every chain stage reads the same limits.
+
+- ``boundary``: the point of connection (``poc``: bus and link), the assets in
+  the model, the assets left out and the grid role (island, grid-connected, or
+  both).
+- ``criteria``: one entry per id in ``CRITERIA``, each with a value, unit,
+  pass rule, source and its citation. ``source`` is ``code`` (a public grid code
+  or standard, named in ``cite``) or ``user_choice`` (the app's or the user's
+  choice, explained in ``note``). A criterion with no target yet is
+  ``reported`` with no value.
+
+The basis is stored on the project meta inside the study chain's own key
+(``study_chain.basis``, ``services.study_chain``). An absent basis reads as
+``default_basis`` of the project's template; a stored one that fails
+``validate`` is reported as invalid, never replaced by the default.
+
+A stage reads its limits through ``limits_for(stage, basis)`` and pins the
+criteria it judged in its stage record (``inputs.basis``, ``record.py``). The
+pin is ``criterion_fingerprint``: the value, unit, metric and pass rule. A
+change of citation, note or source alone does not change what a stage judged,
+so it marks nothing out of date.
+
+Confidentiality (SAGC-1, GC-TEXT-1): defaults cite public grid codes and
+generic engineering only; a placeholder is a user choice with its note.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import re
+from typing import Any
+from collections.abc import Mapping
+
+from harness.guards import fingerprint
+
+SCHEMA_VERSION = 1
+
+GRID_ROLES = ("island", "grid_connected", "both")
+CODE, USER_CHOICE = "code", "user_choice"
+SOURCES = (CODE, USER_CHOICE)
+AT_MOST, AT_LEAST, WITHIN, REPORTED = "<=", ">=", "within", "reported"
+PASS_RULES = (AT_MOST, AT_LEAST, WITHIN, REPORTED)
+
+#: id → label, the unit a stored criterion must carry (None: any text), the
+#: pass rules it may carry, and the value bounds a judged value keeps to.
+CRITERIA: dict[str, dict[str, Any]] = {
+    "availability": {
+        "label": "Availability target",
+        "unit": "h/yr",
+        "rules": (AT_MOST, REPORTED),
+        "min": 0.0,
+        "max": 8760.0,
+    },
+    "poc_ramp": {
+        "label": "Ramp limit at the point of connection",
+        "unit": "MW/min",
+        "rules": (AT_MOST,),
+        "min": 0.0,
+        "max": math.inf,
+    },
+    "thd": {
+        "label": "Voltage THD at the point of connection",
+        "unit": "%",
+        "rules": (AT_MOST,),
+        "min": 0.0,
+        "max": 100.0,
+    },
+    "pst": {
+        "label": "Short-term flicker severity",
+        "unit": "Pst",
+        "rules": (AT_MOST,),
+        "min": 0.0,
+        "max": math.inf,
+    },
+    "unbalance": {
+        "label": "Voltage unbalance (negative sequence)",
+        "unit": "%",
+        "rules": (AT_MOST,),
+        "min": 0.0,
+        "max": 100.0,
+    },
+    "frequency_band": {
+        "label": "Frequency band, continuous operation",
+        "unit": "Hz",
+        "rules": (WITHIN,),
+        "min": 0.0,
+        "max": math.inf,
+    },
+    "voltage_band": {
+        "label": "Voltage band at the point of connection",
+        "unit": "pu",
+        "rules": (WITHIN,),
+        "min": 0.0,
+        "max": math.inf,
+    },
+    "co2": {
+        "label": "CO2 cap",
+        "unit": "t/yr",
+        "rules": (AT_MOST, REPORTED),
+        "min": 0.0,
+        "max": math.inf,
+    },
+    "cfe": {
+        "label": "Carbon-free energy share",
+        "unit": "%",
+        "rules": (AT_LEAST, REPORTED),
+        "min": 0.0,
+        "max": 100.0,
+    },
+    "cost_basis": {
+        "label": "Cost basis (money year)",
+        "unit": None,
+        "rules": (REPORTED,),
+        "min": 0.0,
+        "max": math.inf,
+    },
+}
+
+#: What each stage judges. The report reads every criterion.
+STAGE_CRITERIA: dict[str, tuple[str, ...]] = {
+    "inputs": (),
+    "load": ("poc_ramp", "thd", "pst", "unbalance"),
+    "time_base": (),
+    "ram": ("availability",),
+    "planning": ("availability", "poc_ramp", "co2", "cfe", "cost_basis"),
+    "dispatch": ("co2", "cfe", "frequency_band", "voltage_band"),
+    "dynamics": ("frequency_band", "voltage_band", "poc_ramp"),
+    "report": tuple(CRITERIA),
+}
+
+#: The fields a criterion's fingerprint covers (what a stage judged by).
+FINGERPRINT_FIELDS = ("value", "unit", "metric", "pass_rule")
+
+#: The grid-code profiles the default reads (``gridspine/templates/data/grid_codes.yaml``).
+PQ_PROFILE = "generic_assumed"
+FREQUENCY_PROFILE = "eu_rfg_dcc_ce"
+_FREQ_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*Hz unlimited")
+
+_GRID_ROLE_OF = {
+    "strong_grid": "grid_connected",
+    "weak_flexible": "both",
+    "off_grid": "island",
+}
+
+
+class BasisError(ValueError):
+    """A study basis that breaks the schema. The message names the criterion
+    (a known id only) and the field, never a stored value."""
+
+
+def _need(cond: bool, message: str) -> None:
+    if not cond:
+        raise BasisError(message)
+
+
+def _text(value: Any) -> bool:
+    return isinstance(value, str) and value.strip() != ""
+
+
+def _finite(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _check_value(cid: str, spec: dict, rule: str, value: Any) -> Any:
+    lo, hi = spec["min"], spec["max"]
+    if rule == REPORTED:
+        _need(
+            value is None or _text(value) or _finite(value),
+            f"criterion {cid}: a reported value is empty, text or a finite number",
+        )
+        _need(
+            not _finite(value) or lo <= value <= hi,
+            f"criterion {cid}: the value is outside {lo:g} to {hi:g}",
+        )
+        return value
+    if rule == WITHIN:
+        _need(
+            isinstance(value, (list, tuple)) and len(value) == 2,
+            f"criterion {cid}: the 'within' rule needs a band [low, high]",
+        )
+        _need(
+            all(_finite(v) for v in value),
+            f"criterion {cid}: both band ends must be finite numbers",
+        )
+        _need(
+            value[0] <= value[1],
+            f"criterion {cid}: the band's low end is above its high end",
+        )
+        _need(
+            lo <= value[0] and value[1] <= hi,
+            f"criterion {cid}: the band is outside {lo:g} to {hi:g}",
+        )
+        return [value[0], value[1]]
+    _need(
+        not isinstance(value, (list, tuple)),
+        f"criterion {cid}: a band needs the 'within' rule, not '{rule}'",
+    )
+    _need(_finite(value), f"criterion {cid}: the value must be a finite number")
+    _need(lo <= value <= hi, f"criterion {cid}: the value is outside {lo:g} to {hi:g}")
+    return value
+
+
+def _criterion(cid: str, raw: Any) -> dict:
+    spec = CRITERIA[cid]
+    _need(isinstance(raw, Mapping), f"criterion {cid} must be an object")
+    unit = raw.get("unit")
+    _need(_text(unit), f"criterion {cid} has no unit")
+    _need(
+        spec["unit"] is None or unit == spec["unit"],
+        f"criterion {cid}: the unit must be {spec['unit']}",
+    )
+    rule = raw.get("pass_rule")
+    _need(rule is not None, f"criterion {cid} has no pass rule")
+    _need(
+        rule in spec["rules"],
+        f"criterion {cid}: the pass rule must be one of {', '.join(spec['rules'])}",
+    )
+    source = raw.get("source")
+    _need(source is not None, f"criterion {cid} has no source")
+    _need(
+        source in SOURCES,
+        f"criterion {cid}: the source must be one of {', '.join(SOURCES)}",
+    )
+    if source == CODE:
+        _need(
+            _text(raw.get("cite")),
+            f"criterion {cid}: a grid-code criterion cites its code or standard",
+        )
+    else:
+        _need(
+            _text(raw.get("note")),
+            f"criterion {cid}: a user choice says where its value comes from (note)",
+        )
+    value = _check_value(cid, spec, rule, raw.get("value"))
+    out = {"value": value, "unit": unit, "pass_rule": rule, "source": source}
+    for key in ("metric", "cite", "note"):
+        if raw.get(key) is not None:
+            _need(_text(raw.get(key)), f"criterion {cid}: {key} must be text")
+            out[key] = raw[key]
+    return out
+
+
+def _names(raw: Any, what: str) -> list[str]:
+    _need(
+        isinstance(raw, list) and all(_text(v) for v in raw),
+        f"boundary {what} must be a list of names",
+    )
+    return list(raw)
+
+
+def _boundary(raw: Any) -> dict:
+    _need(isinstance(raw, Mapping), "the boundary must be an object")
+    poc = raw.get("poc")
+    if poc is not None:
+        _need(isinstance(poc, Mapping), "the boundary's poc must be an object")
+        for key in ("bus", "link"):
+            _need(
+                poc.get(key) is None or _text(poc.get(key)),
+                f"the boundary's poc {key} must be a name",
+            )
+        poc = {"bus": poc.get("bus"), "link": poc.get("link")}
+    role = raw.get("grid_role")
+    _need(role in GRID_ROLES, f"the grid role must be one of {', '.join(GRID_ROLES)}")
+    return {
+        "poc": poc,
+        "assets_in": _names(raw.get("assets_in"), "assets_in"),
+        "assets_out": _names(raw.get("assets_out"), "assets_out"),
+        "grid_role": role,
+    }
+
+
+def validate(raw: Any) -> dict:
+    """The basis in canonical form; BasisError naming the criterion and the
+    field when it breaks the schema. Every id in ``CRITERIA`` is present and
+    no other."""
+    _need(isinstance(raw, Mapping), "a study basis must be an object")
+    _need(
+        raw.get("schema_version") == SCHEMA_VERSION,
+        f"a study basis has schema version {SCHEMA_VERSION}",
+    )
+    criteria = raw.get("criteria")
+    _need(isinstance(criteria, Mapping), "the criteria must be an object")
+    _need(all(k in CRITERIA for k in criteria), "the criteria hold an unknown id")
+    missing = [cid for cid in CRITERIA if cid not in criteria]
+    _need(not missing, f"the criteria miss {', '.join(missing)}")
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "boundary": _boundary(raw.get("boundary")),
+        "criteria": {cid: _criterion(cid, criteria[cid]) for cid in CRITERIA},
+    }
+
+
+def criterion_fingerprint(criterion: Mapping | None) -> str:
+    """What a stage pins a criterion with: ``FINGERPRINT_FIELDS`` only; an
+    absent criterion has its own."""
+    if criterion is None:
+        return fingerprint(None)
+    return fingerprint({k: criterion.get(k) for k in FINGERPRINT_FIELDS})
+
+
+def limits_for(stage: str, basis: Mapping) -> dict[str, dict]:
+    """The criteria ``stage`` judges (``STAGE_CRITERIA``), read from
+    ``basis`` (validated here), each with its label."""
+    _need(stage in STAGE_CRITERIA, "unknown stage")
+    criteria = validate(basis)["criteria"]
+    return {
+        cid: {**criteria[cid], "label": CRITERIA[cid]["label"]}
+        for cid in STAGE_CRITERIA[stage]
+    }
+
+
+def override(basis: Mapping, cid: str, value: Any, note: str) -> dict:
+    """``basis`` with criterion ``cid`` set to ``value`` as a user choice.
+    Unit and pass rule stay as they are; the result is validated. An unchanged
+    value returns the basis as it is, so nothing goes out of date."""
+    current = validate(basis)
+    _need(cid in CRITERIA, "unknown criterion id")
+    _need(_text(note), f"criterion {cid}: an override says why (note)")
+    old = current["criteria"][cid]
+    if isinstance(value, tuple):
+        value = list(value)
+    if value == old["value"]:
+        return current
+    new = {k: v for k, v in old.items() if k != "cite"}
+    new.update(value=value, source=USER_CHOICE, note=note)
+    out = copy.deepcopy(current)
+    out["criteria"][cid] = new
+    return validate(out)
+
+
+# ── defaults ─────────────────────────────────────────────────────────────────
+
+
+def _grid_codes():
+    """``gridspine.templates.grid_codes``; BasisError when this build has no
+    gridspine (packaging test: OPTIONAL_AT_RUNTIME), so the default basis is
+    a named problem, never a 500."""
+    try:
+        from gridspine.templates import grid_codes
+    except ImportError as exc:
+        raise BasisError(
+            "the grid-code profiles need gridspine, which this build does not have"
+        ) from exc
+    return grid_codes
+
+
+def _load_profile(name: str) -> dict:
+    return _grid_codes().load_grid_code(name)
+
+
+def _from_limit(profile: dict, lim: Mapping, value: Any, unit: str, rule: str) -> dict:
+    """One profile limit as a criterion: ``code`` cites the profile and clause;
+    ``assumed`` (and ``extracted``, not yet confirmed) is a user choice whose
+    note is the clause."""
+    clause = str(lim.get("clause") or "")
+    out = {"value": value, "unit": unit, "pass_rule": rule}
+    if lim.get("source") == "code":
+        return {**out, "source": CODE, "cite": f"{profile.get('title', '')}: {clause}"}
+    prefix = (
+        ""
+        if lim.get("source") == "assumed"
+        else "read from a document, not yet confirmed: "
+    )
+    return {**out, "source": USER_CHOICE, "note": f"{prefix}{clause}"}
+
+
+def study_limits(profile: dict, poc_kv: float | None = None) -> dict[str, dict]:
+    """The criteria a grid-code profile sets, through grid_codes' public API:
+    THD, Pst, unbalance, the voltage band (at ``poc_kv``, or the profile's
+    only band) and the continuous frequency band. A limit the profile does not
+    set is left out."""
+    band_for = _grid_codes().band_for
+
+    out: dict[str, dict] = {}
+    for cid, key, unit in (
+        ("thd", "thd_limit_pct", "%"),
+        ("pst", "pst_limit", "Pst"),
+        ("unbalance", "unbalance_limit_pct", "%"),
+    ):
+        lim = profile.get(key)
+        if isinstance(lim, Mapping) and _finite(lim.get("value")):
+            out[cid] = _from_limit(profile, lim, float(lim["value"]), unit, AT_MOST)
+    bands = profile.get("voltage_bands") or []
+    band = (
+        band_for(profile, poc_kv)
+        if poc_kv is not None
+        else (bands[0] if len(bands) == 1 else None)
+    )
+    if band is not None:
+        out["voltage_band"] = _from_limit(
+            profile, band, [float(band["v_min"]), float(band["v_max"])], "pu", WITHIN
+        )
+    for req in profile.get("dynamic_requirements") or []:
+        m = (
+            _FREQ_RE.match(str(req.get("value", "")))
+            if req.get("id") == "frequency_ranges"
+            else None
+        )
+        if m:
+            out["frequency_band"] = _from_limit(
+                profile, req, [float(m[1]), float(m[2])], "Hz", WITHIN
+            )
+    return out
+
+
+#: Neither shipped profile sets a voltage-unbalance limit: a generic placeholder.
+UNBALANCE_PLACEHOLDER = {
+    "value": 2.0,
+    "unit": "%",
+    "pass_rule": AT_MOST,
+    "source": USER_CHOICE,
+    "note": (
+        "generic engineering placeholder until a grid code is supplied: EN 50160 "
+        "supply-voltage characteristic, negative-sequence unbalance up to 2 % "
+        "(a network characteristic, not an emission limit allocated to this site)"
+    ),
+}
+
+
+def _ledger_row(template: Mapping, item: str) -> Mapping | None:
+    for row in template.get("ledger") or []:
+        if isinstance(row, Mapping) and row.get("item") == item:
+            return row
+    return None
+
+
+def _poc_ramp(template: Mapping) -> dict:
+    row = _ledger_row(template, "connection_ramp")
+    if row is not None and _finite(row.get("value")) and row.get("unit") == "MW/min":
+        return {
+            "value": float(row["value"]),
+            "unit": "MW/min",
+            "pass_rule": AT_MOST,
+            "source": USER_CHOICE,
+            "note": str(row.get("note") or "the template's connection ramp row"),
+        }
+    load_variation_limits = _grid_codes().load_variation_limits
+
+    profile = _load_profile(PQ_PROFILE)
+    lim = load_variation_limits(profile)["load_ramp_mw_per_min"]
+    return _from_limit(profile, lim, float(lim["value"]), "MW/min", AT_MOST)
+
+
+def _unreadable(field: str) -> BasisError:
+    """A saved setting that is there but cannot be read is named, never read
+    as "not set" (review-gk N2b)."""
+    return BasisError(f"the solver settings' {field} cannot be read")
+
+
+def _co2(config: Mapping) -> dict:
+    cap = config.get("co2_limit_t_per_yr")
+    if cap is None or cap == 0:
+        # None or 0 is "no cap" (reliability_goal.OFF_WHEN_FALSY).
+        return {
+            "value": None,
+            "unit": "t/yr",
+            "pass_rule": REPORTED,
+            "source": USER_CHOICE,
+            "note": "no CO2 cap set: emissions are reported, not judged",
+        }
+    if not (_finite(cap) and cap > 0):
+        raise _unreadable("co2_limit_t_per_yr")
+    return {
+        "value": float(cap),
+        "unit": "t/yr",
+        "pass_rule": AT_MOST,
+        "source": USER_CHOICE,
+        "note": "the project's CO2 cap (solver settings)",
+    }
+
+
+def _cfe(config: Mapping) -> dict:
+    share = config.get("min_cfe_share")
+    if share is None or share == 0:
+        # None or 0 is "off" (services.solver.cfe_constraint.target_of).
+        return {
+            "value": None,
+            "unit": "%",
+            "pass_rule": REPORTED,
+            "source": USER_CHOICE,
+            "note": "no CFE target set: the CFE share is reported, not judged",
+        }
+    if not (_finite(share) and 0 < share <= 1):
+        raise _unreadable("min_cfe_share")
+    return {
+        "value": round(100.0 * share, 9),
+        "unit": "%",
+        "pass_rule": AT_LEAST,
+        "source": USER_CHOICE,
+        "note": "the project's CFE target (solver settings)",
+    }
+
+
+def _cost_basis(config: Mapping) -> dict:
+    finance = config.get("finance", {})
+    if finance is None:
+        finance = {}
+    if not isinstance(finance, Mapping):
+        raise _unreadable("finance")
+    currency = finance.get("currency", "EUR")
+    if not _text(currency):
+        raise _unreadable("finance.currency")
+    year = finance.get("currency_year")
+    if year is None:
+        return {
+            "value": None,
+            "unit": f"{currency} money year",
+            "pass_rule": REPORTED,
+            "source": USER_CHOICE,
+            "note": "no money year set in the project's finance settings",
+        }
+    if not (_finite(year) and year == int(year) and year > 0):
+        raise _unreadable("finance.currency_year")
+    return {
+        "value": int(year),
+        "unit": f"{currency} money year",
+        "pass_rule": REPORTED,
+        "source": USER_CHOICE,
+        "note": f"the project's cost basis: {currency} of {int(year)} (finance settings)",
+    }
+
+
+def _boundary_default(template: Mapping, archetype: str) -> dict:
+    ramp, fault = (
+        _ledger_row(template, "connection_ramp"),
+        _ledger_row(template, "fault_level"),
+    )
+    link = ramp.get("entity") if ramp is not None else None
+    bus = fault.get("entity") if fault is not None else None
+    return {
+        "poc": {"bus": bus, "link": link} if (bus or link) else None,
+        "assets_in": ["every component in the project network"],
+        "assets_out": ["the public network beyond the point of connection"],
+        "grid_role": _GRID_ROLE_OF[archetype],
+    }
+
+
+def default_basis(
+    template: Mapping | None, solver_config: Mapping | None = None
+) -> dict:
+    """The basis a project starts from, built without user input from its
+    template marker (``eh_template.json``, None without one) and its solver
+    settings: power quality and the voltage band from the ``PQ_PROFILE``
+    grid-code profile, the frequency band from ``FREQUENCY_PROFILE``, the
+    ramp limit from the template's ledger, availability and the grid role
+    from the project's reliability goal (``reliability_goal.effective_goal``)
+    and CO2, CFE and the cost basis from the solver settings. A setting that
+    is there but cannot be read raises BasisError naming it."""
+    from services.reliability_goal import availability_criterion, effective_goal
+
+    template = dict(template or {})
+    config = dict(solver_config or {})
+    goal = effective_goal(config, template)
+    pq = study_limits(_load_profile(PQ_PROFILE))
+    freq = study_limits(_load_profile(FREQUENCY_PROFILE))
+    _need(
+        "frequency_band" in freq,
+        f"the {FREQUENCY_PROFILE} profile no longer states its continuous frequency band",
+    )
+    criteria = {
+        "availability": availability_criterion(goal),
+        "poc_ramp": _poc_ramp(template),
+        "thd": pq["thd"],
+        "pst": pq["pst"],
+        "unbalance": pq.get("unbalance", UNBALANCE_PLACEHOLDER),
+        "frequency_band": freq["frequency_band"],
+        "voltage_band": pq["voltage_band"],
+        "co2": _co2(config),
+        "cfe": _cfe(config),
+        "cost_basis": _cost_basis(config),
+    }
+    return validate(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "boundary": _boundary_default(template, goal["site_archetype"]["value"]),
+            "criteria": criteria,
+        }
+    )
