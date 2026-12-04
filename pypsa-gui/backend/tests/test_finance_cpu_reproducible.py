@@ -80,6 +80,9 @@ def test_powers_is_whole_exponent_power_in_any_order_and_refuses_the_rest():
     assert grid.shape == (2, 4) and grid.tolist() == [[1.0, 0.5, 0.25, 0.125], [1.0, 2.0, 4.0, 8.0]]
     assert powers(0.0, np.array([0, 1])).tolist() == [1.0, 0.0]
     assert powers(1.1, np.array([], dtype=int)).shape == (0,)
+    from services.finance import metrics
+
+    assert metrics.npv(0.05, []) == 0.0 and metrics.irr([])[0] is None  # master's answers
     with pytest.raises(TypeError):
         powers(1.07, np.array([0.5, 1.0]))  # mid-year discounting is not whole years
     with pytest.raises(ValueError):

@@ -36,13 +36,14 @@ def powers(base, exponents) -> np.ndarray:
     return table[..., e]
 
 
-
 def _discounted_sum(c: np.ndarray, base) -> np.ndarray | float:
     """Σ c[t] / base**t, summed strictly in year order, for a scalar base or one
     row per base. `npv` and the IRR scan share it so the scan's value at a grid
     rate is exactly `npv` there: brentq re-evaluates the bracket ends with
     `npv` and refuses a bracket whose signs differ from the scan's (a root on
     a grid point, NPV ±1e-11, did when the two summed in different orders)."""
+    if c.shape[-1] == 0:
+        return np.zeros(np.shape(base))  # no cash: an NPV of 0, as np.sum gave
     return np.cumsum(c / powers(base, np.arange(c.shape[-1])), axis=-1)[..., -1]
 
 

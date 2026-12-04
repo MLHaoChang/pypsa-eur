@@ -49,8 +49,8 @@ from __future__ import annotations
 import numpy as np
 
 from services.finance.case import FinanceCase, cod_year_of, effective_parts
-from services.finance.metrics import powers
 from services.finance.cashflow import Operating, _templates_by_year, degradation_factor
+from services.finance.metrics import powers
 from services.finance.replacements import on_axis, remaining_life_terms, schedule
 from services.finance.timeline import Timeline
 
