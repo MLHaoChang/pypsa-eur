@@ -2496,7 +2496,7 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
     from models.finance import FinanceInputs
     from services.dispatch_status import dispatch_digest
     from services.finance.investment_case_runner import assumptions_digest, pack_versions
-    from services.results.finance_case import owner_assets_digest
+    from services.results.finance_case import degradation_digest, owner_assets_digest
 
     raw = getattr(cfg, "finance", None)
     try:
@@ -2511,10 +2511,13 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
         owner_assets = owner_assets_digest(n, commercial)
         # template-e2e 02b (W2): the case reads the energization schedule at build time.
         energization = schedule_digest(n)
+        # DC chain 45: the degradation curve, when it can reach the case.
+        degradation = degradation_digest(n, commercial)
     return assumptions_digest(finance=raw, commercial=commercial,
                               dispatch=dispatch_digest(n, result_df or _result_df), packs=pack_versions(fin),
                               solver=solver, owner_assets=owner_assets,
-                              extra_assets=extra_assets, energization=energization)
+                              extra_assets=extra_assets, energization=energization,
+                              degradation=degradation)
 
 
 def _ic_current_assumptions() -> tuple[tuple[str, dict] | None, str | None]:

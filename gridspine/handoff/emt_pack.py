@@ -87,6 +87,7 @@ from gridspine.handoff.test_battery import (
     Thevenin,
     battery_json,
     build_battery,
+    check_plant_ratings,
     contract_channels,
     corner_level,
     fault_impedance_ohm,
@@ -605,8 +606,12 @@ def write_emt_pack(
     ``model_set_id`` is cited in the manifest only when given. ``ratings``
     (a ``test_battery.PackRatings``, GC-13) is written to ``ratings.json``,
     hashed with the other files so the ``data_hash`` binds it, and its keys
-    are repeated in the manifest; read-back then judges on them.
+    are repeated in the manifest; read-back then judges on them. Ratings
+    that are not the campus's declared plant ratings are refused before
+    anything is written (``test_battery.check_plant_ratings``, GC-28).
     """
+    if ratings is not None:
+        check_plant_ratings(ratings, campus)
     out = Path(outdir)
     bus, vn_kv, pcc = pcc_data(campus)
     sources, gaps = study_sources(pcc)
@@ -719,7 +724,7 @@ def write_emt_pack(
 BUNDLE_DIR = "emt"
 
 
-def bundle_emt_pack(bundle_dir, campus, rows) -> dict:
+def bundle_emt_pack(bundle_dir, campus, rows, ratings=None) -> dict:
     """
     The EMT pack inside a campus bundle (``<bundle>/emt/``), for its manifest.
 
@@ -728,13 +733,14 @@ def bundle_emt_pack(bundle_dir, campus, rows) -> dict:
     or ``{"not_written": <reason>}`` when the campus data refuses the pack
     (any :class:`ContractError`, e.g. R/X = 0 at the PCC or a workbook field
     with no unit), so the PSS/E bundle is still written and the refusal is
-    recorded, not dropped. Any other exception propagates.
+    recorded, not dropped. Any other exception propagates. ``ratings``
+    (GC-28) is passed to :func:`write_emt_pack`.
     """
     installed = set(rows.loc[rows["status"] == 1, "unit_id"])
     target = Path(bundle_dir) / BUNDLE_DIR
     shutil.rmtree(target, ignore_errors=True)  # no stale pack from an earlier export
     try:
-        p = write_emt_pack(target, campus, stages={"hour": installed})
+        p = write_emt_pack(target, campus, stages={"hour": installed}, ratings=ratings)
     except ContractError as e:  # EmtPackError and the workbook's refusals
         return {"not_written": str(e)}
     return {

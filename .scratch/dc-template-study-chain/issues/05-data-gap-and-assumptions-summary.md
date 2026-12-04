@@ -3,7 +3,7 @@
 
 # 05 Data-gap and assumptions summary
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: GK B + UX
@@ -35,3 +35,10 @@ New `services/study_chain/data_gaps.py`, `pypsa-gui/frontend/src/pages/hubDesign
 - Expert: Full table with filters
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Follow-ups
+
+- Merge the Guided "Why this number" assumed rows into the "What we assumed" list (master had the pair; UX 40 accepted it as a follow-up).
+- Link outage rate, outage basis, connection ramp and oscillation once a test writes and reads each back through its card's route.
+- Remove the unused older `AssumptionsBehindResult` component and its test.
+- An IT-load "Data-centre set-up" shot needs a project with an assumed `dc_load` field.

@@ -518,3 +518,11 @@ def test_fields_no_write_route_is_checked_for_have_no_link():
             ],
         )
         assert all(r["fix"] is None for r in out.values()), field
+
+
+def test_an_unreadable_row_has_one_plain_label_and_no_exception_text():
+    r = by_key(run_problem="the run's assumed inputs could not be read")[
+        "unreadable:run assumptions"
+    ]
+    assert r["label"] == "Run assumptions" and r["shown"] == ""
+    assert "Error" not in r["label"] + r["source"]

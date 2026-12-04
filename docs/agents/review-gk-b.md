@@ -128,3 +128,10 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - Only `FileNotFoundError` means absent. An entry that exists but is not a readable file reads unreadable at every path the resolver walks (MARKER-UNREADABLE-1, #2306).
 - A currency the finance model accepts prints as money on every figure path. Physical units never do. A display allow-list narrower than the input validator is a regression (MONEY-UNITS-1, #2316).
 - A derived cost block discounts at the rate the engine discounts that same cash at. It skips the lines the engine skips (`DEGRADATION_SOURCE`), and honours the engine's not-established reasons rather than defaulting (LIFECYCLE-RATE-1, #2317).
+
+## Standing rulings (GK B 82, recorded 2026-12-04)
+
+- A permission gate that cannot classify a handler treats it as a write. A chat write tool runs `require_writable` on the project it names, not only the active one (FAIL-CLOSED-GATE-1, #2363).
+- A formatter or lint sweep of files outside the task is a NOT OK by itself; reviewed diffs stay task-sized (NO-SWEEP-1, #2338, #2363).
+- A catch-all that turns an exception into a user-facing row or refusal logs it server-side with `exc_info`; the UI text stays plain (LOG-WHAT-YOU-SWALLOW-1, #2348).
+- A derived cost block books a counterfactual-shared line as `clip(actual_cost − cf_cost, 0)`, building the counterfactual through the engine's own `build_operating` (SHARED-LINE-INCREMENT-1, #2317).
