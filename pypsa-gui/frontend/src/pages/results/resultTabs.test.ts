@@ -9,14 +9,14 @@ import { tabsFor } from './resultTabs'
 const EXPERT_SINGLE = [
   'summary', 'capex', 'dispatch', 'loadflow', 'grid_code', 'electrical_design', 'island',
   'grid_forming', 'flows', 'loadshape', 'prices', 'economics', 'emissions', 'curtailment',
-  'lostload', 'adequacy', 'storage', 'fmea', 'investment', 'asset',
+  'lostload', 'adequacy', 'storage', 'fmea', 'bill', 'contracts_revenue', 'investment', 'asset',
 ]
 const EXPERT_MULTI = [
   'summary', 'overview', 'capex', 'dispatch', 'loadflow', 'grid_code', 'electrical_design', 'island',
   'grid_forming', 'flows', 'loadshape', 'prices', 'economics', 'emissions', 'curtailment',
-  'lostload', 'adequacy', 'storage', 'fmea', 'investment', 'asset',
+  'lostload', 'adequacy', 'storage', 'fmea', 'bill', 'contracts_revenue', 'investment', 'asset',
 ]
-const GUIDED = ['summary', 'flows', 'loadshape', 'adequacy', 'fmea']
+const GUIDED = ['summary', 'flows', 'loadshape', 'adequacy', 'fmea', 'bill', 'contracts_revenue']
 
 describe('tabsFor', () => {
   it('Expert shows every result view but Overview on a single-period network', () => {
@@ -34,14 +34,14 @@ describe('tabsFor', () => {
     expect(tabsFor('expert', 'single', all)).toEqual([
       'summary', 'capex', 'dispatch', 'loadflow', 'grid_code', 'electrical_design', 'island',
       'grid_forming', 'flows', 'loadshape', 'prices', 'economics', 'emissions', 'curtailment',
-      'lostload', 'adequacy', 'storage', 'grid_risk', 'products', 'fmea', 'investment', 'asset',
+      'lostload', 'adequacy', 'storage', 'grid_risk', 'products', 'fmea', 'bill', 'contracts_revenue', 'investment', 'asset',
     ])
     expect(tabsFor('guided', 'multi', all)).toEqual(
-      ['summary', 'flows', 'loadshape', 'adequacy', 'grid_risk', 'products', 'fmea'])
+      ['summary', 'flows', 'loadshape', 'adequacy', 'grid_risk', 'products', 'fmea', 'bill', 'contracts_revenue'])
     expect(tabsFor('guided', 'single', { processUnits: true })).toEqual(
-      ['summary', 'flows', 'loadshape', 'adequacy', 'grid_risk', 'fmea'])
+      ['summary', 'flows', 'loadshape', 'adequacy', 'grid_risk', 'fmea', 'bill', 'contracts_revenue'])
     expect(tabsFor('guided', 'single', { products: true })).toEqual(
-      ['summary', 'flows', 'loadshape', 'adequacy', 'products', 'fmea'])
+      ['summary', 'flows', 'loadshape', 'adequacy', 'products', 'fmea', 'bill', 'contracts_revenue'])
   })
   it('never lists a Hand-off tab', () => {
     const tabs: string[] = tabsFor('expert', 'multi', { processUnits: true, products: true })

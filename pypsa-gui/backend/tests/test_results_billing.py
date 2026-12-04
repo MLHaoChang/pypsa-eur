@@ -363,3 +363,28 @@ def test_the_in_flight_refusal_carries_an_error_kind(reset_backend, monkeypatch)
         R.get_cfe_score()
     assert exc.value.detail["error_kind"] == "solver_in_flight"
     assert "score" in exc.value.detail["message"]
+
+
+# ── the Bill tab and the investment case read one bill (guided-results 08) ─
+
+
+@pytest.mark.live_solve
+def test_the_bill_tab_figure_is_the_one_the_investment_case_uses(reset_backend):
+    """Hand oracle: a flat 0.20 per kWh energy item on the import meter bills
+    0.20 × 1000 × Σ(import p0 × step hours). `/results/billing` (the Bill tab) and the
+    investment case's ledger input (`ledger_inputs(...).bill`) both give that figure."""
+    import routers.results as R
+    from services.results.value_flows import ledger_inputs
+
+    flat = {"id": "energy", "kind": "energy", "unit": "per_kwh",
+            "periods": [{"name": "all", "rate": 0.20}]}
+    n, cfg = _solved({"poc_link": "import", "import_tariff": _tariff(flat)})
+    imported_mwh = float((n.links_t.p0["import"] * n.snapshot_weightings.objective).sum())
+    assert imported_mwh > 0.0                       # the load is not covered by the PV alone
+    oracle = 0.20 * 1000.0 * imported_mwh
+
+    out = R.get_billing()
+    assert not isinstance(out, Response)
+    assert out["per_period"]["_"]["per_item_sampled"]["energy"] == pytest.approx(oracle, rel=1e-9)
+    inputs = ledger_inputs(n, cfg, result_df=R._results_run().result_df)
+    assert inputs.bill["_"]["energy"] == pytest.approx(oracle, rel=1e-9)

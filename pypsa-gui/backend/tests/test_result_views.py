@@ -75,7 +75,7 @@ def test_displayed_data_views_are_exactly_the_adapter_table():
 
 def test_guided_labels_follow_guided_tabs():
     guided = {v.tab for v in rv.RESULT_VIEWS if v.guided_label}
-    assert guided == {'summary', 'adequacy', 'fmea', 'flows', 'loadshape', 'grid_risk', 'products'}
+    assert guided == {'summary', 'adequacy', 'fmea', 'flows', 'loadshape', 'grid_risk', 'products', 'bill', 'contracts_revenue'}
 
 
 def test_gated_views_wait_for_their_tools():
@@ -153,6 +153,8 @@ BY_CARD = {
     'fmea': ('reliability', 'stress', 'stress_fmea'),
     'grid_risk': ('reliability', 'goal_study', 'grid_risk'),  # G2P-13
     'products': ('capacity', 'dispatch', 'costs_prices'),  # guided-results 09
+    'bill': ('commercial', 'tariffs', 'bill'),
+    'contracts_revenue': ('commercial', 'contracts', 'contracts_revenue'),
     'investment': ('commercial', 'investment_case', 'investment_case'),
     'asset': (None, None, None),
 }

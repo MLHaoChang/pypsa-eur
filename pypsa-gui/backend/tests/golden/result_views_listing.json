@@ -169,6 +169,20 @@
     "card": "capacity"
    },
    {
+    "id": "bill",
+    "label": "Bill",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
+    "id": "contracts_revenue",
+    "label": "Contracts & revenue",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
     "id": "investment",
     "label": "Investment case",
     "data": "available",
@@ -354,6 +368,20 @@
     "card": "capacity"
    },
    {
+    "id": "bill",
+    "label": "Bill",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
+    "id": "contracts_revenue",
+    "label": "Contracts & revenue",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
     "id": "investment",
     "label": "Investment case",
     "data": "available",
@@ -446,6 +474,20 @@
     "data": "available",
     "shown": false,
     "card": "capacity"
+   },
+   {
+    "id": "bill",
+    "label": "Bill",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
+    "id": "contracts_revenue",
+    "label": "Contracts & revenue",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
    },
    {
     "id": "overview",
@@ -638,6 +680,20 @@
     "data": "available",
     "shown": false,
     "card": "capacity"
+   },
+   {
+    "id": "bill",
+    "label": "Bill",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
+   },
+   {
+    "id": "contracts_revenue",
+    "label": "Contracts & revenue",
+    "data": "available",
+    "shown": false,
+    "card": "commercial"
    },
    {
     "id": "overview",

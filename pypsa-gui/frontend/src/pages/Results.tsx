@@ -29,6 +29,8 @@ import LostLoadTab from './results/LostLoadTab'
 import AdequacyTab from './results/AdequacyTab'
 import FmeaTab from './results/FmeaTab'
 import InvestmentTab from './results/InvestmentTab'
+import BillTab from './results/BillTab'
+import ContractsRevenueTab from './results/ContractsRevenueTab'
 import StorageCycling from './results/StorageCycling'
 import EnergyFlowsTab from './results/EnergyFlowsTab'
 import LoadShapeTab from './results/LoadShapeTab'
@@ -86,7 +88,7 @@ const VALID_TABS: ReadonlySet<ResultsTab> = new Set<ResultsTab>([
   'summary', 'overview', 'capex', 'dispatch', 'loadflow', 'prices', 'emissions',
   'economics', 'curtailment', 'lostload', 'adequacy', 'storage', 'asset',
   'fmea', 'investment', 'flows', 'loadshape', 'grid_code', 'electrical_design',
-  'island', 'grid_forming', 'grid_risk', 'products', 'reports', 'exports', 'equipment_schedule', 'specialist_packet',
+  'island', 'grid_forming', 'grid_risk', 'products', 'bill', 'contracts_revenue', 'reports', 'exports', 'equipment_schedule', 'specialist_packet',
 ])
 
 function loadInitialTab(): ResultsTab {
@@ -141,6 +143,8 @@ const RESULTS_TO_COMPARE_TAB: Record<ResultsTab, CompareTab> = {
   grid_risk: 'lost_load',      // G2P-13: the nearest compared frame is the lost production
   // No investment compare tab exists (IC P3 WP3.5) — alias to overview.
   investment: 'overview',
+  bill: 'overview',            // no compared frame for the bill or the contracts: alias to overview
+  contracts_revenue: 'overview',
   // Hand-off tabs are not result frames the rail can compare.
   reports: 'overview',
   exports: 'overview',
@@ -779,6 +783,8 @@ export default function Results() {
       {t === 'flows'       && <EnergyFlowsTab />}
       {t === 'loadshape'   && <LoadShapeTab />}
       {t === 'investment'  && <InvestmentTab />}
+      {t === 'bill'        && <BillTab />}
+      {t === 'contracts_revenue' && <ContractsRevenueTab />}
       {t === 'grid_code'   && <GridCodeTab />}
       {t === 'electrical_design' && <ElectricalDesignTab />}
       {t === 'island'      && <IslandTab />}
