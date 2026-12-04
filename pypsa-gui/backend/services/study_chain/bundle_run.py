@@ -55,7 +55,6 @@ import json
 import logging
 import threading
 import uuid
-from collections import deque
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -71,12 +70,11 @@ _GONE_REASON = "the fork's run-queue job was stopped or the app restarted"
 #: One start, stop, settle, chain or delete at a time in this process. Taken
 #: before any other lock, never under one (module docstring).
 _LOCK = threading.Lock()
-#: Jobs whose ``chain`` has had its turn (under ``_LOCK``): a run still on
-#: one of them that ended completed or failed has no job left to move it.
-_CHAINED: deque[str] = deque(maxlen=1024)
 #: Jobs marked before they go terminal whose ``chain`` is still to come
 #: (GK A (45) 3): ``clear_finished`` can drop such a job from the queue while
-#: its ``chain`` waits on ``_LOCK``, and that is not a gone job.
+#: its ``chain`` waits on ``_LOCK``, and that is not a gone job. A run still
+#: on a completed or failed job that is not here has no job left to move it:
+#: its chain has had its turn, or the app restarted before it ran (GK B (83) 1).
 _PENDING: set[str] = set()
 _UNQUEUED_REASON = "the next fork could not be queued"
 #: A step whose fork's row or folder is gone (GK B d).
@@ -325,6 +323,12 @@ def set_overrides(db, base_row, slot: int, raw: Any) -> dict:
             )
         fork_dir = project_registry.project_dir(row)
         own, problem = B.read_overrides(fork_dir)
+        if problem:  # unreadable is never overwritten (GK B 4, GK B (83) 3)
+            raise B.BundleError(
+                "scenario_bundle_unreadable",
+                f"the fork '{fork['name']}' overrides cannot be read: {problem}",
+                409,
+            )
         if own == overrides and fork["overrides"] == overrides:
             return idx
         project_meta.update_key(fork_dir, B.OVERRIDES_KEY, lambda _cur: dict(overrides))
@@ -343,6 +347,13 @@ def forget_fork(base_dir, fork_id: str) -> None:
     goes on to the next fork."""
     with _LOCK:
         idx, problem = B.read_index(base_dir)
+        if problem:
+            logger.warning(
+                "scenario bundle: fork %s not removed from %s: %s",
+                fork_id,
+                base_dir,
+                problem,
+            )
         if problem or idx is None:
             return
 
@@ -449,7 +460,7 @@ def peek(base_dir) -> dict | None:
 
 def _verdict(run: Mapping) -> tuple[str, str] | None:
     """(status, reason) to stop a running ``run`` with, None while its job
-    still moves it. Reads only: the job table and ``_CHAINED``."""
+    still moves it. Reads only: the job table and ``_PENDING``."""
     from services import solve_queue as sq
 
     job_id = run.get("job_id") or ""
@@ -466,7 +477,7 @@ def _verdict(run: Mapping) -> tuple[str, str] | None:
         return "interrupted", "the app restarted while the bundle ran"
     if state == "aborted":
         return "aborted", _GONE_REASON
-    if state in ("completed", "failed") and job_id in _CHAINED:
+    if state in ("completed", "failed") and job_id not in _PENDING:
         return "aborted", _UNQUEUED_REASON
     return None
 
@@ -613,6 +624,9 @@ def _current(base_dir, spec: Mapping) -> tuple[dict, dict] | None:
     try:
         idx = read(base_dir)
     except B.BundleError:
+        logger.warning(
+            "scenario bundle: index of %s unreadable", base_dir, exc_info=True
+        )
         return None
     run = (idx or {}).get("run") or {}
     if run.get("run_id") != spec.get("run_id") or run.get("status") != "running":
@@ -686,7 +700,6 @@ def chain(job) -> None:
         try:
             _chain(job)
         finally:
-            _CHAINED.append(str(job.id))
             _PENDING.discard(str(job.id))
 
 
@@ -838,6 +851,11 @@ def chain_failed(job) -> None:
         try:
             idx = read(spec.get("base_dir")) if spec.get("base_dir") else None
         except B.BundleError:
+            logger.warning(
+                "scenario bundle: run of job %s not stopped, its index is unreadable",
+                job.id,
+                exc_info=True,
+            )
             return
         run = (idx or {}).get("run") or {}
         if run.get("run_id") == spec.get("run_id"):

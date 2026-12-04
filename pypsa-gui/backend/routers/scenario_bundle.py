@@ -33,6 +33,7 @@ metadata lock answers 409 ``project_metadata_busy``.
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -49,6 +50,7 @@ from services.study_chain import bundle_chain as BC
 from services.study_chain import bundle_run as BR
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _refuse(exc: B.BundleError):
@@ -121,6 +123,17 @@ def _view(db: DBSession, proj: AuthorizedProject, idx: dict | None) -> dict:
             for f in forks
         ]
     )
+    # A future whose step in the current run is not done is not ranked on
+    # an earlier run's record (GK B (83) 5).
+    steps = (idx.get("run") or {}).get("steps") or {}
+    for f in figures:
+        step = steps.get(f["option_id"].removeprefix("future-")) or {}
+        status = step.get("status")
+        if status not in (None, "done"):
+            f["cost"] = None
+            f["reason"] = (
+                f"no lifecycle cost: this future is {status} in the current run"
+            )
     try:
         comparison = OR.rank_lifecycle_cost(figures)
     except OR.VariantError as exc:
@@ -148,11 +161,13 @@ def get_scenario_bundle(
     try:
         idx = BR.settle(proj.directory, wait=False)
     except B.BundleError as exc:
+        logger.warning("scenario bundle of %s unreadable", proj.name, exc_info=True)
         return {"bundle": None, "forks": [], "comparison": None, "problem": exc.message}
     except TimeoutError:
         try:
             idx = BR.peek(proj.directory)  # the settle waits for the next read
         except B.BundleError as exc:
+            logger.warning("scenario bundle of %s unreadable", proj.name, exc_info=True)
             return {
                 "bundle": None,
                 "forks": [],

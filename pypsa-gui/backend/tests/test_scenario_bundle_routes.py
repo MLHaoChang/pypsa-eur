@@ -720,6 +720,9 @@ def test_a_run_whose_chain_could_not_run_is_stopped_on_the_next_read(
     _running(made, 1)
     BR._update(made.base.dir, bid, lambda i: i["run"].__setitem__("job_id", JOB_1))
     monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: {"status": "completed"})
+    job = _job(made, 1, "r9")
+    job.id = JOB_1
+    BR.chain_pending(job)
     # Before the chain has had its turn the run is left to it.
     assert client.get(URL).json()["bundle"]["run"]["status"] == "running"
 
@@ -727,8 +730,6 @@ def test_a_run_whose_chain_could_not_run_is_stopped_on_the_next_read(
         raise TimeoutError("project metadata busy")
 
     monkeypatch.setattr(BR, "_enqueue", busy)
-    job = _job(made, 1, "r9")
-    job.id = JOB_1
     with pytest.raises(TimeoutError):
         BR.chain(job)
     run = client.get(URL).json()["bundle"]["run"]
@@ -1072,3 +1073,82 @@ def test_an_unreadable_index_on_a_busy_read_is_a_named_problem(
         200,
         "the scenario bundle index has schema version 7",
     )
+
+
+# ── GK B (83) asks on 2fadc684 ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("state", ["completed", "failed"])
+def test_a_terminal_job_whose_chain_never_ran_settles_the_run(
+    client, made, monkeypatch, state
+):
+    """GK B (83) 1: the job finished and the app restarted (or the marks
+    were lost) before its chain ran. No pending chain: the run is settled,
+    never left running."""
+    from services import solve_queue as sq
+
+    bid = made.view["bundle"]["bundle_id"]
+    _running(made, 1)
+    BR._update(made.base.dir, bid, lambda i: i["run"].__setitem__("job_id", JOB_1))
+    monkeypatch.setattr(BR, "_PENDING", set())
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: {"status": state})
+    run = client.get(URL).json()["bundle"]["run"]
+    assert (run["status"], run["reason"]) == (
+        "aborted",
+        "the next fork could not be queued",
+    )
+    assert client.post(f"{URL}/run").status_code != 409
+
+
+def test_an_override_edit_refuses_an_unreadable_overrides_block(client, made):
+    """GK B (83) 3: the fork's own block is unreadable: refused by name and
+    left as it is, never overwritten."""
+    meta = json.loads((made.dirs[0] / "metadata.json").read_text())
+    meta["scenario_overrides"] = {"load_growth": "lots"}
+    (made.dirs[0] / "metadata.json").write_text(json.dumps(meta))
+    r = client.patch(f"{URL}/forks/1", json={"overrides": {"load_growth": 1.1}})
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+        409,
+        "scenario_bundle_unreadable",
+    )
+    assert r.json()["detail"]["message"].startswith(
+        "the fork 'Tool Baseline-future-1' overrides cannot be read: "
+    )
+    after = json.loads((made.dirs[0] / "metadata.json").read_text())
+    assert after["scenario_overrides"] == {"load_growth": "lots"}
+
+
+@pytest.mark.parametrize("status", ["queued", "stopped", "failed"])
+def test_a_future_not_done_in_the_current_run_is_not_ranked(client, made, status):
+    """GK B (83) 5: future 2 has a fresh record from an earlier run, but its
+    step in the current run is not done: it is listed with the reason and
+    not ranked, and its old table is not shown."""
+    _run_all(made.dirs)
+    bid = made.view["bundle"]["bundle_id"]
+
+    def change(idx):
+        idx["run"] = {
+            "run_id": "r2",
+            "status": "aborted",
+            "slot": 2,
+            "job_id": None,
+            "reason": None,
+            "steps": {
+                "1": {"status": "done"},
+                "2": {"status": status},
+                "3": {"status": "done"},
+            },
+        }
+
+    BR._update(made.base.dir, bid, change)
+    view = client.get(URL).json()
+    comparison = view["comparison"]
+    assert comparison["judged"] == 2
+    [row] = [r for r in comparison["rows"] if r["option_id"] == "future-2"]
+    assert (row["cost"], row["rank"], row["reason"]) == (
+        None,
+        None,
+        f"no lifecycle cost: this future is {status} in the current run",
+    )
+    [fork2] = [f for f in view["forks"] if f["slot"] == 2]
+    assert fork2["result"] is None
