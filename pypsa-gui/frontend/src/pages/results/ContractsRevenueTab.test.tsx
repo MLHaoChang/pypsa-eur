@@ -3,7 +3,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import type { BillingPayload, CfeScorePayload } from '../../api/commercial'
-import { CFE_LABEL, ContractsTable, settledPrice } from './ContractsRevenueTab'
+import { CFE_LABEL, ContractsTable, STREAM_LABEL, settledPrice } from './ContractsRevenueTab'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 vi.mock('./openPanel', () => ({ openPanel: vi.fn() }))
 
@@ -25,7 +27,7 @@ describe('ContractsTable', () => {
                                              quantity_mwh: null, amount: 5200, payee: 'Leasing GmbH' })]),
                  export: { _: { volume_mwh: 50, revenue: 1500, avg_price: 30 } } }} />)
     const ppa = within(screen.getByTestId('contract-row-ppa1-ppa_energy-0')).getAllByRole('cell').map(c => c.textContent)
-    expect(ppa.slice(0, 5)).toEqual(['Ppa1', 'PPA energy', 'site → Solar BV', '200.0', '10.00'])
+    expect(ppa.slice(0, 5)).toEqual(['Ppa1', 'PPA energy', 'Site → Solar BV', '200.0', '10.00'])
     expect(ppa[5]).toMatch(/2.?k$/)
     const lease = within(screen.getByTestId('contract-row-lease1-lease_payment-1')).getAllByRole('cell').map(c => c.textContent)
     expect(lease.slice(3, 5)).toEqual(['—', '—'])
@@ -34,6 +36,7 @@ describe('ContractsTable', () => {
     expect(screen.getByTestId('cfe-score').textContent).toContain(CFE_LABEL)
     expect(screen.getByTestId('cfe-score').textContent).toContain('62.5 %')
     expect(screen.getByTestId('contracts-revenue').textContent).toContain('Price (€/MWh)')
+    expect(screen.getByTestId('contracts-revenue').textContent).toContain('Amount (€)')
   })
 
   it('omits the CFE score when the run has none, and says what is missing when no contract is set', () => {
@@ -46,5 +49,19 @@ describe('ContractsTable', () => {
   it('has no price for a line without volume', () => {
     expect(settledPrice(line({ quantity_mwh: 0 }))).toBeNull()
     expect(settledPrice(line({ amount: null }))).toBeNull()
+  })
+
+  it('has words for every value stream the settlement emits, so no key is ever shown', () => {
+    const src = readFileSync(resolve(__dirname, '../../../../backend/services/commercial/participants.py'), 'utf8')
+    const block = /_SETTLEMENT_STREAMS = \{([\s\S]*?)\n\}/.exec(src)?.[1] ?? ''
+    const streams = [...block.matchAll(/"(\w+)": "/g)].map(m => m[1])
+    expect(streams).toContain('ppa_energy')
+    for (const v of [...streams, 'ppa_excess_mwh']) expect(STREAM_LABEL[v], v).toBeTruthy()
+  })
+
+  it('shows the inputs link once however many periods there are', () => {
+    render(<ContractsTable currency="EUR" cfe={null}
+      payload={payload([line({ period: 2030 }), line({ period: 2040 })])} />)
+    expect(screen.getAllByTestId('commercial-inputs-link')).toHaveLength(1)
   })
 })

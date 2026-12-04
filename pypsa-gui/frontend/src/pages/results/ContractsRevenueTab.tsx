@@ -17,8 +17,12 @@ type Line = BillingPayload['contracts']['lines'][number]
 export const STREAM_LABEL: Record<string, string> = {
   ppa_energy: 'PPA energy', ppa_excess_mwh: 'PPA volume over the cap (not settled)',
   ppa_sleeving_fee: 'PPA sleeving fee', lease_payment: 'Lease payment',
+  cfd_difference: 'Contract for difference', dr_availability: 'Demand response availability',
+  dr_activation: 'Demand response activation', eaas_fee: 'Energy-as-a-service fee',
 }
-const streamLabel = (s: string) => STREAM_LABEL[s] ?? s.replace(/_/g, ' ')
+/** Every value stream the settlement emits has words (a test reads participants.py); an unknown one shows a dash, never its key. */
+const streamLabel = (s: string) => STREAM_LABEL[s] ?? '—'
+const partyWords = (p: string | null) => (p ? displayName(p) : '—')
 
 /** Settled amount per MWh; blank when the line has no volume. */
 export const settledPrice = (l: Line): number | null =>
@@ -49,7 +53,7 @@ interface Row { key: string; contract: string; line: string; parties: string; mw
 function rowsOf(payload: BillingPayload, k: string): Row[] {
   const rows: Row[] = payload.contracts.lines.filter(l => periodKey(l) === k).map((l, i) => ({
     key: `${l.contract_id}-${l.value_stream}-${i}`, contract: displayName(l.contract_id),
-    line: streamLabel(l.value_stream), parties: `${l.payer ?? '—'} → ${l.payee ?? '—'}`,
+    line: streamLabel(l.value_stream), parties: `${partyWords(l.payer)} → ${partyWords(l.payee)}`,
     mwh: l.quantity_mwh, price: settledPrice(l), amount: l.amount }))
   const ex = payload.export?.[k]
   if (ex) {
@@ -75,7 +79,10 @@ export function ContractsTable({ payload, cfe, currency }: {
   const sym = currencySymbol(currency)
   return (
     <div className="space-y-3" data-testid="contracts-revenue">
-      <CfeScoreLine cfe={cfe} />
+      <div className="flex justify-between items-baseline gap-3 px-1">
+        <CfeScoreLine cfe={cfe} />
+        <InputsLink />
+      </div>
       {periods.map(k => {
         const rows = rowsOf(payload, k)
         const noPrice = rows.some(r => r.price == null)
@@ -83,7 +90,6 @@ export function ContractsTable({ payload, cfe, currency }: {
           <section key={k} className="rounded-card border border-border bg-bg overflow-hidden" data-testid={`contracts-period-${k}`}>
             <header className="px-4 py-2.5 border-b border-border bg-bg-2 flex justify-between items-center">
               <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Contracts · {periodLabel(k)}</span>
-              <InputsLink />
             </header>
             <div className="p-3 space-y-2">
               <table className="w-full text-[11.5px]">
@@ -94,7 +100,7 @@ export function ContractsTable({ payload, cfe, currency }: {
                     <th className="text-left py-1 font-medium">Paid by → to</th>
                     <th className="text-right py-1 font-medium">Volume (MWh)</th>
                     <th className="text-right py-1 font-medium">Price ({sym}/MWh)</th>
-                    <th className="text-right py-1 font-medium">Amount ({currency})</th>
+                    <th className="text-right py-1 font-medium">Amount ({sym})</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -112,7 +118,7 @@ export function ContractsTable({ payload, cfe, currency }: {
               </table>
               {noPrice && <p className="text-[11px] text-muted" data-testid="contracts-no-price">—: no volume, so no price.</p>}
               <p className="text-[11px] text-muted">
-                The payer pays the payee the amount. The price is the amount over the volume, so a
+                The payer pays the payee the amount; — marks a party the run does not name. The price is the amount over the volume, so a
                 contract for difference shows its spread to the reference price.</p>
             </div>
           </section>

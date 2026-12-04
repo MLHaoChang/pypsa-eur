@@ -11,6 +11,7 @@ import { useUIStore } from '../../store/uiStore'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { nk } from '../../utils/queryKeys'
 import { signedMoney } from '../../utils/money'
+import { withReturnFrom } from '../../layout/flowNavigation'
 import { openPanel } from './openPanel'
 
 /** The project's currency: the finance inputs' (blank reads EUR, as their form says). */
@@ -21,9 +22,10 @@ export function useProjectCurrency(): string {
   return finance.data?.finance?.currency || 'EUR'
 }
 
-const UNIT_WORDS: Record<string, string> = {
+/** Every `TariffUnit` of models/commercial.py has its words here (a test reads the model). */
+export const UNIT_WORDS: Record<string, string> = {
   per_kwh: 'per kWh', per_kw_month: 'per kW and month', per_kw_year: 'per kW and year',
-  per_month: 'per month', per_year: 'per year', per_kva_month: 'per kVA and month',
+  per_month: 'per month', per_kva_year: 'per kVA and year', per_day: 'per day',
 }
 /** Each import-tariff item's charging unit, by item id (the bill mixes them). */
 export function useTariffUnits(): Record<string, string> {
@@ -32,7 +34,7 @@ export function useTariffUnits(): Record<string, string> {
                               queryFn: () => simulationApi.getSolverConfig(), retry: false })
   const items = ((data?.commercial as { import_tariff?: { items?: Array<{ id: string; unit?: string }> } } | undefined)
     ?.import_tariff?.items ?? [])
-  return Object.fromEntries(items.map(i => [i.id, i.unit ? (UNIT_WORDS[i.unit] ?? i.unit.replace(/_/g, ' ')) : '—']))
+  return Object.fromEntries(items.map(i => [i.id, (i.unit && UNIT_WORDS[i.unit]) || '—']))
 }
 
 /** A period key: "_" is the whole run (a single-period solve), else the investment year. */
@@ -51,8 +53,11 @@ export const fmtPrice = (v: number | null | undefined) =>
 /** Link to section 7's tariffs and contracts, mode-aware, with Back to Results. */
 export function InputsLink() {
   return (
-    <button type="button" className="text-[11px] underline text-accent" data-testid="commercial-inputs-link"
-            onClick={() => { useUIStore.getState().requestEconomicsTab('tariffs'); openPanel('commercial', 'economics') }}>
+    <button type="button" className="text-[11px] underline text-link" data-testid="commercial-inputs-link"
+            onClick={() => withReturnFrom(() => {
+              useUIStore.getState().requestEconomicsTab('tariffs')
+              openPanel('commercial', 'economics')
+            }, 'Results & reports')}>
       Tariffs and contracts ›</button>
   )
 }

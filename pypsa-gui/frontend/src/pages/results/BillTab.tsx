@@ -10,7 +10,7 @@ import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { useUIStore } from '../../store/uiStore'
 import { displayName } from '../../utils/displayName'
 import { nk } from '../../utils/queryKeys'
-import { InputsLink, NoFigures, amountText, periodLabel, useProjectCurrency, useTariffUnits } from './commercialResults'
+import { InputsLink, NoFigures, amountText, currencySymbol, periodLabel, useProjectCurrency, useTariffUnits } from './commercialResults'
 
 type Period = { per_item?: Record<string, number | null>; per_item_sampled?: Record<string, number | null> }
 
@@ -26,6 +26,7 @@ export function BillTable({ payload, currency, units = {} }: {
   }
   return (
     <div className="space-y-3" data-testid="bill">
+      <div className="flex justify-end"><InputsLink /></div>
       {periods.map(([k, p]) => {
         const items = Object.entries(p.per_item_sampled ?? p.per_item ?? {})
         const known = items.filter(([, v]) => v != null) as Array<[string, number]>
@@ -34,7 +35,6 @@ export function BillTable({ payload, currency, units = {} }: {
           <section key={k} className="rounded-card border border-border bg-bg overflow-hidden" data-testid={`bill-period-${k}`}>
             <header className="px-4 py-2.5 border-b border-border bg-bg-2 flex justify-between items-center">
               <span className="text-[12.5px] font-semibold text-text tracking-[-0.005em]">Bill · {periodLabel(k)}</span>
-              <InputsLink />
             </header>
             <div className="p-3 space-y-2">
               <table className="w-full text-[11.5px]">
@@ -42,7 +42,7 @@ export function BillTable({ payload, currency, units = {} }: {
                   <tr className="border-b border-border text-muted">
                     <th className="text-left py-1 font-medium">Tariff component</th>
                     <th className="text-left py-1 font-medium">Charged</th>
-                    <th className="text-right py-1 font-medium">Amount ({currency})</th>
+                    <th className="text-right py-1 font-medium">Amount ({currencySymbol(currency)})</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -64,7 +64,8 @@ export function BillTable({ payload, currency, units = {} }: {
               </table>
               {known.length < items.length && (
                 <p className="text-[11px] text-muted" data-testid="bill-unpriced">
-                  —: not priced for this run, so left out of the total ({items.length - known.length} component(s)).</p>
+                  —: {items.length - known.length === 1 ? '1 component is' : `${items.length - known.length} components are`} not
+                  priced for this run, so {items.length - known.length === 1 ? 'it is' : 'they are'} left out of the total.</p>
               )}
               <p className="text-[11px] text-muted" data-testid="bill-matches-case">
                 The same figures are the electricity cost lines in Investment case, for the months the run covers.</p>
