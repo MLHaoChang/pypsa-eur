@@ -569,7 +569,9 @@ def test_a_write_killed_between_the_list_and_the_record_never_reads_the_earlier_
     row reads out of date, then the run refuses the store, and an upload makes it whole again."""
     ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
     ce.run(drafted, SETTINGS)
-    assert _planning_row(drafted)["note"].startswith("Contingencies from TSO list first.con")
+    assert _planning_row(drafted)["note"].startswith(
+        "Contingencies from TSO list first.con"
+    )
     second = (GOOD + "END\n").encode()
     pid = os.fork()
     if pid == 0:  # the child: dies at the record's rename, with no clean-up of any kind
@@ -588,17 +590,25 @@ def test_a_write_killed_between_the_list_and_the_record_never_reads_the_earlier_
     import signal
     import time
 
-    deadline = time.monotonic() + 120  # a child stuck on a lock taken across the fork fails, never hangs
+    deadline = (
+        time.monotonic() + 120
+    )  # a child stuck on a lock taken across the fork fails, never hangs
     while (done := os.waitpid(pid, os.WNOHANG))[0] == 0 and time.monotonic() < deadline:
         time.sleep(0.05)
     if done[0] == 0:
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)
         pytest.fail("the forked upload did not finish within 120 s")
-    assert os.waitstatus_to_exitcode(done[1]) == 7, "the write was not killed at the record rename"
+    assert os.waitstatus_to_exitcode(done[1]) == 7, (
+        "the write was not killed at the record rename"
+    )
     store = _store(drafted)
-    assert (store / "tso.con").read_bytes() == second  # the new list beside the earlier record
-    assert json.loads((store / ce.CONTINGENCY_META).read_text())["filename"] == "first.con"
+    assert (
+        store / "tso.con"
+    ).read_bytes() == second  # the new list beside the earlier record
+    assert (
+        json.loads((store / ce.CONTINGENCY_META).read_text())["filename"] == "first.con"
+    )
 
     row = _planning_row(drafted)
     assert row["verdict"] == "unknown" and row["note"] == ce.CONTINGENCY_CHANGED
@@ -608,18 +618,26 @@ def test_a_write_killed_between_the_list_and_the_record_never_reads_the_earlier_
     assert e.value.status_code == 409
     assert e.value.detail["error_kind"] == "campus_contingency_list_unreadable"
 
-    ce.run(drafted, SETTINGS)  # the run refuses the store, never screens the N-1 in its place
+    ce.run(
+        drafted, SETTINGS
+    )  # the run refuses the store, never screens the N-1 in its place
     row = _planning_row(drafted)
     assert row["verdict"] == "unknown" and ce.CONTINGENCY_UNREADABLE in row["note"]
 
-    ce.put_contingency_list(drafted, second, "second.con")  # the same bytes again: a whole unit
+    ce.put_contingency_list(
+        drafted, second, "second.con"
+    )  # the same bytes again: a whole unit
     assert not (store / ce.CONTINGENCY_WRITING).exists()
     assert ce.get_contingency_list(drafted)["filename"] == "second.con"
     ce.run(drafted, SETTINGS)
-    assert _planning_row(drafted)["note"].startswith("Contingencies from TSO list second.con")
+    assert _planning_row(drafted)["note"].startswith(
+        "Contingencies from TSO list second.con"
+    )
 
 
-def test_a_failed_write_that_put_the_earlier_files_back_leaves_no_marker(drafted, monkeypatch):
+def test_a_failed_write_that_put_the_earlier_files_back_leaves_no_marker(
+    drafted, monkeypatch
+):
     ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
     ce.run(drafted, SETTINGS)
     real = os.replace
@@ -635,7 +653,9 @@ def test_a_failed_write_that_put_the_earlier_files_back_leaves_no_marker(drafted
     monkeypatch.setattr(os, "replace", real)
     assert not (_store(drafted) / ce.CONTINGENCY_WRITING).exists()
     assert ce.get_state(drafted)["stale"] is False
-    assert _planning_row(drafted)["note"].startswith("Contingencies from TSO list first.con")
+    assert _planning_row(drafted)["note"].startswith(
+        "Contingencies from TSO list first.con"
+    )
 
 
 def test_remove_clears_a_marker_left_by_a_killed_write(drafted):
