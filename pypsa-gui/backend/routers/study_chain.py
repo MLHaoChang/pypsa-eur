@@ -13,7 +13,7 @@ records through ``services.study_chain.record_stage``, not over HTTP.
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import study_chain
@@ -25,3 +25,70 @@ router = APIRouter()
 def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     probe = study_chain.network_probe(proj.name, proj.registry_key)
     return study_chain.chain_state(proj.directory, probe)
+
+
+@router.get("/{name}/study-chain/assumptions")
+def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    """Every assumption the project's runs used (DC chain 05).
+
+    The run's fallbacks are read from the open network under its write epoch
+    (``study_chain._quiet``): never under the mutation lock a solve holds. A
+    write in flight after one retry is a 409 ``network_busy``."""
+    from services.adequacy.run_assumptions import run_assumptions
+    from services import reliability_goal
+    from services.study_chain import data_gaps
+
+    probe = study_chain.network_probe(proj.name, proj.registry_key)
+    ctx = study_chain._resident(proj.name, proj.registry_key)
+    run_rows, run_problem = None, None
+    from services import flow_service
+    from services.flow_service import read_template
+
+    cfg = reliability_goal.stored_config(
+        proj.directory
+    )  # {name}'s own: the live one if open, else its file
+    links: frozenset[str] = frozenset()
+    if ctx is not None and getattr(ctx, "network", None) is not None:
+        for _ in range(2):
+            epoch = study_chain._quiet(ctx)
+            if epoch is None:
+                continue
+            try:
+                template = read_template(proj.directory)
+                rows = run_assumptions(ctx.network, cfg, template)
+                links = frozenset(
+                    flow_service._connection(ctx.network, cfg, template)[1]
+                )
+            except Exception as exc:  # noqa: BLE001 - an unreadable source is a row, not a 500
+                run_problem = (
+                    f"the run's assumed inputs could not be read ({type(exc).__name__})"
+                )
+                break
+            if study_chain._quiet(ctx) == epoch:
+                run_rows = rows
+                break
+        else:
+            raise HTTPException(
+                409,
+                {
+                    "error_kind": "network_busy",
+                    "message": "The network is being changed; try again.",
+                },
+            )
+    else:
+        # No network open: the goal rows still stand (run_assumptions(None, ...)).
+        try:
+            run_rows = run_assumptions(None, cfg, read_template(proj.directory))
+        except Exception as exc:  # noqa: BLE001
+            run_problem = (
+                f"the run's assumed inputs could not be read ({type(exc).__name__})"
+            )
+    return {
+        "rows": data_gaps.project_rows(
+            proj.directory,
+            probe=probe,
+            run_rows=run_rows,
+            run_problem=run_problem,
+            links=links,
+        )
+    }
