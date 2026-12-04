@@ -23,12 +23,15 @@ from tests.gridspine import test_psse_pack as PSSE
 from tests.gridspine.test_pack import PROFILE, _rated, _run, _snapshot
 
 H = "ab" * 32
-PV1_SOURCE = "campus plant PV1: p_mw assumed; s_mva assumed"
+PV1_SOURCE = "campus plant PV1: p_mw datasheet; s_mva measured"
 
 
 def declared(s):
     s = copy.deepcopy(s)
     s["campus"]["pcc"]["plant"] = {"unit": "PV1", "transformer": "TR1"}
+    # each rating its own source, so the source lookup is pinned per unit and per field
+    s["campus"]["units"]["PV1"]["p_mw"]["source"] = "datasheet"
+    s["campus"]["units"]["PV1"]["s_mva"]["source"] = "measured"
     return s
 
 
@@ -55,7 +58,7 @@ def test_a_rating_that_is_not_the_plants_is_refused_naming_both(field):
     with pytest.raises(ContractError) as exc:
         check_plant_ratings(own(**{field: 20.0}), campus)
     text = str(exc.value)
-    for part in ("20.0", "stated by the test", "unit PV1", "15.0 MW", "16.5 MVA", "assumed"):
+    for part in ("20.0", "stated by the test", "unit PV1", "15.0 MW (datasheet)", "16.5 MVA (measured)"):
         assert part in text
     assert "Write the pack with the plant's ratings" in text
 
