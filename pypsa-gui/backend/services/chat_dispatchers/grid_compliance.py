@@ -47,8 +47,16 @@ def grid_compliance_get(code: str | None = None) -> dict:
                 "title": d["title"],
                 "status": d["status"],
                 **({"blocked_by": d["blocked_by"]} if d["blocked_by"] else {}),
-                **({"freeze_state": d["freeze_state"]} if d["freeze_state"] != "none" else {}),
-                **({"open_comments": n} if (n := sum(c["status"] != "closed" for c in d["comments"])) else {}),
+                **(
+                    {"freeze_state": d["freeze_state"]}
+                    if d["freeze_state"] != "none"
+                    else {}
+                ),
+                **(
+                    {"open_comments": n}
+                    if (n := sum(c["status"] != "closed" for c in d["comments"]))
+                    else {}
+                ),
             }
             for d in state["deliverables"]
         ],
@@ -120,7 +128,12 @@ def grid_compliance_answer_comment(code: str, comment_id: str, **fields) -> dict
         proj = _report_project()
         route._check_lock(proj, db, user)
         with route._refusals():
-            return revision_log.update(route._project(proj, db), code, comment_id, body.model_dump(exclude_none=True))
+            return revision_log.update(
+                route._project(proj, db),
+                code,
+                comment_id,
+                body.model_dump(exclude_none=True),
+            )
 
 
 def grid_compliance_build_pack(code: str) -> dict:
