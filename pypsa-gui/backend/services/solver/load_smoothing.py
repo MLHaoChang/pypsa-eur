@@ -1,0 +1,303 @@
+"""DC chain 07: the load-side BESS smoothing controller, run on the DC chain 06 event windows.
+
+A load-side battery (`bess_roles`, role ``load_side``) sits between the data-centre load L and the point of
+connection (PoC). Per sample of a window (dt = the window's ``resolution_s``):
+
+1. filter     F(k): "lowpass", a first-order low-pass of L at ``cutoff_hz``, y += a (L - y), a = 1 - exp(-2 pi f dt);
+              or "band", F = L - bandpass(L), a second-order Butterworth band-pass on [band_low_hz, band_high_hz],
+              so the battery takes only that band. Both start in steady state at L(0), with no start transient.
+2. recovery   T(k) = F(k) - dE(k-1) x 3600 / recovery_s, dE the battery's energy deviation from its start (MWh):
+              a battery below its start charges (the PoC sits higher), above it discharges.
+3. ramp       PoC(k) = PoC(k-1) + clip(T(k) - PoC(k-1), +-R dt), R the PoC ramp limit in MW/s. Applied last, so
+              |PoC(k) - PoC(k-1)| <= R dt in every sample by construction. PoC(0) = L(0).
+4. battery    b(k) = L(k) - PoC(k), discharge positive; dE -= b dt / 3600 / eta_dis when b > 0, else
+              dE -= b eta_ch dt / 3600 (the cells give more than the AC side gets, and store less than it takes).
+
+`smooth_windows` returns the PoC series, b and dE per window. `requirements` reads them as the battery's
+operating requirements, `reconcile` sets them beside the closed-form AS-03 floors (`envelope_floors
+.floors_from_envelope`), and `hourly_schedule` turns the windows into the hourly series: s(t) = the hour mean of
+b in an event hour, 0 in every other hour (an hour without a window is not simulated, so it moves no energy),
+and the PoC load = the hourly load - s(t). `bess_roles` reads s(t) as ``eh_smoothing_mw``.
+
+The ramp limit is the caller's (the connection's `connection_ramp` limit); a run without one is refused, never
+treated as unlimited. Every controller term is generic engineering, "assumed" (SAGC-1).
+"""
+
+from __future__ import annotations
+
+import io
+import math
+import pathlib
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+from scipy.signal import butter, lfilter, lfilter_zi
+
+from models.load_smoothing import SmoothingSettings
+from services.atomic_io import atomic_write_text
+from services.control_settings import _envelope_terms, _filter_row
+from services.dc_hires_load import HiresWindow
+from services.solver.envelope_floors import floors_from_envelope
+
+#: One-way charge and discharge efficiency when neither the settings nor the unit give one (assumed).
+DEFAULT_EFFICIENCY = 0.95
+#: Relative slack before a simulated value counts as below its closed-form floor (float noise, not engineering).
+FLOOR_TOLERANCE = 1e-6
+
+
+class LoadSmoothingError(ValueError):
+    """The controller cannot run on these inputs; the message names the input."""
+
+
+@dataclass
+class SmoothedWindow:
+    """One event window after the controller: ``energy_mwh`` has one more entry than the series (its start, 0)."""
+
+    snapshot: pd.Timestamp
+    event: str
+    resolution_s: float
+    hourly_mw: float
+    load_mw: np.ndarray
+    poc_mw: np.ndarray
+    bess_mw: np.ndarray
+    energy_mwh: np.ndarray
+
+    @property
+    def schedule_mw(self) -> float:
+        """The hour mean of the battery's power: its net hourly exchange, s(t)."""
+        return float(self.bess_mw.mean())
+
+    @property
+    def max_poc_ramp_mw_per_min(self) -> float:
+        return float(np.abs(np.diff(self.poc_mw)).max(initial=0.0)) / self.resolution_s * 60.0
+
+    @property
+    def max_load_ramp_mw_per_min(self) -> float:
+        return float(np.abs(np.diff(self.load_mw)).max(initial=0.0)) / self.resolution_s * 60.0
+
+
+@dataclass
+class SmoothingRun:
+    settings: SmoothingSettings
+    ramp_mw_per_min: float
+    cutoff_hz: float | None
+    efficiency_store: float
+    efficiency_dispatch: float
+    windows: list[SmoothedWindow]
+    notes: list[str] = field(default_factory=list)
+
+
+def _ramp(ramp_mw_per_min) -> float:
+    if ramp_mw_per_min is None:
+        raise LoadSmoothingError("ramp_mw_per_min: the PoC ramp limit is required; a run is never unlimited")
+    r = float(ramp_mw_per_min)
+    if not (math.isfinite(r) and r > 0):
+        raise LoadSmoothingError(f"ramp_mw_per_min must be finite and > 0, got {ramp_mw_per_min}")
+    return r
+
+
+def default_cutoff_hz(envelope: dict | None, ramp_mw_per_min: float) -> float | None:
+    """min(f_ramp, f_osc) of the envelope, the control-settings sheet's `smoothing_filter_fc`; None without one."""
+    if envelope is None:
+        return None
+    row = _filter_row(*_envelope_terms(envelope), _ramp(ramp_mw_per_min))
+    return None if row is None else float(row["value"])
+
+
+def _nyquist(f: float, dt: float, name: str) -> None:
+    if f >= 0.5 / dt:
+        raise LoadSmoothingError(f"{name} {f:g} Hz is at or above the window's Nyquist frequency {0.5 / dt:g} Hz")
+
+
+def _target(load: np.ndarray, dt: float, s: SmoothingSettings, cutoff_hz: float | None) -> np.ndarray:
+    """F(k), the filter's PoC target before recovery and the ramp limit."""
+    if s.filter == "band":
+        _nyquist(s.band_high_hz, dt, "band_high_hz")
+        b, a = butter(2, [s.band_low_hz, s.band_high_hz], btype="band", fs=1.0 / dt)
+        band, _ = lfilter(b, a, load, zi=lfilter_zi(b, a) * load[0])
+        return load - band
+    if cutoff_hz is None:
+        raise LoadSmoothingError("cutoff_hz: the low-pass needs a cut-off; give one or an envelope to derive it")
+    _nyquist(cutoff_hz, dt, "cutoff_hz")
+    alpha = 1.0 - math.exp(-2.0 * math.pi * cutoff_hz * dt)
+    out, _ = lfilter([alpha], [1.0, alpha - 1.0], load, zi=[(1.0 - alpha) * load[0]])
+    return out
+
+
+def smooth(load: np.ndarray, dt: float, s: SmoothingSettings, *, ramp_mw_per_min: float,
+           cutoff_hz: float | None, efficiency_store: float, efficiency_dispatch: float
+           ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(PoC, b, dE) for one load series at ``dt`` s; the steps are the module docstring's."""
+    load = np.asarray(load, dtype=float)
+    if load.ndim != 1 or len(load) < 2 or not np.isfinite(load).all():
+        raise LoadSmoothingError("load: a window needs two or more finite samples")
+    if not (math.isfinite(dt) and dt > 0):
+        raise LoadSmoothingError(f"resolution_s must be finite and > 0, got {dt}")
+    step = _ramp(ramp_mw_per_min) / 60.0 * dt
+    target = _target(load, dt, s, cutoff_hz)
+    gain = 3600.0 / s.recovery_s
+    h = dt / 3600.0
+    poc = np.empty_like(load)
+    bess = np.empty_like(load)
+    energy = np.zeros(len(load) + 1)
+    prev, e = float(load[0]), 0.0
+    for k in range(len(load)):
+        want = target[k] - e * gain
+        prev += min(max(want - prev, -step), step)
+        b = load[k] - prev
+        e -= b * h / efficiency_dispatch if b > 0 else b * efficiency_store * h
+        poc[k], bess[k], energy[k + 1] = prev, b, e
+    return poc, bess, energy
+
+
+def _efficiency(given: float | None, unit: float | None) -> float:
+    if given is not None:
+        return float(given)
+    if unit is not None and math.isfinite(unit) and 0 < unit <= 1:
+        return float(unit)
+    return DEFAULT_EFFICIENCY
+
+
+def smooth_windows(windows: list[HiresWindow], settings: SmoothingSettings, *, ramp_mw_per_min: float,
+                   envelope: dict | None = None, unit_efficiency: tuple[float, float] | None = None
+                   ) -> SmoothingRun:
+    """The controller on each 06 window's facility load. ``unit_efficiency`` is the load-side unit's
+    (efficiency_store, efficiency_dispatch); the settings override it, and 0.95 each stands in for both."""
+    if not windows:
+        raise LoadSmoothingError("windows: no event windows to smooth; generate the 06 windows first")
+    ramp = _ramp(ramp_mw_per_min)
+    cutoff = settings.cutoff_hz if settings.cutoff_hz is not None else default_cutoff_hz(envelope, ramp)
+    if settings.filter == "band":
+        cutoff = None
+    u_ch, u_dis = unit_efficiency or (None, None)
+    eta_ch = _efficiency(settings.efficiency_store, u_ch)
+    eta_dis = _efficiency(settings.efficiency_dispatch, u_dis)
+    out: list[SmoothedWindow] = []
+    for w in windows:
+        load = w.facility_mw
+        poc, bess, energy = smooth(load, w.resolution_s, settings, ramp_mw_per_min=ramp, cutoff_hz=cutoff,
+                                   efficiency_store=eta_ch, efficiency_dispatch=eta_dis)
+        out.append(SmoothedWindow(pd.Timestamp(w.snapshot), w.event, float(w.resolution_s), float(w.hourly_mw),
+                                  load, poc, bess, energy))
+    notes = []
+    if settings.cutoff_hz is None and cutoff is not None:
+        notes.append(f"cut-off {cutoff:.4g} Hz from the envelope: min(f_ramp, f_osc), as the control-settings sheet")
+    if (settings.efficiency_store, settings.efficiency_dispatch) == (None, None) and unit_efficiency is None:
+        notes.append(f"efficiencies assumed {DEFAULT_EFFICIENCY:g} one way (no load-side unit given)")
+    return SmoothingRun(settings, ramp, cutoff, eta_ch, eta_dis, out, notes)
+
+
+# -- requirements -----------------------------------------------------------------------------------------------
+
+def _row(id_: str, quantity: str, value, unit: str, note: str) -> dict:
+    return {"id": id_, "quantity": quantity, "value": value, "unit": unit, "source": "simulated", "note": note}
+
+
+def requirements(run: SmoothingRun, *, active_hours: float | None = None) -> list[dict]:
+    """The battery operating requirements the windows set, one row per quantity.
+
+    power: max |b|. Usable energy: the largest rise above the start plus the largest fall below it over the
+    windows (every window starts at the same setpoint, which recovery returns to). Nameplate: usable / the SOC
+    window. Equivalent cycles per year: the mean discharge throughput (at the cells) per window hour x
+    ``active_hours`` / nameplate, an upper estimate since the windows are the year's worst hours; None
+    without ``active_hours``."""
+    s, ws = run.settings, run.windows
+    power = max(float(np.abs(w.bess_mw).max()) for w in ws)
+    up = max(float(w.energy_mwh.max()) for w in ws)
+    down = max(float(-w.energy_mwh.min()) for w in ws)
+    usable = up + down
+    width = s.soc_max_pu - s.soc_min_pu
+    nameplate = usable / width
+    setpoint = s.soc_min_pu + (down / usable * width if usable > 0 else width / 2.0)
+    c_rate = power / nameplate if nameplate > 0 else None
+    per_hour = float(np.mean([
+        np.clip(w.bess_mw, 0.0, None).sum() * w.resolution_s / 3600.0 / run.efficiency_dispatch
+        / (len(w.bess_mw) * w.resolution_s / 3600.0) for w in ws]))
+    if active_hours is None or nameplate <= 0:
+        cycles, c_note = None, "needs the year's active hours and a nonzero nameplate"
+    else:
+        cycles = per_hour * float(active_hours) / nameplate
+        c_note = (f"{per_hour:.4g} MWh discharged per window hour x {active_hours:g} active h / nameplate; an "
+                  "upper estimate, the windows being the year's worst hours")
+    ramp_seen = max(w.max_poc_ramp_mw_per_min for w in ws)
+    return [
+        _row("power_mw", "Power", power, "MW", "largest |battery power| over the windows"),
+        _row("energy_mwh", "Usable energy", usable, "MWh",
+             f"{up:.4g} MWh above the setpoint + {down:.4g} MWh below it"),
+        _row("nameplate_mwh", "Nameplate energy", nameplate, "MWh",
+             f"usable / the SOC window {s.soc_min_pu:g}-{s.soc_max_pu:g}"),
+        _row("c_rate", "C-rate", c_rate, "1/h", "power / nameplate"),
+        _row("soc_min_pu", "SOC band, low", s.soc_min_pu, "pu", "the usable window's bottom"),
+        _row("soc_setpoint_pu", "SOC setpoint", setpoint, "pu", "the start SOC recovery returns to"),
+        _row("soc_max_pu", "SOC band, high", s.soc_max_pu, "pu", "the usable window's top"),
+        _row("equivalent_cycles_per_year", "Equivalent cycles per year", cycles, "1/yr", c_note),
+        _row("max_poc_ramp_mw_per_min", "Max ramp seen at the PoC", ramp_seen, "MW/min",
+             f"limit {run.ramp_mw_per_min:g} MW/min"),
+    ]
+
+
+def value(rows: list[dict], id_: str):
+    """The value of row ``id_``."""
+    return next(r["value"] for r in rows if r["id"] == id_)
+
+
+_BELOW = ("the floor counts the step (both directions), the checkpoint dip and the oscillation as if they "
+          "coincide at the envelope's full size; the windows show the events as they happen, after the cooling "
+          "lag and any scaling to the hour mean")
+_ABOVE = ("the filter lags the load beyond the ramp-limited triangle the floor assumes, or the windows hold "
+          "events the envelope does not (facility load, not IT only)")
+
+
+def reconcile(rows: list[dict], envelope: dict, ramp_mw_per_min: float) -> list[dict]:
+    """The simulated power and usable energy beside the closed-form floors of the same envelope and ramp.
+    Each row says whether the simulation meets the floor and, where they differ, why."""
+    floors = floors_from_envelope(envelope, _ramp(ramp_mw_per_min))
+    out = []
+    for id_, floor_key, unit in (("power_mw", "power_floor_mw", "MW"), ("energy_mwh", "energy_floor_mwh", "MWh")):
+        sim, floor = float(value(rows, id_)), float(floors[floor_key])
+        below = sim < floor * (1.0 - FLOOR_TOLERANCE)
+        out.append({"id": id_, "floor": floor, "simulated": sim, "delta": sim - floor, "unit": unit,
+                    "status": "below floor" if below else "meets floor",
+                    "reason": _BELOW if below else (_ABOVE if sim > floor * (1.0 + FLOOR_TOLERANCE) else "")})
+    return out
+
+
+# -- hourly series and export -----------------------------------------------------------------------------------
+
+def hourly_schedule(run: SmoothingRun, hourly_load_mw: pd.Series) -> pd.DataFrame:
+    """Per snapshot: load_mw (the hourly load), bess_mw (s(t): a window's hour mean, else 0) and poc_mw
+    (load - s). A window whose hour is not a snapshot, or whose hourly value is not the load's there, is
+    refused: the windows were made from other inputs."""
+    load = hourly_load_mw.astype(float)
+    bess = pd.Series(0.0, index=load.index)
+    for w in run.windows:
+        if w.snapshot not in load.index:
+            raise LoadSmoothingError(f"window {w.snapshot}: not a snapshot of the hourly load")
+        here = float(load.loc[w.snapshot])
+        if not math.isclose(here, w.hourly_mw, rel_tol=1e-9, abs_tol=1e-9):
+            raise LoadSmoothingError(
+                f"window {w.snapshot}: made for {w.hourly_mw:.6g} MW, the hourly load is {here:.6g} MW (stale)")
+        bess.loc[w.snapshot] = w.schedule_mw
+    return pd.DataFrame({"load_mw": load, "bess_mw": bess, "poc_mw": load - bess})
+
+
+def schedule_csv(frame: pd.DataFrame) -> str:
+    buf = io.StringIO()
+    frame.rename_axis("snapshot").to_csv(buf, float_format="%.6f")
+    return buf.getvalue()
+
+
+def window_csv(w: SmoothedWindow) -> str:
+    """One window at full resolution: time_s, load_mw, poc_mw, bess_mw, energy_mwh (the deviation after the sample)."""
+    t = np.arange(len(w.load_mw)) * w.resolution_s
+    frame = pd.DataFrame({"time_s": t, "load_mw": w.load_mw, "poc_mw": w.poc_mw, "bess_mw": w.bess_mw,
+                          "energy_mwh": w.energy_mwh[1:]})
+    return frame.to_csv(index=False, float_format="%.6f")
+
+
+def write_schedule(path, frame: pd.DataFrame) -> pathlib.Path:
+    """The hourly schedule as CSV at ``path``, atomically."""
+    path = pathlib.Path(path)
+    atomic_write_text(path, schedule_csv(frame))
+    return path
