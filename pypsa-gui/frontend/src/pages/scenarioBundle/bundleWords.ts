@@ -160,9 +160,6 @@ export function hasStudyChain(templateId: string | null | undefined): boolean {
   return !!templateId && DC_TEMPLATES.includes(templateId)
 }
 
-/** The Guided drawer's field for "Three futures" (App.tsx renders the manager). */
-export const SCENARIO_BUNDLE_FIELD = 'scenario_bundle'
-
 /** What a blank override means (UX (41) 6). */
 export const BLANK_HINT = 'Blank: as the base project'
 

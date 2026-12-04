@@ -3,7 +3,7 @@ import { useUIStore, type CanvasView, type PropertiesEditRequest, type SitePartS
 import { onManualNavigation } from '../utils/navigationEpoch'
 import { fieldWords } from '../utils/flowItems'
 import { RECIPE_FIELD } from '../pages/hubDesign/holdWords'
-import { SCENARIO_BUNDLE_FIELD } from '../pages/scenarioBundle/bundleWords'
+import { SCENARIO_BUNDLE_FIELD } from '../pages/scenarioBundle/bundleField'
 import { PANEL_SECTION, SECTION_OPEN, sectionMeta } from './flowSections'
 import { useScorecardOpen } from '../components/gridReadiness/GridReadinessScorecard'
 
