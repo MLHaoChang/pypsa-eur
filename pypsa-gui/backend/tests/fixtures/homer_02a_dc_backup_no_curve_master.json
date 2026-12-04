@@ -2,7 +2,7 @@
  "cost": {
   "augmentation_mwh": 71.1241537923732,
   "currency": "EUR",
-  "delta": 19448822.649450965,
+  "delta": 19448822.64945096,
   "discount_rate": 0.07,
   "discount_rate_source": "pack discount rate (real, assumed)",
   "fuel_mwh_th_avoided_per_year": 4878.048780487805,
@@ -131,7 +131,7 @@
    {
     "leg": "genset",
     "line": "residual_value",
-    "npv": -2114467.1617965675,
+    "npv": -2114467.161796567,
     "unit": "EUR"
    },
    {
@@ -161,13 +161,13 @@
    {
     "leg": "bess",
     "line": "augmentation",
-    "npv": 7152921.077954084,
+    "npv": 7152921.077954085,
     "unit": "EUR"
    },
    {
     "leg": "bess",
     "line": "residual_value",
-    "npv": -6144491.659004733,
+    "npv": -6144491.659004732,
     "unit": "EUR"
    }
   ],
@@ -181,9 +181,9 @@
    "hybrid keeps the committed genset fleet (its proof's) and adds the strings, against the all-genset fleet",
    "fade and augmentation are the backup spec's (the pack's degradation rows are blank)"
   ],
-  "npv_bess": 47299860.715914056,
-  "npv_chosen": 47299860.715914056,
-  "npv_genset": 27851038.06646309,
+  "npv_bess": 47299860.71591405,
+  "npv_chosen": 47299860.71591405,
+  "npv_genset": 27851038.066463087,
   "run_hours_avoided_per_year": 50.0,
   "run_hours_per_year": 50.0,
   "source": "defaults pack generic_defaults 2026-12-03",

@@ -504,12 +504,14 @@ def test_the_data_centre_case_runs_on_its_shipped_inputs(reset_backend):
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize(
-    "tid,npv", [("eh_h2_hub", -1_837_032.50), ("eh_microgrid", 2_867_262.22)]
+    "tid,npv", [("eh_h2_hub", -1_837_032.50), ("eh_microgrid", 1_653_691.12)]
 )
 def test_the_single_year_hub_and_island_cases_establish_tax(reset_backend, tid, npv):
     """The hub and the island were pre-tax (no pack): now every section is
     established, and the post-tax NPV is pinned (a regression pin; the data
-    centre above carries the hand check of the tax layer)."""
+    centre above carries the hand check of the tax layer). DC chain 45
+    (owner decision DC45-DEGR-ON-1): the island's new battery cycles to end of
+    life in 14 years, so its energy part is re-bought in 2043 (was 2 867 262.22)."""
     _case_, res = _case(tid)
     assert res.reasons == {}
     assert res.metrics["project_post_tax_npv"] == pytest.approx(npv, rel=1e-6)

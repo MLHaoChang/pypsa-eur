@@ -32,6 +32,7 @@ def evaluation_project(baseline, request):
         # while one is unsized (DC walk 05; the fresh, unsized template is pinned in
         # test_grid_readiness_converters).
         site.storage_units.at["bess_new", "p_nom_opt"] = 10.0
+        site.storage_units.at["bess_smoothing_new", "p_nom_opt"] = 10.0
         site.export_to_netcdf(str(baseline[2] / "network.nc"))
         T.write_sidecars(baseline[2], "eh_datacenter")
     if case.profile == "copt-screening/2":

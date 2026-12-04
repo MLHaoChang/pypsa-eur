@@ -43,7 +43,7 @@ import { Co2LimitRefusal } from '../../results/Co2LimitRefusal'
 import { WhyThisNumber } from './WhyThisNumber'
 import { PlantResult } from './PlantResult'
 import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
-import { AssumptionsBehindResult } from './AssumptionsBehindResult'
+import { WhatWeAssumed } from './AssumptionsBehindResult'
 
 
 // It names the figures it covers: the investment case's NPV and LCOE above carry their own state (UX 23).
@@ -240,7 +240,7 @@ export function ResultsCard() {
             </p>
             <WhyThisNumber figure="verdict" />
           </>)}
-          <AssumptionsBehindResult testId="hub-results-assumptions" />
+          <WhatWeAssumed testId="hub-results-what-we-assumed" />
           <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />
           {cheaper && (
             <p data-testid="hub-results-cheaper-duration" className="text-[12px] text-text">

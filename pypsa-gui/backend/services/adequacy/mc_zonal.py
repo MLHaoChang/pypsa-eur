@@ -344,6 +344,13 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     and step 5 (charge = SoC gained). It never changes the result.
     """
     hub = z.hub
+    if hub.common_cause or any(
+            getattr(getattr(a, "grid", None), "common_cause", ())
+            for a in z.areas):
+        # Issue 15: the zonal samplers do not run shared events yet; a
+        # silently independent fleet would be optimistic.
+        raise ValueError("zonal adequacy does not model common-cause groups "
+                         "yet; run the single-area MC for a fleet with groups")
     residual = hub.residual
     weights = hub.weights
     H = residual.size

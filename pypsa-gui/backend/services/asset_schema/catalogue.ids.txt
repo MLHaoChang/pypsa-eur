@@ -196,12 +196,16 @@ load_profile.shutdown_weeks
 load_profile.time_zone
 reliability.allowed_shortfall
 reliability.carbon_free_energy_target
+reliability.cover_the_loss_of_a_unit
+reliability.losses_to_cover
+reliability.response_time
 shunt_impedance.conductance
 shunt_impedance.connected_to
 shunt_impedance.name
 shunt_impedance.susceptance
 site.site_coordinates
 site.site_time_zone
+storage_unit.battery_role
 storage_unit.build_year
 storage_unit.carrier
 storage_unit.charging_efficiency

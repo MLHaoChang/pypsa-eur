@@ -933,7 +933,12 @@ def option_case(n, cfg, ledger: AssumptionsLedger, *, compiled: C.CompiledCommer
             f"({lp_rate!r}); the case and the LP must share one basis — re-run the study")
     cfg_case = dc.replace(cfg, commercial=compiled.commercial())
     try:
-        case = build_finance_case(n, cfg_case, finance.inputs, result_df=_live_result_df)
+        # The decision study's basis is degradation-free (mvp_basis_no_degradation:
+        # ledger rows 14-15 `not_used_in_mvp1`, the `no_degradation` note), so its
+        # case takes no cycle-life curve (DC chain 45; bringing degradation into the
+        # study is issue 58).
+        case = build_finance_case(n, cfg_case, finance.inputs, result_df=_live_result_df,
+                                  degradation=None)
         result = run_case(case, pack=None)
     except FinanceRefused as exc:
         raise EngineRefused("engine_refused", f"the finance engine refused the case: {exc}",

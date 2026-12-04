@@ -151,6 +151,27 @@ def pack_target_lole_h(archetype: str) -> float | None:
     return float(target) if target is not None else None
 
 
+def availability_criterion(goal: dict[str, dict[str, Any]]) -> dict:
+    """The study basis's availability criterion (DC chain 40,
+    ``services.study_chain.basis``) from ``effective_goal``'s result: LOLE in
+    h/yr, judged ``<=``. The stored or templated target is the value; without
+    one, the site type's own pack target (``assumed``). With neither the
+    study has no availability target, and the criterion is ``reported`` with
+    no value. Each is the user's or the app's choice of reliability goal,
+    never a grid-code figure, so the source is a user choice."""
+    base = {"unit": "h/yr", "metric": "LOLE", "source": "user_choice"}
+    target, archetype = goal["target_lole_h"], goal["site_archetype"]["value"]
+    if target["value"] is not None:
+        where = "solver settings" if target["source"] == STORED else "template"
+        return {**base, "value": float(target["value"]), "pass_rule": "<=",
+                "note": f"the project's reliability goal ({where})"}
+    if target.get("assumed") is not None:
+        return {**base, "value": float(target["assumed"]), "pass_rule": "<=",
+                "note": f"assumed: the {archetype} pack's own LOLE target"}
+    return {**base, "value": None, "pass_rule": "reported",
+            "note": f"no availability target: the {archetype} pack gives none"}
+
+
 def active_goal(solver_state: dict) -> dict[str, dict[str, Any]]:
     """The open project's goal: its live solver config and its template."""
     from services import network_lengths
@@ -171,7 +192,8 @@ def goal_sources(goal: dict, overridden: set[str] | frozenset[str] = frozenset()
 # (None or 0, which change no outcome), so every fingerprint and digest
 # computed before the field existed still matches (homer-parity 01a R1).
 OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "min_cfe_share", "reserve_share_load",
-                            "reserve_share_pv", "reserve_share_wind"})
+                            "reserve_share_pv", "reserve_share_wind",
+                            "scuc", "scuc_contingencies", "scuc_response_min"})
 # Opt-in LP fields whose 0 is a setting (the CO2 limit's 0 means no
 # emissions): left out only while None, for the same reason.
 OFF_WHEN_NONE = frozenset({"co2_limit_t_per_yr"})

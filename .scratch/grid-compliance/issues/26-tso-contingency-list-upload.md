@@ -3,7 +3,7 @@
 
 # GC-26: let the user upload the TSO's contingency list for the campus planning screen
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A + GK B
 Blocked by: none

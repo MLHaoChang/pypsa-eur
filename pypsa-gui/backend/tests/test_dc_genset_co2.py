@@ -175,15 +175,16 @@ def test_a_period_mean_is_weighted_by_the_snapshot_weight():
 
 def test_the_pinned_digests_move_only_by_the_gas_efficiency(monkeypatch):
     """With the gas efficiency back at 1 the single-year template is master's, byte
-    for byte: the digests re-pinned for this change return to their old literals."""
+    for byte: the digests re-pinned for this change return to their old literals (re-pinned
+    since for the DC chain 04 battery roles and smoothing unit)."""
     import project_templates.eh_templates as P
     from tests.test_energization_per_period import _fps
 
     for m in (T, P):
         monkeypatch.setattr(m, "_genset_efficiency", lambda load_spec: 1.0)
     assert _fps(T.build_eh_datacenter()) == (
-        "4ae621820bfa2bbdf0295d5fe6d9557ed89025a5197cd4826898bf550e13a0bd",
-        "9766df8fdb39a263d938f2b2ded7d83f52be73968322a43128d6389b0715141b",
+        "261a43a33485960fb15d3d7d4656975cb9e3e5267a6cf1c83f54da2b4333a404",
+        "98d060e8464324caef6d637b4b90e7514ed7783ba9708c4970b788797fb2813a",
     )
 
 
@@ -391,7 +392,8 @@ def test_the_results_view_sums_each_snapshot_not_a_period_mean():
 
 def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_path):
     """The single-year digest and the reserve-attestation fingerprints, re-pinned for
-    this change, are master's old literals again when the efficiency is 1."""
+    this change, are master's old literals again when the efficiency is 1 (re-pinned
+    since for the DC chain 04 battery roles and smoothing unit)."""
     import project_templates.eh_templates as P
     import tests.test_reserve_attestation as RA
     from tests.test_energy_hub_template_staged import _digest
@@ -401,12 +403,12 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
     monkeypatch.setattr(
         RA,
         "MASTER_FP_PLAIN",
-        "4cd91e31fcad778afaf0ef46e0fbde89f7eec6b185126a43389b720fe7a17f0f",
+        "1a4185f5c7fd94ee7a67e1268a808010b635b153655a0f287f4b4e98bcea1dc8",
     )
     monkeypatch.setattr(
         RA,
         "MASTER_FP_PRODUCTS",
-        "c3146876a727aa76625fc9d1e4ac8cb749b2637d6a58423c049f512fee62b92b",
+        "daf0de9bd8ff682324272b6a1af2615c3a8c31f3a9d23c7c41bb117930fab15f",
     )
     RA.test_b3_without_an_attestation_the_floors_digest_and_fingerprints_are_masters(
         tmp_path
@@ -420,7 +422,7 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
         df.loc[rows, ["overnight_cost", "discount_rate"]] = np.nan
     # DC01-OUTAGE-1's two grid-supply cells, back at master's NaN.
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
-    assert _digest(n) == "32b282c3eb61543e"
+    assert _digest(n) == "a8009428fe2aab95"
 
 
 # ── branches the mutant runs left open ─────────────────────────────────────

@@ -1,4 +1,5 @@
 import type { CatalogAttribute } from '../api/types'
+import { BESS_ROLES, bessRoleLabel } from '../plainNames'
 import type { AssetSchema } from '../api/assetSchema'
 import { storedHeader } from './assetForm'
 
@@ -67,6 +68,18 @@ export const CLOSED_SETS: Record<string, string[]> = {
   // attribute on StorageUnit too (Input, string). Without this entry the grid
   // fell through to free text and a paste could write any string.
   'StorageUnit.control': ['PQ', 'PV', 'Slack'],
+  // A battery's role (DC chain 04): the same set as the properties card's select (`EhStorageInputs`).
+  'StorageUnit.eh_bess_role': [...BESS_ROLES],
+}
+
+/** Words for a closed set's values, where its ids are not words themselves. */
+const CLOSED_SET_LABELS: Record<string, (v: string) => string> = {
+  'StorageUnit.eh_bess_role': bessRoleLabel,
+}
+
+/** A closed-set cell's value in words (the id itself when the set has no words). */
+export function closedSetLabel(componentClass: string, column: string, value: string): string {
+  return CLOSED_SET_LABELS[`${componentClass}.${column}`]?.(value) ?? value
 }
 
 /** PyPSA's terminal columns: bus, bus0, bus1, bus2 … (recon §6). */

@@ -1242,6 +1242,44 @@ def get_fmea_modes():
     return out
 
 
+def _fmeca_payload() -> dict:
+    # AA 39: read through the context's write epoch (409 network_busy during
+    # a gated write) and under the mutation lock, like /fmea_modes: a solve
+    # scales the load frame in place for its duration.
+    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
+    from services.network_read import ctx_read
+
+    def read(n):
+        with PyPSAService.get_lock():
+            return build_fmeca_payload(n, _state.get("solver_config"),
+                                       sweep_record=_state.get("fmea_sweep"))
+    try:
+        return ctx_read(PyPSAService.get_active_context(), read)
+    except FmecaRefusal as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@results_router.get("/fmeca")
+def get_fmeca():
+    """The FMECA worksheet: one row per failure mode of the
+    site's reliability-block diagram, with occurrence, severity, detection,
+    criticality (€ per year), the SPOF flag from its minimal cut sets and,
+    for a SPOF, the redundancy step. Never solves. 422 when the network has
+    no RBD (no critical bus, or not one)."""
+    return _fmeca_payload()
+
+
+@results_router.get("/fmeca.xlsx")
+def get_fmeca_xlsx():
+    """The same worksheet as ``/fmeca``, its rows in the same order, as xlsx."""
+    from services.adequacy.fmea_sweep_runner import fmeca_workbook
+    return Response(
+        content=fmeca_workbook(_fmeca_payload()),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="fmeca.xlsx"'},
+    )
+
+
 
 
 # One predicate for the whole mutual-exclusion mesh (sweep / frontier / mc /
@@ -2496,7 +2534,7 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
     from models.finance import FinanceInputs
     from services.dispatch_status import dispatch_digest
     from services.finance.investment_case_runner import assumptions_digest, pack_versions
-    from services.results.finance_case import owner_assets_digest
+    from services.results.finance_case import degradation_digest, owner_assets_digest
 
     raw = getattr(cfg, "finance", None)
     try:
@@ -2511,10 +2549,13 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
         owner_assets = owner_assets_digest(n, commercial)
         # template-e2e 02b (W2): the case reads the energization schedule at build time.
         energization = schedule_digest(n)
+        # DC chain 45: the degradation curve, when it can reach the case.
+        degradation = degradation_digest(n, commercial)
     return assumptions_digest(finance=raw, commercial=commercial,
                               dispatch=dispatch_digest(n, result_df or _result_df), packs=pack_versions(fin),
                               solver=solver, owner_assets=owner_assets,
-                              extra_assets=extra_assets, energization=energization)
+                              extra_assets=extra_assets, energization=energization,
+                              degradation=degradation)
 
 
 def _ic_current_assumptions() -> tuple[tuple[str, dict] | None, str | None]:

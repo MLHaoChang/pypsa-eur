@@ -108,6 +108,11 @@
           "owner": "site"
         },
         {
+          "asset_id": "bess_smoothing_new",
+          "component": "StorageUnit",
+          "owner": "site"
+        },
+        {
           "asset_id": "grid_import",
           "component": "Link",
           "owner": "site"
@@ -118,8 +123,8 @@
           "owner": "site"
         }
       ],
-      "built_digest": "954e69748d9bb13d",
-      "built_inputs_digest": "bc772bd21efe21f1",
+      "built_digest": "86f9cefa2391c0f5",
+      "built_inputs_digest": "2dbf8e3bd2619ca8",
       "connection_fee_payee": null,
       "export_revenue_to": "site_party",
       "externals": [
@@ -154,6 +159,7 @@
     ],
     "cod_by_asset": {
       "bess_new": "2030-01-01",
+      "bess_smoothing_new": "2030-01-01",
       "genset_1": "2030-01-01",
       "genset_2": "2030-01-01",
       "genset_3": "2030-01-01",
@@ -172,6 +178,7 @@
     "debt": [],
     "degradation_by_asset": {
       "bess_new": 0.0,
+      "bess_smoothing_new": 0.0,
       "genset_1": 0.0,
       "genset_2": 0.0,
       "genset_3": 0.0,
@@ -182,6 +189,7 @@
     },
     "depreciation_class_by_asset": {
       "bess_new": "afa_10",
+      "bess_smoothing_new": "afa_10",
       "genset_1": "afa_19",
       "genset_2": "afa_19",
       "genset_3": "afa_19",
@@ -241,6 +249,7 @@
       "source": "assumed",
       "value": {
         "bess_new": "2030-01-01",
+        "bess_smoothing_new": "2030-01-01",
         "genset_1": "2030-01-01",
         "genset_2": "2030-01-01",
         "genset_3": "2030-01-01",
@@ -262,6 +271,7 @@
       "source_year": 2013,
       "value": {
         "bess_new": 0.0,
+        "bess_smoothing_new": 0.0,
         "genset_1": 0.0,
         "genset_2": 0.0,
         "genset_3": 0.0,
@@ -277,6 +287,7 @@
       "source_year": 2000,
       "value": {
         "bess_new": "afa_10",
+        "bess_smoothing_new": "afa_10",
         "genset_1": "afa_19",
         "genset_2": "afa_19",
         "genset_3": "afa_19",

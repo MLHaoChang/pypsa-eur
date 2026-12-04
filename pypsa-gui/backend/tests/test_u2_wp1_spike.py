@@ -534,8 +534,11 @@ def test_rows_21_34_build_finance_case_refusals_then_flags():
     assert res.gate["wacc_vs_discount_rate_consistent"] is True
     assert res.gate["legs"] == {"discount_rate": "ok", "asset_rates": "ok", "inflation": "n/a"}
     # D11 discloses the skipped meter Links on the case, never as lifetime flags.
+    # DC chain 45: under the `fixed` replacement rule the battery's cycling life
+    # is reported, not scheduled (the stated entries govern).
     assert not [f for f in res.flags if f.startswith("asset_lifetime_unknown")]
-    assert sorted(case.flags) == [f"meter_link_not_investment:{EXPORT}",
+    assert sorted(case.flags) == ["degradation_not_scheduled:battery",
+                                  f"meter_link_not_investment:{EXPORT}",
                                   f"meter_link_not_investment:{IMPORT}"]
     # The headline is established (before C1 this needed a typed stand-in).
     assert res.cash["project_pre_tax"] is not None

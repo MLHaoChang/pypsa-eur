@@ -8,7 +8,11 @@ on the project meta (``metadata.json``, key ``study_chain``; see
 - ``stage``, ``status`` (done, or skipped with a reason) and ``ran_at``;
 - ``inputs``: the fingerprints of the ledger rows the stage read
   (``inputs.ledger``, by ``ledger_key``), of the network when the stage reads
-  it (``inputs.network``) and of the upstream stage records (``inputs.upstream``);
+  it (``inputs.network``), of the upstream stage records (``inputs.upstream``)
+  and of the study-basis criteria it judged (``inputs.basis``, by criterion
+  id, ``basis.criterion_fingerprint``; DC chain 40). ``inputs.basis`` is
+  stored only when the stage judged a criterion, so a record without one
+  keeps the fingerprint it had before the basis existed;
 - ``artefacts``: typed references (``kind`` + ``id``), never copies;
 - ``assumptions``: ledger rows the stage introduced or relied on, each with a
   provenance and a "moves the result" flag;
@@ -35,6 +39,7 @@ from typing import Any
 from collections.abc import Iterable, Mapping
 
 from harness.guards import fingerprint
+from services.study_chain import basis as B
 
 SCHEMA_VERSION = 1
 
@@ -247,13 +252,18 @@ def _constraint(raw: Any) -> dict:
     return out
 
 
-def _fp_map(raw: Any, what: str, allowed: Iterable[str] | None = None) -> dict:
+def _fp_map(
+    raw: Any,
+    what: str,
+    allowed: Iterable[str] | None = None,
+    why: str = "which is not upstream",
+) -> dict:
     _need(isinstance(raw, Mapping), f"{what} must be an object")
     for k, v in raw.items():
         _text(k, f"{what} key")
         _need(
             allowed is None or k in allowed,
-            f"{what} names {k}, which is not upstream",
+            f"{what} names {k}, {why}",
         )
         _text(v, f"{what} fingerprint")
     return dict(sorted(raw.items()))
@@ -291,6 +301,12 @@ def validate(raw: Any) -> dict:
         _text(network, f"the {stage} stage's network fingerprint")
     elif network is not None:
         _text(network, "the network fingerprint")
+    judged = _fp_map(
+        _or_empty(inputs.get("basis")),
+        "inputs.basis",
+        B.CRITERIA,
+        "which is not a study-basis criterion",
+    )
     return {
         "stage": stage,
         "status": status,
@@ -302,6 +318,7 @@ def validate(raw: Any) -> dict:
             "upstream": _fp_map(
                 _or_empty(inputs.get("upstream")), "inputs.upstream", UPSTREAM[stage]
             ),
+            **({"basis": judged} if judged else {}),
         },
         "artefacts": [_artefact(a) for a in _list(raw.get("artefacts"), "artefacts")],
         "assumptions": [
@@ -353,11 +370,19 @@ def build_record(
     constraints_out: Iterable[Mapping] = (),
     reason: str | None = None,
     now: _dt.datetime | None = None,
+    basis: Mapping | None = None,
+    criteria: Iterable[str] = (),
 ) -> dict:
     """A record for ``stage`` that has just succeeded, pinned to the ledger rows
-    it read (by ``ledger_key``), the network it ran on and the current upstream
-    records (each valid one in ``records``)."""
+    it read (by ``ledger_key``), the network it ran on, the current upstream
+    records (each valid one in ``records``) and the study-basis ``criteria``
+    it judged, as they are in ``basis``."""
     _need(stage in STAGES, f"stage must be one of {', '.join(STAGES)}, not {stage}")
+    criteria, judged = list(criteria), {}
+    if criteria:
+        _need(basis is not None, "a stage that judged criteria needs the study basis")
+        _need(all(c in B.CRITERIA for c in criteria), "an unknown criterion id")
+        judged = B.validate(basis)["criteria"]
     rows = ledger_index(ledger)
     return validate(
         {
@@ -375,6 +400,7 @@ def build_record(
                     for up in UPSTREAM[stage]
                     if up in records
                 },
+                "basis": {c: B.criterion_fingerprint(judged[c]) for c in criteria},
             },
             "artefacts": list(artefacts),
             "assumptions": list(assumptions),
@@ -390,6 +416,7 @@ def build_attempt(
 
 
 def _row(stage, status, freshness, because, record, attempt, problem=None) -> dict:
+    judged = (record or {}).get("inputs", {}).get("basis") or {}
     return {
         "stage": stage,
         "label": STAGE_LABELS[stage],
@@ -399,6 +426,7 @@ def _row(stage, status, freshness, because, record, attempt, problem=None) -> di
         "record": record,
         "attempt": attempt,
         "problem": problem,
+        "criteria_judged": sorted(judged),
     }
 
 
@@ -409,26 +437,30 @@ def evaluate(
     network_fingerprint: str | None = None,
     attempts: Mapping[str, Any] | None = None,
     store_problem: str | None = None,
+    basis: Mapping | None = None,
 ) -> list[dict]:
     """Every stage, in order, with its effective status and freshness.
 
     ``records`` and ``attempts`` are as stored (each entry is validated here);
     ``ledger`` is the template ledger, None when it cannot be read;
     ``network_fingerprint`` is the network's current input fingerprint, None
-    when it cannot be compared. ``store_problem`` names why the store itself
+    when it cannot be compared. ``basis`` is the current study basis
+    (validated), None when it cannot be read. ``store_problem`` names why the store itself
     cannot be read: every stage is then ``unreadable`` with that problem.
 
     - No record and no attempt: ``not_run``. A record or attempt that does not
       validate: ``unreadable``, with the problem named.
     - An attempt (running or failed) is the status; the last record stays.
     - A record is ``out_of_date`` (freshness ``stale``) when a ledger row it
-      read fingerprints differently or is gone, the network it pinned differs
+      read fingerprints differently or is gone, a study-basis criterion it
+      judged fingerprints differently (``basis:<id>``), the network it pinned differs
       from the current one, an upstream record differs from the one it pinned,
       or an upstream stage is not settled (not run, running, failed, out of
       date or unreadable). A skipped upstream is settled.
     - Otherwise its own status, ``done`` or ``skipped``, with freshness
       ``fresh`` only when every compare was made: a pinned network with no
-      current fingerprint, a pinned ledger row with no readable ledger, or an
+      current fingerprint, a pinned ledger row with no readable ledger, a
+      pinned criterion with no readable basis, or an
       upstream whose freshness is unknown, reads ``unknown``.
 
     The walk runs in stage order, so a mark reaches every stage downstream.
@@ -438,6 +470,7 @@ def evaluate(
             _row(s, UNREADABLE, None, [], None, None, store_problem) for s in STAGES
         ]
     rows = ledger_index(ledger) if ledger is not None else None
+    criteria = B.validate(basis)["criteria"] if basis is not None else None
     attempts = attempts if isinstance(attempts, Mapping) else {}
     status_of: dict[str, str] = {}
     fresh_of: dict[str, str | None] = {}
@@ -476,6 +509,11 @@ def evaluate(
                 unknown = True
             elif ledger_fingerprint(rows.get(key)) != fp:
                 because.append(f"ledger:{key}")
+        for cid, fp in rec["inputs"].get("basis", {}).items():
+            if criteria is None:
+                unknown = True
+            elif B.criterion_fingerprint(criteria.get(cid)) != fp:
+                because.append(f"basis:{cid}")
         pinned = rec["inputs"]["network"]
         if pinned is not None:
             if network_fingerprint is None:

@@ -787,12 +787,26 @@ function campusLifeNotes(flags: string[]): string[] {
 
 /** Flags emitted by services/results/finance_case.py. The tail preserves
  *  colon-bearing line/asset ids; unknown future keys remain visible verbatim. */
+/** A cash-flow stream's own flags (`<stream>:<check>`, services/finance/metrics.py): today the IRR sign check. */
+const STREAM_FLAG = (stream: string) => (check: string) => check === 'irr_multiple_sign_changes'
+  ? `The ${stream} changes sign more than once, so its IRR is not unique. The NPV is unaffected.`
+  : UNDESCRIBED_FLAG
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
+  project_pre_tax: STREAM_FLAG('project cash flow before tax'),
+  project_post_tax: STREAM_FLAG('project cash flow after tax'),
+  equity_pre_tax: STREAM_FLAG('equity cash flow before tax'),
+  equity_post_tax: STREAM_FLAG('equity cash flow after tax'),
   ledger_party_unknown: v => `The paying or receiving party is not established for ${v}.`,
   difference_line_single_class: v => `The whole difference on ${v} escalates in one class because its volume could not be allocated.`,
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,
   export_degrades_by_generation_share: v => `Export on ${v} degrades in proportion to each owner's generator output.`,
   degradation_bill_value_negative: v => `The bill value attributed to degradation is negative in period ${v}.`,
+  degradation_dispatch_not_established: v => `The cycling of ${assetLabel(v)} is not established from the solved dispatch in at least one period.`,
+  degradation_not_established: v => `The cycling of ${assetLabel(v)} is not established for every year in force, so its life from cycling is not applied.`,
+  degradation_part_ambiguous: v => `${sentenceStart(assetLabel(v))} has several parts and none is its energy part, so its life from cycling is not applied.`,
+  degradation_sunk_part: v => `${sentenceStart(assetLabel(v))} is an existing battery: its end of life from cycling is reported, but the case does not cost buying it again.`,
+  degradation_not_scheduled: v => `The life of ${assetLabel(v)} from cycling is reported but not applied: the stated replacement entries govern.`,
   co2_price_money_year_differs: v => {
     const [price, money] = v.split(':')
     return `The CO2 price is in ${price} money; the real case is in ${money} money.`
@@ -854,7 +868,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   remaining_basis_written_off: v => `${taxLayerLabel(v)}: the tax value not yet depreciated is deducted in the last year of the case.`,
 }
 
-const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+export const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** The German pack's tax layers by name; any other layer by its own name. */
 const TAX_LAYER_LABELS: Record<string, string> = { kst: 'Corporate income tax (KSt)', gewst: 'Trade tax (GewSt)' }

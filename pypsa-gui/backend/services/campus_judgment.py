@@ -328,6 +328,8 @@ def _read_back(project, bundle, files: list[tuple[str, bytes]] | None) -> dict:
                     _swap_back(pack, aside)
             finally:
                 _restore(before)
+            if isinstance(exc, _tb.PlantRatingsMismatch):
+                raise _refuse(422, "campus_plant_ratings_mismatch", str(exc)) from exc
             if isinstance(exc, ContractError):
                 raise ce._unprocessable(exc) from exc
             raise

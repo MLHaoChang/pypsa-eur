@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { EmtResults, emtCountLine, emtRefusal } from './CampusEmtResults'
+import { EmtResults, emtCountLine, emtRefusal, plantRatingsLine } from './CampusEmtResults'
 
 const api = vi.hoisted(() => ({ judgment: vi.fn(), uploadEmtResults: vi.fn(), judgeEmtPack: vi.fn() }))
 vi.mock('../api/campusElectrical', async () => {
@@ -33,6 +33,35 @@ beforeEach(() => { vi.clearAllMocks() })
 afterEach(() => cleanup())
 
 describe('EMT results of one PSS/E bundle', () => {
+  it('words the plant-ratings note, and shows none for an unrated pack', () => {
+    expect(plantRatingsLine('match campus plant PV1')).toBe("Plant ratings: from the campus's declared plant, unit PV1.")
+    expect(plantRatingsLine('not checked: this campus does not declare its plant'))
+      .toBe('Plant ratings: not checked, because the campus does not declare its plant.')
+    expect(plantRatingsLine(undefined)).toBeNull()
+    expect(plantRatingsLine('')).toBeNull()
+    // an unknown value is never shown raw
+    expect(plantRatingsLine('some_new_state')).toBe('Plant ratings: not stated in this judgment.')
+    expect(plantRatingsLine('match campus plant ')).toBe('Plant ratings: not stated in this judgment.')
+  })
+
+  it('words the plant-ratings mismatch refusal with a next step', () => {
+    const err = { response: { data: { detail: { error_kind: 'campus_plant_ratings_mismatch', message: 'x' } } } }
+    expect(emtRefusal(err)).toBe(
+      "The EMT results were run with other plant ratings than the campus declares. Run the EMT cases again with the campus's plant, then upload them.")
+  })
+
+  it('shows the plant-ratings note under the counts only for a rated pack', async () => {
+    api.judgment.mockResolvedValue(judged({ header: { plant_ratings: 'not checked: this campus does not declare its plant' } }))
+    renderIt()
+    expect((await screen.findByTestId('emt-plant-b1')).textContent).toBe(
+      'Plant ratings: not checked, because the campus does not declare its plant.')
+    cleanup()
+    api.judgment.mockResolvedValue(judged())
+    renderIt()
+    await screen.findByTestId('emt-counts-b1')
+    expect(screen.queryByTestId('emt-plant-b1')).toBeNull()
+  })
+
   it('reads the counts as "2 pass · 1 fail · 3 not judged"', () => {
     expect(emtCountLine(judged().cases)).toBe('2 pass · 1 fail · 3 not judged')
   })

@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { archetypeLabel, controlModeLabel, islandScenarioLabel, ehRoleLabel, librarySeriesLabel, paramLabel } from './plainNames'
+import { archetypeLabel, BESS_ROLES, bessRoleLabel, bessRoleWord, controlModeLabel, islandScenarioLabel, ehRoleLabel, librarySeriesLabel, paramLabel } from './plainNames'
+import { CLOSED_SETS, closedSetLabel } from './utils/attributeCatalog'
 
 const SNAKE = /\b[a-z]+(_[a-z0-9]+)+\b/
 
@@ -28,5 +31,26 @@ describe('plain names (RAW-NAMES-1)', () => {
       expect(ehRoleLabel(r)).not.toMatch(SNAKE)
     }
     expect(ehRoleLabel('grid_import')).toBe('Grid import')
+  })
+})
+
+describe('battery roles: one word map (DC 04, UX 40 item 5)', () => {
+  it('is the backend catalogue options, id for id and word for word', () => {
+    const settings = readFileSync(
+      resolve(__dirname, '../../backend/services/asset_schema/settings.py'), 'utf8')
+    const block = settings.slice(settings.indexOf('EH_BESS_ROLE_OPTIONS'), settings.indexOf('\n)\n',
+      settings.indexOf('EH_BESS_ROLE_OPTIONS')))
+    const backend = [...block.matchAll(/\("([a-z_]*)", "([^"]+)"\)/g)].map(m => [m[1], m[2]])
+    expect(backend).toEqual(BESS_ROLES.map(r => [r, bessRoleLabel(r)]))
+    expect(backend).toEqual([['', 'Not set'], ['load_side', 'Load side (smoothing, ride-through)'],
+      ['generation_side', 'Generation side (shifting, reserve)'], ['both', 'Both sides']])
+  })
+
+  it('the Guided word is the label without what it does, and the table shows the same words', () => {
+    expect(BESS_ROLES.map(bessRoleWord)).toEqual(['Not set', 'Load side', 'Generation side', 'Both sides'])
+    expect(closedSetLabel('StorageUnit', 'eh_bess_role', 'load_side')).toBe('Load side (smoothing, ride-through)')
+    expect(closedSetLabel('StorageUnit', 'eh_bess_role', '')).toBe('Not set')
+    expect(closedSetLabel('StorageUnit', 'control', 'PQ')).toBe('PQ')
+    expect(CLOSED_SETS['StorageUnit.eh_bess_role']).toEqual(['', 'load_side', 'generation_side', 'both'])
   })
 })

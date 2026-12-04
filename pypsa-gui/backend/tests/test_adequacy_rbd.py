@@ -246,12 +246,16 @@ def test_template_rbd_builds_from_tags_without_input(dc_network):
     # Grid supply is capped by its import link (40 MW × 0.995).
     assert rbd.capacity_mw(grid) == pytest.approx(39.8)
     assert [c.name for c in feeders.children] == ["site_transformer"]
-    assert {r["name"] for r in m.not_credited} == {
-        "rooftop_pv",
-        "genset_new",
-        "ups_battery",
-        "bess_new",
-    }
+    assert (
+        {r["name"] for r in m.not_credited}
+        == {
+            "rooftop_pv",
+            "genset_new",
+            "ups_battery",
+            "bess_new",
+            "bess_smoothing_new",  # DC chain 04: the load-side candidate, no capacity until sized
+        }
+    )
     peak = m.assumptions["critical_peak_mw"]
     assert supply.threshold_mw == pytest.approx(peak / 0.99)
     # Before/after for the template: none before (new engine).
@@ -300,12 +304,16 @@ def test_rbd_table_rows(dc_network):
     supply = next(r for r in rows if r["name"] == "Supply at dc_mv")
     assert supply["kind"] == "k-of-n" and supply["rule"].startswith("≥ ")
     tail = [r for r in rows if r["kind"] == "not credited"]
-    assert [r["name"] for r in tail] == [
-        "rooftop_pv",
-        "genset_new",
-        "ups_battery",
-        "bess_new",
-    ]
+    assert (
+        [r["name"] for r in tail]
+        == [
+            "rooftop_pv",
+            "genset_new",
+            "ups_battery",
+            "bess_new",
+            "bess_smoothing_new",  # DC chain 04: the load-side candidate, no capacity until sized
+        ]
+    )
     sb = rbd.rbd_table(Standby("sb", _c("a", 0.1), _c("b", 0.1), 0.2))
     assert sb[0]["kind"] == "standby" and "0.2" in sb[0]["rule"]
 

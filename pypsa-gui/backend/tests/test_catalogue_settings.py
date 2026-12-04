@@ -242,6 +242,12 @@ def test_eh_role_options_are_the_link_roles():
     assert tuple(k for k, _ in S.EH_ROLE_OPTIONS) == EH_LINK_ROLES
 
 
+def test_bess_role_options_are_the_battery_roles():
+    from models.energy_hub import EH_BESS_ROLES
+
+    assert tuple(k for k, _ in S.EH_BESS_ROLE_OPTIONS) == EH_BESS_ROLES
+
+
 def test_control_modes_are_the_ones_the_island_study_reads():
     from services.adequacy.smoothing import CONTROL_WORDS
 

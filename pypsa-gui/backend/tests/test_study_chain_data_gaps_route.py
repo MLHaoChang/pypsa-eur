@@ -61,18 +61,23 @@ def test_a_write_in_flight_is_a_409_not_a_wait(client, api_project, monkeypatch)
 
 
 def test_a_failing_run_source_is_an_unreadable_row_not_a_500(
-    client, api_project, monkeypatch
+    client, api_project, monkeypatch, caplog
 ):
     name = api_project("gaps_run_fail")
     from services.adequacy import run_assumptions as ra
 
     def boom(*a, **k):
-        raise RuntimeError("x")
+        raise RuntimeError("secret-detail-x")
 
     monkeypatch.setattr(ra, "run_assumptions", boom)
-    r = client.get(f"/api/projects/{name}/study-chain/assumptions")
+    with caplog.at_level("WARNING", logger="routers.study_chain"):
+        r = client.get(f"/api/projects/{name}/study-chain/assumptions")
     assert r.status_code == 200
     assert "unreadable:run assumptions" in {x["key"] for x in r.json()["rows"]}
+    # The cause is logged server-side with its traceback, never shown in the UI.
+    recs = [x for x in caplog.records if x.levelname == "WARNING" and x.exc_info]
+    assert recs and name in recs[0].getMessage()
+    assert "secret-detail-x" not in r.text
 
 
 def test_no_open_network_still_lists_the_goal_rows(client, api_project, monkeypatch):

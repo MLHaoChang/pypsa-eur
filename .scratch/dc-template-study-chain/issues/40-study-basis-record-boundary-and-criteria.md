@@ -3,7 +3,7 @@
 
 # 40 Study-basis record: system boundary and criteria
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK B
@@ -42,3 +42,14 @@ New `services/study_chain/basis.py`, `services/reliability_goal.py`, `gridspine/
 - Expert: full criteria table with source, pass rule and per-criterion override
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Outcome
+
+Done in the backend (GK B plan GO, 2026-12-03):
+
+- `services/study_chain/basis.py`: the schema (`validate`, refusals name the criterion and field, never a value), `default_basis` built from the grid-code profiles (`generic_assumed` for power quality and the voltage band, `eu_rfg_dcc_ce` for the continuous frequency band), the template ledger (`connection_ramp`), `reliability_goal.availability_criterion` and the solver and finance settings, the reader `limits_for(stage, basis)` over `STAGE_CRITERIA`, and `override`.
+- The basis is stored in `study_chain.basis`; `study_chain.study_basis` and `chain_state` return it, an absent one as the template default and an invalid one as a problem.
+- Stage records pin the criteria they judged (`inputs.basis`, `criterion_fingerprint` over value, unit, metric and pass rule); `evaluate` marks a stage `basis:<id>` out of date and each row reports `criteria_judged`. A record that judged nothing keeps its earlier fingerprint.
+- Template results do not change: nothing reads the basis in a solve yet.
+
+Follow-ups: [40b](40b-study-basis-guided-card-and-expert-table.md) (Guided card and Expert table with override) and [40c](40c-chain-stages-read-limits-from-the-study-basis.md) (the stage runners and engines read `limits_for`).

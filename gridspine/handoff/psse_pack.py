@@ -66,6 +66,7 @@ from gridspine.handoff.test_battery import (
     RATINGS_JSON,
     battery_json,
     build_battery,
+    check_plant_ratings,
     file_sha256,
     files_hash,
     ratings_json,
@@ -280,7 +281,10 @@ def write_psse_pack(
     set to cite; ``generic`` the generic WECC set (default: ``load_generic()``).
     ``ratings`` (a ``test_battery.PackRatings``, GC-13) is written to
     ``ratings.json`` and its keys repeated in the manifest, as the EMT pack
-    does; read-back then judges on them.
+    does; read-back then judges on them. Ratings that are not the campus's
+    declared plant ratings are refused before anything is written
+    (``test_battery.check_plant_ratings``, GC-28), and so is a ``plant``
+    other than the campus's declared one.
 
     The manifest names the pack (``pack``, ``pack_version``), lists every file
     but itself with its SHA-256 and carries their ``data_hash``
@@ -291,6 +295,19 @@ def write_psse_pack(
         raise ContractError(
             "psse pack: give the GC-01 model_set and its variant together, or neither"
         )
+    if ratings is not None:
+        check_plant_ratings(ratings, campus)
+        declared = getattr(campus, "plant", None)
+        if (
+            plant is not None
+            and declared is not None
+            and plant.unit_id != declared.unit_id
+        ):
+            raise ContractError(
+                f"The pack models plant unit {plant.unit_id}, but its ratings are this campus's "
+                f"plant, unit {declared.unit_id}. Model the campus's declared plant, or "
+                "correct the campus."
+            )
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     net = campus.net

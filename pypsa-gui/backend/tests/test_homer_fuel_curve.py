@@ -1314,7 +1314,8 @@ def _close(a, b, path="") -> list[str]:
 @pytest.mark.live_solve
 def test_a_no_curve_dc_backup_assessment_matches_master():
     """GK B (55): the no-curve `assess` cost block, notes and verdict equal master's (a52e33ef9), captured by running
-    master's dc_backup on this network into the fixture."""
+    master's dc_backup on this network into the fixture. Captured from master a52e33ef9; 7 cost leaves re-pinned at
+    .scratch/finance-engine/03 (CPU-independent powers), so the fixture no longer equals master byte for byte."""
     import json
     import pathlib
 

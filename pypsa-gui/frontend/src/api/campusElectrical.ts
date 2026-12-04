@@ -209,6 +209,8 @@ export interface EmtJudgment {
   run_stale?: boolean
   cases?: EmtJudgmentCase[]
   status_counts?: Record<string, number>
+  /** The read-back header; `plant_ratings` (GC-28) is set only for a pack written with plant ratings. */
+  header?: { plant_ratings?: string | null } | null
 }
 
 /** One value a PowerFactory (DGS) case could not carry, from the case's manifest. */
@@ -501,6 +503,20 @@ export type HarmonicBackground =
 export type HarmonicEmission =
   | { error: string }
   | { error?: undefined; background: HarmonicBackground; label: string; rows: HarmonicEmissionRow[] }
+
+/** One element of the TSO list the upload could not screen: its line in the file and why, in words. */
+export interface ContingencyUnmatched { contingency_id: string; line: number; element: string; reason: string; reason_text: string }
+
+/** The upload report of a TSO contingency list (GC-26): cases matched to the campus, and what was left out. */
+export interface ContingencyReport { matched: number; excluded: unknown; unmatched: ContingencyUnmatched[] }
+
+/** GET/PUT `.../contingency-list`: the stored list's record, or `{has_list: false}`. */
+export type ContingencyList =
+  | ({ has_list: false } & ContingencyOutOfDate)
+  | ({ has_list: true; filename: string; format: 'con' | 'csv'; uploaded_at: string; report: ContingencyReport } & ContingencyOutOfDate)
+
+/** Set by GET only, with the planning row's own sentence, when the latest run screened another list than the stored one. */
+export interface ContingencyOutOfDate { out_of_date_note?: string }
 
 /** GET `.../background-harmonics`: the stored field measurement at the PCC. */
 export type BackgroundHarmonics =
@@ -1411,6 +1427,21 @@ export const campusApi = {
 
   deleteBackgroundHarmonics: (project: string) =>
     client.delete<BackgroundHarmonics>(`${base(project)}/background-harmonics`, quiet).then(r => r.data),
+
+  /** The stored TSO contingency list and its upload report. 409 `campus_contingency_list_unreadable` when damaged. */
+  contingencyList: (project: string) =>
+    client.get<ContingencyList>(`${base(project)}/contingency-list`, quiet).then(r => r.data),
+
+  /** Multipart `file` (.con or .csv) and, for a marked .con, `conmap`. 413 too large; 422 names the `field`. */
+  putContingencyList: (project: string, file: File, conmap?: File | null) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (conmap) fd.append('conmap', conmap)
+    return client.put<ContingencyList>(`${base(project)}/contingency-list`, fd, quiet).then(r => r.data)
+  },
+
+  deleteContingencyList: (project: string) =>
+    client.delete<ContingencyList>(`${base(project)}/contingency-list`, quiet).then(r => r.data),
 
   // grid codes: one thunk per route
   gridCodes: (project: string) =>

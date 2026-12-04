@@ -1,0 +1,864 @@
+"""Generator-contingency SCUC (DC study chain 22): `services/solver/scuc.py`."""
+
+from __future__ import annotations
+
+import queue
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+
+from services.solver import scuc
+from services.solver.operational import run_windows
+from services.solver.runtime import ValidationRefused
+from services.solver_service import SolverConfig, build_lp_chain
+
+LOAD = 100.0
+UNIT = 60.0
+
+
+def _fleet(units=3, *, hours=4, freq="h", load=LOAD, ramp=None) -> pypsa.Network:
+    """``units`` identical 60 MW committable gensets (min stable load 30 %, a stand-by cost so commitment costs
+    something), cheapest first, serving a flat load."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq=freq))
+    n.add("Carrier", "gas")
+    n.add("Carrier", "battery")
+    n.add("Bus", "site", carrier="AC")
+    n.add("Load", "dc", bus="site", p_set=load)
+    for i in range(units):
+        kw = dict(ramp_limit_up=ramp) if ramp is not None else {}
+        n.add(
+            "Generator",
+            f"g{i + 1}",
+            bus="site",
+            carrier="gas",
+            committable=True,
+            p_nom=UNIT,
+            p_min_pu=0.3,
+            marginal_cost=50.0 + i,
+            stand_by_cost=100.0,
+            **kw,
+        )
+    return n
+
+
+def _solve(n, cfg=None, **kw):
+    q: queue.SimpleQueue = queue.SimpleQueue()
+    fn = scuc._wrap_with_scuc(n, None, SolverConfig(**(cfg or {})), q)
+    status, _ = n.optimize(solver_name="highs", extra_functionality=fn, **kw)
+    assert status == "ok"
+    scuc.finish(n)
+    return fn
+
+
+def _committed(n) -> int:
+    """The most units online at once."""
+    return int(round(n.generators_t.status.sum(axis=1).max()))
+
+
+ON = {"scuc": True}
+
+
+# ── acceptance: plain UC commits too little, SCUC one more ─────────────────
+
+
+def test_plain_uc_commits_too_little_and_scuc_one_more():
+    plain = _fleet()
+    _solve(plain)
+    assert (
+        _committed(plain) == 2
+    )  # 120 MW online for 100 MW: losing one leaves 10 MW of headroom for 50 MW
+    secure = _fleet()
+    _solve(secure, ON)
+    assert _committed(secure) == 3
+    # The other two hold the lost unit's output: 2 × (60 − 33.3) ≥ 33.3.
+    p = secure.generators_t.p
+    for g in p.columns:
+        others = [x for x in p.columns if x != g]
+        head = (UNIT - p[others]).sum(axis=1)
+        assert (head >= p[g] - 1e-6).all()
+
+
+def test_off_returns_the_user_function_and_adds_nothing():
+    n = _fleet()
+    marker = object()
+    assert scuc._wrap_with_scuc(n, marker, SolverConfig()) is marker
+    a = _fleet()
+    _solve(a)
+    b = _fleet()
+    b.optimize(solver_name="highs")
+    assert a.objective == pytest.approx(b.objective)
+    assert not any(str(c).startswith(scuc.ROW) for c in a.model.constraints)
+    assert not any(str(v).startswith("SCUC") for v in a.model.variables)
+    assert scuc.META_KEY not in a.meta
+
+
+def test_off_clears_a_stale_record():
+    n = _fleet()
+    n.meta[scuc.META_KEY] = {"builds": []}
+    scuc._wrap_with_scuc(n, None, SolverConfig())
+    assert scuc.META_KEY not in n.meta
+
+
+def test_the_lp_chain_carries_the_rows():
+    n = _fleet()
+    fn = build_lp_chain(n, SolverConfig(**ON), None)
+    n.optimize(solver_name="highs", extra_functionality=fn)
+    assert any(str(c).startswith(scuc.ROW) for c in n.model.constraints)
+    assert _committed(n) == 3
+
+
+# ── the contingency list ────────────────────────────────────────────────────
+
+
+def test_the_automatic_list_names_every_tied_largest_unit():
+    n = _fleet()
+    n.add("Generator", "small", bus="site", carrier="gas", committable=True, p_nom=10.0)
+    assert scuc.auto_contingencies(n) == [
+        ("Generator", "g1"),
+        ("Generator", "g2"),
+        ("Generator", "g3"),
+    ]
+
+
+def test_an_extendable_unit_is_sized_by_its_finite_p_nom_max():
+    n = _fleet(units=1)
+    n.add(
+        "Generator",
+        "big",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom=10.0,
+        p_nom_extendable=True,
+        p_nom_max=80.0,
+    )
+    n.add(
+        "Generator",
+        "open",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom=40.0,
+        p_nom_extendable=True,
+    )  # p_nom_max = inf: sized by p_nom
+    assert scuc.auto_contingencies(n) == [("Generator", "big")]
+
+
+def test_the_largest_battery_and_the_grid_import_are_listed():
+    n = _fleet(units=1)
+    for name, p in (("bess-a", 20.0), ("bess-b", 30.0)):
+        n.add(
+            "StorageUnit", name, bus="site", carrier="battery", p_nom=p, max_hours=2.0
+        )
+    n.add("Bus", "grid", carrier="AC")
+    n.add("Link", "poc", bus0="grid", bus1="site", p_nom=80.0)
+    n.links.loc["poc", "eh_role"] = "grid_import"
+    assert scuc.auto_contingencies(n) == [
+        ("Generator", "g1"),
+        ("StorageUnit", "bess-b"),
+        ("Link", "poc"),
+    ]
+
+
+def test_an_edited_list_replaces_the_automatic_one():
+    n = _fleet()
+    n.add(
+        "Generator",
+        "small",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom=10.0,
+        p_min_pu=0.0,
+        marginal_cost=10.0,
+    )
+    _solve(n, {**ON, "scuc_contingencies": ["small"]})
+    assert n.meta[scuc.META_KEY]["contingencies"] == [
+        {"component": "Generator", "name": "small"}
+    ]
+    # Losing the 10 MW unit needs 10 MW of headroom: two big units hold 20 MW, so no third is committed.
+    assert int(round(n.generators_t.status[["g1", "g2", "g3"]].sum(axis=1).max())) == 2
+
+
+@pytest.mark.parametrize(
+    "cfg, code",
+    [
+        ({"scuc_contingencies": ["nope"]}, "scuc_contingency_unknown"),
+        ({"scuc_response_min": 0.0}, "scuc_response_time"),
+        ({"scuc_response_min": float("nan")}, "scuc_response_time"),
+    ],
+)
+def test_a_bad_setting_is_refused_before_any_build(cfg, code):
+    n = _fleet()
+    cfg = {**ON, **cfg}
+    assert [c for _, c, _, _ in scuc.issues(n, cfg)] == [code]
+    with pytest.raises(ValidationRefused) as exc:
+        scuc._wrap_with_scuc(n, None, cfg)
+    assert [i.code for i in exc.value.issues] == [code]
+    assert scuc.META_KEY not in n.meta
+
+
+def test_a_name_on_two_components_is_refused():
+    n = _fleet(units=1)
+    n.add("StorageUnit", "g1", bus="site", carrier="battery", p_nom=5.0)
+    assert [
+        c for _, c, _, _ in scuc.issues(n, {**ON, "scuc_contingencies": ["g1"]})
+    ] == ["scuc_contingency_unknown"]
+
+
+def test_the_preflight_lists_the_refusal():
+    from services.validation_service import validate_for_run
+
+    n = _fleet()
+    cfg = SolverConfig(**ON, scuc_contingencies=["nope"])
+    codes = [i.code for i in validate_for_run(n, cfg)]
+    assert "scuc_contingency_unknown" in codes
+
+
+# ── responders ──────────────────────────────────────────────────────────────
+
+
+def test_a_battery_covers_the_loss_in_place_of_a_third_unit():
+    n = _fleet()
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=2.0,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=120.0,
+    )
+    _solve(n, {**ON, "scuc_contingencies": ["g1", "g2", "g3"]})
+    assert _committed(n) == 2
+
+
+def test_a_load_side_battery_neither_responds_nor_is_listed():
+    # DC 04 roles: a load-side battery holds its headroom for smoothing and ride-through.
+    n = _fleet()
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=2.0,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=120.0,
+    )
+    n.storage_units["eh_bess_role"] = "load_side"
+    assert ("StorageUnit", "bess") not in scuc.auto_contingencies(n)
+    _solve(n, {**ON, "scuc_contingencies": ["g1", "g2", "g3"]})
+    assert _committed(n) == 3
+    assert scuc._AUX_S not in n.model.variables
+
+
+def test_the_lost_battery_is_not_its_own_responder():
+    n = _fleet(units=2, load=50.0)
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=2.0,
+        marginal_cost=-1.0,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=120.0,
+    )
+    _solve(n, {**ON, "scuc_contingencies": ["bess"]})
+    p = n.storage_units_t.p_dispatch["bess"]
+    head = (n.generators_t.status * UNIT - n.generators_t.p).sum(axis=1)
+    assert (head >= p - 1e-6).all()
+    assert p.max() > 1.0  # it still runs, covered by the gensets alone
+
+
+def _import_site(export=False):
+    n = _fleet(units=2)
+    n.add("Bus", "grid", carrier="AC")
+    n.add(
+        "Generator",
+        "utility",
+        bus="grid",
+        carrier="gas",
+        p_nom=200.0,
+        marginal_cost=500.0 if export else 1.0,
+    )
+    n.add(
+        "Link",
+        "poc",
+        bus0="grid",
+        bus1="site",
+        p_nom=80.0,
+        p_min_pu=-1.0 if export else 0.0,
+        efficiency=0.98,
+    )
+    n.links.loc["poc", "eh_role"] = "grid_import"
+    if export:
+        n.add("Load", "neighbour", bus="grid", p_set=30.0)
+        n.add(
+            "Generator", "pv", bus="site", carrier="gas", p_nom=200.0, marginal_cost=0.0
+        )
+    return n
+
+
+def test_losing_the_grid_import_needs_local_headroom():
+    plain = _import_site()
+    _solve(plain)
+    assert _committed(plain) == 1
+    secure = _import_site()
+    _solve(secure, {**ON, "scuc_contingencies": ["poc"]})
+    assert _committed(secure) == 2
+    imp = secure.links_t.p0["poc"]
+    head = (
+        secure.generators_t.status[["g1", "g2"]] * UNIT
+        - secure.generators_t.p[["g1", "g2"]]
+    ).sum(axis=1)
+    assert (head >= imp - 1e-6).all()
+
+
+def test_an_exporting_import_link_binds_nothing():
+    plain = _import_site(export=True)
+    _solve(plain)
+    secure = _import_site(export=True)
+    _solve(secure, {**ON, "scuc_contingencies": ["poc"]})
+    assert (secure.links_t.p0["poc"] < 0).all()
+    assert secure.objective == pytest.approx(plain.objective, abs=1e-6)
+
+
+# ── the response-time ramp cap ──────────────────────────────────────────────
+
+
+def _coef(n, con, name):
+    c = n.model.constraints[con]
+    coeffs = c.coeffs.sel(name=name).isel(snapshot=0).values
+    return sorted(
+        float(abs(x)) for x in np.ravel(coeffs) if np.isfinite(x) and abs(x) != 1.0
+    )
+
+
+def test_the_ramp_cap_reads_the_snapshot_length():
+    # 30-minute snapshots, ramp 1 p.u. per snapshot, 10-minute response: 60 × 1 × 10/30 = 20 MW (10 if hourly).
+    # Ramp 0.5: 60 × 0.5 × 10/30 = 10 MW (5 if hourly); a fixed unit of 40 MW: 40 × 0.5 × 10/30.
+    n = _fleet(freq="30min", ramp=0.5)
+    n.add(
+        "Generator",
+        "f",
+        bus="site",
+        carrier="gas",
+        p_nom=40.0,
+        ramp_limit_up=0.5,
+        marginal_cost=90.0,
+    )
+    assert scuc.snapshot_minutes(n, n.snapshots) == 30.0
+    _solve(n, ON)
+    assert _coef(n, f"{scuc._AUX_G}-ramp-status", "g1") == [pytest.approx(10.0)]
+    rhs = float(
+        n.model.constraints[f"{scuc._AUX_G}-ramp-fixed"]
+        .rhs.sel(name="f")
+        .isel(snapshot=0)
+    )
+    assert rhs == pytest.approx(40.0 * 0.5 / 3)
+
+
+def test_the_ramp_cap_binds():
+    # Hourly, ramp 1 p.u./h, 10 min: each unit answers at most 10 MW. Three units at 33 MW each leave 20 MW for
+    # a 33 MW loss; four at 25 MW leave 30 MW.
+    loose = _fleet(units=4)
+    _solve(loose, ON)
+    assert _committed(loose) == 3
+    tight = _fleet(units=4, ramp=1.0)
+    _solve(tight, ON)
+    assert _committed(tight) == 4
+
+
+def test_a_rep_day_gap_is_not_a_step():
+    idx = pd.DatetimeIndex(
+        list(pd.date_range("2030-01-01", periods=4, freq="h"))
+        + list(pd.date_range("2030-07-01", periods=4, freq="h"))
+    )
+    n = pypsa.Network()
+    n.set_snapshots(idx)
+    assert scuc.snapshot_minutes(n, n.snapshots) == 60.0
+
+
+# ── with the operating reserve (GK A S1) ────────────────────────────────────
+
+
+def test_the_same_headroom_never_counts_twice():
+    def run(cfg):
+        n = _fleet(units=4)
+        fn = build_lp_chain(n, SolverConfig(**cfg), None)
+        status, _ = n.optimize(solver_name="highs", extra_functionality=fn)
+        assert status == "ok"
+        return _committed(n)
+
+    reserve = {"reserve_share_load": 0.5}
+    assert run(reserve) == 3
+    assert run(ON) == 3
+    assert run({**ON, **reserve}) == 4
+
+
+# ── rolling windows, relaxed UC, runtime ───────────────────────────────────
+
+
+def test_every_rolling_window_is_recorded():
+    n = _fleet(hours=6)
+    fn = scuc._wrap_with_scuc(n, None, SolverConfig(**ON))
+    records = run_windows(
+        n,
+        horizon=2,
+        overlap=0,
+        reference=True,
+        solver_name="highs",
+        extra_functionality=fn,
+    )
+    rec = scuc.finish(n)
+    assert len(records) == 3
+    assert [b["window"] for b in rec["builds"]] == [
+        0,
+        1,
+        2,
+    ]  # the reference run solves a copy
+    assert all(b["solve_s"] is not None and b["solve_s"] >= 0 for b in rec["builds"])
+    assert int(round(n.generators_t.status.sum(axis=1).max())) == 3
+
+
+def test_relaxed_uc_takes_the_rows():
+    n = _fleet()
+    _solve(n, ON, linearized_unit_commitment=True)
+    assert any(str(c).startswith(scuc.ROW) for c in n.model.constraints)
+    p = n.generators_t.p
+    status = n.generators_t.status
+    for g in p.columns:
+        others = [x for x in p.columns if x != g]
+        head = (status[others] * UNIT - p[others]).sum(axis=1)
+        assert (head >= p[g] - 1e-6).all()
+
+
+def test_runtime_is_reported():
+    n = _fleet()
+    _solve(n, ON)
+    rec = n.meta[scuc.META_KEY]
+    assert rec["response_min"] == scuc.DEFAULT_RESPONSE_MIN
+    (build,) = rec["builds"]
+    assert build["rows"] == 3 * len(n.snapshots)
+    assert build["build_s"] >= 0 and build["solve_s"] >= 0
+    assert "_built_at" not in build
+    assert rec["build_s"] == pytest.approx(build["build_s"])
+    assert rec["solve_s"] == pytest.approx(build["solve_s"])
+
+
+# ── parity with the operating reserve's headroom forms (GK A S2) ───────────
+
+
+def _aux_bounds(m, var: str):
+    """Each auxiliary variable's tightest upper bound at the solved point, from every ≤ row it sits in:
+    ``x + (rhs − lhs)/coef`` for its positive coefficient. Rows on other variables are ignored."""
+    import xarray as xr
+
+    x = m.variables[var]
+    labels = x.labels
+    best = xr.full_like(x.solution, np.inf, dtype=float)
+    for name in m.constraints:
+        c = m.constraints[name]
+        if str(c.sign.values.flat[0]) != "<=" or "name" not in c.coeffs.dims:
+            continue
+        if "snapshot" not in c.coeffs.dims:
+            continue
+        lab = labels.sel(
+            name=[nm for nm in labels.indexes["name"] if nm in c.coeffs.indexes["name"]]
+        )
+        if lab.sizes["name"] == 0:
+            continue
+        co = c.coeffs.sel(name=lab.indexes["name"])
+        vs = c.vars.sel(name=lab.indexes["name"])
+        k = co.where(vs == lab).fillna(0.0).sum("_term")
+        if not bool((k > 0).any()):
+            continue
+        slack = c.rhs.sel(name=lab.indexes["name"]) - c.lhs.solution.sel(
+            name=lab.indexes["name"]
+        )
+        bound = x.solution.sel(name=lab.indexes["name"]) + (slack / k).where(
+            k > 0, np.inf
+        )
+        best.loc[dict(name=lab.indexes["name"])] = np.minimum(
+            best.sel(name=lab.indexes["name"]), bound
+        )
+    return best
+
+
+def _mixed_fleet():
+    from tests.test_homer_operating_reserve import _mixed_fleet as fleet
+
+    n = fleet()
+    n.storage_units.loc["flex", "p_nom_min"] = (
+        5.0  # a sized extendable battery, so its rows bound something
+    )
+    # The committable unit is the cheapest, so it is committed in some snapshots and its form bounds something.
+    n.generators.loc["uc", "marginal_cost"] = 1.0
+    return n
+
+
+def _row_bound(m, con: str, var: str):
+    """The bound one ≤ row puts on ``var`` at the solved point, per snapshot and name: x + (rhs − lhs)/coef."""
+    x = m.variables[var]
+    c = m.constraints[con]
+    names = list(c.coeffs.indexes["name"])
+    lab = x.labels.sel(name=names)
+    k = c.coeffs.where(c.vars == lab).fillna(0.0).sum("_term")
+    slack = c.rhs - c.lhs.solution
+    return (x.solution.sel(name=names) + (slack / k).where(k > 0, np.inf)).transpose(
+        "snapshot", "name"
+    )
+
+
+def test_each_response_row_matches_its_reserve_row():
+    from services.solver import operating_reserve as opres
+
+    n = _mixed_fleet()
+    fn = build_lp_chain(n, SolverConfig(reserve_share_load=0.2, scuc=True), None)
+    assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
+    assert n.generators_t.status["uc"].sum() >= 1  # the committed form is exercised
+    m = n.model
+    pairs = [
+        (f"{opres._AUX}-{t}", opres._AUX, f"{scuc._AUX_S}-{t}", scuc._AUX_S)
+        for t in ("power-fixed", "power-ext", "energy", "energy-cancel")
+    ] + [
+        (
+            f"{opres._AUX_G}-capacity",
+            opres._AUX_G,
+            f"{scuc._AUX_G}-capacity-committable",
+            scuc._AUX_G,
+        ),
+        (
+            f"{opres._AUX_G}-status",
+            opres._AUX_G,
+            f"{scuc._AUX_G}-status-committable",
+            scuc._AUX_G,
+        ),
+    ]
+    for res_con, res_var, our_con, our_var in pairs:
+        ours = _row_bound(m, our_con, our_var)
+        theirs = _row_bound(m, res_con, res_var).sel(name=list(ours.indexes["name"]))
+        np.testing.assert_allclose(
+            ours.values, theirs.values, atol=1e-6, err_msg=our_con
+        )
+    # The three forms the reserve holds inside its row, against their closed forms at the solved point.
+    g, gt = n.generators, n.generators_t
+    pmax = n.get_switchable_as_dense("Generator", "p_max_pu")
+    expected = {
+        ("status", "uc"): gt.status["uc"] * g.at["uc", "p_nom"] * pmax["uc"]
+        - gt.p["uc"],
+        ("capacity", "ext"): g.at["ext", "p_nom_opt"] * pmax["ext"] - gt.p["ext"],
+        ("fixed", "fix"): g.at["fix", "p_nom"] * pmax["fix"] - gt.p["fix"],
+    }
+    for (tag, unit), want in expected.items():
+        got = _row_bound(m, f"{scuc._AUX_G}-{tag}", scuc._AUX_G).sel(name=unit).values
+        np.testing.assert_allclose(got, want.to_numpy(), atol=1e-6, err_msg=tag)
+
+
+def test_the_response_forms_match_the_operating_reserve():
+    from services.solver import operating_reserve as opres
+
+    n = _mixed_fleet()
+    a = 0.2
+    fn = build_lp_chain(n, SolverConfig(reserve_share_load=a, scuc=True), None)
+    status, _ = n.optimize(solver_name="highs", extra_functionality=fn)
+    assert status == "ok"
+    m = n.model
+    row = m.constraints[opres.ROW]
+    load = opres._load_mw(n, opres.assets(n)["loads"], n.snapshots).to_numpy()
+    # The reserve row's headroom: its LHS with each auxiliary at its bound, plus the fixed units' constant.
+    held = row.lhs.solution.to_numpy() + (a * load - row.rhs.to_numpy())
+    for aux in (opres._AUX, opres._AUX_G):
+        if aux in m.variables:
+            held = held - m.variables[aux].solution.sum("name").to_numpy()
+            held = held + _aux_bounds(m, aux).sum("name").to_numpy()
+    # SCUC's per-unit response bounds, summed.
+    resp = sum(
+        _aux_bounds(m, aux).sum("name").to_numpy()
+        for aux in (scuc._AUX_G, scuc._AUX_S)
+        if aux in m.variables
+    )
+    assert set(m.variables[scuc._AUX_G].indexes["name"]) == {"fix", "ext", "uc", "both"}
+    assert set(m.variables[scuc._AUX_S].indexes["name"]) == {"bess", "flex"}
+    np.testing.assert_allclose(resp, held, atol=1e-6)
+
+
+# ── fingerprints (GK A S8) ──────────────────────────────────────────────────
+
+
+def test_a_default_config_keeps_the_master_fingerprint():
+    from dataclasses import asdict
+
+    from services.reliability_goal import goal_free_config
+
+    cfg = goal_free_config(SolverConfig())
+    assert SolverConfig().scuc_response_min is None
+    assert not {"scuc", "scuc_contingencies", "scuc_response_min"} & set(cfg)
+    assert {"scuc", "scuc_contingencies", "scuc_response_min"} <= set(
+        asdict(SolverConfig())
+    )
+
+
+def test_the_import_loss_is_its_delivered_power():
+    n = _import_site()
+    _solve(n, {**ON, "scuc_contingencies": ["poc"]})
+    c = n.model.constraints[f"{scuc._AUX_L}-poc"]
+    t = n.snapshots[0]
+    label = n.model.variables["Link-p"].labels.sel(name="poc", snapshot=t).item()
+    row = c.vars.sel(snapshot=t).values.ravel()
+    co = c.coeffs.sel(snapshot=t).values.ravel()
+    assert float(co[row == label].sum()) == pytest.approx(-0.98)
+    assert str(c.sign.sel(snapshot=t).item()) == ">="
+
+
+def test_an_export_never_lowers_the_reserve_requirement():
+    # Exporting, the import's loss is 0, not η·p < 0: the row holds the operating reserve in full.
+    reserve = {"reserve_share_load": 0.5}
+    plain = _import_site(export=True)
+    fn = build_lp_chain(plain, SolverConfig(**reserve), None)
+    plain.optimize(solver_name="highs", extra_functionality=fn)
+    secure = _import_site(export=True)
+    fn = build_lp_chain(
+        secure, SolverConfig(**ON, **reserve, scuc_contingencies=["poc"]), None
+    )
+    secure.optimize(solver_name="highs", extra_functionality=fn)
+    assert (secure.links_t.p0["poc"] < 0).all()
+    assert secure.objective == pytest.approx(plain.objective, abs=1e-6)
+    loss = secure.model.variables[f"{scuc._AUX_L}-poc"].solution
+    assert float(loss.min()) >= -1e-9
+
+
+# ── mutant killers: settings, sizes, snapshot length, the record ───────────
+
+
+def test_off_refuses_nothing():
+    assert scuc.issues(_fleet(), {"scuc": False, "scuc_contingencies": ["nope"]}) == []
+
+
+def test_an_infinite_response_time_is_refused():
+    codes = [
+        c
+        for _, c, _, _ in scuc.issues(
+            _fleet(), {**ON, "scuc_response_min": float("inf")}
+        )
+    ]
+    assert codes == ["scuc_response_time"]
+
+
+def test_a_dict_config_without_a_list_takes_the_automatic_one():
+    n = _fleet()
+    assert scuc.contingencies(n, {"scuc": True}) == scuc.auto_contingencies(n)
+
+
+def test_a_zero_size_unit_and_a_non_battery_are_not_listed():
+    n = _fleet(units=0)
+    n.add("Generator", "idle", bus="site", carrier="gas", committable=True, p_nom=0.0)
+    n.add("Carrier", "hydro")
+    n.add("StorageUnit", "dam", bus="site", carrier="hydro", p_nom=100.0)
+    assert scuc.auto_contingencies(n) == []
+
+
+def test_no_contingency_adds_no_row():
+    n = _fleet(units=0)
+    n.add("Generator", "pv", bus="site", carrier="gas", p_nom=200.0, marginal_cost=1.0)
+    q: queue.SimpleQueue = queue.SimpleQueue()
+    fn = scuc._wrap_with_scuc(n, None, SolverConfig(**ON), q)
+    assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
+    assert not any(str(c).startswith(scuc.ROW) for c in n.model.constraints)
+    assert n.meta[scuc.META_KEY]["builds"][0]["rows"] == 0
+    assert not any(str(v).startswith("SCUC") for v in n.model.variables)
+
+
+def test_an_unbounded_committable_extendable_unit_holds_nothing():
+    n = _fleet()
+    n.add(
+        "Generator",
+        "open",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom_extendable=True,
+        marginal_cost=500.0,
+        capital_cost=1.0,
+    )
+    q: queue.SimpleQueue = queue.SimpleQueue()
+    fn = scuc._wrap_with_scuc(n, None, SolverConfig(**ON, scuc_contingencies=["g1"]), q)
+    n.optimize(solver_name="highs", extra_functionality=fn)
+    log = []
+    while not q.empty():
+        log.append(str(q.get_nowait()))
+    assert any(
+        "WARNING" in x and "open" in x and "hold no reserve here" in x for x in log
+    )
+    assert "open" not in set(n.model.variables[scuc._AUX_G].indexes["name"])
+
+
+def test_the_operating_reserve_requirement_is_on_the_row():
+    n = _fleet()
+    n.add("Carrier", "solar")
+    n.add("Carrier", "onwind")
+    n.add("Generator", "pv", bus="site", carrier="solar", p_nom=20.0)
+    n.add("Generator", "wt", bus="site", carrier="onwind", p_nom=20.0)
+    cfg = SolverConfig(
+        **ON,
+        scuc_contingencies=["g1"],
+        reserve_share_load=0.2,
+        reserve_share_pv=0.3,
+        reserve_share_wind=0.4,
+    )
+    q: queue.SimpleQueue = queue.SimpleQueue()
+    n.optimize.create_model()
+    scuc._wrap_with_scuc(n, None, cfg, q)(n, n.snapshots)
+    c = n.model.constraints[f"{scuc.ROW}-0"]
+    t = n.snapshots[0]
+    gp = n.model.variables["Generator-p"].labels.sel(snapshot=t)
+    row = c.vars.sel(snapshot=t).values.ravel()
+    co = c.coeffs.sel(snapshot=t).values.ravel()
+    coef = {
+        g: float(co[row == gp.sel(name=g).item()].sum()) for g in ("pv", "wt", "g1")
+    }
+    assert coef == pytest.approx({"pv": -0.3, "wt": -0.4, "g1": -1.0})
+    assert float(c.rhs.sel(snapshot=t)) == pytest.approx(0.2 * LOAD)
+    log = []
+    while not q.empty():
+        log.append(str(q.get_nowait()))
+    assert any("on top of the operating reserve" in x for x in log)
+
+
+def test_without_the_reserve_the_row_has_no_requirement():
+    n = _fleet()
+    q: queue.SimpleQueue = queue.SimpleQueue()
+    n.optimize.create_model()
+    scuc._wrap_with_scuc(n, None, SolverConfig(**ON), q)(n, n.snapshots)
+    assert float(n.model.constraints[f"{scuc.ROW}-0"].rhs.isel(snapshot=0)) == 0.0
+    log = []
+    while not q.empty():
+        log.append(str(q.get_nowait()))
+    assert not any("operating reserve" in x for x in log)
+
+
+@pytest.mark.parametrize("weight, minutes", [(0.5, 30.0), (0.25, 15.0), (0.0, 60.0)])
+def test_snapshots_that_are_not_timestamps_read_the_weighting(weight, minutes):
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.snapshot_weightings.loc[:, "generators"] = weight
+    assert scuc.snapshot_minutes(n, n.snapshots) == minutes
+    one = pypsa.Network()
+    one.set_snapshots(pd.date_range("2030-01-01", periods=1, freq="h"))
+    one.snapshot_weightings.loc[:, "generators"] = weight
+    assert scuc.snapshot_minutes(one, one.snapshots) == minutes
+
+
+def test_a_multi_period_restart_is_not_a_step():
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="30min"))
+    sns = pd.MultiIndex.from_product([[2030, 2040], n.snapshots])
+    assert scuc.snapshot_minutes(n, sns) == 30.0
+
+
+def test_the_record_closes_once():
+    n = _fleet()
+    assert scuc.finish(n) is None
+    _solve(n, ON)
+    first = n.meta[scuc.META_KEY]["builds"][0]["solve_s"]
+    scuc.finish(n)
+    assert n.meta[scuc.META_KEY]["builds"][0]["solve_s"] == first
+
+
+def test_a_generator_and_a_battery_may_share_a_name():
+    # Responders are keyed by (component, name): losing Generator "x" keeps StorageUnit "x" as a responder.
+    n = _fleet(units=2, load=50.0)
+    n.add(
+        "Generator",
+        "x",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom=UNIT,
+        p_min_pu=0.3,
+        marginal_cost=10.0,
+        stand_by_cost=100.0,
+    )
+    n.add(
+        "StorageUnit",
+        "x",
+        bus="site",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=2.0,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=120.0,
+    )
+    q: queue.SimpleQueue = queue.SimpleQueue()
+    n.optimize.create_model()
+    scuc._wrap_with_scuc(n, None, {"scuc": True}, q)(n, n.snapshots)
+    m = n.model
+    rows = [str(c) for c in m.constraints if str(c).startswith(scuc.ROW)]
+    listed = n.meta[scuc.META_KEY]["contingencies"]
+    i = listed.index({"component": "Generator", "name": "x"})
+    c = m.constraints[f"{scuc.ROW}-{i}"]
+    t = n.snapshots[0]
+    terms = c.vars.sel(snapshot=t).values.ravel()
+    su = m.variables[scuc._AUX_S].labels.sel(name="x", snapshot=t).item()
+    gen = m.variables[scuc._AUX_G].labels.sel(name="x", snapshot=t).item()
+    co = c.coeffs.sel(snapshot=t).values.ravel()
+    assert (
+        float(co[terms == su].sum()) == 1.0
+    )  # the battery still responds to the generator's loss
+    assert float(co[terms == gen].sum()) == 0.0  # the lost generator does not
+    assert rows
+
+
+# ── the words the Issues panel shows (UX 40) ───────────────────────────────
+
+
+def test_the_refusals_read_as_the_user_sees_them():
+    from services.issue_titles import issue_title
+
+    n = _fleet(units=1)
+    n.add("StorageUnit", "g1", bus="site", carrier="battery", p_nom=5.0)
+    msgs = {
+        (code, name): msg
+        for _, code, name, msg in scuc.issues(
+            n, {**ON, "scuc_response_min": 0.0, "scuc_contingencies": ["gen_x", "g1"]}
+        )
+    }
+    assert msgs == {
+        (
+            "scuc_response_time",
+            "",
+        ): "Response time: enter a positive number of minutes (it is 0 now).",
+        ("scuc_contingency_unknown", "gen_x"): (
+            "Losses to cover: “gen_x” is not a unit, battery or grid link of this network. "
+            "Correct the name or remove it."
+        ),
+        ("scuc_contingency_unknown", "g1"): (
+            "Losses to cover: “g1” names both a unit and a battery. Rename one of them."
+        ),
+    }
+    assert issue_title("scuc_contingency_unknown") == (
+        "Losses to cover names something that is not in the network"
+    )
+    assert (
+        issue_title("scuc_response_time")
+        == "Response time is not a positive number of minutes"
+    )
+    nan = scuc.issues(n, {**ON, "scuc_response_min": float("nan")})
+    assert (
+        nan[0][3]
+        == "Response time: enter a positive number of minutes (it is not a number now)."
+    )
+    for text in [
+        *msgs.values(),
+        issue_title("scuc_contingency_unknown"),
+        issue_title("scuc_response_time"),
+    ]:
+        assert "SCUC" not in text and "'" not in text and "; got" not in text
+        assert not any(c in text for c in ("Generator", "StorageUnit", "Link"))

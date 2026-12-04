@@ -1172,6 +1172,60 @@ def test_a_viewer_reads_the_background_harmonics_and_cannot_write_them(
     assert calls == []
 
 
+def test_a_viewer_reads_the_contingency_list_and_cannot_write_it(
+    world, as_user, monkeypatch
+):
+    """Grid-compliance 26: the stored TSO contingency list is a read for a viewer; PUT and DELETE are
+    writes, refused before the service runs."""
+    from services import campus_electrical_service as ce
+
+    calls = []
+    monkeypatch.setattr(ce, "get_contingency_list", lambda project: {"has_list": False})
+    monkeypatch.setattr(ce, "put_contingency_list", lambda *a: calls.append("put"))
+    monkeypatch.setattr(
+        ce, "delete_contingency_list", lambda *a: calls.append("delete")
+    )
+    viewer = as_user(world["viewer"])
+    url = f"/api/campus-electrical/{world['project']}/contingency-list"
+    got = viewer.get(url)
+    assert got.status_code == 200 and got.json() == {"has_list": False}, got.text
+    put = viewer.put(url, files={"file": ("tso.con", b"END\n", "text/plain")})
+    assert put.status_code == 403, put.text
+    assert viewer.delete(url).status_code == 403
+    assert calls == []
+
+
+def test_the_contingency_list_upload_reads_at_most_the_cap_plus_one_byte_of_each_file(
+    world, as_user, monkeypatch
+):
+    """Grid-compliance 26: the route reads 1 MiB + 1 byte of the list and of its label map at most, and
+    passes the uploaded name and both files on."""
+    from services import campus_electrical_service as ce
+
+    seen = []
+    monkeypatch.setattr(
+        ce,
+        "put_contingency_list",
+        lambda project, data, name, conmap: (
+            seen.append((len(data), name, conmap and len(conmap))) or {}
+        ),
+    )
+    editor = as_user(world["editor"])
+    url = f"/api/campus-electrical/{world['project']}/contingency-list"
+    big = b"x" * (3 * 1024 * 1024)
+    got = editor.put(
+        url,
+        files={
+            "file": ("tso.con", big, "text/plain"),
+            "conmap": ("tso.conmap.csv", big, "text/csv"),
+        },
+    )
+    assert got.status_code == 200, got.text
+    got = editor.put(url, files={"file": ("tso.csv", b"a", "text/csv")})
+    assert got.status_code == 200, got.text
+    assert seen == [(1024 * 1024 + 1, "tso.con", 1024 * 1024 + 1), (1, "tso.csv", None)]
+
+
 def test_the_background_upload_reads_at_most_the_cap_plus_one_byte(
     world, as_user, monkeypatch
 ):

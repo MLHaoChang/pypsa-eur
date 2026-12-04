@@ -28,6 +28,7 @@ TEMPLATES = pathlib.Path(__file__).resolve().parent.parent / "project_templates"
 PRICED = {
     ("eh_datacenter", "generators", "genset_new"): "gas-genset",
     ("eh_datacenter", "storage_units", "bess_new"): "battery",
+    ("eh_datacenter", "storage_units", "bess_smoothing_new"): "battery",
     ("eh_h2_hub", "generators", "wind_new"): "onwind",
     ("eh_h2_hub", "generators", "solar_new"): "solar-utility",
     ("eh_h2_hub", "links", "fuel_cell"): "fuel-cell",

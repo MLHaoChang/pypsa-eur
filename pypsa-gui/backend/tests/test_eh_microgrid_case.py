@@ -136,12 +136,14 @@ def test_the_plain_microgrid_case_gives_an_npv_against_the_island_today(reset_ba
     r = run_case(case)
     years = list(r.op.tl.years)
     assert (years[0], years[-1]) == (2029, 2044)           # close, then 15 operating years
-    # The battery inverter (10 years) is re-bought once, in 2039: the cash then
-    # changes sign twice, which the IRR flags.
-    assert [y for y, v in zip(years, r.op.replacement) if v] == [2039]
+    # The battery inverter (10 years) is re-bought once, in 2039, and (DC chain
+    # 45) the battery's energy part at its 14-year cycling life, in 2043: the
+    # cash then changes sign, which the IRR flags.
+    assert [y for y, v in zip(years, r.op.replacement) if v] == [2039, 2043]
     assert "project_pre_tax:irr_multiple_sign_changes" in r.flags
     # Island rows off: no island capability to break even on.
     assert island_breakeven(r, case) is None
-    # The demo's figure, pinned (measured 2026-10-19): re-derive it if the
-    # plan or the solver changes, never loosen the tolerance.
-    assert r.metrics["project_pre_tax_npv"] == pytest.approx(4_588_396.0, rel=0.01)
+    # The demo's figure, pinned (measured 2026-12-04 with DC chain 45's battery
+    # degradation; 4,588,396 before it, measured 2026-10-19): re-derive it if
+    # the plan or the solver changes, never loosen the tolerance.
+    assert r.metrics["project_pre_tax_npv"] == pytest.approx(3_034_836.0, rel=0.01)

@@ -701,7 +701,10 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
 
     ``plant`` (a ``psse_pack.Plant``) and ``model_set``/``variant`` (the
     GC-01 model set the run's campus is a variant of) go to every bundle's
-    PSS/E pack (GC-04d). The bundles are written aside and replace ``psse/``
+    PSS/E pack (GC-04d). A campus that declares its plant (``pcc.plant``)
+    gives every bundle's PSS/E and EMT pack that plant's ratings, bound to
+    this run's campus (``test_battery.plant_ratings``, GC-28); one that
+    declares none writes unrated packs, as before. The bundles are written aside and replace ``psse/``
     only once all are written, so a refusal keeps the previous tree and
     leaves no partial one, and a new call never mixes with an older one.
     No hours: no ``psse/`` is written and an earlier one is left as it is."""
@@ -714,6 +717,12 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
     else:  # one without the other: the pack refuses it, before psse/ is touched
         campus = load_run_campus(run_dir)
     hourly, _ = campus_tables(run_dir)
+    ratings = None
+    if campus.plant is not None:
+        from gridspine.drivers.readback import run_data_hash
+        from gridspine.handoff.test_battery import plant_ratings
+
+        ratings = plant_ratings(campus, run_data_hash(run_dir))
     out = run_dir / PSSE_DIR
     stage = _aside(run_dir, "partial")  # this call's own: a concurrent call never touches it (GK A2 K1)
     stage.mkdir()
@@ -724,7 +733,8 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
             if rows.empty:
                 raise ContractError(f"the run has no hour {hour} in period {period}")
             bundles.append(export_campus_bundle(stage, campus, rows.reset_index(drop=True), f"p{period}_h{hour}",
-                                                ledger=LEDGER, plant=plant, model_set=model_set, variant=variant))
+                                                ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
+                                                ratings=ratings))
         if bundles:
             _swap_in(stage, out)
     finally:
@@ -1882,16 +1892,22 @@ def _gc03_case_verdict(r) -> str:
     return PLANNING_CASE_PASS
 
 
-def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), contingencies=None) -> dict:
+def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), contingencies=None,
+                    source: str | None = None) -> dict:
     """The planning-criteria screen (``static/planning_criteria.screen_planning``)
     of a sized run at each period's max-import and max-export hour, written
     to ``campus_planning.csv``. Returns the summary.
 
     ``contingencies`` is the screened set: the campus N-1 (every in-service
     branch and converter or genset unit) when None, or the TSO's list
-    (``ingest/contingency_list.read_contingency_list``). An imported list's
-    excluded contingencies are carried into the summary, and the verdict is
-    then never "pass" (fail closed)."""
+    (``ingest/contingency_list.read_contingency_list``), given read or as the
+    ``Path`` of a stored ``.con`` / ``.csv``, read here onto the run's own
+    campus net (each hour's net is a copy of it, so the elements match every
+    hour). An imported list's excluded contingencies and its unmatched
+    elements (with their line numbers) are carried into the summary, and the
+    verdict is then never "pass" (fail closed). ``source`` names the list in
+    the summary's ``source``."""
+    from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.static.contingency import BaseCaseNotConverged
     from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
     from gridspine.static.planning_criteria import screen_planning
@@ -1901,7 +1917,13 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     _unchanged_project(run_dir)
     campus = load_run_campus(run_dir)
     hourly, _ = campus_tables(run_dir)
+    if isinstance(contingencies, Path):
+        contingencies = read_contingency_list(contingencies, campus.net)
     imported = contingencies is not None
+    unmatched = getattr(contingencies, "unmatched", None)
+    unmatched = [] if unmatched is None else [  # the elements left out, each by its line in the list
+        {"contingency_id": r["contingency_id"] if isinstance(r["contingency_id"], str) else "", "line": int(r["line"]), "element": str(r["element"]),
+         "reason": str(r["reason"])} for r in unmatched.to_dict("records")]
     cset = getattr(contingencies, "contingencies", contingencies)
     excluded = list(getattr(contingencies, "excluded", []) or [])
     periods = sorted(int(x) for x in hourly["period"].unique())
@@ -1959,10 +1981,13 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     if not emergency:
         notes.append(NO_EMERGENCY_NOTE)
     notes.append(UNIT_Q_NOTE)
-    return {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
-            "not_converged": not_converged, "unscreened": unscreened,
-            "source": "TSO list" if imported else "campus N-1 (branches and units)",
-            "profile": grid_code.get("name"), "notes": notes}
+    label = ("TSO list" + (f" {source}" if source else "")) if imported else "campus N-1 (branches and units)"
+    out = {"verdict": verdict, "cases": cases, "failures": failures, "excluded": excluded,
+           "not_converged": not_converged, "unscreened": unscreened, "source": label,
+           "profile": grid_code.get("name"), "notes": notes}
+    if imported:
+        out["unmatched"] = unmatched
+    return out
 
 
 def _gc03_source(campus, element, param) -> str:

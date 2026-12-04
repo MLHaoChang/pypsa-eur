@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Adequacy maintenance windows coupled to failures in the reliability-block diagram: calendar availability, a closed-form and Monte Carlo count of failures during maintenance, and placement of windows away from stress hours.

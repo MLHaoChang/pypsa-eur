@@ -1119,7 +1119,12 @@ export interface EhReadiness {
   import_p_nom_mw?: number | null
   /** The import available in every period when the connection is energized in steps. */
   import_firm_mw?: number | null
+  /** Each battery's role (DC chain 04); null when the network uses no roles. `missing` has no role. */
+  bess_roles?: { units: Record<string, BessRole | null>; missing: string[]; flagged: string[] } | null
 }
+
+/** A StorageUnit's `eh_bess_role` (`models.energy_hub.EH_BESS_ROLES`); '' is unset. */
+export type BessRole = '' | 'load_side' | 'generation_side' | 'both'
 
 export type EhReviewSeverity = 'high' | 'medium' | 'low' | 'info'
 
@@ -1930,6 +1935,11 @@ export const resultsApi = {
     manual_rows: Array<Record<string, unknown>>
     overlays: Record<string, { mitigability?: string; notes?: string }>
   }) => client.put(`/projects/${encodeURIComponent(project)}/worksheet`, body).then(r => r.data),
+  // DC chain 16: the FMECA worksheet from the reliability-block diagram, and
+  // the same rows as xlsx. Its states are drawn by FmecaSection, so no toast.
+  getFmeca: () => client.get('/results/fmeca', { skipErrorToast: true }).then(r => r.data),
+  getFmecaXlsx: () => client.get('/results/fmeca.xlsx', { skipErrorToast: true, responseType: 'blob' })
+    .then(r => r.data as Blob),
   // All computed failure-mode rows (A + last sweep's B/C) on one list.
   getFmeaModes: () => client.get('/results/fmea_modes')
     .then(r => (r.status === 204 ? null : r.data)),

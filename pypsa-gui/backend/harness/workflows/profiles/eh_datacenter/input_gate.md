@@ -13,6 +13,9 @@ those rules pass.
 - Fill a gap, never replace a value that is there, and only from the source
   listed for it under "Data gaps you may fill". Never pick a number of your
   own; a call that does not copy the listed source is refused.
+- A battery's role (load-side, generation-side or both) is the user's
+  choice: never set or change one here. When a battery has none, say which
+  battery and that the user sets its role on the Site card.
 - Never delete a component, and never change the objective, the horizon, a
   gate rule, the grid connection, the demand or the solver settings.
 - Every write goes through the run's approval envelope. A write it does not

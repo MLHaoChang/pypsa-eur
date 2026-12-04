@@ -1029,6 +1029,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     from services.adequacy.copt import _membership_walk
     from services.adequacy.occurrence import resolve_outage_params
     from services.adequacy.slack import slack_generator_mask
+    from services.solver import bess_roles
 
     margin = _prm_margin(cfg)
     if margin is None:
@@ -1188,6 +1189,16 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         for s in sus.index:
             name = str(s)
             if str(sus.at[s, "bus"]) not in elec_buses:
+                continue
+            # DC chain 04 (GK A): the LP's and the MC's role rule. A load-side
+            # battery's ride-through is sub-hourly, so it holds no firm capacity
+            # (`bess_roles.hourly_credit`). A stale role value is credited as
+            # unset here; the solve refuses it by name.
+            try:
+                role = bess_roles.role_of(sus, s)
+            except ValueError:
+                role = ""
+            if not bess_roles.hourly_credit(role):
                 continue
             row = sparams.loc[s]
             if str(row["source"]) == "missing":

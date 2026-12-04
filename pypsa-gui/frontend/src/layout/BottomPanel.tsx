@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
+import { plainNameOf } from '../catalogue/displayPlainNames'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Terminal, Trash2, History, Columns3, X, Search, ExternalLink, FileSpreadsheet } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -14,7 +15,7 @@ import { useAssetSchema } from '../hooks/useAssetSchema'
 import { SCHEMA_CLASSES, assetSchemaApi } from '../api/assetSchema'
 import { unitLabel } from '../utils/assetForm'
 import {
-  CLOSED_SETS, buildSeriesIndex, columnHeaderLabel, columnHeaderTooltip,
+  CLOSED_SETS, buildSeriesIndex, closedSetLabel, columnHeaderLabel, columnHeaderTooltip,
   isBooleanDtype, readOnlyReason, resolveEditability, resolveEditor,
   toCatalogMap, type CatalogMap,
 } from '../utils/attributeCatalog'
@@ -51,7 +52,7 @@ const TAB_COLUMNS: Record<Tab, string[]> = {
   Lines:        ['name', 'bus0', 'bus1', 'r', 'x', 's_nom', 'length', 'carrier'],
   Transformers: ['name', 'bus0', 'bus1', 'v_nom_0', 'v_nom_1', 's_nom', 'x', 'tap_ratio', 'type'],
   Generators:   ['name', 'bus', 'carrier', 'p_nom', 'p_nom_extendable', 'marginal_cost', 'capital_cost'],
-  Storage:      ['name', 'bus', 'carrier', 'p_nom', 'max_hours', 'efficiency_store', 'efficiency_dispatch'],
+  Storage:      ['name', 'bus', 'carrier', 'eh_bess_role', 'p_nom', 'max_hours', 'efficiency_store', 'efficiency_dispatch'],
   // Stores are pure energy reservoirs (no power-rating concept). Default
   // visible columns mirror the LOPF-relevant fields a user typically tunes.
   Stores:       ['name', 'bus', 'carrier', 'e_nom', 'e_nom_extendable', 'e_initial', 'e_cyclic', 'standing_loss', 'capital_cost'],
@@ -73,7 +74,9 @@ const TAB_COLUMNS: Record<Tab, string[]> = {
 const SIZED_ON_A_BUS: ReadonlySet<string> = new Set(['Generator', 'StorageUnit', 'Store', 'Load', 'Link'])
 // The class schema's cost units that follow the asset's bus (EUR/kW, EUR/kWh, EUR/MWh on an energy bus).
 const BUS_FOLLOWING_COST_UNIT = /^EUR\/(kW|kWh|MWh)(\/|$)/
-const NO_SHORT_NAMES: Record<string, string> = {}
+// Energy Hub tags are catalogue settings, not asset-schema fields, so their header is the catalogue's plain
+// name (DC chain 04: the battery role).
+const TAG_HEADERS: Record<string, string> = { eh_bess_role: plainNameOf('StorageUnit', 'eh_bess_role') ?? 'Battery role' }
 
 const TAB_TYPES: Record<Tab, string | null> = {
   Log: null, History: null, Buses: 'Bus', Lines: 'Line', Transformers: 'Transformer',
@@ -264,7 +267,7 @@ function CellEditor({
         onKeyDown={onKey}
         className={inputCls}
       >
-        {options.map(o => <option key={o} value={o}>{o}</option>)}
+        {options.map(o => <option key={o} value={o}>{closedSetLabel(componentClass, column, o)}</option>)}
       </select>
     )
   }
@@ -422,7 +425,7 @@ function AssetTable({
       .filter(f => BUS_FOLLOWING_COST_UNIT.test((f.unit_display ?? '').replace('€', 'EUR'))).map(f => f.key),
   ), [schema])
   const headerOf = (col: string) => {
-    const base = columnHeaderLabel(col, catalog, NO_SHORT_NAMES, schema)
+    const base = columnHeaderLabel(col, catalog, TAG_HEADERS, schema)
     if (unitsUnread) return costColumns.has(col) ? `${base} · ${unreadNote}` : base
     if (!tableUnits?.cost_fields.includes(col)) return base
     const tonneUnits = new Set<string>()
@@ -1320,6 +1323,8 @@ function AssetTable({
                             className="px-1 rounded bg-border/40 text-[8px] uppercase tracking-wide"
                           >series</span>
                         </span>
+                      ) : CLOSED_SETS[`${componentClass}.${col}`] ? (
+                        closedSetLabel(componentClass, col, String(row[col] ?? ''))
                       ) : (
                         fmt(row[col])
                       )}

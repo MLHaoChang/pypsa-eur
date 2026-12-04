@@ -136,6 +136,16 @@ _GRID_SUPPLY_SOURCE = (
     "events, 2011-2018, median year")
 
 
+#: DC chain 04 (GK A Q1): what the load-side battery role costs the hourly study.
+BESS_ROLE_LEDGER_ROW = {
+    "item": "load-side BESS", "value": "no hourly discharge credited",
+    "source": "assumed",
+    "note": "ride-through is sub-hourly; issue 07. The UPS and the smoothing battery are load-side: the "
+            "hourly plan and the adequacy Monte Carlo give them no discharge until the smoothing "
+            "schedule sets one. Ride-through comes from the UPS: the smoothing battery is grid-following "
+            "and does not carry the island"}
+
+
 def grid_supply_outage_ledger() -> list[dict]:
     """The two `assumed` rows for the grid supply's outage data."""
     def row(item, label, value, unit, field, how):
@@ -424,8 +434,23 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
           efficiency_store=0.95, efficiency_dispatch=0.95,
           cyclic_state_of_charge=True)
     _price(n, "storage_units", "bess_new", "battery")
+    # The load-side candidate (DC chain 04): it smooths the IT load at the PoC, so
+    # it follows the smoothing schedule and holds no operating reserve
+    # (`services.solver.bess_roles`). Same pack price and efficiencies as the
+    # generation-side unit; an hour of storage, sized by the smoothing stage.
+    n.add("StorageUnit", "bess_smoothing_new", bus="it_bus", carrier="battery",
+          p_nom=0.0, p_nom_extendable=True, p_nom_max=30.0, max_hours=1.0,
+          efficiency_store=0.95, efficiency_dispatch=0.95,
+          cyclic_state_of_charge=True)
+    _price(n, "storage_units", "bess_smoothing_new", "battery")
 
     _tag_columns(n)
+    # Battery roles (DC chain 04): the UPS rides through outages and the
+    # smoothing unit smooths the load (load-side); the new BESS shifts energy
+    # and holds reserve (generation-side).
+    n.storage_units["eh_bess_role"] = ""
+    n.storage_units.loc[["ups_battery", "bess_smoothing_new"], "eh_bess_role"] = "load_side"
+    n.storage_units.at["bess_new", "eh_bess_role"] = "generation_side"
     n.buses.at["grid", "eh_poc"] = True
     # SCR gate input at the PoC: a 250 MVA fault level. The inverter-based
     # capacity is not stated: the SCR gate derives it from the converter-coupled
@@ -794,7 +819,10 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
             [DC_GRID_CO2_T_PER_MWH.get(y, DC_GRID_CO2_DEFAULT) for y in years], len(SNAPSHOTS))},
         index=snaps)
     n.remove("Generator", [g for g in ("genset_new", "ccgt_new") if g in n.generators.index])
+    # The staged plan builds generation-side BESS per period (below); the
+    # load-side smoothing candidate is one unit, buildable from the first period.
     n.remove("StorageUnit", "bess_new")
+    n.storage_units.at["bess_smoothing_new", "build_year"] = years[0]
     n.links.at["grid_import", "p_nom"] = _DC_POC_MW
     # The investment case's counterfactual bill is the served load at the
     # meter (`finance_case._lossy_poc`): with a lossy PoC chain it is not the
@@ -824,6 +852,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
               p_nom_max=30.0, max_hours=4.0, efficiency_store=0.95, efficiency_dispatch=0.95,
               cyclic_state_of_charge=True, build_year=y)
         _price(n, "storage_units", b, "battery")
+        n.storage_units.at[b, "eh_bess_role"] = "generation_side"
     # Storage cycles within each period: each period's week stands for 3-10
     # years, so no state of charge is carried into the next period
     # (gatekeeper review of #304; the same rule as eh_site.stage_network).
@@ -2212,6 +2241,9 @@ ISLAND_CONFIG: dict[str, dict] = {
             "bess_new": {"kind": "bess", "control": "gfm_droop", "pf_rated": _a(0.95),
                          "droop_pct": _a(4.0), "q_droop_pct": _a(4.0), "tau_f_s": _a(0.1),
                          "i_max_pu": _a(1.2), "k_gfm_min": _a(1.0)},
+            # The load-side smoothing candidate (DC chain 04) follows the load:
+            # grid-following, never forming the island or riding it through.
+            "bess_smoothing_new": {"kind": "bess", "control": "gfl_pq", "pf_rated": _a(0.95)},
             "ups_battery": {"kind": "ups", "it_load": ["it_load"], "walk_in_s": _a(15.0),
                             "f_window_hz": _a(2.0)},
             # Plan Q1: the critical load is the IT and the cooling it needs.
@@ -2477,7 +2509,8 @@ if "eh_concentrator_staged" in TEMPLATE_META:
 for _tid in ("eh_datacenter", "eh_datacenter_staged"):
     if _tid in TEMPLATE_META:
         TEMPLATE_META[_tid]["ledger"] = [*TEMPLATE_META[_tid]["ledger"],
-                                         *grid_supply_outage_ledger()]
+                                         *grid_supply_outage_ledger(),
+                                         BESS_ROLE_LEDGER_ROW]
 
 # Sidecar file names copied by POST /api/projects/from_template/<id>.
 META_FILE = "eh_template.json"
