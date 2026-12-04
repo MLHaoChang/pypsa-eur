@@ -181,7 +181,10 @@ Hands on: The chosen mix with its capacities, its capital and running cost, and 
 
 "Normal day, bad day." Say how the chosen mix runs on a normal day and in
 an emergency, and each contingency's verdict in plain words. Check the
-stage with `study_chain_gate` (stage dispatch).
+stage with `study_chain_gate` (stage dispatch). To compare the plan under
+three futures (a stress member, load growth and fuel price for each), point
+the user to the Three futures line on the Improve card. The bundle runs in
+the app, not through chat.
 
 Stage 6 of the data-centre study chain: dispatch.
 

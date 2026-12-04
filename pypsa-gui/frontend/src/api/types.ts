@@ -779,6 +779,11 @@ export interface ProjectInfo {
   study_owned?: boolean
   owner_study_id?: string | null
   owner_study_name?: string | null
+  // A scenario-bundle future ("Three futures", DC chain 31): the backend
+  // verifies `owner_bundle_base` AND the database parent. Such a row is
+  // shown only under its base's bundle, never as an ordinary project.
+  bundle_owned?: boolean
+  owner_bundle_id?: string | null
   // Per-project settings from metadata.json (plan M2). Absent on an older
   // backend; every field defaults off, so read through `projectSetting`.
   settings?: ProjectSettings

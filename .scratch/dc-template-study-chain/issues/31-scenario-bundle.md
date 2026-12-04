@@ -3,7 +3,7 @@
 
 # 31 Scenario bundle
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A + GK B
@@ -64,3 +64,5 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
   Mutants on the new queue kind and the router in the PR body.
 - 2026-12-03, PR B entry point agreed with DC 35: option C. After #2340 merges, PR B adds one sentence to `harness/workflows/sources/dc-study-chain.md` `## Step: operate` and regenerates with `tools/generate_workflows.py`.
 - 2026-12-03: UX reviewer for PR B is now UX (40) session_01G7qCujXWiJZHRFQaxu5MoJ (UX 39 archived).
+- 2026-12-04, PR B (surfaces) plan GO from GK B (83): Q3 A (`override_bounds` is bundle.BOUNDS itself, pinned to BOUNDS and to literals; the UI's min/max is a hint). Q4: the run union is queued, running, done, done_with_failures, failed, interrupted and aborted (no cancelled), steps add stopped, with a parity test.
+- 2026-12-04, PR B plan GO from UX (41): Q1 A (Improve card line "Three futures >"), Q2 A (a Scenarios tree node with a detail pane, no new SlidePanel). Conditions 1-12: no raw codes, the failure banner names futures, labelled override fields, a visible Run reason, the shared confirm for Delete, money in mono, a one-sentence skipped-stage line, the out-of-date sentence, a compact Guided view, a two-sentence harness pointer, picker hiding, and shots.

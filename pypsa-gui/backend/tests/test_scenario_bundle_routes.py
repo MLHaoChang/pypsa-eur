@@ -1843,3 +1843,23 @@ def test_c10_only_a_plain_job_records_run_evidence(monkeypatch, kind, evidence):
     assert sq.solve_queue._claim(job, threading.Event(), None) == "claimed"
     sq.solve_queue._finish(job, "completed")
     assert seen == (["start", "completed"] if evidence else [])
+
+
+def test_get_offers_the_write_bounds_and_the_stress_members(client, made):
+    """PR B (GK B (83) Q3): the editor's hints are the validators' own."""
+    body = client.get(URL).json()
+    assert body["override_bounds"] is not None
+    assert body["override_bounds"] == {
+        "load_growth": [0.5, 3.0],
+        "fuel_price": [0.1, 10.0],
+        "availability_target": [0.9, 0.999999],
+    }
+    assert body["override_bounds"] == {k: list(v) for k, v in B.BOUNDS.items()}
+    assert body["stress_members"] == ["best", "average", "worst"]
+    assert body["stress_members"] == B.member_ids(made.base.dir)
+
+
+def test_get_offers_the_bounds_with_no_bundle(client, eh_base):
+    body = client.get(URL).json()
+    assert body["bundle"] is None
+    assert body["override_bounds"]["load_growth"] == [0.5, 3.0]

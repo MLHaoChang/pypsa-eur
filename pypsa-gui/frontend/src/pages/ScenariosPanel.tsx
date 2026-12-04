@@ -24,6 +24,9 @@ import { PageBody, PageSection, RowGrid, StatCard, Btn, Tag } from '../component
 import { Dialog } from '../components/Dialog'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { signFirstEuro } from '../utils/format'
+import ScenarioBundleManager from './scenarioBundle/ScenarioBundleManager'
+import { useHubTemplate } from './hubDesign/useHubData'
+import { hasStudyChain } from './scenarioBundle/bundleWords'
 
 // ── Tree-building helpers ────────────────────────────────────────────────────
 // The backend returns a flat list of projects with `parent_project` pointers.
@@ -34,6 +37,9 @@ import { signFirstEuro } from '../utils/format'
 export interface ScenarioNode {
   project: ProjectInfo
   children: ScenarioNode[]
+  /** The base's scenario-bundle futures (DC chain 31): shown only under its
+   *  "Three futures" node, never as ordinary child scenarios. */
+  futures: ScenarioNode[]
   depth: number
 }
 
@@ -72,7 +78,7 @@ export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
   // Map by name for O(1) parent lookups.
   const byName = new Map<string, ScenarioNode>()
   for (const p of projects) {
-    byName.set(p.name, { project: p, children: [], depth: 0 })
+    byName.set(p.name, { project: p, children: [], futures: [], depth: 0 })
   }
   // First pass — classify nodes into "has valid parent in map" vs "root".
   // Self-parent (A.parent_project === A) is treated as no-parent to avoid
@@ -83,7 +89,9 @@ export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
   for (const node of byName.values()) {
     const pp = node.project.parent_project
     const isSelfParent = pp != null && pp === node.project.name
-    if (pp && !isSelfParent && byName.has(pp)) {
+    if (pp && !isSelfParent && byName.has(pp) && node.project.bundle_owned) {
+      byName.get(pp)!.futures.push(node)
+    } else if (pp && !isSelfParent && byName.has(pp)) {
       byName.get(pp)!.children.push(node)
     } else {
       roots.push(node)
@@ -99,6 +107,7 @@ export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
     seen.add(n.project.name)
     n.depth = d
     for (const c of n.children) propagate(c, d + 1)
+    for (const f of n.futures) propagate(f, d + 1)
   }
   for (const r of roots) propagate(r, 0)
   for (const node of byName.values()) {
@@ -107,6 +116,7 @@ export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
       // own edge doesn't render twice), then treat as root.
       for (const other of byName.values()) {
         other.children = other.children.filter(c => c.project.name !== node.project.name)
+        other.futures = other.futures.filter(c => c.project.name !== node.project.name)
       }
       roots.push(node)
       propagate(node, 0)
@@ -115,6 +125,7 @@ export function buildScenarioForest(projects: ProjectInfo[]): ScenarioNode[] {
   // Alphabetise siblings for stable rendering.
   const sortRec = (n: ScenarioNode) => {
     n.children.sort((a, b) => a.project.name.localeCompare(b.project.name))
+    n.futures.sort((a, b) => a.project.name.localeCompare(b.project.name))
     for (const c of n.children) sortRec(c)
   }
   roots.sort((a, b) => a.project.name.localeCompare(b.project.name))
@@ -364,6 +375,8 @@ export default function ScenariosPanel() {
     [allProjects, currentProject],
   )
   const forest = useMemo(() => buildScenarioForest(projects as ProjectInfo[]), [projects])
+  // "Three futures" is offered on a study-chain template only (DC chain 31).
+  const bundleCapable = hasStudyChain(useHubTemplate().template?.id)
 
   // Map project name → stable UUID (when known). Auth-mode routes are
   // UUID-backed; we prefer the id (falling back to the name for legacy
@@ -844,6 +857,7 @@ export default function ScenariosPanel() {
                   selected={selected}
                   onToggleSelect={toggleSelect}
                   onSolveSubtree={solveSubtree}
+                  bundleCapable={bundleCapable}
                   onSwitch={switchTo}
                   onCreateChild={(base) => { if (guardMutation(base)) setCreating({ base, baseId: apiIdFor(base) }) }}
                   onEdit={(project) => { if (guardMutation(project.name)) setEditing(project) }}
@@ -938,11 +952,13 @@ interface RowProps {
   selected: ReadonlySet<string>
   onToggleSelect: (name: string) => void
   onSolveSubtree: (node: ScenarioNode) => void
+  /** The current project can hold "Three futures" (a study-chain template). */
+  bundleCapable: boolean
 }
 
 function ScenarioNodeRow({
   node, currentProject, readOnly, readOnlyReason, onSwitch, onCreateChild, onEdit, onDelete,
-  parent, collapsed, onToggleCollapse, selected, onToggleSelect, onSolveSubtree,
+  parent, collapsed, onToggleCollapse, selected, onToggleSelect, onSolveSubtree, bundleCapable,
 }: RowProps) {
   const isCurrent = node.project.name === currentProject
   const indent = node.depth * 16
@@ -1133,6 +1149,11 @@ function ScenarioNodeRow({
           </button>
         </div>
       </div>
+      {!isCollapsed && (node.futures.length > 0 || (isCurrent && bundleCapable
+        && !node.project.bundle_owned && !node.project.study_owned)) && (
+        <BundleNode node={node} indent={indent + 16} currentProject={currentProject}
+          onSwitch={onSwitch} readOnlyReason={lockedHint} />
+      )}
       {!isCollapsed && node.children.map(child => (
         <ScenarioNodeRow
           key={child.project.name}
@@ -1150,9 +1171,51 @@ function ScenarioNodeRow({
           selected={selected}
           onToggleSelect={onToggleSelect}
           onSolveSubtree={onSolveSubtree}
+          bundleCapable={bundleCapable}
         />
       ))}
     </>
+  )
+}
+
+// ── "Three futures" (DC chain 31) ──────────────────────────────────────────
+// The bundle's one Expert place: a group node under its base, the futures
+// listed under it, and the manager in its detail pane.
+function BundleNode({ node, indent, currentProject, onSwitch, readOnlyReason }: {
+  node: ScenarioNode
+  indent: number
+  currentProject: string | null
+  onSwitch: (name: string) => void
+  readOnlyReason: string | null
+}) {
+  const [open, setOpen] = useState(false)
+  const paneId = useId()
+  return (
+    <div data-testid="scenario-bundle-node" style={{ marginLeft: indent }}
+      className="flex flex-col gap-1.5 rounded-lg border border-border bg-bg px-3 py-2 text-[11.5px]">
+      <button type="button" data-testid="scenario-bundle-toggle" aria-expanded={open} aria-controls={open ? paneId : undefined}
+        onClick={() => setOpen(o => !o)} className="flex items-center gap-1.5 text-left font-semibold text-text">
+        <span aria-hidden>{open ? '▾' : '▸'}</span> Three futures
+      </button>
+      {node.futures.length > 0 && (
+        <ul className="flex flex-col gap-0.5 pl-4">
+          {node.futures.map(f => (
+            <li key={f.project.name} data-testid="scenario-bundle-future">
+              <button type="button" onClick={() => onSwitch(f.project.name)}
+                disabled={f.project.name === currentProject}
+                className="text-link underline underline-offset-2 disabled:no-underline disabled:text-muted">
+                {f.project.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <div id={paneId} data-testid="scenario-bundle-pane" className="border-t border-border pt-2">
+          <ScenarioBundleManager project={node.project.id ?? node.project.name} readOnlyReason={readOnlyReason} />
+        </div>
+      )}
+    </div>
   )
 }
 

@@ -2,10 +2,10 @@
  "entries": [{
   "id": "scenario_bundle",
   "title": "Scenario bundle: three futures of a data-centre study",
-  "disposition": "unbuilt",
-  "reason": "Making, running, stopping and comparing the three futures of a data-centre study is not available from chat yet; its screens come with the study chain's views.",
-  "page": "Study chain",
-  "panel": null,
+  "disposition": "manual",
+  "reason": "Made, run, stopped and compared from the Three futures node of the Scenarios tree, or the Three futures line on the Improve card in Guided; not from chat yet (issue 31b).",
+  "page": "Scenarios",
+  "panel": "scenarios",
   "keywords": ["futures", "fork", "forks"],
   "routes": [
    ["GET", "/api/projects/{name}/scenario-bundle"],

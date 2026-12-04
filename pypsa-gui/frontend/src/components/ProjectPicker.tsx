@@ -51,7 +51,8 @@ export default function ProjectPicker({
   const open = new Set(alreadyOpen)
   const needle = filter.trim().toLowerCase()
   const filtered = (projects as ProjectInfo[])
-    .filter(p => p.name.toLowerCase().includes(needle))
+    // A bundle future opens from its base's "Three futures" node, not here.
+    .filter(p => !p.bundle_owned && p.name.toLowerCase().includes(needle))
 
   return (
     <>
