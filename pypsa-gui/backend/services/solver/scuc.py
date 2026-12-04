@@ -54,6 +54,7 @@ from services.solver.operating_reserve import (
     assets,
     shares_of,
 )
+from services.solver.operational import _get
 from services.solver.runtime import _safe_log
 
 ROW = "scuc_contingency"
@@ -62,18 +63,13 @@ META_KEY = "scuc"
 DEFAULT_RESPONSE_MIN = 10.0
 _AUX_G = "SCUC-response-generator"
 _AUX_S = "SCUC-response-storage"
+_AUX_L = "SCUC-import-loss"
 _COMPONENTS = (
     ("Generator", "generators"),
     ("StorageUnit", "storage_units"),
     ("Link", "links"),
 )
 _BATTERY_KW = ("batter", "bess")
-
-
-def _get(cfg, key, default=None):
-    return (
-        cfg.get(key, default) if isinstance(cfg, dict) else getattr(cfg, key, default)
-    )
 
 
 def enabled(cfg) -> bool:
@@ -142,7 +138,7 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
                 "error",
                 "scuc_response_time",
                 "",
-                f"The SCUC response time must be a positive number of minutes; got {_get(cfg, 'scuc_response_min')}.",
+                f"The SCUC response time must be a positive number of minutes; got {_get(cfg, 'scuc_response_min', None)}.",
             )
         )
     for name in _get(cfg, "scuc_contingencies", None) or []:
@@ -499,6 +495,14 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
 def _loss(n, comp, name, gvar, svar, lvar, sns, da):
     var = {"Generator": gvar, "StorageUnit": svar, "Link": lvar}[comp]
     if comp == "Link":
+        # Only the import direction is a loss (GK A S5): loss ≥ η·p and loss ≥ 0, so an exporting link (p < 0)
+        # loses nothing and never lowers the operating-reserve requirement the row also carries.
         eff = _dense(n, "Link", "efficiency", sns, [name])
-        return (var.sel(name=[name]) * da(eff, [name])).sum("name")
+        m = var.model
+        loss = m.add_variables(lower=0.0, coords=[sns], name=f"{_AUX_L}-{name}")
+        m.add_constraints(
+            loss - (var.sel(name=[name]) * da(eff, [name])).sum("name") >= 0,
+            name=f"{_AUX_L}-{name}",
+        )
+        return loss
     return var.sel(name=name)

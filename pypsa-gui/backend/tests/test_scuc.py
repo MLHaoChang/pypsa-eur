@@ -586,12 +586,30 @@ def test_a_default_config_keeps_the_master_fingerprint():
 def test_the_import_loss_is_its_delivered_power():
     n = _import_site()
     _solve(n, {**ON, "scuc_contingencies": ["poc"]})
-    c = n.model.constraints[f"{scuc.ROW}-0"]
+    c = n.model.constraints[f"{scuc._AUX_L}-poc"]
     t = n.snapshots[0]
-    labels = n.model.variables["Link-p"].labels.sel(name="poc", snapshot=t).item()
+    label = n.model.variables["Link-p"].labels.sel(name="poc", snapshot=t).item()
     row = c.vars.sel(snapshot=t).values.ravel()
     co = c.coeffs.sel(snapshot=t).values.ravel()
-    assert float(co[row == labels].sum()) == pytest.approx(-0.98)
+    assert float(co[row == label].sum()) == pytest.approx(-0.98)
+    assert str(c.sign.sel(snapshot=t).item()) == ">="
+
+
+def test_an_export_never_lowers_the_reserve_requirement():
+    # Exporting, the import's loss is 0, not η·p < 0: the row holds the operating reserve in full.
+    reserve = {"reserve_share_load": 0.5}
+    plain = _import_site(export=True)
+    fn = build_lp_chain(plain, SolverConfig(**reserve), None)
+    plain.optimize(solver_name="highs", extra_functionality=fn)
+    secure = _import_site(export=True)
+    fn = build_lp_chain(
+        secure, SolverConfig(**ON, **reserve, scuc_contingencies=["poc"]), None
+    )
+    secure.optimize(solver_name="highs", extra_functionality=fn)
+    assert (secure.links_t.p0["poc"] < 0).all()
+    assert secure.objective == pytest.approx(plain.objective, abs=1e-6)
+    loss = secure.model.variables[f"{scuc._AUX_L}-poc"].solution
+    assert float(loss.min()) >= -1e-9
 
 
 # ── mutant killers: settings, sizes, snapshot length, the record ───────────
