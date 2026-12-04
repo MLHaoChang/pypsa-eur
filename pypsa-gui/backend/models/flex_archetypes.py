@@ -202,14 +202,17 @@ class DataCentreLoadSpec(BaseModel):
     #: DC 27: the grid connection's energisation date; when set it is first power.
     #: Neither date is read by a solve.
     connection_date: date | None = None
+    #: DC study chain 02: offer the committable CCGT candidate to the expansion. True offers it;
+    #: None (the template default) and False leave it out.
+    ccgt_candidate: bool | None = None
 
     @model_serializer(mode="wrap")
     def _omit_unstated_dates(self, handler):
-        """A spec without the DC 27 dates dumps as it did before they existed,
-        so stored specs, sidecars and hashes stay byte-equal (GK A G8)."""
+        """A spec without the DC 27 dates (or the chain 02 CCGT toggle) dumps as it did before
+        they existed, so stored specs, sidecars and hashes stay byte-equal (GK A G8)."""
         data = handler(self)
         if isinstance(data, dict):
-            for key in ("project_start", "connection_date", "workload_mix", "compute"):
+            for key in ("project_start", "connection_date", "workload_mix", "compute", "ccgt_candidate"):
                 if data.get(key) is None:
                     data.pop(key, None)
         return data

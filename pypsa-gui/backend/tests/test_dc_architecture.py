@@ -55,10 +55,16 @@ def test_pinned_callers_are_unaffected():
 
     for v in (TEMPLATE_PACK_VERSION, REDUNDANCY_PACK_VERSION):
         assert v != NEW
-        assert not any(
-            r.key.startswith("dc-arch-")
-            for r in loader.load_defaults_pack(v).cost_values
-        )
+    # DC study chain 02 moved the templates to 2026-12-03, which carries these rows from
+    # 2026-11-07 on. The pin for the templates is now the stronger one: both DC default builds
+    # are byte-equal to master's network (digest of every frame, time series and weighting,
+    # test_dc_ccgt_candidate.test_the_default_build_is_masters_apart_from_the_pack_stamp), so they
+    # read none of these rows. The no-dc-arch check stays on the redundancy pin (GK A on #2310).
+    assert TEMPLATE_PACK_VERSION == "2026-12-03"
+    assert not any(
+        r.key.startswith("dc-arch-")
+        for r in loader.load_defaults_pack(REDUNDANCY_PACK_VERSION).cost_values
+    )
 
 
 def test_architecture_rows_are_assumed_ranged_real_per_mw_of_it_without_connection():

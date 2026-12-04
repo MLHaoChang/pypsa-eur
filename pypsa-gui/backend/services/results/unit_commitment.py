@@ -17,6 +17,7 @@ from services.serialization import (
     ts_payload as _ts_payload,
     wants_slice as _wants_slice,
 )
+from services.solver.process_uc import priced_start_cost
 
 
 
@@ -42,8 +43,8 @@ def compute_unit_commitment(n, from_, to_, *, result_df):
     # ENERGY basis (energy_mwh + weighted on-hours): use the `generators`
     # column — PyPSA's energy weighting (matches n.statistics() and the Dispatch
     # tab), falling back generators → objective → None on older netcdf. The UC
-    # start/shut COSTS below are count-based (not snapshot-weighted), so this
-    # only affects the energy figures. Identical when the columns coincide.
+    # start/shut COSTS below follow the objective's weighting instead
+    # (`priced_start_cost`). Identical when the columns coincide.
     try:
         weights = n.snapshot_weightings.generators
     except Exception:
@@ -88,9 +89,12 @@ def compute_unit_commitment(n, from_, to_, *, result_df):
         # CF when on: energy / (p_nom × on_hours). When the unit was always
         # off, return 0 instead of NaN.
         cf_when_on = (100.0 * energy / (p_nom * on_hours_weighted)) if (p_nom > 0 and on_hours_weighted > 0) else 0.0
-        su_cost = float(gens.at[name, "start_up_cost"]) if "start_up_cost" in gens.columns else 0.0
-        sd_cost = float(gens.at[name, "shut_down_cost"]) if "shut_down_cost" in gens.columns else 0.0
-        total_uc_cost = su_cost * n_starts + sd_cost * n_shuts
+        # Priced as the objective priced it (`process_uc.priced_start_cost`): weighted by the snapshot and
+        # period weighting where the solve's term covers the unit (DC study chain 02), else count-based.
+        total_uc_cost = sum(
+            priced_start_cost(n, "Generator", name, attr,
+                              df[name] if (df is not None and name in df.columns) else None)
+            for attr, df in (("start_up_cost", start_up), ("shut_down_cost", shut_down)))
         rows.append({
             "name": name,
             "carrier": str(gens.at[name, "carrier"]) if "carrier" in gens.columns else "",

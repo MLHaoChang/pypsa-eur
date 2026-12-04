@@ -20,6 +20,7 @@ export default function FuelRunHours({ cost }: { cost: Pick<CostBreakdown, 'fuel
   for (const f of fuel) byGen.set(f.generator, { carrier: f.carrier, fuel: f })
   for (const h of hours) byGen.set(h.generator, { ...(byGen.get(h.generator) ?? { carrier: h.carrier }), hours: h })
   const rows = [...byGen.entries()].sort(([a], [b]) => a.localeCompare(b))
+  const modular = rows.flatMap(([name, r]) => (r.hours?.module_mw ? [[name, r.hours.module_mw] as const] : []))
   const td = 'px-2 py-1 text-[11px] text-right font-mono'
   const th = 'px-2 py-1.5 text-[10px] font-semibold text-muted uppercase tracking-wide whitespace-nowrap text-right'
   return (
@@ -50,9 +51,11 @@ export default function FuelRunHours({ cost }: { cost: Pick<CostBreakdown, 'fuel
                 <td className="px-2 py-1 text-[11px]">{name} <span className="text-muted">{r.carrier}</span></td>
                 <td className={td}>{r.fuel ? num(r.fuel.fuel_mwh) : '–'}</td>
                 <td className={td}>{r.fuel ? eur(r.fuel.fuel_cost_eur) : '–'}</td>
-                <td className={td}
-                  title={r.hours ? (r.hours.counted_from === 'status' ? 'Hours counted while the unit was committed on' : 'Hours counted while the unit was producing') : undefined}>
-                  {r.hours ? num(r.hours.hours_run) : '–'}
+                <td className={td} data-testid={`fuel-run-hours-hours-${name}`}
+                  title={r.hours ? (r.hours.module_mw
+                    ? `Module-hours: each ${num(r.hours.module_mw)} MW module counts its own hours on`
+                    : r.hours.counted_from === 'status' ? 'Hours counted while the unit was committed on' : 'Hours counted while the unit was producing') : undefined}>
+                  {r.hours ? (r.hours.module_mw && r.hours.hours_run != null ? `${num(r.hours.hours_run)} module-h` : num(r.hours.hours_run)) : '–'}
                 </td>
                 <td className={td}>{r.hours ? eur(r.hours.om_cost_eur) : '–'}</td>
                 <td className={td}>{r.fuel ? num(r.fuel.no_load_fuel_mwh) : '–'}</td>
@@ -64,6 +67,11 @@ export default function FuelRunHours({ cost }: { cost: Pick<CostBreakdown, 'fuel
       <p className="text-[11px] text-muted mt-1">
         – means this generator has no fuel curve (fuel columns) or no run-hour inputs (hour columns).
       </p>
+      {modular.map(([name, mw]) => (
+        <p key={name} data-testid={`fuel-run-hours-modules-${name}`} className="text-[11px] text-muted mt-1">
+          {name}: modules of {num(mw)} MW. Its run hours count each module, so they read in module-h and can exceed the hours in the period.
+        </p>
+      ))}
     </section>
   )
 }

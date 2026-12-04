@@ -201,6 +201,11 @@ UNIT_CONVERSIONS: Mapping[tuple[str, str], float] = {
     ("kEUR/MWh", "EUR/MWh"): 1000.0,
     ("%", "per unit"): 0.01,
     ("degC", "degC"): 1.0,
+    # The CCGT's operating rows (DC study chain 02): variable O&M, start-up times and cost, ramp.
+    ("EUR/MWh", "EUR/MWh"): 1.0,
+    ("h", "h"): 1.0,
+    ("EUR/MW/start", "EUR/MW/start"): 1.0,
+    ("%/min", "per unit/min"): 0.01,
     # Regional sources (GS-2) state money in their own currency; a conversion never changes it.
     # Only the units the transcribed sources use are listed (per kW, to the pack's per MW).
     ("USD/kW", "USD/MW"): 1000.0,
