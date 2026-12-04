@@ -696,6 +696,8 @@ NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} lf_time_base": "not offered yet: the sizing loop's linked-day time base gets its Expert control with DC chain 12.",
     f"{SOLVER_CONFIG} lf_linkage": "not offered yet: the linked-day SOC linkage gets its Expert control with DC chain 12.",
     f"{SOLVER_CONFIG} lf_day_selection": "not offered yet: the linked-day selection (medoid or peak load) gets its Expert control with DC chain 12.",
+    # DC chain 31: matched by the `PATCH .../scenario` prefix, but not a project setting.
+    "PATCH /api/projects/{name}/scenario-bundle/forks/{slot} *": "not a project setting: one scenario fork's overrides, edited in the scenario bundle manager (DC chain 31).",
 }
 
 #: FLOW_TARGET_WORDS keys (frontend/src/catalogue/fieldWords.ts) that name no single entry, with the reason.

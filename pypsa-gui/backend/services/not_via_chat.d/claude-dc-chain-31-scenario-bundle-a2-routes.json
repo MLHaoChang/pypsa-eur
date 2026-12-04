@@ -1,0 +1,20 @@
+{
+ "entries": [{
+  "id": "scenario_bundle",
+  "title": "Scenario bundle: three futures of a data-centre study",
+  "disposition": "unbuilt",
+  "reason": "Making, running, stopping and comparing the three futures of a data-centre study is not available from chat yet; its screens come with the study chain's views.",
+  "page": "Study chain",
+  "panel": null,
+  "keywords": ["futures", "fork", "forks"],
+  "routes": [
+   ["GET", "/api/projects/{name}/scenario-bundle"],
+   ["POST", "/api/projects/{name}/scenario-bundle"],
+   ["DELETE", "/api/projects/{name}/scenario-bundle"],
+   ["POST", "/api/projects/{name}/scenario-bundle/run"],
+   ["POST", "/api/projects/{name}/scenario-bundle/abort"],
+   ["PATCH", "/api/projects/{name}/scenario-bundle/forks/{slot}"]
+  ]
+ }],
+ "goals": {"Compare the best, average and worst futures of my data centre": "scenario_bundle"}
+}
