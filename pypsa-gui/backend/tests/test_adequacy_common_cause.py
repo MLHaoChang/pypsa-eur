@@ -266,6 +266,8 @@ def test_two_unit_case_matches_closed_form_in_both_engines():
     # a pinned seed; the same group, resolved by name, drives both.
     group = [_gas()]
     x = cc.cross_check(_pair(), group, hours=8760, draws=200, seed=1)
+    assert x.closed_form == pytest.approx(1 - U_PAIR, rel=1e-12)
+    assert x.agrees
     assert x.mc_ci[0] <= 1 - U_PAIR <= x.mc_ci[1]
     assert x.mc_ci[1] < 0.9996  # the band excludes the independent pair
 
@@ -353,3 +355,18 @@ def test_rbd_group_stream_leaves_non_members_alone():
     assert np.array_equal(shared["X"], alone["X"])
     for m in ("A", "B"):
         assert not (shared[m] & ~alone[m]).any()
+
+
+def test_mc_inputs_refuses_a_second_application():
+    once = cc.mc_inputs(_fleet(), [_gas()])
+    with pytest.raises(cc.CommonCauseError, match="already carry common-cause events"):
+        cc.mc_inputs(once, [_gas()])
+
+
+def test_zonal_mc_fails_closed_on_common_cause():
+    from services.adequacy import mc_zonal
+
+    hub = cc.mc_inputs(_fleet(H=24), [_gas()])
+    z = mc_zonal.ZonalInputs(hub=hub, areas=())
+    with pytest.raises(ValueError, match="zonal adequacy does not model common-cause"):
+        mc_zonal.simulate_zonal_blocks(z, draws=2, seed=0)
