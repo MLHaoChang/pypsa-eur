@@ -108,6 +108,8 @@ try:
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.schema.contracts import ContractError
     from gridspine.ingest import background_harmonics as bh
+    from gridspine.handoff.contingencies import CON_MARK
+    from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
     from gridspine.static import parallel
@@ -122,6 +124,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hs = process_chain = rs = rt = ss = bh = hm = None
+    CON_MARK = read_contingency_list = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -3290,10 +3293,9 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
     as it is then. The same bytes as the stored list change nothing on disk (the answer carries the stored
     record with this upload's report). Writes go file by file through temp files and a rename inside the
     store's lock, the record last; a failed write puts the earlier files back."""
-    from gridspine.handoff.contingencies import CON_MARK
-    from gridspine.ingest.contingency_list import read_contingency_list
     from services.campus_grid_code_service import _write_atomic
 
+    require_engine()
     require_capacity_expansion(project)
     for field, label, blob in (("file", "File", data), ("conmap", "Label map", conmap)):
         if blob is not None and len(blob) > MAX_CONTINGENCY_BYTES:
