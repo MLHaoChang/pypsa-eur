@@ -286,7 +286,8 @@ def _forced_listing(monkeypatch, mode, **kwargs):
 def test_the_plain_listing_leaves_room_for_the_views_still_to_come(monkeypatch, mode):
     """Headroom for R3-R8's ~13 more ids is measured here, not found in a CI shard."""
     listing = _forced_listing(monkeypatch, mode)
-    assert len(json.dumps(listing)) <= 3200
+    # GR 08 (Bill, Contracts & revenue) took 42 of the headroom; 3300 stays 300 under the 3600 LISTING_BUDGET.
+    assert len(json.dumps(listing)) <= 3300
     assert not listing.get('compact')
     assert len(listing['views']) == len([v for v in rv.RESULT_VIEWS if v.panel == 'results'])
 

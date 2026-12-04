@@ -388,3 +388,40 @@ def test_the_bill_tab_figure_is_the_one_the_investment_case_uses(reset_backend):
     assert out["per_period"]["_"]["per_item_sampled"]["energy"] == pytest.approx(oracle, rel=1e-9)
     inputs = ledger_inputs(n, cfg, result_df=R._results_run().result_df)
     assert inputs.bill["_"]["energy"] == pytest.approx(oracle, rel=1e-9)
+
+
+# ── the export block (guided-results 08, GR08-EXPORT-1) ────────────────────
+
+
+@pytest.mark.live_solve
+def test_the_export_block_is_volume_revenue_and_their_ratio():
+    """Hand oracle from the Link's own flow and price series: volume = Σ w·p0, revenue =
+    Σ w·p0·price, average price = revenue / volume; revenue equals the ledger's figure."""
+    from services.results.value_flows import export_block, export_revenue
+    from tests.golden import site_fixture as sf
+
+    n, _cfg, compiled, _ledger = sf.site_case_option("bess_pv_2h")
+    link = compiled.commercial()["export_link"]
+    w = n.snapshot_weightings.objective
+    flow = n.links_t.p0[link]
+    price = n.links_t["ic_export_price"][link]
+    volume = float((w * flow).sum())
+    revenue = float((w * flow * price).sum())
+    assert volume > 0.0                              # the site exports in this case
+
+    block = export_block(n, compiled.config)
+    assert set(block) == {"_"}
+    assert block["_"]["volume_mwh"] == pytest.approx(volume, rel=1e-12)
+    assert block["_"]["revenue"] == pytest.approx(revenue, rel=1e-12)
+    assert block["_"]["avg_price"] == pytest.approx(revenue / volume, rel=1e-12)
+    assert block["_"]["revenue"] == pytest.approx(export_revenue(n, compiled.config)["_"], rel=1e-12)
+
+
+def test_the_export_block_is_empty_without_an_export_price():
+    from services.results.value_flows import export_block
+    from tests.golden import site_fixture as sf
+
+    n, _cfg, compiled, _ledger = sf.site_case_option("bess_pv_2h")
+    cfg = dict(compiled.commercial())
+    cfg.pop("export_price_ref", None)
+    assert export_block(n, cfg) == {}
