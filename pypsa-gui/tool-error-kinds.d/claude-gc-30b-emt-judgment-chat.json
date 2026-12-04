@@ -39,6 +39,22 @@
   "campus_run_unreadable": {
    "surface": "inline",
    "why": "campus_rejudge_emt_pack: the latest run's campus file cannot be read (422); tell the user to run the study again."
+  },
+  "campus_pack_battery_unreadable": {
+   "surface": "inline",
+   "why": "Raised while results are added to a pack (the GUI upload; no chat tool uploads): the pack's case battery cannot be read (422)."
+  },
+  "campus_pack_no_battery": {
+   "surface": "inline",
+   "why": "Raised while results are added to a pack (the GUI upload; no chat tool uploads): the pack has no case battery (409)."
+  },
+  "campus_result_name": {
+   "surface": "inline",
+   "why": "Raised while results are added to a pack (the GUI upload; no chat tool uploads): a result file name is not a case's or is repeated (422)."
+  },
+  "campus_results_empty": {
+   "surface": "inline",
+   "why": "Raised while results are added to a pack (the GUI upload; no chat tool uploads): no result files were sent (422)."
   }
  }
 }
