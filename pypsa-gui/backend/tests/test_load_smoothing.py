@@ -683,3 +683,116 @@ def test_a_window_at_the_hour_mean_edge_and_a_str_path(tmp_path):
     frame = L.hourly_schedule(run, _hourly())
     path = L.write_schedule(str(tmp_path / "s.csv"), frame)
     assert path.read_text().startswith("snapshot,load_mw,bess_mw,poc_mw")
+
+
+# -- consecutive windows (GK A NOT OK @6feac40e, item 1) and further kills ---------------------------------------
+
+
+def _two(second="2028-07-18 13:00", step=10.0):
+    a = _window(np.full(1200, 50.0), snapshot="2028-07-18 12:00")
+    b = _window(np.full(1200, 50.0 + step), snapshot=second)
+    for w in (a, b):  # a whole hour each at 3 s, so the two can join
+        w.resolution_s = 3.0
+    return a, b
+
+
+def test_consecutive_windows_carry_the_state_through_the_hour_boundary():
+    a, b = _two()
+    run = L.smooth_windows([b, a], _settings(cutoff_hz=0.1), ramp_mw_per_min=6.0)
+    w1, w2 = run.windows
+    assert (w1.snapshot, w2.snapshot) == (a.snapshot, b.snapshot)
+    poc = np.concatenate([w1.poc_mw, w2.poc_mw])
+    assert (
+        np.abs(np.diff(poc)).max() <= 6.0 / 60.0 * 3.0 + 1e-12
+    )  # the boundary sample included
+    assert (
+        w2.energy_mwh[0] == w1.energy_mwh[-1] and w2.poc_mw[0] < 50.5
+    )  # no restart at the new load
+    rows = L.requirements(run)
+    assert L.value(rows, "energy_mwh") == pytest.approx(
+        100.0 / (2 * 6.0 * 60.0), rel=0.05
+    )  # S^2/2R
+    assert any("run as one series" in n for n in run.notes)
+
+
+def test_windows_apart_in_time_restart_at_the_setpoint():
+    a, b = _two(second="2028-07-18 15:00")
+    run = L.smooth_windows([a, b], _settings(cutoff_hz=0.1), ramp_mw_per_min=6.0)
+    assert run.windows[1].energy_mwh[0] == 0.0 and run.windows[1].poc_mw[0] == 60.0
+    assert any("assumed recovered" in n for n in run.notes)
+
+
+def test_a_window_shorter_than_its_hour_does_not_join():
+    a, b = _two()
+    a.load_mw = a.it_mw = a.it_mw[:600]
+    a.cooling_mw = a.cooling_mw[:600]
+    run = L.smooth_windows([a, b], _settings(cutoff_hz=0.1), ramp_mw_per_min=6.0)
+    assert run.windows[1].energy_mwh[0] == 0.0
+
+
+def test_two_windows_at_one_hour_are_refused():
+    a, _ = _two()
+    with pytest.raises(L.LoadSmoothingError, match="two windows at"):
+        L.smooth_windows([a, a], _settings(cutoff_hz=0.1), ramp_mw_per_min=6.0)
+    run = L.smooth_windows([a], _settings(cutoff_hz=0.1), ramp_mw_per_min=6.0)
+    run.windows.append(run.windows[0])
+    with pytest.raises(L.LoadSmoothingError, match="second window for the same hour"):
+        L.hourly_schedule(run, _hourly(load=[30.0, 31.0, 50.0, 33.0]))
+
+
+@pytest.mark.parametrize(
+    "kind", ["mixed", "inference"]
+)  # their seed-11 weeks pick two adjacent hours
+def test_real_adjacent_06_windows_hold_the_ramp_across_the_boundary(kind):
+    spec = _spec(kind)
+    week = pd.date_range("2028-07-17", periods=168, freq="h")
+    hires = H.generate_windows(
+        spec, HiresLoadSettings(seed=11, n_windows=3, resolution_s=0.2), snapshots=week
+    )
+    run = L.smooth_windows(
+        hires.windows,
+        SmoothingSettings(),
+        ramp_mw_per_min=2.0,
+        envelope=P.dynamic_envelope(spec),
+    )
+    pairs = [
+        (x, y)
+        for x, y in zip(run.windows, run.windows[1:])
+        if y.snapshot - x.snapshot == pd.Timedelta(hours=1)
+    ]
+    assert pairs, "the fixture must hold adjacent event hours"
+    for x, y in pairs:
+        assert abs(y.poc_mw[0] - x.poc_mw[-1]) <= 2.0 / 60.0 * 0.2 * (1 + 1e-9)
+        assert y.energy_mwh[0] == x.energy_mwh[-1]
+
+
+def test_the_band_battery_takes_the_band_with_its_own_sign():
+    t = np.arange(N // 4) * DT
+    tone = 3.0 * np.sin(2 * np.pi * t * math.sqrt(0.1))
+    s = _settings(filter="band", band_low_hz=0.05, band_high_hz=2.0)
+    _, bess, _ = _run(50.0 + tone, settings=s, ramp=600.0)
+    half = len(t) // 2
+    assert (
+        np.corrcoef(bess[half:], tone[half:])[0, 1] > 0.99
+    )  # discharges when the load is above its mean
+
+
+def test_the_floor_tolerance_is_float_noise_not_engineering():
+    floor = 200.0 / 7200.0
+    rows = [
+        {"id": "power_mw", "value": 10.0 * (1 - 2e-6)},
+        {"id": "energy_mwh", "value": floor * (1 + 2e-6)},
+    ]
+    rec = {r["id"]: r for r in L.reconcile(rows, ENV, 60.0)}
+    assert rec["power_mw"]["status"] == "below floor"
+    assert "lags" in rec["energy_mwh"]["reason"]
+
+
+def test_a_window_one_part_per_million_off_its_hour_is_stale():
+    run = L.smooth_windows(
+        [_window(np.full(10, 50.0), hourly=50.0 * (1 + 1e-6))],
+        _settings(cutoff_hz=0.1),
+        ramp_mw_per_min=6.0,
+    )
+    with pytest.raises(L.LoadSmoothingError, match="stale"):
+        L.hourly_schedule(run, _hourly())

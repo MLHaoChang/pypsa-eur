@@ -192,6 +192,32 @@ def smooth(
     return poc, bess, energy
 
 
+def _consecutive(windows: list[HiresWindow]) -> list[list[HiresWindow]]:
+    """The windows in time order, grouped where one starts the hour after the last ends at the same resolution
+    and covers the whole hour, so the controller runs through the boundary with its state. Two windows at one
+    hour are refused: the schedule would hold one of them."""
+    ordered = sorted(windows, key=lambda w: pd.Timestamp(w.snapshot))
+    groups: list[list[HiresWindow]] = []
+    for w in ordered:
+        prev = groups[-1][-1] if groups else None
+        if prev is not None and pd.Timestamp(prev.snapshot) == pd.Timestamp(w.snapshot):
+            raise LoadSmoothingError(
+                f"windows: two windows at {pd.Timestamp(w.snapshot)}"
+            )
+        follows = (
+            prev is not None
+            and pd.Timestamp(w.snapshot) - pd.Timestamp(prev.snapshot)
+            == pd.Timedelta(hours=1)
+            and prev.resolution_s == w.resolution_s
+            and math.isclose(len(prev.facility_mw) * prev.resolution_s, 3600.0)
+        )
+        if follows:
+            groups[-1].append(w)
+        else:
+            groups.append([w])
+    return groups
+
+
 def _efficiency(given: float | None, unit: float | None, name: str) -> float:
     if given is not None:
         return float(given)
@@ -251,30 +277,45 @@ def smooth_windows(
     band, band_source = _soc_band(settings, unit_soc_band)
     band_assumed = settings.soc_min_pu is None and unit_soc_band is None
     out: list[SmoothedWindow] = []
-    for w in windows:
-        load = w.facility_mw
+    joined = 0
+    for group in _consecutive(windows):
+        loads = [w.facility_mw for w in group]
         poc, bess, energy = smooth(
-            load,
-            w.resolution_s,
+            np.concatenate(loads),
+            group[0].resolution_s,
             settings,
             ramp_mw_per_min=ramp,
             cutoff_hz=cutoff,
             efficiency_store=eta_ch,
             efficiency_dispatch=eta_dis,
         )
-        out.append(
-            SmoothedWindow(
-                pd.Timestamp(w.snapshot),
-                w.event,
-                float(w.resolution_s),
-                float(w.hourly_mw),
-                load,
-                poc,
-                bess,
-                energy,
+        joined += len(group) - 1
+        start = 0
+        for w, load in zip(group, loads):
+            end = start + len(load)
+            out.append(
+                SmoothedWindow(
+                    pd.Timestamp(w.snapshot),
+                    w.event,
+                    float(w.resolution_s),
+                    float(w.hourly_mw),
+                    load,
+                    poc[start:end],
+                    bess[start:end],
+                    energy[start : end + 1],
+                )
             )
-        )
+            start = end
     notes = []
+    if joined:
+        notes.append(
+            f"{joined} window(s) follow the hour before them: run as one series, the controller state carried"
+        )
+    if len(out) - joined > 1:
+        notes.append(
+            "windows apart in time each start at the setpoint with the PoC at the load: the battery is assumed "
+            "recovered in the hours between (recovery_s is at most an hour)"
+        )
     if settings.cutoff_hz is None and cutoff is not None:
         notes.append(
             f"cut-off {cutoff:.4g} Hz from the envelope: min(f_ramp, f_osc), as the control-settings sheet"
@@ -474,6 +515,7 @@ def hourly_schedule(run: SmoothingRun, hourly_load_mw: pd.Series) -> pd.DataFram
     than 06's 0.5 % (not energy consistent), is refused."""
     load = hourly_load_mw.astype(float)
     bess = pd.Series(0.0, index=load.index)
+    seen: set = set()
     for w in run.windows:
         if w.snapshot not in load.index:
             raise LoadSmoothingError(
@@ -490,6 +532,11 @@ def hourly_schedule(run: SmoothingRun, hourly_load_mw: pd.Series) -> pd.DataFram
                 f"window {w.snapshot}: its hour mean is {w.load_mw.mean():.6g} MW, not the hourly "
                 f"{w.hourly_mw:.6g} MW within {HOUR_MEAN_TOLERANCE:.1%} (not energy consistent)"
             )
+        if bess.loc[w.snapshot] != 0.0 or w.snapshot in seen:
+            raise LoadSmoothingError(
+                f"window {w.snapshot}: a second window for the same hour"
+            )
+        seen.add(w.snapshot)
         bess.loc[w.snapshot] = w.schedule_mw
     return pd.DataFrame({"load_mw": load, "bess_mw": bess, "poc_mw": load - bess})
 
