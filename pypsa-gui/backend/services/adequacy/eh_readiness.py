@@ -132,25 +132,26 @@ def _outage_units(net, import_links) -> dict[str, Any]:
 
 
 def _bess_roles(net) -> dict[str, Any] | None:
-    """Each battery's role on an electrical bus (DC chain 04), or None when the network uses no roles (no
-    ``eh_bess_role`` column: every battery then takes reserve and shifting, as before roles existed). Once the
-    column is there (the DC template sets it), a battery with no role is a gap: ``missing`` names it.
+    """Each battery's role on an electrical bus (DC chain 04), in either layout (a StorageUnit, or a split
+    storage's Store, which carries the role through migration), or None when the network uses no roles (no
+    ``eh_bess_role`` column on either: every battery then takes reserve and shifting, as before roles existed).
+    Once the column is there (the DC template sets it), a battery with no role is a gap: ``missing`` names it.
     ``flagged`` names a role the engine does not apply as a battery role (`bess_roles.notes`)."""
     from services.solver.bess_roles import COLUMN, is_battery, notes, role_of
     from services.solver.operating_reserve import _electrical_buses
+    from services.solver.storage_inventory import SPLIT, list_storages
 
-    su = net.storage_units
-    if COLUMN not in su.columns:
+    if COLUMN not in net.storage_units.columns and COLUMN not in net.stores.columns:
         return None
     elec = _electrical_buses(net)
     units: dict[str, str | None] = {}
-    for s in su.index:
-        if str(su.at[s, "bus"]) not in elec or not is_battery(su.at[s, "carrier"]):
+    for e in list_storages(net):
+        if str(e.bus) not in elec or not is_battery(e.carrier):
             continue
         try:
-            units[str(s)] = role_of(su, s) or None
+            units[str(e.name)] = role_of(net.stores if e.layout == SPLIT else net.storage_units, e.name) or None
         except ValueError:
-            units[str(s)] = None  # a stale value is no role: the fix sets one
+            units[str(e.name)] = None  # a stale value is no role: the fix sets one
     return {"units": units, "missing": [s for s, r in units.items() if r is None], "flagged": notes(net)}
 
 

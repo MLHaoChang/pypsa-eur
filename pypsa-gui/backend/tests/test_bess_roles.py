@@ -123,6 +123,7 @@ def test_the_schedule_binds_only_the_load_side_unit():
     n = _network("load_side", second="generation_side")
     _solve(n)
     assert list(n.model.constraints[R.ROW].indexes["name"]) == ["bess"]
+    assert len(n.model.constraints[R.ROW].indexes["snapshot"]) == 4  # exactly one row per snapshot
     assert _net_exchange(n, "bess").abs().max() == pytest.approx(0.0, abs=1e-6)
     assert _net_exchange(n, "bess2").iloc[2:].sum() > 1.0
 
@@ -217,6 +218,16 @@ def test_the_dc_template_has_no_role_gap_and_an_unset_unit_is_one():
     ready = _dc_readiness(n)["bess_roles"]
     assert ready["missing"] == ["bess_new", "added_bess"]
     assert ready["units"]["added_bess"] is None and "pumped" not in ready["units"]
+
+
+def test_readiness_lists_a_split_battery_through_its_store():
+    from services.adequacy.eh_readiness import _bess_roles
+
+    n = _network("generation_side")
+    migrate_storage_unit(n, "bess")  # the role moves to the Store; no StorageUnit is left
+    assert _bess_roles(n) == {"units": {"bess": "generation_side"}, "missing": [], "flagged": []}
+    n.stores.at["bess", R.COLUMN] = ""
+    assert _bess_roles(n)["missing"] == ["bess"]
 
 
 def test_a_network_without_roles_reports_none():
