@@ -45,6 +45,8 @@ const bound = (kind, view, data) => [200, { status: 'ok', data,
 /** Hand-written routes: exact pathname → (kind, url) → [status, body]. */
 const HAND = {
   '/api/health': () => [200, { status: 'ok', auth_enabled: true }],
+  // DC chain 16: the FMECA section in the FMEA tab; an empty worksheet is enough to render it.
+  '/api/results/fmeca': () => [200, { rows: [], spofs: [], voll_eur_per_mwh: null, truncated: false, max_cut_order: 3, sweep_reference: 'none' }],
   '/api/auth/me': () => [200, { id: 'user-1', email: 'owner@example.com', status: 'active', is_super_admin: false, org_id: 'org-1', role: 'admin' }],
   '/api/chat/profiles': () => [200, { active_profile_id: 'fixture',
     profiles: [{ id: 'fixture', label: 'Fixture model', wire: 'openai', chat_ready: true }] }],
@@ -117,7 +119,7 @@ export const TAB_ROUTES = {
   storage: ['/api/results/displayed/storage', '/api/results/reserves'],
   grid_risk: ['/api/results/displayed/grid_risk'],
   products: ['/api/results/process_view', '/api/results/lcoh'],
-  fmea: ['/api/results/fmea_modes', `${P}/worksheet`, `${P}/stress_scenarios`],
+  fmea: ['/api/results/fmea_modes', `${P}/worksheet`, `${P}/stress_scenarios`, '/api/results/fmeca'],
   investment: ['/api/simulation/commercial/poc', '/api/results/billing', '/api/results/value_flows', '/api/results/investment_case'],
   asset: ['/api/results/asset/assets', '/api/results/asset/Bus/B1'],
   // Not a tab: the retained run discuss_project_run opens.

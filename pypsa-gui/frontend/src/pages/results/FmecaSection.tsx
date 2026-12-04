@@ -129,7 +129,7 @@ function ExpertTable({ data }: { data: FmecaPayload }) {
             </tr>
           </thead>
           <tbody>
-            {data.rows.map(r => (
+            {(data.rows ?? []).map(r => (
               <tr key={r.mode_id} className="border-b border-border/40">
                 <th scope="row" className={`${textCell} ${stickyCell} font-normal`}>{assetLabel(r.name)}</th>
                 <td className={textCell}>{roleWords(r.role)}</td>
