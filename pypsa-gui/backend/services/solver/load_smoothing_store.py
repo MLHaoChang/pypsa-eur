@@ -176,11 +176,15 @@ def smoothing_floors(manifest: dict | None) -> dict | None:
     `envelope_floors.sizing_floor`."""
     if manifest is None:
         return None
-    rows = manifest["requirements"]
-    return {
-        "power_floor_mw": float(value(rows, "power_mw")),
-        "energy_floor_mwh": float(value(rows, "energy_mwh")),
-    }
+    try:
+        rows = manifest["requirements"]
+        out = {
+            "power_floor_mw": float(value(rows, "power_mw")),
+            "energy_floor_mwh": float(value(rows, "energy_mwh")),
+        }
+    except (KeyError, StopIteration, TypeError, ValueError):
+        return None  # a malformed manifest is no run: the closed form stands
+    return out if all(math.isfinite(v) and v >= 0 for v in out.values()) else None
 
 
 def floors_with_smoothing(closed_form: dict, simulated: dict | None) -> dict:
@@ -257,7 +261,12 @@ def apply_schedule_gated(
             )
         before = n.storage_units_t.get(bess_roles.SCHEDULE)
         before = None if before is None else before.copy()
+        top = (undo_service.depth(), (undo_service.peek_entry() or [None])[0])
         push_undo_snapshot()
+        if (undo_service.depth(), (undo_service.peek_entry() or [None])[0]) == top:
+            raise LoadSmoothingError(
+                "the undo step could not be recorded; nothing was written"
+            )
         try:
             apply_schedule(n, unit, manifest)
             rev = dirty_state.bump_revision()

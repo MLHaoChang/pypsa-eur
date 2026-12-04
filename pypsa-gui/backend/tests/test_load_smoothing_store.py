@@ -343,6 +343,18 @@ def test_a_multi_period_network_takes_the_hour_in_each_period(tmp_path, hires):
 def gate(monkeypatch):
     calls = []
     holder = {}
+    stack = [("user-edit",)]  # the user's own last undo step
+    holder["stack"] = stack
+
+    def push(*a, **k):
+        calls.append("undo")
+        if not holder.get("skip_undo"):
+            stack.append((f"step-{len(stack)}",))
+
+    def pop(*a, **k):
+        calls.append("pop")
+        stack.pop()
+
     monkeypatch.setattr(
         "services.pypsa_service.PyPSAService.get_lock",
         staticmethod(lambda: threading.Lock()),
@@ -351,11 +363,11 @@ def gate(monkeypatch):
         "services.pypsa_service.PyPSAService.get_network",
         staticmethod(lambda: holder["n"]),
     )
+    monkeypatch.setattr("services.network_undo.push_undo_snapshot", push)
+    monkeypatch.setattr("services.undo_service.pop_entry", pop)
+    monkeypatch.setattr("services.undo_service.depth", lambda: len(stack))
     monkeypatch.setattr(
-        "services.network_undo.push_undo_snapshot", lambda *a, **k: calls.append("undo")
-    )
-    monkeypatch.setattr(
-        "services.undo_service.pop_entry", lambda *a, **k: calls.append("pop")
+        "services.undo_service.peek_entry", lambda: stack[-1] if stack else None
     )
     monkeypatch.setattr(
         "services.dirty_state.bump_revision", lambda *a, **k: calls.append("rev") or 7
@@ -403,3 +415,41 @@ def test_a_failed_gated_write_restores_and_drops_its_undo_step(tmp_path, hires, 
         S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
     assert calls == ["undo", "pop", "inputs"]
     assert holder["n"].storage_units_t[R.SCHEDULE].equals(before)
+
+
+def test_a_skipped_undo_step_refuses_and_keeps_the_users_undo(tmp_path, hires, gate):
+    holder, calls = gate
+    holder["n"] = _network()
+    holder["skip_undo"] = True
+    _store(tmp_path, hires, holder["n"])
+    with pytest.raises(L.LoadSmoothingError, match="undo step could not be recorded"):
+        S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
+    assert holder["stack"] == [("user-edit",)] and "pop" not in calls
+    assert R.SCHEDULE not in holder["n"].storage_units_t
+
+
+def test_a_failed_write_leaves_the_users_undo_on_top(tmp_path, hires, gate):
+    holder, _ = gate
+    holder["n"] = _network(p_nom=0.5)
+    _store(tmp_path, hires, holder["n"])
+    with pytest.raises(L.LoadSmoothingError, match="p_nom"):
+        S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
+    assert holder["stack"] == [("user-edit",)]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {},
+        {"requirements": []},
+        {"requirements": [{"id": "power_mw", "value": "x"}]},
+        {
+            "requirements": [
+                {"id": "power_mw", "value": float("nan")},
+                {"id": "energy_mwh", "value": 1.0},
+            ]
+        },
+    ],
+)
+def test_a_malformed_manifest_gives_no_floors(bad):
+    assert S.smoothing_floors(bad) is None
