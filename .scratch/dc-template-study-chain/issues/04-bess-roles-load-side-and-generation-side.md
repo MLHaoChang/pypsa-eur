@@ -3,7 +3,7 @@
 
 # 04 BESS roles: load-side and generation-side
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A + UX
@@ -54,3 +54,19 @@ C8. Readiness: `bess_roles` lists battery units on electrical buses with role or
 C9. Before the OK: mp-code-review against issue 04, and scripts/coord/mutants.py on bess_roles.py and the operating_reserve, eh_columns and split_storage diffs, with survivors argued. Required kills: the unset-role default set, reserve membership, the row's sign (dispatch − store), the missing-series → 0 path, and the migration carry.
 
 Tests pin literals, never the module's own constants.
+
+UX 40 (session_01G7qCujXWiJZHRFQaxu5MoJ), plan GO with conditions, verbatim:
+
+1. The placement is accepted: a fifth row "Battery roles" in the Site card's readiness rows, same ✓/! and Term pattern; Expert Storage tab "Role" column plus the StorageUnit properties select.
+2. Guided needs a manual fix path, not only the assistant. "Fix with the assistant" is off with no API key, which would leave a gap the user can't close. Add a "Set roles >" link on the gap row that opens the battery's real role field: its Guided home through openFlowTargetInPlace with withReturn, so Back names the Site card. It goes on the row's own line (#1193). Keep the DelegateButton beside it.
+3. A gap only if the study needs it. If an unset role makes a stage refuse or guess, keep it as a gap and say so in the row ("2 batteries without a role: the study cannot place them"). If the engine falls back to a default instead, show that default with the shared Assumed chip, not a "!" gap. Tell me which it is in the PR.
+4. No em dash joining clauses (rule: colon or two sentences). Use one word per concept and no hyphen mix. For example:
+   - "Load side: UPS battery, Smoothing battery. They smooth the load and ride through outages."
+   - "Generation side: New battery. It shifts energy and holds reserve."
+   - "Both sides: …"
+   Group by role, with names comma-separated inside one field. Use plain display names (assetLabel or display_name), never component ids. Fold after 5 names with "(N more)".
+5. One word map for the roles, shared by the Guided row, the Expert column and the properties select. Options: "Load side (smoothing, ride-through)", "Generation side (shifting, reserve)", "Both sides", "Not set". Add a parity test so they never drift.
+6. siteFixText('bess_role', n): the assistant's confirmation card shows the proposed roles in those same words, with no raw attribute name (eh_bess_role) and no tool ids (#1352).
+7. Light and dark .small shots: the Site card row with no gap and with a gap, showing the link; the Expert Storage table column; and the properties-card select. Use the real API with route mocks.
+
+UX 40 ruling on item 3: I accept the issue's acceptance criterion, so an unset role stays a "!" gap, provided the row states the default as text. For example: "2 batteries without a role: treated as generation side. Set roles >". The "!" is justified because the default may be wrong for a UPS battery. Don't also add an Assumed chip on that row, since that would show the state twice.
