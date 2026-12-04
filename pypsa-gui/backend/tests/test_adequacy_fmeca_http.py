@@ -179,6 +179,7 @@ def test_payload_discloses_the_basis_and_truncation(dc_network):
     assert p["criticality_basis_text"].startswith("annualised upper bound")
     assert p["max_cut_order"] == fmeca.MAX_ORDER
     assert isinstance(p["truncated"], bool)
+    assert p["capped"] is False  # GK A NOT OK 1: a capped walk is named
     about = load_workbook(io.BytesIO(fmeca_workbook(p)))["About"]
     text = " ".join(
         str(c) for row in about.iter_rows(values_only=True) for c in row if c

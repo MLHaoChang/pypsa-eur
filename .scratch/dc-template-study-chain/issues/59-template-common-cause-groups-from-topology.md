@@ -20,6 +20,8 @@ Issue 15 added beta-factor common-cause groups (`services/adequacy/common_cause.
 - Membership is derived from the tree and the network's topology; a renamed block does not change it (test)
 - `template_rbd` results are unchanged unless groups are applied
 
+- FMECA (issue 16, GK A on #2367): `build_fmeca_payload` in `fmea_sweep_runner.py` passes these groups to `fmeca.fmeca_table(..., groups=...)`. Each shock then gets its own row on `GET /api/results/fmeca`, in the xlsx and in the results workbook's FMECA table. Test it over HTTP: a template with a group shows a `common-cause shock` row.
+
 ## Files
 
-`pypsa-gui/backend/services/adequacy/common_cause.py`, `bop.py`
+`pypsa-gui/backend/services/adequacy/common_cause.py`, `bop.py`, `fmea_sweep_runner.py` (`build_fmeca_payload`)

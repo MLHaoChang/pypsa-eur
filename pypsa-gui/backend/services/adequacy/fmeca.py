@@ -168,6 +168,10 @@ class _Truncation:
 
     def __init__(self) -> None:
         self.hit = False
+        # Blocks whose walk stopped at ``MAX_COMBINATIONS``: a cut set within
+        # the order may be among the combinations not visited (GK A NOT OK 1),
+        # so their elements' lowest order is not established.
+        self.capped: set[str] = set()
 
 
 def _minimise(sets) -> list[frozenset]:
@@ -203,6 +207,8 @@ def _product(
 # cut set (the shock repeats), so their combinations are walked, this many at
 # most per block; past it the walk stops and the truncation is disclosed.
 MAX_COMBINATIONS = 20_000
+# A row's ``lowest_cut_order`` when a capped walk may have missed a set.
+NOT_ESTABLISHED = "not established"
 # A capacity k-of-n this wide or narrower is walked at every size (2^12
 # subsets at most), so its truncation flag is exact: it is set only when a
 # minimal shortfall really needs more than ``max_order`` elements.
@@ -220,8 +226,12 @@ def _failing_children(b, max_order: int, t: _Truncation, deep: bool) -> list[tup
     n = len(b.children)
     if isinstance(b, Parallel) or b.k is not None:
         need = n if isinstance(b, Parallel) else n - b.k + 1
-        if (need > max_order and not deep) or math.comb(n, need) > MAX_COMBINATIONS:
+        if need > max_order and not deep:
             t.hit = True
+            return []
+        if math.comb(n, need) > MAX_COMBINATIONS:
+            t.hit = True
+            t.capped.add(b.name)
             return []
         return list(itertools.combinations(range(n), need))
     caps = [rbd.capacity_mw(c) for c in b.children]
@@ -234,6 +244,7 @@ def _failing_children(b, max_order: int, t: _Truncation, deep: bool) -> list[tup
             walked += 1
             if walked > MAX_COMBINATIONS:
                 t.hit = True
+                t.capped.add(b.name)
                 return found
             if any(set(f) <= set(combo) for f in found):
                 continue
@@ -319,10 +330,28 @@ def cut_sets(
     and the shock names ``shocks`` maps members to."""
     if max_order < 1:
         raise ValueError("max_order must be at least 1")
+    sets, t = _walk(b, max_order, shocks)
+    return sets, t.hit
+
+
+def _walk(b, max_order: int, shocks: Mapping[str, tuple] | None):
     rbd.validate(b)
     t = _Truncation()
     sets = _cuts(_shock_tree(b, shocks or {}), int(max_order), t, deep=bool(shocks))
-    return sets, t.hit
+    return sets, t
+
+
+def _names_under(b, capped: set[str], inside: bool, out: set[str]) -> None:
+    """Every element name (components, changeovers) under a block in ``capped``."""
+    inside = inside or (not isinstance(b, Component) and b.name in capped)
+    if isinstance(b, Component):
+        if inside:
+            out.add(b.name)
+        return
+    if inside and isinstance(b, Standby):
+        out.add(changeover_name(b))
+    for c in rbd._children(b):
+        _names_under(c, capped, inside, out)
 
 
 def minimal_cut_sets(b, max_order: int = MAX_ORDER) -> list[frozenset]:
@@ -456,7 +485,13 @@ def fmeca_table(
         for m in e.members:
             shocks[m] = (*shocks.get(m, ()), shock_name(e.name))
     events = tuple(dataclasses.replace(e, name=shock_name(e.name)) for e in events)
-    sets, truncated = cut_sets(root, max_order, shocks=shocks)
+    sets, t = _walk(root, max_order, shocks)
+    truncated = t.hit
+    # Elements under a capped walk: an order-1 set is still exact (every
+    # single failure is walked before any cap), any other order is not.
+    unsure: set[str] = set()
+    _names_under(root, t.capped, False, unsure)
+    unsure |= {s for m, ss in shocks.items() if m in unsure for s in ss}
     lowest: dict[str, int] = {}
     for st in sets:
         for x in st:
@@ -511,12 +546,21 @@ def fmeca_table(
     rows: list[dict] = []
     for name, role, mode, occ, parent in elements:
         order = lowest.get(name)
+        open_order = name in unsure and order != 1
+        if open_order:
+            order = None
         spof = order == 1
         ip = improvement_potential(tree, name, events)
         crit = ip * eur_per_avail if priced else None
         block = _plain(parent or root.name)
         if spof:
             effect = "Loss of supply to the critical load."
+        elif open_order:
+            effect = (
+                f"Loss of redundancy in {block}: its smallest cut was not "
+                f"established. The search stopped at {MAX_COMBINATIONS:,} "
+                "combinations."
+            )
         elif order is None:
             effect = (
                 f"Loss of redundancy in {block}: no cut of {max_order} failures "
@@ -551,7 +595,11 @@ def fmeca_table(
                 "lowest_cut_order": (
                     order
                     if order is not None
-                    else (f">{max_order}" if truncated else None)
+                    else (
+                        NOT_ESTABLISHED
+                        if open_order
+                        else (f">{max_order}" if truncated else None)
+                    )
                 ),
                 "spof": spof,
                 "occurrence_per_year": occ,
@@ -565,4 +613,9 @@ def fmeca_table(
             }
         )
     rows.sort(key=lambda r: (-(r["unavailability_contribution"]), r["name"]))
-    return {"rows": rows, "truncated": truncated, "max_order": int(max_order)}
+    return {
+        "rows": rows,
+        "truncated": truncated,
+        "max_order": int(max_order),
+        "capped": bool(t.capped),
+    }
