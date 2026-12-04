@@ -396,8 +396,9 @@ def _standby_members(b, out: dict) -> None:
 
 
 def _plain(block: str) -> str:
-    """A block's name without the trailing ``(source id)`` that bop.py adds."""
-    return re.sub(r"\s*\([^()]*\)$", "", block) or block
+    """A block's name without the trailing ``(source id)`` that bop.py adds,
+    with underscores read as spaces (as the app's asset labels do)."""
+    return (re.sub(r"\s*\([^()]*\)$", "", block) or block).replace("_", " ")
 
 
 def _occurrence(c: Component) -> float | None:
