@@ -7,7 +7,7 @@ import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ScucPayload } from '../../api/scuc'
 import { useUIStore } from '../../store/uiStore'
-import ScucResult, { UNFINISHED, seconds } from './ScucResult'
+import ScucResult, { UNFINISHED, UNFINISHED_TOTAL, seconds } from './ScucResult'
 import { OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
 
 const api = vi.hoisted(() => ({ get: vi.fn() }))
@@ -85,8 +85,8 @@ describe('Cover the loss of a unit card', () => {
     }))
     renderIt()
     await screen.findByTestId('summary-scuc')
-    expect(text(screen.getByTestId('scuc-runtime'))).toBe('Runtime: 0.30 s to set up the cover, — to solve, over 2 windows.')
-    expect(screen.getByTestId('scuc-unfinished').textContent).toBe(UNFINISHED)
+    expect(text(screen.getByTestId('scuc-runtime'))).toBe(`Runtime: 0.30 s to set up the cover, over 2 windows. ${UNFINISHED_TOTAL}`)
+    expect(text(screen.getByTestId('scuc-runtime'))).not.toContain('—')
     const fold = screen.getByTestId('scuc-windows-fold')
     expect(fold.textContent).toBe('▸ Runtime per window')
     expect(screen.queryByTestId('scuc-windows')).toBeNull()
@@ -98,6 +98,7 @@ describe('Cover the loss of a unit card', () => {
     const cells = (i: number) => [...screen.getByTestId(`scuc-window-${i}`).querySelectorAll('td')].map(td => td.textContent)
     expect(cells(0)).toEqual(['Window 1', '24', '72', '0.10 s', '1.00 s'])
     expect(cells(1)).toEqual(['Window 2', '24', '72', '0.20 s', '—'])
+    expect(screen.getByTestId('scuc-unfinished').textContent).toBe(UNFINISHED)
   })
 
   it('folds the losses after five', async () => {
@@ -130,6 +131,7 @@ describe('Cover the loss of a unit card', () => {
     api.get.mockResolvedValue(payload({ losses: [] }))
     renderIt()
     expect(await screen.findByTestId('scuc-no-losses')).toBeTruthy()
+    expect(screen.queryByTestId('scuc-lead')).toBeNull()  // no "any one of these" over an empty list
   })
 
   it('renders nothing when the run did not cover the loss of a unit', async () => {

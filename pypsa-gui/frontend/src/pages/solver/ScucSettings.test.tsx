@@ -79,6 +79,19 @@ describe('Cover the loss of a unit settings', () => {
     expect(OFF_REASON).toBe('Turn on Cover the loss of a unit to set these.')
     expect((screen.getByTestId('solver-scuc-losses') as HTMLFieldSetElement).disabled).toBe(true)
     expect((screen.getByTestId('solver-scuc-response') as HTMLInputElement).disabled).toBe(true)
+    expect(screen.queryByTestId('solver-scuc-none-picked')).toBeNull()
+  })
+
+  it('folds the losses after eight', async () => {
+    net.getGenerators.mockResolvedValue(Array.from({ length: 10 }, (_, i) => ({ name: `GT ${i + 1}` })))
+    renderIt()
+    await screen.findByText('GT 1')
+    expect(screen.queryByText('GT 9')).toBeNull()
+    const more = screen.getByTestId('solver-scuc-more')
+    expect(more.textContent).toBe('▸ (4 more) Show all')
+    fireEvent.click(more)
+    expect(screen.getByText('Import')).toBeTruthy()
+    expect(more.textContent).toBe('▾ Show fewer')
   })
 
   it('shows the default response time of 10 min', () => {

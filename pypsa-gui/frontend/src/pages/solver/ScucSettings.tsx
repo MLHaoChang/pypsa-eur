@@ -24,6 +24,8 @@ export const SCUC_WORDS = {
   response: plainNameOf('reliability', 'scuc_response_min') ?? 'Response time',
 }
 export const DEFAULT_RESPONSE_MIN = 10
+/** Pickable losses shown before "(N more) Show all" folds the rest. */
+export const SHOWN_AT_FIRST = 8
 /** The engine's automatic list (`scuc.auto_contingencies`): tied largest units, the largest battery, every grid import. */
 export const NONE_PICKED = 'None picked: the largest unit, the largest battery and every grid import are covered.'
 export const OFF_REASON = `Turn on ${SCUC_WORDS.title} to set these.`
@@ -60,6 +62,7 @@ export function ScucSettings({ draft, patch, onError }: {
   const known = new Set(options.map(o => o.name))
   const gone = loaded ? picked.filter(n => !known.has(n)) : []
   const [responseText, setResponseText] = useState<string | null>(null)
+  const [allShown, setAllShown] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
   const lastError = useRef<string | null>(null)
   const report = (e: string | null) => {
@@ -72,7 +75,6 @@ export function ScucSettings({ draft, patch, onError }: {
   const shownResponse = responseText ?? String(draft.scuc_response_min ?? DEFAULT_RESPONSE_MIN)
   return (
     <div id="solver-scuc" data-testid="solver-scuc" className="mt-3 pt-3 border-t border-border flex flex-col gap-2">
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">{SCUC_WORDS.title}</span>
       <label className="flex items-center gap-2 text-xs text-text">
         <input type="checkbox" data-testid="solver-scuc-on" checked={on}
           onChange={e => {
@@ -85,14 +87,13 @@ export function ScucSettings({ draft, patch, onError }: {
         Keep enough response online that losing the largest unit, battery or grid import is covered by the
         rest of the fleet within the response time. The run commits more units, so it costs more.
       </p>
-      {!on && <p className="text-[10px] text-muted" data-testid="solver-scuc-off-reason">{OFF_REASON}</p>}
       <fieldset disabled={!on} className="flex flex-col gap-1 disabled:opacity-60" data-testid="solver-scuc-losses">
         <legend className="text-[10px] text-muted">{SCUC_WORDS.losses}</legend>
         {loaded && options.length === 0 && gone.length === 0 ? (
           <p className="text-[10px] text-muted">This network has no unit, battery or grid link yet.</p>
         ) : (
-          <div className="max-h-40 overflow-auto flex flex-col gap-0.5 border border-border rounded px-2 py-1">
-            {options.map(o => (
+          <div className="flex flex-col gap-0.5 border border-border rounded px-2 py-1">
+            {(allShown ? options : options.slice(0, SHOWN_AT_FIRST)).map(o => (
               <label key={`${o.kind}:${o.name}`} className="flex items-center gap-2 text-[11px]">
                 <input type="checkbox" checked={picked.includes(o.name)}
                   onChange={e => toggle(o.name, e.target.checked)} />
@@ -106,9 +107,16 @@ export function ScucSettings({ draft, patch, onError }: {
                 <span className="text-warn">not in this network; clear it to run</span>
               </label>
             ))}
+            {options.length > SHOWN_AT_FIRST && (
+              <button type="button" data-testid="solver-scuc-more" aria-expanded={allShown}
+                onClick={() => setAllShown(a => !a)}
+                className="self-start text-[11px] text-muted underline underline-offset-2">
+                {allShown ? '▾ Show fewer' : `▸ (${options.length - SHOWN_AT_FIRST} more) Show all`}
+              </button>
+            )}
           </div>
         )}
-        {picked.length === 0 && (
+        {on && picked.length === 0 && (
           <p className="text-[10px] text-muted" data-testid="solver-scuc-none-picked">{NONE_PICKED}</p>
         )}
       </fieldset>
@@ -126,6 +134,7 @@ export function ScucSettings({ draft, patch, onError }: {
           className="w-28 px-2 py-1 border border-border rounded text-xs font-mono bg-bg focus:outline-none focus:border-accent disabled:opacity-60"
         />
       </label>
+      {!on && <p className="text-[10px] text-muted" data-testid="solver-scuc-off-reason">{OFF_REASON}</p>}
       {refusal && on && <p className="text-[10px] text-danger" role="alert" data-testid="solver-scuc-response-error">{refusal}</p>}
     </div>
   )

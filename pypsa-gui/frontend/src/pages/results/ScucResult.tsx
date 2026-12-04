@@ -33,7 +33,9 @@ function windowName(w: ScucWindow): string {
 /** The losses shown before "(N more) Show all" folds the rest. */
 export const SHOWN_AT_FIRST = 5
 /** Why a "—" stands in a runtime cell (#1266). */
-export const UNFINISHED = "—: this window's solve did not finish, so the total is not known."
+export const UNFINISHED = '—: that window\'s solve did not finish.'
+/** The runtime sentence's words when a solve did not finish: no total is shown, never a partial one. */
+export const UNFINISHED_TOTAL = 'A solve did not finish, so the time to solve is not known.'
 
 export default function ScucResult() {
   const project = useUIStore(s => s.currentProject)
@@ -77,15 +79,15 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
         <p className="text-[11px] text-muted" data-testid="scuc-out-of-date">{OUT_OF_DATE_TEXT}</p>
       ) : (
         <>
+          {losses.length ? (<>
           <p className="text-[11px] text-muted" data-testid="scuc-lead">
             Enough units stayed online that the rest of the fleet makes up the loss of any one of these
             within {payload.response_min} min.
           </p>
-          {losses.length ? (
             <p className="text-[11px] text-text" data-testid="scuc-losses" aria-label="Losses to cover">
               {shown.map(l => `${l.kind} ${l.name}`).join(', ')}
             </p>
-          ) : (
+          </>) : (
             <p className="text-[11px] text-muted" data-testid="scuc-no-losses">
               This network has no unit, battery or grid link whose loss needed covering.
             </p>
@@ -95,19 +97,18 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
               closed={`(${more} more) Show all`} testId="scuc-losses-more" />
           )}
           <p className="text-[11px] text-muted" data-testid="scuc-runtime">
-            Runtime: {seconds(payload.build_s)} to set up the cover, {seconds(payload.solve_s)} to solve
+            Runtime: {seconds(payload.build_s)} to set up the cover
+            {payload.solve_s == null ? '' : `, ${seconds(payload.solve_s)} to solve`}
             {windows.length > 1 ? `, over ${windows.length} windows` : ''}.
+            {payload.solve_s == null ? ` ${UNFINISHED_TOTAL}` : ''}
           </p>
-          {unfinished && (
-            <p className="text-[10.5px] text-muted" data-testid="scuc-unfinished">{UNFINISHED}</p>
-          )}
           {windows.length > 1 && (
             <>
               <Fold open={perWindow} onToggle={() => setPerWindow(o => !o)}
                 closed="Runtime per window" testId="scuc-windows-fold" />
               {perWindow && (
                 <div data-testid="scuc-windows" className="flex flex-col gap-1">
-                  <table className="w-full text-[11px]">
+                  <table className="w-full max-w-md text-[11px]">
                     <thead>
                       <tr className="text-[9.5px] text-muted text-left">
                         <th className="font-normal">Window</th>
@@ -129,6 +130,9 @@ export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload;
                       ))}
                     </tbody>
                   </table>
+                  {unfinished && (
+                    <p className="text-[10.5px] text-muted" data-testid="scuc-unfinished">{UNFINISHED}</p>
+                  )}
                 </div>
               )}
             </>
