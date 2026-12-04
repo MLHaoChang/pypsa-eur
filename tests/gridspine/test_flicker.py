@@ -152,3 +152,43 @@ def test_the_ledger_states_the_screens_assumptions():
     for phrase in ("X/R is conservative", "c factor", "F = 1", "Plt equals Pst", "alpha 3", "alpha 1",
                    "on/off cycle is two changes", "flicker-meter study", "margin is overstated"):
         assert phrase in text, phrase
+
+
+# --- mixed steps from a sampled series (DC chain 46) --------------------------------------------
+
+
+def test_a_ramp_is_one_change_and_noise_below_the_band_is_dropped():
+    p = [0.0] * 5 + [2.0, 4.0, 6.0, 8.0, 10.0] + [10.0, 9.95, 10.0, 9.95] + [4.0] * 5
+    ch = fl.voltage_changes(p, 0.5, 0.1)
+    assert [round(dp, 9) for _, dp in ch] == [10.0, -6.0]
+    assert [t for t, _ in ch] == pytest.approx([0.5 * 9, 0.5 * 14])   # each ends at its turning point
+
+
+def test_changes_need_a_positive_interval_and_band():
+    with pytest.raises(ContractError):
+        fl.voltage_changes([0.0, 1.0], 0.0, 0.1)
+    with pytest.raises(ContractError):
+        fl.voltage_changes([0.0, 1.0], 1.0, -0.1)
+    with pytest.raises(ContractError):
+        fl.voltage_changes([0.0, math.nan], 1.0, 0.1)
+    assert fl.voltage_changes([1.0, 1.0], 1.0, 0.1) == []
+
+
+def test_equivalent_rate_gives_the_mixed_step_pst_by_hand():
+    # Two 1 % steps and one 2 % step in 10 min: Pst = (sum 2.3 d_i^3.2 / 600)^(1/3.2).
+    d = [1.0, -1.0, 2.0]
+    by_hand = (sum(2.3 * abs(x) ** 3.2 for x in d) / 600.0) ** (1 / 3.2)
+    r = fl.equivalent_rate(d, 2.0, 600.0)
+    assert r == pytest.approx(0.1 * (2 * 0.5 ** 3.2 + 1.0))
+    assert fl.pst(2.0, r) == pytest.approx(by_hand, rel=1e-12)
+
+
+def test_equivalent_rate_of_equal_steps_is_their_rate():
+    assert fl.equivalent_rate([3.0] * 20, 3.0, 120.0) == pytest.approx(10.0)
+
+
+def test_equivalent_rate_refuses_a_bad_window_or_reference():
+    for args in (([1.0], 1.0, 0.0), ([1.0], 0.0, 600.0), ([2.0], 1.0, 600.0)):
+        with pytest.raises(ContractError):
+            fl.equivalent_rate(*args)
+    assert fl.equivalent_rate([], 1.0, 600.0) == 0.0
