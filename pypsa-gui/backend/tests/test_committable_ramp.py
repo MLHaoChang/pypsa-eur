@@ -518,3 +518,52 @@ def test_a_later_window_without_an_earlier_dispatch_starts_from_up_time_before()
         ("Generator-status", 2): pytest.approx(-10.0),
     }
     assert rhs == 0.0
+
+
+def test_the_down_row_carries_the_ramp_down_and_shut_down_limits():
+    """G9: p1 − p0 + RD·P·s1 + RSD·P·(s0 − s1) ≥ 0 with RD = 0.3 and RSD = 0.6."""
+    n = _net(ramp_limit_down=0.3, ramp_limit_shut_down=0.6)
+    coeffs, sign, rhs = _row(_model(n), R.OWN_DOWN, 1)
+    assert coeffs == {
+        ("Generator-p", 1): 1.0,
+        ("Generator-p", 0): -1.0,
+        ("Generator-status", 1): pytest.approx(0.3 * P - 0.6 * P),
+        ("Generator-status", 0): pytest.approx(0.6 * P),
+    }
+    assert (sign, rhs) == (">=", 0.0)
+
+
+def test_the_initial_state_enters_only_the_first_row():
+    n = _net(ramp_limit_start_up=0.5, up_time_before=1, p_init=12.0)
+    m = _model(n)
+    for t in (1, 2, 3):
+        assert _row(m, R.OWN_UP, t)[2] == 0.0, t
+        assert _row(m, R.OWN_DOWN, t)[2] == 0.0, t
+
+
+def test_a_unit_with_one_of_its_two_rates_unset_keeps_its_static_limits():
+    n = _net(ramp_limit_start_up=0.5, ramp_limit_up=0.3)
+    n.add("Generator", "other", bus="b", carrier="x", p_nom=1.0)
+    n.generators[R.RATE] = float("nan")
+    n.generators[R.START_H] = float("nan")
+    n.generators.loc["other", [R.RATE, R.START_H]] = [0.3, 5 / 60]
+    for col in (R.RATE, R.START_H):
+        k = n.copy()
+        k.generators.loc["gt", col] = {R.RATE: 0.30, R.START_H: 5 / 60}[col]
+        coeffs, _, _ = _row(_model(k), R.OWN_UP, 1)
+        assert coeffs[("Generator-status", 1)] == pytest.approx(-10.0), col
+
+
+def test_the_chain_logs_the_units_it_covered():
+    import queue
+
+    n = _net(ramp_limit_start_up=0.5)
+    q = queue.SimpleQueue()
+    fn = R.wrap_lp(n, None, q)
+    n.optimize.create_model(include_objective_constant=False)
+    fn(n, n.snapshots)
+    assert (
+        q.get_nowait()
+        == "[UC] ramp rows of 1 committable modular generator(s) written with their status"
+    )
+    assert q.empty()
