@@ -396,7 +396,9 @@ def test_a_record_stored_by_masters_code_replays_with_its_own_text(project, chec
         payload.update(master_raw["headlines"])
 
     seeded = store(project, as_master_stored)
-    assert seeded["project_post_tax_irr"] == 0.11250840301929513  # master's bits, not a recompute
+    assert (
+        seeded["project_post_tax_irr"] == 0.11250840301929513
+    )  # master's bits, not a recompute
     published(project, HAND, "investment-case/3")
     raw = json.dumps(captured["records"])
     raw = raw.replace(captured["owner_id"], records.actor_id()).replace(

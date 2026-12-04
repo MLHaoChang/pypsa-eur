@@ -7,6 +7,7 @@ Each run below is a fresh interpreter; the second has numpy's AVX-512 targets
 turned off. On a host without AVX-512 the two runs are the same build path, so
 this goes red only on an AVX-512 host (this repo's CI runners are mixed).
 """
+
 from __future__ import annotations
 
 import json
@@ -21,7 +22,9 @@ import pytest
 from services.finance.metrics import powers
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
-NO_AVX512 = "X86_V4 AVX512_ICL AVX512_SPR AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL"
+NO_AVX512 = (
+    "X86_V4 AVX512_ICL AVX512_SPR AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL"
+)
 
 PROBE = r"""
 import json, logging, warnings
@@ -61,8 +64,14 @@ def _run(disabled):
     env.pop("NPY_DISABLE_CPU_FEATURES", None)
     if disabled:
         env["NPY_DISABLE_CPU_FEATURES"] = disabled
-    done = subprocess.run([sys.executable, "-c", PROBE], cwd=BACKEND, env=env,
-                          capture_output=True, text=True, timeout=300)
+    done = subprocess.run(
+        [sys.executable, "-c", PROBE],
+        cwd=BACKEND,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout.strip().splitlines()[-1])
 
@@ -75,14 +84,21 @@ def test_the_finance_figures_do_not_depend_on_the_cpus_simd_features():
 
 def test_powers_is_whole_exponent_power_in_any_order_and_refuses_the_rest():
     e = np.array([3, 0, 0, 1, 7, 2])
-    assert powers(1.07, e).tolist() == pytest.approx([1.07**int(x) for x in e], rel=1e-15)
+    assert powers(1.07, e).tolist() == pytest.approx(
+        [1.07 ** int(x) for x in e], rel=1e-15
+    )
     grid = powers(np.array([0.5, 2.0]), np.arange(4))
-    assert grid.shape == (2, 4) and grid.tolist() == [[1.0, 0.5, 0.25, 0.125], [1.0, 2.0, 4.0, 8.0]]
+    assert grid.shape == (2, 4) and grid.tolist() == [
+        [1.0, 0.5, 0.25, 0.125],
+        [1.0, 2.0, 4.0, 8.0],
+    ]
     assert powers(0.0, np.array([0, 1])).tolist() == [1.0, 0.0]
     assert powers(1.1, np.array([], dtype=int)).shape == (0,)
     from services.finance import metrics
 
-    assert metrics.npv(0.05, []) == 0.0 and metrics.irr([])[0] is None  # master's answers
+    assert (
+        metrics.npv(0.05, []) == 0.0 and metrics.irr([])[0] is None
+    )  # master's answers
     with pytest.raises(TypeError):
         powers(1.07, np.array([0.5, 1.0]))  # mid-year discounting is not whole years
     with pytest.raises(ValueError):
