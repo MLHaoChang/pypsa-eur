@@ -47,6 +47,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from services.solver.bess_roles import is_battery
 from services.solver.operating_reserve import (
     _avail,
     _dense,
@@ -69,7 +70,6 @@ _COMPONENTS = (
     ("StorageUnit", "storage_units"),
     ("Link", "links"),
 )
-_BATTERY_KW = ("batter", "bess")
 
 
 def enabled(cfg) -> bool:
@@ -101,17 +101,16 @@ def _largest(df, names) -> list[str]:
     return sorted(x for x in names if sizes[x] == top and top > 0)
 
 
-def _is_battery(n, name) -> bool:
-    carrier = str(n.storage_units.at[name, "carrier"]).lower()
-    return any(k in carrier for k in _BATTERY_KW)
-
-
 def auto_contingencies(n) -> list[tuple[str, str]]:
     """``(component, name)`` of the automatic list (module docstring)."""
     gens = n.generators
     committable = [str(g) for g in gens.index[gens["committable"].astype(bool)]]
     out = [("Generator", g) for g in _largest(gens, committable)]
-    batteries = [s for s in assets(n)["storage_units"] if _is_battery(n, s)]
+    batteries = [
+        s
+        for s in assets(n)["storage_units"]
+        if is_battery(n.storage_units.at[s, "carrier"])
+    ]
     out += [("StorageUnit", s) for s in _largest(n.storage_units, batteries)]
     links = n.links
     if "eh_role" in links.columns:

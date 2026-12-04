@@ -237,6 +237,26 @@ def test_a_battery_covers_the_loss_in_place_of_a_third_unit():
     assert _committed(n) == 2
 
 
+def test_a_load_side_battery_neither_responds_nor_is_listed():
+    # DC 04 roles: a load-side battery holds its headroom for smoothing and ride-through.
+    n = _fleet()
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=2.0,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=120.0,
+    )
+    n.storage_units["eh_bess_role"] = "load_side"
+    assert ("StorageUnit", "bess") not in scuc.auto_contingencies(n)
+    _solve(n, {**ON, "scuc_contingencies": ["g1", "g2", "g3"]})
+    assert _committed(n) == 3
+    assert scuc._AUX_S not in n.model.variables
+
+
 def test_the_lost_battery_is_not_its_own_responder():
     n = _fleet(units=2, load=50.0)
     n.add(

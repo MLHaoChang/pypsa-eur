@@ -192,7 +192,8 @@ def goal_sources(goal: dict, overridden: set[str] | frozenset[str] = frozenset()
 # (None or 0, which change no outcome), so every fingerprint and digest
 # computed before the field existed still matches (homer-parity 01a R1).
 OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "min_cfe_share", "reserve_share_load",
-                            "reserve_share_pv", "reserve_share_wind"})
+                            "reserve_share_pv", "reserve_share_wind",
+                            "scuc", "scuc_contingencies", "scuc_response_min"})
 # Opt-in LP fields whose 0 is a setting (the CO2 limit's 0 means no
 # emissions): left out only while None, for the same reason.
 OFF_WHEN_NONE = frozenset({"co2_limit_t_per_yr"})
