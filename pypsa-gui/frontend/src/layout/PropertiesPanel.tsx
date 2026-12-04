@@ -2112,9 +2112,11 @@ function LoadPanel({ name }: { name: string }) {
         </Section>
       )}
       {currentProject && load.name === 'it_load' && (
-        <Section title="Data-centre set-up">
-          <DcLoadFields />
-        </Section>
+        <div data-anchor="dc-setup-block">
+          <Section title="Data-centre set-up">
+            <DcLoadFields />
+          </Section>
+        </div>
       )}
     </div>
   )

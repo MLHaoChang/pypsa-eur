@@ -1,0 +1,1 @@
+{"limitations": [{"method": "GET", "path": "/api/projects/{name}/study-chain/assumptions", "reason": "held-by-spec", "issue": ".scratch/dc-template-study-chain/issues/38-chat-tools-for-the-study-chain.md"}]}
