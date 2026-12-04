@@ -802,6 +802,11 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,
   export_degrades_by_generation_share: v => `Export on ${v} degrades in proportion to each owner's generator output.`,
   degradation_bill_value_negative: v => `The bill value attributed to degradation is negative in period ${v}.`,
+  degradation_dispatch_not_established: v => `The cycling of ${assetLabel(v)} is not established from the solved dispatch in at least one period.`,
+  degradation_not_established: v => `The cycling of ${assetLabel(v)} is not established for every year in force, so its life from cycling is not applied.`,
+  degradation_part_ambiguous: v => `${sentenceStart(assetLabel(v))} has several parts and none is its energy part, so its life from cycling is not applied.`,
+  degradation_sunk_part: v => `${sentenceStart(assetLabel(v))} is an existing battery: its end of life from cycling is reported, but the case does not cost buying it again.`,
+  degradation_not_scheduled: v => `The life of ${assetLabel(v)} from cycling is reported but not applied: the stated replacement entries govern.`,
   co2_price_money_year_differs: v => {
     const [price, money] = v.split(':')
     return `The CO2 price is in ${price} money; the real case is in ${money} money.`

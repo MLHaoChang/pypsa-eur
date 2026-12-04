@@ -833,6 +833,47 @@ def _eh_datacenter(staged: bool = False) -> dict:
 EH_DATACENTER = _eh_datacenter()
 EH_DATACENTER_STAGED = _eh_datacenter(staged=True)
 
+
+# DC study chain 35 (spec §2.5): the gate of each `dc-study-chain` workflow
+# step, one per stage record (`services.study_chain`). These are not run
+# stages: the harness run of eh_datacenter@1 is unchanged. A step is done when
+# its stage record is current (`done`, which already means no upstream input
+# moved since it ran) and every stage it reads is settled. Dynamics may be
+# skipped with a reason, read as "not run yet" (owner decision DC-CHAIN-D8).
+DC_CHAIN_TEMPLATES = ("eh_datacenter", "eh_datacenter_staged")
+DC_CHAIN_SKIPPABLE = run_gates.CHAIN_SKIPPABLE
+
+
+def _dc_chain_gates() -> dict[str, list[dict]]:
+    from services.study_chain import record as R
+
+    gates: dict[str, list[dict]] = {}
+    for stage in R.STAGES:
+        rules = []
+        if stage == R.STAGES[0]:
+            rules.append(_rule("dc.chain.template", "project.template", "in", list(DC_CHAIN_TEMPLATES),
+                               basis="The study chain serves the data-centre templates only."))
+        upstream = R.UPSTREAM[stage]
+        if upstream:
+            rules.append(_rule(f"dc.chain.{stage}.upstream", f"chain.{stage}.upstream_open", "empty",
+                               basis=f"Every stage this one depends on, directly ({', '.join(upstream)}) "
+                                     "or through them, has a current "
+                                     "record: done, or for dynamics skipped with its reason."))
+        if stage in DC_CHAIN_SKIPPABLE:
+            rules.append(_rule(f"dc.chain.{stage}.record", f"chain.{stage}.status", "in",
+                               [R.DONE, R.SKIPPED],
+                               basis="The stage's record is current: done, or skipped with its reason and "
+                                     "shown as not run yet."))
+        else:
+            rules.append(_rule(f"dc.chain.{stage}.record", f"chain.{stage}.status", "eq", R.DONE,
+                               basis="The stage's record is current: it ran, and no input it read has "
+                                     "changed since."))
+        gates[stage] = rules
+    return gates
+
+
+DC_CHAIN_GATES = _dc_chain_gates()
+
 # Study harness 11 (design §9.3 "eh_h2_hub"): eh_h2_hub@1 and
 # eh_h2_hub_staged@1, one self-contained block (SH-17 splits per-type
 # packages later). The solve, the EH study (archetype strong_grid, from the

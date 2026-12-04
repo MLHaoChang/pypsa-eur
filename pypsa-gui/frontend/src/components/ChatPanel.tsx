@@ -1435,10 +1435,10 @@ export const WORKFLOW_MENU_QUERY_KEY = ['chat', 'workflows'] as const
 /** The start menu for one context. `retry: false` and a quiet fetch: the
  *  menu is a courtesy, and a backend that cannot serve it must not toast or
  *  spin — the chips are simply absent, like every other greeting fact. */
-export function useWorkflowMenu(context: WorkflowContext) {
+export function useWorkflowMenu(context: WorkflowContext, project: string | null = null) {
   return useQuery<WorkflowMenu>({
-    queryKey: [...WORKFLOW_MENU_QUERY_KEY, context],
-    queryFn: () => getWorkflowMenu(context),
+    queryKey: [...WORKFLOW_MENU_QUERY_KEY, context, project],
+    queryFn: () => getWorkflowMenu(context, project),
     retry: false,
     staleTime: 5 * 60_000,
   })
@@ -1663,7 +1663,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
   const sendRequest = useChatStore((s) => s.sendRequest)
   const setChoice = useChatStore((s) => s.setChoice)
   const setWorkflow = useChatStore((s) => s.setWorkflow)
-  const workflowMenu = useWorkflowMenu(workflowContextFor(currentProject, uiMode))
+  const workflowMenu = useWorkflowMenu(workflowContextFor(currentProject, uiMode), currentProject)
   // Read only for the autoscroll effect below — see the dependency-array
   // comment there for why AssistantDock's collapsed state has to be visible
   // here at all.

@@ -26,6 +26,7 @@
 // shows as the new run's: it re-reads the state, warns while the backend says a
 // run is going on, and says once it ends whether the results it saved are the
 // run asked for.
+import { EmtResults } from './CampusEmtResults'
 import GridComplianceSection from '../components/GridComplianceSection'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
@@ -697,13 +698,16 @@ export function CampusPsseSection({ name }: { name: string }) {
       )}
       <ul className="space-y-1">
         {d.bundles.map(b => (
-          <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="flex items-center gap-3 text-[12px]">
+          <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
+           <div className="flex items-center gap-3">
             <span className="whitespace-nowrap">{b.period != null && b.hour != null ? `Period ${b.period}, hour ${b.hour}` : b.name}</span>
             <span className="text-muted tabular-nums">{b.files.length} {b.files.length === 1 ? 'file' : 'files'}, {Math.max(1, Math.round(b.size / 1024))} kB</span>
             <Btn onClick={() => download(b.name)} disabled={busy === b.name} aria-label={`Download PSS/E case, ${b.period != null && b.hour != null ? `period ${b.period}, hour ${b.hour}` : b.name}`}
               title="The .raw, .dyr, grid-forming converter parameters, README and manifest of this case, as a zip">
               Download PSS/E case
             </Btn>
+           </div>
+           <EmtResults name={name} bundle={b.name} />
           </li>
         ))}
       </ul>

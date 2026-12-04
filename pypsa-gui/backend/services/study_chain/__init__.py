@@ -127,7 +127,9 @@ def _ledger(project_dir) -> tuple[list | None, str | None]:
     marker; None with the problem named when the marker cannot be read. Only
     a marker that is not there (FileNotFoundError) is absent: one that is
     there but is not a readable file, or a folder that cannot be looked
-    into, cannot be read."""
+    into, cannot be read. A scenario-bundle fork's ledger carries its
+    overrides (``bundle.ledger_for``), and overrides that cannot be read make
+    the ledger unreadable too."""
     from services import template_marker
 
     unreadable = None, "the template marker cannot be read"
@@ -135,7 +137,9 @@ def _ledger(project_dir) -> tuple[list | None, str | None]:
         # A marker path that is there but is not a file, at the project or
         # at a base it reads through, resolves UNREADABLE (read below).
         if template_marker.resolve(project_dir).state == template_marker.NONE:
-            return [], None
+            from services.study_chain import bundle
+
+            return bundle.ledger_for(project_dir, [])
     except OSError:
         return unreadable
     marker = template_marker.read_marker(project_dir)
@@ -144,7 +148,10 @@ def _ledger(project_dir) -> tuple[list | None, str | None]:
     ledger = marker.get("ledger", [])
     if not isinstance(ledger, list):
         return None, "the template marker's ledger is not a list"
-    return ledger, None
+    # A scenario-bundle fork reads its overrides as ledger rows (DC chain 31).
+    from services.study_chain import bundle
+
+    return bundle.ledger_for(project_dir, ledger)
 
 
 def _parse(stored: Any) -> tuple[dict, dict, str | None]:

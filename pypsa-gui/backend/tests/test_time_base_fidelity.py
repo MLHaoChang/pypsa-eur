@@ -68,6 +68,16 @@ def _row(i, err):
     }
 
 
+def test_the_metric_labels_are_the_words_the_view_shows(tmp_path):
+    out = F.build(_hand_net(pv=0.0), tmp_path)
+    assert [m["label"] for m in out["metrics"]] == [
+        "Energy from other sources",
+        "Peak net load",
+        "Renewable yield",
+    ]
+    assert out["score"]["reason"].startswith("Renewable yield: ")
+
+
 def test_the_score_is_the_worst_error_not_the_mean():
     s = F.score_from([_row("a", 1.0), _row("b", -9.0), _row("c", 0.0)])
     assert s["value"] == 91 and s["worst_metric"] == "b" and s["worst_error_pct"] == 9.0
@@ -273,7 +283,9 @@ def route(client, api_project, project_storage_dir, _keyer):
 
 def _detail(r):
     assert r.status_code == 409, r.text
-    return r.json()["detail"]
+    d = r.json()["detail"]
+    assert set(d) == {"error_kind", "message"}
+    return d["message"]
 
 
 def test_the_route_reads_a_whole_year_and_writes_nothing(route):
