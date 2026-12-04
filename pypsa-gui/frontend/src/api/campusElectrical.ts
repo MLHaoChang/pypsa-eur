@@ -512,8 +512,11 @@ export interface ContingencyReport { matched: number; excluded: unknown; unmatch
 
 /** GET/PUT `.../contingency-list`: the stored list's record, or `{has_list: false}`. */
 export type ContingencyList =
-  | { has_list: false }
-  | { has_list: true; filename: string; format: 'con' | 'csv'; uploaded_at: string; report: ContingencyReport }
+  | ({ has_list: false } & ContingencyOutOfDate)
+  | ({ has_list: true; filename: string; format: 'con' | 'csv'; uploaded_at: string; report: ContingencyReport } & ContingencyOutOfDate)
+
+/** Set by GET only, with the planning row's own sentence, when the latest run screened another list than the stored one. */
+export interface ContingencyOutOfDate { out_of_date_note?: string }
 
 /** GET `.../background-harmonics`: the stored field measurement at the PCC. */
 export type BackgroundHarmonics =

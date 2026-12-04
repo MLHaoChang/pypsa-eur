@@ -4,6 +4,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { campusApi, errorText, type ContingencyList, type ContingencyReport } from '../../api/campusElectrical'
+import { Btn } from '../PageKit'
 import { useUIStore } from '../../store/uiStore'
 
 const KEY = (project: string) => ['campusElectrical', 'contingency_list', project] as const
@@ -21,6 +22,8 @@ export function reportLine(r: ContingencyReport): string {
   return `${r.matched} ${r.matched === 1 ? 'case' : 'cases'} matched · ${left}`
 }
 
+const SHOWN_AT_FIRST = 5
+
 const kindOf = (e: unknown) =>
   (e as { response?: { data?: { detail?: { error_kind?: string } } } } | null)?.response?.data?.detail?.error_kind
 
@@ -30,15 +33,12 @@ export default function ContingencyListRow() {
   const qc = useQueryClient()
   const stored = useQuery({ queryKey: KEY(project), queryFn: () => campusApi.contingencyList(project),
     enabled: !!project, retry: false })
-  const state = useQuery({ queryKey: STATE_KEY(project), queryFn: () => campusApi.state(project),
-    enabled: !!project, retry: false })
-  const hasRun = state.data?.results != null
   const fileRef = useRef<HTMLInputElement>(null)
   const mapRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [conmap, setConmap] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [changed, setChanged] = useState(false)
+  const [open, setOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: KEY(project) }),
     qc.invalidateQueries({ queryKey: STATE_KEY(project) })])
@@ -46,7 +46,7 @@ export default function ContingencyListRow() {
     mutationFn: () => campusApi.putContingencyList(project, file!, conmap),
     onMutate: () => setError(null),
     onSuccess: () => {
-      setFile(null); setConmap(null); setChanged(true)
+      setFile(null); setConmap(null)
       if (fileRef.current) fileRef.current.value = ''
       if (mapRef.current) mapRef.current.value = ''
       return refresh()
@@ -56,14 +56,17 @@ export default function ContingencyListRow() {
   const remove = useMutation({
     mutationFn: () => campusApi.deleteContingencyList(project),
     onMutate: () => setError(null),
-    onSuccess: () => { setConfirming(false); setChanged(true); return refresh() },
+    onSuccess: () => { setConfirming(false); return refresh() },
     onError: (e: unknown) => setError(errorText(e)),
   })
   const l = stored.data
   const busy = upload.isPending || remove.isPending
   const unreadable = stored.isError && kindOf(stored.error) === 'campus_contingency_list_unreadable'
   const has = l?.has_list === true
-  const outOfDate = hasRun && changed && state.data?.stale !== false
+  const note = l?.out_of_date_note
+  const unmatched = l?.has_list ? l.report.unmatched : []
+  const visible = open ? unmatched : unmatched.slice(0, SHOWN_AT_FIRST)
+  const status = upload.isPending ? 'Uploading and matching…' : remove.isPending ? 'Removing…' : ''
   return (
     <li data-testid="connection-limit-contingency_list" className="text-[12px]">
       <span className="font-semibold">TSO contingency list</span>
@@ -72,48 +75,52 @@ export default function ContingencyListRow() {
           {errorText(stored.error)}</span>
       ) : stored.isError ? (
         <span className="block text-warn" data-testid="contingency-error">
-          TSO contingency list: the stored list could not be read.</span>
+          The TSO contingency list could not be read. Try again in a moment.{' '}
+          <Btn onClick={() => stored.refetch()} disabled={stored.isFetching}>Try again</Btn></span>
       ) : l?.has_list ? (
         <>
           <span className="block text-muted" data-testid="contingency-stored">{storedLine(l)}</span>
           <span className="block text-muted" data-testid="contingency-report">{reportLine(l.report)}</span>
-          {l.report.unmatched.length > 0 && (
-            <ul className="ml-4 list-disc text-[11px] text-warn" data-testid="contingency-unmatched">
-              {l.report.unmatched.map((u, i) => (
-                <li key={`${u.line}-${i}`}>Line {u.line}: {u.element}{u.reason_text ? `: ${u.reason_text}` : ''}</li>
-              ))}
-            </ul>
+          {unmatched.length > 0 && (
+            <>
+              <ul className="ml-4 list-disc text-[11px] text-warn" data-testid="contingency-unmatched">
+                {visible.map((u, i) => (
+                  <li key={`${u.line}-${i}`}>Line {u.line} “{u.element}”{u.reason_text ? `: ${u.reason_text}` : ''}</li>
+                ))}
+              </ul>
+              {unmatched.length > SHOWN_AT_FIRST && (
+                <button type="button" className="ml-4 text-[11px] text-link underline underline-offset-2"
+                  data-testid="contingency-unmatched-toggle" onClick={() => setOpen(o => !o)}>
+                  {open ? 'Show fewer' : `(${unmatched.length - SHOWN_AT_FIRST} more) Show all`}
+                </button>
+              )}
+            </>
           )}
         </>
       ) : (
         <span className="block text-muted" data-testid="contingency-empty">
           None: the planning screen uses the campus's own N-1.</span>
       )}
-      {outOfDate && (
-        <span className="block text-warn" data-testid="contingency-out-of-date">
-          Out of date: the planning row reads out of date until you run the campus study again.</span>
+      {note && (
+        <span className="block text-warn" data-testid="contingency-out-of-date">{note}</span>
       )}
       {!readOnly && (
         <>
-          <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
-            <span className="inline-flex items-center gap-1">
-              <label className="text-muted" htmlFor="con-file">List:</label>
-              <input id="con-file" ref={fileRef} type="file" accept=".con,.csv,text/csv"
-                onChange={e => setFile(e.target.files?.[0] ?? null)} className="max-w-[14rem]" />
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <label className="text-muted" htmlFor="con-map">Label map (for a .con written with one):</label>
-              <input id="con-map" ref={mapRef} type="file" accept=".csv,text/csv"
-                onChange={e => setConmap(e.target.files?.[0] ?? null)} className="max-w-[14rem]" />
-            </span>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+            <input ref={fileRef} type="file" hidden data-testid="contingency-file" accept=".con,.csv,text/csv"
+              onChange={e => setFile(e.target.files?.[0] ?? null)} />
+            <Btn onClick={() => fileRef.current?.click()} disabled={busy}>Choose the list</Btn>
+            <span className="text-muted" data-testid="contingency-file-name">{file ? `${file.name} chosen` : 'No list chosen'}</span>
+            <input ref={mapRef} type="file" hidden data-testid="contingency-map" accept=".csv,text/csv"
+              onChange={e => setConmap(e.target.files?.[0] ?? null)} />
+            <Btn onClick={() => mapRef.current?.click()} disabled={busy}
+              title="The .conmap.csv written with a .con that carries a label map">Choose the label map</Btn>
+            <span className="text-muted" data-testid="contingency-map-name">{conmap ? `${conmap.name} chosen` : 'No label map chosen'}</span>
           </div>
           <span className="block text-[11px] text-muted">
             A PSS/E .con file (with its .conmap.csv when it has one) or a .csv, up to 1 MB. It is matched against the saved campus.</span>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
-            <button type="button" disabled={!file || busy} onClick={() => upload.mutate()}
-              className="rounded border border-border px-2 py-0.5 disabled:opacity-50">
-              {has ? 'Replace the list' : 'Upload the list'}
-            </button>
+            <Btn disabled={!file || busy} onClick={() => upload.mutate()}>{has ? 'Replace the list' : 'Upload the list'}</Btn>
             {(has || unreadable) && !confirming && (
               <button type="button" disabled={busy} onClick={() => setConfirming(true)} className="underline">Remove</button>
             )}
@@ -124,6 +131,7 @@ export default function ContingencyListRow() {
                 <button type="button" onClick={() => setConfirming(false)} className="underline">Keep it</button>
               </span>
             )}
+            <span role="status" data-testid="contingency-status" className="text-muted">{status}</span>
           </div>
           {!busy && !file && (
             <span className="block text-[11px] text-muted" data-testid="contingency-disabled-reason">
