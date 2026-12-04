@@ -1152,3 +1152,694 @@ def test_a_future_not_done_in_the_current_run_is_not_ranked(client, made, status
     )
     [fork2] = [f for f in view["forks"] if f["slot"] == 2]
     assert fork2["result"] is None
+
+
+# ── mutant kills (C10) ──
+
+
+def _bid(made):
+    return made.view["bundle"]["bundle_id"]
+
+
+def _live(made, monkeypatch, slot=1, state="queued"):
+    """A running run on ``slot`` whose job is JOB_1 in ``state``."""
+    from services import solve_queue as sq
+
+    _running(made, slot)
+    BR._update(
+        made.base.dir, _bid(made), lambda i: i["run"].__setitem__("job_id", JOB_1)
+    )
+    monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: {"status": state})
+
+
+def _set_run(made, **values):
+    BR._update(made.base.dir, _bid(made), lambda i: i["run"].update(values))
+
+
+def _kind(r):
+    return (r.status_code, r.json()["detail"]["error_kind"])
+
+
+def _delete_row(name):
+    with chat_tools._acting() as (db, user):
+        row = project_registry.resolve_project(db, user, name)
+        project_registry.delete_project_row(db, row)
+
+
+def _branch(parent, child):
+    with chat_tools._acting() as (db, user):
+        row = project_registry.resolve_project(db, user, parent)
+        project_registry.create_scenario(db, user, row, child)
+
+
+def test_c10_fork_descriptions_summarise_their_overrides(client, eh_base):
+    r = client.post(
+        URL,
+        json={"forks": [{}, {"load_growth": 1.2}, NAMED["forks"][2]]},
+    )
+    assert r.status_code == 201, r.text
+    with chat_tools._acting() as (db, user):
+        got = [
+            project_registry.resolve_project(
+                db, user, f"Tool Baseline-future-{i}"
+            ).scenario_description
+            for i in (1, 2, 3)
+        ]
+    assert got == [
+        "Scenario bundle future 1: the base as it is",
+        "Scenario bundle future 2: load ×1.2",
+        "Scenario bundle future 3: load ×1.5, availability target 0.99",
+    ]
+
+
+@pytest.mark.parametrize(
+    "text,message",
+    [
+        ("{not json", "the base's metadata cannot be read"),
+        ("[]", "the base's metadata is not an object"),
+    ],
+)
+def test_c10_a_create_on_unreadable_base_metadata_is_refused(
+    client, eh_base, monkeypatch, text, message
+):
+    from routers import scenario_bundle as SB
+
+    monkeypatch.setattr(SB.project_meta, "read_key", lambda *a, **kw: None)
+    monkeypatch.setattr(B, "member_ids", lambda _d: None)
+    (eh_base.dir / "metadata.json").write_text(text)
+    r = client.post(URL, json=NAMED)
+    assert _kind(r) == (409, "scenario_bundle_unreadable")
+    assert r.json()["detail"]["message"] == message
+    assert (eh_base.dir / "metadata.json").read_text() == text
+
+
+def test_c10_an_index_changed_while_made_is_refused_and_kept(
+    client, eh_base, monkeypatch
+):
+    from services import project_meta
+
+    real, calls = F.create_bundle_fork, []
+
+    def swap(*a, **kw):
+        calls.append(1)
+        if len(calls) == 3:
+            project_meta.update_key(
+                eh_base.dir, "scenario_bundle", lambda cur: {**cur, "bundle_id": "zzz"}
+            )
+        return real(*a, **kw)
+
+    monkeypatch.setattr(F, "create_bundle_fork", swap)
+    r = client.post(URL, json=NAMED)
+    assert _kind(r) == (409, "scenario_bundle_unreadable")
+    assert r.json()["detail"]["message"] == (
+        "the bundle index was changed while it was made"
+    )
+    idx = json.loads((eh_base.dir / "metadata.json").read_text())["scenario_bundle"]
+    assert idx["bundle_id"] == "zzz"  # another's claim is never dropped
+    names = [p["name"] for p in client.get("/api/projects/").json()]
+    assert not [n for n in names if "-future-" in n]
+
+
+def test_c10_a_fork_error_on_create_keeps_its_status(client, eh_base, monkeypatch):
+    def refuse(*a, **kw):
+        raise F.ForkError("fork_x", "no fork", 422)
+
+    monkeypatch.setattr(F, "create_bundle_fork", refuse)
+    r = client.post(URL, json=NAMED)
+    assert _kind(r) == (422, "fork_x")
+    assert r.json()["detail"]["message"] == "no fork"
+
+
+def test_c10_routes_on_a_project_with_no_bundle(client, eh_base):
+    assert _kind(client.delete(URL)) == (404, "scenario_bundle_missing")
+    r = client.patch(f"{URL}/forks/1", json={"overrides": {"load_growth": 1.1}})
+    assert _kind(r) == (404, "scenario_bundle_missing")
+    assert _kind(client.post(f"{URL}/run")) == (404, "scenario_bundle_missing")
+    r = client.post(f"{URL}/abort")
+    assert (r.status_code, r.json()["bundle"]) == (200, None)
+    assert BR._LOCK.acquire(timeout=30)
+    try:
+        r = client.get(URL)  # the busy read (peek) of no bundle
+    finally:
+        BR._LOCK.release()
+    assert (r.status_code, r.json()["bundle"]) == (200, None)
+
+
+def test_c10_a_gone_base_row_is_404(client, made, monkeypatch):
+    import uuid
+
+    from routers import scenario_bundle as SB
+
+    monkeypatch.setattr(
+        SB, "uuid", SimpleNamespace(UUID=lambda _s: uuid.UUID(int=12345))
+    )
+    r = client.post(f"{URL}/run")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Project 'Tool Baseline' not found"
+
+
+def test_c10_writes_are_refused_while_the_bundle_runs(client, made, monkeypatch):
+    _live(made, monkeypatch)
+    assert _kind(client.delete(URL)) == (409, "scenario_bundle_running")
+    r = client.patch(f"{URL}/forks/2", json={"overrides": {"load_growth": 1.3}})
+    assert _kind(r) == (409, "scenario_bundle_running")
+    assert BR.read(made.base.dir)["forks"][1]["overrides"] == {"load_growth": 1.2}
+    assert all(d.is_dir() for d in made.dirs)
+
+
+def test_c10_an_override_edit_of_an_unknown_slot_or_gone_fork(client, made):
+    r = client.patch(f"{URL}/forks/7", json={"overrides": {"load_growth": 1.3}})
+    assert _kind(r) == (404, "scenario_bundle_fork_missing")
+    assert r.json()["detail"]["message"] == "the bundle has no future 7"
+    _delete_row("Tool Baseline-future-2")
+    r = client.patch(f"{URL}/forks/2", json={"overrides": {"load_growth": 1.3}})
+    assert _kind(r) == (409, "scenario_bundle_fork_missing")
+    assert r.json()["detail"]["message"] == "the fork 'Tool Baseline-future-2' is gone"
+    assert BR.read(made.base.dir)["forks"][1]["overrides"] == {"load_growth": 1.2}
+
+
+def test_c10_a_patch_body_without_overrides_is_invalid(client, made):
+    r = client.patch(f"{URL}/forks/2", json={})
+    assert _kind(r) == (422, "scenario_bundle_body_invalid")
+
+
+def test_c10_an_override_edit_writes_only_its_own_slot_in_the_index(client, made):
+    r = client.patch(f"{URL}/forks/2", json={"overrides": {"load_growth": 1.3}})
+    assert r.status_code == 200, r.text
+    assert [f["overrides"] for f in BR.read(made.base.dir)["forks"]] == [
+        {"load_growth": 1.0},
+        {"load_growth": 1.3},
+        {"load_growth": 1.5, "availability_target": 0.99},
+    ]
+
+
+def test_c10_an_edit_equal_to_the_index_still_fixes_the_forks_own_block(client, made):
+    from services import project_meta
+
+    project_meta.update_key(
+        made.dirs[1], "scenario_overrides", lambda _c: {"load_growth": 1.25}
+    )
+    r = client.patch(f"{URL}/forks/2", json={"overrides": {"load_growth": 1.2}})
+    assert r.status_code == 200, r.text
+    meta = json.loads((made.dirs[1] / "metadata.json").read_text())
+    assert meta["scenario_overrides"] == {"load_growth": 1.2}
+
+
+def test_c10_an_edit_equal_to_the_forks_own_block_still_fixes_the_index(client, made):
+    def change(i):
+        i["forks"][1]["overrides"] = {"load_growth": 1.25}
+
+    BR._update(made.base.dir, _bid(made), change)
+    r = client.patch(f"{URL}/forks/2", json={"overrides": {"load_growth": 1.2}})
+    assert r.status_code == 200, r.text
+    assert BR.read(made.base.dir)["forks"][1]["overrides"] == {"load_growth": 1.2}
+
+
+def test_c10_the_view_shows_the_forks_own_overrides_and_whether_it_exists(client, made):
+    from services import project_meta
+
+    project_meta.update_key(
+        made.dirs[0], "scenario_overrides", lambda _c: {"load_growth": 1.05}
+    )
+    meta = json.loads((made.dirs[2] / "metadata.json").read_text())
+    meta["scenario_overrides"] = {"load_growth": "lots"}
+    (made.dirs[2] / "metadata.json").write_text(json.dumps(meta))
+    _delete_row("Tool Baseline-future-2")
+    r = client.get(URL)
+    assert r.status_code == 200, r.text
+    forks = {f["slot"]: f for f in r.json()["forks"]}
+    assert [forks[s]["exists"] for s in (1, 2, 3)] == [True, False, True]
+    assert forks[1]["overrides"] == {"load_growth": 1.05}
+    # Unreadable: the index's block is shown, with the problem.
+    assert forks[3]["overrides"] == {"load_growth": 1.5, "availability_target": 0.99}
+    assert forks[3]["overrides_problem"]
+    assert forks[2]["chain"] is None
+
+
+def test_c10_a_bundle_delete_refused_by_a_fork_keeps_the_index(client, made):
+    _branch("Tool Baseline-future-2", "Branch of future 2")
+    r = client.delete(URL)
+    assert _kind(r) == (409, "fork_has_children")
+    assert BR.read(made.base.dir)["bundle_id"] == _bid(made)
+
+
+def test_c10_a_start_refuses_a_bundle_not_ready(client, made):
+    BR._update(made.base.dir, _bid(made), lambda i: i.__setitem__("status", "creating"))
+    assert _kind(client.post(f"{URL}/run")) == (409, "scenario_bundle_not_ready")
+    assert BR.read(made.base.dir).get("run") is None
+
+
+def test_c10_a_start_with_a_gone_fork_names_it(client, made, monkeypatch):
+    queued = []
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (queued.append(fork) or SimpleNamespace(id=JOB_1), True),
+    )
+    _delete_row("Tool Baseline-future-2")
+    r = client.post(f"{URL}/run")
+    assert _kind(r) == (409, "scenario_bundle_fork_missing")
+    assert r.json()["detail"]["message"] == (
+        "the bundle's forks are gone: Tool Baseline-future-2; "
+        "delete the bundle and make it again"
+    )
+    BR._update(made.base.dir, _bid(made), lambda i: i.__setitem__("forks", []))
+    r = client.post(f"{URL}/run")
+    assert _kind(r) == (409, "scenario_bundle_fork_missing")
+    assert r.json()["detail"]["message"] == (
+        "the bundle's forks are gone: all; delete the bundle and make it again"
+    )
+    assert queued == []
+
+
+def test_c10_a_start_whose_fork_is_busy_restores_the_run(client, made, monkeypatch):
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (
+            SimpleNamespace(id=JOB_1, kind="solve", status="queued"),
+            False,
+        ),
+    )
+    r = client.post(f"{URL}/run")
+    assert _kind(r) == (409, "scenario_bundle_fork_busy")
+    assert r.json()["detail"]["message"] == (
+        "'Tool Baseline-future-1' already has a solve job queued; "
+        "wait for it or stop it"
+    )
+    assert BR.read(made.base.dir).get("run") is None
+
+
+def test_c10_a_start_whose_enqueue_is_busy_is_409_and_restores_the_run(
+    client, made, monkeypatch
+):
+    def busy(fork, **kw):
+        raise TimeoutError("project metadata busy")
+
+    monkeypatch.setattr(BR, "_enqueue", busy)
+    r = client.post(f"{URL}/run")
+    assert _kind(r) == (409, "project_metadata_busy")
+    assert BR.read(made.base.dir).get("run") is None
+
+
+def test_c10_the_run_record_is_whole_when_its_first_job_is_queued(
+    client, made, monkeypatch
+):
+    seen = []
+
+    def enqueue(fork, **kw):
+        seen.append(dict(BR.read(made.base.dir)["run"]))
+        return SimpleNamespace(id=JOB_1, kind="scenario_bundle", status="queued"), True
+
+    monkeypatch.setattr(BR, "_enqueue", enqueue)
+    from services import solve_queue as sq
+
+    monkeypatch.setattr(sq.solve_queue, "get_job", _queued)
+    assert client.post(f"{URL}/run").status_code == 200
+    [run] = seen
+    assert isinstance(run["started_at"], str) and run["started_at"]
+    assert ("job_id" in run, run["job_id"], run["slot"]) == (True, None, 1)
+    assert run["steps"] == {s: {"status": "queued"} for s in ("1", "2", "3")}
+
+
+def test_c10_a_stop_aborts_the_job_and_stops_only_open_steps(client, made, monkeypatch):
+    from services import solve_queue as sq
+
+    _live(made, monkeypatch, slot=2)
+    aborted = []
+    monkeypatch.setattr(sq.solve_queue, "abort", lambda jid: aborted.append(str(jid)))
+    r = client.post(f"{URL}/abort")
+    assert r.status_code == 200, r.text
+    assert aborted == [JOB_1]
+    run = BR.read(made.base.dir)["run"]
+    assert (run["status"], run["reason"]) == ("aborted", "stopped")
+    assert [run["steps"][s]["status"] for s in ("1", "2", "3")] == [
+        "done",
+        "stopped",
+        "stopped",
+    ]
+
+
+def test_c10_a_stop_of_a_run_with_no_job_yet_or_no_run(client, made, monkeypatch):
+    from services import solve_queue as sq
+
+    aborted = []
+    monkeypatch.setattr(sq.solve_queue, "abort", lambda jid: aborted.append(jid))
+    r = client.post(f"{URL}/abort")  # no run
+    assert (r.status_code, r.json()["bundle"].get("run")) == (200, None)
+    _running(made, 1)  # job_id None: a start that died before its job
+    r = client.post(f"{URL}/abort")
+    assert r.status_code == 200, r.text
+    assert BR.read(made.base.dir)["run"]["status"] == "aborted"
+    assert aborted == []
+
+
+def test_c10_an_aborted_job_stops_the_run_and_leaves_its_stages(
+    client, made, monkeypatch
+):
+    _live(made, monkeypatch, slot=1, state="aborted")
+    study_chain.mark_attempt(made.dirs[0], "planning", "running")
+    run = client.get(URL).json()["bundle"]["run"]
+    assert (run["status"], run["reason"]) == ("aborted", BR._GONE_REASON)
+    [planning] = [
+        s
+        for s in study_chain.chain_state(made.dirs[0])["stages"]
+        if s["stage"] == "planning"
+    ]
+    assert planning["attempt"]["status"] == "running"
+
+
+def test_c10_a_settle_whose_stop_wrote_nothing_reads_the_index(
+    client, made, monkeypatch
+):
+    real = BR._stop
+    monkeypatch.setattr(BR, "_stop", lambda *a, **kw: real(*a, **kw) and None)
+    _live(made, monkeypatch, slot=1, state="interrupted")
+    r = client.get(URL)
+    assert r.status_code == 200, r.text
+    assert r.json()["bundle"]["run"]["status"] == "interrupted"
+
+
+def test_c10_an_interrupted_run_on_a_slot_not_in_the_index(client, made, monkeypatch):
+    _live(made, monkeypatch, slot=3, state="interrupted")
+    BR._update(made.base.dir, _bid(made), lambda i: i["forks"].pop())
+    r = client.get(URL)
+    assert r.status_code == 200, r.text
+    assert r.json()["bundle"]["run"]["status"] == "interrupted"
+
+
+def test_c10_an_interrupted_run_whose_fork_row_is_gone_logs_nothing(
+    client, made, monkeypatch, caplog
+):
+    _live(made, monkeypatch, slot=2, state="interrupted")
+    _delete_row("Tool Baseline-future-2")
+    with caplog.at_level("ERROR", logger=BR.logger.name):
+        r = client.get(URL)
+    assert r.json()["bundle"]["run"]["status"] == "interrupted"
+    assert not [x for x in caplog.records if x.name == BR.logger.name]
+
+
+def test_c10_a_busy_read_of_a_live_or_finished_run(client, made, monkeypatch):
+    from services import solve_queue as sq
+
+    assert BR._LOCK.acquire(timeout=30)
+    try:
+        assert client.get(URL).json()["bundle"].get("run") is None  # no run
+        _live(made, monkeypatch)
+        assert client.get(URL).json()["bundle"]["run"]["status"] == "running"
+        _set_run(made, status="aborted", reason="stopped")
+        monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: None)
+        run = client.get(URL).json()["bundle"]["run"]
+        assert (run["status"], run["reason"]) == ("aborted", "stopped")
+    finally:
+        BR._LOCK.release()
+
+
+def test_c10_a_job_on_another_slot_stopped_run_or_no_folder_does_not_run(
+    client, made, monkeypatch
+):
+    ran = []
+    monkeypatch.setattr(BR, "run_fork", lambda *a, **kw: ran.append(a) or [])
+    # No index at the job's base_dir, and an index with no run.
+    job = _job(made, 1, "r9")
+    job.solver_config_json = json.dumps(
+        {"run_id": "r9", "base_dir": str(made.dirs[0]), "slot": 1}
+    )
+    assert BR.run_queued(job, threading.Event()) == "aborted"
+    assert BR.run_queued(_job(made, 1, "r9"), threading.Event()) == "aborted"
+    _running(made, 1)
+    assert BR.run_queued(_job(made, 2, "r9"), threading.Event()) == "aborted"
+    nodir = _job(made, 1, "r9")
+    nodir.storage_dir = ""
+    assert BR.run_queued(nodir, threading.Event()) == "aborted"
+    _set_run(made, status="aborted")
+    assert BR.run_queued(_job(made, 1, "r9"), threading.Event()) == "aborted"
+    assert ran == []
+    assert BR.read(made.base.dir)["run"]["steps"]["1"] == {"status": "done"}
+
+
+def test_c10_a_job_whose_fork_left_the_index_fails_by_its_project(
+    client, made, monkeypatch
+):
+    ran = []
+    monkeypatch.setattr(BR, "run_fork", lambda *a, **kw: ran.append(a) or [])
+    _running(made, 3)
+    BR._update(made.base.dir, _bid(made), lambda i: i["forks"].pop())
+    job = _job(made, 3, "r9")
+    job.project_id = "pid-3"
+    assert BR.run_queued(job, threading.Event()) == "failed"
+    step = BR.read(made.base.dir)["run"]["steps"]["3"]
+    assert step["reason"] == "the fork 'pid-3' was deleted"
+    assert ran == []
+
+
+def test_c10_a_job_on_another_forks_folder_fails_by_the_forks_name(
+    client, made, monkeypatch
+):
+    ran = []
+    monkeypatch.setattr(BR, "run_fork", lambda *a, **kw: ran.append(a) or [])
+    _running(made, 2)
+    job = _job(made, 2, "r9")
+    job.storage_dir = str(made.dirs[0])
+    job.project_id = "pid-2"
+    assert BR.run_queued(job, threading.Event()) == "failed"
+    step = BR.read(made.base.dir)["run"]["steps"]["2"]
+    assert (step["error_kind"], step["reason"]) == (
+        "fork_deleted",
+        "the fork 'Tool Baseline-future-2' was deleted",
+    )
+    assert ran == []
+
+
+def test_c10_a_job_whose_folder_is_gone_never_runs(client, made, monkeypatch):
+    import shutil
+
+    ran = []
+    monkeypatch.setattr(BR, "run_fork", lambda *a, **kw: ran.append(a) or [])
+    _running(made, 2)
+    # The folder goes after the ownership check read its metadata.
+    monkeypatch.setattr(F, "is_bundle_owned", lambda *a, **kw: True)
+    shutil.rmtree(made.dirs[1])
+    assert BR.run_queued(_job(made, 2, "r9"), threading.Event()) == "failed"
+    assert ran == []
+
+
+def test_c10_chain_cancel_and_chain_failed_ignore_a_run_not_theirs(
+    client, made, monkeypatch
+):
+    queued = []
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (queued.append(fork) or SimpleNamespace(id=JOB_2), True),
+    )
+    nobase = _job(made, 1, "r9")
+    nobase.solver_config_json = json.dumps(
+        {"run_id": "r9", "base_dir": str(made.dirs[0]), "slot": 1}
+    )
+    BR.chain(nobase)
+    BR.job_cancelled(nobase)
+    BR.chain_failed(nobase)
+    _running(made, 1)
+    BR.chain(_job(made, 1, "old"))
+    BR.job_cancelled(_job(made, 1, "old"))
+    run = BR.read(made.base.dir)["run"]
+    assert (run["status"], run["slot"]) == ("running", 1)
+    _set_run(made, status="done", reason=None)
+    BR.chain_failed(_job(made, 1, "r9"))
+    assert BR.read(made.base.dir)["run"]["status"] == "done"
+    assert queued == []
+
+
+@pytest.mark.parametrize("meanwhile", ["stopped", "replaced", "no_run", "other"])
+def test_c10_a_chain_never_moves_a_run_changed_while_it_reads_the_fork(
+    client, made, monkeypatch, meanwhile
+):
+    from services import project_meta
+
+    bid = _bid(made)
+    queued = []
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (queued.append(fork) or SimpleNamespace(id=JOB_2), True),
+    )
+    real = BR._fork_by_id
+
+    def fork_by_id(db, fork, *a):
+        if meanwhile == "stopped":
+            _set_run(made, status="aborted")
+        elif meanwhile == "replaced":
+            _set_run(made, run_id="r10")
+        elif meanwhile == "no_run":
+            BR._update(made.base.dir, bid, lambda i: i.pop("run"))
+        else:
+            project_meta.update_key(
+                made.base.dir, "scenario_bundle", lambda c: {**c, "bundle_id": "zzz"}
+            )
+        return real(db, fork, *a)
+
+    monkeypatch.setattr(BR, "_fork_by_id", fork_by_id)
+    _running(made, 1)
+    BR.chain(_job(made, 1, "r9"))
+    assert queued == []
+    idx = json.loads((made.base.dir / "metadata.json").read_text())["scenario_bundle"]
+    run = idx.get("run") or {}
+    if meanwhile != "no_run":
+        assert run["slot"] == 1
+
+
+def test_c10_a_chain_whose_run_went_while_it_queued_writes_nothing(
+    client, made, monkeypatch
+):
+    bid = _bid(made)
+
+    def enqueue(fork, **kw):
+        BR._update(made.base.dir, bid, lambda i: i.pop("run"))
+        return SimpleNamespace(id=JOB_2), True
+
+    monkeypatch.setattr(BR, "_enqueue", enqueue)
+    _running(made, 1)
+    BR.chain(_job(made, 1, "r9"))
+    assert BR.read(made.base.dir).get("run") is None
+
+
+def test_c10_the_chain_queues_only_later_forks(client, made, monkeypatch):
+    queued = []
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (
+            queued.append(fork["slot"]) or SimpleNamespace(id=JOB_2),
+            True,
+        ),
+    )
+    _running(made, 2)
+    BR.chain(_job(made, 2, "r9"))
+    assert queued == [3]
+
+
+def test_c10_the_finish_and_stop_writes_touch_only_their_running_run(client, made):
+    bid = _bid(made)
+    BR._stop(made.base.dir, bid, "r9", status="aborted", reason="x")  # no run
+    BR._set_step(made.base.dir, bid, "r9", 1, status="done")  # no run
+    assert BR.read(made.base.dir).get("run") is None
+    _running(made, 3)
+    BR._finish(made.base.dir, bid, "old")
+    BR._stop(made.base.dir, bid, "old", status="aborted", reason="x")
+    assert BR.read(made.base.dir)["run"]["status"] == "running"
+    _set_run(made, status="aborted", reason="stopped")
+    BR._finish(made.base.dir, bid, "r9")
+    BR._stop(made.base.dir, bid, "r9", status="interrupted", reason="y")
+    run = BR.read(made.base.dir)["run"]
+    assert (run["status"], run["reason"]) == ("aborted", "stopped")
+
+
+def test_c10_an_index_write_needs_this_bundles_readable_index(client, made):
+    from services import project_meta
+
+    bid = _bid(made)
+    touched = []
+    assert BR._update(made.base.dir, "other", touched.append) is None
+    project_meta.update_key(
+        made.base.dir, "scenario_bundle", lambda c: {**c, "schema_version": 7}
+    )
+    assert BR._update(made.base.dir, bid, touched.append) is None
+    project_meta.update_key(made.base.dir, "scenario_bundle", lambda c: [bid])
+    assert BR._update(made.base.dir, bid, touched.append) is None
+    assert touched == []
+
+
+def test_c10_forget_fork_with_no_or_an_unreadable_index(client, made, eh_base):
+    from services import project_meta
+
+    BR.forget_fork(made.dirs[0], "x")  # a folder with no index
+    project_meta.update_key(
+        made.base.dir, "scenario_bundle", lambda c: {**c, "schema_version": 7}
+    )
+    BR.forget_fork(made.base.dir, "x")
+
+
+def test_c10_deleting_a_fork_of_a_finished_run_adds_no_step(client, made):
+    _running(made, 1)
+    _set_run(made, status="done", steps={"1": {"status": "done"}})
+    r = client.delete("/api/projects/Tool Baseline-future-3")
+    assert r.status_code == 200, r.text
+    idx = BR.read(made.base.dir)
+    assert idx["run"]["steps"] == {"1": {"status": "done"}}
+    assert [f["slot"] for f in idx["forks"]] == [1, 2]
+
+
+def test_c10_deleting_a_project_with_no_parent_is_fine(client, made):
+    with chat_tools._acting() as (db, user):
+        project_registry.create_root(db, user, "Unrelated")
+    before = (made.base.dir / "metadata.json").read_text()
+    r = client.delete("/api/projects/Unrelated")
+    assert r.status_code == 200, r.text
+    assert (made.base.dir / "metadata.json").read_text() == before
+
+
+def test_c10_a_fork_delete_that_failed_keeps_it_in_the_index(client, made, monkeypatch):
+    from routers import projects
+
+    real = projects._retire_closed_dir
+
+    def retire(target):
+        if target.name == made.dirs[1].name:
+            raise OSError("busy")
+        return real(target)
+
+    monkeypatch.setattr(projects, "_retire_closed_dir", retire)
+    r = client.delete("/api/projects/Tool Baseline-future-2")
+    assert r.status_code == 500
+    assert "Failed to delete 'Tool Baseline-future-2'" in r.text
+    assert [f["slot"] for f in BR.read(made.base.dir)["forks"]] == [1, 2, 3]
+    # Its child deleted, the fork itself not: the fork stays in the index.
+    _branch("Tool Baseline-future-2", "Branch of future 2")
+    r = client.delete("/api/projects/Tool Baseline-future-2?cascade=true")
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "deleted": ["Branch of future 2"],
+        "failed": ["Tool Baseline-future-2"],
+    }
+    assert [f["slot"] for f in BR.read(made.base.dir)["forks"]] == [1, 2, 3]
+
+
+def test_c10_the_queue_parks_a_bundle_job_without_running_it(monkeypatch):
+    from services import solve_queue as sq
+
+    seen = []
+    job = SimpleNamespace(id="00000000-0000-0000-0000-0000000000f2")
+    monkeypatch.setattr(sq.solve_queue, "_claim", lambda *a: "parked")
+    monkeypatch.setattr(BR, "run_queued", lambda j, ev: seen.append("run"))
+    monkeypatch.setattr(
+        sq.solve_queue, "_finish", lambda j, s, error=None: seen.append(s)
+    )
+    monkeypatch.setattr(BR, "chain", lambda j: seen.append("chain"))
+    monkeypatch.setattr(BR, "job_cancelled", lambda j: seen.append("cancel"))
+    sq.solve_queue._run_scenario_bundle_job(job)
+    assert seen == []
+
+
+@pytest.mark.parametrize("kind,evidence", [("scenario_bundle", False), ("solve", True)])
+def test_c10_only_a_plain_job_records_run_evidence(monkeypatch, kind, evidence):
+    from services import run_evidence, solve_job_store
+    from services import solve_queue as sq
+
+    seen = []
+    monkeypatch.setattr(solve_job_store, "record_status", lambda j: None)
+    monkeypatch.setattr(run_evidence, "start_queue_run", lambda j: seen.append("start"))
+    monkeypatch.setattr(
+        run_evidence, "publish_queue_run", lambda j, status: seen.append(status)
+    )
+    monkeypatch.setattr(sq.solve_queue._draining, "is_set", lambda: False)
+    job = SimpleNamespace(
+        id="00000000-0000-0000-0000-0000000000f3",
+        kind=kind,
+        cancelled=False,
+        status="queued",
+        error=None,
+    )
+    assert sq.solve_queue._claim(job, threading.Event(), None) == "claimed"
+    sq.solve_queue._finish(job, "completed")
+    assert seen == (["start", "completed"] if evidence else [])
