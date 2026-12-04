@@ -365,7 +365,7 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
         rows.append({"stage": stage, "prediction": pred, "solves": solves,
                      "basis": basis, "reason": reason})
 
-    return {
+    out = {
         "archetype": pack.archetype,
         "pack_hash": arch.pack_hash(pack),
         "import": {"rule": rule, "links": list(links),
@@ -392,9 +392,13 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
         # A connection energized in steps (E2E slice 8): the MW available in
         # every period, so the Site card never reads the full rating as firm.
         "import_firm_mw": _import_firm_mw(net, links),
-        # DC chain 04: the Site card's battery-role row; None when the network uses no roles.
-        "bess_roles": _bess_roles(net),
     }
+    # DC chain 04: the Site card's battery-role row; left out when the network
+    # uses no roles, so a network without them keeps master's payload.
+    roles = _bess_roles(net)
+    if roles is not None:
+        out["bess_roles"] = roles
+    return out
 
 
 def _import_firm_mw(net, links) -> float | None:

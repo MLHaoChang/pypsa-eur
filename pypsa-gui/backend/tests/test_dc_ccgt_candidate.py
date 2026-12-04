@@ -413,14 +413,15 @@ def test_unit_commitment_results_price_a_start_at_the_week_weight():
 @pytest.mark.parametrize(
     "tid, master",
     [
-        ("eh_datacenter", "079a43990d280c7d"),
-        ("eh_datacenter_staged", "df5d4a1d39cff2fe"),
+        ("eh_datacenter", "ec2b9df7e5b11324"),
+        ("eh_datacenter_staged", "96c84cd37259fae3"),
     ],
 )
 def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master):
     """GK A on #2310, condition 5: with the CCGT off by default, both DC templates build master's network
-    (every component's frames and time series and the weightings, digest taken on master 6c3bbedb). Only
-    the provenance stamps move, to the 2026-12-03 pack."""
+    (every component's frames and time series and the weightings, digest taken on master 6c3bbedb) apart
+    from the pack stamp and the DC chain 04 battery roles and smoothing unit (digests re-pinned for those).
+    Only the provenance stamps move, to the 2026-12-03 pack."""
     import json
 
     from tests.test_energy_hub_template_staged import _digest

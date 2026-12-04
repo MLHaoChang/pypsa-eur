@@ -503,6 +503,13 @@ def test_every_template_and_redundancy_asset_keeps_its_price_but_the_electrolyse
         assert {a.split(":", 1)[1] for a in sunk} == set(T.DC_EXISTING), key
         for a, row in sunk.items():
             assert (row["overnight_cost"], row["capital_cost"], row["discount_rate"]) == (0.0, 0.0, 0.07), (key, a)
+    # DC chain 04 adds the smoothing battery after the fixture was recorded: a new
+    # asset, priced from the same battery pack row as bess_new (its 1 h differs).
+    same = ("lifetime", "fom_cost", "discount_rate", "overnight_cost")
+    for key in [k for k in now if k.startswith("eh_datacenter") or k.startswith("redundancy:")]:
+        new = now[key].pop("StorageUnit:bess_smoothing_new")
+        bess = next(v for a, v in now[key].items() if a.startswith("StorageUnit:bess_new"))
+        assert {c: new[c] for c in same} == {c: bess[c] for c in same}, key
     changed = []
     for template, assets in before.items():
         assert now[template].keys() == assets.keys(), template

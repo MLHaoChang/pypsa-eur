@@ -240,7 +240,7 @@ def test_a_network_without_roles_reports_none():
     T = _dc()
     n = T.BUILDERS["eh_datacenter"]()
     n.storage_units = n.storage_units.drop(columns=R.COLUMN)
-    assert _dc_readiness(n)["bess_roles"] is None
+    assert "bess_roles" not in _dc_readiness(n)
 
 
 # ── C2: the fingerprint ─────────────────────────────────────────────────────

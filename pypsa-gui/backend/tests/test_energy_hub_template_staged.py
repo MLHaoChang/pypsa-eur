@@ -102,7 +102,7 @@ def test_the_single_year_template_is_unchanged():
     # master's NaN, give master's digest (test_dc_grid_supply_outage pins them).
     assert n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]].notna().all()
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
-    assert _digest(n) == "3a20073d9244fb53"
+    assert _digest(n) == "2004dc56808b820a"
 
 
 def test_three_periods_each_a_year_of_hours_with_their_own_length(staged):
@@ -139,7 +139,10 @@ def test_the_import_follows_the_energization_schedule(staged):
 def test_one_candidate_per_period_that_outlives_the_horizon(staged):
     gens = staged.generators[staged.generators.p_nom_extendable]
     bess = staged.storage_units[staged.storage_units.p_nom_extendable]
-    assert sorted(gens.build_year) == YEARS and sorted(bess.build_year) == YEARS
+    # The smoothing battery is built once, at the first period, by design (GK C7).
+    smoothing = bess.index == "bess_smoothing_new"
+    assert smoothing.sum() == 1 and bess.build_year[smoothing].tolist() == [YEARS[0]]
+    assert sorted(gens.build_year) == YEARS and sorted(bess.build_year[~smoothing]) == YEARS
     assert "genset_new" not in staged.generators.index and "bess_new" not in staged.storage_units.index
     horizon_end = YEARS[-1] + T.DC_PERIOD_YEARS[YEARS[-1]]          # 2045
     for df in (gens, bess):
