@@ -3,7 +3,7 @@
 
 # Reach the TSO contingency list from Guided
 
-Status: ready-for-agent
+Status: done
 Review: UX
 Blocked by: GC-35 (the row)
 Size: S

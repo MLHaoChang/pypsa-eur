@@ -143,3 +143,26 @@ export default function ContingencyListRow() {
     </li>
   )
 }
+
+/** Guided's read-only line on the Site card: what is stored, its report and the out-of-date sentence, and Edit › into the field drawer. */
+export function ContingencyListSummary({ onEdit, liveStudy }: { onEdit: () => void; liveStudy: boolean }) {
+  const project = useUIStore(s => s.currentProject) ?? ''
+  const readOnly = useUIStore(s => s.readOnly)
+  const stored = useQuery({ queryKey: KEY(project), queryFn: () => campusApi.contingencyList(project),
+    enabled: !!project, retry: false })
+  if (stored.isError || stored.data == null) return null
+  const l = stored.data
+  return (
+    <li data-testid="hub-site-contingency-list" className="flex flex-wrap items-center gap-2 text-[12px]">
+      <span className="flex-1 min-w-[16rem]">
+        TSO contingency list:{' '}
+        <span className="text-text">{l.has_list ? `${storedLine(l)} · ${reportLine(l.report)}` : 'none'}</span>
+        {l.out_of_date_note && <span className="block text-warn">{l.out_of_date_note}</span>}
+      </span>
+      {!readOnly && (
+        <button type="button" data-testid="hub-site-contingency-list-edit" disabled={liveStudy} onClick={onEdit}
+          className="shrink-0 text-[11px] text-text underline disabled:opacity-50">Edit ›</button>
+      )}
+    </li>
+  )
+}

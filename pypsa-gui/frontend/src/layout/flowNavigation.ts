@@ -394,6 +394,16 @@ export function openBackgroundHarmonicsEditor(): void {
   else openFlowTargetInPlace(BACKGROUND_HARMONICS_TARGET)
 }
 
+/** The TSO contingency list (grid-compliance 37): a line under Connection limits. Expert opens the
+ *  section's panel; Guided the field drawer over the Site card. */
+export const CONTINGENCY_LIST_TARGET: FlowTarget = {
+  section: 'connection', panel: 'campusElectrical', component: null, entity: null, field: 'contingency_list',
+}
+export function openContingencyListEditor(): void {
+  if (useUIStore.getState().uiMode === 'expert') openFlowTarget(CONTINGENCY_LIST_TARGET)
+  else openFlowTargetInPlace(CONTINGENCY_LIST_TARGET)
+}
+
 /** The site coordinate field (D01; UI contract rule 4): Guided, a drawer over
  *  the Project & site card; Expert, the horizon panel. */
 export const SITE_ANCHOR_TARGET: FlowTarget = {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import ContingencyListRow, { reportLine, storedLine } from './ContingencyListRow'
+import ContingencyListRow, { ContingencyListSummary, reportLine, storedLine } from './ContingencyListRow'
 import { campusApi } from '../../api/campusElectrical'
 import { useUIStore } from '../../store/uiStore'
 
@@ -86,5 +86,34 @@ describe('ContingencyListRow', () => {
     wrap()
     expect((await screen.findByTestId('contingency-unreadable')).textContent).toBe('The stored list is damaged.')
     expect(screen.getByText('Remove')).toBeTruthy()
+  })
+})
+
+describe('ContingencyListSummary (Guided Site card)', () => {
+  const note = 'Out of date: the TSO contingency list changed after the campus run. Run the campus study again to see the result.'
+  function wrapSummary(onEdit = vi.fn(), liveStudy = false) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ContingencyListSummary onEdit={onEdit} liveStudy={liveStudy} /></QueryClientProvider>)
+    return onEdit
+  }
+  beforeEach(() => {
+    useUIStore.setState({ currentProject: 'p', readOnly: false })
+    vi.restoreAllMocks()
+  })
+  it('shows the stored line, the report and the out-of-date sentence, and Edit opens the drawer', async () => {
+    vi.spyOn(campusApi, 'contingencyList').mockResolvedValue({ ...stored, out_of_date_note: note })
+    const onEdit = wrapSummary()
+    const row = await screen.findByTestId('hub-site-contingency-list')
+    expect(row.textContent).toContain('tso.con · uploaded 2026-12-04 · 3 cases matched · 1 element left out')
+    expect(row.textContent).toContain(note)
+    fireEvent.click(screen.getByTestId('hub-site-contingency-list-edit'))
+    expect(onEdit).toHaveBeenCalled()
+  })
+  it('says none when nothing is stored, and hides Edit when read-only', async () => {
+    useUIStore.setState({ readOnly: true })
+    vi.spyOn(campusApi, 'contingencyList').mockResolvedValue({ has_list: false })
+    wrapSummary()
+    expect((await screen.findByTestId('hub-site-contingency-list')).textContent).toBe('TSO contingency list: none')
+    expect(screen.queryByTestId('hub-site-contingency-list-edit')).toBeNull()
   })
 })
