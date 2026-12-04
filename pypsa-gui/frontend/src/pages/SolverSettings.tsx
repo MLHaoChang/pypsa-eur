@@ -300,6 +300,8 @@ export default function SolverSettings() {
       ? ['network', 'solver-island-constraints'] as const
       : blockRequest === 'goal'
         ? ['network', 'solver-reliability-goal'] as const
+      : blockRequest === 'cfe'
+        ? ['network', 'solver-goal-cfe'] as const
       : blockRequest === 'voll'
         ? ['network', 'solver-voll'] as const
         : blockRequest === 'strategy'
@@ -308,7 +310,7 @@ export default function SolverSettings() {
     if (tab !== want) { setTab(want); return }
     const el = document.getElementById(target)
     el?.scrollIntoView({ block: 'center' })
-    if (blockRequest === 'island') el?.focus()
+    if (blockRequest === 'island' || blockRequest === 'cfe') el?.focus()
     clearBlockRequest()
   }, [blockRequest, draft, tab, clearBlockRequest])
   // "Switch it under What the Run computes › N-1 security" (or › Load flow): the
@@ -1672,7 +1674,7 @@ export function ReliabilityAssumptions({
             </span>
             <ReliabilityGoalEditor mode="expert"
               goal={goal ?? goalFromDraft(draft)} edits={edits} onChange={onEdits}
-              co2Limit={draft.co2_limit_t_per_yr ?? null} />
+              co2Limit={draft.co2_limit_t_per_yr ?? null} cfeShare={draft.min_cfe_share ?? null} />
           </div>
           {ensTargetWarning(ensShown) && (
             <p className="text-[10px] text-danger mt-1">

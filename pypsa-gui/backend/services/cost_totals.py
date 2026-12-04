@@ -34,6 +34,7 @@ counted once in the lookahead and again when that period is solved).
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -92,7 +93,78 @@ def horizon_system_cost(n, cfg) -> float | None:
     Safe to call on any solve strategy — for full-horizon runs it agrees with
     the LP objective, which is why the perfect-foresight case needs no special
     handling in the callers.
+
+    The cells are the lifecycle-cost definition's (DC chain 44,
+    `services.study_chain.lifecycle_cost.from_network` reads the same
+    `horizon_cost_cells`); this function folds them in the order and
+    grouping `/results/cost_breakdown` sums them — each cell's parts, then ×
+    its years, then into the running total — so the figure is bit-identical
+    to the breakdown's and to earlier builds'. The lifecycle total is the same
+    sum taken exactly (`math.fsum`), equal to this one to rounding.
     """
+    cells = horizon_cost_cells(n, cfg)
+    if cells is None:
+        return None
+    total = 0.0
+    for c in cells:
+        v = 0.0
+        for _term, part in c.parts:
+            v += part
+        total += v * c.years
+    return total
+
+
+def _base_year(n) -> int:
+    """The horizon's first year: the first investment period, else the first
+    snapshot's year (a flat network)."""
+    periods = list(getattr(n, "investment_periods", []))
+    if periods:
+        return int(periods[0])
+    try:
+        return int(pd.Timestamp(n.snapshots[0]).year)
+    except Exception:
+        return 0
+
+
+@dataclass(frozen=True)
+class CostCell:
+    """One cell of the horizon cost: a (component, carrier) in one period,
+    its parts as (lifecycle-cost term, value per year) in the order the
+    total adds them, and the period's years (the weight)."""
+
+    technology: str
+    year: int
+    years: float
+    parts: tuple[tuple[str, float], ...]
+    flags: tuple[str, ...] = ()
+
+
+def _unserved_carriers(n) -> tuple[frozenset[str], frozenset[str]]:
+    """(carriers whose generators are all involuntary VOLL slacks, carriers
+    shared by a slack and a real generator). Slacks are found by
+    `involuntary_slack_mask` (carrier OR name prefix), never by a carrier
+    list alone; demand response and DC curtailment are resources, not
+    unserved energy (`services.adequacy.slack`)."""
+    from services.adequacy.slack import involuntary_slack_mask
+
+    g = getattr(n, "generators", None)
+    if g is None or g.empty or "carrier" not in g.columns:
+        return frozenset(), frozenset()
+    mask = involuntary_slack_mask(g)
+    slack = set(g.loc[mask, "carrier"].astype(str))
+    real = set(g.loc[~mask, "carrier"].astype(str))
+    return frozenset(slack - real), frozenset(slack & real)
+
+
+def horizon_cost_cells(n, cfg) -> list[CostCell] | None:
+    """The horizon cost as cells, per (component, carrier, period): PyPSA's
+    capital expenditure (already annualised by the LP) as ``capex`` and its
+    fixed O&M as ``fixed_opex``; its operational expenditure as
+    ``variable_opex``, or ``unserved_energy`` on an involuntary VOLL slack's
+    carrier (a carrier a slack shares with a real generator stays
+    ``variable_opex`` and is flagged ``unserved_energy_not_separated``); and
+    the Edge commercial terms. None when the network has no usable
+    statistics."""
     # Local import: services.solver_service imports plenty of this package, and
     # routers.results imports solver_service — keep this module leaf-ish.
     from services.economics import statistics_fom_lookup
@@ -135,7 +207,26 @@ def horizon_system_cost(n, cfg) -> float | None:
         if capex_col is None or opex_col is None:
             return None
 
-    total = 0.0
+    from services.study_chain import lifecycle_cost as lc
+
+    base = _base_year(n)
+    unserved, mixed = _unserved_carriers(n)
+    cells: list[CostCell] = []
+
+    def cell(tech: str, carrier: str, period: Any, parts) -> None:
+        try:
+            year = int(period) if period is not None else base
+        except (TypeError, ValueError):
+            year = base
+        flags = (f"{lc.UNSERVED_NOT_SEPARATED}:{carrier}",) if carrier in mixed else ()
+        cells.append(CostCell(tech, year, years(period) if period is not None else 1.0,
+                              tuple(parts), flags))
+
+    def op_term(comp: str, carrier: str) -> str:
+        if comp == "Generator" and carrier in unserved:
+            return lc.UNSERVED_ENERGY
+        return lc.VARIABLE_OPEX
+
     for idx, row in stats.iterrows():
         row_period = _row_period(idx, idx_is_multi)
         if isinstance(idx, tuple):
@@ -149,6 +240,7 @@ def horizon_system_cost(n, cfg) -> float | None:
         # counting those would double the horizon.
         if not comp or is_period_only(comp):
             continue
+        tech = f"{comp}:{carrier}" if carrier else comp
 
         def fom(period) -> float:
             try:
@@ -170,23 +262,25 @@ def horizon_system_cost(n, cfg) -> float | None:
                 period = col[col_period_level] if row_period is None else row_period
                 v = safe_float(val) or 0.0
                 if "capital" in ml:
-                    v += fom(period)
-                total += v * years(period)
+                    cell(tech, carrier, period, [(lc.CAPEX, v), (lc.FIXED_OPEX, fom(period))])
+                else:
+                    cell(tech, carrier, period, [(op_term(comp, carrier), v)])
         else:
             # Flat columns: PyPSA already aggregated across periods. A row that
             # still carries a period gets that period's years; otherwise the
             # value is a horizon total already.
-            mul = years(row_period) if row_period is not None else 1.0
-            cx = (safe_float(row[capex_col]) or 0.0) + fom(row_period)
-            ox = safe_float(row[opex_col]) or 0.0
-            total += (cx + ox) * mul
+            cell(tech, carrier, row_period, [
+                (lc.CAPEX, safe_float(row[capex_col]) or 0.0),
+                (lc.FIXED_OPEX, fom(row_period)),
+                (op_term(comp, carrier), safe_float(row[opex_col]) or 0.0),
+            ])
 
     # Edge Investment Case: the commercial terms the solve charged are not in
     # `n.statistics()` (applied for the solve and undone). Same items and
     # weighting as `/results/cost_breakdown`, so the two totals keep agreeing.
     from services.commercial.cost_rows import commercial_cost_terms
-    for _label, period, cx, ox in commercial_cost_terms(
+    for label, period, cx, ox in commercial_cost_terms(
             n, getattr(cfg, "commercial", None))["items"]:
-        total += (cx + ox) * (years(period) if period is not None else 1.0)
+        cell(f"commercial:{label}", "", period, [(lc.CAPEX, cx), (lc.VARIABLE_OPEX, ox)])
 
-    return total
+    return cells

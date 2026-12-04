@@ -3,7 +3,7 @@
 
 # Harmonic emission screen follow-ups from gc 29 slice B
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK A
 Blocked by: none

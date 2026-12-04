@@ -9,13 +9,14 @@
 import { useId, type ReactNode } from 'react'
 import type { ReliabilityGoal } from '../../api/flow'
 import {
-  assumedLole, CO2_LIMIT, CO2_LIMIT_UNIT, GOAL_DEFAULT_KEY, goalIsDefault, goalPatchFromEdits, goalText, goalWords,
+  assumedLole, CFE_TARGET, CO2_LIMIT, CO2_LIMIT_UNIT, GOAL_DEFAULT_KEY, goalIsDefault, goalPatchFromEdits, goalText, goalWords,
   GOAL_UNSET, MAX_GOAL_DRAWS,
   type GoalEdits, type GoalNumberField,
 } from '../../hooks/useReliabilityGoal'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { isAssumedItem } from '../../pages/hubDesign/AssumptionsCard'
 import {
+  CFE_TARGET_HELP, CFE_TARGET_HINT, CFE_TARGET_LABEL, CFE_TARGET_UNIT, CFE_TARGET_ZERO,
   GOAL_KEY_KEPT, GOAL_KEY_SITE_TYPE, GOAL_KEY_TEMPLATE, GOAL_KEY_TYPED,
 } from '../../pages/hubDesign/cards/goalCardWords'
 import { AssumedChip, AssumedOnlyKey } from '../AssumedChip'
@@ -40,7 +41,7 @@ export const CO2_LIMIT_HINT = `No CO₂ limit. Type the most CO₂ per year the 
 export const CO2_LIMIT_ZERO = '0: the site may emit no CO₂ at all.'
 
 export function ReliabilityGoalEditor({
-  mode, goal, edits, onChange, fields = ALL_FIELDS, disabled = false, co2Limit,
+  mode, goal, edits, onChange, fields = ALL_FIELDS, disabled = false, co2Limit, cfeShare,
 }: {
   /** Its two homes: Guided's Goal card (`hub-goal-*` test ids) and Expert's
    *  Solver settings (`solver-goal-*`). */
@@ -54,10 +55,13 @@ export function ReliabilityGoalEditor({
   /** The stored CO₂ limit (t CO₂/yr, null = none); the field shows only
    *  when this is given (undefined while the config loads). */
   co2Limit?: number | null
+  /** The stored carbon-free energy target (a fraction, null = none); the
+   *  field shows only when this is given. */
+  cfeShare?: number | null
 }) {
   const guided = mode === 'guided'
-  // The CO₂ limit says its own error under its field.
-  const { [CO2_LIMIT]: _co2, ...reliabilityEdits } = edits
+  // The CO₂ limit and the CFE target say their own errors under their fields.
+  const { [CO2_LIMIT]: _co2, [CFE_TARGET]: _cfe, ...reliabilityEdits } = edits
   const error = goalPatchFromEdits(reliabilityEdits).error
   // The catalogue's hover help (P21), as the EH panel's pack fields had it.
   // Guided's labels are glossary terms with their own hover; draws has none.
@@ -111,6 +115,9 @@ export function ReliabilityGoalEditor({
         : <p data-testid="solver-goal-error" className="text-[10px] text-warn">{error}</p>)}
       {co2Limit !== undefined && (
         <Co2LimitField mode={mode} co2Limit={co2Limit} edits={edits} onChange={onChange} disabled={disabled} />
+      )}
+      {cfeShare !== undefined && (
+        <CfeTargetField mode={mode} cfeShare={cfeShare} edits={edits} onChange={onChange} disabled={disabled} />
       )}
     </div>
   )
@@ -228,6 +235,56 @@ export function Co2LimitField({ mode, co2Limit, edits, onChange, disabled = fals
         aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
         value={value} disabled={disabled} placeholder="no limit"
         onChange={e => onChange({ ...edits, [CO2_LIMIT]: e.target.value })}
+        className={guided
+          ? 'w-32 rounded border border-border bg-bg px-2 py-1 font-mono text-[12px] text-text'
+          : 'px-2 py-1 border border-border rounded text-xs font-mono bg-bg focus:outline-none focus:border-accent'} />
+      {error && (
+        <span id={errorId} role="status" data-testid={`${testId}-error`} className={guided ? 'text-[12px] text-warn' : 'text-[10px] text-warn'}>
+          {error}
+        </span>
+      )}
+      {note && (
+        <span data-testid={`${testId}-note`} className={guided ? 'text-[12px] text-muted' : 'text-[10px] text-muted'}>
+          {note}
+        </span>
+      )}
+    </label>
+  )
+}
+
+/** A stored fraction as the % the field shows ('' for none). */
+export function cfePercentText(f: number | null): string {
+  return f == null || f === 0 ? '' : String(Number((f * 100).toFixed(6)))
+}
+
+/** The carbon-free energy target (DC study chain 24), saved with the goal
+ *  like the CO₂ limit: the share of the site's use met by carbon-free supply
+ *  in the same hour, in %; empty or 0 = no target. The solve enforces it as
+ *  the Results CFE score measures it. */
+export function CfeTargetField({ mode, cfeShare, edits, onChange, disabled = false }: {
+  mode: 'guided' | 'expert'
+  /** The stored target as a fraction, null = none. */
+  cfeShare: number | null
+  edits: GoalEdits
+  onChange: (edits: GoalEdits) => void
+  disabled?: boolean
+}) {
+  const guided = mode === 'guided'
+  const testId = guided ? 'hub-goal-cfe' : 'solver-goal-cfe'
+  const errorId = useId()
+  const value = edits[CFE_TARGET] ?? cfePercentText(cfeShare)
+  const v = value.trim()
+  const error = goalPatchFromEdits({ [CFE_TARGET]: value }).error
+  const note = error ? null : v === '' ? CFE_TARGET_HINT : Number(v) === 0 ? CFE_TARGET_ZERO : CFE_TARGET_HELP
+  return (
+    <label className={guided ? 'flex flex-col gap-1 text-[12px]' : 'flex flex-col gap-1'}>
+      <span className={guided ? 'font-semibold text-text' : 'text-[10px] text-muted'}>
+        {CFE_TARGET_LABEL} ({CFE_TARGET_UNIT})
+      </span>
+      <input type="number" id={testId} data-testid={testId} step="any" min={0} max={100}
+        aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
+        value={value} disabled={disabled} placeholder="no target"
+        onChange={e => onChange({ ...edits, [CFE_TARGET]: e.target.value })}
         className={guided
           ? 'w-32 rounded border border-border bg-bg px-2 py-1 font-mono text-[12px] text-text'
           : 'px-2 py-1 border border-border rounded text-xs font-mono bg-bg focus:outline-none focus:border-accent'} />

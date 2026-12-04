@@ -59,9 +59,14 @@ class DataItem(_Strict):
 
 class Freeze(_Strict):
     model_set_id: str
+    #: The tracker digest of the inputs (campus files and network) the
+    #: freeze's freshness is judged by; not the model set's own hash.
     data_hash: str
+    #: The GC-01 model set's own ``data_hash`` (what its packs cite), GC-04e;
+    #: None on a freeze made before it.
+    model_set_data_hash: str | None = None
     frozen_at: str
-    #: ``interim`` until GC-01's model-set freeze is on master.
+    #: ``gc-01`` since GC-04e; an ``interim`` freeze reads ``refreeze_needed``.
     source: Literal["interim", "gc-01"]
 
 

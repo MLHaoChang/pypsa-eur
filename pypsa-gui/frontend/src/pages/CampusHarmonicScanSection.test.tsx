@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import type { HarmonicResonance, HarmonicScan } from '../api/campusElectrical'
-import CampusHarmonicScanSection, { capStateText, characteristicOrders } from './CampusHarmonicScanSection'
+import CampusHarmonicScanSection, { SCAN_FAILED, capStateText, characteristicOrders } from './CampusHarmonicScanSection'
 
 afterEach(() => cleanup())
 
@@ -68,7 +68,10 @@ describe('CampusHarmonicScanSection', () => {
 
   it('shows why the scan could not run, never an empty chart', () => {
     render(<CampusHarmonicScanSection scan={{ error: 'harmonic scan: the campus has no grid connection' }} />)
-    expect(screen.getByTestId('scan-error').textContent).toContain('the campus has no grid connection')
+    const text = screen.getByTestId('scan-error').textContent ?? ''
+    expect(text).toBe(SCAN_FAILED)
+    expect(text).not.toContain('harmonic scan:')
+    expect(text).not.toContain('no grid connection')
     expect(screen.queryByTestId('scan-chart')).toBeNull()
   })
 

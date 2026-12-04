@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import queue
 import threading
 
@@ -292,7 +293,6 @@ def test_solve_settings_carry_the_target_only_when_on():
 
 # ── GK A (42) conditions: one definition, every term ──────────────────────
 
-import math  # noqa: E402
 
 from services.adequacy.slack import DC_CURTAILMENT_CARRIER, DC_CURTAILMENT_PREFIX  # noqa: E402
 from services.commercial import lp_bindings as _lp  # noqa: E402
@@ -593,8 +593,8 @@ def test_no_clean_supply_at_full_target_names_the_target_and_the_shortfall():
     assert (
         f"{LABEL}: 100 % hourly-matched" in line and f"(row {row_name(None)})" in line
     )
-    assert "needs 2,400.0 MWh of the site's 2,400.0 MWh" in line
-    assert "at most 0.0 MWh, so it is 2,400.0 MWh short." in line
+    assert "needs 2,400 MWh of the site's 2,400 MWh" in line
+    assert "at most 0 MWh, so it is 2,400 MWh short." in line
 
 
 def test_the_hint_counts_what_the_clean_supply_could_match():
@@ -604,8 +604,8 @@ def test_the_hint_counts_what_the_clean_supply_could_match():
         n, SolverConfig(min_cfe_share=0.9, commercial=COMMERCIAL)
     )
     assert len(lines) == 1
-    assert "needs 2,160.0 MWh of the site's 2,400.0 MWh" in lines[0]
-    assert "at most 80.0 MWh, so it is 2,080.0 MWh short." in lines[0]
+    assert "needs 2,160 MWh of the site's 2,400 MWh" in lines[0]
+    assert "at most 80 MWh, so it is 2,080 MWh short." in lines[0]
     assert CC.max_matched_mwh(_site(), SolverConfig(commercial=COMMERCIAL)) == {
         None: 800.0
     }
@@ -613,6 +613,99 @@ def test_the_hint_counts_what_the_clean_supply_could_match():
     assert CC.max_matched_mwh(uncapped, SolverConfig(commercial=COMMERCIAL)) == {
         None: 800.0
     }
+
+
+def test_the_hint_quotes_mwh_in_four_significant_figures():
+    """UX 39: four significant figures, thousands separators, no trailing ".0"
+    and no exponent (GK A: pin a value of 1e7 or more)."""
+    from services.solver.cfe_constraint import _mwh
+
+    values = (
+        0.0,
+        80.0,
+        2400.0,
+        2080.04,
+        12345.6,
+        1234567.0,
+        0.5,
+        1.23456,
+        99.99,
+        9999.5,
+        -2400.0,
+        1e7,
+        12345678.0,
+        0.00004,
+        1e-9,
+        math.inf,
+        math.nan,
+    )
+    assert [_mwh(x) for x in values] == [
+        "0",
+        "80",
+        "2,400",
+        "2,080",
+        "12,350",
+        "1,235,000",
+        "0.5",
+        "1.235",
+        "99.99",
+        "10,000",
+        "-2,400",
+        "10,000,000",
+        "12,350,000",
+        "0.00004",
+        "0.000000001",
+        "inf",
+        "nan",
+    ]
+    assert _mwh(12349.0, 5) == "12,349"
+
+
+def _hint(monkeypatch, target, demand, can):
+    """The one hint line for a site with ``demand`` MWh of load whose clean
+    supply can match ``can`` MWh, the rows built at ``target``."""
+    from types import SimpleNamespace
+
+    n = SimpleNamespace(**{CC._BUILT: {"target": target, "demand": {None: demand}}})
+    monkeypatch.setattr(CC, "max_matched_mwh", lambda n, cfg: {None: can})
+    lines = CC.infeasibility_lines(
+        n, SolverConfig(min_cfe_share=target, commercial=COMMERCIAL)
+    )
+    assert len(lines) == 1
+    return lines[0]
+
+
+@pytest.mark.parametrize("gap", [0.00004, 1e-9])
+def test_a_shortfall_inside_the_solver_tolerance_is_not_called_short(monkeypatch, gap):
+    """GK A: a shortfall at or below 1e-6 of the need is inside the solver's
+    feasibility tolerance, so the hint never reads "0 MWh short"."""
+    line = _hint(monkeypatch, 0.9, 2400.0, 2160.0 - gap)
+    assert "needs 2,160 MWh of the site's 2,400 MWh" in line
+    assert "can match at most 2,160 MWh. Lower the target" in line
+    assert "short" not in line
+
+
+def test_a_shortfall_of_exactly_the_tolerance_is_not_called_short(monkeypatch):
+    """The edge of the tolerance: a shortfall of exactly 1e-6 of the need is
+    inside it; just above it is short."""
+    assert "short" not in _hint(monkeypatch, 0.5, 2e6, 1e6 - 1.0)
+    assert "so it is 1.5 MWh short." in _hint(monkeypatch, 0.5, 2e6, 1e6 - 1.5)
+
+
+def test_equal_values_keep_four_figures():
+    assert CC._figures_apart(12349.0, 12349.0) == 4
+    assert CC._figures_apart(12349.0, 12346.0) == 5
+
+
+def test_a_need_and_reach_that_round_alike_print_apart(monkeypatch):
+    """GK A: a need of 12,349 against a reach of 12,346 never reads "12,350"
+    twice; the site's load takes the same figures."""
+    line = _hint(monkeypatch, 0.5, 24698.0, 12346.0)
+    assert "needs 12,349 MWh of the site's 24,698 MWh" in line
+    assert "can match at most 12,346 MWh, so it is 3 MWh short." in line
+    full = _hint(monkeypatch, 1.0, 2160.0, 2159.99)
+    assert "needs 2,160 MWh of the site's 2,160 MWh" in full
+    assert "can match at most 2,159.99 MWh, so it is 0.01 MWh short." in full
 
 
 def test_the_hint_is_empty_when_off():
@@ -747,8 +840,8 @@ def test_the_failure_card_hint_says_the_cause_then_the_reach():
         {
             "constraint": LABEL,
             "setting": "goal",
-            "text": "90 % hourly-matched carbon-free energy needs 2,160.0 MWh of the site's "
-            "2,400.0 MWh met by carbon-free supply in the same hour. Carbon-free "
-            "supply can match at most 80.0 MWh, so it is 2,080.0 MWh short.",
+            "text": "90 % hourly-matched carbon-free energy needs 2,160 MWh of the site's "
+            "2,400 MWh met by carbon-free supply in the same hour. Carbon-free "
+            "supply can match at most 80 MWh, so it is 2,080 MWh short.",
         }
     ]

@@ -261,6 +261,26 @@ describe('IssuesPanel — infeasible card names the constraint (homer-parity 05)
     expect(useUIStore.getState().solverBlockRequest).toBe('reserve')
   })
 
+  it.each(['guided', 'expert'] as const)('links a carbon-free energy target hint to the field, named by its label, with Back (%s, DC chain 24)', async mode => {
+    vi.mocked(simulationApi.preflight).mockResolvedValue({ ok: true, errors: 0, warnings: 0, issues: [] })
+    vi.mocked(networkApi.getCarriers).mockResolvedValue([])
+    useUIStore.setState({ uiMode: mode })
+    useSimulationStore.getState().setLastFailure({
+      category: 'infeasible', title: 'No feasible solution', hint: 'Generic hint.', detail: 'infeasible',
+      constraint_hints: [{ constraint: 'Carbon-free energy target', setting: 'goal',
+        text: '90 % hourly-matched carbon-free energy needs 2,160 MWh of the site\'s 2,400 MWh met by carbon-free supply in the same hour.' }],
+    })
+    renderPanel()
+    expect((await screen.findByTestId('failure-constraint-hint')).textContent).toMatch(/Carbon-free energy target.*90 %/)
+    expect(screen.queryByRole('button', { name: /Open Off-grid constraints/ })).toBeNull()
+    const link = screen.getByTestId('failure-constraint-hint-goal')
+    expect(link.textContent?.trim()).toBe('Carbon-free energy target')
+    await userEvent.click(link)
+    expect(useUIStore.getState().solverBlockRequest).toBe('cfe')
+    expect(useUIStore.getState().uiMode).toBe(mode)
+    expect(useUIStore.getState().flowReturn).not.toBeNull()
+  })
+
   it('lists every hint, and adds nothing when the list is empty', async () => {
     vi.mocked(simulationApi.preflight).mockResolvedValue({ ok: true, errors: 0, warnings: 0, issues: [] })
     vi.mocked(networkApi.getCarriers).mockResolvedValue([])

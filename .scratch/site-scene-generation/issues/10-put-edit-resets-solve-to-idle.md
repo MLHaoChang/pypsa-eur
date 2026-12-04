@@ -3,7 +3,7 @@
 
 # A component edit through the network route reads as "Not solved yet"
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

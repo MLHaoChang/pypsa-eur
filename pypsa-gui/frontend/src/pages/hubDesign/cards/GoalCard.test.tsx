@@ -16,6 +16,8 @@ import { goal } from '../../../test/fixtures/reliabilityGoal'
 import { GoalCard } from './GoalCard'
 import { CO2_LIMIT_HINT, CO2_LIMIT_ZERO } from '../../../components/reliabilityGoal/ReliabilityGoalEditor'
 import { CO2_LIMIT_ERROR } from '../../../hooks/useReliabilityGoal'
+import { CFE_TARGET_ERROR, CFE_TARGET_HELP, CFE_TARGET_HINT, CFE_TARGET_LABEL, CFE_TARGET_UNIT } from './goalCardWords'
+import MODEL_NAMES from '../../../catalogue/modelNames.generated.json'
 import { GOAL_KEY_KEPT, GOAL_KEY_SITE_TYPE, GOAL_KEY_TEMPLATE, GOAL_KEY_TYPED } from './goalCardWords'
 import { nk } from '../../../utils/queryKeys'
 import { flowScopeKey } from '../../../components/flowScope/useFlowScope'
@@ -471,4 +473,62 @@ it('an invalid CO₂ limit says why Save goal is off, never "No changes to save"
   await user.type(input('hub-goal-co2'), '-5')
   expect(screen.getByTestId('hub-goal-co2-error')).toBeTruthy()
   expect(screen.queryByTestId('hub-goal-no-changes')).toBeNull()
+})
+
+describe('GoalCard carbon-free energy target (DC study chain 24)', () => {
+  it('names the field with the catalogue label and "%" (UX 39 parity with settings.py)', () => {
+    expect(CFE_TARGET_LABEL).toBe((MODEL_NAMES as Record<string, Record<string, string>>).reliability.min_cfe_share)
+    expect(CFE_TARGET_UNIT).toBe('%')
+  })
+
+  it('a set target shows the "matched each hour" help line; an error shows only the error', async () => {
+    const user = mount()
+    await waitFor(() => expect(input('hub-goal-cfe').disabled).toBe(false))
+    await user.type(input('hub-goal-cfe'), '80')
+    expect(screen.getByTestId('hub-goal-cfe-note').textContent).toBe(CFE_TARGET_HELP)
+    await user.type(input('hub-goal-cfe'), '0')
+    expect(screen.getByTestId('hub-goal-cfe-error')).toBeTruthy()
+    expect(screen.queryByTestId('hub-goal-cfe-note')).toBeNull()
+  })
+
+  it('a request for the field (the Issues link) focuses it and is consumed', async () => {
+    mount()
+    await waitFor(() => expect(input('hub-goal-cfe')).toBeTruthy())
+    useUIStore.setState({ solverBlockRequest: 'cfe' })
+    await waitFor(() => expect(useUIStore.getState().solverBlockRequest).toBeNull())
+    expect(document.activeElement).toBe(input('hub-goal-cfe'))
+  })
+
+  it('empty reads "no target" with its hint; a typed % saves as a fraction', async () => {
+    const user = mount()
+    await waitFor(() => expect(input('hub-goal-cfe').value).toBe(''))
+    expect(screen.getByTestId('hub-goal-cfe-note').textContent).toBe(CFE_TARGET_HINT)
+    expect(screen.getByText(`${CFE_TARGET_LABEL} (${CFE_TARGET_UNIT})`)).toBeTruthy()
+    await user.type(input('hub-goal-cfe'), '80')
+    await user.click(screen.getByTestId('hub-goal-save'))
+    await waitFor(() => expect(simulationApi.updateSolverConfig).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(simulationApi.updateSolverConfig).mock.calls[0][0]).toEqual({ min_cfe_share: 0.8 })
+  })
+
+  it('a stored target shows in %; clearing it saves no target (null)', async () => {
+    vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({ voll: 5000, min_cfe_share: 0.35 } as never)
+    const user = mount()
+    await waitFor(() => expect(input('hub-goal-cfe').value).toBe('35'))
+    await user.clear(input('hub-goal-cfe'))
+    await user.click(screen.getByTestId('hub-goal-save'))
+    await waitFor(() => expect(simulationApi.updateSolverConfig).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(simulationApi.updateSolverConfig).mock.calls[0][0]).toEqual({ min_cfe_share: null })
+  })
+
+  it('a share above 100 % is named under the field and cannot be saved', async () => {
+    const user = mount()
+    await waitFor(() => expect(input('hub-goal-cfe').disabled).toBe(false))
+    await user.type(input('hub-goal-cfe'), '120')
+    const err = screen.getByTestId('hub-goal-cfe-error')
+    expect(err.textContent).toBe(CFE_TARGET_ERROR)
+    expect(err.getAttribute('role')).toBe('status')
+    expect(screen.getByTestId('hub-goal-cfe').getAttribute('aria-describedby')).toBe(err.id)
+    expect(screen.queryByTestId('hub-goal-error')).toBeNull()
+    expect((screen.getByTestId('hub-goal-save') as HTMLButtonElement).disabled).toBe(true)
+  })
 })

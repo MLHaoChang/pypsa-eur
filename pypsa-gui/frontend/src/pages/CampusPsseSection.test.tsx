@@ -11,7 +11,7 @@ const store = vi.hoisted(() => ({ currentProject: 'Hub A' as string | null }))
 vi.mock('../store/uiStore', () => ({
   useUIStore: Object.assign((sel: (s: { currentProject: string | null }) => unknown) => sel({ currentProject: store.currentProject }), { subscribe: () => () => {} }),
 }))
-const api = vi.hoisted(() => ({ psse: vi.fn(), psseZip: vi.fn() }))
+const api = vi.hoisted(() => ({ psse: vi.fn(), psseZip: vi.fn(), judgment: vi.fn(async () => ({ has_judgment: false })), uploadEmtResults: vi.fn(), judgeEmtPack: vi.fn() }))
 vi.mock('../api/campusElectrical', async () => {
   const real = await vi.importActual<typeof import('../api/campusElectrical')>('../api/campusElectrical')
   return { ...real, campusApi: api }

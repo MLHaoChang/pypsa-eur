@@ -226,7 +226,9 @@ def dc_network():
 
 
 def test_template_rbd_builds_from_tags_without_input(dc_network):
-    m = rbd.template_rbd(dc_network)
+    # The network's own branches and units; issue 14's balance of plant is
+    # pinned in test_adequacy_bop.py.
+    m = rbd.template_rbd(dc_network, balance_of_plant=False)
     assert m.assumptions["critical_bus"] == "it_bus"
     assert m.assumptions["source_bus"] == "dc_mv"
     supply, feeders = m.root.children
@@ -278,11 +280,11 @@ def test_template_rbd_needs_a_critical_bus(dc_network):
     n = dc_network.copy()
     n.buses["eh_critical"] = False
     with pytest.raises(ValueError, match="eh_critical"):
-        rbd.template_rbd(n)
+        rbd.template_rbd(n, balance_of_plant=False)
 
 
 def test_rbd_table_rows(dc_network):
-    m = rbd.template_rbd(dc_network)
+    m = rbd.template_rbd(dc_network, balance_of_plant=False)
     rows = rbd.rbd_table(m)
     assert rows[0]["path"] == "System" and rows[0]["kind"] == "series"
     assert rows[0]["availability"] == pytest.approx(rbd.availability(m.root))
@@ -371,7 +373,7 @@ def test_template_rbd_leaves_slack_generators_out(dc_network):
         carrier=DSR_SLACK_CARRIER,
         p_nom=1000.0,
     )
-    m = rbd.template_rbd(n)
+    m = rbd.template_rbd(n, balance_of_plant=False)
     names = {c.name for c in rbd.components(m.root)}
     assert "dsr_slack_mv" not in names
     assert "dsr_slack_mv" not in {r["name"] for r in m.not_credited}
@@ -385,7 +387,7 @@ def test_grid_interface_upstream_units_are_redundant_not_in_series(dc_network):
     n.generators.loc["grid_supply_b", ["outage_rate_value", "mttr_hours"]] = (0.01, 5.0)
     n.add("Generator", "grid_pv", bus="grid", carrier="solar", p_nom=20.0)
     n.generators_t.p_max_pu["grid_pv"] = 0.5
-    m = rbd.template_rbd(n)
+    m = rbd.template_rbd(n, balance_of_plant=False)
     grid = m.root.children[0].children[0]
     pool, link = grid.children
     assert isinstance(pool, KofN) and pool.threshold_mw == pytest.approx(39.8)
@@ -406,14 +408,14 @@ def test_template_rbd_refuses_two_source_buses(dc_network):
     n.add("Bus", "dc_mv_b", v_nom=33.0, carrier="AC")
     n.add("Link", "site_transformer_b", bus0="dc_mv_b", bus1="it_bus", p_nom=80.0)
     with pytest.raises(ValueError, match="one source bus"):
-        rbd.template_rbd(n)
+        rbd.template_rbd(n, balance_of_plant=False)
 
 
 def test_template_rbd_refuses_an_unfed_critical_bus(dc_network):
     n = dc_network.copy()
     n.links.at["site_transformer", "p_nom"] = 0.0
     with pytest.raises(ValueError, match="no rated branch"):
-        rbd.template_rbd(n)
+        rbd.template_rbd(n, balance_of_plant=False)
 
 
 # ── guards and edge cases (mutant follow-ups) ─────────────────────────────
@@ -511,18 +513,18 @@ def test_table_rules_for_count_and_parallel_blocks():
 
 def test_template_static_critical_load_counts(dc_network):
     n = dc_network.copy()
-    base = rbd.template_rbd(n).assumptions["critical_peak_mw"]
+    base = rbd.template_rbd(n, balance_of_plant=False).assumptions["critical_peak_mw"]
     n.add("Load", "it_static", bus="it_bus", p_set=2.0)
-    assert rbd.template_rbd(n).assumptions["critical_peak_mw"] == pytest.approx(
-        base + 2.0
-    )
+    assert rbd.template_rbd(n, balance_of_plant=False).assumptions[
+        "critical_peak_mw"
+    ] == pytest.approx(base + 2.0)
 
 
 def test_template_refuses_an_unloaded_critical_bus(dc_network):
     n = dc_network.copy()
     n.loads_t.p_set["it_load"] = 0.0
     with pytest.raises(ValueError, match="carries no load"):
-        rbd.template_rbd(n)
+        rbd.template_rbd(n, balance_of_plant=False)
 
 
 def test_template_refuses_a_source_bus_with_no_firm_supply(dc_network):
@@ -530,13 +532,13 @@ def test_template_refuses_a_source_bus_with_no_firm_supply(dc_network):
     n.links.at["grid_import", "eh_role"] = ""
     n.generators.loc[[f"genset_{i}" for i in range(1, 5)], "p_nom"] = 0.0
     with pytest.raises(ValueError, match="nothing supplies"):
-        rbd.template_rbd(n)
+        rbd.template_rbd(n, balance_of_plant=False)
 
 
 def test_template_without_a_grid_import_uses_the_gensets(dc_network):
     n = dc_network.copy()
     n.links.at["grid_import", "eh_role"] = ""
-    supply = rbd.template_rbd(n).root.children[0]
+    supply = rbd.template_rbd(n, balance_of_plant=False).root.children[0]
     assert [c.name for c in supply.children] == [f"genset_{i}" for i in range(1, 5)]
 
 
@@ -556,7 +558,7 @@ def test_grid_interface_needs_a_rated_import_with_firm_supply_behind_it(
         n.generators_t.p_max_pu["grid_supply"] = 1.0
     else:
         n.generators.at["grid_supply", "p_nom"] = 0.0
-    supply = rbd.template_rbd(n).root.children[0]
+    supply = rbd.template_rbd(n, balance_of_plant=False).root.children[0]
     assert [c.name for c in supply.children] == [f"genset_{i}" for i in range(1, 5)]
 
 
@@ -569,7 +571,7 @@ def test_template_line_feeder_from_either_end(dc_network):
     n.add("Line", "elsewhere", bus0="dc_mv", bus1="grid", s_nom=50.0, x=0.1)
     for ln in ("feeder_a", "feeder_b", "unsized", "elsewhere"):
         n.lines.loc[ln, ["outage_rate_value", "mttr_hours"]] = (0.01, 10.0)
-    m = rbd.template_rbd(n)
+    m = rbd.template_rbd(n, balance_of_plant=False)
     feeders = m.root.children[1]
     assert [(c.name, c.capacity_mw) for c in feeders.children] == [
         ("feeder_a", 50.0),
@@ -581,12 +583,15 @@ def test_template_line_feeder_from_either_end(dc_network):
 
 
 def test_template_feeder_capacity_is_delivered_mw(dc_network):
-    feeders = rbd.template_rbd(dc_network).root.children[1]
+    feeders = rbd.template_rbd(dc_network, balance_of_plant=False).root.children[1]
     assert feeders.children[0].capacity_mw == pytest.approx(80.0 * 0.99)
 
 
 def test_storage_notes_distinguish_built_from_unsized(dc_network):
-    notes = {r["name"]: r["note"] for r in rbd.template_rbd(dc_network).not_credited}
+    notes = {
+        r["name"]: r["note"]
+        for r in rbd.template_rbd(dc_network, balance_of_plant=False).not_credited
+    }
     assert notes["ups_battery"].startswith("energy-limited")
     assert notes["bess_new"].startswith("no capacity")
 
@@ -688,12 +693,12 @@ def test_block_capacity_must_be_finite_and_non_negative(kind, cap):
 
 def test_assumed_failed_reaches_the_model_and_the_system_row(dc_network):
     # R3.
-    clean = rbd.template_rbd(dc_network)
+    clean = rbd.template_rbd(dc_network, balance_of_plant=False)
     assert clean.assumptions["assumed_failed"] == []
     assert rbd.rbd_table(clean)[0]["note"] == ""
     n = dc_network.copy()
     n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]] = math.nan
-    m = rbd.template_rbd(n)
+    m = rbd.template_rbd(n, balance_of_plant=False)
     assert m.assumptions["assumed_failed"] == ["site_transformer"]
     system = rbd.rbd_table(m)[0]
     assert system["name"] == "System"
@@ -707,7 +712,7 @@ def test_static_p_max_pu_is_folded_into_genset_capacity(dc_network):
     n = dc_network.copy()
     gensets = [f"genset_{i}" for i in range(1, 5)]
     n.generators.loc[gensets, "p_max_pu"] = 0.5
-    m = rbd.template_rbd(n)
+    m = rbd.template_rbd(n, balance_of_plant=False)
     supply = m.root.children[0]
     caps = {c.name: c.capacity_mw for c in supply.children[1:]}
     assert caps == dict.fromkeys(gensets, 5.0)
@@ -726,7 +731,7 @@ def test_outages_in_p_max_pu_units_are_not_credited(dc_network):
     n.generators.loc[gensets, "p_max_pu"] = 0.97
     n.generators["p_max_pu_includes_outages"] = False
     n.generators.loc[gensets, "p_max_pu_includes_outages"] = True
-    m = rbd.template_rbd(n)
+    m = rbd.template_rbd(n, balance_of_plant=False)
     supply = m.root.children[0]
     assert [c.name for c in supply.children] == ["Grid interface (grid_import)"]
     notes = {r["name"]: r["note"] for r in m.not_credited}
@@ -739,7 +744,7 @@ def test_zero_rated_feeder_is_listed_not_credited(dc_network):
     # N2.
     n = dc_network.copy()
     n.add("Link", "spare_feeder", bus0="dc_mv", bus1="it_bus", p_nom=0.0)
-    m = rbd.template_rbd(n)
+    m = rbd.template_rbd(n, balance_of_plant=False)
     assert [c.name for c in m.root.children[1].children] == ["site_transformer"]
     row = next(r for r in m.not_credited if r["name"] == "spare_feeder")
     assert row == {
