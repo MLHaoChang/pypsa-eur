@@ -209,6 +209,8 @@ export interface EmtJudgment {
   run_stale?: boolean
   cases?: EmtJudgmentCase[]
   status_counts?: Record<string, number>
+  /** The read-back header; `plant_ratings` (GC-28) is set only for a pack written with plant ratings. */
+  header?: { plant_ratings?: string | null } | null
 }
 
 /** One value a PowerFactory (DGS) case could not carry, from the case's manifest. */

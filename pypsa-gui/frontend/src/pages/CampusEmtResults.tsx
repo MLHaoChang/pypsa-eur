@@ -34,6 +34,17 @@ export function emtCountLine(cases: EmtJudgmentCase[]): string {
   return `${n.pass} pass · ${n.fail} fail · ${n.unknown} not judged`
 }
 
+const PLANT_MATCH = 'match campus plant '
+const PLANT_NOT_CHECKED = 'not checked: this campus does not declare its plant'
+
+/** The judgment's plant-ratings note (GC-28) in words, or null when the pack carries no ratings. */
+export function plantRatingsLine(text: string | null | undefined): string | null {
+  if (!text) return null
+  if (text.startsWith(PLANT_MATCH)) return `Plant ratings: from the campus's declared plant, unit ${text.slice(PLANT_MATCH.length)}.`
+  if (text === PLANT_NOT_CHECKED) return 'Plant ratings: not checked, because the campus does not declare its plant.'
+  return `Plant ratings: ${text}`
+}
+
 /** The EMT results of one PSS/E bundle: upload the engineer's result files, judge again, read the judgment.
  *  The backend stores one judgment per run, so only the bundle it names shows it. */
 /** A long case list folds after this many cases, behind "(N more) Show all". */
@@ -81,6 +92,9 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
           )}
           {mine.cases!.length === 0 && <p data-testid={`emt-empty-${bundle}`} className="text-muted">This judgment has no cases, so nothing is judged.</p>}
           <p data-testid={`emt-counts-${bundle}`} className="tabular-nums">{emtCountLine(mine.cases!)}</p>
+          {plantRatingsLine(mine.header?.plant_ratings) && (
+            <p data-testid={`emt-plant-${bundle}`} className="text-[11px] text-muted">{plantRatingsLine(mine.header?.plant_ratings)}</p>
+          )}
           <p data-testid={`emt-key-${bundle}`} className="text-[11px] text-muted flex items-center gap-1.5 my-1">
             Key: <Tag tone="ok">pass</Tag> within the limits · <Tag tone="err">fail</Tag> outside a limit · <Tag>not judged</Tag> no usable result, the reason is given
           </p>
