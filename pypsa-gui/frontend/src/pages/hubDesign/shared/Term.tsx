@@ -58,6 +58,9 @@ export const TERM_FALLBACK = {
     "A hard condition you described, such as a heatwave or a dark, windless week, is applied and the plan is re-run to measure the shortfall.",
   fmea_class_d:
     "A failure you added yourself, with your own estimate of how often it happens and what one event costs. It is kept with the project.",
+  // DC chain 16: the FMECA table's cut-set column.
+  fmeca_cut_order:
+    "How many failures, this one included, take the supply to the critical load down. 1 means one failure is enough: a single point of failure.",
   fmea_engine:
     "How this row was worked out: a quick estimate for a generator, a full re-run of the plan for connections and stress scenarios, or your own figures.",
   fmea_severity:

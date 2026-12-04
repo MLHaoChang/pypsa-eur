@@ -868,7 +868,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   remaining_basis_written_off: v => `${taxLayerLabel(v)}: the tax value not yet depreciated is deducted in the last year of the case.`,
 }
 
-const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+export const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** The German pack's tax layers by name; any other layer by its own name. */
 const TAX_LAYER_LABELS: Record<string, string> = { kst: 'Corporate income tax (KSt)', gewst: 'Trade tax (GewSt)' }
