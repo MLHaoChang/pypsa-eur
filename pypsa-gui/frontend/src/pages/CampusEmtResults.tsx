@@ -36,10 +36,14 @@ export function emtCountLine(cases: EmtJudgmentCase[]): string {
 
 /** The EMT results of one PSS/E bundle: upload the engineer's result files, judge again, read the judgment.
  *  The backend stores one judgment per run, so only the bundle it names shows it. */
+/** A long case list folds after this many cases, behind "(N more) Show all". */
+const FOLD_AFTER = 5
+
 export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
   const qc = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [all, setAll] = useState(false)
   const judgment = useQuery({ queryKey: ['campus-judgment', name], queryFn: () => campusApi.judgment(name), retry: false })
   const done = (j: EmtJudgment) => { setRefusal(null); qc.setQueryData(['campus-judgment', name], j) }
   const upload = useMutation({ mutationFn: (files: File[]) => campusApi.uploadEmtResults(name, bundle, files), onSuccess: done, onError: e => setRefusal(emtRefusal(e)) })
@@ -55,27 +59,29 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
           onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length) upload.mutate(files) }} />
         <Btn onClick={() => input.current?.click()} disabled={busy}
           title="The result files the EMT tool wrote for this case: .csv, .inf, .out and the .status.txt log. They replace any earlier upload for this case.">
-          {upload.isPending ? 'Judging' : 'Upload EMT results'}
+          Upload EMT results
         </Btn>
-        {mine && (
-          <Btn onClick={() => judge.mutate()} disabled={busy} title="Judge this case's stored results again">Judge again</Btn>
-        )}
+        <Btn onClick={() => judge.mutate()} disabled={busy || !mine} title="Judge this case's stored results">{mine ? 'Judge again' : 'Judge'}</Btn>
+        {!mine && !busy && <span className="text-muted">Upload EMT results first.</span>}
+        <span role="status" data-testid={`emt-status-${bundle}`} className="text-muted">{busy ? 'Judging…' : ''}</span>
       </div>
+      <p className="text-[11px] text-muted mt-0.5">Files: &lt;case id&gt;.csv, .inf, .out, .status.txt</p>
       {refusal && <p data-testid={`emt-refusal-${bundle}`} className="text-warn mt-1">{refusal}</p>}
       {judgment.isError && !mine && <p className="text-warn mt-1">The EMT judgment could not be loaded. Reload the page to try again.</p>}
       {mine && (
         <div data-testid={`emt-judgment-${bundle}`} className="mt-1">
           {(mine.stale || mine.run_stale) && (
             <p data-testid={`emt-stale-${bundle}`} className="text-warn border border-warn/40 rounded px-3 py-2 mb-1">
-              This judgment is out of date: the campus or the case changed after it. Run the study again, then upload the results again.
+              Out of date: the results or the run changed after this judgment. Judge again to update it.
             </p>
           )}
+          {mine.cases!.length === 0 && <p data-testid={`emt-empty-${bundle}`} className="text-muted">This judgment has no cases, so nothing is judged.</p>}
           <p data-testid={`emt-counts-${bundle}`} className="tabular-nums">{emtCountLine(mine.cases!)}</p>
           <p data-testid={`emt-key-${bundle}`} className="text-[11px] text-muted flex items-center gap-1.5 my-1">
             Key: <Tag tone="ok">pass</Tag> within the limits · <Tag tone="err">fail</Tag> outside a limit · <Tag>not judged</Tag> no usable result, the reason is given
           </p>
           <ul className="space-y-0.5">
-            {mine.cases!.map(c => {
+            {(all ? mine.cases! : mine.cases!.slice(0, FOLD_AFTER)).map(c => {
               const s = statusOf(c.status)
               return (
                 <li key={String(c.case_id)} data-testid={`emt-case-${bundle}-${c.case_id}`} className="flex items-baseline gap-2">
@@ -86,6 +92,9 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
               )
             })}
           </ul>
+          {mine.cases!.length > FOLD_AFTER && !all && (
+            <button type="button" data-testid={`emt-show-all-${bundle}`} aria-expanded={false} className="text-text underline" onClick={() => setAll(true)}>({mine.cases!.length - FOLD_AFTER} more) Show all</button>
+          )}
           {mine.judged_at && <p className="text-[11px] text-muted mt-1">Judged {mine.judged_at.slice(0, 16).replace('T', ' ')} UTC.</p>}
         </div>
       )}

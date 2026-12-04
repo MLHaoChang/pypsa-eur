@@ -59,6 +59,48 @@ describe('EMT results of one PSS/E bundle', () => {
     expect(await screen.findByTestId('emt-stale-b1')).toBeTruthy()
   })
 
+  it('a stale judgment with 3 pass and 0 fail says it is out of date, first', async () => {
+    api.judgment.mockResolvedValue(judged({ stale: true, cases: [1, 2, 3].map(i => ({ case_id: i, kind: 'k', status: 'pass', detail: '' })) }))
+    renderIt()
+    const stale = await screen.findByTestId('emt-stale-b1')
+    expect(stale.textContent).toBe('Out of date: the results or the run changed after this judgment. Judge again to update it.')
+    expect(stale.compareDocumentPosition(screen.getByTestId('emt-counts-b1')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a judgment with no cases passes nothing', async () => {
+    api.judgment.mockResolvedValue(judged({ cases: [] }))
+    renderIt()
+    expect(await screen.findByTestId('emt-empty-b1')).toBeTruthy()
+    expect(screen.getByTestId('emt-counts-b1').textContent).toBe('0 pass · 0 fail · 0 not judged')
+  })
+
+  it('before any judgment the button reads Judge, is disabled and says why', async () => {
+    api.judgment.mockResolvedValue({ has_judgment: false })
+    renderIt()
+    await screen.findByText(/No EMT results judged/)
+    expect((screen.getByText('Judge') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('Upload EMT results first.')).toBeTruthy()
+    expect(screen.getByText(/Files: <case id>\.csv, \.inf, \.out, \.status\.txt/)).toBeTruthy()
+  })
+
+  it('folds more than 5 cases behind "(N more) Show all"', async () => {
+    api.judgment.mockResolvedValue(judged())
+    renderIt()
+    await screen.findByTestId('emt-counts-b1')
+    expect(screen.queryByTestId('emt-case-b1-6')).toBeNull()
+    await userEvent.click(screen.getByText('(1 more) Show all'))
+    expect(screen.getByTestId('emt-case-b1-6')).toBeTruthy()
+  })
+
+  it('pins the refusal sentence of every known error kind', () => {
+    const kinds = ['campus_results_too_many', 'campus_result_too_large', 'campus_results_too_large', 'campus_run_in_progress',
+      'campus_pack_results_link', 'campus_judgment_unavailable', 'campus_judgment_unreadable']
+    const sentences = kinds.map(k => emtRefusal({ response: { data: { detail: { error_kind: k } } } }))
+    expect(new Set(sentences).size).toBe(kinds.length)
+    sentences.forEach(t => { expect(t).not.toMatch(/campus_|;/) })
+    expect(sentences[3]).toBe('A grid study is running. Upload again when it has finished.')
+  })
+
   it('uploads the chosen files for this bundle and shows the new judgment', async () => {
     api.judgment.mockResolvedValue({ has_judgment: false })
     api.uploadEmtResults.mockResolvedValue(judged())
