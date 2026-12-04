@@ -201,3 +201,35 @@ def split_signed_ac_p(n: pypsa.Network, entries: list[StorageEntry]) -> dict[Sto
         if flows is not None:
             out[e] = flows[1] - flows[0]
     return out
+
+
+@dataclass(frozen=True)
+class EnergyState:
+    """A solved storage's energy side (DC chain 45, the degradation's input): its state of charge (store-side
+    MWh by snapshot), energy capacity E (MWh) and discharge efficiency (store side to its bus)."""
+
+    soc_mwh: pd.Series
+    e_nom_mwh: float
+    eff_dispatch: float
+
+
+def state_of_charge(n: pypsa.Network, component: str, name: str) -> EnergyState | None:
+    """The `EnergyState` of StorageUnit or Store `name` (`component` the class name), sized by
+    `solved_capacity`'s rule as `list_storages` sizes it; None when the solve wrote no state of charge for it or
+    its energy capacity is not positive."""
+    from services.adequacy.copt import solved_capacity
+
+    if component == "StorageUnit":
+        row = n.storage_units.loc[name]
+        e_nom = _max_hours(row) * float(solved_capacity(row))
+        frame, col, eff = "storage_units_t", "state_of_charge", efficiency(row, "efficiency_dispatch")
+    elif component == "Store":
+        row = n.stores.loc[name]
+        e_nom, frame, col, eff = _energy_capacity(row), "stores_t", "e", 1.0
+    else:
+        raise ValueError(f"{component} is not a storage component")
+    soc = getattr(getattr(n, frame, None), col, None)
+    if soc is None or name not in soc.columns or not (math.isfinite(e_nom) and e_nom > 0):
+        return None
+    s = soc[name].reindex(n.snapshots).astype(float)
+    return None if s.isna().any() else EnergyState(s, e_nom, eff)

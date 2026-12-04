@@ -127,6 +127,15 @@ class StorageYear:
     charge_surplus_cost: float | None
     om_keys: tuple[str, ...] = ()
     money_year: int | None = None
+    #: The year's cycling from the dispatch (DC chain 45): equivalent full
+    #: cycles (store-side energy discharged / energy capacity) and the
+    #: throughput-weighted mean cycle depth, both display figures, and the
+    #: rainflow cycles as (depth as a fraction of capacity, cycles in the
+    #: year), which the fade is summed over. `cycles` None = not established:
+    #: `degradation.apply` leaves the asset at its stated life.
+    cycles: float | None = None
+    depth_of_discharge: float | None = None
+    cycle_counts: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -626,6 +635,11 @@ class FinanceCase:
     # site-today baseline (grid-to-process ticket 11); empty without a
     # baseline or a shortfall slack, and then left out of the case hash.
     product_shortfall: tuple[ProductShortfall, ...] = ()
+    # Each cycling storage asset's degradation (DC chain 45,
+    # `degradation.apply`): its fade by year and the life it set on the fading
+    # part (already in `assets`). Empty without cycling, and then left out of
+    # the case hash.
+    degradation: tuple = ()  # of `degradation.BessDegradation` (which imports this module)
 
 
 def cod_year_of(case: FinanceCase, name: str, cod_year: int) -> int:
