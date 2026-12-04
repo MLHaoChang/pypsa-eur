@@ -38,10 +38,12 @@ from models.load_smoothing import SmoothingSettings
 from services.atomic_io import atomic_write_text
 from services.control_settings import _envelope_terms, _filter_row
 from services.dc_hires_load import HiresWindow
-from services.solver.envelope_floors import floors_from_envelope
+from services.solver.envelope_floors import floors_from_envelope, sizing_floor
 
 #: One-way charge and discharge efficiency when neither the settings nor the unit give one (assumed).
 DEFAULT_EFFICIENCY = 0.95
+#: The usable SOC window (pu) when neither the settings nor the unit give one (assumed, generic engineering).
+DEFAULT_SOC_BAND = (0.1, 0.9)
 #: Relative slack before a simulated value counts as below its closed-form floor (float noise, not engineering).
 FLOOR_TOLERANCE = 1e-6
 
@@ -84,6 +86,8 @@ class SmoothingRun:
     cutoff_hz: float | None
     efficiency_store: float
     efficiency_dispatch: float
+    soc_band: tuple[float, float]
+    soc_source: str
     windows: list[SmoothedWindow]
     notes: list[str] = field(default_factory=list)
 
@@ -159,11 +163,24 @@ def _efficiency(given: float | None, unit: float | None) -> float:
     return DEFAULT_EFFICIENCY
 
 
+def _soc_band(s: SmoothingSettings, unit: tuple[float, float] | None) -> tuple[tuple[float, float], str]:
+    if s.soc_min_pu is not None:
+        return (float(s.soc_min_pu), float(s.soc_max_pu)), "settings"
+    if unit is not None:
+        lo, hi = (float(v) for v in unit)
+        if not (math.isfinite(lo) and math.isfinite(hi) and 0 <= lo < hi <= 1):
+            raise LoadSmoothingError(f"unit_soc_band: the unit's SOC window {unit} is not 0 <= min < max <= 1")
+        return (lo, hi), "the load-side unit's e_min/e_max"
+    return DEFAULT_SOC_BAND, "assumed (generic engineering)"
+
+
 def smooth_windows(windows: list[HiresWindow], settings: SmoothingSettings, *, ramp_mw_per_min: float,
-                   envelope: dict | None = None, unit_efficiency: tuple[float, float] | None = None
-                   ) -> SmoothingRun:
+                   envelope: dict | None = None, unit_efficiency: tuple[float, float] | None = None,
+                   unit_soc_band: tuple[float, float] | None = None) -> SmoothingRun:
     """The controller on each 06 window's facility load. ``unit_efficiency`` is the load-side unit's
-    (efficiency_store, efficiency_dispatch); the settings override it, and 0.95 each stands in for both."""
+    (efficiency_store, efficiency_dispatch); the settings override it, and 0.95 each stands in for both.
+    ``unit_soc_band`` is its usable (min, max) SOC in pu; the settings override it, and 0.1-0.9 is assumed
+    without either."""
     if not windows:
         raise LoadSmoothingError("windows: no event windows to smooth; generate the 06 windows first")
     ramp = _ramp(ramp_mw_per_min)
@@ -173,6 +190,7 @@ def smooth_windows(windows: list[HiresWindow], settings: SmoothingSettings, *, r
     u_ch, u_dis = unit_efficiency or (None, None)
     eta_ch = _efficiency(settings.efficiency_store, u_ch)
     eta_dis = _efficiency(settings.efficiency_dispatch, u_dis)
+    band, band_source = _soc_band(settings, unit_soc_band)
     out: list[SmoothedWindow] = []
     for w in windows:
         load = w.facility_mw
@@ -185,13 +203,15 @@ def smooth_windows(windows: list[HiresWindow], settings: SmoothingSettings, *, r
         notes.append(f"cut-off {cutoff:.4g} Hz from the envelope: min(f_ramp, f_osc), as the control-settings sheet")
     if (settings.efficiency_store, settings.efficiency_dispatch) == (None, None) and unit_efficiency is None:
         notes.append(f"efficiencies assumed {DEFAULT_EFFICIENCY:g} one way (no load-side unit given)")
-    return SmoothingRun(settings, ramp, cutoff, eta_ch, eta_dis, out, notes)
+    if band_source.startswith("assumed"):
+        notes.append(f"SOC window assumed {band[0]:g}-{band[1]:g} pu (no load-side unit given)")
+    return SmoothingRun(settings, ramp, cutoff, eta_ch, eta_dis, band, band_source, out, notes)
 
 
 # -- requirements -----------------------------------------------------------------------------------------------
 
-def _row(id_: str, quantity: str, value, unit: str, note: str) -> dict:
-    return {"id": id_, "quantity": quantity, "value": value, "unit": unit, "source": "simulated", "note": note}
+def _row(id_: str, quantity: str, value, unit: str, note: str, source: str = "simulated") -> dict:
+    return {"id": id_, "quantity": quantity, "value": value, "unit": unit, "source": source, "note": note}
 
 
 def requirements(run: SmoothingRun, *, active_hours: float | None = None) -> list[dict]:
@@ -202,14 +222,15 @@ def requirements(run: SmoothingRun, *, active_hours: float | None = None) -> lis
     window. Equivalent cycles per year: the mean discharge throughput (at the cells) per window hour x
     ``active_hours`` / nameplate, an upper estimate since the windows are the year's worst hours; None
     without ``active_hours``."""
-    s, ws = run.settings, run.windows
+    ws = run.windows
+    lo, hi = run.soc_band
     power = max(float(np.abs(w.bess_mw).max()) for w in ws)
     up = max(float(w.energy_mwh.max()) for w in ws)
     down = max(float(-w.energy_mwh.min()) for w in ws)
     usable = up + down
-    width = s.soc_max_pu - s.soc_min_pu
+    width = hi - lo
     nameplate = usable / width
-    setpoint = s.soc_min_pu + (down / usable * width if usable > 0 else width / 2.0)
+    setpoint = lo + (down / usable * width if usable > 0 else width / 2.0)
     c_rate = power / nameplate if nameplate > 0 else None
     per_hour = float(np.mean([
         np.clip(w.bess_mw, 0.0, None).sum() * w.resolution_s / 3600.0 / run.efficiency_dispatch
@@ -219,18 +240,20 @@ def requirements(run: SmoothingRun, *, active_hours: float | None = None) -> lis
     else:
         cycles = per_hour * float(active_hours) / nameplate
         c_note = (f"{per_hour:.4g} MWh discharged per window hour x {active_hours:g} active h / nameplate; an "
-                  "upper estimate, the windows being the year's worst hours")
+                  "upper estimate, since the windows are the year's worst hours (the peak and largest steps)")
     ramp_seen = max(w.max_poc_ramp_mw_per_min for w in ws)
     return [
         _row("power_mw", "Power", power, "MW", "largest |battery power| over the windows"),
         _row("energy_mwh", "Usable energy", usable, "MWh",
              f"{up:.4g} MWh above the setpoint + {down:.4g} MWh below it"),
         _row("nameplate_mwh", "Nameplate energy", nameplate, "MWh",
-             f"usable / the SOC window {s.soc_min_pu:g}-{s.soc_max_pu:g}"),
+             f"usable / the SOC window {lo:g}-{hi:g} pu"),
         _row("c_rate", "C-rate", c_rate, "1/h", "power / nameplate"),
-        _row("soc_min_pu", "SOC band, low", s.soc_min_pu, "pu", "the usable window's bottom"),
+        _row("soc_min_pu", "SOC band, low", lo, "pu", f"the usable window's bottom: {run.soc_source}",
+             "assumed" if run.soc_source.startswith("assumed") else "input"),
         _row("soc_setpoint_pu", "SOC setpoint", setpoint, "pu", "the start SOC recovery returns to"),
-        _row("soc_max_pu", "SOC band, high", s.soc_max_pu, "pu", "the usable window's top"),
+        _row("soc_max_pu", "SOC band, high", hi, "pu", f"the usable window's top: {run.soc_source}",
+             "assumed" if run.soc_source.startswith("assumed") else "input"),
         _row("equivalent_cycles_per_year", "Equivalent cycles per year", cycles, "1/yr", c_note),
         _row("max_poc_ramp_mw_per_min", "Max ramp seen at the PoC", ramp_seen, "MW/min",
              f"limit {run.ramp_mw_per_min:g} MW/min"),
@@ -251,13 +274,15 @@ _ABOVE = ("the filter lags the load beyond the ramp-limited triangle the floor a
 
 def reconcile(rows: list[dict], envelope: dict, ramp_mw_per_min: float) -> list[dict]:
     """The simulated power and usable energy beside the closed-form floors of the same envelope and ramp.
-    Each row says whether the simulation meets the floor and, where they differ, why."""
+    Each row says whether the simulation meets the floor and, where they differ, why; ``used`` is the
+    floor the LP takes (`envelope_floors.sizing_floor`)."""
     floors = floors_from_envelope(envelope, _ramp(ramp_mw_per_min))
     out = []
     for id_, floor_key, unit in (("power_mw", "power_floor_mw", "MW"), ("energy_mwh", "energy_floor_mwh", "MWh")):
         sim, floor = float(value(rows, id_)), float(floors[floor_key])
         below = sim < floor * (1.0 - FLOOR_TOLERANCE)
-        out.append({"id": id_, "floor": floor, "simulated": sim, "delta": sim - floor, "unit": unit,
+        out.append({"id": id_, "floor": floor, "simulated": sim, "delta": sim - floor,
+                    "used": sizing_floor(floor, sim), "unit": unit,
                     "status": "below floor" if below else "meets floor",
                     "reason": _BELOW if below else (_ABOVE if sim > floor * (1.0 + FLOOR_TOLERANCE) else "")})
     return out

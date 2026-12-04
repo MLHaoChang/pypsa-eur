@@ -35,14 +35,17 @@ class SmoothingSettings(BaseModel):
     #: One-way charge and discharge efficiencies; None takes the load-side unit's, else 0.95 each.
     efficiency_store: Finite | None = Field(default=None, gt=0, le=1)
     efficiency_dispatch: Finite | None = Field(default=None, gt=0, le=1)
-    #: The battery's usable SOC window (pu of nameplate MWh) the requirement is sized into.
-    soc_min_pu: Finite = Field(default=0.1, ge=0, lt=1)
-    soc_max_pu: Finite = Field(default=0.9, gt=0, le=1)
+    #: The battery's usable SOC window (pu of nameplate MWh) the requirement is sized into. None takes the
+    #: load-side unit's, else 0.1-0.9 (assumed). Give both or neither.
+    soc_min_pu: Finite | None = Field(default=None, ge=0, lt=1)
+    soc_max_pu: Finite | None = Field(default=None, gt=0, le=1)
 
     @model_validator(mode="after")
     def _ordered(self) -> SmoothingSettings:
         if self.band_low_hz >= self.band_high_hz:
             raise ValueError("band_low_hz must be below band_high_hz")
-        if self.soc_min_pu >= self.soc_max_pu:
+        if (self.soc_min_pu is None) != (self.soc_max_pu is None):
+            raise ValueError("give both soc_min_pu and soc_max_pu, or neither")
+        if self.soc_min_pu is not None and self.soc_min_pu >= self.soc_max_pu:
             raise ValueError("soc_min_pu must be below soc_max_pu")
         return self

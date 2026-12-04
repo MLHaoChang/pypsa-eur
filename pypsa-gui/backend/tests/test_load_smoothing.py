@@ -103,9 +103,11 @@ def test_discharge_draws_more_from_the_cells_and_charge_stores_less():
     assert e_ch[-1] == pytest.approx(taken * 0.5, rel=1e-12)
 
 
-def test_a_flat_load_moves_nothing():
-    poc, bess, e = _run(np.full(500, 42.0))
-    assert np.allclose(poc, 42.0) and np.allclose(bess, 0.0, atol=1e-9) and np.allclose(e, 0.0, atol=1e-12)
+@pytest.mark.parametrize("kw", [{}, {"filter": "band", "band_low_hz": 0.05, "band_high_hz": 2.0}])
+def test_a_flat_load_moves_nothing(kw):
+    """Both filters start in steady state at L(0): no start transient, b = 0 and PoC = L throughout."""
+    poc, bess, e = _run(np.full(500, 42.0), settings=_settings(**kw))
+    assert np.abs(poc - 42.0).max() < 1e-9 and np.abs(bess).max() < 1e-9 and np.abs(e).max() < 1e-12
 
 
 def test_the_band_filter_passes_slow_change_to_the_grid():
@@ -142,7 +144,7 @@ def test_a_bad_load_is_refused():
 @pytest.mark.parametrize("kw", [
     {"cutoff_hz": 0.0}, {"cutoff_hz": float("nan")}, {"recovery_s": 0.0}, {"efficiency_store": 0.0},
     {"efficiency_dispatch": 1.5}, {"band_low_hz": 2.0, "band_high_hz": 1.0}, {"soc_min_pu": 0.9, "soc_max_pu": 0.5},
-    {"filter": "highpass"}, {"unknown": 1},
+    {"filter": "highpass"}, {"unknown": 1}, {"soc_min_pu": 0.2},
 ])
 def test_settings_are_bounded(kw):
     with pytest.raises(ValidationError):
@@ -170,6 +172,30 @@ def test_efficiencies_come_from_settings_then_unit_then_default():
     assert (r.efficiency_store, r.efficiency_dispatch) == (0.9, 0.8)
     r = L.smooth_windows(w, _settings(efficiency_store=0.7), ramp_mw_per_min=60.0, unit_efficiency=(0.9, 0.8))
     assert (r.efficiency_store, r.efficiency_dispatch) == (0.7, 0.8)
+
+
+def test_the_soc_window_comes_from_settings_then_unit_then_assumed():
+    w = [_window(np.full(10, 5.0))]
+    r = L.smooth_windows(w, _settings(), ramp_mw_per_min=60.0)
+    assert (r.soc_band, r.soc_source) == ((0.1, 0.9), "assumed (generic engineering)")
+    assert any("SOC window assumed 0.1-0.9" in n for n in r.notes)
+    rows = {x["id"]: x for x in L.requirements(r)}
+    assert (rows["soc_min_pu"]["source"], rows["soc_max_pu"]["value"]) == ("assumed", 0.9)
+    r = L.smooth_windows(w, _settings(), ramp_mw_per_min=60.0, unit_soc_band=(0.2, 0.95))
+    assert (r.soc_band, r.soc_source) == ((0.2, 0.95), "the load-side unit's e_min/e_max")
+    assert {x["id"]: x["source"] for x in L.requirements(r)}["soc_min_pu"] == "input"
+    r = L.smooth_windows(w, _settings(soc_min_pu=0.3, soc_max_pu=0.7), ramp_mw_per_min=60.0,
+                         unit_soc_band=(0.2, 0.95))
+    assert (r.soc_band, r.soc_source) == ((0.3, 0.7), "settings")
+    with pytest.raises(L.LoadSmoothingError, match="unit_soc_band"):
+        L.smooth_windows(w, _settings(), ramp_mw_per_min=60.0, unit_soc_band=(0.9, 0.2))
+
+
+def test_nameplate_is_usable_over_the_unit_band():
+    load = np.r_[np.full(100, 50.0), np.full(2000, 60.0)]
+    r = L.smooth_windows([_window(load)], _settings(), ramp_mw_per_min=60.0, unit_soc_band=(0.0, 0.5))
+    rows = L.requirements(r)
+    assert L.value(rows, "nameplate_mwh") == pytest.approx(L.value(rows, "energy_mwh") / 0.5, rel=1e-12)
 
 
 def test_no_windows_is_refused():
@@ -225,6 +251,7 @@ def test_reconcile_meets_the_power_floor_and_explains_the_energy_gap():
     assert rec["power_mw"]["floor"] == 10.0
     assert rec["energy_mwh"]["floor"] == pytest.approx(200.0 / 7200.0, rel=1e-12)
     assert rec["energy_mwh"]["status"] == "below floor"
+    assert rec["energy_mwh"]["used"] == rec["energy_mwh"]["floor"]  # a simulation below never lowers the floor
     assert "coincide" in rec["energy_mwh"]["reason"]
     assert rec["energy_mwh"]["delta"] == pytest.approx(
         rec["energy_mwh"]["simulated"] - rec["energy_mwh"]["floor"], rel=1e-12)
@@ -233,7 +260,7 @@ def test_reconcile_meets_the_power_floor_and_explains_the_energy_gap():
 def test_reconcile_above_and_at_the_floor():
     rows = [{"id": "power_mw", "value": 12.0}, {"id": "energy_mwh", "value": 200.0 / 7200.0}]
     rec = {r["id"]: r for r in L.reconcile(rows, ENV, 60.0)}
-    assert (rec["power_mw"]["status"], rec["power_mw"]["delta"]) == ("meets floor", 2.0)
+    assert (rec["power_mw"]["status"], rec["power_mw"]["delta"], rec["power_mw"]["used"]) == ("meets floor", 2.0, 12.0)
     assert "lags" in rec["power_mw"]["reason"]
     assert (rec["energy_mwh"]["status"], rec["energy_mwh"]["reason"]) == ("meets floor", "")
     rows = [{"id": "power_mw", "value": 9.0}, {"id": "energy_mwh", "value": 0.0}]

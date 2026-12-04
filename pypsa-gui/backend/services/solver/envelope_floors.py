@@ -75,6 +75,14 @@ def floors_from_envelope(envelope: dict, ramp_mw_per_min: float) -> dict:
     return {"power_floor_mw": p_floor, "energy_floor_mwh": e_floor}
 
 
+def sizing_floor(closed_form: float, simulated: float | None) -> float:
+    """The floor the LP takes when the smoothing controller (DC chain 07) has a current run: the larger of the
+    closed-form floor and the simulated requirement (GK A ruling on 07 Q1, pending the owner's choice). The
+    windows cover only the event hours and depend on the controller's tuning, so a simulated value below the
+    closed form never lowers the floor. One function, so the rule is a one-line switch."""
+    return closed_form if simulated is None else max(closed_form, simulated)
+
+
 def backup_mwh(spec: DesignIntentSpec | None, critical_mw: float) -> float | None:
     """The backup row's MWh for a design intent: A's autonomy, D's bridge reserve, else None."""
     if spec is None:

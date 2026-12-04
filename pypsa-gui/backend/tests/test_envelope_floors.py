@@ -346,3 +346,10 @@ def test_the_api_refuses_a_negative_non_finite_or_unknown_floor(client, install_
     install_network(_flat())
     r = client.put("/api/simulation/solver_config", json={"envelope_floors": bad})
     assert r.status_code == 422, r.text
+
+
+def test_sizing_floor_takes_the_larger_of_closed_form_and_simulated():
+    """DC chain 07, GK A ruling on Q1: a simulated requirement raises the floor, never lowers it."""
+    assert EF.sizing_floor(10.0, None) == 10.0
+    assert EF.sizing_floor(10.0, 12.5) == 12.5
+    assert EF.sizing_floor(10.0, 7.0) == 10.0
