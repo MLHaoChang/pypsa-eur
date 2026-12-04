@@ -89,7 +89,7 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
         {answer?.receipt.chart && <CheckedChart chart={answer.receipt.chart} compact />}
       </div>
       {/* The same words as the transcript (LC-C7): read by screen readers, shown when opened. */}
-      {body && <div className="sr-only" data-testid="companion-answer-text"><ChatMarkdown>{body}</ChatMarkdown></div>}
+      {body && <div className="sr-only" data-testid="companion-answer-text"><ChatMarkdown lineBreaks={checked}>{body}</ChatMarkdown></div>}
     </section>
   }
   // Opened on a full-screen tab it may sit over page content: capped, scrolls inside (UX, #446).
@@ -108,7 +108,7 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
     </p>}
     {body && <div className={`mt-2 overflow-auto break-words ${expanded ? 'max-h-[40vh]' : 'max-h-32'}`}
       tabIndex={0} aria-label="Canonical answer text" data-testid="companion-answer-text">
-      <ChatMarkdown>{body}</ChatMarkdown>
+      <ChatMarkdown lineBreaks={checked}>{body}</ChatMarkdown>
     </div>}
     {tooLarge && !checked && <p className="mt-2">The full answer is available in the transcript.</p>}
     {checked && !answer && <p className="mt-2 text-muted">

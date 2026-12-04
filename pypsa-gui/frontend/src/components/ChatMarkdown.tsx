@@ -136,6 +136,26 @@ const reportComponents: Components = {
     : <a className="text-accent underline hover:no-underline" target="_blank" rel="noreferrer" {...p} />),
 }
 
+// A checked answer is one sentence group per line, joined with "\n" (hashed as
+// built). Markdown folds a lone newline into a space; this plugin turns it into
+// a line break at render time, so the approved text and its hash stay as stored.
+type MdNode = { type: string; value?: string; children?: MdNode[] }
+function remarkLineBreaks() {
+  const walk = (node: MdNode) => {
+    if (!node.children) return
+    const out: MdNode[] = []
+    for (const child of node.children) {
+      if (child.type !== 'text' || !child.value?.includes('\n')) { walk(child); out.push(child); continue }
+      child.value.split('\n').forEach((part, i) => {
+        if (i > 0) out.push({ type: 'break' })
+        if (part) out.push({ type: 'text', value: part })
+      })
+    }
+    node.children = out
+  }
+  return (tree: MdNode) => walk(tree)
+}
+
 // `rehypePlugins` is optional and off by default: the report viewer passes
 // `rehypeMarkUnverified` so audited numbers get their `<mark>` inside the
 // rendered prose (pages/reports/highlightUnverified.ts); chat passes nothing.
@@ -143,11 +163,11 @@ const reportComponents: Components = {
 // shown as plain names (expert-catalogue spec §7.3), except one the user's
 // message (`userText`) named. Display only: `children` is not changed.
 export default function ChatMarkdown({
-  children, rehypePlugins, externalLinks = 'text', plainNames,
-}: { children: string; rehypePlugins?: Options['rehypePlugins']; externalLinks?: 'text' | 'link'; plainNames?: { userText?: string } }) {
+  children, rehypePlugins, externalLinks = 'text', plainNames, lineBreaks = false,
+}: { children: string; lineBreaks?: boolean; rehypePlugins?: Options['rehypePlugins']; externalLinks?: 'text' | 'link'; plainNames?: { userText?: string } }) {
   return (
     <div className="chat-markdown break-words">
-      <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={rehypePlugins ?? undefined} components={externalLinks === 'link' ? reportComponents : components} urlTransform={artifactUrlTransform}>
+      <Markdown remarkPlugins={lineBreaks ? [remarkGfm, remarkLineBreaks] : [remarkGfm]} rehypePlugins={rehypePlugins ?? undefined} components={externalLinks === 'link' ? reportComponents : components} urlTransform={artifactUrlTransform}>
         {plainNames ? displayPlainNames(children, plainNames) : children}
       </Markdown>
     </div>
