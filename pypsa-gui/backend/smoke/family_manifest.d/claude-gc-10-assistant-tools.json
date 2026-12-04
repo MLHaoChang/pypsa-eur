@@ -1,0 +1,11 @@
+{
+ "tool_families": {
+  "grid_compliance_get": "gridspine-campus",
+  "grid_compliance_set_status": "gridspine-campus",
+  "grid_compliance_set_data": "gridspine-campus",
+  "grid_compliance_freeze": "gridspine-campus",
+  "grid_compliance_log_comment": "gridspine-campus",
+  "grid_compliance_answer_comment": "gridspine-campus",
+  "grid_compliance_build_pack": "gridspine-campus"
+ }
+}
