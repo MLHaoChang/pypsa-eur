@@ -2,7 +2,7 @@
 // for every run status, step status and error kind; no raw key on screen.
 import { describe, expect, it } from 'vitest'
 import {
-  memberWords, stageWords,
+  memberWords, overridesProblemWords, stageWords,
   costWords, errorKindWords, failureBanner, failureRow, fromPercent, labelled, planningOutOfDate,
   reasonWords, runWords, skippedSentence, stepWords, toPercent,
 } from './bundleWords'
@@ -94,5 +94,19 @@ describe('display words', () => {
     expect(stageWords('Load and load-side BESS')).toBe('load and load-side battery')
     expect(stageWords('New stage')).toBe('new stage')
     expect(['best', 'average', 'worst', 'odd'].map(memberWords)).toEqual(['Best case', 'Average case', 'Worst case', 'odd'])
+  })
+})
+
+describe('a stored overrides problem', () => {
+  it('opens with the field label', () => {
+    expect(overridesProblemWords('the scenario overrides cannot be read: load_growth must be between 0.5 and 3, not 7'))
+      .toBe('Load growth (×): 7 is outside 0.5 to 3. Change it and save.')
+    expect(overridesProblemWords("the scenario overrides cannot be read: fuel_price must be a finite number; stress_member 'x' is not a member of the stress bundle (best, average)"))
+      .toBe("Fuel price (×): it must be a number. Stress member: 'x' is not one of the stress members. Change it and save.")
+  })
+  it('reads one plain sentence when no single field is named', () => {
+    expect(overridesProblemWords('the scenario overrides cannot be read: the overrides must be an object'))
+      .toBe('The stored settings of this future cannot be read.')
+    expect(overridesProblemWords('scenario_overrides is not valid JSON')).toBe('The stored settings of this future cannot be read.')
   })
 })

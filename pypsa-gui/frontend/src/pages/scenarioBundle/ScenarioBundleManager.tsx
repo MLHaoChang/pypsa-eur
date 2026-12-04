@@ -13,7 +13,7 @@ import { useUIStore } from '../../store/uiStore'
 import { readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../../utils/mutationGuard'
 import {
   costWords, failureBanner, failureRow, fromPercent, labelled, OUT_OF_DATE, OVERRIDE_LABELS,
-  BLANK_HINT, MAKING_REASON, memberWords, planningOutOfDate, reasonWords, runWords, RUNNING_REASON, skippedSentence, stepWords, toPercent,
+  BLANK_HINT, MAKING_REASON, memberWords, overridesProblemWords, planningOutOfDate, reasonWords, runWords, RUNNING_REASON, skippedSentence, stepWords, toPercent,
   type Tone,
 } from './bundleWords'
 
@@ -310,7 +310,7 @@ function FutureColumn({ project, fork, view, step, locked, onSaved }: {
       </div>
       {!fork.exists && <p className="text-warn">This future's copy was deleted.</p>}
       {fork.overrides_problem && (
-        <p role="alert" data-testid={`bundle-${fork.slot}-problem`} className="text-danger">{labelled(fork.overrides_problem)}</p>
+        <p role="alert" data-testid={`bundle-${fork.slot}-problem`} className="text-danger">{overridesProblemWords(fork.overrides_problem)}</p>
       )}
       <label htmlFor={`bundle-${fork.slot}-stress_member`} className="flex flex-col gap-0.5">
         <span className="text-muted">{OVERRIDE_LABELS.stress_member}</span>

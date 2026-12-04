@@ -173,3 +173,26 @@ export const MEMBER_WORDS: Record<string, string> = {
   worst: 'Worst case',
 }
 export const memberWords = (id: string): string => MEMBER_WORDS[id] ?? id
+
+const UNREADABLE_SETTINGS = 'The stored settings of this future cannot be read.'
+
+/** A stored overrides problem (bundle.read_overrides) opened with the field's
+ *  label: "Load growth (×): 7 is outside 0.5 to 3. Change it and save." A
+ *  problem that names no single field reads as one plain sentence (UX (41)). */
+export function overridesProblemWords(problem: string): string {
+  const body = problem.replace(/^the scenario overrides cannot be read: /, '')
+  const parts = body.split('; ').map(part => {
+    for (const [key, label] of Object.entries(OVERRIDE_LABELS)) {
+      if (!part.startsWith(`${key} `)) continue
+      const rest = part.slice(key.length + 1)
+      const range = /^must be between (\S+) and (\S+), not (\S+)$/.exec(rest)
+      const words = range ? `${range[3]} is outside ${range[1]} to ${range[2]}`
+        : rest === 'must be a finite number' ? 'it must be a number'
+        : rest.replace(/^'([^']*)' is not a member of the stress bundle.*$/, "'$1' is not one of the stress members")
+      return `${label}: ${words}.`
+    }
+    return null
+  })
+  if (parts.length === 0 || parts.some(p => p === null)) return UNREADABLE_SETTINGS
+  return `${parts.join(' ')} Change it and save.`
+}

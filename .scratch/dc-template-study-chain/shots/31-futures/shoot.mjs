@@ -81,7 +81,7 @@ const VIEWS = {
   interrupted: { bundle: { bundle_id: 'b1', status: 'ready', run: RUN('interrupted', { reason: 'the app restarted while the bundle ran', steps: { 1: { status: 'done' }, 2: { status: 'stopped' }, 3: { status: 'stopped' } } }) },
     forks: [fork(0, DONE), fork(1, NOREC, false), fork(2, NOREC, false)], comparison: NONE_CMP, ...BASE },
   problem: { bundle: { bundle_id: 'b1', status: 'ready', run: RUN('done') },
-    forks: [fork(0, DONE), fork(1, { status: 'out_of_date', freshness: 'stale' }, true, { overrides_problem: "the stored overrides are invalid: 'load_growth' 7 is outside 0.5 to 3.0" }), fork(2, DONE)],
+    forks: [fork(0, DONE), fork(1, { status: 'out_of_date', freshness: 'stale' }, true, { overrides_problem: 'the scenario overrides cannot be read: load_growth must be between 0.5 and 3, not 7' }), fork(2, DONE)],
     comparison: { variant: 'lowest_lifecycle_cost', rule: 'lowest first', judged: 2, rows: [row(0, 41_800_000, 1), row(2, 46_300_000, 2), row(1, null, null, 'no lifecycle cost: the planning stage is out of date')] }, ...BASE },
 }
 const SHOTS = [
