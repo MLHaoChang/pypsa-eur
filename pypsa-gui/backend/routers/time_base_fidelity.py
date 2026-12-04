@@ -22,24 +22,27 @@ NOT_OPEN = "The project is not open, so its time base cannot be read."
 NOT_LINKED = "This project does not use linked representative days, so there is no time base to judge."
 
 
-def _refuse(kind: str, message: str) -> HTTPException:
-    """A 409 chat can type (ERROR-KIND-KEY-1): the sentence stays the message the view shows."""
-    return HTTPException(409, {"error_kind": kind, "message": message})
-
-
 @router.get("/{name}/time-base-fidelity")
 def get_time_base_fidelity(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     from services.adequacy.stress import StressValidationError
 
     ctx = study_chain._resident(proj.name, proj.registry_key)
     if ctx is None:
-        raise _refuse("time_base_not_open", NOT_OPEN)
+        raise HTTPException(
+            409, {"error_kind": "time_base_not_open", "message": NOT_OPEN}
+        )
     config = (ctx.solver_state or {}).get("solver_config")
     if str(getattr(config, "lf_time_base", "clustered")) != "monthly_linked":
-        raise _refuse("time_base_not_linked", NOT_LINKED)
+        raise HTTPException(
+            409, {"error_kind": "time_base_not_linked", "message": NOT_LINKED}
+        )
     try:
         return ctx_read(ctx, lambda n: time_base_fidelity.build(n, proj.directory))
     except (ValueError, StressValidationError, AssertionError) as exc:
-        raise _refuse(
-            "time_base_unreadable", time_base_fidelity.plain_refusal(exc)
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "time_base_unreadable",
+                "message": time_base_fidelity.plain_refusal(exc),
+            },
         ) from exc

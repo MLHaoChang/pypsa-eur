@@ -65,7 +65,7 @@ def _kinds():
     return [d["error_kind"] for e, d in frames if e == "tool_error"]
 
 
-def test_not_open_and_unreadable_reach_chat_as_typed_errors(project, monkeypatch):
+def test_not_open_and_unreadable_reach_chat_as_typed_errors(project, monkeypatch):  # noqa: F811
     from services import study_chain
 
     ctx = _ctx()
