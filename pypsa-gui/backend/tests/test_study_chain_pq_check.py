@@ -111,7 +111,7 @@ def test_record_limits_are_the_basis_and_the_rest_say_profile(case):
 
 def test_issue_06_step_pst_matches_the_flicker_screen(case):
     result = _check(case, WEAK)
-    u = result["flicker_unit"]
+    u = result["flicker"]["worst"]
     assert u["changes"] > 0 and u["step_mw"] > 0
     screen = fl.flicker_table(
         pd.DataFrame(
@@ -126,17 +126,36 @@ def test_issue_06_step_pst_matches_the_flicker_screen(case):
     assert screen["pst"] == pytest.approx(fl.pst(d, u["changes_per_min"]), rel=1e-12)
 
 
-def test_the_equivalent_unit_is_the_mixed_step_sum_of_the_worst_window(case):
-    k = fi.voltage_form_mva(1.0, case["tan_phi"], WEAK["xr"])
-    band = Q.HYSTERESIS_D_PCT / 100.0 * WEAK["sk_mva"] / k
-    by_hand = []
+def _by_hand(case, poc):
+    """Pst per 10-min interval of each window, summed by hand (IEC 61000-3-3)."""
+    k = fi.voltage_form_mva(1.0, case["tan_phi"], poc["xr"])
+    band = Q.HYSTERESIS_D_PCT / 100.0 * poc["sk_mva"] / k
+    out = []
     for w in case["windows"]:
-        i0, i1 = (int(round(t / w.resolution_s)) for t in w.focus_s)
-        ch = fl.voltage_changes(w.facility_mw[i0:i1], w.resolution_s, band)
-        d = [100.0 * k * abs(dp) / WEAK["sk_mva"] for _, dp in ch]
-        seconds = (i1 - i0) * w.resolution_s
-        by_hand.append((sum(2.3 * x**3.2 for x in d) * 600.0 / seconds / 600.0) ** (1 / 3.2))
-    assert _rows(_check(case, WEAK))["pst"]["value"] == pytest.approx(max(by_hand), rel=1e-9)
+        per = int(round(600.0 / w.resolution_s))
+        n = len(w.facility_mw) // per
+        ps = []
+        for j in range(n):
+            ch = fl.voltage_changes(w.facility_mw[j * per:(j + 1) * per], w.resolution_s, band)
+            d = [100.0 * k * abs(dp) / poc["sk_mva"] for _, dp in ch]
+            ps.append((sum(2.3 * x**3.2 for x in d) / 600.0) ** (1 / 3.2))
+        out.append(ps)
+    return out
+
+
+def test_pst_is_the_worst_10_min_interval_by_hand(case):
+    by_hand = _by_hand(case, WEAK)
+    assert all(len(ps) == 6 for ps in by_hand)          # an hour is six intervals
+    rows = _rows(_check(case, WEAK))
+    assert rows["pst"]["value"] == pytest.approx(max(max(ps) for ps in by_hand), rel=1e-9)
+
+
+def test_plt_is_the_cubic_mean_of_the_window_intervals(case):
+    by_hand = _by_hand(case, WEAK)
+    plt = max((sum(p**3 for p in ps) / len(ps)) ** (1 / 3) for ps in by_hand)
+    rows = _rows(_check(case, WEAK))
+    assert rows["plt"]["value"] == pytest.approx(plt, rel=1e-9)
+    assert rows["plt"]["value"] <= rows["pst"]["value"]
 
 
 # --- Acceptance: a limit tightened in the record flips the verdict ---------------------------
@@ -173,9 +192,27 @@ def test_every_template_default_carries_a_source(case):
     assert total == pytest.approx(40.0 * (spec.pue_at_design + spec.ups_distribution_loss_share))
 
 
-def test_demo_spectra_are_listed_as_data_gaps(case):
-    gaps = {g["key"] for g in _check(case)["data_gaps"]}
-    assert gaps == {"pq:spectrum:ups_rectifiers", "pq:spectrum:cooling_drives"}
+def test_unsupplied_inputs_are_listed_as_data_gaps(case):
+    result = _check(case)
+    gaps = {g["key"]: g for g in result["data_gaps"]}
+    assert set(gaps) == {
+        "pq:spectrum:ups_rectifiers", "pq:spectrum:cooling_drives",
+        "pq:power_factor:ups_rectifiers", "pq:power_factor:cooling_drives",
+        "pq:power_factor:auxiliary", "pq:i_l", "pq:hysteresis",
+    }
+    assert all(g["why"] for g in gaps.values())
+    assert result["qualifier"] == "indicative (demo spectra)"
+
+
+def test_vendor_spectra_and_a_stated_demand_drop_their_gaps(case):
+    em = [dict(e, harmonic_spectrum="5: 1.0, 7: 0.5") for e in case["emissions"]]
+    poc = {**STRONG, "i_l_mva": 60.0, "i_l_source": "test: stated demand"}
+    result = _check(case, poc, emissions=em)
+    keys = {g["key"] for g in result["data_gaps"]}
+    assert not any(k.startswith("pq:spectrum") for k in keys) and "pq:i_l" not in keys
+    assert result["qualifier"] is None
+    assert result["poc"]["i_l_mva"] == 60.0
+    assert "test: stated demand" in _rows(result)["tdd"]["note"]
 
 
 def test_a_supplied_spectrum_is_not_a_gap(case):
@@ -194,13 +231,14 @@ def test_a_unit_without_an_input_is_a_gap_and_blocks_a_pass(case):
     assert "pq:spectrum:rack_dc" in {g["key"] for g in result["data_gaps"]}
     rows = _rows(result)
     assert rows["thd"]["verdict"] == rows["tdd"]["verdict"] == "unknown"
-    assert result["verdict"] == "unknown"
+    assert result["verdict"] == "incomplete"
 
 
 def test_missing_connection_data_are_gaps_and_unknown(case):
     result = _check(case, {})
     assert {"pq:sk_mva", "pq:vn_kv", "pq:xr"} <= {g["key"] for g in result["data_gaps"]}
     assert {r["verdict"] for r in result["rows"]} == {"unknown"}
+    assert result["verdict"] == "incomplete"
     assert result["worst"] is None
     assert result["poc"]["xr"] == fi.DEFAULT_XR
 
@@ -209,15 +247,32 @@ def test_no_windows_is_a_gap_and_flicker_unknown(case):
     result = _check(case, STRONG, windows=[])
     assert "pq:windows" in {g["key"] for g in result["data_gaps"]}
     assert _rows(result)["pst"]["verdict"] == "unknown"
-    assert result["verdict"] == "unknown"
+    # Every other limit passes: an unjudged one never leaves a pass.
+    assert {r["verdict"] for r in result["rows"] if r["id"] not in ("pst", "plt")} == {"pass"}
+    assert result["verdict"] == "incomplete"
+    assert result["worst"]["id"] not in ("pst", "plt")
 
 
 def test_changes_under_a_second_apart_need_a_flicker_meter_study(case):
     t = np.arange(0, 600.0, 0.1)
     fast = _window(30.0 + 15.0 * np.sign(np.sin(2 * np.pi * t / 1.0)))  # 2 changes a second
     result = _check(case, STRONG, windows=[fast])
-    assert result["flicker_unit"]["counted_per_min"] > 60.0
+    assert result["flicker"]["outside"][0]["counted_per_min"] > 60.0
     assert "pq:flicker_meter" in {g["key"] for g in result["data_gaps"]}
+    assert _rows(result)["pst"]["verdict"] == "unknown"
+    assert result["verdict"] == "incomplete"
+
+
+def test_a_window_shorter_than_10_min_is_flagged_not_scaled(case):
+    result = _check(case, STRONG, windows=[_window(np.full(5999, 30.0))])
+    assert any(g["key"].startswith("pq:window:") for g in result["data_gaps"])
+    assert _rows(result)["pst"]["value"] is None
+    assert result["verdict"] == "incomplete"
+
+
+def test_one_short_window_blocks_a_pass_beside_a_full_one(case):
+    result = _check(case, STRONG, windows=[_window(np.full(6000, 30.0)), _window(np.full(10, 30.0))])
+    assert _rows(result)["pst"]["value"] == 0.0
     assert _rows(result)["pst"]["verdict"] == "unknown"
 
 
@@ -238,6 +293,29 @@ def test_bad_inputs_are_refused_by_name(case):
         Q.template_emission_set(case["spec"], 1.5)
     with pytest.raises(B.BasisError):
         _check(case, basis={"schema_version": 1})
+
+
+def test_the_fingerprint_covers_every_limit_and_input(case, monkeypatch):
+    from gridspine.templates import grid_codes
+
+    base = _check(case, STRONG)["fingerprint"]
+    assert _check(case, STRONG)["fingerprint"] == base
+    assert _check(case, {**STRONG, "sk_mva": 9000.0})["fingerprint"] != base
+    assert _check(case, {**STRONG, "i_l_mva": 50.0})["fingerprint"] != base
+    em = [dict(e) for e in case["emissions"]]
+    em[0]["harmonic_spectrum"] = "5: 1.0"
+    assert _check(case, STRONG, emissions=em)["fingerprint"] != base
+    tight = B.override(case["basis"], "pst", 0.7, "test")
+    assert _check(case, STRONG, basis=tight)["fingerprint"] != base
+
+    real = grid_codes.load_grid_code
+
+    def plt_tighter(name):
+        profile = real(name)
+        return {**profile, "plt_limit": {**profile["plt_limit"], "value": 0.5}}
+
+    monkeypatch.setattr(grid_codes, "load_grid_code", plt_tighter)
+    assert _check(case, STRONG)["fingerprint"] != base
 
 
 def test_nothing_is_written(case, tmp_path, monkeypatch):

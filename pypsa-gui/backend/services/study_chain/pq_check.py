@@ -13,8 +13,9 @@ screens on it at one point of connection:
 - current distortion (``gridspine.static.current_tdd``): TDD and the worst
   order against IEEE 519-2014;
 - flicker (``gridspine.static.flicker``): the fast load steps of issue 06's
-  sub-second windows (``services.dc_hires_load``) as one equivalent unit whose
-  Pst is the analytic method's sum over the window's unequal changes.
+  sub-second windows (``services.dc_hires_load``), each 10-min interval as one
+  equivalent unit whose Pst is the analytic method's sum over the interval's
+  unequal changes; Plt from the intervals' cubic mean.
 
 The THD and Pst limits are read from the study-basis record
 (``basis.limits_for("load", ...)``). The record holds no per-order harmonic,
@@ -52,9 +53,15 @@ LEDGER = (
     "a supplied spectrum replaces them",
     "the UPS rectifiers carry the IT power supplies; a double-conversion UPS isolates the "
     "supplies' own harmonics from the grid (assumed topology)",
-    "I_L is the DC load's rated MVA, not IEEE 519's average of monthly maximum demands",
-    "every voltage change of the sub-second window is a rectangular step (F = 1), and the "
-    "window's unequal changes sum by the analytic method into one equivalent unit",
+    "I_L is the stated maximum demand; without one, the DC load's rated MVA, not IEEE 519's "
+    "average of monthly maximum demands",
+    "harmonic currents of the units sum with the IEC 61000-3-6 summation exponents "
+    "(the harmonic screen's law 'iec')",
+    "every voltage change of the sub-second window is a rectangular step (F = 1), conservative "
+    "for the load's ramps; each 10-min interval's unequal changes sum by the IEC 61000-3-3 "
+    "analytic method into one equivalent unit",
+    "Plt is the cubic mean of an event hour's six 10-min Pst, the hour taken to repeat over "
+    "the 2 h of twelve intervals (the event hour is the worst, so conservative)",
     f"changes of {HYSTERESIS_D_PCT:g} % of nominal voltage or less are noise, not counted (assumed)",
     "no smoothing battery or dynamic reactive support is credited (conservative)",
     "filter design is out of scope: a spectrum is judged as supplied",
@@ -107,7 +114,7 @@ def template_emission_set(spec, aux_share: float) -> list[dict]:
     )
     return [
         {"unit": uid, "label": label, "rated_mva": mw / TEMPLATE_PF, "harmonic_source": topo,
-         "harmonic_spectrum": None, "post_filter": False,
+         "harmonic_spectrum": None, "post_filter": False, "assumed": ["power_factor"],
          "source": f"{why}; {_PF_SOURCE}"}
         for uid, label, mw, topo, why in rows
         if mw > 0
@@ -133,37 +140,80 @@ def _units_frame(emissions: Sequence[Mapping]) -> pd.DataFrame:
 # ── flicker from the sub-second windows ──────────────────────────────────────
 
 
-def window_steps(window, k: float, hysteresis_mw: float) -> dict:
-    """One issue-06 window's changes over its focus window: the largest step
-    (MW), the equivalent rate (``flicker.equivalent_rate``), the counted rate
-    and the score that orders windows by Pst (``step^3.2 · rate``)."""
+def _intervals(window, k: float, hysteresis_mw: float) -> tuple[list[dict], str | None]:
+    """One issue-06 window cut into whole 10-min intervals (``flicker.T_P_S``):
+    per interval its largest step (MW and voltage-form MVA), its equivalent
+    rate (``flicker.equivalent_rate``; 0 with no change, so Pst 0) and its
+    counted changes. A window shorter than one interval gives none and a reason;
+    it is never scaled up. A tail shorter than an interval is left out."""
     from gridspine.static import flicker as fl
 
     dt = float(window.resolution_s)
     p = window.facility_mw
-    start, end = window.focus_s
-    i0, i1 = max(0, int(round(start / dt))), min(len(p), int(round(end / dt)))
-    _need(i1 - i0 >= 2, f"window {window.event}: its focus window holds fewer than two samples")
-    seconds = (i1 - i0) * dt
-    changes = fl.voltage_changes(p[i0:i1], dt, hysteresis_mw)
-    steps = [abs(dp) for _, dp in changes]
-    step = max(steps, default=0.0)
-    rate = fl.equivalent_rate(steps, step, seconds) if step > 0 else 0.0
-    return {"snapshot": str(window.snapshot), "event": window.event, "seconds": seconds,
-            "step_mw": step, "step_mva": k * step, "changes": len(steps),
-            "counted_per_min": 60.0 * len(steps) / seconds, "changes_per_min": rate,
-            "score": step ** fl.EXPONENT * rate}
+    per = int(round(fl.T_P_S / dt))
+    n = len(p) // per
+    name = f"{window.event} at {window.snapshot}"
+    if n == 0:
+        return [], f"{name}: {len(p) * dt:g} s, shorter than one {fl.T_P_S:g} s interval"
+    out = []
+    for j in range(n):
+        changes = fl.voltage_changes(p[j * per:(j + 1) * per], dt, hysteresis_mw)
+        steps = [abs(dp) for _, dp in changes]
+        step = max(steps, default=0.0)
+        out.append({
+            "unit": f"{name} #{j + 1}", "window": name, "interval": j + 1, "step_mw": step,
+            "step_mva": k * step, "changes": len(steps),
+            "counted_per_min": 60.0 * len(steps) / fl.T_P_S,
+            "changes_per_min": fl.equivalent_rate(steps, step, fl.T_P_S) if steps else 0.0,
+        })
+    return out, None
 
 
-def _flicker_unit(windows: Iterable, sk: float | None, xr: float, tan_phi: float) -> dict | None:
-    """The worst window as the flicker screen's unit, or None without windows."""
+def _flicker(windows: Iterable, sk: float, xr: float, tan_phi: float, limits) -> dict:
+    """Pst per 10-min interval of every window through the flicker screen (one
+    unit per interval, each judged alone), the worst interval, Plt per window as
+    the cubic mean of its interval Pst, and the intervals the analytic method
+    does not cover."""
+    from gridspine.static import flicker as fl
+
     # Voltage form of a change dP with dQ = tan φ · dP (flicker_inputs).
     k = fi.voltage_form_mva(1.0, tan_phi, xr)
-    band = HYSTERESIS_D_PCT / 100.0 * sk / k if sk is not None else 0.0
-    found = [window_steps(w, k, band) for w in windows]
-    if not found:
-        return None
-    return max(found, key=lambda s: (s["score"], s["snapshot"]))
+    band = HYSTERESIS_D_PCT / 100.0 * sk / k
+    units, short = [], []
+    for w in windows:
+        found, why = _intervals(w, k, band)
+        units += found
+        if why:
+            short.append(why)
+    if not units:
+        return {"units": [], "short": short, "outside": [], "worst": None, "plt": {}}
+    frame = pd.DataFrame([{"poc": POC, **u} for u in units])
+    rows = fl.flicker_table(frame[["unit", "poc", "step_mva", "changes_per_min"]],
+                            {POC: sk}, limits).units.to_dict("records")
+    outside = []
+    for u, r in zip(units, rows):
+        u["pst"] = _none(r["pst"])
+        u["d_pct"] = _none(r["d_pct"])
+        if u["changes"] and 60.0 / u["counted_per_min"] < fl.MIN_INTERVAL_S - fl.TOLERANCE:
+            u["pst"] = None
+            u["note"] = (f"{u['changes']} changes in {fl.T_P_S:g} s, under {fl.MIN_INTERVAL_S:g} s "
+                         "apart: outside the analytic method")
+        elif u["pst"] is None:
+            u["note"] = r["note"]
+        if u["pst"] is None:
+            outside.append(u)
+    judged = [u for u in units if u["pst"] is not None]
+    worst = max(judged, key=lambda u: (u["pst"], u["unit"]), default=None)
+    plt = {}
+    for u in units:
+        plt.setdefault(u["window"], []).append(u["pst"])
+    # Plt over 12 consecutive Pst: the event hour's intervals repeat over the 2 h.
+    plt_by_window = {
+        name: None if any(v is None for v in ps) else (sum(v ** 3 for v in ps) / len(ps)) ** (1 / 3)
+        for name, ps in plt.items()
+    }
+    return {"units": units, "short": short, "outside": outside, "worst": worst,
+            "plt": plt_by_window}
 
 
 # ── limits ───────────────────────────────────────────────────────────────────
@@ -215,16 +265,39 @@ def _gap(key: str, label: str, why: str) -> dict:
     return {"key": f"pq:{key}", "stage": STAGE, "label": label, "why": why}
 
 
+def _fingerprint(record: Mapping, h_limits, f_limits, standard, poc: dict,
+                 emissions: Sequence[Mapping]) -> str:
+    """Every limit the check used (the record's and the profile's) and every
+    input at the point of connection and of the emission set: a change to any
+    of them marks the check stale."""
+    from harness.guards import fingerprint
+
+    return fingerprint({
+        "record": {cid: B.criterion_fingerprint(record[cid]) for cid in ("thd", "pst")},
+        "profile": {"name": B.PQ_PROFILE,
+                    "orders_pct": {str(h): v for h, v in (h_limits.orders_pct or {}).items()},
+                    "plt": f_limits.plt, "standard": standard},
+        "poc": poc,
+        "hysteresis_d_pct": HYSTERESIS_D_PCT,
+        "emissions": [{k: e.get(k) for k in ("unit", "rated_mva", "harmonic_source",
+                                             "harmonic_spectrum", "post_filter")}
+                      for e in emissions],
+    })
+
+
 def check(emissions: Sequence[Mapping], windows: Iterable, basis: Mapping, poc: Mapping,
           tan_phi_swing: float = 0.0, law: str = "iec") -> dict:
     """Judge the emission set and the sub-second windows at the point of
-    connection ``poc`` (``sk_mva``, ``vn_kv``, ``xr``; any may be missing)
-    against the study basis ``basis``. Returns the overall ``verdict``, the
-    ``worst`` limit (the smallest margin as a share of its limit), the limit
-    ``rows``, the ``emissions`` table, the flicker ``unit``, the ``data_gaps``,
-    the criteria judged with their fingerprints, and the ledger."""
+    connection ``poc`` (``sk_mva``, ``vn_kv``, ``xr``, and ``i_l_mva`` with its
+    ``i_l_source``; any may be missing) against the study basis ``basis``.
+
+    The verdict is ``fail`` when any limit fails, else ``incomplete`` when any
+    limit cannot be judged, else ``pass``; ``qualifier`` says when it rests on
+    demo spectra. Returns the verdict, the ``worst`` judged limit (the smallest
+    margin as a share of its limit), the limit ``rows``, the ``emissions``
+    table, the ``flicker`` intervals, the ``data_gaps``, the criteria judged,
+    the ``fingerprint`` of every limit and input, and the ledger."""
     from gridspine.static import current_tdd as td
-    from gridspine.static import flicker as fl
     from gridspine.static import harmonics as hm
 
     _need(isinstance(poc, Mapping), "the point of connection must be an object")
@@ -244,52 +317,65 @@ def check(emissions: Sequence[Mapping], windows: Iterable, basis: Mapping, poc: 
         gaps.append(_gap("vn_kv", "Voltage at the point of connection",
                          "not supplied: no IEEE 519 table applies"))
     if xr_given is None:
-        gaps.append(_gap("xr", "X/R at the point of connection", fi.XR_ASSUMED))
+        gaps.append(_gap("xr", "X/R at the point of connection",
+                         f"not supplied: {fi.DEFAULT_XR:g} used ({fi.XR_ASSUMED})"))
 
+    # IEC 61000-3-6 summation exponents across units (harmonics.alpha, law "iec").
     study = hm.harmonic_table(units, {POC: sk}, h_limits, law)
-    table = []
+    table, demo = [], []
     for rec, u in zip(emissions, study.units.to_dict("records")):
         table.append({"unit": u["unit"], "label": rec.get("label", u["unit"]),
                       "rated_mva": u["rated_mva"], "harmonic_source": u["harmonic_source"],
                       "spectrum_source": u["spectrum_source"], "post_filter": u["post_filter"],
                       "thd_pct": _none(u["thd_pct"]), "source": rec["source"]})
         if u["spectrum_source"].startswith("demo default"):
+            demo.append(u["unit"])
             gaps.append(_gap(f"spectrum:{u['unit']}", f"Harmonic spectrum of {u['unit']}",
-                             f"not supplied: the {u['spectrum_source']} spectrum is used"))
-        elif u["spectrum_source"] == "no harmonic_source and no spectrum" or u["rated_mva"] is None:
+                             f"not supplied: the {u['spectrum_source']} spectrum is used "
+                             "(harmonics.DEFAULT_SPECTRA, a demo shape)"))
+        elif u["note"].startswith("no input"):
             gaps.append(_gap(f"spectrum:{u['unit']}", f"Emission input of {u['unit']}",
                              f"not supplied: {u['note']}"))
+        if "power_factor" in (rec.get("assumed") or ()):
+            gaps.append(_gap(f"power_factor:{u['unit']}", f"Power factor of {u['unit']}",
+                             _PF_SOURCE))
     hp = study.pocs.iloc[0].to_dict()
     h_blocked = bool(hp["no_input_units"])
 
-    i_l = sum(float(u["rated_mva"]) for u in table if u["rated_mva"] is not None) or None
-    tp = td.tdd_table(units, {POC: sk}, {POC: i_l}, {POC: vn}, standard, law).iloc[0].to_dict()
+    i_l = _positive(poc.get("i_l_mva"))
+    if i_l is not None:
+        i_l_source = str(poc.get("i_l_source") or "stated maximum demand")
+    else:
+        i_l = sum(float(u["rated_mva"]) for u in table if u["rated_mva"] is not None) or None
+        i_l_source = "the emission set's rated MVA (no maximum demand stated)"
+        gaps.append(_gap("i_l", "Maximum demand at the point of connection (I_L)",
+                         f"not supplied: {i_l_source}"))
+    tp = td.tdd_table(units, {POC: sk}, {POC: i_l}, {POC: vn}, standard, law,
+                      (f"I_L: {i_l_source}",)).iloc[0].to_dict()
 
-    funit = _flicker_unit(windows, sk, xr, tan_phi)
-    outside = None
-    if funit is None:
+    windows = list(windows)
+    fk = None
+    if not windows:
         gaps.append(_gap("windows", "Sub-second load windows (issue 06)",
                          "none supplied: flicker from fast load steps is not judged"))
-        fp = None
-    else:
-        fp = fl.flicker_table(pd.DataFrame([{"unit": FLICKER_UNIT, "poc": POC,
-                                             "step_mva": funit["step_mva"],
-                                             "changes_per_min": funit["changes_per_min"]}]),
-                              {POC: sk}, f_limits).pocs.iloc[0].to_dict()
-        counted = funit["counted_per_min"]
-        if sk is not None and counted > 0 and 60.0 / counted < fl.MIN_INTERVAL_S - fl.TOLERANCE:
-            outside = (f"{funit['changes']} changes in {funit['seconds']:g} s, under "
-                       f"{fl.MIN_INTERVAL_S:g} s apart: outside the analytic method")
-        elif fp["outside_range_units"]:
-            outside = fp["note"]
-        if outside:
+    elif sk is not None:
+        fk = _flicker(windows, sk, xr, tan_phi, f_limits)
+        gaps.append(_gap("hysteresis", "Smallest voltage change counted",
+                         f"assumed: changes of {HYSTERESIS_D_PCT:g} % of nominal or less are "
+                         "noise (generic engineering)"))
+        for why in fk["short"]:
+            gaps.append(_gap(f"window:{why.split(':')[0]}", "Sub-second window too short",
+                             f"{why}: not judged, never scaled up"))
+        if fk["outside"]:
             gaps.append(_gap("flicker_meter", "Flicker-meter study of the load steps",
-                             f"{outside}; a flicker-meter study (IEC 61000-4-15) is needed"))
+                             f"{len(fk['outside'])} interval(s) outside the analytic method "
+                             "(e.g. " + fk["outside"][0]["note"] + "); a flicker-meter study "
+                             "(IEC 61000-4-15) is needed"))
 
     profile = _PROFILE_ONLY.format(name=B.PQ_PROFILE)
     rows = [
         _row("thd", record["thd"]["label"], _none(hp["thd_pct"]), h_limits.thd_pct, "%",
-             _cite(record["thd"]), h_blocked),
+             _cite(record["thd"]), h_blocked, hp["note"]),
     ]
     if h_limits.orders_pct:
         rows.append(_row("u_h", f"Worst harmonic voltage (order {_none(hp['worst_order'])})",
@@ -306,26 +392,34 @@ def check(emissions: Sequence[Mapping], windows: Iterable, basis: Mapping, poc: 
              _none(tp["worst_i_h_pct"]), _none(tp["worst_limit_pct"]), "% of I_L",
              f"{profile}: {standard}", t_blocked),
     ]
-    f_value = None if fp is None or outside else _none(fp["pst"])
+    f_blocked = fk is None or bool(fk["outside"]) or bool(fk["short"])
+    worst_i = None if fk is None else fk["worst"]
+    plts = [] if fk is None else [v for v in fk["plt"].values() if v is not None]
     rows += [
-        _row("pst", record["pst"]["label"], f_value, f_limits.pst, "Pst", _cite(record["pst"]),
-             False, outside or (fp["note"] if fp else "")),
-        _row("plt", "Long-term flicker severity (Plt = Pst, steady pattern)", f_value,
-             f_limits.plt, "Plt", profile, False),
+        _row("pst", record["pst"]["label"], None if worst_i is None else worst_i["pst"],
+             f_limits.pst, "Pst", _cite(record["pst"]), f_blocked,
+             "" if worst_i is None else f"worst 10-min interval: {worst_i['unit']}"),
+        _row("plt", "Long-term flicker severity (cubic mean of 12 Pst, the event hour repeated)",
+             max(plts, default=None), f_limits.plt, "Plt", profile,
+             f_blocked or len(plts) < len(fk["plt"] if fk else ())),
     ]
     verdicts = {r["verdict"] for r in rows}
-    verdict = "fail" if "fail" in verdicts else ("unknown" if "unknown" in verdicts else "pass")
-    judged = [r for r in rows if r["margin"] is not None and r["limit"]]
+    verdict = "fail" if "fail" in verdicts else ("incomplete" if "unknown" in verdicts else "pass")
+    judged = [r for r in rows if r["verdict"] in ("pass", "fail") and r["limit"]]
     worst = min(judged, key=lambda r: (r["margin"] / r["limit"], r["id"]), default=None)
+    poc_used = {"sk_mva": sk, "vn_kv": vn, "xr": xr, "xr_assumed": xr_given is None,
+                "i_l_mva": i_l, "i_l_source": i_l_source}
     return {
         "verdict": verdict,
+        "qualifier": "indicative (demo spectra)" if demo else None,
         "worst": None if worst is None else {k: worst[k] for k in
                                              ("id", "label", "value", "limit", "unit", "margin")},
         "rows": rows,
         "emissions": table,
-        "flicker_unit": funit,
+        "flicker": fk,
         "data_gaps": gaps,
         "criteria_judged": {cid: B.criterion_fingerprint(record[cid]) for cid in ("thd", "pst")},
-        "poc": {"sk_mva": sk, "vn_kv": vn, "xr": xr, "i_l_mva": i_l},
+        "fingerprint": _fingerprint(record, h_limits, f_limits, standard, poc_used, emissions),
+        "poc": poc_used,
         "ledger": list(LEDGER),
     }

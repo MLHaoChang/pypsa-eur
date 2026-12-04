@@ -167,13 +167,16 @@ def equivalent_rate(steps, step_ref: float, window_s: float) -> float:
     ``pst(d_ref, r)`` then equals ``(sum 2.3 (F d_i)^3.2 / T_p)^(1/3.2)`` scaled to
     the window, the analytic method's sum over unequal changes. ``step_ref`` is
     the largest step (a smaller one is refused: it would overstate the rate
-    outside the method's range)."""
+    outside the method's range). An empty list is refused: no change is
+    Pst 0, which the caller says outright."""
     ref, window = float(step_ref), float(window_s)
     if not (math.isfinite(window) and window > 0):
         raise ContractError(f"the window must be a positive number of seconds, got {window_s!r}")
     if not (math.isfinite(ref) and ref > 0):
         raise ContractError(f"the reference step must be positive, got {step_ref!r}")
     mags = [abs(v) for v in _finite_series(steps, "the steps")]
+    if not mags:
+        raise ContractError("no step to rate: a series without a change has Pst 0")
     if any(m > ref * (1.0 + TOLERANCE) for m in mags):
         raise ContractError("the reference step must be the largest step")
     return 60.0 / window * sum((m / ref) ** EXPONENT for m in mags)
