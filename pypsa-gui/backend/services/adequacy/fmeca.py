@@ -372,8 +372,6 @@ def _parents(b, parent: str | None, out: dict) -> None:
     if isinstance(b, Component):
         out[b.name] = parent
         return
-    if isinstance(b, Standby):
-        out[changeover_name(b)] = b.name
     for c in rbd._children(b):
         _parents(c, b.name, out)
 

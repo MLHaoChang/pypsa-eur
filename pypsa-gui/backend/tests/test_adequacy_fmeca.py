@@ -397,3 +397,18 @@ def test_worksheet_cells_read_flags_as_words():
     cells = dict(zip([k for k, _ in fmeca.COLUMNS], fmeca.worksheet_cells(row)))
     assert cells["spof"] == "Yes" and cells["name"] == "x"
     assert cells["criticality_eur_per_year"] is None
+
+
+def test_shocks_leave_a_standby_elsewhere_in_the_tree_alone():
+    from services.adequacy import common_cause
+
+    root = Series("site", (
+        Parallel("gens", (_c("g1", 0.05), _c("g2", 0.05))),
+        Standby("pumps", _c("pump A", 0.01), _c("pump B", 0.01), switch_failure_prob=0.02),
+    ))
+    g = common_cause.CommonCauseGroup("gas", "gas_supply", ("g1", "g2"), 0.1)
+    by = {r["name"]: r for r in fmeca.fmeca_rows(
+        root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0, groups=(g,))}
+    assert by[fmeca.shock_name("gas")]["spof"]
+    assert by["pumps changeover"]["lowest_cut_order"] == 2
+    assert by["pumps changeover"]["parent_block"] == "pumps"
