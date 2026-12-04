@@ -15,9 +15,9 @@ vi.mock('../../api/client', () => ({ default: { get: (...a: unknown[]) => get(..
 export const payload: Payload = {
   n_days: 12, steps_linked: 288, steps_full: 8760, total_hours: 8760,
   metrics: [
-    { id: 'severity', label: 'x', full: 69000, linked: 68760, error_pct: -0.347826, reason: null },
-    { id: 'peak_net_load', label: 'x', full: 27, linked: 17, error_pct: -37.037, reason: null },
-    { id: 'renewable_yield', label: 'x', full: 0, linked: 0, error_pct: null, reason: 'Renewable yield: the full year figure is zero, so no error can be worked out.' },
+    { id: 'severity', label: 'Energy from other sources', full: 69000, linked: 68760, error_pct: -0.347826, reason: null },
+    { id: 'peak_net_load', label: 'Peak net load', full: 27, linked: 17, error_pct: -37.037, reason: null },
+    { id: 'renewable_yield', label: 'Renewable yield', full: 0, linked: 0, error_pct: null, reason: 'Renewable yield: the full year figure is zero, so no error can be worked out.' },
   ],
   score: { value: 92, band: 'fair', basis: 'worst metric error', worst_metric: 'peak_net_load', worst_error_pct: 7.6, tolerance_pct: 3, fair_pct: 10, reason: null },
   stress_cases: [

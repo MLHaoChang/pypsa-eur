@@ -17,7 +17,7 @@ import { nk } from '../../utils/queryKeys'
 import ResultState from '../ResultState'
 import { SkeletonLines } from '../Skeleton'
 import {
-  bandKey, fmtFigure, fmtPct, headline, METRIC_WORDS, scoreLine, stressSentence, worstLine,
+  bandKey, fmtFigure, fmtPct, headline, METRIC_UNITS, scoreLine, stressSentence, worstLine,
 } from './timeBaseWords'
 
 export const TIME_BASE_ROOT = 'timeBaseFidelity'
@@ -72,12 +72,12 @@ function ErrorTable({ d }: { d: Payload }) {
       </thead>
       <tbody>
         {d.metrics.map(m => {
-          const w = METRIC_WORDS[m.id]
+          const unit = METRIC_UNITS[m.id]
           return (
             <tr key={m.id} className="border-t border-border/40 align-top">
-              <th scope="row" className="py-1 font-normal">{w.label}</th>
-              <td className="py-1 text-right font-mono">{fmtFigure(m.full, w.unit)}</td>
-              <td className="py-1 text-right font-mono">{fmtFigure(m.linked, w.unit)}</td>
+              <th scope="row" className="py-1 font-normal">{m.label}</th>
+              <td className="py-1 text-right font-mono">{fmtFigure(m.full, unit)}</td>
+              <td className="py-1 text-right font-mono">{fmtFigure(m.linked, unit)}</td>
               <td className="py-1 text-right font-mono">
                 {m.error_pct === null ? '—' : fmtPct(m.error_pct)}
               </td>

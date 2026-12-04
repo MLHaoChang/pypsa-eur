@@ -7,11 +7,10 @@ import type { FidelityBand, FidelityMetric, StressCase, TimeBaseFidelity } from 
 
 export const BAND_WORDS: Record<FidelityBand, string> = { good: 'Good', fair: 'Fair', poor: 'Poor' }
 
-/** Each metric in the user's words, with its unit. */
-export const METRIC_WORDS: Record<FidelityMetric['id'], { label: string; unit: string }> = {
-  severity: { label: 'Energy from other sources', unit: 'MWh' },
-  peak_net_load: { label: 'Peak net load', unit: 'MW' },
-  renewable_yield: { label: 'Renewable yield', unit: 'MWh' },
+/** Each metric's unit. The label is the server's (`FidelityMetric.label`), so the table, the sentences and the
+ *  server's reasons name a metric one way. */
+export const METRIC_UNITS: Record<FidelityMetric['id'], string> = {
+  severity: 'MWh', peak_net_load: 'MW', renewable_yield: 'MWh',
 }
 
 const nf = (v: number, digits = 0) =>
@@ -41,8 +40,9 @@ export function bandKey(d: TimeBaseFidelity): string {
 
 export function worstLine(d: TimeBaseFidelity): string | null {
   const { worst_metric: id, worst_error_pct: err } = d.score
-  if (id === null || err === null) return null
-  return `The biggest difference from the full year is in ${METRIC_WORDS[id].label.toLowerCase()}: ${nf(err, 1)} %.`
+  const label = d.metrics.find(m => m.id === id)?.label
+  if (id === null || err === null || !label) return null
+  return `The biggest difference from the full year is in ${label.toLowerCase()}: ${nf(err, 1)} %.`
 }
 
 /** One plain sentence per stress case. */

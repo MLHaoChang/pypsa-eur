@@ -74,6 +74,8 @@ try {
     await page.waitForSelector('[data-testid="section-view-profiles"]').catch(async e => { await page.screenshot({ path: path.join(OUT, 'debug.png') }); throw e })
     await page.waitForSelector(wait)
     await page.waitForTimeout(600)
+    // A shot never carries a toast: an error toast times out first (react-hot-toast, about 4 s).
+    if (wait.includes('unavailable')) await page.waitForTimeout(7000)
     console.log(file, 'section view', await page.locator('[data-testid="section-view-profiles"]').count(), 'start card', await page.locator('[data-testid="hub-card-start"]').count())
     await page.screenshot({ path: path.join(OUT, file) })
     await ctx.close()
@@ -81,6 +83,8 @@ try {
   async function expert(theme, route, file) {
     const { ctx, page } = await open('expert', theme, route)
     await page.getByText('Time Series', { exact: true }).first().click()
+    await page.getByText(NAME).first().waitFor()
+    await page.waitForFunction(n => !document.body.innerText.includes('Unnamed Network'), NAME)
     await page.getByTestId('time-base-toggle').click().catch(async e => { await page.screenshot({ path: path.join(OUT, 'debug.png') }); throw e })
     await page.waitForSelector('[data-testid="time-base-traces"]')
     await page.waitForTimeout(800)
@@ -94,7 +98,7 @@ try {
   await expert(THEME, ok, `expert-${THEME}.png`)
   if (THEME === 'light') {
     await guided('light', r => new Promise(() => {}), 'guided-loading-light.png', '[data-testid="time-base-loading"]')
-    await guided('light', r => r.fulfill({ status: 500, json: { detail: 'boom' } }), 'guided-unavailable-light.png', '[data-state="unavailable"]')
+    await guided('light', r => r.fulfill({ status: 409, json: { detail: { error_kind: 'time_base_unreadable', message: 'The year is not a whole calendar year: a month is missing days.' } } }), 'guided-unavailable-light.png', '[data-state="unavailable"]')
   }
 } finally { await browser.close() }
 if (problems.length) { console.error(problems.join('\n')); process.exitCode = 1 }
