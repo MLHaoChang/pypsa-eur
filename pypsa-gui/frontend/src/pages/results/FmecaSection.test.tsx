@@ -84,8 +84,6 @@ describe('Expert FMECA table', () => {
     renderIt('expert')
     const table = await screen.findByTestId('fmeca-table')
     expect(table.textContent).toContain('Not priced: no value of lost load set')
-    // UX 40: a recommendation cell starts a sentence like the 'None needed' one.
-    expect(table.textContent).toContain('Add a parallel path (N+1)')
   })
 
   it('disables the download with a visible reason while there are no rows', async () => {
@@ -104,6 +102,16 @@ describe('Expert FMECA table', () => {
     await screen.findByTestId('fmeca-table')
     fireEvent.click(screen.getByRole('button', { name: /Download \.xlsx/ }))
     await vi.waitFor(() => expect(create).toHaveBeenCalled())
+  })
+})
+
+describe('recommendation cells', () => {
+  it('start a sentence, like the None needed one (UX 40)', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    renderIt('expert')
+    const table = await screen.findByTestId('fmeca-table')
+    expect(table.textContent).toContain('Add a parallel path (N+1)')
+    expect(table.textContent).not.toContain('add a parallel path')
   })
 })
 
