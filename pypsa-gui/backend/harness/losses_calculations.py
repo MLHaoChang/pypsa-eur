@@ -217,7 +217,11 @@ def notes(raw, scope, label):
     del scope, label
     lines = [
         answer_numbers.noun(len(raw["branches"]), "branch", "branches")
-        + (f" and {answer_numbers.noun(len(raw['loads']), 'load')}" if raw["entity_id"] == "network" else "")
+        + (
+            f" and {answer_numbers.noun(len(raw['loads']), 'load')}"
+            if raw["entity_id"] == "network"
+            else ""
+        )
         + " classified on their raw values over the whole solved horizon."
     ]
     bad = sorted(
