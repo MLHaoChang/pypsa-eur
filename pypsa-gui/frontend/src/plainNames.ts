@@ -87,3 +87,19 @@ const EH_ROLE_LABELS: Record<string, string> = {
 }
 /** An Energy Hub Link role id in words; the id itself stays what the backend stores. */
 export const ehRoleLabel = (id: string): string => EH_ROLE_LABELS[id] ?? sentenceCase(id)
+
+/** A battery's role (DC chain 04), as `models.energy_hub.EH_BESS_ROLES` stores it; '' is unset. */
+export const BESS_ROLES = ['', 'load_side', 'generation_side', 'both'] as const
+export type BessRoleId = typeof BESS_ROLES[number]
+/** The one word map for the roles: the Expert column and select, and the Guided row (via `bessRoleWord`).
+ *  The backend catalogue's option labels (`EH_BESS_ROLE_OPTIONS`) are the same words, by test. */
+export const BESS_ROLE_LABELS: Record<BessRoleId, string> = {
+  '': 'Not set',
+  load_side: 'Load side (smoothing, ride-through)',
+  generation_side: 'Generation side (shifting, reserve)',
+  both: 'Both sides',
+}
+/** A battery role id in words ("Load side (smoothing, ride-through)"). */
+export const bessRoleLabel = (id: string): string => BESS_ROLE_LABELS[id as BessRoleId] ?? sentenceCase(id)
+/** The role's name alone, without what it does ("Load side"). */
+export const bessRoleWord = (id: string): string => bessRoleLabel(id).replace(/ \(.*\)$/, '')

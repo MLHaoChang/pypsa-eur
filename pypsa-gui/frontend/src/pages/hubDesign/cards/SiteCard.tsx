@@ -9,7 +9,7 @@
 import { SkeletonLines } from '../../../components/Skeleton'
 import { useEffect, useRef } from 'react'
 import { useUIStore } from '../../../store/uiStore'
-import type { EhArchetype, EhReadiness, EhTemplateMeta } from '../../../api/simulation'
+import type { BessRole, EhArchetype, EhReadiness, EhTemplateMeta } from '../../../api/simulation'
 import Kpi from '../../../components/Kpi'
 import Explain from '../../../components/Explain'
 import { kpiFigure } from '../../../utils/format'
@@ -17,16 +17,17 @@ import { useHubDesignStore } from '../hubDesignStore'
 import { useReliabilityGoal } from '../../../hooks/useReliabilityGoal'
 import { SiteTypeSelect } from '../../../components/reliabilityGoal/SiteTypeSelect'
 import { siteFixText, type SiteFix } from '../delegate'
+import { bessRoleWord } from '../../../plainNames'
 import { CardShell, DelegateButton } from '../shared/CardShell'
 import { LIVE_STUDY_EDIT, useLiveStudyRunning } from '../../../hooks/useLiveStudyRunning'
 import { Term, type TermKey } from '../shared/Term'
 import { useConnectionLimit, useEnergization, useHubReadiness, useHubStudy, useHubTemplate } from '../useHubData'
 import { displayName } from '../../../utils/displayName'
-import { openBackgroundHarmonicsEditor, openConnectionLimitEditor } from '../../../layout/flowNavigation'
+import { openBackgroundHarmonicsEditor, openConnectionLimitEditor, openFlowTargetInPlace } from '../../../layout/flowNavigation'
 import { BackgroundHarmonicsSummary } from '../../../components/gridReadiness/BackgroundHarmonicsRow'
 import { useCapacityUnit, useImportLinks, useStagedConnection } from '../../../components/gridReadiness/ConnectionLimits'
 import type { Link } from '../../../api/types'
-import type { FlowEnergization } from '../../../api/flow'
+import type { FlowEnergization, FlowTarget } from '../../../api/flow'
 import { energizationSummary } from '../../../components/gridReadiness/EnergizationRows'
 import { EnergizationTimeline } from '../../../components/gridReadiness/EnergizationTimeline'
 import { withLedgerWords } from '../../../catalogue/fieldWords'
@@ -39,13 +40,55 @@ export { SITE_TYPES } from '../../../components/reliabilityGoal/SiteTypeSelect'
 
 const mw = (v: number) => `${Number(v.toPrecision(6))} MW`
 
-interface Row { value: string; gap: boolean; fix?: string }
+interface Row { value: string; gap: boolean; fix?: string; link?: { label: string; target: FlowTarget } }
 
-/** The four rows in words. Exported for the smoke's expectations. */
+/** One sentence per battery role (DC chain 04), in this order: [role, they do, it does]. The role's name is
+ *  the shared word map's (`bessRoleWord`), the same words as the Expert column and select. */
+const BESS_ROLE_SENTENCE: [Exclude<BessRole, ''>, string, string][] = [
+  ['load_side', 'They smooth the load and ride through outages.', 'It smooths the load and rides through outages.'],
+  ['generation_side', 'They shift energy and hold reserve.', 'It shifts energy and holds reserve.'],
+  ['both', 'They smooth the load, ride through outages, shift energy and hold reserve.',
+    'It smooths the load, rides through outages, shifts energy and holds reserve.'],
+]
+/** Names shown before the rest fold into "(N more)". */
+const NAMES_SHOWN = 5
+
+/** Plain names, comma-separated, the sixth on folded (UX 40 on DC 04). */
+export function foldedNames(ids: string[]): string {
+  const shown = ids.slice(0, NAMES_SHOWN).map(displayName).join(', ')
+  return ids.length > NAMES_SHOWN ? `${shown} (${ids.length - NAMES_SHOWN} more)` : shown
+}
+
+/** The battery-role row: one sentence per role present, grouped by role. A battery with no role is a gap (the
+ *  study treats it as generation side until one is set), with the assistant's fix and a link to the battery's
+ *  own role field. None when the network uses no roles (`bess_roles` null). */
+function bessRoleRow(r: EhReadiness): Row | undefined {
+  const b = r.bess_roles
+  if (!b) return undefined
+  const sentences = BESS_ROLE_SENTENCE.flatMap(([role, they, it]) => {
+    const ids = Object.keys(b.units).filter(u => b.units[u] === role)
+    return ids.length ? [`${bessRoleWord(role)}: ${foldedNames(ids)}. ${ids.length > 1 ? they : it}`] : []
+  })
+  const n = b.missing.length
+  if (n) {
+    sentences.push(`${n} ${n > 1 ? 'batteries' : 'battery'} without a role: ${foldedNames(b.missing)}. `
+      + `The study treats ${n > 1 ? 'them' : 'it'} as generation side until a role is set.`)
+  }
+  return {
+    value: sentences.length ? sentences.join(' ') : 'no batteries', gap: n > 0,
+    fix: n ? siteFixText('bess_role', n) : undefined,
+    link: n ? { label: n > 1 ? 'Set roles' : 'Set role', target: {
+      section: 'assets', panel: null, component: 'StorageUnit', entity: b.missing[0], field: 'eh_bess_role',
+      entityLabel: displayName(b.missing[0]) } } : undefined,
+  }
+}
+
+/** The rows in words; the battery-role row only when the network uses roles. Exported for the smoke's
+ *  expectations. */
 /** `limitMw`: the connection limit the server reads from the network (`useConnectionLimit`), never
  *  readiness's own sum of the links' capacity (GK B (64) 4). */
 export function siteRows(r: EhReadiness, archetype: EhArchetype,
-  limitMw: number | null = null): Record<SiteFix, Row> {
+  limitMw: number | null = null): Record<Exclude<SiteFix, 'bess_role'>, Row> & { bess_role?: Row } {
   const island = archetype === 'off_grid'
   const links = r.import?.links ?? []
   // Plain names in Guided, never the raw ids (UX S6, G1).
@@ -80,7 +123,7 @@ export function siteRows(r: EhReadiness, archetype: EhArchetype,
         fix: siteFixText('outage', missing.length) }
       : { value: `${ou.count} units`, gap: false }
 
-  return { grid, critical, strength, outage }
+  return { grid, critical, strength, outage, bess_role: bessRoleRow(r) }
 }
 
 const ROW_META: { k: SiteFix; term: TermKey; label: string }[] = [
@@ -88,6 +131,7 @@ const ROW_META: { k: SiteFix; term: TermKey; label: string }[] = [
   { k: 'critical', term: 'critical_load', label: 'Must stay on' },
   { k: 'strength', term: 'grid_strength', label: 'Grid strength' },
   { k: 'outage', term: 'outage_data', label: 'Outage data' },
+  { k: 'bess_role', term: 'bess_role', label: 'Battery roles' },
 ]
 
 function SiteRow({ k, term, label, row, liveStudy }: {
@@ -102,6 +146,15 @@ function SiteRow({ k, term, label, row, liveStudy }: {
       {row.gap && row.fix && (
         <DelegateButton testId={`hub-site-fix-${k}`} text={row.fix} label="Fix with the assistant"
           disabled={liveStudy} disabledTitle={LIVE_STUDY_EDIT} />
+      )}
+      {row.gap && row.link && (
+        // The manual path, which works without the assistant: the battery's own role field, Back to here.
+        <span className="basis-full">
+          <button type="button" data-testid={`hub-site-open-${k}`} disabled={liveStudy}
+            title={liveStudy ? LIVE_STUDY_EDIT : undefined}
+            onClick={() => openFlowTargetInPlace(row.link!.target)}
+            className="text-[12px] text-accent underline disabled:opacity-50">{row.link.label} ›</button>
+        </span>
       )}
     </li>
   )
@@ -271,7 +324,10 @@ export function SiteCard() {
           </p>
         ) : rows ? (
           <ul className="flex flex-col gap-2">
-            {ROW_META.map(m => <SiteRow key={m.k} {...m} row={rows[m.k]} liveStudy={liveStudy} />)}
+            {ROW_META.map(m => {
+              const row = rows[m.k]
+              return row && <SiteRow key={m.k} {...m} row={row} liveStudy={liveStudy} />
+            })}
             {archetype !== 'off_grid' && <ConnectionLimitRows liveStudy={liveStudy} />}
             {archetype !== 'off_grid' && <BackgroundHarmonicsSummary liveStudy={liveStudy} onEdit={openBackgroundHarmonicsEditor} />}
           </ul>

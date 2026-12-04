@@ -10,7 +10,8 @@ import { useCatalog } from '../../hooks/useCatalog'
 import { useGuideField } from '../../components/GuidedTour'
 import { editScope, loadExtras, saveExtras } from '../../utils/extrasStore'
 import type { SolveMode } from '../../utils/attributeCatalog'
-import { ehRoleLabel } from '../../plainNames'
+import { BESS_ROLES, bessRoleLabel, ehRoleLabel } from '../../plainNames'
+import { plainNameOf } from '../../catalogue/displayPlainNames'
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
   X, Plus, Zap, Battery, Database, GitBranch,
@@ -1092,6 +1093,24 @@ export function EhBusInputs({ fs, set, poc = false }: { fs: FS; set: SetFS; poc?
         <NumInput label="Short-circuit level" k="eh_sk_mva" fs={fs} set={set} unit="MVA" tip={tip.sk} />
       )}
       <NumInput label="IBR capacity" k="eh_ibr_mva" fs={fs} set={set} unit="MVA" tip={tip.ibr} />
+    </div>
+  )
+}
+
+/** The battery-role part of a StorageUnit PUT (DC chain 04): sent only when changed; '' clears it. */
+export function ehStoragePayload(fs: FS, current: object): Record<string, unknown> {
+  const role = (fs.eh_bess_role ?? '').trim()
+  const cur = current as Record<string, unknown>
+  if (String(cur.eh_bess_role ?? '') === role) return {}
+  return { eh_bess_role: role }
+}
+
+export function EhStorageInputs({ fs, set }: { fs: FS; set: SetFS }) {
+  const tip = useGuideField('eh_bess_role', "What each battery is for. A load side battery smooths the site's demand and carries it through a grid failure. A generation side battery moves cheap energy to dear hours and keeps spare power in reserve. Both sides does both.")
+  return (
+    <div data-testid="eh-storage-role" className="col-span-2">
+      <SelInput label={plainNameOf('StorageUnit', 'eh_bess_role') ?? 'Battery role'} k="eh_bess_role" fs={fs} set={set}
+        options={[...BESS_ROLES]} tip={tip} optionLabel={bessRoleLabel} />
     </div>
   )
 }
