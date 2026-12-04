@@ -4,6 +4,7 @@
 """The scenario bundle end to end (DC chain 31): its forks, the shared ledger,
 the per-fork overrides, the durable run and the comparison read from the
 forks' own records. The acceptance tests come first."""
+
 # ruff: noqa: F811 -- imported shared fixtures.
 from __future__ import annotations
 
@@ -28,14 +29,21 @@ from tests.test_template_marker import (  # noqa: F401
 )
 
 URL = "/api/projects/Tool Baseline/scenario-bundle"
-NAMED = {"forks": [{"load_growth": 1.0}, {"load_growth": 1.2},
-                   {"load_growth": 1.5, "availability_target": 0.99}]}
+NAMED = {
+    "forks": [
+        {"load_growth": 1.0},
+        {"load_growth": 1.2},
+        {"load_growth": 1.5, "availability_target": 0.99},
+    ]
+}
 
 
 def _fork_dirs():
     with chat_tools._acting() as (db, user):
-        rows = [project_registry.resolve_project(db, user, f"Tool Baseline-future-{i}")
-                for i in (1, 2, 3)]
+        rows = [
+            project_registry.resolve_project(db, user, f"Tool Baseline-future-{i}")
+            for i in (1, 2, 3)
+        ]
         return [project_registry.project_dir(r) for r in rows]
 
 
@@ -67,7 +75,9 @@ def test_a_base_ledger_edit_marks_all_three_forks_out_of_date(client, made):
     _run_all(made.dirs)
     before = client.get(URL).json()
     assert [_stage(before, s, "planning")["status"] for s in (1, 2, 3)] == ["done"] * 3
-    _edit_base_ledger(made.base, [{"item": "scr_min", "value": 4.0, "source": "template"}])
+    _edit_base_ledger(
+        made.base, [{"item": "scr_min", "value": 4.0, "source": "template"}]
+    )
     after = client.get(URL).json()
     for slot in (1, 2, 3):
         inputs = _stage(after, slot, "inputs")
@@ -78,15 +88,21 @@ def test_a_base_ledger_edit_marks_all_three_forks_out_of_date(client, made):
 
 
 def test_a_forks_override_survives_a_base_edit_of_the_same_key(client, made):
-    _edit_base_ledger(made.base, [
-        {"item": "scr_min", "value": 3.0, "source": "template"},
-        {"key": "scenario/load_growth", "value": 1.0, "source": "template"},
-    ])
+    _edit_base_ledger(
+        made.base,
+        [
+            {"item": "scr_min", "value": 3.0, "source": "template"},
+            {"key": "scenario/load_growth", "value": 1.0, "source": "template"},
+        ],
+    )
     _run_all(made.dirs)
-    _edit_base_ledger(made.base, [
-        {"item": "scr_min", "value": 3.0, "source": "template"},
-        {"key": "scenario/load_growth", "value": 2.0, "source": "template"},
-    ])
+    _edit_base_ledger(
+        made.base,
+        [
+            {"item": "scr_min", "value": 3.0, "source": "template"},
+            {"key": "scenario/load_growth", "value": 2.0, "source": "template"},
+        ],
+    )
     view = client.get(URL).json()
     # Every fork overrides load_growth, so none follows the base's new value.
     assert [_stage(view, s, "inputs")["status"] for s in (1, 2, 3)] == ["done"] * 3
@@ -94,7 +110,12 @@ def test_a_forks_override_survives_a_base_edit_of_the_same_key(client, made):
         ledger, _ = study_chain._ledger(d)
         [row] = [r for r in ledger if r.get("key") == "scenario/load_growth"]
         assert row["value"] == want
-        assert json.loads((d / "metadata.json").read_text())["scenario_overrides"]["load_growth"] == want
+        assert (
+            json.loads((d / "metadata.json").read_text())["scenario_overrides"][
+                "load_growth"
+            ]
+            == want
+        )
 
 
 def test_the_comparison_reads_each_forks_own_record(client, made):
@@ -114,6 +135,40 @@ def test_the_comparison_reads_each_forks_own_record(client, made):
     assert view["comparison"]["judged"] == 3
     # The base has no planning record of its own: the figures are the forks'.
     assert study_chain.chain_state(made.base.dir)["stages"][4]["status"] == "not_run"
+
+
+def _edit_saved_fork(slot):
+    """Edit a closed fork's saved network the way the app saves it."""
+    from routers import projects
+    from services import ic_sensitivity as ics
+
+    d, name = _fork_dirs()[slot - 1], f"Tool Baseline-future-{slot}"
+    ctx = ics._load_saved(str(d), name)
+    n = ctx.network
+    load = n.loads.index[0]
+    if load in n.loads_t.p_set.columns:
+        n.loads_t.p_set[load] = n.loads_t.p_set[load] * 2
+    else:
+        n.loads.loc[load, "p_set"] = n.loads.at[load, "p_set"] * 2 + 1.0
+    projects._save_context(ctx, name, storage_dir=d)
+
+
+def test_an_edited_and_closed_fork_is_listed_unranked_with_its_reason(client, made):
+    _run_all(made.dirs)
+    _edit_saved_fork(2)
+    view = client.get(URL).json()
+    planning = _stage(view, 2, "planning")
+    assert (planning["status"], planning["freshness"]) == ("out_of_date", "stale")
+    assert "network" in planning["stale_because"]
+    comparison = view["comparison"]
+    assert comparison["judged"] == 2
+    assert [(r["option_id"], r["rank"] is not None) for r in comparison["rows"]][
+        -1
+    ] == ("future-2", False)
+    [row] = [r for r in comparison["rows"] if r["option_id"] == "future-2"]
+    assert row["cost"] is None
+    assert row["reason"] == "no lifecycle cost: the planning stage is out of date"
+    assert set(row) >= {"skipped_stages", "judged_on"}
 
 
 # ── forks and the shared ledger ───────────────────────────────────────────
@@ -183,7 +238,11 @@ def test_changing_one_override_marks_only_that_fork_out_of_date(client, made):
     r = client.patch(f"{URL}/forks/2", json={"overrides": {"load_growth": 1.3}})
     assert r.status_code == 200, r.text
     view = r.json()
-    assert [_stage(view, s, "inputs")["status"] for s in (1, 2, 3)] == ["done", "out_of_date", "done"]
+    assert [_stage(view, s, "inputs")["status"] for s in (1, 2, 3)] == [
+        "done",
+        "out_of_date",
+        "done",
+    ]
 
 
 def test_an_unchanged_override_is_no_change(client, made):
@@ -196,12 +255,15 @@ def test_an_unchanged_override_is_no_change(client, made):
     assert _stage(r.json(), 2, "inputs")["status"] == "done"
 
 
-@pytest.mark.parametrize("body,kind", [
-    ({"overrides": {"load_growth": 9}}, "scenario_overrides_invalid"),
-    ({"overrides": {"carbon": 1}}, "scenario_overrides_invalid"),
-    ({"overrides": {"load_growth": 1.0}}, "scenario_bundle_forks_not_distinct"),
-    ({"overrides": {}, "x": 1}, "scenario_bundle_body_invalid"),
-])
+@pytest.mark.parametrize(
+    "body,kind",
+    [
+        ({"overrides": {"load_growth": 9}}, "scenario_overrides_invalid"),
+        ({"overrides": {"carbon": 1}}, "scenario_overrides_invalid"),
+        ({"overrides": {"load_growth": 1.0}}, "scenario_bundle_forks_not_distinct"),
+        ({"overrides": {}, "x": 1}, "scenario_bundle_body_invalid"),
+    ],
+)
 def test_an_override_edit_gets_the_create_bounds(client, made, body, kind):
     r = client.patch(f"{URL}/forks/2", json=body)
     assert r.status_code == 422
@@ -224,7 +286,10 @@ def test_an_unreadable_fork_override_block_is_a_named_problem(client, made):
 
 def test_a_second_create_is_refused(client, made):
     r = client.post(URL, json=NAMED)
-    assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "scenario_bundle_exists")
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+        409,
+        "scenario_bundle_exists",
+    )
 
 
 def test_two_concurrent_creates_make_one_bundle(client, eh_base):
@@ -245,9 +310,15 @@ def test_an_unreadable_index_is_never_read_as_no_bundle(client, eh_base):
     meta = json.loads((eh_base.dir / "metadata.json").read_text())
     meta["scenario_bundle"] = {"schema_version": 7}
     (eh_base.dir / "metadata.json").write_text(json.dumps(meta))
-    assert client.get(URL).json()["problem"] == "the scenario bundle index has schema version 7"
+    assert (
+        client.get(URL).json()["problem"]
+        == "the scenario bundle index has schema version 7"
+    )
     r = client.post(URL, json=NAMED)
-    assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "scenario_bundle_unreadable")
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+        409,
+        "scenario_bundle_unreadable",
+    )
 
 
 def test_a_failed_create_leaves_no_fork_and_no_claim(client, eh_base, monkeypatch):
@@ -262,7 +333,10 @@ def test_a_failed_create_leaves_no_fork_and_no_claim(client, eh_base, monkeypatc
     monkeypatch.setattr(F, "create_bundle_fork", flaky)
     with pytest.raises(RuntimeError):
         client.post(URL, json=NAMED)
-    assert json.loads((eh_base.dir / "metadata.json").read_text()).get("scenario_bundle") is None
+    assert (
+        json.loads((eh_base.dir / "metadata.json").read_text()).get("scenario_bundle")
+        is None
+    )
     names = [p["name"] for p in client.get("/api/projects/").json()]
     assert not [n for n in names if "-future-" in n]
 
@@ -291,14 +365,28 @@ def test_deleting_the_bundle_deletes_its_forks(client, made):
 def test_the_save_of_a_fork_and_of_the_base_keep_their_bundle_keys(client, made):
     from routers import projects
 
-    assert projects._BUNDLE_META_KEYS == (*F.BUNDLE_OWNER_KEYS, B.OVERRIDES_KEY, B.META_KEY)
-    assert projects._BUNDLE_META_KEYS == (
-        "owner_bundle_id", "owner_bundle_base", "scenario_overrides", "scenario_bundle")
+    assert projects._SCENARIO_BUNDLE_META_KEYS == (
+        *F.BUNDLE_OWNER_KEYS,
+        B.OVERRIDES_KEY,
+        B.META_KEY,
+    )
+    assert projects._SCENARIO_BUNDLE_META_KEYS == (
+        "owner_bundle_id",
+        "owner_bundle_base",
+        "scenario_overrides",
+        "scenario_bundle",
+    )
     r = client.post("/api/projects/Tool Baseline")  # saves the open base
     assert r.status_code == 200, r.text
-    assert "scenario_bundle" in json.loads((made.base.dir / "metadata.json").read_text())
-    assert client.get("/api/projects/Tool Baseline-future-2").status_code == 200  # opens it
-    assert client.post("/api/projects/Tool Baseline-future-2").status_code == 200  # saves it
+    assert "scenario_bundle" in json.loads(
+        (made.base.dir / "metadata.json").read_text()
+    )
+    assert (
+        client.get("/api/projects/Tool Baseline-future-2").status_code == 200
+    )  # opens it
+    assert (
+        client.post("/api/projects/Tool Baseline-future-2").status_code == 200
+    )  # saves it
     meta = json.loads((made.dirs[1] / "metadata.json").read_text())
     assert meta["scenario_overrides"] == {"load_growth": 1.2}
     assert meta["owner_bundle_base"] == made.base.id
@@ -322,7 +410,10 @@ def test_the_run_chains_every_fork_on_the_queue(client, made):
     assert r.status_code == 200, r.text
     assert r.json()["bundle"]["run"]["status"] == "running"
     again = client.post(f"{URL}/run")
-    assert (again.status_code, again.json()["detail"]["error_kind"]) == (409, "scenario_bundle_running")
+    assert (again.status_code, again.json()["detail"]["error_kind"]) == (
+        409,
+        "scenario_bundle_running",
+    )
     run = _wait_run(client)
     assert run["status"] == "done" and run["reason"] is None
     assert [run["steps"][s]["status"] for s in ("1", "2", "3")] == ["done"] * 3
@@ -340,11 +431,21 @@ def test_a_failing_fork_leaves_the_others_records(client, made, monkeypatch):
     monkeypatch.setitem(BC.STAGE_RUNNERS, "planning", planning)
     client.post(f"{URL}/run")
     run = _wait_run(client)
-    assert [run["steps"][s]["status"] for s in ("1", "2", "3")] == ["done", "failed", "done"]
-    assert run["steps"]["2"]["reason"] == "the optimisation found no answer (infeasible)"
+    assert [run["steps"][s]["status"] for s in ("1", "2", "3")] == [
+        "done",
+        "failed",
+        "done",
+    ]
+    assert (
+        run["steps"]["2"]["reason"] == "the optimisation found no answer (infeasible)"
+    )
     assert run["reason"] == "futures 2 did not finish"
     view = client.get(URL).json()
-    assert [_stage(view, s, "planning")["status"] for s in (1, 2, 3)] == ["done", "failed", "done"]
+    assert [_stage(view, s, "planning")["status"] for s in (1, 2, 3)] == [
+        "done",
+        "failed",
+        "done",
+    ]
 
 
 def test_a_stop_mid_chain_stops_the_run(client, made, monkeypatch):
@@ -370,42 +471,94 @@ def test_a_stop_mid_chain_stops_the_run(client, made, monkeypatch):
 def test_a_gone_job_settles_the_run_on_the_next_read(client, made, monkeypatch):
     from services import solve_queue as sq
 
-    monkeypatch.setattr(BR, "_enqueue", lambda fork, **kw: (SimpleNamespace(id="00000000-0000-0000-0000-00000000abcd", kind="scenario_bundle", status="queued"), True))
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (
+            SimpleNamespace(
+                id="00000000-0000-0000-0000-00000000abcd",
+                kind="scenario_bundle",
+                status="queued",
+            ),
+            True,
+        ),
+    )
     client.post(f"{URL}/run")
     monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: None)
     run = client.get(URL).json()["bundle"]["run"]
     assert (run["status"], run["reason"]) == (
-        "interrupted", "the fork's run-queue job was stopped or the app restarted")
+        "interrupted",
+        "the fork's run-queue job was stopped or the app restarted",
+    )
 
 
 def test_an_interrupted_job_names_the_restart(client, made, monkeypatch):
     from services import solve_queue as sq
 
-    monkeypatch.setattr(BR, "_enqueue", lambda fork, **kw: (SimpleNamespace(id="00000000-0000-0000-0000-00000000abcd", kind="scenario_bundle", status="queued"), True))
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (
+            SimpleNamespace(
+                id="00000000-0000-0000-0000-00000000abcd",
+                kind="scenario_bundle",
+                status="queued",
+            ),
+            True,
+        ),
+    )
     client.post(f"{URL}/run")
-    monkeypatch.setattr(sq.solve_queue, "get_job", lambda _id: {"status": "interrupted"})
+    monkeypatch.setattr(
+        sq.solve_queue, "get_job", lambda _id: {"status": "interrupted"}
+    )
     run = client.get(URL).json()["bundle"]["run"]
-    assert (run["status"], run["reason"]) == ("interrupted", "the app restarted while the bundle ran")
+    assert (run["status"], run["reason"]) == (
+        "interrupted",
+        "the app restarted while the bundle ran",
+    )
 
 
 def _job(made, slot, run_id):
     return SimpleNamespace(
-        solver_config_json=json.dumps({"run_id": run_id, "base_dir": str(made.base.dir), "slot": slot}),
-        storage_dir=str(made.dirs[slot - 1]), project_id=f"Tool Baseline-future-{slot}",
-        enqueued_by_user_id=None, id="j")
+        solver_config_json=json.dumps(
+            {"run_id": run_id, "base_dir": str(made.base.dir), "slot": slot}
+        ),
+        storage_dir=str(made.dirs[slot - 1]),
+        project_id=f"Tool Baseline-future-{slot}",
+        enqueued_by_user_id=None,
+        id="j",
+    )
 
 
 def _running(made, slot=1):
     def change(idx):
-        idx["run"] = {"run_id": "r9", "status": "running", "slot": slot, "job_id": None,
-                      "reason": None, "steps": {"1": {"status": "done"}, "2": {"status": "queued"},
-                                                "3": {"status": "queued"}}}
+        idx["run"] = {
+            "run_id": "r9",
+            "status": "running",
+            "slot": slot,
+            "job_id": None,
+            "reason": None,
+            "steps": {
+                "1": {"status": "done"},
+                "2": {"status": "queued"},
+                "3": {"status": "queued"},
+            },
+        }
+
     BR._update(made.base.dir, made.view["bundle"]["bundle_id"], change)
 
 
 def test_the_chain_queues_the_next_fork_on_terminal(client, made, monkeypatch):
     queued = []
-    monkeypatch.setattr(BR, "_enqueue", lambda fork, **kw: (queued.append(fork["slot"]) or SimpleNamespace(id="00000000-0000-0000-0000-000000000002"), True))
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (
+            queued.append(fork["slot"])
+            or SimpleNamespace(id="00000000-0000-0000-0000-000000000002"),
+            True,
+        ),
+    )
     _running(made, 1)
     BR.chain(_job(made, 1, "r9"))
     assert queued == [2]
@@ -414,19 +567,26 @@ def test_the_chain_queues_the_next_fork_on_terminal(client, made, monkeypatch):
 
 
 def test_a_failed_next_enqueue_stops_the_run(client, made, monkeypatch):
-    monkeypatch.setattr(BR, "_enqueue", lambda fork, **kw: (SimpleNamespace(id="x"), False))
+    monkeypatch.setattr(
+        BR, "_enqueue", lambda fork, **kw: (SimpleNamespace(id="x"), False)
+    )
     _running(made, 1)
     BR.chain(_job(made, 1, "r9"))
     run = BR.read(made.base.dir)["run"]
     assert (run["status"], run["reason"]) == (
-        "aborted", "another job of 'Tool Baseline-future-2' was queued while the bundle ran")
+        "aborted",
+        "another job of 'Tool Baseline-future-2' was queued while the bundle ran",
+    )
 
 
 def test_a_chain_that_raises_stops_the_run(client, made):
     _running(made, 1)
     BR.chain_failed(_job(made, 1, "r9"))
     run = BR.read(made.base.dir)["run"]
-    assert (run["status"], run["reason"]) == ("aborted", "the next fork could not be queued")
+    assert (run["status"], run["reason"]) == (
+        "aborted",
+        "the next fork could not be queued",
+    )
 
 
 def test_a_cancelled_job_stops_the_run(client, made):
@@ -434,19 +594,34 @@ def test_a_cancelled_job_stops_the_run(client, made):
     BR.job_cancelled(_job(made, 1, "r9"))
     run = BR.read(made.base.dir)["run"]
     assert (run["status"], run["reason"]) == (
-        "aborted", "the fork's run-queue job was stopped or the app restarted")
+        "aborted",
+        "the fork's run-queue job was stopped or the app restarted",
+    )
 
 
-def test_a_fork_deleted_mid_run_is_failed_by_name_and_the_run_goes_on(client, made, monkeypatch):
+def test_a_fork_deleted_mid_run_is_failed_by_name_and_the_run_goes_on(
+    client, made, monkeypatch
+):
     queued = []
-    monkeypatch.setattr(BR, "_enqueue", lambda fork, **kw: (queued.append(fork["slot"]) or SimpleNamespace(id="00000000-0000-0000-0000-000000000003"), True))
+    monkeypatch.setattr(
+        BR,
+        "_enqueue",
+        lambda fork, **kw: (
+            queued.append(fork["slot"])
+            or SimpleNamespace(id="00000000-0000-0000-0000-000000000003"),
+            True,
+        ),
+    )
     _running(made, 1)
     with chat_tools._acting() as (db, user):
         row = project_registry.resolve_project(db, user, "Tool Baseline-future-2")
         project_registry.delete_project_row(db, row)
     BR.chain(_job(made, 1, "r9"))
     run = BR.read(made.base.dir)["run"]
-    assert run["steps"]["2"] == {"status": "failed", "reason": "the fork 'Tool Baseline-future-2' was deleted"}
+    assert run["steps"]["2"] == {
+        "status": "failed",
+        "reason": "the fork 'Tool Baseline-future-2' was deleted",
+    }
     assert queued == [3]
 
 
@@ -463,7 +638,9 @@ def test_a_job_of_a_superseded_run_does_nothing(client, made):
     assert not (made.dirs[0] / BC.RESULT_FILE).exists()
 
 
-def test_a_non_member_gets_the_same_refusal_for_base_fork_and_unknown(made, other_org_client):
+def test_a_non_member_gets_the_same_refusal_for_base_fork_and_unknown(
+    made, other_org_client
+):
     """Fork access comes from the project ACL, as the base's does (GK B 5):
     another org reads base, fork and an unknown name alike as 404."""
     for name in ("Tool Baseline", "Tool Baseline-future-1", "No Such Project"):

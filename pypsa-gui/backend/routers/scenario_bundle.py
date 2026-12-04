@@ -9,8 +9,9 @@ reached only through the base's index and the ownership rule
 - ``GET``: the index, each fork's chain state and planning table, and the
   comparison (``option_ranking.bundle_figures``). It settles a run whose job
   is gone (``bundle_run.settle``) and takes no network lock: each fork's
-  network is compared only on its own resident context
-  (``study_chain.network_probe``).
+  state is ``bundle_chain.comparison_state``, which judges an open fork on
+  its own resident context (``study_chain.network_probe``) and a closed fork
+  on its saved network.
 - ``POST``: create the three forks. The body ``{"forks": [overrides × 3]}``
   is optional; without it the forks are the stress bundle's members.
 - ``POST .../run`` and ``POST .../abort``: start or stop the durable run.
@@ -43,7 +44,9 @@ router = APIRouter()
 
 
 def _refuse(exc: B.BundleError):
-    raise HTTPException(exc.status, {"error_kind": exc.code, "message": exc.message}) from exc
+    raise HTTPException(
+        exc.status, {"error_kind": exc.code, "message": exc.message}
+    ) from exc
 
 
 def _base_row(db: DBSession, proj: AuthorizedProject) -> Project:
@@ -80,7 +83,7 @@ def _fork_view(db: DBSession, idx: dict, fork: dict, base_id: str) -> dict:
         return out
     fork_dir = project_registry.project_dir(row)
     probe = study_chain.network_probe(row.name, project_registry.registry_key(row))
-    out["chain"] = study_chain.chain_state(fork_dir, probe)
+    out["chain"] = BC.comparison_state(fork_dir, row.name, probe)
     overrides, problem = B.read_overrides(fork_dir)
     out["overrides"] = overrides if overrides is not None else fork["overrides"]
     out["overrides_problem"] = problem
@@ -140,13 +143,23 @@ def create_scenario_bundle(
     row = _base_row(db, proj)
     _write_gate(db, row, user)
     if project_meta.read_key(proj.directory, "owner_bundle_id") is not None:
-        _refuse(B.BundleError(
-            "scenario_bundle_nested", "a scenario fork cannot hold a bundle of its own", 409))
+        _refuse(
+            B.BundleError(
+                "scenario_bundle_nested",
+                "a scenario fork cannot hold a bundle of its own",
+                409,
+            )
+        )
     forks = None
     if body is not None:
         unknown = sorted(set(body) - {"forks"})
         if unknown:
-            _refuse(B.BundleError("scenario_bundle_body_invalid", f"unknown field(s): {', '.join(unknown)}"))
+            _refuse(
+                B.BundleError(
+                    "scenario_bundle_body_invalid",
+                    f"unknown field(s): {', '.join(unknown)}",
+                )
+            )
         forks = body.get("forks")
     try:
         idx = BR.create(db, user.id if user else None, row, forks)
@@ -158,7 +171,9 @@ def create_scenario_bundle(
         from services.study.forks import ForkError
 
         if isinstance(exc, ForkError):
-            raise HTTPException(exc.status, {"error_kind": exc.code, "message": exc.message}) from exc
+            raise HTTPException(
+                exc.status, {"error_kind": exc.code, "message": exc.message}
+            ) from exc
         raise
     return _view(db, proj, idx)
 
@@ -210,7 +225,11 @@ def update_fork_overrides(
     _write_gate(db, row, user)
     unknown = sorted(set(body) - {"overrides"})
     if unknown or "overrides" not in body:
-        _refuse(B.BundleError("scenario_bundle_body_invalid", 'the body is {"overrides": {...}}'))
+        _refuse(
+            B.BundleError(
+                "scenario_bundle_body_invalid", 'the body is {"overrides": {...}}'
+            )
+        )
     try:
         idx = BR.set_overrides(db, row, slot, body["overrides"])
     except B.BundleError as exc:
