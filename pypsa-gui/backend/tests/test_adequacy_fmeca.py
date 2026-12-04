@@ -625,3 +625,14 @@ def test_an_effect_names_the_block_without_its_source_id():
         rows["a"]
         == "Loss of redundancy in Grid interface: one more failure cuts supply."
     )
+
+
+def test_an_effect_reads_underscores_as_spaces():
+    gens = Parallel("genset_1 with step-up (genset_1)", (_c("a", 0.01), _c("b", 0.01)))
+    rows = {
+        r["name"]: r["effect"]
+        for r in fmeca.fmeca_rows(gens, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
+    }
+    assert rows["a"] == (
+        "Loss of redundancy in genset 1 with step-up: one more failure cuts supply."
+    )
