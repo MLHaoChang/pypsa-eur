@@ -253,6 +253,27 @@ def test_an_interrupted_store_keeps_the_old_run(tmp_path, hires, monkeypatch):
     assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth") is not None
 
 
+def test_a_failed_swap_puts_the_old_run_back(tmp_path, hires, monkeypatch):
+    import pathlib
+
+    n = _network()
+    _store(tmp_path, hires, n)
+    root = tmp_path / "dc_hires" / "smoothing"
+    before = {p.name: p.read_bytes() for p in root.iterdir()}
+    rename = pathlib.Path.rename
+
+    def flaky(self, target):
+        if ".stage." in self.name:
+            raise OSError("rename refused")
+        return rename(self, target)
+
+    monkeypatch.setattr(pathlib.Path, "rename", flaky)
+    with pytest.raises(OSError, match="rename refused"):
+        _store(tmp_path, hires, n, ramp=2.5)
+    assert {p.name: p.read_bytes() for p in root.iterdir()} == before
+    assert [p.name for p in root.parent.iterdir() if p.name.startswith(".")] == []
+
+
 def test_no_manifest_reads_nothing_else(tmp_path, monkeypatch):
     monkeypatch.setattr(
         S, "inputs_digest", lambda *a, **k: pytest.fail("hashed without a manifest")
