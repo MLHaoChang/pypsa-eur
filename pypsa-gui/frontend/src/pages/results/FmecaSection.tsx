@@ -39,6 +39,8 @@ export interface FmecaPayload {
   spofs: string[]
   voll_eur_per_mwh: number | null
   truncated: boolean
+  /** A block too wide to search in full: its rows read 'not established'. */
+  capped?: boolean
   max_cut_order: number
   sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
 }
@@ -97,6 +99,7 @@ const FOLD_AFTER = 5
 
 function cutOrderText(v: FmecaRow['lowest_cut_order']): string {
   if (v === null) return 'Not in any cut set'
+  if (v === 'not established') return 'Not established'
   if (typeof v === 'string') return `More than ${v.replace(/^>/, '')}`
   return String(v)
 }
@@ -157,6 +160,10 @@ function ExpertTable({ data }: { data: FmecaPayload }) {
         {data.truncated && (
           <li>Cut sets of more than {data.max_cut_order} failures were not all listed. An element
             whose smallest cut set is larger reads “More than {data.max_cut_order}”.</li>
+        )}
+        {data.capped && (
+          <li>One block has too many combinations to search in full. Its elements read “Not established”
+            unless they are a single point of failure.</li>
         )}
       </ul>
     </>

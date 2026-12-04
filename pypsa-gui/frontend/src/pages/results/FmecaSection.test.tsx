@@ -105,6 +105,18 @@ describe('Expert FMECA table', () => {
   })
 })
 
+describe('a capped search', () => {
+  it('reads not established, and says why in the key (GK A on #2367)', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(
+      [row({ name: 'u0', lowest_cut_order: 'not established' })], { truncated: true, capped: true }) as never)
+    renderIt('expert')
+    const table = await screen.findByTestId('fmeca-table')
+    expect(table.textContent).toContain('Not established')
+    expect(table.textContent).not.toContain('More than not established')
+    expect(screen.getByTestId('fmeca-section').textContent).toContain('too many combinations to search in full')
+  })
+})
+
 describe('recommendation cells', () => {
   it('start a sentence, like the None needed one (UX 40)', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
