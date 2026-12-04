@@ -32,6 +32,8 @@ import logging
 import math
 from pathlib import Path
 
+from services import figure_words as FW
+
 logger = logging.getLogger(__name__)
 
 VERSION = 1
@@ -44,7 +46,7 @@ STATES = (SOLVED, NOT_EVALUATED, STALE)
 NOT_SET = "no target set"
 NO_PRICE = "no price found for it"
 # As the finance panel (FinanceInputsEditor) words the target.
-IRR_WORDS = "Target equity IRR (post-tax)"
+IRR_WORDS = FW.name("target_equity_irr")
 UNREADABLE = "the run's PPA price record cannot be read"
 # S2: each status `finance.engine.solve_ppa` emits other than `ok`, in words.
 _STATUS_WORDS = (

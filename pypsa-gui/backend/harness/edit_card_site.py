@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from harness.edit_card import (STUDY_LEAF_CAP, _SECRET_KEY, Adapter, _note, _refuse, _sandbox,
                                _setting, _settings_row, register)
 from harness.edit_card import _value_fingerprint as _fingerprint
+from services import figure_words as FW
 
 _TEXT_CAP = 120
 _SECTION = "commercial"  # Commercial & parties, where the flow lists these settings
@@ -329,7 +330,7 @@ _FINANCE_WORDS = {
     "wacc_nominal": "WACC", "cost_of_equity": "Cost of equity", "inflation": "Inflation",
     "reserves_rate": "Reserves interest rate", "participants": "Participants",
     "terminal_value.method": "Terminal value method", "terminal_value.value": "Terminal value",
-    "solve_ppa.contract_id": "PPA contract", "solve_ppa.target_irr": "Target equity IRR (post-tax)",
+    "solve_ppa.contract_id": "PPA contract", "solve_ppa.target_irr": FW.name("target_equity_irr"),
     "solve_ppa.target_year": "Target year", "island_outage.hours_per_year": "Expected outage hours a year",
     "island_outage.source": "Source of the outage hours",
 }

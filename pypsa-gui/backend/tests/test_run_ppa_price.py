@@ -289,7 +289,7 @@ def test_the_template_target_is_frozen_with_its_value_unit_year_contract_and_sou
     )
     words = [r["note"] for r in step["card"]["rows"]]
     assert words == [
-        "Target equity IRR (post-tax): 8%",
+        "Target equity IRR, after tax: 8%",
         "Reached in operating year 25",
         "Contract priced: Wind PPA",
         "Runs no solve: it reads the price from this run's investment case",
@@ -322,7 +322,7 @@ def test_no_or_a_non_finite_target_reads_not_evaluated_never_a_default(
     step = _read(path)["steps"][1]
     assert step["frozen"]["target"] is None and step["card"]["rows"][0][
         "note"
-    ].startswith("Target equity IRR (post-tax): no target set")
+    ].startswith("Target equity IRR, after tax: no target set")
     assert not any("finance." in r["note"] for r in step["card"]["rows"][:-1])
     rec = _record(path)
     assert (
@@ -1039,7 +1039,7 @@ def test_the_monitor_shows_a_priced_run(tmp_path, world):
     assert shown["state"] == "priced" and shown["text"] == "€ 62.5 per MWh, 2024 money"
     assert (
         shown["title"] == "PPA price"
-        and shown["lines"][0] == "Target equity IRR (post-tax): 8%"
+        and shown["lines"][0] == "Target equity IRR, after tax: 8%"
     )
     assert run_ppa.gap_line(_read(path)) is None
 
@@ -1051,7 +1051,7 @@ def test_the_monitor_shows_no_target_set(tmp_path, world):
         "not_evaluated",
         "Not evaluated: no target set",
     )
-    assert shown["lines"][0] == "Target equity IRR (post-tax): no target set"
+    assert shown["lines"][0] == "Target equity IRR, after tax: no target set"
     assert run_ppa.gap_line(_read(path)) == "PPA price · Not evaluated: no target set"
 
 

@@ -3,7 +3,7 @@
 
 # "Target equity IRR (post-tax)" still says post-tax
 
-Status: ready-for-agent
+Status: done
 Review: UX
 Blocked by: none
 Size: S
