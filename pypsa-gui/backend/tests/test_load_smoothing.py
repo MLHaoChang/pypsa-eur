@@ -42,7 +42,9 @@ def _window(load, snapshot="2028-07-18 12:00", hourly=None) -> HiresWindow:
 # -- the controller --------------------------------------------------------------------------------------------
 
 def test_a_step_moves_the_ramp_triangle_energy():
-    """S = 10 MW at R = 60 MW/min: the grid ramps over 10 s, the battery gives S^2/(2R) = 10*10/(2*60*60) MWh."""
+    """S = 10 MW at R = 60 MW/min: the grid ramps over 10 s, the battery gives S^2/(2R) = 10*10/(2*60*60) MWh.
+    Tolerance 2 %: the 2 Hz filter lags the step by ~0.08 s and the 3600 s recovery starts charging during
+    the 10 s ramp, both small against the triangle."""
     load = np.r_[np.full(100, 50.0), np.full(2000, 60.0)]
     poc, bess, e = _run(load)
     assert poc[-1] == pytest.approx(60.0, abs=0.05)  # recovery holds it a little above while it recharges
@@ -51,7 +53,8 @@ def test_a_step_moves_the_ramp_triangle_energy():
 
 
 def test_a_sinusoid_moves_A_T_over_pi():
-    """A = 5 MW, T = 60 s, the PoC filter far below 1/T: the battery takes the oscillation, A*T/pi MWh."""
+    """A = 5 MW, T = 60 s, the PoC filter far below 1/T: the battery takes the oscillation, A*T/pi MWh.
+    Tolerance 3 %: a first-order filter at 0.0005 Hz still passes ~3 % of a 1/60 Hz tone (|H| = fc/f)."""
     t = np.arange(N) * DT
     load = 50.0 + 5.0 * np.sin(2 * np.pi * t / 60.0)
     poc, bess, e = _run(load, settings=_settings(cutoff_hz=0.0005))
@@ -198,6 +201,23 @@ def test_nameplate_is_usable_over_the_unit_band():
     assert L.value(rows, "nameplate_mwh") == pytest.approx(L.value(rows, "energy_mwh") / 0.5, rel=1e-12)
 
 
+def test_a_bad_unit_efficiency_is_refused_not_replaced():
+    w = [_window(np.full(10, 5.0))]
+    for bad in ((0.0, 0.9), (0.9, float("nan")), (1.2, 0.9)):
+        with pytest.raises(L.LoadSmoothingError, match="unit_efficiency"):
+            L.smooth_windows(w, _settings(), ramp_mw_per_min=60.0, unit_efficiency=bad)
+
+
+def test_the_soc_trajectory_stays_inside_the_band_it_was_sized_into():
+    load = np.r_[np.full(100, 50.0), np.full(2000, 60.0), np.full(2000, 45.0)]
+    run = L.smooth_windows([_window(load)], _settings(), ramp_mw_per_min=60.0, unit_soc_band=(0.2, 0.8))
+    rows = L.requirements(run)
+    soc = run.windows[0].soc_pu(L.value(rows, "soc_setpoint_pu"), L.value(rows, "nameplate_mwh"))
+    assert soc[0] == L.value(rows, "soc_setpoint_pu")
+    assert soc.min() == pytest.approx(0.2, abs=1e-12) and soc.max() == pytest.approx(0.8, abs=1e-12)
+    assert np.all(run.windows[0].soc_pu(0.5, 0.0) == 0.5)
+
+
 def test_no_windows_is_refused():
     with pytest.raises(L.LoadSmoothingError, match="no event windows"):
         L.smooth_windows([], _settings(), ramp_mw_per_min=60.0)
@@ -286,6 +306,16 @@ def test_the_hourly_schedule_is_the_window_mean_and_zero_elsewhere():
     assert run.windows[0].poc_mw.mean() == pytest.approx(50.0 - s, rel=1e-9)
 
 
+def test_a_window_off_its_hour_mean_is_refused():
+    load = np.r_[np.full(10, 50.0), np.full(10, 50.6)]  # mean 50.3, 0.6 % above 50
+    run = L.smooth_windows([_window(load, hourly=50.0)], _settings(), ramp_mw_per_min=6.0)
+    with pytest.raises(L.LoadSmoothingError, match="not energy consistent"):
+        L.hourly_schedule(run, _hourly())
+    load = np.r_[np.full(10, 50.0), np.full(10, 50.4)]  # 0.4 %: inside 06's tolerance
+    run = L.smooth_windows([_window(load, hourly=50.0)], _settings(), ramp_mw_per_min=6.0)
+    assert L.hourly_schedule(run, _hourly())["poc_mw"].iloc[2] == 50.0 - run.windows[0].schedule_mw
+
+
 def test_a_stale_window_is_refused():
     run = L.smooth_windows([_window(np.full(10, 49.0))], _settings(), ramp_mw_per_min=6.0)
     with pytest.raises(L.LoadSmoothingError, match="stale"):
@@ -303,8 +333,8 @@ def test_the_schedule_is_exported_as_csv(tmp_path):
     back = pd.read_csv(path, index_col="snapshot", parse_dates=True)
     assert list(back.columns) == ["load_mw", "bess_mw", "poc_mw"]
     assert np.allclose(back.to_numpy(), frame.to_numpy(), atol=1e-6)
-    sub = pd.read_csv(pd.io.common.StringIO(L.window_csv(run.windows[0])))
-    assert list(sub.columns) == ["time_s", "load_mw", "poc_mw", "bess_mw", "energy_mwh"]
+    sub = pd.read_csv(pd.io.common.StringIO(L.window_csv(run.windows[0], L.requirements(run))))
+    assert list(sub.columns) == ["time_s", "load_mw", "poc_mw", "bess_mw", "energy_mwh", "soc_pu"]
     assert len(sub) == 20 and sub["time_s"].iloc[-1] == pytest.approx(1.9)
 
 
@@ -334,5 +364,8 @@ def test_the_poc_ramp_stays_below_the_limit_in_every_window(kind):
     if kind == "ai_training":
         assert max(w.max_load_ramp_mw_per_min for w in run.windows) > 10 * limit
         assert L.value(rows, "power_mw") > 0 and L.value(rows, "energy_mwh") > 0
+    load = pd.Series({w.snapshot: w.hourly_mw for w in run.windows}).sort_index()  # each window's own hour
+    frame = L.hourly_schedule(run, load)
+    assert (frame["poc_mw"] + frame["bess_mw"] == frame["load_mw"]).all()
     rec = L.reconcile(rows, env, limit)
     assert all(r["status"] == "meets floor" or r["reason"] for r in rec)
