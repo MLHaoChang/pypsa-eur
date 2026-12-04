@@ -82,6 +82,12 @@ try {
       const resume = page.getByRole('link', { name: /Resume project/ })
       if (await resume.count()) { await resume.first().click(); await page.waitForURL(u => !u.pathname.startsWith('/projects')); await page.waitForLoadState('networkidle') }
       await page.getByText(PROJECT).first().waitFor(); await page.waitForTimeout(2500)
+      // The first context opens the project the owner context just created; its first save can race the load
+      // and leave a 409 toast that has nothing to do with these rows. Reload once so the shot shows the card only.
+      if (await page.getByText(/Refusing to overwrite/).first().isVisible().catch(() => false)) {
+        await page.reload(); await page.waitForLoadState('networkidle')
+        await page.getByText(PROJECT).first().waitFor(); await page.waitForTimeout(2500)
+      }
       const skip = page.getByRole('button', { name: 'Skip tour' })
       if (await skip.isVisible().catch(() => false)) await skip.click()
     }
