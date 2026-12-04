@@ -46,12 +46,12 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Only involuntary load shedding through the solve's value-of-lost-load slacks is counted. Demand response is excluded. "
-    "Energy and hours use the generator snapshot weights. "
+    "Only involuntary load shedding, priced at the value of lost load in the solve, is counted. Demand response is excluded. "
+    "Energy and hours use the generators' time-step weights. "
     "Cost uses the objective weights times the base value of lost load the solve used, "
     "without any premium for critical loads. "
     "The shed is not checked against demand, because the solve-time demand is not captured. "
-    "Without such a slack, lost load was not modelled and no value is given."
+    "Without a value of lost load in the solve, lost load was not modelled and no value is given."
 )
 
 
@@ -190,10 +190,10 @@ def notes(raw, scope, label):
     """Always-shown scope lines; with several carriers, each carrier's energy
     beside the total, from the same evidence and window."""
     if raw["entity_id"] != "network":
-        return ["Only this load's own value-of-lost-load slack is counted."]
+        return ["Only this load's own shedding is counted."]
     lines = [
-        f"{len(raw['shed'])} loads have a value-of-lost-load slack. Shed hours count the "
-        f"{len(raw['electrical'])} electrical loads only, as the engine does."
+        f"{answer_numbers.noun(len(raw['shed']), 'load')} can shed load at the value of lost load. "
+        f"Shed hours count the {answer_numbers.noun(len(raw['electrical']), 'electrical load')} only."
     ]
     carriers = sorted(set(raw["carriers"].values()))
     if len(carriers) < 2:
@@ -215,4 +215,4 @@ def notes(raw, scope, label):
         "The total adds MWh of different carriers.",
         "Peak shed is the peak of the summed shed, all carriers.",
     ]
-    return ["Only this load's own value-of-lost-load slack is counted."]
+    return ["Only this load's own shedding is counted."]

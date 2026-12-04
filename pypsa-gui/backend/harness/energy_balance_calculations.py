@@ -53,7 +53,7 @@ METRICS = {
 }
 DISCLOSURE = (
     "These are the totals of the Energy flow tab, rebuilt from the solve. "
-    "Energy uses the generator weights, and the storage state change is converted as the tab does. "
+    "Energy uses the generators' time-step weights, and the storage state change is converted as the tab does. "
     "The mix by source and route is the tab's attribution and is not checked. "
     "A per-bus balance of every component must close for any figure to be given."
 )

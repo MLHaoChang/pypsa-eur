@@ -10,6 +10,7 @@ total is unavailable when any variable generator is.
 
 import math
 
+from harness import answer_numbers
 from harness import profile_common as common
 
 PROFILE = "curtailment/1"
@@ -38,7 +39,7 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Only generators with a time-varying availability are counted. Energy uses the generator snapshot weights. "
+    "Only generators with a time-varying availability are counted. Energy uses the generators' time-step weights. "
     "Capacity is the optimised capacity when the generator is extendable, and the nominal capacity otherwise. "
     "The Curtailment tab also lists renewables with a constant availability, which this check does not."
 )
@@ -140,7 +141,7 @@ def calculate(raw, scope):
 def notes(raw, scope, label):
     lines = []
     if raw["entity_id"] == "network":
-        lines.append(f"{len(raw['generators'])} variable generators.")
+        lines.append(f"{answer_numbers.noun(len(raw['generators']), 'variable generator')}.")
     bad = invalid(raw, scope) if raw["valid_solve"] else []
     if bad:
         lines.append("Unavailable for: " + ", ".join(label(g) for g in bad[:5])

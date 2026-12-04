@@ -89,7 +89,7 @@ def test_network_entity_sums_the_electrical_loads(short, checked, client, sessio
     solve(client, session_state)
     frames = ask(checked, short, SHED, entity="network")
     assert answered(checked, frames) == pytest.approx(SHED)
-    assert "1 loads have a value-of-lost-load slack. Shed hours count the 1 electrical loads only" in public_text(frames)
+    assert "1 load can shed load at the value of lost load. Shed hours count the 1 electrical load only" in public_text(frames)
 
 
 def test_several_carriers_show_each_carriers_energy_beside_the_total(short, checked, client, session_state):

@@ -123,10 +123,10 @@ def test_battery_carrier_reads_split_storage_power_and_an_empty_generator_set(ba
     assert answer["receipt"]["request_complete"], answer["receipt"]["result_slots"]
     assert {b["metric"]: b["value"] for b in answer["blocks"]} == pytest.approx(BATTERY, rel=REL_TOLERANCE)
     text = public_text(frames)
-    assert "0 generators and 1 storage units of this carrier" in text
-    assert "Storage energy uses the store weights, and generator energy uses the generator weights" in text
+    assert "0 generators and 1 storage unit of this carrier" in text
+    assert "Storage energy uses the store weights, and generator energy uses the generators' time-step weights" in text
     # Store weights 2, 1, 1 differ from generator weights 3, 4, 5.
-    assert "Store and generator weights differ in this window" in text
+    assert "Store and generator time-step weights differ in this window" in text
 
 
 def test_simultaneous_charge_and_discharge_count_both_not_the_net(battery, checked):
@@ -149,7 +149,7 @@ def test_a_carrier_link_is_disclosed_and_not_counted(wind, checked):
     frames, answer = run(checked, _solve(wind), "gas", zero)
     assert answer["receipt"]["request_complete"]
     assert {b["metric"]: b["value"] for b in answer["blocks"]} == pytest.approx(zero)
-    assert "1 generators and 0 storage units of this carrier are counted. 1 links and 0 stores of this carrier are excluded" in (
+    assert "1 generator and 0 storage units of this carrier are counted. 1 link and 0 stores of this carrier are excluded" in (
         public_text(frames))
 
 

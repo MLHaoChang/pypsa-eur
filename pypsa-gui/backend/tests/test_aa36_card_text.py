@@ -259,6 +259,17 @@ def _sets(name):
         locale.setlocale(locale.LC_ALL, original)
 
 
+@pytest.mark.parametrize(
+    "n, shown",
+    [(0, "0 loads"), (1, "1 load"), (2, "2 loads")],
+)
+def test_a_count_agrees_with_its_noun(n, shown):
+    """AA 53 (UX 41 (1)): "1 load", never "1 loads"."""
+    assert N.noun(n, "load") == shown
+    assert N.noun(1, "branch", "branches") == "1 branch"
+    assert N.noun(2, "branch", "branches") == "2 branches"
+
+
 # ── The built text ───────────────────────────────────────────────────────────
 
 # The profiles whose whole card text is clean (UX (39) 3). AA 53 extends this list, one family per slice.

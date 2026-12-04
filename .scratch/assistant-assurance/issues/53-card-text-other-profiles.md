@@ -23,3 +23,7 @@ One slice per profile family (branch and AC branch; carrier, curtailment, renewa
 - adds its profiles to `CLEAN_PROFILES` in `pypsa-gui/backend/tests/test_aa36_card_text.py` and an end-to-end text test for one of them.
 
 Derived and observed lines are their own slice: they print formula ids and user inputs, so GK B rules first on what they show.
+
+## Follow-up (UX 41, #2389)
+
+The shared header line "Requested snapshots (1 Jan 2025, 00:00–23:00)" (every profile, `harness/assurance.py` and `answer_numbers.window`) uses the bare word "snapshot" and a non-ISO date. It fits a shared-header slice, or PR3 if the header lives there. Not part of PR1 or PR2.

@@ -26,6 +26,7 @@ A share is in percent. Comparing two shares is a percentage-point delta
 
 import math
 
+from harness import answer_numbers
 from harness import profile_common
 from harness.derived import NEAR_ZERO
 
@@ -242,9 +243,9 @@ def calculate(raw, scope):
 def notes(raw, scope, label):
     """Always-shown scope lines: who is counted, and how to compare two shares."""
     del scope, label
-    count = lambda members: "too many" if members is None else len(members)  # noqa: E731
+    count = lambda members, word: "too many " + word + "s" if members is None else answer_numbers.noun(len(members), word)  # noqa: E731
     return [
-        f"{count(raw['generators'])} non-renewable generators and {count(raw['loads'])} loads are counted. "
-        f"{count(raw['renewable_generators'])} renewable generators supply the rest.",
+        f"{count(raw['generators'], 'non-renewable generator')} and {count(raw['loads'], 'load')} are counted. "
+        f"{count(raw['renewable_generators'], 'renewable generator')} supply the rest.",
         "The share is in percent. The difference between two shares is in percentage points.",
     ]
