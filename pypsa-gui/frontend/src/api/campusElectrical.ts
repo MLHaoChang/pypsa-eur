@@ -192,6 +192,25 @@ export interface PsseBundles {
   error: string | null
 }
 
+/** One case of the pack read-back judgment; `status` is pass, fail or unknown (not judged). */
+export interface EmtJudgmentCase {
+  case_id: number | string
+  kind: string
+  status: string
+  detail?: string | null
+}
+
+/** `GET /judgment` and the answer of an EMT results upload: the latest run's stored pack judgment. */
+export interface EmtJudgment {
+  has_judgment: boolean
+  bundle?: string | null
+  judged_at?: string | null
+  stale?: boolean
+  run_stale?: boolean
+  cases?: EmtJudgmentCase[]
+  status_counts?: Record<string, number>
+}
+
 /** One value a PowerFactory (DGS) case could not carry, from the case's manifest. */
 export interface PowerFactoryNotWritten {
   element: string
@@ -1267,6 +1286,21 @@ export const campusApi = {
   /** The latest run's PSS/E hand-off bundles (grid-compliance 23). */
   psse: (project: string) =>
     client.get<PsseBundles>(`${base(project)}/psse`, quiet).then(r => r.data),
+
+  /** The latest run's stored pack judgment (grid-compliance 22). */
+  judgment: (project: string) =>
+    client.get<EmtJudgment>(`${base(project)}/judgment`, quiet).then(r => r.data),
+
+  /** Replaces the bundle's EMT results with `files` (the whole set) and judges the pack. 413 too big or too many; 409 a study is running; 422 unreadable. */
+  uploadEmtResults: (project: string, bundle: string, files: File[]) => {
+    const fd = new FormData()
+    files.forEach(f => fd.append('files', f))
+    return client.post<EmtJudgment>(`${base(project)}/psse/${encodeURIComponent(bundle)}/emt/results`, fd, quiet).then(r => r.data)
+  },
+
+  /** Judges the bundle's pack again on the results it holds. */
+  judgeEmtPack: (project: string, bundle: string) =>
+    client.post<EmtJudgment>(`${base(project)}/psse/${encodeURIComponent(bundle)}/emt/judge`, undefined, quiet).then(r => r.data),
 
   /** One bundle as a zip blob. */
   psseZip: (project: string, bundle: string) =>
