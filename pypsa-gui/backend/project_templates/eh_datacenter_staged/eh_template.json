@@ -185,7 +185,7 @@
     },
     {
       "item": "load-side BESS",
-      "note": "ride-through is sub-hourly; issue 07. The UPS and the smoothing battery are load-side: the hourly plan and the adequacy Monte Carlo give them no discharge until the smoothing schedule sets one",
+      "note": "ride-through is sub-hourly; issue 07. The UPS and the smoothing battery are load-side: the hourly plan and the adequacy Monte Carlo give them no discharge until the smoothing schedule sets one. Ride-through comes from the UPS: the smoothing battery is grid-following and does not carry the island",
       "source": "assumed",
       "value": "no hourly discharge credited"
     },

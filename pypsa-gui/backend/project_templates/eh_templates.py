@@ -142,7 +142,8 @@ BESS_ROLE_LEDGER_ROW = {
     "source": "assumed",
     "note": "ride-through is sub-hourly; issue 07. The UPS and the smoothing battery are load-side: the "
             "hourly plan and the adequacy Monte Carlo give them no discharge until the smoothing "
-            "schedule sets one"}
+            "schedule sets one. Ride-through comes from the UPS: the smoothing battery is grid-following "
+            "and does not carry the island"}
 
 
 def grid_supply_outage_ledger() -> list[dict]:
