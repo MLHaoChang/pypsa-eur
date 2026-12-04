@@ -636,3 +636,71 @@ def test_an_effect_reads_underscores_as_spaces():
     assert rows["a"] == (
         "Loss of redundancy in genset 1 with step-up: one more failure cuts supply."
     )
+
+
+def test_a_block_named_only_in_brackets_keeps_its_name():
+    assert fmeca._plain("(grid_import)") == "(grid import)"
+
+
+# ── GK A NOT OK @6fa2716e ────────────────────────────────────────────────
+
+
+def _rows(root):
+    t = fmeca.fmeca_table(root, critical_peak_mw=1.0, voll_eur_per_mwh=1.0)
+    return t, {r["name"]: r for r in t["rows"]}
+
+
+def test_a_count_bank_past_the_combination_cap_reads_not_established():
+    # 58-of-60: every 3 units are a cut (order 3), but C(60, 3) > the cap,
+    # so the walk stops. The rows must not claim ">3" or "no cut of 3".
+    bank = KofN("bank", tuple(_c(f"u{i}", 0.01) for i in range(60)), k=58)
+    assert math.comb(60, 3) > fmeca.MAX_COMBINATIONS
+    t, rows = _rows(bank)
+    assert t["truncated"] and t["capped"]
+    u = rows["u0"]
+    assert u["lowest_cut_order"] == fmeca.NOT_ESTABLISHED
+    assert "not established" in u["effect"]
+    assert not u["spof"]
+
+
+def test_a_capacity_pool_past_the_combination_cap_reads_not_established():
+    # 57 x 1 MW + 3 x 10 MW for 58 MW: losing the three 10 MW units is an
+    # order-3 cut, beyond the walk's cap at order 3 over 60 units.
+    units = tuple(_c(f"s{i}", 0.01, cap=1.0) for i in range(57)) + tuple(
+        _c(f"b{i}", 0.01, cap=10.0) for i in range(3)
+    )
+    pool = KofN("pool", units, threshold_mw=58.0)
+    t, rows = _rows(pool)
+    assert t["capped"]
+    assert rows["b0"]["lowest_cut_order"] == fmeca.NOT_ESTABLISHED
+    assert rows["b0"]["lowest_cut_order"] != ">3"
+
+
+def test_a_spof_under_a_capped_walk_stays_exact():
+    # Every single failure is walked before the cap: a unit that alone
+    # takes the pool short stays order 1 and a SPOF.
+    units = (_c("big", 0.01, cap=100.0),) + tuple(
+        _c(f"s{i}", 0.01, cap=1.0) for i in range(59)
+    )
+    pool = KofN("pool", units, threshold_mw=150.0)
+    t, rows = _rows(pool)
+    assert t["capped"]
+    assert rows["big"]["lowest_cut_order"] == 1 and rows["big"]["spof"]
+
+
+def test_an_uncapped_tree_is_not_marked_capped():
+    t, _ = _rows(Parallel("p", (_c("a", 0.01), _c("b", 0.01))))
+    assert t["capped"] is False
+
+
+def test_a_capacity_bank_wider_than_the_exact_width_is_disclosed_as_truncated():
+    # GK A NOT OK 2: walked only to the order, so larger sets are unseen.
+    width = fmeca.EXACT_WIDTH + 1
+    bank = KofN(
+        "b",
+        tuple(_c(f"u{i}", 0.01, cap=1.0) for i in range(width)),
+        threshold_mw=width - 0.5,
+    )
+    sets, truncated = fmeca.cut_sets(bank, 3)
+    assert set(sets) == {frozenset({f"u{i}"}) for i in range(width)}
+    assert truncated

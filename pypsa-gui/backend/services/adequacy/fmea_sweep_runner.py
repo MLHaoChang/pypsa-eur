@@ -259,6 +259,7 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
         "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
         "max_cut_order": table["max_order"],
         "truncated": table["truncated"],
+        "capped": table["capped"],
         "sweep_reference": sweep_state,
         "not_credited": [dict(nc) for nc in model.not_credited],
         "assumptions": [] if priced else [voll_missing_row()],
@@ -314,6 +315,9 @@ def fmeca_workbook(payload: dict) -> bytes:
                     f"within the order reads '>{payload.get('max_cut_order')}'"
                     if payload.get("truncated") else "") + ")"),
     ]
+    if payload.get("capped"):
+        lines.append(("Not established", "a block too wide to search in full: its rows read "
+                      f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
     for i, (k, v) in enumerate(lines, start=1):
