@@ -166,7 +166,7 @@ def test_series_pair_hardly_changes():
         ([_gas(beta=float("nan"))], r"\[0, 1\)"),
         ([_gas(beta=float("inf"))], r"\[0, 1\)"),
         ([_gas(beta=True)], r"\[0, 1\)"),
-        ([_gas(kind="lightning")], "kind 'lightning'"),
+        ([_gas(kind="lightning")], "kind lightning"),
         ([_gas(), _gas()], "name used twice"),
         (["gas"], "not a CommonCauseGroup"),
     ],
@@ -243,7 +243,7 @@ def test_mc_refuses_bad_member_indices():
             units, 10, 2, 0, common_cause=(cc.SharedEvent("g", 0.1, 5, (0, 7)),)
         )
     two = (cc.SharedEvent("g", 0.1, 5, (0, 1)), cc.SharedEvent("h", 0.1, 5, (1,)))
-    with pytest.raises(ValueError, match="'B' is in more than one"):
+    with pytest.raises(ValueError, match="unit B is in more than one"):
         mc.sample_unit_states(units, 10, 2, 0, common_cause=two)
 
 

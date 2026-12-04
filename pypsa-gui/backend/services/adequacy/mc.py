@@ -597,10 +597,10 @@ def _shock_paths(rng, units, common_cause, H, draws, blocks):  # noqa: N803
     for j, ev in enumerate(common_cause):
         for i in ev.members:
             if not 0 <= int(i) < len(units):
-                raise ValueError(f"common-cause event {ev.name!r}: member index "
+                raise ValueError(f"common-cause event {ev.name}: member index "
                                  f"{i} is not a unit of the fleet")
             if int(i) in member_of:
-                raise ValueError(f"unit {units[int(i)].name!r} is in more than "
+                raise ValueError(f"unit {units[int(i)].name} is in more than "
                                  "one common-cause event")
             member_of[int(i)] = j
     paths = []

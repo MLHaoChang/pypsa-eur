@@ -117,13 +117,13 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
     owner: dict = {}
     for g in groups:
         if not isinstance(g, CommonCauseGroup):
-            raise CommonCauseError(f"not a CommonCauseGroup: {g!r}")
+            raise CommonCauseError(f"not a CommonCauseGroup: {g}")
         if g.name in names:
             raise CommonCauseError(f"group {g.name}: name used twice")
         names.add(g.name)
         if g.kind not in KINDS:
             raise CommonCauseError(
-                f"group {g.name}: kind {g.kind!r} is not one of {KINDS}"
+                f"group {g.name}: kind {g.kind} is not one of {KINDS}"
             )
         b = g.beta
         if (
@@ -131,7 +131,7 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
             or not isinstance(b, (int, float))
             or not (math.isfinite(b) and 0.0 <= b < 1.0)
         ):
-            raise CommonCauseError(f"group {g.name}: beta {b!r} must be in [0, 1)")
+            raise CommonCauseError(f"group {g.name}: beta {b} must be in [0, 1)")
         members = tuple(g.members)
         if len(set(members)) != len(members) or len(members) < 2:
             raise CommonCauseError(
@@ -519,7 +519,7 @@ def place_maintenance(
         or not isinstance(step_h, (int, np.integer))
         or step_h < 1
     ):
-        raise CommonCauseError(f"step {step_h!r} h must be a positive whole number")
+        raise CommonCauseError(f"step {step_h} h must be a positive whole number")
     hours = stress.size
     csum = np.concatenate(([0.0], np.cumsum(stress)))
     placed: dict = {}
@@ -532,7 +532,7 @@ def place_maintenance(
             or not 0 < d <= hours
         ):
             raise CommonCauseError(
-                f"maintenance of {name}: duration {d!r} h must be whole hours "
+                f"maintenance of {name}: duration {d} h must be whole hours "
                 f"in 1..{hours}"
             )
         rivals = set(red[name]) | {
