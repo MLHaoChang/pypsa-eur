@@ -60,7 +60,7 @@ GUIDED_STEP_ENUM = ["start", "site", "goal", "results", "improve"]
 # A literal for the same reason; test_panel_section_enum_matches_the_pairs pins it to chat_tools._PANEL_SECTIONS.
 PANEL_SECTION_ENUM = [
     "campus_file", "grid_connection", "connection_limits", "grid_codes", "library",
-    "study_settings", "island", "grid_code_results", "electrical_design",
+    "study_settings", "island", "grid_compliance", "grid_code_results", "electrical_design",
     "dispatch_source", "configuration", "ranked_snapshots", "assumptions_ledger",
     "readback", "connection_capacity", "connection_assessment",
 ]

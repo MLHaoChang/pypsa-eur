@@ -93,6 +93,7 @@ export default function GridComplianceSection({ name }: { name: string }) {
   const started = data?.deliverables.filter(d => d.status !== 'not_started').length ?? 0
   return (
     <PageSection
+      panelSection="grid_compliance"
       title="Grid compliance (TRGC)"
       count={data ? `${accepted} of ${data.deliverables.length} accepted` : undefined}
       hint="The grid-connection study chain: data, freeze, external study, judgment, TSO submission."

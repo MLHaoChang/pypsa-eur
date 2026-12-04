@@ -41,6 +41,7 @@ PANEL_SECTION_ENUM = [
     "library",
     "study_settings",
     "island",
+    "grid_compliance",
     "grid_code_results",
     "electrical_design",
     "dispatch_source",
