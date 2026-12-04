@@ -553,7 +553,12 @@ def _planning(run: Path, profile: str, profile_dirs, contingency_list: dict | No
     def call():
         if not contingency_list:
             return cs.planning_campus(run, profile, profile_dirs)
-        out = cs.planning_campus(run, profile, profile_dirs, contingencies=contingency_list["path"],
+        net = cs.load_run_campus(run).net
+        try:   # read here, so an importer refusal reaches the row as a fixed sentence (GC-36)
+            imported = read_contingency_list(contingency_list["path"], net)
+        except ContractError as exc:
+            raise ContractError(_run_read_refusal(exc)) from exc
+        out = cs.planning_campus(run, profile, profile_dirs, contingencies=imported,
                                  source=contingency_list["source"])
         return {**out, "list_sha256": contingency_list["sha256"],
                 "list_conmap_sha256": contingency_list["conmap_sha256"]}
@@ -3162,6 +3167,10 @@ def _harmonic_emission_results(run: Path) -> dict | None:
 #: no list. A run copies the files in under ``CONTINGENCY_RUN_STEM`` and screens only that copy.
 CONTINGENCY_DIR = "contingency_list"
 CONTINGENCY_META = "meta.json"
+#: Present from before the first file rename of an upload until after its record rename (grid-compliance
+#: GC-36): a record beside it may not name the files beside it (a write that died between the renames), so
+#: every reader, the lock-free polled one too, reads the store as unreadable until an upload or a remove.
+CONTINGENCY_WRITING = ".writing"
 CONTINGENCY_STEM = "tso"
 CONTINGENCY_RUN_STEM = "tso_contingencies"
 CONTINGENCY_USED_FILE = "contingency_list_used.json"
@@ -3229,6 +3238,8 @@ def _contingency_stored(d: Path):
     meta_file = d / CONTINGENCY_META
     if not meta_file.is_file():
         return None, None, None
+    if (d / CONTINGENCY_WRITING).exists():
+        raise ContingencyListUnreadable(CONTINGENCY_UNREADABLE)
     try:
         meta = json.loads(meta_file.read_text())
         if not isinstance(meta, dict) or meta.get("format") not in CONTINGENCY_FORMATS:
@@ -3265,17 +3276,40 @@ def _unmatched_rows(unmatched) -> list[dict]:
     return out
 
 
+def _read_failure(exc: ContractError) -> tuple[str, str | None]:
+    """What an importer refusal is about, without its text (which quotes the list): ``("conmap", None)``,
+    ``("line", <line number>)`` or ``("end", None)``."""
+    if "label map" in str(exc):
+        return "conmap", None
+    m = re.match(r"line (\d+):", str(exc))
+    return ("line", m.group(1)) if m else ("end", None)
+
+
 def _read_refusal(exc: ContractError) -> HTTPException:
     """A list that does not read, as a fixed sentence: the line it names, never the importer's own text
     (which quotes the list)."""
-    if "label map" in str(exc):
+    what, line = _read_failure(exc)
+    if what == "conmap":
         return _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": "Label map: it does not match this .con. Upload the .conmap.csv written with this .con.", "field": "conmap"})
-    m = re.match(r"line (\d+):", str(exc))
-    message = (f"File: line {m.group(1)} cannot be read as a PSS/E contingency command or CSV row. Correct it "
-               "and upload the list again." if m else
+    message = (f"File: line {line} cannot be read as a PSS/E contingency command or CSV row. Correct it "
+               "and upload the list again." if what == "line" else
                "File: the list does not read to its end. Correct it and upload the list again.")
     return _contingency_refusal(422, {"error_kind": "campus_contingency_list_invalid", "message": message,
                                       "field": "file"})
+
+
+def _run_read_refusal(exc: ContractError) -> str:
+    """The planning row's fixed sentence for the run's copy of the list that does not read: the upload's
+    sentences (``_read_refusal``) with the run as the last step, never the importer's own text."""
+    what, line = _read_failure(exc)
+    if what == "conmap":
+        return ("The label map of the stored TSO list does not match its .con. Upload the .con with the .conmap.csv "
+                "written with it, then run the campus study again.")
+    if what == "line":
+        return (f"The stored TSO list: line {line} cannot be read as a PSS/E contingency command or CSV row. "
+                "Correct it, upload the list again, then run the campus study again.")
+    return ("The stored TSO list does not read to its end. Correct it, upload the list again, then run the "
+            "campus study again.")
 
 
 def _display_name(filename: str | None) -> str:
@@ -3364,6 +3398,7 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
             return {"has_list": True, **stored, "report": report}
         d.mkdir(parents=True, exist_ok=True)
         earlier = {p.name: p.read_bytes() for p in d.iterdir() if p.is_file() and not p.name.startswith(".")}
+        (d / CONTINGENCY_WRITING).touch()
         try:
             for fname, blob in new.items():
                 _write_atomic(d / fname, blob)
@@ -3374,7 +3409,9 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
                     _write_atomic(d / fname, earlier[fname])
                 else:
                     (d / fname).unlink(missing_ok=True)
+            (d / CONTINGENCY_WRITING).unlink()   # the earlier unit is whole again
             raise
+        (d / CONTINGENCY_WRITING).unlink()
         for fname in earlier:      # the earlier list's other files: the record now names only the new ones
             if fname not in new and fname != CONTINGENCY_META:
                 (d / fname).unlink(missing_ok=True)
@@ -3391,6 +3428,7 @@ def delete_contingency_list(project) -> dict:
         for fmt in CONTINGENCY_FORMATS:
             for fname in _contingency_files(fmt):
                 (d / fname).unlink(missing_ok=True)
+        (d / CONTINGENCY_WRITING).unlink(missing_ok=True)
     return {"has_list": False}
 
 
@@ -3444,12 +3482,15 @@ def _contingency_took(campus: Path) -> str:
 
 def _contingency_now(campus: Path) -> str:
     """The fingerprint the stored record names, read lock-free and without hashing (a polled read: the
-    record is written last and by rename, so it names a whole unit; the run checks the bytes)."""
+    record is written last and by rename, so it names a whole unit unless ``CONTINGENCY_WRITING`` is
+    beside it, checked after the record is read; the run checks the bytes)."""
     try:
         meta = json.loads((campus / CONTINGENCY_DIR / CONTINGENCY_META).read_text())
     except FileNotFoundError:
         return "none"
     except (OSError, ValueError):
+        return "unreadable"
+    if (campus / CONTINGENCY_DIR / CONTINGENCY_WRITING).exists():
         return "unreadable"
     if not isinstance(meta, dict) or meta.get("format") not in CONTINGENCY_FORMATS:
         return "unreadable"
