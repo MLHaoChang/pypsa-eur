@@ -165,6 +165,8 @@ export interface BillingPayload {
   gap_summary: { gates: string[]; periods: Record<string, Record<string, {
     lp: number | null; billed: number | null; unattributed_pct: number | null }>> }
   per_period: Record<string, Record<string, unknown> | null>
+  /** Per period: the export's volume, revenue and average price (guided-results 08); {} when no export is priced. */
+  export?: Record<string, { volume_mwh: number | null; revenue: number | null; avg_price: number | null }>
   gap: Record<string, unknown>
   provenance: Record<string, unknown>
 }
