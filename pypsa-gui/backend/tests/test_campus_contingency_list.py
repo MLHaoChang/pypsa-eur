@@ -687,6 +687,21 @@ def test_a_failed_upload_over_a_killed_write_keeps_the_store_unreadable(
     assert e.value.status_code == 409
 
 
+def test_an_intact_list_with_a_marker_is_refused_by_the_run_and_the_get(drafted):
+    """A write killed before its first rename (or after the record's) leaves whole files and the marker.
+    The run and the GET refuse it like the polled read, so the row shows the refusal, never a result that
+    reads out of date after every run."""
+    ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
+    (_store(drafted) / ce.CONTINGENCY_WRITING).touch()
+    with pytest.raises(HTTPException) as e:
+        ce.get_contingency_list(drafted)
+    assert e.value.status_code == 409
+    ce.run(drafted, SETTINGS)
+    row = _planning_row(drafted)
+    assert row["verdict"] == "unknown" and ce.CONTINGENCY_UNREADABLE in row["note"]
+    assert ce.get_state(drafted)["stale"] is False
+
+
 def test_remove_clears_a_marker_left_by_a_killed_write(drafted):
     ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
     (_store(drafted) / ce.CONTINGENCY_WRITING).touch()
