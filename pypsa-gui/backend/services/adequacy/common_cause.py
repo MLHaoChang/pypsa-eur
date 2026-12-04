@@ -258,6 +258,13 @@ def cross_check(
 def mc_inputs(inputs: mc.MCInputs, groups) -> mc.MCInputs:
     """``inputs`` with its members at (1−β)λ and the groups' events, members
     resolved by unit name, for ``mc.simulate`` / ``mc.mc_adequacy``."""
+    if inputs.common_cause:
+        # A second application would scale the members' λ by (1 − β) again
+        # and add a second event: an optimistic q.
+        raise CommonCauseError(
+            "these inputs already carry common-cause events; apply the "
+            "groups once, to the inputs without them"
+        )
     units = tuple(inputs.units)
     by_name: dict = {}
     for u in units:
