@@ -51,12 +51,23 @@ describe('EMT results of one PSS/E bundle', () => {
     renderIt()
     expect(await screen.findByText(/No EMT results judged for this case yet/)).toBeTruthy()
     expect(screen.queryByTestId('emt-counts-b1')).toBeNull()
+    // another bundle holds the run's judgment: Judge is enabled and no false "upload first" reason shows
+    expect((screen.getByText('Judge') as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText('Upload EMT results first.')).toBeNull()
   })
 
   it('says a stale judgment is out of date', async () => {
     api.judgment.mockResolvedValue(judged({ stale: true }))
     renderIt()
     expect(await screen.findByTestId('emt-stale-b1')).toBeTruthy()
+  })
+
+  it('says it could not read the judgment and offers Try again', async () => {
+    api.judgment.mockRejectedValueOnce(new Error('x')).mockResolvedValue(judged())
+    renderIt()
+    expect(await screen.findByText(/could not be read\. Try again in a moment/)).toBeTruthy()
+    await userEvent.click(screen.getByText('Try again'))
+    expect(await screen.findByTestId('emt-counts-b1')).toBeTruthy()
   })
 
   it('a stale judgment with 3 pass and 0 fail says it is out of date, first', async () => {
@@ -110,6 +121,15 @@ describe('EMT results of one PSS/E bundle', () => {
     await userEvent.upload(screen.getByTestId('emt-files-b1'), f)
     await waitFor(() => expect(api.uploadEmtResults).toHaveBeenCalledWith('Hub A', 'b1', [f]))
     expect(await screen.findByTestId('emt-counts-b1')).toBeTruthy()
+  })
+
+  it('says Uploading and judging… during an upload', async () => {
+    api.judgment.mockResolvedValue({ has_judgment: false })
+    api.uploadEmtResults.mockReturnValue(new Promise(() => {}))
+    renderIt()
+    await screen.findByText(/No EMT results judged/)
+    await userEvent.upload(screen.getByTestId('emt-files-b1'), new File(['x'], '1.csv'))
+    expect((await screen.findByRole('status')).textContent).toBe('Uploading and judging…')
   })
 
   it('judges again on the stored results', async () => {

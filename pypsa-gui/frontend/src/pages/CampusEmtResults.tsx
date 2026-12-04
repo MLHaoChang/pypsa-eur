@@ -50,6 +50,7 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
   const judge = useMutation({ mutationFn: () => campusApi.judgeEmtPack(name, bundle), onSuccess: done, onError: e => setRefusal(emtRefusal(e)) })
   const busy = upload.isPending || judge.isPending
   const j = judgment.data
+  const canJudge = !!j?.has_judgment  // a judgment of this or another bundle: the run holds results to judge again
   const mine = j?.has_judgment && j.bundle === bundle && j.cases ? j : null
   return (
     <div data-testid={`emt-${bundle}`} className="mt-1 ml-3 text-[12px]">
@@ -61,13 +62,16 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
           title="The result files the EMT tool wrote for this case: .csv, .inf, .out and the .status.txt log. They replace any earlier upload for this case.">
           Upload EMT results
         </Btn>
-        <Btn onClick={() => judge.mutate()} disabled={busy || !mine} title="Judge this case's stored results">{mine ? 'Judge again' : 'Judge'}</Btn>
-        {!mine && !busy && <span className="text-muted">Upload EMT results first.</span>}
-        <span role="status" data-testid={`emt-status-${bundle}`} className="text-muted">{busy ? 'Judging…' : ''}</span>
+        <Btn onClick={() => judge.mutate()} disabled={busy || !canJudge} title="Judge this case's stored results">{mine ? 'Judge again' : 'Judge'}</Btn>
+        {!canJudge && !busy && <span className="text-muted">Upload EMT results first.</span>}
+        <span role="status" data-testid={`emt-status-${bundle}`} className="text-muted">{upload.isPending ? 'Uploading and judging…' : judge.isPending ? 'Judging…' : ''}</span>
       </div>
       <p className="text-[11px] text-muted mt-0.5">Files: &lt;case id&gt;.csv, .inf, .out, .status.txt</p>
       {refusal && <p data-testid={`emt-refusal-${bundle}`} className="text-warn mt-1">{refusal}</p>}
-      {judgment.isError && !mine && <p className="text-warn mt-1">The EMT judgment could not be loaded. Reload the page to try again.</p>}
+      {judgment.isError && !mine && (
+        <p className="text-warn mt-1">The EMT judgment could not be read. Try again in a moment.{' '}
+          <Btn onClick={() => judgment.refetch()} disabled={judgment.isFetching}>Try again</Btn></p>
+      )}
       {mine && (
         <div data-testid={`emt-judgment-${bundle}`} className="mt-1">
           {(mine.stale || mine.run_stale) && (
@@ -99,7 +103,7 @@ export function EmtResults({ name, bundle }: { name: string; bundle: string }) {
         </div>
       )}
       {!mine && !judgment.isError && j && (
-        <p className="text-muted mt-1">No EMT results judged for this case yet. Upload the files the EMT tool wrote.</p>
+        <p className="text-muted mt-1">No EMT results judged for this case yet.</p>
       )}
     </div>
   )
