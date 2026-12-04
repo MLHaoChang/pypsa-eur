@@ -13,7 +13,9 @@ Engineering Systems*, ch. 9 and 11):
   unavailability ``q`` and mean time to repair, the same pair the adequacy
   engines read through ``occurrence.resolve_outage_params``;
 * components fail and are repaired **independently** (one repair crew each).
-  Common-cause groups (beta factor) and maintenance are issue 15, not here;
+  common-cause groups (beta factor) and maintenance windows are issue 15's
+  ``common_cause`` and ``maintenance`` modules, which condition this closed
+  form on the shared events and feed ``component_paths`` their ``shocks``;
 * a **series** block is up when every child is up, a **parallel** block when
   any child is, a **k-of-n** block when at least ``k`` children are up, or,
   in its capacity form, when the up children's MW reach a threshold (the
@@ -367,20 +369,47 @@ def _up_paths(b, comp_up: dict, sb_up: dict) -> np.ndarray:
     return total >= thr - MW_TOL
 
 
-def simulate(
-    b, *, hours: int = int(HOURS_PER_YEAR), draws: int = 200, seed=0
-) -> np.ndarray:
-    """Per-draw availability (time-average over ``hours``), ``(draws,)``."""
+def component_paths(
+    b,
+    *,
+    hours: int = int(HOURS_PER_YEAR),
+    draws: int = 200,
+    seed=0,
+    shocks=(),
+) -> tuple[dict, dict]:
+    """Each component's and each standby block's up path, ``(draws, hours)``
+    bool (True = up), as ``({component: path}, {standby block: path})``.
+
+    ``shocks`` are shared outage events (issue 15's common-cause groups):
+    each has ``name``, ``q``, ``mttr_hours`` and ``members`` (component
+    names) and runs the same two-state chain as a component, on a third
+    stream spawned after the unit and standby streams, so a tree without
+    shocks draws exactly what it drew before. A member is up when its own
+    chain AND every shock it belongs to are up.
+    """
     validate(b)
     hours, draws = int(hours), int(draws)
     if hours <= 0 or draws <= 0:
         raise ValueError("hours and draws must be positive")
-    unit_seed, standby_seed = np.random.SeedSequence(seed).spawn(2)
+    root_seed = np.random.SeedSequence(seed)
+    unit_seed, standby_seed = root_seed.spawn(2)
     comps = [c for c in _independent(b) if float(c.q) < 1.0]
     states = mc.sample_unit_states(comps, hours, draws, unit_seed)
     comp_up = {c.name: states[i] for i, c in enumerate(comps)}
     dead = np.zeros((draws, hours), dtype=bool)
     comp_up.update({c.name: dead for c in _independent(b) if float(c.q) >= 1.0})
+    shocks = tuple(shocks)
+    unknown = sorted({nm for sh in shocks for nm in sh.members} - comp_up.keys())
+    if unknown:
+        raise ValueError(
+            f"{unknown} are not components outside a standby block of {b.name}"
+        )
+    if shocks:
+        (shock_seed,) = root_seed.spawn(1)
+        shock_up = mc.sample_unit_states(shocks, hours, draws, shock_seed)
+        for j, sh in enumerate(shocks):
+            for name in sh.members:
+                comp_up[name] = comp_up[name] & shock_up[j]
     sbs = _standbys(b)
     streams = np.random.default_rng(standby_seed).spawn(len(sbs)) if sbs else []
     sb_up = {
@@ -390,7 +419,30 @@ def simulate(
         )
         for j, s in enumerate(sbs)
     }
-    return _up_paths(b, comp_up, sb_up).mean(axis=1)
+    return comp_up, sb_up
+
+
+def system_paths(
+    b,
+    *,
+    hours: int = int(HOURS_PER_YEAR),
+    draws: int = 200,
+    seed=0,
+    shocks=(),
+) -> np.ndarray:
+    """System up path, ``(draws, hours)`` bool (True = up), from
+    ``component_paths``."""
+    comp_up, sb_up = component_paths(
+        b, hours=hours, draws=draws, seed=seed, shocks=shocks
+    )
+    return _up_paths(b, comp_up, sb_up)
+
+
+def simulate(
+    b, *, hours: int = int(HOURS_PER_YEAR), draws: int = 200, seed=0
+) -> np.ndarray:
+    """Per-draw availability (time-average over ``hours``), ``(draws,)``."""
+    return system_paths(b, hours=hours, draws=draws, seed=seed).mean(axis=1)
 
 
 def cross_check(

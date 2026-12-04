@@ -156,14 +156,20 @@ def _marker(project_dir) -> tuple[dict | None, str | None]:
 
 def _ledger(project_dir) -> tuple[list | None, str | None]:
     """(ledger, problem): the template ledger, ``[]`` for a project with no
-    marker; None with the problem named when the marker cannot be read."""
+    marker; None with the problem named when the marker cannot be read. A
+    scenario-bundle fork's ledger carries its overrides
+    (``bundle.ledger_for``), and overrides that cannot be read make the
+    ledger unreadable too."""
     marker, problem = _marker(project_dir)
     if marker is None:
         return None, problem
     ledger = marker.get("ledger", [])
     if not isinstance(ledger, list):
         return None, "the template marker's ledger is not a list"
-    return ledger, None
+    # A scenario-bundle fork reads its overrides as ledger rows (DC chain 31).
+    from services.study_chain import bundle
+
+    return bundle.ledger_for(project_dir, ledger)
 
 
 def _parse(stored: Any) -> tuple[dict, dict, str | None]:
