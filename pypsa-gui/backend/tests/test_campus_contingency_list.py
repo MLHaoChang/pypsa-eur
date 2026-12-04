@@ -585,8 +585,17 @@ def test_a_write_killed_between_the_list_and_the_record_never_reads_the_earlier_
             ce.put_contingency_list(drafted, second, "second.con")
         finally:
             os._exit(1)
-    _, status = os.waitpid(pid, 0)
-    assert os.waitstatus_to_exitcode(status) == 7, "the write was not killed at the record rename"
+    import signal
+    import time
+
+    deadline = time.monotonic() + 120  # a child stuck on a lock taken across the fork fails, never hangs
+    while (done := os.waitpid(pid, os.WNOHANG))[0] == 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if done[0] == 0:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        pytest.fail("the forked upload did not finish within 120 s")
+    assert os.waitstatus_to_exitcode(done[1]) == 7, "the write was not killed at the record rename"
     store = _store(drafted)
     assert (store / "tso.con").read_bytes() == second  # the new list beside the earlier record
     assert json.loads((store / ce.CONTINGENCY_META).read_text())["filename"] == "first.con"
