@@ -460,3 +460,108 @@ def test_place_maintenance_refuses_what_cannot_fit():
         cc.place_maintenance(_pair(), {"A": 1}, [1.0, float("nan")])
     with pytest.raises(cc.CommonCauseError, match="step"):
         cc.place_maintenance(_pair(), {"A": 1}, np.ones(10), step_h=0)
+
+
+# ── Edges the mutation run found untested ─────────────────────────────────
+
+
+def test_groups_and_shocks_may_be_generators():
+    want = 1 - U_PAIR
+    assert cc.availability(_pair(), (g for g in [_gas()])) == pytest.approx(
+        want, rel=1e-12
+    )
+    tree, events = cc.split_tree(_pair(), [_gas()])
+    a = rbd.component_paths(tree, hours=300, draws=4, seed=1, shocks=events)[0]
+    b = rbd.component_paths(tree, hours=300, draws=4, seed=1, shocks=iter(events))[0]
+    assert all(np.array_equal(a[k], b[k]) for k in a)
+    ev = cc.SharedEvent("gas", 0.3, 24.0, (0, 1))
+    units = _units(q=0.2)
+    assert np.array_equal(
+        mc.sample_capacity(units, 300, 4, 2, common_cause=(ev,)),
+        mc.sample_capacity(units, 300, 4, 2, common_cause=iter([ev])),
+    )
+
+
+def test_exactly_ten_groups_are_allowed():
+    comps = tuple(C(f"u{i}", Q, MTTR) for i in range(20))
+    groups = [
+        _gas(members=(f"u{2 * i}", f"u{2 * i + 1}"), name=f"g{i}") for i in range(10)
+    ]
+    assert 0.0 < cc.availability(rbd.Parallel("p", comps), groups) <= 1.0
+
+
+@pytest.mark.parametrize("beta", [False, "0.1"])
+def test_beta_must_be_a_real_number(beta):
+    with pytest.raises(cc.CommonCauseError, match=r"beta .* must be in \[0, 1\)"):
+        cc.availability(_pair(), [_gas(beta=beta)])
+
+
+def test_mc_inputs_scales_members_only():
+    units = _units(3)
+    out = cc.mc_inputs(_fleet(units=units), [_gas()])
+    assert [u.q for u in out.units] == pytest.approx([Q_IND, Q_IND, Q])
+    assert out.common_cause[0].members == (0, 1)
+    assert out.common_cause[0].q == pytest.approx(Q_CC, rel=1e-12)
+
+
+def test_hours_may_be_a_float():
+    a, ov = cc.calendar_availability(_trio(), {"A": [(0, 100)]}, hours=2000.0)
+    assert ov == pytest.approx(100 * 0.19, rel=1e-12)
+    o = cc.maintenance_overlap(_trio(), {"A": [(0, 100)]}, hours=200.0, draws=4)
+    assert o.hours == 200 and o.maintenance_h == 100
+
+
+@pytest.mark.parametrize("span", [(True, 5), (0, True)])
+def test_window_ends_may_not_be_booleans(span):
+    with pytest.raises(cc.CommonCauseError, match="whole hours"):
+        cc.calendar_availability(_trio(), {"A": [span]})
+
+
+def test_zero_planned_hours_beside_a_window_is_allowed():
+    support = {"A": ram.Support()}
+    a, _ = cc.calendar_availability(_trio(), {"A": [(0, 48)]}, support=support)
+    assert a == pytest.approx((8712 * 0.999 + 48 * 0.99) / 8760, rel=1e-12)
+
+
+def test_place_maintenance_validates_its_groups():
+    with pytest.raises(cc.CommonCauseError, match="Z is not in the diagram"):
+        cc.place_maintenance(_pair(), {"A": 1}, np.ones(10), [_gas(members=("A", "Z"))])
+
+
+@pytest.mark.parametrize("stress", [np.ones((2, 5)), np.array([])])
+def test_stress_must_be_one_non_empty_series(stress):
+    with pytest.raises(cc.CommonCauseError, match="stress must be"):
+        cc.place_maintenance(_pair(), {"A": 1}, stress)
+
+
+@pytest.mark.parametrize("step", [True, 1.5])
+def test_step_must_be_a_whole_number(step):
+    with pytest.raises(cc.CommonCauseError, match="step"):
+        cc.place_maintenance(_pair(), {"A": 1}, np.ones(10), step_h=step)
+
+
+def test_a_window_may_fill_the_horizon_and_windows_may_touch():
+    assert cc.place_maintenance(_pair(), {"A": 10}, np.ones(10)) == {"A": (0, 10)}
+    # A takes the cheap half first; B, its redundant leg, ends where A starts.
+    stress = np.array([2.0] * 5 + [1.0] * 5)
+    assert cc.place_maintenance(_pair(), {"A": 5, "B": 5}, stress, step_h=5) == {
+        "A": (5, 10),
+        "B": (0, 5),
+    }
+
+
+def test_planned_mask_must_have_the_horizon_shape():
+    with pytest.raises(ValueError, match=r"planned outage mask of A has shape \(9,\)"):
+        rbd.system_paths(
+            _pair(), hours=10, draws=2, planned_down={"A": np.zeros(9, bool)}
+        )
+    # A plain list of hours is read as a mask.
+    up = rbd.system_paths(_pair(), hours=4, draws=2, planned_down={"A": [1, 1, 0, 0]})
+    assert up.shape == (2, 4)
+
+
+def test_mc_member_index_one_past_the_fleet_is_refused():
+    with pytest.raises(ValueError, match="member index 2 is not a unit"):
+        mc.sample_capacity(
+            _units(), 10, 2, 0, common_cause=(cc.SharedEvent("g", 0.1, 5, (0, 2)),)
+        )
