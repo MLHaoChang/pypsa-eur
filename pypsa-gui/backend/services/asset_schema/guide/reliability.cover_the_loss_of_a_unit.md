@@ -4,4 +4,4 @@ Keep enough response online that the site rides through the sudden loss of its l
 
 ## Example
 
-Three 60 MW gas units serve a 100 MW load. Plain unit commitment runs two; losing one would leave too little headroom, so with this on the optimisation runs all three.
+Three 60 MW gas units serve a 100 MW load. Plain unit commitment runs two. Losing one would leave too little headroom, so with this on the optimisation runs all three.

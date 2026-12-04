@@ -65,6 +65,8 @@ DEFAULT_RESPONSE_MIN = 10.0
 _AUX_G = "SCUC-response-generator"
 _AUX_S = "SCUC-response-storage"
 _AUX_L = "SCUC-import-loss"
+# How a refusal names each component: words, never class names.
+_WORDS = {"Generator": "a unit", "StorageUnit": "a battery", "Link": "a grid link"}
 _COMPONENTS = (
     ("Generator", "generators"),
     ("StorageUnit", "storage_units"),
@@ -132,30 +134,29 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
     except (TypeError, ValueError):
         t = float("nan")
     if not (math.isfinite(t) and t > 0):
+        now = f"it is {t:g} now" if math.isfinite(t) else "it is not a number now"
         out.append(
             (
                 "error",
                 "scuc_response_time",
                 "",
-                f"The SCUC response time must be a positive number of minutes; got {_get(cfg, 'scuc_response_min', None)}.",
+                f"Response time: enter a positive number of minutes ({now}).",
             )
         )
     for name in _get(cfg, "scuc_contingencies", None) or []:
         hits = [c for c, attr in _COMPONENTS if str(name) in getattr(n, attr).index]
-        if len(hits) != 1:
-            why = (
-                "is not a generator, battery or link"
-                if not hits
-                else f"names more than one component ({', '.join(hits)})"
+        if not hits:
+            msg = (
+                f"Losses to cover: \u201c{name}\u201d is not a unit, battery or grid link of this network. "
+                "Correct the name or remove it."
             )
-            out.append(
-                (
-                    "error",
-                    "scuc_contingency_unknown",
-                    str(name),
-                    f"The SCUC contingency '{name}' {why}. Edit the contingency list.",
-                )
-            )
+        elif len(hits) > 1:
+            words = [_WORDS[c] for c in hits]
+            both = ", ".join(words[:-1]) + " and " + words[-1]
+            msg = f"Losses to cover: \u201c{name}\u201d names both {both}. Rename one of them."
+        else:
+            continue
+        out.append(("error", "scuc_contingency_unknown", str(name), msg))
     return out
 
 

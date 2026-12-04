@@ -814,3 +814,51 @@ def test_a_generator_and_a_battery_may_share_a_name():
     )  # the battery still responds to the generator's loss
     assert float(co[terms == gen].sum()) == 0.0  # the lost generator does not
     assert rows
+
+
+# ── the words the Issues panel shows (UX 40) ───────────────────────────────
+
+
+def test_the_refusals_read_as_the_user_sees_them():
+    from services.issue_titles import issue_title
+
+    n = _fleet(units=1)
+    n.add("StorageUnit", "g1", bus="site", carrier="battery", p_nom=5.0)
+    msgs = {
+        (code, name): msg
+        for _, code, name, msg in scuc.issues(
+            n, {**ON, "scuc_response_min": 0.0, "scuc_contingencies": ["gen_x", "g1"]}
+        )
+    }
+    assert msgs == {
+        (
+            "scuc_response_time",
+            "",
+        ): "Response time: enter a positive number of minutes (it is 0 now).",
+        ("scuc_contingency_unknown", "gen_x"): (
+            "Losses to cover: “gen_x” is not a unit, battery or grid link of this network. "
+            "Correct the name or remove it."
+        ),
+        ("scuc_contingency_unknown", "g1"): (
+            "Losses to cover: “g1” names both a unit and a battery. Rename one of them."
+        ),
+    }
+    assert issue_title("scuc_contingency_unknown") == (
+        "Losses to cover names something that is not in the network"
+    )
+    assert (
+        issue_title("scuc_response_time")
+        == "Response time is not a positive number of minutes"
+    )
+    nan = scuc.issues(n, {**ON, "scuc_response_min": float("nan")})
+    assert (
+        nan[0][3]
+        == "Response time: enter a positive number of minutes (it is not a number now)."
+    )
+    for text in [
+        *msgs.values(),
+        issue_title("scuc_contingency_unknown"),
+        issue_title("scuc_response_time"),
+    ]:
+        assert "SCUC" not in text and "'" not in text and "; got" not in text
+        assert not any(c in text for c in ("Generator", "StorageUnit", "Link"))
