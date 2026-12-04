@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import ResultState from '../../../components/ResultState'
+import { SkeletonLines } from '../../../components/Skeleton'
 import { paramLabel } from '../../../plainNames'
 import { signedMoney } from '../../../utils/money'
 import { evidenceValue } from '../plainWords'
@@ -165,8 +166,8 @@ function LoadGate({ testId, isPending, isError, refetch }: { testId: string, isP
     <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
       <SyntheticLine testId={testId} />
       {isPending
-        ? <div data-testid={`${testId}-loading`} aria-busy="true" className="h-12 animate-pulse rounded bg-muted/12" />
-        : <ResultState state="unavailable" reason="The assumptions could not be loaded."
+        ? <SkeletonLines what="the assumptions" testId={`${testId}-loading`} />
+        : <ResultState state="unavailable" reason="The assumptions could not be read. Try again in a moment."
             action={{ label: 'Try again', onClick: () => { void refetch() } }} />}
     </div>
   )

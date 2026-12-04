@@ -37,7 +37,7 @@ describe('What we assumed: loading and failure', () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AssumptionsTable /></QueryClientProvider>)
     fireEvent.click(await screen.findByText('Try again'))
     await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(1))
-    expect(screen.getByText('The assumptions could not be loaded.')).toBeTruthy()
+    expect(screen.getByText('The assumptions could not be read. Try again in a moment.')).toBeTruthy()
   })
 })
 
