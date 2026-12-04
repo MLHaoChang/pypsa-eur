@@ -1,0 +1,44 @@
+{
+ "kinds": {
+  "campus_wrong_project_kind": {
+   "surface": "inline",
+   "why": "A campus tool names a project that is not a capacity-expansion (hub) project (409); pick a hub project."
+  },
+  "campus_bundle_not_found": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack names a bundle the latest campus run does not list (404); read the bundles from the study."
+  },
+  "campus_pack_not_found": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack: the named bundle has no EMT pack (404); say so."
+  },
+  "campus_judgment_no_profile": {
+   "surface": "inline",
+   "why": "The campus run did not record its grid-code profile (409); tell the user to run the study again."
+  },
+  "campus_judgment_profile_changed": {
+   "surface": "inline",
+   "why": "The grid-code profile the run was held to no longer loads or has changed (409); tell the user to run the study again."
+  },
+  "campus_judgment_unavailable": {
+   "surface": "inline",
+   "why": "The pack read-back is not installed in this app (503); relay it, do not guess a status."
+  },
+  "campus_judgment_unreadable": {
+   "surface": "inline",
+   "why": "campus_get_emt_judgment: the stored judgment file cannot be read (409); relay it."
+  },
+  "campus_run_in_progress": {
+   "surface": "inline",
+   "why": "A campus run is in progress, so the pack cannot be judged now (409); wait for it with wait_for_job."
+  },
+  "campus_pack_results_link": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack: the pack's results folder is a link and is not read (409); tell the user."
+  },
+  "campus_run_unreadable": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack: the latest run's campus file cannot be read (422); tell the user to run the study again."
+  }
+ }
+}

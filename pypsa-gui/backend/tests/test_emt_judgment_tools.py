@@ -103,3 +103,87 @@ def test_a_non_member_gets_the_routes_404(
     with pytest.raises(HTTPException) as exc:
         chat_tools.DISPATCHERS[tool](**P, **args)
     assert exc.value.status_code == 404 and calls == []
+
+
+# ── the loop path: viewer role and error kinds (GK B, #2363) ─────────────────
+
+
+def _dispatch(name: str, args: dict) -> list:
+    from harness.loop import dispatch_tool_call
+    from harness.session import ChatSession
+
+    return list(
+        dispatch_tool_call(
+            ChatSession(model="m"), {"id": "t1", "name": name, "input": {**P, **args}}, []
+        )
+    )
+
+
+def _error(frames: list) -> dict:
+    errors = [d for e, d in frames if e == "tool_error"]
+    assert errors, frames
+    return errors[0]
+
+
+def test_a_viewer_cannot_rejudge_through_chat_and_can_still_read(hub, _auth_db, seeded_identity, monkeypatch):
+    from services.project_write_gate import KIND
+    from tests.test_viewer_role_gate import _grant, _member
+
+    _engine, session_local = _auth_db
+    viewer = _member(session_local, seeded_identity["org_id"])
+    _grant(session_local, hub.id, viewer, "view", by=seeded_identity["user_id"])
+    calls = _spy(monkeypatch)
+    chat_tools.set_acting_user(viewer)
+    err = _error(_dispatch("campus_rejudge_emt_pack", {"bundle": "b1"}))
+    assert err.get("error_kind") == KIND and calls == []
+    frames = _dispatch("campus_get_emt_judgment", {})
+    assert not [1 for e, _ in frames if e == "tool_error"] and calls == [("get_judgment", "Chat Hub")]
+
+
+def test_the_older_campus_write_tools_refuse_a_viewer_too(hub, _auth_db, seeded_identity, monkeypatch):
+    from services import campus_electrical_service as ce
+    from services.project_write_gate import KIND
+    from tests.test_viewer_role_gate import _grant, _member
+
+    _engine, session_local = _auth_db
+    viewer = _member(session_local, seeded_identity["org_id"])
+    _grant(session_local, hub.id, viewer, "view", by=seeded_identity["user_id"])
+    monkeypatch.setattr(ce, "reset_library", lambda *a, **k: pytest.fail("a viewer's write reached the service"))
+    chat_tools.set_acting_user(viewer)
+    assert _error(_dispatch("campus_reset_library", {})).get("error_kind") == KIND
+
+
+@pytest.mark.parametrize(
+    "tool, args, service, status, kind",
+    [
+        ("campus_get_emt_judgment", {}, "get_judgment", 409, "campus_judgment_unreadable"),
+        ("campus_rejudge_emt_pack", {"bundle": "b"}, "judge", 404, "campus_bundle_not_found"),
+        ("campus_rejudge_emt_pack", {"bundle": "b"}, "judge", 404, "campus_pack_not_found"),
+        ("campus_rejudge_emt_pack", {"bundle": "b"}, "judge", 409, "campus_judgment_no_profile"),
+        ("campus_rejudge_emt_pack", {"bundle": "b"}, "judge", 409, "campus_judgment_profile_changed"),
+        ("campus_rejudge_emt_pack", {"bundle": "b"}, "judge", 503, "campus_judgment_unavailable"),
+        ("campus_rejudge_emt_pack", {"bundle": "b"}, "judge", 409, "campus_run_in_progress"),
+        ("campus_rejudge_emt_pack", {"bundle": "b"}, "judge", 409, "campus_pack_results_link"),
+        ("campus_rejudge_emt_pack", {"bundle": "b"}, "judge", 422, "campus_run_unreadable"),
+    ],
+)
+def test_each_refusal_reaches_the_model_with_a_manifest_kind(hub, monkeypatch, tool, args, service, status, kind):
+    from smoke.json_fragments import tool_error_kinds
+
+    def refuse(*a, **k):
+        raise campus_judgment._refuse(status, kind, "refused")
+
+    monkeypatch.setattr(campus_judgment, service, refuse)
+    got = _error(_dispatch(tool, args)).get("error_kind")
+    assert got == kind and got in tool_error_kinds()
+
+
+def test_a_project_of_another_kind_is_refused_with_a_manifest_kind(hub, monkeypatch):
+    from services import campus_electrical_service as ce
+    from smoke.json_fragments import tool_error_kinds
+
+    monkeypatch.setattr(ce, "kind_of", lambda project: "dispatch")
+    monkeypatch.setattr(ce, "require_engine", lambda: None)
+    for tool, args in (("campus_get_emt_judgment", {}), ("campus_rejudge_emt_pack", {"bundle": "b"})):
+        got = _error(_dispatch(tool, args)).get("error_kind")
+        assert got == "campus_wrong_project_kind" and got in tool_error_kinds(), tool
