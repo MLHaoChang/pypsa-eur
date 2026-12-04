@@ -348,6 +348,12 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
                 continue
             if e.bus not in elec_buses:
                 continue
+            # DC chain 04 (GK A C5): the LP's role rule. A load-side battery's ride-through is sub-hourly, so the
+            # hourly walk credits it no discharge (`bess_roles.hourly_credit`).
+            from services.solver import bess_roles
+            if not bess_roles.hourly_credit(bess_roles.role_of(n.stores if e.layout == SPLIT else frame, e.name)):
+                notes.append(f"{e.name}: load-side BESS: no hourly discharge credited (ride-through is sub-hourly; issue 07)")
+                continue
             if e.power_component not in ctxs:
                 ctxs[e.power_component] = ActivityContext(n, e.power_component, blocks)
             # Phase 12d: `solved_capacity`'s rule per period, through the

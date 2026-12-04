@@ -114,6 +114,11 @@
           "owner": "site"
         },
         {
+          "asset_id": "bess_smoothing_new",
+          "component": "StorageUnit",
+          "owner": "site"
+        },
+        {
           "asset_id": "bess_new_2027",
           "component": "StorageUnit",
           "owner": "site"
@@ -139,8 +144,8 @@
           "owner": "site"
         }
       ],
-      "built_digest": "dfdc98a23d61c930",
-      "built_inputs_digest": "725176b631641943",
+      "built_digest": "33450b09fd5f2331",
+      "built_inputs_digest": "4e70fab3aba53919",
       "connection_fee_payee": null,
       "export_revenue_to": "site_party",
       "externals": [
@@ -208,6 +213,7 @@
       "bess_new_2027": "afa_10",
       "bess_new_2030": "afa_10",
       "bess_new_2035": "afa_10",
+      "bess_smoothing_new": "afa_10",
       "genset_1": "afa_19",
       "genset_2": "afa_19",
       "genset_3": "afa_19",
@@ -309,6 +315,7 @@
         "bess_new_2027": "afa_10",
         "bess_new_2030": "afa_10",
         "bess_new_2035": "afa_10",
+        "bess_smoothing_new": "afa_10",
         "genset_1": "afa_19",
         "genset_2": "afa_19",
         "genset_3": "afa_19",

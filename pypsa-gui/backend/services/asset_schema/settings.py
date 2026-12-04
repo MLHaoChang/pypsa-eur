@@ -68,10 +68,10 @@ EH_ROLE_OPTIONS: tuple[tuple[str, str], ...] = (
 #: Battery roles in the order of `models.energy_hub.EH_BESS_ROLES`, with their plain names (a test keeps the
 #: two in step).
 EH_BESS_ROLE_OPTIONS: tuple[tuple[str, str], ...] = (
-    ("", "None"),
-    ("load_side", "Load-side (smoothing, ride-through)"),
-    ("generation_side", "Generation-side (shifting, reserve)"),
-    ("both", "Both"),
+    ("", "Not set"),
+    ("load_side", "Load side (smoothing, ride-through)"),
+    ("generation_side", "Generation side (shifting, reserve)"),
+    ("both", "Both sides"),
 )
 
 #: Island control modes and the words the frontend shows today (`frontend/src/plainNames.ts`).

@@ -136,6 +136,15 @@ _GRID_SUPPLY_SOURCE = (
     "events, 2011-2018, median year")
 
 
+#: DC chain 04 (GK A Q1): what the load-side battery role costs the hourly study.
+BESS_ROLE_LEDGER_ROW = {
+    "item": "load-side BESS", "value": "no hourly discharge credited",
+    "source": "assumed",
+    "note": "ride-through is sub-hourly; issue 07. The UPS and the smoothing battery are load-side: the "
+            "hourly plan and the adequacy Monte Carlo give them no discharge until the smoothing "
+            "schedule sets one"}
+
+
 def grid_supply_outage_ledger() -> list[dict]:
     """The two `assumed` rows for the grid supply's outage data."""
     def row(item, label, value, unit, field, how):
@@ -809,9 +818,10 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
             [DC_GRID_CO2_T_PER_MWH.get(y, DC_GRID_CO2_DEFAULT) for y in years], len(SNAPSHOTS))},
         index=snaps)
     n.remove("Generator", [g for g in ("genset_new", "ccgt_new") if g in n.generators.index])
-    # The staged plan builds generation-side BESS per period; its load-side unit
-    # is the UPS (the smoothing candidate is sized by the single-year study).
-    n.remove("StorageUnit", ["bess_new", "bess_smoothing_new"])
+    # The staged plan builds generation-side BESS per period (below); the
+    # load-side smoothing candidate is one unit, buildable from the first period.
+    n.remove("StorageUnit", "bess_new")
+    n.storage_units.at["bess_smoothing_new", "build_year"] = years[0]
     n.links.at["grid_import", "p_nom"] = _DC_POC_MW
     # The investment case's counterfactual bill is the served load at the
     # meter (`finance_case._lossy_poc`): with a lossy PoC chain it is not the
@@ -2495,7 +2505,8 @@ if "eh_concentrator_staged" in TEMPLATE_META:
 for _tid in ("eh_datacenter", "eh_datacenter_staged"):
     if _tid in TEMPLATE_META:
         TEMPLATE_META[_tid]["ledger"] = [*TEMPLATE_META[_tid]["ledger"],
-                                         *grid_supply_outage_ledger()]
+                                         *grid_supply_outage_ledger(),
+                                         BESS_ROLE_LEDGER_ROW]
 
 # Sidecar file names copied by POST /api/projects/from_template/<id>.
 META_FILE = "eh_template.json"

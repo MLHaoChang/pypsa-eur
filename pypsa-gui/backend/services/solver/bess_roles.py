@@ -60,6 +60,13 @@ def constraint_sets(role: str) -> frozenset[str]:
     return _SETS[role]
 
 
+def hourly_credit(role: str) -> bool:
+    """Whether a battery of ``role`` moves energy between hours of its own choosing: in the LP (no schedule row)
+    and in the adequacy Monte Carlo's storage walk (`services.adequacy.mc`), the one rule for both. A load-side
+    unit does not: its ride-through is sub-hourly (issue 07), so no hourly discharge is credited to it."""
+    return SHIFTING in constraint_sets(role)
+
+
 def takes(n: "pypsa.Network", name: str, what: str) -> bool:
     """Whether StorageUnit ``name`` takes constraint set ``what``."""
     return what in constraint_sets(role_of(n.storage_units, name))
@@ -68,24 +75,77 @@ def takes(n: "pypsa.Network", name: str, what: str) -> bool:
 def scheduled(n: "pypsa.Network") -> list[str]:
     """The StorageUnits that get the schedule row: smoothing without shifting (load-side only)."""
     su = n.storage_units
-    return [s for s in su.index if not takes(n, s, SHIFTING) and takes(n, s, SMOOTHING)]
+    return [s for s in su.index if not hourly_credit(role_of(su, s))]
 
 
 def schedule(n: "pypsa.Network", names: list[str], snapshots) -> pd.DataFrame:
-    """``s(t)`` per unit: the smoothing controller's series where it has one, else 0."""
+    """``s(t)`` per unit at ``snapshots``: the smoothing controller's series where it has a column, else 0.
+    ValueError names the unit whose series does not cover the network's snapshots one to one or holds a
+    gap (NaN): a schedule is never padded or guessed."""
     out = pd.DataFrame(0.0, index=pd.Index(snapshots), columns=names)
     series = n.storage_units_t.get(SCHEDULE)
-    if series is not None:
-        for s in names:
-            if s in series.columns:
-                out[s] = series[s].reindex(out.index).astype(float).fillna(0.0)
+    if series is None:
+        return out
+    for s in names:
+        if s not in series.columns:
+            continue
+        col = series[s]
+        if len(col) != len(n.snapshots) or not col.index.equals(n.snapshots):
+            raise ValueError(f"{s}: the smoothing schedule ({SCHEDULE}) has {len(col)} rows that are not the "
+                             f"network's {len(n.snapshots)} snapshots")
+        if col.isna().any():
+            raise ValueError(f"{s}: the smoothing schedule ({SCHEDULE}) has a gap (NaN) at "
+                             f"{col.index[col.isna()][0]}")
+        out[s] = col.reindex(out.index).astype(float)
+    return out
+
+
+def is_battery(carrier) -> bool:
+    """A battery by its carrier's name (battery, BESS): a role on any other storage is flagged."""
+    c = str(carrier or "").lower()
+    return "batter" in c or "bess" in c
+
+
+def notes(n: "pypsa.Network") -> list[str]:
+    """Roles the engine flags by name: a role on a StorageUnit that is not a battery (applied as set, since the
+    user chose it), and a load-side role on a Store, whose layout takes no schedule row (not enforced)."""
+    out = []
+    su = n.storage_units
+    for s in su.index:
+        if role_of(su, s) and not is_battery(su.at[s, "carrier"]):
+            out.append(f"{s}: a battery role on a storage that is not a battery (carrier "
+                       f"{su.at[s, 'carrier']!r}); applied as set")
+    st = n.stores
+    for s in st.index:
+        if not hourly_credit(role_of(st, s)):
+            out.append(f"{s}: role not enforced in this layout (a Store takes no smoothing-schedule row)")
+    return out
+
+
+def fingerprint_tags(n: "pypsa.Network") -> list[tuple[str, pd.DataFrame]]:
+    """The role columns and the schedule, as `_network_input_fingerprint` hashes them: only those that hold a
+    value, so a network without roles hashes as before they existed."""
+    out: list[tuple[str, pd.DataFrame]] = []
+    for label, frame in (("bess-roles-storage-units/1", n.storage_units), ("bess-roles-stores/1", n.stores)):
+        if COLUMN in frame.columns:
+            col = frame[[COLUMN]].fillna("").astype(str)
+            if (col[COLUMN].str.strip() != "").any():
+                out.append((label, col))
+    series = n.storage_units_t.get(SCHEDULE)
+    if series is not None and not series.empty:
+        out.append(("bess-schedule/1", series))
     return out
 
 
 def _wrap_with_bess_roles(network: "pypsa.Network", user_fn, log_queue=None):
-    """Chain the schedule rows after ``user_fn``; ``user_fn`` unchanged when no unit is load-side only."""
-    if not scheduled(network):
+    """Chain the schedule rows after ``user_fn``; ``user_fn`` unchanged when no unit is load-side only. Every
+    flagged role (`notes`) is logged by name; a bad schedule is refused here, before the solve."""
+    for line in notes(network):
+        _safe_log(log_queue, f"[BESS ROLES] {line}")
+    names = scheduled(network)
+    if not names:
         return user_fn
+    schedule(network, names, network.snapshots)
 
     def bess_roles_fn(n, snapshots):
         if user_fn is not None:
