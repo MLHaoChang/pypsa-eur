@@ -324,3 +324,72 @@ def test_a_renewal_after_the_read_wins_over_the_lapsed_delete(project):  # noqa:
     assert not job_holds.clear_foreign(stale, time.time())
     assert [r.id for r in _rows(project)] == [record_id]
     assert _check(ChatSession()) is not None
+
+
+# ── Edges of the lease rule and of adoption (mutant survivors) ──────────────
+
+
+def test_a_lapsed_record_of_an_unknown_tool_never_ends_here(project):  # noqa: F811
+    record_id = _foreign_row(project, lease_until=time.time() - 1)
+    record = job_hold_store.get(record_id)
+    record = type(record)(**{**record.__dict__, "tool": "no_such_tool"})
+    assert not job_holds.is_write_tool("no_such_tool")
+    assert not job_holds._ended_with_owner(record)
+
+
+def test_evidence_that_cannot_be_read_holds_the_write(monkeypatch, project):  # noqa: F811
+    _foreign_row(project, lease_until=time.time() - 1)
+
+    def broken(*_a):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(job_holds, "clear_foreign", broken)
+    assert _check(ChatSession()) is not None
+    assert len(_rows(project)) == 1
+
+
+QUEUE = "solve_queue_enqueue"
+
+
+def _job_row(project_id, lease_until, owner):
+    record_id = uuid.uuid4().hex
+    job_hold_store.write(
+        record_id=record_id,
+        project_id=project_id,
+        tool=QUEUE,
+        fingerprint="F",
+        job_id=None,
+        opened="tool_timeout",
+        opened_at=time.time() - 120,
+        opened_by=None,
+        owner_replica_id=owner,
+        lease_until=lease_until,
+    )
+    return record_id
+
+
+def test_a_job_hold_read_from_a_record_is_adopted_and_a_write_hold_is_not(
+    project,  # noqa: F811
+):
+    _job_row(project, time.time() + 60, owner="another-replica")
+    _foreign_row(project, lease_until=time.time() + 60)
+    session = ChatSession()
+    job = job_holds._record_hold(session, QUEUE, "F")
+    write = job_holds._record_hold(session, UNVERIFIED, "F", adopt=False)
+    assert job.foreign and write.foreign
+    assert list(job_holds._holds(session).values()) == [job]
+
+
+def test_a_job_record_of_this_process_with_no_evidence_is_still_adopted(
+    project,  # noqa: F811
+):
+    """A job orphan clears only by its repeat card (issue 16), never by
+    lease: the write-only lease rule must not reach it."""
+    import security
+
+    record_id = _job_row(project, time.time() - 1, owner=security.replica_id())
+    session = ChatSession()
+    hold = job_holds._record_hold(session, QUEUE, "F")
+    assert hold.orphan and hold.id == record_id
+    assert list(job_holds._holds(session).values()) == [hold]
+    assert len(_rows(project, QUEUE)) == 1
