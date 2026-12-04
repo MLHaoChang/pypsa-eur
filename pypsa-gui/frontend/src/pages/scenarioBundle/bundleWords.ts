@@ -188,11 +188,12 @@ export function overridesProblemWords(problem: string): string {
       const range = /^must be between (\S+) and (\S+), not (\S+)$/.exec(rest)
       const words = range ? `${range[3]} is outside ${range[1]} to ${range[2]}`
         : rest === 'must be a finite number' ? 'it must be a number'
-        : rest.replace(/^'([^']*)' is not a member of the stress bundle.*$/, "'$1' is not one of the stress members")
+        : rest.replace(/^'([^']*)' is not a member of the stress bundle.*$/,
+          (_m, id: string) => `“${memberWords(id)}” is not one of the stress members`)
       return `${label}: ${words}.`
     }
     return null
   })
   if (parts.length === 0 || parts.some(p => p === null)) return UNREADABLE_SETTINGS
-  return `${parts.join(' ')} Change it and save.`
+  return `${parts.join(' ')} Change ${parts.length > 1 ? 'them' : 'it'} and save.`
 }

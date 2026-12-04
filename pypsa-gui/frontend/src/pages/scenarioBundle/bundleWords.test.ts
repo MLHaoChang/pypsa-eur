@@ -102,7 +102,9 @@ describe('a stored overrides problem', () => {
     expect(overridesProblemWords('the scenario overrides cannot be read: load_growth must be between 0.5 and 3, not 7'))
       .toBe('Load growth (×): 7 is outside 0.5 to 3. Change it and save.')
     expect(overridesProblemWords("the scenario overrides cannot be read: fuel_price must be a finite number; stress_member 'x' is not a member of the stress bundle (best, average)"))
-      .toBe("Fuel price (×): it must be a number. Stress member: 'x' is not one of the stress members. Change it and save.")
+      .toBe('Fuel price (×): it must be a number. Stress member: “x” is not one of the stress members. Change them and save.')
+    expect(overridesProblemWords("the scenario overrides cannot be read: stress_member 'worst' is not a member of the stress bundle (best)"))
+      .toBe('Stress member: “Worst case” is not one of the stress members. Change it and save.')
   })
   it('reads one plain sentence when no single field is named', () => {
     expect(overridesProblemWords('the scenario overrides cannot be read: the overrides must be an object'))
