@@ -353,6 +353,23 @@ def test_a_new_or_removed_list_marks_the_run_stale(drafted):
     assert ce.get_state(drafted)["stale"] is True
 
 
+def test_the_stored_record_carries_the_planning_rows_out_of_date_sentence(drafted):
+    assert "out_of_date_note" not in ce.get_contingency_list(drafted)  # no run yet
+    ce.run(drafted, SETTINGS)
+    assert "out_of_date_note" not in ce.get_contingency_list(drafted)
+    ce.put_contingency_list(drafted, WITH_GHOST, "tso.con")
+    assert (
+        ce.get_contingency_list(drafted)["out_of_date_note"] == ce.CONTINGENCY_CHANGED
+    )
+    ce.run(drafted, SETTINGS)
+    assert "out_of_date_note" not in ce.get_contingency_list(drafted)
+    ce.delete_contingency_list(drafted)
+    assert ce.get_contingency_list(drafted) == {
+        "has_list": False,
+        "out_of_date_note": ce.CONTINGENCY_CHANGED,
+    }
+
+
 @pytest.mark.parametrize(
     "damage",
     [
