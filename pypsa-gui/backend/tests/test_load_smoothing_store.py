@@ -119,9 +119,30 @@ def test_the_digest_moves_with_every_input():
                     "h", SmoothingSettings(), 2.0, {**unit, "unit": "other"}, [0.1]
                 ),
                 S.run_digest("h", SmoothingSettings(), 2.0, unit, [0.2]),
+                S.run_digest(
+                    "h",
+                    SmoothingSettings(soc_min_pu=0.1, soc_max_pu=0.9),
+                    2.0,
+                    unit,
+                    [0.1],
+                ),
+                S.run_digest(
+                    "h",
+                    SmoothingSettings(soc_min_pu=0.2, soc_max_pu=0.9),
+                    2.0,
+                    unit,
+                    [0.1],
+                ),
+                S.run_digest(
+                    "h",
+                    SmoothingSettings(soc_min_pu=0.1, soc_max_pu=0.8),
+                    2.0,
+                    unit,
+                    [0.1],
+                ),
             }
         )
-        == 7
+        == 10
     )
     assert base == S.run_digest("h", SmoothingSettings(), 2.0, dict(unit), [0.1])
 
@@ -522,9 +543,13 @@ def gate(monkeypatch):
     monkeypatch.setattr(
         "services.dirty_state.bump_inputs", lambda *a, **k: calls.append("inputs")
     )
-    monkeypatch.setattr(
-        "services.dispatch_status.clear_dispatch", lambda n: calls.append("clear")
-    )
+
+    def clear(n):
+        calls.append("clear")
+        if holder.get("clear_raises"):
+            raise RuntimeError("clear failed")
+
+    monkeypatch.setattr("services.dispatch_status.clear_dispatch", clear)
     return holder, calls
 
 
@@ -579,6 +604,64 @@ def test_a_failed_write_leaves_the_users_undo_on_top(tmp_path, hires, gate):
     with pytest.raises(L.LoadSmoothingError, match="p_nom"):
         S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
     assert holder["stack"] == [("user-edit",)]
+
+
+@pytest.mark.parametrize("prior", [True, False])
+def test_a_failure_after_the_write_restores_the_frame_and_drops_the_step(
+    tmp_path, hires, gate, prior
+):
+    holder, calls = gate
+    holder["n"] = n = _network()
+    holder["clear_raises"] = True
+    if prior:
+        n.storage_units_t[R.SCHEDULE] = pd.DataFrame(
+            {"smooth": np.linspace(-1.0, 1.0, 8784)}, index=n.snapshots
+        )
+        before = n.storage_units_t[R.SCHEDULE].copy()
+    _store(tmp_path, hires, n)
+    with pytest.raises(RuntimeError, match="clear failed"):
+        S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
+    assert calls == ["undo", "rev", "dirty", "clear", "pop", "inputs"]
+    assert holder["stack"] == [("user-edit",)]
+    if prior:
+        pd.testing.assert_frame_equal(n.storage_units_t[R.SCHEDULE], before)
+        assert (
+            n.storage_units_t[R.SCHEDULE].to_numpy().tobytes()
+            == before.to_numpy().tobytes()
+        )
+    else:
+        assert R.SCHEDULE not in n.storage_units_t
+
+
+def test_current_run_reads_while_the_lock_is_held_elsewhere(tmp_path, hires):
+    from services.pypsa_service import PyPSAService
+
+    n = _network()
+    _store(tmp_path, hires, n)
+    held, release, out = threading.Event(), threading.Event(), {}
+
+    def holder():
+        with PyPSAService.get_lock():
+            held.set()
+            release.wait(30)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    try:
+        assert held.wait(10)
+        reader = threading.Thread(
+            target=lambda: out.update(
+                m=S.current_run(tmp_path, n, _spec(), RAMP, "smooth"),
+                floors=S.project_floors(tmp_path, n, None),
+            )
+        )
+        reader.start()
+        reader.join(10)
+        assert not reader.is_alive(), "current_run waited on the network lock"
+        assert out["m"] is not None and out["floors"] is None
+    finally:
+        release.set()
+        t.join()
 
 
 def test_a_rollback_drops_its_own_step_not_the_top(tmp_path, hires, gate):
