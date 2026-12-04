@@ -698,6 +698,9 @@ def _two(second="2028-07-18 13:00", step=10.0):
 
 def test_consecutive_windows_carry_the_state_through_the_hour_boundary():
     a, b = _two()
+    a.it_mw = np.r_[
+        np.full(1170, 50.0), np.full(30, 60.0)
+    ]  # the step 90 s before the joint: mid-ramp there
     run = L.smooth_windows([b, a], _settings(cutoff_hz=0.1), ramp_mw_per_min=6.0)
     w1, w2 = run.windows
     assert (w1.snapshot, w2.snapshot) == (a.snapshot, b.snapshot)
@@ -705,9 +708,25 @@ def test_consecutive_windows_carry_the_state_through_the_hour_boundary():
     assert (
         np.abs(np.diff(poc)).max() <= 6.0 / 60.0 * 3.0 + 1e-12
     )  # the boundary sample included
+    # The joined pair is exactly one unsplit run of the two hours (GK A (46) NOT OK @04d8bb48, ask 1): a reset
+    # of PoC or dE at the joint would differ from it.
+    st = _settings(cutoff_hz=0.1)
+    poc_u, bess_u, e_u = L.smooth(
+        np.concatenate([a.facility_mw, b.facility_mw]),
+        3.0,
+        st,
+        ramp_mw_per_min=6.0,
+        cutoff_hz=0.1,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+    )
+    assert np.array_equal(poc, poc_u) and np.array_equal(
+        np.r_[w1.bess_mw, w2.bess_mw], bess_u
+    )
+    assert np.array_equal(np.r_[w1.energy_mwh, w2.energy_mwh[1:]], e_u)
     assert (
-        w2.energy_mwh[0] == w1.energy_mwh[-1] and w2.poc_mw[0] < 50.5
-    )  # no restart at the new load
+        w2.energy_mwh[0] < 0.0 and w2.poc_mw[0] < 60.0 - 1e-9
+    )  # the joint is mid-ramp, not a restart
     rows = L.requirements(run)
     assert L.value(rows, "energy_mwh") == pytest.approx(
         100.0 / (2 * 6.0 * 60.0), rel=0.05
@@ -724,10 +743,24 @@ def test_windows_apart_in_time_restart_at_the_setpoint():
 
 def test_a_window_shorter_than_its_hour_does_not_join():
     a, b = _two()
-    a.load_mw = a.it_mw = a.it_mw[:600]
+    a.it_mw = a.it_mw[:600]
     a.cooling_mw = a.cooling_mw[:600]
     run = L.smooth_windows([a, b], _settings(cutoff_hz=0.1), ramp_mw_per_min=6.0)
-    assert run.windows[1].energy_mwh[0] == 0.0
+    assert run.windows[1].energy_mwh[0] == 0.0 and run.windows[1].poc_mw[0] == 60.0
+
+
+@pytest.mark.parametrize("case", ["two-hour gap", "mixed resolution"])
+def test_a_gap_or_a_resolution_change_restarts(case):
+    a, b = _two(
+        second="2028-07-18 14:00" if case == "two-hour gap" else "2028-07-18 13:00"
+    )
+    if case == "mixed resolution":
+        b.resolution_s = 1.5
+        b.it_mw = np.full(2400, 60.0)
+        b.cooling_mw = np.zeros(2400)
+    run = L.smooth_windows([a, b], _settings(cutoff_hz=0.1), ramp_mw_per_min=6.0)
+    assert run.windows[1].energy_mwh[0] == 0.0 and run.windows[1].poc_mw[0] == 60.0
+    assert not any("run as one series" in n for n in run.notes)
 
 
 def test_two_windows_at_one_hour_are_refused():

@@ -63,7 +63,8 @@ def _max_ramp_mw_per_min(x: np.ndarray, dt: float) -> float:
 
 @dataclass
 class SmoothedWindow:
-    """One event window after the controller: ``energy_mwh`` has one more entry than the series (its start, 0)."""
+    """One event window after the controller: ``energy_mwh`` has one more entry than the series: its start,
+    0 at the setpoint, or the previous window's end when the two are consecutive hours run as one series."""
 
     snapshot: pd.Timestamp
     event: str
