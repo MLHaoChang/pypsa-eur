@@ -803,7 +803,11 @@ export function downloadCSV(filename: string, header: string[], rows: unknown[][
   for (const r of rows) lines.push(r.map(csvCell).join(','))
   // CRLF per RFC 4180 — Excel on Windows expects \r\n, and \n alone produces
   // a single-line file when opened in some Excel versions.
-  const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })
+  downloadBlob(filename, new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }))
+}
+
+/** Save `blob` as `filename` through a temporary link. */
+export function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url; a.download = filename; a.click()

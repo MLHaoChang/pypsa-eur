@@ -36,6 +36,7 @@ import {
 } from './fmea'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
+import FmecaSection from './FmecaSection'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
 import { openVollField } from '../../layout/flowNavigation'
 
@@ -499,6 +500,8 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         </p>
         )}
       </div>
+
+      <FmecaSection />
 
       <StressScenariosPointer project={currentProject} />
     </div>
