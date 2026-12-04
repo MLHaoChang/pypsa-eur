@@ -103,6 +103,10 @@ def judge_pack_results(run_dir, pack_dir, profile: dict, ratings=None) -> dict:
     A pack written with ratings (GC-13) is judged on them and only for the
     run it was built from: one whose ``campus_data_hash`` is not this run's
     (``run_data_hash``) is refused, naming both, and nothing is written.
+    Its ratings must be the run's declared plant ratings (GC-28,
+    ``test_battery.check_plant_ratings``), or it is refused naming both;
+    the header's ``plant_ratings`` says whether they matched a declared
+    plant or were not checked because the campus declares none.
 
     Writes ``<run_dir>/compliance/judgment.json`` and ``judgment.csv``, each
     atomically; a re-run replaces both. Returns the judgment.
@@ -123,7 +127,18 @@ def judge_pack_results(run_dir, pack_dir, profile: dict, ratings=None) -> dict:
                 f"not this run's {run_hash} ({run_dir}): a pack is never judged on "
                 "another run's ratings"
             )
+        from gridspine.drivers.campus_study import CAMPUS_YAML
+        from gridspine.handoff.test_battery import check_plant_ratings
+        from gridspine.ingest.campus import load_campus
+
+        plant = check_plant_ratings(own, load_campus(Path(run_dir) / CAMPUS_YAML))
     judgment = judge_pack(pack_dir, profile, ratings)
+    if own is not None:
+        judgment["header"]["plant_ratings"] = (
+            f"match campus plant {plant}"
+            if plant is not None
+            else "not checked: this campus does not declare its plant"
+        )
     out = Path(run_dir) / COMPLIANCE_DIR
     out.mkdir(parents=True, exist_ok=True)
     buf = io.StringIO()

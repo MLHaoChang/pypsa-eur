@@ -961,3 +961,58 @@ def ratings_from_json(text: str) -> PackRatings:
     if not isinstance(doc, dict) or set(doc) != set(RATING_KEYS):
         raise ContractError(f"{RATINGS_JSON} must hold exactly {list(RATING_KEYS)}")
     return PackRatings(**doc)
+
+
+def _plant_rating(campus, field_name) -> tuple[float, str]:
+    """The declared plant unit's ``field_name`` and its source (GC-28)."""
+    unit = campus.plant.unit_id
+    value = float(campus.units.at[unit, field_name])
+    p = campus.params
+    src = p.loc[(p["element"] == unit) & (p["param"] == field_name), "source"]
+    return value, (str(src.iloc[0]) if len(src) else "source not recorded")
+
+
+def plant_ratings(campus, campus_data_hash: str) -> PackRatings | None:
+    """
+    The pack ratings a campus states for its declared plant (GC-28):
+    ``pcc.plant.unit``'s ``p_mw`` and ``s_mva`` (GC-04e), each with its
+    source, bound to ``campus_data_hash``. None when the campus declares no
+    plant: its ratings are then the caller's to state.
+    """
+    if getattr(campus, "plant", None) is None:
+        return None
+    (mw, mw_src), (mva, mva_src) = (
+        _plant_rating(campus, f) for f in ("p_mw", "s_mva")
+    )
+    return PackRatings(
+        rated_mw=mw,
+        rated_mva=mva,
+        rating_source=f"campus plant {campus.plant.unit_id}: p_mw {mw_src}; s_mva {mva_src}",
+        campus_data_hash=campus_data_hash,
+    )
+
+
+def check_plant_ratings(ratings: PackRatings, campus) -> str | None:
+    """
+    Refuse pack ratings that are not the campus's declared plant ratings
+    (GC-28), naming both. Returns the plant's unit when they match, None
+    when the campus declares no plant (nothing to check against).
+    """
+    if not isinstance(ratings, PackRatings):
+        raise ContractError(
+            f"pack ratings must be a PackRatings, got {type(ratings).__name__}"
+        )
+    if getattr(campus, "plant", None) is None:
+        return None
+    unit = campus.plant.unit_id
+    (mw, mw_src), (mva, mva_src) = (
+        _plant_rating(campus, f) for f in ("p_mw", "s_mva")
+    )
+    if ratings.rated_mw != mw or ratings.rated_mva != mva:
+        raise ContractError(
+            f"The pack states {ratings.rated_mw} MW and {ratings.rated_mva} MVA "
+            f"(from {ratings.rating_source}), but this campus's plant, unit {unit}, "
+            f"is rated {mw} MW ({mw_src}) and {mva} MVA ({mva_src}). "
+            "Write the pack with the plant's ratings, or correct the campus."
+        )
+    return unit

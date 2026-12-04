@@ -87,6 +87,7 @@ from gridspine.handoff.test_battery import (
     Thevenin,
     battery_json,
     build_battery,
+    check_plant_ratings,
     contract_channels,
     corner_level,
     fault_impedance_ohm,
@@ -605,8 +606,12 @@ def write_emt_pack(
     ``model_set_id`` is cited in the manifest only when given. ``ratings``
     (a ``test_battery.PackRatings``, GC-13) is written to ``ratings.json``,
     hashed with the other files so the ``data_hash`` binds it, and its keys
-    are repeated in the manifest; read-back then judges on them.
+    are repeated in the manifest; read-back then judges on them. Ratings
+    that are not the campus's declared plant ratings are refused before
+    anything is written (``test_battery.check_plant_ratings``, GC-28).
     """
+    if ratings is not None:
+        check_plant_ratings(ratings, campus)
     out = Path(outdir)
     bus, vn_kv, pcc = pcc_data(campus)
     sources, gaps = study_sources(pcc)

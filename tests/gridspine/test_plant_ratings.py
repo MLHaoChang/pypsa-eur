@@ -1,0 +1,118 @@
+"""
+GC-28: a pack's ratings are its campus's declared plant ratings. The plant is
+``pcc.plant.unit`` (GC-04e); its ``p_mw`` and ``s_mva`` are the rated MW and
+MVA. The pack writers and ``judge_pack_results`` refuse other ratings, naming
+both. Oracles are hand-written literals: the fixture's PV1 is 15 MW, 16.5 MVA.
+"""
+
+import copy
+
+import pytest
+
+from gridspine.drivers.readback import judge_pack_results, run_data_hash
+from gridspine.handoff.emt_pack import write_emt_pack
+from gridspine.handoff.test_battery import (
+    PackRatings,
+    check_plant_ratings,
+    plant_ratings,
+)
+from gridspine.ingest.campus import build_campus
+from gridspine.schema.contracts import ContractError
+from tests.gridspine import test_emt_pack as EMT
+from tests.gridspine import test_psse_pack as PSSE
+from tests.gridspine.test_pack import PROFILE, _rated, _run, _snapshot
+
+H = "ab" * 32
+PV1_SOURCE = "campus plant PV1: p_mw assumed; s_mva assumed"
+
+
+def declared(s):
+    s = copy.deepcopy(s)
+    s["campus"]["pcc"]["plant"] = {"unit": "PV1", "transformer": "TR1"}
+    return s
+
+
+def own(mw=15.0, mva=16.5, source="stated by the test", h=H):
+    return PackRatings(mw, mva, source, h)
+
+
+def test_the_plant_ratings_are_its_units_p_mw_and_s_mva_with_their_sources():
+    assert plant_ratings(build_campus(declared(EMT.spec())), H) == PackRatings(
+        15.0, 16.5, PV1_SOURCE, H
+    )
+
+
+def test_a_campus_without_a_plant_states_no_ratings_and_checks_none():
+    campus = build_campus(EMT.spec())
+    assert plant_ratings(campus, H) is None
+    assert check_plant_ratings(own(mw=99.0), campus) is None
+
+
+@pytest.mark.parametrize("field", ["mw", "mva"])
+def test_a_rating_that_is_not_the_plants_is_refused_naming_both(field):
+    campus = build_campus(declared(EMT.spec()))
+    assert check_plant_ratings(own(), campus) == "PV1"
+    with pytest.raises(ContractError) as exc:
+        check_plant_ratings(own(**{field: 20.0}), campus)
+    text = str(exc.value)
+    for part in ("20.0", "stated by the test", "unit PV1", "15.0 MW", "16.5 MVA", "assumed"):
+        assert part in text
+    assert "Write the pack with the plant's ratings" in text
+
+
+def test_ratings_that_are_not_pack_ratings_are_refused():
+    with pytest.raises(ContractError, match="must be a PackRatings"):
+        check_plant_ratings({"rated_mw": 15.0}, build_campus(declared(EMT.spec())))
+
+
+@pytest.mark.parametrize("field", ["mw", "mva"])
+def test_the_emt_writer_refuses_other_ratings_and_writes_nothing(tmp_path, field):
+    campus = build_campus(declared(EMT.spec()))
+    with pytest.raises(ContractError, match="unit PV1"):
+        write_emt_pack(tmp_path / "emt", campus, ratings=own(**{field: 20.0}))
+    assert not (tmp_path / "emt").exists()
+    write_emt_pack(tmp_path / "emt", campus, ratings=plant_ratings(campus, H))
+    assert PV1_SOURCE in (tmp_path / "emt" / "ratings.json").read_text()
+
+
+@pytest.mark.parametrize("field", ["mw", "mva"])
+def test_the_psse_writer_refuses_other_ratings_and_writes_nothing(tmp_path, field):
+    s = declared(PSSE.spec())
+    with pytest.raises(ContractError, match="unit PV1"):
+        PSSE._write(tmp_path, s, plant=PSSE.PLANT, ratings=own(**{field: 20.0}))
+    assert not (tmp_path / "pack").exists()
+    _hc, m, _out = PSSE._write(tmp_path, s, plant=PSSE.PLANT, ratings=own())
+    assert (m["rated_mw"], m["rated_mva"]) == (15.0, 16.5)
+
+
+def _declared_run(tmp_path):
+    from tests.gridspine.test_campus import campus_spec
+
+    run, _ = _run(tmp_path, declared(campus_spec()))
+    return run, run_data_hash(run)
+
+
+def test_the_driver_judges_a_pack_on_its_campus_plant_ratings(tmp_path):
+    run, h = _declared_run(tmp_path)
+    j = judge_pack_results(
+        run, _rated(tmp_path, campus_data_hash=h, rated_mw=15.0, rated_mva=16.5), PROFILE
+    )
+    assert j["header"]["plant_ratings"] == "match campus plant PV1"
+
+
+@pytest.mark.parametrize("over", [{"rated_mw": 20.0}, {"rated_mva": 20.0}])
+def test_the_driver_refuses_a_pack_whose_ratings_are_not_the_plants(tmp_path, over):
+    run, h = _declared_run(tmp_path)
+    ok = {"campus_data_hash": h, "rated_mw": 15.0, "rated_mva": 16.5}
+    judge_pack_results(run, _rated(tmp_path / "ok", **ok), PROFILE)
+    before = _snapshot(run / "compliance")
+    with pytest.raises(ContractError) as exc:
+        judge_pack_results(run, _rated(tmp_path / "x", **{**ok, **over}), PROFILE)
+    assert "20.0" in str(exc.value) and "unit PV1" in str(exc.value)
+    assert _snapshot(run / "compliance") == before  # nothing written
+
+
+def test_a_campus_without_a_plant_flags_the_ratings_as_not_checked(tmp_path):
+    run, _ = _run(tmp_path)
+    j = judge_pack_results(run, _rated(tmp_path, campus_data_hash=run_data_hash(run)), PROFILE)
+    assert j["header"]["plant_ratings"] == "not checked: this campus does not declare its plant"
