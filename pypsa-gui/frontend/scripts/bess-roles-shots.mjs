@@ -4,7 +4,7 @@
  * dc-chain 04 shots on the real app: the Guided Site card's "Battery roles" readiness row (clean and with a
  * gap), and the Expert bottom panel Storage table / StorageUnit card with the Battery role field.
  * Needs the API on :8000 and Vite on :5173, signed in as the dev admin (scripts/dev-credentials.mjs).
- * Files: dc04-guided-<theme>-roles|gap.png, dc04-expert-<theme>-storage-table|storage-card.png
+ * Files: dc04-guided-<theme>-roles|gap.png, dc04-expert-<theme>-storage-table|storage-card|storage-card-options.png
  * Usage: node scripts/bess-roles-shots.mjs [outDir]      env: BASE
  */
 import fs from 'node:fs/promises'
@@ -94,7 +94,7 @@ try {
         await card.waitFor()
         const row = page.getByTestId('hub-site-bess_role')
         await row.waitFor()
-        if (g) await page.getByTestId('hub-site-fix-bess_role').waitFor()
+        if (g) { await page.getByTestId('hub-site-fix-bess_role').waitFor(); await page.getByTestId('hub-site-open-bess_role').waitFor() }
         await page.waitForTimeout(800)
         problems.push(`${mode}/${theme}/${g ? 'gap' : 'roles'} row text: ${(await row.innerText()).replace(/\s+/g, ' ')}`)
         await save(card, g ? 'gap' : 'roles')
@@ -113,11 +113,21 @@ try {
         await save(panel, 'storage-table')
         await panel.locator('tbody tr').first().click()
         await page.waitForTimeout(1000)
-        const field = page.locator('[data-field="eh_bess_role"]').first()
+        // The card opens read-only; the role select is in its edit form.
+        const edit = page.getByRole('button', { name: /Edit Storage/ })
+        if (await edit.count()) { await edit.first().click(); await page.waitForTimeout(800) }
+        const field = page.getByTestId('eh-storage-role').first()
         if (await field.count()) {
           await field.scrollIntoViewIfNeeded()
           const aside = page.locator('aside').filter({ has: page.getByTestId('panel-view') }).first()
-          await save((await aside.count()) ? aside : field, 'storage-card')
+          const target = (await aside.count()) ? aside : field
+          await save(target, 'storage-card')
+          // A native select's open list is not in a screenshot: show its options inline as a listbox instead.
+          const sel = field.locator('select')
+          problems.push(`${mode}/${theme} role options: ${(await sel.locator('option').allInnerTexts()).join('|')}`)
+          await sel.evaluate(el => { el.size = el.options.length })
+          await page.waitForTimeout(300)
+          await save(target, 'storage-card-options')
         } else problems.push(`${mode}/${theme}: no eh_bess_role field in the StorageUnit card`)
       })
     }
