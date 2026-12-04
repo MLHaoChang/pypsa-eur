@@ -1106,7 +1106,7 @@ export function ehStoragePayload(fs: FS, current: object): Record<string, unknow
 }
 
 export function EhStorageInputs({ fs, set }: { fs: FS; set: SetFS }) {
-  const tip = useGuideField('eh_bess_role', 'What this battery is for: load-side units smooth the load and ride through outages; generation-side units shift energy and hold reserve; both does both.')
+  const tip = useGuideField('eh_bess_role', 'What each battery is for. A load side battery smooths the site's demand and carries it through a grid failure. A generation side battery moves cheap energy to dear hours and keeps spare power in reserve. Both sides does both.')
   return (
     <div data-testid="eh-storage-role" className="col-span-2">
       <SelInput label={plainNameOf('StorageUnit', 'eh_bess_role') ?? 'Battery role'} k="eh_bess_role" fs={fs} set={set}
