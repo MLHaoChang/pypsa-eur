@@ -344,6 +344,18 @@ def test_the_sizing_check_without_a_run_is_the_closed_form_exactly(monkeypatch):
         "p_floor_mw": closed["power_floor_mw"] + 5.0,
         "e_floor_mwh": closed["energy_floor_mwh"],
     }
+    # DC07-FLOORS-1: both floors are shown beside the max; without a run nothing is added.
+    assert up["floors"] == {
+        "closed_form": {
+            "power_floor_mw": closed["power_floor_mw"],
+            "energy_floor_mwh": closed["energy_floor_mwh"],
+        },
+        "simulated": {
+            "power_floor_mw": closed["power_floor_mw"] + 5.0,
+            "energy_floor_mwh": 0.0,
+        },
+    }
+    assert "floors" not in plain
 
 
 # -- the schedule write -----------------------------------------------------------------------------------------

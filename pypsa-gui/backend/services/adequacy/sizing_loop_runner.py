@@ -616,16 +616,20 @@ def _escr(n, inp, sizes) -> dict:
 
 
 def _smoothing(n, inp, sizes) -> dict:
-    floors = floors_with_smoothing(floors_from_envelope(inp.envelope, inp.ramp_mw_per_min), inp.simulated_floors)
+    closed = floors_from_envelope(inp.envelope, inp.ramp_mw_per_min)
+    floors = floors_with_smoothing(closed, inp.simulated_floors)
     p_floor, e_floor = floors["power_floor_mw"], floors["energy_floor_mwh"]
+    # DC07-FLOORS-1: the floor is the larger of the two, and both are shown. Without a run nothing is added.
+    shown = {} if inp.simulated_floors is None else {
+        "floors": {"closed_form": {k: closed[k] for k in floors}, "simulated": dict(inp.simulated_floors)}}
     ok = sizes["p_sm"] >= p_floor - 1e-6 and sizes["e_sm"] >= e_floor - 1e-6
     if ok:
-        return _check("smoothing", True, value=sizes["p_sm"], limit=p_floor)
+        return _check("smoothing", True, value=sizes["p_sm"], limit=p_floor, **shown)
     if not _flagged(n.stores, "smoothing_tier"):
         return _check("smoothing", False, lever="none", value=sizes["p_sm"], limit=p_floor,
-                      note="no store is flagged smoothing_tier")
+                      note="no store is flagged smoothing_tier", **shown)
     return _check("smoothing", False, cut={"p_floor_mw": p_floor, "e_floor_mwh": e_floor}, value=sizes["p_sm"],
-                  limit=p_floor)
+                  limit=p_floor, **shown)
 
 
 def _pst(n, inp, state, sizes, q_dyn_free) -> dict:
