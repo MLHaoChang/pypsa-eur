@@ -180,7 +180,7 @@ def _tag_columns(n) -> None:
 # Owner 2026-10-13: every candidate is priced from the pack through the asset
 # schema (overnight parts; PyPSA or `derive.apply_parts` annuitises them at
 # the pack's discount rate), never from an annualised literal.
-TEMPLATE_PACK_VERSION = "2026-12-03"
+TEMPLATE_PACK_VERSION = "2026-12-04"
 
 
 def _price(n, component: str, name: str, technology: str) -> None:
@@ -355,6 +355,132 @@ def ccgt_ledger(entity: str = "ccgt_new") -> list[dict]:
     ]
 
 
+# ── The committable simple-cycle gas turbine candidate (DC study chain 42, owner decision DC-CHAIN-SCGT) ──
+
+#: The pack technology the simple-cycle gas turbine reads every row from (`scgt.investment.*`).
+SCGT_TECH = "scgt"
+#: One gas turbine module, MW. Assumed: an aeroderivative unit (the cited sheet's note A: 20-100 MW); built
+#: as 0 or 1 module (``p_nom_mod`` = ``p_nom_max``), like the CCGT.
+SCGT_UNIT_MW = 20.0
+#: The template's snapshot length, h: the ramp and start-up ramp are per snapshot in PyPSA. The solve derives
+#: them again from the network's own snapshot length (`committable_ramp.limits`), so a resample keeps them right.
+_SNAPSHOT_H = 1.0
+
+
+def _scgt_row(param: str) -> float:
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(f"{SCGT_TECH}.investment.{param}").value)
+
+
+def scgt_heat_rate() -> tuple[float, float]:
+    """``(fuel_curve_no_load, fuel_curve_slope)`` through the pack's full-load and minimum-stable-load
+    efficiencies, as `ccgt_heat_rate`: (a + b) = 1/η_full and a + b·m = m/η_min."""
+    m, eta_full, eta_min = _scgt_row("min_load"), _scgt_row("efficiency"), _scgt_row("efficiency_min_load")
+    slope = (1.0 / eta_full - m / eta_min) / (1.0 - m)
+    return 1.0 / eta_full - slope, slope
+
+
+def scgt_ramp(hours: float = _SNAPSHOT_H) -> tuple[float, float]:
+    """``(ramp_limit_up/down, ramp_limit_start_up)`` per snapshot of ``hours`` (`committable_ramp.limits`): the
+    pack's %/min over the snapshot's minutes, capped at 1, and the share of the start snapshot at output once
+    the warm start is done (1 − start time / snapshot), at least the minimum stable load. Every start is a
+    warm start (PyPSA has no state-dependent start)."""
+    from services.solver.committable_ramp import limits
+
+    return limits(_scgt_row("ramp"), _scgt_row("start_time_warm"), _scgt_row("min_load"), hours)
+
+
+def _add_scgt(n, name: str, *, build_year: int | None = None) -> None:
+    """One modular committable extendable simple-cycle gas turbine on the MV bus: 0 or 1 module of
+    ``SCGT_UNIT_MW``, with the pack's minimum stable load, start cost (EUR/MW × module, per start), ramp and
+    start-up ramp (`scgt_ramp` at 1 h; the per-minute ramp and the start-up time ride along as
+    ``eh_ramp_pu_per_min`` and ``eh_start_time_h``, and `services.solver.committable_ramp` writes the rows with
+    the status from the network's own snapshot length, since PyPSA 1.1.2 drops the status next to a plain
+    extendable generator), and its fuel through the fuel curve
+    at the CCGT's gas price. Off by default (`_scgt_offered`); with it on, the CO2 limit goal is refused and
+    the solve is mixed-integer, as for the CCGT."""
+    from services import fuel_curve
+    from services.solver import committable_ramp
+
+    no_load, slope = scgt_heat_rate()
+    ramp, start = scgt_ramp()
+    kw = {"build_year": build_year} if build_year is not None else {}
+    n.add("Generator", name, bus="dc_mv", carrier="gas", p_nom=0.0, p_nom_extendable=True,
+          p_nom_mod=SCGT_UNIT_MW, p_nom_max=SCGT_UNIT_MW, committable=True,
+          p_min_pu=_scgt_row("min_load"), up_time_before=0,
+          ramp_limit_up=ramp, ramp_limit_down=ramp, ramp_limit_start_up=start,
+          start_up_cost=_scgt_row("start_cost") * SCGT_UNIT_MW,
+          efficiency=_scgt_row("efficiency"), **kw)
+    gens = n.generators
+    for col, val in ((fuel_curve.SLOPE, slope), (fuel_curve.NO_LOAD, no_load),
+                     (fuel_curve.PRICE, ccgt_fuel_price()),
+                     (committable_ramp.RATE, _scgt_row("ramp")),
+                     (committable_ramp.START_H, _scgt_row("start_time_warm"))):
+        if col not in gens.columns:
+            gens[col] = np.nan
+        gens.at[name, col] = val
+    fuel_curve.apply(n, [name], stamp=False)
+    _price(n, "generators", name, SCGT_TECH)
+    _outage(n, "generators", name, 0.03, 24.0)
+
+
+def _scgt_offered(load_spec) -> bool:
+    """Off by default, like the CCGT: only ``scgt_candidate=True`` offers it."""
+    return getattr(load_spec, "scgt_candidate", None) is True
+
+
+def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
+    """The simple-cycle gas turbine's `assumed` rows (DC study chain 42), as `ccgt_ledger`."""
+    no_load, slope = scgt_heat_rate()
+    ramp, start = scgt_ramp()
+    pack = f"defaults pack {TEMPLATE_PACK_VERSION}"
+
+    def row(item, label, value, unit, field, note):
+        return {"item": item, "label": label, "value": value, "unit": unit, "source": "assumed",
+                "note": f"assumed: {note}", "section": "assets", "panel": None, "component": "Generator",
+                "entity": entity, "field": field}
+
+    return [
+        row("scgt_unit_mw", "Gas turbine (simple cycle) module size", SCGT_UNIT_MW, "MW", "p_nom_mod",
+            "an aeroderivative unit (the cited sheet gives 20-100 MW for these); built as 0 or 1 module"),
+        row("scgt_fuel_price", "Gas turbine (simple cycle) gas price", round(ccgt_fuel_price(), 4),
+            "EUR/MWh fuel", "fuel_price", "the CCGT's gas price, so every gas unit burns gas at one price"),
+        row("scgt_heat_rate", "Gas turbine (simple cycle) two-segment heat rate", f"{no_load:.4f} + {slope:.4f}",
+            "MWh fuel per MW on + per MWh", "fuel_curve_slope",
+            f"through the {pack} full-load efficiency and the efficiency at minimum stable load"),
+        row("scgt_min_load", "Gas turbine (simple cycle) minimum stable load", _scgt_row("min_load"), "p.u.",
+            "p_min_pu",
+            f"the {pack} central value from the cited sheet (20 %); its note I puts the minimum emissions-compliant "
+            "load at about 50 %, so the row's range is 20-50 % and a site under emission limits should raise it"),
+        row("scgt_start_cost", "Gas turbine (simple cycle) start-up cost", _scgt_row("start_cost") * SCGT_UNIT_MW,
+            "EUR per start", "start_up_cost",
+            f"the {pack} {_scgt_row('start_cost'):g} EUR/MW per start x the module: the cited sheet's 43 EUR/MW "
+            "in 2015 EUR x 1.3358, technology-data's own 2015-2025 factor for this sheet; priced per module "
+            "started and weighted by the week's weighting"),
+        row("scgt_efficiency_min_load", "Gas turbine (simple cycle) efficiency at minimum stable load",
+            _scgt_row("efficiency_min_load"), "p.u.", "fuel_curve_no_load",
+            f"illustrative in the {pack}: the cited catalogue says only that part-load efficiency is about 15 % "
+            "lower than at full load"),
+        row("scgt_ramp", "Gas turbine (simple cycle) ramp limit per hour", ramp, "p.u. per snapshot",
+            "ramp_limit_up",
+            f"the {pack} {_scgt_row('ramp'):g} p.u./min over a 1 h snapshot, capped at 1: it does not bind "
+            "between hours; the start-up ramp does"),
+        row("scgt_start_up_ramp", "Gas turbine (simple cycle) start-up ramp", round(start, 4), "p.u. per snapshot",
+            "ramp_limit_start_up",
+            f"1 − the {pack} warm start-up time ({_scgt_row('start_time_warm') * 60:g} min) over the 1 h snapshot: "
+            "no output while starting, full output after. Every start is a warm start: PyPSA has no "
+            f"state-dependent start (the cold start, {_scgt_row('start_time_cold') * 60:g} min, is pack data only)"),
+        row("scgt_vom", "Gas turbine (simple cycle) variable O&M", _scgt_row("vom"), "EUR/MWh", None,
+            "pack data only: the fuel curve owns the marginal cost (slope x gas price), as for the CCGT"),
+        row("scgt_co2_goal", "Gas turbine (simple cycle) under the CO2 limit goal", "refused", "status", None,
+            "the CO2 cap counts a generator's CO2 from its efficiency, this unit's fuel from its fuel curve, so the "
+            "goal with it on is refused before the solve"),
+        row("scgt_unit_commitment", "Gas turbine (simple cycle) unit commitment", "mixed-integer", "solve type",
+            "committable", "a committable modular unit makes the solve a mixed-integer one, which has no duals"),
+    ]
+
+
 def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Network:
     """A 50 MW hyperscale campus behind a weak, capped grid connection.
 
@@ -429,6 +555,8 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     _outage(n, "generators", "genset_new", 0.03, 24.0)
     if _ccgt_offered(load_spec):
         _add_ccgt(n, "ccgt_new")
+    if _scgt_offered(load_spec):
+        _add_scgt(n, "scgt_new")
     n.add("StorageUnit", "bess_new", bus="it_bus", carrier="battery",
           p_nom=0.0, p_nom_extendable=True, p_nom_max=30.0, max_hours=4.0,
           efficiency_store=0.95, efficiency_dispatch=0.95,
@@ -818,7 +946,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
         {"grid_supply": np.repeat(
             [DC_GRID_CO2_T_PER_MWH.get(y, DC_GRID_CO2_DEFAULT) for y in years], len(SNAPSHOTS))},
         index=snaps)
-    n.remove("Generator", [g for g in ("genset_new", "ccgt_new") if g in n.generators.index])
+    n.remove("Generator", [g for g in ("genset_new", "ccgt_new", "scgt_new") if g in n.generators.index])
     # The staged plan builds generation-side BESS per period (below); the
     # load-side smoothing candidate is one unit, buildable from the first period.
     n.remove("StorageUnit", "bess_new")
@@ -848,6 +976,8 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
         _outage(n, "generators", g, 0.03, 24.0)
         if _ccgt_offered(load_spec):
             _add_ccgt(n, f"ccgt_new_{y}", build_year=y)
+        if _scgt_offered(load_spec):
+            _add_scgt(n, f"scgt_new_{y}", build_year=y)
         n.add("StorageUnit", b, bus="it_bus", carrier="battery", p_nom=0.0, p_nom_extendable=True,
               p_nom_max=30.0, max_hours=4.0, efficiency_store=0.95, efficiency_dispatch=0.95,
               cyclic_state_of_charge=True, build_year=y)
@@ -2193,12 +2323,13 @@ def solver_config(template_id: str, planning: Planning | None = None) -> dict:
 
 
 def _with_ccgt_degradation(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
-    """``cfg`` with a 0 %/yr degradation entry per staged CCGT candidate, where the toggle offers
-    it (DC study chain 02, GK A N1 on #2310): the engine never reads a missing entry as 0, and the
+    """``cfg`` with a 0 %/yr degradation entry per staged CCGT (and, DC study chain 42, simple-cycle gas
+    turbine) candidate, where its toggle offers it (DC study chain 02, GK A N1 on #2310): the engine never reads a missing entry as 0, and the
     default build keeps master's settings."""
-    if template_id != "eh_datacenter_staged" or not _ccgt_offered(load_spec) or "finance" not in cfg:
+    offered = [u for u, on in (("ccgt", _ccgt_offered(load_spec)), ("scgt", _scgt_offered(load_spec))) if on]
+    if template_id != "eh_datacenter_staged" or not offered or "finance" not in cfg:
         return cfg
-    keys = {f"ccgt_new_{y}": 0.0 for y in (planning or NATIVE_PLANNING[template_id]).years}
+    keys = {f"{u}_new_{y}": 0.0 for u in offered for y in (planning or NATIVE_PLANNING[template_id]).years}
     fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"], **keys}}
     return {**cfg, "finance": fin, "finance_assumed": finance_assumed(fin)}
 
@@ -2542,6 +2673,10 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
         # DC study chain 02: the CCGT's assumed rows, only when the toggle offers it (off by default).
         first = (p or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
         meta["ledger"] = [*meta["ledger"], *ccgt_ledger("ccgt_new" if first is None else f"ccgt_new_{first}")]
+    if template_id in ("eh_datacenter", "eh_datacenter_staged") and _scgt_offered(load_spec):
+        # DC study chain 42: the simple-cycle gas turbine's assumed rows, only when the toggle offers it.
+        first = (p or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
+        meta["ledger"] = [*meta["ledger"], *scgt_ledger("scgt_new" if first is None else f"scgt_new_{first}")]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
     return meta
 
