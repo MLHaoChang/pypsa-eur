@@ -124,3 +124,129 @@ def start_fmea_sweep(
     record["thread"] = t
     publish_study("fmea_sweep", record, t)
     return {"status": "running"}
+
+
+# ── FMECA worksheet (issue 16) ───────────────────────────────────────────
+
+
+def fmeca_roles(n, model) -> dict:
+    """Each RBD component's ``fmeca.ROLE_*``, from the network it names (a
+    generator, storage, a conversion or other branch) or, for the balance of
+    plant, from its library provenance; anything else reads as balance of
+    plant."""
+    from models.energy_hub import EH_CONVERSION_ROLES
+    from services.adequacy import fmeca, rbd
+    from services.adequacy.bop import PROTECTION_FAIL_TO_TRIP_SOURCE
+
+    links = n.links
+    conversion = {
+        i for i in links.index
+        if "eh_role" in links.columns and str(links.at[i, "eh_role"]) in EH_CONVERSION_ROLES
+    }
+    branches = set(links.index) | set(n.lines.index) | set(n.transformers.index)
+    storage = set(n.storage_units.index) | set(n.stores.index)
+    roles: dict[str, str] = {}
+    for c in rbd.components(model.root):
+        if c.name in n.generators.index:
+            roles[c.name] = fmeca.ROLE_GENERATION
+        elif c.name in storage:
+            roles[c.name] = fmeca.ROLE_STORAGE
+        elif c.name in conversion:
+            roles[c.name] = fmeca.ROLE_CONVERSION
+        elif c.name in branches:
+            roles[c.name] = fmeca.ROLE_BRANCH
+        elif PROTECTION_FAIL_TO_TRIP_SOURCE in c.source:
+            roles[c.name] = fmeca.ROLE_PROTECTION
+    return roles
+
+
+def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, get_lock) -> dict:
+    """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
+    failure mode of the site's template RBD (``fmeca.fmeca_rows``), each row
+    with its SPOF flag and, for a SPOF, the redundancy step. A finished (or
+    aborted) contingency sweep's measured class-B criticality is attached to
+    the row of the branch it outaged, as a cross-check on the RBD's figure.
+
+    The network is read under ``get_lock()``, like ``/fmea_modes``: a solve
+    scales the load frame in place for its duration.
+
+    Raises ``ValueError`` when the network has no RBD (no critical bus): the
+    route's 422."""
+    from services.adequacy import fmeca, rbd
+    from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
+
+    with get_lock():
+        model = rbd.template_rbd(n)
+        roles = fmeca_roles(n, model)
+    priced = voll_is_set(cfg)
+    voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
+    peak = float(model.assumptions["critical_peak_mw"])
+    rows = fmeca.fmeca_rows(
+        model, critical_peak_mw=peak, voll_eur_per_mwh=voll, roles=roles
+    )
+    swept: dict = {}
+    if sweep_record and sweep_record.get("status") in ("done", "aborted"):
+        for r in sweep_record.get("rows") or []:
+            fm = r.get("failure_mode") or {}
+            if fm.get("failure_class") == "B" and fm.get("name"):
+                swept[str(fm["name"])] = fm.get("criticality_eur_per_year")
+    for r in rows:
+        r["sweep_criticality_eur_per_year"] = swept.get(r["name"])
+    return {
+        "rows": rows,
+        "spofs": [r["name"] for r in rows if r["spof"]],
+        "critical_bus": model.assumptions.get("critical_bus"),
+        "critical_peak_mw": peak,
+        "voll_eur_per_mwh": voll,
+        "system_availability": rbd.availability(model.root),
+        "max_cut_order": fmeca.MAX_ORDER,
+        "not_credited": [dict(nc) for nc in model.not_credited],
+        "assumptions": [] if priced else [voll_missing_row()],
+    }
+
+
+def fmeca_workbook(payload: dict) -> bytes:
+    """The FMECA worksheet as an xlsx: the payload's rows in its order, under
+    ``fmeca.COLUMNS`` (the UI grid's columns), and an About sheet with the
+    basis. An unknown value is ``not_established``, never a blank or 0."""
+    import io
+
+    from openpyxl import Workbook
+
+    from services.adequacy import fmeca
+    from services.results_workbook.cells import heading, put, width
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "FMECA"
+    heading(ws, 1, [label for _key, label in fmeca.COLUMNS])
+    for i, r in enumerate(payload.get("rows") or [], start=2):
+        for j, (key, _label) in enumerate(fmeca.COLUMNS, start=1):
+            put(ws, i, j, r.get(key))
+    width(ws, {"A": 34, "B": 16, "C": 30, "D": 48, "L": 60})
+    ws.freeze_panes = "B2"
+    about = wb.create_sheet("About")
+    voll = payload.get("voll_eur_per_mwh")
+    lines = [
+        ("Worksheet", "FMECA of the site's reliability-block diagram, ranked by "
+                      "criticality (€ per year), highest first"),
+        ("Critical bus", payload.get("critical_bus")),
+        ("Critical peak (MW)", payload.get("critical_peak_mw")),
+        ("VoLL (€/MWh)", voll),
+        ("System availability", payload.get("system_availability")),
+        ("Criticality basis", "annualised: (availability with the element never "
+                              "failing − availability) × 8760 h × critical peak × VoLL"),
+        ("Severity", "criticality ÷ occurrence: the cost of one occurrence"),
+        ("Detection", "1 = always detected before it matters … 10 = found only by the demand"),
+        ("SPOF", f"the element is a minimal cut set of order 1 (cut sets enumerated to "
+                 f"order {payload.get('max_cut_order')})"),
+    ]
+    if voll is None:
+        lines.append(("Note", "VoLL is not set: no € figure is priced"))
+    for i, (k, v) in enumerate(lines, start=1):
+        heading(ws=about, row=i, values=[k])
+        put(about, i, 2, v)
+    width(about, {"A": 22, "B": 90})
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

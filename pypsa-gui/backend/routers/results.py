@@ -1242,6 +1242,40 @@ def get_fmea_modes():
     return out
 
 
+def _fmeca_payload() -> dict:
+    from services.adequacy.fmea_sweep_runner import build_fmeca_payload
+    try:
+        return build_fmeca_payload(
+            PyPSAService.get_network(),
+            _state.get("solver_config"),
+            sweep_record=_state.get("fmea_sweep"),
+            get_lock=PyPSAService.get_lock,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@results_router.get("/fmeca")
+def get_fmeca():
+    """The FMECA worksheet (DC chain 16): one row per failure mode of the
+    site's reliability-block diagram, with occurrence, severity, detection,
+    criticality (€ per year), the SPOF flag from its minimal cut sets and,
+    for a SPOF, the redundancy step. Never solves. 422 when the network has
+    no RBD (no critical bus, or not one)."""
+    return _fmeca_payload()
+
+
+@results_router.get("/fmeca.xlsx")
+def get_fmeca_xlsx():
+    """The same worksheet as ``/fmeca``, its rows in the same order, as xlsx."""
+    from services.adequacy.fmea_sweep_runner import fmeca_workbook
+    return Response(
+        content=fmeca_workbook(_fmeca_payload()),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="fmeca.xlsx"'},
+    )
+
+
 
 
 # One predicate for the whole mutual-exclusion mesh (sweep / frontier / mc /
