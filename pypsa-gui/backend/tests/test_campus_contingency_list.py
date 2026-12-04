@@ -358,11 +358,16 @@ def test_the_stored_record_carries_the_planning_rows_out_of_date_sentence(drafte
     ce.run(drafted, SETTINGS)
     assert "out_of_date_note" not in ce.get_contingency_list(drafted)
     ce.put_contingency_list(drafted, WITH_GHOST, "tso.con")
-    assert ce.get_contingency_list(drafted)["out_of_date_note"] == ce.CONTINGENCY_CHANGED
+    assert (
+        ce.get_contingency_list(drafted)["out_of_date_note"] == ce.CONTINGENCY_CHANGED
+    )
     ce.run(drafted, SETTINGS)
     assert "out_of_date_note" not in ce.get_contingency_list(drafted)
     ce.delete_contingency_list(drafted)
-    assert ce.get_contingency_list(drafted) == {"has_list": False, "out_of_date_note": ce.CONTINGENCY_CHANGED}
+    assert ce.get_contingency_list(drafted) == {
+        "has_list": False,
+        "out_of_date_note": ce.CONTINGENCY_CHANGED,
+    }
 
 
 @pytest.mark.parametrize(
