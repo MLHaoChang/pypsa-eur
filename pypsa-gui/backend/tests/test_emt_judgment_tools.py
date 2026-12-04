@@ -148,9 +148,9 @@ def test_the_older_campus_write_tools_refuse_a_viewer_too(hub, _auth_db, seeded_
     _engine, session_local = _auth_db
     viewer = _member(session_local, seeded_identity["org_id"])
     _grant(session_local, hub.id, viewer, "view", by=seeded_identity["user_id"])
-    monkeypatch.setattr(ce, "reset_library", lambda *a, **k: pytest.fail("a viewer's write reached the service"))
+    monkeypatch.setattr(ce, "cancel_milp_job", lambda *a, **k: pytest.fail("a viewer's write reached the service"))
     chat_tools.set_acting_user(viewer)
-    assert _error(_dispatch("campus_reset_library", {})).get("error_kind") == KIND
+    assert _error(_dispatch("campus_cancel_milp", {})).get("error_kind") == KIND
 
 
 @pytest.mark.parametrize(
