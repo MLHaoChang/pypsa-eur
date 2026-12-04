@@ -9,14 +9,16 @@ here too: every function takes the same ``groups``.
 **Windows.** A window takes a component out for whole hours ``[start, end)``
 of the horizon; a window across the year end is entered as two windows,
 ``(start, hours)`` and ``(0, end)``. Forced outages stay stationary and
-independent of the calendar. A component with dated windows here and
-planned hours per year in its ``ram.Support`` is refused when the support
-map is given, so planned outage is never counted twice.
+independent of the calendar. The ``ram.Support`` map is a required
+argument (``{}`` asserts that no component has any): a component with dated
+windows here and planned hours per year in its support is refused, so
+planned outage is never counted twice.
 
 **Redundant set.** Two components are redundant to each other when they sit
-in different children of one parallel or k-of-n block: the components of the
-other children of a component's nearest such ancestor, and, symmetrically,
-every component whose nearest such ancestor holds it in another child.
+in different children of one parallel or k-of-n block: the union, over every
+such ancestor of a component, of the components of its other children.
+Nearest-only would let A1 and B1 of ``Parallel(Parallel(A1, A2),
+Parallel(B1, B2))`` share a window unseen.
 
 **Calendar availability** (closed form) is time-weighted over the spans in
 which a fixed set of components is out: in each span those components are
@@ -56,10 +58,11 @@ def _whole(x) -> bool:
 
 
 def redundant_sets(b) -> dict:
-    """``{component: the components redundant to it}`` (symmetric); empty
-    for a component outside every parallel and k-of-n block."""
+    """``{component: the components redundant to it}`` (symmetric): the
+    union over every parallel and k-of-n ancestor; empty for a component
+    outside all of them."""
     root, _ = cc.diagram_root(b)
-    nearest: dict = {c.name: frozenset() for c in rbd.components(root)}
+    out: dict = {c.name: set() for c in rbd.components(root)}
 
     def walk(node):
         if isinstance(node, (rbd.Component, rbd.Standby)):
@@ -69,23 +72,22 @@ def redundant_sets(b) -> dict:
         if isinstance(node, (rbd.Parallel, rbd.KofN)):
             legs = [{c.name for c in rbd.components(ch)} for ch in node.children]
             for i, leg in enumerate(legs):
-                others = frozenset().union(*(x for j, x in enumerate(legs) if j != i))
+                others = set().union(*(x for j, x in enumerate(legs) if j != i))
                 for name in leg:
-                    if not nearest[name]:  # walked bottom-up: nearest first
-                        nearest[name] = others
+                    out[name] |= others  # symmetric: each leg sees the rest
 
     walk(root)
-    out = {name: set(s) for name, s in nearest.items()}
-    for name, s in nearest.items():
-        for o in s:
-            out[o].add(name)
     return {name: frozenset(s) for name, s in out.items()}
 
 
 def _masks(root, windows: Mapping, hours: int, refused: Mapping, support) -> dict:
     """``{component: (hours,) bool}`` of planned outage hours, validated."""
     comps = {c.name for c in rbd.components(root)}
-    support = dict(support or {})
+    if not isinstance(support, Mapping):
+        raise MaintenanceError(
+            "support must be the ram.Support map by component; pass {} to "
+            "assert that no component has planned hours per year"
+        )
     out = {}
     for name, spans in windows.items():
         if name in refused:
@@ -126,8 +128,18 @@ class _Calendar:
     hours: int
 
 
+def _hours(hours) -> int:
+    """The horizon as whole hours; a float is taken only when integral."""
+    ok = _whole(hours) or (
+        isinstance(hours, (float, np.floating)) and float(hours).is_integer()
+    )
+    if not ok or hours < 1:
+        raise MaintenanceError(f"horizon {hours} h must be a positive whole number")
+    return int(hours)
+
+
 def _calendar(b, windows, groups, hours, support) -> _Calendar:
-    hours = int(hours)
+    hours = _hours(hours)
     root, not_credited = cc.diagram_root(b)
     tree, events = cc.split_tree(b, groups)
     standby = cc.standby_members(root)
@@ -185,11 +197,12 @@ def calendar_availability(
     groups=(),
     *,
     hours: int = int(HOURS_PER_YEAR),
-    support: Mapping | None = None,
+    support: Mapping,
 ) -> tuple[float, float]:
     """``(availability, overlap hours)`` over a calendar of planned outages,
-    closed form. ``support`` (``ram.Support`` by component) is read only to
-    refuse a component given both windows and planned hours per year."""
+    closed form. ``support`` (``ram.Support`` by component, ``{}`` for none) is
+    read only to refuse a component given both windows and planned hours per
+    year."""
     return _closed_form(_calendar(b, windows, groups, hours, support))
 
 
@@ -221,7 +234,7 @@ def maintenance_overlap(
     hours: int = int(HOURS_PER_YEAR),
     draws: int = 200,
     seed=0,
-    support: Mapping | None = None,
+    support: Mapping,
 ) -> Overlap:
     """Count the failure-during-maintenance case: closed form and the MC's
     per-draw counts with their 95 % bands."""
@@ -273,8 +286,9 @@ def place_maintenance(
     ``{component: (start, end)}``; a window that cannot be placed clear of
     its rivals is refused by name, never overlapped.
     """
-    root, _ = cc.diagram_root(b)
+    root, not_credited = cc.diagram_root(b)
     red = redundant_sets(root)
+    refused = {**not_credited, **cc.standby_members(root)}
     groups = cc._check_groups(
         groups, {c.name: c for c in rbd.components(root)}, cc.standby_members(root)
     )
@@ -284,9 +298,9 @@ def place_maintenance(
     if not _whole(step_h) or step_h < 1:
         raise MaintenanceError(f"step {step_h} h must be a positive whole number")
     hours = stress.size
-    csum = np.concatenate(([0.0], np.cumsum(stress)))
-    placed: dict = {}
-    for name, d in sorted(durations_h.items(), key=lambda kv: (-kv[1], str(kv[0]))):
+    for name, d in durations_h.items():  # all checked before the sort reads d
+        if name in refused:
+            raise MaintenanceError(f"maintenance of {name}: {name} {refused[name]}")
         if name not in red:
             raise MaintenanceError(f"maintenance of {name}: not in the diagram")
         if not _whole(d) or not 0 < d <= hours:
@@ -294,6 +308,9 @@ def place_maintenance(
                 f"maintenance of {name}: duration {d} h must be whole hours "
                 f"in 1..{hours}"
             )
+    csum = np.concatenate(([0.0], np.cumsum(stress)))
+    placed: dict = {}
+    for name, d in sorted(durations_h.items(), key=lambda kv: (-kv[1], str(kv[0]))):
         rivals = set(red[name]) | {
             o for g in groups if name in g.members for o in g.members
         }

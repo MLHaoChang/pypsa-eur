@@ -37,22 +37,29 @@ def _trio():
 def test_calendar_with_two_overlapping_windows_is_the_hand_figure():
     # 1-of-3 at q = 0.1: A out [0, 100), B out [50, 150). Spans: A alone
     # 50 h, A and B 50 h, B alone 50 h, nobody 8610 h.
-    a, ov = mt.calendar_availability(_trio(), {"A": [(0, 100)], "B": [(50, 150)]})
+    a, ov = mt.calendar_availability(
+        _trio(), {"A": [(0, 100)], "B": [(50, 150)]}, support={}
+    )
     assert a == pytest.approx((8610 * 0.999 + 100 * 0.99 + 50 * 0.9) / 8760, rel=1e-12)
     # Overlap: alone, the out unit's two others, one at least down with
     # 1 − 0.9² = 0.19 (100 h); with A and B both out, only X counts, 0.1
     # (50 h): a unit already out adds nothing by also failing.
     assert ov == pytest.approx(100 * 0.19 + 50 * 0.1, rel=1e-12)
     o = mt.maintenance_overlap(
-        _trio(), {"A": [(0, 100)], "B": [(50, 150)]}, draws=400, seed=6, hours=2000
+        _trio(),
+        {"A": [(0, 100)], "B": [(50, 150)]},
+        draws=400,
+        seed=6,
+        hours=2000,
+        support={},
     )
     assert o.overlap_h == pytest.approx(24.0, rel=1e-12)
     assert o.mc_overlap_ci[0] <= 24.0 <= o.mc_overlap_ci[1]
 
 
 def test_year_end_wrap_is_two_windows():
-    wrap = mt.calendar_availability(_trio(), {"A": [(8700, 8760), (0, 40)]})
-    plain = mt.calendar_availability(_trio(), {"A": [(0, 100)]})
+    wrap = mt.calendar_availability(_trio(), {"A": [(8700, 8760), (0, 40)]}, support={})
+    plain = mt.calendar_availability(_trio(), {"A": [(0, 100)]}, support={})
     assert wrap == pytest.approx(plain, rel=1e-12)
 
 
@@ -69,20 +76,20 @@ def test_year_end_wrap_is_two_windows():
 )
 def test_bad_windows_are_refused(windows, match):
     with pytest.raises(mt.MaintenanceError, match=match):
-        mt.calendar_availability(_trio(), windows)
+        mt.calendar_availability(_trio(), windows, support={})
 
 
 def test_standby_member_window_is_refused():
     sb = rbd.Series("s", (rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)),))
     with pytest.raises(mt.MaintenanceError, match="A is in a standby block"):
-        mt.calendar_availability(sb, {"A": [(0, 5)]})
+        mt.calendar_availability(sb, {"A": [(0, 5)]}, support={})
     beside = rbd.Parallel(
         "p", (C("X", Q, MTTR), rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)))
     )
     with pytest.raises(
         mt.MaintenanceError, match=r"standby block members \['A', 'B'\]"
     ):
-        mt.calendar_availability(beside, {"X": [(0, 5)]})
+        mt.calendar_availability(beside, {"X": [(0, 5)]}, support={})
 
 
 def test_windows_and_planned_hours_on_one_member_are_refused():
@@ -98,7 +105,7 @@ def test_windows_and_planned_hours_on_one_member_are_refused():
 
 
 def test_no_windows_is_the_steady_state():
-    a, ov = mt.calendar_availability(_pair(), {}, [_gas()])
+    a, ov = mt.calendar_availability(_pair(), {}, [_gas()], support={})
     assert a == pytest.approx(1 - U_PAIR, rel=1e-12) and ov == 0.0
 
 
@@ -109,7 +116,9 @@ def test_failure_during_maintenance_is_counted():
     # A out [0, 720): B (its redundant set) is down by its own or the gas
     # event with 1 − (1 − q_cc)(1 − q′) = 0.0200359986775996, so the
     # overlap is 720 × that = 14.425919047871743 h, all of them shortfall.
-    o = mt.maintenance_overlap(_pair(), {"A": [(0, 720)]}, [_gas()], draws=200, seed=2)
+    o = mt.maintenance_overlap(
+        _pair(), {"A": [(0, 720)]}, [_gas()], draws=200, seed=2, support={}
+    )
     assert o.overlap_h == pytest.approx(14.425919047871743, rel=1e-12)
     assert o.mc_overlap_ci[0] <= 14.425919047871743 <= o.mc_overlap_ci[1]
     assert o.mc_shortfall_ci[0] <= 14.425919047871743 <= o.mc_shortfall_ci[1]
@@ -123,7 +132,7 @@ def test_failure_during_maintenance_is_counted():
 def test_overlap_is_not_shortfall_when_a_third_leg_carries():
     # 1-of-3: A out, B down is an overlap hour but X still carries.
     o = mt.maintenance_overlap(
-        _trio(), {"A": [(0, 2000)]}, draws=100, seed=4, hours=4000
+        _trio(), {"A": [(0, 2000)]}, draws=100, seed=4, hours=4000, support={}
     )
     assert o.overlap_h == pytest.approx(2000 * 0.19, rel=1e-12)
     assert o.mc_overlap_ci[0] <= 380.0 <= o.mc_overlap_ci[1]
@@ -194,16 +203,20 @@ def test_place_maintenance_refuses_what_cannot_fit():
 
 
 def test_hours_may_be_a_float():
-    a, ov = mt.calendar_availability(_trio(), {"A": [(0, 100)]}, hours=2000.0)
+    a, ov = mt.calendar_availability(
+        _trio(), {"A": [(0, 100)]}, hours=2000.0, support={}
+    )
     assert ov == pytest.approx(100 * 0.19, rel=1e-12)
-    o = mt.maintenance_overlap(_trio(), {"A": [(0, 100)]}, hours=200.0, draws=4)
+    o = mt.maintenance_overlap(
+        _trio(), {"A": [(0, 100)]}, hours=200.0, draws=4, support={}
+    )
     assert o.hours == 200 and o.maintenance_h == 100
 
 
 @pytest.mark.parametrize("span", [(True, 5), (0, True)])
 def test_window_ends_may_not_be_booleans(span):
     with pytest.raises(mt.MaintenanceError, match="whole hours"):
-        mt.calendar_availability(_trio(), {"A": [span]})
+        mt.calendar_availability(_trio(), {"A": [span]}, support={})
 
 
 def test_zero_planned_hours_beside_a_window_is_allowed():
@@ -252,5 +265,69 @@ def test_redundancy_is_symmetric_in_nested_blocks():
     )
     assert placed == {"A": (0, 200), "B": (200, 300)}
     # And A failing while B is out counts: B's exposure is {A, C}.
-    _, ov = mt.calendar_availability(nested, {"B": [(0, 100)]})
+    _, ov = mt.calendar_availability(nested, {"B": [(0, 100)]}, support={})
     assert ov == pytest.approx(100 * (1 - (1 - Q) ** 2), rel=1e-12)
+
+
+# ── GK A @96650857 on #2359 ────────────────────────────────────────────────
+
+
+def _two_by_two():
+    def leg(x):
+        return rbd.Parallel(x, (C(f"{x}1", Q, MTTR), C(f"{x}2", Q, MTTR)))
+
+    return rbd.Parallel("2N", (leg("A"), leg("B")))
+
+
+def test_redundant_sets_are_the_union_over_every_ancestor():
+    red = mt.redundant_sets(_two_by_two())
+    assert red["A1"] == {"A2", "B1", "B2"}
+    assert red["B2"] == {"A1", "A2", "B1"}
+    # A1 and B1 are never placed together: the outer 2N block holds them apart.
+    placed = mt.place_maintenance(
+        _two_by_two(), {"A1": 100, "B1": 100}, np.ones(1000), step_h=100
+    )
+    assert placed == {"A1": (0, 100), "B1": (100, 200)}
+    # B1 failing while A1 is out counts: A1's exposure is {A2, B1, B2}.
+    _, ov = mt.calendar_availability(_two_by_two(), {"A1": [(0, 100)]}, support={})
+    assert ov == pytest.approx(100 * (1 - (1 - Q) ** 3), rel=1e-12)
+
+
+def test_support_is_required_and_none_is_refused():
+    with pytest.raises(TypeError, match="support"):
+        mt.calendar_availability(_trio(), {"A": [(0, 48)]})
+    with pytest.raises(TypeError, match="support"):
+        mt.maintenance_overlap(_trio(), {"A": [(0, 48)]}, draws=4)
+    with pytest.raises(mt.MaintenanceError, match="pass {} to assert"):
+        mt.calendar_availability(_trio(), {"A": [(0, 48)]}, support=None)
+
+
+def test_a_rival_starting_in_the_last_hour_of_a_window_still_overlaps():
+    # A takes (100, 201); B's only other start, 0, ends at 101 and so shares
+    # hour 100 with A: B is refused, not placed one hour into A's window.
+    stress = np.full(300, 10.0)
+    stress[100:200] = 0.0
+    with pytest.raises(
+        mt.MaintenanceError, match=r"B: no 101 h window clear of \['A'\]"
+    ):
+        mt.place_maintenance(_pair(), {"A": 101, "B": 101}, stress, step_h=100)
+
+
+def test_place_maintenance_refuses_standby_and_not_credited_members():
+    sb = rbd.Series("s", (rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)),))
+    with pytest.raises(mt.MaintenanceError, match="A is in a standby block"):
+        mt.place_maintenance(sb, {"A": 5}, np.ones(10), step_h=1)
+    model = rbd.RBDModel(root=_pair(), not_credited=({"name": "G", "note": "no data"},))
+    with pytest.raises(mt.MaintenanceError, match="G is not credited"):
+        mt.place_maintenance(model, {"G": 5}, np.ones(10), step_h=1)
+
+
+def test_durations_are_checked_before_they_are_sorted():
+    with pytest.raises(mt.MaintenanceError, match="duration"):
+        mt.place_maintenance(_pair(), {"A": 2, "B": "x"}, np.ones(10), step_h=1)
+
+
+@pytest.mark.parametrize("hours", [2000.5, 0, -1, True, "2000"])
+def test_a_non_integral_horizon_is_refused(hours):
+    with pytest.raises(mt.MaintenanceError, match="horizon"):
+        mt.calendar_availability(_trio(), {"A": [(0, 1)]}, hours=hours, support={})
