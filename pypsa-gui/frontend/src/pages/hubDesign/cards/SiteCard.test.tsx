@@ -138,6 +138,36 @@ describe('SiteCard rows', () => {
     }
   })
 
+  it('no battery-role row when the network uses no roles', async () => {
+    mount()
+    await screen.findByTestId('hub-site-outage')
+    expect(screen.queryByTestId('hub-site-bess_role')).toBeNull()
+  })
+
+  it('battery roles: one sentence per role, plain names, no fix when every battery has one (DC 04)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      bess_roles: { units: { ups_battery: 'load_side', bess_new: 'generation_side',
+        bess_smoothing_new: 'load_side' }, missing: [] } }))
+    mount()
+    await screen.findByTestId('hub-site-bess_role')
+    expect(text('hub-site-bess_role')).toContain(
+      'UPS battery, BESS smoothing new: load-side, they smooth the load and ride through outages')
+    expect(text('hub-site-bess_role')).toContain('BESS new: generation-side, it shifts energy and holds reserve')
+    expect(text('hub-site-bess_role')).not.toContain('bess_new')
+    expect(screen.queryByTestId('hub-site-fix-bess_role')).toBeNull()
+  })
+
+  it('a battery with no role is a gap whose fix asks the assistant to set it (DC 04)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      bess_roles: { units: { ups_battery: 'load_side', added_bess: '' }, missing: ['added_bess'] } }))
+    const user = mount()
+    await screen.findByTestId('hub-site-fix-bess_role')
+    expect(text('hub-site-bess_role')).toContain('1 battery without a role (Added BESS)')
+    await user.click(screen.getByTestId('hub-site-fix-bess_role'))
+    expect(useChatStore.getState().requestQueue.map(r => r.text)).toEqual([siteFixText('bess_role', 1)])
+    expect(siteFixText('bess_role', 1)).toContain('1 battery has no role')
+  })
+
   it('a strong-grid site does not need grid-strength data', async () => {
     getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['strong_grid', 'stored'] }))
     vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
