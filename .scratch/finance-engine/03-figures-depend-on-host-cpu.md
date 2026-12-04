@@ -48,6 +48,10 @@ Every other `**` in `services/finance/` and `harness/investment_calculations.py`
 
 Regression test: `tests/test_finance_cpu_reproducible.py` runs npv, irr, lcos `_pv`, degradation and three SAM engine cases with AVX-512 on and off, and asserts equal bits.
 
+### A second, latent defect the fix exposed
+
+The IRR scan summed its 2-D rows in a different order than `npv`'s 1-D `np.sum`. On master the scan's value at a grid rate already differed from `npv` there in 679 of 6,270 cells (three random series). With the new powers, `test_finance_two_leg`'s solved financial PPA puts the IRR exactly on a grid rate (8 %). The scan read −3.1e-11 there while `npv` read +4.2e-11, so brentq refused the bracket ("f(a) and f(b) must have different signs"). `metrics._discounted_sum` now sums strictly in year order (a cumulative sum) for both. Each scan row is then `npv` to the bit, and `test_the_irr_scan_at_each_grid_rate_is_npv_there_to_the_bit` pins it.
+
 ## Out of scope (residual)
 
 A full study run (`test_engine_adapter_case_golden` bundles) also moves the battery `cycle_counts` with AVX-512 off: the solver's state-of-charge series differs in its last bits (HiGHS's P-D objective error 4.2825e-14 vs 4.2905e-14). That is upstream of the finance engine (the PyPSA solve, GK A's area). An answer is pinned to a stored report, not to a re-solve, so this does not move a stored answer's digest unless the study is re-solved.

@@ -36,6 +36,16 @@ def powers(base, exponents) -> np.ndarray:
     return table[..., e]
 
 
+
+def _discounted_sum(c: np.ndarray, base) -> np.ndarray | float:
+    """Σ c[t] / base**t, summed strictly in year order, for a scalar base or one
+    row per base. `npv` and the IRR scan share it so the scan's value at a grid
+    rate is exactly `npv` there: brentq re-evaluates the bracket ends with
+    `npv` and refuses a bracket whose signs differ from the scan's (a root on
+    a grid point, NPV ±1e-11, did when the two summed in different orders)."""
+    return np.cumsum(c / powers(base, np.arange(c.shape[-1])), axis=-1)[..., -1]
+
+
 def npv(rate: float | None, cash) -> float | None:
     """NPV at `rate`, end-of-year discounting, index 0 undiscounted (SAM). None
     for an unknown rate, a rate ≤ −100 % or unknown cash."""
@@ -44,7 +54,7 @@ def npv(rate: float | None, cash) -> float | None:
     c = np.asarray(cash, dtype=float)
     if np.isnan(c).any():
         return None
-    return float(np.sum(c / powers(1.0 + rate, np.arange(len(c)))))
+    return float(_discounted_sum(c, 1.0 + rate))
 
 
 def _sign_changes(c: np.ndarray) -> int:
@@ -71,7 +81,7 @@ def irr(cash) -> tuple[float | None, list[str]]:
     if changes == 0:
         return None, ["irr_not_established:no_sign_change"]
     flags = ["irr_multiple_sign_changes"] if changes > 1 else []
-    vals = (c[None, :] / powers(1.0 + _GRID, np.arange(len(c)))).sum(axis=1)
+    vals = _discounted_sum(c, 1.0 + _GRID)  # each row the same bits as npv(r, c)
     roots = []
     for i in range(len(_GRID) - 1):
         a, b = vals[i], vals[i + 1]

@@ -88,3 +88,15 @@ def test_powers_is_whole_exponent_power_in_any_order_and_refuses_the_rest():
         powers(1.07, np.arange(4).reshape(2, 2))
     with pytest.raises(ValueError):
         powers(np.ones((2, 2)), np.arange(3))
+
+
+def test_the_irr_scan_at_each_grid_rate_is_npv_there_to_the_bit():
+    """The IRR solver (brentq) re-evaluates a bracket's ends with `npv`; a scan that summed in another order
+    put a grid-point root (NPV ±3e-11) on the wrong side and the IRR raised (two-leg PPA)."""
+    from services.finance import metrics
+
+    rng = np.random.default_rng(7)
+    for n in (2, 4, 9, 26, 61):
+        c = np.concatenate([[-1000.0], rng.uniform(-50.0, 200.0, n - 1)])
+        scan = metrics._discounted_sum(c, 1.0 + metrics._GRID)
+        assert [float(v) for v in scan] == [metrics.npv(r, c) for r in metrics._GRID]
