@@ -353,6 +353,25 @@ def test_a_new_or_removed_list_marks_the_run_stale(drafted):
     assert ce.get_state(drafted)["stale"] is True
 
 
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda d: (d / "tso.con").unlink(),
+        lambda d: (d / "tso.con").write_bytes(WITH_GHOST + b"\n"),
+    ],
+)
+def test_the_same_bytes_uploaded_again_after_a_damaged_run_mark_it_stale(
+    drafted, damage
+):
+    ce.put_contingency_list(drafted, WITH_GHOST, "tso.con")
+    damage(_store(drafted))
+    ce.run(drafted, SETTINGS)
+    assert ce.get_state(drafted)["stale"] is False  # nothing changed since the refusal
+    ce.put_contingency_list(drafted, WITH_GHOST, "tso.con")  # as the refusal asks
+    assert ce.get_state(drafted)["stale"] is True
+    assert _planning_row(drafted)["note"] == ce.CONTINGENCY_CHANGED
+
+
 def test_the_same_bytes_again_change_nothing_on_disk_and_stale_nothing(drafted):
     first = ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
     ce.run(drafted, SETTINGS)

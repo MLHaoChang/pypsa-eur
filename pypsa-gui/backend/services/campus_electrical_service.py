@@ -3246,8 +3246,10 @@ def _contingency_stored(d: Path):
 
 
 def _contingency_fingerprint(meta: dict | None) -> str:
-    """What a run pins of the stored list: both files' sha256, or "none"."""
-    return "none" if meta is None else f"{meta.get('sha256')}:{meta.get('conmap_sha256')}"
+    """What a run pins of the stored list: both files' sha256 and the upload's time, or "none". The time
+    tells a re-upload of the same bytes after damage (which writes a new record) from the record the
+    refused run read; the same bytes onto an intact list keep the record and so the fingerprint."""
+    return "none" if meta is None else f"{meta.get('sha256')}:{meta.get('conmap_sha256')}:{meta.get('uploaded_at')}"
 
 
 def _unmatched_rows(unmatched) -> list[dict]:
@@ -3355,7 +3357,7 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
         except ContingencyListUnreadable:
             stored = None
         if stored is not None and stored.get("format") == fmt \
-                and _contingency_fingerprint(stored) == _contingency_fingerprint(meta):
+                and (stored.get("sha256"), stored.get("conmap_sha256")) == (meta["sha256"], meta["conmap_sha256"]):
             return {"has_list": True, **stored, "report": report}
         d.mkdir(parents=True, exist_ok=True)
         earlier = {p.name: p.read_bytes() for p in d.iterdir() if p.is_file() and not p.name.startswith(".")}
