@@ -40,7 +40,7 @@ function renderIt(mode: 'guided' | 'expert') {
   return render(<QueryClientProvider client={qc}><FmecaSection /></QueryClientProvider>)
 }
 
-beforeEach(() => vi.mocked(resultsApi.getFmeca).mockReset())
+beforeEach(() => { vi.mocked(resultsApi.getFmeca).mockReset() })
 afterEach(cleanup)
 
 describe('Expert FMECA table', () => {
@@ -87,8 +87,8 @@ describe('Expert FMECA table', () => {
   it('disables the download with a visible reason while there are no rows', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload([]) as never)
     renderIt('expert')
-    expect(await screen.findByTestId('fmeca-download-reason')).toHaveTextContent('No rows to download yet')
-    expect(screen.getByRole('button', { name: /Download \.xlsx/ })).toBeDisabled()
+    expect((await screen.findByTestId('fmeca-download-reason')).textContent).toContain('No rows to download yet')
+    expect((screen.getByRole('button', { name: /Download \.xlsx/ }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('downloads the xlsx', async () => {
@@ -109,19 +109,19 @@ describe('states', () => {
       { status: 422, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } })
     vi.mocked(resultsApi.getFmeca).mockRejectedValue(err)
     renderIt('expert')
-    expect(await screen.findByText(/needs one bus marked as the critical load/)).toBeInTheDocument()
+    expect(await screen.findByText(/needs one bus marked as the critical load/)).toBeTruthy()
   })
 
   it('reads a failed fetch as unavailable', async () => {
     vi.mocked(resultsApi.getFmeca).mockRejectedValue(new Error('network'))
     renderIt('expert')
-    expect(await screen.findByText('The FMECA could not be read. Try again in a moment.')).toBeInTheDocument()
+    expect(await screen.findByText('The FMECA could not be read. Try again in a moment.')).toBeTruthy()
   })
 
   it('shows a skeleton while loading', () => {
     vi.mocked(resultsApi.getFmeca).mockReturnValue(new Promise(() => {}))
     renderIt('expert')
-    expect(screen.getByTestId('fmeca-loading')).toBeInTheDocument()
+    expect(screen.getByTestId('fmeca-loading')).toBeTruthy()
   })
 })
 
