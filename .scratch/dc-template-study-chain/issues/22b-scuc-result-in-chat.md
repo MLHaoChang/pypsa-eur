@@ -3,7 +3,7 @@
 
 # 22b The "Cover the loss of a unit" result in chat
 
-Status: needs-triage
+Status: done
 Review: GK A
 Blocked by: 22
 Size: XS
@@ -22,3 +22,7 @@ chat disposition, as for the plan-vs-operation gap (DC25-POINTER-1):
 ## Acceptance
 
 - `smoke/assistant_route_parity.py --check` passes with the chosen declaration or tool, and this issue is closed.
+
+## Comments
+
+2026-12-04: Owner decision SCUC-CHAT-1: a UI pointer. Chat points to the "Cover the loss of a unit" card on Results › Summary; the route's declaration is `ui-pointer` (SCUC-CHAT-1) instead of `held-by-spec`. No chat tool now.
