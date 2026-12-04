@@ -53,6 +53,8 @@ POST    /api/campus-electrical/{name}/library/reset                             
 GET     /api/campus-electrical/{name}/milp                                         -> milp_status_api_campus_electrical__name__milp_get
 POST    /api/campus-electrical/{name}/milp                                         -> start_milp_api_campus_electrical__name__milp_post
 POST    /api/campus-electrical/{name}/milp/cancel                                  -> cancel_milp_api_campus_electrical__name__milp_cancel_post
+GET     /api/campus-electrical/{name}/judgment                                     -> get_pack_judgment_api_campus_electrical__name__judgment_get
+POST    /api/campus-electrical/{name}/psse/{bundle}/emt/judge                      -> judge_pack_api_campus_electrical__name__psse__bundle__emt_judge_post
 GET     /api/campus-electrical/{name}/owner-assets                                 -> owner_assets_api_campus_electrical__name__owner_assets_get
 POST    /api/campus-electrical/{name}/run                                          -> run_api_campus_electrical__name__run_post
 GET     /api/catalogue                                                             -> get_catalogue_api_catalogue_get
