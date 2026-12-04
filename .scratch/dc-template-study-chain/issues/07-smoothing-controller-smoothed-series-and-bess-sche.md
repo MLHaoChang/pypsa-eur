@@ -34,3 +34,22 @@ New `services/solver/load_smoothing.py`, `services/solver/envelope_floors.py`, `
 - Guided and Expert: Via 09
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+GK A (45) plan GO for PR1 (engine) and PR2 (wiring), 2026-12-04, conditions recorded verbatim:
+
+> Q1: build (b), max(floor, simulated), for now. The simulation covers only the training windows and depends on controller tuning, so a simulated value below the closed-form bound can under-size the battery for an event outside the windows. The issue text says "replace", so I'm putting (a) vs (b) to the owner through the coordinator. Keep the choice in one function so it is a one-line switch, and show floor and simulated side by side in the reconciliation rows either way.
+> Q2: (a), with 07b filed.
+> Q3: (a), labelled as an upper estimate, with its basis (worst-hour windows) in the note.
+>
+> L1 The ramp is guaranteed: the clip is last, |ΔPOC/dt| ≤ R is asserted in every window, and R is refused when it is missing, ≤ 0 or non-finite. R comes from the caller (connection_ramp), never a default.
+> L2 Filter initial state: the lowpass and bandpass start at steady state for L(0), via lfilter_zi scaled, so there is no start transient. A test on a constant load gives b ≡ 0 and POC ≡ L. Validate f_lo < f_hi < 1/(2·dt) and fc < 1/(2·dt).
+> L3 Signs and efficiency: discharge is +; ΔE uses η_ch on charge and 1/η_dis on discharge. The recovery term pulls SOC back toward the start, not away. Required kills: the clip, the recovery sign, the η side, the hour-mean schedule and the reconciliation branch (as you proposed).
+> L4 Staleness (PR2): the manifest digest covers the 06 run digest plus every controller setting, R, the unit's η, e_min/e_max, and the resolution. If any of them moves, the run is stale. A stale or missing run is never used: the floors fall back to the closed form, and the schedule isn't written. Over-reporting staleness is fine; under-reporting is not.
+> L5 Network write (PR2): writing eh_smoothing_mw happens only on an explicit user action through the gated mutation path, never on a read. eh_smoothing_mw is already in the LP fingerprint from DC 04, so results go stale; test that. If the load-side unit's p_nom or e_nom (when fixed) is below the required power or energy, refuse the write with a named reason, or flag it as infeasible. Never write a schedule the unit can't follow.
+> L6 Exactness: hourly POC + s = hourly load exactly, and each window's hour mean matches at 1e-9 (as you listed). The hours without a window get s = 0, and the body says so explicitly.
+> L7 Reconciliation: closed-form checks on a pure step (S²/2R) and a sinusoid (A·T/π), with the tolerance stated and justified (filter lag). The reason branch is tested both ways.
+> L8 SOC band: 0.1–0.9 is assumed unless the unit gives e_min/e_max. It carries a source string and a ledger row. nameplate = usable / band.
+> L9 Scope: PR1 writes nothing and changes no template result. PR2 changes the DC template only when a current run exists; the default pins are identical, stated with the pinned objective. No edits to study_chain or bundle_run (#2361, DC 46).
+> L10 Public SAGC (May 2026) and generic engineering only. Literal tests, mutants.py with survivors argued, and an mp-code-review against issue 07. Send me each PR's number and head SHA.
