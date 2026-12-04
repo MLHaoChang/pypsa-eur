@@ -3399,6 +3399,7 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
             return {"has_list": True, **stored, "report": report}
         d.mkdir(parents=True, exist_ok=True)
         earlier = {p.name: p.read_bytes() for p in d.iterdir() if p.is_file() and not p.name.startswith(".")}
+        crashed = (d / CONTINGENCY_WRITING).exists()   # left by a killed write: the earlier files may not match
         (d / CONTINGENCY_WRITING).touch()
         try:
             for fname, blob in new.items():
@@ -3410,7 +3411,8 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
                     _write_atomic(d / fname, earlier[fname])
                 else:
                     (d / fname).unlink(missing_ok=True)
-            (d / CONTINGENCY_WRITING).unlink()   # the earlier unit is whole again
+            if not crashed:
+                (d / CONTINGENCY_WRITING).unlink()   # the earlier unit is whole again
             raise
         (d / CONTINGENCY_WRITING).unlink()
         for fname in earlier:      # the earlier list's other files: the record now names only the new ones

@@ -562,6 +562,7 @@ def test_a_contract_refusal_at_run_reads_unknown_with_a_fixed_sentence(
     assert "SECRET" not in row["note"] and "'" not in row["note"]
 
 
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="the kill needs os.fork")
 def test_a_write_killed_between_the_list_and_the_record_never_reads_the_earlier_result_as_current(
     drafted,
 ):
@@ -656,6 +657,34 @@ def test_a_failed_write_that_put_the_earlier_files_back_leaves_no_marker(
     assert _planning_row(drafted)["note"].startswith(
         "Contingencies from TSO list first.con"
     )
+
+
+def test_a_failed_upload_over_a_killed_write_keeps_the_store_unreadable(
+    drafted, monkeypatch
+):
+    """A failed retry puts the crashed files back: the marker stays, so they never read as whole."""
+    ce.put_contingency_list(drafted, WITH_GHOST, "first.con")
+    store = _store(drafted)
+    (store / "tso.con").write_bytes(
+        (GOOD + "END\n").encode()
+    )  # what a killed write leaves
+    (store / ce.CONTINGENCY_WRITING).touch()
+    real = os.replace
+
+    def failing(src, dst):
+        if str(dst).endswith(ce.CONTINGENCY_META):
+            raise OSError("disk full")
+        return real(src, dst)
+
+    monkeypatch.setattr(os, "replace", failing)
+    with pytest.raises(OSError):
+        ce.put_contingency_list(drafted, WITH_GHOST + b"\n", "third.con")
+    monkeypatch.setattr(os, "replace", real)
+    assert (store / ce.CONTINGENCY_WRITING).exists()
+    assert ce._contingency_now(ce.campus_dir(drafted)) == "unreadable"
+    with pytest.raises(HTTPException) as e:
+        ce.get_contingency_list(drafted)
+    assert e.value.status_code == 409
 
 
 def test_remove_clears_a_marker_left_by_a_killed_write(drafted):
