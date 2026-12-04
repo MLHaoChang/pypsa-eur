@@ -752,6 +752,7 @@ PROXIES = {
     ],
     "energization": [],
     "report_variants": [],
+    "study_chain_gate": [],
     "expert_catalogue": [],
     "explanation": ["get_asset_results", "get_results"],
     "ui_control": ["_acting"],
@@ -902,6 +903,7 @@ def test_the_circular_import_cases_are_exactly_the_discovered_fragments():
         "lv08_bcampus",
         "report_templates",
         "report_variants",
+        "study_chain_gate",
         "ui_control",
     ]
     assert stems == sorted(F.discover(F.DISPATCH_PACKAGE))
