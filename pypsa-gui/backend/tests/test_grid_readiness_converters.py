@@ -254,7 +254,7 @@ def test_03_and_05_leave_out_the_same_units(
     _with_strings_island(d)
     island = json.loads((d / "island_config.json").read_text())
     behind = A.behind_architecture(n, island, "ac")
-    assert set(behind) == {"ups_battery", "bess_new"}
+    assert set(behind) == {"ups_battery", "bess_new", "bess_smoothing_new"}
     offer = G.grid_facing_offer(n, island, "ac")
     _, _, payload, _ = S.evaluate_network_scr_gate(n, behind=behind)
     assert offer["behind"] == behind
@@ -434,16 +434,20 @@ def test_an_unset_architecture_counts_every_converter_and_caps_an_unsized_one(tm
     row = _rows(d, n)["scr"]
     assert row["project_value"] == pytest.approx(
         250.0 / 44.0, rel=1e-3
-    )  # PV 4 + UPS 40; bess_new unsized
+    )  # PV 4 + UPS 40; bess_new and bess_smoothing_new unsized
     assert (
         row["verdict"] == "unknown"
         and "not sized yet" in row["note"]
         and "BESS new" in row["note"]
+        and "BESS smoothing new" in row["note"]
     )
     n.storage_units.at["bess_new", "p_nom_opt"] = 10.0
     row = _rows(d, n)["scr"]
+    assert row["verdict"] == "unknown" and "BESS smoothing new" in row["note"]
+    n.storage_units.at["bess_smoothing_new", "p_nom_opt"] = 5.0
+    row = _rows(d, n)["scr"]
     assert row["verdict"] == "pass" and row["project_value"] == pytest.approx(
-        250.0 / 54.0, rel=1e-3
+        250.0 / 59.0, rel=1e-3
     )
 
 

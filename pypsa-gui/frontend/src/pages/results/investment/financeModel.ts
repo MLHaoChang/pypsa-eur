@@ -787,7 +787,16 @@ function campusLifeNotes(flags: string[]): string[] {
 
 /** Flags emitted by services/results/finance_case.py. The tail preserves
  *  colon-bearing line/asset ids; unknown future keys remain visible verbatim. */
+/** A cash-flow stream's own flags (`<stream>:<check>`, services/finance/metrics.py): today the IRR sign check. */
+const STREAM_FLAG = (stream: string) => (check: string) => check === 'irr_multiple_sign_changes'
+  ? `The ${stream} changes sign more than once, so its IRR is not unique. The NPV is unaffected.`
+  : UNDESCRIBED_FLAG
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
+  project_pre_tax: STREAM_FLAG('project cash flow before tax'),
+  project_post_tax: STREAM_FLAG('project cash flow after tax'),
+  equity_pre_tax: STREAM_FLAG('equity cash flow before tax'),
+  equity_post_tax: STREAM_FLAG('equity cash flow after tax'),
   ledger_party_unknown: v => `The paying or receiving party is not established for ${v}.`,
   difference_line_single_class: v => `The whole difference on ${v} escalates in one class because its volume could not be allocated.`,
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,

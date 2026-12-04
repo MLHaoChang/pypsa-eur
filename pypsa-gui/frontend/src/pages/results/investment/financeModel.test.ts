@@ -430,6 +430,17 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       counterfactual: { basis: 'compared with an analytic baseline', counterfactual_basis: 'analytic' } } } } } as never
     expect(statedFlags(analytic)).toEqual(new Set())
   })
+  it('words the IRR sign check on each cash-flow stream (DC chain 04)', () => {
+    const streams = ['project_pre_tax', 'project_post_tax', 'equity_pre_tax', 'equity_post_tax']
+    expect(projectFlagWords(streams.map(s => `${s}:irr_multiple_sign_changes`))).toEqual([
+      'The project cash flow before tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+      'The project cash flow after tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+      'The equity cash flow before tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+      'The equity cash flow after tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
+    ])
+    expect(projectFlagWords(['project_post_tax:something_new'])).toEqual([UNDESCRIBED_FLAG])
+  })
+
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
     expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)

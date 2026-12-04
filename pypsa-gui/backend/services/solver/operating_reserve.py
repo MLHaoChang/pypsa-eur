@@ -21,7 +21,8 @@ with ``a``, ``b``, ``c`` the shares in `SolverConfig` (``reserve_share_load``, `
   finite ``p_nom_max``, and holds none without one, with a warning: 0 in the row and in the result, its output
   not subtracted). On a multi-period network a unit holds headroom only in the periods it is active (build year
   and lifetime, `n.get_active_assets`).
-- StorageUnits on electrical buses (GK B Q2 (a), O4): ``r_s(t) ≥ 0`` with
+- StorageUnits on electrical buses whose battery role takes reserve (`bess_roles`: unset, generation-side or
+  both; a load-side unit holds none) (GK B Q2 (a), O4): ``r_s(t) ≥ 0`` with
   ``r_s ≤ p_nom·p_max_pu(t) − p_dispatch(t) + p_store(t)`` (the power it could still add, cancelling its charge
   included) and ``r_s ≤ p_store(t) + η_dispatch·(soc(t)/w(t) − η_store·p_store(t))``: cancelling the charge needs
   no stored energy but leaves the step's end short of what that charge would have stored, and the extra discharge
@@ -54,6 +55,7 @@ from services.solver.renewable_fraction import (
     _withdrawing_generators,
     classify,
 )
+from services.solver.bess_roles import RESERVE, takes
 from services.solver.runtime import _safe_log
 
 ROW = "operating_reserve"
@@ -114,7 +116,10 @@ def assets(n) -> dict[str, list[str]]:
             for g in vre
             if _has(_carrier(n, g), _WIND_KW) and not _has(_carrier(n, g), _PV_KW)
         ),
-        "storage_units": sorted(s for s in su.index if str(su.at[s, "bus"]) in elec),
+        # A load-side battery (DC chain 04) holds its headroom for smoothing and ride-through.
+        "storage_units": sorted(
+            s for s in su.index if str(su.at[s, "bus"]) in elec and takes(n, s, RESERVE)
+        ),
         "not_counted": sorted(
             s
             for s in stores.index

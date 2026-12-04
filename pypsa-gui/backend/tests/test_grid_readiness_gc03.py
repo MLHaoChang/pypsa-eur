@@ -538,7 +538,7 @@ def test_the_scr_row_is_unchanged(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     row = _rows(G.grid_readiness(d, n, PROFILE))["scr"]
     digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
-    assert digest == "0715ecd9ff23a1fd9fc1848703ea3adc4c71220e206ebee1159b8f817f6e3925"
+    assert digest == "82f319cbcb19b3b996fe679b2603113946d76780f81fc5df74f9996504a7ee23"
     assert not math.isnan(row["project_value"])
 
 

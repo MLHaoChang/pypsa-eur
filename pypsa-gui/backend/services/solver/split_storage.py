@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from services.solver import bess_roles
 from services.solver.runtime import _safe_log
 
 if TYPE_CHECKING:
@@ -194,7 +195,9 @@ def migrate_storage_unit(n: "pypsa.Network", name: str, technology: str | None =
     The mapping: P is the AC-side MW, so charger p_nom = P and discharger p_nom = P / efficiency_dispatch
     (the PyPSA-Eur tie); E = max_hours x P; the unit's capital_cost goes on the charger; its marginal_cost,
     per MWh dispatched, becomes the discharger's per MWh drawn (x efficiency_dispatch); its marginal_cost_storage,
-    per MWh held, goes on the Store unchanged (both price store-side MWh: SOC and e). No route or chat tool
+    per MWh held, goes on the Store unchanged (both price store-side MWh: SOC and e). Its battery role
+    (`eh_bess_role`, DC chain 04) moves to the Store; a load-side-only unit is refused, since its smoothing
+    schedule row (`bess_roles`) has no Store form. No route or chat tool
     calls this yet; a caller that offers it to users needs its own review.
     """
     if name not in n.storage_units.index:
@@ -236,6 +239,12 @@ def migrate_storage_unit(n: "pypsa.Network", name: str, technology: str | None =
                discharger={"p_max_pu": float(su["p_max_pu"]), "p_nom_min": su["p_nom_min"] / eff_d,
                            "p_nom_max": su["p_nom_max"] / eff_d}, both=both)
     _tag_store(n, name, technology, hours, hours, c_rate)
+    role = bess_roles.role_of(su.to_frame().T, name)
+    if role:
+        # The battery role travels with the unit, so later stages (smoothing, sizing) still read it.
+        if bess_roles.COLUMN not in n.stores.columns:
+            n.stores[bess_roles.COLUMN] = pd.Series("", index=n.stores.index, dtype=object)
+        n.stores.loc[name, bess_roles.COLUMN] = role
 
 
 def _migration_blockers(n, name, su) -> list[str]:
@@ -261,6 +270,9 @@ def _migration_blockers(n, name, su) -> list[str]:
         out.append("max_hours is 0")
     if not bool(su.get("active", True)):
         out.append("the unit is inactive")
+    if name in bess_roles.scheduled(n):
+        # The schedule row (`bess_roles`) binds a StorageUnit only; a Store would shift energy freely.
+        out.append("a load-side battery follows the smoothing schedule, which a Store does not take")
     defaults = n.components["StorageUnit"].defaults["default"]
     multi_period = bool(getattr(n, "has_investment_periods", False))
     for attr, value in su.items():

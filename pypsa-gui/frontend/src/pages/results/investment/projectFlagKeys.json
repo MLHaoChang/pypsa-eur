@@ -39,6 +39,8 @@
     "degradation_part_ambiguous",
     "degradation_sunk_part",
     "difference_line_single_class",
+    "equity_post_tax",
+    "equity_pre_tax",
     "export_degrades_by_generation_share",
     "extra_asset_may_double_count",
     "extra_asset_money_year_unstated",
@@ -60,6 +62,8 @@
     "monthly_item_months_missing",
     "not_built",
     "part_not_replaced",
+    "project_post_tax",
+    "project_pre_tax",
     "remaining_basis_written_off",
     "template_annualised",
     "template_annualised_monthly"
