@@ -2822,6 +2822,12 @@ def validate_for_run(n, solver_config) -> list[Issue]:
 
     issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
                for sev, code, name, msg in _operational.issues(n, solver_config)]
+    # Generator-contingency SCUC (DC 22): an unknown contingency name or a
+    # response time that is not a positive number is refused before the run.
+    from services.solver import scuc as _scuc
+
+    issues += [Issue(severity=sev, code=code, component_class="", name=name, message=msg)
+               for sev, code, name, msg in _scuc.issues(n, solver_config)]
 
     mode = solver_config.mode
     if mode == "pf":

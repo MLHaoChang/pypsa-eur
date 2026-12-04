@@ -1,0 +1,7 @@
+## What it means
+
+Keep enough response online that the site rides through the sudden loss of its largest generating unit, its largest battery that can respond, or its grid import. In every hour, the units still running must be able to make up the lost output within the response time, on top of any operating reserve. The optimisation may run an extra unit to do so, which costs more fuel and standing time than plain unit commitment.
+
+## Example
+
+Three 60 MW gas units serve a 100 MW load. Plain unit commitment runs two. Losing one would leave too little headroom, so with this on the optimisation runs all three.
