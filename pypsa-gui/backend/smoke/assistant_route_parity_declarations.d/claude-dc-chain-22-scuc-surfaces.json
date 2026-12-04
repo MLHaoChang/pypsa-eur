@@ -1,0 +1,10 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/results/scuc",
+   "reason": "held-by-spec",
+   "issue": ".scratch/dc-template-study-chain/issues/22b-scuc-result-in-chat.md"
+  }
+ ]
+}

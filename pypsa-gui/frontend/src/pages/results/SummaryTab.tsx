@@ -25,6 +25,7 @@ import { CARD_GROUPS, type CardGroupId } from './groups'
 import { freshnessOf } from './GroupHeader'
 import ProductionTiles, { processCarrierLabels } from './ProductionTiles'
 import OperationalGap from './OperationalGap'
+import ScucResult from './ScucResult'
 import { solveWords } from './solveWords'
 import HeadlineStrip, { useHeadlineKpis } from './HeadlineStrip'
 import { COST_WORDS, totalCostWords } from './headlineWords'
@@ -412,6 +413,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
         </Card>
       </div>
       <OperationalGap />
+      <ScucResult />
       <NotRecordedNote show={notRecorded} />
       <ProductionTiles view={processView} />
       {/* The visible next step (UX-flow rule 3): what follows the answer. */}
