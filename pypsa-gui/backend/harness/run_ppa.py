@@ -47,6 +47,9 @@ NOT_SET = "no target set"
 NO_PRICE = "no price found for it"
 # As the finance panel (FinanceInputsEditor) words the target.
 IRR_WORDS = FW.name("target_equity_irr")
+# A run frozen before the after-tax words carries no `irr_words`; its stored card
+# was rendered with these, and the dispatch re-renders and compares it (AA 51).
+LEGACY_IRR_WORDS = "Target equity IRR (post-tax)"
 UNREADABLE = "the run's PPA price record cannot be read"
 # S2: each status `finance.engine.solve_ppa` emits other than `ok`, in words.
 _STATUS_WORDS = (
@@ -174,6 +177,8 @@ def freeze(task) -> dict:
         "missing": missing,
         "source_path": SOURCE_PATH,
         "solves": SOLVES,
+        # Outside `core`: the words the card was shown with, so the dispatch re-render matches.
+        "irr_words": IRR_WORDS,
     }
     return {**frozen, "digest": _run_actions().digest(core(frozen))}
 
@@ -218,6 +223,7 @@ def card(frozen) -> dict:
     the year, the contract and where the target comes from."""
     ra = _run_actions()
     target = frozen.get("target")
+    IRR_WORDS = frozen.get("irr_words") or LEGACY_IRR_WORDS  # noqa: N806 — the record's words
     if target is None:
         missing = frozen.get("missing") or NOT_SET
         rows = [ra._note("target", f"{IRR_WORDS}: {missing}")]
@@ -230,7 +236,11 @@ def card(frozen) -> dict:
                 "contract", f"Contract priced: {_contract_words(target['contract_id'])}"
             ),
         ]
-        says = f"PPA price for a target equity IRR (post-tax) of {_percent(target['target_irr'])}"
+        says = (
+            f"PPA price · {IRR_WORDS}: {_percent(target['target_irr'])}"
+            if IRR_WORDS != LEGACY_IRR_WORDS
+            else f"PPA price for a target equity IRR (post-tax) of {_percent(target['target_irr'])}"
+        )
     rows += [
         ra._note(
             "solves",
