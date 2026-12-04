@@ -628,3 +628,59 @@ def test_a_build_without_gridspine_is_a_named_problem(case, monkeypatch):
     monkeypatch.setitem(sys.modules, "gridspine.static", None)
     with pytest.raises(Q.PqCheckError, match="need gridspine"):
         _check(case, STRONG)
+
+
+# --- GK A NOT OK @497bc3f6: the counted-rate guard ---------------------------------------------
+
+
+def _toggles(n, low=30.0, swing=5.0, samples=6000, big=30.0):
+    """A 600 s series at 0.1 s with exactly ``n`` voltage changes, evenly spaced;
+    one high segment in the middle is ``big`` MW higher, so the steps are mixed and
+    their equivalent rate stays far under the counted one."""
+    p = np.full(samples, low)
+    at = [round(i * samples / (n + 1)) for i in range(1, n + 1)]
+    for i, (a, b) in enumerate(zip(at, [*at[1:], samples])):
+        p[a:b] = low + swing * ((i + 1) % 2)
+    mid = next(i for i in range(n // 2, n) if i % 2 == 0)
+    p[at[mid] : at[mid + 1]] += big
+    return p
+
+
+def test_many_small_changes_beside_one_large_one_are_outside_the_method(case):
+    # The equivalent rate of one large step and ~650 small ones is well under one a
+    # minute, so the screen alone would judge it; the counted rate (65/min) is not.
+    p = _toggles(650)
+    result = _check(case, WEAK, windows=[_window(p)])
+    u = result["flicker"]["units"][0]
+    assert u["changes_per_min"] < 1.0 and u["counted_per_min"] > 60.0
+    assert u["pst"] is None and u in result["flicker"]["outside"]
+    assert "pq:flicker_meter" in {g["key"] for g in result["data_gaps"]}
+    assert _rows(result)["pst"]["verdict"] == "unknown"
+    assert result["verdict"] != "pass"
+
+
+def test_changes_exactly_one_second_apart_are_judged_and_closer_are_not(case):
+    at_edge = _check(case, WEAK, windows=[_window(_toggles(600))])
+    u = at_edge["flicker"]["units"][0]
+    assert u["changes"] == 600 and u["counted_per_min"] == 60.0
+    assert u["pst"] is not None and not at_edge["flicker"]["outside"]
+    closer = _check(case, WEAK, windows=[_window(_toggles(601))])
+    u = closer["flicker"]["units"][0]
+    assert u["changes_per_min"] < 60.0  # the screen's own range check passes it
+    assert u["changes"] == 601 and u["pst"] is None
+    assert closer["flicker"]["outside"] == [u]
+
+
+def test_an_error_other_than_a_missing_gridspine_passes_through(case, monkeypatch):
+    import builtins
+
+    real = builtins.__import__
+
+    def broken(name, *args, **kwargs):
+        if name.startswith("gridspine"):
+            raise RuntimeError("broken gridspine")
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken)
+    with pytest.raises(RuntimeError, match="broken gridspine"):
+        _check(case, STRONG)
