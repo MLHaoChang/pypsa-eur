@@ -192,8 +192,11 @@ def require_capacity_expansion(project) -> None:
     if kind != CAPACITY_EXPANSION:
         raise HTTPException(
             status_code=409,
-            detail=f"Project '{project.name}' is a {kind} project; the campus electrical study is for "
-                   "capacity-expansion (hub) projects",
+            detail={
+                "error_kind": "campus_wrong_project_kind",
+                "message": f"Project '{project.name}' is a {kind} project; the campus electrical study is for "
+                           "capacity-expansion (hub) projects",
+            },
         )
 
 

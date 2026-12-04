@@ -1,0 +1,64 @@
+{
+ "kinds": {
+  "campus_wrong_project_kind": {
+   "surface": "inline",
+   "why": "A campus tool names a project that is not a capacity-expansion (hub) project (409); pick a hub project."
+  },
+  "campus_bundle_not_found": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack names a bundle the latest campus run does not list (404); read the bundles from the study."
+  },
+  "campus_pack_not_found": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack: the named bundle has no EMT pack (404); say so."
+  },
+  "campus_judgment_no_profile": {
+   "surface": "inline",
+   "why": "The campus run did not record its grid-code profile (409); tell the user to run the study again."
+  },
+  "campus_judgment_profile_changed": {
+   "surface": "inline",
+   "why": "The grid-code profile the run was held to no longer loads or has changed (409); tell the user to run the study again."
+  },
+  "campus_judgment_unavailable": {
+   "surface": "inline",
+   "why": "The pack read-back is not installed in this app (503); relay it, do not guess a status."
+  },
+  "campus_judgment_unreadable": {
+   "surface": "inline",
+   "why": "campus_get_emt_judgment: the stored judgment file cannot be read (409); relay it."
+  },
+  "campus_run_in_progress": {
+   "surface": "inline",
+   "why": "A campus run is in progress, so the pack cannot be judged now (409); wait for it with wait_for_job."
+  },
+  "campus_pack_results_link": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack: the pack's results folder is a link and is not read (409); tell the user."
+  },
+  "campus_run_unreadable": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack: the latest run's campus file cannot be read (422); tell the user to run the study again."
+  },
+  "campus_pack_battery_unreadable": {
+   "surface": "inline",
+   "why": "Raised while results are added to a pack (the GUI upload; no chat tool uploads): the pack's case battery cannot be read (422)."
+  },
+  "campus_pack_no_battery": {
+   "surface": "inline",
+   "why": "Raised while results are added to a pack (the GUI upload; no chat tool uploads): the pack has no case battery (409)."
+  },
+  "campus_result_name": {
+   "surface": "inline",
+   "why": "Raised while results are added to a pack (the GUI upload; no chat tool uploads): a result file name is not a case's or is repeated (422)."
+  },
+  "campus_results_empty": {
+   "surface": "inline",
+   "why": "Raised while results are added to a pack (the GUI upload; no chat tool uploads): no result files were sent (422)."
+  },
+  "campus_plant_ratings_mismatch": {
+   "surface": "inline",
+   "why": "campus_rejudge_emt_pack: the EMT results were run with other plant ratings than the campus declares (422); tell the user to run the EMT cases again."
+  }
+ }
+}

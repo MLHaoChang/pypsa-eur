@@ -9021,9 +9021,34 @@ def _campus_route(handler, project_id: str, /, *args, **kwargs):
     with _acting() as (db, user):
         project = _gridspine_project(db, user, project_id)
         proj = require_project_access(project.name, db=db, user=user)
+        if _campus_route_writes(handler):
+            # REST refuses a viewer's write with 403 project_view_only; the tool names its
+            # project, which need not be the active one the loop's own viewer check reads.
+            from services import project_write_gate
+
+            project_write_gate.require_writable(db, user, project)
         params = inspect.signature(handler).parameters
         injected = {n: v for n, v in (("proj", proj), ("db", db), ("user", user)) if n in params}
         return _sync(handler(*args, **injected, **kwargs))
+
+
+def _campus_route_methods(handler) -> set[str]:
+    """The HTTP methods of the campus or gridspine route `handler` serves (empty when it serves none)."""
+    from routers import campus_electrical, gridspine
+
+    methods: set[str] = set()
+    for module in (campus_electrical, gridspine):
+        for route in module.router.routes:
+            if getattr(route, "endpoint", None) is handler:
+                methods |= set(getattr(route, "methods", None) or ())
+    return methods
+
+
+def _campus_route_writes(handler) -> bool:
+    """True unless `handler` is found and serves only reads: a handler this cannot place
+    counts as a write, so a viewer is refused rather than let through."""
+    methods = _campus_route_methods(handler)
+    return not methods or bool(methods - {"GET", "HEAD", "OPTIONS"})
 
 
 def _gridspine_upload(project_id: str, file_id: str):
