@@ -16,6 +16,8 @@ the hold is now also an `assistant_job_holds` record, so:
   lapses, by the in-process rule, so it never blocks forever.
 """
 
+# ruff: noqa: F811 - pytest fixtures imported from the sibling suites
+
 from __future__ import annotations
 
 import concurrent.futures
@@ -77,7 +79,9 @@ def _foreign_row(project_id, lease_until, owner="replica-before-restart"):
 
 
 def test_a_second_chat_is_denied_while_the_first_chats_write_may_land(
-    monkeypatch, slow, project  # noqa: F811
+    monkeypatch,
+    slow,
+    project,  # noqa: F811
 ):
     release, calls, _, _ = slow
     first, second = ChatSession(), ChatSession()
@@ -106,7 +110,9 @@ def test_a_second_chat_is_denied_while_the_first_chats_write_may_land(
 
 
 def test_a_viewer_in_another_chat_is_refused_as_a_viewer_not_by_the_hold(
-    monkeypatch, slow, project  # noqa: F811
+    monkeypatch,
+    slow,
+    project,  # noqa: F811
 ):
     """FAIL-CLOSED-GATE-1: the role gate runs before the hold check."""
     from harness import restrictions
@@ -125,7 +131,9 @@ def test_a_viewer_in_another_chat_is_refused_as_a_viewer_not_by_the_hold(
 
 
 def test_the_denial_names_no_args_and_carries_no_fingerprint(
-    monkeypatch, slow, project  # noqa: F811
+    monkeypatch,
+    slow,
+    project,  # noqa: F811
 ):
     hold = _time_out(monkeypatch, ChatSession(), args={"title": "Secret title"})
     error = _error(_call(monkeypatch, ChatSession(), UNVERIFIED, ARGS))
@@ -135,9 +143,7 @@ def test_the_denial_names_no_args_and_carries_no_fingerprint(
     assert hold.id not in text and hold.tool_use_id not in text
 
 
-def test_a_write_on_an_unsaved_project_says_other_chats_are_not_told(
-    monkeypatch, slow
-):
+def test_a_write_on_an_unsaved_project_says_other_chats_are_not_told(monkeypatch, slow):
     monkeypatch.setattr(job_holds, "_binding", lambda: (None, "scratch"))
     error = _error(_call(monkeypatch, ChatSession(), UNVERIFIED, ARGS))
     assert error["error_kind"] == "tool_timeout"
@@ -227,7 +233,8 @@ def test_a_failed_delete_is_finished_by_the_next_reader(monkeypatch, project):  
 
 
 def test_the_renewer_retries_a_failed_delete_instead_of_renewing(
-    monkeypatch, project  # noqa: F811
+    monkeypatch,
+    project,  # noqa: F811
 ):
     """A settled write hold whose delete failed is never renewed: another
     replica would otherwise be held by a live lease forever."""
@@ -245,7 +252,8 @@ def test_the_renewer_retries_a_failed_delete_instead_of_renewing(
 
 
 def test_a_record_deleted_by_its_callback_after_the_read_does_not_hold(
-    monkeypatch, project  # noqa: F811
+    monkeypatch,
+    project,  # noqa: F811
 ):
     """Reader B read A's row; A's callback then deleted row and registry
     entry. B finds no registry entry, re-reads the row as gone and runs."""
@@ -281,7 +289,8 @@ def test_the_renewer_sweeps_a_lapsed_write_record(project):  # noqa: F811
 
 
 def test_a_write_record_of_this_process_with_no_evidence_clears_by_its_lease(
-    monkeypatch, project  # noqa: F811
+    monkeypatch,
+    project,  # noqa: F811
 ):
     import security
 
