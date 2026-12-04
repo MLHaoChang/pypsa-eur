@@ -6,13 +6,18 @@
 //
 // It names the losses the commitment covered, the response time, and the
 // runtime of every build (one per rolling window), so the cost of the extra
-// rows is visible. The words are the reliability settings' own ("Losses to
+// constraints is visible. The words are the reliability settings' own ("Losses to
 // cover", "Response time"); the engine's name for the method is never shown.
+// After an input edit the card keeps its title and shows the shared
+// out-of-date words in place of the figures (rule ag), never "Not run yet".
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { scucApi, type ScucPayload, type ScucWindow } from '../../api/scuc'
 import { simulationApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
+import { OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
 
 /** Seconds in words: "0.42 s", "12.3 s", "—" when the build's solve never ended. */
 export function seconds(s: number | null | undefined): string {
@@ -24,8 +29,14 @@ function windowName(w: ScucWindow): string {
   return w.window == null ? 'Full horizon' : `Window ${w.window + 1}`
 }
 
+/** The losses shown before "(N more) Show all" folds the rest. */
+export const SHOWN_AT_FIRST = 5
+/** Why a "—" stands in a runtime cell (#1266). */
+export const UNFINISHED = "—: this window's solve did not finish, so the total is not known."
+
 export default function ScucResult() {
   const project = useUIStore(s => s.currentProject)
+  const outOfDate = useResultsOutOfDate()
   const { data: status } = useQuery({ queryKey: nk(project, 'simulationStatus'), queryFn: simulationApi.getStatus })
   const { data, isFetching } = useQuery({
     queryKey: nk(project, 'results', 'scuc'),
@@ -34,64 +45,93 @@ export default function ScucResult() {
     refetchOnWindowFocus: false,
   })
   if (!data || isFetching || status?.running || !data.on) return null
-  return <ScucCard payload={data} />
+  return <ScucCard payload={data} outOfDate={outOfDate} />
 }
 
-export function ScucCard({ payload }: { payload: ScucPayload }) {
+function Fold({ open, onToggle, closed, testId }: {
+  open: boolean; onToggle: () => void; closed: string; testId: string
+}) {
+  return (
+    <button type="button" data-testid={testId} aria-expanded={open} onClick={onToggle}
+      className="self-start text-[11px] text-muted underline underline-offset-2">
+      {open ? '▾ Show fewer' : `▸ ${closed}`}
+    </button>
+  )
+}
+
+export function ScucCard({ payload, outOfDate = false }: { payload: ScucPayload; outOfDate?: boolean }) {
+  const [allLosses, setAllLosses] = useState(false)
+  const [perWindow, setPerWindow] = useState(false)
   const losses = payload.losses ?? []
   const windows = payload.windows ?? []
+  const shown = allLosses ? losses : losses.slice(0, SHOWN_AT_FIRST)
+  const more = losses.length - SHOWN_AT_FIRST
+  const unfinished = windows.some(w => w.solve_s == null || w.build_s == null)
   return (
-    <section data-testid="summary-scuc"
+    <section data-testid="summary-scuc" data-state={outOfDate ? 'stale' : 'fresh'}
       className="rounded-card border border-border bg-bg-2 px-4 py-3 flex flex-col gap-2 min-w-0">
       <h3 className="text-h3 font-semibold text-muted">{payload.title}</h3>
-      <p className="text-[11px] text-muted" data-testid="scuc-lead">
-        Enough units stayed online that the rest of the fleet makes up the loss of any one of these
-        within {payload.response_min} min.
-      </p>
-      {losses.length ? (
-        <ul className="text-[11px] flex flex-wrap gap-x-3 gap-y-0.5" data-testid="scuc-losses"
-          aria-label="Losses to cover">
-          {losses.map(l => (
-            <li key={`${l.kind}:${l.name}`}>
-              <span className="text-muted">{l.kind}</span> <span className="text-text">{l.name}</span>
-            </li>
-          ))}
-        </ul>
+      {outOfDate ? (
+        <p className="text-[11px] text-muted" data-testid="scuc-out-of-date">{OUT_OF_DATE_TEXT}</p>
       ) : (
-        <p className="text-[11px] text-muted" data-testid="scuc-no-losses">
-          This network has no unit, battery or grid link whose loss needed covering.
-        </p>
-      )}
-      <p className="text-[11px] text-muted" data-testid="scuc-runtime">
-        Runtime: {seconds(payload.build_s)} adding {payload.rows ?? 0} rows, {seconds(payload.solve_s)} solving
-        {windows.length > 1 ? `, over ${windows.length} windows` : ''}.
-      </p>
-      {windows.length > 1 && (
-        <details className="text-[10.5px] text-muted" data-testid="scuc-windows">
-          <summary className="cursor-pointer">Runtime per window</summary>
-          <table className="w-full mt-1 text-[11px]">
-            <thead>
-              <tr className="text-[9.5px] text-muted text-left">
-                <th className="font-normal">Window</th>
-                <th className="font-normal text-right">Snapshots</th>
-                <th className="font-normal text-right">Rows</th>
-                <th className="font-normal text-right">Adding rows</th>
-                <th className="font-normal text-right">Solving</th>
-              </tr>
-            </thead>
-            <tbody>
-              {windows.map((w, i) => (
-                <tr key={i} data-testid={`scuc-window-${i}`}>
-                  <td className="py-0.5 pr-2 text-text">{windowName(w)}</td>
-                  <td className="text-right tabular-nums">{w.snapshots}</td>
-                  <td className="text-right tabular-nums">{w.rows}</td>
-                  <td className="text-right tabular-nums">{seconds(w.build_s)}</td>
-                  <td className="text-right tabular-nums">{seconds(w.solve_s)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
+        <>
+          <p className="text-[11px] text-muted" data-testid="scuc-lead">
+            Enough units stayed online that the rest of the fleet makes up the loss of any one of these
+            within {payload.response_min} min.
+          </p>
+          {losses.length ? (
+            <p className="text-[11px] text-text" data-testid="scuc-losses" aria-label="Losses to cover">
+              {shown.map(l => `${l.kind} ${l.name}`).join(', ')}
+            </p>
+          ) : (
+            <p className="text-[11px] text-muted" data-testid="scuc-no-losses">
+              This network has no unit, battery or grid link whose loss needed covering.
+            </p>
+          )}
+          {more > 0 && (
+            <Fold open={allLosses} onToggle={() => setAllLosses(a => !a)}
+              closed={`(${more} more) Show all`} testId="scuc-losses-more" />
+          )}
+          <p className="text-[11px] text-muted" data-testid="scuc-runtime">
+            Runtime: {seconds(payload.build_s)} to set up the cover, {seconds(payload.solve_s)} to solve
+            {windows.length > 1 ? `, over ${windows.length} windows` : ''}.
+          </p>
+          {unfinished && (
+            <p className="text-[10.5px] text-muted" data-testid="scuc-unfinished">{UNFINISHED}</p>
+          )}
+          {windows.length > 1 && (
+            <>
+              <Fold open={perWindow} onToggle={() => setPerWindow(o => !o)}
+                closed="Runtime per window" testId="scuc-windows-fold" />
+              {perWindow && (
+                <div data-testid="scuc-windows" className="flex flex-col gap-1">
+                  <table className="w-full text-[11px]">
+                    <thead>
+                      <tr className="text-[9.5px] text-muted text-left">
+                        <th className="font-normal">Window</th>
+                        <th className="font-normal text-right">Time steps</th>
+                        <th className="font-normal text-right">Constraints added</th>
+                        <th className="font-normal text-right">Setting up</th>
+                        <th className="font-normal text-right">Solving</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {windows.map((w, i) => (
+                        <tr key={i} data-testid={`scuc-window-${i}`}>
+                          <td className="py-0.5 pr-2 text-text">{windowName(w)}</td>
+                          <td className="text-right tabular-nums">{w.snapshots}</td>
+                          <td className="text-right tabular-nums">{w.rows}</td>
+                          <td className="text-right tabular-nums">{seconds(w.build_s)}</td>
+                          <td className="text-right tabular-nums">{seconds(w.solve_s)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </>
       )}
     </section>
   )
