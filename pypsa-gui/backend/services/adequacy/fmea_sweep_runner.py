@@ -69,11 +69,18 @@ def start_fmea_sweep(
     stop_event = _threading.Event()
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
+                    "network_revision": None,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
+    study_ctx = PyPSAService.get_active_context()
+
     def worker():
         try:
+            # DC chain 16 (GK A F5): the edit counter when the sweep started,
+            # so the FMECA can tell whether its rows are still current.
+            from services import dirty_state
+            dirty_state.capture(record, study_ctx, lock=lock)
             # Class B first with a private final sink; the LAST sweep's
             # closing base re-solve writes the REAL state sink, so
             # /results/lost_load etc. reflect base afterwards.
@@ -124,3 +131,199 @@ def start_fmea_sweep(
     record["thread"] = t
     publish_study("fmea_sweep", record, t)
     return {"status": "running"}
+
+
+# ── FMECA worksheet (issue 16) ───────────────────────────────────────────
+
+
+def fmeca_roles(n, model) -> dict:
+    """Each RBD component's ``fmeca.ROLE_*``, from the network it names (a
+    generator, storage, a conversion or other branch) or, for the balance of
+    plant, from its library provenance; anything else reads as balance of
+    plant."""
+    from models.energy_hub import EH_CONVERSION_ROLES
+    from services.adequacy import fmeca, rbd
+    from services.adequacy.bop import PROTECTION_FAIL_TO_TRIP_SOURCE
+
+    links = n.links
+    conversion = {
+        i for i in links.index
+        if "eh_role" in links.columns and str(links.at[i, "eh_role"]) in EH_CONVERSION_ROLES
+    }
+    branches = set(links.index) | set(n.lines.index) | set(n.transformers.index)
+    storage = set(n.storage_units.index) | set(n.stores.index)
+    roles: dict[str, str] = {}
+    for c in rbd.components(model.root):
+        if c.name in n.generators.index:
+            roles[c.name] = fmeca.ROLE_GENERATION
+        elif c.name in storage:
+            roles[c.name] = fmeca.ROLE_STORAGE
+        elif c.name in conversion:
+            roles[c.name] = fmeca.ROLE_CONVERSION
+        elif c.name in branches:
+            roles[c.name] = fmeca.ROLE_BRANCH
+        elif PROTECTION_FAIL_TO_TRIP_SOURCE in c.source:
+            roles[c.name] = fmeca.ROLE_PROTECTION
+    return roles
+
+
+class FmecaRefusal(ValueError):
+    """The network has no RBD to analyse (no critical bus, or not one): the
+    route's 422. Any other error is a bug, never a 422."""
+
+
+# What the About sheet says about the sweep cross-reference.
+SWEEP_REFERENCE_WORDS = {
+    "current": "the last sweep describes the current network",
+    "stale": "the network was edited since the last sweep, so its figures are not shown",
+    "unknown": "it cannot be told whether the last sweep describes the current network, "
+               "so its figures are not shown",
+    "none": "no finished contingency sweep",
+}
+
+
+_BASIS_WORDS = {None: "per study horizon", "per_horizon": "per study horizon",
+                "per_event": "per event"}
+
+
+def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
+    """``(state, {branch name: its class-B failure mode})``: the contingency
+    sweep's measured rows, and whether they describe the current network
+    ("current"), an edited one ("stale"), cannot tell ("unknown": a record
+    with no captured revision, which is never taken as current), or there is
+    no finished sweep ("none")."""
+    from services import study_state
+
+    if not sweep_record or sweep_record.get("status") not in ("done", "aborted"):
+        return "none", {}
+    edited = study_state.edited_since(sweep_record)
+    if edited is None:
+        return "unknown", {}
+    if edited:
+        return "stale", {}
+    swept: dict = {}
+    for r in sweep_record.get("rows") or []:
+        fm = r.get("failure_mode") or {}
+        if fm.get("failure_class") == "B" and fm.get("name"):
+            swept[str(fm["name"])] = fm
+    return "current", swept
+
+
+def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
+    """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
+    failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
+    with its SPOF flag and, for a SPOF, the redundancy step.
+
+    A finished (or aborted) contingency sweep's measured class-B criticality
+    is attached to the row of the branch it outaged, on its own basis, as a
+    cross-check that is never merged with the RBD's figure, and only while
+    the sweep is current against the network's edits (GK A F4, F5).
+
+    ``n`` is read as given: the route reads it through ``ctx_read``.
+    Raises ``ValueError`` when the network has no RBD (no critical bus): the
+    route's 422."""
+    from services.adequacy import fmeca, rbd
+    from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
+
+    try:
+        model = rbd.template_rbd(n)
+    except ValueError as exc:
+        raise FmecaRefusal(str(exc)) from exc
+    roles = fmeca_roles(n, model)
+    priced = voll_is_set(cfg)
+    voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
+    peak = float(model.assumptions["critical_peak_mw"])
+    table = fmeca.fmeca_table(
+        model, critical_peak_mw=peak, voll_eur_per_mwh=voll, roles=roles
+    )
+    rows = table["rows"]
+    sweep_state, swept = _sweep_reference(sweep_record)
+    for r in rows:
+        fm = swept.get(r["name"]) or {}
+        # Only a per-year sweep figure sits under the per-year column; one on
+        # another basis is named, not shown (GK A F4: never merged).
+        per_year = fm.get("criticality_basis") == "annualised"
+        r["sweep_criticality_eur_per_year"] = (
+            fm.get("criticality_eur_per_year") if fm and per_year and priced else None)
+        r["sweep_criticality_basis"] = (
+            None if not fm else "per year, measured by the sweep" if per_year
+            else f"{_BASIS_WORDS.get(fm.get('criticality_basis'), 'another basis')}, not shown")
+    return {
+        "rows": rows,
+        "spofs": [r["name"] for r in rows if r["spof"]],
+        "critical_bus": model.assumptions.get("critical_bus"),
+        "critical_peak_mw": peak,
+        "voll_eur_per_mwh": voll,
+        "system_availability": rbd.availability(model.root),
+        "criticality_basis": fmeca.CRITICALITY_BASIS,
+        "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
+        "max_cut_order": table["max_order"],
+        "truncated": table["truncated"],
+        "capped": table["capped"],
+        "sweep_reference": sweep_state,
+        "not_credited": [dict(nc) for nc in model.not_credited],
+        "assumptions": [] if priced else [voll_missing_row()],
+    }
+
+
+HEADER_ROW = 2
+
+
+def fmeca_workbook(payload: dict) -> bytes:
+    """The FMECA worksheet as an xlsx: the payload's rows in its order, under
+    ``fmeca.COLUMNS`` (the UI grid's columns), and an About sheet with the
+    basis. An unknown value is ``not_established``, never a blank or 0."""
+    import io
+
+    from openpyxl import Workbook
+
+    from services.adequacy import fmeca
+    from services.results_workbook.cells import heading, put, width
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "FMECA"
+    # GK A F4: the basis on the worksheet itself, above its header.
+    put(ws, 1, 1, f"Criticality (€ per year) is an {fmeca.CRITICALITY_BASIS_TEXT}: "
+                  f"{fmeca.CRITICALITY_FORMULA_TEXT}.")
+    heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
+    for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):
+        for j, v in enumerate(fmeca.worksheet_cells(r), start=1):
+            put(ws, i, j, v)
+    width(ws, {"A": 34, "B": 16, "C": 30, "D": 48, "L": 60})
+    ws.freeze_panes = f"B{HEADER_ROW + 1}"
+    about = wb.create_sheet("About")
+    voll = payload.get("voll_eur_per_mwh")
+    lines = [
+        ("Worksheet", "FMECA of the site's reliability-block diagram, ranked by "
+                      "criticality (€ per year), highest first"),
+        ("Critical bus", payload.get("critical_bus")),
+        ("Critical peak (MW)", payload.get("critical_peak_mw")),
+        ("VoLL (€/MWh)", voll),
+        ("System availability", payload.get("system_availability")),
+        ("Criticality basis", f"{fmeca.CRITICALITY_BASIS_TEXT}: "
+                              f"{fmeca.CRITICALITY_FORMULA_TEXT}"),
+        ("Contingency sweep criticality", "the last contingency sweep's measured class-B "
+                                          "figure for that branch, on the sweep's own basis; "
+                                          "shown only while the sweep is current "
+                                          f"(now: {SWEEP_REFERENCE_WORDS.get(payload.get('sweep_reference'), 'not known')})"),
+        ("Severity", "criticality ÷ occurrence: the cost of one occurrence"),
+        ("Detection", "1 = always detected before it matters … 10 = found only by the demand"),
+        ("Single point of failure", f"the element is a minimal cut set of order 1 (cut sets enumerated to "
+                 f"order {payload.get('max_cut_order')}"
+                 + ("; some larger ones may have been left out, and a row with none "
+                    f"within the order reads '>{payload.get('max_cut_order')}'"
+                    if payload.get("truncated") else "") + ")"),
+    ]
+    if payload.get("capped"):
+        lines.append(("Not established", "a block too wide to search in full: its rows read "
+                      f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
+    if voll is None:
+        lines.append(("Note", "VoLL is not set: no € figure is priced"))
+    for i, (k, v) in enumerate(lines, start=1):
+        heading(ws=about, row=i, values=[k])
+        put(about, i, 2, v)
+    width(about, {"A": 22, "B": 90})
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

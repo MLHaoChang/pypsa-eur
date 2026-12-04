@@ -424,6 +424,8 @@ def test_the_endpoint_list_covers_every_series_endpoint():
                        "/business_case/options"})
     # CO2 limit goal (DC review 02): the goal's limit, per-period caps and refusal.
     aggregates.add("/co2_limit")
+    # FMECA worksheet (DC chain 16): a table of failure modes and its workbook.
+    aggregates.update({"/fmeca", "/fmeca.xlsx"})
     unclassified = declared - ranged - aggregates
     assert not unclassified, (
         f"unclassified /results endpoints: {sorted(unclassified)} — add each to "
