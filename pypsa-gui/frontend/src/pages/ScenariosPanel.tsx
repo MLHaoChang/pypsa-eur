@@ -1193,7 +1193,7 @@ function BundleNode({ node, indent, currentProject, onSwitch, readOnlyReason }: 
   return (
     <div data-testid="scenario-bundle-node" style={{ marginLeft: indent }}
       className="flex flex-col gap-1.5 rounded-lg border border-border bg-bg px-3 py-2 text-[11.5px]">
-      <button type="button" data-testid="scenario-bundle-toggle" aria-expanded={open} aria-controls={paneId}
+      <button type="button" data-testid="scenario-bundle-toggle" aria-expanded={open} aria-controls={open ? paneId : undefined}
         onClick={() => setOpen(o => !o)} className="flex items-center gap-1.5 text-left font-semibold text-text">
         <span aria-hidden>{open ? '▾' : '▸'}</span> Three futures
       </button>

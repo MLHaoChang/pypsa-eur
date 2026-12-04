@@ -171,3 +171,23 @@ describe('reads', () => {
     await waitFor(() => expect(scenarioBundleApi.remove).toHaveBeenCalledWith('site'))
   })
 })
+
+describe('review fixes', () => {
+  it('reads a bundle being made as busy: Run off with its reason, polling on', async () => {
+    const making = { ...VIEW, bundle: { bundle_id: 'b1', status: 'creating', run: null }, forks: [] }
+    vi.mocked(scenarioBundleApi.get).mockResolvedValue(making)
+    mount()
+    expect((await screen.findByTestId('bundle-run-reason')).textContent).toBe('The three futures are being made…')
+    expect((screen.getByTestId('bundle-run') as HTMLButtonElement).disabled).toBe(true)
+    expect(pollMs(making)).toBe(2000)
+  })
+  it('shows the current project lock reason when no reason is passed', async () => {
+    const { useUIStore } = await import('../../store/uiStore')
+    useUIStore.setState({ currentProject: 'site', readOnly: true, readOnlyReason: 'viewer' })
+    mount({ compact: true })
+    const btn = await screen.findByTestId('bundle-run') as HTMLButtonElement
+    expect(btn.disabled).toBe(true)
+    expect(screen.getByTestId('bundle-run-reason').textContent).not.toBe('')
+    useUIStore.setState({ readOnly: false })
+  })
+})

@@ -35,6 +35,7 @@ const UNKNOWN_STEP = 'status not recognised'
 const UNKNOWN_ERROR = 'it did not finish'
 
 export const RUNNING_REASON = 'The three futures are running…'
+export const MAKING_REASON = 'The three futures are being made…'
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'neutral' | 'busy'
 
@@ -69,7 +70,9 @@ export function failureBanner(run: BundleRun, forks: BundleFork[]): string | nul
 
 /** One failed future: name · status word · plain reason. */
 export function failureRow(f: NonNullable<BundleRun['failed']>[number], forks: BundleFork[]): string {
-  const reason = f.error_kind ? errorKindWords(f.error_kind) : (f.reason ?? UNKNOWN_ERROR)
+  // A known kind in its words; otherwise the server's own reason, labelled.
+  const reason = has(ERROR_KIND_WORDS, f.error_kind) ? ERROR_KIND_WORDS[f.error_kind]
+    : f.reason ? labelled(f.reason) : UNKNOWN_ERROR
   return [futureName(f.slot, forks), stepWords(f.status), reason].join(' · ')
 }
 

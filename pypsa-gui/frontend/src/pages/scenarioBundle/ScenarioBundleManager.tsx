@@ -9,9 +9,11 @@ import {
 } from '../../api/scenarioBundle'
 import { Btn, Tag } from '../../components/PageKit'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { useUIStore } from '../../store/uiStore'
+import { readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../../utils/mutationGuard'
 import {
   costWords, failureBanner, failureRow, fromPercent, labelled, OUT_OF_DATE, OVERRIDE_LABELS,
-  planningOutOfDate, reasonWords, runWords, RUNNING_REASON, skippedSentence, stepWords, toPercent,
+  MAKING_REASON, planningOutOfDate, reasonWords, runWords, RUNNING_REASON, skippedSentence, stepWords, toPercent,
   type Tone,
 } from './bundleWords'
 
@@ -33,6 +35,7 @@ const TAG_TONE: Record<Tone, 'ok' | 'warn' | 'err' | 'neutral' | 'accent'> = {
 
 /** Poll every 2 s while a run is active; stop on any other status. */
 export function pollMs(view: BundleView | undefined): number | false {
+  if (view?.bundle?.status === 'creating') return POLL_MS
   const s = view?.bundle?.run?.status
   return s && ACTIVE_RUN_STATUSES.includes(s) ? POLL_MS : false
 }
@@ -46,17 +49,21 @@ export function useScenarioBundle(project: string | null) {
   })
 }
 
-export default function ScenarioBundleManager({ project, compact = false, readOnlyReason = null }: {
+export default function ScenarioBundleManager({ project, compact = false, readOnlyReason }: {
   project: string
   compact?: boolean
-  /** Why writes are off (read-only project), shown as text; null when they are on. */
+  /** Why writes are off (read-only project), shown as text; null when they are
+   *  on. Left out, it is the current project's own lock reason. */
   readOnlyReason?: string | null
 }) {
   const qc = useQueryClient()
+  const storeReason = useUIStore(s => (s.readOnly && s.currentProject === project
+    ? readOnlyMessage(s.readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE : null))
   const { data, isLoading, isError, error } = useScenarioBundle(project)
   const [actionError, setActionError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const refresh = () => qc.invalidateQueries({ queryKey: scenarioBundleKey(project) })
+  // Every view of a bundle (Guided by name, Expert by id) reads fresh.
+  const refresh = () => qc.invalidateQueries({ queryKey: ['scenarioBundle'] })
   const act = (fn: () => Promise<unknown>, fallback: string) => ({
     mutationFn: fn,
     onMutate: () => setActionError(null),
@@ -79,7 +86,7 @@ export default function ScenarioBundleManager({ project, compact = false, readOn
       </p>
     )
   }
-  const writeBlocked = readOnlyReason
+  const writeBlocked = readOnlyReason !== undefined ? readOnlyReason : storeReason
   if (!data.bundle) {
     return (
       <div data-testid="bundle-empty" className="flex flex-col gap-2 text-[11px]">
@@ -98,10 +105,11 @@ export default function ScenarioBundleManager({ project, compact = false, readOn
   }
 
   const runRec = data.bundle.run ?? null
-  const active = !!runRec && ACTIVE_RUN_STATUSES.includes(runRec.status)
+  const making = data.bundle.status === 'creating'
+  const active = making || (!!runRec && ACTIVE_RUN_STATUSES.includes(runRec.status))
   const rw = runRec ? runWords(runRec.status) : null
   const banner = runRec ? failureBanner(runRec, data.forks) : null
-  const runDisabledReason = writeBlocked ?? (active ? RUNNING_REASON : null)
+  const runDisabledReason = writeBlocked ?? (making ? MAKING_REASON : active ? RUNNING_REASON : null)
   const comparison = (
     <ComparisonTable comparison={data.comparison} forks={data.forks} />
   )
@@ -120,7 +128,7 @@ export default function ScenarioBundleManager({ project, compact = false, readOn
       <div className="flex flex-wrap items-center gap-2">
         <Btn variant="primary" data-testid="bundle-run" disabled={!!runDisabledReason || run.isPending}
           onClick={() => run.mutate()}>{runRec ? 'Run again' : 'Run the three futures'}</Btn>
-        {active && (
+        {active && !making && (
           <Btn data-testid="bundle-abort" disabled={abort.isPending} onClick={() => abort.mutate()}>Stop</Btn>
         )}
         <Btn data-testid="bundle-delete" disabled={active || !!writeBlocked || remove.isPending}

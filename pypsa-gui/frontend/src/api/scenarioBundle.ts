@@ -13,23 +13,28 @@ export type RunStatus = (typeof RUN_STATUSES)[number]
 export const STEP_STATUSES = ['queued', 'running', 'done', 'failed', 'stopped'] as const
 export type StepStatus = (typeof STEP_STATUSES)[number]
 export const ACTIVE_RUN_STATUSES: readonly string[] = ['queued', 'running']
+/** The bundle's own lifecycle: its forks are being made, or it is ready. */
+export const BUNDLE_STATUSES = ['creating', 'ready'] as const
+export type BundleStatus = (typeof BUNDLE_STATUSES)[number]
+/** A server status: one of the union, or a newer one the words do not know. */
+type Status<T extends string> = T | (string & {})
 
 export interface BundleStep {
-  status?: string
+  status?: Status<StepStatus>
   error_kind?: string | null
   reason?: string | null
 }
 
 export interface BundleFailure {
   slot: number
-  status: string | null
+  status: Status<StepStatus> | null
   error_kind: string | null
   reason: string | null
 }
 
 export interface BundleRun {
   run_id: string
-  status: string
+  status: Status<RunStatus>
   reason?: string | null
   steps?: Record<string, BundleStep>
   failed?: BundleFailure[]
@@ -83,7 +88,7 @@ export interface Comparison {
 }
 
 export interface BundleView {
-  bundle: ({ bundle_id: string; status: string; run?: BundleRun | null } & Record<string, unknown>) | null
+  bundle: ({ bundle_id: string; status: Status<BundleStatus>; run?: BundleRun | null } & Record<string, unknown>) | null
   forks: BundleFork[]
   comparison: Comparison | null
   /** The index cannot be read: a named problem, never "no bundle". */
