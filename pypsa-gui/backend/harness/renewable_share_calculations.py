@@ -243,11 +243,12 @@ def calculate(raw, scope):
 def notes(raw, scope, label):
     """Always-shown scope lines: who is counted, and how to compare two shares."""
     del scope, label
-    count = lambda members, word: (
-        "too many " + word + "s"
-        if members is None
-        else answer_numbers.noun(len(members), word)
-    )  # noqa: E731
+
+    def count(members, word):
+        if members is None:
+            return "too many " + word + "s"
+        return answer_numbers.noun(len(members), word)
+
     return [
         f"{count(raw['generators'], 'non-renewable generator')} and {count(raw['loads'], 'load')} are counted. "
         f"{count(raw['renewable_generators'], 'renewable generator')} supply the rest.",
