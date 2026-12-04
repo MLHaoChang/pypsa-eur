@@ -3,7 +3,7 @@
 
 # 15 Common-mode failures and maintenance scenarios
 
-Status: done
+Status: ready-for-agent
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A

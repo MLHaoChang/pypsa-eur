@@ -1,6 +1,6 @@
 """
-Common-cause failure groups (beta factor) and maintenance windows coupled to
-failures, over a reliability-block diagram and the adequacy MC's fleet.
+Common-cause failure groups (beta factor) over a reliability-block diagram
+and the adequacy MC's fleet.
 
 Spec: ``.scratch/dc-template-study-chain/issues/15-common-mode-failures-and-maintenance-scenarios.md``;
 owner decision DC-CHAIN-D2.
@@ -34,23 +34,10 @@ two-state chain as a component and ANDs it into its members' paths;
 resolved by unit name). Both spawn the events' streams after every unit's,
 so each unit keeps its own random stream and no groups means bit-identical.
 
-**Maintenance.** A window takes a component out for whole hours
-``[start, end)`` of the horizon; a window across the year end is entered as
-two windows, ``(start, hours)`` and ``(0, end)``. Forced outages stay
-stationary and independent of the calendar. ``calendar_availability`` is
-the time-weighted closed form over the spans in which a fixed set of
-components is out. ``maintenance_overlap`` COUNTS the failure-during-
-maintenance case: hours in which a component is in its window while a
-forced or group outage takes down a component of its redundant set that is
-not itself out on a window, and the shortfall hours among them (system
-down). A component's redundant set comes
-from the tree: the components of the other children of its nearest parallel
-or k-of-n ancestor. ``place_maintenance`` puts each window where the stress
-is lowest, never overlapping two members of one group or redundant set.
+Maintenance windows coupled to these failures are ``maintenance.py``.
 
 Members of a standby block are refused by name: its chain models a cold
-spare and has no place for a shared event or a planned outage yet (as in
-``ram.py``).
+spare and has no place for a shared event yet (as in ``ram.py``).
 """
 
 from __future__ import annotations
@@ -60,7 +47,6 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-import numpy as np
 
 from services.adequacy import mc, rbd
 from services.adequacy.metrics import HOURS_PER_YEAR
@@ -163,10 +149,22 @@ def _split(g: CommonCauseGroup, units_by_name: Mapping, member_ids) -> tuple:
     return scaled, SharedEvent(g.name, _q(lam_cc, mttr_cc), mttr_cc, tuple(member_ids))
 
 
+def _split_all(groups, units_by_name: Mapping, member_ids) -> tuple:
+    """``({member: scaled q}, events)`` over all groups; ``member_ids(g)``
+    gives how a group's event names its members (names or unit indices)."""
+    scaled: dict = {}
+    events = []
+    for g in groups:
+        s, ev = _split(g, units_by_name, member_ids(g))
+        scaled.update(s)
+        events.append(ev)
+    return scaled, tuple(events)
+
+
 # ── RBD ────────────────────────────────────────────────────────────────────
 
 
-def _root(b) -> tuple:
+def diagram_root(b) -> tuple:
     """``(tree, {not-credited name: why it is refused})`` of a tree or an
     ``rbd.RBDModel``."""
     if isinstance(b, rbd.RBDModel):
@@ -177,7 +175,7 @@ def _root(b) -> tuple:
     return b, {}
 
 
-def _standby_members(root) -> dict:
+def standby_members(root) -> dict:
     return {
         c.name: "is in a standby block, whose chain has no place for a "
         "shared event or a planned outage yet"
@@ -195,7 +193,7 @@ def _map(b, f):
     return replace(b, children=tuple(_map(c, f) for c in b.children))
 
 
-def _with_q(b, q_by_name: Mapping):
+def with_q(b, q_by_name: Mapping):
     return _map(
         b, lambda c: replace(c, q=q_by_name[c.name]) if c.name in q_by_name else c
     )
@@ -204,20 +202,15 @@ def _with_q(b, q_by_name: Mapping):
 def split_tree(b, groups) -> tuple:
     """``(tree with members at (1−β)λ, the groups' events)`` after validating
     the diagram (a tree or an ``RBDModel``) and ``groups``."""
-    root, not_credited = _root(b)
+    root, not_credited = diagram_root(b)
     rbd.validate(root)
     comps = {c.name: c for c in rbd.components(root)}
-    groups = _check_groups(groups, comps, {**not_credited, **_standby_members(root)})
-    scaled: dict = {}
-    events = []
-    for g in groups:
-        s, ev = _split(g, comps, g.members)
-        scaled.update(s)
-        events.append(ev)
-    return _with_q(root, scaled), tuple(events)
+    groups = _check_groups(groups, comps, {**not_credited, **standby_members(root)})
+    scaled, events = _split_all(groups, comps, lambda g: g.members)
+    return with_q(root, scaled), events
 
 
-def _event_states(events):
+def event_states(events):
     """``(probability, names held down)`` for each of the 2^g event states."""
     for state in itertools.product((True, False), repeat=len(events)):
         p = math.prod(1.0 - e.q if up else e.q for e, up in zip(events, state))
@@ -226,19 +219,19 @@ def _event_states(events):
             yield p, down
 
 
-def _conditional(tree, events, out: frozenset) -> float:
+def conditional_availability(tree, events, out: frozenset) -> float:
     """P(up) of ``tree`` with the events summed out and the components in
     ``out`` held failed."""
     return sum(
-        p * rbd.availability(_with_q(tree, dict.fromkeys(down | out, 1.0)))
-        for p, down in _event_states(events)
+        p * rbd.availability(with_q(tree, dict.fromkeys(down | out, 1.0)))
+        for p, down in event_states(events)
     )
 
 
 def availability(b, groups=()) -> float:
     """Steady-state availability of a diagram with its common-cause groups."""
     tree, events = split_tree(b, groups)
-    return min(1.0, max(0.0, _conditional(tree, events, frozenset())))
+    return min(1.0, max(0.0, conditional_availability(tree, events, frozenset())))
 
 
 def cross_check(
@@ -246,10 +239,8 @@ def cross_check(
 ) -> rbd.CrossCheck:
     """Closed form with groups against ``rbd``'s sequential MC."""
     tree, events = split_tree(b, groups)
-    comp_up, sb_up = rbd.component_paths(
-        tree, hours=hours, draws=draws, seed=seed, shocks=events
-    )
-    m, ci, sem = mc._mean_ci(rbd._up_paths(tree, comp_up, sb_up).mean(axis=1))
+    up = rbd.system_paths(tree, hours=hours, draws=draws, seed=seed, shocks=events)
+    m, ci, sem = mc._mean_ci(up.mean(axis=1))
     return rbd.CrossCheck(
         closed_form=availability(b, groups),
         mc_mean=m,
@@ -280,278 +271,10 @@ def mc_inputs(inputs: mc.MCInputs, groups) -> mc.MCInputs:
     }
     groups = _check_groups(groups, by_name, refused)
     index = {u.name: i for i, u in enumerate(units)}
-    scaled: dict = {}
-    events = []
-    for g in groups:
-        s, ev = _split(g, by_name, [index[m] for m in g.members])
-        scaled.update(s)
-        events.append(ev)
+    scaled, events = _split_all(
+        groups, by_name, lambda g: [index[m] for m in g.members]
+    )
     new_units = tuple(
         replace(u, q=scaled[u.name]) if u.name in scaled else u for u in units
     )
-    return replace(inputs, units=new_units, common_cause=tuple(events))
-
-
-# ── Maintenance windows ────────────────────────────────────────────────────
-
-
-def redundant_sets(b) -> dict:
-    """``{component: the components of the other children of its nearest
-    parallel or k-of-n ancestor}``; empty for a component with none."""
-    root, _ = _root(b)
-    out: dict = {c.name: frozenset() for c in rbd.components(root)}
-
-    def walk(node):
-        if isinstance(node, (rbd.Component, rbd.Standby)):
-            return
-        for child in node.children:
-            walk(child)
-        if isinstance(node, (rbd.Parallel, rbd.KofN)):
-            legs = [{c.name for c in rbd.components(ch)} for ch in node.children]
-            for i, leg in enumerate(legs):
-                others = frozenset().union(*(x for j, x in enumerate(legs) if j != i))
-                for name in leg:
-                    if not out[name]:  # the nearest ancestor was set first
-                        out[name] = others
-
-    walk(root)
-    return out
-
-
-def _masks(root, windows: Mapping, hours: int, refused: Mapping, support) -> dict:
-    """``{component: (hours,) bool}`` of planned outage hours, validated."""
-    comps = {c.name for c in rbd.components(root)}
-    support = dict(support or {})
-    out = {}
-    for name, spans in windows.items():
-        if name in refused:
-            raise CommonCauseError(f"maintenance of {name}: {name} {refused[name]}")
-        if name not in comps:
-            raise CommonCauseError(f"maintenance window for {name}, not in the diagram")
-        s = support.get(name)
-        if s is not None and s.planned_hours_per_year > 0.0:
-            raise CommonCauseError(
-                f"maintenance of {name}: it has dated windows AND "
-                f"{s.planned_hours_per_year} h/yr planned maintenance in its "
-                "RAM support; give one, not both"
-            )
-        mask = np.zeros(hours, dtype=bool)
-        for start, end in spans:
-            if not (
-                isinstance(start, (int, np.integer))
-                and isinstance(end, (int, np.integer))
-                and not isinstance(start, bool)
-                and not isinstance(end, bool)
-                and 0 <= start < end <= hours
-            ):
-                raise CommonCauseError(
-                    f"maintenance of {name}: window ({start}, {end}) must be "
-                    f"whole hours with 0 <= start < end <= {hours}; a window "
-                    "across the year end is two windows"
-                )
-            if mask[start:end].any():
-                raise CommonCauseError(
-                    f"maintenance of {name}: window ({start}, {end}) overlaps "
-                    "another of its windows"
-                )
-            mask[start:end] = True
-        out[name] = mask
-    return out
-
-
-def _all_up(tree, events, names) -> float:
-    """P(every component in ``names`` is up on its forced and group chains)."""
-    q = {c.name: float(c.q) for c in rbd.components(tree)}
-    total = 0.0
-    for p, down in _event_states(events):
-        if not down & names:
-            total += p * math.prod(1.0 - q[n] for n in names)
-    return total
-
-
-@dataclass(frozen=True)
-class Overlap:
-    """The failure-during-maintenance case of a calendar.
-
-    ``overlap_h``: hours per horizon in which a component is in its window
-    while a forced or group outage has a component of its redundant set
-    down; ``shortfall_h``: those of them in which the system is down. The
-    closed form gives ``availability`` and ``overlap_h``; the MC gives every
-    count per draw, with its 95 % band."""
-
-    availability: float
-    overlap_h: float
-    mc_availability: float
-    mc_overlap_h: float
-    mc_overlap_ci: tuple
-    mc_shortfall_h: float
-    mc_shortfall_ci: tuple
-    maintenance_h: int
-    hours: int
-    draws: int
-
-
-def _calendar(b, windows, groups, hours, support):
-    root, not_credited = _root(b)
-    tree, events = split_tree(b, groups)
-    standby = _standby_members(root)
-    masks = _masks(root, windows, hours, {**not_credited, **standby}, support)
-    red = redundant_sets(root)
-    for m in masks:
-        hidden = sorted(red[m] & standby.keys())
-        if hidden:
-            raise CommonCauseError(
-                f"maintenance of {m}: its redundant set holds standby block "
-                f"members {hidden}, whose outages the overlap count cannot "
-                "read yet"
-            )
-    return tree, events, masks
-
-
-def _spans(masks: Mapping, hours: int):
-    """``(set of components out, hours)`` for each distinct set."""
-    names = sorted(masks)
-    if not names:
-        return [(frozenset(), hours)]
-    keys, counts = np.unique(
-        np.stack([masks[n] for n in names]).T, axis=0, return_counts=True
-    )
-    return [
-        (frozenset(n for n, k in zip(names, key) if k), int(c))
-        for key, c in zip(keys, counts)
-    ]
-
-
-def calendar_availability(
-    b,
-    windows: Mapping,
-    groups=(),
-    *,
-    hours: int = int(HOURS_PER_YEAR),
-    support: Mapping | None = None,
-) -> tuple[float, float]:
-    """``(availability, overlap hours)`` over a calendar of planned outages,
-    closed form. ``support`` (``ram.Support`` by component) is read only to
-    refuse a component given both windows and planned hours per year."""
-    hours = int(hours)
-    tree, events, masks = _calendar(b, windows, groups, hours, support)
-    red = redundant_sets(tree)
-    avail = overlap = 0.0
-    for out, n_h in _spans(masks, hours):
-        avail += _conditional(tree, events, out) * n_h
-        # A unit already out for maintenance adds nothing by also failing.
-        exposed = (
-            frozenset().union(*(red[m] for m in out)) - out if out else frozenset()
-        )
-        if exposed:
-            overlap += (1.0 - _all_up(tree, events, exposed)) * n_h
-    return float(avail / hours), float(overlap)
-
-
-def maintenance_overlap(
-    b,
-    windows: Mapping,
-    groups=(),
-    *,
-    hours: int = int(HOURS_PER_YEAR),
-    draws: int = 200,
-    seed=0,
-    support: Mapping | None = None,
-) -> Overlap:
-    """Count the failure-during-maintenance case: closed form and the MC's
-    per-draw counts with their 95 % bands."""
-    hours = int(hours)
-    tree, events, masks = _calendar(b, windows, groups, hours, support)
-    comp_up, sb_up = rbd.component_paths(
-        tree, hours=hours, draws=draws, seed=seed, shocks=events
-    )
-    up = rbd._up_paths(tree, rbd.with_planned_down(comp_up, masks), sb_up)
-    red = redundant_sets(tree)
-    overlap = np.zeros(up.shape, dtype=bool)
-    any_out = np.zeros(hours, dtype=bool)
-    for m, mask in masks.items():
-        any_out |= mask
-        for o in red[m]:
-            # o failed (own or group outage) while not itself out on a window.
-            o_out = masks.get(o, np.zeros(hours, dtype=bool))
-            overlap |= mask & ~o_out & ~comp_up[o]
-    m_h, ci_h, _ = mc._mean_ci(overlap.sum(axis=1).astype(float))
-    m_s, ci_s, _ = mc._mean_ci((overlap & ~up).sum(axis=1).astype(float))
-    a, ov = calendar_availability(b, windows, groups, hours=hours, support=support)
-    return Overlap(
-        availability=a,
-        overlap_h=ov,
-        mc_availability=float(up.mean()),
-        mc_overlap_h=m_h,
-        mc_overlap_ci=ci_h,
-        mc_shortfall_h=m_s,
-        mc_shortfall_ci=ci_s,
-        maintenance_h=int(any_out.sum()),
-        hours=hours,
-        draws=int(draws),
-    )
-
-
-def place_maintenance(
-    b, durations_h: Mapping, stress, groups=(), *, step_h: int = 168
-) -> dict:
-    """Place each component's one window where ``stress`` is lowest.
-
-    ``stress`` is an hourly risk weight over the horizon: the net load of the
-    study bundle (load minus must-take output), or the MC's hourly LOLP. A
-    window starting at ``s`` costs ``stress[s:s + d].sum()``. Windows start
-    on multiples of ``step_h`` (a week by default) and are placed longest
-    first, earliest start on a tie. Two components never overlap when they
-    are in one group or one is in the other's redundant set (from the tree).
-    Returns ``{component: (start, end)}``; a window that cannot be placed
-    clear of its rivals is refused by name, never overlapped.
-    """
-    root, _ = _root(b)
-    red = redundant_sets(root)
-    groups = _check_groups(
-        groups, {c.name: c for c in rbd.components(root)}, _standby_members(root)
-    )
-    stress = np.asarray(stress, dtype=float)
-    if stress.ndim != 1 or not stress.size or not np.isfinite(stress).all():
-        raise CommonCauseError("stress must be a finite, non-empty hourly series")
-    if (
-        isinstance(step_h, bool)
-        or not isinstance(step_h, (int, np.integer))
-        or step_h < 1
-    ):
-        raise CommonCauseError(f"step {step_h} h must be a positive whole number")
-    hours = stress.size
-    csum = np.concatenate(([0.0], np.cumsum(stress)))
-    placed: dict = {}
-    for name, d in sorted(durations_h.items(), key=lambda kv: (-kv[1], str(kv[0]))):
-        if name not in red:
-            raise CommonCauseError(f"maintenance of {name}: not in the diagram")
-        if (
-            isinstance(d, bool)
-            or not isinstance(d, (int, np.integer))
-            or not 0 < d <= hours
-        ):
-            raise CommonCauseError(
-                f"maintenance of {name}: duration {d} h must be whole hours "
-                f"in 1..{hours}"
-            )
-        rivals = set(red[name]) | {
-            o for g in groups if name in g.members for o in g.members
-        }
-        rivals.discard(name)
-        taken = [placed[o] for o in sorted(rivals) if o in placed]
-        best = None
-        for start in range(0, hours - d + 1, step_h):
-            end = start + d
-            if any(start < e and s < end for s, e in taken):
-                continue
-            cost = csum[end] - csum[start]
-            if best is None or cost < best[0]:
-                best = (cost, start, end)
-        if best is None:
-            raise CommonCauseError(
-                f"maintenance of {name}: no {d} h window clear of "
-                f"{sorted(o for o in rivals if o in placed)}"
-            )
-        placed[name] = (best[1], best[2])
-    return placed
+    return replace(inputs, units=new_units, common_cause=events)

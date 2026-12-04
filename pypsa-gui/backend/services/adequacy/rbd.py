@@ -13,9 +13,9 @@ Engineering Systems*, ch. 9 and 11):
   unavailability ``q`` and mean time to repair, the same pair the adequacy
   engines read through ``occurrence.resolve_outage_params``;
 * components fail and are repaired **independently** (one repair crew each).
-  Common-cause groups (beta factor) and maintenance windows are issue 15's
-  ``common_cause`` module, which conditions this closed form on the shared
-  events and feeds ``component_paths`` their ``shocks``;
+  common-cause groups (beta factor) and maintenance windows are issue 15's
+  ``common_cause`` and ``maintenance`` modules, which condition this closed
+  form on the shared events and feed ``component_paths`` their ``shocks``;
 * a **series** block is up when every child is up, a **parallel** block when
   any child is, a **k-of-n** block when at least ``k`` children are up, or,
   in its capacity form, when the up children's MW reach a threshold (the
@@ -422,24 +422,6 @@ def component_paths(
     return comp_up, sb_up
 
 
-def with_planned_down(comp_up: dict, planned_down) -> dict:
-    """``comp_up`` with each named component down in its planned outage
-    hours: ``planned_down`` maps a component to an ``(hours,)`` bool mask."""
-    out = dict(comp_up)
-    for name, mask in dict(planned_down or {}).items():
-        if name not in out:
-            raise ValueError(f"{name} is not a component outside a standby block")
-        mask = np.asarray(mask, dtype=bool)
-        hours = out[name].shape[-1]
-        if mask.shape != (hours,):
-            raise ValueError(
-                f"planned outage mask of {name} has shape {mask.shape}, "
-                f"expected ({hours},)"
-            )
-        out[name] = out[name] & ~mask
-    return out
-
-
 def system_paths(
     b,
     *,
@@ -447,14 +429,13 @@ def system_paths(
     draws: int = 200,
     seed=0,
     shocks=(),
-    planned_down=None,
 ) -> np.ndarray:
     """System up path, ``(draws, hours)`` bool (True = up), from
-    ``component_paths`` with the ``planned_down`` masks applied."""
+    ``component_paths``."""
     comp_up, sb_up = component_paths(
         b, hours=hours, draws=draws, seed=seed, shocks=shocks
     )
-    return _up_paths(b, with_planned_down(comp_up, planned_down), sb_up)
+    return _up_paths(b, comp_up, sb_up)
 
 
 def simulate(
