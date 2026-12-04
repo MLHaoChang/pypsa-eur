@@ -63,12 +63,18 @@ META_KEY = "scuc"
 DEFAULT_RESPONSE_MIN = 10.0
 _AUX_G = "SCUC-response-generator"
 _AUX_S = "SCUC-response-storage"
-_COMPONENTS = (("Generator", "generators"), ("StorageUnit", "storage_units"), ("Link", "links"))
+_COMPONENTS = (
+    ("Generator", "generators"),
+    ("StorageUnit", "storage_units"),
+    ("Link", "links"),
+)
 _BATTERY_KW = ("batter", "bess")
 
 
 def _get(cfg, key, default=None):
-    return cfg.get(key, default) if isinstance(cfg, dict) else getattr(cfg, key, default)
+    return (
+        cfg.get(key, default) if isinstance(cfg, dict) else getattr(cfg, key, default)
+    )
 
 
 def enabled(cfg) -> bool:
@@ -109,7 +115,9 @@ def auto_contingencies(n) -> list[tuple[str, str]]:
     """``(component, name)`` of the automatic list (module docstring)."""
     gens = n.generators
     committable = [
-        g for g in gens.index if "committable" in gens.columns and bool(gens.at[g, "committable"])
+        g
+        for g in gens.index
+        if "committable" in gens.columns and bool(gens.at[g, "committable"])
     ]
     out = [("Generator", g) for g in _largest(gens, committable)]
     batteries = [s for s in assets(n)["storage_units"] if _is_battery(n, s)]
@@ -117,7 +125,9 @@ def auto_contingencies(n) -> list[tuple[str, str]]:
     links = n.links
     if "eh_role" in links.columns:
         out += [
-            ("Link", str(i)) for i in sorted(links.index) if str(links.at[i, "eh_role"]) == "grid_import"
+            ("Link", str(i))
+            for i in sorted(links.index)
+            if str(links.at[i, "eh_role"]) == "grid_import"
         ]
     return out
 
@@ -137,19 +147,23 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
                 "error",
                 "scuc_response_time",
                 "",
-                f"The SCUC response time must be a positive number of minutes; got {_get(cfg, 'scuc_response_min')!r}.",
+                f"The SCUC response time must be a positive number of minutes; got {_get(cfg, 'scuc_response_min')}.",
             )
         )
     for name in _get(cfg, "scuc_contingencies", None) or []:
         hits = [c for c, attr in _COMPONENTS if str(name) in getattr(n, attr).index]
         if len(hits) != 1:
-            why = "is not a generator, battery or link" if not hits else f"names more than one component ({', '.join(hits)})"
+            why = (
+                "is not a generator, battery or link"
+                if not hits
+                else f"names more than one component ({', '.join(hits)})"
+            )
             out.append(
                 (
                     "error",
                     "scuc_contingency_unknown",
                     str(name),
-                    f"The SCUC contingency {name!r} {why}. Edit the contingency list.",
+                    f"The SCUC contingency '{name}' {why}. Edit the contingency list.",
                 )
             )
     return out
@@ -202,7 +216,10 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
 
         raise ValidationRefused(
             "in the SCUC settings",
-            [Issue(severity=s, code=c, component_class="", name=nm, message=msg) for s, c, nm, msg in bad],
+            [
+                Issue(severity=s, code=c, component_class="", name=nm, message=msg)
+                for s, c, nm, msg in bad
+            ],
         )
     t = response_min(cfg)
     listed = contingencies(network, cfg)
@@ -270,11 +287,18 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
 
     m = n.model
     gvar = m.variables["Generator-p"] if "Generator-p" in m.variables else None
-    svar = m.variables["StorageUnit-p_dispatch"] if "StorageUnit-p_dispatch" in m.variables else None
+    svar = (
+        m.variables["StorageUnit-p_dispatch"]
+        if "StorageUnit-p_dispatch" in m.variables
+        else None
+    )
     lvar = m.variables["Link-p"] if "Link-p" in m.variables else None
     ref = next((v for v in (gvar, svar, lvar) if v is not None), None)
     if ref is None or not listed:
-        _safe_log(log_queue, f"{LABEL}: no contingency or no dispatch in the LP; no row ({ROW}) added.")
+        _safe_log(
+            log_queue,
+            f"{LABEL}: no contingency or no dispatch in the LP; no row ({ROW}) added.",
+        )
         return 0
     coord = ref.coords["snapshot"]
     sns = coord.to_index()
@@ -287,7 +311,11 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
         )
 
     def series(s: pd.Series):
-        return xr.DataArray(s.reindex(sns).to_numpy(dtype=float), dims=["snapshot"], coords={"snapshot": coord})
+        return xr.DataArray(
+            s.reindex(sns).to_numpy(dtype=float),
+            dims=["snapshot"],
+            coords={"snapshot": coord},
+        )
 
     def names_in(var, wanted):
         return [x for x in wanted if var is not None and x in var.indexes["name"]]
@@ -299,7 +327,9 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
     # Generators: per-unit headroom in the operating reserve's forms, plus the response-time ramp cap.
     gens = n.generators
     disp = names_in(gvar, sel["dispatchable"])
-    stat = m.variables["Generator-status"] if "Generator-status" in m.variables else None
+    stat = (
+        m.variables["Generator-status"] if "Generator-status" in m.variables else None
+    )
     gext = m.variables["Generator-p_nom"] if "Generator-p_nom" in m.variables else None
     ext_names = set(names_in(gext, disp))
     committed = [g for g in names_in(stat, disp) if g not in ext_names]
@@ -319,11 +349,21 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
     holders = [g for g in disp if g not in set(unbounded)]
     if holders:
         avail = _avail(n, "Generator", sns, holders)
-        r = m.add_variables(lower=0.0, coords=[sns, pd.Index(holders, name="name")], name=_AUX_G)
+        r = m.add_variables(
+            lower=0.0, coords=[sns, pd.Index(holders, name="name")], name=_AUX_G
+        )
         p = gvar.sel(name=holders)
-        ramp = gens.loc[holders, "ramp_limit_up"].astype(float) if "ramp_limit_up" in gens.columns else None
+        ramp = (
+            gens.loc[holders, "ramp_limit_up"].astype(float)
+            if "ramp_limit_up" in gens.columns
+            else None
+        )
         ramped = [g for g in holders if ramp is not None and math.isfinite(ramp[g])]
-        rf = pd.DataFrame({g: ramp_factor * ramp[g] for g in ramped}, index=sns) if ramped else None
+        rf = (
+            pd.DataFrame({g: ramp_factor * ramp[g] for g in ramped}, index=sns)
+            if ramped
+            else None
+        )
         if ramped:
             rf = rf * _active(n, "Generator", sns, ramped)
 
@@ -331,12 +371,20 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
             if not group:
                 return
             m.add_constraints(
-                r.sel(name=group) + p.sel(name=group) - rhs_var.sel(name=group) * da(coef, group) <= 0,
+                r.sel(name=group)
+                + p.sel(name=group)
+                - rhs_var.sel(name=group) * da(coef, group)
+                <= 0,
                 name=f"{_AUX_G}-{tag}",
             )
 
         if committed:
-            rows(committed, stat, avail[committed].mul(gens.loc[committed, "p_nom"]), "status")
+            rows(
+                committed,
+                stat,
+                avail[committed].mul(gens.loc[committed, "p_nom"]),
+                "status",
+            )
         if extendable:
             rows(extendable, gext, avail, "capacity")
         if bounded:
@@ -344,22 +392,35 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
             rows(bounded, stat, avail[bounded].mul(big[bounded]), "status-committable")
         if fixed:
             m.add_constraints(
-                r.sel(name=fixed) + p.sel(name=fixed) <= da(avail[fixed].mul(gens.loc[fixed, "p_nom"]), fixed),
+                r.sel(name=fixed) + p.sel(name=fixed)
+                <= da(avail[fixed].mul(gens.loc[fixed, "p_nom"]), fixed),
                 name=f"{_AUX_G}-fixed",
             )
         for group, var, size, tag in (
-            ([g for g in ramped if g in set(committed)], stat, gens["p_nom"], "ramp-status"),
-            ([g for g in ramped if g in set(extendable) | set(bounded)], gext, None, "ramp-capacity"),
+            (
+                [g for g in ramped if g in set(committed)],
+                stat,
+                gens["p_nom"],
+                "ramp-status",
+            ),
+            (
+                [g for g in ramped if g in set(extendable) | set(bounded)],
+                gext,
+                None,
+                "ramp-capacity",
+            ),
         ):
             if group:
                 coef = rf[group] if size is None else rf[group].mul(size[group])
                 m.add_constraints(
-                    r.sel(name=group) - var.sel(name=group) * da(coef, group) <= 0, name=f"{_AUX_G}-{tag}"
+                    r.sel(name=group) - var.sel(name=group) * da(coef, group) <= 0,
+                    name=f"{_AUX_G}-{tag}",
                 )
         ramp_fixed = [g for g in ramped if g in set(fixed)]
         if ramp_fixed:
             m.add_constraints(
-                r.sel(name=ramp_fixed) <= da(rf[ramp_fixed].mul(gens.loc[ramp_fixed, "p_nom"]), ramp_fixed),
+                r.sel(name=ramp_fixed)
+                <= da(rf[ramp_fixed].mul(gens.loc[ramp_fixed, "p_nom"]), ramp_fixed),
                 name=f"{_AUX_G}-ramp-fixed",
             )
         for g in holders:
@@ -369,12 +430,18 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
     sus = names_in(svar, sel["storage_units"])
     if sus:
         su = n.storage_units
-        rs = m.add_variables(lower=0.0, coords=[sns, pd.Index(sus, name="name")], name=_AUX_S)
+        rs = m.add_variables(
+            lower=0.0, coords=[sns, pd.Index(sus, name="name")], name=_AUX_S
+        )
         pdis = svar.sel(name=sus)
         pst = m.variables["StorageUnit-p_store"].sel(name=sus)
         soc = m.variables["StorageUnit-state_of_charge"].sel(name=sus)
         su_avail = _avail(n, "StorageUnit", sns, sus)
-        sext = m.variables["StorageUnit-p_nom"] if "StorageUnit-p_nom" in m.variables else None
+        sext = (
+            m.variables["StorageUnit-p_nom"]
+            if "StorageUnit-p_nom" in m.variables
+            else None
+        )
         ext = names_in(sext, sus)
         fix = [s for s in sus if s not in ext]
         power = rs + pdis - pst
@@ -391,13 +458,20 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
         w = n.snapshot_weightings["stores"].reindex(sns).astype(float)
         eta_d = su.loc[sus, "efficiency_dispatch"].astype(float)
         eta_s = su.loc[sus, "efficiency_store"].astype(float)
-        soc_coef = pd.DataFrame({s: eta_d[s] / w.where(w > 0, np.inf) for s in sus}, index=sns)
-        store_coef = pd.DataFrame({s: 1.0 - eta_d[s] * eta_s[s] for s in sus}, index=sns)
+        soc_coef = pd.DataFrame(
+            {s: eta_d[s] / w.where(w > 0, np.inf) for s in sus}, index=sns
+        )
+        store_coef = pd.DataFrame(
+            {s: 1.0 - eta_d[s] * eta_s[s] for s in sus}, index=sns
+        )
         m.add_constraints(
-            rs - pst * da(store_coef, sus) - soc * da(soc_coef, sus) <= 0, name=f"{_AUX_S}-energy"
+            rs - pst * da(store_coef, sus) - soc * da(soc_coef, sus) <= 0,
+            name=f"{_AUX_S}-energy",
         )
         cancel_coef = pd.DataFrame({s: w * eta_s[s] for s in sus}, index=sns)
-        m.add_constraints(rs * da(cancel_coef, sus) - soc <= 0, name=f"{_AUX_S}-energy-cancel")
+        m.add_constraints(
+            rs * da(cancel_coef, sus) - soc <= 0, name=f"{_AUX_S}-energy-cancel"
+        )
         for s in sus:
             responders[s] = rs.sel(name=s)
 
@@ -407,7 +481,10 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
     if shares is not None:
         a, b, c = shares
         req_const = a * _load_mw(n, sel["loads"], sns)
-        for share, group in ((b, names_in(gvar, sel["pv"])), (c, names_in(gvar, sel["wind"]))):
+        for share, group in (
+            (b, names_in(gvar, sel["pv"])),
+            (c, names_in(gvar, sel["wind"])),
+        ):
             if share and group:
                 term = share * gvar.sel(name=group).sum("name")
                 req_var = term if req_var is None else req_var + term
@@ -420,7 +497,10 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
     for i, (comp, name) in enumerate(listed):
         loss = _loss(n, comp, name, gvar, svar, lvar, sns, da)
         if loss is None:
-            _safe_log(log_queue, f"{LABEL}: {comp} {name} has no output in this LP; no row for it.")
+            _safe_log(
+                log_queue,
+                f"{LABEL}: {comp} {name} has no output in this LP; no row for it.",
+            )
             continue
         lhs = total
         if name in responders and lhs is not None:

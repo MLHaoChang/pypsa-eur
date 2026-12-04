@@ -67,7 +67,9 @@ ON = {"scuc": True}
 def test_plain_uc_commits_too_little_and_scuc_one_more():
     plain = _fleet()
     _solve(plain)
-    assert _committed(plain) == 2  # 120 MW online for 100 MW: losing one leaves 10 MW of headroom for 50 MW
+    assert (
+        _committed(plain) == 2
+    )  # 120 MW online for 100 MW: losing one leaves 10 MW of headroom for 50 MW
     secure = _fleet()
     _solve(secure, ON)
     assert _committed(secure) == 3
@@ -114,36 +116,69 @@ def test_the_lp_chain_carries_the_rows():
 def test_the_automatic_list_names_every_tied_largest_unit():
     n = _fleet()
     n.add("Generator", "small", bus="site", carrier="gas", committable=True, p_nom=10.0)
-    assert scuc.auto_contingencies(n) == [("Generator", "g1"), ("Generator", "g2"), ("Generator", "g3")]
+    assert scuc.auto_contingencies(n) == [
+        ("Generator", "g1"),
+        ("Generator", "g2"),
+        ("Generator", "g3"),
+    ]
 
 
 def test_an_extendable_unit_is_sized_by_its_finite_p_nom_max():
     n = _fleet(units=1)
-    n.add("Generator", "big", bus="site", carrier="gas", committable=True, p_nom=10.0,
-          p_nom_extendable=True, p_nom_max=80.0)
-    n.add("Generator", "open", bus="site", carrier="gas", committable=True, p_nom=40.0,
-          p_nom_extendable=True)  # p_nom_max = inf: sized by p_nom
+    n.add(
+        "Generator",
+        "big",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom=10.0,
+        p_nom_extendable=True,
+        p_nom_max=80.0,
+    )
+    n.add(
+        "Generator",
+        "open",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom=40.0,
+        p_nom_extendable=True,
+    )  # p_nom_max = inf: sized by p_nom
     assert scuc.auto_contingencies(n) == [("Generator", "big")]
 
 
 def test_the_largest_battery_and_the_grid_import_are_listed():
     n = _fleet(units=1)
     for name, p in (("bess-a", 20.0), ("bess-b", 30.0)):
-        n.add("StorageUnit", name, bus="site", carrier="battery", p_nom=p, max_hours=2.0)
+        n.add(
+            "StorageUnit", name, bus="site", carrier="battery", p_nom=p, max_hours=2.0
+        )
     n.add("Bus", "grid", carrier="AC")
     n.add("Link", "poc", bus0="grid", bus1="site", p_nom=80.0)
     n.links.loc["poc", "eh_role"] = "grid_import"
     assert scuc.auto_contingencies(n) == [
-        ("Generator", "g1"), ("StorageUnit", "bess-b"), ("Link", "poc")
+        ("Generator", "g1"),
+        ("StorageUnit", "bess-b"),
+        ("Link", "poc"),
     ]
 
 
 def test_an_edited_list_replaces_the_automatic_one():
     n = _fleet()
-    n.add("Generator", "small", bus="site", carrier="gas", committable=True, p_nom=10.0,
-          p_min_pu=0.0, marginal_cost=10.0)
+    n.add(
+        "Generator",
+        "small",
+        bus="site",
+        carrier="gas",
+        committable=True,
+        p_nom=10.0,
+        p_min_pu=0.0,
+        marginal_cost=10.0,
+    )
     _solve(n, {**ON, "scuc_contingencies": ["small"]})
-    assert n.meta[scuc.META_KEY]["contingencies"] == [{"component": "Generator", "name": "small"}]
+    assert n.meta[scuc.META_KEY]["contingencies"] == [
+        {"component": "Generator", "name": "small"}
+    ]
     # Losing the 10 MW unit needs 10 MW of headroom: two big units hold 20 MW, so no third is committed.
     assert int(round(n.generators_t.status[["g1", "g2", "g3"]].sum(axis=1).max())) == 2
 
@@ -169,9 +204,9 @@ def test_a_bad_setting_is_refused_before_any_build(cfg, code):
 def test_a_name_on_two_components_is_refused():
     n = _fleet(units=1)
     n.add("StorageUnit", "g1", bus="site", carrier="battery", p_nom=5.0)
-    assert [c for _, c, _, _ in scuc.issues(n, {**ON, "scuc_contingencies": ["g1"]})] == [
-        "scuc_contingency_unknown"
-    ]
+    assert [
+        c for _, c, _, _ in scuc.issues(n, {**ON, "scuc_contingencies": ["g1"]})
+    ] == ["scuc_contingency_unknown"]
 
 
 def test_the_preflight_lists_the_refusal():
@@ -188,16 +223,33 @@ def test_the_preflight_lists_the_refusal():
 
 def test_a_battery_covers_the_loss_in_place_of_a_third_unit():
     n = _fleet()
-    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=60.0, max_hours=2.0,
-          cyclic_state_of_charge=False, state_of_charge_initial=120.0)
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=2.0,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=120.0,
+    )
     _solve(n, {**ON, "scuc_contingencies": ["g1", "g2", "g3"]})
     assert _committed(n) == 2
 
 
 def test_the_lost_battery_is_not_its_own_responder():
     n = _fleet(units=2, load=50.0)
-    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=60.0, max_hours=2.0,
-          marginal_cost=-1.0, cyclic_state_of_charge=False, state_of_charge_initial=120.0)
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=2.0,
+        marginal_cost=-1.0,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=120.0,
+    )
     _solve(n, {**ON, "scuc_contingencies": ["bess"]})
     p = n.storage_units_t.p_dispatch["bess"]
     head = (n.generators_t.status * UNIT - n.generators_t.p).sum(axis=1)
@@ -208,13 +260,28 @@ def test_the_lost_battery_is_not_its_own_responder():
 def _import_site(export=False):
     n = _fleet(units=2)
     n.add("Bus", "grid", carrier="AC")
-    n.add("Generator", "utility", bus="grid", carrier="gas", p_nom=200.0,
-          marginal_cost=500.0 if export else 1.0)
-    n.add("Link", "poc", bus0="grid", bus1="site", p_nom=80.0, p_min_pu=-1.0 if export else 0.0)
+    n.add(
+        "Generator",
+        "utility",
+        bus="grid",
+        carrier="gas",
+        p_nom=200.0,
+        marginal_cost=500.0 if export else 1.0,
+    )
+    n.add(
+        "Link",
+        "poc",
+        bus0="grid",
+        bus1="site",
+        p_nom=80.0,
+        p_min_pu=-1.0 if export else 0.0,
+    )
     n.links.loc["poc", "eh_role"] = "grid_import"
     if export:
         n.add("Load", "neighbour", bus="grid", p_set=30.0)
-        n.add("Generator", "pv", bus="site", carrier="gas", p_nom=200.0, marginal_cost=0.0)
+        n.add(
+            "Generator", "pv", bus="site", carrier="gas", p_nom=200.0, marginal_cost=0.0
+        )
     return n
 
 
@@ -226,7 +293,10 @@ def test_losing_the_grid_import_needs_local_headroom():
     _solve(secure, {**ON, "scuc_contingencies": ["poc"]})
     assert _committed(secure) == 2
     imp = secure.links_t.p0["poc"]
-    head = (secure.generators_t.status[["g1", "g2"]] * UNIT - secure.generators_t.p[["g1", "g2"]]).sum(axis=1)
+    head = (
+        secure.generators_t.status[["g1", "g2"]] * UNIT
+        - secure.generators_t.p[["g1", "g2"]]
+    ).sum(axis=1)
     assert (head >= imp - 1e-6).all()
 
 
@@ -245,7 +315,9 @@ def test_an_exporting_import_link_binds_nothing():
 def _coef(n, con, name):
     c = n.model.constraints[con]
     coeffs = c.coeffs.sel(name=name).isel(snapshot=0).values
-    return sorted(float(abs(x)) for x in np.ravel(coeffs) if np.isfinite(x) and abs(x) != 1.0)
+    return sorted(
+        float(abs(x)) for x in np.ravel(coeffs) if np.isfinite(x) and abs(x) != 1.0
+    )
 
 
 def test_the_ramp_cap_reads_the_snapshot_length():
@@ -268,8 +340,10 @@ def test_the_ramp_cap_binds():
 
 
 def test_a_rep_day_gap_is_not_a_step():
-    idx = pd.DatetimeIndex(list(pd.date_range("2030-01-01", periods=4, freq="h"))
-                           + list(pd.date_range("2030-07-01", periods=4, freq="h")))
+    idx = pd.DatetimeIndex(
+        list(pd.date_range("2030-01-01", periods=4, freq="h"))
+        + list(pd.date_range("2030-07-01", periods=4, freq="h"))
+    )
     n = pypsa.Network()
     n.set_snapshots(idx)
     assert scuc.snapshot_minutes(n, n.snapshots) == 60.0
@@ -298,11 +372,21 @@ def test_the_same_headroom_never_counts_twice():
 def test_every_rolling_window_is_recorded():
     n = _fleet(hours=6)
     fn = scuc._wrap_with_scuc(n, None, SolverConfig(**ON))
-    records = run_windows(n, horizon=2, overlap=0, reference=True, solver_name="highs",
-                          extra_functionality=fn)
+    records = run_windows(
+        n,
+        horizon=2,
+        overlap=0,
+        reference=True,
+        solver_name="highs",
+        extra_functionality=fn,
+    )
     rec = scuc.finish(n)
     assert len(records) == 3
-    assert [b["window"] for b in rec["builds"]] == [0, 1, 2]  # the reference run solves a copy
+    assert [b["window"] for b in rec["builds"]] == [
+        0,
+        1,
+        2,
+    ]  # the reference run solves a copy
     assert all(b["solve_s"] is not None and b["solve_s"] >= 0 for b in rec["builds"])
     assert int(round(n.generators_t.status.sum(axis=1).max())) == 3
 
@@ -349,7 +433,9 @@ def _aux_bounds(m, var: str):
             continue
         if "snapshot" not in c.coeffs.dims:
             continue
-        lab = labels.sel(name=[nm for nm in labels.indexes["name"] if nm in c.coeffs.indexes["name"]])
+        lab = labels.sel(
+            name=[nm for nm in labels.indexes["name"] if nm in c.coeffs.indexes["name"]]
+        )
         if lab.sizes["name"] == 0:
             continue
         co = c.coeffs.sel(name=lab.indexes["name"])
@@ -357,8 +443,12 @@ def _aux_bounds(m, var: str):
         k = co.where(vs == lab).fillna(0.0).sum("_term")
         if not bool((k > 0).any()):
             continue
-        slack = c.rhs.sel(name=lab.indexes["name"]) - c.lhs.solution.sel(name=lab.indexes["name"])
-        bound = x.solution.sel(name=lab.indexes["name"]) + (slack / k).where(k > 0, np.inf)
+        slack = c.rhs.sel(name=lab.indexes["name"]) - c.lhs.solution.sel(
+            name=lab.indexes["name"]
+        )
+        bound = x.solution.sel(name=lab.indexes["name"]) + (slack / k).where(
+            k > 0, np.inf
+        )
         best.loc[dict(name=lab.indexes["name"])] = np.minimum(
             best.sel(name=lab.indexes["name"]), bound
         )
@@ -390,7 +480,9 @@ def test_the_response_forms_match_the_operating_reserve():
             held = held + _aux_bounds(m, aux).sum("name").to_numpy()
     # SCUC's per-unit response bounds, summed.
     resp = sum(
-        _aux_bounds(m, aux).sum("name").to_numpy() for aux in (scuc._AUX_G, scuc._AUX_S) if aux in m.variables
+        _aux_bounds(m, aux).sum("name").to_numpy()
+        for aux in (scuc._AUX_G, scuc._AUX_S)
+        if aux in m.variables
     )
     assert set(m.variables[scuc._AUX_G].indexes["name"]) == {"fix", "ext", "uc", "both"}
     assert set(m.variables[scuc._AUX_S].indexes["name"]) == {"bess", "flex"}
@@ -408,4 +500,6 @@ def test_a_default_config_keeps_the_master_fingerprint():
     cfg = goal_free_config(SolverConfig())
     assert SolverConfig().scuc_response_min is None
     assert not {"scuc", "scuc_contingencies", "scuc_response_min"} & set(cfg)
-    assert {"scuc", "scuc_contingencies", "scuc_response_min"} <= set(asdict(SolverConfig()))
+    assert {"scuc", "scuc_contingencies", "scuc_response_min"} <= set(
+        asdict(SolverConfig())
+    )
