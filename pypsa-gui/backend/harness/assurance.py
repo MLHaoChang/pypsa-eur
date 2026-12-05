@@ -700,7 +700,7 @@ class Turn:
         lines = [
             ("The network. " if (entity_kind, entity) == ("Network", "network")
              else f"{entity_kind} {_label(entity)}. ")
-            + f"{'Retained run' if self.request_scope.get('retain') else 'Requested snapshots' if scoped else 'All current snapshots'} "
+            + f"{'Retained run' if self.request_scope.get('retain') else 'Requested time steps' if scoped else 'All current time steps'} "
             f"({answer_numbers.window(record['scope']['start'], record['scope']['end'])})."
         ]
         if carrier:
@@ -794,7 +794,7 @@ class Turn:
         ]
         raw = record["raw"]
         plural = answer_sections.PLURALS[raw["component_class"]].lower()
-        lines = [f"All {len(raw['entities'])} {plural}. Requested snapshots "
+        lines = [f"All {len(raw['entities'])} {plural}. Requested time steps "
                  f"({answer_numbers.window(record['scope']['start'], record['scope']['end'])})."]
         if scope["profile"] in calculations.branch.PROFILES:
             first = raw["members"][raw["entities"][0]]

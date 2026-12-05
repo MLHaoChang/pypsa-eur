@@ -25,14 +25,14 @@ GEN, BRANCH = "generator-dispatch/1", "branch-loading/1"
 
 # K2: recorded on master 4a00498b, before this change, from the same fixtures.
 MASTER_GENERATOR = (
-    "Generator G1. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
+    "Generator G1. Requested time steps (1 Jan 2026, 00:00–02:00).\n"
     "Generator energy: 28 MWh.\nMarginal dispatch expenditure: €\u00a0160.\nPeak generator output: 8 MW.\n"
     "Energy uses generator snapshot weights; expenditure uses objective snapshot weights. "
     "Expenditure excludes fixed, startup, shutdown and quadratic costs; it is not total system cost. "
     "Currency follows the model's EUR convention; no price year is inferred."
 )
 MASTER_BRANCH = (
-    "Branch L12. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
+    "Branch L12. Requested time steps (1 Jan 2026, 00:00–02:00).\n"
     "1 line and 0 transformers are counted. 0 links are excluded.\nPeak loading against the rating: 100 %.\n"
     "Weighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\n"
     "Rating (s_nom_opt if extendable, else s_nom): 8 MVA.\n"
@@ -347,7 +347,7 @@ def test_twenty_slots_is_one_section_without_a_heading(grid, checked):
     assert len(sections[0]["result_slots"]) == 20
     text = public_text(frames)
     assert text.startswith(
-        "All 10 generators. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
+        "All 10 generators. Requested time steps (1 Jan 2026, 00:00–02:00).\n"
     )
     assert "of 10" not in text
     RECEIPTS["4"].model_validate(record["receipt"])
@@ -380,7 +380,7 @@ def test_every_line_is_sectioned_with_its_links_line(grid, checked):
     ]
     text = public_text(frames)
     assert (
-        "All 6 lines. Requested snapshots" in text
+        "All 6 lines. Requested time steps" in text
         and "\n0 links are excluded.\n" in text
     )
 
@@ -736,5 +736,5 @@ def test_an_impossible_calendar_stamp_is_shown_as_recorded_in_the_scope_line(
     monkeypatch.setattr(records, "save", stamped)
     frames, _ = ask(checked, every(ctx, metrics=["dispatch_energy"]))
     assert public_text(frames).startswith(
-        f"All 10 generators. Requested snapshots ({shown}).\n"
+        f"All 10 generators. Requested time steps ({shown}).\n"
     )

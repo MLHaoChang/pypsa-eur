@@ -579,9 +579,9 @@ def test_notes_name_the_direction_the_efficiency_and_the_capacity(link_case):
     raw = _raw(link_case())
     lines = link.notes(raw, {}, str)
     assert lines[0].startswith(
-        "Flow from A (bus0) to B (bus1), time-varying efficiency"
+        "Flow from A to B, using the time-varying efficiency."
     )
-    assert lines[1] == "Loading is against the optimised capacity p_nom_opt (30 MW)."
+    assert lines[1] == "Loading is against the optimised capacity of 30 MW."
     assert math.isfinite(raw["p_nom_opt"])
 
 
@@ -626,7 +626,7 @@ def test_an_unknown_link_keeps_its_kind_through_the_turn(link_case, checked):
 def test_unusable_capacity_reads_not_available_in_the_notes():
     for capacity in (None, 0.0, -1.0):
         raw = _hand_raw([1.0], [1.0], p_nom_opt=capacity)
-        assert link.notes(raw, {}, str)[1].endswith("(not available).")
+        assert link.notes(raw, {}, str)[1].endswith("capacity, which is not available.")
 
 
 # ── S4 review nits (folded into S5) ───────────────────────────────────────
