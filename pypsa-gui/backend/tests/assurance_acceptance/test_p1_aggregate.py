@@ -6,6 +6,7 @@ load with no profile, a missing step, an unknown or repeated name, misaligned
 indexes) is refused instead of being certified as the whole.
 """
 
+from harness import answer_numbers
 import json
 import math
 
@@ -149,7 +150,7 @@ def test_section_peak_is_checked_over_every_load_and_step(loads, harness):
 
 def test_mean_is_checked_too(loads, harness):
     frames, _ = checked(harness, draft(metric="mean", value=MEAN))
-    assert f"mean = {MEAN!r} MW" in public_text(frames)
+    assert f"mean = {answer_numbers.quantity(MEAN)} MW" in public_text(frames)
 
 
 @pytest.mark.parametrize(
