@@ -7,6 +7,7 @@ import pytest
 from harness.storage_cycles_calculations import REL_TOLERANCE
 from services import workflow_tools
 from tests.assurance_acceptance.support import approval, public_text
+from tests.test_aa36_card_text import _clean
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_assurance_metrics import NumericalProvider
 from tests.test_storage_assurance import storage  # noqa: F401
@@ -65,15 +66,15 @@ def test_an_extendable_generator_built_to_its_bound(built, checked):
     frames = ask(checked, ctx, "capacity/1", "G2", "Generator", values)
     assert answered(checked, frames) == pytest.approx(values)
     text = public_text(frames)
-    assert "Generator G2" in text and "Built to its upper bound (p_nom_max)." in text
-    assert "p_nom in MW: active power." in text and "not applied" in text
+    assert "Generator G2" in text and "The capacity is built to its upper bound." in text
+    assert "The capacity of a generator is its nominal active power, in MW." in text and "not applied" in text
 
 
 def test_a_fixed_generator_says_it_was_not_optimised(built, checked):
     ctx = solve(built)
     frames = ask(checked, ctx, "capacity/1", "G1", "Generator", {"optimal_capacity": 20, "capacity_change": 0})
     assert answered(checked, frames) == pytest.approx({"optimal_capacity": 20, "capacity_change": 0})
-    assert "Fixed capacity (not optimised)." in public_text(frames)
+    assert "The capacity is fixed and not optimised." in public_text(frames)
 
 
 def test_the_named_class_must_hold_the_component(built, checked):
@@ -105,7 +106,8 @@ def test_a_cyclic_unit_is_checked_against_its_bounds_and_says_so(storage, checke
     values = {"window_discharged_energy": expected, "energy_capacity": 20, "equivalent_cycles": expected / 20}
     frames = ask(checked, ctx, "storage-cycles/1", "Battery", "StorageUnit", values)
     assert answered(checked, frames) == pytest.approx(values)
-    assert "Cyclic unit: the state-of-charge trajectory is not verified, only its bounds." in public_text(frames)
+    assert "This unit is cyclic. The state-of-charge trajectory is not verified, only its bounds." in public_text(frames)
+    _clean(public_text(frames))  # AA 53 PR3
 
 
 @pytest.fixture
@@ -162,7 +164,8 @@ def test_a_line_states_mva_and_an_unbounded_build_never_reads_as_at_its_bound(bu
     n.add("Generator", "G3", bus="B1", p_nom_extendable=True, capital_cost=1, marginal_cost=0)
     ctx = solve(built)
     frames = ask(checked, ctx, "capacity/1", "L12", "Line", {"optimal_capacity": 8, "capacity_change": 0})
-    assert "Line s_nom in MVA: apparent power." in public_text(frames)
+    assert "The capacity of a line is its nominal apparent power, in MVA." in public_text(frames)
+    _clean(public_text(frames))  # AA 53 PR3: no "; " chain, raw id or engine key
     built_g3 = float(ctx.network.generators.at["G3", "p_nom_opt"])
     frames = ask(checked, ctx, "capacity/1", "G3", "Generator",
                  {"optimal_capacity": built_g3, "capacity_change": built_g3})
@@ -174,3 +177,36 @@ def test_a_window_on_a_capacity_question_is_not_silently_dropped():
     from harness import assurance_scope
 
     assert assurance_scope.from_message("Show the capacity for generator G2; from a to b", "p", {}) is None
+
+
+def test_a_record_stored_by_masters_code_replays_with_its_own_text(built, checked):
+    """AA 53 PR3 (GK B (83) 2): master's (b7d740fe) capacity/1 answer and evidence records for this line.
+    Owner and project ids are this run's, the expiry is reset; every other byte is master's. Stored
+    text is served as stored, never re-rendered."""
+    import hashlib
+    import json
+    import pathlib
+    import time
+
+    from services import assurance_records as records
+
+    captured = json.loads(
+        (pathlib.Path(__file__).parent / "fixtures" / "aa53" / "capacity-master.json").read_text()
+    )
+    n = built.network
+    n.add("Bus", "B2", v_nom=110)
+    n.add("Line", "L12", bus0="B1", bus1="B2", s_nom=8, x=0.1)
+    ctx = solve(built)
+    raw = json.dumps(captured["records"]).replace(captured["owner_id"], records.actor_id()).replace(
+        captured["project_id"], ctx.project_uuid
+    )
+    for record_id, record in json.loads(raw).items():
+        record["expires_at"] = time.time() + 3600
+        records.save(record, record_id)
+    old_text = captured["records"][captured["answer_id"]]["text"]
+    assert "Line s_nom in MVA: apparent power." in old_text  # master's wording, kept
+    response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["text"] == old_text
+    assert answer["receipt"]["content_sha256"] == hashlib.sha256(old_text.encode()).hexdigest()

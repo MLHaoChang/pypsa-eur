@@ -723,7 +723,7 @@ def test_the_harness_checks_a_judged_strength_row_and_names_the_planning_row(tmp
         assert calc._registered()[rid] == G.RULE_STRENGTH
         assert (
             calc.CAVEATS[rid]
-            == "a static screen; the binding answer is the RMS or EMT study"
+            == "It is a static screen. The binding answer is the root-mean-square (RMS) or electromagnetic-transient (EMT) study."
         )
     assert all(gate_words.RULE_WORDS[f"dc.{i}"] for i in (G.PLANNING_ID, *STRENGTH_IDS))
 

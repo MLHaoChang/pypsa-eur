@@ -101,7 +101,9 @@ def test_storage_key_results_use_raw_split_power_and_storage_durations(
     text = public_text(frames)
     assert "StorageUnit Battery" in text and "Generator Battery" not in text
     assert "10 MWh" in text and "-6 MWh" in text
-    assert "stores" in text and "not the change in stored energy" in text
+    assert (
+        "store time-step weights" in text and "not the change in stored energy" in text
+    )
 
 
 def test_selected_storage_key_results_use_the_same_raw_checked_profile(

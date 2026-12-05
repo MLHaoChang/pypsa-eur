@@ -53,7 +53,11 @@ def test_every_row_has_one_disposition_and_the_counts_add_up(tmp_path, tid, dc_l
     c = counts(rows)
     assert c["checked_pass"] + c["checked_warn"] + c["checked_fail"] + c["not_checked"] == len(rows)
     lines = R.notes(raw_for(rows), str)
-    assert len(lines) == 1 + len(rows)  # the grid-code line, then one per row
+    # The grid-code line, then at least one sentence per row (a caveat or an assumed limit adds more).
+    assert lines[0].startswith("Against ")
+    for row in rows:
+        name = str(row.get("requirement") or row["id"])
+        assert sum(1 for x in lines if x.startswith(name + " is ")) == 1, name
 
 
 def test_each_declared_rule_checks_its_row(tmp_path):
@@ -63,8 +67,9 @@ def test_each_declared_rule_checks_its_row(tmp_path):
         assert kind == "checked" and verdict == rows[rid]["verdict"], rid
     reactive = dict(rows["reactive_range"], project_value=5.0, limit=4.0, verdict="pass")
     assert R.disposition(reactive) == ("checked", "pass")
-    line = next(x for x in R.notes(raw_for([rows["rapid_voltage_change"]]), str) if x.startswith("Rapid"))
-    assert "before mitigation; a screening upper bound" in line
+    assert "This is before mitigation. It is a screening upper bound." in "\n".join(
+        R.notes(raw_for([rows["rapid_voltage_change"]]), str)
+    )
 
 
 @pytest.mark.parametrize("swing, verdict", [
@@ -94,8 +99,8 @@ def test_unknown_not_scalar_and_categorical_are_named(tmp_path):
     assert any(k.startswith("energization_peak:") and v == "not_scalar" for k, v in kinds.items())
     assert kinds["grid_former"] == "categorical"
     text = "\n".join(R.notes(raw_for(rows), str))
-    assert "not checked; its verdict rests on inputs the scorecard does not store" in text
-    assert "not checked; a yes-or-no requirement" in text and "not checked; an input is missing" in text
+    assert "is not checked, because its verdict rests on inputs the scorecard does not store" in text
+    assert "is not checked, because it is a yes-or-no requirement" in text and "is not checked, because an input is missing" in text
 
 
 @pytest.mark.parametrize("source", ["6-pulse", "12-pulse"])
@@ -153,7 +158,7 @@ def test_unsaved_edits_are_said(hub, checked):
     ctx, _ = hub
     dirty_state.mark_dirty(ctx)
     raw = calculations.scoped_source(ctx, {"version": 1, "profile": R.PROFILE, "entity_id": "network"})
-    assert R.notes(raw, str)[0].endswith("unsaved edits are not included.")
+    assert "Unsaved edits are not included." in R.notes(raw, str)
 
 
 def test_no_saved_network_and_an_unknown_grid_code_are_refused(hub, checked):
@@ -248,10 +253,11 @@ EXCLUDED = [{"id": "ramp_rate", "requirement": "Connection ramp rate", "reason":
 
 def test_checked_source_names_excluded_rows_and_why():
     raw = {**raw_for([]), "excluded": EXCLUDED}
-    line = R.notes(raw, str)[-1]
-    assert "Connection ramp rate (off-grid: the tie is open)" in line
-    assert "Energization peak 2030" in line and "not applicable" in line
-    assert not any("Left out" in x for x in R.notes(raw_for([]), str))
+    lines = R.notes(raw, str)
+    assert "Connection ramp rate is left out because off-grid: the tie is open." in lines
+    assert "Energization peak 2030 is left out because off-grid: the tie is open." in lines
+    assert any("not applicable" in x for x in lines)
+    assert not any("left out as not applicable" in x for x in R.notes(raw_for([]), str))
 
 
 def test_report_chapter_names_excluded_rows_and_why():
@@ -330,3 +336,16 @@ def test_a_verdict_flipped_at_the_boundary_moves_one_count():
     below = [_row("scr", 3.0 - 1e-12, 3.0, G.RULE_SCR, "warn")]  # zero tolerance: any shortfall warns
     assert counts(at) == {"checked_pass": 1, "checked_warn": 0, "checked_fail": 0, "not_checked": 0}
     assert counts(below) == {"checked_pass": 0, "checked_warn": 1, "checked_fail": 0, "not_checked": 0}
+
+
+def test_every_verdict_reads_in_the_panels_words(monkeypatch):
+    """UX 41 (#2401): the card says Pass, Warn, Fail and Unknown as the Grid readiness panel does."""
+    assert R.VERDICT_WORDS == {"pass": "Pass", "warn": "Warn", "fail": "Fail", "unknown": "Unknown"}
+    monkeypatch.setattr(R, "disposition", lambda row, registered=None: ("checked", row["verdict"]))
+    row = {"id": "scr", "requirement": "Short-circuit ratio", "unit": "", "rule": {"comparator": ">="},
+           "project_value": 5.0, "limit": 3.0}
+    for key, word in R.VERDICT_WORDS.items():
+        raw = {**raw_for([]), "rows": [{**row, "verdict": key}]}
+        notes = R.notes(raw, str)
+        assert f"The verdict is {word}." in "\n".join(notes), key
+        assert f"The verdict is {key}." not in "\n".join(notes), key

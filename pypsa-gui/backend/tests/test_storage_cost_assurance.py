@@ -86,7 +86,7 @@ def test_direct_storage_cost_uses_independent_51_eur_oracle(priced, checked):
     text = public_text(frames)
     assert "StorageUnit Battery" in text and "€\u00a051" in text
     assert "charging electricity" in text and "price year 2026" in text
-    assert "not the solver objective" in text
+    assert "not the optimisation objective" in text
 
 
 def test_cost_window_keeps_predecessor_but_allocates_only_declared_fraction(

@@ -100,7 +100,7 @@ def test_a_delta_at_the_combined_band_is_limited(solved, checked, monkeypatch):
         "cost_change_percent": ("unavailable", solve_validity.DELTA_IN_GAP),
     }
     assert approval(frames)["verdict"] == "limited"
-    assert "relative optimality gap of 0.5" in public_text(frames)
+    assert "relative optimality gap of 50 %" in public_text(frames)
 
 
 def test_a_delta_one_ulp_past_the_band_is_answered_with_the_gap_named(
@@ -114,7 +114,7 @@ def test_a_delta_one_ulp_past_the_band_is_answered_with_the_gap_named(
         "cost_delta": "answered",
         "cost_change_percent": "answered",
     }
-    assert "relative optimality gap of 0.5" in public_text(frames)
+    assert "relative optimality gap of 50 %" in public_text(frames)
 
 
 def test_an_lp_baseline_counts_zero_in_the_band(solved, checked, monkeypatch):

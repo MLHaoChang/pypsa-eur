@@ -25,14 +25,14 @@ GEN, BRANCH = "generator-dispatch/1", "branch-loading/1"
 
 # K2: recorded on master 4a00498b, before this change, from the same fixtures.
 MASTER_GENERATOR = (
-    "Generator G1. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
+    "Generator G1. Requested time steps (1 Jan 2026, 00:00–02:00).\n"
     "Generator energy: 28 MWh.\nMarginal dispatch expenditure: €\u00a0160.\nPeak generator output: 8 MW.\n"
     "Energy uses generator snapshot weights; expenditure uses objective snapshot weights. "
     "Expenditure excludes fixed, startup, shutdown and quadratic costs; it is not total system cost. "
     "Currency follows the model's EUR convention; no price year is inferred."
 )
 MASTER_BRANCH = (
-    "Branch L12. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
+    "Branch L12. Requested time steps (1 Jan 2026, 00:00–02:00).\n"
     "1 line and 0 transformers are counted. 0 links are excluded.\nPeak loading against the rating: 100 %.\n"
     "Weighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\n"
     "Rating (s_nom_opt if extendable, else s_nom): 8 MVA.\n"
@@ -270,24 +270,30 @@ def test_the_entity_list_is_resolved_sorted_and_recorded(grid, checked):
 
 
 @pytest.mark.parametrize(
-    "gap, line",
+    "gap, sealed, card",
     [
-        (0.02, "Integer (MIP) solve to a relative optimality gap of 0.02"),
-        (None, "Integer (MIP) solve; the relative optimality gap was not recorded."),
+        (
+            0.02,
+            "Integer (MIP) solve to a relative optimality gap of 0.02; costs may exceed the optimum by up to that share.",
+            "This is an integer solve with a relative optimality gap of 2 %. Costs may exceed the optimum by up to that share.",
+        ),
+        (
+            None,
+            "Integer (MIP) solve; the relative optimality gap was not recorded.",
+            "This is an integer solve, and the relative optimality gap was not recorded.",
+        ),
     ],
 )
 def test_an_every_entity_answer_carries_the_solve_and_its_gap_line(
-    grid, checked, monkeypatch, gap, line
+    grid, checked, monkeypatch, gap, sealed, card
 ):
-    """The "*" source goes through the solve-validity capture like any other raw."""
+    """The "*" source goes through the solve-validity capture like any other raw. The sealed
+    disclosure stays as the solve recorded it (GK B 84: the evidence digest covers it); the card
+    line is worded at render time."""
     from harness import solve_validity
     from services import assurance_records as records
 
-    disclosure = (
-        line
-        if gap is None
-        else f"{line}; costs may exceed the optimum by up to that share."
-    )
+    disclosure = sealed
     monkeypatch.setattr(
         solve_validity,
         "classify",
@@ -305,7 +311,8 @@ def test_an_every_entity_answer_carries_the_solve_and_its_gap_line(
     )
     assert evidence["raw"]["solve"]["gap"] == gap
     assert evidence["raw"]["solve"]["disclosure"] == disclosure
-    assert disclosure in public_text(frames)
+    assert card in public_text(frames)
+    assert sealed not in public_text(frames)
 
 
 def test_an_every_entity_answer_records_its_definition_hash(grid, checked, monkeypatch):
@@ -347,7 +354,7 @@ def test_twenty_slots_is_one_section_without_a_heading(grid, checked):
     assert len(sections[0]["result_slots"]) == 20
     text = public_text(frames)
     assert text.startswith(
-        "All 10 generators. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
+        "All 10 generators. Requested time steps (1 Jan 2026, 00:00–02:00).\n"
     )
     assert "of 10" not in text
     RECEIPTS["4"].model_validate(record["receipt"])
@@ -380,7 +387,7 @@ def test_every_line_is_sectioned_with_its_links_line(grid, checked):
     ]
     text = public_text(frames)
     assert (
-        "All 6 lines. Requested snapshots" in text
+        "All 6 lines. Requested time steps" in text
         and "\n0 links are excluded.\n" in text
     )
 
@@ -736,5 +743,54 @@ def test_an_impossible_calendar_stamp_is_shown_as_recorded_in_the_scope_line(
     monkeypatch.setattr(records, "save", stamped)
     frames, _ = ask(checked, every(ctx, metrics=["dispatch_energy"]))
     assert public_text(frames).startswith(
-        f"All 10 generators. Requested snapshots ({shown}).\n"
+        f"All 10 generators. Requested time steps ({shown}).\n"
+    )
+
+
+def test_a_non_retained_mip_record_stored_by_masters_code_still_loads(
+    grid, checked, monkeypatch
+):
+    """AA 53 PR3 (GK B (84) 1): master's (b7d740fe) every-entity generator answer and evidence for a
+    MIP solve with gap 0.02. The evidence of a non-retained record is re-read and its digest compared
+    with the stored one, so the solve disclosure sealed into the raw source must stay byte-equal to
+    master's. Owner and project ids are this run's, the expiry is reset; the text is served as stored."""
+    import hashlib
+    import json
+    import pathlib
+    import time
+
+    from harness import solve_validity
+    from services import assurance_records as records
+
+    monkeypatch.setattr(solve_validity, "is_mip", lambda n, config: True)
+    monkeypatch.setattr(solve_validity, "applied_gap", lambda n, config: 0.02)
+    captured = json.loads(
+        (
+            pathlib.Path(__file__).parent
+            / "fixtures"
+            / "aa53"
+            / "mip-every-entity-master.json"
+        ).read_text()
+    )
+    ctx = fleet(grid, 3)
+    raw = (
+        json.dumps(captured["records"])
+        .replace(captured["owner_id"], records.actor_id())
+        .replace(captured["project_id"], ctx.project_uuid)
+    )
+    for record_id, record in json.loads(raw).items():
+        record["expires_at"] = time.time() + 3600
+        records.save(record, record_id)
+    old_text = captured["records"][captured["answer_id"]]["text"]
+    assert (
+        "Integer (MIP) solve to a relative optimality gap of 0.02; costs may exceed"
+        in old_text
+    )
+    response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["text"] == old_text
+    assert (
+        answer["receipt"]["content_sha256"]
+        == hashlib.sha256(old_text.encode()).hexdigest()
     )
