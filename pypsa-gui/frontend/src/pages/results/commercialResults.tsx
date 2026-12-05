@@ -9,6 +9,7 @@ import { financeApi } from '../../api/finance'
 import { simulationApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
+import { displayName } from '../../utils/displayName'
 import { nk } from '../../utils/queryKeys'
 import { signedMoney } from '../../utils/money'
 import { withReturnFrom } from '../../layout/flowNavigation'
@@ -36,6 +37,9 @@ export function useTariffUnits(): Record<string, string> {
     ?.import_tariff?.items ?? [])
   return Object.fromEntries(items.map(i => [i.id, (i.unit && UNIT_WORDS[i.unit]) || '—']))
 }
+
+/** An id as words, with the commercial acronyms `displayName` does not know. */
+export const idWords = (id: string) => displayName(id).replace(/\bPpa\b/g, 'PPA').replace(/\bIpp\b/g, 'IPP')
 
 /** A period key: "_" is the whole run (a single-period solve), else the investment year. */
 export const periodLabel = (k: string) => (k === '_' ? 'Whole run' : k)

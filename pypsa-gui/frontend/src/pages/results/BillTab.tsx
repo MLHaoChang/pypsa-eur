@@ -8,9 +8,8 @@ import ResultsOutOfDate from '../../components/ResultsOutOfDate'
 import { commercialApi, type BillingPayload } from '../../api/commercial'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { useUIStore } from '../../store/uiStore'
-import { displayName } from '../../utils/displayName'
 import { nk } from '../../utils/queryKeys'
-import { InputsLink, NoFigures, amountText, currencySymbol, periodLabel, useProjectCurrency, useTariffUnits } from './commercialResults'
+import { InputsLink, NoFigures, amountText, currencySymbol, idWords, periodLabel, useProjectCurrency, useTariffUnits } from './commercialResults'
 
 type Period = { per_item?: Record<string, number | null>; per_item_sampled?: Record<string, number | null> }
 
@@ -48,7 +47,7 @@ export function BillTable({ payload, currency, units = {} }: {
                 <tbody>
                   {items.map(([id, v]) => (
                     <tr key={id} className="border-b border-border/40" data-testid={`bill-item-${id}`}>
-                      <td className="py-1 text-text">{displayName(id)}</td>
+                      <td className="py-1 text-text">{idWords(id)}</td>
                       <td className="py-1 text-muted">{units[id] ?? '—'}</td>
                       <td className="py-1 text-right font-mono text-text">{amountText(v, currency)}</td>
                     </tr>
@@ -84,8 +83,12 @@ export default function BillTab() {
   const stale = useResultsOutOfDate()
   const { data, isSuccess, isError } = useQuery({ queryKey: nk(project, 'results', 'billing'),
                                                   queryFn: () => commercialApi.getBilling() })
-  if (isError) return <NoFigures failed what="bill" />
-  if (!isSuccess) return null
-  if (stale) return <ResultsOutOfDate />
-  return data ? <BillTable payload={data} currency={currency} units={units} /> : <NoFigures failed={false} what="bill" />
+  if (!isSuccess && !isError) return null
+  return (
+    <div data-testid="results-view-bill">
+      {isError ? <NoFigures failed what="bill" />
+        : stale ? <ResultsOutOfDate />
+        : data ? <BillTable payload={data} currency={currency} units={units} /> : <NoFigures failed={false} what="bill" />}
+    </div>
+  )
 }

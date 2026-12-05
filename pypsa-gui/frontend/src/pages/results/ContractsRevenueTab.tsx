@@ -9,8 +9,7 @@ import { nk } from '../../utils/queryKeys'
 import EmptyState from '../../components/EmptyState'
 import ResultsOutOfDate from '../../components/ResultsOutOfDate'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
-import { displayName } from '../../utils/displayName'
-import { InputsLink, NoFigures, amountText, currencySymbol, fmtMwh, fmtPrice, periodLabel, useProjectCurrency } from './commercialResults'
+import { InputsLink, NoFigures, amountText, currencySymbol, idWords, fmtMwh, fmtPrice, periodLabel, useProjectCurrency } from './commercialResults'
 
 type Line = BillingPayload['contracts']['lines'][number]
 
@@ -22,7 +21,7 @@ export const STREAM_LABEL: Record<string, string> = {
 }
 /** Every value stream the settlement emits has words (a test reads participants.py); an unknown one shows a dash, never its key. */
 const streamLabel = (s: string) => STREAM_LABEL[s] ?? '—'
-const partyWords = (p: string | null) => (p ? displayName(p) : '—')
+const partyWords = (p: string | null) => (p ? idWords(p) : '—')
 
 /** Settled amount per MWh; blank when the line has no volume. */
 export const settledPrice = (l: Line): number | null =>
@@ -52,7 +51,7 @@ interface Row { key: string; contract: string; line: string; parties: string; mw
 /** The rows of one period: each settled contract line, then the export when it is priced. */
 function rowsOf(payload: BillingPayload, k: string): Row[] {
   const rows: Row[] = payload.contracts.lines.filter(l => periodKey(l) === k).map((l, i) => ({
-    key: `${l.contract_id}-${l.value_stream}-${i}`, contract: displayName(l.contract_id),
+    key: `${l.contract_id}-${l.value_stream}-${i}`, contract: idWords(l.contract_id),
     line: streamLabel(l.value_stream), parties: `${partyWords(l.payer)} → ${partyWords(l.payee)}`,
     mwh: l.quantity_mwh, price: settledPrice(l), amount: l.amount }))
   const ex = payload.export?.[k]
@@ -134,9 +133,13 @@ export default function ContractsRevenueTab() {
   const stale = useResultsOutOfDate()
   const bill = useQuery({ queryKey: nk(project, 'results', 'billing'), queryFn: () => commercialApi.getBilling() })
   const cfe = useQuery({ queryKey: nk(project, 'results', 'cfe_score'), queryFn: () => commercialApi.getCfeScore() })
-  if (bill.isError) return <NoFigures failed what="contracts" />
-  if (!bill.isSuccess) return null
-  if (stale) return <ResultsOutOfDate />
-  return bill.data ? <ContractsTable payload={bill.data} cfe={cfe.data ?? null} currency={currency} />
-    : <NoFigures failed={false} what="contracts" />
+  if (!bill.isSuccess && !bill.isError) return null
+  return (
+    <div data-testid="results-view-contracts_revenue">
+      {bill.isError ? <NoFigures failed what="contracts" />
+        : stale ? <ResultsOutOfDate />
+        : bill.data ? <ContractsTable payload={bill.data} cfe={cfe.data ?? null} currency={currency} />
+        : <NoFigures failed={false} what="contracts" />}
+    </div>
+  )
 }
