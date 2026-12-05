@@ -159,14 +159,14 @@ def test_a_mip_with_no_recorded_gap_is_not_optimal_and_says_so():
         "kind": "mip",
         "gap": None,
         "optimal": False,
-        "disclosure": "Integer (MIP) solve; the relative optimality gap was not recorded.",
+        "disclosure": "This is an integer solve, and the relative optimality gap was not recorded.",
     }
 
 
 def test_the_disclosure_names_the_gap():
     assert sv.classify(_committable(), _cfg())["disclosure"] == (
-        "Integer (MIP) solve to a relative optimality gap of 0.02; "
-        "costs may exceed the optimum by up to that share."
+        "This is an integer solve with a relative optimality gap of 2 %. "
+        "Costs may exceed the optimum by up to that share."
     )
 
 

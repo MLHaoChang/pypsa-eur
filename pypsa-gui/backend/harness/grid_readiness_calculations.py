@@ -30,10 +30,10 @@ CAVEATS = {"ramp_rate": "This is before mitigation.",
            "rapid_voltage_change": "This is before mitigation. It is a screening upper bound.",
            "rapid_voltage_change_infrequent": "It is a screening upper bound.",
            "motor_start:": "It is a screening estimate.",
-           "ssti_uif": "It is a screening result. The binding answer is the electromagnetic-transient study.",
-           "subsync_series_resonance": "It is a screening result. The binding answer is the electromagnetic-transient study.",
+           "ssti_uif": "It is a screening result. The binding answer is the electromagnetic-transient (EMT) study.",
+           "subsync_series_resonance": "It is a screening result. The binding answer is the electromagnetic-transient (EMT) study.",
            **dict.fromkeys(("campus_scr", "campus_escr", "campus_wscr"),
-                           "It is a static screen. The binding answer is the root-mean-square or electromagnetic-transient study.")}
+                           "It is a static screen. The binding answer is the root-mean-square (RMS) or electromagnetic-transient (EMT) study.")}
 METRICS = {
     "checked_pass": {"formula_id": "grid-readiness-checked-pass/1", "unit": "rows",
                      "label": "Scorecard rows checked as pass"},
@@ -56,6 +56,8 @@ DISPOSITION_WORDS = {
     "boundary_disagreement": "its stored, rounded value sits on the limit, so its verdict cannot be recomputed",
     "rule_mismatch": "it does not declare the rule the scorecard uses for it",
 }
+# The words the Grid readiness panel shows for each verdict (GridReadinessScorecard.tsx).
+VERDICT_WORDS = {"pass": "Pass", "warn": "Warn", "fail": "Fail", "unknown": "Unknown"}
 COMPARATOR_WORDS = {"<=": "at most", "<": "below", ">=": "at least"}
 
 
@@ -187,7 +189,7 @@ def notes(raw, label):
             unit = label(str(row["unit"])) if row.get("unit") else ""
             words = COMPARATOR_WORDS[row["rule"]["comparator"]]
             lines.append(f"{name} is {_with_unit(row['project_value'], unit)}, against a limit of {words} "
-                         f"{_with_unit(row['limit'], unit)}. The verdict is {row['verdict']}.")
+                         f"{_with_unit(row['limit'], unit)}. The verdict is {VERDICT_WORDS.get(row['verdict'], row['verdict'])}.")
             if (caveat := _by_id(CAVEATS, row["id"])):
                 lines.append(caveat)
             if row.get("assumed"):

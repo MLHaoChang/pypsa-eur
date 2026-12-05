@@ -336,3 +336,16 @@ def test_a_verdict_flipped_at_the_boundary_moves_one_count():
     below = [_row("scr", 3.0 - 1e-12, 3.0, G.RULE_SCR, "warn")]  # zero tolerance: any shortfall warns
     assert counts(at) == {"checked_pass": 1, "checked_warn": 0, "checked_fail": 0, "not_checked": 0}
     assert counts(below) == {"checked_pass": 0, "checked_warn": 1, "checked_fail": 0, "not_checked": 0}
+
+
+def test_every_verdict_reads_in_the_panels_words(monkeypatch):
+    """UX 41 (#2401): the card says Pass, Warn, Fail and Unknown as the Grid readiness panel does."""
+    assert R.VERDICT_WORDS == {"pass": "Pass", "warn": "Warn", "fail": "Fail", "unknown": "Unknown"}
+    monkeypatch.setattr(R, "disposition", lambda row, registered=None: ("checked", row["verdict"]))
+    row = {"id": "scr", "requirement": "Short-circuit ratio", "unit": "", "rule": {"comparator": ">="},
+           "project_value": 5.0, "limit": 3.0}
+    for key, word in R.VERDICT_WORDS.items():
+        raw = {**raw_for([]), "rows": [{**row, "verdict": key}]}
+        notes = R.notes(raw, str)
+        assert f"The verdict is {word}." in "\n".join(notes), key
+        assert f"The verdict is {key}." not in "\n".join(notes), key

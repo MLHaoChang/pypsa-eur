@@ -76,7 +76,7 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Link flow follows the PyPSA sign convention. "
+    "Link flow follows the model's sign convention. "
     "Positive input power is taken from the first bus. Negative output power is delivered at the second bus. "
     "The output equals minus the efficiency times the input, using the time-varying efficiency where the link has one. "
     "Energies are net over the window and weighted by the generator time-step weights. "

@@ -99,7 +99,7 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Store power follows the PyPSA sign convention. Positive power is discharge to the bus and negative power is charging. "
+    "Store power follows the model's sign convention. Positive power is discharge to the bus and negative power is charging. "
     "Energies are weighted by the store time-step weights. "
     "The standing loss is one minus the standing efficiency over the step, applied to the energy held before each time step. "
     "Where the store has a time-varying standing loss, that is used. "

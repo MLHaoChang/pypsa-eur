@@ -254,7 +254,7 @@ def classify(n, config) -> dict:
         "kind": "mip",
         "gap": gap,
         "optimal": gap <= SOLVE_GAP_TOLERANCE,
-        "disclosure": f"This is an integer solve with a relative optimality gap of {gap:.3g}. "
+        "disclosure": f"This is an integer solve with a relative optimality gap of {gap * 100:.3g} %. "
         "Costs may exceed the optimum by up to that share.",
     }
 
