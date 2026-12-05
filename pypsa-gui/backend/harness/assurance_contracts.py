@@ -76,7 +76,9 @@ DIRECTIONS = {
 # G2P-21 a widening moves the hash and `checked_tool_inputs` shows it is
 # additive, so new widenings need no entry here.
 V1_INPUT_ADDITIONS: dict[str, dict[str, list[str]]] = {
-    "ui_open_panel": {"results_tab": ["grid_risk"]},  # G2P-13 (#1194)
+    "ui_open_panel": {
+        "results_tab": ["grid_risk", "bill", "contracts_revenue"]
+    },  # G2P-13 (#1194); guided-results 08
 }
 _META = {"version", "pending", "directions"}
 

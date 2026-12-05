@@ -2059,7 +2059,9 @@
   "ui_open_panel": {
    "results_tab": {
     "enum": [
-     "grid_risk"
+     "grid_risk",
+     "bill",
+     "contracts_revenue"
     ]
    }
   }
@@ -2423,6 +2425,8 @@
       "storage",
       "asset",
       "investment",
+      "bill",
+      "contracts_revenue",
       "adequacy",
       "fmea",
       "flows",

@@ -421,6 +421,7 @@ def compute_billing(n, cfg, *, state: dict | None = None,
                       "retail": retail},
         "gap_summary": _gap_summary(gap),
         "per_period": per_period,
+        "export": _export(n, commercial),
         "gap": gap,
         "provenance": {**bill.provenance, "contracts": record},
         # Reserve capacity payments (DC 06): only when the config has products.
@@ -428,6 +429,14 @@ def compute_billing(n, cfg, *, state: dict | None = None,
                         "flags": reserve_flags, "not_modelled": RESERVE_NOT_MODELLED}}
            if reserve else {}),
     })
+
+
+def _export(n, commercial) -> dict:
+    """Per period: the export's volume (MWh), revenue and average price; {} when the
+    config prices no export (guided-results 08)."""
+    from services.results.value_flows import export_block
+
+    return export_block(n, commercial)
 
 
 # ── the bill preview of a draft tariff (IC P3 WP3.7b) ──────────────────────

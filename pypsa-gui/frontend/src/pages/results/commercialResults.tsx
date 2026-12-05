@@ -1,0 +1,77 @@
+// Shared by Results › Commercial & finance › Bill and Contracts & revenue (guided-results 08):
+// the project currency, the tariff units, the empty/failed/out-of-date states, the link to the
+// inputs and the figure formats. Both tabs only lay out what GET /results/billing and
+// /results/cfe_score return; nothing is priced here.
+import { useQuery } from '@tanstack/react-query'
+import ResultState from '../../components/ResultState'
+import ResultsOutOfDate from '../../components/ResultsOutOfDate'
+import { financeApi } from '../../api/finance'
+import { simulationApi } from '../../api/simulation'
+import { useUIStore } from '../../store/uiStore'
+import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
+import { displayName } from '../../utils/displayName'
+import { nk } from '../../utils/queryKeys'
+import { signedMoney } from '../../utils/money'
+import { withReturnFrom } from '../../layout/flowNavigation'
+import { openPanel } from './openPanel'
+
+/** The project's currency: the finance inputs' (blank reads EUR, as their form says). */
+export function useProjectCurrency(): string {
+  const project = useUIStore(s => s.currentProject)
+  const finance = useQuery({ queryKey: nk(project, 'simulation', 'finance'),
+                             queryFn: () => financeApi.getFinance(), retry: false })
+  return finance.data?.finance?.currency || 'EUR'
+}
+
+/** Every `TariffUnit` of models/commercial.py has its words here (a test reads the model). */
+export const UNIT_WORDS: Record<string, string> = {
+  per_kwh: 'per kWh', per_kw_month: 'per kW and month', per_kw_year: 'per kW and year',
+  per_month: 'per month', per_kva_year: 'per kVA and year', per_day: 'per day',
+}
+/** Each import-tariff item's charging unit, by item id (the bill mixes them). */
+export function useTariffUnits(): Record<string, string> {
+  const project = useUIStore(s => s.currentProject)
+  const { data } = useQuery({ queryKey: nk(project, 'simulation', 'solver_config'),
+                              queryFn: () => simulationApi.getSolverConfig(), retry: false })
+  const items = ((data?.commercial as { import_tariff?: { items?: Array<{ id: string; unit?: string }> } } | undefined)
+    ?.import_tariff?.items ?? [])
+  return Object.fromEntries(items.map(i => [i.id, (i.unit && UNIT_WORDS[i.unit]) || '—']))
+}
+
+/** An id as words, with the commercial acronyms `displayName` does not know. */
+export const idWords = (id: string) => displayName(id).replace(/\bPpa\b/g, 'PPA').replace(/\bIpp\b/g, 'IPP')
+
+/** A period key: "_" is the whole run (a single-period solve), else the investment year. */
+export const periodLabel = (k: string) => (k === '_' ? 'Whole run' : k)
+
+/** One notation per tab: money() with the minus before the symbol. */
+export const amountText = (v: number | null | undefined, currency: string) =>
+  (v == null || !Number.isFinite(v) ? '—' : signedMoney(v, currency))
+/** The currency's symbol for a header ("€"), the code when it has none. */
+export const currencySymbol = (currency: string) => signedMoney(0, currency).replace(/[\s\u00a0]*0$/, '') || currency
+export const fmtMwh = (v: number | null | undefined) =>
+  (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))
+export const fmtPrice = (v: number | null | undefined) =>
+  (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+
+/** Link to section 7's tariffs and contracts, mode-aware, with Back to Results. */
+export function InputsLink() {
+  return (
+    <button type="button" className="text-[11px] underline text-link" data-testid="commercial-inputs-link"
+            onClick={() => withReturnFrom(() => {
+              useUIStore.getState().requestEconomicsTab('tariffs')
+              openPanel('commercial', 'economics')
+            }, 'Results & reports')}>
+      Tariffs and contracts ›</button>
+  )
+}
+
+/** What a tab shows instead of figures: not run, out of date, or the read failed. */
+export function NoFigures({ failed, what }: { failed: boolean; what: string }) {
+  const stale = useResultsOutOfDate()
+  if (failed) {
+    return <ResultState state="unavailable" reason={`The ${what} could not be read. Try again in a moment.`} />
+  }
+  if (stale) return <ResultsOutOfDate />
+  return <ResultState state="not_run" reason={`Run the optimisation to see the ${what}.`} />
+}

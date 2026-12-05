@@ -90,6 +90,8 @@ const HAND = {
   '/api/results/displayed/overview': kind => bound(kind, 'overview',
     parts(kind, ['generators', 'storage_dispatch', 'loads', 'curtailment', 'lost_load', 'cost_breakdown'])),
   '/api/results/displayed/storage': kind => bound(kind, 'storage', rec(kind, '/api/results/storage_dispatch')),
+  // Contracts & revenue reads the CFE score too; the fixture's run has none (204), as billing does.
+  '/api/results/cfe_score': () => [204, null],
   '/api/results/displayed/grid_risk': () => [200, { status: 'ok', data: GRID_RISK,
     binding: { version: 1, project_id: 'p', project_name: PROJECT, scope: 'current', view: 'grid_risk', input_sha256: 'a'.repeat(64), data_sha256: 'b'.repeat(64) } }],
 }
@@ -120,6 +122,8 @@ export const TAB_ROUTES = {
   grid_risk: ['/api/results/displayed/grid_risk'],
   products: ['/api/results/process_view', '/api/results/lcoh'],
   fmea: ['/api/results/fmea_modes', `${P}/worksheet`, `${P}/stress_scenarios`, '/api/results/fmeca'],
+  bill: ['/api/results/billing'],
+  contracts_revenue: ['/api/results/billing', '/api/results/cfe_score'],
   investment: ['/api/simulation/commercial/poc', '/api/results/billing', '/api/results/value_flows', '/api/results/investment_case'],
   asset: ['/api/results/asset/assets', '/api/results/asset/Bus/B1'],
   // Not a tab: the retained run discuss_project_run opens.
