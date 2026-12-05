@@ -60,12 +60,13 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "AC power flow: apparent power from the flow's own results, max(hypot(p0, q0), hypot(p1, q1)); "
-    "no N-1 and no voltage limits. The limit is the rating times s_max_pu per snapshot. "
-    "Hours use generator snapshot weights. Values cover converged snapshots only; a "
-    "non-converged or unknown snapshot is excluded and named in the receipt's warning. "
-    "A branch with any missing flow or zero limit at a converged snapshot is unavailable; "
-    "one with no reactive flow recorded answers its rating only."
+    "This is an AC power flow. The apparent power is the larger of the two terminal values, from the flow's own results. "
+    "It has no N-1 check and no voltage limits. "
+    "The limit is the rating times the per-time-step maximum loading factor. "
+    "Hours use the generator time-step weights. "
+    "Values cover converged time steps only. A time step that did not converge, or is unknown, is excluded and named in the receipt's warning. "
+    "A branch with any missing flow or zero limit at a converged time step is unavailable. "
+    "A branch with no reactive flow recorded answers its rating only."
 )
 
 
@@ -279,9 +280,9 @@ def notes(raw, scope):
     a, b = branch._window(raw, scope)
     kept, excluded, _ = _convergence(raw, a, b)
     return [
-        f"{raw['branch']['class']} values cover {len(kept)} of {b - a + 1} snapshots"
+        f"{raw['branch']['class']} values cover {len(kept)} of {b - a + 1} time steps"
         + (
-            "; the others did not converge or are unknown."
+            ". The others did not converge or are unknown."
             if excluded
             else ", all converged."
         )

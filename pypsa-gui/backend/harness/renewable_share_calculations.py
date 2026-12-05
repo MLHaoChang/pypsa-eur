@@ -251,6 +251,7 @@ def notes(raw, scope, label):
 
     return [
         f"{count(raw['generators'], 'non-renewable generator')} and {count(raw['loads'], 'load')} are counted. "
-        f"{count(raw['renewable_generators'], 'renewable generator')} supply the rest.",
+        f"{count(raw['renewable_generators'], 'renewable generator')} "
+        f"{'supplies' if raw['renewable_generators'] is not None and len(raw['renewable_generators']) == 1 else 'supply'} the rest.",
         "The share is in percent. The difference between two shares is in percentage points.",
     ]

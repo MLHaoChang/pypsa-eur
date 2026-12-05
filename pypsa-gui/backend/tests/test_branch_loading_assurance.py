@@ -12,6 +12,7 @@ from harness import assurance_scope, branch_calculations
 from services import workflow_tools
 from services.loadflow_summary import get_loadflow_summary
 from tests.assurance_acceptance.support import approval, public_text
+from tests.test_aa36_card_text import _clean
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_assurance_metrics import NumericalProvider
 from tests.test_workflow_tools import baseline  # noqa: F401
@@ -72,6 +73,12 @@ def solve_named(ctx, name):
     return ctx
 
 
+def _card_words(text):
+    """The note and disclosure words. The frozen metric label "Rating (s_nom_opt ...)" belongs to the /1
+    definition hash and stays; AA 53 PR2 logs it for a later profile version."""
+    return "\n".join(line for line in text.splitlines() if not line.startswith("Rating (s_nom_opt"))
+
+
 def run_scope(checked, ctx, checked_scope, values):
     frames = checked.run(NumericalProvider(values), message="Check loading.", checked_scope=checked_scope)
     record = approval(frames)
@@ -107,10 +114,11 @@ def test_line_loading_matches_the_hand_values_and_the_load_flow_tab(grid, checke
     assert row["util_pct"] == pytest.approx(LINE["peak_branch_utilisation"])
     assert row["h_over_limit"] == pytest.approx(LINE["hours_above_rating"])
     text = public_text(frames)
-    assert "Branch L12" in text and "Active power (P only)" in text
-    assert "no N-1 and no voltage limits" in text
+    assert "Branch L12" in text and "This is active power only" in text
+    assert "no N-1 check and no voltage limits" in text
     assert "any missing flow or zero limit in the window is unavailable" in text
-    assert "1 Lines and 0 Transformers; 0 Links excluded." in text
+    assert "1 line and 0 transformers are counted. 0 links are excluded." in text
+    _clean(_card_words(text))  # AA 53: no "; " chain, raw id or engine key
 
 
 def test_an_observed_overload_counts_weighted_hours_like_the_tab(grid, checked):
@@ -145,7 +153,7 @@ def test_q_left_by_an_earlier_power_flow_is_never_mixed_into_lopf_flow(grid, che
 def test_links_are_excluded_and_counted(grid, checked):
     grid.network.add("Link", "DC", bus0="B1", bus1="B2", p_nom=0)
     frames, _ = run(checked, solve(grid), "L12", LINE)
-    assert "1 Lines and 0 Transformers; 1 Links excluded." in public_text(frames)
+    assert "1 line and 0 transformers are counted. 1 link is excluded." in public_text(frames)
 
 
 def test_a_missing_terminal_flow_makes_the_branch_unavailable(grid, checked):
@@ -206,7 +214,7 @@ def test_a_branch_named_network_needs_its_class(grid, checked):
     ctx = solve_named(grid, "network")
     frames = checked.run(NumericalProvider({"max_branch_utilisation": 100, "branches_above_rating": 0}),
                          message="Check loading.", checked_scope=scope(ctx, "network", NETWORK))
-    assert "A Line named network exists; name its class to check that branch." in public_text(frames)
+    assert "A line named network exists. Name its class to check that branch." in public_text(frames)
     _, answer = run_scope(checked, ctx, scope(ctx, "network", component_class="Line"), LINE)
     assert values(answer) == pytest.approx(LINE)
 
@@ -225,3 +233,40 @@ def test_scope_and_grammar():
         assurance_scope.validate({"version": 1, "profile": NETWORK, "project_id": "p", "entity_id": "L12"})
     with pytest.raises(ValueError, match="network_scope_required"):
         assurance_scope.validate({"version": 1, "profile": BRANCH, "project_id": "p", "entity_id": "network"})
+
+
+def test_a_record_stored_by_masters_code_replays_with_its_own_text(grid, checked):
+    """AA 53 PR2 (GK B (83) 2): master's (f2b325a7) branch-loading/1 answer and evidence records for
+    this module's grid with one Link. Owner and project ids are this run's, the expiry is reset;
+    every other byte is master's. Stored text is served as stored, never re-rendered."""
+    import hashlib
+    import json
+    import pathlib
+    import time
+
+    from services import assurance_records as records
+
+    captured = json.loads(
+        (pathlib.Path(__file__).parent / "fixtures" / "aa53" / "branch-loading-master.json").read_text()
+    )
+    grid.network.add("Link", "DC", bus0="B1", bus1="B2", p_nom=0)
+    ctx = solve(grid)
+    raw = json.dumps(captured["records"]).replace(captured["owner_id"], records.actor_id()).replace(
+        captured["project_id"], ctx.project_uuid
+    )
+    for record_id, record in json.loads(raw).items():
+        record["expires_at"] = time.time() + 3600
+        records.save(record, record_id)
+    old_text = captured["records"][captured["answer_id"]]["text"]
+    assert "1 Lines and 0 Transformers; 1 Links excluded." in old_text  # master's wording, kept
+    response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["text"] == old_text
+    assert answer["receipt"]["content_sha256"] == hashlib.sha256(old_text.encode()).hexdigest()
+
+
+def test_one_excluded_link_agrees_with_its_verb(grid, checked):
+    grid.network.add("Link", "DC", bus0="B1", bus1="B2", p_nom=0)
+    frames, _ = run(checked, solve(grid), "L12", LINE)
+    assert "1 link is excluded." in public_text(frames)

@@ -23,7 +23,7 @@ figure with a named reason; it never widens the tolerance.
 
 import math
 
-from harness import profile_common
+from harness import answer_numbers, profile_common
 
 PROFILE = "system-cost-breakdown/1"
 # Relative to max(1, |objective|). The hand basis is evaluated on the solver's own
@@ -104,12 +104,15 @@ METRICS = {
 }
 NETWORK_ONLY = frozenset({"objective_residual"})
 DISCLOSURE = (
-    "System cost is capex (cost coefficient per modelled horizon times optimal capacity) plus "
-    "objective-weighted opex, summed per carrier over Generators, Links, StorageUnits, Stores, Lines and "
-    "Transformers. It is published only when the extendable capex plus all opex reproduces the LP "
-    "objective; non-extendable capex is reported but is not in the objective. Whole horizon only. "
-    "An extendable asset with existing capacity, an overnight cost without its own discount rate and "
-    "finite lifetime, a composite asset, a curtailment penalty or a scaled objective withholds every figure."
+    "System cost is the capital cost plus the objective-weighted operating cost, summed per carrier "
+    "over generators, links, storage units, stores, lines and transformers. "
+    "The capital cost is the cost coefficient per modelled horizon times the optimal capacity. "
+    "It is published only when the extendable capital cost plus all operating cost reproduces the optimisation objective. "
+    "Non-extendable capital cost is reported but is not in the objective. "
+    "Only the whole horizon is covered. "
+    "Every figure is withheld for any of these: an extendable asset with existing capacity, "
+    "an overnight cost without its own discount rate and finite lifetime, a composite asset, "
+    "a curtailment penalty or a scaled objective."
 )
 
 
@@ -376,7 +379,7 @@ def notes(raw, scope, label):
     count = len(raw["assets"])
     carriers = sorted({a["carrier"] for a in raw["assets"]})
     return [
-        f"{count} assets over {len(carriers)} carriers; figures cover the whole solved horizon.",
-        "Checked against the LP objective: extendable capex plus opex must reproduce it "
-        f"within {RESIDUAL_TOLERANCE:g} of its size.",
+        f"{answer_numbers.noun(count, 'asset')} over {answer_numbers.noun(len(carriers), 'carrier')} {'is' if count == 1 else 'are'} counted. The figures cover the whole solved horizon.",
+        "The figures are checked against the optimisation objective. Extendable capital cost plus operating cost must reproduce it "
+        "within a very small tolerance of its size.",
     ]

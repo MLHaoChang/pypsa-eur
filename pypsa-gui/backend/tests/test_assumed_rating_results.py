@@ -406,7 +406,7 @@ def test_sealed_above_rating_count_leaves_an_assumed_branch_out_and_says_so(
     assert facts["branches_above_rating"] == 1
     assert facts["max_branch_utilisation"] == pytest.approx(150)  # loading stays
     assert any(
-        "1 branch(es) with an assumed rating" in line
+        "1 branch has an assumed rating" in line and "It is left out" in line
         for line in branch_calculations.notes(assumed)
     )
     assert not any(
@@ -495,8 +495,7 @@ def test_every_branch_assumed_leaves_the_network_count_unavailable_not_zero(
         "rating_assumed"
     ]
     assert any(
-        "2 branch(es) with an assumed rating" in n
-        for n in branch_calculations.notes(raw)
+        "2 branches have an assumed rating" in n for n in branch_calculations.notes(raw)
     )
 
 
@@ -539,7 +538,7 @@ def test_marker_less_sealed_facts_equal_the_literal_master_output(monkeypatch):
         },
     ]
     assert branch_calculations.notes(raw) == [
-        "2 Lines and 0 Transformers; 0 Links excluded."
+        "2 lines and 0 transformers are counted. 0 links are excluded."
     ]
 
 
@@ -680,8 +679,7 @@ def test_case14_one_assumed_line_is_left_out_of_the_sealed_count(monkeypatch):
     assert got["branches_above_rating"] == len(n.lines) - 1
     assert got["max_branch_utilisation"] == pytest.approx(150)
     assert any(
-        "1 branch(es) with an assumed rating" in x
-        for x in branch_calculations.notes(raw)
+        "1 branch has an assumed rating" in x for x in branch_calculations.notes(raw)
     )
 
 
@@ -695,6 +693,6 @@ def test_case14_all_lines_assumed_leaves_the_count_unavailable_not_zero(monkeypa
     reasons = {s["metric"]: s.get("reason") for s in slots}
     assert reasons["branches_above_rating"] == "rating_assumed"
     assert any(
-        f"{len(n.lines) + len(n.transformers)} branch(es) with an assumed rating" in x
+        f"{len(n.lines) + len(n.transformers)} branches have an assumed rating" in x
         for x in branch_calculations.notes(raw)
     )

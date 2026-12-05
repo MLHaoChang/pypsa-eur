@@ -28,9 +28,10 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Observed LP marginal prices of this bus; the mean is time-weighted with generator snapshot "
-    "weights. At VoLL means a price within 1e-6 of the VoLL the solve used. Which unit sets the "
-    "price is not checked."
+    "These are the observed marginal prices of this bus from the optimisation. "
+    "The mean is time-weighted with the generator time-step weights. "
+    "At the value of lost load means a price equal, within a very small tolerance, to the value of lost load the solve used. "
+    "Which unit sets the price is not checked."
 )
 
 

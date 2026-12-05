@@ -12,6 +12,7 @@ from harness import assurance_scope
 from harness.curtailment_calculations import RESIDUAL_TOLERANCE
 from services import workflow_tools
 from tests.assurance_acceptance.support import approval, public_text
+from tests.test_aa36_card_text import _clean
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_assurance_metrics import NumericalProvider
 from tests.test_workflow_tools import baseline  # noqa: F401
@@ -76,7 +77,7 @@ def test_bus_price_is_time_weighted_and_observed(priced, checked):
     frames = ask(checked, ctx, "bus-price/1", "B1", PRICE)
     assert answered(checked, frames) == pytest.approx(PRICE)
     text = public_text(frames)
-    assert "Bus B1" in text and "time-weighted with generator snapshot weights" in text
+    assert "Bus B1" in text and "time-weighted with the generator time-step weights" in text
 
 
 def test_hours_at_voll_use_the_solves_voll_and_need_one(priced, checked):
@@ -121,7 +122,7 @@ def test_a_fuel_curve_generator_leaves_its_emissions_not_established(gas, checke
     ctx = solve(gas)
     frames = ask(checked, ctx, "generator-emissions/1", "G1", {"generator_emissions": 8.5})
     assert slots(frames)["generator_emissions"]["reason"] == "fuel_curve_generator"
-    assert "1 generators burn fuel by a fuel curve" in public_text(frames)
+    assert "1 generator burns fuel by a fuel curve, with a slope and a no-load fuel use." in public_text(frames)
     frames = ask(checked, ctx, "network-emissions/1", "network", {"total_emissions": 8.5})
     assert slots(frames)["total_emissions"]["reason"] == "fuel_curve_generator"
 
@@ -155,7 +156,7 @@ def test_network_emissions_refuse_when_storage_carries_co2(gas, checked):
     frames = ask(checked, ctx, "network-emissions/1", "network", {})
     assert {s["reason"] for s in approval(frames)["receipt"]["result_slots"]} == {"emissions_outside_scope"}
     frames = ask(checked, ctx, "generator-emissions/1", "G1", {"generator_emissions": 8.5})
-    assert "This generator only; 1 Links or stores elsewhere carry CO2." in public_text(frames)
+    assert "This generator only is counted. 1 link or store elsewhere carries CO2." in public_text(frames)
 
 
 def test_a_link_into_a_co2_bus_refuses_the_network_total(gas, checked):
@@ -172,7 +173,8 @@ def test_a_co2_price_without_a_cap_is_never_a_shadow_price(gas, checked):
     ctx = solve(gas)
     frames = ask(checked, ctx, "network-emissions/1", "network", {"total_emissions": 8.5})
     assert slots(frames)["co2_cap_shadow_price"]["reason"] == "no_co2_cap"
-    assert "CO2 is priced at 25 EUR/tCO2 via co2_price (not a cap); no shadow price." in public_text(frames)
+    assert "CO2 is priced at €\u00a025/tCO2, as a price and not as a cap. There is no shadow price." in public_text(frames)
+    _clean("\n".join(l for l in public_text(frames).splitlines() if "unavailable (" not in l))  # AA 53; the shared reason-code line is not a note: no "; " chain, raw id or engine key
     gas.solver_state["solver_config"].co2_price = 0.0
 
 
@@ -246,3 +248,24 @@ def test_grammar():
     assert profile("Show the emissions for network") == ("network-emissions/1", "network")
     assert profile("Show the curtailment for network") == ("curtailment/1", "network")
     assert profile("Show the price for network") is None
+
+
+def test_emissions_and_cost_counts_agree_with_one():
+    from harness import emissions_calculations as em
+    from harness import system_cost_calculations as sc
+
+    def raw(n):
+        gens = {f"G{i}": {"fuel_curve": True, "co2": 1.0, "defined": False} for i in range(n)}
+        return {"entity_id": "G0", "generators": gens, "co2_elsewhere": n, "valid_solve": True, "cap": True, "co2_price": 0}
+
+    one = "\n".join(em.notes(raw(1), ""))
+    assert "1 generator burns fuel" in one and "1 generator has no carrier entry and counts" in one
+    assert "1 link or store elsewhere carries CO2." in one
+    two = "\n".join(em.notes(raw(2), ""))
+    assert "2 generators burn fuel" in two and "2 links or stores elsewhere carry CO2." in two
+
+    def assets(n):
+        return {"assets": [{"carrier": "wind"} for _ in range(n)]}
+
+    assert sc.notes(assets(1), {}, "")[0].startswith("1 asset over 1 carrier is counted.")
+    assert sc.notes(assets(2), {}, "")[0].startswith("2 assets over 1 carrier are counted.")

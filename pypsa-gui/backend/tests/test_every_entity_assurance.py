@@ -33,13 +33,15 @@ MASTER_GENERATOR = (
 )
 MASTER_BRANCH = (
     "Branch L12. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
-    "1 Lines and 0 Transformers; 0 Links excluded.\nPeak loading against the rating: 100 %.\n"
+    "1 line and 0 transformers are counted. 0 links are excluded.\nPeak loading against the rating: 100 %.\n"
     "Weighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\n"
     "Rating (s_nom_opt if extendable, else s_nom): 8 MVA.\n"
-    "Active power (P only), from the LOPF: an active-power proxy, not an AC thermal assessment; "
-    "no N-1 and no voltage limits. Flow is the larger terminal magnitude; the limit is the rating "
-    "times s_max_pu per snapshot. Hours use generator snapshot weights. Lines and Transformers only; "
-    "Links are excluded. A branch with any missing flow or zero limit in the window is unavailable."
+    "This is active power only, from the optimal power flow. It is an active-power proxy, not an AC thermal assessment. "
+    "It has no N-1 check and no voltage limits. "
+    "Flow is the larger terminal magnitude. The limit is the rating times the per-time-step maximum loading factor. "
+    "Hours use the generator time-step weights. "
+    "Only lines and transformers are covered. Links are excluded. "
+    "A branch with any missing flow or zero limit in the window is unavailable."
 )
 
 
@@ -378,7 +380,8 @@ def test_every_line_is_sectioned_with_its_links_line(grid, checked):
     ]
     text = public_text(frames)
     assert (
-        "All 6 lines. Requested snapshots" in text and "\n0 Links excluded.\n" in text
+        "All 6 lines. Requested snapshots" in text
+        and "\n0 links are excluded.\n" in text
     )
 
 
@@ -641,7 +644,9 @@ def test_every_line_names_the_transformers_it_excludes(grid, checked):
     grid.network.add("Transformer", "T12", bus0="B1", bus1="B2", s_nom=8, x=0.1)
     ctx = fleet(grid, 2, lines=2)
     frames, _ = ask(checked, every(ctx, BRANCH))
-    assert "\n0 Links excluded.\n1 Transformers excluded.\n" in public_text(frames)
+    assert "\n0 links are excluded.\n1 transformer is excluded.\n" in public_text(
+        frames
+    )
 
 
 def test_a_population_answer_clears_the_retained_context(grid, checked, monkeypatch):

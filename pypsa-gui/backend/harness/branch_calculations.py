@@ -14,6 +14,8 @@ import math
 
 import pandas as pd
 
+from harness import answer_numbers
+
 PROFILE = "branch-loading/1"
 NETWORK_PROFILE = "network-loading/1"
 PROFILES = (PROFILE, NETWORK_PROFILE)
@@ -59,10 +61,11 @@ NETWORK_METRICS = {
     },
 }
 DISCLOSURE = (
-    "Active power (P only), from the LOPF: an active-power proxy, not an AC thermal assessment; "
-    "no N-1 and no voltage limits. Flow is the larger terminal magnitude; the limit is the rating "
-    "times s_max_pu per snapshot. Hours use generator snapshot weights. "
-    "Lines and Transformers only; Links are excluded. "
+    "This is active power only, from the optimal power flow. It is an active-power proxy, not an AC thermal assessment. "
+    "It has no N-1 check and no voltage limits. "
+    "Flow is the larger terminal magnitude. The limit is the rating times the per-time-step maximum loading factor. "
+    "Hours use the generator time-step weights. "
+    "Only lines and transformers are covered. Links are excluded. "
     "A branch with any missing flow or zero limit in the window is unavailable."
 )
 
@@ -283,17 +286,22 @@ def calculate(raw, scope):
 
 def notes(raw):
     """Always-shown scope line: which branches, and how many Links were left out."""
+    def _excluded(n, word):
+        return f"{answer_numbers.noun(n, word)} {'is' if n == 1 else 'are'} excluded"
+
     classes = [branch["class"] for branch in raw["branches"].values()]
     lines = [
-        f"{classes.count('Line')} Lines and {classes.count('Transformer')} Transformers; "
-        f"{raw['links_excluded']} Links excluded."
+        f"{answer_numbers.noun(classes.count('Line'), 'line')} and "
+        f"{answer_numbers.noun(classes.count('Transformer'), 'transformer')} are counted. "
+        f"{_excluded(raw['links_excluded'], 'link')}."
     ]
     assumed = sum(1 for b in raw["branches"].values() if b.get("rating_assumed"))
     if assumed:
         lines.append(
-            f"{assumed} branch(es) with an assumed rating (not stated in the file) are left out of "
-            "the above-rating count and hours; their loading is still shown."
+            f"{assumed} {'branch has' if assumed == 1 else 'branches have'} an assumed rating, which the file does not state. "
+            f"{'It is' if assumed == 1 else 'They are'} left out of the above-rating count and hours, "
+            f"and {'its' if assumed == 1 else 'their'} loading is still shown."
         )
     for component_class in raw.get("shadowed_branch_classes", []):
-        lines.append(f"A {component_class} named network exists; name its class to check that branch.")
+        lines.append(f"A {component_class.lower()} named network exists. Name its class to check that branch.")
     return lines

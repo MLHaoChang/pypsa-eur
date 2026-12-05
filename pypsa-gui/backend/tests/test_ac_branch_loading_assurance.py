@@ -105,7 +105,7 @@ def test_a_transformer_without_reactive_flow_answers_its_rating_only(ac_grid, ch
         "ac_branch_rating": None,
     }
     assert ac.notes(raw, scope) == [
-        "Transformer values cover 2 of 2 snapshots, all converged."
+        "Transformer values cover 2 of 2 time steps, all converged."
     ]
     frames = ac_ask_class(
         checked, ctx, "T12", "Transformer", {"ac_branch_rating": 40.0}
