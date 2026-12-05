@@ -216,8 +216,9 @@ def test_an_extendable_configured_input_differs_from_its_optimum_and_says_so(
         checked, ctx, "capacity/1", "G2", "Generator", values, metrics=list(values)
     )
     assert answered(checked, frames) == pytest.approx(values)
-    assert "Configured capacity is the input p_nom before the solve" in public_text(
-        frames
+    assert (
+        "The configured capacity is the input nominal capacity before the solve."
+        in public_text(frames)
     )
 
 
@@ -405,8 +406,11 @@ def test_both_figures_each_say_which_capacity_they_are(grid, checked):
         checked, ctx, "capacity/1", "G2", "Generator", values, metrics=list(values)
     )
     text = public_text(frames)
-    assert "The capacity after the solve is the solve's nominal capacity" in text
-    assert "The configured capacity is the input before the solve." in text
+    assert "The capacity after the solve is the nominal capacity in the solve" in text
+    assert (
+        "The configured capacity is the input nominal capacity before the solve."
+        in text
+    )
 
 
 def test_the_labelled_form_follows_up_with_its_own_class_selected(grid, chat, checked):
