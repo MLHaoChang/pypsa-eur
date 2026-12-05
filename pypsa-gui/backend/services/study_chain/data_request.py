@@ -302,3 +302,21 @@ def unfilled_required(ledger: Iterable[Any] | None) -> list[str]:
         for r in rows
         if r["required"]
     ]
+
+
+def apply_upload(project_dir, data: bytes) -> dict:
+    """Read a filled workbook against the project's ledger and store the good
+    answers in its template marker, under the marker's write lock. Returns
+    ``{"applied": n, "problems": [...]}``; a bad row is reported and not
+    applied. ``TimeoutError`` when the marker stays busy."""
+    from services.adequacy.dc_backup import _meta, _write_meta
+    from services.template_marker import write_lock
+
+    with write_lock(project_dir):
+        meta = _meta(project_dir)
+        ledger = meta.get("ledger", [])
+        answers, problems = read_answers(data, ledger)
+        if answers:
+            meta["ledger"] = apply_answers(ledger, answers)
+            _write_meta(project_dir, meta)
+    return {"applied": len(answers), "problems": problems}
