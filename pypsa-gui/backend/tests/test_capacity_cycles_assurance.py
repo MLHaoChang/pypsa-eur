@@ -7,6 +7,7 @@ import pytest
 from harness.storage_cycles_calculations import REL_TOLERANCE
 from services import workflow_tools
 from tests.assurance_acceptance.support import approval, public_text
+from tests.test_aa36_card_text import _clean
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_assurance_metrics import NumericalProvider
 from tests.test_storage_assurance import storage  # noqa: F401
@@ -105,7 +106,8 @@ def test_a_cyclic_unit_is_checked_against_its_bounds_and_says_so(storage, checke
     values = {"window_discharged_energy": expected, "energy_capacity": 20, "equivalent_cycles": expected / 20}
     frames = ask(checked, ctx, "storage-cycles/1", "Battery", "StorageUnit", values)
     assert answered(checked, frames) == pytest.approx(values)
-    assert "Cyclic unit: the state-of-charge trajectory is not verified, only its bounds." in public_text(frames)
+    assert "This unit is cyclic. The state-of-charge trajectory is not verified, only its bounds." in public_text(frames)
+    _clean(public_text(frames))  # AA 53 PR3
 
 
 @pytest.fixture
@@ -162,7 +164,8 @@ def test_a_line_states_mva_and_an_unbounded_build_never_reads_as_at_its_bound(bu
     n.add("Generator", "G3", bus="B1", p_nom_extendable=True, capital_cost=1, marginal_cost=0)
     ctx = solve(built)
     frames = ask(checked, ctx, "capacity/1", "L12", "Line", {"optimal_capacity": 8, "capacity_change": 0})
-    assert "Line s_nom in MVA: apparent power." in public_text(frames)
+    assert "The capacity of a line is its nominal apparent power, in MVA." in public_text(frames)
+    _clean(public_text(frames))  # AA 53 PR3: no "; " chain, raw id or engine key
     built_g3 = float(ctx.network.generators.at["G3", "p_nom_opt"])
     frames = ask(checked, ctx, "capacity/1", "G3", "Generator",
                  {"optimal_capacity": built_g3, "capacity_change": built_g3})

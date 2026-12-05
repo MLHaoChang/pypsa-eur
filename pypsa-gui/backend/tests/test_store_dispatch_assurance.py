@@ -705,21 +705,21 @@ def test_notes_name_the_sign_the_start_and_the_capacity(store_case):
     ctx = store_case()
     lines = store.notes(_raw(ctx), {}, str)
     assert lines == [
-        "Store at A: p > 0 is discharge to the bus, p < 0 charging; time-varying standing loss.",
-        "The window starts from e_initial, with no standing loss applied.",
-        "Fill is against the optimised capacity e_nom_opt (23 MWh).",
+        "Store at A. Positive power is discharge to the bus and negative power is charging. It uses the time-varying standing loss.",
+        "The window starts from the initial energy, with no standing loss applied.",
+        "Fill is against the optimised energy capacity of 23 MWh.",
     ]
     assert store.notes(_raw(ctx, "c"), {}, str)[1] == (
-        "The window starts from the last snapshot's energy (cyclic store)."
+        "The window starts from the energy at the last time step, because the store is cyclic."
     )
     windowed = {"start": STAMPS[1].isoformat(), "end": STAMPS[2].isoformat()}
     assert store.notes(_raw(ctx), windowed, str)[1] == (
-        "The window starts from the energy at the snapshot before the window."
+        "The window starts from the energy at the time step before the window."
     )
     raw = _hand_raw([1.0], e_nom_opt=None)
     raw["standing_loss_source"] = "static"
-    assert store.notes(raw, {}, str)[0].endswith("static standing loss.")
-    assert store.notes(raw, {}, str)[2].endswith("(not available).")
+    assert store.notes(raw, {}, str)[0].endswith("the static standing loss.")
+    assert store.notes(raw, {}, str)[2].endswith("energy capacity, which is not available.")
 
 
 @pytest.mark.parametrize("field,value", [("version", 2), ("profile", "link-flow/1")])

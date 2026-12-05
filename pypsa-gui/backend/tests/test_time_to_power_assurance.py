@@ -101,7 +101,7 @@ def test_a_single_stage_project_reads_its_modelled_year(baseline):
     raw, found, _ = facts(ctx)
     # One stage, the modelled 2030 year at the fixed 40 MW import; the phase is in from 2030-01-01.
     assert found["time_to_power_months"]["value"] == 15.0
-    assert "exact: energised throughout that period" in R.notes(raw, str)[0]
+    assert "The date is exact, because the grid was energised throughout that period." in R.notes(raw, str)
 
 
 @pytest.mark.parametrize(
@@ -244,7 +244,7 @@ def test_the_disclosure_says_grid_power_only_and_the_period_resolution():
     from harness import calculations
 
     words = calculations.disclosure(SCOPE)
-    assert "Grid-delivered power only" in words and "on-site generation" in words
+    assert "Only grid-delivered power counts" in words and "On-site generation" in words
     assert "not counted" in words and "partly energised" in words
 
 

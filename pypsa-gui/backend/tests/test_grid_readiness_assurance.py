@@ -53,7 +53,11 @@ def test_every_row_has_one_disposition_and_the_counts_add_up(tmp_path, tid, dc_l
     c = counts(rows)
     assert c["checked_pass"] + c["checked_warn"] + c["checked_fail"] + c["not_checked"] == len(rows)
     lines = R.notes(raw_for(rows), str)
-    assert len(lines) == 1 + len(rows)  # the grid-code line, then one per row
+    # The grid-code line, then at least one sentence per row (a caveat or an assumed limit adds more).
+    assert lines[0].startswith("Against ")
+    for row in rows:
+        name = str(row.get("requirement") or row["id"])
+        assert sum(1 for x in lines if x.startswith(name + " is ")) == 1, name
 
 
 def test_each_declared_rule_checks_its_row(tmp_path):
@@ -96,8 +100,8 @@ def test_unknown_not_scalar_and_categorical_are_named(tmp_path):
     assert any(k.startswith("energization_peak:") and v == "not_scalar" for k, v in kinds.items())
     assert kinds["grid_former"] == "categorical"
     text = "\n".join(R.notes(raw_for(rows), str))
-    assert "not checked; its verdict rests on inputs the scorecard does not store" in text
-    assert "not checked; a yes-or-no requirement" in text and "not checked; an input is missing" in text
+    assert "is not checked, because its verdict rests on inputs the scorecard does not store" in text
+    assert "is not checked, because it is a yes-or-no requirement" in text and "is not checked, because an input is missing" in text
 
 
 @pytest.mark.parametrize("source", ["6-pulse", "12-pulse"])
@@ -250,10 +254,11 @@ EXCLUDED = [{"id": "ramp_rate", "requirement": "Connection ramp rate", "reason":
 
 def test_checked_source_names_excluded_rows_and_why():
     raw = {**raw_for([]), "excluded": EXCLUDED}
-    line = R.notes(raw, str)[-1]
-    assert "Connection ramp rate (off-grid: the tie is open)" in line
-    assert "Energization peak 2030" in line and "not applicable" in line
-    assert not any("Left out" in x for x in R.notes(raw_for([]), str))
+    lines = R.notes(raw, str)
+    assert "Connection ramp rate is left out because off-grid: the tie is open." in lines
+    assert "Energization peak 2030 is left out because off-grid: the tie is open." in lines
+    assert any("not applicable" in x for x in lines)
+    assert not any("left out as not applicable" in x for x in R.notes(raw_for([]), str))
 
 
 def test_report_chapter_names_excluded_rows_and_why():
