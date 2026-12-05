@@ -94,12 +94,15 @@ def test_checked_input_has_useful_server_rendered_value(baseline, checked):
     assert "Static inputs" in public_text(frames)
 
 
-def test_checked_fractional_value_is_not_silently_rounded(baseline, checked):
+def test_checked_fractional_value_is_rounded_for_display_only(baseline, checked):
     value = 5.123456789012345
     baseline[0].network.loads.at["L1", "p_set"] = value
     frames = checked.load_fact(value=value)
     assert approval(frames)["verdict"] == "passed"
-    assert f"p_set = {value} MW" in public_text(frames)
+    # The card shows the rounded figure (GK B 83 ruling b); the receipt keeps
+    # the exact checked value.
+    assert "p_set = 5.123 MW" in public_text(frames)
+    assert f"p_set = {value} MW" not in public_text(frames)
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
