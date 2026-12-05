@@ -2,7 +2,7 @@
 // (assistant-assurance 06 S5). Results.tsx renders these; `tabsFor` is the same
 // rule read without a mounted panel, by the result-navigation browser journey
 // and its tests.
-import { Gauge, TrendingUp, Activity, Network as NetworkIcon, Layers, DollarSign, Cloud, Wallet, Scissors, AlertTriangle, BatteryCharging, Crosshair, ShieldAlert, ShieldCheck, Briefcase, Workflow, CalendarClock, Zap, FileText, FileDown, Package, Table2 } from 'lucide-react'
+import { Gauge, TrendingUp, Activity, Network as NetworkIcon, Layers, DollarSign, Cloud, Wallet, Scissors, AlertTriangle, BatteryCharging, Crosshair, ShieldAlert, ShieldCheck, Briefcase, Workflow, CalendarClock, Zap, FileText, FileDown, Package, Table2, Receipt, Handshake } from 'lucide-react'
 import type { UiMode } from '../../store/uiStore'
 import type { ResultsTab } from './groups'
 
@@ -33,6 +33,8 @@ export const TABS: Array<{ id: ResultsTab; label: string; Icon: typeof TrendingU
   { id: 'grid_risk',  label: 'Grid risk to production', Icon: ShieldAlert, tip: 'Each grid risk (ride-through, island, N-1, connection curtailment) as lost tonnes, then EUR, per year', processOnly: true },
   { id: 'products',   label: 'Products',           Icon: Package,          tip: 'What the site makes (hydrogen, ammonia, …): output in its own unit, running time and, for hydrogen, the cost per kg', productsOnly: true },
   { id: 'fmea',       label: 'FMEA',               Icon: ShieldAlert,      tip: 'Failure modes ranked by criticality (€ per year): computed rows + expert class-D rows, mitigability, CSV export' },
+  { id: 'bill',       label: 'Bill',               Icon: Receipt,          tip: 'The site\'s energy bill of the last run by tariff component, per year, in the project currency' },
+  { id: 'contracts_revenue', label: 'Contracts & revenue', Icon: Handshake, tip: 'Each contract of the last run: volume, price and what it paid or earned, and the CFE score where the run has one' },
   { id: 'investment', label: 'Investment case',    Icon: Briefcase,        tip: 'The investment case: the site bill, participants and value flows, the Library, tariffs and contracts', expertOnly: true },
   { id: 'asset',      label: 'Asset Detail',       Icon: Crosshair,        tip: 'One asset in full — every applicable result, as numbers or charts, exportable', expertOnly: true },
 ]

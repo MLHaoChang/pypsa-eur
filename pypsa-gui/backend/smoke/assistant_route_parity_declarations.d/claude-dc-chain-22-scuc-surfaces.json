@@ -1,0 +1,10 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/results/scuc",
+   "reason": "ui-pointer",
+   "decision": "SCUC-CHAT-1"
+  }
+ ]
+}

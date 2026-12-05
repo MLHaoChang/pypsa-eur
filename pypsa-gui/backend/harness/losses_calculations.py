@@ -15,6 +15,7 @@ bad value anywhere gives no figure for any window. AC power-flow losses
 
 import math
 
+from harness import answer_numbers
 from harness import profile_common
 from harness.derived import NEAR_ZERO
 
@@ -71,10 +72,10 @@ METRICS = {
 }
 NETWORK_ONLY = frozenset({"demand_energy", "loss_pct_of_demand"})
 DISCLOSURE = (
-    "Losses are the LP's own loss variables (transmission_losses on the solve), weighted by generator "
-    "snapshot weights; AC power-flow losses are not covered. A Line, Transformer or Load with a missing, "
-    "infinite, absent or misaligned value anywhere in the solved horizon gives no figure, and the network "
-    "totals and the share of demand need every one of them complete."
+    "Losses are the transmission losses the optimisation computed, weighted by the generators' time-step weights. "
+    "Losses from an AC power flow are not covered. "
+    "A line, transformer or load with a missing, infinite, absent or misaligned value anywhere in the solved horizon gives no figure. "
+    "The network totals and the share of demand need every one of them complete."
 )
 
 
@@ -215,8 +216,12 @@ def notes(raw, scope, label):
     """Always-shown scope lines: how many members the figures stand on, and which are not complete."""
     del scope, label
     lines = [
-        f"{len(raw['branches'])} branches"
-        + (f" and {len(raw['loads'])} Loads" if raw["entity_id"] == "network" else "")
+        answer_numbers.noun(len(raw["branches"]), "branch", "branches")
+        + (
+            f" and {answer_numbers.noun(len(raw['loads']), 'load')}"
+            if raw["entity_id"] == "network"
+            else ""
+        )
         + " classified on their raw values over the whole solved horizon."
     ]
     bad = sorted(

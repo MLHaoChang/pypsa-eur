@@ -9,6 +9,7 @@ function of ``services.grid_compliance``.
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Literal
 
@@ -98,9 +99,11 @@ def _http(exc: Exception) -> HTTPException:
     )
 
 
-def _call(fn, *args):
+@contextmanager
+def _refusals():
+    """A service call's typed refusals as the route's HTTP errors."""
     try:
-        return fn(*args)
+        yield
     except (GridComplianceError, ValidationError) as exc:
         raise _http(exc) from exc
 
@@ -110,7 +113,8 @@ def get_state(
     proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)
 ):
     """Every TRGC deliverable with status, blockers, data list, freeze, comments."""
-    return _call(tracker.state, _project(proj, db))
+    with _refusals():
+        return tracker.state(_project(proj, db))
 
 
 @router.put("/{name}/deliverables/{code}/status")
@@ -123,7 +127,8 @@ def set_status(
 ):
     """Move a deliverable along the status ladder, guarded by its prerequisites."""
     _check_lock(proj, db, user)
-    return _call(tracker.set_status, _project(proj, db), code, body.status)
+    with _refusals():
+        return tracker.set_status(_project(proj, db), code, body.status)
 
 
 @router.put("/{name}/deliverables/{code}/data")
@@ -136,7 +141,8 @@ def set_data(
 ):
     """Replace a deliverable's data list."""
     _check_lock(proj, db, user)
-    return _call(tracker.set_data, _project(proj, db), code, body.items)
+    with _refusals():
+        return tracker.set_data(_project(proj, db), code, body.items)
 
 
 @router.post("/{name}/deliverables/{code}/freeze")
@@ -148,7 +154,8 @@ def freeze(
 ):
     """Freeze the campus input and stamp its model-set id on the deliverable."""
     _check_lock(proj, db, user)
-    return _call(tracker.freeze, _project(proj, db), code)
+    with _refusals():
+        return tracker.freeze(_project(proj, db), code)
 
 
 @router.post("/{name}/deliverables/{code}/comments", status_code=201)
@@ -161,7 +168,8 @@ def add_comment(
 ):
     """Log a TSO comment on a deliverable."""
     _check_lock(proj, db, user)
-    return _call(revision_log.add, _project(proj, db), code, body.model_dump())
+    with _refusals():
+        return revision_log.add(_project(proj, db), code, body.model_dump())
 
 
 @router.patch("/{name}/deliverables/{code}/comments/{comment_id}")
@@ -175,13 +183,10 @@ def update_comment(
 ):
     """Answer or edit a TSO comment."""
     _check_lock(proj, db, user)
-    return _call(
-        revision_log.update,
-        _project(proj, db),
-        code,
-        comment_id,
-        body.model_dump(exclude_none=True),
-    )
+    with _refusals():
+        return revision_log.update(
+            _project(proj, db), code, comment_id, body.model_dump(exclude_none=True)
+        )
 
 
 @router.post("/{name}/deliverables/{code}/pack")
@@ -194,7 +199,8 @@ def build_pack(
     """The deliverable's report pack as a ZIP, recorded as its next pack version.
     A sync handler: FastAPI runs it in its threadpool, DB calls included."""
     _check_lock(proj, db, user)
-    data, manifest = _call(pack.build, _project(proj, db), code)
+    with _refusals():
+        data, manifest = pack.build(_project(proj, db), code)
     filename = f"TRGC-{code}-pack-v{manifest['pack_version']}.zip"
     return Response(
         content=data,

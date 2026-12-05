@@ -8,7 +8,7 @@
  *
  * Needs the API on :8000 and Vite on :5173, signed in as the dev admin (scripts/dev-credentials.mjs).
  *
- * Files: gc35-<mode>-<theme>-<state>.png; states `none`, `unmatched`, `out-of-date`, `refusal`, `unreadable`.
+ * Files: gc35-<mode>-<theme>-<state>.png (Guided also gc35-guided-<theme>-<state>-site.png for the Site card line); states `none`, `unmatched`, `out-of-date`, `refusal`, `unreadable`.
  *
  * Usage: node scripts/contingency-list-shots.mjs [outDir]      env: BASE, MODES (default expert)
  */
@@ -110,10 +110,20 @@ try {
     await page.getByText(PROJECT).first().waitFor(); await page.waitForTimeout(3000)
     const rowLoc = () => page.getByTestId('connection-limit-contingency_list')
     for (const [key, def] of Object.entries(ROWS)) {
+      if (mode === 'guided' && key === 'unreadable') continue // the Site line hides itself when the read fails, as the harmonics line does
       try {
         rowNow = def
         await page.reload(); await page.waitForLoadState('networkidle'); await page.getByText(PROJECT).first().waitFor(); await page.waitForTimeout(2500)
-        await page.evaluate(async () => { const nav = await import('/src/layout/flowNavigation.ts'); nav.openFlowTarget(nav.FAULT_LEVEL_TARGET) })
+        if (mode === 'guided') {
+          const line = page.getByTestId('hub-site-contingency-list')
+          await page.evaluate(async () => { const { useHubDesignStore } = await import('/src/pages/hubDesign/hubDesignStore.ts'); useHubDesignStore.getState().setStep('site') })
+          await line.waitFor({ timeout: 60000 }); await line.scrollIntoViewIfNeeded()
+          const siteFile = path.join(OUT, `gc35-${mode}-${theme}-${key}-site.png`)
+          await line.screenshot({ path: siteFile }); written.push(path.basename(siteFile))
+          await page.getByTestId('hub-site-contingency-list-edit').click()
+        } else {
+          await page.evaluate(async () => { const nav = await import('/src/layout/flowNavigation.ts'); nav.openFlowTarget(nav.FAULT_LEVEL_TARGET) })
+        }
         await rowLoc().waitFor(); await page.waitForTimeout(800)
         if (def.putError) {
           await page.getByTestId('contingency-file').setInputFiles({ name: 'tso_n1_2026.con', mimeType: 'text/plain', buffer: Buffer.from('x') })

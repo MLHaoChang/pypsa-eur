@@ -89,6 +89,7 @@ def test_the_issue_rows_are_declared():
         'campus_psse_bundle_download': ('manual', None),  # grid-compliance 23 (not_via_chat.d/)
         'campus_pack_results_upload': ('manual', None),  # grid-compliance 22 (not_via_chat.d/)
         'investment_case_sensitivities': ('manual', 'results'),  # business-case 20 (not_via_chat.d/)
+        'scenario_bundle': ('manual', 'scenarios'),  # DC chain 31 (not_via_chat.d/)
         'campus_powerfactory_bundle_download': ('manual', None),  # grid-compliance 09 item 6 (not_via_chat.d/)
         'campus_background_harmonics': ('manual', None),  # grid-compliance 29 (not_via_chat.d/)
         'campus_tso_contingency_list': ('manual', None),  # grid-compliance 26 (not_via_chat.d/)
@@ -98,6 +99,7 @@ def test_the_issue_rows_are_declared():
         'assumed_values_network_wide': ('unbuilt', None),  # expert-catalogue 04c (not_via_chat.d/)
         'study_chain_records': ('unbuilt', 'issues'),  # DC chain 01; chat tools in DC chain 38
         'fmeca_worksheet': ('unbuilt', None),  # DC chain 16 (not_via_chat.d/); chat tool in 16a
+        'cover_the_loss_of_a_unit_result': ('unbuilt', None),  # DC chain 22 B (not_via_chat.d/); issue 22b
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

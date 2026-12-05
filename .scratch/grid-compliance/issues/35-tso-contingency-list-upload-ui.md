@@ -3,7 +3,7 @@
 
 # Upload the TSO contingency list: UI on the campus planning screen
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: GC-26 (the route)

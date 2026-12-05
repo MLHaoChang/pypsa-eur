@@ -41,6 +41,7 @@ PANEL_SECTION_ENUM = [
     "library",
     "study_settings",
     "island",
+    "grid_compliance",
     "grid_code_results",
     "electrical_design",
     "dispatch_source",
@@ -141,6 +142,8 @@ RESULTS_TAB_ENUM = [
     "storage",
     "asset",
     "investment",  # IC P3 WP3.4 (the Investment tab, WP3.5)
+    "bill",  # guided-results 08 (Commercial & finance: Bill)
+    "contracts_revenue",  # guided-results 08 (Commercial & finance: Contracts & revenue)
     "adequacy",
     "fmea",
     "flows",  # site commercial UX A1 (Energy flow)

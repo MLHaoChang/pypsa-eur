@@ -363,3 +363,106 @@ def test_the_in_flight_refusal_carries_an_error_kind(reset_backend, monkeypatch)
         R.get_cfe_score()
     assert exc.value.detail["error_kind"] == "solver_in_flight"
     assert "score" in exc.value.detail["message"]
+
+
+# ── the Bill tab and the investment case read one bill (guided-results 08) ─
+
+
+@pytest.mark.live_solve
+def test_the_bill_tab_figure_is_the_one_the_investment_case_uses(reset_backend):
+    """Hand oracle: a flat 0.20 per kWh energy item on the import meter bills
+    0.20 × 1000 × Σ(import p0 × step hours). `/results/billing` (the Bill tab) and the
+    investment case's ledger input (`ledger_inputs(...).bill`) both give that figure."""
+    import routers.results as R
+    from services.results.value_flows import ledger_inputs
+
+    flat = {"id": "energy", "kind": "energy", "unit": "per_kwh",
+            "periods": [{"name": "all", "rate": 0.20}]}
+    n, cfg = _solved({"poc_link": "import", "import_tariff": _tariff(flat)})
+    imported_mwh = float((n.links_t.p0["import"] * n.snapshot_weightings.objective).sum())
+    assert imported_mwh > 0.0                       # the load is not covered by the PV alone
+    oracle = 0.20 * 1000.0 * imported_mwh
+
+    out = R.get_billing()
+    assert not isinstance(out, Response)
+    assert out["per_period"]["_"]["per_item_sampled"]["energy"] == pytest.approx(oracle, rel=1e-9)
+    inputs = ledger_inputs(n, cfg, result_df=R._results_run().result_df)
+    assert inputs.bill["_"]["energy"] == pytest.approx(oracle, rel=1e-9)
+
+
+# ── the export block (guided-results 08, GR08-EXPORT-1) ────────────────────
+
+
+@pytest.mark.live_solve
+def test_the_export_block_is_volume_revenue_and_their_ratio():
+    """Hand oracle from the Link's own flow and price series: volume = Σ w·p0, revenue =
+    Σ w·p0·price, average price = revenue / volume; revenue equals the ledger's figure."""
+    from services.results.value_flows import export_block, export_revenue
+    from tests.golden import site_fixture as sf
+
+    n, _cfg, compiled, _ledger = sf.site_case_option("bess_pv_2h")
+    link = compiled.commercial()["export_link"]
+    w = n.snapshot_weightings.objective
+    flow = n.links_t.p0[link]
+    price = n.links_t["ic_export_price"][link]
+    volume = float((w * flow).sum())
+    revenue = float((w * flow * price).sum())
+    assert volume > 0.0                              # the site exports in this case
+
+    block = export_block(n, compiled.config)
+    assert set(block) == {"_"}
+    assert block["_"]["volume_mwh"] == pytest.approx(volume, rel=1e-12)
+    assert block["_"]["revenue"] == pytest.approx(revenue, rel=1e-12)
+    assert block["_"]["avg_price"] == pytest.approx(revenue / volume, rel=1e-12)
+    assert block["_"]["revenue"] == pytest.approx(export_revenue(n, compiled.config)["_"], rel=1e-12)
+
+
+def test_the_export_block_is_empty_without_an_export_price():
+    from services.results.value_flows import export_block
+    from tests.golden import site_fixture as sf
+
+    n, _cfg, compiled, _ledger = sf.site_case_option("bess_pv_2h")
+    cfg = dict(compiled.commercial())
+    cfg.pop("export_price_ref", None)
+    assert export_block(n, cfg) == {}
+
+
+@pytest.mark.live_solve
+def test_the_export_block_weights_by_the_interval_and_never_invents_a_figure():
+    """Mutant-driven: the interval weight enters the volume; no flow or a NaN flow gives no
+    volume (None, not 0); a zero export gives no price (never a division); an unpriced period
+    keeps its volume but has no revenue and no price."""
+    import numpy as np
+    from services.results.value_flows import export_block
+    from tests.golden import site_fixture as sf
+
+    n, _cfg, compiled, _ledger = sf.site_case_option("bess_pv_2h")
+    c = compiled.config
+    link = compiled.commercial()["export_link"]
+    if getattr(n, "model", None) is not None:
+        n.model.solver_model = None                              # a solved network copies only without it
+
+    n.snapshot_weightings.loc[:, :] = 2.0                        # not 1: the weight matters
+    block = export_block(n, c)["_"]
+    assert block["volume_mwh"] == pytest.approx(2.0 * float(n.links_t.p0[link].sum()), rel=1e-12)
+    assert block["avg_price"] == pytest.approx(block["revenue"] / block["volume_mwh"], rel=1e-12)
+
+    n2 = n.copy()
+    n2.links_t.p0[link] = 0.0                                    # nothing exported
+    zero = export_block(n2, c)["_"]
+    assert zero["volume_mwh"] == 0.0 and zero["avg_price"] is None
+
+    n3 = n.copy()
+    n3.links_t.p0.loc[n3.snapshots[0], link] = np.nan            # an unknown flow is not 0
+    unknown = export_block(n3, c)["_"]
+    assert unknown["volume_mwh"] is None and unknown["avg_price"] is None
+
+    n4 = n.copy()
+    n4.links_t.p0 = n4.links_t.p0.drop(columns=[link])           # the flow is not in the results
+    assert export_block(n4, c)["_"]["volume_mwh"] is None
+
+    n5 = n.copy()
+    n5.links_t["ic_export_price"][link] = np.nan                 # a price that is unknown
+    unpriced = export_block(n5, c)["_"]
+    assert unpriced["revenue"] is None and unpriced["avg_price"] is None
+    assert unpriced["volume_mwh"] == pytest.approx(block["volume_mwh"], rel=1e-12)

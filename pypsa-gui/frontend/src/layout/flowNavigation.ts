@@ -3,6 +3,7 @@ import { useUIStore, type CanvasView, type PropertiesEditRequest, type SitePartS
 import { onManualNavigation } from '../utils/navigationEpoch'
 import { fieldWords } from '../utils/flowItems'
 import { RECIPE_FIELD } from '../pages/hubDesign/holdWords'
+import { SCENARIO_BUNDLE_FIELD } from '../pages/scenarioBundle/bundleField'
 import { PANEL_SECTION, SECTION_OPEN, sectionMeta } from './flowSections'
 import { useScorecardOpen } from '../components/gridReadiness/GridReadinessScorecard'
 
@@ -200,6 +201,19 @@ export function openEconomicAssumptions(): void {
   withReturn(null, () => openSectionInExpert('scenarios'))
 }
 
+/** "Three futures" (DC chain 31) from the Improve card: the manager in place
+ *  in Guided, compact, never flipping the mode; Back names the card. In Expert
+ *  its one place is the Scenarios tree's bundle node. */
+export function openThreeFutures(): void {
+  if (useUIStore.getState().uiMode === 'guided') {
+    const target: FlowTarget = { section: 'scenarios', panel: 'scenarios', component: null,
+      entity: 'Three futures', field: SCENARIO_BUNDLE_FIELD, entityLabel: 'Three futures' }
+    withReturn(target, () => openFlowTargetInPlaceNow(target), false, 'Improve')
+    return
+  }
+  withReturn(null, () => openSectionInExpert('scenarios'))
+}
+
 /** Show Solver settings' Solve strategy block (rolling horizon, its window and
  *  overlap), scrolled to it: in place in Guided, the section's panel in Expert
  *  (never flips the mode). Back returns to the view it left, named `from`. */
@@ -223,6 +237,17 @@ export function openReliabilityGoal(): void {
     ui.requestSolverBlock('goal')
     if (ui.uiMode === 'guided') openSectionInGuided('scenarios')
     else openSectionInExpert('scenarios')
+  })
+}
+
+/** Show the "Cover the loss of a unit" inputs (DC chain 22): Expert's Solver
+ *  settings › Network › Reliability, scrolled to that sub-block. Expert only:
+ *  Guided has no home for it (UX 41), so its callers offer no link there.
+ *  Back returns to the view it left. */
+export function openScucSettings(): void {
+  withReturn(null, () => {
+    useUIStore.getState().requestSolverBlock('scuc')
+    openSectionInExpert('scenarios')
   })
 }
 
@@ -392,6 +417,16 @@ export const BACKGROUND_HARMONICS_TARGET: FlowTarget = {
 export function openBackgroundHarmonicsEditor(): void {
   if (useUIStore.getState().uiMode === 'expert') openFlowTarget(BACKGROUND_HARMONICS_TARGET)
   else openFlowTargetInPlace(BACKGROUND_HARMONICS_TARGET)
+}
+
+/** The TSO contingency list (grid-compliance 37): a line under Connection limits. Expert opens the
+ *  section's panel; Guided the field drawer over the Site card. */
+export const CONTINGENCY_LIST_TARGET: FlowTarget = {
+  section: 'connection', panel: 'campusElectrical', component: null, entity: null, field: 'contingency_list',
+}
+export function openContingencyListEditor(): void {
+  if (useUIStore.getState().uiMode === 'expert') openFlowTarget(CONTINGENCY_LIST_TARGET)
+  else openFlowTargetInPlace(CONTINGENCY_LIST_TARGET)
 }
 
 /** The site coordinate field (D01; UI contract rule 4): Guided, a drawer over

@@ -235,6 +235,34 @@ def _export_revenue(n, parsed) -> tuple[dict[str, float | None], dict | None]:
     return out, intervals
 
 
+def export_block(n, commercial) -> dict[str, dict[str, float | None]]:
+    """The export the Bill and Contracts & revenue tabs show (guided-results 08), per
+    period key: `volume_mwh` (Σ w · p0(export_link)), `revenue` (the ledger's
+    `export_price` line) and `avg_price` (revenue / volume). `{}` when the config prices
+    no export. A figure that cannot be established is None, never 0 (ADR-0001); the
+    price is None for a period that exported nothing."""
+    parsed = _lp._parse(commercial)
+    revenue, _ = _export_revenue(n, parsed)
+    if not revenue:
+        return {}
+    p0 = getattr(n.links_t, "p0", None)
+    link = parsed.export_link
+    w = n.snapshot_weightings.objective.to_numpy(dtype=float)
+    flow = (p0[link].reindex(n.snapshots).to_numpy(dtype=float)
+            if p0 is not None and link in p0.columns else None)
+    out: dict[str, dict[str, float | None]] = {}
+    for p in _periods(n):
+        key = _key(p)
+        vol = None
+        if flow is not None:
+            v = (w * flow)[_period_mask(n, p)]
+            vol = None if np.isnan(v).any() else float(v.sum())
+        rev = revenue.get(key)
+        price = rev / vol if rev is not None and vol is not None and vol > 0 else None
+        out[key] = {"volume_mwh": vol, "revenue": rev, "avg_price": price}
+    return out
+
+
 def _import_cost(n, parsed) -> dict[str, float | None]:
     """The wholesale import cost per period (IPP ticket 07): Σ w · p0(import Links) ·
     `links_t["ic_import_price"]`, unweighted by the period's years; {} when the config

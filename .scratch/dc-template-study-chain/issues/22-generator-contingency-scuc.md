@@ -3,7 +3,7 @@
 
 # 22 Generator-contingency SCUC
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
@@ -52,3 +52,5 @@ GK A (45) plan GO for PR A (engine), 2026-12-04, conditions recorded verbatim (G
 > S8 pins (GK A (45)): scuc_response_min defaults to None (falsy) while off, with 10 min applied only inside scuc.py; a test shows a default SolverConfig gives the same fingerprint as master. The three fields join reliability_goal.OFF_WHEN_FALSY in a one-line change after #2342 merges (ask GK A if still open); an edited list saved while off changes the fingerprint (over-reports staleness), disclosed.
 >
 > PR B (surfaces) goes to UX 40 plus a GK A check of the route only, opened after A merges.
+
+DC 22 (2), 2026-12-04: PR A (#2369, engine) merged at 751d3e24. PR B (surfaces) adds the read route `GET /api/results/scuc`, the "Cover the loss of a unit" card on Results › Summary, and the three inputs in Expert Solver settings › Network › Reliability (UX 41 option 1; Guided has no home for a dispatch setting). The chat disposition of the route is held by issue 22b.

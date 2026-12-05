@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Plus, Trash2, AlertCircle, Leaf, ArrowRight, Pencil } from 'lucide-react'
@@ -24,6 +24,7 @@ import { ROLLING_WORDS } from './solver/rollingWords'
 import GlobalConstraintForm, { NEW_CONSTRAINT, type GlobalConstraintRow } from './solver/GlobalConstraintForm'
 import { OffGridConstraints } from './solver/OffGridConstraints'
 import { OperatingReserveBlock } from './solver/OperatingReserveBlock'
+import { ScucSettings } from './solver/ScucSettings'
 import { ScopeCards } from '../components/flowScope/ScopeCards'
 import { useLoadFlowOn, useN1On } from '../components/flowScope/useFlowScope'
 import { ScopeGate } from '../components/flowScope/ScopeGate'
@@ -182,7 +183,8 @@ export default function SolverSettings() {
   const goalError = goalPatchFromEdits(goalEdits).error
   const [offGridError, setOffGridError] = useState<string | null>(null)
   const [reserveError, setReserveError] = useState<string | null>(null)
-  const saveBlock = goalError ?? offGridError ?? reserveError
+  const [scucError, setScucError] = useState<string | null>(null)
+  const saveBlock = goalError ?? offGridError ?? reserveError ?? scucError
   // Snapshot of `cfg` at the moment `draft` was hydrated. Used at Save
   // time to compute a DIFF — we send only the fields the user actually
   // changed in this form, never the unchanged ones. Without this, Save
@@ -300,6 +302,8 @@ export default function SolverSettings() {
       ? ['network', 'solver-island-constraints'] as const
       : blockRequest === 'goal'
         ? ['network', 'solver-reliability-goal'] as const
+      : blockRequest === 'scuc'
+        ? ['network', 'solver-scuc'] as const
       : blockRequest === 'cfe'
         ? ['network', 'solver-goal-cfe'] as const
       : blockRequest === 'voll'
@@ -1000,7 +1004,9 @@ export default function SolverSettings() {
           setGoalEdits(e)
           const { patch: p, error } = goalPatchFromEdits(e)
           if (!error) patch(p)
-        }} />
+        }}>
+        <ScucSettings draft={draft} patch={patch} onError={setScucError} />
+      </ReliabilityAssumptions>
 
       {/* ── Off-grid constraints (homer-parity 01a; 01b joins it) ── */}
       <OffGridConstraints draft={draft} patch={patch} onError={setOffGridError} />
@@ -1619,9 +1625,11 @@ function goalFromDraft(d: SolverConfig): ReliabilityGoal {
 // tested) without mounting the whole settings page: this component is pure
 // `(draft, patch)` with no hooks of its own.
 export function ReliabilityAssumptions({
-  draft, patch, goal = null, goalEdits = {}, onGoalEdits, unsaved,
+  draft, patch, goal = null, goalEdits = {}, onGoalEdits, unsaved, children,
 }: {
   draft: SolverConfig
+  /** Sub-blocks shown after the reserve margin (DC 22: Cover the loss of a unit). */
+  children?: ReactNode
   /** Filled in from an Improve card and not saved yet (template-e2e 22). */
   unsaved?: { voll: boolean; goal: boolean }
   patch: (p: Partial<SolverConfig>) => void
@@ -1720,6 +1728,7 @@ export function ReliabilityAssumptions({
             {RESERVE_MARGIN_CAVEAT}
           </p>
         </div>
+        {children}
 
         {/* ── Demand-response tier (spec §4.4) — opt-in, never global ── */}
         <div className="mt-3 pt-3 border-t border-border">

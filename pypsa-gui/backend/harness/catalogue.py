@@ -60,7 +60,7 @@ GUIDED_STEP_ENUM = ["start", "site", "goal", "results", "improve"]
 # A literal for the same reason; test_panel_section_enum_matches_the_pairs pins it to chat_tools._PANEL_SECTIONS.
 PANEL_SECTION_ENUM = [
     "campus_file", "grid_connection", "connection_limits", "grid_codes", "library",
-    "study_settings", "island", "grid_code_results", "electrical_design",
+    "study_settings", "island", "grid_compliance", "grid_code_results", "electrical_design",
     "dispatch_source", "configuration", "ranked_snapshots", "assumptions_ledger",
     "readback", "connection_capacity", "connection_assessment",
 ]
@@ -109,6 +109,8 @@ RESULTS_TAB_ENUM = [
     "overview", "capex", "dispatch", "loadflow", "prices", "economics",
     "emissions", "curtailment", "lostload", "storage", "asset",
     "investment",   # IC P3 WP3.4 (the Investment tab, WP3.5)
+    "bill",  # guided-results 08 (Commercial & finance: Bill)
+    "contracts_revenue",  # guided-results 08 (Commercial & finance: Contracts & revenue)
     "adequacy", "fmea",
     "flows",        # site commercial UX A1 (Energy flow)
     "loadshape",    # site commercial UX A2 (Load shape)

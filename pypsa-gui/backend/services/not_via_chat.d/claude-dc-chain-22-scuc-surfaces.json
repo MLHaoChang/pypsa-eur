@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "cover_the_loss_of_a_unit_result",
+  "title": "Cover the loss of a unit result",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot read which losses the last run covered or its runtime yet; issue 22b chooses how. Until then the Cover the loss of a unit card on Results › Summary shows it.",
+  "page": "Results › Summary",
+  "panel": null,
+  "keywords": ["contingency", "loss", "commitment"],
+  "routes": [["GET", "/api/results/scuc"]]
+ }]
+}

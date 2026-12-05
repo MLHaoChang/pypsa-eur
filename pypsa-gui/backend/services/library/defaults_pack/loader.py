@@ -206,6 +206,8 @@ UNIT_CONVERSIONS: Mapping[tuple[str, str], float] = {
     ("h", "h"): 1.0,
     ("EUR/MW/start", "EUR/MW/start"): 1.0,
     ("%/min", "per unit/min"): 0.01,
+    # The simple-cycle gas turbine's start-up times (DC study chain 42): the DEA sheet states minutes.
+    ("min", "h"): 1.0 / 60.0,
     # Regional sources (GS-2) state money in their own currency; a conversion never changes it.
     # Only the units the transcribed sources use are listed (per kW, to the pack's per MW).
     ("USD/kW", "USD/MW"): 1000.0,

@@ -8,6 +8,8 @@ import Sidebar from './layout/Sidebar'
 import PropertiesPanel from './layout/PropertiesPanel'
 import RecipeCard from './layout/properties/RecipeCard'
 import { RECIPE_FIELD } from './pages/hubDesign/holdWords'
+import { SCENARIO_BUNDLE_FIELD } from './pages/scenarioBundle/bundleField'
+import ScenarioBundleManager from './pages/scenarioBundle/ScenarioBundleManager'
 import BottomPanel from './layout/BottomPanel'
 import StatusBar from './components/StatusBar'
 import MapModeSwitcher from './components/MapModeSwitcher'
@@ -140,7 +142,8 @@ class AppErrorBoundary extends React.Component<
 
 /** The flow items whose Guided drawer shows a grid-readiness limit line: item field → row kind. */
 const LIMIT_FIELDS: Record<string, string[]> = { connection_ramp: ['ramp_rate'], oscillation: ['oscillation'], eh_sk_mva: ['scr'],
-  connection_limit: ['connection_limit'], background_harmonics: ['background_harmonics'] }
+  connection_limit: ['connection_limit'], background_harmonics: ['background_harmonics'],
+  contingency_list: ['contingency_list'] }
 
 // Tabs that take the whole main area (canvas hidden) rather than opening as a
 // half-width panel beside the canvas — their charts, tables, and two-column
@@ -823,6 +826,9 @@ export default function App() {
                 // Control-strategy 03: an off-grid site's reserve or renewable-fraction row opens the
                 // Island requirements card's dispatch-limits editor.
                 ? <div className="px-3 py-2"><DispatchLimitsEditor onDone={() => useUIStore.getState().setFieldDrawer(null)} /></div>
+                : t.field === SCENARIO_BUNDLE_FIELD && currentProject
+                // DC chain 31: "Three futures", compact, from the Improve card.
+                ? <div className="px-3 py-2"><ScenarioBundleManager project={currentProject} compact /></div>
                 : t.field === RECIPE_FIELD && t.entity
                 // Gap 03: a section 2 recipe row's Guided home, the recipe card alone over the card.
                 ? <div className="px-3 py-2"><RecipeCard name={t.entity} /></div>

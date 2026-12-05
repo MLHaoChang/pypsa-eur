@@ -575,6 +575,13 @@ Assistant-assurance issue 16 S2 (GK B (35) H1-H3, H9; K1-K6), in
   CPU spent with no one to read the result (K1). A dead orchestrator thread
   (run_decision_study, campus_apply_island_cuts) may leave the per-case solves
   it queued to run out. Neither writes the held operation's result.
+- Timed-out writes (issue 46). An issue 11 S3 write hold on a saved project is
+  a record too. Another chat's call of that tool on the project is denied, and
+  the hold is never adopted there, so its late result and ids stay with the
+  chat that made the call. The worker's done-callback deletes the record for
+  every chat, and time alone never does. A record whose owner stopped renewing
+  it (a restart) clears once its lease lapses, because a write is in-process
+  work.
 
 ## Feature reference
 

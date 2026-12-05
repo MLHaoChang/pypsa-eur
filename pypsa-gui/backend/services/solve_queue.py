@@ -159,8 +159,17 @@ KIND_BLENDER_SCENE = "blender_scene"
 # step (run id, step key) rides as `solver_config_json`; the next step is
 # queued when this one has finished (GK B (80): chained, never all at once).
 KIND_IC_SENSITIVITY = "ic_sensitivity"
+# One fork of a scenario bundle (DC chain 31): `study_chain/bundle_run.py`
+# runs the chain on the fork's SAVED project and writes its stage records and
+# its planning table; it never touches the base. The run id, the base folder
+# and the fork's slot ride as `solver_config_json`; the next fork is queued
+# when this one has finished, as the sensitivities chain.
+KIND_SCENARIO_BUNDLE = "scenario_bundle"
 KINDS = (KIND_SOLVE, KIND_GRIDSPINE, KIND_CAMPUS, KIND_PROFILE_GEN, KIND_BLENDER_SCENE,
-         KIND_IC_SENSITIVITY)
+         KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE)
+# Kinds that are steps of a chained run, not runs of their project: they
+# record no run evidence (business-case 20, GK B (80) C1).
+_CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE)
 
 # Any other kind is refused, never run as a solve (SC-00 N, decision D04): a
 # kind added by a later build, or a corrupt row, must not fall through to
@@ -1159,6 +1168,8 @@ class SolveQueue:
             self._run_blender_scene_job(job)
         elif job.kind == KIND_IC_SENSITIVITY:
             self._run_ic_sensitivity_job(job)
+        elif job.kind == KIND_SCENARIO_BUNDLE:
+            self._run_scenario_bundle_job(job)
         elif job.kind == KIND_SOLVE:
             self._run_solve_job(job)
         else:
@@ -1204,7 +1215,7 @@ class SolveQueue:
         # (business-case 20, GK B (80) C1).
         try:
             from services import run_evidence as _re
-            if job.kind != KIND_IC_SENSITIVITY:
+            if job.kind not in _CHAINED_KINDS:
                 _re.start_queue_run(job)
         except Exception:  # noqa: BLE001 — evidence must never stall the queue
             logger.exception("solve_queue: run evidence start failed for %s", job.id)
@@ -1218,7 +1229,7 @@ class SolveQueue:
         # the status is terminal, and its caller reads the evidence next.
         try:
             from services import run_evidence as _re
-            if job.kind != KIND_IC_SENSITIVITY:
+            if job.kind not in _CHAINED_KINDS:
                 _re.publish_queue_run(job, status=status)
         except Exception:  # noqa: BLE001
             logger.exception("solve_queue: run evidence publish failed for %s", job.id)
@@ -1424,6 +1435,52 @@ class SolveQueue:
                         ics.chain_failed(job)
                     except Exception:  # noqa: BLE001
                         logger.exception("solve_queue: ic_sensitivity stop after %s failed", job.id)
+
+    def _run_scenario_bundle_job(self, job: SolveJob) -> None:
+        """Run the chain on one fork of a scenario bundle
+        (`bundle_run.run_queued`), then queue the next fork (`chain`) once
+        this job is terminal, so the queue holds at most one of them. A chain
+        that raises stops the run (`chain_failed`), never leaving it running."""
+        from routers import simulation as sim
+        from services.study_chain import bundle_run as br
+
+        stop_event = threading.Event()
+        log_queue = sim.BufferedLogQueue()
+        claim = self._claim(job, stop_event, log_queue)
+        if claim == "parked":
+            return
+        if claim == "cancelled":
+            self._finish(job, "aborted")
+            try:
+                br.job_cancelled(job)
+            except Exception:  # noqa: BLE001 - `settle` stops the run on its next read
+                logger.exception("solve_queue: scenario_bundle cancel of %s not recorded", job.id)
+            return
+        status, error = "failed", None
+        try:
+            if not job.storage_dir:
+                error = "scenario bundle job has no authorized storage directory"
+                return
+            log_queue.put(f"scenario bundle: chain starting on {job.project_id}")
+            status = br.run_queued(job, stop_event)
+            log_queue.put(f"scenario bundle: {job.project_id} {status}")
+        except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
+            error = f"{type(exc).__name__}: {exc}"
+            logger.exception("solve_queue: scenario_bundle job %s failed", job.id)
+        finally:
+            log_queue.put(None)
+            if status != "aborted":
+                br.chain_pending(job)  # before terminal: a cleared job is not gone
+            self._finish(job, status, error=error)
+            if status != "aborted":
+                try:
+                    br.chain(job)
+                except Exception:  # noqa: BLE001 - the run is stopped, never left running
+                    logger.exception("solve_queue: scenario_bundle chain after %s failed", job.id)
+                    try:
+                        br.chain_failed(job)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("solve_queue: scenario_bundle stop after %s failed", job.id)
 
     def _run_blender_scene_job(self, job: SolveJob) -> None:
         """Run one site-scene Blender job (`site_scene.blender_job.run_queued`).

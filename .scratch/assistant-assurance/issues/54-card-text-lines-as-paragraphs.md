@@ -3,7 +3,7 @@
 
 # Checked-answer text: its lines render as one paragraph
 
-Status: ready-for-agent
+Status: done
 Review: UX + GK B
 Blocked by: none
 Size: S

@@ -906,7 +906,7 @@ describe('campus panel_section', () => {
   it.each([
     ['campusElectrical', 'grid_codes', OnePart], ['campusElectrical', 'connection_limits', OnePart],
     ['campusElectrical', 'campus_file', OnePart], ['campusElectrical', 'grid_connection', OnePart],
-    ['campusElectrical', 'library', OnePart],
+    ['campusElectrical', 'library', OnePart], ['campusStudy', 'grid_compliance', StudyOnly],
     ['campusStudy', 'island', StudyOnly], ['campusStudy', 'study_settings', StudyOnly],
   ] as const)('%s scrolls to %s and clears the request', async (panel, section, Panel) => {
     store.panelSectionRequest = { panel, section }
