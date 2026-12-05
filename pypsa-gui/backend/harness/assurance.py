@@ -1373,7 +1373,12 @@ class Turn:
             published[block.id] = (fact["value"], fact["unit"], derived.scope_key(record))
             if record["evidence_id"] not in evidence_ids:
                 evidence_ids.append(record["evidence_id"])
-            value_text = repr(fact["value"]).removesuffix(".0")
+            value_text = (
+                answer_numbers.quantity(fact["value"])
+                if isinstance(fact["value"], (int, float))
+                and not isinstance(fact["value"], bool)
+                else repr(fact["value"])
+            )
             scope = record["scope"]
             page = (
                 f" (page rows {scope['offset'] + 1}..{scope['offset'] + scope['returned']}"
@@ -1413,7 +1418,7 @@ class Turn:
                 notes.add("aggregate")
                 continue
             if scope.get("kind") == "run":
-                unsaved = "; solved with unsaved inputs" if scope["unsaved_inputs"] else ""
+                unsaved = ", solved with unsaved inputs" if scope["unsaved_inputs"] else ""
                 lines.append(
                     f"Run {_label(fact['entity_id'])} (completed "
                     f"{_label(scope['finished_at'])}): {_label(fact['metric'])} = "
@@ -1423,7 +1428,7 @@ class Turn:
                 notes.add("run")
                 continue
             if scope.get("kind") == "run_section":
-                unsaved = "; solved with unsaved inputs" if scope["unsaved_inputs"] else ""
+                unsaved = ", solved with unsaved inputs" if scope["unsaved_inputs"] else ""
                 lines.append(
                     f"Run {_label(fact['entity_id'])} (completed "
                     f"{_label(scope['finished_at'])}), section "
@@ -1434,7 +1439,7 @@ class Turn:
                 notes.add("run_section")
                 continue
             if scope.get("kind") == "run_comparison":
-                unsaved = "; solved with unsaved inputs" if scope["unsaved_inputs"] else ""
+                unsaved = ", solved with unsaved inputs" if scope["unsaved_inputs"] else ""
                 change = (
                     f"changed by {value_text} % of the baseline"
                     if fact["path"].endswith("/delta_pct")
@@ -1457,14 +1462,14 @@ class Turn:
             "\n".join(lines)
             + "".join(
                 {
-                    "static": "\nStatic inputs; time-series overrides are not checked.",
-                    "series": "\nTime-series steps; other steps are not checked.",
-                    "run": "\nRecorded run metrics; a run section is checked only when read by name.",
-                    "run_section": "\nRecorded section numbers with units; the rest "
-                    "of the section is not checked.",
-                    "run_comparison": "\nRecorded metric deltas; metrics in other "
-                    "units or not in both runs are not checked.",
-                    "aggregate": "\nConfigured load aggregate; per-step sums are not checked.",
+                    "static": "\nStatic inputs are checked. Time-series overrides are not.",
+                    "series": "\nTime-series steps are checked. Other steps are not.",
+                    "run": "\nRecorded run metrics are checked. A run section is checked only when read by name.",
+                    "run_section": "\nRecorded section numbers with units are checked. The rest "
+                    "of the section is not.",
+                    "run_comparison": "\nRecorded metric deltas are checked. Metrics in other "
+                    "units or not in both runs are not.",
+                    "aggregate": "\nConfigured load aggregate is checked. Per-step sums are not.",
                 }[note]
                 for note in (
                     "static",
@@ -1488,7 +1493,7 @@ class Turn:
     def _derive(self, draft, published):
         """Check the draft's derived entries; their lines carry the software value."""
         self.derived = derived.check(draft.derived, published)
-        return [derived.line(entry) for entry in self.derived]
+        return derived.lines(self.derived, published)
 
     def _predicate(self, draft, published, evidence_ids):
         """Check the draft's predicates against pages this turn read (S4, GK B C4).

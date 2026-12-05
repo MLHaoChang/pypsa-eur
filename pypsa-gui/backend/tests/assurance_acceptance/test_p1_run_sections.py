@@ -150,7 +150,7 @@ def test_a_section_value_is_checked_as_of_the_run(run, harness):
     approved = approval(frames)
     assert approved["verdict"] == "passed"
     assert (
-        f"Run run-old (completed {FINISHED}), section summary: objective = 1250.5 EUR"
+        f"Run run-old (completed {FINISHED}), section summary: objective = 1,251 EUR"
         in public_text(frames)
     )
     assert "as of that run, not the current inputs" in public_text(frames)

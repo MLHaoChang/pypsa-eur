@@ -198,6 +198,41 @@ def check(entries, published):
     return public
 
 
-def line(entry):
-    value = repr(entry["value"]).removesuffix(".0")
-    return f"Derived {entry['id']} ({entry['formula_id']} of {', '.join(entry['operands'])}): {value} {entry['unit']}."
+def _show(value, unit):
+    """A figure as the card shows it: rounded, with its unit (GK B 83 ruling b)."""
+    from harness import answer_numbers
+
+    if unit in (PERCENT, POINTS):
+        return f"{answer_numbers.quantity(value)} {'percentage points' if unit == POINTS else '%'}"
+    return answer_numbers.figure(value, unit)
+
+
+def lines(entries, published):
+    """Card lines for the public entries: plain claim name, rounded inputs.
+
+    The formula id and exact value stay in the receipt; `published` maps
+    {block id: (value, unit, scope)} and earlier entries extend it.
+    """
+    known = {k: (v[0], v[1]) for k, v in published.items()}
+    out = []
+    for entry in entries:
+        ops = [_show(*known[i]) for i in entry["operands"] if i in known]
+        result = _show(entry["value"], entry["unit"])
+        known[entry["id"]] = (entry["value"], entry["unit"])
+        kind = entry["formula_id"].split("/")[0]
+        if kind == "difference" and len(ops) == 2:
+            text = f"Difference: {ops[0]} minus {ops[1]} is {result}."
+        elif kind == "sum" and len(ops) >= 2:
+            text = f"Sum: {' plus '.join(ops)} is {result}."
+        elif kind == "percent_change" and len(ops) == 2:
+            text = f"Percent change: from {ops[1]} to {ops[0]} is {result}."
+        elif kind == "percentage_point_delta" and len(ops) == 2:
+            text = f"Change in percentage points: {ops[0]} minus {ops[1]} is {result}."
+        elif kind == "share_percent" and len(ops) == 2:
+            text = f"Share: {ops[0]} of {ops[1]} is {result}."
+        elif kind == "unit_convert" and len(ops) == 1:
+            text = f"Unit conversion: {ops[0]} is {result}."
+        else:
+            text = f"Derived result: {result}."
+        out.append(text)
+    return out

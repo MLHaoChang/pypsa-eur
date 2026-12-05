@@ -8,6 +8,7 @@ kept family; every case has a positive control on the same path.
 
 # ruff: noqa: F811 -- imported shared fixtures.
 
+from harness import answer_numbers
 import json
 
 import pytest
@@ -140,7 +141,10 @@ def test_control_the_true_past_value_passes(runs, harness, family):
     assert approved["verdict"] == "passed"
     assert checked_ids(approved) == {"true"}
     metric, unit, old, _n, _b = FAMILIES[family]
-    assert f"{metric.replace('_', chr(92) + '_')} = {old} {unit}" in public_text(frames)
+    assert (
+        f"{metric.replace('_', chr(92) + '_')} = {answer_numbers.quantity(old)} {unit}"
+        in public_text(frames)
+    )
 
 
 @pytest.mark.parametrize("family", FAMILIES)
