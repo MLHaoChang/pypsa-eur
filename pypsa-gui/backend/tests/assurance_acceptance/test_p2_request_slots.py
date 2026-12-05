@@ -533,7 +533,7 @@ def test_a_non_converged_interval_keeps_its_warning_slot_whatever_is_asked(
         "ac_pf_convergence: ac_pf_not_converged (1 of 2 snapshots in the window converged)"
         in (receipt["limitations"])
     )
-    assert "Line values cover 1 of 2 snapshots" in public_text(frames)
+    assert "Line values cover 1 of 2 time steps" in public_text(frames)
 
 
 def test_unknown_convergence_takes_precedence_over_not_converged(ac_grid, checked):
