@@ -150,7 +150,7 @@ def _ledger_rows(ledger: Iterable[Any] | None, links: frozenset[str]) -> list[di
         if not isinstance(r, Mapping):
             continue
         prov = _PROVENANCE.get(str(r.get("source")))
-        if prov != _GAP and not (r.get("status") and r.get("source") in _SUPPLIED):
+        if prov != _GAP and not ("status" in r and r.get("source") in _SUPPLIED):
             continue
         fix = None
         if r.get("field"):

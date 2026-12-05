@@ -90,7 +90,7 @@ def test_one_sheet_per_class_with_rows():
 
 
 def test_round_trip_without_answers_is_same_ledger():
-    answers, problems = D.read_answers(D.export_workbook(LEDGER))
+    answers, problems = D.read_answers(D.export_workbook(LEDGER), LEDGER)
     assert (answers, problems) == ([], [])
     assert D.apply_answers(LEDGER, answers) == LEDGER
 
@@ -98,7 +98,7 @@ def test_round_trip_without_answers_is_same_ledger():
 def test_out_of_range_names_cell_and_range():
     key = "field:Generator/gas/p_nom"
     data = _fill(D.export_workbook(LEDGER), {key: (-5, "datasheet", "confirmed")})
-    answers, problems = D.read_answers(data)
+    answers, problems = D.read_answers(data, LEDGER)
     assert answers == []
     assert problems[0]["cell"] == "Generation!G5"
     assert problems[0]["allowed"] == [0.0, 100000.0]
@@ -109,7 +109,7 @@ def test_supplied_value_replaces_assumed_row_with_provenance():
     data = _fill(
         D.export_workbook(LEDGER), {key: (12.5, "client-supplied", "confirmed")}
     )
-    answers, problems = D.read_answers(data)
+    answers, problems = D.read_answers(data, LEDGER)
     assert problems == []
     ledger = D.apply_answers(LEDGER, answers)
     rows = data_gaps.merge_rows(ledger=ledger)
@@ -125,12 +125,117 @@ def test_unfilled_required_stay_gaps_and_assumed_answer_stays_gap():
     key = "field:Generator/gas/p_nom"
     assert key in D.unfilled_required(LEDGER)
     data = _fill(D.export_workbook(LEDGER), {key: (11, "assumed", "provisional")})
-    ledger = D.apply_answers(LEDGER, D.read_answers(data)[0])
+    ledger = D.apply_answers(LEDGER, D.read_answers(data, LEDGER)[0])
     assert key in D.unfilled_required(ledger)
 
 
 def test_bad_provenance_is_rejected():
     key = "field:Generator/gas/p_nom"
     data = _fill(D.export_workbook(LEDGER), {key: (1, "rumour", "confirmed")})
-    answers, problems = D.read_answers(data)
+    answers, problems = D.read_answers(data, LEDGER)
     assert answers == [] and "provenance" in problems[0]["problem"]
+
+
+GEN = "field:Generator/gas/p_nom"
+PUE = "item:pue"
+
+
+def _read(fills, *, blank_limits=False):
+    data = _fill(D.export_workbook(LEDGER), fills)
+    if blank_limits:  # a returned workbook whose own min/max cells are cleared
+        wb = load_workbook(io.BytesIO(data))
+        for ws in wb:
+            for row in ws.iter_rows(min_row=5):
+                row[4].value = row[5].value = None
+        buf = io.BytesIO()
+        wb.save(buf)
+        data = buf.getvalue()
+    return D.read_answers(data, LEDGER)
+
+
+def test_range_comes_from_the_ledger_not_the_cells():
+    answers, problems = _read(
+        {GEN: (-5e9, "datasheet", "confirmed")}, blank_limits=True
+    )
+    assert answers == [] and problems[0]["allowed"] == [0.0, 100000.0]
+
+
+def test_both_range_ends_and_the_boundaries():
+    for bad in (-0.1, 100000.1):
+        assert _read({GEN: (bad, "datasheet", "confirmed")})[0] == []
+    for ok in (0, 100000):
+        assert _read({GEN: (ok, "datasheet", "confirmed")})[0][0]["value"] == ok
+
+
+def test_a_number_is_needed_for_a_numeric_row():
+    for v in ("high", True, "nan", "inf"):
+        answers, problems = _read({PUE: (v, "datasheet", "confirmed")})
+        assert answers == [] and problems[0]["problem"] == "a number is needed", v
+        answers, problems = _read({GEN: (v, "datasheet", "confirmed")})
+        assert answers == [] and problems[0]["problem"] == "a number is needed", v
+
+
+def test_unitless_numeric_row_has_no_range():
+    answers, _ = _read({PUE: (7, "datasheet", "confirmed")})
+    assert answers[0]["value"] == 7.0
+
+
+def test_text_row_takes_text():
+    ledger = [{"item": "arch", "value": "N+1", "source": "assumed"}]
+    wb = D.export_workbook(ledger)
+    answers, problems = D.read_answers(
+        _fill(wb, {"item:arch": ("2N", "datasheet", None)}), ledger
+    )
+    assert problems == [] and answers[0]["value"] == "2N"
+
+
+def test_status_must_be_known_and_blank_is_none():
+    answers, problems = _read({GEN: (1, "datasheet", "maybe")})
+    assert answers == [] and "status" in problems[0]["problem"]
+    answers, _ = _read({GEN: (1, "datasheet", None)})
+    assert answers[0]["status"] is None
+    rows = data_gaps.merge_rows(ledger=D.apply_answers(LEDGER, answers))
+    assert [r["status"] for r in rows if r["key"] == f"ledger:{GEN}"] == [None]
+
+
+def test_unknown_and_duplicate_keys_are_reported():
+    data = _fill(D.export_workbook(LEDGER), {GEN: (1, "datasheet", "confirmed")})
+    wb = load_workbook(io.BytesIO(data))
+    ws = wb["Generation"]
+    ws.append(
+        ["field:Nope/x/y", "x", "", "optional", None, None, 3, "datasheet", "confirmed"]
+    )
+    ws.append([GEN, "dup", "MW", "required", 0, 1, 2, "datasheet", "confirmed"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    answers, problems = D.read_answers(buf.getvalue(), LEDGER)
+    assert [a["key"] for a in answers] == [GEN]
+    assert sorted(p["problem"] for p in problems) == [
+        "answered twice",
+        "not a row of this request",
+    ]
+
+
+def test_round_trip_with_answers():
+    data = _fill(
+        D.export_workbook(LEDGER), {GEN: (12.5, "client-supplied", "confirmed")}
+    )
+    ledger = D.apply_answers(LEDGER, D.read_answers(data, LEDGER)[0])
+    assert ledger[0]["value"] == 12.5 and ledger[0]["source"] == "client-supplied"
+    assert ledger[1:] == LEDGER[1:]
+    again = D.read_answers(D.export_workbook(ledger), ledger)
+    assert again == ([], [])
+    assert GEN not in D.unfilled_required(ledger)
+
+
+def test_only_answered_rows_with_a_status_key_show_as_supplied():
+    ledger = [
+        {"item": "a", "value": 1, "source": "measured"},
+        {"item": "b", "value": 2, "source": "measured", "status": "confirmed"},
+        {"item": "c", "value": 3, "source": "assumed", "status": "provisional"},
+        {"item": "d", "value": 4, "source": "user", "status": "confirmed"},
+    ]
+    rows = {r["key"]: r for r in data_gaps.merge_rows(ledger=ledger)}
+    assert set(rows) == {"ledger:item:b", "ledger:item:c"}
+    assert rows["ledger:item:b"]["provenance"] == "measured"
+    assert rows["ledger:item:c"]["provenance"] == "assumed"

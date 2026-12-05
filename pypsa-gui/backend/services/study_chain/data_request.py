@@ -176,13 +176,30 @@ def export_workbook(ledger: Iterable[Any] | None) -> bytes:
     return buf.getvalue()
 
 
-def read_answers(data: bytes) -> tuple[list[dict], list[dict]]:
-    """(answers, problems) read from a filled workbook. An answer is
+def _number(value: Any) -> float | None:
+    """The finite float a cell holds, or None (text, a bool, nan and inf are not numbers)."""
+    if isinstance(value, bool):
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
+def read_answers(
+    data: bytes, ledger: Iterable[Any] | None
+) -> tuple[list[dict], list[dict]]:
+    """(answers, problems) read from a filled workbook, checked against the
+    ledger the request was made from: the range, the unit's type and the key
+    come from the ledger row, never from the returned cells. An answer is
     ``{key, value, provenance, status, sheet}``; a problem names the sheet, the
     cell and the allowed range or the reason. A bad row is not applied."""
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(data), read_only=False, data_only=True)
+    asked = {r["key"]: r for rows in request_rows(ledger).values() for r in rows}
+    seen: set[str] = set()
     answers: list[dict] = []
     problems: list[dict] = []
     for name in SHEETS:
@@ -196,50 +213,49 @@ def read_answers(data: bytes) -> tuple[list[dict], list[dict]]:
             value = cells["answer"]
             if cells["key"] is None or value is None or value == "":
                 continue
+            key = str(cells["key"])
             cell = f"{name}!{ws.cell(row=i, column=_ANSWER_COL).coordinate}"
 
             def bad(why: str, **extra):
                 problems.append(
-                    {
-                        "sheet": name,
-                        "cell": cell,
-                        "key": cells["key"],
-                        "problem": why,
-                        **extra,
-                    }
+                    {"sheet": name, "cell": cell, "key": key, "problem": why, **extra}
                 )
 
+            row = asked.get(key)
+            if row is None:
+                bad("not a row of this request")
+                continue
+            if key in seen:
+                bad("answered twice")
+                continue
+            seen.add(key)
             prov = str(cells["provenance"] or "").strip()
             if prov not in PROVENANCE:
                 bad(f"provenance must be one of {', '.join(PROVENANCE)}")
                 continue
-            lo, hi = cells["min"], cells["max"]
-            if lo is not None or hi is not None:
-                try:
-                    num = float(value)
-                    if isinstance(value, bool) or not math.isfinite(num):
-                        raise ValueError
-                except (TypeError, ValueError):
+            status = cells["status"]
+            status = str(status).strip() if status not in (None, "") else None
+            if status is not None and status not in STATUS:
+                bad(f"status must be one of {', '.join(STATUS)}")
+                continue
+            if row["numeric"]:
+                lo, hi = row["min"], row["max"]
+                num = _number(value)
+                if num is None:
                     bad("a number is needed", allowed=[lo, hi])
                     continue
-                if (lo is not None and num < float(lo)) or (
-                    hi is not None and num > float(hi)
-                ):
+                if (lo is not None and num < lo) or (hi is not None and num > hi):
                     bad(
                         f"{num:g} is outside the allowed range {lo} to {hi}",
                         allowed=[lo, hi],
                     )
                     continue
                 value = num
-            elif isinstance(value, str):
-                value = L.safe_text(value)
-            status = str(cells["status"] or "provisional").strip()
-            if status not in STATUS:
-                bad(f"status must be one of {', '.join(STATUS)}")
-                continue
+            else:
+                value = L.safe_text(str(value))
             answers.append(
                 {
-                    "key": cells["key"],
+                    "key": key,
                     "value": value,
                     "provenance": prov,
                     "status": status,
