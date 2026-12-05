@@ -152,7 +152,7 @@ def test_a_completed_run_metric_is_checked_as_of_its_finish(run, harness):
     approved = approval(frames)
     assert approved["verdict"] == "passed"
     text = public_text(frames)
-    assert f"Run run-old (completed {FINISHED}): objective = 1250.5 EUR" in text
+    assert f"Run run-old (completed {FINISHED}): objective = 1,251 EUR" in text
     assert "as of that run, not the current inputs" in text
     record = harness.client.get(
         f"/api/chat/evidence/{approved['receipt']['evidence_ids'][0]}"

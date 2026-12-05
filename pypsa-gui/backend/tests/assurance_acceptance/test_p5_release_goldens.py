@@ -241,7 +241,7 @@ GOLDENS = (
         COMPONENT,
         "read-load",
         _draft(_fact(), derived=[_derived()]),
-        "5000 kW",
+        "5,000 kW",
         "2",
         faults={
             "wrong_value": (
