@@ -276,7 +276,8 @@ def disclosure(scope):
         else "Storage cost accounting requires an explicit EUR price year and annual fixed-cost fraction. "
     )
     return (
-        declared + storage.DISCLOSURE_BASE
+        declared
+        + storage.DISCLOSURE_BASE
         + "No round-trip efficiency estimate, degradation or engineering certification is established. "
         "Direct storage unit costs use the raw discharge power and the end-of-time-step stored energy, "
         "with the objective weights, not the storage-duration or generator weights. "

@@ -67,7 +67,6 @@ def test_each_declared_rule_checks_its_row(tmp_path):
         assert kind == "checked" and verdict == rows[rid]["verdict"], rid
     reactive = dict(rows["reactive_range"], project_value=5.0, limit=4.0, verdict="pass")
     assert R.disposition(reactive) == ("checked", "pass")
-    line = next(x for x in R.notes(raw_for([rows["rapid_voltage_change"]]), str) if x.startswith("Rapid"))
     assert "This is before mitigation. It is a screening upper bound." in "\n".join(
         R.notes(raw_for([rows["rapid_voltage_change"]]), str)
     )

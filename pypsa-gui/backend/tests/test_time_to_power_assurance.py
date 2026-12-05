@@ -66,7 +66,8 @@ def test_the_staged_example_reads_12_months_to_the_2027_stage(staged_dc):
     lines = R.notes(raw, str)
     assert (
         "First power is on 2027-01-01" in lines[0]
-        and "The date is exact, because the grid was energised throughout that period." in "\n".join(lines)
+        and "The date is exact, because the grid was energised throughout that period."
+        in "\n".join(lines)
     )
     assert "2026-01-01" in lines[0]
 
@@ -101,7 +102,10 @@ def test_a_single_stage_project_reads_its_modelled_year(baseline):
     raw, found, _ = facts(ctx)
     # One stage, the modelled 2030 year at the fixed 40 MW import; the phase is in from 2030-01-01.
     assert found["time_to_power_months"]["value"] == 15.0
-    assert "The date is exact, because the grid was energised throughout that period." in R.notes(raw, str)
+    assert (
+        "The date is exact, because the grid was energised throughout that period."
+        in R.notes(raw, str)
+    )
 
 
 @pytest.mark.parametrize(

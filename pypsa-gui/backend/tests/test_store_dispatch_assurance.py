@@ -719,7 +719,9 @@ def test_notes_name_the_sign_the_start_and_the_capacity(store_case):
     raw = _hand_raw([1.0], e_nom_opt=None)
     raw["standing_loss_source"] = "static"
     assert store.notes(raw, {}, str)[0].endswith("the static standing loss.")
-    assert store.notes(raw, {}, str)[2].endswith("energy capacity, which is not available.")
+    assert store.notes(raw, {}, str)[2].endswith(
+        "energy capacity, which is not available."
+    )
 
 
 @pytest.mark.parametrize("field,value", [("version", 2), ("profile", "link-flow/1")])

@@ -275,9 +275,13 @@ def notes(raw, scope, label):
         else "static standing loss"
     )
     capacity = _capacity(raw)
-    shown = "not available" if capacity is None else answer_numbers.figure(capacity, "MWh")
+    shown = (
+        "not available" if capacity is None else answer_numbers.figure(capacity, "MWh")
+    )
     return [
         f"Store at {label(raw['bus'])}. Positive power is discharge to the bus and negative power is charging. It uses the {loss}.",
         f"The window starts from {before}.",
-        f"Fill is against the optimised energy capacity of {shown}." if capacity is not None else "Fill is against the optimised energy capacity, which is not available.",
+        f"Fill is against the optimised energy capacity of {shown}."
+        if capacity is not None
+        else "Fill is against the optimised energy capacity, which is not available.",
     ]

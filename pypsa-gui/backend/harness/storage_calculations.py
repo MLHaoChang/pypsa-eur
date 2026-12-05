@@ -48,7 +48,10 @@ DISCLOSURE_BASE = (
     "The chronological energy balance includes the charging and discharging efficiency and the standing loss. "
     "Only storage units that are not cyclic and have zero inflow and spill are supported. "
 )
-DISCLOSURE = DISCLOSURE_BASE + "No storage cost, round-trip efficiency estimate, degradation or engineering certification is established."
+DISCLOSURE = (
+    DISCLOSURE_BASE
+    + "No storage cost, round-trip efficiency estimate, degradation or engineering certification is established."
+)
 
 
 def source(ctx, entity, allow_cyclic=False, split=False):

@@ -177,3 +177,36 @@ def test_a_window_on_a_capacity_question_is_not_silently_dropped():
     from harness import assurance_scope
 
     assert assurance_scope.from_message("Show the capacity for generator G2; from a to b", "p", {}) is None
+
+
+def test_a_record_stored_by_masters_code_replays_with_its_own_text(built, checked):
+    """AA 53 PR3 (GK B (83) 2): master's (b7d740fe) capacity/1 answer and evidence records for this line.
+    Owner and project ids are this run's, the expiry is reset; every other byte is master's. Stored
+    text is served as stored, never re-rendered."""
+    import hashlib
+    import json
+    import pathlib
+    import time
+
+    from services import assurance_records as records
+
+    captured = json.loads(
+        (pathlib.Path(__file__).parent / "fixtures" / "aa53" / "capacity-master.json").read_text()
+    )
+    n = built.network
+    n.add("Bus", "B2", v_nom=110)
+    n.add("Line", "L12", bus0="B1", bus1="B2", s_nom=8, x=0.1)
+    ctx = solve(built)
+    raw = json.dumps(captured["records"]).replace(captured["owner_id"], records.actor_id()).replace(
+        captured["project_id"], ctx.project_uuid
+    )
+    for record_id, record in json.loads(raw).items():
+        record["expires_at"] = time.time() + 3600
+        records.save(record, record_id)
+    old_text = captured["records"][captured["answer_id"]]["text"]
+    assert "Line s_nom in MVA: apparent power." in old_text  # master's wording, kept
+    response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["text"] == old_text
+    assert answer["receipt"]["content_sha256"] == hashlib.sha256(old_text.encode()).hexdigest()

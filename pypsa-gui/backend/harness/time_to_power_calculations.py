@@ -121,7 +121,10 @@ def notes(raw, label):
     )
     if out["status"] != "available":
         detail = f" ({label(str(out['detail']))})" if out.get("detail") else ""
-        return [f"Time to power is not available, because {out['words']}{detail}.", saved]
+        return [
+            f"Time to power is not available, because {out['words']}{detail}.",
+            saved,
+        ]
     if out["source"] == "connection_date":
         how = f"First power is on {out['first_power']}, the stated grid connection date"
         fine = "The date is exact to the day."

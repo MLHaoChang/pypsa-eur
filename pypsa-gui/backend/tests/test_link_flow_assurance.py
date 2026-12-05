@@ -578,9 +578,7 @@ def test_the_route_shows_the_same_peak(link_case, client):
 def test_notes_name_the_direction_the_efficiency_and_the_capacity(link_case):
     raw = _raw(link_case())
     lines = link.notes(raw, {}, str)
-    assert lines[0].startswith(
-        "Flow from A to B, using the time-varying efficiency."
-    )
+    assert lines[0].startswith("Flow from A to B, using the time-varying efficiency.")
     assert lines[1] == "Loading is against the optimised capacity of 30 MW."
     assert math.isfinite(raw["p_nom_opt"])
 
