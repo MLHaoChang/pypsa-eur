@@ -603,3 +603,46 @@ def test_derived_entries_on_a_path_that_never_checks_them_are_refused(state, rea
     turn = bare_turn(**state)
     with pytest.raises(ValueError, match=reason):
         turn.validate([{"type": "text", "text": json.dumps(DERIVED_ONLY)}])
+
+
+def test_a_derived_record_stored_by_masters_code_replays_with_its_own_text(
+    grid, checked
+):
+    """AA 53 PR4 (GK B (83) 2): master's (ed83ecae) answer and evidence records for a derived
+    line. Owner and project ids are this run's, the expiry is reset; every other byte is
+    master's. Stored text is served as stored, never re-rendered."""
+    import hashlib
+    import json
+    import pathlib
+    import time
+
+    from services import assurance_records as records
+
+    fixture = (
+        pathlib.Path(__file__).parents[1]
+        / "fixtures"
+        / "aa53"
+        / "derived-observed-master.json"
+    )
+    captured = json.loads(fixture.read_text())["derived"]
+    ctx = solve(grid)
+    raw = (
+        json.dumps(captured["records"])
+        .replace(captured["owner_id"], records.actor_id())
+        .replace(captured["project_id"], ctx.project_uuid)
+    )
+    for record_id, record in json.loads(raw).items():
+        record["expires_at"] = time.time() + 3600
+        records.save(record, record_id)
+    old_text = captured["records"][captured["answer_id"]]["text"]
+    assert (
+        "Derived built (difference/1 of optimal_capacity" in old_text
+    )  # master's wording
+    response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["text"] == old_text
+    assert (
+        answer["receipt"]["content_sha256"]
+        == hashlib.sha256(old_text.encode()).hexdigest()
+    )

@@ -42,3 +42,4 @@ PR4 reworded the derived-claim card line (plain claim name, rounded inputs throu
 6. The generator-dispatch disclosure line in `calculations.py:157` still says "snapshot weights".
 7. Live E2E not run for system-cost (draft came back limited, cause not found) or store-dispatch/link-flow (3bus has none); live branch-loading and capacity E2E passed.
 8. Observed lines still print raw metric and attribute names ("p_nom", "peak") and `harness/predicates.py:157-175` `line()` prints raw threshold and unit: need a display map (decide with UX 41).
+   UX 41 conditions for this follow-up: (a) the map reuses the panels' field words (`plainNameOf` / `FIELD_WORDS`) with a parity test; (b) the `repr()` fallback for non-numeric values shows no Python quotes; (c) "€", not "EUR"; (d) the predicate threshold and unit go through `answer_numbers`.
