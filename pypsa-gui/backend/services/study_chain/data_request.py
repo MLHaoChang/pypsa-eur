@@ -19,7 +19,6 @@ import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from gridspine.ingest import excel_layout as L
 from services.study_chain import record as R
 
 SHEETS = (
@@ -68,6 +67,13 @@ _RANGE_BY_UNIT = {
 }
 _RELIABILITY_FIELDS = ("outage_rate", "mttr", "forced_outage", "repair", "availability")
 _REQUIRED_FIELDS = ("p_nom", "p_nom_mod", "efficiency", "capital_cost", "marginal_cost")
+
+
+def _layout():
+    """The Excel workbook's cell helpers; 503 in a build without gridspine (as `services.excel_workbook`)."""
+    from services import excel_workbook
+
+    return excel_workbook._gs()[0]
 
 
 def sheet_of(row: Mapping) -> str:
@@ -135,6 +141,7 @@ def request_rows(ledger: Iterable[Any] | None) -> dict[str, list[dict]]:
 
 def export_workbook(ledger: Iterable[Any] | None) -> bytes:
     """The request workbook for a ledger, as .xlsx bytes."""
+    L = _layout()
     from openpyxl import Workbook
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -195,6 +202,7 @@ def read_answers(
     come from the ledger row, never from the returned cells. An answer is
     ``{key, value, provenance, status, sheet}``; a problem names the sheet, the
     cell and the allowed range or the reason. A bad row is not applied."""
+    L = _layout()
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(data), read_only=False, data_only=True)
