@@ -21,7 +21,7 @@ REFUSALS = frozenset({"unknown_component", "component_class_required", "unsuppor
 CLASSES = {
     "Generator": ("generators", "p_nom", "MW", "active power"),
     "Link": ("links", "p_nom", "MW", "power on the input side"),
-    "StorageUnit": ("storage_units", "p_nom", "MW", "power, and its energy is the power times its maximum hours"),
+    "StorageUnit": ("storage_units", "p_nom", "MW", "power"),
     "Store": ("stores", "e_nom", "MWh", "energy"),
     "Line": ("lines", "s_nom", "MVA", "apparent power"),
     "Transformer": ("transformers", "s_nom", "MVA", "apparent power"),
@@ -132,8 +132,11 @@ def at_upper_bound(raw):
 
 
 def notes(raw, scope):
-    table, nominal, unit, side = CLASSES[raw["component_class"]]
-    lines = [f"The capacity of a {raw['component_class'].lower()} is its nominal {side}, in {unit}."]
+    _table, _nominal, unit, side = CLASSES[raw["component_class"]]
+    name = {"StorageUnit": "storage unit"}.get(raw["component_class"], raw["component_class"].lower())
+    lines = [f"The capacity of a {name} is its nominal {side}, in {unit}."]
+    if raw["component_class"] == "StorageUnit":
+        lines.append("Its energy capacity is its power capacity times its maximum hours.")
     if raw["extendable"] and CONFIGURED in scope.get("metrics", ()):
         lines.append("The configured capacity is the input nominal capacity before the solve. The solve may build a different capacity.")
     if not raw["extendable"]:

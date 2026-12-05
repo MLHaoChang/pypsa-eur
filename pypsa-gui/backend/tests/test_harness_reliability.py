@@ -45,7 +45,7 @@ def test_full_cost_independent_230_eur_oracle(solved, checked):
     assert approval(frames)["verdict"] == "passed"
     assert receipt["request_complete"] is True
     assert "Total cost on the declared basis: €\u00a0230" in public_text(frames)
-    assert "not the solver objective" in public_text(frames)
+    assert "not the optimisation objective" in public_text(frames)
     assert "price year 2026" in public_text(frames)
 
 
