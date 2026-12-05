@@ -264,8 +264,20 @@ def refuse_linearised_modular(n, uc_kwargs: dict | None, error: type[ValueError]
     if units:
         raise error(
             f"Linearised unit commitment (linearized_unit_commitment=True, set by the island's or the process "
-            f"units' planning UC) cannot run with the modular committable unit(s) {', '.join(units)} (such as the "
-            "data-centre CCGT candidate): turn the CCGT candidate off, or solve without linearised UC")
+            f"units' planning UC) cannot run with the modular committable unit(s) {', '.join(units)}: turn "
+            f"{_candidates_on(units)} off, or solve without linearised UC")
+
+
+# The data-centre templates' modular candidates, by generator-name prefix (staged: ``<prefix>_<year>``).
+_CANDIDATES = (("Generator:ccgt_new", "the CCGT candidate"),
+               ("Generator:scgt_new", "the simple-cycle gas turbine (SCGT) candidate"))
+
+
+def _candidates_on(units: list[str]) -> str:
+    """The template candidates among ``units`` by name ("the CCGT candidate and the SCGT candidate"),
+    or "those units" when none is a template candidate."""
+    named = [label for prefix, label in _CANDIDATES if any(u.startswith(prefix) for u in units)]
+    return " and ".join(named) or "those units"
 
 
 def island_relaxes_binary_note(n, cfg, island_kw: dict) -> str | None:

@@ -259,6 +259,12 @@ export interface SolverConfig {
   reserve_share_load?: number | null
   reserve_share_pv?: number | null
   reserve_share_wind?: number | null
+  /** Cover the loss of a unit (DC chain 22, `services/solver/scuc.py`): off by default. */
+  scuc?: boolean
+  /** Generator, StorageUnit or Link names whose loss is covered; empty = the largest of each. */
+  scuc_contingencies?: string[]
+  /** Minutes the rest of the fleet has to make up the loss; null = 10. */
+  scuc_response_min?: number | null
   // Demand-response tier (spec §4.4): voluntary, volume-capped, opt-in.
   dsr_price_eur_per_mwh?: number
   dsr_share_of_load?: number
@@ -773,6 +779,11 @@ export interface ProjectInfo {
   study_owned?: boolean
   owner_study_id?: string | null
   owner_study_name?: string | null
+  // A scenario-bundle future ("Three futures", DC chain 31): the backend
+  // verifies `owner_bundle_base` AND the database parent. Such a row is
+  // shown only under its base's bundle, never as an ordinary project.
+  bundle_owned?: boolean
+  owner_bundle_id?: string | null
   // Per-project settings from metadata.json (plan M2). Absent on an older
   // backend; every field defaults off, so read through `projectSetting`.
   settings?: ProjectSettings

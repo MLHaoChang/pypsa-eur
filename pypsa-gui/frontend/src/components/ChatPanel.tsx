@@ -3955,7 +3955,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                 text; keep their newlines with pre-wrap so multi-line input and
                 tool tags aren't flattened. */}
             {m.role === 'assistant'
-              ? <ChatMarkdown plainNames={{ userText: userTextBefore(messages, index) }}>{m.content}</ChatMarkdown>
+              ? <ChatMarkdown lineBreaks={Boolean(m.answer_id && m.receipt)} plainNames={{ userText: userTextBefore(messages, index) }}>{m.content}</ChatMarkdown>
               : m.role === 'user' ? <UserMessageText message={m} />
               : setReceipt ? <ChangeSetReceiptCard receipt={setReceipt} labels={m.change_set_receipt?.labels}
                   reasons={m.change_set_receipt?.reasons} />

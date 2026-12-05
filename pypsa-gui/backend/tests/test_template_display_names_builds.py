@@ -73,6 +73,13 @@ def _builds():
                     load_spec=eh.dc_load_spec(tid, {"ccgt_candidate": True})
                 ),
             )
+            yield (
+                f"{tid}:scgt",
+                tid,
+                lambda tid=tid: eh.BUILDERS[tid](
+                    load_spec=eh.dc_load_spec(tid, {"scgt_candidate": True})
+                ),
+            )
     for st in eh_site.SITE_TYPES:
         yield (
             f"eh_site:{st}",

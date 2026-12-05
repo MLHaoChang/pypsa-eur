@@ -102,10 +102,84 @@ def changes_per_min(cycles_per_min: float) -> float:
     return 2.0 * float(cycles_per_min)
 
 
+#: The exponent of the analytic method's flicker time t_f = 2.3 (F d)^3.2 (IEC 61000-3-3).
+EXPONENT = 3.2
+
+
 def pst(d_pct: float, r_per_min: float) -> float:
     """Pst of a rectangular step of ``d_pct`` % repeated ``r_per_min`` times a minute."""
-    t_f = 2.3 * (SHAPE_FACTOR * d_pct) ** 3.2
-    return (10.0 * r_per_min * t_f / T_P_S) ** (1.0 / 3.2)
+    t_f = 2.3 * (SHAPE_FACTOR * d_pct) ** EXPONENT
+    return (10.0 * r_per_min * t_f / T_P_S) ** (1.0 / EXPONENT)
+
+
+def _finite_series(values, name: str) -> list[float]:
+    out = [float(v) for v in values]
+    if not all(math.isfinite(v) for v in out):
+        raise ContractError(f"{name} must be finite numbers")
+    return out
+
+
+def voltage_changes(p, dt_s: float, hysteresis: float) -> list[tuple[float, float]]:
+    """The changes of a sampled series ``p`` (one sample every ``dt_s`` s), as
+    ``[(t_s, change)]`` from one turning point to the next: a monotone ramp is
+    one change, ending (``t_s``) at the turning point it reaches. A movement of
+    ``hysteresis`` or less does not turn the series, so noise inside that band
+    is no change. The run's last movement counts once it exceeds the band.
+    Ties keep the earlier sample."""
+    dt, band = float(dt_s), float(hysteresis)
+    if not (math.isfinite(dt) and dt > 0):
+        raise ContractError(f"the sample interval must be a positive number of seconds, got {dt_s!r}")
+    if not (math.isfinite(band) and band >= 0):
+        raise ContractError(f"the hysteresis must be 0 or more, got {hysteresis!r}")
+    x = _finite_series(p, "the series")
+    if not x:
+        return []
+    out: list[tuple[float, float]] = []
+    lo = hi = x[0]
+    lo_i = hi_i = 0
+    sense, last = 0, x[0]
+    for i, v in enumerate(x):
+        if sense == 0:
+            if v < lo:
+                lo, lo_i = v, i
+            if v > hi:
+                hi, hi_i = v, i
+            if hi - lo > band:
+                # The first turn: the extreme reached first is where the change starts.
+                if lo_i < hi_i:
+                    sense, last, ext, ext_i = 1, lo, hi, hi_i
+                else:
+                    sense, last, ext, ext_i = -1, hi, lo, lo_i
+            continue
+        if (v - ext) * sense > 0:
+            ext, ext_i = v, i
+        elif (ext - v) * sense > band:
+            out.append((ext_i * dt, ext - last))
+            sense, last, ext, ext_i = -sense, ext, v, i
+    if sense != 0 and abs(ext - last) > band:
+        out.append((ext_i * dt, ext - last))
+    return out
+
+
+def equivalent_rate(steps, step_ref: float, window_s: float) -> float:
+    """Changes per minute at which a step of ``step_ref`` gives the Pst of the
+    mixed ``steps`` (any unit, the sign ignored) seen over ``window_s`` s:
+    ``pst(d_ref, r)`` then equals ``(sum 2.3 (F d_i)^3.2 / T_p)^(1/3.2)`` scaled to
+    the window, the analytic method's sum over unequal changes. ``step_ref`` is
+    the largest step (a smaller one is refused: it would overstate the rate
+    outside the method's range). An empty list is refused: no change is
+    Pst 0, which the caller says outright."""
+    ref, window = float(step_ref), float(window_s)
+    if not (math.isfinite(window) and window > 0):
+        raise ContractError(f"the window must be a positive number of seconds, got {window_s!r}")
+    if not (math.isfinite(ref) and ref > 0):
+        raise ContractError(f"the reference step must be positive, got {step_ref!r}")
+    mags = [abs(v) for v in _finite_series(steps, "the steps")]
+    if not mags:
+        raise ContractError("no step to rate: a series without a change has Pst 0")
+    if any(m > ref * (1.0 + TOLERANCE) for m in mags):
+        raise ContractError("the reference step must be the largest step")
+    return 60.0 / window * sum((m / ref) ** EXPONENT for m in mags)
 
 
 def _num(v) -> float | None:

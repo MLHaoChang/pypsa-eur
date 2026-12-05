@@ -161,7 +161,7 @@ def test_panel_section_pairs():
         message = _refusal(lambda: chat_tools.ui_open_panel(panel, panel_section=section), 'panel_section')
         assert title in message and panel not in message and '`' not in message and '—' not in message
     message = _refusal(lambda: chat_tools.ui_open_panel('campusStudy', panel_section='grid_codes'), 'panel_section')
-    assert message == 'Choose a section of the grid study: study_settings or island.'
+    assert message == 'Choose a section of the grid study: study_settings, island or grid_compliance.'
     assert _refusal(lambda: chat_tools.ui_open_panel('results', panel_section='island'), 'panel_section') == (
         'Sections exist only in the grid connection, the grid study, the grid study results and Planning → dynamics.')
     assert json.dumps(chat_tools.ui_open_panel('campusStudy')) == json.dumps(
@@ -185,6 +185,7 @@ def test_no_panel_section_belongs_to_two_panels():
 _SECTION_FILES = {
     "campus_file": "pages/CampusElectricalPanel.tsx", "grid_connection": "pages/CampusElectricalPanel.tsx",
     "connection_limits": "components/gridReadiness/ConnectionLimits.tsx",
+    "grid_compliance": "components/GridComplianceSection.tsx",
     "grid_codes": "pages/CampusGridCodeSection.tsx", "library": "pages/CampusLibrarySection.tsx",
     "study_settings": "pages/CampusElectricalPanel.tsx", "island": "pages/CampusIslandSection.tsx",
     "grid_code_results": "pages/CampusElectricalPanel.tsx", "electrical_design": "pages/CampusElectricalPanel.tsx",
@@ -223,7 +224,7 @@ def test_panel_section_refusal_message_per_panel():
     assert messages == {
         'campusElectrical': 'Choose a section of the grid connection: campus_file, grid_connection, '
                             'connection_limits, grid_codes or library.',
-        'campusStudy': 'Choose a section of the grid study: study_settings or island.',
+        'campusStudy': 'Choose a section of the grid study: study_settings, island or grid_compliance.',
         'campusResults': 'Choose a section of the grid study results: grid_code_results or electrical_design.',
         'gridspine': 'Choose a section of Planning → dynamics: dispatch_source, configuration, '
                      'ranked_snapshots, assumptions_ledger, readback, connection_capacity or connection_assessment.',

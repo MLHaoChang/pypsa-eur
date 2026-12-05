@@ -8,6 +8,8 @@ of the carrier are outside scope and always disclosed.
 
 import math
 
+from harness import answer_numbers
+
 from harness import storage_calculations as storage
 
 PROFILE = "carrier-energy/1"
@@ -41,10 +43,10 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Scope: generators and StorageUnits of this exact carrier; Link outputs and Stores are excluded. "
-    "Storage energy uses store weights; generator energy uses generator weights. StorageUnit energy reads "
-    "discharging (p_dispatch) and charging (p_store) separately, with the StorageUnit profile's validity checks. "
-    "An empty population is exactly zero; one invalid member makes the metric unavailable."
+    "The scope is the generators and storage units of this exact carrier. Link outputs and stores are excluded. "
+    "Storage energy uses the store weights, and generator energy uses the generators' time-step weights. "
+    "Storage unit energy reads discharging and charging separately, with the storage unit checks. "
+    "An empty population is exactly zero. One invalid member makes the metric unavailable."
 )
 
 
@@ -211,14 +213,16 @@ def notes(raw, scope):
     """Always-shown lines: members in scope and excluded, and any weighting split."""
     excluded = raw["excluded"]
     lines = [
-        f"{len(raw['generators'])} generators and {len(raw['storage_units'])} StorageUnits of this carrier; "
-        f"{excluded['Link']} Links and {excluded['Store']} Stores of this carrier excluded."
+        f"{answer_numbers.noun(len(raw['generators']), 'generator')} and "
+        f"{answer_numbers.noun(len(raw['storage_units']), 'storage unit')} of this carrier are counted. "
+        f"{answer_numbers.noun(excluded['Link'], 'link')} and "
+        f"{answer_numbers.noun(excluded['Store'], 'store')} of this carrier are excluded."
     ]
     a, b = _window(raw, scope)
     if any(unit is not None and unit["inputs"]["duration"][a : b + 1] != raw["energy_weight"][a : b + 1]
            for unit in raw["storage_units"].values()):
         lines.append(
-            "Store and generator weights differ in this window; PyPSA's energy-balance statistics weight "
-            "storage by generator weights, so that view can show a different StorageUnit figure."
+            "Store and generator time-step weights differ in this window. The energy-balance statistics weight "
+            "storage by the generators' time-step weights, so that view can show a different storage unit figure."
         )
     return lines

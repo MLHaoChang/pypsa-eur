@@ -639,6 +639,11 @@ def build_lp_chain(network, config, log_queue):
     from services.solver.process_uc import wrap_start_cost_weighting
 
     extra_fn = wrap_start_cost_weighting(network, extra_fn, log_queue)
+    # DC study chain 42: PyPSA 1.1.2 drops a committable generator's status from its ramp rows when the
+    # component has a plain extendable generator; write those rows with the status. No-op when none is ramped.
+    from services.solver import committable_ramp
+
+    extra_fn = committable_ramp.wrap_lp(network, extra_fn, log_queue)
     # Wrap whatever the user wrote (or nothing) with our auto-curtailment-cost
     # callback if any generator carries a non-zero `curtailment_cost`. This
     # mirrors the user's expectation that "set curtailment_cost on a renewable

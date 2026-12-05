@@ -267,6 +267,11 @@ POST   /api/projects/{name}/reports/{report_id}/template  write path:name
 POST   /api/projects/{name}/reports/{report_id}/template/plan  write path:name
 PUT    /api/projects/{name}/reports/{report_id}/template/plan  write path:name
 PATCH  /api/projects/{name}/scenario  write path:name
+DELETE /api/projects/{name}/scenario-bundle  write path:name
+POST   /api/projects/{name}/scenario-bundle  write path:name
+POST   /api/projects/{name}/scenario-bundle/abort  write path:name
+PATCH  /api/projects/{name}/scenario-bundle/forks/{slot}  write path:name
+POST   /api/projects/{name}/scenario-bundle/run  write path:name
 PATCH  /api/projects/{name}/settings  write path:name
 PUT    /api/projects/{name}/site-anchor  write path:name
 PUT    /api/projects/{name}/sites  write path:name
