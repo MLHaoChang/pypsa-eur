@@ -23,7 +23,7 @@ figure with a named reason; it never widens the tolerance.
 
 import math
 
-from harness import profile_common
+from harness import answer_numbers, profile_common
 
 PROFILE = "system-cost-breakdown/1"
 # Relative to max(1, |objective|). The hand basis is evaluated on the solver's own
@@ -379,7 +379,7 @@ def notes(raw, scope, label):
     count = len(raw["assets"])
     carriers = sorted({a["carrier"] for a in raw["assets"]})
     return [
-        f"{count} assets over {len(carriers)} carriers are counted. The figures cover the whole solved horizon.",
+        f"{answer_numbers.noun(count, 'asset')} over {answer_numbers.noun(len(carriers), 'carrier')} {'is' if count == 1 else 'are'} counted. The figures cover the whole solved horizon.",
         "The figures are checked against the optimisation objective. Extendable capital cost plus operating cost must reproduce it "
         "within a very small tolerance of its size.",
     ]

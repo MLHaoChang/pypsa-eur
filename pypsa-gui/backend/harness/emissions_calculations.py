@@ -45,8 +45,8 @@ NETWORK_METRICS = {
 }
 DISCLOSURE = (
     "Only generator CO2 is counted. It is the dispatch over the time-varying efficiency times the carrier's CO2 emissions, "
-    "with the generator time-step weights. The shadow price is the observed dual of the CO2 cap, "
-    "with its sign flipped to a positive price in EUR/tCO2."
+    "with the generator time-step weights. The shadow price is the price of the CO2 cap in the optimisation, "
+    "with its sign flipped to a positive price in €/tCO2."
 )
 
 
@@ -184,14 +184,14 @@ def notes(raw, label):
     curved = [g for g, u in raw["generators"].items() if u.get("fuel_curve") and u["co2"] != 0]
     if curved:
         lines.append(
-            f"{len(curved)} generators burn fuel by a fuel curve, with a slope and a no-load fuel use. "
+            f"{answer_numbers.noun(len(curved), 'generator')} {'burns' if len(curved) == 1 else 'burn'} fuel by a fuel curve, with a slope and a no-load fuel use. "
             "This check counts dispatch over efficiency only, so their CO2 is not checked here."
         )
     undefined = [g for g, u in raw["generators"].items() if not u["defined"]]
     if undefined:
-        lines.append(f"{len(undefined)} generators have no carrier entry and count as zero emissions, as in the LP.")
+        lines.append(f"{answer_numbers.noun(len(undefined), 'generator')} {'has' if len(undefined) == 1 else 'have'} no carrier entry and {'counts' if len(undefined) == 1 else 'count'} as zero emissions, as in the optimisation.")
     if raw["entity_id"] != "network" and raw["co2_elsewhere"]:
-        lines.append(f"This generator only is counted. {raw['co2_elsewhere']} links or stores elsewhere carry CO2.")
+        lines.append(f"This generator only is counted. {answer_numbers.noun(raw['co2_elsewhere'], 'link or store', 'links or stores')} elsewhere {'carries' if raw['co2_elsewhere'] == 1 else 'carry'} CO2.")
     if raw["entity_id"] == "network" and raw["valid_solve"] and not raw["cap"] and (raw["co2_price"] or 0) > 0:
         price = answer_numbers.figure(raw["co2_price"], "EUR/tCO2")
         lines.append(f"CO2 is priced at {price}, as a price and not as a cap. There is no shadow price.")
