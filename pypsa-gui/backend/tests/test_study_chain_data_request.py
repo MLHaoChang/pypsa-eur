@@ -239,3 +239,55 @@ def test_only_answered_rows_with_a_status_key_show_as_supplied():
     assert set(rows) == {"ledger:item:b", "ledger:item:c"}
     assert rows["ledger:item:b"]["provenance"] == "measured"
     assert rows["ledger:item:c"]["provenance"] == "assumed"
+
+
+def _row(**kw):
+    return {"value": 1.0, "source": "assumed", **kw}
+
+
+def test_sheet_of_each_signal_alone():
+    cases = [
+        (_row(field="outage_rate_value", entity="x", item="y"), "Reliability data"),
+        (_row(field="f", entity="x", item="forced trip"), "Reliability data"),
+        (_row(field="f", entity="fuel cell stack"), "Fuel cell"),
+        (_row(field="f", entity="fuel_cell"), "Fuel cell"),
+        (_row(field="f", entity="array pv"), "PV"),
+        (_row(field="f", entity="pv_roof"), "PV"),
+        (_row(field="f", entity="roof_pv"), "PV"),
+        (_row(field="f", entity="solar farm"), "PV"),
+        (_row(field="f", entity="battery"), "BESS and PCS"),
+        (_row(field="f", entity="x", component="StorageUnit"), "BESS and PCS"),
+        (_row(field="f", entity="x", component="Store"), "BESS and PCS"),
+        (_row(field="f", entity="x", component="Load"), "Load"),
+        (_row(field="f", entity="campus load"), "Load"),
+        (_row(field="f", entity="x", item="pue"), "Load"),
+        (_row(field="f", entity="x", component="Generator"), "Generation"),
+    ]
+    for row, sheet in cases:
+        assert D.sheet_of(row) == sheet, row
+
+
+def test_required_flag_and_bool_value_and_empty_inputs():
+    ledger = [
+        _row(item="a", required=True),
+        _row(item="b"),
+        {"item": "flag", "value": True, "source": "assumed"},
+        {"value": 1, "source": "assumed"},  # no key: not asked
+    ]
+    rows = D.request_rows(ledger)
+    asked = {r["key"]: r for rs in rows.values() for r in rs}
+    assert set(asked) == {"item:a", "item:b", "item:flag"}
+    assert asked["item:a"]["required"] and not asked["item:b"]["required"]
+    assert asked["item:flag"]["numeric"] is False
+    assert all(v == [] for v in D.request_rows(None).values())
+    assert D.apply_answers(None, []) == []
+
+
+def test_workbook_missing_sheets_is_read():
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.active.title = "Load"
+    buf = io.BytesIO()
+    wb.save(buf)
+    assert D.read_answers(buf.getvalue(), LEDGER) == ([], [])
