@@ -238,7 +238,7 @@ def classify(n, config) -> dict:
             "kind": "stochastic",
             "gap": None,
             "optimal": False,
-            "disclosure": "Stochastic (scenario) runs are not supported by checked answers.",
+            "disclosure": "Stochastic runs, which solve several scenarios, are not supported by checked answers.",
         }
     if not is_mip(n, config):
         return {"kind": "lp", "gap": 0.0, "optimal": True, "disclosure": None}
@@ -248,14 +248,14 @@ def classify(n, config) -> dict:
             "kind": "mip",
             "gap": None,
             "optimal": False,
-            "disclosure": "Integer (MIP) solve; the relative optimality gap was not recorded.",
+            "disclosure": "This is an integer solve, and the relative optimality gap was not recorded.",
         }
     return {
         "kind": "mip",
         "gap": gap,
         "optimal": gap <= SOLVE_GAP_TOLERANCE,
-        "disclosure": f"Integer (MIP) solve to a relative optimality gap of {gap:.3g}; "
-        "costs may exceed the optimum by up to that share.",
+        "disclosure": f"This is an integer solve with a relative optimality gap of {gap:.3g}. "
+        "Costs may exceed the optimum by up to that share.",
     }
 
 

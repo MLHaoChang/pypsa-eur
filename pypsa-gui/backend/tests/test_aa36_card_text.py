@@ -296,6 +296,15 @@ CLEAN_PROFILES = (
     "lost-load/1",
     "energy-balance/1",
     "branch-losses/1",
+    # AA 53 PR3: storage, cycles, store dispatch, link flow, capacity, site import, readiness, time to power.
+    "storage-unit-dispatch/1",
+    "storage-cycles/1",
+    "store-dispatch/1",
+    "link-flow/1",
+    "capacity/1",
+    "site-import/1",
+    "grid-readiness/1",
+    "time-to-power/1",
 )
 INVESTMENT = [p for p in CLEAN_PROFILES if p.startswith("investment-case/")]
 COPT = [p for p in CLEAN_PROFILES if p.startswith("copt-screening/")]

@@ -270,20 +270,21 @@ def disclosure(scope):
 
     basis = scope.get("cost_basis")
     declared = (
-        f"Declared model basis: {basis['currency']}, price year {basis['price_year']}; "
-        f"annual fixed-cost fraction {basis['annual_fixed_cost_fraction']}. "
+        f"The declared model basis is {basis['currency']}, price year {basis['price_year']}. "
+        f"The annual fixed-cost fraction is {basis['annual_fixed_cost_fraction']}. "
         if basis
         else "Storage cost accounting requires an explicit EUR price year and annual fixed-cost fraction. "
     )
     return (
-        declared + storage.DISCLOSURE.replace("no storage cost, ", "no ") + " "
-        "Direct StorageUnit costs use raw discharge power and end-of-snapshot stored energy "
-        "with objective weights, not storage-duration or generator weights. Capital cost is "
-        "treated as an annual charge on installed power capacity; its allocation is explicitly declared. "
-        "The total excludes charging electricity purchases, discharge revenues and costs of other assets; "
-        "it is not the solver objective, total network cost, profitability or a discounted NPV. "
+        declared + storage.DISCLOSURE_BASE
+        + "No round-trip efficiency estimate, degradation or engineering certification is established. "
+        "Direct storage unit costs use the raw discharge power and the end-of-time-step stored energy, "
+        "with the objective weights, not the storage-duration or generator weights. "
+        "Capital cost is treated as an annual charge on the installed power capacity, and its allocation is explicitly declared. "
+        "The total excludes charging electricity purchases, discharge revenues and the costs of other assets. "
+        "It is not the optimisation objective, the total network cost, profitability or a discounted net present value. "
         "The declared price year is an assumption, not a verified currency conversion. "
-        "Only linear direct operation and capital_cost charges are supported; overnight-cost "
-        "annuity, separate FOM, modular/inactive assets and quadratic costs are unsupported."
+        "Only linear direct operation and capital cost charges are supported. "
+        "Overnight-cost annuities, separate fixed operation costs, modular or inactive assets and quadratic costs are unsupported."
         + _comparison_disclosure(scope)
     )

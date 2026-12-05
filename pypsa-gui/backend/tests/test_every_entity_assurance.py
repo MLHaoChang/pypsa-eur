@@ -272,8 +272,8 @@ def test_the_entity_list_is_resolved_sorted_and_recorded(grid, checked):
 @pytest.mark.parametrize(
     "gap, line",
     [
-        (0.02, "Integer (MIP) solve to a relative optimality gap of 0.02"),
-        (None, "Integer (MIP) solve; the relative optimality gap was not recorded."),
+        (0.02, "This is an integer solve with a relative optimality gap of 0.02"),
+        (None, "This is an integer solve, and the relative optimality gap was not recorded."),
     ],
 )
 def test_an_every_entity_answer_carries_the_solve_and_its_gap_line(

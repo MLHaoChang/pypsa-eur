@@ -20,8 +20,8 @@ REFUSALS = frozenset({"unknown_component", "component_class_required", "unsuppor
 # Class -> (static table attribute, nominal column, unit, what the number measures).
 CLASSES = {
     "Generator": ("generators", "p_nom", "MW", "active power"),
-    "Link": ("links", "p_nom", "MW", "power on the input side (p0)"),
-    "StorageUnit": ("storage_units", "p_nom", "MW", "power (its energy is p_nom x max_hours)"),
+    "Link": ("links", "p_nom", "MW", "power on the input side"),
+    "StorageUnit": ("storage_units", "p_nom", "MW", "power, and its energy is the power times its maximum hours"),
     "Store": ("stores", "e_nom", "MWh", "energy"),
     "Line": ("lines", "s_nom", "MVA", "apparent power"),
     "Transformer": ("transformers", "s_nom", "MVA", "apparent power"),
@@ -50,12 +50,12 @@ CONFIGURED = "configured_capacity"
 AVAILABLE = "available_capacity"
 AVAILABLE_REASON = "available_capacity_not_checked"
 DISCLOSURE = (
-    "The solve's nominal capacity (p_nom, e_nom or s_nom, optimised when extendable). Availability "
-    "limits (s_max_pu, p_max_pu) are not applied to the figure."
+    "This is the nominal capacity in the solve, optimised where the asset is extendable. "
+    "The availability limits are not applied to the figure."
 )
 CONFIGURED_DISCLOSURE = (
-    "The configured input nominal capacity (p_nom, e_nom or s_nom) as entered, before any solve. "
-    "Availability limits (s_max_pu, p_max_pu) are not applied to the figure."
+    "This is the nominal capacity as entered in the inputs, before any solve. "
+    "The availability limits are not applied to the figure."
 )
 
 
@@ -68,8 +68,11 @@ def disclosure(scope):
     if metrics <= {CONFIGURED, AVAILABLE}:
         return CONFIGURED_DISCLOSURE
     # Both figures: each sentence names the figure it describes.
-    return DISCLOSURE.replace("The solve's nominal capacity", "The capacity after the solve is the solve's nominal capacity").replace(
-        " Availability limits", " The configured capacity is the input before the solve. Availability limits")
+    return (
+        "The capacity after the solve is the nominal capacity in the solve, optimised where the asset is extendable. "
+        "The configured capacity is the input nominal capacity before the solve. "
+        "The availability limits are not applied to either figure."
+    )
 
 
 def source(ctx, entity, component_class):
@@ -130,11 +133,11 @@ def at_upper_bound(raw):
 
 def notes(raw, scope):
     table, nominal, unit, side = CLASSES[raw["component_class"]]
-    lines = [f"{raw['component_class']} {nominal} in {unit}: {side}."]
+    lines = [f"The capacity of a {raw['component_class'].lower()} is its nominal {side}, in {unit}."]
     if raw["extendable"] and CONFIGURED in scope.get("metrics", ()):
-        lines.append(f"Configured capacity is the input {nominal} before the solve; the solve may build a different capacity.")
+        lines.append("The configured capacity is the input nominal capacity before the solve. The solve may build a different capacity.")
     if not raw["extendable"]:
-        lines.append("Fixed capacity (not optimised).")
+        lines.append("The capacity is fixed and not optimised.")
     elif raw["valid_solve"] and at_upper_bound(raw):
-        lines.append(f"Built to its upper bound ({nominal}_max).")
+        lines.append("The capacity is built to its upper bound.")
     return lines

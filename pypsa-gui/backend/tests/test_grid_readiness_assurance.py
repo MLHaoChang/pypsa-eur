@@ -64,7 +64,9 @@ def test_each_declared_rule_checks_its_row(tmp_path):
     reactive = dict(rows["reactive_range"], project_value=5.0, limit=4.0, verdict="pass")
     assert R.disposition(reactive) == ("checked", "pass")
     line = next(x for x in R.notes(raw_for([rows["rapid_voltage_change"]]), str) if x.startswith("Rapid"))
-    assert "before mitigation; a screening upper bound" in line
+    assert "This is before mitigation. It is a screening upper bound." in "\n".join(
+        R.notes(raw_for([rows["rapid_voltage_change"]]), str)
+    )
 
 
 @pytest.mark.parametrize("swing, verdict", [
@@ -153,7 +155,7 @@ def test_unsaved_edits_are_said(hub, checked):
     ctx, _ = hub
     dirty_state.mark_dirty(ctx)
     raw = calculations.scoped_source(ctx, {"version": 1, "profile": R.PROFILE, "entity_id": "network"})
-    assert R.notes(raw, str)[0].endswith("unsaved edits are not included.")
+    assert "Unsaved edits are not included." in R.notes(raw, str)
 
 
 def test_no_saved_network_and_an_unknown_grid_code_are_refused(hub, checked):

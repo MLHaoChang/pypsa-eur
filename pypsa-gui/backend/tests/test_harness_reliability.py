@@ -780,7 +780,7 @@ def test_signed_comparison_uses_identical_basis_and_baseline_denominator(
     }
     frames = checked.run(NumericalProvider(values), checked_scope=request_scope)
     assert approval(frames)["verdict"] == "passed"
-    assert "candidate minus baseline" in public_text(frames)
+    assert "candidate minus the baseline" in public_text(frames)
     assert "-€\u00a030" in public_text(frames)
     bad_scope = {
         **request_scope,

@@ -65,15 +65,15 @@ def test_an_extendable_generator_built_to_its_bound(built, checked):
     frames = ask(checked, ctx, "capacity/1", "G2", "Generator", values)
     assert answered(checked, frames) == pytest.approx(values)
     text = public_text(frames)
-    assert "Generator G2" in text and "Built to its upper bound (p_nom_max)." in text
-    assert "p_nom in MW: active power." in text and "not applied" in text
+    assert "Generator G2" in text and "The capacity is built to its upper bound." in text
+    assert "The capacity of a generator is its nominal active power, in MW." in text and "not applied" in text
 
 
 def test_a_fixed_generator_says_it_was_not_optimised(built, checked):
     ctx = solve(built)
     frames = ask(checked, ctx, "capacity/1", "G1", "Generator", {"optimal_capacity": 20, "capacity_change": 0})
     assert answered(checked, frames) == pytest.approx({"optimal_capacity": 20, "capacity_change": 0})
-    assert "Fixed capacity (not optimised)." in public_text(frames)
+    assert "The capacity is fixed and not optimised." in public_text(frames)
 
 
 def test_the_named_class_must_hold_the_component(built, checked):

@@ -29,7 +29,7 @@ withholds the loss alone, which is never shown as a negative number.
 import math
 import re
 
-from harness import profile_common
+from harness import answer_numbers, profile_common
 from harness.derived import NEAR_ZERO
 
 PROFILE = "link-flow/1"
@@ -76,12 +76,15 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Link flow follows PyPSA's sign convention: p0 > 0 is power taken from bus0, p1 < 0 power delivered "
-    "at bus1, and p1 = -efficiency x p0 (the time-varying efficiency where the link has one). Energies "
-    "are net over the window, weighted by the generator snapshot weightings; the loss is energy in "
-    "minus energy out. Peak flow is the largest |p0|; peak loading divides it by the optimised capacity "
-    "p_nom_opt and can exceed 100 % where p_max_pu > 1. A link with a third port, a flow that does not "
-    "match its efficiency, or reverse flow through a lossy link or an efficiency above 1 (loss only) withholds the figures."
+    "Link flow follows the PyPSA sign convention. "
+    "Positive input power is taken from the first bus. Negative output power is delivered at the second bus. "
+    "The output equals minus the efficiency times the input, using the time-varying efficiency where the link has one. "
+    "Energies are net over the window and weighted by the generator time-step weights. "
+    "The loss is the energy in minus the energy out. "
+    "Peak flow is the largest absolute input power. "
+    "Peak loading divides it by the optimised capacity and can exceed 100 % where the maximum loading factor is above 1. "
+    "The figures are withheld for a link with a third port, a flow that does not match its efficiency, "
+    "reverse flow through a lossy link, or an efficiency above 1 with a loss."
 )
 
 
@@ -209,10 +212,12 @@ def notes(raw, scope, label):
     shown = (
         "not available"
         if capacity is None or not math.isfinite(capacity) or capacity <= NEAR_ZERO
-        else f"{capacity:g} MW"
+        else answer_numbers.figure(capacity, "MW")
     )
     return [
-        f"Flow from {label(raw['bus0'])} (bus0) to {label(raw['bus1'])} (bus1), {eta}; "
-        "p0 > 0 is taken from bus0, p1 < 0 delivered at bus1.",
-        f"Loading is against the optimised capacity p_nom_opt ({shown}).",
+        f"Flow from {label(raw['bus0'])} to {label(raw['bus1'])}, using the {eta}. "
+        "Positive input power is taken from the first bus and negative output power is delivered at the second bus.",
+        f"Loading is against the optimised capacity of {shown}."
+        if shown != "not available"
+        else "Loading is against the optimised capacity, which is not available.",
     ]

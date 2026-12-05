@@ -41,8 +41,10 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Cycles over the window: discharged energy divided by the energy capacity (p_nom x max_hours for a "
-    "StorageUnit, e_nom for a Store), with store snapshot weights; not scaled to a year."
+    "Cycles over the window are the discharged energy divided by the energy capacity. "
+    "For a storage unit the energy capacity is its power capacity times its maximum hours. "
+    "For a store it is its nominal energy capacity. "
+    "The store time-step weights are used, and the figure is not scaled to a year."
 )
 
 
@@ -164,5 +166,5 @@ def notes(raw):
     # A cyclic Store's balance is checked around the loop; only a cyclic
     # StorageUnit is limited to its bounds.
     if raw["component_class"] == "StorageUnit" and raw["unit"]["cyclic"]:
-        return ["Cyclic unit: the state-of-charge trajectory is not verified, only its bounds."]
+        return ["This unit is cyclic. The state-of-charge trajectory is not verified, only its bounds."]
     return []

@@ -36,7 +36,7 @@ same tolerance (the time-varying bounds where the Store has them).
 
 import math
 
-from harness import profile_common
+from harness import answer_numbers, profile_common
 from harness.derived import NEAR_ZERO
 
 PROFILE = "store-dispatch/1"
@@ -99,13 +99,15 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Store power follows PyPSA's sign convention: p > 0 is discharge to the bus, p < 0 charging. Energies "
-    "are weighted by the store snapshot weightings; the standing loss is (1 - (1 - standing loss)^w) of the "
-    "energy held before each snapshot, using the time-varying standing loss where the store has one. The "
-    "window starts from the energy before it: the last snapshot's for a cyclic store, e_initial (with no "
-    "standing loss) for a non-cyclic one. Peak fill divides the largest energy by the optimised capacity "
-    "e_nom_opt and is not clamped. A store whose energy does not follow its balance or leaves its bounds "
-    "withholds the figures."
+    "Store power follows the PyPSA sign convention. Positive power is discharge to the bus and negative power is charging. "
+    "Energies are weighted by the store time-step weights. "
+    "The standing loss is one minus the standing efficiency over the step, applied to the energy held before each time step. "
+    "Where the store has a time-varying standing loss, that is used. "
+    "The window starts from the energy before it. "
+    "For a cyclic store this is the energy at the last time step. "
+    "For a store that is not cyclic it is the initial energy, with no standing loss. "
+    "Peak fill divides the largest energy by the optimised energy capacity and is not clamped. "
+    "A store whose energy does not follow its balance or leaves its bounds withholds the figures."
 )
 
 
@@ -262,20 +264,20 @@ def notes(raw, scope, label):
     """Always-shown scope lines: the sign, the start state, the loss read and the capacity."""
     start = profile_common.window(raw["index"], scope)[0]
     if start > 0:
-        before = "the energy at the snapshot before the window"
+        before = "the energy at the time step before the window"
     elif raw["cyclic"]:
-        before = "the last snapshot's energy (cyclic store)"
+        before = "the energy at the last time step, because the store is cyclic"
     else:
-        before = "e_initial, with no standing loss applied"
+        before = "the initial energy, with no standing loss applied"
     loss = (
         "time-varying standing loss"
         if raw["standing_loss_source"] == "series"
         else "static standing loss"
     )
     capacity = _capacity(raw)
-    shown = "not available" if capacity is None else f"{capacity:g} MWh"
+    shown = "not available" if capacity is None else answer_numbers.figure(capacity, "MWh")
     return [
-        f"Store at {label(raw['bus'])}: p > 0 is discharge to the bus, p < 0 charging; {loss}.",
+        f"Store at {label(raw['bus'])}. Positive power is discharge to the bus and negative power is charging. It uses the {loss}.",
         f"The window starts from {before}.",
-        f"Fill is against the optimised capacity e_nom_opt ({shown}).",
+        f"Fill is against the optimised energy capacity of {shown}." if capacity is not None else "Fill is against the optimised energy capacity, which is not available.",
     ]
