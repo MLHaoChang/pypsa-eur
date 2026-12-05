@@ -299,7 +299,8 @@ def notes(raw):
     if assumed:
         lines.append(
             f"{assumed} {'branch has' if assumed == 1 else 'branches have'} an assumed rating, which the file does not state. "
-            "They are left out of the above-rating count and hours, and their loading is still shown."
+            f"{'It is' if assumed == 1 else 'They are'} left out of the above-rating count and hours, "
+            f"and {'its' if assumed == 1 else 'their'} loading is still shown."
         )
     for component_class in raw.get("shadowed_branch_classes", []):
         lines.append(f"A {component_class.lower()} named network exists. Name its class to check that branch.")

@@ -406,7 +406,7 @@ def test_sealed_above_rating_count_leaves_an_assumed_branch_out_and_says_so(
     assert facts["branches_above_rating"] == 1
     assert facts["max_branch_utilisation"] == pytest.approx(150)  # loading stays
     assert any(
-        "1 branch has an assumed rating" in line
+        "1 branch has an assumed rating" in line and "It is left out" in line
         for line in branch_calculations.notes(assumed)
     )
     assert not any(
