@@ -135,3 +135,10 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - A formatter or lint sweep of files outside the task is a NOT OK by itself; reviewed diffs stay task-sized (NO-SWEEP-1, #2338, #2363).
 - A catch-all that turns an exception into a user-facing row or refusal logs it server-side with `exc_info`; the UI text stays plain (LOG-WHAT-YOU-SWALLOW-1, #2348).
 - A derived cost block books a counterfactual-shared line as `clip(actual_cost − cf_cost, 0)`, building the counterfactual through the engine's own `build_operating` (SHARED-LINE-INCREMENT-1, #2317).
+
+## Standing rulings (GK B (83), recorded 2026-12-05)
+
+- Text that is stored at freeze and re-rendered for a dispatch compare (`run_actions.py:1098`) takes its words from the frozen record, with a legacy fallback. A wording change never refuses a run frozen before it (FROZEN-TEXT-KEYED-1, #2382).
+- A figure that feeds a digest or replay is computed with operations that give the same bits on every CPU (`metrics.powers`, year-ordered sums). A golden that moves only in the last ulp under such a fix is re-pinned leaf by leaf with its provenance stated, never loosened (HOST-INDEPENDENT-BITS-1, #2376).
+- A rollback removes only the in-progress marker it created. A marker left by an earlier killed write survives a failed retry (MARKER-OWNED-ROLLBACK-1, #2375).
+- Every new chat write tool is carded or named in `edit_card.NOT_EDITS` with a reason, and its guard tests first succeed unguarded so the refusal is proven (CLASSIFY-EVERY-WRITE-TOOL-1, #2392, #2363).
