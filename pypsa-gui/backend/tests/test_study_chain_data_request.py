@@ -340,3 +340,19 @@ def test_text_answer_goes_through_the_workbooks_safe_text(monkeypatch):
 def test_every_merged_row_has_a_status_key():
     rows = data_gaps.merge_rows(dc_assumed=["backup.mode"])
     assert rows and all("status" in r and r["status"] is None for r in rows)
+
+
+def test_unset_unitless_row_with_a_limit_is_numeric():
+    ledger = [{"item": "u", "value": None, "min": 0, "source": "assumed"}]
+    data = D.export_workbook(ledger)
+    answers, problems = D.read_answers(
+        _fill(data, {"item:u": ("lots", "datasheet", None)}), ledger
+    )
+    assert answers == [] and problems[0]["problem"] == "a number is needed"
+    answers, _ = D.read_answers(_fill(data, {"item:u": (3, "datasheet", None)}), ledger)
+    assert answers[0]["value"] == 3.0 and isinstance(answers[0]["value"], float)
+    ledger = [{"item": "v", "value": None, "max": 9, "source": "assumed"}]
+    answers, problems = D.read_answers(
+        _fill(D.export_workbook(ledger), {"item:v": ("x", "datasheet", None)}), ledger
+    )
+    assert answers == [] and problems[0]["problem"] == "a number is needed"
