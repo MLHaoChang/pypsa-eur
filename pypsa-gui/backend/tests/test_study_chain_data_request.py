@@ -1,0 +1,92 @@
+"""The data-request workbook (DC chain 41)."""
+
+from __future__ import annotations
+
+import io
+
+from openpyxl import load_workbook
+
+from services.study_chain import data_gaps, data_request as D, record as R
+
+LEDGER = [
+    {"item": "gen_size", "label": "Unit size", "value": 10.0, "unit": "MW",
+     "source": "assumed", "component": "Generator", "entity": "gas", "field": "p_nom"},
+    {"item": "bess_eff", "label": "BESS round trip", "value": 90.0, "unit": "%",
+     "source": "assumed", "component": "StorageUnit", "entity": "bess", "field": "efficiency"},
+    {"item": "pv_cap", "label": "PV capacity", "value": 5.0, "unit": "MW",
+     "source": "assumed", "component": "Generator", "entity": "pv", "field": "p_nom_max"},
+    {"item": "fc", "label": "Fuel cell size", "value": 2.0, "unit": "MW",
+     "source": "assumed", "component": "Generator", "entity": "fuel_cell", "field": "p_nom"},
+    {"item": "pue", "label": "PUE", "value": 1.3, "source": "assumed"},
+    {"item": "out", "label": "Outage rate", "value": 2.0, "unit": "1/yr",
+     "source": "assumed", "component": "Generator", "entity": "gas", "field": "outage_rate_value"},
+    {"item": "site", "value": "x", "source": "user"},
+]
+
+
+def _fill(data: bytes, fills: dict[str, tuple]) -> bytes:
+    wb = load_workbook(io.BytesIO(data))
+    for ws in wb:
+        for row in ws.iter_rows(min_row=5):
+            key = row[0].value
+            if key in fills:
+                v, prov, status = fills[key]
+                row[6].value, row[7].value, row[8].value = v, prov, status
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_one_sheet_per_class_with_rows():
+    wb = load_workbook(io.BytesIO(D.export_workbook(LEDGER)))
+    assert tuple(wb.sheetnames) == D.SHEETS
+    names = {ws.title: [r[0].value for r in ws.iter_rows(min_row=5)] for ws in wb}
+    assert names["Generation"] == ["field:Generator/gas/p_nom"]
+    assert names["BESS and PCS"] == ["field:StorageUnit/bess/efficiency"]
+    assert names["PV"] == ["field:Generator/pv/p_nom_max"]
+    assert names["Fuel cell"] == ["field:Generator/fuel_cell/p_nom"]
+    assert names["Load"] == ["item:pue"]
+    assert names["Reliability data"] == ["field:Generator/gas/outage_rate_value"]
+
+
+def test_round_trip_without_answers_is_same_ledger():
+    answers, problems = D.read_answers(D.export_workbook(LEDGER))
+    assert (answers, problems) == ([], [])
+    assert D.apply_answers(LEDGER, answers) == LEDGER
+
+
+def test_out_of_range_names_cell_and_range():
+    key = "field:Generator/gas/p_nom"
+    data = _fill(D.export_workbook(LEDGER), {key: (-5, "datasheet", "confirmed")})
+    answers, problems = D.read_answers(data)
+    assert answers == []
+    assert problems[0]["cell"] == "Generation!G5"
+    assert problems[0]["allowed"] == [0.0, 100000.0]
+
+
+def test_supplied_value_replaces_assumed_row_with_provenance():
+    key = "field:Generator/gas/p_nom"
+    data = _fill(D.export_workbook(LEDGER), {key: (12.5, "client-supplied", "confirmed")})
+    answers, problems = D.read_answers(data)
+    assert problems == []
+    ledger = D.apply_answers(LEDGER, answers)
+    rows = data_gaps.merge_rows(ledger=ledger)
+    mine = [r for r in rows if r["key"] == f"ledger:{key}"]
+    assert len(mine) == 1
+    assert mine[0]["provenance"] == "client-supplied" and mine[0]["status"] == "confirmed"
+    assert mine[0]["shown"] == "12.5 MW"
+
+
+def test_unfilled_required_stay_gaps_and_assumed_answer_stays_gap():
+    key = "field:Generator/gas/p_nom"
+    assert key in D.unfilled_required(LEDGER)
+    data = _fill(D.export_workbook(LEDGER), {key: (11, "assumed", "provisional")})
+    ledger = D.apply_answers(LEDGER, D.read_answers(data)[0])
+    assert key in D.unfilled_required(ledger)
+
+
+def test_bad_provenance_is_rejected():
+    key = "field:Generator/gas/p_nom"
+    data = _fill(D.export_workbook(LEDGER), {key: (1, "rumour", "confirmed")})
+    answers, problems = D.read_answers(data)
+    assert answers == [] and "provenance" in problems[0]["problem"]

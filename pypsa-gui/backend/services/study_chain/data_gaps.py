@@ -28,7 +28,12 @@ _PROVENANCE = {
     "user": "user",
     "imported": "imported",
     "measured": "measured",
+    # The data-request workbook's provenance words (DC chain 41).
+    "client-supplied": "user",
+    "datasheet": "imported",
 }
+#: Supplied ledger rows (a request answer) show in the table with their status.
+_SUPPLIED = frozenset({"client-supplied", "datasheet", "measured"})
 #: Only rows still assumed are data gaps.
 _GAP = "assumed"
 
@@ -145,7 +150,7 @@ def _ledger_rows(ledger: Iterable[Any] | None, links: frozenset[str]) -> list[di
         if not isinstance(r, Mapping):
             continue
         prov = _PROVENANCE.get(str(r.get("source")))
-        if prov != _GAP:
+        if prov != _GAP and not (r.get("status") and r.get("source") in _SUPPLIED):
             continue
         fix = None
         if r.get("field"):
@@ -158,7 +163,8 @@ def _ledger_rows(ledger: Iterable[Any] | None, links: frozenset[str]) -> list[di
                 "stage": "inputs",
                 "label": str(r.get("label") or r.get("item") or ""),
                 "shown": _shown(r.get("value"), r.get("unit")),
-                "provenance": prov,
+                "provenance": r.get("source") if prov != _GAP else prov,
+                "status": r.get("status"),
                 **_moves(
                     r.get("moves_result")
                     if isinstance(r.get("moves_result"), bool)
@@ -339,6 +345,7 @@ def merge_rows(
     out = list(merged.values())
     _conflicts(out)
     for r in out:  # one shape for every row: the readers never probe for a key
+        r.setdefault("status", None)
         r.setdefault("stale", False)
         r.setdefault("unreadable", False)
         r.setdefault("conflicts_with", [])
