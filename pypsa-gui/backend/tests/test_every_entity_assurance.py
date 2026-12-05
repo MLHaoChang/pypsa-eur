@@ -747,7 +747,9 @@ def test_an_impossible_calendar_stamp_is_shown_as_recorded_in_the_scope_line(
     )
 
 
-def test_a_non_retained_mip_record_stored_by_masters_code_still_loads(grid, checked, monkeypatch):
+def test_a_non_retained_mip_record_stored_by_masters_code_still_loads(
+    grid, checked, monkeypatch
+):
     """AA 53 PR3 (GK B (84) 1): master's (b7d740fe) every-entity generator answer and evidence for a
     MIP solve with gap 0.02. The evidence of a non-retained record is re-read and its digest compared
     with the stored one, so the solve disclosure sealed into the raw source must stay byte-equal to
@@ -763,19 +765,32 @@ def test_a_non_retained_mip_record_stored_by_masters_code_still_loads(grid, chec
     monkeypatch.setattr(solve_validity, "is_mip", lambda n, config: True)
     monkeypatch.setattr(solve_validity, "applied_gap", lambda n, config: 0.02)
     captured = json.loads(
-        (pathlib.Path(__file__).parent / "fixtures" / "aa53" / "mip-every-entity-master.json").read_text()
+        (
+            pathlib.Path(__file__).parent
+            / "fixtures"
+            / "aa53"
+            / "mip-every-entity-master.json"
+        ).read_text()
     )
     ctx = fleet(grid, 3)
-    raw = json.dumps(captured["records"]).replace(captured["owner_id"], records.actor_id()).replace(
-        captured["project_id"], ctx.project_uuid
+    raw = (
+        json.dumps(captured["records"])
+        .replace(captured["owner_id"], records.actor_id())
+        .replace(captured["project_id"], ctx.project_uuid)
     )
     for record_id, record in json.loads(raw).items():
         record["expires_at"] = time.time() + 3600
         records.save(record, record_id)
     old_text = captured["records"][captured["answer_id"]]["text"]
-    assert "Integer (MIP) solve to a relative optimality gap of 0.02; costs may exceed" in old_text
+    assert (
+        "Integer (MIP) solve to a relative optimality gap of 0.02; costs may exceed"
+        in old_text
+    )
     response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
     assert response.status_code == 200, response.text
     answer = response.json()
     assert answer["text"] == old_text
-    assert answer["receipt"]["content_sha256"] == hashlib.sha256(old_text.encode()).hexdigest()
+    assert (
+        answer["receipt"]["content_sha256"]
+        == hashlib.sha256(old_text.encode()).hexdigest()
+    )

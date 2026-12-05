@@ -424,9 +424,13 @@ def notes(raw) -> list[str]:
     # line is worded here, from the kind and the gap.
     kind, gap = solve.get("kind"), solve.get("gap")
     if kind == "stochastic":
-        return ["Stochastic runs, which solve several scenarios, are not supported by checked answers."]
+        return [
+            "Stochastic runs, which solve several scenarios, are not supported by checked answers."
+        ]
     if kind == "mip" and gap is None:
-        return ["This is an integer solve, and the relative optimality gap was not recorded."]
+        return [
+            "This is an integer solve, and the relative optimality gap was not recorded."
+        ]
     if kind == "mip" and isinstance(gap, Real) and math.isfinite(gap):
         return [
             f"This is an integer solve with a relative optimality gap of {gap * 100:.3g} %. "
