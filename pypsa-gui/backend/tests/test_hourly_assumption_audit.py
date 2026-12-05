@@ -51,6 +51,8 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "asset_schema/fields.py": (1, "MTTR help text restating the occurrence.py formula "
                                   "(8760 × rate / MTTR events/yr) — prose, a unit (S1a)"),
     "harness/loop.py": (1, "prompt text about CSV row counts"),
+    "study_chain/data_request.py": (2, "the h and h/yr range [0, 8760] in the request sheet's allowed ranges "
+                                       "(DC chain 41) — hours per year, a unit, not a step"),
     "study_chain/basis.py": (1, "the availability criterion's LOLE range [0, 8760] h/yr "
                                 "(DC chain 40) — a unit, not a step"),
     "solver/periodized_costs.py": (3, "HOURS_PER_YEAR converts Σ objective weights to years "
@@ -206,6 +208,7 @@ def test_the_inventory_is_pinned():
     # DC chain 43: adequacy/ram.py (2) and study_chain/availability.py (1), docstrings.
     # DC chain 40: study_chain/basis.py (1), the LOLE criterion's [0, 8760] h/yr range.
     # DC chain 07: solver/load_smoothing.py (1), adjacent one-hour high-res windows.
-    assert sum(c for c, _ in ALLOWED.values()) == 112
-    assert len(ALLOWED) == 60
+    # DC chain 41: study_chain/data_request.py (2), the h and h/yr range [0, 8760] in the request sheets.
+    assert sum(c for c, _ in ALLOWED.values()) == 114
+    assert len(ALLOWED) == 61
     assert all(reason for _, reason in ALLOWED.values())
