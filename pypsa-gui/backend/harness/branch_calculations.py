@@ -63,8 +63,8 @@ NETWORK_METRICS = {
 DISCLOSURE = (
     "This is active power only, from the optimal power flow. It is an active-power proxy, not an AC thermal assessment. "
     "It has no N-1 check and no voltage limits. "
-    "Flow is the larger terminal magnitude. The limit is the rating times the per-snapshot maximum loading factor. "
-    "Hours use the generator snapshot weights. "
+    "Flow is the larger terminal magnitude. The limit is the rating times the per-time-step maximum loading factor. "
+    "Hours use the generator time-step weights. "
     "Only lines and transformers are covered. Links are excluded. "
     "A branch with any missing flow or zero limit in the window is unavailable."
 )

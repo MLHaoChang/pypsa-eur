@@ -77,7 +77,7 @@ def test_bus_price_is_time_weighted_and_observed(priced, checked):
     frames = ask(checked, ctx, "bus-price/1", "B1", PRICE)
     assert answered(checked, frames) == pytest.approx(PRICE)
     text = public_text(frames)
-    assert "Bus B1" in text and "time-weighted with the generator snapshot weights" in text
+    assert "Bus B1" in text and "time-weighted with the generator time-step weights" in text
 
 
 def test_hours_at_voll_use_the_solves_voll_and_need_one(priced, checked):

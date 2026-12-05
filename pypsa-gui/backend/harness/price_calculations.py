@@ -29,7 +29,7 @@ METRICS = {
 }
 DISCLOSURE = (
     "These are the observed marginal prices of this bus from the optimisation. "
-    "The mean is time-weighted with the generator snapshot weights. "
+    "The mean is time-weighted with the generator time-step weights. "
     "At the value of lost load means a price equal, within a very small tolerance, to the value of lost load the solve used. "
     "Which unit sets the price is not checked."
 )

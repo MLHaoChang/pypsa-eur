@@ -45,7 +45,7 @@ NETWORK_METRICS = {
 }
 DISCLOSURE = (
     "Only generator CO2 is counted. It is the dispatch over the time-varying efficiency times the carrier's CO2 emissions, "
-    "with the generator snapshot weights. The shadow price is the observed dual of the CO2 cap, "
+    "with the generator time-step weights. The shadow price is the observed dual of the CO2 cap, "
     "with its sign flipped to a positive price in EUR/tCO2."
 )
 
