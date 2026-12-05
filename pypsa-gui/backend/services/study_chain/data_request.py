@@ -34,18 +34,37 @@ SHEETS = (
 PROVENANCE = ("client-supplied", "datasheet", "measured", "assumed")
 STATUS = ("confirmed", "provisional")
 HEADER = (
-    "key", "label", "unit", "required", "min", "max",
-    "answer", "provenance", "status", "note",
+    "key",
+    "label",
+    "unit",
+    "required",
+    "min",
+    "max",
+    "answer",
+    "provenance",
+    "status",
+    "note",
 )
 _ANSWER_COL = HEADER.index("answer") + 1
 _HEADER_ROW = 4
 #: Allowed range by unit (min, max); a field's own unit decides. Unknown unit: any finite number.
 _RANGE_BY_UNIT = {
-    "MW": (0.0, 100000.0), "MWh": (0.0, 1000000.0), "MVA": (0.0, 100000.0),
-    "kW": (0.0, 1e8), "kWh": (0.0, 1e9), "%": (0.0, 100.0), "p.u.": (0.0, 1.0),
-    "per unit": (0.0, 1.0), "h": (0.0, 8760.0), "h/yr": (0.0, 8760.0),
-    "1/yr": (0.0, 1000.0), "per year": (0.0, 1000.0), "s": (0.0, 86400.0),
-    "EUR/MWh": (-1000.0, 10000.0), "EUR/MW": (0.0, 1e8), "EUR/kW": (0.0, 1e6),
+    "MW": (0.0, 100000.0),
+    "MWh": (0.0, 1000000.0),
+    "MVA": (0.0, 100000.0),
+    "kW": (0.0, 1e8),
+    "kWh": (0.0, 1e9),
+    "%": (0.0, 100.0),
+    "p.u.": (0.0, 1.0),
+    "per unit": (0.0, 1.0),
+    "h": (0.0, 8760.0),
+    "h/yr": (0.0, 8760.0),
+    "1/yr": (0.0, 1000.0),
+    "per year": (0.0, 1000.0),
+    "s": (0.0, 86400.0),
+    "EUR/MWh": (-1000.0, 10000.0),
+    "EUR/MW": (0.0, 1e8),
+    "EUR/kW": (0.0, 1e6),
 }
 _RELIABILITY_FIELDS = ("outage_rate", "mttr", "forced_outage", "repair", "availability")
 _REQUIRED_FIELDS = ("p_nom", "p_nom_mod", "efficiency", "capital_cost", "marginal_cost")
@@ -100,9 +119,14 @@ def request_rows(ledger: Iterable[Any] | None) -> dict[str, list[dict]]:
         lo, hi = _range(r) if _numeric(r) else (None, None)
         out[sheet_of(r)].append(
             {
-                "key": key, "label": str(r.get("label") or r.get("item") or ""),
-                "unit": str(r.get("unit") or ""), "required": _required(r),
-                "min": lo, "max": hi, "answer": None, "note": r.get("note"),
+                "key": key,
+                "label": str(r.get("label") or r.get("item") or ""),
+                "unit": str(r.get("unit") or ""),
+                "required": _required(r),
+                "min": lo,
+                "max": hi,
+                "answer": None,
+                "note": r.get("note"),
                 "numeric": _numeric(r),
             }
         )
@@ -121,8 +145,13 @@ def export_workbook(ledger: Iterable[Any] | None) -> bytes:
     for name in SHEETS:
         ws = wb.create_sheet(name)
         L.put(ws, 1, 1, f"Data request: {name}")
-        L.put(ws, 2, 1, "Fill the answer, provenance and status columns. Required rows are "
-                        "listed as gaps until answered; the allowed range is in min and max.")
+        L.put(
+            ws,
+            2,
+            1,
+            "Fill the answer, provenance and status columns. Required rows are "
+            "listed as gaps until answered; the allowed range is in min and max.",
+        )
         for j, h in enumerate(HEADER, start=1):
             L.put(ws, _HEADER_ROW, j, h)
         for i, r in enumerate(rows[name], start=_HEADER_ROW + 1):
@@ -133,10 +162,14 @@ def export_workbook(ledger: Iterable[Any] | None) -> bytes:
         for col, options in (("provenance", PROVENANCE), ("status", STATUS)):
             j = HEADER.index(col) + 1
             dv = DataValidation(
-                type="list", formula1='"' + ",".join(options) + '"', allow_blank=True,
+                type="list",
+                formula1='"' + ",".join(options) + '"',
+                allow_blank=True,
                 showErrorMessage=True,
             )
-            dv.add(f"{get_column_letter(j)}{_HEADER_ROW + 1}:{get_column_letter(j)}{last}")
+            dv.add(
+                f"{get_column_letter(j)}{_HEADER_ROW + 1}:{get_column_letter(j)}{last}"
+            )
             ws.add_data_validation(dv)
     buf = io.BytesIO()
     wb.save(buf)
@@ -157,15 +190,24 @@ def read_answers(data: bytes) -> tuple[list[dict], list[dict]]:
             continue
         ws = wb[name]
         for i in range(_HEADER_ROW + 1, ws.max_row + 1):
-            cells = {h: ws.cell(row=i, column=j).value for j, h in enumerate(HEADER, start=1)}
+            cells = {
+                h: ws.cell(row=i, column=j).value for j, h in enumerate(HEADER, start=1)
+            }
             value = cells["answer"]
             if cells["key"] is None or value is None or value == "":
                 continue
             cell = f"{name}!{ws.cell(row=i, column=_ANSWER_COL).coordinate}"
 
             def bad(why: str, **extra):
-                problems.append({"sheet": name, "cell": cell, "key": cells["key"],
-                                 "problem": why, **extra})
+                problems.append(
+                    {
+                        "sheet": name,
+                        "cell": cell,
+                        "key": cells["key"],
+                        "problem": why,
+                        **extra,
+                    }
+                )
 
             prov = str(cells["provenance"] or "").strip()
             if prov not in PROVENANCE:
@@ -180,8 +222,13 @@ def read_answers(data: bytes) -> tuple[list[dict], list[dict]]:
                 except (TypeError, ValueError):
                     bad("a number is needed", allowed=[lo, hi])
                     continue
-                if (lo is not None and num < float(lo)) or (hi is not None and num > float(hi)):
-                    bad(f"{num:g} is outside the allowed range {lo} to {hi}", allowed=[lo, hi])
+                if (lo is not None and num < float(lo)) or (
+                    hi is not None and num > float(hi)
+                ):
+                    bad(
+                        f"{num:g} is outside the allowed range {lo} to {hi}",
+                        allowed=[lo, hi],
+                    )
                     continue
                 value = num
             elif isinstance(value, str):
@@ -190,12 +237,21 @@ def read_answers(data: bytes) -> tuple[list[dict], list[dict]]:
             if status not in STATUS:
                 bad(f"status must be one of {', '.join(STATUS)}")
                 continue
-            answers.append({"key": cells["key"], "value": value, "provenance": prov,
-                            "status": status, "sheet": name})
+            answers.append(
+                {
+                    "key": cells["key"],
+                    "value": value,
+                    "provenance": prov,
+                    "status": status,
+                    "sheet": name,
+                }
+            )
     return answers, problems
 
 
-def apply_answers(ledger: Iterable[Any] | None, answers: Iterable[Mapping]) -> list[dict]:
+def apply_answers(
+    ledger: Iterable[Any] | None, answers: Iterable[Mapping]
+) -> list[dict]:
     """The ledger with each answer folded into its row: value, ``source`` = the
     provenance (an ``assumed`` answer stays assumed, so still a gap), and
     ``status``. Rows without an answer are unchanged; an unknown key is ignored."""
@@ -212,4 +268,9 @@ def apply_answers(ledger: Iterable[Any] | None, answers: Iterable[Mapping]) -> l
 
 def unfilled_required(ledger: Iterable[Any] | None) -> list[str]:
     """Keys of required fields still assumed: they stay data gaps."""
-    return [r["key"] for rows in request_rows(ledger).values() for r in rows if r["required"]]
+    return [
+        r["key"]
+        for rows in request_rows(ledger).values()
+        for r in rows
+        if r["required"]
+    ]

@@ -6,20 +6,60 @@ import io
 
 from openpyxl import load_workbook
 
-from services.study_chain import data_gaps, data_request as D, record as R
+from services.study_chain import data_gaps, data_request as D
 
 LEDGER = [
-    {"item": "gen_size", "label": "Unit size", "value": 10.0, "unit": "MW",
-     "source": "assumed", "component": "Generator", "entity": "gas", "field": "p_nom"},
-    {"item": "bess_eff", "label": "BESS round trip", "value": 90.0, "unit": "%",
-     "source": "assumed", "component": "StorageUnit", "entity": "bess", "field": "efficiency"},
-    {"item": "pv_cap", "label": "PV capacity", "value": 5.0, "unit": "MW",
-     "source": "assumed", "component": "Generator", "entity": "pv", "field": "p_nom_max"},
-    {"item": "fc", "label": "Fuel cell size", "value": 2.0, "unit": "MW",
-     "source": "assumed", "component": "Generator", "entity": "fuel_cell", "field": "p_nom"},
+    {
+        "item": "gen_size",
+        "label": "Unit size",
+        "value": 10.0,
+        "unit": "MW",
+        "source": "assumed",
+        "component": "Generator",
+        "entity": "gas",
+        "field": "p_nom",
+    },
+    {
+        "item": "bess_eff",
+        "label": "BESS round trip",
+        "value": 90.0,
+        "unit": "%",
+        "source": "assumed",
+        "component": "StorageUnit",
+        "entity": "bess",
+        "field": "efficiency",
+    },
+    {
+        "item": "pv_cap",
+        "label": "PV capacity",
+        "value": 5.0,
+        "unit": "MW",
+        "source": "assumed",
+        "component": "Generator",
+        "entity": "pv",
+        "field": "p_nom_max",
+    },
+    {
+        "item": "fc",
+        "label": "Fuel cell size",
+        "value": 2.0,
+        "unit": "MW",
+        "source": "assumed",
+        "component": "Generator",
+        "entity": "fuel_cell",
+        "field": "p_nom",
+    },
     {"item": "pue", "label": "PUE", "value": 1.3, "source": "assumed"},
-    {"item": "out", "label": "Outage rate", "value": 2.0, "unit": "1/yr",
-     "source": "assumed", "component": "Generator", "entity": "gas", "field": "outage_rate_value"},
+    {
+        "item": "out",
+        "label": "Outage rate",
+        "value": 2.0,
+        "unit": "1/yr",
+        "source": "assumed",
+        "component": "Generator",
+        "entity": "gas",
+        "field": "outage_rate_value",
+    },
     {"item": "site", "value": "x", "source": "user"},
 ]
 
@@ -66,14 +106,18 @@ def test_out_of_range_names_cell_and_range():
 
 def test_supplied_value_replaces_assumed_row_with_provenance():
     key = "field:Generator/gas/p_nom"
-    data = _fill(D.export_workbook(LEDGER), {key: (12.5, "client-supplied", "confirmed")})
+    data = _fill(
+        D.export_workbook(LEDGER), {key: (12.5, "client-supplied", "confirmed")}
+    )
     answers, problems = D.read_answers(data)
     assert problems == []
     ledger = D.apply_answers(LEDGER, answers)
     rows = data_gaps.merge_rows(ledger=ledger)
     mine = [r for r in rows if r["key"] == f"ledger:{key}"]
     assert len(mine) == 1
-    assert mine[0]["provenance"] == "client-supplied" and mine[0]["status"] == "confirmed"
+    assert (
+        mine[0]["provenance"] == "client-supplied" and mine[0]["status"] == "confirmed"
+    )
     assert mine[0]["shown"] == "12.5 MW"
 
 
