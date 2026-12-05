@@ -715,7 +715,11 @@ def test_the_note_agrees_the_verb_with_one_renewable_generator():
     from harness import renewable_share_calculations as rs
 
     def raw(n):
-        return {"generators": ["G1"], "loads": ["L1"], "renewable_generators": [f"R{i}" for i in range(n)]}
+        return {
+            "generators": ["G1"],
+            "loads": ["L1"],
+            "renewable_generators": [f"R{i}" for i in range(n)],
+        }
 
     assert "1 renewable generator supplies the rest." in rs.notes(raw(1), {}, "")[0]
     assert "2 renewable generators supply the rest." in rs.notes(raw(2), {}, "")[0]

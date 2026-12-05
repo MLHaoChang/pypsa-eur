@@ -495,8 +495,7 @@ def test_every_branch_assumed_leaves_the_network_count_unavailable_not_zero(
         "rating_assumed"
     ]
     assert any(
-        "2 branches have an assumed rating" in n
-        for n in branch_calculations.notes(raw)
+        "2 branches have an assumed rating" in n for n in branch_calculations.notes(raw)
     )
 
 
@@ -680,8 +679,7 @@ def test_case14_one_assumed_line_is_left_out_of_the_sealed_count(monkeypatch):
     assert got["branches_above_rating"] == len(n.lines) - 1
     assert got["max_branch_utilisation"] == pytest.approx(150)
     assert any(
-        "1 branch has an assumed rating" in x
-        for x in branch_calculations.notes(raw)
+        "1 branch has an assumed rating" in x for x in branch_calculations.notes(raw)
     )
 
 
