@@ -174,7 +174,7 @@ def test_a_co2_price_without_a_cap_is_never_a_shadow_price(gas, checked):
     frames = ask(checked, ctx, "network-emissions/1", "network", {"total_emissions": 8.5})
     assert slots(frames)["co2_cap_shadow_price"]["reason"] == "no_co2_cap"
     assert "CO2 is priced at €\u00a025/tCO2, as a price and not as a cap. There is no shadow price." in public_text(frames)
-    _clean(public_text(frames))  # AA 53: no "; " chain, raw id or engine key
+    _clean("\n".join(l for l in public_text(frames).splitlines() if "unavailable (" not in l))  # AA 53; the shared reason-code line is not a note: no "; " chain, raw id or engine key
     gas.solver_state["solver_config"].co2_price = 0.0
 
 

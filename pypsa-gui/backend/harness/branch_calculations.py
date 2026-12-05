@@ -14,6 +14,8 @@ import math
 
 import pandas as pd
 
+from harness import answer_numbers
+
 PROFILE = "branch-loading/1"
 NETWORK_PROFILE = "network-loading/1"
 PROFILES = (PROFILE, NETWORK_PROFILE)
@@ -284,10 +286,14 @@ def calculate(raw, scope):
 
 def notes(raw):
     """Always-shown scope line: which branches, and how many Links were left out."""
+    def _excluded(n, word):
+        return f"{answer_numbers.noun(n, word)} {'is' if n == 1 else 'are'} excluded"
+
     classes = [branch["class"] for branch in raw["branches"].values()]
     lines = [
-        f"{classes.count('Line')} lines and {classes.count('Transformer')} transformers are counted. "
-        f"{raw['links_excluded']} links are excluded."
+        f"{answer_numbers.noun(classes.count('Line'), 'line')} and "
+        f"{answer_numbers.noun(classes.count('Transformer'), 'transformer')} are counted. "
+        f"{_excluded(raw['links_excluded'], 'link')}."
     ]
     assumed = sum(1 for b in raw["branches"].values() if b.get("rating_assumed"))
     if assumed:

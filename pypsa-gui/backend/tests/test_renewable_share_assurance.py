@@ -709,3 +709,13 @@ def test_another_entity_is_refused_before_the_snapshot_scope(share_case):
     ctx.network.set_snapshots(pd.MultiIndex.from_product([[2030], STAMPS]))
     with pytest.raises(ValueError, match="network_scope_required"):
         calculations.scoped_source(ctx, {"profile": share.PROFILE, "entity_id": "gas"})
+
+
+def test_the_note_agrees_the_verb_with_one_renewable_generator():
+    from harness import renewable_share_calculations as rs
+
+    def raw(n):
+        return {"generators": ["G1"], "loads": ["L1"], "renewable_generators": [f"R{i}" for i in range(n)]}
+
+    assert "1 renewable generator supplies the rest." in rs.notes(raw(1), {}, "")[0]
+    assert "2 renewable generators supply the rest." in rs.notes(raw(2), {}, "")[0]

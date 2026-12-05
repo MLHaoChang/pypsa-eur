@@ -33,7 +33,7 @@ MASTER_GENERATOR = (
 )
 MASTER_BRANCH = (
     "Branch L12. Requested snapshots (1 Jan 2026, 00:00–02:00).\n"
-    "1 lines and 0 transformers are counted. 0 links are excluded.\nPeak loading against the rating: 100 %.\n"
+    "1 line and 0 transformers are counted. 0 links are excluded.\nPeak loading against the rating: 100 %.\n"
     "Weighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\n"
     "Rating (s_nom_opt if extendable, else s_nom): 8 MVA.\n"
     "This is active power only, from the optimal power flow. It is an active-power proxy, not an AC thermal assessment. "
@@ -643,7 +643,7 @@ def test_every_line_names_the_transformers_it_excludes(grid, checked):
     grid.network.add("Transformer", "T12", bus0="B1", bus1="B2", s_nom=8, x=0.1)
     ctx = fleet(grid, 2, lines=2)
     frames, _ = ask(checked, every(ctx, BRANCH))
-    assert "\n0 links are excluded.\n1 transformers are excluded.\n" in public_text(frames)
+    assert "\n0 links are excluded.\n1 transformer is excluded.\n" in public_text(frames)
 
 
 def test_a_population_answer_clears_the_retained_context(grid, checked, monkeypatch):
