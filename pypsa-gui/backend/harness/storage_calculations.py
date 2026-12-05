@@ -41,13 +41,16 @@ METRICS = {
         "label": "Stored energy at window end",
     },
 }
+DISCLOSURE_BASE = (
+    "Storage-operation energy uses the store time-step weights as durations, not the generator or objective weights. "
+    "Net energy is the discharged minus the charged grid-side energy, not the change in stored energy. "
+    "Charging and discharging are read separately, and simultaneous operation is not excluded. "
+    "The chronological energy balance includes the charging and discharging efficiency and the standing loss. "
+    "Only storage units that are not cyclic and have zero inflow and spill are supported. "
+)
 DISCLOSURE = (
-    "Storage-operation energy uses snapshot_weightings.stores as durations, not generator or objective weights. "
-    "Net energy is discharged minus charged grid-side energy, not the change in stored energy. "
-    "Charging and discharging are read separately; simultaneous operation is not excluded. "
-    "The chronological energy balance includes charging/discharging efficiency and standing loss. "
-    "Only noncyclic StorageUnits with zero inflow/spill are supported; no storage cost, "
-    "round-trip efficiency estimate, degradation or engineering certification is established."
+    DISCLOSURE_BASE
+    + "No storage cost, round-trip efficiency estimate, degradation or engineering certification is established."
 )
 
 

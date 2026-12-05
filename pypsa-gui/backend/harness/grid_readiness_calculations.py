@@ -13,6 +13,7 @@ writes one line per row.
 
 import hashlib
 
+from harness import answer_numbers
 from harness import profile_common as common
 
 PROFILE = "grid-readiness/1"
@@ -25,12 +26,14 @@ NOT_SCALAR = ("energization_peak:", "lole", "oscillation", "harmonic_distortion"
               "planning_criteria")
 CATEGORICAL = ("frequency_support", "dynamic:", "grid_former", "ride_through:")
 # Caveats the scorecard states, carried with a checked line so a pass never reads as final.
-CAVEATS = {"ramp_rate": "before mitigation", "rapid_voltage_change": "before mitigation; a screening upper bound",
-           "rapid_voltage_change_infrequent": "a screening upper bound", "motor_start:": "a screening estimate",
-           "ssti_uif": "screening; the binding answer is the EMT study",
-           "subsync_series_resonance": "screening; the binding answer is the EMT study",
+CAVEATS = {"ramp_rate": "This is before mitigation.",
+           "rapid_voltage_change": "This is before mitigation. It is a screening upper bound.",
+           "rapid_voltage_change_infrequent": "It is a screening upper bound.",
+           "motor_start:": "It is a screening estimate.",
+           "ssti_uif": "It is a screening result. The binding answer is the electromagnetic-transient (EMT) study.",
+           "subsync_series_resonance": "It is a screening result. The binding answer is the electromagnetic-transient (EMT) study.",
            **dict.fromkeys(("campus_scr", "campus_escr", "campus_wscr"),
-                           "a static screen; the binding answer is the RMS or EMT study")}
+                           "It is a static screen. The binding answer is the root-mean-square (RMS) or electromagnetic-transient (EMT) study.")}
 METRICS = {
     "checked_pass": {"formula_id": "grid-readiness-checked-pass/1", "unit": "rows",
                      "label": "Scorecard rows checked as pass"},
@@ -42,17 +45,19 @@ METRICS = {
                     "label": "Scorecard rows not checked"},
 }
 DISCLOSURE = (
-    "The grid-readiness scorecard as the app shows it, from the project's saved network and sidecars. "
-    "A row is checked when its stored value, judged against its stored limit by the row's declared "
-    "rule, gives the scorecard's verdict; the scorecard is advisory screening, not a grid-code study."
+    "This is the grid-readiness scorecard as the app shows it, from the project's saved network and sidecars. "
+    "A row is checked when its stored value, judged against its stored limit by the row's declared rule, gives the scorecard's verdict. "
+    "The scorecard is advisory screening, not a grid-code study."
 )
 DISPOSITION_WORDS = {
     "unknown": "an input is missing",
     "not_scalar": "its verdict rests on inputs the scorecard does not store",
-    "categorical": "a yes-or-no requirement, not a number against a limit",
+    "categorical": "it is a yes-or-no requirement, not a number against a limit",
     "boundary_disagreement": "its stored, rounded value sits on the limit, so its verdict cannot be recomputed",
     "rule_mismatch": "it does not declare the rule the scorecard uses for it",
 }
+# The words the Grid readiness panel shows for each verdict (GridReadinessScorecard.tsx).
+VERDICT_WORDS = {"pass": "Pass", "warn": "Warn", "fail": "Fail", "unknown": "Unknown"}
 COMPARATOR_WORDS = {"<=": "at most", "<": "below", ">=": "at least"}
 
 
@@ -167,27 +172,32 @@ def _number(v):
     return repr(round(float(v), 4)).removesuffix(".0")
 
 
+def _with_unit(value, unit):
+    return answer_numbers.figure(value, unit) if unit else answer_numbers.quantity(value)
+
+
 def notes(raw, label):
     title = raw["grid_code"].get("title") or raw["grid_code"].get("id") or "the grid code"
-    lines = [f"Against {label(str(title))}, from the project's saved network"
-             + ("; unsaved edits are not included." if raw["unsaved_edits"] else ".")]
+    lines = [f"Against {label(str(title))}, from the project's saved network."]
+    if raw["unsaved_edits"]:
+        lines.append("Unsaved edits are not included.")
     registered = _registered()
     for row in raw["rows"]:
         kind, _ = disposition(row, registered)
         name = label(str(row.get("requirement") or row["id"]))
         if kind == "checked":
-            unit = f" {label(str(row['unit']))}" if row.get("unit") else ""
+            unit = label(str(row["unit"])) if row.get("unit") else ""
             words = COMPARATOR_WORDS[row["rule"]["comparator"]]
-            extra = [c] if (c := _by_id(CAVEATS, row["id"])) else []
+            lines.append(f"{name} is {_with_unit(row['project_value'], unit)}, against a limit of {words} "
+                         f"{_with_unit(row['limit'], unit)}. The verdict is {VERDICT_WORDS.get(row['verdict'], row['verdict'])}.")
+            if (caveat := _by_id(CAVEATS, row["id"])):
+                lines.append(caveat)
             if row.get("assumed"):
-                extra.append("limit assumed")
-            lines.append(f"{name}: {_number(row['project_value'])}{unit} against {words} "
-                         f"{_number(row['limit'])}{unit}: {row['verdict']}"
-                         + (f" ({'; '.join(extra)})" if extra else "") + ".")
+                lines.append("The limit is assumed.")
         else:
-            lines.append(f"{name}: not checked; {DISPOSITION_WORDS[kind]}.")
+            lines.append(f"{name} is not checked, because {DISPOSITION_WORDS[kind]}.")
     if raw.get("excluded"):
-        lines.append("Left out as not applicable to this project (no verdict, not counted): "
-                     + "; ".join(f"{label(str(e.get('requirement') or e['id']))} ({label(str(e['reason']))})"
-                                 for e in raw["excluded"]) + ".")
+        lines.append("The following are left out as not applicable to this project. They have no verdict and are not counted.")
+        lines.extend(f"{label(str(e.get('requirement') or e['id']))} is left out because {label(str(e['reason']))}."
+                     for e in raw["excluded"])
     return lines

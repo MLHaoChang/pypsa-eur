@@ -296,6 +296,15 @@ CLEAN_PROFILES = (
     "lost-load/1",
     "energy-balance/1",
     "branch-losses/1",
+    # AA 53 PR3: storage, cycles, store dispatch, link flow, capacity, site import, readiness, time to power.
+    "storage-unit-dispatch/1",
+    "storage-cycles/1",
+    "store-dispatch/1",
+    "link-flow/1",
+    "capacity/1",
+    "site-import/1",
+    "grid-readiness/1",
+    "time-to-power/1",
 )
 INVESTMENT = [p for p in CLEAN_PROFILES if p.startswith("investment-case/")]
 COPT = [p for p in CLEAN_PROFILES if p.startswith("copt-screening/")]
@@ -339,7 +348,7 @@ def test_the_investment_text(project, checked, profile):
     text = public_text(frames)
     _clean(text)
     lines = text.splitlines()
-    assert lines[0] == "The network. Requested snapshots (2030 to 2055)."
+    assert lines[0] == "The network. Requested time steps (2030 to 2055)."
     assert (
         "Cost of equity, for the equity: 10 %. WACC, for the project: 7 %. Both as the report records them."
         in lines
@@ -388,7 +397,7 @@ def test_the_copt_text(classical, checked, profile, monkeypatch):
     for engine_word in ("LP proxy", "solve", "LOLE", "EUE"):
         assert engine_word not in prose, engine_word
     lines = text.splitlines()
-    assert lines[0] == "The network. Requested snapshots (1 Jan 2026, 00:00–01:00)."
+    assert lines[0] == "The network. Requested time steps (1 Jan 2026, 00:00–01:00)."
     assert (
         "2 two-state units convolved on a 1 MW grid. An hour whose available capacity equals the residual load is not a loss."
         in lines

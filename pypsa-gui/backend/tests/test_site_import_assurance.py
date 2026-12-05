@@ -98,7 +98,7 @@ def test_import_and_its_limit_per_snapshot(importing, checked):
     for metric in ("grid_import_energy", "peak_grid_import", "export_energy"):
         assert values[metric] == pytest.approx(expected[metric], abs=1e-4)
     text = public_text(frames)
-    assert "p_nom_opt x p_max_pu per snapshot" in text and "not checked" in text
+    assert "optimised capacity times the maximum loading factor in each time step" in text and "not checked" in text
 
 
 def test_export_is_what_the_meter_delivers_into_the_grid_bus(exporting, checked):

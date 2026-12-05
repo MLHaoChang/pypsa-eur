@@ -45,7 +45,7 @@ def test_full_cost_independent_230_eur_oracle(solved, checked):
     assert approval(frames)["verdict"] == "passed"
     assert receipt["request_complete"] is True
     assert "Total cost on the declared basis: €\u00a0230" in public_text(frames)
-    assert "not the solver objective" in public_text(frames)
+    assert "not the optimisation objective" in public_text(frames)
     assert "price year 2026" in public_text(frames)
 
 
@@ -780,7 +780,7 @@ def test_signed_comparison_uses_identical_basis_and_baseline_denominator(
     }
     frames = checked.run(NumericalProvider(values), checked_scope=request_scope)
     assert approval(frames)["verdict"] == "passed"
-    assert "candidate minus baseline" in public_text(frames)
+    assert "candidate minus the baseline" in public_text(frames)
     assert "-€\u00a030" in public_text(frames)
     bad_scope = {
         **request_scope,

@@ -1018,7 +1018,7 @@ def _comparison_values(raw, available, reasons):
 
 def _comparison_disclosure(scope):
     return (
-        " Comparison uses candidate minus baseline, divided by the absolute baseline total for percentage change."
+        " A comparison uses the candidate minus the baseline. The percentage change divides that by the absolute baseline total."
         if scope.get("comparison_evidence_id") else ""
     )
 
@@ -1076,10 +1076,10 @@ def disclosure(scope):
     if not basis:
         return "Cost accounting requires an explicit currency, price year and annual fixed-cost allocation."
     return (
-        f"Declared model basis: {basis['currency']}, price year {basis['price_year']}; "
-        f"annual fixed-cost fraction {basis['annual_fixed_cost_fraction']}. "
-        "Capital cost is treated as an annual capacity charge on total installed capacity; "
-        "this is not the solver objective or a discounted NPV. Expenditure uses objective weights. "
+        f"The declared model basis is {basis['currency']}, price year {basis['price_year']}. "
+        f"The annual fixed-cost fraction is {basis['annual_fixed_cost_fraction']}. "
+        "Capital cost is treated as an annual capacity charge on the total installed capacity. "
+        "This is not the optimisation objective or a discounted net present value. Expenditure uses the objective weights. "
         "The declared price year is an assumption, not a verified currency conversion. "
         "Only linear generator operation and passive branch capacity costs are supported."
         + _comparison_disclosure(scope)

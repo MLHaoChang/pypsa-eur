@@ -7,6 +7,7 @@ DC27-TTP-1). A project the rule cannot answer has the fact withheld with its
 reason, never 0.
 """
 
+from harness import answer_numbers
 from harness import profile_common as common
 
 PROFILE = "time-to-power/1"
@@ -21,14 +22,12 @@ METRICS = {
     },
 }
 DISCLOSURE = (
-    "Time to power is calendar months from the stated project start to first power, a partial month "
-    "rounded up. First power is the stated grid connection date, else the first model period whose "
-    "energised grid import is above 0 MW for the whole period while data-centre load is in service; "
-    "such a date is exact, unless the preceding period was partly energised while load was in service: "
-    "first power then lies between the later of that period's start, the first COD and the project start, "
-    "and the date. "
-    "Grid-delivered power only: on-site generation that could carry the load before energisation is "
-    "not counted."
+    "Time to power is the calendar months from the stated project start to first power. A partial month is rounded up. "
+    "First power is the stated grid connection date. "
+    "Without one, it is the first model period whose energised grid import is above 0 MW for the whole period while the data-centre load is in service. "
+    "Such a date is exact, unless the preceding period was partly energised while the load was in service. "
+    "Then first power lies between the date and the latest of that period's start, the first commercial operation date and the project start. "
+    "Only grid-delivered power counts. On-site generation that could carry the load before energisation is not counted."
 )
 
 
@@ -117,27 +116,34 @@ def notes(raw, label):
     """The answer's lines: where the figure comes from and how fine it is,
     or why it is withheld."""
     out = result(raw)
-    saved = "from the project's saved network and data-centre inputs" + (
-        "; unsaved edits are not included." if raw["unsaved_edits"] else "."
+    saved = "This is from the project's saved network and data-centre inputs." + (
+        " Unsaved edits are not included." if raw["unsaved_edits"] else ""
     )
     if out["status"] != "available":
         detail = f" ({label(str(out['detail']))})" if out.get("detail") else ""
-        return [f"Time to power is not available: {out['words']}{detail}.", saved]
+        return [
+            f"Time to power is not available, because {out['words']}{detail}.",
+            saved,
+        ]
     if out["source"] == "connection_date":
-        how = f"First power on {out['first_power']}, the stated grid connection date"
-        fine = "exact to the day"
+        how = f"First power is on {out['first_power']}, the stated grid connection date"
+        fine = "The date is exact to the day."
     else:
         how = (
-            f"First power on {out['first_power']}, the first model period ({label(str(out['stage']))}) "
+            f"First power is on {out['first_power']}, "
+            f"the start of the first model period ({label(str(out['stage']))}) "
             "with grid power while data-centre load is in service"
         )
         fine = (
-            f"first power lies between {out['earliest_first_power']} and {out['first_power']} "
-            f"({out['resolution_months']} months), as the preceding period was partly energised"
+            f"First power lies between {out['earliest_first_power']} "
+            f"and {out['first_power']}, "
+            f"{answer_numbers.noun(out['resolution_months'], 'month')} apart, "
+            "because the preceding period was partly energised."
             if out["resolution_months"]
-            else "exact: energised throughout that period"
+            else "The date is exact, because the grid was energised throughout that period."
         )
     return [
-        f"{how}, counted from the project start {raw['spec']['project_start']}; {fine}.",
+        f"{how}. It is counted from the project start on {raw['spec']['project_start']}.",
+        fine,
         saved,
     ]

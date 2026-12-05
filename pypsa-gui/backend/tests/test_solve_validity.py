@@ -459,3 +459,25 @@ def test_a_linearised_solve_with_a_modular_asset_is_still_a_mip():
         "Generator", "m", bus="a", p_nom_extendable=True, p_nom_mod=5.0, p_nom_max=20.0
     )
     assert sv.is_mip(n, _cfg(process_uc="linearised")) is True
+
+
+def test_the_card_line_is_worded_at_render_time_from_the_kind_and_gap():
+    """AA 53 PR3 (GK B (84)): the sealed disclosure stays as classified; the card wording is separate."""
+
+    def line(kind, gap):
+        return sv.notes(
+            {"solve": {"kind": kind, "gap": gap, "disclosure": "sealed text"}}
+        )
+
+    assert line("mip", 0.02) == [
+        "This is an integer solve with a relative optimality gap of 2 %. "
+        "Costs may exceed the optimum by up to that share."
+    ]
+    assert line("mip", None) == [
+        "This is an integer solve, and the relative optimality gap was not recorded."
+    ]
+    assert line("stochastic", None) == [
+        "Stochastic runs, which solve several scenarios, are not supported by checked answers."
+    ]
+    assert line("other", None) == ["sealed text"]
+    assert sv.notes({"solve": {"kind": "lp", "gap": 0.0, "disclosure": None}}) == []

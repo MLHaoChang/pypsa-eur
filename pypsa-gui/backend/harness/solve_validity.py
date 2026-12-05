@@ -418,4 +418,22 @@ def notes(raw) -> list[str]:
     """The answer line naming the MIP gap (or that it was not recorded)."""
     solve = raw.get("solve") if isinstance(raw, dict) else None
     text = solve.get("disclosure") if isinstance(solve, dict) else None
-    return [text] if isinstance(text, str) and text else []
+    if not (isinstance(text, str) and text):
+        return []
+    # The sealed disclosure stays as the solve recorded it (the evidence digest covers it); the card
+    # line is worded here, from the kind and the gap.
+    kind, gap = solve.get("kind"), solve.get("gap")
+    if kind == "stochastic":
+        return [
+            "Stochastic runs, which solve several scenarios, are not supported by checked answers."
+        ]
+    if kind == "mip" and gap is None:
+        return [
+            "This is an integer solve, and the relative optimality gap was not recorded."
+        ]
+    if kind == "mip" and isinstance(gap, Real) and math.isfinite(gap):
+        return [
+            f"This is an integer solve with a relative optimality gap of {gap * 100:.3g} %. "
+            "Costs may exceed the optimum by up to that share."
+        ]
+    return [text]

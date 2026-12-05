@@ -65,8 +65,9 @@ def test_the_staged_example_reads_12_months_to_the_2027_stage(staged_dc):
     )
     lines = R.notes(raw, str)
     assert (
-        "First power on 2027-01-01" in lines[0]
-        and "exact: energised throughout that period" in lines[0]
+        "First power is on 2027-01-01" in lines[0]
+        and "The date is exact, because the grid was energised throughout that period."
+        in "\n".join(lines)
     )
     assert "2026-01-01" in lines[0]
 
@@ -84,7 +85,7 @@ def test_a_checked_answer_states_the_fact(staged_dc, checked):
     record = approval(frames)
     answer = checked.client.get("/api/chat/answers/" + record["answer_id"]).json()
     assert {b["metric"]: b["value"] for b in answer["blocks"]} == values
-    assert "First power on 2027-01-01" in public_text(frames)
+    assert "First power is on 2027-01-01" in public_text(frames)
 
 
 def test_a_connection_date_wins_and_is_exact(staged_dc):
@@ -92,7 +93,7 @@ def test_a_connection_date_wins_and_is_exact(staged_dc):
     edit_spec(path, connection_date="2028-07-15")
     raw, found, _ = facts(ctx)
     assert found["time_to_power_months"]["value"] == 31.0
-    assert "exact to the day" in R.notes(raw, str)[0]
+    assert "The date is exact to the day." in R.notes(raw, str)
 
 
 def test_a_single_stage_project_reads_its_modelled_year(baseline):
@@ -101,7 +102,10 @@ def test_a_single_stage_project_reads_its_modelled_year(baseline):
     raw, found, _ = facts(ctx)
     # One stage, the modelled 2030 year at the fixed 40 MW import; the phase is in from 2030-01-01.
     assert found["time_to_power_months"]["value"] == 15.0
-    assert "exact: energised throughout that period" in R.notes(raw, str)[0]
+    assert (
+        "The date is exact, because the grid was energised throughout that period."
+        in R.notes(raw, str)
+    )
 
 
 @pytest.mark.parametrize(
@@ -244,7 +248,7 @@ def test_the_disclosure_says_grid_power_only_and_the_period_resolution():
     from harness import calculations
 
     words = calculations.disclosure(SCOPE)
-    assert "Grid-delivered power only" in words and "on-site generation" in words
+    assert "Only grid-delivered power counts" in words and "On-site generation" in words
     assert "not counted" in words and "partly energised" in words
 
 
@@ -261,6 +265,6 @@ def test_a_partly_energised_preceding_period_reads_between_two_dates(staged_dc):
     raw, found, _ = facts(ctx)
     assert found["time_to_power_months"]["value"] == 48.0
     assert (
-        "first power lies between 2027-01-01 and 2030-01-01 (36 months)"
-        in R.notes(raw, str)[0]
+        "First power lies between 2027-01-01 and 2030-01-01, 36 months apart"
+        in "\n".join(R.notes(raw, str))
     )
