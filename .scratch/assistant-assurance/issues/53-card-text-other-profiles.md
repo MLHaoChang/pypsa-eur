@@ -3,7 +3,7 @@
 
 # Checked-answer card text for the other profiles: no "; " chains, raw ids or repr figures
 
-Status: ready-for-agent
+Status: done
 Review: UX + GK B
 Blocked by: 36
 Size: L
@@ -27,3 +27,18 @@ Derived and observed lines are their own slice: they print formula ids and user 
 ## Follow-up (UX 41, #2389)
 
 The shared header line "Requested snapshots (1 Jan 2025, 00:00–23:00)" (every profile, `harness/assurance.py` and `answer_numbers.window`) uses the bare word "snapshot" and a non-ISO date. It fits a shared-header slice, or PR3 if the header lives there. Not part of PR1 or PR2.
+
+## Done (PR1 #2389, PR2 #2397, PR3 #2401, PR4)
+
+PR4 reworded the derived-claim card line (plain claim name, rounded inputs through `answer_numbers.figure`; formula id and exact value stay in the receipt) and the observed lines and footers in `harness/assurance.py` (rounded values, no ";" in footers or the unsaved-inputs clause).
+
+## Follow-ups (not done)
+
+1. Paired follow-up: ISO date for `answer_numbers.window()` plus frontend `readableWindow` (UX 41 ruled PR3 word-only; header reads "Requested time steps (1 Jan 2025, 00:00–23:00)").
+2. Parity test `VERDICT_WORDS` (`harness/grid_readiness_calculations.py`) against `GridReadinessScorecard.tsx`.
+3. Check whether the sealed MIP disclosure ("Integer (MIP) solve …") reaches the Word export or evidence details; give it render-time wording if so.
+4. Frozen /1 metric labels still carry engine words ("Rating (s_nom_opt …)", "… (generator snapshot weights)") and need /2 versions.
+5. The shared "<metric>: unavailable (<reason code>)" line (`assurance.py` ~754, ~814) prints reason codes such as no_co2_cap.
+6. The generator-dispatch disclosure line in `calculations.py:157` still says "snapshot weights".
+7. Live E2E not run for system-cost (draft came back limited, cause not found) or store-dispatch/link-flow (3bus has none); live branch-loading and capacity E2E passed.
+8. Observed lines still print raw metric and attribute names ("p_nom", "peak") and `harness/predicates.py:157-175` `line()` prints raw threshold and unit: need a display map (decide with UX 41).

@@ -372,7 +372,8 @@ def test_a_derived_difference_publishes_the_software_value(grid, checked, values
     assert entry["formula_id"] == "difference/1" and entry["value"] == expected
     assert set(entry["operands"]) <= set(data["receipt"]["checked_block_ids"])
     assert stored(checked, frames)["derived"][0]["value"] == expected
-    assert "Derived built (difference/1" in public_text(frames)
+    assert "Difference: " in public_text(frames)
+    assert "difference/1" not in public_text(frames)
 
 
 def test_a_rounded_model_value_limits_the_draft(grid, checked, values):
