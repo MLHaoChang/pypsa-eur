@@ -291,3 +291,52 @@ def test_workbook_missing_sheets_is_read():
     buf = io.BytesIO()
     wb.save(buf)
     assert D.read_answers(buf.getvalue(), LEDGER) == ([], [])
+
+
+def test_unset_value_of_a_unit_field_is_still_numeric():
+    ledger = [{"item": "u", "value": None, "unit": "MW", "source": "assumed"}]
+    data = D.export_workbook(ledger)
+    answers, problems = D.read_answers(
+        _fill(data, {"item:u": ("lots", "datasheet", None)}), ledger
+    )
+    assert answers == [] and problems[0]["problem"] == "a number is needed"
+    answers, _ = D.read_answers(
+        _fill(data, {"item:u": (12, "datasheet", None)}), ledger
+    )
+    assert answers[0]["value"] == 12.0 and isinstance(answers[0]["value"], float)
+
+
+def test_the_rows_own_limits_override_the_unit_range():
+    ledger = [
+        {
+            "item": "u",
+            "value": 5.5,
+            "unit": "MW",
+            "min": 5,
+            "max": 6,
+            "source": "assumed",
+        }
+    ]
+    data = D.export_workbook(ledger)
+    answers, problems = D.read_answers(
+        _fill(data, {"item:u": (7, "datasheet", None)}), ledger
+    )
+    assert answers == [] and problems[0]["allowed"] == [5, 6]
+    assert D.read_answers(_fill(data, {"item:u": (5.5, "datasheet", None)}), ledger)[0]
+
+
+def test_text_answer_goes_through_the_workbooks_safe_text(monkeypatch):
+    # openpyxl refuses control characters when writing, so a clean file cannot
+    # carry one; the read must still pass text through the workbook's cleaner.
+    from gridspine.ingest import excel_layout
+
+    ledger = [{"item": "arch", "value": "N+1", "source": "assumed"}]
+    data = _fill(D.export_workbook(ledger), {"item:arch": ("2N", "datasheet", None)})
+    monkeypatch.setattr(excel_layout, "safe_text", lambda t: f"<{t}>")
+    answers, _ = D.read_answers(data, ledger)
+    assert answers[0]["value"] == "<2N>"
+
+
+def test_every_merged_row_has_a_status_key():
+    rows = data_gaps.merge_rows(dc_assumed=["backup.mode"])
+    assert rows and all("status" in r and r["status"] is None for r in rows)

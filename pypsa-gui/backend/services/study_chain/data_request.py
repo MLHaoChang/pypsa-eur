@@ -109,6 +109,10 @@ def _required(row: Mapping) -> bool:
 
 
 def _numeric(row: Mapping) -> bool:
+    """A row takes a number when its unit has a range, it states a limit, or its
+    value is one; an unset value (None) of a unit-ed field is still numeric."""
+    if str(row.get("unit") or "") in _RANGE_BY_UNIT or "min" in row or "max" in row:
+        return True
     v = row.get("value")
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
