@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AssumptionsTable, WhatWeAssumed } from './AssumptionsBehindResult'
-import { studyChainApi, type AssumptionRow } from '../../../api/studyChain'
+import { AssumptionsTable, PROVENANCE_WORDS, STATUS_WORDS, WhatWeAssumed, problemLine } from './AssumptionsBehindResult'
+import { studyChainApi, type AssumptionProvenance, type AssumptionRow } from '../../../api/studyChain'
 import { useUIStore } from '../../../store/uiStore'
 import * as shared from '../../results/shared'
 
@@ -32,8 +32,8 @@ describe('Data request: Guided and Expert', () => {
     mount(<AssumptionsTable />, [row({})])
     const input = await screen.findByTestId('assumptions-table-request-file')
     fireEvent.change(input, { target: { files: [new File(['x'], 'a.xlsx')] } })
-    expect((await screen.findByTestId('assumptions-table-request-log')).textContent).toContain('1 answer read; 1 not used')
-    expect(screen.getByTestId('assumptions-table-request-problem').textContent).toContain('Generation!G5')
+    expect((await screen.findByTestId('assumptions-table-request-log')).textContent).toContain('1 answer read · 1 not used')
+    expect(screen.getByTestId('assumptions-table-request-problem').textContent).toContain('Generation!G5: -4 is outside the allowed range')
   })
   it('says an unreadable file is not a request workbook', async () => {
     vi.spyOn(studyChainApi, 'uploadDataRequest').mockRejectedValue(new Error('422'))
@@ -43,11 +43,58 @@ describe('Data request: Guided and Expert', () => {
   })
   it('shows a supplied row with its provenance and status, and counts only assumed rows', async () => {
     mount(<WhatWeAssumed />, [row({}), row({ key: 's', label: 'Efficiency', provenance: 'client-supplied', status: 'confirmed' })])
-    expect((await screen.findByTestId('what-we-assumed-prov')).textContent).toBe('Client-supplied, confirmed')
+    expect((await screen.findByTestId('what-we-assumed-prov')).textContent).toBe('Client-supplied · Confirmed')
     expect(screen.getByText('What we assumed (1)')).toBeTruthy()
   })
   it('shows the provenance and status in the Expert table', async () => {
     mount(<AssumptionsTable />, [row({ provenance: 'datasheet', status: 'provisional' })])
-    expect(await screen.findByText('Datasheet, provisional')).toBeTruthy()
+    expect(await screen.findByText('Datasheet · Provisional')).toBeTruthy()
+  })
+})
+
+describe('Data request: states and words', () => {
+  it('says what is allowed, once, and capitalises the reason', () => {
+    expect(problemLine({ sheet: 'Load', cell: 'Load!G5', key: 'k', problem: 'a number is needed', allowed: [0, 100] }))
+      .toBe('Load!G5: A number is needed, from 0 to 100.')
+    expect(problemLine({ sheet: 'Load', cell: 'Load!G5', key: 'k', problem: 'a number is needed', allowed: [0, null] }))
+      .toBe('Load!G5: A number is needed, at least 0.')
+    expect(problemLine({ sheet: 'Load', cell: 'Load!G5', key: 'k', problem: 'a number is needed', allowed: [null, 9] }))
+      .toBe('Load!G5: A number is needed, at most 9.')
+    expect(problemLine({ sheet: 'L', cell: 'L!G5', key: 'k', problem: '-4 is outside the allowed range 0 to 9', allowed: [0, 9] }))
+      .toBe('L!G5: -4 is outside the allowed range 0 to 9.')
+    expect(problemLine({ sheet: 'L', cell: 'L!G5', key: 'k', problem: 'provenance must be one of a, b' }))
+      .toBe('L!G5: Provenance must be one of a, b.')
+  })
+  it('folds the refused cells after five', async () => {
+    const problems = Array.from({ length: 7 }, (_, i) => ({ sheet: 'G', cell: `G!G${i}`, key: `k${i}`, problem: 'x' }))
+    vi.spyOn(studyChainApi, 'uploadDataRequest').mockResolvedValue({ applied: 0, problems })
+    mount(<WhatWeAssumed />, [row({})])
+    fireEvent.change(await screen.findByTestId('what-we-assumed-request-file'), { target: { files: [new File(['x'], 'a.xlsx')] } })
+    expect(await screen.findAllByTestId('what-we-assumed-request-problem')).toHaveLength(5)
+    fireEvent.click(screen.getByTestId('what-we-assumed-request-problems-toggle'))
+    expect(screen.getAllByTestId('what-we-assumed-request-problem')).toHaveLength(7)
+  })
+  it('announces the read-back in a status region', async () => {
+    mount(<WhatWeAssumed />, [row({})])
+    expect((await screen.findByTestId('what-we-assumed-request-log')).getAttribute('role')).toBe('status')
+  })
+  it('disables Upload on a read-only project and says why', async () => {
+    useUIStore.setState({ readOnly: true, readOnlyReason: 'viewer' } as never)
+    mount(<WhatWeAssumed />, [row({})])
+    expect((await screen.findByTestId('what-we-assumed-request-upload') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('what-we-assumed-request-lock').textContent).toBeTruthy()
+    useUIStore.setState({ readOnly: false, readOnlyReason: 'writable' } as never)
+  })
+  it('disables Download with a reason when nothing is open', async () => {
+    mount(<WhatWeAssumed />, [row({ provenance: 'client-supplied', status: 'confirmed' })])
+    expect((await screen.findByTestId('what-we-assumed-request-download') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('what-we-assumed-request-none').textContent).toBe('Nothing is open to ask for.')
+  })
+  it('has words for every provenance and status, so no key prints', () => {
+    // A Record over the type: a new AssumptionProvenance value fails the build until it is listed here.
+    const all: Record<AssumptionProvenance, true> = { library: true, user: true, imported: true, measured: true,
+      assumed: true, 'client-supplied': true, datasheet: true }
+    for (const p of Object.keys(all)) expect(PROVENANCE_WORDS[p]).toBeTruthy()
+    for (const s of ['confirmed', 'provisional']) expect(STATUS_WORDS[s]).toBeTruthy()
   })
 })

@@ -2,7 +2,7 @@
 // person has not stated, and the synthetic-data line. One list for Guided and Expert results; the report's
 // "Template assumptions" chapter lists the same rows (template ledger rows marked assumed, then the study
 // run's own defaults). Chips come from AssumedChip (#1734 / issue 13); no second label.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import ResultState from '../../../components/ResultState'
 import { SkeletonLines } from '../../../components/Skeleton'
@@ -12,8 +12,10 @@ import { evidenceValue } from '../plainWords'
 import { AssumedChip } from '../../../components/AssumedChip'
 import type { EhStudyAssumption } from '../../../api/simulation'
 import { useHubStudy, useHubTemplate } from '../useHubData'
-import { studyChainApi, type AssumptionRow, type DataRequestResult } from '../../../api/studyChain'
+import { studyChainApi, type AssumptionRow, type DataRequestProblem, type DataRequestResult } from '../../../api/studyChain'
 import { downloadBlob } from '../../results/shared'
+import { Btn } from '../../../components/PageKit'
+import { readOnlyMessage } from '../../../utils/mutationGuard'
 import type { FlowSectionId, FlowTarget } from '../../../api/flow'
 import { openFlowTargetInPlace } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
@@ -182,14 +184,40 @@ function SyntheticLine({ testId }: { testId: string }) {
 }
 
 
+/** The words for a supplied answer's status; the sheet's own keys never print. */
+export const STATUS_WORDS: Record<string, string> = { confirmed: 'Confirmed', provisional: 'Provisional' }
+const statusWord = (s: string) => STATUS_WORDS[s] ?? 'Provisional'
+const provenanceWord = (p: string) => PROVENANCE_WORDS[p] ?? PROVENANCE_WORDS.assumed
+
+const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+/** "from 0 to 100", "at least 0", "at most 100"; '' when neither side is given. */
+function allowedWords(a: DataRequestProblem['allowed']): string {
+  const [lo, hi] = a ?? [null, null]
+  if (lo != null && hi != null) return `from ${lo} to ${hi}`
+  if (lo != null) return `at least ${lo}`
+  if (hi != null) return `at most ${hi}`
+  return ''
+}
+/** One refused cell in words: where it is, why, and what is allowed (once). */
+export function problemLine(p: DataRequestProblem): string {
+  const range = allowedWords(p.allowed)
+  const why = sentence(p.problem)
+  return `${p.cell}: ${range && !p.problem.includes('allowed range') ? `${why}, ${range}` : why}${why.endsWith('.') ? '' : '.'}`
+}
+const PROBLEMS_FOLDED = 5
+
 /** "Download request list" / "Upload answers" (DC chain 41): the data-request workbook for the open
  *  assumptions, and its read-back. A refused cell is listed with where it is and what is allowed. */
-export function DataRequestActions({ testId }: { testId: string }) {
+export function DataRequestActions({ testId, openCount }: { testId: string, openCount: number }) {
   const project = useUIStore(s => s.currentProject)
+  const readOnly = useUIStore(s => s.readOnly)
+  const readOnlyReason = useUIStore(s => s.readOnlyReason)
   const qc = useQueryClient()
+  const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<DataRequestResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [all, setAll] = useState(false)
   if (!project) return null
   const download = async () => {
     setError(null)
@@ -198,37 +226,52 @@ export function DataRequestActions({ testId }: { testId: string }) {
   }
   const upload = async (file: File | undefined) => {
     if (!file) return
-    setBusy(true); setError(null); setResult(null)
+    setBusy(true); setError(null); setResult(null); setAll(false)
     try {
       setResult(await studyChainApi.uploadDataRequest(project, file))
       void qc.invalidateQueries({ queryKey: nk(project, 'study-chain', 'assumptions') })
     } catch { setError('That file could not be read. Upload the .xlsx you downloaded here, with the answer columns filled.') }
     finally { setBusy(false) }
   }
-  const btn = 'rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-text'
+  const lockText = readOnly ? readOnlyMessage(readOnlyReason) : null
+  const problems = result?.problems ?? []
+  const shownProblems = all ? problems : problems.slice(0, PROBLEMS_FOLDED)
   return (
     <div data-testid={testId} className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" data-testid={`${testId}-download`} className={btn} onClick={() => { void download() }}>
+        <Btn type="button" data-testid={`${testId}-download`} disabled={openCount === 0}
+          onClick={() => { void download() }}>
           Download request list
-        </button>
-        <label className={`${btn} cursor-pointer`}>
+        </Btn>
+        <Btn type="button" data-testid={`${testId}-upload`} disabled={busy || readOnly}
+          onClick={() => fileRef.current?.click()}>
           {busy ? 'Reading…' : 'Upload answers'}
-          <input type="file" accept=".xlsx" className="sr-only" data-testid={`${testId}-file`} disabled={busy}
-            onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />
-        </label>
+        </Btn>
+        <input ref={fileRef} type="file" accept=".xlsx" className="sr-only" tabIndex={-1} aria-label="Answers workbook (.xlsx)"
+          data-testid={`${testId}-file`} disabled={busy || readOnly}
+          onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />
       </div>
+      {openCount === 0 && <p data-testid={`${testId}-none`} className="text-muted">Nothing is open to ask for.</p>}
+      {lockText && <p data-testid={`${testId}-lock`} className="text-muted">{lockText}</p>}
       {error && <p role="alert" data-testid={`${testId}-error`} className="text-warn">{error}</p>}
-      {result && (
-        <div data-testid={`${testId}-log`} className="text-muted">
-          <p>{result.applied} answer{result.applied === 1 ? '' : 's'} read{result.problems.length ? `; ${result.problems.length} not used` : ''}.</p>
-          {result.problems.length > 0 && (
-            <ul className="list-disc pl-4">
-              {result.problems.map(p => <li key={`${p.cell}-${p.key}`} data-testid={`${testId}-problem`}>{p.cell}: {p.problem}</li>)}
-            </ul>
-          )}
-        </div>
-      )}
+      <div role="status" data-testid={`${testId}-log`} className="text-muted">
+        {result && (
+          <>
+            <p>{result.applied} answer{result.applied === 1 ? '' : 's'} read{problems.length ? ` · ${problems.length} not used` : ''}</p>
+            {problems.length > 0 && (
+              <ul className="list-disc pl-4">
+                {shownProblems.map(p => <li key={`${p.cell}-${p.key}`} data-testid={`${testId}-problem`}>{problemLine(p)}</li>)}
+              </ul>
+            )}
+            {problems.length > PROBLEMS_FOLDED && (
+              <button type="button" data-testid={`${testId}-problems-toggle`} onClick={() => setAll(a => !a)} className="self-start">
+                {all ? <span className="underline">Show fewer</span>
+                  : <><span>▸ ({problems.length - PROBLEMS_FOLDED} more)</span> <span className="text-text underline">Show all</span></>}
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </div>
   )
 }
@@ -243,13 +286,13 @@ export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string 
     <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
       <SyntheticLine testId={testId} />
       <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">What we assumed ({rows.filter(r => r.provenance === 'assumed').length})</span>
-      <DataRequestActions testId={`${testId}-request`} />
+      <DataRequestActions testId={`${testId}-request`} openCount={rows.filter(r => r.provenance === 'assumed').length} />
       {rows.length === 0 ? <p data-testid={`${testId}-none`} className="text-muted">No assumed inputs.</p> : (
         <ul className="flex flex-col gap-1">
           {shown.map(r => (
             <li key={r.key} data-testid={`${testId}-row`} className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-text">{r.label}{r.shown ? `: ${r.shown}` : ''}</span>
-              {r.provenance !== 'assumed' && <span className="text-muted" data-testid={`${testId}-prov`}>{PROVENANCE_WORDS[r.provenance] ?? r.provenance}{r.status ? `, ${r.status}` : ''}</span>}
+              {r.provenance !== 'assumed' && <span className="text-muted" data-testid={`${testId}-prov`}>{provenanceWord(r.provenance)}{r.status ? ` · ${statusWord(r.status)}` : ''}</span>}
               <span className={movesClass(r)} data-testid={`${testId}-moves`}>{movesWord(r)}</span>
               {noteOf(r) && <span className="text-muted" data-testid={`${testId}-note`}>{noteOf(r)}</span>}
               <FixLink row={r} testId={`${testId}-fix`} />
@@ -284,7 +327,7 @@ export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: st
     <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
       <SyntheticLine testId={testId} />
       <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">What we assumed ({kept.length} of {rows.length})</span>
-      <DataRequestActions testId={`${testId}-request`} />
+      <DataRequestActions testId={`${testId}-request`} openCount={rows.filter(r => r.provenance === 'assumed').length} />
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1">Stage
           <select data-testid={`${testId}-stage`} className={sel} value={stage} onChange={e => setStage(e.target.value)}>
@@ -295,7 +338,7 @@ export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: st
         <label className="flex items-center gap-1">Provenance
           <select data-testid={`${testId}-prov`} className={sel} value={prov} onChange={e => setProv(e.target.value)}>
             <option value="">All</option>
-            {provs.map(x => <option key={x} value={x}>{PROVENANCE_WORDS[x] ?? x}</option>)}
+            {provs.map(x => <option key={x} value={x}>{provenanceWord(x)}</option>)}
           </select>
         </label>
         <label className="flex items-center gap-1">Moves the result
@@ -315,7 +358,7 @@ export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: st
               <td>{STAGE_WORDS[r.stage] ?? r.stage}</td>
               <td>{r.label}{noteOf(r) ? <span className="block text-muted">{noteOf(r)}</span> : null}</td>
               <td>{r.shown}</td>
-              <td>{PROVENANCE_WORDS[r.provenance] ?? r.provenance}{r.status ? `, ${r.status}` : ''}</td>
+              <td>{provenanceWord(r.provenance)}{r.status ? ` · ${statusWord(r.status)}` : ''}</td>
               <td className={movesClass(r)}>{movesWord(r)}</td>
               <td className="whitespace-nowrap"><FixLink row={r} testId={`${testId}-fix`} /></td>
             </tr>
