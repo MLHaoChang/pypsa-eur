@@ -14,8 +14,6 @@ records through ``services.study_chain.record_stage``, not over HTTP.
 from __future__ import annotations
 
 import logging
-import zipfile
-from xml.etree import ElementTree
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session as DBSession
@@ -25,8 +23,6 @@ from db.session import get_db
 from deps import optional_user
 from routers import scenario_bundle
 from routers.deps import AuthorizedProject, ProjectAccessDep
-from openpyxl.utils.exceptions import InvalidFileException
-
 from services import study_chain
 from services.upload_guard import read_capped
 
@@ -119,15 +115,6 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _MAX_REQUEST_BYTES = 10 * 1024 * 1024
-#: What a file that is not a workbook raises: the user's file, so a 422. An OSError or the 503
-#: of a build without gridspine is ours and passes through.
-_UNREADABLE = (
-    zipfile.BadZipFile,
-    InvalidFileException,
-    ValueError,
-    KeyError,
-    ElementTree.ParseError,
-)
 
 
 @router.get("/{name}/study-chain/data-request")
@@ -159,11 +146,14 @@ async def upload_data_request(
     ledger row with its provenance and status; a bad row is reported with its
     cell and allowed range and not applied."""
     from routers.scenario_bundle import _base_row, _write_gate
-    from services import project_meta
+    from services import harness_locks, project_meta
     from services.adequacy.dc_backup import DcBackupError
     from services.study_chain import data_request
 
     _write_gate(db, _base_row(db, proj), user)
+    # A harness run pins ledger fingerprints between stages: an upload now would stale its verdict.
+    if harness_locks.refuses(proj.uuid):
+        raise HTTPException(409, harness_locks.detail())
     data = await read_capped(file, _MAX_REQUEST_BYTES)
     try:
         return data_request.apply_upload(proj.directory, data)
@@ -173,7 +163,7 @@ async def upload_data_request(
         raise HTTPException(
             409, {"error_kind": "data_request_no_template", "message": str(exc)}
         ) from exc
-    except _UNREADABLE as exc:
+    except data_request.NotAWorkbook as exc:
         logger.info("data-request upload unreadable", exc_info=True)
         raise HTTPException(
             422,

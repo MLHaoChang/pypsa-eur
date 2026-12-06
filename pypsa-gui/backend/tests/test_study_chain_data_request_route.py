@@ -211,3 +211,75 @@ def test_another_editors_lock_is_a_409_and_the_ledger_is_unchanged(world, as_use
     r = client.post(url, files={"file": ("a.xlsx", _filled(data, 12.5))})
     assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_locked"
     assert _stored(path) == before
+
+
+def test_a_harness_run_refuses_the_upload_and_the_ledger_is_unchanged(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    from services import harness_locks
+
+    name, d = _project(api_project, project_storage_dir, "req_harness")
+    data = client.get(_url(name)).content
+    before = _stored(d)
+    monkeypatch.setattr(harness_locks, "refuses", lambda uuid: True)
+    r = client.post(_url(name), files={"file": ("a.xlsx", _filled(data, 12.5))})
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_locked"
+    assert _stored(d) == before
+
+
+def _zip(files: dict[str, str]) -> bytes:
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    return buf.getvalue()
+
+
+def test_each_kind_of_unreadable_file_is_a_422_and_logged(
+    client, api_project, project_storage_dir, caplog
+):
+    name, d = _project(api_project, project_storage_dir, "req_unreadable")
+    before = _stored(d)
+    cases = {
+        "not a zip": b"not a zip",  # BadZipFile
+        "plain zip": _zip({"a.txt": "x"}),  # KeyError
+        "bad content types": _zip({"[Content_Types].xml": "<Types"}),  # SyntaxError
+        "wrong extension": b"",  # empty file
+    }
+    for label, blob in cases.items():
+        caplog.clear()
+        with caplog.at_level("INFO", logger="routers.study_chain"):
+            r = client.post(_url(name), files={"file": ("a.xlsx", blob)})
+        assert r.status_code == 422, label
+        assert r.json()["detail"]["error_kind"] == "data_request_unreadable", label
+        assert any(rec.exc_info for rec in caplog.records), label
+    assert _stored(d) == before
+
+
+def test_a_write_side_error_is_not_reported_as_a_bad_workbook(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    from services.study_chain import data_request
+
+    name, _ = _project(api_project, project_storage_dir, "req_ours")
+    data = client.get(_url(name)).content
+
+    def boom(*a, **k):
+        raise ValueError("ours")
+
+    monkeypatch.setattr(data_request, "apply_answers", boom)
+
+    r = client.post(_url(name), files={"file": ("a.xlsx", _filled(data, 12.5))})
+    assert r.status_code != 422
+
+
+def test_the_download_of_an_unreadable_ledger_is_a_409(
+    client, api_project, project_storage_dir
+):
+    name, d = _project(api_project, project_storage_dir, "req_dl409")
+    (d / "eh_template.json").write_text("{not json")
+    r = client.get(_url(name))
+    assert r.status_code == 409
+    assert r.json()["detail"]["error_kind"] == "study_chain_ledger_unreadable"

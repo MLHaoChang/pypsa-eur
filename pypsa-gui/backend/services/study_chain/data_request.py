@@ -15,10 +15,14 @@ text-safety rules, with the ledger's rows in place of network components.
 from __future__ import annotations
 
 import io
+import zipfile
 import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from openpyxl.utils.exceptions import InvalidFileException
+
+from services.growth_placeholders import _is_placeholder_ledger
 from services.study_chain import record as R
 
 SHEETS = (
@@ -126,7 +130,7 @@ def request_rows(ledger: Iterable[Any] | None) -> dict[str, list[dict]]:
         key = R.ledger_key(r)
         # A growth placeholder is set in the growth panel; a later undo of a growth edit
         # restores its row, so an answer here would be silently reverted.
-        if key is None or str(r.get("item", "")).startswith("placeholder "):
+        if key is None or _is_placeholder_ledger(r):
             continue
         lo, hi = _range(r) if _numeric(r) else (None, None)
         out[sheet_of(r)].append(
@@ -200,7 +204,22 @@ def _number(value: Any) -> float | None:
     return num if math.isfinite(num) else None
 
 
-def read_answers(
+class NotAWorkbook(Exception):
+    """The upload is not a readable data-request workbook (the user's file, not ours)."""
+
+
+#: What a file that is not a workbook raises while it is parsed. An OSError and the 503 of a
+#: build without gridspine are ours and are not in this tuple.
+_PARSE_ERRORS = (
+    zipfile.BadZipFile,
+    InvalidFileException,
+    ValueError,
+    KeyError,
+    SyntaxError,
+)
+
+
+def _read_answers(
     data: bytes, ledger: Iterable[Any] | None
 ) -> tuple[list[dict], list[dict]]:
     """(answers, problems) read from a filled workbook, checked against the
@@ -277,6 +296,17 @@ def read_answers(
                 }
             )
     return answers, problems
+
+
+def read_answers(
+    data: bytes, ledger: Iterable[Any] | None
+) -> tuple[list[dict], list[dict]]:
+    """``_read_answers`` with a file that cannot be parsed raised as ``NotAWorkbook``;
+    only the reading is guarded, never the write that follows."""
+    try:
+        return _read_answers(data, ledger)
+    except _PARSE_ERRORS as exc:
+        raise NotAWorkbook(str(exc)) from exc
 
 
 def apply_answers(
