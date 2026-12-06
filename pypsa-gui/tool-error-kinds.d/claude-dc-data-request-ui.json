@@ -1,6 +1,5 @@
 {"kinds": {
  "data_request_no_template": {"surface": "inline", "why": "The data-request upload names a project with no Energy Hub template ledger to answer (DC chain 41). Nothing was stored; the person uploads on a template project."},
- "data_request_too_large": {"surface": "inline", "why": "The data-request upload is over 10 MB (DC chain 41). Nothing was read; the person sends the filled request workbook itself."},
  "data_request_unreadable": {"surface": "inline", "why": "The uploaded file is not a data-request .xlsx (DC chain 41). Nothing was stored; the person uploads the workbook they downloaded, with the answer columns filled."},
  "study_chain_ledger_unreadable": {"surface": "inline", "why": "The project's template ledger cannot be read, so no data-request workbook can be made (DC chain 41). The person repairs or recreates the template first."}
 }}

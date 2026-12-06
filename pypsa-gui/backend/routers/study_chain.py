@@ -14,6 +14,8 @@ records through ``services.study_chain.record_stage``, not over HTTP.
 from __future__ import annotations
 
 import logging
+import zipfile
+from xml.etree import ElementTree
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session as DBSession
@@ -23,7 +25,10 @@ from db.session import get_db
 from deps import optional_user
 from routers import scenario_bundle
 from routers.deps import AuthorizedProject, ProjectAccessDep
+from openpyxl.utils.exceptions import InvalidFileException
+
 from services import study_chain
+from services.upload_guard import read_capped
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +119,15 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _MAX_REQUEST_BYTES = 10 * 1024 * 1024
+#: What a file that is not a workbook raises: the user's file, so a 422. An OSError or the 503
+#: of a build without gridspine is ours and passes through.
+_UNREADABLE = (
+    zipfile.BadZipFile,
+    InvalidFileException,
+    ValueError,
+    KeyError,
+    ElementTree.ParseError,
+)
 
 
 @router.get("/{name}/study-chain/data-request")
@@ -150,15 +164,7 @@ async def upload_data_request(
     from services.study_chain import data_request
 
     _write_gate(db, _base_row(db, proj), user)
-    data = await file.read(_MAX_REQUEST_BYTES + 1)
-    if len(data) > _MAX_REQUEST_BYTES:
-        raise HTTPException(
-            413,
-            {
-                "error_kind": "data_request_too_large",
-                "message": "The file is over 10 MB.",
-            },
-        )
+    data = await read_capped(file, _MAX_REQUEST_BYTES)
     try:
         return data_request.apply_upload(proj.directory, data)
     except TimeoutError as exc:
@@ -167,8 +173,8 @@ async def upload_data_request(
         raise HTTPException(
             409, {"error_kind": "data_request_no_template", "message": str(exc)}
         ) from exc
-    except Exception as exc:  # noqa: BLE001 - an unreadable workbook is the user's file
-        logger.info("data-request upload unreadable: %s", exc)
+    except _UNREADABLE as exc:
+        logger.info("data-request upload unreadable", exc_info=True)
         raise HTTPException(
             422,
             {

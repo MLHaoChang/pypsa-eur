@@ -107,3 +107,107 @@ def test_a_viewer_downloads_but_cannot_upload(world, as_user):
     assert viewer.get(url).status_code == 200
     r = viewer.post(url, files={"file": ("a.xlsx", b"x")})
     assert r.status_code in (403, 404)
+
+
+def _stored(d):
+    return (d / "eh_template.json").read_text()
+
+
+def test_an_oversized_upload_is_a_413_and_writes_nothing(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    from routers import study_chain as route
+
+    name, d = _project(api_project, project_storage_dir, "req_big")
+    monkeypatch.setattr(route, "_MAX_REQUEST_BYTES", 1024)
+    before = _stored(d)
+    r = client.post(_url(name), files={"file": ("a.xlsx", b"x" * 4096)})
+    assert r.status_code == 413
+    assert _stored(d) == before
+
+
+def test_good_and_bad_rows_in_one_file_apply_only_the_good(
+    client, api_project, project_storage_dir
+):
+    ledger = LEDGER + [
+        {
+            "item": "eff",
+            "label": "Round trip",
+            "value": 90.0,
+            "unit": "%",
+            "source": "assumed",
+            "component": "StorageUnit",
+            "entity": "bess",
+            "field": "efficiency",
+        }
+    ]
+    name = api_project("req_mixed")
+    d = project_storage_dir(name)
+    (d / "eh_template.json").write_text(json.dumps({"template": "t", "ledger": ledger}))
+    data = client.get(_url(name)).content
+    wb = load_workbook(io.BytesIO(data))
+    g, b = wb["Generation"], wb["BESS and PCS"]
+    g["G5"], g["H5"] = 12, "datasheet"
+    b["G5"], b["H5"] = 250, "datasheet"  # a percentage cannot be 250
+    buf = io.BytesIO()
+    wb.save(buf)
+    body = client.post(_url(name), files={"file": ("a.xlsx", buf.getvalue())}).json()
+    assert body["applied"] == 1 and [p["cell"] for p in body["problems"]] == [
+        "BESS and PCS!G5"
+    ]
+    rows = json.loads(_stored(d))["ledger"]
+    assert (rows[0]["value"], rows[0]["source"]) == (12.0, "datasheet")
+    assert (rows[1]["value"], rows[1]["source"]) == (90.0, "assumed")
+
+
+def test_a_build_without_gridspine_stays_a_503_not_a_422(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    from fastapi import HTTPException
+    from services import excel_workbook
+
+    name, _ = _project(api_project, project_storage_dir, "req_503")
+    data = client.get(_url(name)).content
+
+    def unavailable():
+        raise HTTPException(503, {"error_kind": "excel_workbook_unavailable"})
+
+    monkeypatch.setattr(excel_workbook, "_gs", unavailable)
+    assert client.post(_url(name), files={"file": ("a.xlsx", data)}).status_code == 503
+
+
+def test_a_busy_marker_lock_is_a_409_and_writes_nothing(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    from services import template_marker
+
+    name, d = _project(api_project, project_storage_dir, "req_busy")
+    data = client.get(_url(name)).content
+    before = _stored(d)
+
+    def busy(*a, **k):
+        raise TimeoutError("template marker busy")
+
+    monkeypatch.setattr(template_marker, "write_lock", busy)
+    r = client.post(_url(name), files={"file": ("a.xlsx", _filled(data, 12.5))})
+    assert r.status_code == 409 and _stored(d) == before
+
+
+def test_another_editors_lock_is_a_409_and_the_ledger_is_unchanged(world, as_user):
+    path = world["path"]
+    (path / "eh_template.json").write_text(
+        json.dumps({"template": "eh_datacenter", "ledger": LEDGER})
+    )
+    before = _stored(path)
+    url = _url(world["project"])
+    editor = as_user(world["editor"])
+    assert editor.post(f"/api/projects/{world['project']}/lock").status_code == 200
+    other = gate._member(world["session_local"], gate._org_of(world))
+    gate._grant(
+        world["session_local"], world["project"], other, "editor", by=world["editor"]
+    )
+    client = as_user(other)
+    data = client.get(url).content
+    r = client.post(url, files={"file": ("a.xlsx", _filled(data, 12.5))})
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_locked"
+    assert _stored(path) == before

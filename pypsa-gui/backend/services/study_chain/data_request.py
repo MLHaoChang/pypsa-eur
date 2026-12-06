@@ -124,7 +124,9 @@ def request_rows(ledger: Iterable[Any] | None) -> dict[str, list[dict]]:
         if not isinstance(r, Mapping) or r.get("source") != "assumed":
             continue
         key = R.ledger_key(r)
-        if key is None:
+        # A growth placeholder is set in the growth panel; a later undo of a growth edit
+        # restores its row, so an answer here would be silently reverted.
+        if key is None or str(r.get("item", "")).startswith("placeholder "):
             continue
         lo, hi = _range(r) if _numeric(r) else (None, None)
         out[sheet_of(r)].append(
