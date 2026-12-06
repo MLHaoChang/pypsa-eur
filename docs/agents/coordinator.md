@@ -1,6 +1,6 @@
 # Coordinator
 
-Current coordinator session: `session_01G7qCujUHW6Lqj98MYnxKEP`
+Current coordinator session: `session_01G7qCukSFzRJTa2hpAhiiJr`
 
 Engine gatekeeper A (46; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCunayf6KQUowpkcA3ig`
 
