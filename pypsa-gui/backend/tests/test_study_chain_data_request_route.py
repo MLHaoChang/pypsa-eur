@@ -271,7 +271,13 @@ def test_a_write_side_error_is_not_reported_as_a_bad_workbook(
 
     monkeypatch.setattr(data_request, "apply_answers", boom)
 
-    r = client.post(_url(name), files={"file": ("a.xlsx", _filled(data, 12.5))})
+    from fastapi.testclient import TestClient
+
+    quiet = TestClient(client.app, raise_server_exceptions=False)
+    quiet.headers.update(client.headers)
+    quiet.cookies.update(client.cookies)
+    r = quiet.post(_url(name), files={"file": ("a.xlsx", _filled(data, 12.5))})
+    assert r.status_code == 500
     assert r.status_code != 422
 
 
