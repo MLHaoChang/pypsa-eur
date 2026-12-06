@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from zipfile import BadZipFile
 
 from openpyxl import load_workbook
 
@@ -255,6 +256,33 @@ def test_each_kind_of_unreadable_file_is_a_422_and_logged(
         assert r.status_code == 422, label
         assert r.json()["detail"]["error_kind"] == "data_request_unreadable", label
         assert any(rec.exc_info for rec in caplog.records), label
+    assert _stored(d) == before
+
+
+def test_each_parse_time_exception_class_reads_as_a_bad_workbook(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    """Every class in _PARSE_ERRORS is a 422, so dropping one from the tuple fails here."""
+    from openpyxl.utils.exceptions import InvalidFileException
+    from services.study_chain import data_request
+
+    name, d = _project(api_project, project_storage_dir, "req_classes")
+    before = _stored(d)
+    for exc in (
+        BadZipFile("x"),
+        InvalidFileException("x"),
+        ValueError("x"),
+        KeyError("x"),
+        SyntaxError("x"),
+    ):
+
+        def boom(*a, _exc=exc, **k):
+            raise _exc
+
+        monkeypatch.setattr(data_request, "_read_answers", boom)
+        r = client.post(_url(name), files={"file": ("a.xlsx", b"x")})
+        assert r.status_code == 422, type(exc).__name__
+        assert r.json()["detail"]["error_kind"] == "data_request_unreadable"
     assert _stored(d) == before
 
 
