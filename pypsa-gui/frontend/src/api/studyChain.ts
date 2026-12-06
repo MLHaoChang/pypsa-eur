@@ -5,6 +5,8 @@ import client from './client'
 export type AssumptionProvenance =
   'library' | 'user' | 'imported' | 'measured' | 'assumed' | 'client-supplied' | 'datasheet'
 
+export type AssumptionStatus = 'confirmed' | 'provisional'
+
 /** One cell the read-back refused (DC chain 41): where it is and what is allowed. */
 export interface DataRequestProblem {
   sheet: string
@@ -31,7 +33,7 @@ export interface AssumptionRow {
   shown: string
   provenance: AssumptionProvenance
   /** A supplied answer's status (`confirmed` / `provisional`); null otherwise. */
-  status?: string | null
+  status?: AssumptionStatus | null
   /** true moves the result, false does not, null is not known yet. */
   moves_result: boolean | null
   source: string | null

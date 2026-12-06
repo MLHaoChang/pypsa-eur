@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AssumptionsTable, PROVENANCE_WORDS, STATUS_WORDS, WhatWeAssumed, problemLine } from './AssumptionsBehindResult'
-import { studyChainApi, type AssumptionProvenance, type AssumptionRow } from '../../../api/studyChain'
+import { studyChainApi, type AssumptionProvenance, type AssumptionRow, type AssumptionStatus } from '../../../api/studyChain'
 import { useUIStore } from '../../../store/uiStore'
 import * as shared from '../../results/shared'
 
@@ -53,6 +53,22 @@ describe('Data request: Guided and Expert', () => {
 })
 
 describe('Data request: states and words', () => {
+  it('shows a dash, not another state, for an unknown key', async () => {
+    mount(<WhatWeAssumed />, [row({}), row({ key: 'x', provenance: 'weird' as never, status: 'odd' as never })])
+    expect((await screen.findByTestId('what-we-assumed-prov')).textContent).toBe('— · —')
+  })
+  it.each([[413, 'too large'], [409, 'busy or being edited'], [422, 'could not be read']])('says %s in its own words', async (code, text) => {
+    vi.spyOn(studyChainApi, 'uploadDataRequest').mockRejectedValue({ response: { status: code, data: { detail: {} } } })
+    mount(<WhatWeAssumed />, [row({})])
+    fireEvent.change(await screen.findByTestId('what-we-assumed-request-file'), { target: { files: [new File(['x'], 'a.xlsx')] } })
+    expect((await screen.findByTestId('what-we-assumed-request-error')).textContent).toContain(text)
+  })
+  it('says a project with no template has nothing to answer', async () => {
+    vi.spyOn(studyChainApi, 'uploadDataRequest').mockRejectedValue({ response: { status: 409, data: { detail: { error_kind: 'data_request_no_template' } } } })
+    mount(<WhatWeAssumed />, [row({})])
+    fireEvent.change(await screen.findByTestId('what-we-assumed-request-file'), { target: { files: [new File(['x'], 'a.xlsx')] } })
+    expect((await screen.findByTestId('what-we-assumed-request-error')).textContent).toContain('no template')
+  })
   it('says what is allowed, once, and capitalises the reason', () => {
     expect(problemLine({ sheet: 'Load', cell: 'Load!G5', key: 'k', problem: 'a number is needed', allowed: [0, 100] }))
       .toBe('Load!G5: A number is needed, from 0 to 100.')
@@ -95,6 +111,7 @@ describe('Data request: states and words', () => {
     const all: Record<AssumptionProvenance, true> = { library: true, user: true, imported: true, measured: true,
       assumed: true, 'client-supplied': true, datasheet: true }
     for (const p of Object.keys(all)) expect(PROVENANCE_WORDS[p]).toBeTruthy()
-    for (const s of ['confirmed', 'provisional']) expect(STATUS_WORDS[s]).toBeTruthy()
+    const statuses: Record<AssumptionStatus, true> = { confirmed: true, provisional: true }
+    for (const s of Object.keys(statuses)) expect(STATUS_WORDS[s as AssumptionStatus]).toBeTruthy()
   })
 })

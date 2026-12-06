@@ -12,7 +12,7 @@ import { evidenceValue } from '../plainWords'
 import { AssumedChip } from '../../../components/AssumedChip'
 import type { EhStudyAssumption } from '../../../api/simulation'
 import { useHubStudy, useHubTemplate } from '../useHubData'
-import { studyChainApi, type AssumptionRow, type DataRequestProblem, type DataRequestResult } from '../../../api/studyChain'
+import { studyChainApi, type AssumptionRow, type AssumptionStatus, type DataRequestProblem, type DataRequestResult } from '../../../api/studyChain'
 import { downloadBlob } from '../../results/shared'
 import { Btn } from '../../../components/PageKit'
 import { readOnlyMessage } from '../../../utils/mutationGuard'
@@ -83,8 +83,8 @@ export function AssumptionsBehindResult({ testId = 'results-assumptions' }: { te
       {rows.length > FOLDED_AT && (
         <button type="button" data-testid={`${testId}-toggle`} onClick={() => setOpen(o => !o)}
           className="self-start">
-          {open ? <span className="underline">Show fewer</span>
-            : <><span className="text-muted">({rows.length - FOLDED_AT} more)</span> <span className="text-text underline">Show all</span></>}
+          {open ? <span className="underline">▾ Show fewer</span>
+            : <><span className="text-muted">▸ ({rows.length - FOLDED_AT} more)</span> <span className="text-text underline">Show all</span></>}
         </button>
       )}
     </div>
@@ -185,9 +185,10 @@ function SyntheticLine({ testId }: { testId: string }) {
 
 
 /** The words for a supplied answer's status; the sheet's own keys never print. */
-export const STATUS_WORDS: Record<string, string> = { confirmed: 'Confirmed', provisional: 'Provisional' }
-const statusWord = (s: string) => STATUS_WORDS[s] ?? 'Provisional'
-const provenanceWord = (p: string) => PROVENANCE_WORDS[p] ?? PROVENANCE_WORDS.assumed
+export const STATUS_WORDS: Record<AssumptionStatus, string> = { confirmed: 'Confirmed', provisional: 'Provisional' }
+/** An unknown key reads "—", never another state's word. */
+const statusWord = (s: string) => (STATUS_WORDS as Record<string, string>)[s] ?? '—'
+const provenanceWord = (p: string) => PROVENANCE_WORDS[p] ?? '—'
 
 const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 /** "from 0 to 100", "at least 0", "at most 100"; '' when neither side is given. */
@@ -205,6 +206,19 @@ export function problemLine(p: DataRequestProblem): string {
   return `${p.cell}: ${range && !p.problem.includes('allowed range') ? `${why}, ${range}` : why}${why.endsWith('.') ? '' : '.'}`
 }
 const PROBLEMS_FOLDED = 5
+
+/** One sentence per refusal; only a file that is not a workbook is "could not be read". */
+function uploadErrorText(e: unknown): string {
+  const status = (e as { response?: { status?: number } })?.response?.status
+  if (status === 413) return 'That file is too large. Upload the .xlsx you downloaded here (up to 10 MB).'
+  if (status === 409) {
+    const kind = (e as { response?: { data?: { detail?: { error_kind?: string } } } }).response?.data?.detail?.error_kind
+    return kind === 'data_request_no_template'
+      ? 'This project has no template to answer. Create it from a template first.'
+      : 'The project is busy or being edited by someone else. Try again in a moment.'
+  }
+  return 'That file could not be read. Upload the .xlsx you downloaded here, with the answer columns filled.'
+}
 
 /** "Download request list" / "Upload answers" (DC chain 41): the data-request workbook for the open
  *  assumptions, and its read-back. A refused cell is listed with where it is and what is allowed. */
@@ -230,7 +244,7 @@ export function DataRequestActions({ testId, openCount }: { testId: string, open
     try {
       setResult(await studyChainApi.uploadDataRequest(project, file))
       void qc.invalidateQueries({ queryKey: nk(project, 'study-chain', 'assumptions') })
-    } catch { setError('That file could not be read. Upload the .xlsx you downloaded here, with the answer columns filled.') }
+    } catch (e) { setError(uploadErrorText(e)) }
     finally { setBusy(false) }
   }
   const lockText = readOnly ? readOnlyMessage(readOnlyReason) : null
@@ -265,7 +279,7 @@ export function DataRequestActions({ testId, openCount }: { testId: string, open
             )}
             {problems.length > PROBLEMS_FOLDED && (
               <button type="button" data-testid={`${testId}-problems-toggle`} onClick={() => setAll(a => !a)} className="self-start">
-                {all ? <span className="underline">Show fewer</span>
+                {all ? <span className="underline">▾ Show fewer</span>
                   : <><span>▸ ({problems.length - PROBLEMS_FOLDED} more)</span> <span className="text-text underline">Show all</span></>}
               </button>
             )}
@@ -302,8 +316,8 @@ export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string 
       )}
       {rows.length > FOLDED && (
         <button type="button" data-testid={`${testId}-toggle`} onClick={() => setOpen(o => !o)} className="self-start">
-          {open ? <span className="underline">Show fewer</span>
-            : <><span className="text-muted">({rows.length - FOLDED} more)</span> <span className="text-text underline">Show all</span></>}
+          {open ? <span className="underline">▾ Show fewer</span>
+            : <><span className="text-muted">▸ ({rows.length - FOLDED} more)</span> <span className="text-text underline">Show all</span></>}
         </button>
       )}
       <p data-testid={`${testId}-key`} className="text-[10.5px] text-muted">{MOVES_KEY}</p>
