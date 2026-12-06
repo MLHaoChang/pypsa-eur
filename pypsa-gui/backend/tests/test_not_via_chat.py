@@ -70,6 +70,7 @@ def test_the_issue_rows_are_declared():
         'dc_backup': ('unbuilt', None),
         'dc_architecture': ('unbuilt', None),
         'study_chain_assumptions': ('unbuilt', None),
+        'study_chain_data_request': ('unbuilt', None),
         'dc_operational_gap': ('manual', 'results'), 'results_headline_strip': ('manual', 'results'),
         'library_uploads_and_tariff_edit': ('manual', 'library'),
         'power_trace_spectrum': ('unbuilt', None),
