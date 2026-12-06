@@ -36,10 +36,18 @@ describe('Data request: Guided and Expert', () => {
     expect(screen.getByTestId('assumptions-table-request-problem').textContent).toContain('Generation!G5: -4 is outside the allowed range')
   })
   it('says an unreadable file is not a request workbook', async () => {
-    vi.spyOn(studyChainApi, 'uploadDataRequest').mockRejectedValue(new Error('422'))
+    vi.spyOn(studyChainApi, 'uploadDataRequest').mockRejectedValue({ response: { status: 422, data: { detail: {} } } })
     mount(<WhatWeAssumed />, [row({})])
     fireEvent.change(await screen.findByTestId('what-we-assumed-request-file'), { target: { files: [new File(['x'], 'a.xlsx')] } })
     expect((await screen.findByTestId('what-we-assumed-request-error')).textContent).toContain('could not be read')
+  })
+  it.each([[{ response: { status: 500 } }], [new Error('Network Error')]])('does not blame the file for a server or network fault', async (err) => {
+    vi.spyOn(studyChainApi, 'uploadDataRequest').mockRejectedValue(err)
+    mount(<WhatWeAssumed />, [row({})])
+    fireEvent.change(await screen.findByTestId('what-we-assumed-request-file'), { target: { files: [new File(['x'], 'a.xlsx')] } })
+    const t = (await screen.findByTestId('what-we-assumed-request-error')).textContent
+    expect(t).toContain('did not go through')
+    expect(t).not.toContain('could not be read')
   })
   it('shows a supplied row with its provenance and status, and counts only assumed rows', async () => {
     mount(<WhatWeAssumed />, [row({}), row({ key: 's', label: 'Efficiency', provenance: 'client-supplied', status: 'confirmed' })])

@@ -217,6 +217,7 @@ function uploadErrorText(e: unknown): string {
       ? 'This project has no template to answer. Create it from a template first.'
       : 'The project is busy or being edited by someone else. Try again in a moment.'
   }
+  if (status !== 422) return 'The upload did not go through. Try again in a moment.'
   return 'That file could not be read. Upload the .xlsx you downloaded here, with the answer columns filled.'
 }
 
@@ -280,7 +281,7 @@ export function DataRequestActions({ testId, openCount }: { testId: string, open
             {problems.length > PROBLEMS_FOLDED && (
               <button type="button" data-testid={`${testId}-problems-toggle`} onClick={() => setAll(a => !a)} className="self-start">
                 {all ? <span className="underline">▾ Show fewer</span>
-                  : <><span>▸ ({problems.length - PROBLEMS_FOLDED} more)</span> <span className="text-text underline">Show all</span></>}
+                  : <><span className="text-text-muted">▸ ({problems.length - PROBLEMS_FOLDED} more)</span> <span className="text-text underline">Show all</span></>}
               </button>
             )}
           </>
