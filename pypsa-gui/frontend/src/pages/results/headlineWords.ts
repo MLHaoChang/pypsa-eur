@@ -49,9 +49,10 @@ export const HEADLINE_WORDS: Record<string, Words> = {
   curtailed_share: { label: CURTAILMENT_RATE, tab: 'curtailment', tabLabel: 'Curtailment' },
   unserved_energy: { label: UNSERVED_ENERGY, tab: 'lostload', tabLabel: 'Lost load' },
   co2_annual: { label: CO2_EMISSIONS, tab: 'emissions', tabLabel: 'Emissions' },
-  // Both read from the lcoh result the Economics tab and the report show; Products is hidden on a hub with no product bus (guided-results 11).
-  hydrogen_cost: { label: 'Hydrogen cost', tab: 'economics', tabLabel: 'Economics' },
-  hydrogen_output: { label: 'Hydrogen output', tab: 'economics', tabLabel: 'Economics' },
+  // Both read from the lcoh result the Economics tab and the report show. No tab link: that tab is Expert-only
+  // and Products is hidden on a hub with no product bus (guided-results 11, UX 42).
+  hydrogen_cost: { label: 'Hydrogen cost', tab: '', tabLabel: '' },
+  hydrogen_output: { label: 'Hydrogen output', tab: '', tabLabel: '' },
   lcoe: {
     label: figureName('lcoe_real'),
     tab: 'investment', tabLabel: 'Investment case',

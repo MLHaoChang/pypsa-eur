@@ -176,6 +176,18 @@ describe('hydrogen headline cards', () => {
     expect(figure('hydrogen_output')?.textContent).toMatch(/^1\.2\s?k\s?kg\/h$|^1,?234\s?kg\/h$/)
     expect(screen.getByTestId('headline-hydrogen_cost').textContent).toContain('Hydrogen cost')
   })
+
+  it('a hydrogen card the lcoh read could not give says why, with no link and no figure', async () => {
+    api.getHeadlineKpis.mockResolvedValue({
+      kind: 'energy_hub',
+      cards: [card('hydrogen_cost', { state: 'unavailable', reason: 'The hydrogen cost could not be read for this solve.' })],
+    })
+    renderStrip()
+    const tile = await screen.findByTestId('headline-hydrogen_cost')
+    expect(tile.textContent).toContain('The hydrogen cost could not be read for this solve.')
+    expect(tile.querySelector('[data-kpi-value]')?.textContent ?? '').not.toMatch(/\d/)
+    expect(tile.querySelector('button')).toBeNull()
+  })
 })
 
 describe('headline words', () => {
