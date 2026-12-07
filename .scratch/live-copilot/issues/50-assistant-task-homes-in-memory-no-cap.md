@@ -3,7 +3,7 @@
 
 # LC-50 `_HOMES` is in memory with no size cap
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

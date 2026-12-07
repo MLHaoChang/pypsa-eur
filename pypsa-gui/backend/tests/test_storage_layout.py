@@ -25,6 +25,7 @@ Three properties carry the risk, and each has its own section below:
 """
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -859,3 +860,43 @@ def test_an_ordinary_name_still_allocates_under_the_root(db_session, projects_ro
         db_session, _ORG, uuid.uuid4(), "../Belgium Grid", org_segment=False
     )
     assert rel == Path("_Belgium Grid")
+
+
+def test_a_drive_root_projects_root_still_allocates_and_an_escape_is_refused(
+    db_session, monkeypatch
+):
+    """Project-io 15: `realpath('/')` already ends in the separator, so a
+    `root + os.sep` prefix check refused every name under a drive root."""
+    from services import storage_paths
+
+    monkeypatch.setenv("PROJECTS_ROOT", os.sep)
+    get_settings.cache_clear()
+    try:
+        monkeypatch.setattr(storage_paths, "taken_names", lambda *a, **k: set())
+        rel = storage_paths.allocate_storage_path(
+            db_session, _ORG, uuid.uuid4(), "zz-drive-root-project-xyz", org_segment=False
+        )
+        assert rel == Path("zz-drive-root-project-xyz")
+        # An escape is still refused: a path that resolves to the root itself.
+        monkeypatch.setattr(storage_paths, "unique_dir_name", lambda name, taken: ".")
+        with pytest.raises(HTTPException) as exc:
+            storage_paths.allocate_storage_path(
+                db_session, _ORG, uuid.uuid4(), "x", org_segment=False
+            )
+        assert exc.value.status_code == 400
+    finally:
+        get_settings.cache_clear()
+
+
+def test_strictly_inside_handles_a_drive_root_and_refuses_escapes(tmp_path):
+    from services.storage_paths import _strictly_inside
+
+    root = os.path.realpath(os.sep)
+    assert _strictly_inside(os.path.join(root, "a"), root)
+    assert not _strictly_inside(root, root)
+    base = str(tmp_path / "Projects")
+    assert _strictly_inside(os.path.join(base, "a"), base)
+    assert not _strictly_inside(base, base)
+    assert not _strictly_inside(base + "-evil", base)
+    assert not _strictly_inside(str(tmp_path), base)
+    assert not _strictly_inside("relative", base)

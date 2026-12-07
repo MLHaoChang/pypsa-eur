@@ -96,6 +96,15 @@ def storage_value(relative: Path) -> str:
     return PurePosixPath(*Path(relative).parts).as_posix()
 
 
+def _strictly_inside(full: str, root: str) -> bool:
+    """`full` lies strictly under `root`. `commonpath` handles a drive-root
+    `root` (`/`, `C:\\`), whose realpath already ends in the separator."""
+    try:
+        return full != root and os.path.commonpath([full, root]) == root
+    except ValueError:  # different drives, or a mix of absolute and relative
+        return False
+
+
 def allocate_storage_path(
     db: DBSession,
     org_id: uuid.UUID,
@@ -127,7 +136,7 @@ def allocate_storage_path(
         # symlink already in the root) must resolve strictly inside
         # `projects_root`, never to the root itself.
         full = os.path.realpath(os.path.join(resolved_root, relative))
-        if not full.startswith(resolved_root + os.sep):
+        if not _strictly_inside(full, resolved_root):
             raise HTTPException(
                 status_code=400,
                 detail={
@@ -206,6 +215,6 @@ def library_file(root: Path, org_id: uuid.UUID, rel: str | Path) -> Path:
     """
     base = os.path.realpath(library_dir(root, org_id))
     full = os.path.realpath(os.path.join(base, rel))
-    if not full.startswith(base + os.sep):
+    if not _strictly_inside(full, base):
         raise ValueError("Library path points outside the org's Library directory")
     return Path(full)

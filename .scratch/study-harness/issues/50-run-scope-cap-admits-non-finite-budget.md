@@ -3,7 +3,7 @@
 
 # 50 — The run-scope reservation admits a send against a NaN or infinite cap
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

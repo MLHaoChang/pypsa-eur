@@ -647,3 +647,49 @@ def test_a_research_send_through_the_runners_wrapper_is_one_hold_in_both_totals(
     assert len(rows) == 1 and rows[0]["kind"] == "research_send" and rows[0]["unit"] == "eur"
     run_ = record(run)["run"]
     assert send_reservation._spent(run_, "eur") == send_reservation._research_spent(run_) == rows[0]["eur"] > 0
+
+
+_BAD = [float("nan"), float("inf"), -1.0, "5", True]
+
+
+def _in_memory_task(run, **limit_or_used):
+    # The task store refuses NaN on save, so a non-finite value is tried on an
+    # in-memory copy handed straight to the admission check.
+    task = record(run)
+    budget = harness_runner._budget(task)
+    budget["limit"].update(limit_or_used.get("limit", {}))
+    budget["used"].update(limit_or_used.get("used", {}))
+    return task
+
+
+@pytest.mark.parametrize("unit,key", [("eur", "cost_eur"), ("output_tokens", "output_tokens")])
+@pytest.mark.parametrize("bad", _BAD + [0, None], ids=repr)
+def test_a_run_send_against_a_bad_cap_is_refused(run, unit, key, bad):
+    # SH-50: the run scope fails closed like the revision scope (#1649).
+    task = _in_memory_task(run, limit={key: bad})
+    with pytest.raises(send_reservation.SendRefused) as refused:
+        send_reservation._check_run(task, task["run"], unit, 0.01, 0.01, None)
+    assert refused.value.reason in {"budget", "no_cap"}
+
+
+@pytest.mark.parametrize("bad", _BAD, ids=repr)
+def test_a_run_send_against_a_bad_hold_is_refused(run, bad):
+    task = record(run)
+    with pytest.raises(send_reservation.SendRefused) as refused:
+        send_reservation._check_run(task, task["run"], "eur", bad, 0.0, None)
+    assert refused.value.reason == "budget"
+
+
+@pytest.mark.parametrize("bad", _BAD, ids=repr)
+def test_a_run_send_against_a_bad_spend_row_is_refused(run, bad):
+    task = record(run)
+    task["run"].setdefault("budgets", {"reservations": [], "cached_usage": {}, "final_charges": []})
+    task["run"]["budgets"]["final_charges"].append(
+        {"key": "k", "kind": "model_send", "amount": bad, "unit": "eur"})
+    with pytest.raises(send_reservation.SendRefused):
+        send_reservation._check_run(task, task["run"], "eur", 0.01, 0.01, None)
+
+
+def test_a_run_send_within_a_finite_cap_is_admitted(run):
+    task = record(run)
+    send_reservation._check_run(task, task["run"], "eur", 0.01, 0.01, None)
