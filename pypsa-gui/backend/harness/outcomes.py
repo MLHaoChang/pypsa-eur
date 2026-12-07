@@ -690,8 +690,10 @@ def classify_write(note: dict | None, read: dict | None) -> dict:
     carriers = _new_carriers(note, read)
     before = note.get("state")
     extra = [
-        p for p in diff
-        if not _allowed(note, p, carriers) and not _output_emptied(p, before, read.get("state"))
+        p
+        for p in diff
+        if not _allowed(note, p, carriers)
+        and not _output_emptied(p, before, read.get("state"))
     ]
     if extra:
         return out(
@@ -878,7 +880,9 @@ def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
     """A path the call named: a cell write its cell, a create/delete its rows,
     and the new carriers its rows name (`_new_carriers`)."""
     cls = note["cls"]
-    if path == f"/meta/{_EDIT_KEPT_KEY}" and all(i["kind"] == "cell" for i in note["items"]):
+    if path == f"/meta/{_EDIT_KEPT_KEY}" and all(
+        i["kind"] == "cell" for i in note["items"]
+    ):
         return True  # an in-place cell write's kept-run marker (`dispatch_status.note_edit_kept`, pg 13/15)
     for carrier in carriers:
         head = f"/Carrier/{carrier}/"
@@ -943,7 +947,8 @@ def extra_paths(note: dict, before, read: dict) -> list[str] | _Uncomparable:
     carriers = _new_carriers(note, read)
     after = read.get("state")
     return [
-        p for p in diff
+        p
+        for p in diff
         if not _allowed(note, p, carriers) and not _output_emptied(p, before, after)
     ]
 
@@ -956,7 +961,9 @@ def _output_emptied(path: str, before, after) -> bool:
     from services.dispatch_status import is_dispatch_output
 
     series_cls, _, rest = path[1:].partition("/")
-    return is_dispatch_output(series_cls, rest.rsplit("/", 1)[-1].removesuffix("@series"))
+    return is_dispatch_output(
+        series_cls, rest.rsplit("/", 1)[-1].removesuffix("@series")
+    )
 
 
 def _live_state(ctx) -> dict | _Uncomparable:

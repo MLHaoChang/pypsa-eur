@@ -57,29 +57,103 @@ def _b64(text):
     return base64.b64encode(text.encode()).decode()
 
 
-_SERIES = "snapshot,l\n" + "".join(f"2025-01-01 0{h}:00:00,{31 + h}\n" for h in range(4))
-_WEIGHTS = "snapshot,objective\n" + "".join(f"2025-01-01 0{h}:00:00,2\n" for h in range(4))
+_SERIES = "snapshot,l\n" + "".join(
+    f"2025-01-01 0{h}:00:00,{31 + h}\n" for h in range(4)
+)
+_WEIGHTS = "snapshot,objective\n" + "".join(
+    f"2025-01-01 0{h}:00:00,2\n" for h in range(4)
+)
 
 # (tool, args, expected optimisation kind): one row per chat writer of a dispatch input (the sweep is in the PR).
 WRITERS = [
-    ("set_snapshot_weightings", {"updates": {"2025-01-01T00:00:00": {"objective": 2}}}, "not_run"),
+    (
+        "set_snapshot_weightings",
+        {"updates": {"2025-01-01T00:00:00": {"objective": 2}}},
+        "not_run",
+    ),
     ("upload_snapshot_weightings_csv", {"csv_content_b64": _b64(_WEIGHTS)}, "not_run"),
-    ("set_snapshots", {"start": "2025-01-01 00:00", "end": "2025-01-01 05:00"}, "not_run"),
-    ("update_component", {"component_class": "Generator", "name": "g", "new_name": "g2"}, "not_run"),
-    ("update_component", {"component_class": "Load", "name": "l", "attrs": {"name": "l2"}}, "not_run"),
-    ("update_component", {"component_class": "Bus", "name": "a", "attrs": {"v_nom": 400.0}}, "not_run"),
-    ("update_component", {"component_class": "Generator", "name": "g", "attrs": {"marginal_cost": 25.0}}, "stale"),
-    ("bulk_update_components", {"component_class": "Load", "names": ["l"], "updates": {"p_set": 35.0}}, "stale"),
-    ("bulk_update_components", {"component_class": "Bus", "names": ["a"], "updates": {"v_nom": 400.0}}, "not_run"),
-    ("create_component", {"component_class": "Load", "name": "l3", "attrs": {"bus": "a", "p_set": 1.0}}, "not_run"),
+    (
+        "set_snapshots",
+        {"start": "2025-01-01 00:00", "end": "2025-01-01 05:00"},
+        "not_run",
+    ),
+    (
+        "update_component",
+        {"component_class": "Generator", "name": "g", "new_name": "g2"},
+        "not_run",
+    ),
+    (
+        "update_component",
+        {"component_class": "Load", "name": "l", "attrs": {"name": "l2"}},
+        "not_run",
+    ),
+    (
+        "update_component",
+        {"component_class": "Bus", "name": "a", "attrs": {"v_nom": 400.0}},
+        "not_run",
+    ),
+    (
+        "update_component",
+        {"component_class": "Generator", "name": "g", "attrs": {"marginal_cost": 25.0}},
+        "stale",
+    ),
+    (
+        "bulk_update_components",
+        {"component_class": "Load", "names": ["l"], "updates": {"p_set": 35.0}},
+        "stale",
+    ),
+    (
+        "bulk_update_components",
+        {"component_class": "Bus", "names": ["a"], "updates": {"v_nom": 400.0}},
+        "not_run",
+    ),
+    (
+        "create_component",
+        {"component_class": "Load", "name": "l3", "attrs": {"bus": "a", "p_set": 1.0}},
+        "not_run",
+    ),
     ("delete_component", {"component_class": "Load", "name": "lc"}, "not_run"),
-    ("batch_create_components", {"component_class": "Load", "components": [{"name": "l4", "bus": "a", "p_set": 1.0}]}, "not_run"),
-    ("batch_delete_components", {"component_class": "Load", "names": ["lc"]}, "not_run"),
+    (
+        "batch_create_components",
+        {
+            "component_class": "Load",
+            "components": [{"name": "l4", "bus": "a", "p_set": 1.0}],
+        },
+        "not_run",
+    ),
+    (
+        "batch_delete_components",
+        {"component_class": "Load", "names": ["lc"]},
+        "not_run",
+    ),
     ("create_carrier", {"name": "wind", "co2_emissions": 0.0}, "not_run"),
-    ("upload_timeseries", {"component": "loads", "name": "l", "attribute": "p_set", "csv_content": _SERIES}, "not_run"),
-    ("generate_exemplary_timeseries", {"component": "loads", "name": "l", "attribute": "p_set", "profile": "constant", "peak": 7}, "not_run"),
+    (
+        "upload_timeseries",
+        {
+            "component": "loads",
+            "name": "l",
+            "attribute": "p_set",
+            "csv_content": _SERIES,
+        },
+        "not_run",
+    ),
+    (
+        "generate_exemplary_timeseries",
+        {
+            "component": "loads",
+            "name": "l",
+            "attribute": "p_set",
+            "profile": "constant",
+            "peak": 7,
+        },
+        "not_run",
+    ),
     ("upload_load_profile", {"csv_content_b64": _b64(_SERIES)}, "not_run"),
-    ("rescale_line_impedances", {"lines": [{"name": "ab", "r": 0.02, "x": 0.2, "b": 0.0}]}, "not_run"),
+    (
+        "rescale_line_impedances",
+        {"lines": [{"name": "ab", "r": 0.02, "x": 0.2, "b": 0.0}]},
+        "not_run",
+    ),
     ("update_meta", {"name": "Harbour grid"}, "not_run"),
 ]
 
@@ -92,7 +166,9 @@ def test_a_chat_writer_marks_or_clears_the_run(client, solved, tool, args, kind)
     result = _chat(tool, args)
     assert not (isinstance(result, dict) and result.get("error")), result
     # The row-write gate keeps the write: the marker and the cleared outputs are no extra edit.
-    assert (result.get("_outcome") or {}).get("outcome", "completed") == "completed", result
+    assert (result.get("_outcome") or {}).get("outcome", "completed") == "completed", (
+        result
+    )
     assert _kinds(_flow(client, project))["optimisation"] == kind
     # Stale or cleared, the figures are not served against the edited inputs.
     assert client.get("/api/results/generators").status_code == 204
@@ -102,8 +178,14 @@ def test_a_refused_chat_write_leaves_a_fresh_run_fresh(client, solved):
     """A write the handler refuses moved no input: the seam's fail-closed mark is dropped by the verdict."""
     project = solved("pg15_refused")
     for name, args in [
-        ("update_component", {"component_class": "Load", "name": "l", "new_name": "lc"}),  # 409: taken
-        ("update_component", {"component_class": "Generator", "name": "nope", "attrs": {"p_nom": 1.0}}),
+        (
+            "update_component",
+            {"component_class": "Load", "name": "l", "new_name": "lc"},
+        ),  # 409: taken
+        (
+            "update_component",
+            {"component_class": "Generator", "name": "nope", "attrs": {"p_nom": 1.0}},
+        ),
     ]:
         with pytest.raises(AssertionError, match="tool_error"):
             _chat(name, args)
@@ -114,9 +196,15 @@ def test_a_refused_chat_write_leaves_a_fresh_run_fresh(client, solved):
 def test_a_chat_write_after_a_kept_edit_still_clears_the_run(client, solved):
     """An earlier kept edit's marker must not pass a later rename off as the handler's own kept edit."""
     project = solved("pg15_after_kept")
-    _chat("update_component", {"component_class": "Load", "name": "l", "attrs": {"p_set": 35.0}})
+    _chat(
+        "update_component",
+        {"component_class": "Load", "name": "l", "attrs": {"p_set": 35.0}},
+    )
     assert _kinds(_flow(client, project))["optimisation"] == "stale"
-    _chat("update_component", {"component_class": "Generator", "name": "g", "new_name": "g2"})
+    _chat(
+        "update_component",
+        {"component_class": "Generator", "name": "g", "new_name": "g2"},
+    )
     assert _kinds(_flow(client, project))["optimisation"] == "not_run"
 
 
@@ -132,7 +220,9 @@ UNSETTLED = {
 
 
 def test_every_chat_network_writer_is_settled_or_named():
-    writers = {t["name"] for t in catalogue.TOOLS if catalogue.tool_edits_network(t["name"])}
+    writers = {
+        t["name"] for t in catalogue.TOOLS if catalogue.tool_edits_network(t["name"])
+    }
     assert UNSETTLED.keys() <= writers
     for name in sorted(writers):
         assert loop._settles_dispatch(name) is (name not in UNSETTLED), name
@@ -144,7 +234,10 @@ def test_an_earlier_marker_stands_while_a_chat_writer_runs(client, solved):
     from services.pypsa_service import PyPSAService
 
     project = solved("pg15_marker_stands")
-    _chat("update_component", {"component_class": "Load", "name": "l", "attrs": {"p_set": 35.0}})
+    _chat(
+        "update_component",
+        {"component_class": "Load", "name": "l", "attrs": {"p_set": 35.0}},
+    )
     seen = []
 
     def handler():
@@ -181,5 +274,9 @@ def test_the_gate_lets_an_output_be_emptied_never_rewritten():
 
     before = {"/Bus/a/marginal_price@series": "h1", "/Load/l/p_set@series": "h2"}
     assert _output_emptied("/Bus/a/marginal_price@series", before, {})
-    assert not _output_emptied("/Bus/a/marginal_price@series", before, {"/Bus/a/marginal_price@series": "h3"})
-    assert not _output_emptied("/Load/l/p_set@series", before, {})  # an input, not a solver output
+    assert not _output_emptied(
+        "/Bus/a/marginal_price@series", before, {"/Bus/a/marginal_price@series": "h3"}
+    )
+    assert not _output_emptied(
+        "/Load/l/p_set@series", before, {}
+    )  # an input, not a solver output
