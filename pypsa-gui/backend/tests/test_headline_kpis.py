@@ -498,7 +498,9 @@ def test_an_energy_hub_leads_with_lcoe_and_says_when_the_case_has_not_run(
     # Time to power (with a data-centre load) and CO2 (with a CO2 limit) are
     # absent here: the project has neither.
     expected = tuple(
-        c for c in hk.ORDER["energy_hub"] if c not in ("time_to_power", "co2_annual")
+        c
+        for c in hk.ORDER["energy_hub"]
+        if c not in ("time_to_power", "co2_annual", "hydrogen_cost", "hydrogen_output")
     )
     assert (kind, tuple(order)) == ("energy_hub", expected)
     assert (by_id["lcoe"]["value"], by_id["lcoe"]["state"]) == (None, "not_run")
@@ -1257,3 +1259,54 @@ def test_a_switched_off_profile_leaves_no_time_to_power_tile(monkeypatch):
     _ttp_card(monkeypatch, SPEC, [])
     monkeypatch.setenv(GATE, "curtailment/1")
     assert hk._checked(SimpleNamespace(project_uuid="p"), "time_to_power") is None
+
+
+# --- Hydrogen cost and output (guided-results 11, AC3-FOLD-1) ---------------
+
+
+def _h2_ctx(hours=4):
+    import pypsa
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(hours))
+    return SimpleNamespace(network=n)
+
+
+def _h2_cards(ctx, lcoh):
+    out = hk._hydrogen("hydrogen_cost", lcoh, None), hk._hydrogen(
+        "hydrogen_output", lcoh, hk._h2_hours(ctx)
+    )
+    return out
+
+
+LCOH = {
+    "rows": [{"link": "electrolyser"}],
+    "total": {"lcoh_eur_per_kg_h2": 4.25, "h2_produced_mwh": 0.3333},
+    "currency": "EUR",
+}
+
+
+def test_hydrogen_cards_equal_the_lcoh_figure_and_state_kg_per_hour():
+    cost, out = _h2_cards(_h2_ctx(4), LCOH)
+    assert (cost["value"], cost["unit"], cost["state"]) == (4.25, "EUR/kg", "ready")
+    # 0.3333 MWh at 0.03333 MWh/kg = 10 kg over 4 h.
+    assert out["unit"] == "kg/h" and out["value"] == pytest.approx(2.5)
+
+
+def test_hydrogen_cards_are_absent_without_an_electrolyser_or_a_read():
+    empty = {"rows": [], "total": None, "currency": "EUR"}
+    assert _h2_cards(_h2_ctx(), empty) == (None, None)
+    assert _h2_cards(_h2_ctx(), ...) == (None, None)
+
+
+def test_hydrogen_cards_say_why_when_lcoh_is_unavailable():
+    mip = {"rows": [], "total": None, "unavailable_reason": "mip", "message": "No prices."}
+    for card in _h2_cards(_h2_ctx(), mip) + _h2_cards(_h2_ctx(), None):
+        assert card["state"] == "unavailable" and card["value"] is None and card["reason"]
+
+
+def test_the_energy_hub_strip_lists_the_hydrogen_cards_after_the_co2_card():
+    order = hk.ORDER["energy_hub"]
+    assert order.index("hydrogen_cost") == order.index("co2_annual") + 1
+    assert order[order.index("hydrogen_cost") + 1] == "hydrogen_output"
+    assert "hydrogen_cost" not in hk.ORDER["microgrid"]

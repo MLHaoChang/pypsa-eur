@@ -39,6 +39,10 @@ ORDER = {
         # DC review 02: only while a CO2 limit is set (absent, not a tile,
         # otherwise), so the strip keeps its cards.
         "co2_annual",
+        # AC3-FOLD-1 (guided-results 11): only where the network has an
+        # electrolyser, read from the lcoh result (absent otherwise).
+        "hydrogen_cost",
+        "hydrogen_output",
         # A data-centre project's, last (ui-modern 05, DC27-TTP-1). Absent
         # from the strip, not a tile, where the project has no data-centre
         # load: the strip then keeps its five cards.
@@ -460,6 +464,45 @@ def _co2(co2: dict | None):
     return _card("co2_annual", float(value), "tCO2/yr", **extra)
 
 
+#: lcoh's energy-to-mass factor (MWh of H2 per kg, as `compute_lcoh` converts).
+_MWH_PER_KG_H2 = 0.03333
+
+NO_LCOH = "The hydrogen cost could not be read for this solve."
+
+
+def _h2_hours(ctx):
+    """The hours lcoh's hydrogen total spans (its own energy weighting)."""
+    from services.period_utils import snapshot_weights
+
+    return float(snapshot_weights(ctx.network, "generators").sum())
+
+
+def _hydrogen(card_id, lcoh, hours):
+    """The hydrogen cost (EUR/kg) or output (kg/h), read from the lcoh payload
+    (`compute_lcoh`) verbatim: the figure the Products tab and the report show.
+    None where the network has no electrolyser (no tile)."""
+    if lcoh is ...:
+        return None
+    if lcoh is None:
+        return _card(card_id, state="unavailable", reason=NO_LCOH)
+    if lcoh.get("unavailable_reason"):
+        from harness.solve_validity import MIP_PRICES_TEXT
+
+        return _card(card_id, state="unavailable", reason=lcoh.get("message") or MIP_PRICES_TEXT)
+    if not lcoh.get("rows"):
+        return None
+    total = lcoh.get("total") or {}
+    if card_id == "hydrogen_cost":
+        kg = total.get("lcoh_eur_per_kg_h2")
+        if kg is None:
+            return _card(card_id, state="unavailable", reason="The solve made no hydrogen, so it has no cost per kg.")
+        return _card(card_id, float(kg), "EUR/kg")
+    mwh = total.get("h2_produced_mwh")
+    if mwh is None or not hours:
+        return _card(card_id, state="unavailable", reason=FIGURE_NOT_COMPUTED)
+    return _card(card_id, float(mwh) / _MWH_PER_KG_H2 / hours, "kg/h")
+
+
 def headline_kpis(
     ctx,
     *,
@@ -467,12 +510,15 @@ def headline_kpis(
     cost: dict | None,
     lost_load: dict | None,
     co2: dict | None = None,
+    lcoh: dict | None = ...,
 ) -> dict:
     """``{"kind", "cards"}`` for the solved open project.
 
     `cost` is `compute_cost_breakdown`'s payload and `lost_load` is
     `lost_load_payload`'s, either None when its route would answer 204.
-    `co2` is `co2_cap.annual`'s, None when no CO2 limit was set.
+    `co2` is `co2_cap.annual`'s, None when no CO2 limit was set. `lcoh` is
+    `compute_lcoh`'s payload, None when it could not be read; left out, the
+    hydrogen cards are not asked for.
     """
     kind = project_kind(template)
     multi = len(ctx.network.investment_periods) > 0
@@ -493,6 +539,8 @@ def headline_kpis(
         ),
         "unserved_energy": lambda: _unserved(lost_load),
         "co2_annual": lambda: _co2(co2),
+        "hydrogen_cost": lambda: _hydrogen("hydrogen_cost", lcoh, None),
+        "hydrogen_output": lambda: _hydrogen("hydrogen_output", lcoh, _h2_hours(ctx)),
     }
     cards = [build[c]() if c in build else _checked(ctx, c) for c in ORDER[kind]]
     cards = [c for c in cards if c is not None]

@@ -3891,8 +3891,16 @@ def _headline_cards(run: ResultsRun | None = None) -> dict:
     except Exception:  # the service logged it; its cards say there is no breakdown
         cost = None
     lost_load = lost_load_payload(n, run.state.get("last_lost_load"), run.solved_settings)
+    try:  # the hydrogen cards read the same lcoh as `get_lcoh`, from this run's own cfg and frames
+        from harness.solve_validity import solved_price_limit
+
+        lcoh = compute_lcoh(n, run.cfg or SolverConfig(), result_df=run.result_df,
+                            price_limit=solved_price_limit(run.state, n))
+    except Exception:  # the cards say it could not be read
+        logger.exception("headline lcoh could not be read")
+        lcoh = None
     return headline_kpis(run.context(PyPSAService.get_active_context()), template=_workbook_template(),
-                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run))
+                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run), lcoh=lcoh)
 
 
 def _co2_goal_headline(run) -> dict | None:
