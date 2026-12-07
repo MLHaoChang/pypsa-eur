@@ -577,15 +577,18 @@ def test_project_kind(template, kind):
 
 
 def test_card_sets_are_short_and_reasons_carry_no_engine_identifier():
-    # Five, and an energy hub's two that appear only with their input: time to
-    # power (a data-centre load) and CO2 (a CO2 limit, DC review 02).
-    conditional = {"time_to_power", "co2_annual"}
+    # Five, and an energy hub's four that appear only with their input: time to
+    # power (a data-centre load), CO2 (a CO2 limit, DC review 02) and the two
+    # hydrogen cards (an electrolyser, guided-results 11).
+    conditional = {"time_to_power", "co2_annual", "hydrogen_cost", "hydrogen_output"}
     assert all(
         len(set(ids) - conditional) <= 5 and len(set(ids)) == len(ids)
         for ids in hk.ORDER.values()
     )
     assert [c for c in hk.ORDER["energy_hub"] if c in conditional] == [
         "co2_annual",
+        "hydrogen_cost",
+        "hydrogen_output",
         "time_to_power",
     ]
     assert all(len(ids) <= 5 for kind, ids in hk.ORDER.items() if kind != "energy_hub")
