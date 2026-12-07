@@ -26,7 +26,7 @@ export const useResultsOutOfDateFlag = create<ResultsOutOfDateState>(set => ({
 }))
 
 /** Record what a results reader's answer says: a 200 or 204 with the header marks the open project out of date
- *  (served or withheld), any other 204 clears it. A 200 without the header, or a URL outside /results, says
+ *  (served or withheld), any other 204 clears a withheld one. A 200 without the header, or a URL outside /results, says
  *  nothing: readers that keep their own figures (the investment case) answer so on a stale run too. */
 export function noteResultsResponse(url: string | undefined, status: number, headers: unknown): void {
   if (status < 200 || status >= 300 || !url || !/(^|\/)results\//.test(url)) return
@@ -38,7 +38,9 @@ export function noteResultsResponse(url: string | undefined, status: number, hea
     // without a copy to read) does not take the band away from them.
     const project = useUIStore.getState().currentProject
     flag.set(project, status !== 204 || (flag.project === project && flag.served))
-  } else if (status === 204) flag.set(null)
+  } else if (status === 204 && !flag.served) flag.set(null)
+  // A plain 204 from a reader with nothing of its own (an investment case or study never run) does not take
+  // the band from served figures: the flow's verdict ends it once the run is current again.
 }
 
 /** Whether the figures a results surface shows are a stale run's (kept current by `useResultsOutOfDate`),

@@ -97,13 +97,16 @@ describe('results served out of date', () => {
     noteResultsResponse('/results/billing', 204, hdr('out_of_date'))
     expect(served()).toEqual([true, true])
   })
-  it('a re-run (the flow fresh again) or a plain 204 ends it', () => {
+  it('a re-run (the flow fresh again) ends it', () => {
     noteResultsResponse('/results/generators', 200, hdr('out_of_date'))
     kinds.stale = []
     expect(served()).toEqual([false, false])
-    kinds.stale = ['Optimisation']
-    noteResultsResponse('/results/generators', 204, hdr(undefined))
-    expect(served()).toEqual([false, false])
+  })
+  it('a plain 204 from a never-run investment case or study keeps the band on served figures', () => {
+    noteResultsResponse('/results/billing', 200, hdr('out_of_date'))
+    noteResultsResponse('/results/investment_case', 204, hdr(undefined))
+    noteResultsResponse('/results/eh_study', 204, hdr(undefined))
+    expect(served()).toEqual([true, true])
   })
   it('the band says the figures are the last run\'s and offers the run', () => {
     const run = vi.fn()
