@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 """LC-50: the task-to-project map is bounded, least recently used out."""
+
 from services import assistant_tasks
 
 

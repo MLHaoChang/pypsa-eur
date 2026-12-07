@@ -180,7 +180,7 @@ def _read(task_id):
 # the fail-closed `task_not_found` until the user's next read of the task in
 # its project (which refills the entry) is the safe behaviour.
 _HOMES_MAX = 4096
-_HOMES: "OrderedDict[str, str]" = OrderedDict()
+_HOMES: OrderedDict[str, str] = OrderedDict()
 
 
 def _remember_home(task_id, project):
