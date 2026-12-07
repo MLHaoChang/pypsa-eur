@@ -867,12 +867,21 @@ def _new_carriers(note: dict, read: dict) -> set[str]:
 
 _PROVENANCE_STORE = "asset_params"  # services.asset_schema.provenance._KEY
 _IDENTITY_STORE = "component_ids"  # services.component_identity._KEY
+_EDIT_KEPT_KEY = "assistant_edit_kept_run"  # services.dispatch_status.EDIT_KEPT_KEY
 
 
 def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
     """A path the call named: a cell write its cell, a create/delete its rows,
     and the new carriers its rows name (`_new_carriers`)."""
     cls = note["cls"]
+    if path == f"/meta/{_EDIT_KEPT_KEY}":
+        return True  # an in-place write's kept-run marker (`dispatch_status.note_edit_kept`, pg 13/15)
+    if path.endswith("@series"):
+        from services.dispatch_status import is_dispatch_output
+
+        series_cls, _, rest = path[1:].partition("/")
+        if is_dispatch_output(series_cls, rest.rsplit("/", 1)[-1].removesuffix("@series")):
+            return True  # a solver output, emptied with the run a write clears (pg 15)
     for carrier in carriers:
         head = f"/Carrier/{carrier}/"
         if path.startswith(head) and "/" not in path[len(head) :]:

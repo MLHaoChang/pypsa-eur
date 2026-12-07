@@ -1,0 +1,138 @@
+"""Provenance-graph 15: a chat writer that changes a dispatch input keeps the run marked, or clears it.
+
+A chat tool calls the route handler directly, so `undo_snapshot_middleware` never settled the run: a chat write
+left the last solve's dispatch in place, unmarked, and the stale run was served as fresh (GK B2's review). The chat
+seam (`harness.loop._settle_kept_run`) now applies the middleware's rule: an in-place value edit of a value-edit
+class keeps the run, marked by `note_edit_kept`, so it reads stale; every other network write clears it.
+"""
+
+import base64
+
+import pytest
+
+from harness import catalogue
+from harness import loop
+from tests.test_pg13_edit_keeps_run import _all_components_network
+from tests.test_project_flow import _flow, _kinds, _wait_idle, site  # noqa: F401
+
+
+@pytest.fixture
+def solved(client, site, session_ctx):  # noqa: F811
+    """A solved project open in the client's session, with the chat bound to that session's context."""
+    from services.pypsa_service import PyPSAService
+
+    tokens = []
+
+    def _make(name):
+        project = site(_all_components_network(), name=name)
+        assert client.post("/api/simulation/run").status_code == 200
+        assert _wait_idle(client)["status"] == "completed"
+        assert _kinds(_flow(client, project))["optimisation"] == "fresh"
+        tokens.append(PyPSAService.bind_request_context(session_ctx(client)))
+        return project
+
+    yield _make
+    for token in reversed(tokens):
+        PyPSAService.reset_request_context(token)
+
+
+def _chat(name, args):
+    """One chat call through the dispatch seam, approving its card when it asks."""
+    from services import chat_service
+
+    session = chat_service.ChatSession()
+    result = None
+    for event, data in loop._dispatch_real_tool_call(
+        session, {"id": "tu-1", "name": name, "input": args}, []
+    ):
+        if event == "tool_pending_confirmation":
+            session.record_decision(data["confirmation_token"], "approve")
+        assert event != "tool_error", ("tool_error", data)
+        if event == "tool_result":
+            result = data["result"]
+    return result
+
+
+def _b64(text):
+    return base64.b64encode(text.encode()).decode()
+
+
+_SERIES = "snapshot,l\n" + "".join(f"2025-01-01 0{h}:00:00,{31 + h}\n" for h in range(4))
+_WEIGHTS = "snapshot,objective\n" + "".join(f"2025-01-01 0{h}:00:00,2\n" for h in range(4))
+
+# (tool, args, expected optimisation kind): one row per chat writer of a dispatch input (the sweep is in the PR).
+WRITERS = [
+    ("set_snapshot_weightings", {"updates": {"2025-01-01T00:00:00": {"objective": 2}}}, "not_run"),
+    ("upload_snapshot_weightings_csv", {"csv_content_b64": _b64(_WEIGHTS)}, "not_run"),
+    ("set_snapshots", {"start": "2025-01-01 00:00", "end": "2025-01-01 05:00"}, "not_run"),
+    ("update_component", {"component_class": "Generator", "name": "g", "new_name": "g2"}, "not_run"),
+    ("update_component", {"component_class": "Load", "name": "l", "attrs": {"name": "l2"}}, "not_run"),
+    ("update_component", {"component_class": "Bus", "name": "a", "attrs": {"v_nom": 400.0}}, "not_run"),
+    ("update_component", {"component_class": "Generator", "name": "g", "attrs": {"marginal_cost": 25.0}}, "stale"),
+    ("bulk_update_components", {"component_class": "Load", "names": ["l"], "updates": {"p_set": 35.0}}, "stale"),
+    ("bulk_update_components", {"component_class": "Bus", "names": ["a"], "updates": {"v_nom": 400.0}}, "not_run"),
+    ("create_component", {"component_class": "Load", "name": "l3", "attrs": {"bus": "a", "p_set": 1.0}}, "not_run"),
+    ("delete_component", {"component_class": "Load", "name": "lc"}, "not_run"),
+    ("batch_create_components", {"component_class": "Load", "components": [{"name": "l4", "bus": "a", "p_set": 1.0}]}, "not_run"),
+    ("batch_delete_components", {"component_class": "Load", "names": ["lc"]}, "not_run"),
+    ("create_carrier", {"name": "wind", "co2_emissions": 0.0}, "not_run"),
+    ("upload_timeseries", {"component": "loads", "name": "l", "attribute": "p_set", "csv_content": _SERIES}, "not_run"),
+    ("generate_exemplary_timeseries", {"component": "loads", "name": "l", "attribute": "p_set", "profile": "constant", "peak": 7}, "not_run"),
+    ("upload_load_profile", {"csv_content_b64": _b64(_SERIES)}, "not_run"),
+    ("rescale_line_impedances", {"lines": [{"name": "ab", "r": 0.02, "x": 0.2, "b": 0.0}]}, "not_run"),
+    ("update_meta", {"name": "Harbour grid"}, "not_run"),
+]
+
+
+@pytest.mark.parametrize(
+    "tool,args,kind", WRITERS, ids=[f"{w[0]}-{i}" for i, w in enumerate(WRITERS)]
+)
+def test_a_chat_writer_marks_or_clears_the_run(client, solved, tool, args, kind):
+    project = solved(f"pg15_{tool}")
+    result = _chat(tool, args)
+    assert not (isinstance(result, dict) and result.get("error")), result
+    # The row-write gate keeps the write: the marker and the cleared outputs are no extra edit.
+    assert (result.get("_outcome") or {}).get("outcome", "completed") == "completed", result
+    assert _kinds(_flow(client, project))["optimisation"] == kind
+    # Stale or cleared, the figures are not served against the edited inputs.
+    assert client.get("/api/results/generators").status_code == 204
+
+
+def test_a_refused_chat_write_leaves_a_fresh_run_fresh(client, solved):
+    """A write the handler refuses moved no input: the seam's fail-closed mark is dropped by the verdict."""
+    project = solved("pg15_refused")
+    for name, args in [
+        ("update_component", {"component_class": "Load", "name": "l", "new_name": "lc"}),  # 409: taken
+        ("update_component", {"component_class": "Generator", "name": "nope", "attrs": {"p_nom": 1.0}}),
+    ]:
+        with pytest.raises(AssertionError, match="tool_error"):
+            _chat(name, args)
+    assert _kinds(_flow(client, project))["optimisation"] == "fresh"
+    assert client.get("/api/results/generators").status_code == 200
+
+
+def test_a_chat_write_after_a_kept_edit_still_clears_the_run(client, solved):
+    """An earlier kept edit's marker must not pass a later rename off as the handler's own kept edit."""
+    project = solved("pg15_after_kept")
+    _chat("update_component", {"component_class": "Load", "name": "l", "attrs": {"p_set": 35.0}})
+    assert _kinds(_flow(client, project))["optimisation"] == "stale"
+    _chat("update_component", {"component_class": "Generator", "name": "g", "new_name": "g2"})
+    assert _kinds(_flow(client, project))["optimisation"] == "not_run"
+
+
+# The network writers the seam leaves alone, each for the reason the HTTP middleware does.
+UNSETTLED = {
+    "undo_last": "restores a snapshot; the middleware exempts /api/network/undo",
+    "import_network_nc": "an /api/io import replaces the network with the file's own run",
+    "import_csv_bundle": "an /api/io import",
+    "import_excel": "an /api/io import",
+    "import_matpower": "an /api/io import",
+    "import_uploaded_network": "an import through the /api/io handlers",
+}
+
+
+def test_every_chat_network_writer_is_settled_or_named():
+    writers = {t["name"] for t in catalogue.TOOLS if catalogue.tool_edits_network(t["name"])}
+    assert UNSETTLED.keys() <= writers
+    for name in sorted(writers):
+        assert loop._settles_dispatch(name) is (name not in UNSETTLED), name

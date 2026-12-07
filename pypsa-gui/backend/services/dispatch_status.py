@@ -246,6 +246,11 @@ _CLEARABLE_T_ATTRS: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+def is_dispatch_output(component_class: str, attr: str) -> bool:
+    """Whether ``attr`` is a solver-output series of ``component_class``: what `clear_dispatch` empties."""
+    return any(df_attr == attr for _t, df_attr in _CLEARABLE_T_ATTRS.get(component_class, ()))
+
+
 def affects_dispatch(component_class: str) -> bool:
     """
     Return True iff a topology mutation on this component class can
@@ -259,6 +264,9 @@ def affects_dispatch(component_class: str) -> bool:
 
 
 EDIT_KEPT_KEY = "assistant_edit_kept_run"
+# The classes whose in-place value edit keeps the last run (pg 13): the HTTP middleware's `PATCH /_bulk` rule and
+# the chat seam (`harness.loop._settle_kept_run`, pg 15) both read this one set.
+VALUE_EDIT_CLASSES = frozenset({"Generator", "Load", "Line", "Link", "StorageUnit", "Store"})
 
 
 def note_edit_kept(n) -> None:
