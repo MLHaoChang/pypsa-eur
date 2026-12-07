@@ -60,7 +60,7 @@ def test_pinned_callers_are_unaffected():
     # are byte-equal to master's network (digest of every frame, time series and weighting,
     # test_dc_ccgt_candidate.test_the_default_build_is_masters_apart_from_the_pack_stamp), so they
     # read none of these rows. The no-dc-arch check stays on the redundancy pin (GK A on #2310).
-    assert TEMPLATE_PACK_VERSION == "2026-12-07"  # DC study chain 03: the fuel-cell rows
+    assert TEMPLATE_PACK_VERSION == "2026-12-07"  # DC study chain 03: fuel cells
     assert not any(
         r.key.startswith("dc-arch-")
         for r in loader.load_defaults_pack(REDUNDANCY_PACK_VERSION).cost_values
