@@ -185,12 +185,19 @@ def refuse_bad_form_values(n, unchanged: str = "") -> None:
 
 
 def _write(n, sidecars: dict | None, *, template: bool) -> bytes:
+    custom = custom_columns()
+    if template:
+        # The blank template offers what the form offers: not the pack-only part columns (a fuel cell's stack,
+        # DC study chain 03), which a project export still carries where a row holds them.
+        from services.asset_schema.fields import pack_only_part_columns
+
+        custom = {cls: [c for c in cols if c not in pack_only_part_columns(cls)] for cls, cols in custom.items()}
     return _gs()[2].write_workbook(
         n,
         columns=catalogue(),
         sidecars=sidecars,
         template=template,
-        custom_columns=custom_columns(),
+        custom_columns=custom,
     )
 
 

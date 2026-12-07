@@ -486,13 +486,17 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
 #: The fuel-cell kinds the candidate offers: the pack technology, the carrier it burns and the unit's name.
 FUEL_CELLS = {
     "sofc": {"technology": "sofc", "carrier": "gas", "label": "Fuel cell (solid oxide, natural gas)"},
-    "pem": {"technology": "pemfc", "carrier": "hydrogen", "label": "Fuel cell (PEM, hydrogen)"},
+    "pem": {"technology": "pemfc", "carrier": "H2", "label": "Fuel cell (PEM, hydrogen)"},
 }
 #: The candidate's size cap, MW. Assumed: as the CCGT and gas-turbine modules, for a campus of this size.
 FUEL_CELL_MAX_MW = 20.0
 #: Delivered hydrogen, EUR per MWh of H2 (lower heating value). Assumed: about 5 EUR/kg at 33.3 kWh/kg; the
 #: template has no hydrogen supply of its own.
 DC_H2_PRICE_EUR_PER_MWH = 150.0
+#: Forced-outage rate (FOR basis) and mean time to repair, h. Assumed: the gensets' generic 3 % and one day; the
+#: cited sheets give none for the SOFC (the PEM sheet's 0.1 % is a single stack module's, not a site plant's).
+FUEL_CELL_FOR = 0.03
+FUEL_CELL_MTTR_H = 24.0
 
 
 def _fuel_cell_kind(load_spec) -> str | None:
@@ -519,7 +523,7 @@ def _add_fuel_cell(n, name: str, kind: str, *, build_year: int | None = None) ->
     """One extendable fuel cell on the MV bus, up to ``FUEL_CELL_MAX_MW``: a linear unit (no unit commitment, no
     fuel curve), so the solve keeps its duals and the CO2 limit goal counts it from its efficiency. Its marginal
     cost is the fuel price over the pack's efficiency, and its CO2 follows the fuel: the SOFC burns ``gas``
-    (the carrier's intensity over the efficiency per MWh_el), the PEM ``hydrogen`` (none).
+    (the carrier's intensity over the efficiency per MWh_el), the PEM ``H2`` (none; the carrier catalogue's hydrogen).
 
     The efficiency is the pack's average over a stack's life, so the stack's efficiency loss is priced in the fuel
     (`fuel_cell_ledger`). The SOFC runs at no less than its minimum load whenever built (``p_min_pu``): its cold
@@ -536,7 +540,7 @@ def _add_fuel_cell(n, name: str, kind: str, *, build_year: int | None = None) ->
           p_nom_max=FUEL_CELL_MAX_MW, efficiency=eta, marginal_cost=fuel_cell_fuel_price(kind) / eta,
           p_min_pu=_fc_row(kind, "min_load") if kind == "sofc" else 0.0, **kw)
     _price(n, "generators", name, FUEL_CELLS[kind]["technology"])
-    _outage(n, "generators", name, 0.03, 24.0)
+    _outage(n, "generators", name, FUEL_CELL_FOR, FUEL_CELL_MTTR_H)
 
 
 def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
@@ -565,6 +569,10 @@ def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
             f"illustrative in the {pack} (about 40,000 operating hours at a data centre's capacity factor); the LP "
             "charges the stack's annuity over this life and the finance case re-buys the stack on it, the "
             f"balance of plant on the plant's {_fc_row(kind, 'lifetime', 'bop'):g} years"),
+        row("forced_outage", "forced-outage rate", FUEL_CELL_FOR, "p.u. (FOR)", "outage_rate_value",
+            "generic, as the gensets: the cited sheets give none for a site plant. The adequacy, reliability and "
+            "reserve-margin engines read it, so the unit is never credited as never failing"),
+        row("mttr", "mean time to repair", FUEL_CELL_MTTR_H, "h", "mttr_hours", "generic, as the gensets: one day"),
     ]
     if kind == "sofc":
         loss = _fc_row(kind, "efficiency_degradation")
@@ -574,7 +582,8 @@ def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
                 f"the {pack} average {eta:g} is the LP's efficiency, so the stack's loss of {loss:g} over its life "
                 "is priced in the fuel and the CO2; a new stack restores it. The output is not derated"),
             row("min_load", "minimum load", _fc_row(kind, "min_load"), "p.u.", "p_min_pu",
-                f"the {pack} value from the cited sheet, applied whenever the unit is built: its cold start-up "
+                f"must-run: the {pack} value from the cited sheet, applied in every hour whenever the unit is "
+                "built (so the build is capped where the site cannot take 0.70 of it): its cold start-up "
                 f"time is {_fc_row(kind, 'start_time_cold'):g} h, so it is not cycled within the week. Between "
                 "the minimum and full load the efficiency is taken as flat"),
         ]

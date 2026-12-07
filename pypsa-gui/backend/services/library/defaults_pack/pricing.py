@@ -297,7 +297,7 @@ def price_from_pack(n, component: str, name: str, technology: str, *,
 
         cls, names = COMPOSITE_TECHNOLOGIES[technology]
         if CLASS_ATTR[cls] != component:
-            raise ValueError(f"{technology!r} prices a {cls} ({CLASS_ATTR[cls]}), not {component}")
+            raise ValueError(f"{technology} prices a {cls} ({CLASS_ATTR[cls]}), not {component}")
         parts = {f"inv_{part}_{field}": _value(pack, f"{technology}.{part}.{field}")
                  for part in names for field in ("overnight", "lifetime", "fom_share")}
         rows = {part: _row(pack, f"{technology}.{part}.overnight") for part in names}

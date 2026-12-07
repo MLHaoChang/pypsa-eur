@@ -11,6 +11,7 @@ import pathlib
 import queue
 import threading
 
+import pandas as pd
 import pytest
 from pypsa.costs import annuity
 
@@ -195,7 +196,7 @@ def test_the_candidate_is_off_unless_the_toggle_names_a_kind(tid):
 
 @pytest.mark.parametrize(
     "kind,carrier,eta,pmin",
-    [("sofc", "gas", 0.60, 0.70), ("pem", "hydrogen", 0.50, 0.0)],
+    [("sofc", "gas", 0.60, 0.70), ("pem", "H2", 0.50, 0.0)],
 )
 def test_the_candidate_is_a_linear_extendable_unit_priced_as_two_parts(
     kind, carrier, eta, pmin
@@ -413,3 +414,429 @@ def test_every_template_builds_the_same_network_on_the_new_pack(tid, monkeypatch
     assert T._with_fuel_cell_owned(
         T.solver_config(tid), tid, None, None
     ) == T.solver_config(tid)
+
+
+# ── GK A F2: the stack's replacement years are the battery's rule ──────────
+
+
+def _fc_and_bess(analysis_years):
+    from services.finance.case import AssetFinance, AssetPart
+    from tests.test_finance_replacements import BESS, _case, _fin
+
+    stack, bop = (
+        AssetPart("stack", 300_000.0, 5.0, 0.05),
+        AssetPart("bop", 700_000.0, 20.0, 0.05),
+    )
+    fc = AssetFinance("fc", "Generator", 1_000_000.0, 20.0, "gas", (stack, bop))
+    fin = _fin(
+        analysis_years=analysis_years, degradation_by_asset={"bess": 0.0, "fc": 0.0}
+    )
+    return _case(fin, assets=(BESS, fc))
+
+
+def test_the_stack_is_re_bought_by_the_batterys_rule_in_the_last_service_year():
+    """`part_lifetimes`, as for the battery (`test_finance_replacements`): a part of life L serving from COD
+    (2030) is re-bought in the last service year of the one before, 2030 + k·L − 1, while its new life starts
+    before the horizon. Over 25 years the stack is bought in 2034, 2039, 2044 and 2049; in 2049 the plant's
+    20-year life ends too, so the balance of plant is bought with it (a whole new plant, not an extra stack)."""
+    from services.finance.replacements import Replacement
+    from tests.test_finance_replacements import _sched
+
+    R = lambda y, a, p, v: Replacement(y, a, p, v, "part_lifetimes")  # noqa: E731
+    assert _sched(_fc_and_bess(25)) == (
+        R(2034, "fc", "stack", 300_000.0),
+        R(2039, "bess", "power", 400_000.0),
+        R(2039, "fc", "stack", 300_000.0),
+        R(2044, "bess", "energy", 1_200_000.0),
+        R(2044, "fc", "stack", 300_000.0),
+        R(2049, "bess", "power", 400_000.0),
+        R(2049, "fc", "stack", 300_000.0),
+        R(2049, "fc", "bop", 700_000.0),
+    )
+
+
+def test_no_stack_is_bought_in_the_plants_last_year():
+    """A 20-year case ends with the plant: the stack that would serve from year 20 (paid in 2049) is not bought."""
+    from tests.test_finance_replacements import _sched
+
+    assert [
+        (r.year, r.asset, r.part) for r in _sched(_fc_and_bess(20)) if r.asset == "fc"
+    ] == [
+        (2034, "fc", "stack"),
+        (2039, "fc", "stack"),
+        (2044, "fc", "stack"),
+    ]
+
+
+# ── GK A F3: the LP annuity, hand-summed ───────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "kind,stack,bop,bop_factor,capital,fom",
+    [
+        # stack 30 % and bop 70 % of the sheet's overnight cost (EUR/MW); annuity factors at the pack's 7 %:
+        # 0.07 / (1 - 1.07**-5) = 0.2438906944 (the 5-year stack), 0.07 / (1 - 1.07**-20) = 0.0943929257 (the
+        # SOFC plant), 0.07 / (1 - 1.07**-10) = 0.1423775027 (the PEM plant).
+        ("sofc", 801_481.9, 1_870_124.3, 0.0943929257, 372_000.48, 133_580.31),
+        ("pem", 440_815.0, 1_028_568.4, 0.1423775027, 253_955.68, 73_469.17),
+    ],
+)
+def test_the_capital_cost_is_each_parts_annuity_on_its_own_life(
+    kind, stack, bop, bop_factor, capital, fom
+):
+    g = _on("eh_datacenter", kind).generators.loc["fuel_cell_new"]
+    assert (g.inv_stack_overnight, g.inv_bop_overnight) == pytest.approx((stack, bop))
+    assert 0.2438906944 * stack + bop_factor * bop == pytest.approx(capital, abs=0.01)
+    assert g.capital_cost == pytest.approx(capital, abs=0.01)
+    assert g.fom_cost == pytest.approx(fom, abs=0.01)  # 5 % of both parts
+
+
+def _solve_cfg(n, **cfg):
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig, run_simulation
+
+    PyPSAService.set_network(n)
+    state: dict = {}
+    status, cond = run_simulation(
+        SolverConfig(**cfg),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: state.update(kw),
+    )
+    return status, cond, state
+
+
+def _co2(n):
+    import routers.results as R
+    from services.results.emissions import compute_emissions
+
+    return compute_emissions(n, "lopf", result_df=R._result_df)
+
+
+# ── GK A F4: the SOFC's minimum load never makes the solve infeasible ──────
+
+
+def test_at_low_load_the_sofc_build_is_limited_by_its_minimum_load_never_infeasible():
+    """With the site's demand cut to a tenth and free gas, the SOFC still solves: its must-run floor (0.70 of what
+    is built, every hour) caps the build below what the site can take, and every hour runs at the floor or above."""
+    n = _on("eh_datacenter", "sofc")
+    n.generators.at["fuel_cell_new", "marginal_cost"] = 0.0
+    n.loads["p_set"] *= 0.1
+    n.loads_t.p_set *= 0.1
+    status, cond, _ = _solve_cfg(n)
+    assert status in ("ok", "optimal"), cond
+    built = n.generators.at["fuel_cell_new", "p_nom_opt"]
+    p = n.generators_t.p["fuel_cell_new"]
+    assert 0.0 < built < T.FUEL_CELL_MAX_MW
+    assert (p >= 0.70 * built - 1e-6).all()
+    ledger = T.fuel_cell_ledger("sofc")
+    assert (
+        "must-run"
+        in next(r for r in ledger if r["item"] == "fuel_cell_min_load")["note"]
+    )
+
+
+# ── GK A F6: one gas price ─────────────────────────────────────────────────
+
+
+def test_the_sofc_burns_gas_at_the_ccgts_price_so_one_edit_moves_both(monkeypatch):
+    from models.flex_archetypes import DataCentreLoadSpec
+    from services import fuel_curve
+
+    def build():
+        spec = {
+            **T.dc_load_preset("eh_datacenter"),
+            "fuel_cell_candidate": "sofc",
+            "ccgt_candidate": True,
+        }
+        return T.BUILDERS["eh_datacenter"](
+            load_spec=DataCentreLoadSpec.model_validate(spec)
+        )
+
+    def prices(n):
+        g = n.generators
+        return g.at["ccgt_new", fuel_curve.PRICE], g.at[
+            "fuel_cell_new", "marginal_cost"
+        ] * g.at["fuel_cell_new", "efficiency"]
+
+    ccgt, sofc = prices(build())
+    assert sofc == pytest.approx(ccgt) and ccgt == pytest.approx(T.ccgt_fuel_price())
+    monkeypatch.setattr(
+        T, "GENSET_MARGINAL_EUR_PER_MWH", 2 * T.GENSET_MARGINAL_EUR_PER_MWH
+    )
+    ccgt2, sofc2 = prices(build())
+    assert (ccgt2, sofc2) == pytest.approx((2 * ccgt, 2 * sofc))
+    assert next(
+        r for r in T.fuel_cell_ledger("pem") if r["item"] == "fuel_cell_fuel_price"
+    )["value"] == (T.DC_H2_PRICE_EUR_PER_MWH)
+
+
+# ── GK A F7: an override wins; the CO2 limit goal solves with either ───────
+
+
+def test_an_emissions_override_per_mwh_el_wins_over_the_fuel():
+    from services.co2_override import OVERRIDE_ATTR
+
+    n = _on("eh_datacenter", "sofc")
+    n.generators.at["fuel_cell_new", "marginal_cost"] = 0.0
+    _solve(n)
+    n.generators_t[OVERRIDE_ATTR] = pd.DataFrame(
+        {"fuel_cell_new": 0.05}, index=n.snapshots
+    )
+    row = next(r for r in _co2(n)["by_generator"] if r["name"] == "fuel_cell_new")
+    assert row["energy_mwh"] > 0 and row["tCO2"] == pytest.approx(
+        0.05 * row["energy_mwh"], rel=1e-9
+    )
+
+
+@pytest.mark.parametrize("kind", ["sofc", "pem"])
+def test_the_co2_limit_goal_solves_with_either_fuel_cell(kind):
+    """The fuel cell is linear, so the goal is not refused (unlike the CCGT): a cap at 95 % of the uncapped CO2
+    solves, holds, and buys the fuel cell, which the template's prices alone reject (its CO2 per MWh_el, 0.33 for
+    the SOFC and 0 for the PEM, is below the grid's 0.35 and the gensets')."""
+    free = _on("eh_datacenter", kind)
+    _solve(free)
+    uncapped = _co2(free)["total_tCO2"]
+    assert free.generators.at["fuel_cell_new", "p_nom_opt"] == pytest.approx(
+        0.0, abs=1e-6
+    )
+    n = _on("eh_datacenter", kind)
+    status, cond, _ = _solve_cfg(n, co2_limit_t_per_yr=0.95 * uncapped)
+    assert status in ("ok", "optimal"), cond
+    assert _co2(n)["total_tCO2"] <= 0.95 * uncapped * (1 + 1e-6)
+    assert n.generators.at["fuel_cell_new", "p_nom_opt"] > 0.1
+
+
+# ── GK A F5: the adequacy, reliability and reserve-margin engines see its outages ──
+
+
+@pytest.fixture(scope="module")
+def solved_sofc():
+    n = _on("eh_datacenter", "sofc")
+    n.generators.at["fuel_cell_new", "marginal_cost"] = 0.0
+    _solve(n)
+    assert n.generators.at["fuel_cell_new", "p_nom_opt"] == pytest.approx(
+        T.FUEL_CELL_MAX_MW
+    )
+    return n
+
+
+def _is_fc_unit(u):
+    return (u.name, u.capacity_mw, u.q, u.basis, u.mttr_hours, u.source) == (
+        "fuel_cell_new",
+        pytest.approx(20.0),
+        pytest.approx(0.03),
+        "FOR",
+        pytest.approx(24.0),
+        "asset",
+    )
+
+
+def test_copt_counts_it_as_an_outage_unit_at_its_solved_size(solved_sofc):
+    from services.adequacy import copt
+
+    fleet = copt.fleet_and_residual(solved_sofc)[0]
+    assert sum(_is_fc_unit(u) for u in fleet) == 1
+
+
+def test_the_monte_carlo_samples_its_outages(solved_sofc):
+    from services.adequacy import mc
+
+    assert sum(_is_fc_unit(u) for u in mc.snapshot_inputs(solved_sofc).units) == 1
+
+
+def test_the_rbd_block_carries_its_outage_data_not_the_fail_closed_default(solved_sofc):
+    import dataclasses
+
+    from services.adequacy import rbd
+
+    found = []
+
+    def walk(x):
+        if dataclasses.is_dataclass(x):
+            d = {f.name: getattr(x, f.name) for f in dataclasses.fields(x)}
+            if d.get("name") == "fuel_cell_new":
+                found.append(d)
+            for v in d.values():
+                walk(v)
+        elif isinstance(x, (list, tuple)):
+            for v in x:
+                walk(v)
+
+    walk(rbd.template_rbd(solved_sofc, balance_of_plant=True).root)
+    assert [
+        (d["q"], d["mttr_hours"], d["capacity_mw"], d["source"]) for d in found
+    ] == [(pytest.approx(0.03), pytest.approx(24.0), pytest.approx(20.0), "asset")]
+
+
+def test_elcc_offers_it_as_a_generator_at_its_nameplate(solved_sofc):
+    from services.adequacy import elcc
+    from services.solver_service import SolverConfig
+
+    got = [
+        c
+        for c in elcc.elcc_candidates(solved_sofc, SolverConfig())
+        if c["name"] == "fuel_cell_new"
+    ]
+    assert got == [
+        {
+            "kind": "generator",
+            "name": "fuel_cell_new",
+            "nameplate_mw": pytest.approx(20.0),
+        }
+    ]
+
+
+def test_the_reserve_margin_derates_it_by_its_forced_outage_rate():
+    from services.solver.adequacy import reserve_margin_facts
+    from services.solver_service import SolverConfig
+
+    facts = reserve_margin_facts(
+        _on("eh_datacenter", "sofc"), SolverConfig(reserve_margin=0.1)
+    )
+    terms = [
+        (m, d)
+        for ts in facts["terms"].values()
+        for m, d in ts
+        if m["name"] == "fuel_cell_new"
+    ]
+    assert [(m["q"], m["source"], d) for m, d in terms] == [
+        (pytest.approx(0.03), "asset", pytest.approx(0.97))
+    ]
+    assert "fuel_cell_new" not in facts["unpriceable"] + facts["carrier_default"]
+
+
+# ── GK A F8: the assumed stack cost moves the decision; PEM = the pack's LT-PEMFC ──
+
+
+def test_the_assumed_stack_cost_moves_the_build_decision():
+    """At half the gas price the SOFC is built; three times the assumed stack cost (its LP annuity re-derived from
+    the parts) rejects it, so the assumed 30 % share is a deciding input, disclosed as `illustrative`."""
+    from services.asset_schema.derive import apply_parts
+
+    def built(stack_factor):
+        n = _on("eh_datacenter", "sofc")
+        g = n.generators
+        g.at["fuel_cell_new", "marginal_cost"] *= 0.5
+        apply_parts(
+            n,
+            "Generator",
+            "fuel_cell_new",
+            {
+                "inv_stack_overnight": g.at["fuel_cell_new", "inv_stack_overnight"]
+                * stack_factor
+            },
+            discount_rate=0.07,
+        )
+        _solve(n)
+        return n.generators.at["fuel_cell_new", "p_nom_opt"]
+
+    assert built(1.0) > 1.0
+    assert built(3.0) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_the_pem_rows_split_the_packs_existing_lt_pemfc_fuel_cell():
+    """The pack's `fuel-cell.investment.*` rows are technology-data's `fuel cell`, DEA sheet 12 (LT-PEMFC CHP):
+    the PEM candidate's two parts add up to its overnight cost and share its life, FOM and efficiency."""
+    pack = load_defaults_pack("2026-12-07")
+    old = {
+        p: pack.value(f"fuel-cell.investment.{p}").value
+        for p in ("overnight", "lifetime", "fom_share", "efficiency")
+    }
+    assert "LT-PEMFC" in pack.value("fuel-cell.investment.overnight").label
+    parts = {p.part: p for p in pack.cost_parts("pemfc")}
+    assert parts["stack"].overnight.value + parts[
+        "bop"
+    ].overnight.value == pytest.approx(old["overnight"], rel=1e-9)
+    assert parts["bop"].lifetime.value == old["lifetime"]
+    assert (
+        parts["stack"].fom_share.value
+        == parts["bop"].fom_share.value
+        == pytest.approx(old["fom_share"])
+    )
+    assert parts["stack"].efficiency.value == pytest.approx(old["efficiency"])
+
+
+# ── GK A F1: a network without parts writes master's bytes ─────────────────
+
+
+def _h(v):
+    import hashlib
+
+    return hashlib.sha256(
+        json.dumps(v, sort_keys=True, default=str).encode()
+    ).hexdigest()[:16]
+
+
+def _heads(data):
+    import io
+
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True)
+    return {s: list(next(wb[s].iter_rows(values_only=True), ())) for s in wb.sheetnames}
+
+
+_PINS = """
+import json, sys
+from tests.test_dc_fuel_cell_candidate import T, _h, _heads
+from services import excel_workbook as X
+from services.asset_schema.fields import schema_payload
+print(json.dumps([_h(_heads(X.template_bytes())),
+                  _h(_heads(X._write(T.BUILDERS["eh_datacenter"](), None, template=False))),
+                  _h(schema_payload("Generator"))]))
+"""
+
+
+def test_the_blank_template_the_default_export_and_the_schema_payload_are_masters():
+    """Digests taken on master 95c83b2d with the same functions: the Generator's part columns reach no output
+    until a row holds one (GK A (38) L1). In a fresh interpreter: the blank template's bytes also depend on which
+    template builders ran before in the process (pre-existing), so an in-process pin would read test order."""
+    import subprocess
+    import sys
+
+    backend = pathlib.Path(__file__).resolve().parents[1]
+    out = subprocess.run(
+        [sys.executable, "-c", _PINS],
+        cwd=backend,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == [
+        "67d87e20b4329692",
+        "76c223962a162727",
+        "bf0df15d948a20b4",
+    ]
+
+
+def test_an_export_with_the_fuel_cell_carries_its_parts_and_reads_back():
+    from services import excel_workbook as X
+    from services.asset_schema.fields import pack_only_part_columns
+
+    cols = pack_only_part_columns("Generator")
+    assert set(cols) == {
+        f"inv_{p}_{f}"
+        for p in ("stack", "bop")
+        for f in ("overnight", "lifetime", "fom_share")
+    }
+    from gridspine.ingest import excel_layout as L
+
+    heads = _heads(X._write(_on("eh_datacenter", "sofc"), None, template=False))
+    assert {L.humanise(c) for c in cols} <= set(
+        heads["Generators"]
+    )  # written hidden, for the round trip
+    assert set(cols) <= set(
+        X.custom_columns()["Generator"]
+    )  # the reader accepts what the writer emits
+
+
+def test_the_import_cost_check_lists_only_rows_with_parts():
+    from routers.projects import _owned_costs
+
+    assert not any(
+        k.startswith("Generator") for k in _owned_costs(T.BUILDERS["eh_datacenter"]())
+    )
+    assert "Generator 'fuel_cell_new'" in _owned_costs(_on("eh_datacenter", "sofc"))
