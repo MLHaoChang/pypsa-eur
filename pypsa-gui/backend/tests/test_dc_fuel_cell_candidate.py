@@ -549,6 +549,28 @@ def test_at_low_load_the_sofc_build_is_limited_by_its_minimum_load_never_infeasi
     )
 
 
+def test_at_low_load_the_staged_sofc_build_is_limited_by_its_minimum_load_never_infeasible():
+    """The staged template's per-period units under the same cut: the solve stays feasible, something is built,
+    and each unit runs at its floor or above in every hour of the periods it is in service."""
+    n = _on("eh_datacenter_staged", "sofc")
+    fc = _fc(n)
+    n.generators.loc[fc, "marginal_cost"] = 0.0
+    n.loads["p_set"] *= 0.1
+    n.loads_t.p_set *= 0.1
+    status, cond, _ = _solve_cfg(n)
+    assert status in ("ok", "optimal"), cond
+    built = n.generators.loc[fc, "p_nom_opt"]
+    assert built.sum() > 0.0
+    assert (built < T.FUEL_CELL_MAX_MW).all()
+    periods = n.snapshots.get_level_values(0)
+    for g in fc:
+        g_row = n.generators.loc[g]
+        live = (periods >= g_row.build_year) & (
+            periods < g_row.build_year + g_row.lifetime
+        )
+        assert (n.generators_t.p[g][live] >= 0.70 * built[g] - 1e-6).all(), g
+
+
 # ── GK A F6: one gas price ─────────────────────────────────────────────────
 
 
