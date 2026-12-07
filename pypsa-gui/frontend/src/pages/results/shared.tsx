@@ -803,7 +803,7 @@ export function downloadCSV(filename: string, header: string[], rows: unknown[][
   const lines = [header.map(csvCell).join(',')]
   // A stale run's figures never leave the app unmarked (provenance-graph 14, UX 42).
   if (csvExportMark.outOfDate) {
-    lines.unshift(csvCell(OUT_OF_DATE_EXPORT_LINE))
+    lines.unshift(OUT_OF_DATE_EXPORT_LINE) // a comment line, left unquoted so readers skip it
     filename = filename.replace(/(\.csv)?$/i, '_out_of_date$1')
   }
   for (const r of rows) lines.push(r.map(csvCell).join(','))

@@ -362,6 +362,10 @@ def test_the_workbook_export_still_refuses_a_stale_run(client, site):  # noqa: F
         r.status_code == 409
         and r.json()["detail"]["error_kind"] == "results_workbook_stale"
     )
+    from routers.results import WORKBOOK_STALE_MESSAGE
+
+    # A plain sentence, not the code, is what the Exports tab shows (UX 42).
+    assert r.json()["detail"]["message"] == WORKBOOK_STALE_MESSAGE
 
 
 def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # noqa: F811
@@ -376,6 +380,14 @@ def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # 
     assert "out_of_date" not in fresh.headers["content-disposition"]
     assert "energy_flows_out_of_date.csv" in stale.headers["content-disposition"]
     assert stale.text == f"{OUT_OF_DATE_EXPORT_LINE}\n{fresh.text}"
+    # A "# " comment line, so a reader's comment handling skips it and reads the same table (UX 42).
+    import io
+
+    import pandas as pd
+
+    assert OUT_OF_DATE_EXPORT_LINE.startswith("# ")
+    pd.testing.assert_frame_equal(pd.read_csv(io.StringIO(stale.text), comment="#"),
+                                  pd.read_csv(io.StringIO(fresh.text), comment="#"))
 
 
 def test_a_copy_of_another_recorded_solve_is_not_served(client, site, session_ctx):  # noqa: F811

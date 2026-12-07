@@ -3406,6 +3406,8 @@ def _workbook_verdict(store: dict, record) -> str | None:
 # The cause only; the Export tab words what to do per mode ("Not run yet: ..."). Pinned to
 # ResultsWorkbookPicker.tsx's WORKBOOK_NO_RUN by tests/test_workbook_no_run_words_parity.py.
 WORKBOOK_NO_RUN_MESSAGE = "Not run yet: nothing has been solved."
+# The Exports tab's sentence when the inputs changed since the run (UX 42 on provenance-graph 14).
+WORKBOOK_STALE_MESSAGE = "Run again to export the workbook: the inputs changed since the last run."
 
 
 def _workbook_template():
@@ -3596,8 +3598,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
             if getattr(n, "is_solved", False) or runs.kept_run_stale():
                 raise HTTPException(409, {
                     "error_kind": "results_workbook_stale",
-                    "message": "The inputs changed since the solve, so the results describe an earlier "
-                               "model. Run the model again."})
+                    "message": WORKBOOK_STALE_MESSAGE})
             raise HTTPException(409, {
                 "error_kind": "results_workbook_no_run",
                 "message": WORKBOOK_NO_RUN_MESSAGE})
@@ -3609,13 +3610,10 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     freshness = (solve_freshness() if study is None
                  else {"inputs_changed_since_solve": False, "results_current": True})
     if not freshness.get("results_current") and not stored:
-        why = ("The inputs changed since the solve, so the results describe an earlier model."
-               if freshness.get("inputs_changed_since_solve") else
-               "The solve recorded no input fingerprint, so these results cannot be shown "
-               "to match the current inputs.")
-        raise HTTPException(409, {
-            "error_kind": "results_workbook_stale",
-            "message": f"{why} Run the model again, or export the stored run instead."})
+        message = (WORKBOOK_STALE_MESSAGE if freshness.get("inputs_changed_since_solve") else
+                   "The solve recorded no input fingerprint, so these results cannot be shown "
+                   "to match the current inputs. Run the model again, or export the stored run instead.")
+        raise HTTPException(409, {"error_kind": "results_workbook_stale", "message": message})
     template = _workbook_template()
     # A study's solve is judged by its own state (config, lost-load capture, adequacy report, settings,
     # result snapshots): never the live `_state`, which belongs to another solve (template-e2e 30).
@@ -4307,8 +4305,9 @@ def get_energy_flows_csv(
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-# The first line of an export of a stale run's figures: the Results band's own words.
-OUT_OF_DATE_EXPORT_LINE = "Out of date: these figures are from the last run, before your latest edits."
+# The first line of an export of a stale run's figures: the Results band's own words, as a "# " comment line
+# so a reader's comment handling (pandas `comment="#"`) skips it (UX 42).
+OUT_OF_DATE_EXPORT_LINE = "# Out of date: these figures are from the last run, before your latest edits."
 
 
 def _load_shape_payload(period: int | None, from_: int | None, to_: int | None, week: int | None):

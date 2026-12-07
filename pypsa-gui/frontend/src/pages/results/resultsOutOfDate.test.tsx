@@ -134,7 +134,8 @@ describe('CSV exports of out-of-date figures (UX 42)', () => {
     expect(csvExportMark.outOfDate).toBe(true)
     downloadCSV('gen.csv', ['a'], [[1]])
     expect(files[0].name).toBe('gen_out_of_date.csv')
-    expect(await files[0].text).toBe(`"${OUT_OF_DATE_EXPORT_LINE}"\r\na\r\n1\r\n`)
+    expect(OUT_OF_DATE_EXPORT_LINE.startsWith('# ')).toBe(true) // a comment line readers skip (UX 42)
+    expect(await files[0].text).toBe(`${OUT_OF_DATE_EXPORT_LINE}\r\na\r\n1\r\n`)
     kinds.stale = []
     first.rerender()
     expect(csvExportMark.outOfDate).toBe(false)
