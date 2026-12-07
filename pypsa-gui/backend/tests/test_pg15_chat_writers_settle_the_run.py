@@ -280,3 +280,52 @@ def test_the_gate_lets_an_output_be_emptied_never_rewritten():
     assert not _output_emptied(
         "/Load/l/p_set@series", before, {}
     )  # an input, not a solver output
+
+
+def test_a_writer_that_raises_after_writing_marks_the_run_stale(client, solved):
+    """A handler that wrote part-way and then raised: the run is marked, never served as fresh."""
+    from services.dispatch_status import edit_kept
+    from services.pypsa_service import PyPSAService
+
+    project = solved("pg15_raise")
+
+    def handler():
+        PyPSAService.get_network().loads.at["l", "p_set"] = 99.0
+        raise RuntimeError("part-way")
+
+    from services import dirty_state
+
+    # Composed as the loop composes them: the input generation moves once the handler ends.
+    wrapped = loop._bump_inputs_after(handler, dirty_state._active())
+    with pytest.raises(RuntimeError, match="part-way"):
+        loop._settle_kept_run(wrapped, False)()
+    assert edit_kept(PyPSAService.get_network())
+    assert _kinds(_flow(client, project))["optimisation"] == "stale"
+    assert client.get("/api/results/generators").status_code == 204
+
+
+def test_a_raise_the_gate_rolled_back_leaves_the_run_unmarked(client, solved):
+    from services.dispatch_status import edit_kept
+    from services.pypsa_service import PyPSAService
+
+    project = solved("pg15_raise_rolled_back")
+    note = {"gate": {}}
+
+    def handler():
+        note["gate"]["rolled_back_on_raise"] = True
+        raise RuntimeError("rolled back")
+
+    with pytest.raises(RuntimeError):
+        loop._settle_kept_run(handler, False, gate_note=note)()
+    assert not edit_kept(PyPSAService.get_network())
+    assert _kinds(_flow(client, project))["optimisation"] == "fresh"
+
+
+def test_a_cleared_run_resets_the_simulation_status(client, solved):
+    solved("pg15_status")
+    assert client.get("/api/simulation/status").json()["status"] == "completed"
+    _chat(
+        "set_snapshot_weightings",
+        {"updates": {"2025-01-01T00:00:00": {"objective": 2}}},
+    )
+    assert client.get("/api/simulation/status").json()["status"] == "idle"
