@@ -1,3 +1,4 @@
+# ruff: noqa: F811  (the `site` fixture is imported on purpose; tests take it by name)
 """Provenance-graph 14: a stale run serves the figures it was solved with, labelled out of date.
 
 Issue 13 kept the last run after a value edit and withheld its figures (owner decision PG13-STALE-1), since the
@@ -59,7 +60,12 @@ EDITS = [("generators", "g", "marginal_cost", 25.0), ("loads", "l", "bus", "a")]
     "route,name,field,value", EDITS, ids=["value-edit", "topology-edit"]
 )
 def test_a_stale_run_serves_its_solve_time_figures_labelled(
-    client, site, route, name, field, value
+    client,
+    site,
+    route,
+    name,
+    field,
+    value,  # noqa: F811
 ):  # noqa: F811
     project = _solved_site(client, site, f"pg14_{field}")
     before = _read(client)
@@ -100,7 +106,10 @@ def _reopen(client, site, project, tmp_projects_dir):  # noqa: F811
 
 
 def test_the_snapshot_is_saved_with_the_project_and_survives_a_reopen(
-    client, site, tmp_projects_dir, session_ctx
+    client,
+    site,
+    tmp_projects_dir,
+    session_ctx,  # noqa: F811
 ):  # noqa: F811
     project = _solved_site(client, site, "pg14_reopen")
     # What the unedited run serves once reopened: a reopen reads both networks through netcdf alike.
@@ -295,7 +304,10 @@ def test_a_cleared_dispatch_never_serves_the_copy(client, site):  # noqa: F811
 
 
 def test_a_mismatched_copy_on_disk_is_not_served(
-    client, site, tmp_projects_dir, session_ctx
+    client,
+    site,
+    tmp_projects_dir,
+    session_ctx,  # noqa: F811
 ):  # noqa: F811
     """S5: a saved copy whose tag is not the project's recorded solve (another solve, a fork's parent) withholds."""
     import pypsa
@@ -364,3 +376,14 @@ def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # 
     assert "out_of_date" not in fresh.headers["content-disposition"]
     assert "energy_flows_out_of_date.csv" in stale.headers["content-disposition"]
     assert stale.text == f"{OUT_OF_DATE_EXPORT_LINE}\n{fresh.text}"
+
+
+def test_a_copy_of_another_recorded_solve_is_not_served(client, site, session_ctx):  # noqa: F811
+    """S4: matching tags are not enough; the copy's solve fingerprint must be the one the live network records."""
+    _solved_site(client, site, "pg14_fingerprint")
+    held = solve_snapshot.held(session_ctx(client))
+    assert held.meta.get(solve_snapshot.FINGERPRINT_KEY)
+    held.meta[solve_snapshot.FINGERPRINT_KEY] = "another solve's inputs"
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    r = client.get("/api/results/generators")
+    assert r.status_code == 204 and r.headers.get("x-results-state") == OUT_OF_DATE
