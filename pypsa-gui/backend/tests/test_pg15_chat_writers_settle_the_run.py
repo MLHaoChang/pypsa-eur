@@ -226,6 +226,83 @@ def test_every_chat_network_writer_is_settled_or_named():
     assert UNSETTLED.keys() <= writers
     for name in sorted(writers):
         assert loop._settles_dispatch(name) is (name not in UNSETTLED), name
+    # Pinned over every tool, reads included: exactly the writers the seam settles, nothing more.
+    settled = {t["name"] for t in catalogue.TOOLS if loop._settles_dispatch(t["name"])}
+    assert settled == writers - UNSETTLED.keys()
+
+
+@pytest.mark.parametrize("read", ["list_components", "get_meta", "list_snapshots"])
+def test_a_network_read_is_never_settled(read):
+    """A GET under /api/network/ reads; it neither keeps nor clears the run."""
+    assert catalogue.TOOL_ROUTES[read] and all(
+        r[0] == "GET" for r in catalogue.TOOL_ROUTES[read]
+    )
+    assert loop._settles_dispatch(read) is False
+
+
+# Writers that clear, each started from a run an earlier value edit kept (marked): the clear drops the marker
+# with the outputs, and neither reads as an extra edit (GK B 84 (1)).
+FROM_MARKED = [
+    ("batch_delete_components", {"component_class": "Load", "names": ["lc"]}),
+    ("delete_component", {"component_class": "Load", "name": "lc"}),
+    (
+        "batch_create_components",
+        {
+            "component_class": "Load",
+            "components": [{"name": "l4", "bus": "a", "p_set": 1.0}],
+        },
+    ),
+    (
+        "bulk_update_components",
+        {"component_class": "Bus", "names": ["a"], "updates": {"v_nom": 400.0}},
+    ),
+    ("set_snapshot_weightings", {"updates": {"2025-01-01T00:00:00": {"objective": 2}}}),
+    (
+        "update_component",
+        {"component_class": "Generator", "name": "g", "new_name": "g2"},
+    ),
+]
+
+
+@pytest.mark.parametrize("tool,args", FROM_MARKED, ids=[w[0] for w in FROM_MARKED])
+def test_a_clear_from_a_marked_run_is_no_extra_edit(client, solved, tool, args):
+    from services.dispatch_status import edit_kept
+    from services.pypsa_service import PyPSAService
+
+    project = solved(f"pg15_marked_{tool}")
+    _chat(
+        "update_component",
+        {"component_class": "Load", "name": "l", "attrs": {"p_set": 35.0}},
+    )
+    assert edit_kept(PyPSAService.get_network())
+    result = _chat(tool, args)
+    assert (result.get("_outcome") or {}).get("outcome", "completed") == "completed", (
+        result
+    )
+    assert _kinds(_flow(client, project))["optimisation"] == "not_run"
+    assert not edit_kept(PyPSAService.get_network())
+
+
+def test_a_call_the_gate_rolled_back_settles_nothing(client, solved):
+    """The gate restored the network: the run it started from stands, neither cleared nor marked."""
+    from services.dispatch_status import edit_kept
+    from services.pypsa_service import PyPSAService
+
+    project = solved("pg15_rolled_back")
+    note = {"gate": {}}
+
+    def handler():
+        note["gate"]["rolled_back"] = True
+        return {"ok": True}
+
+    assert loop._settle_kept_run(handler, False, gate_note=note)() == {"ok": True}
+    assert not edit_kept(PyPSAService.get_network())
+    assert _kinds(_flow(client, project))["optimisation"] == "fresh"
+    # The same call, not rolled back, clears: the note is what spared the run.
+    assert loop._settle_kept_run(
+        lambda: {"ok": True}, False, gate_note={"gate": {}}
+    )() == {"ok": True}
+    assert _kinds(_flow(client, project))["optimisation"] == "not_run"
 
 
 def test_an_earlier_marker_stands_while_a_chat_writer_runs(client, solved):
@@ -271,6 +348,12 @@ def test_a_project_switch_mid_call_settles_neither_project(client, solved):
 
 def test_the_gate_lets_an_output_be_emptied_never_rewritten():
     from harness.outcomes import _output_emptied
+
+    marker = "/meta/assistant_edit_kept_run"
+    assert _output_emptied(marker, {marker: "t"}, {})  # dropped with the run
+    assert not _output_emptied(
+        marker, {}, {marker: "t"}
+    )  # set: only a cell write may (`_allowed`)
 
     before = {"/Bus/a/marginal_price@series": "h1", "/Load/l/p_set@series": "h2"}
     assert _output_emptied("/Bus/a/marginal_price@series", before, {})

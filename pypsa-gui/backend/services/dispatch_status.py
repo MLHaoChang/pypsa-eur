@@ -25,7 +25,6 @@ import threading
 from typing import Literal
 
 import pandas as pd
-
 import pypsa
 
 DispatchStatus = Literal["none", "fresh", "stale"]

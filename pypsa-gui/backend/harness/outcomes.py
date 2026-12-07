@@ -954,9 +954,13 @@ def extra_paths(note: dict, before, read: dict) -> list[str] | _Uncomparable:
 
 
 def _output_emptied(path: str, before, after) -> bool:
-    """A solver-output series that was there and is gone: the run cleared with the write (pg 15). A rewritten
-    output stays an extra edit."""
-    if not path.endswith("@series") or path not in before or path in after:
+    """What clearing the run drops (pg 15): a solver-output series, or the kept-run marker, that was there and is
+    gone. A rewritten output, or a marker set by a write that is not a cell write, stays an extra edit."""
+    if path not in before or path in after:
+        return False
+    if path == f"/meta/{_EDIT_KEPT_KEY}":
+        return True
+    if not path.endswith("@series"):
         return False
     from services.dispatch_status import is_dispatch_output
 
