@@ -386,8 +386,10 @@ def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # 
     import pandas as pd
 
     assert OUT_OF_DATE_EXPORT_LINE.startswith("# ")
-    pd.testing.assert_frame_equal(pd.read_csv(io.StringIO(stale.text), comment="#"),
-                                  pd.read_csv(io.StringIO(fresh.text), comment="#"))
+    pd.testing.assert_frame_equal(
+        pd.read_csv(io.StringIO(stale.text), comment="#"),
+        pd.read_csv(io.StringIO(fresh.text), comment="#"),
+    )
 
 
 def test_a_copy_of_another_recorded_solve_is_not_served(client, site, session_ctx):  # noqa: F811
