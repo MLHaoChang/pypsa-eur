@@ -3,7 +3,7 @@
 
 # 66 — Grid study Levers row shows raw keys
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none

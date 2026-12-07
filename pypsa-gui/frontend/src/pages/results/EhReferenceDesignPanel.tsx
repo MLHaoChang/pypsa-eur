@@ -108,6 +108,13 @@ export interface PackForm {
 export type LeverKey = 'import_cap' | 'storage_duration' | 'redundancy' | 'import_energy'
 
 /** Lever toggles offered per archetype (the backend refuses the others). */
+export const LEVER_LABELS: Record<LeverKey, string> = {
+  storage_duration: 'Storage duration',
+  import_cap: 'Import cap',
+  import_energy: 'Import energy',
+  redundancy: 'Redundancy',
+}
+
 export function leverKeysFor(archetype: EhArchetype): LeverKey[] {
   if (archetype === 'weak_flexible') {
     return ['storage_duration', 'import_cap', 'import_energy', 'redundancy']
@@ -1461,8 +1468,8 @@ export function EhReferenceDesignPanel() {
                     <InfoTip text={fieldTip('levers')}>Levers</InfoTip>
                   </span>
                   {leverKeysFor(archetype).map(k => (
-                    <label key={k} className="flex items-center gap-1 font-mono">
-                      {k}
+                    <label key={k} className="flex items-center gap-1">
+                      {LEVER_LABELS[k]}
                       <select
                         data-testid={`eh-pack-lever-${k}`}
                         value={form.levers[k] ?? ''}

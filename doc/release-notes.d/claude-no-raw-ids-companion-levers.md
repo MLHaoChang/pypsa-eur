@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The assistant companion card shows the project name (no line when unknown) instead of its raw id, and the Expert Grid study Levers row uses plain names (Storage duration, Import cap, Import energy, Redundancy).

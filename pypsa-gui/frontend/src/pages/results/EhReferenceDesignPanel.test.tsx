@@ -408,6 +408,9 @@ describe('EhReferenceDesignPanel', () => {
     await user.selectOptions(dtc, 'per_load')
     expect(screen.queryByTestId('eh-pack-dtc-attribution-assumed')).toBeNull()
     expect(screen.getByTestId('eh-pack-lever-redundancy-assumed')).toBeTruthy()
+    const leverRow = screen.getByTestId('eh-pack-levers').textContent ?? ''
+    expect(leverRow).toContain('Redundancy')
+    expect(leverRow).not.toMatch(/storage_duration|import_cap|import_energy|redundancy/)
     await user.selectOptions(screen.getByTestId('eh-pack-lever-redundancy'), 'on')
     expect(screen.queryByTestId('eh-pack-lever-redundancy-assumed')).toBeNull()
     expect(screen.getByTestId('eh-pack-stages-assumed')).toBeTruthy()
