@@ -1,6 +1,7 @@
 # DC 03 before/after (fc_table.py, head 51eabbf; run from pypsa-gui/backend with the test env vars)
 
 | template | fuel cell | fuel price | status | objective (MEUR) | fuel cell built (MW) | CO2 (t) |
+|---|---|---|---|---|---|---|
 | eh_datacenter | off (default) | template | ok | 32.7405 | 0.00 | 137,038.9 |
 | eh_datacenter | sofc | template | ok | 32.7405 | 0.00 | 137,038.9 |
 | eh_datacenter | pem | template | ok | 32.7405 | 0.00 | 137,038.9 |

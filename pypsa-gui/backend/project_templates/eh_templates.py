@@ -534,6 +534,8 @@ def _add_fuel_cell(n, name: str, kind: str, *, build_year: int | None = None) ->
     eta = _fc_row(kind, "efficiency")
     carrier = FUEL_CELLS[kind]["carrier"]
     if carrier not in n.carriers.index:
+        if carrier != "H2":  # gas must carry its CO2 factor, so only the zero-carbon fuel is added here
+            raise ValueError(f"fuel cell {kind!r}: carrier {carrier!r} is missing from the network")
         n.add("Carrier", carrier, co2_emissions=0.0)
     kw = {"build_year": build_year} if build_year is not None else {}
     n.add("Generator", name, bus="dc_mv", carrier=carrier, p_nom=0.0, p_nom_extendable=True,
@@ -583,7 +585,7 @@ def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
                 "is priced in the fuel and the CO2; a new stack restores it. The output is not derated"),
             row("min_load", "minimum load", _fc_row(kind, "min_load"), "p.u.", "p_min_pu",
                 f"must-run: the {pack} value from the cited sheet, applied in every hour whenever the unit is "
-                "built (so the build is capped where the site cannot take 0.70 of it): its cold start-up "
+                "built (so the solve builds no more than the site load can absorb at that floor): its cold start-up "
                 f"time is {_fc_row(kind, 'start_time_cold'):g} h, so it is not cycled within the week. Between "
                 "the minimum and full load the efficiency is taken as flat"),
         ]
@@ -2466,7 +2468,9 @@ def _with_fuel_cell_owned(cfg: dict, template_id: str, planning: Planning | None
         return cfg
     names = (["fuel_cell_new"] if template_id == "eh_datacenter" else
              [f"fuel_cell_new_{y}" for y in (planning or NATIVE_PLANNING[template_id]).years])
-    owner = next(o["owner"] for o in vf["asset_owners"] if o["asset_id"].startswith("genset_new"))
+    owner = next((o["owner"] for o in vf["asset_owners"] if o["asset_id"].startswith("genset_new")), None)
+    if owner is None:  # no genset owner to give the fuel cell to
+        return cfg
     owners = [*vf["asset_owners"], *({"asset_id": a, "component": "Generator", "owner": owner} for a in names)]
     fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"],
                                                       **{a: 0.0 for a in names}}}
