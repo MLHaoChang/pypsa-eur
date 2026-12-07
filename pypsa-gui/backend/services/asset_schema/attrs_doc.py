@@ -39,8 +39,13 @@ def _entry(f: FieldSpec) -> str:
 
 
 def _parts_note(component: str) -> str:
+    """The parts the card can set. A part with no field (a fuel cell's stack and balance of plant, DC study chain
+    03: priced from the pack only) is not offered here."""
     notes = []
+    keys = {f.key for f in fields_for(component)}
     for p in composite_parts(component):
+        if p.column("overnight") not in keys:
+            continue
         scale = f", × {p.scale_by}" if p.scale_by else ""
         life = "" if p.own_lifetime else f"; uses the {component}'s lifetime, which must then be finite"
         notes.append(f"{p.prefix}_* is the {p.name} part ({p.stored_unit}{scale}{life})")

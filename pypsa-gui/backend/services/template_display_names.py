@@ -81,6 +81,7 @@ _DC = {
             "genset_new": "New genset",
             "ccgt_new": "New CCGT",
             "scgt_new": "New gas turbine (simple cycle)",
+            "fuel_cell_new": "New fuel cell",
         },
         StorageUnit={
             "bess_new": "New battery",
@@ -96,6 +97,7 @@ _DC_STAGED = {
             "genset_new_{y}": "New genset ({y})",
             "ccgt_new_{y}": "New CCGT ({y})",
             "scgt_new_{y}": "New gas turbine (simple cycle) ({y})",
+            "fuel_cell_new_{y}": "New fuel cell ({y})",
         },
         StorageUnit={
             "bess_new_{y}": "New battery ({y})",

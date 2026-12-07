@@ -39,6 +39,14 @@ from services.library.defaults_pack.loader import (
     LegacyPackVersion, load_defaults_pack, typed_successor)
 
 BATTERY = "battery"
+#: The technologies priced as investment parts (`asset_schema.schema.COMPOSITE`): the component class and the
+#: parts, in the pack's `<technology>.<part>.*` rows. A fuel cell (DC study chain 03) is a stack, re-bought on its
+#: own life, and a balance of plant.
+COMPOSITE_TECHNOLOGIES: dict[str, tuple[str, tuple[str, ...]]] = {
+    BATTERY: ("StorageUnit", ("power", "energy")),
+    "sofc": ("Generator", ("stack", "bop")),
+    "pemfc": ("Generator", ("stack", "bop")),
+}
 _CLASS = {"generators": "Generator", "storage_units": "StorageUnit", "links": "Link",
           "stores": "Store"}
 
@@ -282,25 +290,30 @@ def price_from_pack(n, component: str, name: str, technology: str, *,
              "pack_hash": pack.hash, "discount_rate": rate, "currency": currency}
     annual_key = ("annualised_cost_per_mw_yr" if pack.region_info is not None
                   else "annualised_cost_eur_per_mw_yr")
-    if technology == BATTERY:
+    if technology in COMPOSITE_TECHNOLOGIES:
         from services.asset_schema.derive import apply_parts
 
-        parts = {f"inv_{part}_{field}": _value(pack, f"battery.{part}.{field}")
-                 for part in ("power", "energy") for field in ("overnight", "lifetime", "fom_share")}
-        rows = {part: _row(pack, f"battery.{part}.overnight") for part in ("power", "energy")}
+        from services.asset_schema.schema import CLASS_ATTR
+
+        cls, names = COMPOSITE_TECHNOLOGIES[technology]
+        if CLASS_ATTR[cls] != component:
+            raise ValueError(f"{technology!r} prices a {cls} ({CLASS_ATTR[cls]}), not {component}")
+        parts = {f"inv_{part}_{field}": _value(pack, f"{technology}.{part}.{field}")
+                 for part in names for field in ("overnight", "lifetime", "fom_share")}
+        rows = {part: _row(pack, f"{technology}.{part}.overnight") for part in names}
         df.at[name, "discount_rate"] = rate
-        apply_parts(n, "StorageUnit", name, parts, discount_rate=rate)
-        _stamp(n, "StorageUnit", name, pack,
-               {**{f"inv_{part}_{field}": (_row(pack, f"battery.{part}.{field}"), 1.0)
-                   for part in ("power", "energy") for field in ("overnight", "lifetime", "fom_share")},
+        apply_parts(n, cls, name, parts, discount_rate=rate)
+        _stamp(n, cls, name, pack,
+               {**{f"inv_{part}_{field}": (_row(pack, f"{technology}.{part}.{field}"), 1.0)
+                   for part in names for field in ("overnight", "lifetime", "fom_share")},
                 "discount_rate": (None, 1.0)},
                money=tuple(f"inv_{part}_overnight" for part in rows))
         for part, row in rows.items():
-            _annotate(n, "StorageUnit", name, f"inv_{part}_overnight", row)
+            _annotate(n, cls, name, f"inv_{part}_overnight", row)
         capital, fom = float(df.at[name, "capital_cost"]), float(df.at[name, "fom_cost"])
         flags = [r.includes_grid_connection for r in rows.values()]
         return {**stamp, **parts, "capital_cost": capital, "fom_cost": fom,
-                "money_year": rows["power"].money_year,
+                "money_year": rows[names[0]].money_year,
                 "capacity_basis": {part: r.capacity_basis for part, r in rows.items()},
                 "includes_grid_connection": flags[0] if len(set(map(str, flags))) == 1 else "unknown",
                 "connection_fee_review": any(_review(f) for f in flags),
