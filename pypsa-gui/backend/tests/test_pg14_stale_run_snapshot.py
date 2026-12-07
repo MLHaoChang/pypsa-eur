@@ -193,3 +193,125 @@ def test_every_reader_answers_as_the_solve_did(client, site):  # noqa: F811
         if b.status_code == 200:
             assert a.json() == b.json(), reader
             assert a.headers.get("x-results-state") == OUT_OF_DATE, reader
+
+
+# ── GK A (46) plan conditions S3–S7 ──────────────────────────────────────────
+
+
+def _digest(n) -> str:
+    """Static tables and `_t` dispatch of ``n``, hashed."""
+    import hashlib
+
+    h = hashlib.sha256()
+    for c in n.iterate_components():
+        h.update(c.name.encode())
+        h.update(c.static.to_csv().encode())
+        for attr, df in sorted(c.dynamic.items()):
+            h.update(attr.encode())
+            h.update(df.to_csv().encode())
+    return h.hexdigest()
+
+
+def test_the_readers_never_change_the_copy(client, site, session_ctx):  # noqa: F811
+    """S3: two passes over every reader give the same bytes and leave the copy as the solve kept it."""
+    _solved_site(client, site, "pg14_readonly")
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    snap = solve_snapshot.held(session_ctx(client))
+    digest = _digest(snap)
+
+    def everything():
+        return {r: client.get(f"/api/results/{r}").content for r in [*READERS, *MORE_READERS]} | {
+            "asset": client.get(ASSET).content}
+
+    first = everything()
+    assert everything() == first
+    assert _digest(snap) == digest
+
+
+def test_a_failed_solve_drops_the_copy(client, site, session_ctx, monkeypatch):  # noqa: F811
+    """S4: a solve that fails after it started leaves no copy of the earlier solve to serve."""
+    from services import solver_service
+
+    project = _solved_site(client, site, "pg14_failed")
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("solve failed")
+
+    monkeypatch.setattr(solver_service._process_uc, "merge_uc_kwargs", boom)
+    client.post("/api/simulation/run")
+    _wait_idle(client)
+    assert solve_snapshot.held(session_ctx(client)) is None
+    assert _kinds(_flow(client, project))["optimisation"] == "stale"
+    r = client.get("/api/results/generators")
+    assert r.status_code == 204 and r.headers.get("x-results-state") == OUT_OF_DATE
+
+
+def test_a_cleared_dispatch_never_serves_the_copy(client, site):  # noqa: F811
+    """S4: an edit that clears the dispatch (a bus edit) leaves nothing stale to serve, before or after a reopen."""
+    _solved_site(client, site, "pg14_cleared")
+    row = next(r for r in client.get("/api/network/buses").json() if r["name"] == "a")
+    assert client.put("/api/network/buses/a", json={**row, "v_nom": 110.0}).status_code == 200
+    r = client.get("/api/results/generators")
+    assert r.status_code == 204 and r.headers.get("x-results-state") is None
+
+
+def test_a_mismatched_copy_on_disk_is_not_served(client, site, tmp_projects_dir, session_ctx):  # noqa: F811
+    """S5: a saved copy whose tag is not the project's recorded solve (another solve, a fork's parent) withholds."""
+    import pypsa
+
+    project = _solved_site(client, site, "pg14_mismatch")
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    assert client.post(f"/api/projects/{project}", params={"force": True}).status_code == 200
+    path = Path(session_ctx(client).storage_dir) / solve_snapshot.FILE_NAME
+    other = pypsa.Network(str(path))
+    other.meta[solve_snapshot.TAG_KEY] = "a parent's solve"
+    other.export_to_netcdf(str(path))
+    _reopen_without_save(client, site, project)
+    assert solve_snapshot.held(session_ctx(client)) is not None
+    r = client.get("/api/results/generators")
+    assert r.status_code == 204 and r.headers.get("x-results-state") == OUT_OF_DATE
+
+
+def _reopen_without_save(client, site, project):
+    import pypsa
+
+    other = pypsa.Network()
+    other.add("Bus", "x")
+    site(other, name=f"{project}_other")
+    assert client.get(f"/api/projects/{project}").status_code == 200
+
+
+@pytest.mark.parametrize("reader", ["headline_kpis", "lines"])
+def test_a_fresh_run_answers_as_without_a_copy(client, site, session_ctx, reader):  # noqa: F811
+    """S7: on a fresh run the copy is never read: the same bytes as with no copy held, and no label."""
+    _solved_site(client, site, f"pg14_bytes_{reader}")
+    with_copy = client.get(f"/api/results/{reader}")
+    solve_snapshot.drop(session_ctx(client))
+    without = client.get(f"/api/results/{reader}")
+    assert with_copy.status_code == without.status_code == 200
+    assert with_copy.content == without.content
+    for r in (with_copy, without):
+        assert r.headers.get("x-results-state") is None and r.headers.get("x-results-source") is None
+
+
+def test_the_workbook_export_still_refuses_a_stale_run(client, site):  # noqa: F811
+    """S6: an export of the run refuses it once stale (blocked until re-run, UX 42 exports)."""
+    _solved_site(client, site, "pg14_workbook")
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    r = client.get("/api/results/workbook.xlsx")
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
+
+
+def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # noqa: F811
+    """UX 42: stale figures never leave the app unmarked."""
+    from routers.results import OUT_OF_DATE_EXPORT_LINE
+
+    _solved_site(client, site, "pg14_csv")
+    fresh = client.get("/api/results/energy_flows.csv")
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    stale = client.get("/api/results/energy_flows.csv")
+    assert fresh.status_code == stale.status_code == 200
+    assert "out_of_date" not in fresh.headers["content-disposition"]
+    assert "energy_flows_out_of_date.csv" in stale.headers["content-disposition"]
+    assert stale.text == f"{OUT_OF_DATE_EXPORT_LINE}\n{fresh.text}"

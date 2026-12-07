@@ -6,7 +6,7 @@ import NotSolved from './NotSolved'
 import ResultsOutOfDate, { OUT_OF_DATE_FIGURES_TEXT, OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
 import { renderHook } from '@testing-library/react'
 import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
-import { noteResultsResponse, useResultsOutOfDateFlag } from '../../store/resultsOutOfDate'
+import { noteResultsResponse, OUT_OF_DATE_EXPORT_LINE, useResultsOutOfDateFlag } from '../../store/resultsOutOfDate'
 import { useUIStore } from '../../store/uiStore'
 
 const kinds = vi.hoisted(() => ({ stale: ['Optimisation'] as string[] }))
@@ -112,5 +112,32 @@ describe('results served out of date', () => {
     expect(screen.getByTestId('results-out-of-date-band').textContent).toContain(OUT_OF_DATE_FIGURES_TEXT)
     fireEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
     expect(run).toHaveBeenCalledOnce()
+  })
+})
+
+describe('CSV exports of out-of-date figures (UX 42)', () => {
+  it('say "Out of date" in their first line and name, only while the served figures are stale', async () => {
+    const { downloadCSV } = await import('./shared')
+    const { csvExportMark } = await import('../../store/resultsOutOfDate')
+    const files: { name: string; text: Promise<string> }[] = []
+    let blob: Blob | null = null
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((b: Blob | MediaSource) => { blob = b as Blob; return 'blob:x' })
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      files.push({ name: this.download, text: blob!.text() })
+    })
+    noteResultsResponse('/results/generators', 200, hdr('out_of_date'))
+    const first = renderHook(() => useResultsOutOfDate())
+    expect(csvExportMark.outOfDate).toBe(true)
+    downloadCSV('gen.csv', ['a'], [[1]])
+    expect(files[0].name).toBe('gen_out_of_date.csv')
+    expect(await files[0].text).toBe(`"${OUT_OF_DATE_EXPORT_LINE}"\r\na\r\n1\r\n`)
+    kinds.stale = []
+    first.rerender()
+    expect(csvExportMark.outOfDate).toBe(false)
+    downloadCSV('gen.csv', ['a'], [[1]])
+    expect(files[1].name).toBe('gen.csv')
+    expect(await files[1].text).toBe('a\r\n1\r\n')
+    for (const m of [create, revoke, click]) m.mockRestore()
   })
 })

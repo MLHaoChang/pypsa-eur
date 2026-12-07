@@ -29,6 +29,15 @@ KEY = "solve_snapshot"  # the solver-state key holding the copy
 TAG_KEY = "solve_snapshot_tag"  # `meta` key naming the solve, on the live network and its copy
 CFG_KEY = "solve_snapshot_solver_config"  # `meta` key of the copy: its solve's solver config (JSON)
 FILE_NAME = "solve_snapshot.nc"
+FINGERPRINT_KEY = "assistant_solve_input_fingerprint"  # `meta` key `_record_solve_inputs` writes
+
+
+def begin(network: Any, state_update) -> None:
+    """A solve starts: the earlier solve's copy goes, and with it the tag on ``network``. Only a successful
+    solve keeps a copy again (`take`), so no copy outlives a failed, aborted or refused solve."""
+    network.meta.pop(TAG_KEY, None)
+    if state_update is not None:
+        state_update(**{KEY: None})
 
 
 def take(network: Any, config: Any, state_update) -> None:
@@ -36,7 +45,7 @@ def take(network: Any, config: Any, state_update) -> None:
     ``state_update`` (the solving project's state). A solve with no state to keep it in (an adequacy runner's
     private copy) drops the tag instead, so no earlier copy is ever served for its dispatch. Never fails the
     solve: without a copy a stale run withholds its figures, as before."""
-    network.meta.pop(TAG_KEY, None)
+    begin(network, state_update)
     if state_update is None:
         return
     try:
@@ -97,6 +106,10 @@ def for_stale_run(n: Any) -> Any | None:
     snap = held(PyPSAService.get_active_context())
     tag = _tag(n)
     if snap is None or tag is None or _tag(snap) != tag:
+        return None
+    # The copy's solve is the one the live network records (its input fingerprint), or it is not served.
+    fingerprint = (getattr(n, "meta", None) or {}).get(FINGERPRINT_KEY)
+    if fingerprint is None or snap.meta.get(FINGERPRINT_KEY) != fingerprint:
         return None
     if not runs.kept_run_stale():
         return None

@@ -4297,8 +4297,18 @@ def get_energy_flows_csv(
         raise HTTPException(409, {"code": "energy_flows_not_established",
                                   "message": payload.get("reason") or "; ".join(payload.get("flags") or [])
                                   or "the energy flows could not be established"})
-    return Response(csv_text(payload), media_type="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="energy_flows.csv"'})
+    from services import study_solve
+
+    text, name = csv_text(payload), "energy_flows.csv"
+    if study_solve.served_source() == "snapshot":
+        # Stale figures never leave the app unmarked (provenance-graph 14, UX 42).
+        text, name = f"{OUT_OF_DATE_EXPORT_LINE}\n{text}", "energy_flows_out_of_date.csv"
+    return Response(text, media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# The first line of an export of a stale run's figures: the Results band's own words.
+OUT_OF_DATE_EXPORT_LINE = "Out of date: these figures are from the last run, before your latest edits."
 
 
 def _load_shape_payload(period: int | None, from_: int | None, to_: int | None, week: int | None):

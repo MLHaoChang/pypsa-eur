@@ -40,3 +40,8 @@ export function noteResultsResponse(url: string | undefined, status: number, hea
     flag.set(project, status !== 204 || (flag.project === project && flag.served))
   } else if (status === 204) flag.set(null)
 }
+
+/** Whether the figures a results surface shows are a stale run's (kept current by `useResultsOutOfDate`),
+ *  so a CSV export says "Out of date" in it (`pages/results/shared.downloadCSV`, UX 42 on provenance-graph 14). */
+export const csvExportMark = { outOfDate: false }
+export const OUT_OF_DATE_EXPORT_LINE = 'Out of date: these figures are from the last run, before your latest edits.'

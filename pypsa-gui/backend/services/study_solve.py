@@ -43,6 +43,12 @@ def note_study_read() -> None:
     note_read("study")
 
 
+def served_source() -> str | None:
+    """What the current request's results were served from so far: "study", "snapshot" or None (live)."""
+    served = _SERVED.get()
+    return None if served is None else served.get("source")
+
+
 def note_read(source: str) -> None:
     """Mark the current request as answered from ``source``: "study", or "snapshot" for a stale run's
     solve-time copy (`services/solve_snapshot.py`). No-op outside a request."""
