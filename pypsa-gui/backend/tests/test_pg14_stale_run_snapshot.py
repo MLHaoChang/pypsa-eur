@@ -12,7 +12,11 @@ import pytest
 
 from services import solve_snapshot
 
-from tests.test_pg13_edit_keeps_run import READERS, _all_components_network, _solved_site
+from tests.test_pg13_edit_keeps_run import (
+    READERS,
+    _all_components_network,
+    _solved_site,
+)
 from tests.test_project_flow import _flow, _kinds, _wait_idle, site  # noqa: F401
 
 OUT_OF_DATE = "out_of_date"
@@ -20,7 +24,9 @@ ASSET = "/api/results/asset/Generator/g?category=economics"
 
 
 def _edit(client, route, name, field, value):
-    row = next(r for r in client.get(f"/api/network/{route}").json() if r["name"] == name)
+    row = next(
+        r for r in client.get(f"/api/network/{route}").json() if r["name"] == name
+    )
     r = client.put(f"/api/network/{route}/{name}", json={**row, field: value})
     assert r.status_code == 200, r.text
 
@@ -30,8 +36,11 @@ def _read(client):
     out = {}
     for reader in READERS:
         r = client.get(f"/api/results/{reader}")
-        out[reader] = (r.status_code, r.json() if r.status_code == 200 else None,
-                       r.headers.get("x-results-state"))
+        out[reader] = (
+            r.status_code,
+            r.json() if r.status_code == 200 else None,
+            r.headers.get("x-results-state"),
+        )
     r = client.get(ASSET)
     out["asset"] = (r.status_code, r.json(), r.headers.get("x-results-state"))
     return out
@@ -46,8 +55,12 @@ def _rerun(client, project):
 EDITS = [("generators", "g", "marginal_cost", 25.0), ("loads", "l", "bus", "a")]
 
 
-@pytest.mark.parametrize("route,name,field,value", EDITS, ids=["value-edit", "topology-edit"])
-def test_a_stale_run_serves_its_solve_time_figures_labelled(client, site, route, name, field, value):  # noqa: F811
+@pytest.mark.parametrize(
+    "route,name,field,value", EDITS, ids=["value-edit", "topology-edit"]
+)
+def test_a_stale_run_serves_its_solve_time_figures_labelled(
+    client, site, route, name, field, value
+):  # noqa: F811
     project = _solved_site(client, site, f"pg14_{field}")
     before = _read(client)
     assert all(s == 200 and h is None for s, _, h in before.values()), before
@@ -59,7 +72,9 @@ def test_a_stale_run_serves_its_solve_time_figures_labelled(client, site, route,
         a_status, a_body, a_state = after[reader]
         assert a_status == 200, (reader, a_status)
         assert a_state == OUT_OF_DATE, reader
-        assert a_body == body, reader  # the last solve's figures, never today's static inputs
+        assert a_body == body, (
+            reader
+        )  # the last solve's figures, never today's static inputs
 
     # A re-run serves the current figures again, unlabelled.
     _rerun(client, project)
@@ -69,11 +84,14 @@ def test_a_stale_run_serves_its_solve_time_figures_labelled(client, site, route,
         assert current["headline_kpis"][1] != before["headline_kpis"][1]
 
 
-def _reopen(client, site, project, tmp_projects_dir):
+def _reopen(client, site, project, tmp_projects_dir):  # noqa: F811
     """Save, open another project (the session's context and its copy go), then load this one from disk."""
     import pypsa
 
-    assert client.post(f"/api/projects/{project}", params={"force": True}).status_code == 200
+    assert (
+        client.post(f"/api/projects/{project}", params={"force": True}).status_code
+        == 200
+    )
     other = pypsa.Network()
     other.add("Bus", "x")
     site(other, name=f"{project}_other")
@@ -82,7 +100,8 @@ def _reopen(client, site, project, tmp_projects_dir):
 
 
 def test_the_snapshot_is_saved_with_the_project_and_survives_a_reopen(
-        client, site, tmp_projects_dir, session_ctx):  # noqa: F811
+    client, site, tmp_projects_dir, session_ctx
+):  # noqa: F811
     project = _solved_site(client, site, "pg14_reopen")
     # What the unedited run serves once reopened: a reopen reads both networks through netcdf alike.
     _reopen(client, site, project, tmp_projects_dir)
@@ -133,11 +152,12 @@ def test_a_snapshot_of_another_solve_is_never_served(client, site, session_ctx):
 
 def test_a_fresh_run_never_reads_the_snapshot(client, site, session_ctx):  # noqa: F811
     _solved_site(client, site, "pg14_fresh")
-    solve_snapshot.held(session_ctx(client)).generators.loc["g", "marginal_cost"] = 999.0
+    solve_snapshot.held(session_ctx(client)).generators.loc["g", "marginal_cost"] = (
+        999.0
+    )
     r = client.get("/api/results/headline_kpis")
     assert r.status_code == 200 and r.headers.get("x-results-state") is None
     assert r.headers.get("x-results-source") is None
-
 
 
 def test_an_asset_serves_its_solve_time_economics(client, site):  # noqa: F811
@@ -162,7 +182,9 @@ def test_a_stale_run_reads_its_solve_time_solver_config(client, site, bound_ctx)
     _edit(client, "generators", "g", "marginal_cost", 25.0)
     with bound_ctx(client):
         solved = dataclasses.replace(R._state["solver_config"])
-        R._state["solver_config"] = dataclasses.replace(solved, transmission_losses=not solved.transmission_losses)
+        R._state["solver_config"] = dataclasses.replace(
+            solved, transmission_losses=not solved.transmission_losses
+        )
         run = R._results_run()
         assert run is not None and run.source == "snapshot"
         assert run.cfg == solved and run.state["solver_config"] == solved
@@ -178,8 +200,19 @@ def test_a_solve_without_a_state_drops_the_tag():
     assert solve_snapshot.TAG_KEY not in n.meta
 
 
-MORE_READERS = ["billing", "value_flows", "reserves", "cost_breakdown", "statistics", "prices", "links",
-                "storage", "curtailment", "emissions", "objective_decomposition"]
+MORE_READERS = [
+    "billing",
+    "value_flows",
+    "reserves",
+    "cost_breakdown",
+    "statistics",
+    "prices",
+    "links",
+    "storage",
+    "curtailment",
+    "emissions",
+    "objective_decomposition",
+]
 
 
 def test_every_reader_answers_as_the_solve_did(client, site):  # noqa: F811
@@ -220,8 +253,10 @@ def test_the_readers_never_change_the_copy(client, site, session_ctx):  # noqa: 
     digest = _digest(snap)
 
     def everything():
-        return {r: client.get(f"/api/results/{r}").content for r in [*READERS, *MORE_READERS]} | {
-            "asset": client.get(ASSET).content}
+        return {
+            r: client.get(f"/api/results/{r}").content
+            for r in [*READERS, *MORE_READERS]
+        } | {"asset": client.get(ASSET).content}
 
     first = everything()
     assert everything() == first
@@ -251,18 +286,26 @@ def test_a_cleared_dispatch_never_serves_the_copy(client, site):  # noqa: F811
     """S4: an edit that clears the dispatch (a bus edit) leaves nothing stale to serve, before or after a reopen."""
     _solved_site(client, site, "pg14_cleared")
     row = next(r for r in client.get("/api/network/buses").json() if r["name"] == "a")
-    assert client.put("/api/network/buses/a", json={**row, "v_nom": 110.0}).status_code == 200
+    assert (
+        client.put("/api/network/buses/a", json={**row, "v_nom": 110.0}).status_code
+        == 200
+    )
     r = client.get("/api/results/generators")
     assert r.status_code == 204 and r.headers.get("x-results-state") is None
 
 
-def test_a_mismatched_copy_on_disk_is_not_served(client, site, tmp_projects_dir, session_ctx):  # noqa: F811
+def test_a_mismatched_copy_on_disk_is_not_served(
+    client, site, tmp_projects_dir, session_ctx
+):  # noqa: F811
     """S5: a saved copy whose tag is not the project's recorded solve (another solve, a fork's parent) withholds."""
     import pypsa
 
     project = _solved_site(client, site, "pg14_mismatch")
     _edit(client, "generators", "g", "marginal_cost", 25.0)
-    assert client.post(f"/api/projects/{project}", params={"force": True}).status_code == 200
+    assert (
+        client.post(f"/api/projects/{project}", params={"force": True}).status_code
+        == 200
+    )
     path = Path(session_ctx(client).storage_dir) / solve_snapshot.FILE_NAME
     other = pypsa.Network(str(path))
     other.meta[solve_snapshot.TAG_KEY] = "a parent's solve"
@@ -273,7 +316,7 @@ def test_a_mismatched_copy_on_disk_is_not_served(client, site, tmp_projects_dir,
     assert r.status_code == 204 and r.headers.get("x-results-state") == OUT_OF_DATE
 
 
-def _reopen_without_save(client, site, project):
+def _reopen_without_save(client, site, project):  # noqa: F811
     import pypsa
 
     other = pypsa.Network()
@@ -292,7 +335,10 @@ def test_a_fresh_run_answers_as_without_a_copy(client, site, session_ctx, reader
     assert with_copy.status_code == without.status_code == 200
     assert with_copy.content == without.content
     for r in (with_copy, without):
-        assert r.headers.get("x-results-state") is None and r.headers.get("x-results-source") is None
+        assert (
+            r.headers.get("x-results-state") is None
+            and r.headers.get("x-results-source") is None
+        )
 
 
 def test_the_workbook_export_still_refuses_a_stale_run(client, site):  # noqa: F811
@@ -300,7 +346,10 @@ def test_the_workbook_export_still_refuses_a_stale_run(client, site):  # noqa: F
     _solved_site(client, site, "pg14_workbook")
     _edit(client, "generators", "g", "marginal_cost", 25.0)
     r = client.get("/api/results/workbook.xlsx")
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "results_workbook_stale"
+    )
 
 
 def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # noqa: F811

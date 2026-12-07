@@ -31,7 +31,9 @@ def _all_components_network() -> pypsa.Network:
 
 def _assert_served_out_of_date(client):
     r = client.get("/api/results/generators")
-    assert r.status_code == 200 and r.headers.get("x-results-state") == "out_of_date", r.status_code
+    assert r.status_code == 200 and r.headers.get("x-results-state") == "out_of_date", (
+        r.status_code
+    )
 
 
 # (route, name, field, new value): each edit changes one number the solve read.

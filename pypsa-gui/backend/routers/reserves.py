@@ -12,7 +12,12 @@ router = APIRouter()
 def get_reserves():
     """Per backup storage: its floor, energy, state of charge and committed MW
     per product; the capacity-payment lines. 204 without reserve products."""
-    from routers.results import _dispatch_ready, _solver_in_flight, _stale_run_snapshot, _state
+    from routers.results import (
+        _dispatch_ready,
+        _solver_in_flight,
+        _stale_run_snapshot,
+        _state,
+    )
     from services.pypsa_service import PyPSAService
     from services.results.reserves import reserve_view
 

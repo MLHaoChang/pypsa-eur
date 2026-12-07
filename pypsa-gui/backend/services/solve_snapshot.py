@@ -29,7 +29,9 @@ KEY = "solve_snapshot"  # the solver-state key holding the copy
 TAG_KEY = "solve_snapshot_tag"  # `meta` key naming the solve, on the live network and its copy
 CFG_KEY = "solve_snapshot_solver_config"  # `meta` key of the copy: its solve's solver config (JSON)
 FILE_NAME = "solve_snapshot.nc"
-FINGERPRINT_KEY = "assistant_solve_input_fingerprint"  # `meta` key `_record_solve_inputs` writes
+FINGERPRINT_KEY = (
+    "assistant_solve_input_fingerprint"  # `meta` key `_record_solve_inputs` writes
+)
 
 
 def begin(network: Any, state_update) -> None:
