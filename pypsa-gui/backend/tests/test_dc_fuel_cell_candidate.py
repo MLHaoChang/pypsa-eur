@@ -194,6 +194,17 @@ def test_the_candidate_is_off_unless_the_toggle_names_a_kind(tid):
         )
 
 
+@pytest.mark.parametrize("technology", ["sofc", "pemfc"])
+def test_a_composite_technology_refuses_a_component_of_another_class(technology):
+    """The parts are a Generator's: pricing them onto a StorageUnit row is an error, not a silent write."""
+    from services.library.defaults_pack.pricing import price_from_pack
+
+    n = _on("eh_datacenter", "sofc")
+    name = n.storage_units.index[0]
+    with pytest.raises(ValueError, match="not storage_units"):
+        price_from_pack(n, "storage_units", name, technology, version="2026-12-07")
+
+
 @pytest.mark.parametrize(
     "kind,carrier,eta,pmin",
     [("sofc", "gas", 0.60, 0.70), ("pem", "H2", 0.50, 0.0)],
