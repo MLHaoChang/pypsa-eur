@@ -488,14 +488,20 @@ def _hydrogen(card_id, lcoh, hours):
     if lcoh.get("unavailable_reason"):
         from harness.solve_validity import MIP_PRICES_TEXT
 
-        return _card(card_id, state="unavailable", reason=lcoh.get("message") or MIP_PRICES_TEXT)
+        return _card(
+            card_id, state="unavailable", reason=lcoh.get("message") or MIP_PRICES_TEXT
+        )
     if not lcoh.get("rows"):
         return None
     total = lcoh.get("total") or {}
     if card_id == "hydrogen_cost":
         kg = total.get("lcoh_eur_per_kg_h2")
         if kg is None:
-            return _card(card_id, state="unavailable", reason="The solve made no hydrogen, so it has no cost per kg.")
+            return _card(
+                card_id,
+                state="unavailable",
+                reason="The solve made no hydrogen, so it has no cost per kg.",
+            )
         return _card(card_id, float(kg), "EUR/kg")
     mwh = total.get("h2_produced_mwh")
     if mwh is None or not hours:

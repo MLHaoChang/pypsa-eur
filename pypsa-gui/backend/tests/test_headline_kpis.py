@@ -1276,8 +1276,9 @@ def _h2_ctx(hours=4):
 
 
 def _h2_cards(ctx, lcoh):
-    out = hk._hydrogen("hydrogen_cost", lcoh, None), hk._hydrogen(
-        "hydrogen_output", lcoh, hk._h2_hours(ctx)
+    out = (
+        hk._hydrogen("hydrogen_cost", lcoh, None),
+        hk._hydrogen("hydrogen_output", lcoh, hk._h2_hours(ctx)),
     )
     return out
 
@@ -1303,9 +1304,16 @@ def test_hydrogen_cards_are_absent_without_an_electrolyser_or_a_read():
 
 
 def test_hydrogen_cards_say_why_when_lcoh_is_unavailable():
-    mip = {"rows": [], "total": None, "unavailable_reason": "mip", "message": "No prices."}
+    mip = {
+        "rows": [],
+        "total": None,
+        "unavailable_reason": "mip",
+        "message": "No prices.",
+    }
     for card in _h2_cards(_h2_ctx(), mip) + _h2_cards(_h2_ctx(), None):
-        assert card["state"] == "unavailable" and card["value"] is None and card["reason"]
+        assert (
+            card["state"] == "unavailable" and card["value"] is None and card["reason"]
+        )
 
 
 def test_the_energy_hub_strip_lists_the_hydrogen_cards_after_the_co2_card():
