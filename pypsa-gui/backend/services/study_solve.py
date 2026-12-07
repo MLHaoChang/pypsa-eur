@@ -40,9 +40,15 @@ def close_served(token: Any) -> None:
 
 def note_study_read() -> None:
     """Mark the current request as answered from the study's solve (no-op outside a request)."""
+    note_read("study")
+
+
+def note_read(source: str) -> None:
+    """Mark the current request as answered from ``source``: "study", or "snapshot" for a stale run's
+    solve-time copy (`services/solve_snapshot.py`). No-op outside a request."""
     served = _SERVED.get()
     if served is not None:
-        served["source"] = "study"
+        served["source"] = source
 
 
 def keep(

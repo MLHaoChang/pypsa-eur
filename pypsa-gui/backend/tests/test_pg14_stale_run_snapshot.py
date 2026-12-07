@@ -1,0 +1,152 @@
+"""Provenance-graph 14: a stale run serves the figures it was solved with, labelled out of date.
+
+Issue 13 kept the last run after a value edit and withheld its figures (owner decision PG13-STALE-1), since the
+kept dispatch recombined with the edited inputs gives figures no run produced. A solve now keeps a copy of
+the network it solved (`services/solve_snapshot.py`), so a reader of a stale run serves that copy's figures
+with `X-Results-State: out_of_date` instead of withholding them.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from services import solve_snapshot
+
+from tests.test_pg13_edit_keeps_run import READERS, _all_components_network, _solved_site
+from tests.test_project_flow import _flow, _kinds, _wait_idle, site  # noqa: F401
+
+OUT_OF_DATE = "out_of_date"
+ASSET = "/api/results/asset/Generator/g?category=economics"
+
+
+def _edit(client, route, name, field, value):
+    row = next(r for r in client.get(f"/api/network/{route}").json() if r["name"] == name)
+    r = client.put(f"/api/network/{route}/{name}", json={**row, field: value})
+    assert r.status_code == 200, r.text
+
+
+def _read(client):
+    """Each reader's answer as (status, body, X-Results-State)."""
+    out = {}
+    for reader in READERS:
+        r = client.get(f"/api/results/{reader}")
+        out[reader] = (r.status_code, r.json() if r.status_code == 200 else None,
+                       r.headers.get("x-results-state"))
+    r = client.get(ASSET)
+    out["asset"] = (r.status_code, r.json(), r.headers.get("x-results-state"))
+    return out
+
+
+def _rerun(client, project):
+    assert client.post("/api/simulation/run").status_code == 200
+    assert _wait_idle(client)["status"] == "completed"
+    assert _kinds(_flow(client, project))["optimisation"] == "fresh"
+
+
+EDITS = [("generators", "g", "marginal_cost", 25.0), ("loads", "l", "bus", "a")]
+
+
+@pytest.mark.parametrize("route,name,field,value", EDITS, ids=["value-edit", "topology-edit"])
+def test_a_stale_run_serves_its_solve_time_figures_labelled(client, site, route, name, field, value):  # noqa: F811
+    project = _solved_site(client, site, f"pg14_{field}")
+    before = _read(client)
+    assert all(s == 200 and h is None for s, _, h in before.values()), before
+
+    _edit(client, route, name, field, value)
+    assert _kinds(_flow(client, project))["optimisation"] == "stale"
+    after = _read(client)
+    for reader, (status, body, _) in before.items():
+        a_status, a_body, a_state = after[reader]
+        assert a_status == 200, (reader, a_status)
+        assert a_state == OUT_OF_DATE, reader
+        assert a_body == body, reader  # the last solve's figures, never today's static inputs
+
+    # A re-run serves the current figures again, unlabelled.
+    _rerun(client, project)
+    current = _read(client)
+    assert all(s == 200 and h is None for s, _, h in current.values()), current
+    if field == "marginal_cost":
+        assert current["headline_kpis"][1] != before["headline_kpis"][1]
+
+
+def _reopen(client, site, project, tmp_projects_dir):
+    """Save, open another project (the session's context and its copy go), then load this one from disk."""
+    import pypsa
+
+    assert client.post(f"/api/projects/{project}", params={"force": True}).status_code == 200
+    other = pypsa.Network()
+    other.add("Bus", "x")
+    site(other, name=f"{project}_other")
+    r = client.get(f"/api/projects/{project}")
+    assert r.status_code == 200, r.text
+
+
+def test_the_snapshot_is_saved_with_the_project_and_survives_a_reopen(
+        client, site, tmp_projects_dir, session_ctx):  # noqa: F811
+    project = _solved_site(client, site, "pg14_reopen")
+    # What the unedited run serves once reopened: a reopen reads both networks through netcdf alike.
+    _reopen(client, site, project, tmp_projects_dir)
+    before = _read(client)
+    assert all(s == 200 and h is None for s, _, h in before.values()), before
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    _reopen(client, site, project, tmp_projects_dir)
+    assert (Path(session_ctx(client).storage_dir) / solve_snapshot.FILE_NAME).exists()
+
+    assert _kinds(_flow(client, project))["optimisation"] == "stale"
+    after = _read(client)
+    for reader, (_, body, _) in before.items():
+        assert after[reader][0] == 200 and after[reader][2] == OUT_OF_DATE, reader
+        assert after[reader][1] == body, reader
+
+    # The re-run's own copy replaces it and serves the current figures after a reopen too.
+    _rerun(client, project)
+    _reopen(client, site, project, tmp_projects_dir)
+    assert all(s == 200 and h is None for s, _, h in _read(client).values())
+
+
+def test_another_project_never_inherits_the_copy(client, site, session_ctx):  # noqa: F811
+    """`reset_network` hands a new project the left one's solver state minus its results; the copy goes too."""
+    _solved_site(client, site, "pg14_left")
+    assert solve_snapshot.held(session_ctx(client)) is not None
+    site(_all_components_network(), name="pg14_entered")
+    assert solve_snapshot.held(session_ctx(client)) is None
+
+
+def test_a_stale_run_without_a_snapshot_still_withholds(client, site, session_ctx):  # noqa: F811
+    """A project saved before solves kept a copy has nothing to serve: the issue 13 answer stays."""
+    _solved_site(client, site, "pg14_none")
+    solve_snapshot.drop(session_ctx(client))
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    r = client.get("/api/results/generators")
+    assert r.status_code == 204 and r.headers.get("x-results-state") == OUT_OF_DATE
+
+
+def test_a_snapshot_of_another_solve_is_never_served(client, site, session_ctx):  # noqa: F811
+    _solved_site(client, site, "pg14_other")
+    ctx = session_ctx(client)
+    held = solve_snapshot.held(ctx)
+    held.meta[solve_snapshot.TAG_KEY] = "another solve"
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    r = client.get("/api/results/generators")
+    assert r.status_code == 204 and r.headers.get("x-results-state") == OUT_OF_DATE
+
+
+def test_a_fresh_run_never_reads_the_snapshot(client, site, session_ctx):  # noqa: F811
+    _solved_site(client, site, "pg14_fresh")
+    solve_snapshot.held(session_ctx(client)).generators.loc["g", "marginal_cost"] = 999.0
+    r = client.get("/api/results/headline_kpis")
+    assert r.status_code == 200 and r.headers.get("x-results-state") is None
+    assert r.headers.get("x-results-source") is None
+
+
+
+def test_an_asset_serves_its_solve_time_economics(client, site):  # noqa: F811
+    """The per-asset view (`/results/asset/...`) reads the same copy: vom at the solved marginal cost."""
+    _solved_site(client, site, "pg14_asset")
+    before = client.get(ASSET)
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    after = client.get(ASSET)
+    status = next(c for c in after.json()["categories"] if c["id"] == "economics")
+    assert status["status"] == "ok", status
+    assert after.headers.get("x-results-state") == OUT_OF_DATE
+    assert after.json() == before.json()

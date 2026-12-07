@@ -15,6 +15,16 @@ logger = logging.getLogger("pypsa_gui.asset_results")
 router = APIRouter()
 
 
+def _served_network():
+    """The live network, or while its kept run is stale the copy its solve kept, so an asset reads that
+    run's own figures labelled out of date (provenance-graph 14) like every other results reader."""
+    from routers.results import _stale_run_snapshot
+
+    n = PyPSAService.get_network()
+    run = _stale_run_snapshot(n)
+    return n if run is None else run.network
+
+
 @router.get("/assets", operation_id="list_asset_results_assets")
 def list_assets():
     """Every selectable asset, transient rows filtered out."""
@@ -99,7 +109,7 @@ def get_asset_results(
     if source not in ("lopf", "ac_pf"):
         source = "lopf"  # fail soft, matching every other results endpoint
 
-    n = PyPSAService.get_network()
+    n = _served_network()
     df = getattr(n, svc.C.attr_for(component_class))
     if name not in df.index:
         raise HTTPException(404, f"No {component_class} named '{name}'")

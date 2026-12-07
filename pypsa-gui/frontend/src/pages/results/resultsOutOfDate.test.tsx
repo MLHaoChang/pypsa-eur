@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import NotSolved from './NotSolved'
-import { OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
+import ResultsOutOfDate, { OUT_OF_DATE_FIGURES_TEXT, OUT_OF_DATE_TEXT } from '../../components/ResultsOutOfDate'
+import { renderHook } from '@testing-library/react'
+import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { noteResultsResponse, useResultsOutOfDateFlag } from '../../store/resultsOutOfDate'
 import { useUIStore } from '../../store/uiStore'
 
@@ -17,7 +19,7 @@ const hdr = (v?: string) => ({ get: (k: string) => (k.toLowerCase() === 'x-resul
 beforeEach(() => {
   kinds.stale = ['Optimisation']
   projectRun.busy = null
-  useResultsOutOfDateFlag.setState({ project: null })
+  useResultsOutOfDateFlag.setState({ project: null, served: false })
   useUIStore.setState({ uiMode: 'expert', currentProject: 'A' } as never)
 })
 afterEach(cleanup)
@@ -76,5 +78,39 @@ describe('results 204 states', () => {
     kinds.stale = []
     render(<NotSolved what="Dispatch" />)
     expect(screen.getByText('Not run yet')).toBeTruthy()
+  })
+})
+
+// Provenance-graph 14: the readers serve the last run's own figures (200 with the header).
+describe('results served out of date', () => {
+  const served = () => renderHook(() => [useResultsOutOfDate(), useOutOfDateFiguresServed()]).result.current
+  it('a 200 with the header marks the figures served out of date', () => {
+    noteResultsResponse('/results/generators', 200, hdr('out_of_date'))
+    expect(served()).toEqual([true, true])
+  })
+  it('a 204 with the header withholds: out of date, nothing served', () => {
+    noteResultsResponse('/results/generators', 204, hdr('out_of_date'))
+    expect(served()).toEqual([true, false])
+  })
+  it('a sibling reader that withholds does not take the band from served figures', () => {
+    noteResultsResponse('/results/generators', 200, hdr('out_of_date'))
+    noteResultsResponse('/results/billing', 204, hdr('out_of_date'))
+    expect(served()).toEqual([true, true])
+  })
+  it('a re-run (the flow fresh again) or a plain 204 ends it', () => {
+    noteResultsResponse('/results/generators', 200, hdr('out_of_date'))
+    kinds.stale = []
+    expect(served()).toEqual([false, false])
+    kinds.stale = ['Optimisation']
+    noteResultsResponse('/results/generators', 204, hdr(undefined))
+    expect(served()).toEqual([false, false])
+  })
+  it('the band says the figures are the last run\'s and offers the run', () => {
+    const run = vi.fn()
+    useUIStore.setState({ requestDispatchSolve: run } as never)
+    render(<ResultsOutOfDate figures />)
+    expect(screen.getByTestId('results-out-of-date-band').textContent).toContain(OUT_OF_DATE_FIGURES_TEXT)
+    fireEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
+    expect(run).toHaveBeenCalledOnce()
   })
 })

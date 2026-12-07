@@ -309,7 +309,7 @@ class ResultsRun:
     network: Any
     state: Any
     cfg: Any
-    source: str  # "live" | "study"
+    source: str  # "live" | "study" | "snapshot" (a stale run's solve-time copy, pg 14)
 
     def result_df(self, n, accessor_name: str, attr: str, source: str = "lopf"):
         """`_result_df` over THIS run's result snapshots (a study read never takes the live ones)."""
@@ -347,7 +347,8 @@ class _RunContext:
 def _results_run() -> ResultsRun | None:
     """The run a results route reads, or None (the route answers `_not_solved()`).
 
-    The live network's solve wins whenever its dispatch is ready (`study_solve.PREFERRED`); otherwise
+    The live network's solve wins whenever its dispatch is ready (`study_solve.PREFERRED`); a kept run
+    whose inputs changed since reads its solve's own copy (`_stale_run_snapshot`); otherwise
     the active project's study solve, through `study_solve.fallback` as it is (done, unedited, fresh).
     A study read marks the request so the response says `X-Results-Source: study`."""
     from services import study_solve
@@ -355,6 +356,9 @@ def _results_run() -> ResultsRun | None:
     n = PyPSAService.get_network()
     if _dispatch_ready(n):
         return ResultsRun(n, _state, _state.get("solver_config"), "live")
+    run = _stale_run_snapshot(n)
+    if run is not None:
+        return run
     held = study_solve.fallback()
     if held is None:
         return None
@@ -362,6 +366,21 @@ def _results_run() -> ResultsRun | None:
     # A new dict: the held state is never written through this view (R4).
     state = {**(held.get("state") or {}), "solver_config": held.get("cfg")}
     return ResultsRun(held["network"], state, held.get("cfg"), "study")
+
+
+def _stale_run_snapshot(n) -> ResultsRun | None:
+    """A kept run whose inputs have since changed, read from the copy of the network its solve kept
+    (provenance-graph 14, `services/solve_snapshot.py`): its own figures, never the kept dispatch recombined
+    with the edited inputs. The response is labelled `X-Results-State: out_of_date`. None without a copy of
+    that solve (a project saved before copies were kept), so the reader withholds as `_not_solved` says."""
+    from services import solve_snapshot, study_solve
+
+    snap = solve_snapshot.for_stale_run(n)
+    if snap is None:
+        return None
+    study_solve.note_read("snapshot")
+    # A new dict: a reader's writes (billing's stored frames) never reach the live state through this view.
+    return ResultsRun(snap, dict(_state), _state.get("solver_config"), "snapshot")
 
 
 def _kept_run_withheld(n) -> bool:

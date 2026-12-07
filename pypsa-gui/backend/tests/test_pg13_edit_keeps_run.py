@@ -29,6 +29,11 @@ def _all_components_network() -> pypsa.Network:
     return n
 
 
+def _assert_served_out_of_date(client):
+    r = client.get("/api/results/generators")
+    assert r.status_code == 200 and r.headers.get("x-results-state") == "out_of_date", r.status_code
+
+
 # (route, name, field, new value): each edit changes one number the solve read.
 ROUTES = [
     ("generators", "g", "marginal_cost", 25.0),
@@ -54,8 +59,8 @@ def test_a_value_edit_marks_the_last_run_stale(client, site, route, name, field,
     assert r.status_code == 200, r.text
 
     assert _kinds(_flow(client, project))["optimisation"] == "stale"
-    # The figures are withheld, never recombined with the edited inputs (owner decision PG13-STALE-1).
-    assert client.get("/api/results/generators").status_code == 204
+    # Never recombined with the edited inputs: the solve's own copy answers, labelled (provenance-graph 14).
+    _assert_served_out_of_date(client)
 
 
 def test_the_expert_table_bulk_edit_marks_the_last_run_stale(client, site):  # noqa: F811
@@ -73,7 +78,7 @@ def test_the_expert_table_bulk_edit_marks_the_last_run_stale(client, site):  # n
     )
     assert r.status_code == 200, r.text
     assert _kinds(_flow(client, project))["optimisation"] == "stale"
-    assert client.get("/api/results/generators").status_code == 204
+    _assert_served_out_of_date(client)
 
 
 def test_a_value_edit_marks_the_investment_case_out_of_date(
@@ -159,7 +164,7 @@ READERS = [
     ],
     ids=["value-edit", "topology-edit"],
 )
-def test_the_readers_withhold_a_stale_run_and_serve_again_after_a_re_run(
+def test_the_readers_label_a_stale_run_and_serve_again_after_a_re_run(
     client,
     site,  # noqa: F811
     route,
@@ -167,7 +172,8 @@ def test_the_readers_withhold_a_stale_run_and_serve_again_after_a_re_run(
     field,
     value,  # noqa: F811
 ):
-    """Old dispatch must never be recombined with edited inputs (GK B2 F1, owner decision PG13-STALE-1)."""
+    """Old dispatch must never be recombined with edited inputs (GK B2 F1): the readers serve the solve's own
+    copy, labelled out of date (provenance-graph 14 replaced PG13-STALE-1's withholding)."""
     project = _solved_site(client, site, f"pg13_readers_{field}")
     before = {r: client.get(f"/api/results/{r}").status_code for r in READERS}
     assert before["generators"] == 200 and before["lines"] == 200, before
@@ -186,7 +192,7 @@ def test_the_readers_withhold_a_stale_run_and_serve_again_after_a_re_run(
         if status != 200:
             continue
         r = client.get(f"/api/results/{reader}")
-        assert r.status_code == 204, (reader, r.status_code)
+        assert r.status_code == 200, (reader, r.status_code)
         assert r.headers.get("x-results-state") == "out_of_date", reader
 
     assert client.post("/api/simulation/run").status_code == 200
@@ -318,9 +324,13 @@ def _ctx(client, session_ctx):
     return session_ctx(client)
 
 
-def test_the_asset_figures_are_withheld_after_a_kept_edit(client, site):  # noqa: F811
-    """`/results/asset/...` gated on shape only and served vom 7700 / net -4900 after a marginal-cost edit (G1)."""
+def test_the_asset_figures_are_withheld_after_a_kept_edit(client, site, session_ctx):  # noqa: F811
+    """`/results/asset/...` gated on shape only and served vom 7700 / net -4900 after a marginal-cost edit (G1).
+    With no copy of the solve to serve (provenance-graph 14) they stay withheld."""
+    from services import solve_snapshot
+
     _solved_site(client, site, "pg13_asset")
+    solve_snapshot.drop(session_ctx(client))
     url = "/api/results/asset/Generator/g?category=economics"
 
     def economics():
