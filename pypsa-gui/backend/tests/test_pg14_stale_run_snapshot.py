@@ -368,6 +368,20 @@ def test_the_workbook_export_still_refuses_a_stale_run(client, site):  # noqa: F
     assert r.json()["detail"]["message"] == WORKBOOK_STALE_MESSAGE
 
 
+def test_the_workbook_chooser_says_why_a_stale_run_is_blocked(client, site):  # noqa: F811
+    """UX 42: the Exports chooser gives the export's own sentence for a stale run, not "Not run yet"."""
+    from routers.results import WORKBOOK_STALE_MESSAGE
+
+    _solved_site(client, site, "pg14_workbook_views")
+    fresh = client.get("/api/results/workbook/views")
+    assert fresh.status_code == 200 and fresh.json()["blocked"] is None
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    stale = client.get("/api/results/workbook/views")
+    assert (
+        stale.status_code == 200 and stale.json()["blocked"] == WORKBOOK_STALE_MESSAGE
+    )
+
+
 def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # noqa: F811
     """UX 42: stale figures never leave the app unmarked."""
     from routers.results import OUT_OF_DATE_EXPORT_LINE

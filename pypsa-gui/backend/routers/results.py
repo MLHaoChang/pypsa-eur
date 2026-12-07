@@ -3485,8 +3485,19 @@ def _get_results_workbook_views(n, user: User):
     run = _workbook_run(user)
     # The run the workbook holds (its About sheet names the same one): the
     # chooser says which run it exports, beside a past run on Results.
-    return {"views": rows, "run": None if run is None else {
+    # `blocked`: the sentence the export's 409 gives when a kept run is out of date, so the chooser
+    # says that rather than "Not run yet" (UX 42 on provenance-graph 14).
+    blocked = WORKBOOK_STALE_MESSAGE if not solved and from_study is None and _kept_run_out_of_date(n) else None
+    return {"views": rows, "blocked": blocked, "run": None if run is None else {
         "run_id": run.get("run_id"), "started_at": run.get("started_at")}}
+
+
+def _kept_run_out_of_date(n) -> bool:
+    """With no dispatch to export and no study solve: whether a run was solved and is now out of date
+    (kept after an edit, or its dispatch no longer fits the network), rather than never run."""
+    from services.provenance_graph import runs
+
+    return getattr(n, "is_solved", False) or runs.kept_run_stale()
 
 
 def _study_workbook_views(n, user: User) -> set[str]:
@@ -3591,11 +3602,9 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
         # A Guided study solved a private copy: its solve is the run to export (template-e2e 30).
         study = study_solve.fallback()
         if study is None:
-            from services.provenance_graph import runs
-
             # "Not run yet" only when nothing was ever solved; a run kept after an edit, or whose dispatch
             # no longer fits the network, is out of date (the same 409 as a changed-inputs export).
-            if getattr(n, "is_solved", False) or runs.kept_run_stale():
+            if _kept_run_out_of_date(n):
                 raise HTTPException(409, {
                     "error_kind": "results_workbook_stale",
                     "message": WORKBOOK_STALE_MESSAGE})

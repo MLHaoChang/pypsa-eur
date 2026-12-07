@@ -84,5 +84,9 @@ describe('workbookBlock', () => {
     expect(workbookBlock([row('capex', 'x', 'capacity', 'x', false)], WORKBOOK_DEFAULT)).toMatch(/at least one/i)
     expect(workbookBlock([row('capex', 'x', 'capacity', 'x', false)], { extra: ['capex'], all: false })).toBeNull()
     expect(workbookBlock([row('capex', 'x', 'capacity', 'x', true)], WORKBOOK_DEFAULT)).toBeNull()
+    // A kept run out of date: the route's sentence, not "Not run yet" (UX 42 on provenance-graph 14).
+    const stale = 'Run again to export the workbook: the inputs changed since the last run.'
+    expect(workbookBlock([row('capex', 'x', 'capacity', 'x', true, false, 'r')], WORKBOOK_DEFAULT, false, stale)).toBe(stale)
+    expect(workbookBlock(undefined, WORKBOOK_DEFAULT, false, stale)).toBeNull()
   })
 })

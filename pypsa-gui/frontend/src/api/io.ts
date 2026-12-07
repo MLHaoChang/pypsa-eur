@@ -8,7 +8,8 @@ export interface ResultsWorkbookView {
 
 /** The run a results workbook holds: the latest completed run; null when none is recorded. */
 export interface ResultsWorkbookRun { run_id: string; started_at: string | null }
-export interface ResultsWorkbookListing { views: ResultsWorkbookView[]; run: ResultsWorkbookRun | null }
+/** `blocked`: why the workbook cannot be exported, in the route's own words (a kept run out of date). */
+export interface ResultsWorkbookListing { views: ResultsWorkbookView[]; run: ResultsWorkbookRun | null; blocked?: string | null }
 
 export const EXPORT_TIMEOUT_MS = 600000
 
