@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
 import { SizedDesignTable } from './SizedDesignTable'
 import { hasNoVerdict, NoVerdictNote } from '../hubDesign/noVerdict'
@@ -108,13 +109,6 @@ export interface PackForm {
 export type LeverKey = 'import_cap' | 'storage_duration' | 'redundancy' | 'import_energy'
 
 /** Lever toggles offered per archetype (the backend refuses the others). */
-export const LEVER_LABELS: Record<LeverKey, string> = {
-  storage_duration: 'Storage duration',
-  import_cap: 'Import cap',
-  import_energy: 'Import energy',
-  redundancy: 'Redundancy',
-}
-
 export function leverKeysFor(archetype: EhArchetype): LeverKey[] {
   if (archetype === 'weak_flexible') {
     return ['storage_duration', 'import_cap', 'import_energy', 'redundancy']
@@ -1469,7 +1463,7 @@ export function EhReferenceDesignPanel() {
                   </span>
                   {leverKeysFor(archetype).map(k => (
                     <label key={k} className="flex items-center gap-1">
-                      {LEVER_LABELS[k]}
+                      {ownerWord(k, 'levers') ?? k}
                       <select
                         data-testid={`eh-pack-lever-${k}`}
                         value={form.levers[k] ?? ''}
