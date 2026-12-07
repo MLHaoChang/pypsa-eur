@@ -682,6 +682,10 @@ class ProjectSolverState:
     # always None. The restored record is compared against `network_revision`
     # at read time (`study_state.edited_since`), never trusted as current.
     eh_study_record: Any = None
+    # Provenance-graph 14: the network the last successful solve solved (`services/solve_snapshot.py`), so a
+    # stale run serves its own figures. Neither lifecycle nor result state: saved beside `network.nc` as
+    # `solve_snapshot.nc`, not in `results_state.pkl`, and replaced by each solve (`solve_snapshot.begin`).
+    solve_snapshot: Any = None
     # ── Study records (STUDY_KEYS) — NOT persisted, NOT lifecycle ────────────
     # Each holds the record of one long-running adequacy study: status, its
     # result, the worker thread the 409 mesh tests for liveness.

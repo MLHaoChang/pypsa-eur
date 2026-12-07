@@ -379,7 +379,8 @@ def _stale_run_snapshot(n) -> ResultsRun | None:
 
     snap = solve_snapshot.for_stale_run(n)
     cfg = None if snap is None else solve_snapshot.config_dict(snap)
-    if cfg is None:
+    # The backup spec its solve read (reserves, billing): without it the copy would pair with today's spec.
+    if cfg is None or solve_snapshot.backup_of(snap) is None:
         return None
     cfg = _solver_config_from_dict(cfg)
     study_solve.note_read("snapshot")
@@ -4292,6 +4293,7 @@ def get_energy_flows_csv(
     to_: int | None = Query(None, alias="to"),
 ):
     """The rows of `/energy_flows` as CSV (Source, Via, Destination, MWh)."""
+    from services.http_filenames import content_disposition
     from services.network_read import ctx_read
     from services.results.energy_flows import csv_text
 
@@ -4311,7 +4313,7 @@ def get_energy_flows_csv(
         # Stale figures never leave the app unmarked (provenance-graph 14, UX 42).
         text, name = f"{OUT_OF_DATE_EXPORT_LINE}\n{text}", "energy_flows_out_of_date.csv"
     return Response(text, media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                    headers={"Content-Disposition": content_disposition(name)})
 
 
 # The first line of an export of a stale run's figures: the Results band's own words, as a "# " comment line
