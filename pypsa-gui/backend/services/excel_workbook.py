@@ -191,7 +191,10 @@ def _write(n, sidecars: dict | None, *, template: bool) -> bytes:
         # DC study chain 03), which a project export still carries where a row holds them.
         from services.asset_schema.fields import pack_only_part_columns
 
-        custom = {cls: [c for c in cols if c not in pack_only_part_columns(cls)] for cls, cols in custom.items()}
+        custom = {
+            cls: [c for c in cols if c not in pack_only_part_columns(cls)]
+            for cls, cols in custom.items()
+        }
     return _gs()[2].write_workbook(
         n,
         columns=catalogue(),

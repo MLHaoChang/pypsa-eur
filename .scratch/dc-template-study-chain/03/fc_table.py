@@ -1,12 +1,14 @@
-import queue, threading, sys
+import queue
+import sys
+import threading
 
 sys.path.insert(0, ".")
-from project_templates import eh_templates as T
-from models.flex_archetypes import DataCentreLoadSpec
-from services.pypsa_service import PyPSAService
-from services.solver_service import run_simulation, SolverConfig
 import routers.results as R
+from models.flex_archetypes import DataCentreLoadSpec
+from project_templates import eh_templates as T
+from services.pypsa_service import PyPSAService
 from services.results.emissions import compute_emissions
+from services.solver_service import SolverConfig, run_simulation
 
 
 def run(tid, kind, scale=1.0):
@@ -26,7 +28,7 @@ def run(tid, kind, scale=1.0):
     co2 = compute_emissions(n, "lopf", result_df=R._result_df)["total_tCO2"]
     mw = sum(float(n.generators.at[g, "p_nom_opt"]) for g in fc)
     print(
-        f"| {tid} | {kind or 'off (default)'} | {'x%g' % scale if scale != 1 else 'template'} | {st} | {n.objective / 1e6:.4f} | {mw:.2f} | {co2:,.1f} |",
+        f"| {tid} | {kind or 'off (default)'} | {f'x{scale:g}' if scale != 1 else 'template'} | {st} | {n.objective / 1e6:.4f} | {mw:.2f} | {co2:,.1f} |",
         flush=True,
     )
 
