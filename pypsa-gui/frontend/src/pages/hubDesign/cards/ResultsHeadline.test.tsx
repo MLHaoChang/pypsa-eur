@@ -15,6 +15,7 @@ import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { REPORT, review } from '../testFixtures'
 import captured from '../../../test/fixtures/headlineKpis.json'
 import { ResultsCard } from './ResultsCard'
+import { OUT_OF_DATE_FIGURES_REASON } from '../../../components/ResultsOutOfDate'
 import { chartFigure } from '../../../components/charts/chartTheme'
 import { HEADLINE_WORDS, headlineFigure } from '../../results/headlineWords'
 import { BELOW_FLOOR_PILL, FEEDER_HELD_PILL, LCOE_NO_SOLVE, LCOE_OUT_OF_DATE, LCOE_NOT_APPLICABLE, LCOE_UNREAD, mixedSourceNote, ReliabilityBullet } from './ResultsHeadline'
@@ -177,6 +178,17 @@ describe('Results headline', () => {
     expect(lcoe.textContent).toContain('Out of date')
     expect(lcoe.textContent).toContain(LCOE_OUT_OF_DATE)
     expect(lcoe.textContent).not.toContain(LCOE_NO_SOLVE)
+    vi.mocked(useResultsOutOfDate).mockReturnValue(false)
+  })
+
+  it("LCOE served from the last run after an edit shows its figure, marked stale (provenance-graph 14)", async () => {
+    vi.mocked(useResultsOutOfDate).mockReturnValue(true)
+    vi.mocked(resultsApi.getHeadlineKpis).mockResolvedValue(withLcoe({ state: 'ready', value: 61.5, reason: null }))
+    mount()
+    const lcoe = await screen.findByTestId('hub-results-lcoe')
+    expect(lcoe.getAttribute('data-state')).toBe('stale')
+    expect(lcoe.querySelector('[data-kpi-value]')).not.toBeNull()
+    expect(lcoe.textContent).toContain(OUT_OF_DATE_FIGURES_REASON)
     vi.mocked(useResultsOutOfDate).mockReturnValue(false)
   })
 

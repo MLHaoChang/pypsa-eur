@@ -10,9 +10,9 @@ import { useUIStore } from '../store/uiStore'
 /** Why and the next step, for a surface whose pill already says "Out of date". */
 export const OUT_OF_DATE_REASON = 'The inputs changed after the last run. Run again to see the figures.'
 export const OUT_OF_DATE_TEXT = `Out of date: ${OUT_OF_DATE_REASON.charAt(0).toLowerCase()}${OUT_OF_DATE_REASON.slice(1)}`
-/** The band above the last run's figures, served while its inputs have changed since. */
-export const OUT_OF_DATE_FIGURES_TEXT =
-  "Out of date: these are the last run's figures; the inputs changed since. Run again to see current figures."
+/** Why a figure shown out of date is still the last run's (provenance-graph 14), and the band above them. */
+export const OUT_OF_DATE_FIGURES_REASON = "These are the last run's figures; the inputs changed since. Run again to see current figures."
+export const OUT_OF_DATE_FIGURES_TEXT = `Out of date: ${OUT_OF_DATE_FIGURES_REASON.charAt(0).toLowerCase()}${OUT_OF_DATE_FIGURES_REASON.slice(1)}`
 
 /** The banner's action in each mode's own words (Guided never says "solve"): both run the dispatch solve the
  *  withheld figures come from, not the study (template-e2e 18). */

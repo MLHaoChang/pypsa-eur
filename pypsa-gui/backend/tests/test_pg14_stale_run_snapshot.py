@@ -150,3 +150,46 @@ def test_an_asset_serves_its_solve_time_economics(client, site):  # noqa: F811
     assert status["status"] == "ok", status
     assert after.headers.get("x-results-state") == OUT_OF_DATE
     assert after.json() == before.json()
+
+
+def test_a_stale_run_reads_its_solve_time_solver_config(client, site, bound_ctx):  # noqa: F811
+    """The copy carries its solve's settings: a settings edit after the run never pairs with the old dispatch."""
+    import dataclasses
+
+    import routers.results as R
+
+    _solved_site(client, site, "pg14_cfg")
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    with bound_ctx(client):
+        solved = dataclasses.replace(R._state["solver_config"])
+        R._state["solver_config"] = dataclasses.replace(solved, transmission_losses=not solved.transmission_losses)
+        run = R._results_run()
+        assert run is not None and run.source == "snapshot"
+        assert run.cfg == solved and run.state["solver_config"] == solved
+        assert R._state["solver_config"] != solved
+
+
+def test_a_solve_without_a_state_drops_the_tag():
+    """An adequacy runner's private solve keeps no copy, so no earlier copy may stay matched to its dispatch."""
+    from types import SimpleNamespace
+
+    n = SimpleNamespace(meta={solve_snapshot.TAG_KEY: "earlier"})
+    solve_snapshot.take(n, None, None)
+    assert solve_snapshot.TAG_KEY not in n.meta
+
+
+MORE_READERS = ["billing", "value_flows", "reserves", "cost_breakdown", "statistics", "prices", "links",
+                "storage", "curtailment", "emissions", "objective_decomposition"]
+
+
+def test_every_reader_answers_as_the_solve_did(client, site):  # noqa: F811
+    """Billing, value flows, reserves and the other readers: the last solve's answer, labelled when it has one."""
+    _solved_site(client, site, "pg14_more")
+    before = {r: client.get(f"/api/results/{r}") for r in MORE_READERS}
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    for reader, b in before.items():
+        a = client.get(f"/api/results/{reader}")
+        assert a.status_code == b.status_code, (reader, b.status_code, a.status_code)
+        if b.status_code == 200:
+            assert a.json() == b.json(), reader
+            assert a.headers.get("x-results-state") == OUT_OF_DATE, reader

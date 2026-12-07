@@ -375,12 +375,17 @@ def _stale_run_snapshot(n) -> ResultsRun | None:
     that solve (a project saved before copies were kept), so the reader withholds as `_not_solved` says."""
     from services import solve_snapshot, study_solve
 
+    from routers.projects import _solver_config_from_dict
+
     snap = solve_snapshot.for_stale_run(n)
-    if snap is None:
+    cfg = None if snap is None else solve_snapshot.config_dict(snap)
+    if cfg is None:
         return None
+    cfg = _solver_config_from_dict(cfg)
     study_solve.note_read("snapshot")
-    # A new dict: a reader's writes (billing's stored frames) never reach the live state through this view.
-    return ResultsRun(snap, dict(_state), _state.get("solver_config"), "snapshot")
+    # A new top-level dict holding the solve's own config: a reader's stores (billing's frames) land in it,
+    # never in the live state, and no reader pairs the copy with edited settings.
+    return ResultsRun(snap, {**_state, "solver_config": cfg}, cfg, "snapshot")
 
 
 def _kept_run_withheld(n) -> bool:
@@ -4181,7 +4186,11 @@ def preview_billing(body: BillingPreviewIn):
                                       "message": "set the commercial config (poc_link) first"})
         n = PyPSAService.get_network()
         if not _dispatch_ready(n):
-            return _not_solved()
+            # A kept run whose inputs changed: its own dispatch and settings, labelled (provenance-graph 14).
+            run = _stale_run_snapshot(n)
+            if run is None or not getattr(run.cfg, "commercial", None):
+                return _not_solved()
+            n, cfg = run.network, run.cfg
         try:
             payload = compute_billing_preview(n, cfg, body.tariff)
         except _VE as exc:

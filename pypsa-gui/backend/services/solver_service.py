@@ -1922,9 +1922,8 @@ def run_simulation(
                     _record_solve_inputs(network, config)
                     _seal_applied(network, _applied)
                     # The network as solved, so a later value edit still serves this run's figures (pg 14).
-                    if state_update is not None:
-                        from services import solve_snapshot
-                        solve_snapshot.take(network, state_update)
+                    from services import solve_snapshot
+                    solve_snapshot.take(network, config, state_update)
                 except Exception as exc:
                     network.meta.pop("assistant_solve_input_fingerprint", None)
                     network.meta.pop("assistant_solve_exact_input_fingerprint", None)

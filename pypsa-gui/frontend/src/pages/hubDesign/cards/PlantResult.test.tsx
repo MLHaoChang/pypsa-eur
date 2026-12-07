@@ -18,7 +18,7 @@ import { NET_REVENUE_BASIS } from '../../results/costBasis'
 import { getObjectiveDecomposition } from '../../../api/results'
 import { useProjectRun } from '../../../hooks/useProjectRun'
 import { RUN_NAME } from '../../../utils/runStatus'
-import { OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 
 vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
 vi.mock('../../../hooks/useProjectRun', () => ({ useProjectRun: vi.fn(() => null) }))
@@ -247,14 +247,18 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('ic-run').textContent).toBe('Running the investment case…')
   })
 
-  it('after an edit: all three figures out of date, never a stale figure', async () => {
+  it("after an edit: net revenue is the last run's own figure, marked stale; NPV and IRR out of date", async () => {
     optimisation('stale')
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
     mount()
     const net = await screen.findByTestId('hub-plant-net-revenue')
     await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('stale'))
-    for (const id of ['hub-plant-net-revenue', 'hub-plant-npv', 'hub-plant-irr']) {
+    // Provenance-graph 14: the run's objective is its own figure, never recombined, so it stays on screen.
+    expect(net.getAttribute('data-state')).toBe('stale')
+    expect(net.textContent).toContain(OUT_OF_DATE_FIGURES_REASON)
+    expect(net.querySelector('[data-kpi-value]')).not.toBeNull()
+    for (const id of ['hub-plant-npv', 'hub-plant-irr']) {
       const k = screen.getByTestId(id)
       expect(k.getAttribute('data-state')).toBe('stale')
       expect(k.textContent).toContain(OUT_OF_DATE_REASON)

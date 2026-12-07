@@ -9,12 +9,15 @@ produced. A successful solve therefore keeps a copy of the network it solved (st
 date, instead of withholding their figures (owner decision PG13-STALE-1 was the stopgap).
 
 The copy is tagged with a per-solve id written into both networks' `meta`, so a copy is only ever served for
-the solve it was taken from. It lives in the project's solver state, is saved beside `network.nc` as
+the solve it was taken from, and carries that solve's solver config, so a reader never pairs it with edited
+settings. It lives in the project's solver state, is saved beside `network.nc` as
 `FILE_NAME` and read back on open (`save` / `restore`).
 """
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import logging
 import uuid
 from pathlib import Path
@@ -24,19 +27,36 @@ logger = logging.getLogger(__name__)
 
 KEY = "solve_snapshot"  # the solver-state key holding the copy
 TAG_KEY = "solve_snapshot_tag"  # `meta` key naming the solve, on the live network and its copy
+CFG_KEY = "solve_snapshot_solver_config"  # `meta` key of the copy: its solve's solver config (JSON)
 FILE_NAME = "solve_snapshot.nc"
 
 
-def take(network: Any, state_update) -> None:
-    """Keep a copy of the just-solved ``network`` through ``state_update`` (the solving project's state).
-    Never fails the solve: without a copy a stale run withholds its figures, as before."""
+def take(network: Any, config: Any, state_update) -> None:
+    """Keep a copy of the just-solved ``network`` and the solver ``config`` it solved with, through
+    ``state_update`` (the solving project's state). A solve with no state to keep it in (an adequacy runner's
+    private copy) drops the tag instead, so no earlier copy is ever served for its dispatch. Never fails the
+    solve: without a copy a stale run withholds its figures, as before."""
+    network.meta.pop(TAG_KEY, None)
+    if state_update is None:
+        return
     try:
         tag = uuid.uuid4().hex
         network.meta[TAG_KEY] = tag
-        state_update(**{KEY: _copy(network)})
+        snap = _copy(network)
+        snap.meta[CFG_KEY] = json.dumps(dataclasses.asdict(config), default=str)
+        state_update(**{KEY: snap})
     except Exception as exc:  # noqa: BLE001 — a missing copy only means withholding later
         network.meta.pop(TAG_KEY, None)
         logger.warning("solve snapshot not kept: %s", exc)
+
+
+def config_dict(snap: Any) -> dict | None:
+    """The solver config the copy's solve used, as saved (`dataclasses.asdict`), or None when unreadable."""
+    try:
+        data = json.loads(snap.meta[CFG_KEY])
+    except Exception:  # noqa: BLE001 — no readable config: the copy is not served
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _copy(network: Any) -> Any:
@@ -68,14 +88,13 @@ def _tag(n: Any) -> str | None:
     return (getattr(n, "meta", None) or {}).get(TAG_KEY)
 
 
-def for_stale_run(n: Any, ctx: Any = None) -> Any | None:
-    """The copy to serve for the live network ``n``: only while its kept run is stale
+def for_stale_run(n: Any) -> Any | None:
+    """The copy to serve for the active project's live network ``n``: only while its kept run is stale
     (`runs.kept_run_stale`), and only the copy of that run's own solve (matching tags). None otherwise."""
     from services.provenance_graph import runs
     from services.pypsa_service import PyPSAService
 
-    ctx = ctx or PyPSAService.get_active_context()
-    snap = held(ctx)
+    snap = held(PyPSAService.get_active_context())
     tag = _tag(n)
     if snap is None or tag is None or _tag(snap) != tag:
         return None

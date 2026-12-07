@@ -651,7 +651,8 @@ class PyPSAService:
                 # results_state.pkl; a template project has none).
                 for key in RESULT_STATE_KEYS:
                     state[key] = None
-                state.pop("solve_snapshot", None)  # `services.solve_snapshot.KEY`: the left project's solve
+                from services import solve_snapshot  # noqa: PLC0415
+                state.pop(solve_snapshot.KEY, None)  # the left project's solve
                 # ★ A different project or blank draft starts from the DEFAULT
                 # solver config (template-e2e issue 32). Carrying the outgoing
                 # one leaked its tariff, finance and periods into the new

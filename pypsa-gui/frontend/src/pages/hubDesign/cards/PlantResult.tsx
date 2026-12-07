@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import SourceRunLine, { runStamp } from '../../../components/SourceRunLine'
-import { OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 import { getObjectiveDecomposition } from '../../../api/results'
 import { simulationApi } from '../../../api/simulation'
 import { networkApi } from '../../../api/network'
@@ -122,12 +122,12 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
     <div className="flex flex-col gap-2" data-testid="hub-plant-result">
       {solving ? (
         <ResultState state="running" reason={NET_REVENUE_RUNNING} />
-      ) : solved && outOfDate ? (
-        <Kpi testId="hub-plant-net-revenue" headline label={words.label} value="" state="stale" reason={OUT_OF_DATE_REASON} />
       ) : solved ? (
+        // Out of date: still the last run's own figure, shown stale (provenance-graph 14).
         <div className="flex flex-col gap-1.5">
           <Kpi testId="hub-plant-net-revenue" headline label={words.label}
-            value={signedMoney(-run!.objective!, 'EUR')} state="ready" basis={basis} />
+            value={signedMoney(-run!.objective!, 'EUR')} state={outOfDate ? 'stale' : 'ready'} basis={basis}
+            reason={outOfDate ? OUT_OF_DATE_FIGURES_REASON : undefined} />
           <SourceRunLine testId="hub-plant-source" mode="guided" source="dispatch" at={run!.at} />
         </div>
       ) : (
