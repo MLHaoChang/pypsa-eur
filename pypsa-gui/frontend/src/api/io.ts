@@ -41,7 +41,7 @@ export const ioApi = {
   /** The result views a workbook can hold; `selected` = included by the project's cards. */
   /** No error toast: the chooser says in place that the tabs could not be listed. */
   resultsWorkbookViews: () => client.get<ResultsWorkbookListing>('/results/workbook/views', { skipErrorToast: true })
-    .then(r => ({ views: r.data.views, run: r.data.run ?? null })),
+    .then((r): ResultsWorkbookListing => ({ views: r.data.views, run: r.data.run ?? null, blocked: r.data.blocked ?? null })),
   /** The results workbook (RW-TABS-1): the cards' views plus `views`, or every view with `all`.
    *  Null before a solve (204). A refusal carries the backend's sentence in its Blob body. */
   exportResultsWorkbook: async (views: string[], all: boolean): Promise<Blob | null> => {
