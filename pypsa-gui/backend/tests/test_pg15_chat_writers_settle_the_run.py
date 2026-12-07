@@ -136,3 +136,50 @@ def test_every_chat_network_writer_is_settled_or_named():
     assert UNSETTLED.keys() <= writers
     for name in sorted(writers):
         assert loop._settles_dispatch(name) is (name not in UNSETTLED), name
+
+
+def test_an_earlier_marker_stands_while_a_chat_writer_runs(client, solved):
+    """A reader during the call still sees the earlier kept edit's marker (no window serving the run as fresh)."""
+    from services.dispatch_status import edit_kept
+    from services.pypsa_service import PyPSAService
+
+    project = solved("pg15_marker_stands")
+    _chat("update_component", {"component_class": "Load", "name": "l", "attrs": {"p_set": 35.0}})
+    seen = []
+
+    def handler():
+        seen.append(edit_kept(PyPSAService.get_network()))
+        return {"ok": True}
+
+    assert loop._settle_kept_run(handler, False)() == {"ok": True}
+    assert seen == [True]
+    assert _kinds(_flow(client, project))["optimisation"] == "not_run"
+
+
+def test_a_project_switch_mid_call_settles_neither_project(client, solved):
+    """The call ended in another project: the run it started on is not cleared, nor the other one's."""
+    import pypsa
+
+    from services.dispatch_status import dispatch_status
+    from services.project_context import ProjectContext
+    from services.pypsa_service import PyPSAService
+
+    solved("pg15_switch")
+    started = PyPSAService.get_active_context()
+    other = ProjectContext(network=pypsa.Network())
+
+    def handler():
+        PyPSAService._set_scoped(other)
+        return {"ok": True}
+
+    loop._settle_kept_run(handler, False)()
+    assert dispatch_status(started.network) == "fresh"
+
+
+def test_the_gate_lets_an_output_be_emptied_never_rewritten():
+    from harness.outcomes import _output_emptied
+
+    before = {"/Bus/a/marginal_price@series": "h1", "/Load/l/p_set@series": "h2"}
+    assert _output_emptied("/Bus/a/marginal_price@series", before, {})
+    assert not _output_emptied("/Bus/a/marginal_price@series", before, {"/Bus/a/marginal_price@series": "h3"})
+    assert not _output_emptied("/Load/l/p_set@series", before, {})  # an input, not a solver output

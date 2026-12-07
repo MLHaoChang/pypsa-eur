@@ -688,7 +688,11 @@ def classify_write(note: dict | None, read: dict | None) -> dict:
             )
         return out("failed", counts=counts, paths_not_done=paths)
     carriers = _new_carriers(note, read)
-    extra = [p for p in diff if not _allowed(note, p, carriers)]
+    before = note.get("state")
+    extra = [
+        p for p in diff
+        if not _allowed(note, p, carriers) and not _output_emptied(p, before, read.get("state"))
+    ]
     if extra:
         return out(
             "partial",
@@ -874,14 +878,8 @@ def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
     """A path the call named: a cell write its cell, a create/delete its rows,
     and the new carriers its rows name (`_new_carriers`)."""
     cls = note["cls"]
-    if path == f"/meta/{_EDIT_KEPT_KEY}":
-        return True  # an in-place write's kept-run marker (`dispatch_status.note_edit_kept`, pg 13/15)
-    if path.endswith("@series"):
-        from services.dispatch_status import is_dispatch_output
-
-        series_cls, _, rest = path[1:].partition("/")
-        if is_dispatch_output(series_cls, rest.rsplit("/", 1)[-1].removesuffix("@series")):
-            return True  # a solver output, emptied with the run a write clears (pg 15)
+    if path == f"/meta/{_EDIT_KEPT_KEY}" and all(i["kind"] == "cell" for i in note["items"]):
+        return True  # an in-place cell write's kept-run marker (`dispatch_status.note_edit_kept`, pg 13/15)
     for carrier in carriers:
         head = f"/Carrier/{carrier}/"
         if path.startswith(head) and "/" not in path[len(head) :]:
@@ -943,7 +941,22 @@ def extra_paths(note: dict, before, read: dict) -> list[str] | _Uncomparable:
     if isinstance(diff, _Uncomparable):
         return diff
     carriers = _new_carriers(note, read)
-    return [p for p in diff if not _allowed(note, p, carriers)]
+    after = read.get("state")
+    return [
+        p for p in diff
+        if not _allowed(note, p, carriers) and not _output_emptied(p, before, after)
+    ]
+
+
+def _output_emptied(path: str, before, after) -> bool:
+    """A solver-output series that was there and is gone: the run cleared with the write (pg 15). A rewritten
+    output stays an extra edit."""
+    if not path.endswith("@series") or path not in before or path in after:
+        return False
+    from services.dispatch_status import is_dispatch_output
+
+    series_cls, _, rest = path[1:].partition("/")
+    return is_dispatch_output(series_cls, rest.rsplit("/", 1)[-1].removesuffix("@series"))
 
 
 def _live_state(ctx) -> dict | _Uncomparable:

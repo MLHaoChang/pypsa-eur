@@ -3290,54 +3290,57 @@ def _settle_kept_run(handler, value_edit: bool, gate_note: dict | None = None):
     dispatch input left the run's dispatch in place, unmarked, and the stale run was served as fresh.
 
     The run is kept, marked by `note_edit_kept`, only for a `value_edit` call (the middleware's value-edit PUT and
-    `PATCH /_bulk`) when the run was fresh, is still fresh and the handler itself marked it (an in-place edit, never
-    a rename); any other write clears it, as a bus edit does over HTTP. A call the row-write gate rolled back
-    (`gate_note["gate"]["rolled_back"]`) wrote nothing, so the run stays as it was. A handler that raises may have written part-way, so a fresh run is marked instead:
-    its verdict drops the marker again when no input moved."""
+    `PATCH /_bulk`) when the run was fresh, is still fresh and the handler itself marked it on this thread (an
+    in-place edit, never a rename); any other write clears it, as a bus edit does over HTTP. An earlier kept
+    edit's marker stays in place throughout, so a reader never sees the stale run unmarked. Nothing is settled
+    when the call ended in another project than it started in, or when the row-write gate rolled it back
+    (`gate_note["gate"]`): that call wrote nothing here. A handler that raises otherwise may have written
+    part-way, so a fresh run is marked; its verdict drops the marker again when no input moved."""
     import functools
 
     @functools.wraps(handler)
     def run(*args, **kwargs):
         from services.dispatch_status import (
-            EDIT_KEPT_KEY,
             clear_dispatch,
             dispatch_status,
             edit_kept,
+            marks_in_thread,
             note_edit_kept,
         )
         from services.pypsa_service import PyPSAService
 
         try:
             with PyPSAService.get_lock():
-                before = PyPSAService.get_network()
+                ctx = PyPSAService.get_active_context()
+                before = ctx.network
                 pre = dispatch_status(before)
-                # Dropped so the handler's own mark is told apart from an earlier kept edit's.
-                held = before.meta.pop(EDIT_KEPT_KEY, None)
+            marks = marks_in_thread()
         except Exception:  # noqa: BLE001 — unknown, as in the middleware: leave the run alone
             return handler(*args, **kwargs)
+
+        def rolled_back(key):
+            return bool(((gate_note or {}).get("gate") or {}).get(key))
+
         try:
             result = handler(*args, **kwargs)
         except BaseException:
-            with PyPSAService.get_lock():
-                if held:
-                    before.meta[EDIT_KEPT_KEY] = held
-                if pre == "fresh":
-                    note_edit_kept(before)
+            if pre == "fresh" and not rolled_back("rolled_back_on_raise"):
+                with PyPSAService.get_lock():
+                    if PyPSAService.get_active_context() is ctx and ctx.network is before:
+                        note_edit_kept(before)
             raise
-        if (gate_note or {}).get("gate", {}).get("rolled_back"):
-            with PyPSAService.get_lock():
-                if held:
-                    before.meta[EDIT_KEPT_KEY] = held
-            return result
-        if pre == "none":
+        if pre == "none" or rolled_back("rolled_back"):
             return result
         try:
             with PyPSAService.get_lock():
-                after = PyPSAService.get_network()
+                if PyPSAService.get_active_context() is not ctx:
+                    return result  # the project switched mid-call: its run is not this call's to settle
+                after = ctx.network
                 kept = (
                     value_edit
                     and pre == "fresh"
                     and after is before
+                    and marks_in_thread() > marks
                     and edit_kept(after)
                     and dispatch_status(after) == "fresh"
                 )
