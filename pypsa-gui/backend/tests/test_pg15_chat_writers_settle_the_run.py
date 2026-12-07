@@ -351,6 +351,10 @@ def test_the_gate_lets_an_output_be_emptied_never_rewritten():
 
     marker = "/meta/assistant_edit_kept_run"
     assert _output_emptied(marker, {marker: "t"}, {})  # dropped with the run
+    out = "/Bus/a/marginal_price@series"
+    assert not _output_emptied(
+        marker, {marker: "t", out: "h"}, {out: "h"}
+    )  # dropped, the run kept
     assert not _output_emptied(
         marker, {}, {marker: "t"}
     )  # set: only a cell write may (`_allowed`)
@@ -412,3 +416,42 @@ def test_a_cleared_run_resets_the_simulation_status(client, solved):
         {"updates": {"2025-01-01T00:00:00": {"objective": 2}}},
     )
     assert client.get("/api/simulation/status").json()["status"] == "idle"
+
+
+def test_a_chat_call_the_gate_rolls_back_leaves_a_marked_run_as_it_was(
+    client, solved, monkeypatch
+):
+    """Through the real dispatch path (GK B 85, B3): the loop hands the gate's note to the seam. A bulk Bus edit
+    that also writes a cell it did not name is rolled back, so the kept, marked run stands; the same call without
+    the extra edit clears it."""
+    from services import chat_tools
+    from services.dispatch_status import edit_kept
+    from services.pypsa_service import PyPSAService
+
+    project = solved("pg15_gate_rollback")
+    _chat(
+        "update_component",
+        {"component_class": "Load", "name": "l", "attrs": {"p_set": 35.0}},
+    )
+    assert _kinds(_flow(client, project))["optimisation"] == "stale"
+    name = "bulk_update_components"
+    real = chat_tools.DISPATCHERS[name]
+
+    def extra(*a, **k):
+        out = real(*a, **k)
+        PyPSAService.get_network().generators.at["g", "marginal_cost"] = (
+            99.0  # not named: an extra edit
+        )
+        return out
+
+    args = {"component_class": "Bus", "names": ["a"], "updates": {"v_nom": 400.0}}
+    monkeypatch.setitem(chat_tools.DISPATCHERS, name, extra)
+    result = _chat(name, args)
+    assert result["_outcome"]["outcome"] == "denied", result
+    assert PyPSAService.get_network().generators.at["g", "marginal_cost"] == 20.0
+    assert edit_kept(PyPSAService.get_network())
+    assert _kinds(_flow(client, project))["optimisation"] == "stale"
+
+    monkeypatch.setitem(chat_tools.DISPATCHERS, name, real)
+    assert (_chat(name, args).get("_outcome") or {}).get("outcome") == "completed"
+    assert _kinds(_flow(client, project))["optimisation"] == "not_run"
