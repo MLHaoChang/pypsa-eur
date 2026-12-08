@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Each grid-readiness scorecard row's note now reads as separate sentences ending in a full stop, for every template and workload kind, and the after-mitigation label for a UPS reads "After the UPS battery".
