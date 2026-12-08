@@ -1065,7 +1065,7 @@ def test_the_after_value_names_each_unit_its_kind_latency_and_asset(tmp_path):
                  "basis": "UPS, walks in over 15 s",
                  "target": {"section": "assets", "panel": None, "component": "StorageUnit",
                             "entity": "ups_battery", "field": None}}
-    assert "'ups_battery' walks in over 15 s (UPS, assumed)" in rows["ramp_rate"]["after_battery"]["note"]
+    assert "“UPS battery” walks in over 15 s (UPS, assumed)" in rows["ramp_rate"]["after_battery"]["note"]
 
 
 def test_the_counts_read_the_row_verdict_never_the_after_value(tmp_path):

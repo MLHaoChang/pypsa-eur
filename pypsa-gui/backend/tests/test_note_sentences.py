@@ -15,13 +15,13 @@ from services.adequacy.grid_readiness import _note_sentences as S
         ("a; b", "A. B."),
         ("already done.", "Already done."),
         ("is it?; yes!", "Is it? Yes!"),
-        ("lists as: ", "Lists as:"),
+        ("lists as: ", "Lists as."),
         ("x (a; b); c", "X (a; b). C."),
         ("x [a; b]; c", "X [a; b]. C."),
         ("a ); b", "A ). B."),
         ("no input: Motor rating not set", "No input: Motor rating not set."),
         ("p_nom low; S_k 5 MVA", "p_nom low. S_k 5 MVA."),
-        ("a;b", "a;b."),
+        ("a;b", "A. B."),
         ("eGrid offline; b", "eGrid offline. B."),
         ("no unit named “a; b”; c", "No unit named “a; b”. C."),
         ("a; ; b", "A. B."),
@@ -29,3 +29,50 @@ from services.adequacy.grid_readiness import _note_sentences as S
 )
 def test_note_sentences(note, want):
     assert S(note) == want
+
+
+@pytest.mark.parametrize(
+    "note, keep, want",
+    [
+        ("Your assumption: a; b; c", ["a; b; c"], "Your assumption: a; b; c."),
+        ("x; typed note; y", ["typed note"], "X. typed note. Y."),
+    ],
+)
+def test_user_typed_text_stays_as_written(note, keep, want):
+    assert S(note, keep) == want
+
+
+def _every_sentence_clean(text):
+    import re
+
+    depth, bare = 0, ""
+    for ch in text:
+        depth = max(0, depth + (ch in "([“") - (ch in ")]”"))
+        bare += "" if depth else ch
+    assert text.endswith(".") or text.endswith("?") or text.endswith("!"), text
+    assert "; " not in bare and ";" not in bare, text
+    assert not re.search(r"\. [a-z]+(?=[ .,;)])", text), text
+
+
+def _workload_projects():
+    from tests import test_grid_readiness as TG
+
+    kinds = [
+        ("eh_datacenter", {"utilisation": k})
+        for k in ("ai_training", "inference", "flat", "mixed")
+    ]
+    others = [(t, None) for t in TG.T.BUILDERS if t != "eh_datacenter"]
+    return kinds + others
+
+
+@pytest.mark.parametrize("tid, load", _workload_projects(), ids=lambda v: str(v))
+def test_every_scorecard_note_reads_as_sentences(tmp_path, tid, load):
+    from tests import test_grid_readiness as TG
+
+    d, n = TG._project(tmp_path, tid, dc_load=load)
+    for row in TG.G.grid_readiness(d, n, TG.PROFILE)["rows"]:
+        if row["note"]:
+            _every_sentence_clean(row["note"])
+        after = row.get("after_battery")
+        if after and after.get("note"):
+            _every_sentence_clean(after["note"])

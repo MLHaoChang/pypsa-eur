@@ -265,7 +265,7 @@ function ScoreRow({ row, mode, onJump, fieldWords, noAssistant }: {
                 : '')
               // An unknown row's next step is its missing input (a study to run, a value
               // to enter): the Ask carries it, since Guided has no jump (UX review).
-              + (row.verdict === 'unknown' ? ` It is not known yet (${row.note ?? 'an input is missing'}): `
+              + (row.verdict === 'unknown' ? ` It is not known yet (${(row.note ?? 'an input is missing').replace(/\.$/, '')}): `
                 + 'what is needed, and can you do it for me?' : ''))}
             disabled={noAssistant} title={noAssistant ? NO_ASSISTANT : ASK_TITLE}
             className="shrink-0 inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[11px] text-muted hover:border-accent hover:text-accent disabled:opacity-50 disabled:hover:border-border disabled:hover:text-muted">
