@@ -30,6 +30,6 @@ Real app (backend :8000, Vite :5173), signed in as the dev admin, desktop 1440×
 | 07 | 9 | minor | Two sessions of one account both hold the edit lock | file (GK B) |
 | 08 | 5 | polish | PSS/E: sentence as default name; 26 identical assumption lines | file |
 
-Counts: 1 major, 4 minor, 2 polish, 1 minor-file (07 counted above). Blockers: none. Fork findings: none new; PIO 06 owns the kind rule.
+Counts: 1 major, 5 minor, 2 polish, no blockers. Fork findings: none new; PIO 06 owns the kind rule.
 
 Shots (`shots/`): 03-projects, 04-blank, 12-tpl, 15-tpl-click, 17-imp-raw, 18-psse-opened, 19-wb, 26-share, 28-viewer-list, 29-viewer-open, 30-list-dark.
