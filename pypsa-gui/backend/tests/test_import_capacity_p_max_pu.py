@@ -217,7 +217,7 @@ def test_a_low_pu_at_the_peak_hour_never_passes():
     assert p["grid_connection_mw"] == 10.0 and p["connection_check"] == "exceeds"
     assert "grid_connection_by_period" not in p
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
-        "up to 10.0 MW · peak import 6.0 MW · exceeds the limit by 2.0 MW at 2030-01-01 02:00"
+        "up to 10.0 MW · peak import 6.0 MW · exceeds the limit by 2.0 MW at 1 Jan 2030, 02:00"
     )
 
 

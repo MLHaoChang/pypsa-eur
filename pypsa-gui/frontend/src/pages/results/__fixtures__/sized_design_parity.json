@@ -1552,12 +1552,12 @@
      "grid_connection_breaches": [
       {
        "period": "2040",
-       "at": "01 Jan 00:00",
+       "at": "1 Jan 00:00",
        "margin_mw": 2.0
       },
       {
        "period": "2045",
-       "at": "01 Jul 13:00",
+       "at": "1 Jul 13:00",
        "margin_mw": 0.04
       }
      ]
@@ -1565,7 +1565,7 @@
     "not_counted": [
      [
       "Grid connection (import limit, not counted)",
-      "up to 10.0 MW · peak import 9.0 MW · exceeds the limit in 2040 by 2.0 MW at 01 Jan 00:00 · exceeds the limit in 2045 by less than 0.1 MW at 01 Jul 13:00"
+      "up to 10.0 MW · peak import 9.0 MW · exceeds the limit in 2040 by 2.0 MW at 1 Jan 00:00 · exceeds the limit in 2045 by less than 0.1 MW at 1 Jul 13:00"
      ]
     ]
    },
@@ -1577,7 +1577,7 @@
      "grid_connection_breaches": [
       {
        "period": null,
-       "at": "2030-01-01 02:00",
+       "at": "1 Jan 2030, 02:00",
        "margin_mw": 2.0
       }
      ]
@@ -1585,7 +1585,7 @@
     "not_counted": [
      [
       "Grid connection (import limit, not counted)",
-      "up to 10.0 MW · peak import 6.0 MW · exceeds the limit by 2.0 MW at 2030-01-01 02:00"
+      "up to 10.0 MW · peak import 6.0 MW · exceeds the limit by 2.0 MW at 1 Jan 2030, 02:00"
      ]
     ]
    },

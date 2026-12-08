@@ -508,7 +508,7 @@ describe('Key capacities leaves out the grid supply (template-e2e 18)', () => {
     flowWith({ state: 'not_needed', connection_limit: { mw: 20, refusal: null, links: ['subsea_tie'] } })
     renderTab()
     await vi.waitFor(() => expect(screen.getByTestId('summary-cap-grid-note').textContent)
-      .toBe('Grid supply: none, the site runs off the grid.'))
+      .toBe('Grid connection: none, the site runs off the grid.'))
   })
   it('shows no grid note until the flow is read', async () => {
     api.getStatistics.mockResolvedValue(GRID_STATS)

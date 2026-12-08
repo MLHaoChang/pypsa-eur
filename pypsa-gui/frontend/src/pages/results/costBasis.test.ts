@@ -113,11 +113,11 @@ describe('the grid supply note (Key capacities)', () => {
   })
   it('says an off-grid site imports nothing, whatever its tie is rated (the island microgrid)', () => {
     expect(gridSupplyWords({ state: 'not_needed', connection_limit: { mw: 20, refusal: null, links: ['tie'] } }))
-      .toBe('Grid supply: none, the site runs off the grid.')
+      .toBe('Grid connection: none, the site runs off the grid.')
   })
   it('says a tie that carries no power imports nothing, in the same words (template-e2e 51)', () => {
     expect(gridSupplyWords({ state: 'complete', connection_limit: { mw: 0, rating_mw: 20, refusal: null, links: ['tie'] } }))
-      .toBe('Grid supply: none, the site runs off the grid.')
+      .toBe('Grid connection: none, the site runs off the grid.')
   })
   it("says the server's reason where the network fixes no limit, and nothing until the flow is read", () => {
     expect(gridSupplyWords(conn(null, 'The connection limit is 0 MW: set one or choose another site type.')))

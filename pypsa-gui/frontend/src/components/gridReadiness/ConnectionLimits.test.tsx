@@ -313,6 +313,13 @@ describe('ConnectionLimits', () => {
       mount()
       expect((await screen.findByTestId('connection-limit-note')).textContent).toBe(hub.note)
       expect(screen.queryByTestId('connection-limit-refusal')).toBeNull()
+      // Its p_nom is a rating the site draws nothing through, never "the most the site can draw" (UX 42).
+      const line = await screen.findByTestId('connection-limit-connection_limit')
+      expect(line.textContent).toMatch(/^Connection rating: 20 MW/)
+      expect(line.textContent).toContain(
+        "The connection's rating. This site draws nothing through it while it runs off the grid.")
+      expect(line.textContent).not.toMatch(/most the site can draw/)
+      expect(screen.getByRole('button', { name: 'Save connection rating' })).toBeTruthy()
     } finally { hub.note = undefined }
   })
 

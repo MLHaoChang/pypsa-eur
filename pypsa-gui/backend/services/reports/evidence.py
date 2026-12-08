@@ -586,7 +586,7 @@ def _excess_words(excess: float) -> str:
 
 def _breach_words(b: dict) -> str:
     """One period over a moving limit: "exceeds the limit in 2040 by 2.0 MW
-    at 01 Jan 01:00" (on one period, no period and the hour with its year)."""
+    at 1 Jan 01:00" (on one period, no period and "1 Jan 2030, 01:00")."""
     where = f" in {b['period']}" if b.get("period") else ""
     return f"exceeds the limit{where} {_excess_words(b['margin_mw'])} at {b['at']}"
 

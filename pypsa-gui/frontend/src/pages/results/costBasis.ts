@@ -145,8 +145,8 @@ export function objectiveConstant(dec: ObjectiveDecomposition | null | undefined
 
 type ConnectionSection = Pick<FlowSection, 'state' | 'connection_limit'>
 
-/** te 18's line for a site with no grid supply (`flow_service.OFF_GRID_WORDS`). */
-export const OFF_GRID_SUPPLY = 'Grid supply: none, the site runs off the grid.'
+/** te 18's line for a site with no grid supply: the server's `flow_service.CAP_OFF_GRID` (UX 42 on #2414). */
+export const OFF_GRID_SUPPLY = 'Grid connection: none, the site runs off the grid.'
 
 /**
  * Key capacities' line for the grid supply it does not list (template-e2e 18), read from the flow's connection

@@ -844,8 +844,8 @@ EDGE_SIZING = [
         "grid_import_peak_by_period": {"2030": 9.0, "2040": 7.0, "2045": 4.0},
         "connection_check": "exceeds",
         "grid_connection_breaches": [
-            {"period": "2040", "at": "01 Jan 00:00", "margin_mw": 2.0},
-            {"period": "2045", "at": "01 Jul 13:00", "margin_mw": 0.04},
+            {"period": "2040", "at": "1 Jan 00:00", "margin_mw": 2.0},
+            {"period": "2045", "at": "1 Jul 13:00", "margin_mw": 0.04},
         ],
     },
     {
@@ -853,7 +853,7 @@ EDGE_SIZING = [
         "grid_import_peak_mw": 6.0,
         "connection_check": "exceeds",
         "grid_connection_breaches": [
-            {"period": None, "at": "2030-01-01 02:00", "margin_mw": 2.0}
+            {"period": None, "at": "1 Jan 2030, 02:00", "margin_mw": 2.0}
         ],
     },
     {

@@ -220,7 +220,9 @@ def _hour_words(at, staged: bool) -> str:
     a representative year of their own, so its hour reads without one."""
     if not hasattr(at, "strftime"):
         return str(at)
-    return at.strftime("%d %b %H:%M" if staged else "%Y-%m-%d %H:%M")
+    # "1 Jan 00:00"; on one period "1 Jan 2030, 02:00" (UX 42 on #2414).
+    day = f"{at.day} {at.strftime('%b')}"
+    return f"{day} {at:%H:%M}" if staged else f"{day} {at.year}, {at:%H:%M}"
 
 
 def _breaches(n, links: tuple[str, ...], limit_t) -> list[dict[str, Any]]:
