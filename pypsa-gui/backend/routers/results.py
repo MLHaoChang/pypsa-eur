@@ -3469,6 +3469,10 @@ def _get_results_workbook_views(n, user: User):
     from_study = None if solved or study_solve.fallback() is None else _study_workbook_views(n, user)
     if from_study is not None:
         study_solve.note_study_read()  # the chooser lists the study solve's tabs (te 58)
+    # `blocked`: the sentence the export's 409 gives when a kept run is out of date, so the chooser
+    # says that rather than "Not run yet"; no view then gives a reason of its own, since "no results in
+    # this solve" would be false of the kept run (UX 42 on provenance-graph 14).
+    blocked = WORKBOOK_STALE_MESSAGE if not solved and from_study is None and _kept_run_out_of_date(n) else None
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(str(user.id))  # the probes read through the chat tools
     try:
@@ -3479,16 +3483,13 @@ def _get_results_workbook_views(n, user: User):
             rows.append({"view_id": v.view_id, "label": v.label, "card": v.card,
                          "card_label": CARD_BY_ID[v.card].label, "selected": v.view_id in default,
                          "available": status == "available",
-                         "reason": None if status == "available" else _WORKBOOK_NO_DATA.get(
+                         "reason": None if status == "available" or blocked else _WORKBOOK_NO_DATA.get(
                              status, "Not available for this project")})
     finally:
         chat_tools.set_acting_user(previous)
     run = _workbook_run(user)
     # The run the workbook holds (its About sheet names the same one): the
     # chooser says which run it exports, beside a past run on Results.
-    # `blocked`: the sentence the export's 409 gives when a kept run is out of date, so the chooser
-    # says that rather than "Not run yet" (UX 42 on provenance-graph 14).
-    blocked = WORKBOOK_STALE_MESSAGE if not solved and from_study is None and _kept_run_out_of_date(n) else None
     return {"views": rows, "blocked": blocked, "run": None if run is None else {
         "run_id": run.get("run_id"), "started_at": run.get("started_at")}}
 

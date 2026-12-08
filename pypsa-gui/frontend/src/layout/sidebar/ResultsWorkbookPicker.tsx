@@ -173,7 +173,7 @@ export function ResultsWorkbookPicker({ value, onChange }: {
                       onChange={() => toggle(v.view_id)} />
                     {tabLabel(v)}
                   </span>
-                  {!v.available && <span className="ml-5 text-[9px]">{v.reason}</span>}
+                  {!v.available && v.reason && <span className="ml-5 text-[9px]">{v.reason}</span>}
                 </label>
               )
             })}

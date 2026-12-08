@@ -380,6 +380,8 @@ def test_the_workbook_chooser_says_why_a_stale_run_is_blocked(client, site):  # 
     assert (
         stale.status_code == 200 and stale.json()["blocked"] == WORKBOOK_STALE_MESSAGE
     )
+    # Under the refusal no view says "no results in this solve": false of the kept run (UX 42).
+    assert all(v["reason"] is None for v in stale.json()["views"])
 
 
 def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # noqa: F811
