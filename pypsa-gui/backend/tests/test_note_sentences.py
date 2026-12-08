@@ -22,6 +22,8 @@ from services.adequacy.grid_readiness import _note_sentences as S
         ("no input: Motor rating not set", "No input: Motor rating not set."),
         ("p_nom low; S_k 5 MVA", "p_nom low. S_k 5 MVA."),
         ("a;b", "a;b."),
+        ("eGrid offline; b", "eGrid offline. B."),
+        ("no unit named “a; b”; c", "No unit named “a; b”. C."),
         ("a; ; b", "A. B."),
     ],
 )

@@ -2986,7 +2986,7 @@ def _note_sentences(note: str) -> str:
         return note
     clauses, depth, cur = [], 0, ""
     for i, ch in enumerate(note):
-        depth = max(0, depth + (ch in "([") - (ch in ")]"))
+        depth = max(0, depth + (ch in "([“") - (ch in ")]”"))
         if ch == ";" and depth <= 0 and note[i + 1:i + 2] == " ":
             clauses.append(cur)
             cur = ""
