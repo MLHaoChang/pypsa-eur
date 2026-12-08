@@ -632,6 +632,17 @@ def test_a_report_on_another_network_at_the_read_reads_stale(tmp_path, world):
     )
 
 
+@pytest.mark.parametrize("missing", ["absent", None, ""])
+def test_a_report_that_records_no_network_at_the_read_reads_stale(tmp_path, world, missing):
+    path, ctx = _run(tmp_path)
+    if missing == "absent":
+        world["report"].pop("network_fingerprint")
+    else:
+        world["report"]["network_fingerprint"] = missing
+    got = run_ppa.read(_read(path), ctx)
+    assert (got["state"], got["reason"]) == ("stale", run_ppa.UNRECORDED)
+
+
 def test_a_changed_case_at_the_read_reads_stale(tmp_path, world):
     path, ctx = _run(tmp_path)
     world["body"]["report"].update(stale=True, current_hash="h9")

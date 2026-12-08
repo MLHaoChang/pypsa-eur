@@ -55,6 +55,14 @@ def test_a_refusal_before_the_read_stores_none():
     assert record["status"] == "refused" and "network_fingerprint" not in stored
 
 
+@pytest.mark.parametrize("unread", [None, "", 7])
+def test_a_build_that_read_no_fingerprint_stores_none(unread):
+    case = S.to_finance_case("s2")
+    record, stored = _run(_recording(lambda: case, fp=unread))
+    assert record["status"] == "done", record
+    assert "network_fingerprint" not in stored
+
+
 def test_a_build_that_does_not_say_stores_none():
     case = S.to_finance_case("s2")
     _, stored = _run(lambda: case)
@@ -144,6 +152,16 @@ def test_a_build_on_another_network_reads_none(build_on):
 
 
 def test_a_build_outside_the_runner_reads_nothing_into_no_stats(build_on):
-    make, _, _ = build_on
+    make, _, reads = build_on
     assert BUILD_STATS.get() is None
     assert make()().flags == ()
+    assert reads == []  # nobody keeps it: no walk under the lock
+
+
+def test_a_network_swapped_after_the_request_reads_none(build_on):
+    """The identity is checked under the build's lock, not only on the request:
+    a context whose network was replaced since does not lend its fingerprint."""
+    make, ctx, reads = build_on
+    build = make()
+    ctx.network = object()
+    assert "network_fingerprint" not in _stats(build) and reads == []

@@ -465,7 +465,7 @@ def evaluate(task, step_id, frozen, ctx) -> dict:
     built_on = report.get("network_fingerprint")
     if not isinstance(built_on, str) or not built_on:
         return out(STALE, UNRECORDED)
-    if fingerprint is None or built_on != fingerprint:
+    if built_on != fingerprint:
         return out(STALE, "the network changed since the investment case was built")
     price, currency, year = (
         payload.get(k)
@@ -603,7 +603,10 @@ def _check(task, rec, ctx) -> dict:
         return _no(
             STALE, "the investment case's inputs changed after the PPA price was read"
         )
-    if report.get("network_fingerprint") != rec["fingerprint"]:
+    built_on = report.get("network_fingerprint")
+    if not isinstance(built_on, str) or not built_on:
+        return _no(STALE, UNRECORDED)
+    if built_on != rec["fingerprint"]:
         return _no(STALE, "the stored investment case was built on another network")
     payload = _payload(report)
     if (
