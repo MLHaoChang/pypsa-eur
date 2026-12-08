@@ -3,7 +3,7 @@
 
 # 01 — Light-theme screenshots of a solved project (THEME-LIGHT (d) follow-up)
 
-Status: needs-info
+Status: done
 Type: task
 Review: UX 37
 Source: owner decision TL-SHOTS-12 (2026-12-01): #2195 merges with its 12 home/admin shots; the solved-project shots move here.
@@ -32,3 +32,9 @@ The eight screens above are shot in light and dark, committed under `.scratch/th
 ## Comments
 
 Triage 2026-12-01: the shot harness run was refused by the auto-mode classifier; needs an owner allow-rule or a manual run.
+
+Done 2026-12-08 (THEME-SHOTS-1, owner-approved harness run). Shots: `.scratch/theme-light/shots-d/` (`light-*` / `dark-*`: compare, timeseries, load-profile, cost-buildup, toast, crashed, canvas-satellite, canvas-hybrid, basemap-blank).
+- The harness's solve was refused with `site_location_missing` (template buses have no x/y), so no run ever completed. `ui-cohesion-shots.mjs` now places the buses first; the solve is optimal.
+- The toast and the crashed panel are not reachable from a normal flow: `scripts/theme-shots-extra.mjs` mounts the app's own react-hot-toast and `ErrorBoundary` over the solved project.
+- Colour read of the shots I viewed (toast light/dark-crashed, satellite light/dark, compare dark, cost build-up dark; small copies): no wrong-theme colours found, so no fix landed. The other shots are committed unread by me; UX 42 reviews them.
+- Limits: the harness blocks external hosts, so satellite and hybrid show the legend and controls but no map tiles. Compare shows its empty state (needs a second project). Shots are 1280x800 JPEGs.
