@@ -111,6 +111,8 @@ export interface FlowConnectionLimit {
   refusal: string | null
   /** `flow_service.CAP_OFF_GRID` where the tie carries no power (`mw` 0). */
   note?: string
+  /** Why a weak-grid study can't run on that tie (`CAP_OFF_GRID_STUDY`), in the server's words. */
+  study_refusal?: string
   /** The grid import links the limit is read from, as the study selects them. */
   links: string[]
 }

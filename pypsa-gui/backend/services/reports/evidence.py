@@ -571,10 +571,7 @@ def _connection_cell(payload: dict) -> str:
         return cell + " · within the limit"
     if breaches is not None:
         return cell + "".join(f" · {_breach_words(b)}" for b in breaches)
-    # Rounded first: 40.05 - 40 is 0.04999..., an excess of 0.05 all the same.
-    excess = round(peak - limit, 9)
-    cell += (" · exceeds the limit by less than 0.1 MW" if excess < 0.05 else
-             f" · exceeds the limit by {F.fmt_number(excess, unit='MW', digits=1)}")
+    cell += f" · exceeds the limit {_excess_words(peak - limit)}"
     over = [k for k, v in (payload.get("grid_import_peak_by_period") or {}).items()
             if v > limit + CONNECTION_TOL_MW]
     return cell + (f" · in {_and(over)}" if over else "")
@@ -589,7 +586,7 @@ def _excess_words(excess: float) -> str:
 
 def _breach_words(b: dict) -> str:
     """One period over a moving limit: "exceeds the limit in 2040 by 2.0 MW
-    at 2040-01-01 01:00" (no period on one period)."""
+    at 01 Jan 01:00" (on one period, no period and the hour with its year)."""
     where = f" in {b['period']}" if b.get("period") else ""
     return f"exceeds the limit{where} {_excess_words(b['margin_mw'])} at {b['at']}"
 

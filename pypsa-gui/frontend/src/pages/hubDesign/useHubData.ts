@@ -157,7 +157,7 @@ export function useTemplateForm(template: EhTemplateMeta | null):
       importRefusal: limit.refusal ?? 'The connection limit can\'t be read from the network.' }
   }
   // A tie that carries no power: a weak-grid study has no connection to run on (template-e2e 51).
-  if (limit.mw === 0) return { ...form, importMw: '', importPending: false, importRefusal: `${limit.note ?? 'Grid connection: none, the site runs off the grid.'} Choose another site type.` }
+  if (limit.study_refusal) return { ...form, importMw: '', importPending: false, importRefusal: limit.study_refusal }
   // The rating, which the study writes back as the links' p_nom (they keep their p_max_pu).
   return { ...form, importMw: String(limit.rating_mw ?? limit.mw), importPending: false, importRefusal: null }
 }

@@ -51,7 +51,8 @@ describe('useTemplateForm', () => {
   it("refuses an open tie in te 18's words, as the server's CAP_OFF_GRID_STUDY does", async () => {
     vi.mocked(getProjectFlow).mockResolvedValue(flowWith({
       mw: 0, rating_mw: 20, refusal: null, links: ['grid_import'],
-      note: 'Grid connection: none, the site runs off the grid.' }))
+      note: 'Grid connection: none, the site runs off the grid.',
+      study_refusal: 'Grid connection: none, the site runs off the grid. Choose another site type.' }))
     const result = render()
     const words = 'Grid connection: none, the site runs off the grid. Choose another site type.'
     await waitFor(() => expect(result.current.importRefusal).toBe(words))

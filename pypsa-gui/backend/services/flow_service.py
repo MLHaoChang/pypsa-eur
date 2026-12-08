@@ -416,6 +416,10 @@ CAP_OFF_GRID = f"Grid connection: {OFF_GRID_WORDS}."
 CAP_OFF_GRID_STUDY = f"{CAP_OFF_GRID} Choose another site type."
 
 
+class _NonFinitePu(ValueError):
+    """An import Link's ``p_max_pu`` is NaN or infinite (GK A 46 T3)."""
+
+
 def _import_limits(n, links: tuple[str, ...]) -> tuple[pd.Series, dict[Any, float]]:
     """``(limit per snapshot, limit per period)`` of the import ``links``:
     ``p_nom × p_max_pu(t)`` (the ``links_t`` series where a Link has one,
@@ -423,8 +427,9 @@ def _import_limits(n, links: tuple[str, ...]) -> tuple[pd.Series, dict[Any, floa
     periods it is active (`activity.active_mask`, GK A 46 T2), and per period
     the sum of each Link's ``p_nom ×`` its largest ``p_max_pu`` there (the
     period key None on one period). A negative ``p_max_pu`` imports nothing.
-    ValueError on a non-finite ``p_max_pu``, static or any series value
-    (T3): unreadable, never 0."""
+    _NonFinitePu on a non-finite ``p_max_pu``, static or any series value
+    (T3): unreadable, never 0. A period with no snapshot has no limit and is
+    left out."""
     from services.adequacy.activity import active_mask
 
     table = n.links
@@ -437,11 +442,11 @@ def _import_limits(n, links: tuple[str, ...]) -> tuple[pd.Series, dict[Any, floa
     for name in links:
         static = float(table.at[name, "p_max_pu"]) if "p_max_pu" in table.columns else 1.0
         if not math.isfinite(static):
-            raise ValueError(f"p_max_pu of {name} is not finite")
+            raise _NonFinitePu(f"p_max_pu of {name} is not finite")
         if series is not None and name in series.columns:
             values = series[name].reindex(snaps).astype(float).to_numpy()
             if not np.isfinite(values).all():
-                raise ValueError(f"p_max_pu series of {name} is not finite")
+                raise _NonFinitePu(f"p_max_pu series of {name} is not finite")
         else:
             values = np.full(len(snaps), static)
         pu[name] = np.clip(values, 0.0, None)
@@ -450,13 +455,15 @@ def _import_limits(n, links: tuple[str, ...]) -> tuple[pd.Series, dict[Any, floa
     for period in periods:
         active = active_mask(n, "links", "ALL" if period is None else int(period))
         rows = np.ones(len(snaps), dtype=bool) if period is None else np.asarray(at == period)
+        if not rows.any():
+            continue
         mw = 0.0
         for name in links:
             if not bool(active.get(name, True)):
                 continue
             p_nom = float(table.at[name, "p_nom"])
             total[rows] += p_nom * pu[name][rows]
-            mw += p_nom * float(pu[name][rows].max()) if rows.any() else 0.0
+            mw += p_nom * float(pu[name][rows].max())
         by_period[None if period is None else int(period)] = mw
     return pd.Series(total, index=snaps), by_period
 
@@ -523,7 +530,7 @@ def import_capacity(n, body: dict) -> ImportCapacity:
         if not rating > 0:
             return ImportCapacity(links, None, CAP_ZERO)
         limit_t, by_period = _import_limits(n, links)
-    except ValueError:
+    except _NonFinitePu:
         # A non-finite p_max_pu (GK A 46 T3): unreadable, never 0 or off the grid.
         return ImportCapacity(links, None, CAP_UNREADABLE)
     except Exception:                                    # noqa: BLE001 — refused, never the template's
@@ -1848,7 +1855,10 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
                                        "refusal": facts.import_cap.refusal,
                                        "links": list(facts.import_cap.links)}
             if facts.import_cap.off_grid:
+                # The note readiness shows, and why a weak-grid study can't
+                # run: the server's words, never composed on the client.
                 row["connection_limit"]["note"] = CAP_OFF_GRID
+                row["connection_limit"]["study_refusal"] = CAP_OFF_GRID_STUDY
             if facts.energization:
                 # template-e2e 02b: a staged template's energization schedule,
                 # one MW per period ({min, max} for a period that varies), as
