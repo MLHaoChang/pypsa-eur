@@ -156,6 +156,8 @@ def front_rows(record: dict) -> list[dict]:
                 "failure": None if ok else _failure(p),
                 "level": NOT_READ if level is None else _sig(level),
                 "co2_cap": "none" if cap is None else _sig(cap),
+                # The case currency (ISO), as the panel labels cost (costScale).
+                "currency": res.get("currency") or "EUR",
                 "cost": _num(v.get("total_eur_per_yr")),
                 "capex": _num(v.get("capex_eur_per_yr")),
                 "opex": _num(v.get("opex_eur_per_yr")),
@@ -231,7 +233,7 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
 
 
 # What an apply card binds: the row as the read showed it (GK A F2).
-BOUND_FIELDS = ("level", "co2_cap", "cost", "built")
+BOUND_FIELDS = ("level", "co2_cap", "cost", "currency", "built")
 
 
 def bound_row_changed(row: dict | None, bound: dict) -> list[str]:
@@ -260,6 +262,8 @@ def bound_row_changed(row: dict | None, bound: dict) -> list[str]:
 
 def apply_words(status: int, detail: str) -> str:
     """As frontModel's `applyRefusal`, as one line with the route's own detail."""
+    if detail.startswith(APPLY_ROW_CHANGED):
+        return ""  # already this module's own sentence
     if status == 409 and detail.startswith("expected network revision"):
         return APPLY_REVISION
     if status == 409 and "changed since the front study" in detail:

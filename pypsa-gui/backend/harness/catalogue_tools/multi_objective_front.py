@@ -29,7 +29,7 @@ TOOLS = [
         "study's front stage, read-only), source_words, applicable, "
         "out_of_date (text when the network changed after the run: the figures "
         "are the old network's), headers {level, reliability, lole, cost, co2}, "
-        "rows [{index, label '#1', ok, failure, level, co2_cap, cost, capex, "
+        "rows [{index, label '#1', ok, failure, level, co2_cap, cost, currency, capex, "
         "opex, reliability, reliability_ci, lole, lole_ci, co2, verdict ('on "
         "the front', 'dominated by #2', 'not judged'), chosen, built ['name: "
         "size unit']}] (a null figure was not read: say so, never zero), notices, applied, network_revision}. Omit `source` for the "
@@ -98,8 +98,8 @@ TOOLS = [
         "Use one design from the front study: set each asset the run sizes to "
         "that point's size (nominal = size, extendable off) as ONE undo step, "
         "the panel's 'Use this design'. Read get_multi_objective_front first "
-        "and copy the chosen row exactly: `index`, `level`, `co2_cap`, `cost` "
-        "and `built` from the row, `source` and `network_revision` (as "
+        "and copy the chosen row exactly: `index`, `level`, `co2_cap`, `cost`, "
+        "`currency` and `built` from the row, `source` and `network_revision` (as "
         "`expected_revision`) from the read. The card shows these, and the "
         "apply is refused when the front's row no longer matches them. Only a "
         "source 'front' point that solved can be applied; the Energy Hub "
@@ -129,13 +129,26 @@ TOOLS = [
                 "description": "The row's `co2_cap`, as read.",
             },
             "cost": {"type": "number", "description": "The row's `cost`, as read."},
+            "currency": {
+                "type": "string",
+                "description": "The row's `currency`, as read.",
+            },
             "built": {
                 "type": "array",
                 "items": {"type": "string"},
                 "description": "The row's `built` list, as read.",
             },
         },
-        ["source", "index", "expected_revision", "level", "co2_cap", "cost", "built"],
+        [
+            "source",
+            "index",
+            "expected_revision",
+            "level",
+            "co2_cap",
+            "cost",
+            "currency",
+            "built",
+        ],
     ),
 ]
 

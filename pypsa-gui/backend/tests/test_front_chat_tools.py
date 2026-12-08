@@ -13,6 +13,9 @@ import re
 import time
 
 import pytest
+
+from tests.test_pg15_chat_writers_settle_the_run import solved  # noqa: F401
+from tests.test_project_flow import site  # noqa: F401
 from fastapi import HTTPException
 
 from services.adequacy import front_words as W
@@ -303,6 +306,16 @@ def test_the_tiers_card_the_run_the_stop_and_the_apply():
     assert safety_tier_for("run_multi_objective_front") == "execution"
     assert safety_tier_for("abort_multi_objective_front") == "destructive"
     assert safety_tier_for("apply_front_point") == "destructive"
+    # GK B C3: the three effect tools are carded in every mode, never NOT_EDITS.
+    from harness import confirm, edit_card
+
+    for name in (
+        "run_multi_objective_front",
+        "abort_multi_objective_front",
+        "apply_front_point",
+    ):
+        assert safety_tier_for(name) in confirm.DESTRUCTIVE_TIERS, name
+        assert name not in edit_card.NOT_EDITS, name
 
 
 @pytest.mark.parametrize(
@@ -434,6 +447,7 @@ def test_run_read_and_apply_one_design(chat, client, session_ctx):
             "expected_revision": rev,
             "level": r["level"],
             "co2_cap": r["co2_cap"],
+            "currency": r["currency"],
             "cost": r["cost"],
             "built": r["built"],
         }
@@ -471,3 +485,228 @@ def test_run_read_and_apply_one_design(chat, client, session_ctx):
         chat.apply_front_point(**bound(expected_revision=after["network_revision"]))
     assert e.value.status_code == 409
     assert re.match(re.escape(W.APPLY_EDITED), e.value.detail)
+
+
+# --------------------------------------------------------------------------
+# GK B C2: the apply settles a kept run (provenance-graph 15)
+# --------------------------------------------------------------------------
+
+
+def test_the_apply_from_a_marked_run_clears_the_marker(client, solved):  # noqa: F811
+    """The route is under /api/results/, so `tool_edits_network` does not list
+    the apply and the PG15 seam leaves it alone; the route settles the run
+    itself (`clear_dispatch` drops the kept-edit marker with the outputs), as
+    it does over HTTP. Pinned here from a run an earlier value edit kept."""
+    from services.dispatch_status import edit_kept
+    from services.pypsa_service import PyPSAService
+    from tests.test_pg15_chat_writers_settle_the_run import _chat
+    from tests.test_project_flow import _flow, _kinds
+
+    from harness import catalogue, loop
+
+    assert not catalogue.tool_edits_network("apply_front_point")
+    assert not loop._settles_dispatch("apply_front_point")
+    project = solved("front_marked")
+    _chat("update_solver_config", {"partial": {"voll": 5000.0}})
+    _chat(
+        "update_component",
+        {"component_class": "Load", "name": "l", "attrs": {"p_set": 35.0}},
+    )
+    # Something for the front to size (capital_cost is derived, so not via chat).
+    g = PyPSAService.get_network().generators
+    g.loc["g", ["p_nom_extendable", "capital_cost", "p_nom_max"]] = [
+        True,
+        1000.0,
+        500.0,
+    ]
+    _chat(
+        "run_multi_objective_front",
+        {"levels": [100.0], "lever": "ens_cap", "mc_draws": 10},
+    )
+    deadline = time.time() + 240
+    while (out := _chat("get_multi_objective_front", {}))["status"] == "running":
+        assert time.time() < deadline
+        time.sleep(0.05)
+    assert out["status"] == "done", out
+    row = next(r for r in out["rows"] if r["ok"])
+    assert edit_kept(PyPSAService.get_network())
+    result = _chat(
+        "apply_front_point",
+        {
+            "source": "front",
+            "index": row["index"],
+            "expected_revision": out["network_revision"],
+            "level": row["level"],
+            "co2_cap": row["co2_cap"],
+            "cost": row["cost"],
+            "currency": row["currency"],
+            "built": row["built"],
+        },
+    )
+    # EFFECTS declares no read-back for the apply (as for the study tools), so
+    # the outcome says so; it never reads as failed.
+    assert result["_outcome"]["outcome"] == "unverified", result
+    assert result["_outcome"]["reason"] == "no_read_back"
+    assert result["label"] == row["label"]
+    assert not edit_kept(PyPSAService.get_network())
+    assert _kinds(_flow(client, project))["optimisation"] == "not_run"
+
+
+def test_a_run_that_replaces_the_record_after_the_read_is_refused_by_the_route(
+    chat, client, session_ctx, monkeypatch
+):
+    """GK B C1: the dispatcher's re-read and the apply are two calls. A front
+    run that finishes between them replaces the record at the same network
+    revision; the route compares the row again under its lock and refuses,
+    writing nothing. The dispatcher here still sees the old record."""
+    import copy
+
+    from routers import results as R
+    from tests.test_adequacy_front_http import _BODY
+
+    chat.run_multi_objective_front(**_BODY)
+    out = _wait(chat)
+    row = next(r for r in out["rows"] if r["ok"])
+    seen = copy.deepcopy(R.get_front())
+    monkeypatch.setattr(R, "get_front", lambda: seen)
+    # The "new run": same revision, another design at the same index.
+    live = session_ctx(client).solver_state["front"]
+    live["result"]["points"][row["index"]]["point"]["total_eur_per_yr"] *= 1.5
+    before = (
+        session_ctx(client).network.generators[["p_nom", "p_nom_extendable"]].copy()
+    )
+
+    with pytest.raises(HTTPException) as e:
+        chat.apply_front_point(
+            source="front",
+            index=row["index"],
+            expected_revision=out["network_revision"],
+            level=row["level"],
+            co2_cap=row["co2_cap"],
+            cost=row["cost"],
+            currency=row["currency"],
+            built=row["built"],
+        )
+    assert e.value.status_code == 409
+    assert e.value.detail.startswith(W.APPLY_ROW_CHANGED) and "cost" in e.value.detail
+    assert (
+        session_ctx(client)
+        .network.generators[["p_nom", "p_nom_extendable"]]
+        .equals(before)
+    )
+    assert "applied" not in live
+
+
+# --------------------------------------------------------------------------
+# GK B C4: a viewer's role and a harness run's hold refuse the effect tools
+# --------------------------------------------------------------------------
+
+_EFFECT_TOOLS = (
+    "run_multi_objective_front",
+    "abort_multi_objective_front",
+    "apply_front_point",
+)
+
+
+def test_a_viewer_is_offered_only_the_read():
+    """The shared role gate admits by tier: a viewer gets the read alone,
+    an editor every tool."""
+    from harness import restrictions
+    from harness.catalogue import safety_tier_for
+    from services import project_acl
+
+    viewer = {"project_role": project_acl.VIEW}
+    editor = {"project_role": project_acl.EDIT}
+    assert restrictions.role_admits(
+        viewer, safety_tier_for("get_multi_objective_front")
+    )
+    for name in _EFFECT_TOOLS:
+        assert not restrictions.role_admits(viewer, safety_tier_for(name)), name
+        assert restrictions.role_admits(editor, safety_tier_for(name)), name
+
+
+def test_a_harness_hold_refuses_the_run_and_the_apply_through_dispatch(
+    chat, client, session_ctx, monkeypatch
+):
+    """The run and the apply are in the shared lock gate, which refuses while a
+    harness run holds the project; the stop is exempt, as every study abort
+    (main.py), so a held run can still be stopped. Proven by the same calls
+    passing once the hold is gone."""
+    from services import chat_tools, harness_locks
+    from tests.test_adequacy_front_http import _BODY
+    from tests.test_pg15_chat_writers_settle_the_run import _chat
+
+    gated = chat_tools._lock_gated_tool_names()
+    assert {"run_multi_objective_front", "apply_front_point"} <= gated
+    assert "abort_multi_objective_front" not in gated
+
+    def refused(name, args):
+        from harness import loop
+        from services import chat_service
+
+        session = chat_service.ChatSession()
+        for event, data in loop._dispatch_real_tool_call(
+            session, {"id": "tu-h", "name": name, "input": args}, []
+        ):
+            if event == "tool_pending_confirmation":
+                session.record_decision(data["confirmation_token"], "approve")
+            if event == "tool_error":
+                return data
+        return None
+
+    monkeypatch.setattr(harness_locks, "refuses_active", lambda: True)
+    err = refused("run_multi_objective_front", _BODY)
+    assert err is not None and "A harness run is editing this project" in str(err)
+    assert chat.get_multi_objective_front("front")["status"] == "no_data"
+
+    monkeypatch.setattr(harness_locks, "refuses_active", lambda: False)
+    _chat("run_multi_objective_front", _BODY)
+    out = _wait(chat)
+    row = next(r for r in out["rows"] if r["ok"])
+    args = {
+        "source": "front",
+        "index": row["index"],
+        "expected_revision": out["network_revision"],
+        "level": row["level"],
+        "co2_cap": row["co2_cap"],
+        "cost": row["cost"],
+        "currency": row["currency"],
+        "built": row["built"],
+    }
+    before = (
+        session_ctx(client).network.generators[["p_nom", "p_nom_extendable"]].copy()
+    )
+
+    monkeypatch.setattr(harness_locks, "refuses_active", lambda: True)
+    err = refused("apply_front_point", args)
+    assert err is not None and "A harness run is editing this project" in str(err)
+    assert (
+        session_ctx(client)
+        .network.generators[["p_nom", "p_nom_extendable"]]
+        .equals(before)
+    )
+
+    monkeypatch.setattr(harness_locks, "refuses_active", lambda: False)
+    assert _chat("apply_front_point", args)["label"] == row["label"]
+
+
+def test_an_aborted_front_keeps_its_charge_like_its_peers(chat):
+    """GK B C5: check, start, then record; never a refund (campaign.py's rule
+    for every CHARGEABLE study). A front stopped at once still holds its
+    charge, counted."""
+    from services.adequacy import campaign
+
+    campaign.start("front abort charge", 20)
+    try:
+        started = chat.run_multi_objective_front(
+            levels=[50.0, 100.0],
+            co2_caps_t=[None, 219_000.0],
+            lever="ens_cap",
+            mc_draws=10,
+        )
+        chat.abort_multi_objective_front()
+        assert _wait(chat)["status"] in ("aborted", "done")
+        assert started["campaign"]["solves_charged"] == 4
+        assert campaign.status()["spent_solves"] == 4
+    finally:
+        campaign.end(None)
