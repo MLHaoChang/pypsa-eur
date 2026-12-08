@@ -90,7 +90,9 @@ export function splitValueUnit(s: string): { value: string; unit: string | undef
 // components/Kpi.tsx to the figure it is given, so a tile and its CSV can
 // never disagree by more than this display rounding.
 const FIGURE = /^([-+−]?)(€?)([-+−]?)(\d[\d,]*(?:\.\d+)?)$/
-const ONE_DECIMAL = (unit: string) => unit === '%' || unit === 'h/yr' || unit.startsWith('€/')
+// GR11-ROUND-1: the hydrogen cost tile keeps the two decimals Products and the report show.
+const TWO_DECIMALS = (unit: string) => unit === '€/kg'
+const ONE_DECIMAL = (unit: string) => unit === '%' || unit === 'h/yr' || (unit.startsWith('€/') && !TWO_DECIMALS(unit))
 
 function sigFig3(x: number): string {
   if (x === 0) return '0'
@@ -112,7 +114,9 @@ export function kpiFigure(value: string, unit: string | undefined): { value: str
     else if (x >= 1e3) { x /= 1e3; u = 'kt CO₂' }
     else u = 't CO₂'
   }
-  const digits = u !== undefined && ONE_DECIMAL(u)
+  const digits = u !== undefined && TWO_DECIMALS(u)
+    ? x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : u !== undefined && ONE_DECIMAL(u)
     ? x.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
     : sigFig3(x)
   return { value: `${sign}${euro}${digits}`, unit: u }

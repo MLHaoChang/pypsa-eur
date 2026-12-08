@@ -172,7 +172,7 @@ describe('hydrogen headline cards', () => {
       cards: [card('hydrogen_cost', { value: 4.253, unit: 'EUR/kg' }), card('hydrogen_output', { value: 1234.4, unit: 'kg/h' })],
     })
     renderStrip()
-    await waitFor(() => expect(figure('hydrogen_cost')?.textContent).toMatch(/^4\.3\s?€\/kg$/))
+    await waitFor(() => expect(figure('hydrogen_cost')?.textContent).toMatch(/^4\.25\s?€\/kg$/))
     expect(figure('hydrogen_output')?.textContent).toMatch(/^1\.2\s?k\s?kg\/h$|^1,?234\s?kg\/h$/)
     expect(screen.getByTestId('headline-hydrogen_cost').textContent).toContain('Hydrogen cost')
   })
