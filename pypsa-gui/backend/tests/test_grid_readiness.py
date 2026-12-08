@@ -1218,7 +1218,7 @@ def test_a_demo_spectrum_makes_the_row_assumed_and_says_so(tmp_path):
     row = _harmonic_row_of(tmp_path, _harmonic_site("12-pulse"))
     assert row["assumed"] is True and row["harmonics"]["demo_spectrum_units"] == ["compressor"]
     assert "demo default spectrum for compressor" in row["note"].lower()
-    assert "a screening estimate" in row["note"]
+    assert "a screening estimate" in row["note"].lower()
     assert row["target"]["field"] == "harmonic_spectrum"
 
 
