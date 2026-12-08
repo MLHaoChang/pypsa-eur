@@ -73,6 +73,19 @@ describe('ResultsWorkbookPicker', () => {
     await userEvent.click(screen.getByLabelText('All result tabs'))
     expect(fmea.checked).toBe(false)
   })
+
+  it('a kept run out of date says the route\'s sentence once, with no per-tab reason (UX 42)', async () => {
+    const blocked = 'Run again to export the workbook: the inputs changed since the last run.'
+    const views = VIEWS.map(v => ({ ...v, available: false, reason: null }))
+    vi.mocked(ioApi.resultsWorkbookViews).mockResolvedValue({ views, run: null, blocked })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Harness seen={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    expect((await screen.findByTestId('workbook-block')).textContent).toBe(blocked)
+    expect(screen.queryByText('No results for this view in this solve')).toBeNull()
+  })
 })
 
 describe('workbookBlock', () => {
