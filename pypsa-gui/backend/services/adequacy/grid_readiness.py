@@ -2998,7 +2998,7 @@ def _note_sentences(note: str) -> str:
         c = c.strip()
         if not c:
             continue
-        first = c.split(" ", 1)[0].rstrip(".,!?:")
+        first = c.split(" ", 1)[0].rstrip(".,!?")
         if first.isalpha() and first.islower():
             c = c[0].upper() + c[1:]
         out.append(c if c[-1] in ".?!:" else c + ".")
