@@ -272,3 +272,24 @@ def test_readiness_names_an_open_tie_off_the_grid_never_0_mw():
     )
     facts.import_cap = F.import_capacity(_site(p_max_pu=0.5), WEAK)
     assert F._summary("connection", facts).endswith(", 10 MW")
+
+
+# ── mutant gaps (GK A 46 T7) ────────────────────────────────────────────────
+
+
+def test_an_unbounded_staged_connection_carries_no_limit_by_period():
+    n = _site(periods=[2030, 2040])
+    n.add("Bus", "poc2", carrier="AC")
+    n.buses.loc["poc2", "eh_poc"] = True
+    n.add("Generator", "poc_supply", bus="poc2", carrier="grid", p_nom=100.0)
+    p = R.sizing_summary_from_network(n)
+    assert p["connection_check"] == "unbounded"
+    assert "grid_connection_by_period" not in p
+
+
+def test_an_import_exactly_at_a_moving_limit_is_within(monkeypatch):
+    monkeypatch.setattr(R, "CONNECTION_TOL_MW", 0.0)
+    n = _site()
+    _series(n, [1.0, 0.5, 0.25])  # limits 20, 10, 5
+    p = _solved(n, [20.0, 10.0, 5.0])
+    assert p["connection_check"] == "within" and p["grid_connection_breaches"] == []

@@ -1234,6 +1234,26 @@ def test_a_weak_grid_site_without_a_readable_limit_blocks_the_study(client, tmp_
     assert all("connection_limit" not in s for s in body["sections"] if s["section"] != "connection")
 
 
+def test_a_weak_grid_site_on_an_open_tie_blocks_the_study_as_off_the_grid(client, tmp_projects_dir):
+    """template-e2e 51: a tie whose p_max_pu is 0 reads 0 MW with te 18's note,
+    and a weak-grid study is blocked in those words, never "set one"."""
+    from services import flow_service as F
+
+    name = _create(client, "eh_datacenter", "opentie")
+    row = next(s for s in _flow(client, name)["sections"] if s["section"] == "connection")
+    assert "note" not in row["connection_limit"]
+    assert not [i for i in row["items"] if i["code"] == "eh_connection_limit"]
+    _put(client, "links", "grid_import", p_max_pu=0.0)
+    body = _flow(client, name)
+    row = next(s for s in body["sections"] if s["section"] == "connection")
+    assert row["connection_limit"]["mw"] == 0.0 and row["connection_limit"]["refusal"] is None
+    assert row["connection_limit"]["note"] == F.CAP_OFF_GRID
+    [item] = [i for i in row["items"] if i["code"] == "eh_connection_limit"]
+    assert item["blocking"] and item["severity"] == "error"
+    assert item["message"] == F.CAP_OFF_GRID_STUDY
+    assert body["run_ready"] is False
+
+
 def test_island_assumption_rows_open_the_island_panel_not_expert_capacity_bounds():
     from services.flow_service import _assumed_items
 
