@@ -38,8 +38,13 @@ print("RESULT" + json.dumps(out))
 
 
 def _run(order: str) -> dict:
-    done = subprocess.run([sys.executable, "-c", _SCRIPT, order], cwd=BACKEND, capture_output=True,
-                          text=True, timeout=300)
+    done = subprocess.run(
+        [sys.executable, "-c", _SCRIPT, order],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout.rsplit("RESULT", 1)[1])
 
