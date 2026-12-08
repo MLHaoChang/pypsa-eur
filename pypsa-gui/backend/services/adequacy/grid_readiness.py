@@ -2531,7 +2531,7 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
             return
         v = round(value, 4)
         row["after_battery"] = {"value": v, "verdict": _judge(v, row["limit"], rule), "rule": dict(rule),
-                                "units": units, "unit_detail": detail, "note": _after_note(how, names)}
+                                "units": units, "unit_detail": detail, "note": _after_note(how, units, names)}
 
     names = list(dict.fromkeys([*units, *(map(str, inp.n.storage_units.index) if inp.n is not None else [])]))
     attach(ramp, 0, RULE_RAMP)
@@ -2986,7 +2986,7 @@ def _note_sentences(note: str, keep=()) -> str:
     colon, or one with digits, underscores or capitals)."""
     if not note:
         return note
-    held = [k for k in dict.fromkeys(keep) if k and k in note]
+    held = sorted((k for k in dict.fromkeys(keep) if k and k in note), key=len, reverse=True)
     for i, k in enumerate(held):
         note = note.replace(k, f"\ue000{i}\ue001")
     clauses, depth, cur = [], 0, ""
@@ -3013,10 +3013,21 @@ def _note_sentences(note: str, keep=()) -> str:
     return text
 
 
-def _after_note(text: str, units) -> str:
-    """The after-mitigation note as sentences, each unit id named as the app names it, in quotes."""
-    for u in sorted(units, key=len, reverse=True):
-        text = re.sub(rf"'?(?<![\w“]){re.escape(u)}(?![\w”])'?", f"“{_display(u)}”", text)
+def _after_note(text: str, units, unsized=()) -> str:
+    """The after-mitigation note as sentences, with each unit id named as the app names it, in quotes,
+    only where the screen wrote one: a ``'id'`` in the latency words, the ``UPS id: … kept to bridge`` lead, or the ids listed before "sized by
+    the run, not counted". Any other word that happens to equal a unit's id is left alone."""
+    ids = sorted(dict.fromkeys(map(str, units)), key=len, reverse=True)
+    if ids:
+        alt = "|".join(map(re.escape, ids))
+        text = re.sub(rf"'({alt})'", lambda m: f"“{_display(m.group(1))}”", text)
+        text = re.sub(rf"(?<=UPS )({alt})(?=: [\d.e+-]+ MWh kept to bridge)",
+                      lambda m: f"“{_display(m.group(1))}”", text)
+    every = sorted(dict.fromkeys([*map(str, units), *map(str, unsized)]), key=len, reverse=True)
+    if every:
+        alt = "|".join(map(re.escape, every))
+        text = re.sub(rf"(?<![\w“])((?:{alt})(?:, (?:{alt}))*)(?= sized by the run, not counted)",
+                      lambda m: ", ".join(f"“{_display(u)}”" for u in m.group(1).split(", ")), text)
     return _note_sentences(text)
 
 

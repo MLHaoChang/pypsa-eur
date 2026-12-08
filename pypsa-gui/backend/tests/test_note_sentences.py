@@ -77,3 +77,20 @@ def test_every_scorecard_note_reads_as_sentences(tmp_path, tid, load):
         after = row.get("after_battery")
         if after and after.get("note"):
             _every_sentence_clean(after["note"])
+
+
+def test_a_unit_named_like_a_word_does_not_quote_the_fixed_wording():
+    from services.adequacy.grid_readiness import _after_note
+
+    text = (
+        "2030: of the 3 MW step, batteries hold 0 MW to the 3 MW/min limit; the UPS walks 3 MW in over 15 s; "
+        "short by the smoothing screen: 'UPS' walks in over 15 s (UPS, assumed); UPS, limit sized by the run, not counted"
+    )
+    got = _after_note(text, ["UPS"], ["limit"])
+    assert (
+        "to the 3 MW/min limit." in got
+        and "The UPS walks" in got
+        and "smoothing screen:" in got
+    )
+    assert "“UPS” walks in over 15 s (UPS, assumed)" in got
+    assert got.endswith("“UPS”, “Limit” sized by the run, not counted.")
