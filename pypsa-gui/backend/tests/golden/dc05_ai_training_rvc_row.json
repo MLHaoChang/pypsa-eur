@@ -7,7 +7,7 @@
  "project_value": 3.1782,
  "verdict": "warn",
  "assumed": true,
- "note": "Voltage change on the voltage form (cos ψ·ΔP + sin ψ·ΔQ)/S_k, ψ = atan(X/R), IEC TR 61000-3-7: ΔP 23.4 MW, ΔQ 2.34 Mvar (tan φ_swing 0.1 from the envelope), X/R 4 (assumed; typical grid X/R, replace with the network operator's value) gives 3.178 %; the X/R-free bound √(ΔP² + ΔQ²)/S_k is 9.407 %; for reference the P-only ΔS/S_k = 23.4 MW / 250 MVA = 9.36 %; S_k is the entered S_k'' with the IEC 60909 c factor, so d may be understated by up to 1.1; above the limit a power-flow or EMT study is needed; the AI-training load is read at the point of connection before any UPS or battery smoothing, so the verdict is before mitigation, not final",
+ "note": "Voltage change on the voltage form (cos ψ·ΔP + sin ψ·ΔQ)/S_k, ψ = atan(X/R), IEC TR 61000-3-7: ΔP 23.4 MW, ΔQ 2.34 Mvar (tan φ_swing 0.1 from the envelope), X/R 4 (assumed; typical grid X/R, replace with the network operator's value) gives 3.178 %. The X/R-free bound √(ΔP² + ΔQ²)/S_k is 9.407 %. For reference the P-only ΔS/S_k = 23.4 MW / 250 MVA = 9.36 %. S_k is the entered S_k'' with the IEC 60909 c factor, so d may be understated by up to 1.1. Above the limit a power-flow or EMT study is needed. The AI-training load is read at the point of connection before any UPS or battery smoothing, so the verdict is before mitigation, not final.",
  "section": "connection",
  "target": {
   "section": "connection",
