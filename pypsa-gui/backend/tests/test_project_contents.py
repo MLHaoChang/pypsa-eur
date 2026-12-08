@@ -95,8 +95,7 @@ def test_experiments_stays_out_and_the_derived_lists_follow_the_table():
     } == projects._FORK_SKIPPED_FILES
     assert "gridspine" in PC.names(PC.BUNDLE) and "gridspine" in PC.names(PC.SAVE_AS)
     assert (
-        "gridspine" in projects._SNAPSHOT_DIRS
-        and "gridspine" in projects._BUNDLE_DIRS
+        "gridspine" in projects._SNAPSHOT_DIRS and "gridspine" in projects._BUNDLE_DIRS
     )
     assert PC.skipped("gridspine", PC.SNAPSHOT) == ("run",)
     assert PC.skipped("gridspine", PC.FORK) == ("run",)
@@ -897,7 +896,13 @@ def test_a_fork_of_a_planning_project_keeps_its_kind_and_clears_the_source_paths
     (d / "gridspine" / "run").mkdir(parents=True)
     (d / "gridspine" / "run" / "manifest.json").write_text("{}")
     (d / "gridspine" / "config.json").write_text(
-        json.dumps({"hours": 3, "from_dispatch": str(d / "run"), "from_network": str(d / "network.nc")})
+        json.dumps(
+            {
+                "hours": 3,
+                "from_dispatch": str(d / "run"),
+                "from_network": str(d / "network.nc"),
+            }
+        )
     )
     r = client.post(f"/api/projects/{name}/scenarios", json={"name": "pc-fork-child"})
     assert r.status_code in (200, 201), r.text
