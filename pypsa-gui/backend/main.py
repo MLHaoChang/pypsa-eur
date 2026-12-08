@@ -437,7 +437,7 @@ _DISPATCH_INVALIDATE_PREFIXES = ("/api/network/",)
 # A value edit of one of these through `PUT /api/network/<route>/<name>` keeps the last run's dispatch when its
 # shape still matches the network: the run reads stale by its input fingerprint instead of vanishing (pg 13).
 _VALUE_EDIT_ROUTES = frozenset({"generators", "loads", "lines", "links", "storage_units", "stores"})
-_VALUE_EDIT_CLASSES = frozenset({"Generator", "Load", "Line", "Link", "StorageUnit", "Store"})  # the Expert table's `PATCH /_bulk`
+from services.dispatch_status import VALUE_EDIT_CLASSES as _VALUE_EDIT_CLASSES  # noqa: E402 — the Expert table's `PATCH /_bulk`; the chat seam reads it too (pg15)
 _DISPATCH_INVALIDATE_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
 _AUTH_PUBLIC_PATHS = {
     "/api/auth/forgot-password",
