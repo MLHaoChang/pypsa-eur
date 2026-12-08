@@ -249,10 +249,11 @@ const GUIDED_TOOL_PHRASE: Record<string, string> = {
   // The business case runs in the background too (poll get_business_case).
   run_business_case: 'start the business case',
   // DC 01a: the front runs in the background (poll get_multi_objective_front).
-  run_multi_objective_front: 'start the cost, reliability and CO2 study',
-  abort_multi_objective_front: 'ask the cost, reliability and CO2 study to stop',
-  get_multi_objective_front: 'read the cost, reliability and CO2 designs',
-  apply_front_point: 'use one of the designs',
+  run_multi_objective_front: 'start the cost, reliability and CO₂ front',
+  abort_multi_objective_front: 'ask the cost, reliability and CO₂ front to stop',
+  get_multi_objective_front: 'read the cost, reliability and CO₂ front',
+  // The activity line sees the tool name only; the card title carries "#3".
+  apply_front_point: 'use a design from the cost, reliability and CO₂ front',
   // The decision study (U3): the run and the tornado start in the background
   // (poll get_study_findings); the others answer at once.
   start_decision_study: 'create the decision study',

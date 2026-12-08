@@ -31,8 +31,8 @@ TOOLS = [
         "are the old network's), headers {level, reliability, lole, cost}, "
         "rows [{index, label '#1', ok, failure, level, co2_cap, cost, capex, "
         "opex, reliability, reliability_ci, lole, lole_ci, co2, verdict ('on "
-        "the front', 'dominated by #2', 'not judged'), chosen, built [{name, "
-        "size}]}], notices, applied, network_revision}. Omit `source` for the "
+        "the front', 'dominated by #2', 'not judged'), chosen, built ['name: "
+        "size unit']}], notices, applied, network_revision}. Omit `source` for the "
         "panel's own pick (the front study, else the Energy Hub one). Use "
         "`label` when naming a point to the user and `index` with "
         "apply_front_point. A point is worth using only when it is on the "
@@ -94,17 +94,25 @@ TOOLS = [
     ),
     _t(
         "apply_front_point",
-        "Use one design from the front study: fix every extendable asset at "
+        "Use one design from the front study: set each asset the run sizes to "
         "that point's size (nominal = size, extendable off) as ONE undo step, "
-        "the panel's 'Use this design'. Read get_multi_objective_front first: "
-        "pass its row `index` and its `network_revision` as "
-        "`expected_revision`. Only a source 'front' point that solved can be "
-        "applied; the Energy Hub study's points cannot. Refused, with nothing "
-        "written, when the network changed since the study or since the read, "
-        "while another study or solve runs, or when the design does not match "
-        "the network. The last solve's dispatch is cleared: solve again for "
-        "the figures. Safety: destructive.",
+        "the panel's 'Use this design'. Read get_multi_objective_front first "
+        "and copy the chosen row exactly: `index`, `level`, `co2_cap`, `cost` "
+        "and `built` from the row, `source` and `network_revision` (as "
+        "`expected_revision`) from the read. The card shows these, and the "
+        "apply is refused when the front's row no longer matches them. Only a "
+        "source 'front' point that solved can be applied; the Energy Hub "
+        "study's points cannot. Refused, with nothing written, when the "
+        "network changed since the study or since the read, while another "
+        "study or solve runs, or when the design does not match the network. "
+        "The last solve's dispatch is cleared: solve again for the figures. "
+        "Safety: destructive.",
         {
+            "source": {
+                "type": "string",
+                "enum": ["front", "eh_study"],
+                "description": "The read's `source`; only 'front' can be applied.",
+            },
             "index": {
                 "type": "integer",
                 "minimum": 0,
@@ -114,8 +122,16 @@ TOOLS = [
                 "type": "integer",
                 "description": "network_revision from get_multi_objective_front.",
             },
+            "level": {"type": "string", "description": "The row's `level`, as read."},
+            "co2_cap": {"type": "string", "description": "The row's `co2_cap`, as read."},
+            "cost": {"type": "number", "description": "The row's `cost`, as read."},
+            "built": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "The row's `built` list, as read.",
+            },
         },
-        ["index", "expected_revision"],
+        ["source", "index", "expected_revision", "level", "co2_cap", "cost", "built"],
     ),
 ]
 

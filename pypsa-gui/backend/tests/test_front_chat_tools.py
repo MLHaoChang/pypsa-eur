@@ -122,8 +122,8 @@ def test_the_rows_read_as_the_panel_reads_them():
     assert rows[4]["failure"] == "No design meets this level" and rows[4]["built"] == []
     assert rows[0]["level"] == "10" and rows[2]["level"] == "20"
     assert rows[0]["co2_cap"] == "none" and rows[2]["co2_cap"] == "1,500"
-    assert rows[0]["built"][0] == {"name": "gas_turbine", "size": "10 MW"}
-    assert rows[2]["built"][2] == {"name": "h2_tank", "size": "20 MWh"}
+    assert rows[0]["built"][0] == "gas_turbine: 10 MW"
+    assert rows[2]["built"][2] == "h2_tank: 20 MWh"
     assert rows[2]["reliability"] == 1.5 and rows[2]["reliability_ci"] == [1.125, 1.875]
     assert rows[2]["chosen"] and not rows[1]["chosen"]
     assert out["applied"] == {"label": "#3", "network_revision": 7}
@@ -155,6 +155,31 @@ def test_an_lp_basis_ens_lever_and_a_stale_record():
 def test_the_energy_hub_front_is_read_only():
     out = W.describe_front(_record(source="eh_study", applicable=False), "eh_study", 3)
     assert out["source_words"] == "Energy Hub study" and out["applicable"] is False
+
+
+def test_a_point_not_judged_never_reads_on_the_front():
+    """F4: a solved point the engine did not judge, and a failed one."""
+    rec = _record()
+    rec["result"]["points"][0]["on_front"] = None
+    rows = W.describe_front(rec, "front", 1)["rows"]
+    assert rows[0]["ok"] and rows[0]["verdict"] == "not judged"
+    assert rows[4]["verdict"] == "not judged"
+    assert all(r["verdict"] != "on the front" for r in (rows[0], rows[4]))
+
+
+@pytest.mark.parametrize("value", [None, float("nan"), "12"])
+def test_a_size_that_cannot_be_read_says_not_read(value):
+    """F4: never zero, never an empty cell, never a unit on no number."""
+    rec = _record()
+    rec["result"]["points"][1]["point"]["capacities"]["stores:h2_tank"] = value
+    built = W.describe_front(rec, "front", 1)["rows"][1]["built"]
+    assert built[2] == "h2_tank: not read"
+
+
+def test_a_size_with_no_unit_is_bare():
+    rec = _record()
+    del rec["result"]["points"][1]["point"]["capacity_units"]["stores:h2_tank"]
+    assert W.describe_front(rec, "front", 1)["rows"][1]["built"][2] == "h2_tank: 20"
 
 
 @pytest.mark.parametrize(
@@ -246,12 +271,40 @@ def _wait(D, timeout: float = 240.0) -> dict:
 
 
 def test_nothing_run_is_no_data_naming_the_tool(chat):
+    """F5: each route's 204 is a no_data naming the run that is missing."""
     out = chat.get_multi_objective_front()
-    assert out["status"] == "no_data"
+    assert out == {"status": "no_data", "source": None, "message": W._NO_DATA[None]}
     assert "run_multi_objective_front" in out["message"]
+    front = chat.get_multi_objective_front("front")
+    assert front["status"] == "no_data" and "run_multi_objective_front" in front["message"]
+    eh = chat.get_multi_objective_front("eh_study")
+    assert eh["status"] == "no_data" and "Energy Hub study" in eh["message"]
     with pytest.raises(HTTPException) as e:
         chat.abort_multi_objective_front()
     assert e.value.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "body, solves",
+    [
+        ({"levels": [100.0], "co2_caps_t": [None, 219_000.0]}, 2),
+        ({"levels": [100.0], "co2_caps_t": [219_000.0]}, 2),
+    ],
+    ids=["with-uncapped-column", "capped-only"],
+)
+def test_the_campaign_charge_is_what_the_engine_runs(chat, body, solves):
+    """F1: the charge equals the solves a run on the fixture counts."""
+    from routers.results import get_front
+    from services.adequacy import campaign
+
+    campaign.start("front charge check", 20)
+    try:
+        started = chat.run_multi_objective_front(**body, lever="ens_cap", mc_draws=10)
+        assert started["campaign"]["solves_charged"] == solves
+        assert _wait(chat)["status"] == "done"
+        assert get_front()["result"]["solves"] == solves
+    finally:
+        campaign.end(None)
 
 
 def test_run_read_and_apply_one_design(chat, client, session_ctx):
@@ -264,22 +317,43 @@ def test_run_read_and_apply_one_design(chat, client, session_ctx):
     ok = [r for r in out["rows"] if r["ok"]]
     assert ok and all(r["built"] for r in ok)
     rev = out["network_revision"]
+    row = ok[0]
 
-    with pytest.raises(HTTPException) as e:
-        chat.apply_front_point(index=ok[0]["index"], expected_revision=rev + 1)
-    assert e.value.status_code == 409
-    assert e.value.detail.startswith(W.APPLY_REVISION)
+    def bound(r=row, **o):
+        args = {"source": "front", "index": r["index"], "expected_revision": rev,
+                "level": r["level"], "co2_cap": r["co2_cap"], "cost": r["cost"],
+                "built": r["built"]}
+        return {**args, **o}
 
-    done = chat.apply_front_point(index=ok[0]["index"], expected_revision=rev)
-    assert done["label"] == ok[0]["label"] and done["network_revision"] == rev + 1
+    gens_before = session_ctx(client).network.generators.p_nom_extendable.copy()
+    # F2: the Energy Hub source, a row that differs from the card, a moved revision.
+    for args, status, words in (
+        (bound(source="eh_study"), 422, W.APPLY_NOT_FRONT),
+        (bound(cost=row["cost"] * 1.01), 409, W.APPLY_ROW_CHANGED),
+        (bound(built=row["built"][:-1]), 409, W.APPLY_ROW_CHANGED),
+        (bound(level="999"), 409, W.APPLY_ROW_CHANGED),
+        (bound(index=len(out["rows"])), 409, W.APPLY_ROW_CHANGED),
+        (bound(expected_revision=rev + 1), 409, W.APPLY_REVISION),
+    ):
+        with pytest.raises(HTTPException) as e:
+            chat.apply_front_point(**args)
+        assert e.value.status_code == status and e.value.detail.startswith(words), args
+    assert session_ctx(client).network.generators.p_nom_extendable.equals(gens_before)
+    assert chat.get_multi_objective_front()["network_revision"] == rev
+
+    done = chat.apply_front_point(**bound())
+    assert done["label"] == row["label"] and done["network_revision"] == rev + 1
     g = session_ctx(client).network.generators
     assert not g.p_nom_extendable.any()
 
+    # F3: the apply is an edit after the study. The read says the panel's
+    # out-of-date text and a second apply is refused by the route's own
+    # edited-since check, even at the current revision and the same row.
     after = chat.get_multi_objective_front()
-    assert after["applied"]["label"] == ok[0]["label"]
+    assert after["applied"]["label"] == row["label"]
     assert [r["chosen"] for r in after["rows"]].count(True) == 1
-    # The apply is an edit after the study: the figures are now the old network's.
     assert after["out_of_date"] == W.OUT_OF_DATE_TEXT
     with pytest.raises(HTTPException) as e:
-        chat.apply_front_point(index=ok[0]["index"], expected_revision=rev + 1)
+        chat.apply_front_point(**bound(expected_revision=after["network_revision"]))
+    assert e.value.status_code == 409
     assert re.match(re.escape(W.APPLY_EDITED), e.value.detail)

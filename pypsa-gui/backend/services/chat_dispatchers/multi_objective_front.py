@@ -54,17 +54,41 @@ def abort_multi_objective_front() -> dict:
     return _h()
 
 
-def apply_front_point(index: int, expected_revision: int) -> dict:
-    """POST /api/results/front/apply, unchanged: the revision compare, the
-    edited-since check, one undo step, one revision bump."""
-    from routers.results import _FrontApplyRequest, post_front_apply as _h
-    from services.adequacy.front_words import apply_words
+def apply_front_point(
+    source: str,
+    index: int,
+    expected_revision: int,
+    level: str,
+    co2_cap: str,
+    cost: float,
+    built: list,
+) -> dict:
+    """POST /api/results/front/apply for the point the card showed (GK A F2).
 
+    The args are the row as get_multi_objective_front read it, so the card
+    shows what is applied. Refused when the source is not the front study, or
+    when the row read now differs from the args (a later run, or an index from
+    another read). Then the route runs unchanged: the revision compare, the
+    edited-since check, one undo step, one revision bump."""
+    from routers.results import _FrontApplyRequest, get_front, post_front_apply as _h
+    from services.adequacy import front_words as W
+
+    if source != "front":
+        raise HTTPException(422, W.APPLY_NOT_FRONT)
+    record = get_front()
+    if record and getattr(record, "status_code", None) != 204:
+        rows = W.front_rows(record)
+        row = rows[index] if isinstance(index, int) and 0 <= index < len(rows) else None
+        changed = W.bound_row_changed(
+            row, {"level": level, "co2_cap": co2_cap, "cost": cost, "built": built})
+        if changed:
+            raise HTTPException(
+                409, f"{W.APPLY_ROW_CHANGED} (differs: {', '.join(changed)})")
     try:
         out = _h(_FrontApplyRequest(index=index, expected_revision=expected_revision))
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
-        words = apply_words(exc.status_code, detail)
+        words = W.apply_words(exc.status_code, detail)
         raise HTTPException(
             exc.status_code, f"{words} ({detail})" if words else detail
         ) from None

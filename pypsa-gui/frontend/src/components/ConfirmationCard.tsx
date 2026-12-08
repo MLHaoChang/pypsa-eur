@@ -173,13 +173,15 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>) => string
     const levels = Array.isArray(a.levels) ? a.levels.length : 0
     const caps = Array.isArray(a.co2_caps_t) && a.co2_caps_t.length ? a.co2_caps_t.length : 1
     return levels
-      ? `Run the cost, reliability and CO2 study (${levels * caps} designs, one calculation each)`
-      : 'Run the cost, reliability and CO2 study'
+      ? `Run the cost, reliability and CO₂ front (${levels * caps} designs, one calculation each)`
+      : 'Run the cost, reliability and CO₂ front'
   },
-  abort_multi_objective_front: () => 'Stop the running cost, reliability and CO2 study',
-  apply_front_point: (a) => typeof a.index === 'number'
-    ? `Use design #${a.index + 1}: fix each extendable asset at its size (one undo step)`
-    : 'Use the chosen design: fix each extendable asset at its size (one undo step)',
+  abort_multi_objective_front: () => 'Stop the running cost, reliability and CO₂ front',
+  apply_front_point: (a) => {
+    if (typeof a.index !== 'number') return 'Use the chosen design: set each asset the run sizes to its size in that design (one undo step)'
+    const n = `#${a.index + 1}`
+    return `Use design ${n}: set each asset the run sizes to its size in design ${n} (one undo step)`
+  },
   solve_queue_enqueue: (a) => `Queue a calculation of the project ${_str(a.project_id) ?? '(current)'}`,
   solve_queue_abort: (a) => `Stop the queued calculation ${_str(a.job_id) ?? ''}`.trimEnd(),
   // LC-19: a retry runs the finished job again as a new one; cancel touches only your queued jobs.

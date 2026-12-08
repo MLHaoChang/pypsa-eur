@@ -36,6 +36,15 @@ APPLY_BUSY = "Another study or solve is running, so nothing was applied."
 APPLY_MISMATCH = (
     "This design does not match the network's extendable assets, so nothing was applied."
 )
+# Chat only (the panel applies the row it shows, so it never needs these).
+APPLY_NOT_FRONT = (
+    "Only a design from the front study can be used; the Energy Hub study's "
+    "designs were sized on its own copy of the network, so nothing was applied."
+)
+APPLY_ROW_CHANGED = (
+    "The front changed after this design was read, so nothing was applied. "
+    "Read the front again and confirm the design it shows now."
+)
 
 _NO_DATA = {
     "front": "no front study has run in this session: start one with run_multi_objective_front",
@@ -76,13 +85,15 @@ def _failure(p: dict) -> str:
     return FAIL_OTHER
 
 
-def _built(caps: dict | None, units: dict | None) -> list[dict]:
+def _built(caps: dict | None, units: dict | None) -> list[str]:
+    """Each built asset as "name: size unit" (frontModel's `builtAssets`); a
+    size that cannot be read says "not read", never zero or a guessed unit."""
     out = []
     for key, v in (caps or {}).items():
         unit = (units or {}).get(key)
         x = _num(v)
         size = NOT_READ if x is None else (f"{_sig(x)} {unit}" if unit else _sig(x))
-        out.append({"name": ":".join(str(key).split(":")[1:]), "size": size})
+        out.append(f"{':'.join(str(key).split(':')[1:])}: {size}")
     return out
 
 
@@ -112,7 +123,7 @@ def _headers(res: dict) -> dict:
     }
 
 
-def _rows(record: dict) -> list[dict]:
+def front_rows(record: dict) -> list[dict]:
     """frontModel's `frontRows` and `frontWords`."""
     res = record.get("result") or {}
     mc = res.get("reliability_basis") != "lp_ens"
@@ -184,7 +195,7 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
         "out_of_date": OUT_OF_DATE_TEXT if record.get("edited_since_study") is True else None,
         "error": record.get("error"),
         "headers": _headers(res),
-        "rows": _rows(record),
+        "rows": front_rows(record),
         "notices": _notices(res),
         "degenerate": (res.get("degenerate") or {}).get("all") is True,
         "aborted": bool(res.get("aborted")),
@@ -196,6 +207,31 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
     }
     if record.get("status") == "running" and record.get("plan"):
         out["plan"] = record["plan"]
+    return out
+
+
+# What an apply card binds: the row as the read showed it (GK A F2).
+BOUND_FIELDS = ("level", "co2_cap", "cost", "built")
+
+
+def bound_row_changed(row: dict | None, bound: dict) -> list[str]:
+    """The bound fields on which the row read now differs from what the card
+    showed (every field when the row is gone or did not solve). Cost compares
+    to a part in a million: the model copies a float it was given."""
+    if row is None or not row.get("ok"):
+        return list(BOUND_FIELDS)
+    out = []
+    for k in BOUND_FIELDS:
+        now, was = row.get(k), bound.get(k)
+        if k == "cost":
+            same = (isinstance(was, (int, float)) and now is not None
+                    and math.isclose(float(was), now, rel_tol=1e-6, abs_tol=1e-6))
+        elif k == "built":
+            same = isinstance(was, list) and list(was) == list(now or [])
+        else:
+            same = was == now
+        if not same:
+            out.append(k)
     return out
 
 
