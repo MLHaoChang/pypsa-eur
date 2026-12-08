@@ -30,7 +30,7 @@ export default function SiteSetupSection({ variant }: { variant: 'guided' | 'exp
   return (
     <section ref={ref} data-testid={`site-setup-${variant}`} aria-labelledby={`site-setup-${variant}-h`}
       className={variant === 'guided' ? 'flex flex-col gap-2 border-t border-border pt-3' : 'flex flex-col gap-3 rounded-lg border border-border p-4'}>
-      <h3 id={`site-setup-${variant}-h`} className="text-[13px] font-semibold text-text">3D site</h3>
+      <h3 id={`site-setup-${variant}-h`} className="text-[13px] font-semibold text-text">{variant === 'guided' ? '3D site' : 'Site location'}</h3>
       {variant === 'guided' ? (
         <div data-testid="site-anchor-summary" className="flex flex-wrap items-baseline gap-2 text-[12px]">
           <span className="text-muted">Site coordinates:</span>
