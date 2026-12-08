@@ -484,12 +484,7 @@ def _check_run(task, run, unit, hold, eur, research_limit) -> None:
     if limit is None:
         raise SendRefused("no_cap", f"The run sets no {unit} cap; the send is refused.")
     refused = SendRefused("budget", "The run's model budget is spent; the send is refused.")
-    try:
-        spent = _spent(run, unit)
-    except SendRefused:
-        raise
-    except (KeyError, TypeError, ValueError):
-        raise refused from None
+    spent = _spent(run, unit)  # raises `ledger_invalid` on an unreadable row
     if not (_number(spent) and _number(hold) and _number(limit) and limit > 0):
         raise refused
     if spent + hold > limit:

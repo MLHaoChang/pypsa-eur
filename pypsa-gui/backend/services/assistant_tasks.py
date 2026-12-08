@@ -194,9 +194,11 @@ def _read_home(task_id):
     """The task read in the project it lives in, with the same ACL and owner
     checks as `_read`; 404 `task_not_found` when its project is not known."""
     from services import chat_tools, project_registry
-    home = _HOMES.get(task_id)
-    if home is not None:
-        _HOMES.move_to_end(task_id)
+    try:
+        _HOMES.move_to_end(task_id)  # a read keeps the entry fresh
+        home = _HOMES.get(task_id)
+    except KeyError:  # unknown, or evicted by a concurrent insert
+        home = None
     if home is None:
         _refuse("task_not_found", "Task not found in this project.", 404)
     with chat_tools._acting() as (db, user):

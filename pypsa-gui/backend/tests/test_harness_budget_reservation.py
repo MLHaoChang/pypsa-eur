@@ -693,3 +693,10 @@ def test_a_run_send_against_a_bad_spend_row_is_refused(run, bad):
 def test_a_run_send_within_a_finite_cap_is_admitted(run):
     task = record(run)
     send_reservation._check_run(task, task["run"], "eur", 0.01, 0.01, None)
+
+
+def test_a_zero_cap_refuses_even_a_zero_hold_with_no_spend(run):
+    task = _in_memory_task(run, limit={"cost_eur": 0})
+    with pytest.raises(send_reservation.SendRefused) as refused:
+        send_reservation._check_run(task, task["run"], "eur", 0, 0, None)
+    assert refused.value.reason == "budget"
