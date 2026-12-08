@@ -242,7 +242,9 @@ def test_a_label_alone_keeps_the_rows_judged_with_a_note(tmp_path):
     conn = _conn_ids(out)
     assert {"ramp_rate", "oscillation"} <= conn <= set(rows)
     assert not conn & {e["id"] for e in out["excluded"]}
-    assert all(rows[i]["note"].endswith(G.CONN_LABEL_ONLY.capitalize() + ".") for i in conn)
+    assert all(
+        rows[i]["note"].endswith(G.CONN_LABEL_ONLY.capitalize() + ".") for i in conn
+    )
     assert G.CONN_LABEL_ONLY == "labelled off-grid, but the connection can import"
 
 
@@ -268,7 +270,9 @@ def test_off_grid_with_a_line_to_the_grid_keeps_the_rows(tmp_path):
     n = _open_tie(_site())
     n.add("Line", "grid_line", bus0="grid", bus1="mv", x=0.1, r=0.01, s_nom=60.0)
     rows, conn = _kept(G.grid_readiness(_off_grid(tmp_path), n, PROFILE))
-    assert all(rows[i]["note"].endswith(G.CONN_LABEL_ONLY.capitalize() + ".") for i in conn)
+    assert all(
+        rows[i]["note"].endswith(G.CONN_LABEL_ONLY.capitalize() + ".") for i in conn
+    )
 
 
 def test_off_grid_with_a_grid_generator_at_the_poc_and_no_link_keeps_the_rows(tmp_path):
