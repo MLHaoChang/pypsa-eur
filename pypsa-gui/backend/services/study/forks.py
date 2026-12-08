@@ -280,6 +280,8 @@ def _create_fork(db, user_id, *, base_row, study_id: str, name: str, description
     child_dir = project_registry.ensure_project_dir(child)
     try:
         _copy_walk(base_dir, child_dir)
+        from services import gridspine_service
+        gridspine_service.clear_dispatch_source_in_dir(child_dir)
         _write_network(child_dir, network)
         atomic_write_text(child_dir / "solver_config.json",
                           json.dumps(asdict(solver_config), indent=2))

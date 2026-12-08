@@ -225,6 +225,21 @@ def stored_config(project) -> StudyConfig:
     return config_for_dir(_gridspine_dir_if_any(project))
 
 
+DISPATCH_SOURCE_KEYS = ("from_dispatch", "from_network", "from_external", "from_external_loads")
+
+
+def clear_dispatch_source_in_dir(project_dir) -> None:
+    """A fork's `gridspine/config.json` without the base's dispatch-source paths
+    (PIO06-FORK-1): the fork never reads the base's files; the user re-picks a source."""
+    path = Path(project_dir) / GRIDSPINE_SUBDIR / "config.json"
+    if not path.is_file():
+        return
+    data = json.loads(path.read_text())
+    if any(data.get(k) is not None for k in DISPATCH_SOURCE_KEYS):
+        data.update({k: None for k in DISPATCH_SOURCE_KEYS})
+        path.write_text(json.dumps(data, indent=2))
+
+
 def _write_config(project, config: StudyConfig) -> dict:
     data = config.to_json()
     config_path(project).write_text(json.dumps(data, indent=2))

@@ -96,9 +96,10 @@ def test_experiments_stays_out_and_the_derived_lists_follow_the_table():
     assert "gridspine" in PC.names(PC.BUNDLE) and "gridspine" in PC.names(PC.SAVE_AS)
     assert (
         "gridspine" in projects._SNAPSHOT_DIRS
-        and "gridspine" not in projects._BUNDLE_DIRS
+        and "gridspine" in projects._BUNDLE_DIRS
     )
     assert PC.skipped("gridspine", PC.SNAPSHOT) == ("run",)
+    assert PC.skipped("gridspine", PC.FORK) == ("run",)
     assert PC.NOT_CARRIED.keys().isdisjoint(e.path for e in PC.TABLE)
 
 
@@ -877,3 +878,33 @@ def test_the_grid_compliance_tracker_travels_but_its_lock_stays_behind(
                 dst / "grid_compliance" / "model_sets" / "ms-0123456789ab.json"
             ).read_text()
         ) == {"m": 1}
+
+
+def test_a_fork_of_a_planning_project_keeps_its_kind_and_clears_the_source_paths(
+    client, api_project, project_storage_dir, project_row, _auth_db
+):
+    """PIO06-FORK-1: kind kept, gridspine/ carried without run/, no path into the base."""
+    from db.models import Project
+    from services import gridspine_service as gs
+
+    if not gs.GRIDSPINE_AVAILABLE:
+        pytest.skip("gridspine is not in this build")
+    name = api_project("pc-fork-base")
+    with _auth_db[1]() as db:
+        db.get(Project, project_row(name).id).project_kind = gs.PLANNING_DYNAMICS
+        db.commit()
+    d = project_storage_dir(name)
+    (d / "gridspine" / "run").mkdir(parents=True)
+    (d / "gridspine" / "run" / "manifest.json").write_text("{}")
+    (d / "gridspine" / "config.json").write_text(
+        json.dumps({"hours": 3, "from_dispatch": str(d / "run"), "from_network": str(d / "network.nc")})
+    )
+    r = client.post(f"/api/projects/{name}/scenarios", json={"name": "pc-fork-child"})
+    assert r.status_code in (200, 201), r.text
+    assert project_row("pc-fork-child").project_kind == gs.PLANNING_DYNAMICS
+    c = project_storage_dir("pc-fork-child")
+    cfg = json.loads((c / "gridspine" / "config.json").read_text())
+    assert cfg["hours"] == 3
+    assert all(cfg.get(k) is None for k in gs.DISPATCH_SOURCE_KEYS)
+    assert str(d) not in json.dumps(cfg)
+    assert not (c / "gridspine" / "run").exists()

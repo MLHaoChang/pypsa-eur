@@ -4501,6 +4501,8 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         # `studies/` and `results_state.pkl`, or every option fork would
         # carry the study that owns it (review v1 B7, review v2 BC-4).
         _copy_bundle_dirs(base_dir, child_dir)
+        from services import gridspine_service
+        gridspine_service.clear_dispatch_source_in_dir(child_dir)
         # The conversation travels with the branch, which is what
         # `SAVE_LINEAGE_SCENARIO_COPY` documents for the legacy path — this
         # one carried the bundle and left the history behind, so a scenario
