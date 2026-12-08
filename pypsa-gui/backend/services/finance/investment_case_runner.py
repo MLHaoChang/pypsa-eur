@@ -396,7 +396,7 @@ def start_investment_case(
                 _keep_baseline_solves(record, stats, lock)
                 report = refused_finance_report(exc.code, exc.detail, case_id=case_id,
                                                 assumptions_hash=a_hash, packs=packs,
-                                                owner=body.owner, network_fingerprint=built_on(stats))
+                                                owner=body.owner, network_fingerprint=build_fingerprint(stats))
                 if aborted():           # an aborted run stores nothing (review B5)
                     return
                 if not store(report):
@@ -421,7 +421,7 @@ def start_investment_case(
             except FinanceRefused as exc:
                 report = refused_finance_report(exc.code, exc.detail, case_id=case_id,
                                                 assumptions_hash=a_hash, packs=packs,
-                                                owner=case.owner, network_fingerprint=built_on(stats))
+                                                owner=case.owner, network_fingerprint=build_fingerprint(stats))
                 if aborted():           # an aborted run stores nothing (review B5)
                     return
                 if not store(report):
@@ -440,7 +440,7 @@ def start_investment_case(
                 result, case, case_id=case_id, assumptions_hash=a_hash, packs=packs,
                 provenance={"inputs": a_parts, "finance_case_hash": c_hash,
                             "owner": case.owner},
-                network_fingerprint=built_on(stats))
+                network_fingerprint=build_fingerprint(stats))
             if aborted():
                 return
             progress("store")
@@ -473,7 +473,7 @@ def _keep_baseline_solves(record: dict, stats: dict, lock) -> None:
             record["baseline_solves"] = solves
 
 
-def built_on(stats: dict) -> str | None:
+def build_fingerprint(stats: dict) -> str | None:
     """Study harness 53: the input fingerprint of the network this call of the
     build read (`stats["network_fingerprint"]`), or None when it read none."""
     fp = stats.get("network_fingerprint")
