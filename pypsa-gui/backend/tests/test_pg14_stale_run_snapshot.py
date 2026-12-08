@@ -415,3 +415,102 @@ def test_a_copy_of_another_recorded_solve_is_not_served(client, site, session_ct
     _edit(client, "generators", "g", "marginal_cost", 25.0)
     r = client.get("/api/results/generators")
     assert r.status_code == 204 and r.headers.get("x-results-state") == OUT_OF_DATE
+
+
+@pytest.mark.parametrize(
+    "unreadable", [solve_snapshot.CFG_KEY, solve_snapshot.BACKUP_KEY]
+)
+def test_a_copy_without_its_saved_settings_is_not_served(
+    client, site, session_ctx, unreadable
+):  # noqa: F811
+    """A copy whose solver config or backup spec cannot be read would pair with today's settings: withheld."""
+    _solved_site(client, site, f"pg14_unreadable_{unreadable}")
+    solve_snapshot.held(session_ctx(client)).meta.pop(unreadable)
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    r = client.get("/api/results/generators")
+    assert r.status_code == 204 and r.headers.get("x-results-state") == OUT_OF_DATE
+
+
+def test_the_workbook_chooser_blocks_nothing_before_a_run(client, site, monkeypatch):  # noqa: F811
+    """Never run: "Not run yet", not the stale sentence; a kept run read stale without a dispatch is blocked."""
+    import services.provenance_graph.runs as runs
+    from routers.results import WORKBOOK_STALE_MESSAGE
+
+    site(_all_components_network(), name="pg14_workbook_unrun")
+    r = client.get("/api/results/workbook/views")
+    assert r.status_code == 200 and r.json()["blocked"] is None
+    monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: True)
+    r = client.get("/api/results/workbook/views")
+    assert r.status_code == 200 and r.json()["blocked"] == WORKBOOK_STALE_MESSAGE
+
+
+def test_the_billing_preview_of_a_stale_run_bills_its_copy(
+    client, site, session_ctx, monkeypatch
+):  # noqa: F811
+    """Over HTTP: a stale run's preview bills the copy with its solve's commercial config; a copy without
+    one, or no copy, answers as before a solve (204)."""
+    import json
+
+    from services.results import billing
+
+    _solved_site(client, site, "pg14_billing")
+    assert (
+        client.put(
+            "/api/simulation/solver_config", json={"commercial": {"poc_link": "bc"}}
+        ).status_code
+        == 200
+    )
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    snap = solve_snapshot.held(session_ctx(client))
+    plain = snap.meta[solve_snapshot.CFG_KEY]
+    snap.meta[solve_snapshot.CFG_KEY] = json.dumps(
+        {**json.loads(plain), "commercial": {"poc_link": "solved"}}
+    )
+    seen = {}
+
+    def spy(network, cfg, tariff):
+        seen["network"], seen["commercial"] = network, cfg.commercial
+        return {"ok": True}
+
+    monkeypatch.setattr(billing, "compute_billing_preview", spy)
+    url, body = "/api/results/billing/preview", {"tariff": {"id": "t"}}
+    r = client.post(url, json=body)
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert seen.pop("network") is snap and seen.pop("commercial") == {
+        "poc_link": "solved"
+    }
+    snap.meta[solve_snapshot.CFG_KEY] = plain  # the solve had no commercial config
+    assert client.post(url, json=body).status_code == 204
+    solve_snapshot.drop(session_ctx(client))
+    assert client.post(url, json=body).status_code == 204
+    assert not seen
+
+
+def test_the_workbook_chooser_blocks_a_run_whose_dispatch_no_longer_fits(
+    client, site, session_ctx
+):  # noqa: F811
+    """A solved run whose dispatch no longer fits the network (no kept-edit marker) is out of date too."""
+    from routers.results import WORKBOOK_STALE_MESSAGE
+
+    _solved_site(client, site, "pg14_workbook_shape")
+    n = session_ctx(client).network
+    n.add("Generator", "added_after_the_solve", bus="a", p_nom=1.0)
+    r = client.get("/api/results/workbook/views")
+    assert r.status_code == 200 and r.json()["blocked"] == WORKBOOK_STALE_MESSAGE
+
+
+def test_the_workbook_chooser_blocks_nothing_while_a_study_solve_is_exported(
+    client, site, monkeypatch
+):  # noqa: F811
+    """After a Guided study the workbook exports the study's solve: never blocked by the project's own run."""
+    import routers.results as R
+    import services.provenance_graph.runs as runs
+    from services import study_solve
+
+    site(_all_components_network(), name="pg14_workbook_study")
+    monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: True)
+    monkeypatch.setattr(study_solve, "fallback", lambda *a, **k: object())
+    monkeypatch.setattr(study_solve, "note_study_read", lambda *a, **k: None)
+    monkeypatch.setattr(R, "_study_workbook_views", lambda n, user: set())
+    r = client.get("/api/results/workbook/views")
+    assert r.status_code == 200 and r.json()["blocked"] is None

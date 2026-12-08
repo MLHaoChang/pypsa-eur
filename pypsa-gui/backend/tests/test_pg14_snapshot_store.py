@@ -151,3 +151,108 @@ def test_a_guided_study_solve_holds_no_copy(client, install_network, monkeypatch
     assert kept, "the study kept no solve"
     for state in kept:
         assert state.get(solve_snapshot.KEY) is None
+
+
+def test_begin_drops_the_tag_and_the_held_copy():
+    """A solve starts: the tag goes from the network, and a project's state drops its copy (none without one)."""
+    n = _network()
+    n.meta[solve_snapshot.TAG_KEY] = "earlier"
+    solve_snapshot.begin(n, None)
+    assert solve_snapshot.TAG_KEY not in n.meta
+    state = {solve_snapshot.KEY: "earlier copy"}
+    solve_snapshot.begin(n, lambda **kw: state.update(kw))
+    assert state[solve_snapshot.KEY] is None
+
+
+def test_a_solve_still_holding_its_solver_model_keeps_a_copy():
+    """PyPSA refuses to copy a network whose LP holds its solver model: the copy sets it aside and puts it back."""
+    from types import SimpleNamespace
+
+    from services.solver_service import SolverConfig
+
+    n = _network()
+    model = SimpleNamespace(solver_model=object())
+    n._model = model
+    n._objective = 1.0  # solved: PyPSA's `copy` then checks the model
+    kept: dict = {}
+    solve_snapshot.take(
+        n, SolverConfig(), solve_snapshot.keeper(lambda **kw: kept.update(kw))
+    )
+    assert kept.get(solve_snapshot.KEY) is not None
+    assert n._model is model
+
+
+def test_held_drop_and_the_tag_read_a_project_without_state():
+    from types import SimpleNamespace
+
+    for ctx in (None, SimpleNamespace(solver_state=None)):
+        assert solve_snapshot.held(ctx) is None
+        solve_snapshot.drop(ctx)  # nothing to clear, never an error
+    ctx = SimpleNamespace(solver_state={solve_snapshot.KEY: "copy"})
+    assert solve_snapshot.held(ctx) == "copy"
+    solve_snapshot.drop(ctx)
+    assert ctx.solver_state == {solve_snapshot.KEY: None}
+    for n in (None, SimpleNamespace(meta=None)):
+        assert solve_snapshot._tag(n) is None
+        assert solve_snapshot.backup_of(n) is None
+
+
+def _stale_pair(monkeypatch, stale=True):
+    """A live network and its copy, held by the active project, with matching tags and fingerprints."""
+    from types import SimpleNamespace
+
+    from services.provenance_graph import runs
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    n = _network()
+    n.meta[solve_snapshot.FINGERPRINT_KEY] = "inputs"
+    held: dict = {}
+    solve_snapshot.take(
+        n, SolverConfig(), solve_snapshot.keeper(lambda **kw: held.update(kw))
+    )
+    ctx = SimpleNamespace(solver_state=held)
+    monkeypatch.setattr(PyPSAService, "get_active_context", staticmethod(lambda: ctx))
+    monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: stale)
+    return n, held[solve_snapshot.KEY]
+
+
+def test_for_stale_run_serves_only_a_stale_runs_own_copy(monkeypatch):
+    """Each guard of `for_stale_run` on its own: stale, same tag, same recorded solve; nothing else is served."""
+    n, snap = _stale_pair(monkeypatch)
+    assert solve_snapshot.for_stale_run(n) is snap
+    n, snap = _stale_pair(monkeypatch, stale=False)
+    assert solve_snapshot.for_stale_run(n) is None  # a fresh run reads its own network
+
+    n, snap = _stale_pair(monkeypatch)
+    for net in (n, snap):  # neither tagged: no solve to match
+        net.meta.pop(solve_snapshot.TAG_KEY)
+    assert solve_snapshot.for_stale_run(n) is None
+
+    n, snap = _stale_pair(monkeypatch)
+    for net in (
+        n,
+        snap,
+    ):  # neither records its solve's inputs: not shown to be the same solve
+        net.meta.pop(solve_snapshot.FINGERPRINT_KEY)
+    assert solve_snapshot.for_stale_run(n) is None
+
+    n, snap = _stale_pair(monkeypatch)
+    snap.meta[solve_snapshot.TAG_KEY] = "another solve"
+    assert solve_snapshot.for_stale_run(n) is None
+
+
+def test_restore_reads_only_a_copy_that_is_there(tmp_path):
+    state: dict = {}
+    solve_snapshot.restore(tmp_path, lambda **kw: state.update(kw), lambda p: "read")
+    assert state == {}  # no file: nothing read, nothing held
+    (tmp_path / solve_snapshot.FILE_NAME).write_bytes(b"x")
+    solve_snapshot.restore(tmp_path, lambda **kw: state.update(kw), lambda p: "read")
+    assert state == {solve_snapshot.KEY: "read"}
+
+    def unreadable(p):
+        raise OSError("corrupt")
+
+    state.clear()
+    solve_snapshot.restore(tmp_path, lambda **kw: state.update(kw), unreadable)
+    assert state == {}
