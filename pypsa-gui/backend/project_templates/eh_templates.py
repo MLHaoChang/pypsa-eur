@@ -535,7 +535,7 @@ def _add_fuel_cell(n, name: str, kind: str, *, build_year: int | None = None) ->
     carrier = FUEL_CELLS[kind]["carrier"]
     if carrier not in n.carriers.index:
         if carrier != "H2":  # gas must carry its CO2 factor, so only the zero-carbon fuel is added here
-            raise ValueError(f"fuel cell {kind!r}: carrier {carrier!r} is missing from the network")
+            raise ValueError(f"fuel cell {kind}: carrier {carrier} is missing from the network")
         n.add("Carrier", carrier, co2_emissions=0.0)
     kw = {"build_year": build_year} if build_year is not None else {}
     n.add("Generator", name, bus="dc_mv", carrier=carrier, p_nom=0.0, p_nom_extendable=True,
