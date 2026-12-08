@@ -535,3 +535,14 @@ def test_a_categorised_document_has_four_category_headings_with_sections_one_lev
         ("Heading 1", "Operation")]
     assert ("Heading 1", "Grid plan") not in heads              # no section, no heading
     assert heads[-1] == ("Heading 1", "Study pipeline") or ("Heading 1", "Study pipeline") in heads
+
+
+def test_the_cover_line_dates_the_report_in_plain_words():
+    """Walkthrough finding: the cover printed the raw ISO stamp with microseconds
+    ("2026-12-08T23:05:25.853771+00:00") and wrapped it mid-number."""
+    doc = _document()
+    doc.created_at = "2026-12-08T23:05:25.853771+00:00"
+    d = Document(io.BytesIO(render_document_docx(doc, figure_bytes={})))
+    line = next(p.text for p in d.paragraphs if p.text.startswith("Version "))
+    assert "generated 2026-12-08 23:05 UTC" in line
+    assert "853771" not in line

@@ -435,11 +435,23 @@ def _render_section_body(doc, section: Section, report: ReportDocument,
         _para(doc, sentence + ".")
 
 
+def _plain_stamp(iso: str) -> str:
+    """`2026-12-08T23:05:25.853771+00:00` as `2026-12-08 23:05 UTC`; an unreadable stamp stays as it is."""
+    from datetime import datetime, timezone
+    try:
+        moment = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    if moment.tzinfo is None:
+        return moment.strftime("%Y-%m-%d %H:%M")
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M") + " UTC"
+
+
 def _generated_from_line(report: ReportDocument) -> str:
     parts = [f"Version {report.version}",
              f"mode {report.mode.replace('_', ' ')}",
              f"evidence {report.evidence_hash[:12]}",
-             f"generated {report.created_at}"]
+             f"generated {_plain_stamp(report.created_at)}"]
     if report.profile_id:
         parts.append(f"profile {report.profile_id}")
     if report.model:
