@@ -3,7 +3,7 @@
 
 # 51 — The connection limit reads the import link's p_nom and ignores its p_max_pu
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
