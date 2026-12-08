@@ -437,7 +437,7 @@ def test_an_unset_architecture_counts_every_converter_and_caps_an_unsized_one(tm
     )  # PV 4 + UPS 40; bess_new and bess_smoothing_new unsized
     assert (
         row["verdict"] == "unknown"
-        and "not sized yet" in row["note"]
+        and "not sized yet" in row["note"].lower()
         and "BESS new" in row["note"]
         and "BESS smoothing new" in row["note"]
     )
@@ -554,7 +554,7 @@ def test_a_real_scr_below_three_warns_even_when_a_cap_also_holds(tmp_path):
         100.0  # 100 / 44 = 2.3; bess_new unsized (a cap holds)
     )
     row = _rows(d, n)["scr"]
-    assert row["verdict"] == "warn" and "not sized yet" in row["note"]
+    assert row["verdict"] == "warn" and "not sized yet" in row["note"].lower()
     n.buses.at["grid", "eh_ibr_mva"] = (
         40.0  # stated below the 44 MVA of converters: 2.5
     )

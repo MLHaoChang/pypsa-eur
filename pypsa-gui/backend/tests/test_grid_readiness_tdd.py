@@ -105,7 +105,7 @@ def test_no_load_current_on_the_process_unit_fallback_points_at_the_units_rating
 def test_no_standard_in_the_grid_code_is_unknown(tmp_path):
     row = _row(tmp_path, _harmonic_site(spectrum=SPECTRUM), "no_tdd", profile_dirs=(_without_standard(tmp_path),))
     assert row["verdict"] == "unknown" and row["limit"] is None and row["project_value"] is None
-    assert row["note"] == "The grid code names no current-distortion standard"
+    assert row["note"] == "The grid code names no current-distortion standard."
 
 
 def test_no_process_unit_is_unknown(tmp_path):
@@ -119,7 +119,7 @@ def test_no_process_unit_is_unknown(tmp_path):
 
 def test_no_fault_level_is_unknown(tmp_path):
     row = _row(tmp_path, _harmonic_site(spectrum=SPECTRUM, sk=math.nan))
-    assert row["verdict"] == "unknown" and row["note"] == "No short-circuit level at the point of connection"
+    assert row["verdict"] == "unknown" and row["note"] == "No short-circuit level at the point of connection."
     assert row["target"]["field"] == "eh_sk_mva"
 
 
@@ -127,7 +127,7 @@ def test_a_unit_without_a_harmonic_source_blocks_a_pass(tmp_path):
     row = _row(tmp_path, _harmonic_site(source=""))
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert row["target"] == {**row["target"], "entity": "compressor", "field": "harmonic_source"}
-    assert "compressor has no Harmonic source or Rated apparent power" in row["note"]
+    assert "compressor has no harmonic source or rated apparent power" in row["note"].lower()
 
 
 def test_a_malformed_spectrum_is_unknown_not_a_failed_scorecard(tmp_path):

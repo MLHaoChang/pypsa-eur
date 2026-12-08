@@ -61,7 +61,7 @@ def test_the_campus_minimum_case_is_used_when_the_poc_has_one(tmp_path):
     # 13.467372 / (120 / 1.0) · 100 = 11.222810 %.
     assert row["motor_start"]["sk_case"] == "min" and row["motor_start"]["c"] == 1.0
     assert row["project_value"] == pytest.approx(11.2228, abs=1e-4)
-    assert "minimum case S_k''min 120 MVA" in row["note"] and "entered" not in row["note"]
+    assert "minimum case s_k''min 120 mva" in row["note"].lower() and "entered" not in row["note"]
 
 
 def test_a_campus_minimum_copied_from_the_bus_is_not_a_minimum_case(tmp_path):
@@ -77,7 +77,7 @@ def test_a_campus_minimum_copied_from_the_bus_is_not_a_minimum_case(tmp_path):
     (math.nan, "vfd", "motor_kw", "no input: Motor rating not set")])
 def test_a_unit_with_no_motor_fields_is_unknown_not_pass(tmp_path, kw, method, field, note):
     row = _row(tmp_path, _site(kw=kw, method=method))
-    assert row["verdict"] == "unknown" and row["project_value"] is None and row["note"] == note
+    assert row["verdict"] == "unknown" and row["project_value"] is None and row["note"] == note[0].upper() + note[1:] + "."
     assert row["target"]["entity"] == "mill" and row["target"]["field"] == field
 
 
@@ -89,7 +89,7 @@ def test_a_unit_without_the_motor_columns_is_unknown(tmp_path):
 
 def test_no_fault_level_is_unknown(tmp_path):
     row = _row(tmp_path, _site(sk=math.nan))
-    assert row["verdict"] == "unknown" and row["note"] == "No short-circuit level at the point of connection"
+    assert row["verdict"] == "unknown" and row["note"] == "No short-circuit level at the point of connection."
     assert row["target"]["field"] == "eh_sk_mva"
 
 

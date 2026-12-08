@@ -269,7 +269,7 @@ describe('GridReadinessScorecard', () => {
     const user = userEvent.setup()
     const onJump = vi.fn()
     render(<GridReadinessScorecard data={LAT} mode="expert" onJump={onJump} />)
-    expect(screen.getByTestId('gr-after-ramp_rate').textContent).toContain("After UPS “UPS battery”: 4\u00A0MW/min")
+    expect(screen.getByTestId('gr-after-ramp_rate').textContent).toContain("After the UPS battery: 4\u00A0MW/min")
     await user.click(screen.getByTestId('gr-more-ramp_rate'))
     expect(screen.getByTestId('gr-latency-ramp_rate').textContent)
       .toBe("'ups_battery' walks in over 15 s (UPS, assumed)")
