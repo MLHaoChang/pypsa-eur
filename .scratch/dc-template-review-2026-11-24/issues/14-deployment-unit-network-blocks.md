@@ -56,7 +56,14 @@ The split, with `N` DUs and the shares as editable, assumed defaults:
 - Offices go to the core unit's support bus.
 - Conservation: Σ over units and classes equals `IT + NONIT + OFFICE` at every hour, exactly (test to 1e-9 MW).
 
-The campus net rates loads at their peak hour (`gridspine/producers/campus.py`), so each class load is its share of the series at that peak hour. It is not the sum of the separate peaks.
+**One campus load per (unit, class, source series).** `draft_campus` rates each load at its own maximum (`gridspine/producers/campus.py:577`, `p_set_t[lname].max()`), so the split never merges two source series into one load:
+
+- Each DU gets three campus loads in its non-IT classes, each a share of `cooling`, and one IT load, a share of `it_load`.
+- The core support bus keeps two separate loads: `offices`, and its share of `cooling`.
+
+Each split load's peak is then exactly its share × its source's peak, and Σ split `p_mw` per source load equals that lumped load's `p_mw`.
+
+A class's rated demand is the sum of the peaks of its loads. With today's sources that is one load per class, except core support. The sum is the conservative figure that the transformer check in D1 and D6 uses.
 
 ## Design decisions
 
@@ -107,7 +114,9 @@ layout:
 - `gridspine/producers/campus.py` `draft_campus(n, island=None, f_hz=None)` gets `layout=None`. When a layout is given, the draft replaces the Link into the `eh_critical` bus, and that bus, with the DU tree:
   - site MV switchboard (`dc_mv`) → one MV cable per unit → unit MV bus → one transformer per class instance → class bus → class load.
   - The Link and the buses are found from topology (the `eh_critical` bus and the Link whose `bus1` it is), never from names (GK A ruling 2026-11-26).
-  - A layout is refused when the topology is ambiguous: more than one `eh_critical` bus, or more than one Link feeding it.
+  - Only electrical-to-electrical Links (both buses electrical) count as feeders. A layout is refused when the topology is ambiguous: no `eh_critical` bus or more than one, or no feeder or more than one into it.
+  - **The three loads.** IT is the single Load on the `eh_critical` bus; zero or more than one is refused. Non-IT and office are the Loads named `cooling` and `offices` on the feeder's `bus0` (the site MV bus); a missing or duplicated one is refused. These are the names the template and `dc_load_update` already write, which is why they are named here and found by topology everywhere else.
+  - **Fail closed.** The draft places only the IT load, the feeder Link and the storage of D3 (`ups_battery`, `bess_new`, `bess_smoothing_new`, all found as StorageUnits on the `eh_critical` bus). Any other component on that bus is refused, and the refusal names each one: a Load, Generator or StorageUnit, or a Link with only one electrical end there. Nothing vanishes silently.
 - `cooling` and `offices` on the MV bus are replaced by their split loads.
 - The rest of the draft does not change: generators, PV, the PoC and `grid_import`.
 - `gridspine/ingest/campus.py`, `campus_bundle.py`, `raw_writer.py`, `dgs_writer.py` and `emt_pack.py` already iterate buses, transformers and lines generically and only fix `GRID`, so they need no change beyond count tests.
@@ -177,7 +186,12 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 
 - **Saved projects.** No layout means no change, so no migration is needed. The marker carries no schema version today (`template_marker.py` says cases read their base's marker). `layout` is optional, and a reader of an old marker sees none.
 - **LP fingerprints.** `workflow_tools._network_input_fingerprint` and `adequacy/portfolio.network_fingerprint` hash the network. The network is unchanged by a layout (D2), so LP runs do not go stale when only the layout changes. This is correct: the LP does not read it.
-- **Campus study.** The layout changes `campus.yaml`, so `campus_sha256` and `campus_study_hash` (`services/campus_electrical_service.py:985,1244`) change. A layout edit makes the campus study stale. A slice test pins this.
+- **Campus study.** `_stale` (`services/campus_electrical_service.py:975`) pins only the study's saved `campus.yaml` and `network.nc`, and a layout-only edit changes `eh_template.json`, which neither pin reads. S3 therefore adds a **layout pin**:
+  - The study manifest records the digest of the marker's layout, captured when the study runs (standing ruling 3).
+  - Fresh when neither the manifest nor the marker has a layout.
+  - Stale when the marker has a layout and the manifest has no digest, or when the digest moved.
+  - A no-layout manifest gets no new key, pinned against a literal (standing ruling 6).
+  - A new study run rewrites `campus.yaml`, so `campus_sha256` and `campus_study_hash` (`:1244`) follow as usual.
 - **Report evidence.** `reports/evidence.evidence_hash` changes only for projects with a layout. A test pins the byte-identity of a no-layout report against a literal hash taken from master (ruling #1773 W1).
 - **EMT pack.** Per-file sha256 and `data_hash` change with the net, as for any campus change.
 
@@ -194,13 +208,20 @@ Each slice is one PR of up to about 1,500 lines (PR-SIZE-1), with a gatekeeper p
 
 1. **S1 Layout spec, split and marker (GK A).**
    - Files: new `services/dc_layout.py` (spec, defaults, `split(layout, it, nonit, office) -> dict`, validation); `services/dc_load_profile.py` (spec field, ledger rows); `project_templates/eh_templates.py` (`dc_load_spec`, `dc_load_meta` pass the layout through).
-   - Tests: conservation at every hour to 1e-9; refusals named by class and unit; whole-dict mapping test against a hand-written split, including a zero share; no-layout marker byte-identical to a literal.
+   - Tests:
+     - conservation at every hour to 1e-9;
+     - refusals named by class and unit;
+     - the over-rating refusal at its exact boundary: a class peak equal to `count × mva × 0.95` is accepted, one step above is refused (literal tolerance, ruling 2);
+     - `chiller_share + mech_share = 1` is accepted, one step above is refused;
+     - whole-dict mapping test against a hand-written split, including a zero share;
+     - no-layout marker byte-identical to a literal.
 2. **S2 Expanded campus net (GK A).**
    - Files: `gridspine/producers/campus.py` (`draft_campus(..., layout=None)`, topology-derived replacement); `gridspine/static/campus_sc.py` default LV ratings; callers in `services/campus_electrical_service.py` and `services/chat_dispatchers/campus_electrical.py` pass the marker's layout.
    - Tests:
      - bus and transformer counts equal `1 + N × (1 + Σ class counts)` plus the core, plus the untouched rest;
-     - Σ peak-hour loads equals the lumped loads;
-     - ambiguous topology is refused;
+     - per source load, Σ split `p_mw` equals the lumped load's `p_mw`. This includes a case where `offices` and `cooling` peak in different hours, so a merged core load fails it;
+     - one refusal test each: ambiguous topology (two `eh_critical` buses, two feeders), a missing or duplicated IT, `cooling` or `offices` load, and an unplaced component on the `eh_critical` bus (Load, Generator, StorageUnit, single-ended Link), each named in the message;
+     - a Link with a non-electrical end is not counted as a feeder;
      - SC runs at a 480 V bus with a rating;
      - RAW, DGS and EMT writer→reader count tests on the expanded net;
      - a no-layout `campus.yaml` is byte-identical.
@@ -208,7 +229,9 @@ Each slice is one PR of up to about 1,500 lines (PR-SIZE-1), with a gatekeeper p
    - Files: `services/equipment_schedule.py` (DU grouping); `services/reports/chapters.py`, `services/results/grid_risk_production.py` (layout table, place word); `services/adequacy/grid_readiness.py` (ledger, key only when present); `services/dc_load_update.py` (accept and validate `layout`, network untouched); staged per-phase DU count.
    - Tests:
      - schedule grouping, both whole-dict;
-     - a layout edit makes the campus study stale and leaves the LP fingerprint unchanged;
+     - a layout-only edit makes the campus study stale through the layout pin, while `network.nc`'s bytes and the LP fingerprint stay unchanged, each asserted independently;
+     - the layout pin is fresh with no layout on either side, and stale when a layout exists and the manifest has no digest;
+     - a no-layout manifest has no layout key (literal);
      - a no-layout report hash is pinned against a literal.
 4. **S4 Surfaces (UX, then GK A for the API).**
    - Files: `pypsa-gui/frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`, `dcLoadForm.ts`, the Expert wizard section; chat read output.
