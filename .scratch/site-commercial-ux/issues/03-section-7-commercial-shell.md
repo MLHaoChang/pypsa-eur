@@ -3,7 +3,7 @@
 
 # 03 Section 7 does not yet hold every commercial input: the participants designer still edits from Results (K1)
 
-Status: needs-info
+Status: ready-for-agent
 Blocked by: none (#533, W3b-1, moved the investment inputs out of Results)
 Design: `.scratch/project-workflow/commercial-finance.md` §2, §4 and §7 row K1; design.md §2.1 row 7 ("Results edits none"). Owner decisions: D5 (Package C order).
 Source: gap review 2026-11-21 (`.scratch/gap-review-2026-11-21/README.md`), design map.
@@ -38,3 +38,5 @@ Which commercial slice opens next?
 ## Comments
 
 Triage 2026-12-01: no K-slice issues exist; needs a slice plan split into issues before any session.
+
+**2026-12-08** Owner decision SCU03-K1-1: option 1 / K1 now: section 7 shell, participants designer moved in from Results, field tags, as one package.

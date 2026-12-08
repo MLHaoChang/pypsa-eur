@@ -3,7 +3,7 @@
 
 # GC-11 Benchmark: IEC 61400-27-2 pre-filter and transient / quasi-steady sub-windows
 
-Status: needs-info
+Status: ready-for-agent
 Type: task
 Parent: `.scratch/grid-compliance/spec.md` (follow-up of GC-07, GK A2 condition B1)
 Gated: yes (GK A, gridspine)
@@ -29,3 +29,5 @@ benchmark row carries `method = "whole-window metrics; no IEC pre-filter or sub-
 ## Comments
 
 **2026-11-17 triage (SCALE-1; GK A2 4 priority view).** Parked: useful but it blocks nothing (GK A2 4). Set ready-for-agent when a verdict needs it.
+
+**2026-12-08** Re-triage (coordinator): parked by priority, not blocked; filter order and cut-off come from the standard's spec.

@@ -3,13 +3,14 @@
 
 # TSO contingency list: close the crash window and keep importer text off the row
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A2 + GK B
 Blocked by: GC-26 (#2354)
 Size: S
 Type: task
 Source: GK A2 (11) OK on #2354 (GC-26)
+Built in: #2375 (merged a6410ad4)
 
 ## What is left
 
