@@ -3,10 +3,10 @@
 
 # 14 Campus as repeated deployment units on MV radial feeders (design spec)
 
-Status: needs-info
+Status: ready-for-agent
 Model: claude-opus-5-5
 Review: GK A + UX
-Blocked by: owner approval of the open choices below
+Blocked by: none (owner answered C1–C6, DC14-DU-1)
 Size: L (four slices)
 Source: owner decision DC14-DU-1 (2026-12-08): model a large campus as repeated deployment units, design first.
 Confidentiality: SAGC-1. Public standards and generic engineering only. No client, consultant or vendor names, no reference-design or scope text, and no client figures.
@@ -67,7 +67,7 @@ A class's rated demand is the sum of the peaks of its loads. With today's source
 
 ## Design decisions
 
-Each decision gives the recommendation first, then the alternatives. The ones marked **owner** are open and go to the owner as options.
+Each decision gives the recommendation first, then the alternatives. The ones marked **owner** were the owner's choices, answered under [Owner decisions](#owner-decisions).
 
 ### D1 Data model: an optional `layout` block in the `dc_load` spec
 
@@ -189,7 +189,7 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 - **Campus study.** `_stale` (`services/campus_electrical_service.py:975`) pins only the study's saved `campus.yaml` and `network.nc`, and a layout-only edit changes `eh_template.json`, which neither pin reads. S3 therefore adds a **layout pin**:
   - The study manifest records the digest of the marker's layout, captured when the study runs (standing ruling 3).
   - Fresh when neither the manifest nor the marker has a layout.
-  - Stale when the marker has a layout and the manifest has no digest, or when the digest moved.
+  - Stale when the marker has a layout and the manifest has no digest, when the manifest has a digest and the marker has no layout (a removed layout), or when the digest moved.
   - A no-layout manifest gets no new key, pinned against a literal (standing ruling 6).
   - A new study run rewrites `campus.yaml`, so `campus_sha256` and `campus_study_hash` (`:1244`) follow as usual.
 - **Report evidence.** `reports/evidence.evidence_hash` changes only for projects with a layout. A test pins the byte-identity of a no-layout report against a literal hash taken from master (ruling #1773 W1).
@@ -231,6 +231,7 @@ Each slice is one PR of up to about 1,500 lines (PR-SIZE-1), with a gatekeeper p
      - schedule grouping, both whole-dict;
      - a layout-only edit makes the campus study stale through the layout pin, while `network.nc`'s bytes and the LP fingerprint stay unchanged, each asserted independently;
      - the layout pin is fresh with no layout on either side, and stale when a layout exists and the manifest has no digest;
+     - removing a layout makes the study stale: the manifest has a digest and the marker has none;
      - a no-layout manifest has no layout key (literal);
      - a no-layout report hash is pinned against a literal.
 4. **S4 Surfaces (UX, then GK A for the API).**
@@ -252,17 +253,17 @@ The owner did not ask for these now:
 - per-DU harmonic studies (08);
 - an aggregated-equivalent EMT export (see 50).
 
-## Open choices for the owner
+## Owner decisions
 
-These go to the owner through the coordinator, each as options with the recommendation first:
+The owner answered every open choice on 2026-12-08 (DC14-DU-1, `docs/agents/owner-decisions.md`), each with the recommended option:
 
-- C1 where DUs live (D2);
-- C2 default on/off (D7);
-- C3 support-class load (D5);
-- C4 UPS/BESS placement (D3);
-- C5 staged layout (D4);
-- C6 over-rating (D6).
+- **C1 (D2):** DUs live in the campus electrical net only; the LP stays lumped.
+- **C2 (D7):** off unless the form turns it on; Guided suggests it above ~20 MW IT.
+- **C3 (D5):** the support transformer carries the remaining non-IT (default 10 %).
+- **C4 (D3):** UPS and BESS are split pro rata over the DU compute buses.
+- **C5 (D4):** one campus study on the build-out layout, with DUs in service listed per phase.
+- **C6 (D6):** a class load above its transformer rating is refused at create and update, naming the unit and the class.
 
-The owner's answers set this issue `ready-for-agent` in a later edit.
+The alternatives under D2–D7 are kept as the record of what was weighed, not as open options.
 
 ## Comments
