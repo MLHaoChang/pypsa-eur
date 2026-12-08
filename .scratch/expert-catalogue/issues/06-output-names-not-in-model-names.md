@@ -3,7 +3,7 @@
 
 # 06 — Output names such as `p_nom_opt` are not in `modelNames.generated.json` and still show raw
 
-Status: needs-info
+Status: ready-for-agent
 Type: task
 Spec: [spec.md](../spec.md) §3.6
 Found by: GK B3 on #1812 (non-blocking item 2)
@@ -30,3 +30,5 @@ show as written in `CompareView` and `SiteOverlay`.
 ## Comments
 
 Triage 2026-12-01: open "To decide": generator vs hand-kept map, and which surfaces; pick one, then ready-for-agent.
+
+**2026-12-08** Owner decision EC06-GEN-1: extend the generator so it emits solver output names too (no hand-kept map).
