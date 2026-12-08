@@ -422,13 +422,15 @@ def _connection_limit_change(ctx, args) -> str | None:
         {"archetype": args["archetype"], "pack_overrides": args.get("pack_overrides")},
     )
     if (
-        cap.refusal is None
+        cap.study_refusal is None
         and isinstance(then, (int, float))
-        and cap.mw == float(then)  # exact: the frozen value is the network's own
+        # exact: the frozen value is the network's own rating (template-e2e 51)
+        and cap.rating_mw == float(then)
     ):
         return None
     shown = f"{float(then):.12g} MW" if isinstance(then, (int, float)) else "no limit"
-    now = f"it is now {cap.mw:.12g} MW" if cap.refusal is None else cap.refusal
+    now = (f"it is now {cap.rating_mw:.12g} MW" if cap.study_refusal is None
+           else cap.study_refusal)
     return (
         f"The connection limit changed since the study's card was drawn "
         f"(it showed {shown}; {now}). Review the run again."

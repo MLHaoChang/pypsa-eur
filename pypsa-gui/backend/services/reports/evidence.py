@@ -46,6 +46,7 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
 
 # ── vocabulary ───────────────────────────────────────────────────────────
@@ -549,17 +550,27 @@ def _connection_cell(payload: dict) -> str:
     if check == "unbounded":
         return ("unbounded connection: a grid generator sits at the point of "
                 "connection with no import link, so no limit applies")
+    if check == "off_grid":
+        # A tie that carries no power, in te 18's words (template-e2e 51).
+        return OFF_GRID_WORDS
     limit = payload.get("grid_connection_mw")
     if limit is None:
         return ("Not established: "
                 f"{payload.get('grid_connection_refusal') or 'the network sets no connection limit.'}")
+    breaches = payload.get("grid_connection_breaches")
     cell = F.fmt_number(limit, unit="MW", digits=1)
+    if breaches is not None:
+        # A limit that moves over time: its largest value, checked per hour
+        # (GK A 46 T1); each period over it at its worst hour.
+        cell = f"up to {cell}"
     peak = payload.get("grid_import_peak_mw")
     if peak is None or check not in ("within", "exceeds"):
         return cell
     cell += f" · peak import {F.fmt_number(peak, unit='MW', digits=1)}"
     if check == "within":
         return cell + " · within the limit"
+    if breaches is not None:
+        return cell + "".join(f" · {_breach_words(b)}" for b in breaches)
     # Rounded first: 40.05 - 40 is 0.04999..., an excess of 0.05 all the same.
     excess = round(peak - limit, 9)
     cell += (" · exceeds the limit by less than 0.1 MW" if excess < 0.05 else
@@ -567,6 +578,20 @@ def _connection_cell(payload: dict) -> str:
     over = [k for k, v in (payload.get("grid_import_peak_by_period") or {}).items()
             if v > limit + CONNECTION_TOL_MW]
     return cell + (f" · in {_and(over)}" if over else "")
+
+
+def _excess_words(excess: float) -> str:
+    # Rounded first: 40.05 - 40 is 0.04999..., an excess of 0.05 all the same.
+    excess = round(excess, 9)
+    return ("by less than 0.1 MW" if excess < 0.05 else
+            f"by {F.fmt_number(excess, unit='MW', digits=1)}")
+
+
+def _breach_words(b: dict) -> str:
+    """One period over a moving limit: "exceeds the limit in 2040 by 2.0 MW
+    at 2040-01-01 01:00" (no period on one period)."""
+    where = f" in {b['period']}" if b.get("period") else ""
+    return f"exceeds the limit{where} {_excess_words(b['margin_mw'])} at {b['at']}"
 
 
 def _slack_rows(payload: dict) -> list[list[str]]:

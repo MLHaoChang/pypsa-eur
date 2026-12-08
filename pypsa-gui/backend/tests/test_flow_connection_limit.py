@@ -179,6 +179,19 @@ def test_a_zero_limit_refuses_never_the_template_value(tmp_path):
         _freeze(tmp_path, n)
 
 
+def test_an_open_tie_refuses_as_off_the_grid_never_as_zero(tmp_path):
+    """template-e2e 51: a tie whose p_max_pu is 0 has its rating set, so
+    CAP_ZERO's "set one" is wrong; the study refuses in te 18's words. Before:
+    the limit read the 40 MW rating and the study froze on it."""
+    from harness import run_eh
+
+    n = build_eh_datacenter()
+    n.links.loc[_imports(n), "p_max_pu"] = 0.0
+    assert _refusal(n) == F.CAP_OFF_GRID_STUDY
+    with pytest.raises(run_eh.FreezeError, match="runs off the grid"):
+        _freeze(tmp_path, n)
+
+
 def test_no_import_link_refuses_never_the_template_value(tmp_path):
     from harness import run_eh
 

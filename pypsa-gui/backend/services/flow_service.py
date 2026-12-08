@@ -83,6 +83,9 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+import numpy as np
+import pandas as pd
+
 from services import flow_scope as S
 from services import flow_sections as F
 from services import site_location
@@ -368,18 +371,94 @@ class ImportCapacityError(ValueError):
 
 @dataclass(frozen=True)
 class ImportCapacity:
-    """The network's grid import capacity: the import Links and their summed
-    ``p_nom`` in MW, or why it can't be read (``refusal``, ``mw`` None)."""
+    """The network's grid import capacity: the import Links and their limit
+    in MW, or why it can't be read (``refusal``, ``mw`` None).
+
+    ``mw`` is the limit a person reads ("up to X MW", template-e2e 51): per
+    period, each active Link's ``p_nom`` times its largest ``p_max_pu`` in
+    that period, summed; the largest period's on a staged plan, whose periods
+    are ``by_period`` (None on one period). ``rating_mw`` is the Links' summed
+    ``p_nom``, what a weak-grid study writes back as their ``p_nom`` (GK A 46
+    (a): the pack keeps ``p_max_pu``, so the limit is derated once). ``limit_t``
+    is the limit per snapshot the connection check compares the import with
+    (GK A 46 T1). ``mw`` 0 with no refusal is a tie that carries no power: the
+    site runs off the grid (``off_grid``)."""
 
     links: tuple[str, ...]
     mw: float | None
     refusal: str | None = None
+    rating_mw: float | None = None
+    by_period: dict[int, float] | None = None
+    limit_t: Any = field(default=None, compare=False, repr=False)
+
+    @property
+    def off_grid(self) -> bool:
+        return self.refusal is None and self.mw == 0.0
+
+    @property
+    def study_refusal(self) -> str | None:
+        """Why a weak-grid study can't run on this connection: the refusal,
+        or an off-grid tie's own sentence; None when it can."""
+        if self.refusal is not None:
+            return self.refusal
+        return CAP_OFF_GRID_STUDY if self.off_grid else None
 
 
 CAP_UNREADABLE = "The connection limit can't be read from the network."
 CAP_NO_LINK = ("There is no grid import link, so the site has no connection limit: "
                "add one or choose another site type.")
 CAP_ZERO = "The connection limit is 0 MW: set one or choose another site type."
+#: te 18's words for a site with no grid supply (costBasis.gridSupplyWords).
+OFF_GRID_WORDS = "none, the site runs off the grid"
+#: A tie whose ``p_max_pu`` is 0 throughout (template-e2e 51): its rating is
+#: set, it carries no power.
+CAP_OFF_GRID = f"Grid connection: {OFF_GRID_WORDS}."
+CAP_OFF_GRID_STUDY = f"{CAP_OFF_GRID} Choose another site type."
+
+
+def _import_limits(n, links: tuple[str, ...]) -> tuple[pd.Series, dict[Any, float]]:
+    """``(limit per snapshot, limit per period)`` of the import ``links``:
+    ``p_nom × p_max_pu(t)`` (the ``links_t`` series where a Link has one,
+    PyPSA's override, else the static value), each Link counted only in the
+    periods it is active (`activity.active_mask`, GK A 46 T2), and per period
+    the sum of each Link's ``p_nom ×`` its largest ``p_max_pu`` there (the
+    period key None on one period). A negative ``p_max_pu`` imports nothing.
+    ValueError on a non-finite ``p_max_pu``, static or any series value
+    (T3): unreadable, never 0."""
+    from services.adequacy.activity import active_mask
+
+    table = n.links
+    series = getattr(getattr(n, "links_t", None), "p_max_pu", None)
+    snaps = n.snapshots
+    staged = len(getattr(n, "investment_periods", ())) > 0
+    periods = list(n.investment_periods) if staged else [None]
+    at = snaps.get_level_values(0) if staged else None
+    pu = {}
+    for name in links:
+        static = float(table.at[name, "p_max_pu"]) if "p_max_pu" in table.columns else 1.0
+        if not math.isfinite(static):
+            raise ValueError(f"p_max_pu of {name} is not finite")
+        if series is not None and name in series.columns:
+            values = series[name].reindex(snaps).astype(float).to_numpy()
+            if not np.isfinite(values).all():
+                raise ValueError(f"p_max_pu series of {name} is not finite")
+        else:
+            values = np.full(len(snaps), static)
+        pu[name] = np.clip(values, 0.0, None)
+    total = np.zeros(len(snaps))
+    by_period: dict[Any, float] = {}
+    for period in periods:
+        active = active_mask(n, "links", "ALL" if period is None else int(period))
+        rows = np.ones(len(snaps), dtype=bool) if period is None else np.asarray(at == period)
+        mw = 0.0
+        for name in links:
+            if not bool(active.get(name, True)):
+                continue
+            p_nom = float(table.at[name, "p_nom"])
+            total[rows] += p_nom * pu[name][rows]
+            mw += p_nom * float(pu[name][rows].max()) if rows.any() else 0.0
+        by_period[None if period is None else int(period)] = mw
+    return pd.Series(total, index=snaps), by_period
 
 
 def import_capacity(n, body: dict) -> ImportCapacity:
@@ -440,13 +519,19 @@ def import_capacity(n, body: dict) -> ImportCapacity:
         if not all(math.isfinite(v) for v in sizes):
             # A NaN would sum as 0 (pandas skips it): unreadable, never 0 MW.
             return ImportCapacity(links, None, CAP_UNREADABLE)
-        mw = float(sum(sizes))
+        rating = float(sum(sizes))
+        if not rating > 0:
+            return ImportCapacity(links, None, CAP_ZERO)
+        limit_t, by_period = _import_limits(n, links)
+    except ValueError:
+        # A non-finite p_max_pu (GK A 46 T3): unreadable, never 0 or off the grid.
+        return ImportCapacity(links, None, CAP_UNREADABLE)
     except Exception:                                    # noqa: BLE001 — refused, never the template's
         logger.exception("flow: import capacity read failed")
         return ImportCapacity(links, None, CAP_UNREADABLE)
-    if not mw > 0:
-        return ImportCapacity(links, None, CAP_ZERO)
-    return ImportCapacity(links, mw)
+    mw = max(by_period.values())
+    return ImportCapacity(links, mw, rating_mw=rating, limit_t=limit_t,
+                          by_period=None if None in by_period else by_period)
 
 
 def with_network_import(body: dict, n=None, *, cap: ImportCapacity | None = None) -> dict:
@@ -461,9 +546,11 @@ def with_network_import(body: dict, n=None, *, cap: ImportCapacity | None = None
         return body
     if cap is None:
         cap = import_capacity(n, body)
-    if cap.refusal is not None:
-        raise ImportCapacityError(cap.refusal)
-    return {**body, "pack_overrides": {**(body.get("pack_overrides") or {}), "import_p_nom_mw": cap.mw}}
+    if cap.study_refusal is not None:
+        raise ImportCapacityError(cap.study_refusal)
+    # The rating, which the pack writes back as the Links' p_nom (GK A 46 (a)).
+    return {**body, "pack_overrides": {**(body.get("pack_overrides") or {}),
+                                       "import_p_nom_mw": cap.rating_mw}}
 
 
 def _pack_for(body: dict):
@@ -1573,7 +1660,10 @@ def _summary(section: str, facts: _Facts) -> str | None:
         # Names as a person reads them, never the engine id (UX 2 on #1688), the same way Guided's Site card does.
         from services.run_actions import _display_name
 
-        mw = f", {facts.import_cap.mw:g} MW" if facts.import_cap.mw is not None else ""
+        cap = facts.import_cap
+        # An off-grid tie in te 18's words, never "0 MW" (template-e2e 51).
+        mw = (f", {OFF_GRID_WORDS}" if cap.off_grid
+              else f", {cap.mw:g} MW" if cap.mw is not None else "")
         return ", ".join(_display_name(x) for x in facts.connection_links[:3]) + mw
     if section == "loads":
         return _count(facts.loads, "load")
@@ -1665,12 +1755,12 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
             if study_requested:
                 deferred = {"deferred_reason": _LOCK_BUSY_REASON}
         if (facts is not None and body["archetype"] == "weak_flexible"
-                and facts.import_cap.refusal is not None):
+                and facts.import_cap.study_refusal is not None):
             # template-e2e 02 (GK B C2, C3): a weak-grid study runs on the
             # network's connection limit; one it can't read, 0 or no import
             # Link blocks the study, in plain words, on the connection row.
             study_items.append(_item(
-                "eh_connection_limit", "error", facts.import_cap.refusal, "eh_study",
+                "eh_connection_limit", "error", facts.import_cap.study_refusal, "eh_study",
                 "connection", component="Link", fld="p_nom", blocking=study_requested))
     n = PyPSAService.get_network()
     # A solve (/run or /run_ac_pf) is what runs the optimisation and the load
@@ -1750,9 +1840,15 @@ def _collect(project_dir: pathlib.Path, *, cache_key: str, db=None,
         if s == "connection":
             # The connection limit as the study takes it (`import_capacity`):
             # what the Site and Goal cards send, never re-summed on the client.
+            # `mw` is the limit a person reads; `rating_mw` (the Links' p_nom)
+            # is what the Site card sends as the weak-grid import cap, which
+            # the study writes back as p_nom (template-e2e 51, GK A 46 (a)).
             row["connection_limit"] = {"mw": facts.import_cap.mw,
+                                       "rating_mw": facts.import_cap.rating_mw,
                                        "refusal": facts.import_cap.refusal,
                                        "links": list(facts.import_cap.links)}
+            if facts.import_cap.off_grid:
+                row["connection_limit"]["note"] = CAP_OFF_GRID
             if facts.energization:
                 # template-e2e 02b: a staged template's energization schedule,
                 # one MW per period ({min, max} for a period that varies), as

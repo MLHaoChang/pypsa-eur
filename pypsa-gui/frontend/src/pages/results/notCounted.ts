@@ -17,12 +17,20 @@ export interface EhProductSlack {
   energy_unit?: string | null
 }
 
+export interface EhConnectionBreach {
+  period: string | null
+  at: string
+  margin_mw: number
+}
+
 export interface EhSizingConnection {
   grid_connection_mw?: number | null
   grid_connection_refusal?: string | null
   grid_import_peak_mw?: number | null
   grid_import_peak_by_period?: Record<string, number> | null
-  connection_check?: 'within' | 'exceeds' | 'unbounded' | null
+  connection_check?: 'within' | 'exceeds' | 'unbounded' | 'off_grid' | null
+  /** Where the limit moves over time: each period over it, at its worst hour (template-e2e 51). */
+  grid_connection_breaches?: EhConnectionBreach[] | null
   grid_supply_counted?: string[] | null
   product_slacks?: EhProductSlack[] | null
   /** The span the slacks' energy is over, in words ("2027–2035", "8,760 h"). */
@@ -34,6 +42,9 @@ export interface EhSizingConnection {
 export const CONNECTION_TOL_MW = 1e-6
 
 export const GRID_ROW = 'Grid connection (import limit, not counted)'
+
+/** `flow_service.OFF_GRID_WORDS`: a tie that carries no power, in te 18's words. */
+export const OFF_GRID_WORDS = 'none, the site runs off the grid'
 
 /** `formatting.fmt_number(v, unit, digits=1)`: Python's `f"{v:,.1f}"`.
  *  Python rounds the exact binary value, as `toFixed` does (`toLocaleString`
@@ -59,6 +70,12 @@ function and(items: string[]): string {
   return items.length === 1 ? items[0] : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 }
 
+/** `evidence._excess_words`. Rounded first, as the report does: 40.05 - 40 is 0.04999..., an excess of 0.05. */
+function excessWords(raw: number): string {
+  const excess = Math.round(raw * 1e9) / 1e9
+  return excess < 0.05 ? 'by less than 0.1 MW' : `by ${fmt1(excess, 'MW')}`
+}
+
 /** `evidence._connection_cell`: the limit and the peak import checked
  *  against it. The verdict is the payload's; only the excess's words round. */
 export function connectionCell(p: EhSizingConnection): string {
@@ -67,16 +84,20 @@ export function connectionCell(p: EhSizingConnection): string {
     return 'unbounded connection: a grid generator sits at the point of '
       + 'connection with no import link, so no limit applies'
   }
+  if (check === 'off_grid') return OFF_GRID_WORDS
   const limit = p.grid_connection_mw
   if (limit == null) return `Not established: ${p.grid_connection_refusal || 'the network sets no connection limit.'}`
-  let cell = fmt1(limit, 'MW')
+  const breaches = p.grid_connection_breaches
+  // A limit that moves over time: its largest value, checked per hour (template-e2e 51).
+  let cell = breaches != null ? `up to ${fmt1(limit, 'MW')}` : fmt1(limit, 'MW')
   const peak = p.grid_import_peak_mw
   if (peak == null || (check !== 'within' && check !== 'exceeds')) return cell
   cell += ` · peak import ${fmt1(peak, 'MW')}`
   if (check === 'within') return `${cell} · within the limit`
-  // Rounded first, as the report does: 40.05 - 40 is 0.04999..., an excess of 0.05.
-  const excess = Math.round((peak - limit) * 1e9) / 1e9
-  cell += excess < 0.05 ? ' · exceeds the limit by less than 0.1 MW' : ` · exceeds the limit by ${fmt1(excess, 'MW')}`
+  if (breaches != null) {
+    return cell + breaches.map(b => ` · exceeds the limit${b.period ? ` in ${b.period}` : ''} ${excessWords(b.margin_mw)} at ${b.at}`).join('')
+  }
+  cell += ` · exceeds the limit ${excessWords(peak - limit)}`
   const over = Object.entries(p.grid_import_peak_by_period ?? {})
     .filter(([, v]) => v > limit + CONNECTION_TOL_MW).map(([k]) => k)
   return over.length ? `${cell} · in ${and(over)}` : cell

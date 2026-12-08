@@ -304,11 +304,17 @@ export function ConnectionLimits({ only }: { only?: string[] } = {}) {
   const staged = useStagedConnection()
   // The server's reason the network fixes no limit (`flow_service.import_capacity`): the same sentence
   // that blocks a weak-grid study, so Guided's drawer and Expert say the same thing (template-e2e 02).
-  const refusal = useConnectionLimit()?.refusal
+  const limit = useConnectionLimit()
+  const refusal = limit?.refusal
+  // A tie that carries no power (template-e2e 51): said in te 18's words, not as a fault.
+  const note = limit?.note
   return (
     <PageSection panelSection="connection_limits" title="Connection limits" hint="Set the ones you know">
       {refusal && (!only || only.includes('connection_limit')) && (
         <p role="alert" className="mb-2 text-[12px] text-warn" data-testid="connection-limit-refusal">{refusal}</p>
+      )}
+      {note && (!only || only.includes('connection_limit')) && (
+        <p className="mb-2 text-[12px] text-muted" data-testid="connection-limit-note">{note}</p>
       )}
       {perPeriod && <p className="mb-2 text-[11px] text-muted" data-testid="energization-sentence">{ENERGIZED_SENTENCE}</p>}
       {showLimit && (

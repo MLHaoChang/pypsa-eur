@@ -283,11 +283,11 @@
    "bess_new": "0–15 MW"
   },
   "sizing": {
-   "grid_connection_mw": 20.0,
+   "grid_connection_mw": 0.0,
    "grid_connection_refusal": null,
    "grid_import_peak_mw": 10.0,
    "grid_import_peak_by_period": null,
-   "connection_check": "within",
+   "connection_check": "off_grid",
    "grid_supply_counted": [],
    "product_slacks": [],
    "horizon": "8,760 h"
@@ -295,7 +295,7 @@
   "not_counted": [
    [
     "Grid connection (import limit, not counted)",
-    "20.0 MW · peak import 10.0 MW · within the limit"
+    "none, the site runs off the grid"
    ]
   ]
  },
@@ -638,7 +638,7 @@
    "bess_new_2035": "0–10 MW"
   },
   "sizing": {
-   "grid_connection_mw": 20.0,
+   "grid_connection_mw": 0.0,
    "grid_connection_refusal": null,
    "grid_import_peak_mw": 21.0,
    "grid_import_peak_by_period": {
@@ -646,7 +646,7 @@
     "2030": 10.0,
     "2035": 21.0
    },
-   "connection_check": "exceeds",
+   "connection_check": "off_grid",
    "grid_supply_counted": [],
    "product_slacks": [],
    "horizon": "2027–2035"
@@ -654,7 +654,7 @@
   "not_counted": [
    [
     "Grid connection (import limit, not counted)",
-    "20.0 MW · peak import 21.0 MW · exceeds the limit by 1.0 MW · in 2035"
+    "none, the site runs off the grid"
    ]
   ]
  },
@@ -1033,12 +1033,19 @@
      "energy_unit": "t"
     }
    ],
-   "horizon": "2027–2035"
+   "horizon": "2027–2035",
+   "grid_connection_breaches": [
+    {
+     "period": "2035",
+     "at": "10 Sep 00:00",
+     "margin_mw": 1.75
+    }
+   ]
   },
   "not_counted": [
    [
     "Grid connection (import limit, not counted)",
-    "35.0 MW · peak import 36.8 MW · exceeds the limit by 1.8 MW · in 2035"
+    "up to 35.0 MW · peak import 36.8 MW · exceeds the limit in 2035 by 1.8 MW at 10 Sep 00:00"
    ],
    [
     "Shortfall, concentrate shortfall (not counted)",
@@ -1517,6 +1524,84 @@
      "total_p_nom_mw": 20.0
     },
     "not_counted": null
+   },
+   {
+    "sizing": {
+     "grid_connection_mw": 0.0,
+     "grid_connection_refusal": null,
+     "grid_import_peak_mw": 0.0,
+     "connection_check": "off_grid"
+    },
+    "not_counted": [
+     [
+      "Grid connection (import limit, not counted)",
+      "none, the site runs off the grid"
+     ]
+    ]
+   },
+   {
+    "sizing": {
+     "grid_connection_mw": 10.0,
+     "grid_import_peak_mw": 9.0,
+     "grid_import_peak_by_period": {
+      "2030": 9.0,
+      "2040": 7.0,
+      "2045": 4.0
+     },
+     "connection_check": "exceeds",
+     "grid_connection_breaches": [
+      {
+       "period": "2040",
+       "at": "01 Jan 00:00",
+       "margin_mw": 2.0
+      },
+      {
+       "period": "2045",
+       "at": "01 Jul 13:00",
+       "margin_mw": 0.04
+      }
+     ]
+    },
+    "not_counted": [
+     [
+      "Grid connection (import limit, not counted)",
+      "up to 10.0 MW · peak import 9.0 MW · exceeds the limit in 2040 by 2.0 MW at 01 Jan 00:00 · exceeds the limit in 2045 by less than 0.1 MW at 01 Jul 13:00"
+     ]
+    ]
+   },
+   {
+    "sizing": {
+     "grid_connection_mw": 10.0,
+     "grid_import_peak_mw": 6.0,
+     "connection_check": "exceeds",
+     "grid_connection_breaches": [
+      {
+       "period": null,
+       "at": "2030-01-01 02:00",
+       "margin_mw": 2.0
+      }
+     ]
+    },
+    "not_counted": [
+     [
+      "Grid connection (import limit, not counted)",
+      "up to 10.0 MW · peak import 6.0 MW · exceeds the limit by 2.0 MW at 2030-01-01 02:00"
+     ]
+    ]
+   },
+   {
+    "sizing": {
+     "grid_connection_mw": 10.0,
+     "grid_import_peak_mw": 6.0,
+     "connection_check": "within",
+     "grid_connection_breaches": []
+    },
+    "not_counted": [
+     [
+      "Grid connection (import limit, not counted)",
+      "up to 10.0 MW · peak import 6.0 MW · within the limit"
+     ]
+    ]
    }
   ]
  }

@@ -120,7 +120,7 @@ def test_a_filled_site_is_complete_and_ready(client, site):
     assert rows["connection"]["summary"] == "Grid import, 50 MW"
     # The limit as the study takes it, with the links it is read from (template-e2e 02).
     assert rows["connection"]["connection_limit"] == {
-        "mw": 50.0, "refusal": None, "links": ["grid_import"]}
+        "mw": 50.0, "rating_mw": 50.0, "refusal": None, "links": ["grid_import"]}
     assert rows["project"]["required"] and not rows["commercial"]["required"]
 
 
@@ -526,7 +526,7 @@ def _server_verdict(client, monkeypatch, name, *, study: bool = True) -> bool:
         limit = next(s for s in flow["sections"] if s["section"] == "connection")["connection_limit"]
         try:
             body = S.with_network_import(S._template_request(meta.json()), cap=S.ImportCapacity(
-                (), limit["mw"], limit["refusal"]))
+                (), limit["mw"], limit["refusal"], rating_mw=limit["rating_mw"]))
         except S.ImportCapacityError:
             return False                         # the card sends nothing: no study can start
         r = client.post("/api/results/eh_study", json=body)
