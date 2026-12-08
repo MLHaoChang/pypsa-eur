@@ -94,12 +94,15 @@ def test_checked_input_has_useful_server_rendered_value(baseline, checked):
     assert "Static inputs" in public_text(frames)
 
 
-def test_checked_fractional_value_is_not_silently_rounded(baseline, checked):
+def test_checked_fractional_value_is_rounded_for_display_only(baseline, checked):
     value = 5.123456789012345
     baseline[0].network.loads.at["L1", "p_set"] = value
     frames = checked.load_fact(value=value)
     assert approval(frames)["verdict"] == "passed"
-    assert f"p_set = {value} MW" in public_text(frames)
+    # The card shows the rounded figure (GK B 83 ruling b); the receipt keeps
+    # the exact checked value.
+    assert "p_set = 5.123 MW" in public_text(frames)
+    assert f"p_set = {value} MW" not in public_text(frames)
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
@@ -304,3 +307,40 @@ def test_schema_and_trust_spoofs_are_rejected(baseline, checked, change):
         ]
     )
     assert approval(frames)["verdict"] == "limited"
+
+
+@pytest.mark.parametrize(
+    ("name", "phrase"),
+    [
+        ("observed", "Static inputs; time-series overrides are not checked."),
+    ],
+)
+def test_a_record_stored_by_masters_code_replays_with_its_own_text(
+    baseline, checked, client, session_ctx, name, phrase
+):
+    """AA 53 PR4 (GK B (83) 2): master's (ed83ecae) answer and evidence records for an observed
+    line with its footer. Owner and project ids are this run's, the
+    expiry is reset; every other byte is master's. Stored text is served as stored."""
+    import hashlib
+    import json
+    import pathlib
+    import time
+
+    from services import assurance_records as records
+
+    fixture = pathlib.Path(__file__).parent / "fixtures" / "aa53" / "derived-observed-master.json"
+    captured = json.loads(fixture.read_text())[name]
+    project_id = baseline[0].project_uuid
+    raw = json.dumps(captured["records"]).replace(captured["owner_id"], records.actor_id()).replace(
+        captured["project_id"], project_id
+    )
+    for record_id, record in json.loads(raw).items():
+        record["expires_at"] = time.time() + 3600
+        records.save(record, record_id)
+    old_text = captured["records"][captured["answer_id"]]["text"]
+    assert phrase in old_text  # master's wording, kept
+    response = checked.client.get("/api/chat/answers/" + captured["answer_id"])
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert answer["text"] == old_text
+    assert answer["receipt"]["content_sha256"] == hashlib.sha256(old_text.encode()).hexdigest()

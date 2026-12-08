@@ -3,7 +3,7 @@
 
 # Guided risk table follow-ups from te 24
 
-Status: needs-info
+Status: ready-for-agent
 Type: task
 Review: GK C1 + UX
 Source: te 24 hand-off (#2092, #2097, #2117) (filed 2026-11-28 from the coordinator's follow-up lists)
@@ -20,3 +20,5 @@ Source: te 24 hand-off (#2092, #2097, #2117) (filed 2026-11-28 from the coordina
 ## Comments
 
 Triage 2026-12-01: EH report network fingerprint and Biggest-risks overlap with te 18 undecided; rarely-runs threshold unstated.
+
+**2026-12-08** Owner decision TE52-RARE-1: the builder proposes a threshold for "rarely runs" (e.g. under 5% of hours) for owner approval; Biggest-risks is settled under te 18.
