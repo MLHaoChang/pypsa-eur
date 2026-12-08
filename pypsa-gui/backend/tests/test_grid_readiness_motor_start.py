@@ -77,7 +77,7 @@ def test_a_campus_minimum_copied_from_the_bus_is_not_a_minimum_case(tmp_path):
     (math.nan, "vfd", "motor_kw", "no input: Motor rating not set")])
 def test_a_unit_with_no_motor_fields_is_unknown_not_pass(tmp_path, kw, method, field, note):
     row = _row(tmp_path, _site(kw=kw, method=method))
-    assert row["verdict"] == "unknown" and row["project_value"] is None and row["note"] == note + "."
+    assert row["verdict"] == "unknown" and row["project_value"] is None and row["note"] == note[0].upper() + note[1:] + "."
     assert row["target"]["entity"] == "mill" and row["target"]["field"] == field
 
 

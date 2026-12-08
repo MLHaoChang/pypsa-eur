@@ -237,7 +237,7 @@ def test_a_planning_error_and_no_run_read_unknown(tmp_path):
     row = _card(tmp_path)[G.PLANNING_ID]
     assert (
         row["verdict"] == "unknown"
-        and row["note"] == "The planning screen could not run: demo failure"
+        and row["note"] == "The planning screen could not run: demo failure."
     )
 
 
@@ -734,7 +734,7 @@ def test_the_harness_checks_a_judged_strength_row_and_names_the_planning_row(tmp
 def test_a_blank_or_unreadable_reason_reads_as_none_given(error):
     assert (
         G._gc03_failed("planning", error)
-        == "The planning screen could not run, and the run gave no reason."
+        == "The planning screen could not run, and the run gave no reason"
     )
     assert (
         G._gc03_failed("strength", {"error": "demo"})
