@@ -190,10 +190,10 @@ def test_each_periods_peak_is_checked_against_that_periods_limit():
     assert p["connection_check"] == "exceeds"
     assert p["grid_connection_by_period"] == {"2030": 10.0, "2040": 5.0}
     assert p["grid_connection_breaches"] == [
-        {"period": "2040", "at": "0", "margin_mw": 2.0}
+        {"period": "2040", "at": "time step 0", "margin_mw": 2.0}
     ]
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
-        "up to 10.0 MW · peak import 9.0 MW · exceeds the limit in 2040 by 2.0 MW at 0"
+        "up to 10.0 MW · peak import 9.0 MW · exceeds the limit in 2040 by 2.0 MW at time step 0"
     )
 
 
@@ -293,3 +293,43 @@ def test_an_import_exactly_at_a_moving_limit_is_within(monkeypatch):
     _series(n, [1.0, 0.5, 0.25])  # limits 20, 10, 5
     p = _solved(n, [20.0, 10.0, 5.0])
     assert p["connection_check"] == "within" and p["grid_connection_breaches"] == []
+
+
+def test_a_tie_closed_in_one_period_only_is_not_off_the_grid():
+    """GK A 46 ask 2: 0 in 2030, 1 in 2040 reads 20 MW, and an import in 2030
+    exceeds 2030's limit of 0."""
+    n = _site(periods=[2030, 2040])
+    _series(n, [0.0, 0.0, 1.0, 1.0])
+    cap = F.import_capacity(n, WEAK)
+    assert (cap.mw, cap.off_grid, cap.by_period) == (
+        20.0,
+        False,
+        {2030: 0.0, 2040: 20.0},
+    )
+    p = _solved(n, [3.0, 0.0, 5.0, 0.0])
+    assert p["connection_check"] == "exceeds"
+    assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
+        "up to 20.0 MW · peak import 5.0 MW · exceeds the limit in 2030 by 3.0 MW "
+        "at time step 0"
+    )
+
+
+def test_a_constant_staged_limit_carries_no_per_period_key():
+    """GK A 46 ask 1 (T4): a staged plan with a static p_max_pu reads as master."""
+    n = _site(periods=[2030, 2040])
+    p = _solved(n, [3.0, 0.0, 5.0, 0.0])
+    assert "grid_connection_by_period" not in p and "grid_connection_breaches" not in p
+
+
+@pytest.mark.parametrize(
+    "breaches",
+    [[{"period": "2030"}], [{"at": "x", "margin_mw": "2"}], "x", [None]],
+)
+def test_a_malformed_stored_breach_reads_unreadable_never_raises(breaches):
+    p = {
+        "grid_connection_mw": 10.0,
+        "grid_import_peak_mw": 12.0,
+        "connection_check": "exceeds",
+        "grid_connection_breaches": breaches,
+    }
+    assert E._connection_cell(p) == E.BREACHES_UNREADABLE

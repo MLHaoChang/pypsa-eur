@@ -558,6 +558,9 @@ def _connection_cell(payload: dict) -> str:
         return ("Not established: "
                 f"{payload.get('grid_connection_refusal') or 'the network sets no connection limit.'}")
     breaches = payload.get("grid_connection_breaches")
+    if breaches is not None and not _breaches_readable(breaches):
+        # A stored payload in no shape this reads: said, never raised (GK A 46).
+        return BREACHES_UNREADABLE
     cell = F.fmt_number(limit, unit="MW", digits=1)
     if breaches is not None:
         # A limit that moves over time: its largest value, checked per hour
@@ -582,6 +585,21 @@ def _excess_words(excess: float) -> str:
     excess = round(excess, 9)
     return ("by less than 0.1 MW" if excess < 0.05 else
             f"by {F.fmt_number(excess, unit='MW', digits=1)}")
+
+
+#: The connection cell for a stored breach list this can't read.
+BREACHES_UNREADABLE = "Not established: the stored connection check can't be read."
+
+
+def _breaches_readable(breaches) -> bool:
+    """Each breach a ``{period, at, margin_mw}`` with a numeric margin."""
+    return isinstance(breaches, list) and all(
+        isinstance(b, dict)
+        and isinstance(b.get("at"), str)
+        and isinstance(b.get("margin_mw"), (int, float))
+        and not isinstance(b.get("margin_mw"), bool)
+        and (b.get("period") is None or isinstance(b.get("period"), str))
+        for b in breaches)
 
 
 def _breach_words(b: dict) -> str:

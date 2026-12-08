@@ -70,6 +70,15 @@ function and(items: string[]): string {
   return items.length === 1 ? items[0] : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 }
 
+/** `evidence.BREACHES_UNREADABLE`. */
+export const BREACHES_UNREADABLE = "Not established: the stored connection check can't be read."
+
+function breachesReadable(breaches: unknown): boolean {
+  return Array.isArray(breaches) && breaches.every(b => b != null && typeof b === 'object'
+    && typeof (b as EhConnectionBreach).at === 'string' && typeof (b as EhConnectionBreach).margin_mw === 'number'
+    && ((b as EhConnectionBreach).period == null || typeof (b as EhConnectionBreach).period === 'string'))
+}
+
 /** `evidence._excess_words`. Rounded first, as the report does: 40.05 - 40 is 0.04999..., an excess of 0.05. */
 function excessWords(raw: number): string {
   const excess = Math.round(raw * 1e9) / 1e9
@@ -88,6 +97,8 @@ export function connectionCell(p: EhSizingConnection): string {
   const limit = p.grid_connection_mw
   if (limit == null) return `Not established: ${p.grid_connection_refusal || 'the network sets no connection limit.'}`
   const breaches = p.grid_connection_breaches
+  // `evidence._breaches_readable`: a stored list in no shape this reads is said, never thrown.
+  if (breaches != null && !breachesReadable(breaches)) return BREACHES_UNREADABLE
   // A limit that moves over time: its largest value, checked per hour (template-e2e 51).
   let cell = breaches != null ? `up to ${fmt1(limit, 'MW')}` : fmt1(limit, 'MW')
   const peak = p.grid_import_peak_mw

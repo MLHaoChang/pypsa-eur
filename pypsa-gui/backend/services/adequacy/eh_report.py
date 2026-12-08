@@ -206,8 +206,9 @@ def _connection(n, request: dict | None) -> tuple[dict[str, Any], set[str]]:
                                        if peaks and None not in peaks else None),
         "connection_check": check,
     }
-    # Keys only where they change what is read (GK A 38 L1, 46 T4).
-    if not unbounded and cap.by_period is not None:
+    # Keys only where they change what is read (GK A 38 L1, 46 T4): a
+    # staged plan's per-period limit only where the limit moves.
+    if varies and cap.by_period is not None:
         out["grid_connection_by_period"] = {str(k): v for k, v in cap.by_period.items()}
     if varies and check in ("within", "exceeds"):
         out["grid_connection_breaches"] = breaches
@@ -219,7 +220,8 @@ def _hour_words(at, staged: bool) -> str:
     On a staged plan the period names the year, and a period's snapshots keep
     a representative year of their own, so its hour reads without one."""
     if not hasattr(at, "strftime"):
-        return str(at)
+        # A snapshot that is no date: its time step (CONTEXT.md), never a bare "0".
+        return f"time step {at}"
     # "1 Jan 00:00"; on one period "1 Jan 2030, 02:00" (UX 42 on #2414).
     day = f"{at.day} {at.strftime('%b')}"
     return f"{day} {at:%H:%M}" if staged else f"{day} {at.year}, {at:%H:%M}"

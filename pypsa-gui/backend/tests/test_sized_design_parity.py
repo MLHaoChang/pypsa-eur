@@ -830,6 +830,13 @@ EDGE_SIZING = [
     },
     {"grid_connection_mw": 40.0, "grid_import_peak_mw": 30.0, "connection_check": None},
     {"by_carrier": {"gas": 20.0}, "total_p_nom_mw": 20.0},
+    # A stored breach list in no shape the cell reads (GK A 46 ask 4).
+    {
+        "grid_connection_mw": 10.0,
+        "grid_import_peak_mw": 12.0,
+        "connection_check": "exceeds",
+        "grid_connection_breaches": [{"period": "2030"}],
+    },
     # template-e2e 51: a tie that carries no power, and a limit that moves
     # over time (each period over it at its worst hour; one period, none).
     {
@@ -1152,3 +1159,24 @@ def test_one_period_and_no_snapshots_name_their_horizon():
     n.set_snapshots(pd.MultiIndex.from_product([[2030], range(3)]))
     n.investment_periods = [2030]
     assert R._horizon_words(n) == "2030"
+
+
+#: Master's (95c83b2d) sha256 of a staged static-pu template's sizing payload
+#: and of its sizing rows (GK A 46 ask 1, T4): te 51 leaves both unchanged.
+MASTER_STAGED = (
+    "eh_datacenter_staged",
+    "759a8d30373e8026c7fd6b0faca05bddb6efa822f8cd12f85348e421797f99c3",
+    "97bbbc493ab9532b9e730ed30e20baa753300a64696719975c130dbccc6a0ed9",
+)
+
+
+def test_a_staged_static_template_hashes_as_on_master():
+    import hashlib
+
+    tid, payload_sha, rows_sha = MASTER_STAGED
+    p = R.sizing_summary_from_network(_fake_solve(_build(tid)))
+    got = hashlib.sha256(
+        json.dumps(p, sort_keys=True, default=str).encode()
+    ).hexdigest()
+    rows = json.dumps(E._t_sizing(p).rows, default=str).encode()
+    assert (got, hashlib.sha256(rows).hexdigest()) == (payload_sha, rows_sha)

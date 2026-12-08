@@ -285,6 +285,62 @@ def test_admit_refuses_a_run_whose_limit_moved(tmp_path):
     assert kind == run_eh.ARGS_KIND and "connection limit changed" in message
 
 
+@pytest.mark.parametrize("edit", ["static", "series"])
+def test_admit_refuses_a_run_whose_p_max_pu_moved(tmp_path, edit):
+    """template-e2e 51 (GK A 46 ask 3): the rating is unchanged, but the share
+    of it the tie may carry moved after the card was drawn."""
+    import pandas as pd
+
+    from harness import run_eh
+
+    n = build_eh_datacenter()
+    ctx = _ctx(tmp_path, n)
+    frozen = run_eh.freeze(ctx, {"eh_study": {"budget_solves": 2}}, 6)
+    assert isinstance(frozen["import_limit"], str)
+    step = {
+        "id": "solve.2",
+        "tool": "run_eh_study",
+        "args": dict(frozen["args"]),
+        "frozen": frozen,
+        "status": "pending",
+        "attempt_id": "a1",
+    }
+    task = {
+        "task_id": "t1",
+        "project_id": "p",
+        "status": "running",
+        "steps": [step],
+        "run": {
+            "profile": "eh_site@1",
+            "status": "running",
+            "stage": "solve",
+            "stages": {},
+        },
+    }
+    assert run_eh._connection_limit_change(ctx, step["args"], frozen) is None
+    if edit == "static":
+        n.links.loc[_imports(n), "p_max_pu"] = 0.5
+    else:
+        values = [0.5] + [1.0] * (len(n.snapshots) - 1)
+        n.links_t.p_max_pu = pd.DataFrame({"grid_import": values}, index=n.snapshots)
+    kind, message = run_eh.admit(tmp_path / "task.json", task, step, step["args"], ctx)
+    assert kind == run_eh.ARGS_KIND and "connection limit changed" in message
+    assert "p_max_pu" not in message
+
+
+def test_a_strong_grid_card_records_no_import_limit(tmp_path):
+    from harness import run_eh
+
+    strong = {**WEAK, "recommended_archetype": "strong_grid"}
+    frozen = run_eh.freeze(
+        _ctx(tmp_path, build_eh_datacenter(), strong),
+        {"eh_study": {"budget_solves": 2}},
+        6,
+    )
+    assert frozen["args"]["archetype"] == "strong_grid"
+    assert "import_limit" not in frozen
+
+
 # ── C6: the network decides; the flow row carries it to the cards ────────────
 
 
