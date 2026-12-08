@@ -3,7 +3,7 @@
 
 # 12 Design the grid-connected control strategy (GFM vs GFL from grid strength), not only the island
 
-Status: needs-info
+Status: ready-for-agent
 Blocked by: none (walkthrough cs/02 adds the Controls block to the asset form; this fills it with a design)
 Source: DC template review 2026-11-24 (`../README.md`). Stage 8.
 Severity: major
@@ -33,3 +33,5 @@ Nothing decides, for the grid-connected case, which converters must be grid-form
 ## Comments
 
 Triage 2026-12-01: the SCR/ESCR-to-grid-forming/grid-following rule and thresholds are unspecified; needs a design-first spec before an agent can build.
+
+**2026-12-08** Owner decision DC12-CONTROL-1: design-first. The agent drafts a spec with generic engineering thresholds and sends it to the owner; nothing is built until the owner signs off the thresholds.
