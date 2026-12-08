@@ -546,3 +546,11 @@ def test_the_cover_line_dates_the_report_in_plain_words():
     line = next(p.text for p in d.paragraphs if p.text.startswith("Version "))
     assert "generated 2026-12-08 23:05 UTC" in line
     assert "853771" not in line
+
+
+def test_plain_stamp_converts_to_utc_and_leaves_odd_input_alone():
+    from services.reports.docx_writer import _plain_stamp
+
+    assert _plain_stamp("2026-12-08T23:05:25+02:00") == "2026-12-08 21:05 UTC"
+    assert _plain_stamp("2026-12-08T23:05:25") == "2026-12-08 23:05"
+    assert _plain_stamp("not a date") == "not a date"
