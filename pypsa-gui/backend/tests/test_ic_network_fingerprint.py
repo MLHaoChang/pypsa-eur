@@ -4,6 +4,7 @@ fingerprint of the network it was built on, read under the lock the case
 build holds (`routers.results._ic_build_case`), kept by the runner from its
 per-call `BUILD_STATS` (`investment_case_runner.start_investment_case`).
 """
+
 from __future__ import annotations
 
 import threading
@@ -76,15 +77,23 @@ def test_an_unread_fingerprint_leaves_the_stored_bytes_as_before():
 
     from services.finance.report import refused_finance_report
 
-    stored = refused_finance_report("x", assumptions_hash="h" * 16).model_dump(mode="json")
+    stored = refused_finance_report("x", assumptions_hash="h" * 16).model_dump(
+        mode="json"
+    )
     assert "network_fingerprint" not in stored
     again = InvestmentCaseReport.model_validate(stored)
     assert again.network_fingerprint is None
     assert json.dumps(again.model_dump(mode="json")) == json.dumps(stored)
     assert "network_fingerprint" not in again.model_dump_json()
-    read = refused_finance_report("x", assumptions_hash="h" * 16, network_fingerprint="fp")
-    assert InvestmentCaseReport.model_validate(
-        read.model_dump(mode="json")).network_fingerprint == "fp"
+    read = refused_finance_report(
+        "x", assumptions_hash="h" * 16, network_fingerprint="fp"
+    )
+    assert (
+        InvestmentCaseReport.model_validate(
+            read.model_dump(mode="json")
+        ).network_fingerprint
+        == "fp"
+    )
 
 
 # ── the route's build reads it under the case build's lock ───────────────────
@@ -111,19 +120,28 @@ def build_on(monkeypatch):
 
     monkeypatch.setattr(runs, "input_fingerprint", fingerprint)
     monkeypatch.setattr(
-        finance_case, "baseline_plan",
-        lambda n, cfg, owner=None: B.BaselinePlan(removed=(), kept=(), flags=()))
+        finance_case,
+        "baseline_plan",
+        lambda n, cfg, owner=None: B.BaselinePlan(removed=(), kept=(), flags=()),
+    )
     monkeypatch.setattr(
-        finance_case, "build_finance_case", lambda *a, **k: SimpleNamespace(flags=()))
+        finance_case, "build_finance_case", lambda *a, **k: SimpleNamespace(flags=())
+    )
     monkeypatch.setattr(
-        "models.finance.FinanceInputs.model_validate", classmethod(lambda cls, raw: raw))
+        "models.finance.FinanceInputs.model_validate", classmethod(lambda cls, raw: raw)
+    )
     monkeypatch.setattr(PyPSAService, "get_lock", staticmethod(lambda: lock))
     monkeypatch.setattr(PyPSAService, "get_active_context", staticmethod(lambda: ctx))
 
     def make(net=n, **kw):
         return results._ic_build_case(
-            net, SimpleNamespace(finance={}), owner=None, lost_load=None,
-            project_dir="/nowhere", **kw)
+            net,
+            SimpleNamespace(finance={}),
+            owner=None,
+            lost_load=None,
+            project_dir="/nowhere",
+            **kw,
+        )
 
     return make, ctx, reads
 
