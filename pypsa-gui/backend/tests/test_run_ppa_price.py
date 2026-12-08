@@ -632,7 +632,7 @@ def test_a_report_on_another_network_at_the_read_reads_stale(tmp_path, world):
     )
 
 
-@pytest.mark.parametrize("missing", ["absent", None, ""])
+@pytest.mark.parametrize("missing", ["absent", None, "", 7])
 def test_a_report_that_records_no_network_at_the_read_reads_stale(tmp_path, world, missing):
     path, ctx = _run(tmp_path)
     if missing == "absent":
