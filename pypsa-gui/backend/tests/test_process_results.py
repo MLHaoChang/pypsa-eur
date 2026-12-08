@@ -567,3 +567,30 @@ def test_two_uneven_periods_put_hours_running_and_tonnes_on_one_basis():
     nh3 = _product(view, "nh3")
     assert nh3["production"]["t"] == pytest.approx(240.0)
     assert nh3["production"]["t"] * 24 / unit["weighted_hours"] == pytest.approx(64.0)
+
+
+def test_committable_running_hours_are_weighted_per_investment_period():
+    """A committable unit on a two-period network with unequal period weights: the status is weighted by the
+    snapshot (energy) weights, in total and per period; the start count stays unweighted."""
+    sns = pd.MultiIndex.from_product([[2030, 2040], [0, 1, 2]], names=["period", "timestep"])
+    n = pypsa.Network()
+    n.set_snapshots(sns)
+    n.investment_periods = [2030, 2040]
+    n.snapshot_weightings.loc[2030, ["objective", "stores", "generators"]] = 1.0
+    n.snapshot_weightings.loc[2040, ["objective", "stores", "generators"]] = 5.0
+    n.add("Carrier", ["AC", "NH3"])
+    n.add("Bus", "el", carrier="AC")
+    n.add("Bus", "nh3", carrier="NH3", unit="MWh")
+    n.add("Link", "hb", bus0="el", bus1="nh3", carrier="NH3", p_nom=10.0, efficiency=0.5, committable=True)
+    n.links["eh_process"] = False
+    n.links.loc["hb", "eh_process"] = True
+    n.links_t.status = pd.DataFrame({"hb": [1.0, 1.0, 0.0, 1.0, 0.0, 0.0]}, index=sns)
+    n.links_t.start_up = pd.DataFrame({"hb": [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]}, index=sns)
+    unit = compute_process_view(n)["process_units"][0]
+    assert unit["running_hours_basis"] == "status"
+    # 2030: 2 on-snapshots x weight 1; 2040: 1 on-snapshot x weight 5; an unweighted sum would give 3.
+    assert unit["running_hours"] == pytest.approx(7.0)
+    by_period = {int(k): v for k, v in unit["running_hours_by_period"].items()}
+    assert by_period == {2030: pytest.approx(2.0), 2040: pytest.approx(5.0)}
+    assert unit["weighted_hours"] == pytest.approx(18.0)
+    assert unit["starts"] == pytest.approx(2.0)
