@@ -1,5 +1,5 @@
 """
-The cost, reliability and CO2 front (DC review 01a): read it, start and stop
+The cost, reliability and CO₂ front (DC review 01a): read it, start and stop
 the study, and use one of its designs.
 
 The chat side of the front panel (Results › Adequacy, and the Guided Results
@@ -22,17 +22,17 @@ _MAX_FRONT_SOLVES = 16
 TOOLS = [
     _t(
         "get_multi_objective_front",
-        "Read the cost, reliability and CO2 front: which designs trade cost "
+        "Read the cost, reliability and CO₂ front: which designs trade cost "
         "against reliability and emissions, in the words the front panel uses. "
         "Returns {status, source ('front': the study run_multi_objective_front "
         "starts, whose designs can be applied; 'eh_study': the Energy Hub "
         "study's front stage, read-only), source_words, applicable, "
         "out_of_date (text when the network changed after the run: the figures "
-        "are the old network's), headers {level, reliability, lole, cost}, "
+        "are the old network's), headers {level, reliability, lole, cost, co2}, "
         "rows [{index, label '#1', ok, failure, level, co2_cap, cost, capex, "
         "opex, reliability, reliability_ci, lole, lole_ci, co2, verdict ('on "
         "the front', 'dominated by #2', 'not judged'), chosen, built ['name: "
-        "size unit']}], notices, applied, network_revision}. Omit `source` for the "
+        "size unit']}] (a null figure was not read: say so, never zero), notices, applied, network_revision}. Omit `source` for the "
         "panel's own pick (the front study, else the Energy Hub one). Use "
         "`label` when naming a point to the user and `index` with "
         "apply_front_point. A point is worth using only when it is on the "
@@ -47,11 +47,12 @@ TOOLS = [
     ),
     _t(
         "run_multi_objective_front",
-        "Start the cost / reliability / CO2 front: one capacity re-optimisation "
-        "per (level, CO2 cap) point, on a private copy of the network, at most "
-        f"{_MAX_FRONT_SOLVES} solves. `levels` are the reliability lever's "
+        "Start the cost, reliability and CO₂ front: one capacity "
+        "re-optimisation per (level, CO₂ cap) point, plus one uncapped "
+        "reference solve when no column is uncapped, on a private copy of the "
+        f"network, at most {_MAX_FRONT_SOLVES} solves. `levels` are the reliability lever's "
         "targets: reserve margin as a fraction (0.15 = 15 %) by default, or ENS "
-        "caps per 10,000 of demand with lever 'ens_cap'. `co2_caps_t` are CO2 "
+        "caps per 10,000 of demand with lever 'ens_cap'. `co2_caps_t` are CO₂ "
         "caps in t/yr, null for the uncapped column; omitted, uncapped only. "
         "`mc_draws` sets the sampled-outage draws per point. A grid over the "
         "budget, a bad level or no site location is refused before any solve; "
@@ -68,7 +69,7 @@ TOOLS = [
             "co2_caps_t": {
                 "type": "array",
                 "items": {"type": ["number", "null"]},
-                "description": "CO2 caps in t/yr; null is the uncapped column.",
+                "description": "CO₂ caps in t/yr; null is the uncapped column.",
             },
             "lever": {
                 "type": "string",

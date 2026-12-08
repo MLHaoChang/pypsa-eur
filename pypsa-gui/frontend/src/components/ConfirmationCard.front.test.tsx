@@ -4,15 +4,15 @@
 import { describe, expect, it } from 'vitest'
 import { guidedCardSummary } from './ConfirmationCard'
 import { guidedToolPhrase } from './ChatPanel'
+import { frontRows } from '../pages/results/front/frontModel'
+import { record } from '../pages/results/front/testFixtures'
 
 describe('front chat card titles', () => {
-  it('names the run with its design count', () => {
-    expect(guidedCardSummary('run_multi_objective_front', { levels: [0.1, 0.2], co2_caps_t: [null, 1500] }))
-      .toBe('Run the cost, reliability and CO₂ front (4 designs, one calculation each)')
-    expect(guidedCardSummary('run_multi_objective_front', { levels: [0.1, 0.2, 0.3] }))
-      .toBe('Run the cost, reliability and CO₂ front (3 designs, one calculation each)')
-    expect(guidedCardSummary('run_multi_objective_front', {}))
-      .toBe('Run the cost, reliability and CO₂ front')
+  it('names the run without claiming a count it does not read', () => {
+    for (const args of [{ levels: [0.1, 0.2], co2_caps_t: [null, 1500] }, { levels: [0.1], co2_caps_t: [1500] }, {}]) {
+      expect(guidedCardSummary('run_multi_objective_front', args))
+        .toBe('Run the cost, reliability and CO₂ front (one calculation per design)')
+    }
   })
 
   it('names the stop', () => {
@@ -23,6 +23,11 @@ describe('front chat card titles', () => {
   it('names the design by its panel label', () => {
     expect(guidedCardSummary('apply_front_point', { source: 'front', index: 2, level: '20', co2_cap: '1,500' }))
       .toBe('Use design #3: set each asset the run sizes to its size in design #3 (one undo step)')
+    // The card's label is the panel's for the same row (frontModel's frontRows).
+    for (const row of frontRows(record())) {
+      expect(guidedCardSummary('apply_front_point', { index: row.index }))
+        .toBe(`Use design ${row.label}: set each asset the run sizes to its size in design ${row.label} (one undo step)`)
+    }
     expect(guidedCardSummary('apply_front_point', {}))
       .toBe('Use the chosen design: set each asset the run sizes to its size in that design (one undo step)')
   })

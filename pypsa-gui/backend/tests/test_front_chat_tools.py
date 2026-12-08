@@ -157,6 +157,28 @@ def test_the_energy_hub_front_is_read_only():
     assert out["source_words"] == "Energy Hub study" and out["applicable"] is False
 
 
+def test_every_source_and_no_data_word_and_their_fallbacks():
+    """The whole lookup maps, and a key outside them reads plainly."""
+    assert W.SOURCE_WORDS == {"front": "Front study", "eh_study": "Energy Hub study"}
+    assert set(W._NO_DATA) == {"front", "eh_study", None}
+    for key, text in W._NO_DATA.items():
+        assert W.no_data(key) == {"status": "no_data", "source": key, "message": text}
+    assert W.no_data("other")["message"] == W._NO_DATA[None]
+    assert W.describe_front(_record(), "other", 1)["source_words"] == "other"
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [(250.5, "251"), (-250.5, "-251"), (1500, "1,500"), (22_520_000, "22,520,000"),
+     (15.000000000000002, "15"), (0.12345, "0.123"), (99.95, "100"), (1e-5, "0.00001"),
+     (1e-12, "0"), (12, "12"), (0.1, "0.1")],
+)
+def test_numbers_round_as_the_panels_intl_format_does(value, text):
+    """frontModel's `sig` is toLocaleString('en-GB'): half away from zero,
+    grouped from 100 up, 3 significant digits below, no exponent."""
+    assert W._sig(value) == text
+
+
 def test_a_point_not_judged_never_reads_on_the_front():
     """F4: a solved point the engine did not judge, and a failed one."""
     rec = _record()

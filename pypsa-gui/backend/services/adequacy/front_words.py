@@ -1,6 +1,6 @@
 """
 The cost, reliability and CO2 front in the panel's words, for chat (DC review
-01a): `read_front` behind get_multi_objective_front and `apply_words` behind
+01a): `describe_front` behind get_multi_objective_front and `apply_words` behind
 apply_front_point's refusals.
 
 The strings below are copies of `frontend/src/pages/results/front/frontModel.ts`
@@ -11,6 +11,7 @@ the assistant name a point the same way (Guided/Expert/chat parity).
 from __future__ import annotations
 
 import math
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services.adequacy.front import _CURRENCY_SYMBOL
@@ -62,12 +63,15 @@ def _sig(v: float) -> str:
     """frontModel's `sig`: whole numbers from 100 up, else 3 significant digits."""
     if abs(v) < 1e-9:
         v = 0.0
+    # Intl rounds the double's exact decimal value half away from zero
+    # ("halfExpand"); Python's round() and "g" would round half to even.
+    d = Decimal(v)
     if abs(v) >= 100:
-        return f"{round(v):,}"
-    s = f"{v:.3g}"
-    if "e" in s:
-        s = f"{float(s):.12f}".rstrip("0").rstrip(".")
-    return s
+        return f"{int(d.quantize(Decimal(1), rounding=ROUND_HALF_UP)):,}"
+    if v == 0:
+        return "0"
+    q = d.quantize(Decimal(1).scaleb(d.adjusted() - 2), rounding=ROUND_HALF_UP)
+    return format(q.normalize(), "f")
 
 
 def _num(v: Any) -> float | None:
@@ -183,7 +187,7 @@ def _notices(res: dict) -> list[str]:
 
 def no_data(source: str | None) -> dict:
     """The answer when no front of that source has been computed."""
-    return {"status": "no_data", "source": source, "message": _NO_DATA[source]}
+    return {"status": "no_data", "source": source, "message": _NO_DATA.get(source, _NO_DATA[None])}
 
 
 def describe_front(record: dict, source: str, network_revision: int) -> dict:
@@ -194,7 +198,7 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
     out = {
         "status": record.get("status"),
         "source": source,
-        "source_words": SOURCE_WORDS[source],
+        "source_words": SOURCE_WORDS.get(source, source),
         "applicable": source == "front" and record.get("applicable", True) is not False,
         "out_of_date": OUT_OF_DATE_TEXT if record.get("edited_since_study") is True else None,
         "error": record.get("error"),

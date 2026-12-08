@@ -169,13 +169,9 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>) => string
     : 'Size the reserve margin to meet the shortfall goal (repeated calculations)',
   abort_adequacy_study: (a) => `Stop the running ${_str(a.study) ?? 'reliability'} study`,
   // DC 01a: the front panel's own words (frontModel.ts labels a point #1, #2, …).
-  run_multi_objective_front: (a) => {
-    const levels = Array.isArray(a.levels) ? a.levels.length : 0
-    const caps = Array.isArray(a.co2_caps_t) && a.co2_caps_t.length ? a.co2_caps_t.length : 1
-    return levels
-      ? `Run the cost, reliability and CO₂ front (${levels * caps} designs, one calculation each)`
-      : 'Run the cost, reliability and CO₂ front'
-  },
+  // No count here: the server decides the solves (an uncapped reference is added
+  // when no column is uncapped), and the card claims only what it reads.
+  run_multi_objective_front: () => 'Run the cost, reliability and CO₂ front (one calculation per design)',
   abort_multi_objective_front: () => 'Stop the running cost, reliability and CO₂ front',
   apply_front_point: (a) => {
     if (typeof a.index !== 'number') return 'Use the chosen design: set each asset the run sizes to its size in that design (one undo step)'
