@@ -129,7 +129,7 @@ def test_the_rows_read_as_the_panel_reads_them():
     assert out["applied"] == {"label": "#3", "network_revision": 7}
     assert out["headers"] == {
         "level": "Reserve margin (%)", "reliability": "EUE (MWh/yr)",
-        "lole": "h/yr", "cost": "EUR/yr", "co2": "t/yr"}
+        "lole": "h/yr", "cost": "€/yr", "co2": "t/yr"}
     assert out["source_words"] == "Front study" and out["applicable"] is True
     assert out["out_of_date"] is None and out["network_revision"] == 7
 

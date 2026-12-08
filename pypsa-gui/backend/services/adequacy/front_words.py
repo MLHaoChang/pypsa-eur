@@ -13,6 +13,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from services.adequacy.front import _CURRENCY_SYMBOL
+
 # frontModel.ts copies (pinned by tests/test_front_chat_tools.py).
 OUT_OF_DATE_TEXT = (
     "Out of date: the inputs changed after the last run. Run again to see the figures."
@@ -113,12 +115,14 @@ def _headers(res: dict) -> dict:
     )
     per = " per modelled horizon" if per_horizon else "/yr"
     mc = res.get("reliability_basis") != "lp_ens"
+    cur = res.get("currency") or "EUR"
     rel_unit = f"MWh{per}" if mc else "MWh"
     return {
         "level": LEVEL_ENS if res.get("lever") == "ens_cap" else LEVEL_MARGIN,
         "reliability": f"EUE ({rel_unit})" if mc else f"ENS in the dispatch model ({rel_unit})",
         "lole": f"h{per}",
-        "cost": f"{res.get('currency') or 'EUR'}/yr",
+        # frontModel's costScale unit, in the engine's currency symbols.
+        "cost": f"{_CURRENCY_SYMBOL.get(cur, cur)}/yr",
         "co2": "t/yr",
     }
 
