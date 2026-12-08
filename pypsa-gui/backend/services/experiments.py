@@ -488,10 +488,14 @@ def _public_preflight(record):
         return {'status': 'not_prepared'}
     try:
         ctx = PyPSAService.get_active_context()
-        from services.workflow_tools import _network_input_fingerprint
-        if (str(ctx.project_uuid) != record['project_id'] or ctx.network is None
-                or preflight['input_fingerprint'] != _network_input_fingerprint(ctx)
-                or preflight['exact_input_fingerprint'] != _network_input_fingerprint(ctx, exact=True)):
+        from services.workflow_tools import _network_input_fingerprint, one_input_walk
+        if str(ctx.project_uuid) != record['project_id'] or ctx.network is None:
+            return {'status': 'stale'}
+        with one_input_walk():
+            fingerprints_match = (preflight['input_fingerprint'] == _network_input_fingerprint(ctx)
+                                  and preflight['exact_input_fingerprint']
+                                  == _network_input_fingerprint(ctx, exact=True))
+        if not fingerprints_match:
             return {'status': 'stale'}
         if record.get('baseline_run_id'):
             from services.run_evidence import get_run_evidence
@@ -527,8 +531,9 @@ def prepare_experiment(experiment_id: str) -> dict:
                 _refuse('experiment_context_changed', 'Project or ownership changed.')
             assistant_tools._idle(ctx, actual_project)
             plan = _plan(record)
-            fingerprint = workflow_tools._network_input_fingerprint(ctx)
-            exact_fingerprint = workflow_tools._network_input_fingerprint(ctx, exact=True)
+            with workflow_tools.one_input_walk():
+                fingerprint = workflow_tools._network_input_fingerprint(ctx)
+                exact_fingerprint = workflow_tools._network_input_fingerprint(ctx, exact=True)
             baseline = {'kind': 'current_inputs', 'input_fingerprint': fingerprint}
             if plan['baseline_run_id']:
                 evidence = run_evidence.get_run_evidence(plan['baseline_run_id'])
@@ -570,12 +575,17 @@ def prepare_experiment(experiment_id: str) -> dict:
                     actual = actual.item() if hasattr(actual, 'item') else actual
                     if actual != change['value']:
                         _refuse('experiment_target_invalid', 'The candidate does not preserve the exact requested value.', 422)
+                with workflow_tools.one_input_walk():
+                    candidate_fingerprint = workflow_tools._network_input_fingerprint(candidate)
+                    candidate_exact_fingerprint = workflow_tools._network_input_fingerprint(candidate, exact=True)
                 case_checks.append({'case_id': case['id'],
-                    'input_fingerprint': workflow_tools._network_input_fingerprint(candidate),
-                    'exact_input_fingerprint': workflow_tools._network_input_fingerprint(candidate, exact=True),
+                    'input_fingerprint': candidate_fingerprint,
+                    'exact_input_fingerprint': candidate_exact_fingerprint,
                     'warning_count': validation.get('warnings', 0)})
-            if (_authority() != (root, project, owner) or fingerprint != workflow_tools._network_input_fingerprint(ctx)
-                    or exact_fingerprint != workflow_tools._network_input_fingerprint(ctx, exact=True)):
+            with workflow_tools.one_input_walk():
+                inputs_changed = (fingerprint != workflow_tools._network_input_fingerprint(ctx)
+                                  or exact_fingerprint != workflow_tools._network_input_fingerprint(ctx, exact=True))
+            if _authority() != (root, project, owner) or inputs_changed:
                 _refuse('experiment_context_changed', 'Inputs or authority changed during preflight.')
             record.update(version=contract.VERSION, limits=plan['limits'],
                 plan_sha256=_digest(plan), operations=[],
