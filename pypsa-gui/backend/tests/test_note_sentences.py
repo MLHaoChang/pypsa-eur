@@ -24,7 +24,8 @@ from services.adequacy.grid_readiness import _note_sentences as S
         ("a;b", "A. B."),
         ("eGrid offline; b", "eGrid offline. B."),
         ("no unit named “a; b”; c", "No unit named “a; b”. C."),
-        ("a; ; b", "A. B."),
+        ("compressor: rated 2 MW", "compressor: rated 2 MW."),
+    ("a; ; b", "A. B."),
     ],
 )
 def test_note_sentences(note, want):
