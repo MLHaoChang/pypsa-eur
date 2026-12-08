@@ -1,0 +1,245 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 14 Campus as repeated deployment units on MV radial feeders (design spec)
+
+Status: needs-info
+Model: claude-opus-5-5
+Review: GK A + UX
+Blocked by: owner approval of the open choices below
+Size: L (four slices)
+Source: owner decision DC14-DU-1 (2026-12-08): model a large campus as repeated deployment units, design first.
+Confidentiality: SAGC-1. Public standards and generic engineering only. No client, consultant or vendor names, no reference-design or scope text, and no client figures.
+Severity: major
+
+Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, `pypsa-gui/frontend/` or `.scratch/`.
+
+## Problem
+
+`eh_datacenter` and `eh_datacenter_staged` model the campus as one lump (`project_templates/eh_templates.py:484-597`):
+
+- Buses: `grid` (132 kV, PoC) → `grid_import` Link → `dc_mv` (33 kV) → `site_transformer` Link (80 MW) → `it_bus` (11 kV, `eh_critical`).
+- Loads: `it_load` on `it_bus`; `cooling` and `offices` on `dc_mv`.
+- Gensets and PV sit on `dc_mv`. `ups_battery`, `bess_new` and `bess_smoothing_new` sit on `it_bus`.
+
+A large campus is not built that way. It is built from a repeated block, the **deployment unit (DU)**, plus one **core unit** for site-wide services. Each unit hangs on its own MV radial feeder from the site MV switchboard. Inside a DU, one transformer group per load class feeds its own bus:
+
+| Class | Voltage (editable default) | Load | Rating per transformer (editable default, assumed) |
+|---|---|---|---|
+| compute | MV / 480 V | IT (critical) | 4 MVA |
+| support | MV / 415 V | critical support (controls, lighting, small fans) | 2 MVA |
+| chillers | MV / 4.16 kV | chiller compressors (MV motor load) | 4 MVA |
+| mechanical | MV / 415 V | pumps, air handling, other mechanical | 1.5 MVA |
+
+Nominal voltages follow IEC 60038 and ANSI C84.1. Transformer data follows IEC 60076. The short-circuit study is IEC 60909.
+
+With one lumped 80 MW transformer onto one 11 kV bus, the electrical studies cannot see:
+
+- the fault level at each LV board. A 4 MVA, ~6 % unit gives roughly 80 kA at 480 V, which sets the LV switchgear class;
+- one schedule row per real transformer and feeder;
+- the loss of one DU transformer as a partial outage instead of the loss of the whole IT bus;
+- the MV motor load of the chillers at 4.16 kV, which feeds the motor-start screen.
+
+## Load split
+
+Inputs per hour `t`, taken from the network the LP solves. The expansion conserves what the LP sees, so it never recomputes the load:
+
+- `IT(t)` = the `it_load` series. `dc_load_profile.hourly_parts` builds it as IT MW × u(t).
+- `NONIT(t)` = the `cooling` series. Today this is `(1 − critical_share) × facility`, written by `_apply_dc_profile` (`eh_templates.py:1038-1063`). With `critical_share = 1/PUE` it equals `IT × (PUE − 1)`. The spec does not change that existing relation.
+- `OFFICE(t)` = the `offices` series.
+
+The split, with `N` DUs and the shares as editable, assumed defaults:
+
+- IT per DU = `IT / N`, all on the DU's compute bus.
+- Non-IT to the core unit = `core_share × NONIT` (default 0.10). The rest, `(1 − core_share) × NONIT / N`, goes to each DU.
+- Within each unit, non-IT is split over classes: chillers `chiller_share` (default 0.65), mechanical `mech_share` (default 0.25), support the remainder (default 0.10; see choice C3).
+- Offices go to the core unit's support bus.
+- Conservation: Σ over units and classes equals `IT + NONIT + OFFICE` at every hour, exactly (test to 1e-9 MW).
+
+The campus net rates loads at their peak hour (`gridspine/producers/campus.py`), so each class load is its share of the series at that peak hour. It is not the sum of the separate peaks.
+
+## Design decisions
+
+Each decision gives the recommendation first, then the alternatives. The ones marked **owner** are open and go to the owner as options.
+
+### D1 Data model: an optional `layout` block in the `dc_load` spec
+
+**Recommended.** Add an optional `layout` to `DataCentreLoadSpec`, stored in the `dc_load` marker block (`dc_load_profile.meta_block`, key `dc_load`):
+
+```yaml
+layout:
+  du_count: 8                 # N; suggested = ceil(IT MW / du_it_mw), editable
+  du_it_mw: null              # optional; derives du_count when du_count is absent
+  feeder: {length_km: 0.3}    # one MV radial cable per unit, assumed
+  classes:                    # per DU; count × rating, LV kV, impedance %
+    compute:    {count: 2, mva: 4.0, lv_kv: 0.48,  z_pct: 6.0}
+    support:    {count: 1, mva: 2.0, lv_kv: 0.415, z_pct: 6.0}
+    chillers:   {count: 1, mva: 4.0, lv_kv: 4.16,  z_pct: 6.0}
+    mechanical: {count: 1, mva: 1.5, lv_kv: 0.415, z_pct: 5.0}
+  core:
+    classes: {support: {count: 1, mva: 2.0, lv_kv: 0.415, z_pct: 6.0},
+              mechanical: {count: 1, mva: 1.5, lv_kv: 0.415, z_pct: 5.0}}
+  shares: {core_share: 0.10, chiller_share: 0.65, mech_share: 0.25}
+```
+
+- Every default is listed as assumed in the ledger (`dc_load_profile.ledger`), as for the existing spec fields.
+- With no `layout`, nothing changes: the network, the marker bytes, the campus YAML and every hash stay identical to master (ruling #2013 L1).
+- The MV bus of each unit takes the site MV voltage (`dc_mv` `v_nom`). Unit and class buses are named `du01_mv`, `du01_cmp`, `du01_sup`, `du01_chl`, `du01_mec`, `core_mv` and so on, and fit the campus 12-character short id.
+- Validation at create and update refuses, naming the class and the unit:
+  - a per-DU class peak above `count × mva × 0.95` (the campus sizing PF, `campus.py` `SIZING_PF`). See choice C6;
+  - shares outside [0, 1], or `chiller_share + mech_share > 1`;
+  - `du_count < 1`.
+
+**Alternatives.**
+- (b) A separate template id `eh_datacenter_du`. This duplicates the template's tables (island sidecar, TEMPLATE_META, PoC table, display names) and splits every reader.
+- (c) A network-level layout read from tags on buses. The Guided form has no way to edit tags, and the layout would live in two places.
+
+**Surfaces.**
+- Guided: the DC card (`pypsa-gui/frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`) gets an on/off for "Model the campus as deployment units". When on, it shows the DU count (pre-filled with the suggestion) and a read-only class table.
+- Expert: the same section in `NewProjectWizard.tsx` and an Expert edit of an existing project. It edits the class table (count, MVA, LV kV, %Z), the core unit, the shares and the feeder length.
+- Both post the same `dc_load.layout` body to `POST /from_template/{id}` and through `services/dc_load_update.py`.
+- Chat reads the layout through the existing DC load read. A write goes through the same update service; no new tool unless the harness inventory asks for one.
+
+### D2 Where DUs exist: lumped LP, expanded electrical net (owner, C1)
+
+**Recommended.** The PyPSA network and every LP stay lumped (`dc_mv`, `site_transformer`, `it_bus`, the three loads). The campus pandapower net expands the DUs:
+
+- `gridspine/producers/campus.py` `draft_campus(n, island=None, f_hz=None)` gets `layout=None`. When a layout is given, the draft replaces the Link into the `eh_critical` bus, and that bus, with the DU tree:
+  - site MV switchboard (`dc_mv`) → one MV cable per unit → unit MV bus → one transformer per class instance → class bus → class load.
+  - The Link and the buses are found from topology (the `eh_critical` bus and the Link whose `bus1` it is), never from names (GK A ruling 2026-11-26).
+  - A layout is refused when the topology is ambiguous: more than one `eh_critical` bus, or more than one Link feeding it.
+- `cooling` and `offices` on the MV bus are replaced by their split loads.
+- The rest of the draft does not change: generators, PV, the PoC and `grid_import`.
+- `gridspine/ingest/campus.py`, `campus_bundle.py`, `raw_writer.py`, `dgs_writer.py` and `emt_pack.py` already iterate buses, transformers and lines generically and only fix `GRID`, so they need no change beyond count tests.
+
+Why: the LP's question (how much energy and capacity, when) does not depend on the DU topology. Expanding it would multiply buses by ~5N and break the dozen readers that hard-code `it_bus`, `dc_mv`, `it_load` and `cooling`:
+
+- `services/dc_it_energy.py:40-42`
+- `services/solver/dc_curtailment.py:46-48`
+- `services/profile_gen/families.py:176`
+- `services/growth_placeholders.py:39-40`
+- `services/template_display_names.py:59-69`
+- `services/dc_architecture.py:588,610,828`
+- the island sidecar (`eh_templates.py:2366`), with `services/adequacy/smoothing.py:192` and `services/solver/island.py:1207,1537,1911`
+
+**Alternatives.**
+- (b) Expand the PyPSA network too: per-DU buses, loads and transformer Links, so the LP and the MC see the outage of one DU transformer. All the readers above are rewritten to work by role, and LP solve times grow.
+- (c) Expand the network, and cluster it back to the lump for the solve. This adds a cluster/de-cluster seam, and the readers still need roles.
+
+### D3 UPS and BESS in the expanded net (owner, C4)
+
+**Recommended.** `ups_battery` and any built `bess_new` / `bess_smoothing_new` on the `eh_critical` bus are split pro rata over the DU compute buses, each instance at `1/N` of the rating. This keeps today's "behind the site transformer" meaning. It is a static model only: the UPS converter element stays out of scope.
+
+**Alternative.** (b) One aggregate block on the core unit's support bus. This is simpler, but it places the fault infeed and the converter in the wrong place for the LV fault study.
+
+### D4 Staged template (owner, C5)
+
+**Recommended.**
+- The electrical studies use the build-out layout: the last period's DU count, `ceil(phase IT / IT per DU)`, with the DU size fixed by the build-out.
+- The report lists the DUs in service per phase.
+- `eh_energization_mw` is unchanged.
+
+**Alternative.** (b) One campus net per period. The studies would run per period, which multiplies the SC and schedule runs and is not needed until per-phase switchgear staging is asked for.
+
+### D5 Support-class load (owner, C3)
+
+**Recommended.** Support carries the remainder of the DU's non-IT, `1 − chiller_share − mech_share` (default 0.10). No transformer then sits unloaded in the loading and SC studies.
+
+**Alternative.** (b) Support is rated only, with no load. This suits a campus where support is fed from the compute boards, but it leaves a transformer with no load row.
+
+### D6 Over-rating at create (owner, C6)
+
+**Recommended.** A class peak above its transformer group's rating is refused at create and update, naming the unit and the class (like `_check_dc_peak`).
+
+**Alternative.** (b) The layout is accepted, and the equipment schedule and the report flag the row as overloaded.
+
+### D7 Default on or off (owner, C2)
+
+**Recommended.** Off for every template create unless the form turns it on. Saved projects and the template's published results stay byte-identical. The Guided card suggests turning it on above a threshold, for example IT ≥ 20 MW (assumed).
+
+**Alternative.** (b) On by default for new creates of the two DC templates. Each changing PR then states the before/after template results (MONEY-YR-SEED-1 pattern).
+
+## What each study reads from the new shape
+
+| Study | Reads today | With a layout |
+|---|---|---|
+| Short circuit, `gridspine/static/campus_sc.py` | IEC 60909 at every campus bus; ratings from `ik_rated_ka` by bus name | Runs at every DU bus unchanged. Class buses get default `ik_rated_ka` per LV class (assumed, editable), so the 480 V boards are judged rather than unrated. A bus without a rating reads "not evaluated", never PASS. |
+| Equipment schedule, `services/equipment_schedule.py` | Campus run directory (`transformers` in the YAML, sizing CSVs) | One row per transformer and feeder. Identical DUs are grouped as `N × (class, MVA, kV)`, with a per-unit expansion on demand. Issue 09's switchgear and cable rows pick the feeders up generically. |
+| Grid readiness, `services/adequacy/grid_readiness.py` | `eh_poc`, `eh_sk_mva`, the `dc_load` envelope and spec, ledger, island_config | PoC side unchanged. The ledger adds the layout's assumed defaults. `_load_words_key` stays, and a layout key is emitted only when present, so the hash of a report without a layout is unchanged. |
+| Sizing loop, `services/adequacy/sizing_loop_runner.py` | Sizes one link (`inp.link`, the PoC) against a library; writes `pq_s_n_mva` | Unchanged: it sizes the PoC in the lumped LP. DU transformers are typed in the layout, not optimised (out of scope). |
+| Transformer N-1 (FMEA / MC) | `site_transformer` outage data (`eh_templates.py:597`) | Unchanged in the LP (D2). The report notes that a single DU transformer outage loses at most `1/N` of IT, as a sentence, not an MC result. |
+| Smoothing / BESS, `services/solver/bess_roles.py`, `load_smoothing.py` | `eh_bess_role` | Unchanged (LP lumped). The expanded net places them per D3. |
+| Report, `services/reports/chapters.py:468`, `services/results/grid_risk_production.py:564` | `site_transformer` as the place word | Electrical chapter gets a "Campus layout" table (units, classes, ratings, peak load per class, loading %). The place word becomes "the DU transformers" only when a layout exists. |
+| Chat | `campus_draft_campus` (`services/chat_dispatchers/campus_electrical.py:52`) | Passes the marker's layout to `draft_campus`. The DC load read shows the layout. |
+| EMT / RAW / DGS export | Generic over the campus net | Larger net. Issue 50's bus and branch count test counts the expanded net. |
+
+## Migration and fingerprints
+
+- **Saved projects.** No layout means no change, so no migration is needed. The marker carries no schema version today (`template_marker.py` says cases read their base's marker). `layout` is optional, and a reader of an old marker sees none.
+- **LP fingerprints.** `workflow_tools._network_input_fingerprint` and `adequacy/portfolio.network_fingerprint` hash the network. The network is unchanged by a layout (D2), so LP runs do not go stale when only the layout changes. This is correct: the LP does not read it.
+- **Campus study.** The layout changes `campus.yaml`, so `campus_sha256` and `campus_study_hash` (`services/campus_electrical_service.py:985,1244`) change. A layout edit makes the campus study stale. A slice test pins this.
+- **Report evidence.** `reports/evidence.evidence_hash` changes only for projects with a layout. A test pins the byte-identity of a no-layout report against a literal hash taken from master (ruling #1773 W1).
+- **EMT pack.** Per-file sha256 and `data_hash` change with the net, as for any campus change.
+
+## Related issues
+
+- **05b hall / PDU / rack.** It is reported only, with no new buses. It nests under DUs: each DU's compute bus feeds k halls. When both are on, a check notes when halls × PDUs × racks × kW differ from `N × IT per DU` by more than 10 %, the same tolerance 05b uses. 05b stays independent and lands in either order.
+- **13 cooling plant.** When 13's cooling block is on, `NONIT` comes from IT heat ÷ COP(T), not the PUE share. The chiller class load is then 13's chiller electric load, and mechanical and support split the rest. 13's chiller capacity also gives the chiller-class rating suggestion and the motor-start data at 4.16 kV. Either can land first; the class split reads whatever the `cooling` series holds.
+- **Study chain 50 (PSCAD network).** It exports the campus net, so with a layout it exports the expanded one. An aggregated-equivalent export (one DU modelled in detail, the others lumped) is a follow-up for 50 if EMT run times demand it. It is not part of this issue.
+- **09 equipment schedule.** Feeders and class transformers become schedule rows through the generic campus path.
+
+## Slice plan
+
+Each slice is one PR of up to about 1,500 lines (PR-SIZE-1), with a gatekeeper plan before code.
+
+1. **S1 Layout spec, split and marker (GK A).**
+   - Files: new `services/dc_layout.py` (spec, defaults, `split(layout, it, nonit, office) -> dict`, validation); `services/dc_load_profile.py` (spec field, ledger rows); `project_templates/eh_templates.py` (`dc_load_spec`, `dc_load_meta` pass the layout through).
+   - Tests: conservation at every hour to 1e-9; refusals named by class and unit; whole-dict mapping test against a hand-written split, including a zero share; no-layout marker byte-identical to a literal.
+2. **S2 Expanded campus net (GK A).**
+   - Files: `gridspine/producers/campus.py` (`draft_campus(..., layout=None)`, topology-derived replacement); `gridspine/static/campus_sc.py` default LV ratings; callers in `services/campus_electrical_service.py` and `services/chat_dispatchers/campus_electrical.py` pass the marker's layout.
+   - Tests:
+     - bus and transformer counts equal `1 + N × (1 + Σ class counts)` plus the core, plus the untouched rest;
+     - Σ peak-hour loads equals the lumped loads;
+     - ambiguous topology is refused;
+     - SC runs at a 480 V bus with a rating;
+     - RAW, DGS and EMT writer→reader count tests on the expanded net;
+     - a no-layout `campus.yaml` is byte-identical.
+3. **S3 Readers (GK A).**
+   - Files: `services/equipment_schedule.py` (DU grouping); `services/reports/chapters.py`, `services/results/grid_risk_production.py` (layout table, place word); `services/adequacy/grid_readiness.py` (ledger, key only when present); `services/dc_load_update.py` (accept and validate `layout`, network untouched); staged per-phase DU count.
+   - Tests:
+     - schedule grouping, both whole-dict;
+     - a layout edit makes the campus study stale and leaves the LP fingerprint unchanged;
+     - a no-layout report hash is pinned against a literal.
+4. **S4 Surfaces (UX, then GK A for the API).**
+   - Files: `pypsa-gui/frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`, `dcLoadForm.ts`, the Expert wizard section; chat read output.
+   - Tests: form defaults equal the backend defaults (as `test_dc_load_form_defaults.py`); Guided and Expert post the same body; vitest for the on/off and the class table.
+
+Each PR states its before/after template results: none while D7 stays "off".
+
+## Out of scope
+
+The owner did not ask for these now:
+
+- a UPS converter element (rectifier and inverter with its own fault and harmonic model);
+- dual supply / split bus (A/B feeds, 2N, tie breakers) at DU or site level;
+- BESS at MV;
+- DU-level LP or MC outages (D2 alternative b);
+- optimising DU transformer ratings;
+- unequal DUs (per-DU IT or per-DU class tables);
+- per-DU harmonic studies (08);
+- an aggregated-equivalent EMT export (see 50).
+
+## Open choices for the owner
+
+These go to the owner through the coordinator, each as options with the recommendation first:
+
+- C1 where DUs live (D2);
+- C2 default on/off (D7);
+- C3 support-class load (D5);
+- C4 UPS/BESS placement (D3);
+- C5 staged layout (D4);
+- C6 over-rating (D6).
+
+The owner's answers set this issue `ready-for-agent` in a later edit.
+
+## Comments
