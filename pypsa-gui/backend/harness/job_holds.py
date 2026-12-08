@@ -180,6 +180,7 @@ JOB_KINDS: dict[str, str] = {
     "run_fmea_sweep": INPROC_SOLVER,
     "run_frontier_study": INPROC_SOLVER,
     "run_margin_loop": INPROC_SOLVER,
+    "run_multi_objective_front": INPROC_SOLVER,
     "run_simulation": INPROC_SOLVER,
     "campus_recommend_gfm_settings": QUEUE,
     "campus_run_study": QUEUE,

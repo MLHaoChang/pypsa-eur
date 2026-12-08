@@ -168,6 +168,18 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>) => string
     ? `Size the reserve margin to meet ${a.target_lole_h} h/yr of shortfall (repeated calculations)`
     : 'Size the reserve margin to meet the shortfall goal (repeated calculations)',
   abort_adequacy_study: (a) => `Stop the running ${_str(a.study) ?? 'reliability'} study`,
+  // DC 01a: the front panel's own words (frontModel.ts labels a point #1, #2, …).
+  run_multi_objective_front: (a) => {
+    const levels = Array.isArray(a.levels) ? a.levels.length : 0
+    const caps = Array.isArray(a.co2_caps_t) && a.co2_caps_t.length ? a.co2_caps_t.length : 1
+    return levels
+      ? `Run the cost, reliability and CO2 study (${levels * caps} designs, one calculation each)`
+      : 'Run the cost, reliability and CO2 study'
+  },
+  abort_multi_objective_front: () => 'Stop the running cost, reliability and CO2 study',
+  apply_front_point: (a) => typeof a.index === 'number'
+    ? `Use design #${a.index + 1}: fix each extendable asset at its size (one undo step)`
+    : 'Use the chosen design: fix each extendable asset at its size (one undo step)',
   solve_queue_enqueue: (a) => `Queue a calculation of the project ${_str(a.project_id) ?? '(current)'}`,
   solve_queue_abort: (a) => `Stop the queued calculation ${_str(a.job_id) ?? ''}`.trimEnd(),
   // LC-19: a retry runs the finished job again as a new one; cancel touches only your queued jobs.
