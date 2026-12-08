@@ -294,8 +294,13 @@ def test_the_strip_of_an_energy_hub_case_shows_its_base_cards(
 ):
     solve(windy)
     kind, by_id, order = strip_of(windy, client, eh_case)
-    # The CO2 card shows only when the solve had a CO2 limit (DC review 02).
-    expected = tuple(c for c in hk.ORDER["energy_hub"] if c != "co2_annual")
+    # The CO2 card shows only when the solve had a CO2 limit (DC review 02),
+    # the hydrogen cards only with an electrolyser (guided-results 11).
+    expected = tuple(
+        c
+        for c in hk.ORDER["energy_hub"]
+        if c not in ("co2_annual", "hydrogen_cost", "hydrogen_output")
+    )
     assert (kind, tuple(order)) == ("energy_hub", expected)
     assert {"lcoe", "unserved_energy"} <= set(by_id)
     assert "peak_line_loading" not in by_id
