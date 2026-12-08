@@ -3,7 +3,7 @@
 
 # 06b The market-pack pin can run ahead of the saved config, with no route to reset it
 
-Status: needs-info
+Status: ready-for-agent
 Blocked by: K8a backend (#1932)
 Source: GK B4 (4) residual on #1932 at 95933e62 (not blocking K8a).
 Review: GK B.
@@ -29,3 +29,5 @@ A discarded apply leaves no pin that blocks a later apply from adding its produc
 ## Comments
 
 Triage 2026-12-01: two options listed, none chosen; choose (pin written with the save is recommended), then ready-for-agent.
+
+**2026-12-08** Owner decision SCU06B-PIN-1: the market-pack pin is written together with the config save.
