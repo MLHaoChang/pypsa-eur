@@ -37,7 +37,9 @@ def _site(*, periods=None, p_max_pu=1.0):
     n.buses["eh_poc"] = [True, False]
     n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=500.0)
     n.add("Load", "it", bus="site", p_set=5.0)
-    n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=20.0, p_max_pu=p_max_pu)
+    n.add(
+        "Link", "grid_import", bus0="grid", bus1="site", p_nom=20.0, p_max_pu=p_max_pu
+    )
     n.links["eh_role"] = ["grid_import"]
     return n
 
@@ -80,8 +82,13 @@ def test_a_weak_grid_study_refuses_an_off_grid_tie_in_its_own_words():
     n = _site(p_max_pu=0.0)
     with pytest.raises(F.ImportCapacityError) as exc:
         F.with_network_import(WEAK, n)
-    assert str(exc.value) == F.CAP_OFF_GRID_STUDY == (
-        "Grid connection: none, the site runs off the grid. Choose another site type.")
+    assert (
+        str(exc.value)
+        == F.CAP_OFF_GRID_STUDY
+        == (
+            "Grid connection: none, the site runs off the grid. Choose another site type."
+        )
+    )
     assert F.CAP_OFF_GRID == "Grid connection: none, the site runs off the grid."
 
 
@@ -97,7 +104,12 @@ def test_a_zero_rating_still_asks_for_one():
 def test_a_half_static_tie_limits_at_half_its_rating():
     n = _site(p_max_pu=0.5)
     cap = F.import_capacity(n, WEAK)
-    assert (cap.mw, cap.rating_mw, cap.by_period, cap.off_grid) == (10.0, 20.0, None, False)
+    assert (cap.mw, cap.rating_mw, cap.by_period, cap.off_grid) == (
+        10.0,
+        20.0,
+        None,
+        False,
+    )
     p = _solved(n, [4.0, 12.0, 0.0])
     assert p["grid_connection_mw"] == 10.0 and p["connection_check"] == "exceeds"
     assert "exceeds the limit by 2.0 MW" in dict(E._t_sizing(p).rows)[GRID_ROW]
@@ -108,15 +120,21 @@ def test_the_weak_grid_study_keeps_the_rating_it_writes_as_p_nom():
     keeps its p_max_pu: it takes the rating, so the study's limit is 10 MW,
     derated once, never 5 (GK A 46 (a))."""
     from services.adequacy import archetypes as arch
-    from services.adequacy.eh_study_runner import EhStudyRequest, _with_network_import_cap
+    from services.adequacy.eh_study_runner import (
+        EhStudyRequest,
+        _with_network_import_cap,
+    )
 
     n = _site(p_max_pu=0.5)
     body = F.with_network_import(WEAK, n)
     assert body["pack_overrides"]["import_p_nom_mw"] == 20.0
     req, pack = _with_network_import_cap(
-        EhStudyRequest.model_validate({"archetype": "weak_flexible",
-                                       "pack_overrides": {"import_p_nom_mw": 20.0}}),
-        "weak_flexible", n)
+        EhStudyRequest.model_validate(
+            {"archetype": "weak_flexible", "pack_overrides": {"import_p_nom_mw": 20.0}}
+        ),
+        "weak_flexible",
+        n,
+    )
     assert req.pack_overrides["import_p_nom_mw"] == 20.0
     arch.apply_archetype_pack_detailed(n, pack)
     assert n.links.at["grid_import", "p_nom"] == 20.0
@@ -172,9 +190,11 @@ def test_each_periods_peak_is_checked_against_that_periods_limit():
     assert p["connection_check"] == "exceeds"
     assert p["grid_connection_by_period"] == {"2030": 10.0, "2040": 5.0}
     assert p["grid_connection_breaches"] == [
-        {"period": "2040", "at": "0", "margin_mw": 2.0}]
+        {"period": "2040", "at": "0", "margin_mw": 2.0}
+    ]
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
-        "up to 10.0 MW · peak import 9.0 MW · exceeds the limit in 2040 by 2.0 MW at 0")
+        "up to 10.0 MW · peak import 9.0 MW · exceeds the limit in 2040 by 2.0 MW at 0"
+    )
 
 
 def test_every_period_within_its_own_limit_reads_within():
@@ -183,7 +203,8 @@ def test_every_period_within_its_own_limit_reads_within():
     p = _solved(n, [9.0, 3.0, 5.0, 2.0])
     assert p["connection_check"] == "within" and p["grid_connection_breaches"] == []
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
-        "up to 10.0 MW · peak import 9.0 MW · within the limit")
+        "up to 10.0 MW · peak import 9.0 MW · within the limit"
+    )
 
 
 def test_a_low_pu_at_the_peak_hour_never_passes():
@@ -196,14 +217,22 @@ def test_a_low_pu_at_the_peak_hour_never_passes():
     assert p["grid_connection_mw"] == 10.0 and p["connection_check"] == "exceeds"
     assert "grid_connection_by_period" not in p
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
-        "up to 10.0 MW · peak import 6.0 MW · exceeds the limit by 2.0 MW at 2030-01-01 02:00")
+        "up to 10.0 MW · peak import 6.0 MW · exceeds the limit by 2.0 MW at 2030-01-01 02:00"
+    )
 
 
 def test_a_link_counts_only_in_the_periods_it_is_active():
     """GK A 46 T2: a second tie built in 2040 adds to 2040's limit only."""
     n = _site(periods=[2030, 2040])
-    n.add("Link", "grid_import_b", bus0="grid", bus1="site", p_nom=8.0,
-          build_year=2040, lifetime=50)
+    n.add(
+        "Link",
+        "grid_import_b",
+        bus0="grid",
+        bus1="site",
+        p_nom=8.0,
+        build_year=2040,
+        lifetime=50,
+    )
     n.links.loc["grid_import_b", "eh_role"] = "grid_import"
     cap = F.import_capacity(n, WEAK)
     assert cap.by_period == {2030: 20.0, 2040: 28.0}
@@ -224,7 +253,8 @@ def test_a_full_static_tie_keeps_masters_payload_and_cell():
         "connection_check": "within",
     }
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
-        "20.0 MW · peak import 12.0 MW · within the limit")
+        "20.0 MW · peak import 12.0 MW · within the limit"
+    )
 
 
 # ── readiness ───────────────────────────────────────────────────────────────
@@ -234,8 +264,11 @@ def test_readiness_names_an_open_tie_off_the_grid_never_0_mw():
     from types import SimpleNamespace
 
     n = _site(p_max_pu=0.0)
-    facts = SimpleNamespace(connection_links=["grid_import"],
-                            import_cap=F.import_capacity(n, WEAK))
-    assert F._summary("connection", facts).endswith(", none, the site runs off the grid")
+    facts = SimpleNamespace(
+        connection_links=["grid_import"], import_cap=F.import_capacity(n, WEAK)
+    )
+    assert F._summary("connection", facts).endswith(
+        ", none, the site runs off the grid"
+    )
     facts.import_cap = F.import_capacity(_site(p_max_pu=0.5), WEAK)
     assert F._summary("connection", facts).endswith(", 10 MW")

@@ -429,8 +429,11 @@ def _connection_limit_change(ctx, args) -> str | None:
     ):
         return None
     shown = f"{float(then):.12g} MW" if isinstance(then, (int, float)) else "no limit"
-    now = (f"it is now {cap.rating_mw:.12g} MW" if cap.study_refusal is None
-           else cap.study_refusal)
+    now = (
+        f"it is now {cap.rating_mw:.12g} MW"
+        if cap.study_refusal is None
+        else cap.study_refusal
+    )
     return (
         f"The connection limit changed since the study's card was drawn "
         f"(it showed {shown}; {now}). Review the run again."

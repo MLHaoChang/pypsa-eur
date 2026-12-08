@@ -146,7 +146,10 @@ def test_grid_supply_and_product_slacks_are_not_installed_capacity(tid):
     # where it has one, as eh_concentrator_staged does); the island
     # microgrid's open tie is 0. Every template's ties are active throughout.
     series = n.links_t.p_max_pu
-    pu = [series[x].max() if x in series.columns else gi.at[x, "p_max_pu"] for x in gi.index]
+    pu = [
+        series[x].max() if x in series.columns else gi.at[x, "p_max_pu"]
+        for x in gi.index
+    ]
     limit = float(sum(p * max(u, 0.0) for p, u in zip(gi.p_nom, pu)))
     assert payload["grid_connection_mw"] == pytest.approx(limit)
     assert payload["grid_supply_mw"] == pytest.approx(
@@ -156,8 +159,10 @@ def test_grid_supply_and_product_slacks_are_not_installed_capacity(tid):
     assert {s["name"] for s in payload["product_slacks"]} == slacks
     rows = dict(E._t_sizing(payload).rows)
     assert rows[GRID_ROW] == (
-        "none, the site runs off the grid" if limit == 0
-        else f"{payload['grid_connection_mw']:,.1f} MW")
+        "none, the site runs off the grid"
+        if limit == 0
+        else f"{payload['grid_connection_mw']:,.1f} MW"
+    )
     assert "Not counted: the grid supply" in E._t_sizing(payload).caption
 
 
@@ -827,8 +832,12 @@ EDGE_SIZING = [
     {"by_carrier": {"gas": 20.0}, "total_p_nom_mw": 20.0},
     # template-e2e 51: a tie that carries no power, and a limit that moves
     # over time (each period over it at its worst hour; one period, none).
-    {"grid_connection_mw": 0.0, "grid_connection_refusal": None,
-     "grid_import_peak_mw": 0.0, "connection_check": "off_grid"},
+    {
+        "grid_connection_mw": 0.0,
+        "grid_connection_refusal": None,
+        "grid_import_peak_mw": 0.0,
+        "connection_check": "off_grid",
+    },
     {
         "grid_connection_mw": 10.0,
         "grid_import_peak_mw": 9.0,
@@ -844,10 +853,15 @@ EDGE_SIZING = [
         "grid_import_peak_mw": 6.0,
         "connection_check": "exceeds",
         "grid_connection_breaches": [
-            {"period": None, "at": "2030-01-01 02:00", "margin_mw": 2.0}],
+            {"period": None, "at": "2030-01-01 02:00", "margin_mw": 2.0}
+        ],
     },
-    {"grid_connection_mw": 10.0, "grid_import_peak_mw": 6.0,
-     "connection_check": "within", "grid_connection_breaches": []},
+    {
+        "grid_connection_mw": 10.0,
+        "grid_import_peak_mw": 6.0,
+        "connection_check": "within",
+        "grid_connection_breaches": [],
+    },
 ]
 
 
@@ -910,7 +924,9 @@ def test_report_not_counted_rows_match_the_ui_fixture(tid):
         # The flow doubles in a staged template's last period, over its limit
         # (at its worst hour where the limit moves over time, te 51).
         assert row.endswith(f"· in {periods[-1]}") or (
-            f" · exceeds the limit in {periods[-1]} by " in row and row.startswith("up to "))
+            f" · exceeds the limit in {periods[-1]} by " in row
+            and row.startswith("up to ")
+        )
     else:
         assert row.endswith("· within the limit")
 
