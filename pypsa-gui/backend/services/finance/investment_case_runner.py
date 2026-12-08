@@ -51,7 +51,8 @@ logger = logging.getLogger("pypsa_gui.results")
 
 STUDY_KEY = "investment_case"
 # Study-harness issue 52: the build's own figures for one call (its
-# `baseline_solves`), a dict the worker makes per call and the build writes
+# `baseline_solves`; study harness 53: the `network_fingerprint` it read
+# under the case build's lock), a dict the worker makes per call and the build writes
 # into; a build that does not write (a seam's fake) leaves it empty.
 BUILD_STATS: _contextvars.ContextVar[dict | None] = _contextvars.ContextVar("ic_build_stats", default=None)
 STAGES: tuple[str, ...] = ("build_case", "load_pack", "run_engine", "assemble", "store")
@@ -395,7 +396,7 @@ def start_investment_case(
                 _keep_baseline_solves(record, stats, lock)
                 report = refused_finance_report(exc.code, exc.detail, case_id=case_id,
                                                 assumptions_hash=a_hash, packs=packs,
-                                                owner=body.owner)
+                                                owner=body.owner, network_fingerprint=built_on(stats))
                 if aborted():           # an aborted run stores nothing (review B5)
                     return
                 if not store(report):
@@ -420,7 +421,7 @@ def start_investment_case(
             except FinanceRefused as exc:
                 report = refused_finance_report(exc.code, exc.detail, case_id=case_id,
                                                 assumptions_hash=a_hash, packs=packs,
-                                                owner=case.owner)
+                                                owner=case.owner, network_fingerprint=built_on(stats))
                 if aborted():           # an aborted run stores nothing (review B5)
                     return
                 if not store(report):
@@ -438,7 +439,8 @@ def start_investment_case(
             report = assemble_finance_sections(
                 result, case, case_id=case_id, assumptions_hash=a_hash, packs=packs,
                 provenance={"inputs": a_parts, "finance_case_hash": c_hash,
-                            "owner": case.owner})
+                            "owner": case.owner},
+                network_fingerprint=built_on(stats))
             if aborted():
                 return
             progress("store")
@@ -469,6 +471,13 @@ def _keep_baseline_solves(record: dict, stats: dict, lock) -> None:
     if type(solves) is int and solves >= 0:
         with lock:
             record["baseline_solves"] = solves
+
+
+def built_on(stats: dict) -> str | None:
+    """Study harness 53: the input fingerprint of the network this call of the
+    build read (`stats["network_fingerprint"]`), or None when it read none."""
+    fp = stats.get("network_fingerprint")
+    return fp if isinstance(fp, str) and fp else None
 
 
 def public_record(record: dict | None) -> dict | None:

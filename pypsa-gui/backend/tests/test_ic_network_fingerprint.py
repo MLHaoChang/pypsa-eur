@@ -52,21 +52,31 @@ def test_a_refusal_before_the_read_stores_none():
         raise FinanceRefused("missing_inputs", "no capex")
 
     record, stored = _run(refuse)
-    assert record["status"] == "refused" and stored["network_fingerprint"] is None
+    assert record["status"] == "refused" and "network_fingerprint" not in stored
 
 
 def test_a_build_that_does_not_say_stores_none():
     case = S.to_finance_case("s2")
     _, stored = _run(lambda: case)
-    assert stored["network_fingerprint"] is None
+    assert "network_fingerprint" not in stored
 
 
-def test_an_older_stored_report_still_validates():
+def test_an_unread_fingerprint_leaves_the_stored_bytes_as_before():
+    """GK A (47) G5: no key when None, so a report stored before this change
+    validates and dumps back to the same bytes; a read one round-trips."""
+    import json
+
     from services.finance.report import refused_finance_report
 
     stored = refused_finance_report("x", assumptions_hash="h" * 16).model_dump(mode="json")
-    stored.pop("network_fingerprint")
-    assert InvestmentCaseReport.model_validate(stored).network_fingerprint is None
+    assert "network_fingerprint" not in stored
+    again = InvestmentCaseReport.model_validate(stored)
+    assert again.network_fingerprint is None
+    assert json.dumps(again.model_dump(mode="json")) == json.dumps(stored)
+    assert "network_fingerprint" not in again.model_dump_json()
+    read = refused_finance_report("x", assumptions_hash="h" * 16, network_fingerprint="fp")
+    assert InvestmentCaseReport.model_validate(
+        read.model_dump(mode="json")).network_fingerprint == "fp"
 
 
 # ── the route's build reads it under the case build's lock ───────────────────

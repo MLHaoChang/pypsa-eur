@@ -562,8 +562,13 @@ def test_a_fingerprint_that_moves_during_the_read_reads_stale(tmp_path, world):
 
 
 def test_a_case_built_on_another_network_reads_stale(tmp_path, world):
-    # Study harness 53: the step compares the report's own fingerprint with the network's.
+    """Study harness 53, GK A (47) G3: the case was built on network fp0, the
+    network was edited and re-solved (results current, the case's inputs
+    hash unchanged), the case not rebuilt: only the fingerprint guard
+    decides. Its fresh pair is the run that reads its own price above."""
     world["report"]["network_fingerprint"] = "fp0"
+    assert world["current"] is True
+    assert world["body"]["report"]["current_hash"] == "h1"
     path, _ = _run(tmp_path)
     assert (_record(path)["status"], _record(path)["reason"]) == (
         "stale",
@@ -571,14 +576,26 @@ def test_a_case_built_on_another_network_reads_stale(tmp_path, world):
     )
 
 
-@pytest.mark.parametrize("missing", [None, 7, ""])
+@pytest.mark.parametrize("missing", ["absent", None, 7, ""])
 def test_a_case_that_records_no_network_reads_stale(tmp_path, world, missing):
-    world["report"]["network_fingerprint"] = missing
+    """GK A (47) G2: on an otherwise fresh, own-case, done report."""
+    if missing == "absent":
+        world["report"].pop("network_fingerprint")
+    else:
+        world["report"]["network_fingerprint"] = missing
     path, _ = _run(tmp_path)
     assert (_record(path)["status"], _record(path)["reason"]) == (
         "stale",
         "the investment case does not record the network it was built on; run it again",
     )
+
+
+def test_a_case_with_no_price_status_says_so_before_the_fingerprint(tmp_path, world):
+    """GK A (47) G2: the payload's own status still surfaces first."""
+    world["report"]["network_fingerprint"] = None
+    _payload(world)["solve_ppa_status"] = "infeasible"
+    path, _ = _run(tmp_path)
+    assert _record(path)["status"] == "not_evaluated"
 
 
 def test_a_target_edited_after_the_card_reads_stale(tmp_path, world):

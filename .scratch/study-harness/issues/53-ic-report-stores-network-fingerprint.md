@@ -38,3 +38,14 @@ The case runner records the fingerprint of the network it built the case on
 (read under the same lock as the case build) on the stored report, and
 `harness/run_ppa.py` compares it with the current network at the step and at
 read-back, each with its own red case. Engine-side, so GK A.
+
+## Comments
+
+GK A (47), plan GO with conditions (2026-12-08):
+
+- G1 One fingerprint function: the route, run_ppa's step and its read-back all use `provenance_graph.runs.input_fingerprint(ctx)`, plain form (`exact=False`). The PR body names it.
+- G2 A missing value reads STALE, naming the remedy. The checks are ordered so a refused or unsolved price status still surfaces as itself. The missing case is tested on an otherwise fresh, own-case, done report.
+- G3 The test that matters: the case was built on network A, the network was edited and re-solved (solve_freshness passes), and the case was not rebuilt. The step is STALE on the fingerprint alone, and a fresh case that passes is its pair.
+- G4 Sensitivity copies: state, and test or point to the code showing, that a sensitivity run never writes the stored report the step reads.
+- G5 Payload bytes: `network_fingerprint` appears in the stored report only when set. Older stored reports still validate.
+- G6 Scope note in the PR body: name the inputs outside the network that the IC depends on and whether existing checks cover them. File a follow-up for any that are uncovered.
