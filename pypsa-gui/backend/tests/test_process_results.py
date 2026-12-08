@@ -570,14 +570,18 @@ def test_two_uneven_periods_put_hours_running_and_tonnes_on_one_basis():
 
 
 def test_committable_running_hours_are_weighted_per_investment_period():
-    """A committable unit on a two-period network with unequal period weights: the status is weighted by the
-    snapshot (energy) weights, in total and per period; the start count stays unweighted."""
+    """A committable unit on a two-period network: the energy weight is snapshot_weightings.generators x
+    investment_period_weightings.years. The three weighting columns and the period years all differ, so a wrong
+    column, years dropped or years applied twice each change the literals below; starts stay unweighted."""
     sns = pd.MultiIndex.from_product([[2030, 2040], [0, 1, 2]], names=["period", "timestep"])
     n = pypsa.Network()
     n.set_snapshots(sns)
     n.investment_periods = [2030, 2040]
-    n.snapshot_weightings.loc[2030, ["objective", "stores", "generators"]] = 1.0
-    n.snapshot_weightings.loc[2040, ["objective", "stores", "generators"]] = 5.0
+    for col, (a, b) in {"generators": (1.0, 5.0), "objective": (2.0, 7.0), "stores": (3.0, 11.0)}.items():
+        n.snapshot_weightings.loc[2030, col] = a
+        n.snapshot_weightings.loc[2040, col] = b
+    n.investment_period_weightings.loc[2030, "years"] = 10.0
+    n.investment_period_weightings.loc[2040, "years"] = 5.0
     n.add("Carrier", ["AC", "NH3"])
     n.add("Bus", "el", carrier="AC")
     n.add("Bus", "nh3", carrier="NH3", unit="MWh")
@@ -588,9 +592,10 @@ def test_committable_running_hours_are_weighted_per_investment_period():
     n.links_t.start_up = pd.DataFrame({"hb": [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]}, index=sns)
     unit = compute_process_view(n)["process_units"][0]
     assert unit["running_hours_basis"] == "status"
-    # 2030: 2 on-snapshots x weight 1; 2040: 1 on-snapshot x weight 5; an unweighted sum would give 3.
-    assert unit["running_hours"] == pytest.approx(7.0)
+    # Per-snapshot energy weight: 2030 = 1 x 10 = 10, 2040 = 5 x 5 = 25.
+    # running: 2 on-snapshots x 10 = 20 (2030) + 1 x 25 = 25 (2040) = 45.
+    assert unit["running_hours"] == pytest.approx(45.0)
     by_period = {int(k): v for k, v in unit["running_hours_by_period"].items()}
-    assert by_period == {2030: pytest.approx(2.0), 2040: pytest.approx(5.0)}
-    assert unit["weighted_hours"] == pytest.approx(18.0)
+    assert by_period == {2030: pytest.approx(20.0), 2040: pytest.approx(25.0)}
+    assert unit["weighted_hours"] == pytest.approx(105.0)  # 3 x 10 + 3 x 25
     assert unit["starts"] == pytest.approx(2.0)
