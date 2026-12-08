@@ -1,8 +1,8 @@
 # H2 hub walk 01: site location lands on snapshot panel
 
-Status: ready-for-agent
-Severity: major
-Area: h2 (WALK-E2E-1, WALK-FIX-1: fix-small)
+Status: needs-triage
+Severity: minor
+Area: h2 (WALK-E2E-1, WALK-FIX-1: file)
 
 ## What was seen
 
@@ -14,4 +14,4 @@ A user following the hint sees a snapshot settings page, not a location form. Co
 
 ## Suggested fix
 
-Open the panel scrolled to, and focused on, the site-location form; title it 'Site location'; say that confirming coordinates is enough and that 3D site is optional. Files: pages/ModelHorizon.tsx, SiteSetupSection. UX review needed.
+The form is already scrolled into view (openSiteAnchor requests it). Only the drawer title and the optional 3D site button mislead. Site 3D rule 4 makes the Model Horizon panel the home of the coordinates, so the title is a design call: retitle the drawer 'Site location' when opened from the site link; say that confirming coordinates is enough and that 3D site is optional. Files: pages/ModelHorizon.tsx, SiteSetupSection. UX review needed.

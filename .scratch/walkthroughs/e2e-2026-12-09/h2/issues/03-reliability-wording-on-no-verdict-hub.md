@@ -1,8 +1,8 @@
 # H2 hub walk 03: reliability wording on no verdict hub
 
-Status: ready-for-agent
+Status: needs-triage
 Severity: minor
-Area: h2 (WALK-E2E-1, WALK-FIX-1: fix-small)
+Area: h2 (WALK-E2E-1, WALK-FIX-1: file)
 
 ## What was seen
 
@@ -14,4 +14,4 @@ Two statements contradict each other. The user ran 'the study' to learn whether 
 
 ## Suggested fix
 
-For templates with no reliability verdict use 'Study finished' and 'From the study'. Find the strings with grep 'Reliability study finished' in frontend/src; leave pages/results/ and ResultsHeadline* alone (#2409, #2413).
+For templates with no reliability verdict use 'Study finished' and 'From the study'. The name is a global constant ('Reliability study' in utils/runStatus.ts lines 63 and 183, and components/SourceRunLine.tsx), not per template, and the results card is in #2409's files. A per-template run name needs the template kind passed through; not a small change.

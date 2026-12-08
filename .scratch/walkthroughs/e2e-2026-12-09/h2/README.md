@@ -15,7 +15,7 @@ A grid-connected site with wind, PV, electrolyser, H2 storage and fuel cell. The
 5. Section 10 Results: no-verdict note, cost EUR 7.6 M, hydrogen EUR 1.6/kg, sized design, risks (findings 04, 07, 08, 09). Dark theme checked (shot 41): no contrast problem found.
 6. Expert: canvas, bus table, Results Summary (shot 21): findings 05, 06, 11, 13.
 7. Staged template: same path; 504 snapshots; run finished; cost over plan EUR 120 m, hydrogen EUR 2.59/kg, three build stages sized (shot 32).
-8. Duplicate create: second 'Industrial Hydrogen Hub' is refused with a message (shot 50, finding 10).
+8. Duplicate create: the second 'Industrial Hydrogen Hub' is refused, and the toast offers 'Open the existing project' and a numbered copy (shot 50). No finding.
 
 Not walked: Reports download (owned by Reports/exports), the investment case run, Expert field edits, the fuel-cell lever (#2407).
 
@@ -23,7 +23,7 @@ Not walked: Reports download (owned by Reports/exports), the investment case run
 
 | id | severity | finding | disposition |
 |---|---|---|---|
-| 01 | major | Guided Project & site: the template cannot run until a site location is set | fix-small |
+| 01 | minor | Guided Project & site: the template cannot run until a site location is set | fix-small |
 | 02 | minor | Guided Start card of both H2 templates says 'Fmea top ranks them, redundancy can add a spare | fix-small (after #2407 merges) |
 | 03 | minor | After Run study on an H2 hub the toast says 'Reliability study finished' and the results card says 'From the r | fix-small |
 | 04 | minor | Section 10 order: VERDICT label, a disclaimer, 'WHAT WE ASSUMED (17)' with five rows, and only then 'No reliab | file |
@@ -32,12 +32,11 @@ Not walked: Reports download (owned by Reports/exports), the investment case run
 | 07 | minor | 'Cost of hydrogen EUR 1 | file for GR 11 |
 | 08 | minor | 'Biggest risks': 1 Grid import about EUR 142 k per year; 2 Electrolyser, not counted (outside the electricity  | file |
 | 09 | polish | LCOE and Curtailment cards say 'Checked figures are off on this installation; an administrator can turn them o | file |
-| 10 | polish | Creating 'Industrial Hydrogen Hub' a second time shows 'A project named Industrial Hydrogen Hub already exists | fix-small |
 | 11 | minor | After confirming latitude 51 | file |
 | 12 | minor | Guided sections show wind_farm, solar_park, h2_storage, grid_import, process_load, h2_offtake and, in assumpti | file (known: template-e2e 05) |
 | 13 | minor | After a Guided run Expert shows 'Results · Run a simulation to enable' on the canvas while the Results page ho | file (known: template-e2e 16) |
 
-Counts: major 3 (01, 05, 06), minor 8, polish 2. Findings 05 and 07 go to GR 11 (#2413) / te 51 (#2414); 02 waits for #2407; 04 and 06 sit in #2409's files; 12 and 13 are known te issues.
+Counts: major 2 (05, 06), minor 9 (01, 02, 03, 04, 07, 08, 11, 12, 13), polish 1 (09); 12 findings. Finding 10 was withdrawn: the toast already has the actions. Fix-small result: only 02 is fixable by me and it waits for #2407; the rest sit in other builders' files, need a design call, or are known issues, so they are filed `needs-triage`. Findings 05 and 07 go to GR 11 (#2413) / te 51 (#2414); 02 waits for #2407; 04 and 06 sit in #2409's files; 12 and 13 are known te issues.
 
 ## Shots
 
