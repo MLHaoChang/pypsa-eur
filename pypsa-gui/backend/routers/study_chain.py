@@ -15,11 +15,16 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from sqlalchemy.orm import Session as DBSession
 
+from db.models import User
+from db.session import get_db
+from deps import optional_user
 from routers import scenario_bundle
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import study_chain
+from services.upload_guard import read_capped
 
 logger = logging.getLogger(__name__)
 
@@ -106,3 +111,64 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
             links=links,
         )
     }
+
+
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_MAX_REQUEST_BYTES = 10 * 1024 * 1024
+
+
+@router.get("/{name}/study-chain/data-request")
+def download_data_request(proj: AuthorizedProject = ProjectAccessDep) -> Response:
+    """The data-request workbook (DC chain 41): one sheet per asset class for
+    the assumptions still to be answered. Read only."""
+    from services.study_chain import data_request
+
+    ledger, problem = study_chain._ledger(proj.directory)
+    if problem:
+        raise HTTPException(
+            409, {"error_kind": "study_chain_ledger_unreadable", "message": problem}
+        )
+    return Response(
+        data_request.export_workbook(ledger),
+        media_type=_XLSX,
+        headers={"Content-Disposition": 'attachment; filename="data-request.xlsx"'},
+    )
+
+
+@router.post("/{name}/study-chain/data-request")
+async def upload_data_request(
+    file: UploadFile = File(...),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    """Read the filled workbook back: each good answer replaces its assumed
+    ledger row with its provenance and status; a bad row is reported with its
+    cell and allowed range and not applied."""
+    from routers.scenario_bundle import _base_row, _write_gate
+    from services import harness_locks, project_meta
+    from services.adequacy.dc_backup import DcBackupError
+    from services.study_chain import data_request
+
+    _write_gate(db, _base_row(db, proj), user)
+    # A harness run pins ledger fingerprints between stages: an upload now would stale its verdict.
+    if harness_locks.refuses(proj.uuid):
+        raise HTTPException(409, harness_locks.detail())
+    data = await read_capped(file, _MAX_REQUEST_BYTES)
+    try:
+        return data_request.apply_upload(proj.directory, data)
+    except TimeoutError as exc:
+        raise HTTPException(409, project_meta.busy_detail()) from exc
+    except DcBackupError as exc:
+        raise HTTPException(
+            409, {"error_kind": "data_request_no_template", "message": str(exc)}
+        ) from exc
+    except data_request.NotAWorkbook as exc:
+        logger.info("data-request upload unreadable", exc_info=True)
+        raise HTTPException(
+            422,
+            {
+                "error_kind": "data_request_unreadable",
+                "message": "That file is not a data-request workbook (.xlsx).",
+            },
+        ) from exc

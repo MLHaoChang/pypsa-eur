@@ -3,7 +3,7 @@
 
 # 51 — Open Results pages miss a solve started elsewhere; "No results yet" after a backend restart
 
-Status: needs-info
+Status: ready-for-agent
 Impact: medium
 Templates: DC staged (seen there; likely all)
 Found by: te 18 shot run and its diagnosis, 2026-11-28 (#2140)
@@ -21,3 +21,5 @@ Reproduce the restart case first (diagnosing-bugs skill): restart the API with a
 ## Comments
 
 Triage 2026-12-01: restart case unreproduced; reproduce first with diagnosing-bugs; duplicate id 51.
+
+**2026-12-08** Re-triage (coordinator): reproduce first with the diagnosing-bugs skill.

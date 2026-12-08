@@ -595,7 +595,7 @@ def test_a_pass_on_two_gensets_assumed_modes_names_both(tmp_path):
     )
     note = _card(tmp_path)[0]["subsync_series_resonance"]["note"]
     assert (
-        "at or above the clearance 1 Hz. Clear rests on assumed torsional mode(s): GEN1 30.5 Hz; GEN2 20, 35 Hz. "
+        "at or above the clearance 1 Hz. Clear rests on assumed torsional mode(s): GEN1 30.5 Hz. GEN2 20, 35 Hz. "
         f"{SCREENING}" in note
     )
 

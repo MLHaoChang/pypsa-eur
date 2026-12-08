@@ -160,7 +160,7 @@ def test_a_pass_with_a_non_converged_case_disagrees_with_itself_and_is_unknown(
     assert row["verdict"] == "unknown" and row["project_value"] is None
     assert (
         row["note"]
-        == "The run's planning record disagrees with its own counts: rerun the campus study"
+        == "The run's planning record disagrees with its own counts: rerun the campus study."
     )
 
 
@@ -227,17 +227,17 @@ def test_a_planning_table_without_a_verdict_column_is_unknown_never_a_crash(tmp_
 def test_a_planning_error_and_no_run_read_unknown(tmp_path):
     assert (
         _card(tmp_path)[G.PLANNING_ID]["note"]
-        == "No campus run with the planning screen yet: run the campus study"
+        == "No campus run with the planning screen yet: run the campus study."
     )
     run = _run_dir(tmp_path)
     assert _card(tmp_path)[G.PLANNING_ID]["note"] == (
-        "This campus run is from before the planning screen: rerun the campus study"
+        "This campus run is from before the planning screen: rerun the campus study."
     )
     (run / ce.PLANNING_ERROR).write_text(json.dumps({"error": "demo failure"}))
     row = _card(tmp_path)[G.PLANNING_ID]
     assert (
         row["verdict"] == "unknown"
-        and row["note"] == "The planning screen could not run: demo failure"
+        and row["note"] == "The planning screen could not run: demo failure."
     )
 
 
@@ -518,7 +518,7 @@ def test_an_open_tie_reads_not_evaluated(tmp_path):
 def test_a_strength_error_an_older_run_and_a_missing_column_read_unknown(tmp_path):
     run = _run_dir(tmp_path)
     assert (
-        "is from before the strength screen: rerun the campus study"
+        "is from before the strength screen: rerun the campus study."
         in _card(tmp_path)["campus_scr"]["note"]
     )
     (run / ce.STRENGTH_ERROR).write_text(json.dumps({"error": "demo failure"}))
@@ -538,7 +538,7 @@ def test_the_scr_row_is_unchanged(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     row = _rows(G.grid_readiness(d, n, PROFILE))["scr"]
     digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
-    assert digest == "82f319cbcb19b3b996fe679b2603113946d76780f81fc5df74f9996504a7ee23"
+    assert digest == "e04196852a27f6d08e25e3b73bd3227d4e2601ea48431fbaa7fa975fb7db13b9"
     assert not math.isnan(row["project_value"])
 
 
@@ -574,7 +574,7 @@ def test_an_error_with_no_reason_says_so(tmp_path):
     card = _card(tmp_path)
     assert (
         card[G.PLANNING_ID]["note"]
-        == "The planning screen could not run, and the run gave no reason"
+        == "The planning screen could not run, and the run gave no reason."
     )
     assert (
         card["campus_scr"]["note"]

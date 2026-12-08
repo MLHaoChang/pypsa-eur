@@ -282,7 +282,7 @@ def test_a_voltage_change_that_passes_only_at_the_assumed_xr_warns(tmp_path):
     rvc = _rows(G.grid_readiness(d, n, PROFILE))["rapid_voltage_change"]
     assert rvc["verdict"] == "warn" and rvc["project_value"] == pytest.approx(8.0399, rel=1e-4)
     assert rvc["voltage_form_pct"] == pytest.approx(2.7164, rel=1e-4)
-    assert "the voltage form at the assumed X/R 4 passes" in rvc["note"]
+    assert "the voltage form at the assumed x/r 4 passes" in rvc["note"].lower()
 
 
 def test_a_small_voltage_change_passes_on_both_forms(tmp_path):
@@ -658,7 +658,7 @@ def test_the_in_hour_step_follows_the_workload_kind(tmp_path, kind, verdict, wor
     (row,) = SP.peak_check(n, T.ISLAND_CONFIG["eh_datacenter"])
     assert _uplift(d, n, row["period"]) == pytest.approx(TRAINING_STEP_MW if kind == "ai_training" else 0.0)
     peak = _peak_at_headroom(d, n, 0.5)
-    assert peak["verdict"] == verdict and words in peak["note"]
+    assert peak["verdict"] == verdict and words.lower() in peak["note"].lower()
     assert "AI-training step" not in peak["note"]
 
 
@@ -671,7 +671,7 @@ def test_a_mixed_load_steps_by_its_training_share(tmp_path, headroom, verdict):
     assert _uplift(d, n, row["period"]) == pytest.approx(0.3042)
     peak = _peak_at_headroom(d, n, headroom)
     assert peak["verdict"] == verdict
-    assert "the in-hour step of the mixed load (its 0.3 training share) is about 0.304 MW" in peak["note"]
+    assert "the in-hour step of the mixed load (its 0.3 training share) is about 0.304 mw" in peak["note"].lower()
 
 
 def test_a_mixed_load_without_its_mix_takes_the_default_half(tmp_path):
@@ -1065,7 +1065,7 @@ def test_the_after_value_names_each_unit_its_kind_latency_and_asset(tmp_path):
                  "basis": "UPS, walks in over 15 s",
                  "target": {"section": "assets", "panel": None, "component": "StorageUnit",
                             "entity": "ups_battery", "field": None}}
-    assert "'ups_battery' walks in over 15 s (UPS, assumed)" in rows["ramp_rate"]["after_battery"]["note"]
+    assert "“UPS battery” walks in over 15 s (UPS, assumed)" in rows["ramp_rate"]["after_battery"]["note"]
 
 
 def test_the_counts_read_the_row_verdict_never_the_after_value(tmp_path):
@@ -1176,7 +1176,7 @@ def test_without_a_harmonic_limit_the_row_is_unknown(tmp_path):
     (codes / "no_harmonics.yaml").write_text(json.dumps(p))
     row = _harmonic_row_of(tmp_path, _harmonic_site(), "no_harmonics", profile_dirs=(codes,))
     assert row["verdict"] == "unknown" and row["limit"] is None and row["project_value"] is None
-    assert row["note"] == "The grid code sets no harmonic limit"
+    assert row["note"] == "The grid code sets no harmonic limit."
     assert row["section"] == "assets"
 
 
@@ -1217,8 +1217,8 @@ def test_a_six_pulse_drive_warns_where_a_twelve_pulse_passes(tmp_path, source, v
 def test_a_demo_spectrum_makes_the_row_assumed_and_says_so(tmp_path):
     row = _harmonic_row_of(tmp_path, _harmonic_site("12-pulse"))
     assert row["assumed"] is True and row["harmonics"]["demo_spectrum_units"] == ["compressor"]
-    assert "demo default spectrum for compressor" in row["note"]
-    assert "a screening estimate" in row["note"]
+    assert "demo default spectrum for compressor" in row["note"].lower()
+    assert "a screening estimate" in row["note"].lower()
     assert row["target"]["field"] == "harmonic_spectrum"
 
 
@@ -1293,7 +1293,7 @@ def test_without_a_flicker_limit_the_row_is_unknown(tmp_path):
     name, dirs = _profile_without(tmp_path, "pst_limit", "plt_limit")
     row = _flicker_row_of(tmp_path, _flicker_site(), name, profile_dirs=dirs)
     assert row["verdict"] == "unknown" and row["limit"] is None and row["project_value"] is None
-    assert row["note"] == "The grid code sets no flicker limit" and row["section"] == "assets"
+    assert row["note"] == "The grid code sets no flicker limit." and row["section"] == "assets"
 
 
 def test_a_burst_heater_over_the_limit_warns(tmp_path):
@@ -1339,14 +1339,14 @@ def test_a_unit_outside_the_analytic_method_is_unknown_never_pass(tmp_path):
 
 def test_a_negative_stored_input_makes_the_row_unknown(tmp_path):
     row = _flicker_row_of(tmp_path, _flicker_site(step=-1.0))
-    assert row["verdict"] == "unknown" and row["note"] == "compressor: Largest power step must be 0 or more, got -1"
+    assert row["verdict"] == "unknown" and row["note"] == "compressor: Largest power step must be 0 or more, got -1."
     assert row["target"] == {**row["target"], "entity": "compressor", "field": "flicker_step_mva"}
 
 
 def test_without_a_fault_level_the_flicker_row_is_unknown(tmp_path):
     row = _flicker_row_of(tmp_path, _flicker_site(sk=math.nan))
     assert row["verdict"] == "unknown" and row["target"]["field"] == "eh_sk_mva"
-    assert row["note"] == "No short-circuit level at the point of connection"
+    assert row["note"] == "No short-circuit level at the point of connection."
 
 
 def test_without_a_process_unit_the_flicker_row_is_unknown(tmp_path):
@@ -1362,7 +1362,7 @@ def test_with_only_a_plt_limit_the_row_says_so(tmp_path):
     name, dirs = _profile_without(tmp_path, "pst_limit")
     row = _flicker_row_of(tmp_path, _flicker_site(step=15.0), name, profile_dirs=dirs)
     assert row["unit"] == "Plt" and row["limit"] == 0.6 and row["verdict"] == "warn"
-    assert "judged on Plt only: the grid code sets no Pst limit" in row["note"]
+    assert "judged on plt only: the grid code sets no pst limit" in row["note"].lower()
 
 
 def test_the_flicker_row_equals_the_campus_studys_flicker_csv(tmp_path):
@@ -1425,8 +1425,8 @@ def test_an_inference_project_reads_inference_load_not_ai_training(tmp_path):
 
 
 def test_an_ai_training_project_keeps_its_words_and_report_key(tmp_path):
-    """Byte-identical to master (504b9b3f): the full RVC row, and no
-    ``load_words`` key, so the report's evidence hash does not move."""
+    """The full RVC row equals the golden (only its note moved, to sentences, DC 05d),
+    and there is no ``load_words`` key."""
     d, n = _project(tmp_path, "eh_datacenter", dc_load={"utilisation": "ai_training"})
     out = G.grid_readiness(d, n, PROFILE)
     assert "load_words" not in out

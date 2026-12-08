@@ -396,11 +396,20 @@ async function journey(t) {
           }
           await network.click()
           await page.getByTestId('solver-goal-lole').fill('3')
+          // Wait on the writes themselves, not on "saved" text: the sidebar's "Saved 2m ago"
+          // matches at once, and a reload before the project save lands reads the old goal.
+          const settingsSaved = page.waitForResponse(r => r.request().method() === 'PUT'
+            && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: 15000 })
           await page.getByRole('button', { name: 'Save settings', exact: true }).click()
-          await page.getByText(/saved/i).first().waitFor()
+          assert.ok((await settingsSaved).ok(), 'Save settings did not store the goal')
           // Expert's Save settings changes the open session; Save project writes it to the server.
-          await page.getByRole('button', { name: 'Save project' }).click()
-          await page.getByText(/Saved|saved/).first().waitFor()
+          const projectSaved = page.waitForResponse(r => r.request().method() === 'POST'
+            && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname), { timeout: 30000 })
+          const saveProject = page.getByRole('button', { name: 'Save project' })
+          await saveProject.click()
+          assert.ok((await projectSaved).ok(), 'Save project did not write the project')
+          // The save finishes after its follow-up writes (layout, sites); the button is disabled until then.
+          await page.waitForFunction(() => !document.querySelector('button[aria-label="Save project"]')?.disabled, null, { timeout: 30000 })
           // A reload: the value must come from the server, not from state the two modes share in the client.
           await page.reload()
           await L.chooseMode(ctx, 'Guided')

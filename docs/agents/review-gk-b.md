@@ -142,3 +142,10 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - A figure that feeds a digest or replay is computed with operations that give the same bits on every CPU (`metrics.powers`, year-ordered sums). A golden that moves only in the last ulp under such a fix is re-pinned leaf by leaf with its provenance stated, never loosened (HOST-INDEPENDENT-BITS-1, #2376).
 - A rollback removes only the in-progress marker it created. A marker left by an earlier killed write survives a failed retry (MARKER-OWNED-ROLLBACK-1, #2375).
 - Every new chat write tool is carded or named in `edit_card.NOT_EDITS` with a reason, and its guard tests first succeed unguarded so the refusal is proven (CLASSIFY-EVERY-WRITE-TOOL-1, #2392, #2363).
+
+## Standing rulings (GK B (84), recorded 2026-12-07)
+
+- Text inside a sealed raw (for example the `solve_validity.classify()` disclosure, re-digested by `assurance_records.evidence()` for a non-retained record) never changes wording. The card's words are rendered at display from the sealed kind and values, with a master-record replay of a non-retained record (SEALED-TEXT-1, #2401).
+- A 422 "your file" catch wraps only the parse step and lists only exception classes a test proves, with one killing case per class, and logs with `exc_info`. Write-path errors keep their own status (PARSE-CATCH-ONLY-1, #2403).
+- A `/api/projects/` write that touches anything `record_stage` pins (ledger rows) refuses under `harness_locks.refuses`, since `_check_project_lock` alone does not (HARNESS-GATE-ON-PROJECT-WRITES-1, #2403).
+- A returned workbook is validated against the server's own row (range, numeric flag), never against the file's own limit cells. A unit with a range is numeric even when its value is unset (VALIDATE-AGAINST-SOURCE-1, #2398).

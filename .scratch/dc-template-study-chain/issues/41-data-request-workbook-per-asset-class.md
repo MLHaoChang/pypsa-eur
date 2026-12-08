@@ -3,7 +3,7 @@
 
 # 41 Data-request workbook per asset class
 
-Status: in-progress
+Status: done
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: GK B + UX
