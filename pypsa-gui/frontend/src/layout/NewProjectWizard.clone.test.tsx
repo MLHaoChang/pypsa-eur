@@ -54,7 +54,7 @@ function renderWizard() {
 async function driveClone() {
   renderWizard()
   await userEvent.click(await screen.findByRole('button', { name: /^source/ }))
-  const cloneBtn = await screen.findByRole('button', { name: 'Clone project' })
+  const cloneBtn = await screen.findByRole('button', { name: 'Duplicate project' })
   await userEvent.click(cloneBtn)
 }
 
