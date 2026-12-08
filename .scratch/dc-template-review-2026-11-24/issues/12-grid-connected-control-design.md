@@ -3,7 +3,7 @@
 
 # 12 Design the grid-connected control strategy (GFM vs GFL from grid strength), not only the island
 
-Status: needs-info (the owner signs off the thresholds below, DC12-CONTROL-1; then ready-for-agent per slice)
+Status: ready-for-agent (thresholds signed off 2026-12-08, DC12-CONTROL-1; build as slices 12a, 12b, 12c)
 Blocked by: none (walkthrough cs/02 adds the Controls block to the asset form; this fills it with a design)
 Source: DC template review 2026-11-24 (`../README.md`). Stage 8.
 Severity: major
@@ -38,7 +38,7 @@ Triage 2026-12-01: the SCR/ESCR-to-grid-forming/grid-following rule and threshol
 
 **2026-12-08** Draft spec below (design only; nothing is built until the owner signs off the thresholds in "Owner questions").
 
-## Spec (draft for owner sign-off)
+## Spec (owner signed off 2026-12-08)
 
 Scope: a static, rule-based **screening proposal**. It decides, per converter, grid-forming (GFM) or grid-following (GFL), the Q mode and droop, a GFM droop/H range and a current headroom. It never claims dynamic stability: every row carries "screening; confirm in EMT/RMS" (GC-SCOPE-1). The thresholds are generic engineering, cited by source. A profile clause, when the profile states one, overrides the generic value and is cited instead.
 
@@ -92,11 +92,11 @@ One row per converter: `unit, bus, escr_worst, band, near_edge, mode (gfm_vsm|gf
 - EU Regulation 2016/631 (RfG): Art. 21(3)(d) voltage-control slope 2–7 %, Art. 13(2)/15(2)(d) LFSM droop 2–12 %.
 - The project profile (for example the public SAGC, May 2026): required services and droop clauses override the generic values above.
 
-### Build slices (after sign-off)
+### Build slices
 
 | Slice | Area / review | Files | Done when |
 |---|---|---|---|
-| **12a** Rule engine | GK A | new `gridspine/static/control_strategy.py` (pure `propose(...)`, `LABEL`, ledger), tests | R1–R10 unit-tested per band, exact edge, service and island case; the R5 rerun credits GFM at its own bus (a remote GFM unit credits less than a same-bus one) and holds with the largest GFM unit out; mutants listed. |
+| **12a** Rule engine | GK A | new `gridspine/static/control_strategy.py` (pure `propose(...)`, `LABEL`, ledger), tests | R1–R10 unit-tested per band, exact edge, service and island case; the R5 rerun credits GFM at its own bus (a remote GFM unit credits less than a same-bus one) and holds with the largest GFM unit out; mutants listed. GK A condition: `strength_outages.py:139-142` takes every sgen on the judged bus out of service, but the R5 rerun takes out only the judged GFL units and keeps the proposed GFM units in service, same bus included; a test shows that a same-bus GFM raises ESCR_eff. |
 | **12b** Service, apply, exports | GK B | `services/control_strategy.py`, route and chat-tool fragment pair, `campus_island_tuning` apply path, DC 10 export read | Apply writes `gfm_applied.json` and island modes; the exports carry the modes; route parity. |
 | **12c** Guided and Expert UI | UX + GK B | `CampusIslandGfmSection.tsx` / asset-form Controls block (cs/02) | Guided shows the proposal in plain words with the "confirm in EMT/RMS" line; Expert edits; parity test. |
 
@@ -108,3 +108,12 @@ One row per converter: `unit, bus, escr_worst, band, near_edge, mode (gfm_vsm|gf
 - **Q2 How much GFM at weak buses.** (a) Top up until ESCR_eff >= 3 by a 60909 rerun with the GFM units at their own buses, holding with the largest GFM unit out (recommended: sized, location-aware, cited); (b) all BESS GFM below 3 (simple, oversizes); (c) a fixed GFM share of IBR MVA (no public number fits).
 - **Q3 GFM current headroom.** (a) 1.2 pu default, 1.1–1.5 range (recommended: within `GFM_BOUNDS`, typical vendor oversizing); (b) 1.5 pu (more strength, costlier inverters); (c) 1.0 pu (no oversizing, the weakest GFM support).
 - **Q4 PLL bandwidth bound for GFL.** (a) A qualitative flag at moderate, weak and very weak buses (recommended: public bounds are vendor-specific, so EMT decides); (b) a numeric ceiling per band (an agent assumption the owner would sign); (c) no PLL mention.
+
+### Owner answers (2026-12-08, all the recommended options)
+
+- **Q1** Band edges: worst-case ESCR on 2/3/5; the moderate 3–5 band adds a PLL flag.
+- **Q2** GFM at a weak bus: top up BESS GFM until each GFL bus sees effective ESCR >= 3, computed by a short-circuit rerun with the GFM units at their own buses, holding with the largest GFM unit out.
+- **Q3** GFM current headroom: 1.2 pu default, range 1.1–1.5 pu.
+- **Q4** GFL PLL bound: a qualitative flag at moderate, weak and very weak buses; no numeric ceiling.
+
+The R4, R5, R8 and R9 values above stand as written.
