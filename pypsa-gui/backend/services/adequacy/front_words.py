@@ -36,9 +36,7 @@ APPLY_EDITED = (
     "Run the study again to use one of its designs."
 )
 APPLY_BUSY = "Another study or solve is running, so nothing was applied."
-APPLY_MISMATCH = (
-    "This design does not match the network's extendable assets, so nothing was applied."
-)
+APPLY_MISMATCH = "This design does not match the network's extendable assets, so nothing was applied."
 # Chat only (the panel applies the row it shows, so it never needs these).
 APPLY_NOT_FRONT = (
     "Only a design from the front study can be used; the Energy Hub study's "
@@ -60,7 +58,7 @@ _NO_DATA = {
 
 
 def _sig(v: float) -> str:
-    """frontModel's `sig`: whole numbers from 100 up, else 3 significant digits."""
+    """As frontModel's `sig`: whole numbers from 100 up, else 3 significant digits."""
     if abs(v) < 1e-9:
         v = 0.0
     # Intl rounds the double's exact decimal value half away from zero
@@ -112,7 +110,7 @@ def _verdict(ok: bool, on_front, dominated_by: list[str]) -> str:
 
 
 def _headers(res: dict) -> dict:
-    """frontModel's `frontUnits`, plus the cost unit the panel's scale carries."""
+    """As frontModel's `frontUnits`, plus the cost unit the panel's scale carries."""
     pts = res.get("points") or []
     per_horizon = any(
         (p.get("mc") or {}).get("time_basis") == "hours_per_horizon" for p in pts
@@ -123,7 +121,9 @@ def _headers(res: dict) -> dict:
     rel_unit = f"MWh{per}" if mc else "MWh"
     return {
         "level": LEVEL_ENS if res.get("lever") == "ens_cap" else LEVEL_MARGIN,
-        "reliability": f"EUE ({rel_unit})" if mc else f"ENS in the dispatch model ({rel_unit})",
+        "reliability": f"EUE ({rel_unit})"
+        if mc
+        else f"ENS in the dispatch model ({rel_unit})",
         "lole": f"h{per}",
         # frontModel's costScale unit, in the engine's currency symbols.
         "cost": f"{_CURRENCY_SYMBOL.get(cur, cur)}/yr",
@@ -132,7 +132,7 @@ def _headers(res: dict) -> dict:
 
 
 def front_rows(record: dict) -> list[dict]:
-    """frontModel's `frontRows` and `frontWords`."""
+    """As frontModel's `frontRows` and `frontWords`."""
     res = record.get("result") or {}
     mc = res.get("reliability_basis") != "lp_ens"
     chosen = (record.get("applied") or {}).get("index")
@@ -148,30 +148,34 @@ def front_rows(record: dict) -> list[dict]:
         cap = _num(p.get("co2_cap_t_per_yr"))
         on_front = p.get("on_front") if ok else None
         dominated = [_label(j) for j in (p.get("dominated_by") or [])]
-        rows.append({
-            "index": i,
-            "label": _label(i),
-            "ok": ok,
-            "failure": None if ok else _failure(p),
-            "level": NOT_READ if level is None else _sig(level),
-            "co2_cap": "none" if cap is None else _sig(cap),
-            "cost": _num(v.get("total_eur_per_yr")),
-            "capex": _num(v.get("capex_eur_per_yr")),
-            "opex": _num(v.get("opex_eur_per_yr")),
-            "reliability": _num(m.get("eue_mwh") if mc else v.get("lp_ens_mwh")),
-            "reliability_ci": m.get("eue_ci") if mc else None,
-            "lole": _num(m.get("lole_hours")),
-            "lole_ci": m.get("lole_ci"),
-            "co2": _num(v.get("co2_t_per_yr")),
-            "verdict": _verdict(ok, on_front, dominated),
-            "chosen": chosen == i,
-            "built": _built(v.get("capacities"), v.get("capacity_units")) if ok else [],
-        })
+        rows.append(
+            {
+                "index": i,
+                "label": _label(i),
+                "ok": ok,
+                "failure": None if ok else _failure(p),
+                "level": NOT_READ if level is None else _sig(level),
+                "co2_cap": "none" if cap is None else _sig(cap),
+                "cost": _num(v.get("total_eur_per_yr")),
+                "capex": _num(v.get("capex_eur_per_yr")),
+                "opex": _num(v.get("opex_eur_per_yr")),
+                "reliability": _num(m.get("eue_mwh") if mc else v.get("lp_ens_mwh")),
+                "reliability_ci": m.get("eue_ci") if mc else None,
+                "lole": _num(m.get("lole_hours")),
+                "lole_ci": m.get("lole_ci"),
+                "co2": _num(v.get("co2_t_per_yr")),
+                "verdict": _verdict(ok, on_front, dominated),
+                "chosen": chosen == i,
+                "built": _built(v.get("capacities"), v.get("capacity_units"))
+                if ok
+                else [],
+            }
+        )
     return rows
 
 
 def _notices(res: dict) -> list[str]:
-    """frontModel's `frontNotices`."""
+    """As frontModel's `frontNotices`."""
     out = []
     d = res.get("degenerate") or {}
     if d.get("text"):
@@ -187,7 +191,11 @@ def _notices(res: dict) -> list[str]:
 
 def no_data(source: str | None) -> dict:
     """The answer when no front of that source has been computed."""
-    return {"status": "no_data", "source": source, "message": _NO_DATA.get(source, _NO_DATA[None])}
+    return {
+        "status": "no_data",
+        "source": source,
+        "message": _NO_DATA.get(source, _NO_DATA[None]),
+    }
 
 
 def describe_front(record: dict, source: str, network_revision: int) -> dict:
@@ -200,14 +208,18 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
         "source": source,
         "source_words": SOURCE_WORDS.get(source, source),
         "applicable": source == "front" and record.get("applicable", True) is not False,
-        "out_of_date": OUT_OF_DATE_TEXT if record.get("edited_since_study") is True else None,
+        "out_of_date": OUT_OF_DATE_TEXT
+        if record.get("edited_since_study") is True
+        else None,
         "error": record.get("error"),
         "headers": _headers(res),
         "rows": front_rows(record),
         "notices": _notices(res),
         "degenerate": (res.get("degenerate") or {}).get("all") is True,
         "aborted": bool(res.get("aborted")),
-        "applied": None if not applied else {
+        "applied": None
+        if not applied
+        else {
             "label": _label(applied["index"]),
             "network_revision": applied.get("network_revision"),
         },
@@ -232,8 +244,11 @@ def bound_row_changed(row: dict | None, bound: dict) -> list[str]:
     for k in BOUND_FIELDS:
         now, was = row.get(k), bound.get(k)
         if k == "cost":
-            same = (isinstance(was, (int, float)) and now is not None
-                    and math.isclose(float(was), now, rel_tol=1e-6, abs_tol=1e-6))
+            same = (
+                isinstance(was, (int, float))
+                and now is not None
+                and math.isclose(float(was), now, rel_tol=1e-6, abs_tol=1e-6)
+            )
         elif k == "built":
             same = isinstance(was, list) and list(was) == list(now or [])
         else:
@@ -244,7 +259,7 @@ def bound_row_changed(row: dict | None, bound: dict) -> list[str]:
 
 
 def apply_words(status: int, detail: str) -> str:
-    """frontModel's `applyRefusal`, as one line with the route's own detail."""
+    """As frontModel's `applyRefusal`, as one line with the route's own detail."""
     if status == 409 and detail.startswith("expected network revision"):
         return APPLY_REVISION
     if status == 409 and "changed since the front study" in detail:

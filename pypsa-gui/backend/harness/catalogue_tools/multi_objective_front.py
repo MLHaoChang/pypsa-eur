@@ -124,7 +124,10 @@ TOOLS = [
                 "description": "network_revision from get_multi_objective_front.",
             },
             "level": {"type": "string", "description": "The row's `level`, as read."},
-            "co2_cap": {"type": "string", "description": "The row's `co2_cap`, as read."},
+            "co2_cap": {
+                "type": "string",
+                "description": "The row's `co2_cap`, as read.",
+            },
             "cost": {"type": "number", "description": "The row's `cost`, as read."},
             "built": {
                 "type": "array",

@@ -65,32 +65,59 @@ def test_the_schema_copy_of_the_budget_is_the_engines():
     assert F._MAX_FRONT_SOLVES == MAX_FRONT_SOLVES
 
 
-def _point(i, *, level=None, cap=None, cost=None, eue=None, co2=None,
-           on_front=True, by=(), status="ok"):
+def _point(
+    i,
+    *,
+    level=None,
+    cap=None,
+    cost=None,
+    eue=None,
+    co2=None,
+    on_front=True,
+    by=(),
+    status="ok",
+):
     """testFixtures.ts's `point`: a reserve-margin lever, generic toy values."""
     cost = 1_000_000 + i * 50_000 if cost is None else cost
     eue = 4 - i if eue is None else eue
     lole = 3 - i * 0.5
     ok = status == "ok"
     return {
-        "index": i, "lever": "reserve_margin",
+        "index": i,
+        "lever": "reserve_margin",
         "level": 0.1 + 0.05 * i if level is None else level,
-        "co2_cap_t_per_yr": cap, "status": status,
-        "point": None if not ok else {
-            "capex_eur_per_yr": cost * 0.7, "opex_eur_per_yr": cost * 0.3,
-            "total_eur_per_yr": cost, "lp_ens_mwh": 0,
+        "co2_cap_t_per_yr": cap,
+        "status": status,
+        "point": None
+        if not ok
+        else {
+            "capex_eur_per_yr": cost * 0.7,
+            "opex_eur_per_yr": cost * 0.3,
+            "total_eur_per_yr": cost,
+            "lp_ens_mwh": 0,
             "co2_t_per_yr": 2000 - i * 100 if co2 is None else co2,
-            "capacities": {"generators:gas_turbine": 10 + i,
-                           "storage_units:bess": 4 + i, "stores:h2_tank": 20},
-            "capacity_units": {"generators:gas_turbine": "MW",
-                               "storage_units:bess": "MW", "stores:h2_tank": "MWh"},
+            "capacities": {
+                "generators:gas_turbine": 10 + i,
+                "storage_units:bess": 4 + i,
+                "stores:h2_tank": 20,
+            },
+            "capacity_units": {
+                "generators:gas_turbine": "MW",
+                "storage_units:bess": "MW",
+                "stores:h2_tank": "MWh",
+            },
         },
-        "mc": None if not ok else {
-            "lole_hours": lole, "lole_ci": [lole * 0.8, lole * 1.2],
-            "eue_mwh": eue, "eue_ci": [eue * 0.75, eue * 1.25],
+        "mc": None
+        if not ok
+        else {
+            "lole_hours": lole,
+            "lole_ci": [lole * 0.8, lole * 1.2],
+            "eue_mwh": eue,
+            "eue_ci": [eue * 0.75, eue * 1.25],
             "time_basis": "hours_per_year",
         },
-        "dominated_by": list(by), "on_front": None if not ok else on_front,
+        "dominated_by": list(by),
+        "on_front": None if not ok else on_front,
     }
 
 
@@ -103,22 +130,39 @@ def _record(**o):
         _point(4, status="infeasible"),
     ]
     res = {
-        "lever": "reserve_margin", "levels": [0.1, 0.15, 0.2],
-        "co2_caps_t_per_yr": [None, 1500], "points": points, "currency": "EUR",
-        "reliability_basis": "mc_eue", "reliability_basis_note": None,
-        "degenerate": {"axes": {}, "all": False, "text": None}, "warning": None,
+        "lever": "reserve_margin",
+        "levels": [0.1, 0.15, 0.2],
+        "co2_caps_t_per_yr": [None, 1500],
+        "points": points,
+        "currency": "EUR",
+        "reliability_basis": "mc_eue",
+        "reliability_basis_note": None,
+        "degenerate": {"axes": {}, "all": False, "text": None},
+        "warning": None,
         "aborted": False,
     }
-    return {"status": "done", "result": res, "error": None,
-            "edited_since_study": False, **o}
+    return {
+        "status": "done",
+        "result": res,
+        "error": None,
+        "edited_since_study": False,
+        **o,
+    }
 
 
 def test_the_rows_read_as_the_panel_reads_them():
-    out = W.describe_front(_record(applied={"index": 2, "network_revision": 7}), "front", 7)
+    out = W.describe_front(
+        _record(applied={"index": 2, "network_revision": 7}), "front", 7
+    )
     rows = out["rows"]
     assert [r["label"] for r in rows] == ["#1", "#2", "#3", "#4", "#5"]
     assert [r["verdict"] for r in rows] == [
-        "on the front", "on the front", "on the front", "dominated by #2", "not judged"]
+        "on the front",
+        "on the front",
+        "on the front",
+        "dominated by #2",
+        "not judged",
+    ]
     assert rows[4]["failure"] == "No design meets this level" and rows[4]["built"] == []
     assert rows[0]["level"] == "10" and rows[2]["level"] == "20"
     assert rows[0]["co2_cap"] == "none" and rows[2]["co2_cap"] == "1,500"
@@ -128,8 +172,12 @@ def test_the_rows_read_as_the_panel_reads_them():
     assert rows[2]["chosen"] and not rows[1]["chosen"]
     assert out["applied"] == {"label": "#3", "network_revision": 7}
     assert out["headers"] == {
-        "level": "Reserve margin (%)", "reliability": "EUE (MWh/yr)",
-        "lole": "h/yr", "cost": "€/yr", "co2": "t/yr"}
+        "level": "Reserve margin (%)",
+        "reliability": "EUE (MWh/yr)",
+        "lole": "h/yr",
+        "cost": "€/yr",
+        "co2": "t/yr",
+    }
     assert out["source_words"] == "Front study" and out["applicable"] is True
     assert out["out_of_date"] is None and out["network_revision"] == 7
 
@@ -137,18 +185,29 @@ def test_the_rows_read_as_the_panel_reads_them():
 def test_an_lp_basis_ens_lever_and_a_stale_record():
     rec = _record(edited_since_study=True)
     res = rec["result"]
-    res.update(lever="ens_cap", reliability_basis="lp_ens",
-               reliability_basis_note="ranked on the dispatch model's ENS",
-               degenerate={"axes": {"co2": {"text": "the CO2 cap never bound"}},
-                           "all": False, "text": None})
+    res.update(
+        lever="ens_cap",
+        reliability_basis="lp_ens",
+        reliability_basis_note="ranked on the dispatch model's ENS",
+        degenerate={
+            "axes": {"co2": {"text": "the CO2 cap never bound"}},
+            "all": False,
+            "text": None,
+        },
+    )
     for p in res["points"]:
         p["lever"] = "ens_cap"
     out = W.describe_front(rec, "front", 1)
     assert out["headers"]["level"] == "ENS target (per 10,000 of demand)"
     assert out["headers"]["reliability"] == "ENS in the dispatch model (MWh)"
     assert out["rows"][0]["level"] == "0.1"
-    assert out["rows"][0]["reliability"] == 0 and out["rows"][0]["reliability_ci"] is None
-    assert out["notices"] == ["the CO2 cap never bound", "ranked on the dispatch model's ENS"]
+    assert (
+        out["rows"][0]["reliability"] == 0 and out["rows"][0]["reliability_ci"] is None
+    )
+    assert out["notices"] == [
+        "the CO2 cap never bound",
+        "ranked on the dispatch model's ENS",
+    ]
     assert out["out_of_date"] == W.OUT_OF_DATE_TEXT
 
 
@@ -169,12 +228,22 @@ def test_every_source_and_no_data_word_and_their_fallbacks():
 
 @pytest.mark.parametrize(
     "value, text",
-    [(250.5, "251"), (-250.5, "-251"), (1500, "1,500"), (22_520_000, "22,520,000"),
-     (15.000000000000002, "15"), (0.12345, "0.123"), (99.95, "100"), (1e-5, "0.00001"),
-     (1e-12, "0"), (12, "12"), (0.1, "0.1")],
+    [
+        (250.5, "251"),
+        (-250.5, "-251"),
+        (1500, "1,500"),
+        (22_520_000, "22,520,000"),
+        (15.000000000000002, "15"),
+        (0.12345, "0.123"),
+        (99.95, "100"),
+        (1e-5, "0.00001"),
+        (1e-12, "0"),
+        (12, "12"),
+        (0.1, "0.1"),
+    ],
 )
 def test_numbers_round_as_the_panels_intl_format_does(value, text):
-    """frontModel's `sig` is toLocaleString('en-GB'): half away from zero,
+    """As frontModel's `sig` is toLocaleString('en-GB'): half away from zero,
     grouped from 100 up, 3 significant digits below, no exponent."""
     assert W._sig(value) == text
 
@@ -208,7 +277,11 @@ def test_a_size_with_no_unit_is_bare():
     "status, detail, words",
     [
         (409, "expected network revision 3, it is 4", W.APPLY_REVISION),
-        (409, "the network has changed since the front study started; rerun it", W.APPLY_EDITED),
+        (
+            409,
+            "the network has changed since the front study started; rerun it",
+            W.APPLY_EDITED,
+        ),
         (409, "a study is running", W.APPLY_BUSY),
         (422, "front point 4 did not solve", W.APPLY_MISMATCH),
         (404, "no front study has been run in this session", ""),
@@ -240,7 +313,10 @@ def test_the_campaign_charges_the_engines_solve_count(levels, caps, solves):
     from services.adequacy import campaign
 
     assert "front" in campaign.CHARGEABLE
-    assert campaign.estimate_solves(None, "front", levels=levels, co2_caps_t=caps) == solves
+    assert (
+        campaign.estimate_solves(None, "front", levels=levels, co2_caps_t=caps)
+        == solves
+    )
 
 
 def test_the_run_is_a_tracked_study_job():
@@ -252,11 +328,18 @@ def test_the_run_is_a_tracked_study_job():
     assert job_holds.JOB_KINDS["run_multi_objective_front"] == job_holds.INPROC_SOLVER
     assert "run_multi_objective_front" in activity_history._TOOLS["adequacy_study"]
     handle = ja.StudyJob(
-        job_id="ad:x", family=ja.STUDY_FAMILY, study_key="front",
-        tool_name="run_multi_objective_front", tool_use_id="t", owner_user_id=None,
-        project_uuid=None, created_at=0.0)
+        job_id="ad:x",
+        family=ja.STUDY_FAMILY,
+        study_key="front",
+        tool_name="run_multi_objective_front",
+        tool_use_id="t",
+        owner_user_id=None,
+        project_uuid=None,
+        created_at=0.0,
+    )
     assert ja._study_job_view(handle, {"status": "running"})["monitor"] == (
-        "get_multi_objective_front")
+        "get_multi_objective_front"
+    )
 
 
 # --------------------------------------------------------------------------
@@ -272,8 +355,9 @@ def chat(client, install_network, session_ctx):
     from tests.test_adequacy_front_http import _net
 
     install_network(_net())
-    r = client.put("/api/simulation/solver_config",
-                   json={"solver_name": "highs", "voll": 5000.0})
+    r = client.put(
+        "/api/simulation/solver_config", json={"solver_name": "highs", "voll": 5000.0}
+    )
     assert r.status_code == 200, r.text
     binding = PyPSAService.bind_request_context(session_ctx(client))
     try:
@@ -298,7 +382,9 @@ def test_nothing_run_is_no_data_naming_the_tool(chat):
     assert out == {"status": "no_data", "source": None, "message": W._NO_DATA[None]}
     assert "run_multi_objective_front" in out["message"]
     front = chat.get_multi_objective_front("front")
-    assert front["status"] == "no_data" and "run_multi_objective_front" in front["message"]
+    assert (
+        front["status"] == "no_data" and "run_multi_objective_front" in front["message"]
+    )
     eh = chat.get_multi_objective_front("eh_study")
     assert eh["status"] == "no_data" and "Energy Hub study" in eh["message"]
     with pytest.raises(HTTPException) as e:
@@ -342,9 +428,15 @@ def test_run_read_and_apply_one_design(chat, client, session_ctx):
     row = ok[0]
 
     def bound(r=row, **o):
-        args = {"source": "front", "index": r["index"], "expected_revision": rev,
-                "level": r["level"], "co2_cap": r["co2_cap"], "cost": r["cost"],
-                "built": r["built"]}
+        args = {
+            "source": "front",
+            "index": r["index"],
+            "expected_revision": rev,
+            "level": r["level"],
+            "co2_cap": r["co2_cap"],
+            "cost": r["cost"],
+            "built": r["built"],
+        }
         return {**args, **o}
 
     gens_before = session_ctx(client).network.generators.p_nom_extendable.copy()

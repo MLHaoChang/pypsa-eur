@@ -23,7 +23,9 @@ def get_multi_objective_front(source: str | None = None) -> dict:
 
     readers = {"front": get_front, "eh_study": get_eh_front}
     if source is not None and source not in readers:
-        raise HTTPException(400, f"unknown front source {source!r}: 'front' or 'eh_study'")
+        raise HTTPException(
+            400, f"unknown front source {source!r}: 'front' or 'eh_study'"
+        )
     for picked in [source] if source else list(readers):
         record = readers[picked]()
         if record and getattr(record, "status_code", None) != 204:
@@ -41,7 +43,9 @@ def run_multi_objective_front(
     from routers.results import _FrontRequest, post_front as _h
     from services.chat_tools import _campaign_gated
 
-    body = _FrontRequest(levels=levels, co2_caps_t=co2_caps_t, lever=lever, mc_draws=mc_draws)
+    body = _FrontRequest(
+        levels=levels, co2_caps_t=co2_caps_t, lever=lever, mc_draws=mc_draws
+    )
     return _campaign_gated(
         "front", lambda: _h(body), levels=list(levels), co2_caps_t=co2_caps_t
     )
@@ -80,10 +84,12 @@ def apply_front_point(
         rows = W.front_rows(record)
         row = rows[index] if isinstance(index, int) and 0 <= index < len(rows) else None
         changed = W.bound_row_changed(
-            row, {"level": level, "co2_cap": co2_cap, "cost": cost, "built": built})
+            row, {"level": level, "co2_cap": co2_cap, "cost": cost, "built": built}
+        )
         if changed:
             raise HTTPException(
-                409, f"{W.APPLY_ROW_CHANGED} (differs: {', '.join(changed)})")
+                409, f"{W.APPLY_ROW_CHANGED} (differs: {', '.join(changed)})"
+            )
     try:
         out = _h(_FrontApplyRequest(index=index, expected_revision=expected_revision))
     except HTTPException as exc:
