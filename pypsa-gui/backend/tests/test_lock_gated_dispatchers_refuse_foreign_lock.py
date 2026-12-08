@@ -11,17 +11,21 @@ an unwrapped one fails differently (TypeError for the missing arguments, or a
 different refusal).
 Follow-up: .scratch/retro-frag-1/issues/03-tool-fragments-follow-up.md.
 """
+
 import pytest
 from fastapi import HTTPException
 
 from services import chat_tools
 from services.chat_tools_schema import TOOL_ROUTES
 from tests.test_chat_tools_dispatch import (
-    _bound_to, _hold_foreign_lock, _project_row_id, _save_and_bind_project,
+    _bound_to,
+    _hold_foreign_lock,
+    _project_row_id,
+    _save_and_bind_project,
 )
 
 GATED = sorted(chat_tools._lock_gated_tool_names())
-ROUTELESS = [n for n in GATED if TOOL_ROUTES.get(n) in (None, [], ['_service_call_'])]
+ROUTELESS = [n for n in GATED if TOOL_ROUTES.get(n) in (None, [], ["_service_call_"])]
 
 
 @pytest.fixture
