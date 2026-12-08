@@ -2978,6 +2978,33 @@ def _flag_stale_solve(inp: _Inputs, rows: list[dict]) -> None:
             r["note"] = f"{r['note']}; {STALE_SOLVE_NOTE}" if r.get("note") else STALE_SOLVE_NOTE
 
 
+def _note_sentences(note: str) -> str:
+    """A row's note as separate sentences, each ending in a full stop (DC 05d): each "; " clause outside
+    brackets becomes its own sentence, its first word capitalised unless it is a name (a label before a
+    colon, or one with digits, underscores or capitals)."""
+    if not note:
+        return note
+    clauses, depth, cur = [], 0, ""
+    for i, ch in enumerate(note):
+        depth += (ch in "([") - (ch in ")]")
+        if ch == ";" and depth <= 0 and note[i + 1:i + 2] == " ":
+            clauses.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    clauses.append(cur)
+    out = []
+    for c in clauses:
+        c = c.strip()
+        if not c:
+            continue
+        first = c.split(" ", 1)[0]
+        if first.isalpha() and first.islower():
+            c = c[0].upper() + c[1:]
+        out.append(c if c[-1] in ".?!" else c + ".")
+    return " ".join(out)
+
+
 def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                    eh_study: dict | None = None, study_edited: bool | None = None) -> dict:
     """The scorecard of the project at ``project_dir`` (``network`` its saved
@@ -3018,6 +3045,8 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
     for r in rows:
         if r["id"] in settings:
             r["setting"] = _setting(inp, *settings[r["id"]])
+    for r in rows:
+        r["note"] = _note_sentences(r.get("note") or "")
     counts = {v: sum(r["verdict"] == v for r in rows) for v in VERDICTS}
     after = sum(r["verdict"] in ("fail", "warn") and (r.get("after_battery") or {}).get("verdict") == "pass"
                 for r in rows)
