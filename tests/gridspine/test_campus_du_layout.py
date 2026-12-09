@@ -26,6 +26,7 @@ from gridspine.schema.island import validate_island_config
 from gridspine.static.campus_sc import campus_fault_levels, default_lv_rating
 from tests.gridspine.test_campus_draft_island import sidecar
 from tests.gridspine.test_campus_from_pypsa import HOURS, hub
+from tests.gridspine.test_island_schema import genset
 
 
 def du_hub():
@@ -657,3 +658,163 @@ def test_the_longest_names_are_unique_and_survive_raw_dgs_and_emt(tmp_path):
     ):
         frame = pd.read_csv(pack.path / f"{sheet}.csv", keep_default_na=False)
         assert set(frame["element"].astype(str)) == want, sheet
+
+
+# ── the seam's shape, edge values and the remaining refusals (mutant run) ────
+
+
+@pytest.mark.parametrize(
+    "lay, words",
+    [
+        ([], "layout: expected a non-empty mapping"),
+        (_with(("units",), {}), "layout.units: expected a non-empty mapping"),
+        (_with(("units",), ["du01"]), "layout.units: expected a non-empty mapping"),
+        (
+            {"feeder_km": 0.3, "units": {"core": layout()["units"]["core"]}},
+            "at least one deployment unit",
+        ),
+        (
+            _with(("units", "du01"), {}),
+            "layout.units.du01: expected a non-empty mapping",
+        ),
+        (
+            _with(("units", "du01"), []),
+            "layout.units.du01: expected a non-empty mapping",
+        ),
+        (
+            _with(("units", "du01", "compute", "mva"), True),
+            "layout.units.du01.compute.mva",
+        ),
+        (
+            _with(("units", "du01", "compute", "mva"), "8"),
+            "layout.units.du01.compute.mva",
+        ),
+        (
+            _with(("units", "du01", "support", "z_pct"), 100.5),
+            "layout.units.du01.support.z_pct",
+        ),
+        (
+            _with(("units", "du01", "support", "loads", "cooling"), -0.01),
+            "layout.units.du01.support.loads.cooling must be a fraction",
+        ),
+        (
+            _with(("units", "du01", "support", "loads", "cooling"), 1.5),
+            "layout.units.du01.support.loads.cooling must be a fraction",
+        ),
+        (
+            _with(("units", "du01", "support", "loads", "cooling"), True),
+            "layout.units.du01.support.loads.cooling must be a fraction",
+        ),
+    ],
+)
+def test_a_layout_of_the_wrong_shape_is_refused_by_name(lay, words):
+    with pytest.raises(ContractError) as exc:
+        draft_campus(du_hub(), layout=lay)
+    assert words in str(exc.value)
+
+
+def test_the_edge_values_of_the_seam_are_accepted():
+    lay = _with(("units", "du01", "support", "z_pct"), 100.0)
+    lay["units"]["du02"]["support"]["count"] = 99
+    c = draft_campus(du_hub(), layout=lay).spec["campus"]
+    assert c["transformers"]["DU01_SUP1_T"]["vk_percent"]["value"] == 100.0
+    assert "DU02_SUP99" in c["buses"]
+    # a fraction sum exactly 1e-9 over 1 is within the seam's tolerance
+    tol = _with(
+        ("units", "core", "mechanical", "loads", "cooling"), 0.025 + 1e-9 - 1e-12
+    )
+    draft_campus(du_hub(), layout=tol)
+    over = _with(("units", "core", "mechanical", "loads", "cooling"), 0.025 + 2e-9)
+    with pytest.raises(ContractError, match="the fractions of cooling sum to"):
+        draft_campus(du_hub(), layout=over)
+
+
+def test_a_critical_bus_that_is_not_electrical_or_has_no_column_is_refused():
+    n = du_hub()
+    n.buses.loc["it_bus", "carrier"] = "H2"
+    with pytest.raises(
+        ContractError,
+        match="exactly one AC bus marked eh_critical; found \\['it_bus'\\]",
+    ):
+        draft_campus(n, layout=layout())
+    n = du_hub()
+    n.buses = n.buses.drop(columns="eh_critical")
+    with pytest.raises(ContractError, match="found none"):
+        draft_campus(n, layout=layout())
+
+
+def test_a_link_from_the_critical_bus_to_itself_is_not_a_feeder():
+    n = du_hub()
+    n.add("Link", "loop", bus0="it_bus", bus1="it_bus", p_nom=1.0)
+    with pytest.raises(ContractError) as exc:
+        draft_campus(n, layout=layout())
+    assert "Link 'loop' at the critical bus" in str(
+        exc.value
+    ) and "found ['site_transformer'" not in str(exc.value)
+
+
+def test_a_source_that_never_draws_power_is_skipped_and_said():
+    n = du_hub()
+    n.loads_t.p_set["offices"] = 0.0
+    d = draft_campus(n, layout=layout())
+    assert not [
+        u for u in d.spec["campus"]["units"].values() if u["pypsa_name"] == "offices"
+    ]
+    assert "load offices: never draws power" in d.skipped
+    build_campus(d.spec)
+
+
+def test_a_drafted_id_that_collides_with_the_project_s_is_refused():
+    n = du_hub()
+    n.add("Bus", "du01_mv", v_nom=33.0, carrier="AC")
+    n.add(
+        "Line",
+        "tie",
+        bus0="dc_mv",
+        bus1="du01_mv",
+        x=0.1,
+        r=0.01,
+        s_nom=10.0,
+        length=1.0,
+    )
+    with pytest.raises(
+        ContractError,
+        match="cannot name the bus 'DU01_MV': the draft already has that id",
+    ):
+        draft_campus(n, layout=layout())
+    n = du_hub()
+    n.add("Generator", "du01_fdr", bus="dc_mv", carrier="solar", p_nom=1.0)
+    with pytest.raises(ContractError, match="cannot name the feeder 'DU01_FDR'"):
+        draft_campus(n, layout=layout())
+
+
+def test_more_storage_than_the_id_tags_is_refused():
+    n = du_hub()
+    for y in range(2031, 2031 + 35):
+        n.add(
+            "StorageUnit",
+            f"bess_new_{y}",
+            bus="it_bus",
+            carrier="battery",
+            p_nom=1.0,
+            max_hours=1.0,
+        )
+    n.storage_units["p_nom_opt"] = n.storage_units["p_nom"]
+    with pytest.raises(ContractError, match="at most 35 storage units"):
+        draft_campus(n, layout=layout(n_du=1, cmp_count=1))
+
+
+def test_a_split_unit_s_island_kind_must_match_the_sidecar():
+    cfg = sidecar()
+    cfg["units"]["ups_battery"] = {"kind": "genset", **genset()}
+    n = du_hub()
+    n.storage_units.loc["bess_new", "p_nom_opt"] = 20.0
+    with pytest.raises(
+        ContractError, match="island_config.units.ups_battery says kind 'genset'"
+    ):
+        draft_campus(n, island=validate_island_config(cfg), layout=layout())
+
+
+def test_a_unit_without_a_project_name_is_ignored_by_the_one_unit_reader():
+    units = {"A": {"pypsa_name": "x"}, "B": {"kind": "load"}, "C": {"pypsa_name": ""}}
+    assert unit_id_by_pypsa_name(units, "the reader") == {"x": "A"}

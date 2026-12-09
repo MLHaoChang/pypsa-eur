@@ -126,6 +126,21 @@ def test_s1_s_share_bound_drafts_through_the_seam():
     ]
 
 
+@pytest.mark.parametrize("block", [None, [], {}, {"spec": None}, {"spec": {}}])
+def test_a_block_without_a_layout_spec_drafts_lumped(block):
+    assert L.draft_layout(block) is None
+
+
+def test_a_stored_count_at_the_upper_bound_is_accepted():
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    block["layout"]["du"]["support"]["count"] = 99
+    block["layout"]["du_count"] = 99
+    lay = L.draft_layout(block)
+    assert lay["units"]["du99"]["support"]["count"] == 99
+
+
 # ── the project path: service, chat tool and the one-unit readers ────────────
 
 

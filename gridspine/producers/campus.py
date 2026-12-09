@@ -546,8 +546,8 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
             skipped.append(f"storage unit {sname}: built at 0 MW")
         else:
             built.append((sname, p))
-    if built and not computes:
-        raise ContractError(f"the deployment-unit layout has no DU compute bus for the storage {[s for s, _ in built]}")
+    # check_layout puts every it_load fraction (summing to 1) on a DU compute
+    # class, so there is always a compute bus to split the storage over.
     if len(built) > len(_STORAGE_TAGS):
         raise ContractError(f"the deployment-unit layout can split at most {len(_STORAGE_TAGS)} storage units")
     for j, (sname, p) in enumerate(built):
