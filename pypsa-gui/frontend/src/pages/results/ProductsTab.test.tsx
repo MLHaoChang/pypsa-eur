@@ -93,8 +93,6 @@ it.each([
   ['a failed read', () => vi.mocked(resultsApi.getLcoa).mockRejectedValue(new Error('500')), /could not be read/],
   ['an integer solve', () => vi.mocked(resultsApi.getLcoa).mockResolvedValue(
     { rows: [], total: null, currency: 'EUR', unavailable_reason: 'mip', message: 'An integer solve has no prices.' }), /integer solve has no prices/],
-  ['a part it cannot value', () => vi.mocked(resultsApi.getLcoa).mockResolvedValue(
-    { rows: [], total: null, currency: 'EUR', not_established: 'the H2 bus price is missing' }), /Not established: the H2 bus price is missing/],
   ['no ammonia made', () => vi.mocked(resultsApi.getLcoa).mockResolvedValue(
     { ...lcoa(1), total: null }), /made no ammonia/],
   ['two product buses', () => vi.mocked(resultsApi.getLcoa).mockResolvedValue(lcoa(612.4, ['NH3 bus', 'NH3 b'])), /several product buses/],
@@ -107,6 +105,44 @@ it.each([
   const tile = screen.getByTestId('products-NH3 bus-cost')
   expect(tile.textContent).toMatch(reason)
   expect(tile.textContent).not.toMatch(/€\s?0/)
+})
+
+// The engine's own `not_established` texts (lcoa.py): ids and engine words stay in the tooltip, never the sentence.
+it.each([
+  'the NH3 bus nh3 has unit none, neither t nor MWh',
+  'the dispatch of haber_bosch is missing',
+  'the capital cost of haber_bosch is missing',
+])('a part it cannot value ("%s") reads one plain sentence, the detail as the tooltip', async (detail) => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(NH3_VIEW)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockResolvedValue({ rows: [], total: null, currency: 'EUR', not_established: detail })
+  mount()
+  await screen.findByText('Cost of ammonia')
+  const tile = screen.getByTestId('products-NH3 bus-cost')
+  expect(tile.textContent).toContain('Not available: the cost per tonne needs a result this solve does not have.')
+  expect(tile.textContent).not.toMatch(/haber_bosch|NH3|dispatch|nh3/)
+  expect(tile.getAttribute('title')).toBe(`The engine could not value: ${detail}.`)
+})
+
+it('while the cost is read, an ammonia product shows the tile loading, never the no-cost note', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(NH3_VIEW)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockReturnValue(new Promise(() => {}))
+  mount()
+  expect((await screen.findByTestId('products-NH3 bus-cost-loading')).getAttribute('aria-busy')).toBe('true')
+  expect(screen.queryByTestId('products-NH3 bus-no-cost')).toBeNull()
+  expect(screen.queryByTestId('products-NH3 bus-cost')).toBeNull()
+})
+
+it('the figure carries the hub tile\'s sentence as its hint', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(NH3_VIEW)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockResolvedValue(lcoa(612.4))
+  mount()
+  await screen.findByText('Cost of ammonia')
+  expect(screen.getByTestId('products-NH3 bus-cost').getAttribute('title')).toBe(
+    'Levelised cost of the ammonia this design produces, per tonne: its fixed cost, variable cost, '
+    + 'electricity and hydrogen at their prices, over the tonnes made.')
 })
 
 it('averageOutput and runningShare are unit changes of read figures, null when a figure is missing', () => {
