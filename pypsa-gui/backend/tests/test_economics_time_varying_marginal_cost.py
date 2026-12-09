@@ -241,3 +241,53 @@ def test_a_split_storage_term_with_no_flow_frame_is_skipped_not_a_crash():
     n, dis, _store = _split_storage_network()
     n.stores_t["p"] = None
     assert _gen_cost_meur(n, "battery") == pytest.approx(dis / 1e6, rel=1e-6)
+
+
+def _multi_period_grid_network(hourly_zero: bool) -> pypsa.Network:
+    periods = [2030, 2040]
+    n = pypsa.Network()
+    idx = pd.MultiIndex.from_product(
+        [periods, pd.date_range("2030-01-01", periods=4, freq="h")],
+        names=["period", "timestep"],
+    )
+    idx.name = "snapshot"
+    n.set_snapshots(idx)
+    n.investment_periods = periods
+    n.investment_period_weightings["years"] = [10, 10]
+    n.add("Carrier", ["grid", "electricity"])
+    n.add("Bus", "site", carrier="electricity")
+    n.add("Load", "demand", bus="site", p_set=5.0)
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="site",
+        carrier="grid",
+        p_nom=20.0,
+        marginal_cost=0.0,
+    )
+    # An unused priced unit, so the LP has an objective at all.
+    n.add(
+        "Generator",
+        "spare",
+        bus="site",
+        carrier="electricity",
+        p_nom=20.0,
+        marginal_cost=50.0,
+    )
+    if hourly_zero:
+        n.generators_t.marginal_cost["grid_supply"] = 0.0
+    n.optimize(solver_name="highs", multi_investment_periods=True)
+    return n
+
+
+def test_an_all_zero_hourly_price_on_a_multi_period_network_books_exactly_what_no_series_books():
+    """The `> 0` guard: a zero hourly series adds no 0.0 per-period keys, nothing differs from no series."""
+    with_zero = _multi_period_grid_network(hourly_zero=True)
+    assert "grid_supply" in with_zero.generators_t.marginal_cost.columns
+    without = _multi_period_grid_network(hourly_zero=False)
+    assert "grid_supply" not in without.generators_t.marginal_cost.columns
+    cfg = SolverConfig()
+    a = compute_economics_by_carrier(with_zero, cfg, None, result_df=_result_df)
+    b = compute_economics_by_carrier(without, cfg, None, result_df=_result_df)
+    for key in ("opex_meur", "gen_cost_meur"):
+        assert a["by_carrier"]["grid"][key] == b["by_carrier"]["grid"][key]
