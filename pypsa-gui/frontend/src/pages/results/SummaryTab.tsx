@@ -49,7 +49,8 @@ import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { useProjectRun } from '../../hooks/useProjectRun'
 import { RUN_NAME } from '../../utils/runStatus'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
-import { studyHasResults } from '../hubDesign/flow'
+import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
+import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
@@ -215,6 +216,13 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const ll = (lostLoad ?? null) as LostLoadPayload | null
   const rm = reserveMarginVerdict(margin as ReserveMarginSummary | null | undefined)
   const target = (adequacy ?? null) as AdequacyReportPayload | null
+  // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
+  const earlierSolve = studyFromEarlierSolve(review, study)
+  const studyLole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
+  const studyReliability = studyLole == null ? null
+    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr, `
+      + (earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
+        + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : ''))
 
   if (!c && !e && !caps.length) {
     // Still reading the figures: no verdict yet, so a study's solve is never briefly called missing.
@@ -226,7 +234,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
         <div className="p-4 flex flex-col gap-2" data-testid="summary-study-only">
           <p className="text-[13px] font-semibold text-text" data-testid="summary-study-verdict">{studyHeadline(review, report)}</p>
           <SourceRunLine testId="summary-source" source="study" at={study?.finished_at ?? null}
-            outOfDate={review.stale === true || study?.edited_since_study === true}
+            outOfDate={(review.stale === true && !earlierSolve) || study?.edited_since_study === true}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy }, busy: solveBusy }} />
         </div>
       )
@@ -304,7 +312,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
             ].filter(Boolean).join(' · '),
           reliability: target
             ? `${fmtEnergy(target.target.system.achieved_ens_mwh)} unserved of ${fmtEnergy(target.target.system.cap_mwh)} allowed`
-            : rm ? `Reserve margin ${rm.text}` : null,
+            : rm ? `Reserve margin ${rm.text}` : studyReliability,
           // The scorecard's own count (its one home is Readiness › Grid readiness).
           grid: readiness && readiness.rows.length > 0
             ? `${readiness.summary.pass} of ${readiness.rows.length} grid-readiness checks pass`

@@ -225,6 +225,9 @@ describe('Results headline', () => {
 
   it('a stale study: the banner is the study figure\'s one mark, the tile only dims', async () => {
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
+    // Unknown whether it was edited: a solve-only stale with no edit is current (DC-02, below).
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+      { status: 'done', archetype: 'weak_flexible', report: REPORT, edited_since_study: null } as never)
     mount()
     expect(await screen.findByTestId('hub-results-stale')).toBeTruthy()
     await waitFor(() => expect(screen.getByTestId('hub-results-reliability').textContent).toContain('the goal is 3 h/yr'))
