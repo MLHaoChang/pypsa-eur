@@ -54,6 +54,12 @@ Triage 2026-12-01: the SCR/ESCR-to-grid-forming/grid-following rule and threshol
 - **DC 10: the mode in DGS and the EMT pack.** The applied modes reach the PSS/E bundle (`campus_bundle`, `psse_pack.grid_following`) and the EMT workbook through the campus file's island blocks. `dgs_writer` and `emt_pack` carry no mode until DC 10 is built.
 - **Required services.** No shipped grid-code profile states its required frequency services in machine-readable form, so 12b passes none and the ledger says R6 forces no GFM unit. A profile key for them is gridspine schema work (GK A).
 
+- **12b-3 (GK B, non-blocking at its OK @509edfb9):**
+  - add a test that changing `profile_sha256` changes the binding;
+  - hold the edit lock across `require_current` and `apply`;
+  - `_stale` fails open when there is no manifest; make it fail closed or say why it can't;
+  - unreadable inputs give a 500 rather than a 422;
+  - the remote-credit ledger line is pinned only by substrings; pin the whole line.
 ## Spec (owner signed off 2026-12-08)
 
 Scope: a static, rule-based **screening proposal**. It decides, per converter, grid-forming (GFM) or grid-following (GFL), the Q mode and droop, a GFM droop/H range and a current headroom. It never claims dynamic stability: every row carries "screening; confirm in EMT/RMS" (GC-SCOPE-1). The thresholds are generic engineering, cited by source. A profile clause, when the profile states one, overrides the generic value and is cited instead.
