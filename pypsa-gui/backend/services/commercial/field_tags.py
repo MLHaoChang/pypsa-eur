@@ -14,8 +14,9 @@ untagged field, and on an input the LP reads that is not tagged `lp_input`.
 A collection whose class depends on its element is tagged `by_item`:
 - tariff items follow `lp_bindings._lp_reason`, so a bill-only item (fixed,
   per kVA-year) is `commercial`;
-- contracts follow `lp_bindings.dispatch_ppas`, so a PPA with
-  `changes_dispatch` is `lp_input`.
+- contracts follow `lp_bindings.is_dispatch_ppa`, so a PPA with
+  `changes_dispatch` is `lp_input`;
+- `connection` is classified field by field through `CONNECTION_TAGS`.
 
 `home` is the field's one input home (design §2.2): a section-7 block
 (`7a`–`7e`), or another flow section that section 7 shows read only
@@ -86,9 +87,10 @@ COMMERCIAL_CONFIG_TAGS: dict[str, FieldTag] = {
     "value_flows": _com("7e"),
     "reference_purchases": _com("7c"),
     "provenance": _com("7a"),
-    # The path is valuation; the solve derives its dispatch CO2 price from it
-    # (`solver/assumptions.py`), so it stays shown with the group off.
-    "co2_price": _lp("7c"),
+    # The valuation path. The solve still prices CO2 from the solver config's own
+    # `co2_price` (`solver/assumptions.py`); when K0 derives that from this path,
+    # this tag becomes `lp_input` and the LP-path scan says so.
+    "co2_price": _com("7c"),
     "reserve_products": _lp("7c"),
     "reserve_no_backup_storages": _lp("7c"),
 }

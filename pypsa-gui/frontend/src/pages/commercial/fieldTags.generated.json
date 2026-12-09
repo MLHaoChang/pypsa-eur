@@ -1,7 +1,7 @@
 {
  "CommercialConfig": {
   "co2_price": {
-   "cls": "lp_input",
+   "cls": "commercial",
    "home": "7c"
   },
   "connection": {

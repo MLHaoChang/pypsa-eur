@@ -93,7 +93,6 @@ def test_tags_use_the_declared_classes_and_homes(tags):
         (FT.COMMERCIAL_CONFIG_TAGS, "export_price_ref"),
         (FT.COMMERCIAL_CONFIG_TAGS, "import_price_ref"),
         (FT.COMMERCIAL_CONFIG_TAGS, "group_cap_mw"),
-        (FT.COMMERCIAL_CONFIG_TAGS, "co2_price"),
         (FT.COMMERCIAL_CONFIG_TAGS, "reserve_products"),
         (FT.CONNECTION_TAGS, "capacity_fee"),  # connection.add_fee_term
         (FT.SOLVER_TAGS, "discount_rate"),  # solver_config.discount_rate
@@ -186,10 +185,6 @@ LP_READERS: dict[str, tuple[tuple[type, ...], str]] = {
         (CC, CA, FI),
         "binds the price series onto the network "
         "before the solve; refuses another currency",
-    ),
-    "services/solver/assumptions.py": (
-        (CC,),
-        "derives the dispatch CO2 price from the path",
     ),
     "services/solver/reserve_products.py": (
         (CC,),
@@ -310,3 +305,77 @@ def test_only_a_ppa_changes_dispatch():
     odd = SimpleNamespace(type="cfd", id="c", changes_dispatch=True)
     assert FT.contract_class(odd) == "commercial"
     assert dispatch_ppas(SimpleNamespace(contracts=[odd])) == []
+
+
+# Modules on the solve and sizing path that read `config.commercial` but bind
+# nothing themselves, each with why. A new reader on that path must join
+# LP_READERS or this list.
+NOT_LP_READERS: dict[str, str] = {
+    "services/solver_service.py": "hands the config to `lp_bindings.apply_commercial_for_solve`",
+    "services/adequacy/sizing_loop_runner.py": "refuses the loop on commercial keys it does not "
+    "reproduce (pinned below)",
+    "services/adequacy/eh_study.py": "checks the PoC Link a study closes; binds nothing",
+}
+SOLVE_PATH_DIRS = ("services/solver", "services/adequacy")
+SOLVE_PATH_FILES = ("services/solver_service.py",)
+
+
+def _reads_commercial(path: pathlib.Path) -> bool:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "commercial"
+            and not ast.unparse(node).startswith("services.")
+        ):
+            return True
+        if (
+            isinstance(node, ast.Call)
+            and getattr(node.func, "id", None) == "getattr"
+            and len(node.args) > 1
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value == "commercial"
+        ):
+            return True
+    return False
+
+
+def test_every_solve_path_reader_of_the_commercial_config_is_listed():
+    files = [p for d in SOLVE_PATH_DIRS for p in (BACKEND / d).rglob("*.py")]
+    files += [BACKEND / f for f in SOLVE_PATH_FILES]
+    readers = {p.relative_to(BACKEND).as_posix() for p in files if _reads_commercial(p)}
+    unlisted = sorted(readers - set(LP_READERS) - set(NOT_LP_READERS))
+    assert unlisted == [], f"classify {unlisted} in LP_READERS or NOT_LP_READERS"
+    assert set(NOT_LP_READERS) <= readers, "stale NOT_LP_READERS entry"
+
+
+# The sizing loop refuses any truthy `commercial` key outside its allowlists
+# (GK A, #1711). These commercial-tagged fields bind nothing in the LP, but
+# the loop refuses them: widening its allowlist is GK A's, not this slice's.
+LOOP_REFUSES_THOUGH_NOT_LP: dict[str, str] = {
+    "grid_cfe_share_ref": "post-solve CFE score input",
+    "power_factor": "per-kVA-year bill items only",
+    "provenance": "document-value metadata",
+    "reference_purchases": "the investment case's counterfactual",
+    "co2_price": "the valuation path (K0 derives the dispatch price from it)",
+}
+
+
+def test_sizing_loop_allowlist_agrees_with_the_tags():
+    from services.adequacy.sizing_loop_runner import (
+        COMMERCIAL_APPLIED_KEYS,
+        COMMERCIAL_NO_LP_KEYS,
+    )
+
+    allow = COMMERCIAL_NO_LP_KEYS | COMMERCIAL_APPLIED_KEYS
+    # Every allowlisted key is a tagged CommercialConfig field.
+    assert allow <= set(FT.COMMERCIAL_CONFIG_TAGS)
+    # Every commercial-tagged field is either allowed by the loop or a reasoned exception.
+    commercial = {
+        f for f, t in FT.COMMERCIAL_CONFIG_TAGS.items() if t.cls == "commercial"
+    }
+    assert (
+        sorted(commercial - COMMERCIAL_NO_LP_KEYS - set(LOOP_REFUSES_THOUGH_NOT_LP))
+        == []
+    )
+    assert set(LOOP_REFUSES_THOUGH_NOT_LP) <= commercial - allow, "stale exception"
