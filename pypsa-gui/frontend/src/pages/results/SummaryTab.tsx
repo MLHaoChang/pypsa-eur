@@ -220,8 +220,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const earlierSolve = studyFromEarlierSolve(review, study)
   const studyLole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
   const studyReliability = studyLole == null ? null
-    : `${figureName('expected_shortfall')} ${studyLole} h/yr, from the study`
-      + (earlierSolve ? ` ${FROM_EARLIER_SOLVE}` : review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : '')
+    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr, `
+      + (earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
+        + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : ''))
 
   if (!c && !e && !caps.length) {
     // Still reading the figures: no verdict yet, so a study's solve is never briefly called missing.
