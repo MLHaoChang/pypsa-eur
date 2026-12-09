@@ -38,6 +38,14 @@ from fastapi import HTTPException
 from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
 
+# Guarded like campus_electrical_service: a build without gridspine answers 503 from
+# ce.require_capacity_expansion before anything here touches the engine.
+try:
+    from gridspine.schema import island as island_schema
+    from gridspine.static import control_strategy as gcs
+except ImportError:                             # pragma: no cover - build-shape branch
+    gcs = island_schema = None
+
 #: The GFM controls of the island schema (``gridspine.schema.island.GFM_CONTROLS``).
 GFM_MODES = ("gfm_droop", "gfm_vsm")
 #: A GFL unit's Q(V) points when the proposal sets a droop: the preset's Q limit (pu of rating)
@@ -113,7 +121,6 @@ def _strength(run, buses):
     stages and the largest Q_c; a NaN Q_c is None (ESCR not run). A bus with no row, or with a
     non-finite or non-positive S_k'' in any stage, is missing; ``no_row`` are those with no row."""
     import pandas as pd
-    from gridspine.static.control_strategy import BusStrength
 
     table = pd.read_csv(run / ce.cs.STRENGTH_CSV)
     out, missing, no_row = {}, [], set()
@@ -131,7 +138,7 @@ def _strength(run, buses):
             missing.append(bus)
             continue
         q = pd.to_numeric(rows["q_c_mvar"], errors="coerce")
-        out[bus] = BusStrength(
+        out[bus] = gcs.BusStrength(
             float(sk.min()), None if q.isna().all() else float(q.max())
         )
     return out, missing, no_row
@@ -140,13 +147,11 @@ def _strength(run, buses):
 def _profile(project, pid):
     """12a's ``Profile`` from the grid-code profile: its Q(V) slope as the droop when it states
     one. No Q mode: R8 keeps the Q control of a moderate or strong bus's units as it is."""
-    from gridspine.static.control_strategy import Profile
-
     code = ce.cs.load_grid_code(pid, extra_dirs=(ce.grid_codes_dir(project),))
     slope = code.get("q_v_slope_pct")
     if slope is None:
-        return Profile(), code
-    return Profile(
+        return gcs.Profile(), code
+    return gcs.Profile(
         q_droop_pct=float(_value(slope)),
         clauses={
             "q": slope.get("clause", "Q(V) slope clause")
@@ -159,11 +164,9 @@ def _profile(project, pid):
 def _units(spec):
     """12a's units (the converters: sources and UPS) and island units (those on a GFM control),
     and the units whose k_gfm_min is assumed."""
-    from gridspine.static.control_strategy import SOURCE_KINDS, IslandUnit, Unit
-
     units, island, assumed = [], {}, []
     for uid, u in sorted(spec["units"].items()):
-        if u.get("kind") not in (*SOURCE_KINDS, "ups"):
+        if u.get("kind") not in (*gcs.SOURCE_KINDS, "ups"):
             continue
         mva = _value(u.get("s_mva")) or _value(u.get("p_mw"))
         block = u.get("island") or {}
@@ -175,7 +178,7 @@ def _units(spec):
         ):
             assumed.append((uid, 1.0 if k is None else float(_value(k))))
         units.append(
-            Unit(
+            gcs.Unit(
                 id=uid,
                 kind=u["kind"],
                 bus=str(u["bus"]),
@@ -184,7 +187,7 @@ def _units(spec):
             )
         )
         if block.get("control") in GFM_MODES:
-            island[uid] = IslandUnit(
+            island[uid] = gcs.IslandUnit(
                 mode=block["control"],
                 droop_pct=float(_value(block["droop_pct"])),
                 h_s=_value(block.get("H_v_s")),
@@ -208,13 +211,11 @@ def proposal(project) -> dict:
     ``state``: ``not_run`` (no strength table for the last campus run), ``stale`` (the campus
     file, network, library or profile changed since that run), ``incomplete`` (a converter bus or
     the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
-    from gridspine.static.control_strategy import LABEL, propose
-
     ce.require_capacity_expansion(project)
     out = {
         "state": "not_run",
         "reason": "",
-        "label": LABEL,
+        "label": gcs.LABEL,
         "rows": [],
         "poc": None,
         "escr_eff": {},
@@ -245,9 +246,7 @@ def proposal(project) -> dict:
     if pcc in no_row:  # a PoC row with a bad S_k'' stays missing (P2)
         sk = _value(spec["pcc"].get("sk_min_mva"))
         if isinstance(sk, (int, float)) and math.isfinite(sk) and sk > 0:
-            from gridspine.static.control_strategy import BusStrength
-
-            strength[pcc] = BusStrength(float(sk), None)
+            strength[pcc] = gcs.BusStrength(float(sk), None)
             missing.remove(pcc)
             lines.append(LINE_POC.format(bus=pcc, sk=float(sk)))
     if missing:
@@ -261,7 +260,7 @@ def proposal(project) -> dict:
     profile, _ = _profile(project, used["profile"])
     lines.append(LINE_NO_SERVICES)
     try:
-        prop = propose(
+        prop = gcs.propose(
             units, strength, poc=pcc, services=(), island=island, profile=profile
         )
     except ce.ContractError as exc:
@@ -331,14 +330,12 @@ def _new_block(uid, unit, block, row, deadband_pct, lines) -> dict | None:
     if mode == "gfl_fw":
         if old == "gfl_fw":
             return None
-        from gridspine.schema.island import PRESETS, ffr_sizing
-
         rating = _value(unit.get("p_mw"))
         try:
-            sized = ffr_sizing(rating)
+            sized = island_schema.ffr_sizing(rating)
         except ce.ContractError as exc:
             raise HTTPException(status_code=422, detail=f"unit {uid}: {exc}")
-        plain = PRESETS["fast_frequency_response"]["converter"]
+        plain = island_schema.PRESETS["fast_frequency_response"]["converter"]
         new = {
             "control": "gfl_fw",
             "pf_rated": pf,
