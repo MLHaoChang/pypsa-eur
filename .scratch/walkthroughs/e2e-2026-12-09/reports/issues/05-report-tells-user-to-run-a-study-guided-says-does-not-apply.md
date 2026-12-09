@@ -1,6 +1,6 @@
 # Report: eight sections say "run the study first (the Goal step in Guided, Results → Reliability in Expert)" on a site type with no reliability verdict
 
-Status: needs-triage
+Status: ready-for-agent (owner RPT-04 (a), with 04: no "run the study first" or chapter for a study the site type lacks)
 Severity: major
 Area: reports (e2e walkthrough 2026-12-09)
 
