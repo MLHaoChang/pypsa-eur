@@ -2,7 +2,7 @@
 
 Current coordinator session: `session_01G7qCujEz3PL42JnQ65Ej2Z`
 
-Engine gatekeeper A (47; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCuiiE7qAphFGYS5GTaH`
+Engine gatekeeper A (48; gridspine, DC, grid-to-process and IC/adequacy engine reviews; owner decision GK-SPLIT-1): `session_01G7qCumb3MBtKNHFV358XTK`
 
 Engine gatekeeper B (85; harness, app backend, investment/finance and outsourced reviews; GK-SPLIT-1): `session_01G7qCujyPxV6ZKMcHNfgJMi`
 
