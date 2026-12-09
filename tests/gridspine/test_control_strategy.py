@@ -491,3 +491,130 @@ def test_same_bus_gfm_raises_escr_eff_through_strength_rerun(case39, shared):
     p_gfl = units[0].mva
     assert prop.escr_eff["BUS_33"] == pytest.approx((none["BUS_33"] + s_n) / p_gfl, rel=1e-6)
     assert prop.escr_eff["BUS_33"] > none["BUS_33"] / p_gfl
+
+
+# -------------------------------------------------------------- edges the mutants found
+
+
+@pytest.mark.parametrize("units, strength, kw, match", [
+    ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(True)}, {}, "finite"),
+    ([Unit("A", "pv", "B", None)], {"B": BusStrength(10.0)}, {}, "finite"),
+    ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(0.0)}, {}, "sk_mva must be > 0"),
+    ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(10.0)}, {"profile": Profile(q_droop_pct=0.0)}, "q_droop_pct"),
+    ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(10.0)}, {"profile": Profile(f_droop_pct=(0.0, 5.0))}, "f_droop"),
+    ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(10.0)}, {"profile": Profile(f_droop_pct=(6.0, 5.0))}, "f_droop"),
+    ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(10.0)}, {"island": {"Z": IslandUnit("gfm_droop", 4.0)}},
+     "island unit"),
+    ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(10.0)}, {"i_max_pu": "1.2"}, "i_max_pu"),
+])
+def test_more_bad_inputs_are_contract_errors(units, strength, kw, match):
+    with pytest.raises(ContractError, match=match):
+        propose(units, strength, poc="B", **kw)
+
+
+def test_boundary_inputs_are_accepted():
+    units = [Unit("A", "bess", "B", 1.0, k_gfm_min=0.0), Unit("U", "ups", "X", 1.0)]  # a UPS needs no strength
+    strength = {"B": BusStrength(10.0)}
+    for i_max in (1.1, 1.5):
+        propose(units, strength, poc="B", i_max_pu=i_max)
+    r = _rows(propose(units, strength, poc="B", services=("grid_forming",),
+                      profile=Profile(f_droop_pct=(10.0, 12.0))))
+    assert r.loc["A", "gfm_droop_pct_range"] == (10.0, 10.0)
+    r = _rows(propose(units, strength, poc="B", services=("grid_forming",), profile=Profile(f_droop_pct=(5.0, 5.0))))
+    assert r.loc["A", "gfm_droop_pct_range"] == (5.0, 5.0)
+
+
+def test_a_bus_weak_by_dc11_but_strong_by_the_rerun_gets_no_gfm():
+    units, strength = _one_bus(2.5, bess=(("B1", 60.0), ("B2", 60.0)))
+    fake = FakeRerun(units, {"B": 5000.0, "P": 5000.0})
+    prop = propose(units, strength, poc="P", rerun=fake)
+    assert set(prop.rows["mode"]) == {"gfl_qu"} and prop.reachable
+    assert fake.calls == [{}]
+
+
+def test_an_island_bess_keeps_its_mode_and_rule_through_the_top_up():
+    units, strength = _one_bus(2.5, bess=(("B1", 60.0), ("B2", 60.0), ("B3", 60.0)))
+    fake = FakeRerun(units, {b: s.sk_mva for b, s in strength.items()})
+    r = _rows(propose(units, strength, poc="P", rerun=fake, island={"B1": IslandUnit("gfm_vsm", 4.0, h_s=2.0)}))
+    assert r.loc["B1", "mode"] == "gfm_vsm" and "R7" in r.loc["B1", "rules"]
+    assert CS.SRC_TOPUP not in r.loc["B1", "sources"]
+
+
+def test_poc_row_and_band_sources():
+    units, strength = _one_bus(2.5, bess=(("B1", 60.0), ("B2", 60.0), ("B3", 60.0)))
+    fake = FakeRerun(units, {b: s.sk_mva for b, s in strength.items()})
+    prop = propose(units, strength, poc="P", rerun=fake)
+    # S = 2.5 * 280 = 700 at the PoC, which the fake credits nothing from bus B; GFL after: PV1 100 + B1 60
+    assert prop.poc["escr_eff_before"] == pytest.approx(2.5)
+    assert prop.poc["escr_eff_after"] == pytest.approx(700.0 / 160.0)
+    assert CS.SRC_BAND_5 not in _rows(prop).loc["PV1", "sources"]
+    units, strength = _one_bus(8.0)
+    assert CS.SRC_BAND_5 in _rows(propose(units, strength, poc="P")).loc["PV1", "sources"]
+
+
+def test_strength_rerun_judges_only_the_gfl_sources_at_its_buses(monkeypatch):
+    import gridspine.static.strength_outages as SO
+    seen = {}
+
+    def fake(net, dispatch, loads, hour, registry, templates, buses, *, cap, n2, judged, current_sources):
+        seen.update(judged=sorted(judged), current_sources=current_sources, buses=buses)
+        intact = pd.Series({b: 100.0 for b in buses})
+        outages = pd.DataFrame({b: [80.0, float("nan")] for b in buses}, index=["o1", "o2"])
+        return SO.OutageFaultLevels(intact=intact, outages=outages, method="full N-1")
+
+    monkeypatch.setattr(SO, "outage_fault_levels", fake)
+    units = [Unit("G1", "pv", "A", 1.0), Unit("G2", "bess", "A", 1.0), Unit("U1", "ups", "A", 1.0),
+             Unit("G3", "wind", "C", 1.0)]
+    rerun = CS.strength_rerun(None, None, None, 0, None, None, units, ["A", "P"], cap=3)
+    assert rerun({"G2": 0.7}) == {"A": 80.0, "P": 80.0}
+    assert seen["judged"] == ["G1"] and seen["current_sources"] == {"G2": 0.7}
+
+    def islanded(*a, **k):
+        b = a[6]
+        return SO.OutageFaultLevels(intact=pd.Series({x: float("nan") for x in b}),
+                                    outages=pd.DataFrame({x: [float("nan")] for x in b}, index=["o1"]), method="")
+
+    monkeypatch.setattr(SO, "outage_fault_levels", islanded)
+    with pytest.raises(ContractError, match="no finite fault level"):
+        CS.strength_rerun(None, None, None, 0, None, None, units, ["A"], cap=3)({})
+
+
+@pytest.mark.parametrize("k", [True, "1.0", float("nan"), -0.1])
+def test_bad_current_source_k_is_refused(case39, k):
+    net, reg, t, d, l = case39
+    with pytest.raises(ContractError, match="k must be"):
+        outage_fault_levels(net, d, l, HOUR, reg, t, ["BUS_33"], cap=3, current_sources={"W_BUS_35": k})
+
+
+def test_the_rerun_takes_out_only_the_judged_units(case39, shared, monkeypatch):
+    """GK A condition, read on the solved nets: the judged GFL unit is out and the same-bus GFM in."""
+    import gridspine.static.strength_outages as SO
+    _, reg, t, d, l = case39
+    states, real = [], SO._solve
+
+    def spy(net, bus_idx, buses, what):
+        states.append(dict(zip(net.sgen["name"], net.sgen["in_service"].astype(bool))))
+        return real(net, bus_idx, buses, what)
+
+    monkeypatch.setattr(SO, "_solve", spy)
+    outage_fault_levels(shared, d, l, HOUR, reg, t, ["BUS_33"], cap=3, judged=["W_BUS_33"],
+                        current_sources={"S_BUS_34": 1.0})
+    assert states and all(not s["W_BUS_33"] and s["S_BUS_34"] and s["W_BUS_35"] for s in states)
+    states.clear()
+    outage_fault_levels(shared, d, l, HOUR, reg, t, ["BUS_33"], cap=3)
+    assert all(not s["W_BUS_33"] and not s["S_BUS_34"] and s["W_BUS_35"] for s in states)
+
+
+def test_a_failed_credit_solve_is_a_contract_error(case39, monkeypatch):
+    import gridspine.static.strength_outages as SO
+    net, reg, t, d, l = case39
+    real = SO.sc.calc_sc
+
+    def fail_max(net, *a, case="max", **k):
+        if case == "max":
+            raise RuntimeError("boom")
+        return real(net, *a, case=case, **k)
+
+    monkeypatch.setattr(SO.sc, "calc_sc", fail_max)
+    with pytest.raises(ContractError, match="current-source credit failed"):
+        outage_fault_levels(net, d, l, HOUR, reg, t, ["BUS_33"], cap=3, current_sources={"W_BUS_35": 1.0})

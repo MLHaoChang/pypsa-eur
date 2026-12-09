@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import numbers
 from collections.abc import Callable, Collection, Mapping, Sequence
 
 import pandas as pd
@@ -165,7 +166,7 @@ def band(value: float) -> tuple[str, bool]:
 
 
 def _finite(x, what):
-    if x is None or isinstance(x, bool) or not math.isfinite(float(x)):
+    if isinstance(x, bool) or not isinstance(x, numbers.Real) or not math.isfinite(x):
         raise ContractError(f"{what} must be a finite number, got {x!r}")
     return float(x)
 
@@ -315,7 +316,6 @@ def propose(units: Sequence[Unit], strength: Mapping[str, BusStrength], *, poc: 
 
     # R5: weak and very weak buses top up BESS GFM, largest first
     weak = {b for b, (name, _) in bands.items() if name in WEAK_BANDS}
-    reachable = True
     if weak:
         on = frozenset(gfm)
         for u in bess:
@@ -326,7 +326,6 @@ def propose(units: Sequence[Unit], strength: Mapping[str, BusStrength], *, poc: 
             on = on | {u.id}
             gfm[u.id] = auto_mode
             why[u.id] = ["R5"]
-        reachable = holds(on)
     on = frozenset(gfm)
     final = eff(on)
     worst_n1 = eff(on, frozenset({_largest_first([by_id[i] for i in on])[0].id})) if on else final
@@ -346,7 +345,7 @@ def propose(units: Sequence[Unit], strength: Mapping[str, BusStrength], *, poc: 
     rows = [_row(u, by_id, bands, escr0, strength, gfm, why, island, profile, services,
                  i_max_of, failing, rerun is None, no_bess_for_service) for u in units]
     return Proposal(rows=pd.DataFrame(rows, columns=list(COLUMNS)), poc=poc_row,
-                    escr_eff=final, reachable=reachable and not failing)
+                    escr_eff=final, reachable=not failing)
 
 
 def _q_droop(profile):
@@ -433,8 +432,7 @@ def _row(u, by_id, bands, escr0, strength, gfm, why, island, profile, services, 
                 srcs.append(f"profile: {profile.clauses.get('q', 'Q mode clause')}")
         row["mode"] = mode
     if weak:
-        if "R5" not in rules:
-            rules.append("R5")
+        rules.append("R5")                      # deduplicated below
         notes.append(NOTE_LOADS)
         if u.bus in failing:
             notes.append(NOTE_UNREACHABLE)
@@ -459,7 +457,6 @@ def strength_rerun(net, dispatch, loads, hour, registry, templates, units: Seque
     an outage that islands a bus is not its worst case)."""
     from gridspine.static.strength_outages import outage_fault_levels
 
-    buses = list(dict.fromkeys(buses))
     at = set(buses)
 
     def rerun(gfm: Mapping[str, float]) -> dict:
