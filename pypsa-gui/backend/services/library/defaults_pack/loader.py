@@ -323,7 +323,8 @@ class CostPart(BaseModel):
 
     model_config = _FROZEN
     technology: str
-    part: Literal["power", "energy", "investment"]
+    #: DC study chain 03: a fuel cell is a `stack` (re-bought on its own life) and a `bop` (balance of plant).
+    part: Literal["power", "energy", "stack", "bop", "investment"]
     basis: Basis
     source_technology: str
     overnight: PackValue
@@ -1056,7 +1057,7 @@ def _cost_parts(values: Sequence[PackValue], technology: str, *,
         out.append(CostPart(technology=technology, part=part, basis=overnight.basis,
                             source_technology=overnight.source_technology or technology,
                             **fields))
-    order = {"power": 0, "energy": 1, "investment": 2}
+    order = {"power": 0, "energy": 1, "stack": 2, "bop": 3, "investment": 4}
     return sorted(out, key=lambda p: order[p.part])
 
 

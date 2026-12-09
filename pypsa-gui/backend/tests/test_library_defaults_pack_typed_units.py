@@ -25,7 +25,7 @@ from services.library.defaults_pack.loader import (
     CAPACITY_BASES, LEGACY_VERSIONS, DefaultsPackError, LegacyPackVersion, load_defaults_pack)
 
 TYPED = "2026-10-22"
-LATEST = "2026-12-04"      # DC study chain 42: the simple-cycle gas turbine rows
+LATEST = "2026-12-07"      # DC study chain 03: the fuel-cell rows
 LATEST_REGIONAL = "2026-10-26"      # money-year 01: the seed tariffs converted to 2025 money
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 
