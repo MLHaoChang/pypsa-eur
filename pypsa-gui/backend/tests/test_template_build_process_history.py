@@ -10,6 +10,8 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
+
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
 _SCRIPT = r"""
@@ -23,23 +25,20 @@ def fp(n):
     ctx = types.SimpleNamespace(network=n, user_ts={}, solver_state={"solver_config": SolverConfig()})
     return [W._network_input_fingerprint(ctx), W._network_input_fingerprint(ctx, exact=True)]
 
-def build():
-    return {"concentrator": fp(C.build_eh_concentrator_staged(T, years=(2027,))),
-            "ammonia": fp(A.build_eh_ammonia_staged(T))}
-
-if sys.argv[1] == "fresh":
-    out = build()
-else:  # after builds that register port 2
+BUILDS = {"concentrator": lambda: fp(C.build_eh_concentrator_staged(T, years=(2027,))),
+          "ammonia": lambda: fp(A.build_eh_ammonia_staged(T))}
+target, order = sys.argv[1], sys.argv[2]
+if order == "after":  # builds that register port 2 come first
     C.build_eh_concentrator_staged(T)
     A.build_eh_ammonia_staged(T)
-    out = build()
+out = BUILDS[target]()
 print("RESULT" + json.dumps(out))
 """
 
 
-def _run(order: str) -> dict:
+def _run(target: str, order: str) -> dict:
     done = subprocess.run(
-        [sys.executable, "-c", _SCRIPT, order],
+        [sys.executable, "-c", _SCRIPT, target, order],
         cwd=BACKEND,
         capture_output=True,
         text=True,
@@ -49,5 +48,7 @@ def _run(order: str) -> dict:
     return json.loads(done.stdout.rsplit("RESULT", 1)[1])
 
 
-def test_template_input_fingerprints_do_not_depend_on_process_history():
-    assert _run("fresh") == _run("after")
+@pytest.mark.parametrize("target", ["concentrator", "ammonia"])
+def test_template_input_fingerprints_do_not_depend_on_process_history(target):
+    # Each target is built alone in a fresh process, so it cannot borrow port 2 from another build.
+    assert _run(target, "fresh") == _run(target, "after")
