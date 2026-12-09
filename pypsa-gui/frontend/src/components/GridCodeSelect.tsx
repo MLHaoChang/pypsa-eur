@@ -36,6 +36,15 @@ export function gridCodeSourceLine(s: Pick<GridCodeSetting, 'source' | 'title' |
   return `Default: ${s.title ?? ''}`
 }
 
+/** What the picked profile's limits rest on, when not the code itself: shipped profiles say it in their
+ *  title (the closed select clips it), a published one by its unconfirmed limits. Null for a plain code. */
+export function limitsTag(title: string | null, unconfirmed = false): string | null {
+  if (unconfirmed) return 'limits unconfirmed'
+  if (!title || !/assumed/i.test(title)) return null
+  const tail = title.split(', ').at(-1) ?? ''
+  return tail !== title && /assumed/i.test(tail) ? tail : 'limits assumed'
+}
+
 /** The project's grid code (GRID-04), one control for Guided Connection and Expert "Grid code and PCC".
  *  It writes the project setting at once; the study run, the scorecard and the TRGC chain all read it. */
 export function GridCodeSelect({ name }: { name: string }) {
@@ -83,6 +92,7 @@ export function GridCodeSelect({ name }: { name: string }) {
   const s = setting.data
   const value = s?.id ?? ''
   const known = titles.some(([id]) => id === value)
+  const tag = s ? limitsTag(s.title, (codes.data?.published ?? []).some(p => p.id === s.id && p.unconfirmed.length > 0)) : null
 
   return (
     <Field label="Grid code">
@@ -95,14 +105,15 @@ export function GridCodeSelect({ name }: { name: string }) {
         </select>
         {s && (
           <span data-testid="grid-code-source" className={`text-[10.5px] ${s.missing ? 'text-warn' : 'text-muted'}`}>
-            {gridCodeSourceLine(s)}
+            {gridCodeSourceLine(s)}{tag && s.source !== 'default' && !s.unreadable ? ` · ${tag}` : ''}
           </span>
         )}
         {tracker.data?.basis === 'legacy_tracker' && tracker.data.kept > 0 && (
           <span data-testid="grid-code-legacy" className="text-[10.5px] text-muted">
+            {'The TRGC chain kept from before the grid code was a project setting ends when you set one here. '}
             {tracker.data.kept === 1
-              ? 'Setting a grid code here ends this. The 1 deliverable recorded stays kept.'
-              : `Setting a grid code here ends this. The ${tracker.data.kept} deliverables recorded stay kept.`}
+              ? 'The 1 deliverable recorded stays kept.'
+              : `The ${tracker.data.kept} deliverables recorded stay kept.`}
           </span>
         )}
         {/* cleared once SAGC/TRGC is in force again: the records show in the chain then */}

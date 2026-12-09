@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { focusGridCodeSelect, GridCodeSelect, gridCodeSourceLine } from './GridCodeSelect'
+import { focusGridCodeSelect, GridCodeSelect, gridCodeSourceLine, limitsTag } from './GridCodeSelect'
 
 const camp = vi.hoisted(() => ({ gridCodeSetting: vi.fn(), setGridCodeSetting: vi.fn(), gridCodes: vi.fn() }))
 vi.mock('../api/campusElectrical', async () => {
@@ -95,6 +95,18 @@ describe('GridCodeSelect (GRID-04)', () => {
     // the assumed tag stays on screen: the chosen option's title carries it
     expect(b.selectedOptions[0].textContent).toBe('SAGC (limits assumed)')
     expect(camp.setGridCodeSetting).toHaveBeenCalledTimes(1)
+    // the closed select clips the title, so the source line repeats what the limits rest on
+    for (const line of screen.getAllByTestId('grid-code-source'))
+      expect(line.textContent).toBe('Set for this project · limits assumed')
+  })
+
+  it('says what the limits rest on when they are not the code itself', () => {
+    expect(limitsTag('SAGC (Saudi Arabian Grid Code), limits assumed until the code is uploaded'))
+      .toBe('limits assumed until the code is uploaded')
+    expect(limitsTag('Generic assumed limits (placeholder until a real grid code is supplied)')).toBe('limits assumed')
+    expect(limitsTag('EU RfG (2016/631) and DCC (2016/1388), Continental Europe')).toBeNull()
+    expect(limitsTag('KSA upload', true)).toBe('limits unconfirmed')
+    expect(limitsTag(null)).toBeNull()
   })
 
   it('a tracker from before the setting says a set grid code ends it and keeps the records', async () => {
@@ -102,7 +114,7 @@ describe('GridCodeSelect (GRID-04)', () => {
     gc.state.mockResolvedValue({ basis: 'legacy_tracker', kept: 3 })
     renderSelect()
     expect((await screen.findByTestId('grid-code-legacy')).textContent)
-      .toBe('Setting a grid code here ends this. The 3 deliverables recorded stay kept.')
+      .toBe('The TRGC chain kept from before the grid code was a project setting ends when you set one here. The 3 deliverables recorded stay kept.')
   })
 
   it('no legacy line once the tracker rests on the grid code', async () => {
