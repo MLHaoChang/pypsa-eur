@@ -620,3 +620,24 @@ def test_a_later_apply_keeps_the_gfm_settings_own_record_keys(hub):
         and rec["from_basis"] == "the recommendation's current value"
     )
     assert rec["ledger"] == ["l"]
+
+
+def test_an_island_gfm_pv_without_k_gfm_min_is_labelled_assumed(hub):
+    """GK A: propose() credits every R7 island GFM unit at 1.0 pu when it has no k, not only BESS."""
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    pv = _uid(hub, "pv")
+    spec["campus"]["units"][pv]["island"] = {
+        "control": "gfm_droop",
+        "pf_rated": _a(0.95),
+        "droop_pct": _a(4.0),
+        "q_droop_pct": _a(4.0),
+        "tau_f_s": _a(0.1),
+        "i_max_pu": _a(1.2),
+    }
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    _run(hub)
+    prop = cst.proposal(hub)
+    assert _row(prop, pv)["mode"] == "gfm_droop"
+    assert pv in prop["k_gfm_assumed"]
+    assert cst.LINE_K_GFM.format(unit=pv, k=1.0) in prop["ledger"]

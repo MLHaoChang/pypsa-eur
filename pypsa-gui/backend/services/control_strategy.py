@@ -168,7 +168,9 @@ def _units(spec):
         mva = _value(u.get("s_mva")) or _value(u.get("p_mw"))
         block = u.get("island") or {}
         k = block.get("k_gfm_min")
-        if u["kind"] == "bess" and (
+        # every unit propose() may credit as GFM: a BESS (R5/R6) or any island GFM unit (R7)
+        gfm_able = u["kind"] == "bess" or block.get("control") in GFM_MODES
+        if gfm_able and (
             k is None or (isinstance(k, dict) and k.get("source") == "assumed")
         ):
             assumed.append((uid, 1.0 if k is None else float(_value(k))))
