@@ -488,23 +488,21 @@ def _public_preflight(record):
         return {'status': 'not_prepared'}
     try:
         ctx = PyPSAService.get_active_context()
-        from services.workflow_tools import matching_input_fingerprint, one_input_walk
+        from services.workflow_tools import input_digest_set, one_input_walk
         if str(ctx.project_uuid) != record['project_id'] or ctx.network is None:
             return {'status': 'stale'}
-        # Matched under every recipe (FP-OLD-1): a preflight stored before a recipe change stays current.
+        # Matched under every recipe (FP-OLD-1): a preflight or a baseline run stored before a recipe change
+        # stays current; each is compared with the current inputs, so an edit still reads stale.
         with one_input_walk():
-            fingerprints_match = (preflight['input_fingerprint']
-                                  == matching_input_fingerprint(ctx, preflight['input_fingerprint'])
-                                  and preflight['exact_input_fingerprint']
-                                  == matching_input_fingerprint(ctx, preflight['exact_input_fingerprint'],
-                                                                exact=True))
-        if not fingerprints_match:
+            _, digests = input_digest_set(ctx)
+            _, exact_digests = input_digest_set(ctx, exact=True)
+        if preflight['input_fingerprint'] not in digests or preflight['exact_input_fingerprint'] not in exact_digests:
             return {'status': 'stale'}
         if record.get('baseline_run_id'):
             from services.run_evidence import get_run_evidence
             evidence = get_run_evidence(record['baseline_run_id'])
             if (evidence['status'] != 'completed' or not evidence['evidence_available']
-                    or evidence['fingerprint'] != preflight['input_fingerprint']
+                    or evidence['fingerprint'] not in digests
                     or _digest(evidence) != preflight['baseline']['evidence_sha256']):
                 return {'status': 'stale'}
     except (KeyError, TypeError, AttributeError, RuntimeError, HTTPException):

@@ -3356,7 +3356,8 @@ def _workbook_scenarios(cfg, n, freshness: dict):
     if not pid:
         return None
     raw = cfg if isinstance(cfg, dict) else getattr(cfg, "__dict__", {})  # as the comparison reads it
-    base_basis = {"fingerprint": wt._network_input_fingerprint(ctx),
+    fingerprint, digests = wt.input_digest_set(ctx)  # one walk; `digests` vouch for older stamps (FP-OLD-1)
+    base_basis = {"fingerprint": fingerprint, "digests": digests,
                   "mode": (raw.get("mode"), isinstance(n.snapshots, pd.MultiIndex)),
                   "basis": basis_digests(ctx), "ok": freshness.get("results_current") is True}
 

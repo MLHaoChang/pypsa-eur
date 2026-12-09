@@ -188,7 +188,8 @@ def _observe(record, ledger):
                 return data
             saved = wt._load_context(child)
             expected = record["preflight"]["case_checks"][0]
-            exact = wt._network_input_fingerprint(saved, exact=True)
+            # Matched under every vouching recipe (FP-OLD-1).
+            exact = wt.matching_input_fingerprint(saved, expected["exact_input_fingerprint"], exact=True)
             from services.dispatch_status import dispatch_status
             if (exact != expected["exact_input_fingerprint"]
                     # The same check a queued plan step settles on (continuation._queue_run).
@@ -286,7 +287,8 @@ def advance_experiment(experiment_id: str) -> dict:
                 with chat_tools._acting() as (db, user):
                     baseline = project_registry.resolve_project(db, user, record["project_id"])
                     saved = wt._load_context(baseline)
-                if dirty_state.is_dirty(ctx) or wt._network_input_fingerprint(saved, exact=True) != record["preflight"]["exact_input_fingerprint"]:
+                recorded = record["preflight"]["exact_input_fingerprint"]  # matched under every recipe (FP-OLD-1)
+                if dirty_state.is_dirty(ctx) or wt.matching_input_fingerprint(saved, recorded, exact=True) != recorded:
                     ex._refuse("experiment_baseline_not_saved", "Save the exact baseline inputs before arming a case.")
                 ledger = _new(record)
                 record['operations'] = [{'kind': 'single-network-case-ledger', 'version': 1,
@@ -417,7 +419,9 @@ def _invoke(session, eid, tool, args, handler, *, case_id=None):
                     if project_registry.find_project(db, user, _name(record)) is not None:
                         ex._refuse("experiment_case_name_conflict", "The reserved scenario name already exists; inspect it before replanning.")
                 if (dirty_state.is_dirty(ex.PyPSAService.get_active_context())
-                        or wt._network_input_fingerprint(saved, exact=True) != record["preflight"]["exact_input_fingerprint"]):
+                        or wt.matching_input_fingerprint(  # under every recipe (FP-OLD-1)
+                            saved, record["preflight"]["exact_input_fingerprint"], exact=True)
+                        != record["preflight"]["exact_input_fingerprint"]):
                     ex._refuse("experiment_baseline_not_saved", "The saved baseline changed before dispatch.")
             attempt = {"id": uuid.uuid4().hex, "tool": tool, "status": "reserved", "started_at": _clock()}
             ledger["attempts"].append(attempt)

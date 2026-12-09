@@ -264,7 +264,7 @@ def _values(read) -> dict:
     return out
 
 
-def current(read, recorded) -> bool:
+def _current(read, recorded) -> bool:
     """Whether `recorded` (a fingerprint stored with a case) is the inputs' digest of `read` (a `_read`, or
     a base basis with `fingerprint` and `digests`) under any vouching recipe (FP-OLD-1); a read without
     `digests` compares with its newest `fingerprint` alone."""
@@ -277,9 +277,9 @@ def _reasons(base_read, read, spec) -> list[str]:
         reasons.append("case_unsolved")
     elif not read["fresh"]:
         reasons.append("case_stale")
-    if not current(read, spec.get("input_fingerprint")):
+    if not _current(read, spec.get("input_fingerprint")):
         reasons.append("case_inputs_changed")
-    if not current(base_read, spec.get("baseline_fingerprint")):
+    if not _current(base_read, spec.get("baseline_fingerprint")):
         reasons.append("baseline_changed")
     if read["mode"] != base_read["mode"]:
         reasons.append("mode_differs")
