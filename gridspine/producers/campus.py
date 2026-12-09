@@ -371,6 +371,9 @@ def check_layout(layout) -> dict:
     totals = dict.fromkeys(LAYOUT_SOURCE_TAG, 0.0)
     for unit, classes in layout["units"].items():
         _layout_keys(f"layout.units.{unit}", classes, LAYOUT_CLASS_TAG)
+        if unit == "core" and "compute" in classes:
+            raise ContractError("layout.units.core.compute: the core has no compute class; IT sits on the "
+                                "deployment units, beside the storage split over their compute buses")
         for cls, spec in classes.items():
             where = f"layout.units.{unit}.{cls}"
             _layout_keys(where, spec, ("count", "mva", "lv_kv", "z_pct", "loads"))
@@ -381,6 +384,9 @@ def check_layout(layout) -> dict:
             _layout_num(f"{where}.lv_kv", spec.get("lv_kv"))
             _layout_num(f"{where}.z_pct", spec.get("z_pct"), top=100.0)
             _layout_keys(f"{where}.loads", spec.get("loads"), LAYOUT_SOURCE_TAG)
+            if "it_load" in spec["loads"] and cls != "compute":
+                raise ContractError(f"{where}.loads.it_load: IT is carried only by a deployment unit's compute "
+                                    "class, where the storage is split")
             for src, frac in spec["loads"].items():
                 if isinstance(frac, bool) or not isinstance(frac, (int, float)) or not 0 <= frac <= 1:
                     raise ContractError(f"{where}.loads.{src} must be a fraction in [0, 1], got {frac!r}")

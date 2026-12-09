@@ -90,6 +90,42 @@ def test_a_marker_layout_without_its_counts_is_refused_by_name():
         L.draft_layout(block)
 
 
+@pytest.mark.parametrize("bad", [1.7, True, 0, 100, "2"])
+def test_a_stored_count_that_is_not_a_whole_number_is_refused_not_truncated(bad):
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    block["layout"]["du"]["compute"]["count"] = bad
+    with pytest.raises(
+        L.DcLayoutError, match="du.compute.count must be a whole number"
+    ):
+        L.draft_layout(block)
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    block["layout"]["du_count"] = bad
+    with pytest.raises(L.DcLayoutError, match="du_count must be a whole number"):
+        L.draft_layout(block)
+
+
+def test_s1_s_share_bound_drafts_through_the_seam():
+    """chiller + mech at S1's 1 + 1e-9 bound is accepted at create and drafts;
+    the seam's own 1e-9 check on each source's sum still holds there."""
+    shares = {"chiller_share": 0.75, "mech_share": 0.25 + 1e-9}
+    spec = T.dc_load_spec("eh_datacenter", {"layout": {"shares": shares}})
+    block = T.dc_load_meta("eh_datacenter", spec)
+    lay = L.draft_layout(block)
+    du01 = lay["units"]["du01"]
+    assert du01["support"]["loads"]["cooling"] == 0.0
+    n = T.BUILDERS["eh_datacenter"](load_spec=spec)
+    units = draft_campus(n, layout=lay).spec["campus"]["units"]
+    assert not [
+        u
+        for u in units.values()
+        if u["bus"].endswith("_SUP1") and u["bus"].startswith("DU")
+    ]
+
+
 # ── the project path: service, chat tool and the one-unit readers ────────────
 
 

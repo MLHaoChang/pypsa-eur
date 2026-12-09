@@ -370,6 +370,16 @@ SOURCES: dict[str, str] = {
 # ── the campus draft's input (DC 14 S2) ──────────────────────────────────────
 
 
+def _whole(v, what: str) -> int:
+    """A stored count: a whole number in [1, ``MAX_COUNT``], never a bool or a
+    fraction truncated by ``int``."""
+    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_COUNT:
+        raise ValueError(
+            f"{what} must be a whole number in [1, {MAX_COUNT}], got {v!r}"
+        )
+    return v
+
+
 def draft_layout(block) -> dict | None:
     """The ``layout`` ``gridspine.producers.campus.draft_campus`` takes, from a
     project's ``dc_load`` marker block: the spec's ratings, feeder and shares,
@@ -389,9 +399,9 @@ def draft_layout(block) -> dict | None:
         )
     try:
         layout = DcLayoutSpec.model_validate(raw)
-        n_du = int(resolved["du_count"])
+        n_du = _whole(resolved["du_count"], "du_count")
         counts = {
-            k: {c: int(resolved[k][c]["count"]) for c in classes}
+            k: {c: _whole(resolved[k][c]["count"], f"{k}.{c}.count") for c in classes}
             for k, classes in (("du", layout.classes), ("core", layout.core.classes))
         }
     except (ValueError, KeyError, TypeError) as exc:

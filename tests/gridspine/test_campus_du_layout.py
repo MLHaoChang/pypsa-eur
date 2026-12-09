@@ -428,6 +428,14 @@ def _with(path, value):
             "layout.units: unknown unit(s) ['du100']; a unit is du01",
         ),
         (
+            _with(("units", "core", "compute"), cls(1, 8.0, 0.48, {"it_load": 0.0})),
+            "layout.units.core.compute: the core has no compute class",
+        ),
+        (
+            _with(("units", "du01", "support", "loads", "it_load"), 0.0),
+            "layout.units.du01.support.loads.it_load: IT is carried only",
+        ),
+        (
             _with(("units", "du01", "support", "loads", "cooling"), 0.5),
             "the fractions of cooling sum to",
         ),
