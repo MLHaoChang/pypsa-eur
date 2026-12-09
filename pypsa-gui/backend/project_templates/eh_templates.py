@@ -1262,8 +1262,34 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
     elif _single_year_phase(spec, planning) is None:
         raise DcLoadError(f"dc_load.phases: no phase is in service by the modelled week "
                           f"({_week(planning)[0].date()})", "dc_load.phases")
-    _check_dc_peak(template_id, spec, planning)
+    n = _check_dc_peak(template_id, spec, planning)
+    if spec.layout is not None:
+        spec._layout_resolved = _resolve_layout(spec, n)
     return spec
+
+
+#: The lumped loads a DC 14 layout splits: IT, non-IT and offices.
+LAYOUT_SOURCES = ("it_load", "cooling", "offices")
+
+
+def _resolve_layout(spec, n):
+    """The DC 14 layout resolved against the built network's lumped load
+    series (every period: the staged campus is sized at build-out, owner C5),
+    or ``DcLoadError`` naming the field. A missing series is refused by name,
+    never split as zero (GK A (47) S1-3)."""
+    from services import dc_layout
+    from services.dc_load_profile import DcLoadError, build_out_it_mw
+
+    p_set = n.loads_t.p_set
+    missing = [k for k in LAYOUT_SOURCES if k not in p_set.columns]
+    if missing:
+        raise DcLoadError(f"dc_load.layout: the template has no {', '.join(missing)} load "
+                          "series to split", "dc_load.layout")
+    try:
+        return dc_layout.resolve(spec.layout, build_out_it_mw(spec),
+                                 *(p_set[k].to_numpy() for k in LAYOUT_SOURCES))
+    except dc_layout.DcLayoutError as exc:
+        raise DcLoadError(str(exc), exc.field) from None
 
 
 def firm_genset_mw(n, template_id: str) -> tuple[float, str]:
@@ -1276,18 +1302,18 @@ def firm_genset_mw(n, template_id: str) -> tuple[float, str]:
     return firm(n, ISLAND_CONFIG.get(template_id, {"units": {}}))
 
 
-def _check_dc_peak(template_id: str, spec, planning: Planning | None = None) -> None:
+def _check_dc_peak(template_id: str, spec, planning: Planning | None = None) -> pypsa.Network:
     """Each hour's modelled load must fit the energized import (after the
     PoC Link's efficiency) plus the committed fleet's firm genset MW; above that
     the plan could only shed (gatekeeper review of DC grid readiness 01).
     The one check the grid-readiness scorecard also reports
-    (``services.adequacy.site_peak.peak_check``)."""
+    (``services.adequacy.site_peak.peak_check``). Returns the network it built."""
     from services.adequacy.site_peak import describe
     from services.dc_load_profile import DcLoadError
 
     n, over = _peak_over(template_id, spec, planning)
     if not over:
-        return
+        return n
     row = over[0]
     # The staged plan reuses one modelled week for every phase (walkthrough 02).
     week = " of the modelled week" if isinstance(n.snapshots, pd.MultiIndex) else ""
@@ -1437,10 +1463,11 @@ def dc_load_create(template_id: str, raw, planning: Planning | None = None):
 def dc_load_meta(template_id: str, spec, assumed: list[str] | None = None) -> dict:
     """The ``dc_load`` block a project created with the spec carries in its
     ``eh_template.json`` (spec, dynamic envelope, ledger, and at creation
-    the ``assumed`` fields)."""
+    the ``assumed`` fields). A DC 14 layout passes through with its
+    resolution from ``dc_load_spec``."""
     from services.dc_load_profile import meta_block
 
-    block = meta_block(spec, _dc_timezone(template_id))
+    block = meta_block(spec, _dc_timezone(template_id), spec._layout_resolved)
     if assumed is not None:
         block["assumed"] = list(assumed)
     if spec.backup.mode != "genset":

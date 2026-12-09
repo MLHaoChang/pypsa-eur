@@ -267,3 +267,28 @@ The owner answered every open choice on 2026-12-08 (DC14-DU-1, `docs/agents/owne
 The alternatives under D2–D7 are kept as the record of what was weighed, not as open options.
 
 ## Comments
+
+### 2026-12-09 GK A (47) plan GO for S1, with conditions (verbatim)
+
+Open choice: (a). Core support takes 1 − mech_share of the core's non-IT, and DU support takes 1 − chiller − mech, so conservation holds by construction. The ledger must say where the core's chiller share went (a row like "core has no chillers class: its chiller share is carried on core support (assumed)"). A whole-dict test pins core support = (1 − mech_share) × core_share × NONIT. Tell the coordinator it's an owner-visible assumption so it can go beside C3. Don't block on it.
+
+S1-1 The default layout must pass on both DC templates. Test the D1 default layout on eh_datacenter and eh_datacenter_staged at their default IT and PUE, and assert it's accepted. If the default core support or mechanical rating refuses at the template's own defaults, the defaults are wrong, and you tell me before code. Turning D7 on must never refuse every user.
+
+S1-2 The derived DU count is consistent with check. resolve_du_count's ceil uses the same 1e-9 tolerance as check: at an exact multiple (it_mw = k × count × mva × 0.95) it gives k, never k+1 from float error, and the resulting N never fails check on IT. Test the exact-multiple boundary for both the du_it_mw path and the compute-rating path, and assert check(resolve(...)) accepts IT at that boundary.
+
+S1-3 Missing series. If a template network lacks the it_load, cooling or offices series, the refusal names the series as a DcLoadError. It never raises KeyError and never yields a zero split. One test per missing series (monkeypatched network).
+
+S1-4 Conservation test independence (standing ruling 1). The expected total comes from the input series (IT + NONIT + OFFICE as given), never from re-summing split's output in the same way the code does. The different-peak-hour case asserts Σ per-source peaks, so a merged core load would fail it.
+
+S1-5 The no-layout pins are literals taken on master (marker sha256 for both templates, ledger rows), as planned. Also pin that a create with layout: null in the body dumps the same bytes as no layout.
+
+### 2026-12-09 GK A (47) S1-1 ruling: derived class counts (spec change to D1, owner-visible beside C6)
+
+At the templates' own defaults the fixed core support count (1 × 2.0 MVA) refused (core support 2.46 MW > 1.9 MW), and DU chillers refuse at PUE 2.0. GK A picked option (1), widened (verbatim):
+
+- count_derived = the smallest count with count × mva × SIZING_PF ≥ that class's rated demand (Σ of its loads' peaks), with the same 1e-9 tolerance as check, and at least 1. The ledger row says "derived". An entered count is checked and refused as planned (C6), never silently raised.
+- The derived counts are bounded (≤ 99, like du_count). Beyond that, refuse and name the class.
+- "Entered" means present in the request body. The defaults in the D1 table are mva, lv_kv and z_pct only, with count unset. Record this in the issue as a spec change to D1, owner-visible beside C6, and tell the coordinator.
+- Tests: S1-1 at default IT with PUE 1.3 and 2.0 (both templates) accepted; the derived count at the exact boundary (demand = k × mva × 0.95 gives k); the resolve-then-check consistency (S1-2) for class counts; an entered count below demand refused naming the unit and class.
+
+D1's `count` values in the YAML example are therefore not defaults: an unset count is derived per class. Where neither `du_count` nor `du_it_mw` is entered, the DU size is the D1 example compute group (2 × 4.0 MVA × 0.95 = 7.6 MW IT per DU, assumed), so N = ceil(IT MW / 7.6).
