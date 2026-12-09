@@ -16,6 +16,7 @@ import pytest
 
 from gridspine.ingest.campus import build_campus
 from gridspine.producers.campus import (
+    INVERTER_PF,
     SHARED_NOT_SUPPORTED,
     campus_hourly,
     draft_campus,
@@ -705,6 +706,14 @@ def test_the_longest_names_are_unique_and_survive_raw_dgs_and_emt(tmp_path):
             _with(("units", "du01", "support", "loads", "cooling"), True),
             "layout.units.du01.support.loads.cooling must be a fraction",
         ),
+        (
+            _with(("units", "du01", "support", "loads", "cooling"), "0.5"),
+            "layout.units.du01.support.loads.cooling must be a fraction",
+        ),
+        (
+            _with(("units", "du01", "support"), ["count"]),
+            "layout.units.du01.support: expected a non-empty mapping",
+        ),
     ],
 )
 def test_a_layout_of_the_wrong_shape_is_refused_by_name(lay, words):
@@ -818,3 +827,98 @@ def test_a_split_unit_s_island_kind_must_match_the_sidecar():
 def test_a_unit_without_a_project_name_is_ignored_by_the_one_unit_reader():
     units = {"A": {"pypsa_name": "x"}, "B": {"kind": "load"}, "C": {"pypsa_name": ""}}
     assert unit_id_by_pypsa_name(units, "the reader") == {"x": "A"}
+
+
+# ── the full mutant run's gaps ───────────────────────────────────────────────
+
+
+def _idle_board():
+    """du01's compute carries no IT: its fraction 0 goes to du02 instead."""
+    lay = _with(("units", "du01", "compute", "loads", "it_load"), 0.0)
+    lay["units"]["du02"]["compute"]["loads"]["it_load"] = 2.0 / 3
+    return lay
+
+
+def test_a_zero_fraction_is_accepted_and_drafts_no_zero_load():
+    units = section(draft_campus(du_hub(), layout=_idle_board()).spec, "units")
+    it = sorted(u["bus"] for u in units.values() if u["pypsa_name"] == "it_load")
+    assert it == ["DU02_CMP1", "DU02_CMP2", "DU03_CMP1", "DU03_CMP2"]
+
+
+def test_a_split_ups_on_a_board_without_it_is_refused():
+    n = du_hub()
+    n.storage_units.loc["bess_new", "p_nom_opt"] = 20.0
+    with pytest.raises(
+        ContractError,
+        match="island_config.units.ups_battery: none of the loads it protects",
+    ):
+        draft_campus(n, island=validate_island_config(sidecar()), layout=_idle_board())
+
+
+def test_each_split_storage_unit_carries_its_share_of_the_ratings():
+    units = section(draft_campus(du_hub(), layout=layout()).spec, "units")
+    split = [u for u in units.values() if u["pypsa_name"] == "bess_smoothing_new"]
+    assert len(split) == 6
+    for u in split:
+        assert u["pypsa_share"] == 1 / 6
+        assert math.isclose(u["p_mw"]["value"], 1.0)
+        assert math.isclose(u["e_mwh"]["value"], 0.5)
+        assert math.isclose(u["s_mva"]["value"], 1.0 / INVERTER_PF)
+
+
+def test_storage_and_loads_off_the_critical_bus_are_drafted_whole():
+    n = du_hub()
+    n.add(
+        "StorageUnit",
+        "bess_new_2031",
+        bus="dc_mv",
+        carrier="battery",
+        p_nom=3.0,
+        max_hours=1.0,
+    )
+    n.storage_units["p_nom_opt"] = n.storage_units["p_nom"]
+    n.add("Load", "lighting", bus="dc_mv", p_set=0.5)
+    d = draft_campus(n, layout=layout())
+    units = section(d.spec, "units")
+    whole = [u for u in units.values() if u["pypsa_name"] == "bess_new_2031"]
+    assert len(whole) == 1 and "pypsa_share" not in whole[0]
+    assert whole[0]["bus"] == "DC_MV"
+    assert [u["bus"] for u in units.values() if u["pypsa_name"] == "lighting"] == [
+        "DC_MV"
+    ]
+    # the placed storage is not also reported as stranded on the removed bus
+    assert not [s for s in d.skipped if "non-electrical bus it_bus" in s]
+
+
+def test_the_skipped_note_names_the_units_and_the_core():
+    skipped = draft_campus(du_hub(), layout=layout()).skipped
+    assert any("replaced by 3 unit(s) and the core" in s for s in skipped)
+
+
+def test_exactly_as_many_storage_units_as_id_tags_are_split():
+    n = du_hub()
+    for y in range(2031, 2031 + 33):  # with ups_battery and the smoothing one: 35
+        n.add(
+            "StorageUnit",
+            f"bess_new_{y}",
+            bus="it_bus",
+            carrier="battery",
+            p_nom=1.0,
+            max_hours=1.0,
+        )
+    n.storage_units["p_nom_opt"] = n.storage_units["p_nom"]
+    n.storage_units.loc["bess_new", "p_nom_opt"] = 0.0
+    units = section(draft_campus(n, layout=layout(n_du=1, cmp_count=1)).spec, "units")
+    assert sum(u["kind"] == "bess" for u in units.values()) == 35
+
+
+def test_a_clash_on_a_twelve_character_id_says_it_is_taken():
+    lay = layout()
+    lay["units"]["du01"]["compute"]["count"] = 10
+    n = du_hub()
+    n.add("Generator", "du01_cmp10_t", bus="dc_mv", carrier="solar", p_nom=1.0)
+    with pytest.raises(
+        ContractError,
+        match="cannot name the transformer 'DU01_CMP10_T': the draft already has",
+    ):
+        draft_campus(n, layout=lay)
