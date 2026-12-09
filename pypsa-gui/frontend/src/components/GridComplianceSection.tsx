@@ -3,7 +3,7 @@
 // submission, and per deliverable the data list, the data freeze, the TSO
 // comment log and the report pack. Statuses are what the engineer declares;
 // the backend guards submission (prerequisites judged, a fresh freeze).
-import { createContext, useContext, useState } from 'react'
+import { type ComponentProps, createContext, useContext, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   GRID_COMPLIANCE_KEY, gcErrorText, gridComplianceApi,
@@ -98,10 +98,15 @@ function GridCodeLink() {
   )
 }
 
+/** The section's one shell (and its one navigation marker), whether the chain is in force or not. */
+function Shell(props: Omit<ComponentProps<typeof PageSection>, 'panelSection' | 'title'>) {
+  return <PageSection panelSection="grid_compliance" title="Grid compliance (TRGC)" {...props} />
+}
+
 /** GRID-04: the TRGC chain is not in force under the project's grid code. Its records are kept, not shown. */
 function NotInForce({ state }: { state: ComplianceState }) {
   return (
-    <PageSection panelSection="grid_compliance" title="Grid compliance (TRGC)">
+    <Shell>
       <div className="px-4 py-3 space-y-1 text-[11px] text-muted" data-testid="gc-not-in-force">
         <p>{state.note} <GridCodeLink /></p>
         {state.kept > 0 && (
@@ -110,7 +115,7 @@ function NotInForce({ state }: { state: ComplianceState }) {
           </p>
         )}
       </div>
-    </PageSection>
+    </Shell>
   )
 }
 
@@ -130,9 +135,7 @@ export default function GridComplianceSection({ name }: { name: string }) {
   const started = data?.deliverables.filter(d => d.status !== 'not_started').length ?? 0
   if (data && !data.applies) return <NotInForce state={data} />
   return (
-    <PageSection
-      panelSection="grid_compliance"
-      title="Grid compliance (TRGC)"
+    <Shell
       count={data ? `${accepted} of ${data.deliverables.length} accepted` : undefined}
       hint="The grid-connection study chain: data, freeze, external study, judgment, TSO submission."
     >
@@ -166,7 +169,7 @@ export default function GridComplianceSection({ name }: { name: string }) {
           <Phases name={name} state={data} open={open} setOpen={setOpen} />
         </WritesOff.Provider>
       )}
-    </PageSection>
+    </Shell>
   )
 }
 
