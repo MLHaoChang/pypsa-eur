@@ -1,0 +1,42 @@
+"""
+The grid-connected control strategy (DC 12 slice 12b): the dispatchers for
+campus_control_strategy and campus_apply_control_strategy. Schemas and routes:
+`harness/catalogue_tools/campus_control_strategy.py`.
+"""
+
+from __future__ import annotations
+
+
+def campus_control_strategy(project_id: str) -> dict:
+    from services import chat_tools as _ct
+    from services import control_strategy as _cst
+
+    with _ct._acting() as (db, user):
+        return _cst.proposal(_ct._gridspine_project(db, user, project_id))
+
+
+def campus_apply_control_strategy(project_id: str) -> dict:
+    from harness import edit_card as _ec
+    from services import chat_tools as _ct
+    from services import control_strategy as _cst
+    from services.project_write_gate import require_writable
+
+    # The card the user approved must still be this proposal's (its rows and binding), checked
+    # again here, right before the write; the rows are recomputed, never taken from the call.
+    approved = _ec.approved_digest()
+    if approved is not None:
+        _ec.require_current(
+            "campus_apply_control_strategy",
+            {"project_id": project_id},
+            {"digest": approved},
+        )
+    with _ct._acting() as (db, user):
+        project = _ct._gridspine_project_for_write(db, user, project_id)
+        require_writable(db, user, project)
+        return _cst.apply(project)
+
+
+DISPATCHERS = {
+    "campus_control_strategy": campus_control_strategy,
+    "campus_apply_control_strategy": campus_apply_control_strategy,
+}

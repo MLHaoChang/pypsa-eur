@@ -53,6 +53,8 @@ SETTINGS_EDITS = frozenset({
     "update_project_layout", "set_project_sites",
     "gridspine_update_config", "gridspine_edit_template_param", "gridspine_set_dispatch_source",
     "campus_set_island_config", "campus_set_library", "campus_apply_gfm_settings", "campus_draft_campus",
+    # DC 12 slice 12b: the proposed GFM/GFL controls into the same island data.
+    "campus_apply_control_strategy",
     "set_report_mapping", "set_report_template", "import_edited_report",
     "apply_commercial_document_values",
     # live-voice 08 B3: the weather source/year every profile generate takes
@@ -1708,6 +1710,7 @@ register("campus_apply_gfm_settings", Adapter("settings_edit", _gfm_preview, _gf
 
 # The campus and grid-code cards register themselves on this module.
 from harness import campus_cards  # noqa: E402,F401
+from harness import control_strategy_card  # noqa: E402,F401
 
 
 # ── Project settings and scope: LV08 B1 (Q3-CARDS-1) ───────────────────────
