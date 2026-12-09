@@ -7,6 +7,7 @@
 // "not stated" (plan C12) — never 0. The server judges every combination; its
 // 422 is mapped to the field it names (the WP3.7 pattern).
 import { listWords } from './businessCaseModel'
+import { KPI_REASON } from './businessCaseReport'
 import type {
   CashflowLine, FinanceInputs, InvestmentCaseReportPayload, InvestmentCaseStudy, IcSectionState,
 } from '../../../api/types'
@@ -21,7 +22,6 @@ export type FinanceDraft = Partial<FinanceInputs> & Record<string, unknown>
 
 export const NOT_STATED = 'not stated'
 export const NOT_ESTABLISHED = 'not established'
-const NO_DEBT = 'there is no debt'
 
 // ── edits ────────────────────────────────────────────────────────────────
 
@@ -244,7 +244,7 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
     const noDebt = value === null && h.section === 'debt'
       && Array.isArray(payloadOf(report, 'debt').tranches) && (payloadOf(report, 'debt').tranches as unknown[]).length === 0
     out.push({ id: h.id, label: h.label, kind: h.kind, value, note, ...(noteCode ? { noteCode } : {}),
-      ...(h.asks ? { asks: h.asks } : {}), ...(noDebt ? { notApplicable: NO_DEBT } : {}) })
+      ...(h.asks ? { asks: h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : {}) })
   }
   // H2e: "of which avoided CO2 cost" beside the NPV, when the case prices CO2
   // (gatekeeper Q1: lenders ask). Undiscounted over the horizon; a priced but
