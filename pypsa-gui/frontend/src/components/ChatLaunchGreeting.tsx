@@ -38,7 +38,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { networkApi } from '../api/network'
-import { resultsApi, simulationApi } from '../api/simulation'
+import { resultsApi, simulationApi, type EhReview, type EhStudyPayload } from '../api/simulation'
+import { studyFromEarlierSolve } from '../pages/hubDesign/flow'
 import { getApiKeySettings, type ApiKeySettings } from '../api/chat'
 import { useUIStore } from '../store/uiStore'
 import { useChatReadiness } from '../hooks/useChatProfiles'
@@ -176,7 +177,7 @@ export default function ChatLaunchGreeting() {
   })
   // DC-02 (owner): a solve with no edit since (a strict `false`) leaves the study standing.
   const reviewStale = (review as { status?: string; stale?: boolean } | null | undefined)?.stale === true
-    && (hubStudy as { edited_since_study?: boolean | null } | null | undefined)?.edited_since_study !== false
+    && !studyFromEarlierSolve(review as EhReview | null | undefined, hubStudy as EhStudyPayload | null | undefined)
   // P33b: an edit after the study, from the record (one source with the
   // Results card). `null` (Unavailable) never selects a sentence.
   const editedSince = (hubStudy as { edited_since_study?: boolean | null } | null | undefined)

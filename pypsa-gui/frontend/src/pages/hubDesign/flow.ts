@@ -37,7 +37,7 @@ export function flowState(
   if (study?.status === 'running') return 'running'
   if (!studyHasResults(study)) return 'no_study'
   // The boolean, never the `source` prose (spec §4.1, gate note N8).
-  if (review?.status === 'ok' && review.stale === true) return 'stale'
+  if (review?.status === 'ok' && review.stale === true && !studyFromEarlierSolve(review, study)) return 'stale'
   return 'done'
 }
 
