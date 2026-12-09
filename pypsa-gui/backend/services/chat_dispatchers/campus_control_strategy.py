@@ -1,6 +1,7 @@
 """
 The grid-connected control strategy (DC 12 slice 12b): the dispatchers for
-campus_control_strategy and campus_apply_control_strategy. Schemas and routes:
+campus_control_strategy, campus_apply_control_strategy and
+campus_control_strategy_card. Schemas and routes:
 `harness/catalogue_tools/campus_control_strategy.py`.
 """
 
@@ -36,7 +37,16 @@ def campus_apply_control_strategy(project_id: str) -> dict:
         return _cst.apply(project)
 
 
+def campus_control_strategy_card(project_id: str) -> dict:
+    """`GET …/island/control-strategy/card`: the apply card, written nowhere."""
+    from routers.campus_electrical import control_strategy_card as _h
+    from services import chat_tools as _ct
+
+    return _ct._b2b_fit(_ct._campus_route(_h, project_id))
+
+
 DISPATCHERS = {
     "campus_control_strategy": campus_control_strategy,
     "campus_apply_control_strategy": campus_apply_control_strategy,
+    "campus_control_strategy_card": campus_control_strategy_card,
 }

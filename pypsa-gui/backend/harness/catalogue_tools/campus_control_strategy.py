@@ -48,12 +48,23 @@ TOOLS = [
         "refused. Safety: write.",
         {"project_id": {"type": "string"}},
         ["project_id"],
+    ),    _t(
+        "campus_control_strategy_card",
+        "Preview applying a hub project's proposed control strategy "
+        "(campus_control_strategy) without writing: the same card "
+        "campus_apply_control_strategy shows, old to new per unit and field, "
+        "with the ledger and the consequences as notes. Safety: read.",
+        {"project_id": {"type": "string"}},
+        ["project_id"],
     ),
 ]
 
 ROUTES = {
     "campus_control_strategy": _SERVICE_CALL,
     "campus_apply_control_strategy": _SERVICE_CALL,
+    "campus_control_strategy_card": [
+        ("GET", "/api/campus-electrical/{name}/island/control-strategy/card")
+    ],
 }
 
 # The island sidecar beside network.nc and the campus file; never the live network.

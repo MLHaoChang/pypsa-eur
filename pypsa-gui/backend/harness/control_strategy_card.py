@@ -6,6 +6,7 @@ the server; its binding is what the rows come from (``control_strategy.
 fingerprint``: the campus file, the island sidecar, the strength table and the
 profile), so a card made before any of them changed is no longer current.
 """
+
 from __future__ import annotations
 
 from harness import edit_card as ec
@@ -30,5 +31,9 @@ def _binding(args: dict) -> dict:
 
 
 # Section 5: the Controls block of each converter-coupled asset (card-workspaces.md §3.3).
-ec.register("campus_apply_control_strategy", ec.Adapter("settings_edit", _preview, _readback,
-                                                        section_id="assets", binding=_binding))
+ec.register(
+    "campus_apply_control_strategy",
+    ec.Adapter(
+        "settings_edit", _preview, _readback, section_id="assets", binding=_binding
+    ),
+)

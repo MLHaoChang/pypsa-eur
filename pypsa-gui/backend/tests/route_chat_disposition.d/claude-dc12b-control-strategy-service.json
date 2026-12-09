@@ -1,10 +1,7 @@
 {
  "served_by_tool": {
   "GET /api/campus-electrical/{name}/island/control-strategy": "campus_control_strategy",
-  "POST /api/campus-electrical/{name}/island/control-strategy/apply": "campus_apply_control_strategy"
- },
- "ui_internal": {
-  "control_strategy_card": {"reason": "the Controls panel's preview of the edit card campus_apply_control_strategy itself shows; chat gets the card from the tool call",
-                            "routes": ["GET /api/campus-electrical/{name}/island/control-strategy/card"]}
+  "POST /api/campus-electrical/{name}/island/control-strategy/apply": "campus_apply_control_strategy",
+  "GET /api/campus-electrical/{name}/island/control-strategy/card": "campus_control_strategy_card"
  }
 }

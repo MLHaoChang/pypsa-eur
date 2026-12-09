@@ -1,6 +1,8 @@
+# ruff: noqa: F811
 """DC 12 slice 12b: the control-strategy proposal of a hub project and its apply
 (``services/control_strategy.py``), the shared write tail of the island applies,
 and the exports that read the applied modes. GK B plan conditions P1-P7."""
+
 from __future__ import annotations
 
 import json
@@ -26,9 +28,15 @@ def _make(user_and_db, bess_control="gfm_droop", name="Control Hub"):  # noqa: F
     _network().export_to_netcdf(str(d / "network.nc"))
     side = _sidecar()
     if bess_control != "gfm_droop":
-        side["units"]["bess"] = {"kind": "bess", "control": bess_control, "pf_rated": _a(0.95),
-                                 "qu_points": {"value": [[0.9, 0.33], [0.97, 0.0], [1.03, 0.0], [1.1, -0.33]],
-                                               "source": "assumed"}}
+        side["units"]["bess"] = {
+            "kind": "bess",
+            "control": bess_control,
+            "pf_rated": _a(0.95),
+            "qu_points": {
+                "value": [[0.9, 0.33], [0.97, 0.0], [1.03, 0.0], [1.1, -0.33]],
+                "source": "assumed",
+            },
+        }
     (d / "island_config.json").write_text(json.dumps(side))
     (d / "solver_config.json").write_text(json.dumps({"island_constraints": True}))
     ce.draft(row)
@@ -47,11 +55,17 @@ def gfl_hub(user_and_db):  # noqa: F811
 
 
 def _campus(project):
-    return yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())["campus"]
+    return yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())[
+        "campus"
+    ]
 
 
 def _uid(project, name):
-    return next(uid for uid, u in _campus(project)["units"].items() if u.get("pypsa_name") == name)
+    return next(
+        uid
+        for uid, u in _campus(project)["units"].items()
+        if u.get("pypsa_name") == name
+    )
 
 
 def _bus(project, name):
@@ -65,8 +79,11 @@ def _sidecar_of(project):
 def _installed(project):
     """The installed MVA of the converters at the pv's bus (12a's P for the band)."""
     bus = _bus(project, "pv")
-    return sum(float((u.get("s_mva") or u["p_mw"])["value"]) for u in _campus(project)["units"].values()
-               if u["kind"] in ("bess", "pv") and str(u["bus"]) == bus)
+    return sum(
+        float((u.get("s_mva") or u["p_mw"])["value"])
+        for u in _campus(project)["units"].values()
+        if u["kind"] in ("bess", "pv") and str(u["bus"]) == bus
+    )
 
 
 def _run(project, sk=None, q_c=0.0, extra=None):
@@ -75,13 +92,18 @@ def _run(project, sk=None, q_c=0.0, extra=None):
     sk = 2.5 * _installed(project) if sk is None else sk
     run = ce.campus_dir(project) / "run"
     run.mkdir(parents=True, exist_ok=True)
-    rows = [{"stage": "1", "poc": b, "bus": b, "sk_worst_mva": s, "q_c_mvar": q}
-            for b, s, q in [(_bus(project, "pv"), sk, q_c), *(extra or [])]]
+    rows = [
+        {"stage": "1", "poc": b, "bus": b, "sk_worst_mva": s, "q_c_mvar": q}
+        for b, s, q in [(_bus(project, "pv"), sk, q_c), *(extra or [])]
+    ]
     import pandas as pd
 
     pd.DataFrame(rows).to_csv(run / ce.cs.STRENGTH_CSV, index=False)
-    (run / ce.PROFILE_USED_FILE).write_text(json.dumps(
-        {"profile": PROFILE, "sha256": ce.profile_fingerprint(project, PROFILE)}))
+    (run / ce.PROFILE_USED_FILE).write_text(
+        json.dumps(
+            {"profile": PROFILE, "sha256": ce.profile_fingerprint(project, PROFILE)}
+        )
+    )
     return run
 
 
@@ -90,6 +112,7 @@ def _row(prop, unit):
 
 
 # ── the proposal ──────────────────────────────────────────────────────────────
+
 
 def test_no_strength_table_is_not_run(hub):
     assert cst.proposal(hub)["state"] == "not_run"
@@ -102,19 +125,29 @@ def test_a_weak_bus_proposes_q_of_v_for_the_gfl_unit_and_keeps_the_island_former
     pv, bess = _row(prop, _uid(hub, "pv")), _row(prop, _uid(hub, "bess"))
     assert pv["band"] == "weak" and pv["mode"] == "gfl_qu" and pv["q_mode"] == "q_of_v"
     assert pv["q_droop_pct"] == 4.0
-    assert bess["mode"] == "gfm_droop" and bess["q_mode"] == "inherent_qv" and "R7" in bess["rules"]
+    assert (
+        bess["mode"] == "gfm_droop"
+        and bess["q_mode"] == "inherent_qv"
+        and "R7" in bess["rules"]
+    )
     assert all("confirm in EMT/RMS" in r["note"] for r in prop["rows"])
-    assert all("remote GFM not credited" in r["note"] for r in prop["rows"])      # no rerun (A12-6)
+    assert all(
+        "remote GFM not credited" in r["note"] for r in prop["rows"]
+    )  # no rerun (A12-6)
 
 
 def test_the_ledger_carries_the_remote_credit_line_and_the_assumed_k_gfm_min(hub):
     """P5: the user-facing evidence, pinned by its text."""
     _run(hub)
     prop = cst.proposal(hub)
-    assert ("the credit is IEC 60909's Type-A current-source term on max-case network impedances, so a remote "
-            "GFM unit's transfer is slightly optimistic (assumed)") in prop["ledger"]
-    assert f"unit {_uid(hub, 'bess')}: k_gfm_min assumed 1 pu (the campus file gives no guaranteed value)" \
+    assert (
+        "the credit is IEC 60909's Type-A current-source term on max-case network impedances, so a remote "
+        "GFM unit's transfer is slightly optimistic (assumed)"
+    ) in prop["ledger"]
+    assert (
+        f"unit {_uid(hub, 'bess')}: k_gfm_min assumed 1 pu (the campus file gives no guaranteed value)"
         in prop["ledger"]
+    )
     assert prop["k_gfm_assumed"] == [_uid(hub, "bess")]
     assert cst.LINE_NO_RERUN in prop["ledger"]
 
@@ -124,11 +157,16 @@ def test_the_poc_without_a_strength_row_takes_the_grid_sk_min_and_says_so(hub):
     prop = cst.proposal(hub)
     pcc = str(_campus(hub)["pcc"]["bus"])
     assert prop["poc"]["bus"] == pcc
-    assert any(line.startswith(f"the PoC bus {pcc} carries no converter") for line in prop["ledger"])
+    assert any(
+        line.startswith(f"the PoC bus {pcc} carries no converter")
+        for line in prop["ledger"]
+    )
 
 
 @pytest.mark.parametrize("sk", ["nan", 0.0, -5.0])
-def test_a_bus_without_a_finite_positive_fault_level_is_incomplete_never_banded(hub, sk):
+def test_a_bus_without_a_finite_positive_fault_level_is_incomplete_never_banded(
+    hub, sk
+):
     """P2: a missing or bad S_k'' is never strong."""
     _run(hub, sk=float(sk))
     prop = cst.proposal(hub)
@@ -166,13 +204,17 @@ def test_a_changed_campus_file_or_profile_makes_it_stale(hub, monkeypatch):
 
 # ── the apply ─────────────────────────────────────────────────────────────────
 
+
 def test_apply_writes_the_gfl_q_of_v_points_into_both_files(hub):
     _run(hub)
     study = ce._island_paths(hub)[1]
     study.write_text("{}")
     out = cst.apply(hub)
     pv = _uid(hub, "pv")
-    want = {"value": [[0.93, 0.33], [0.97, 0.0], [1.03, 0.0], [1.07, -0.33]], "source": "assumed"}
+    want = {
+        "value": [[0.93, 0.33], [0.97, 0.0], [1.03, 0.0], [1.07, -0.33]],
+        "source": "assumed",
+    }
     assert _campus(hub)["units"][pv]["island"]["qu_points"] == want
     assert _sidecar_of(hub)["units"]["pv"]["qu_points"] == want
     assert _sidecar_of(hub)["units"]["pv"]["kind"] == "pv"
@@ -189,51 +231,86 @@ def test_apply_makes_a_gfl_bess_gfm_with_every_preset_value_tagged_assumed(gfl_h
     out = cst.apply(gfl_hub)
     block = _campus(gfl_hub)["units"][bess]["island"]
     assert block["control"] == "gfm_droop"
-    for field, value in (("droop_pct", 4.0), ("q_droop_pct", 4.0), ("i_max_pu", 1.2), ("tau_f_s", 0.1),
-                         ("k_gfm_min", 1.0)):
+    for field, value in (
+        ("droop_pct", 4.0),
+        ("q_droop_pct", 4.0),
+        ("i_max_pu", 1.2),
+        ("tau_f_s", 0.1),
+        ("k_gfm_min", 1.0),
+    ):
         assert block[field] == {"value": value, "source": "assumed"}, field
     assert "qu_points" not in block
     assert _sidecar_of(gfl_hub)["units"]["bess"] == {"kind": "bess", **block}
-    assert ("control", "gfl_qu", "gfm_droop") in [(c["field"], c["from"], c["to"]) for c in out["changes"]
-                                                   if c["unit"] == bess]
+    assert ("control", "gfl_qu", "gfm_droop") in [
+        (c["field"], c["from"], c["to"]) for c in out["changes"] if c["unit"] == bess
+    ]
     assert cst.LINE_START in out["ledger"]
 
 
-def test_an_island_former_and_a_strong_bus_gfl_unit_are_left_byte_identical(user_and_db):  # noqa: F811
+def test_an_island_former_and_a_strong_bus_gfl_unit_are_left_byte_identical(
+    user_and_db,  # noqa: F811
+):
     """R7 and P6: with a silent profile, a strong bus's GFL unit keeps its own Q control."""
     project = _make(user_and_db, name="Strong Hub")
     spec = yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())
     pv = _uid(project, "pv")
-    spec["campus"]["units"][pv]["island"] = {"control": "gfl_pf", "pf_rated": _a(0.95), "cos_phi": _a(0.98)}
-    (ce.campus_dir(project) / ce.CAMPUS_FILE).write_text(yaml.safe_dump(spec, sort_keys=False))
+    spec["campus"]["units"][pv]["island"] = {
+        "control": "gfl_pf",
+        "pf_rated": _a(0.95),
+        "cos_phi": _a(0.98),
+    }
+    (ce.campus_dir(project) / ce.CAMPUS_FILE).write_text(
+        yaml.safe_dump(spec, sort_keys=False)
+    )
     _run(project, sk=1000.0)
     prop = cst.proposal(project)
     assert _row(prop, pv)["band"] == "strong" and _row(prop, pv)["q_mode"] is None
-    before = (ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes(), ce._island_paths(project)[0].read_bytes()
+    before = (
+        (ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes(),
+        ce._island_paths(project)[0].read_bytes(),
+    )
     with pytest.raises(HTTPException) as exc:
         cst.apply(project)
     assert exc.value.status_code == 422 and "nothing to apply" in exc.value.detail
-    assert ((ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes(), ce._island_paths(project)[0].read_bytes()) \
-        == before
+    assert (
+        (ce.campus_dir(project) / ce.CAMPUS_FILE).read_bytes(),
+        ce._island_paths(project)[0].read_bytes(),
+    ) == before
 
 
 def test_a_load_row_is_skipped():
-    assert cst._new_block("u", {}, {"control": "gfl_pq"}, {"mode": "load"}, 3.0, []) is None
+    assert (
+        cst._new_block("u", {}, {"control": "gfl_pq"}, {"mode": "load"}, 3.0, [])
+        is None
+    )
 
 
 def test_a_gfl_fw_row_says_its_q_droop_goes_to_the_emt_model():
     lines = []
     row = {"mode": "gfl_fw", "q_mode": "q_of_v", "q_droop_pct": 4.0}
-    block = cst._new_block("b1", {"p_mw": {"value": 6.0}}, {"control": "gfl_qu", "pf_rated": _a(0.95)},
-                           row, 3.0, lines)
-    assert block["control"] == "gfl_fw" and block["fw_p_limit_mw"] == {"value": 6.0, "source": "assumed"}
+    block = cst._new_block(
+        "b1",
+        {"p_mw": {"value": 6.0}},
+        {"control": "gfl_qu", "pf_rated": _a(0.95)},
+        row,
+        3.0,
+        lines,
+    )
+    assert block["control"] == "gfl_fw" and block["fw_p_limit_mw"] == {
+        "value": 6.0,
+        "source": "assumed",
+    }
     assert lines == [cst.LINE_FW_Q.format(unit="b1", droop=4.0)]
 
 
-@pytest.mark.parametrize("state, code", [("not_run", 409), ("stale", 409), ("incomplete", 422)])
+@pytest.mark.parametrize(
+    "state, code", [("not_run", 409), ("stale", 409), ("incomplete", 422)]
+)
 def test_apply_refuses_a_proposal_that_is_not_ready(hub, monkeypatch, state, code):
     _run(hub)
-    monkeypatch.setattr(cst, "proposal", lambda project: {"state": state, "reason": "why"})
+    monkeypatch.setattr(
+        cst, "proposal", lambda project: {"state": state, "reason": "why"}
+    )
     before = _sidecar_of(hub)
     with pytest.raises(HTTPException) as exc:
         cst.apply(hub)
@@ -243,7 +320,9 @@ def test_apply_refuses_a_proposal_that_is_not_ready(hub, monkeypatch, state, cod
 def test_no_apply_while_the_project_is_busy_and_its_positive_twin(hub, monkeypatch):
     """P4: the 409 busy refusal, then the same project applies once the job is gone."""
     _run(hub)
-    monkeypatch.setattr(cit, "_project_busy", lambda project: "the project has a campus job running")
+    monkeypatch.setattr(
+        cit, "_project_busy", lambda project: "the project has a campus job running"
+    )
     before = _sidecar_of(hub)
     with pytest.raises(HTTPException) as exc:
         cst.apply(hub)
@@ -254,7 +333,9 @@ def test_no_apply_while_the_project_is_busy_and_its_positive_twin(hub, monkeypat
 
 def test_an_invalid_block_writes_neither_file(hub, monkeypatch):
     _run(hub)
-    monkeypatch.setattr(cst, "_qu_points", lambda droop, band: [[1.2, 0.33], [0.9, 0.0]])
+    monkeypatch.setattr(
+        cst, "_qu_points", lambda droop, band: [[1.2, 0.33], [0.9, 0.0]]
+    )
     before = _sidecar_of(hub), _campus(hub)
     with pytest.raises(HTTPException) as exc:
         cst.apply(hub)
@@ -266,10 +347,20 @@ def test_the_record_keeps_every_ledger_line_across_a_second_apply(hub):
     _run(hub)
     out = cst.apply(hub)
     rec = cit.applied_record(hub)
-    remote = next(line for line in out["ledger"] if "remote" in line and "optimistic" in line)
+    remote = next(
+        line for line in out["ledger"] if "remote" in line and "optimistic" in line
+    )
     k_line = cst.LINE_K_GFM.format(unit=_uid(hub, "bess"), k=1.0)
-    assert remote in rec["ledger"] and k_line in rec["ledger"] and rec["ledger"] == out["ledger"]
-    cit.record_applied(hub, [{"unit": "x", "field": "droop_pct", "from": 4.0, "to": 3.0}], ledger=["a new line"])
+    assert (
+        remote in rec["ledger"]
+        and k_line in rec["ledger"]
+        and rec["ledger"] == out["ledger"]
+    )
+    cit.record_applied(
+        hub,
+        [{"unit": "x", "field": "droop_pct", "from": 4.0, "to": 3.0}],
+        ledger=["a new line"],
+    )
     again = cit.applied_record(hub)
     assert again["ledger"] == [*out["ledger"], "a new line"]
     assert {c["unit"] for c in again["changes"]} == {_uid(hub, "pv"), "x"}
@@ -289,27 +380,42 @@ def test_the_card_binding_changes_with_each_input(hub):
     campus = ce.campus_dir(hub) / ce.CAMPUS_FILE
     campus.write_text(campus.read_text() + "\n")
     assert cst.fingerprint(hub)["campus"] != second["campus"]
-    (run / ce.PROFILE_USED_FILE).write_text(json.dumps({"profile": "generic_assumed", "sha256": "x"}))
+    (run / ce.PROFILE_USED_FILE).write_text(
+        json.dumps({"profile": "generic_assumed", "sha256": "x"})
+    )
     assert cst.fingerprint(hub)["profile"] == "generic_assumed"
 
 
 # ── the shared write tail (P3) ────────────────────────────────────────────────
 
+
 def test_the_sidecar_is_written_before_the_campus_file(tmp_path, monkeypatch):
     import services.atomic_io as aio
 
     order = []
-    monkeypatch.setattr(aio, "atomic_write_text", lambda path, text, *a, **k: order.append(path.name))
-    side, campus, study = tmp_path / "island_config.json", tmp_path / "campus.yaml", tmp_path / "study.json"
+    monkeypatch.setattr(
+        aio, "atomic_write_text", lambda path, text, *a, **k: order.append(path.name)
+    )
+    side, campus, study = (
+        tmp_path / "island_config.json",
+        tmp_path / "campus.yaml",
+        tmp_path / "study.json",
+    )
     study.write_text("{}")
     cit.write_island_files(side, campus, study, "{}", "new", "new")
     assert order == ["island_config.json", "campus.yaml"] and not study.is_file()
 
 
-def test_a_failed_campus_write_restores_the_old_sidecar_and_keeps_the_study(tmp_path, monkeypatch):
+def test_a_failed_campus_write_restores_the_old_sidecar_and_keeps_the_study(
+    tmp_path, monkeypatch
+):
     import services.atomic_io as aio
 
-    side, campus, study = tmp_path / "island_config.json", tmp_path / "campus.yaml", tmp_path / "study.json"
+    side, campus, study = (
+        tmp_path / "island_config.json",
+        tmp_path / "campus.yaml",
+        tmp_path / "study.json",
+    )
     side.write_text("old")
     study.write_text("{}")
     real = aio.atomic_write_text
@@ -318,6 +424,7 @@ def test_a_failed_campus_write_restores_the_old_sidecar_and_keeps_the_study(tmp_
         if path == campus:
             raise OSError("disk full")
         return real(path, text, *a, **k)
+
     monkeypatch.setattr(aio, "atomic_write_text", failing)
     with pytest.raises(OSError):
         cit.write_island_files(side, campus, study, "old", "new", "new")
@@ -325,6 +432,7 @@ def test_a_failed_campus_write_restores_the_old_sidecar_and_keeps_the_study(tmp_
 
 
 # ── the exports read the applied modes (P7) ───────────────────────────────────
+
 
 def test_the_psse_bundle_and_the_emt_workbook_carry_the_applied_modes(gfl_hub):
     from gridspine.drivers.campus_study import build_campus
@@ -334,10 +442,86 @@ def test_the_psse_bundle_and_the_emt_workbook_carry_the_applied_modes(gfl_hub):
     cst.apply(gfl_hub)
     campus = build_campus({"campus": _campus(gfl_hub)})
     bess, pv = _uid(gfl_hub, "bess"), _uid(gfl_hub, "pv")
-    assert not psse_pack.grid_following(campus, bess) and psse_pack.grid_following(campus, pv)
+    assert not psse_pack.grid_following(campus, bess) and psse_pack.grid_following(
+        campus, pv
+    )
     rows = campus_bundle._gfm_rows(campus, bess, campus.island["units"][bess], 1, "1")
-    assert {r["model"] for r in rows} == {"REGFM_A1"}                     # gfm_droop
+    assert {r["model"] for r in rows} == {"REGFM_A1"}  # gfm_droop
     frames, _ = emt_workbook.workbook(campus)
     conv = frames["converters"]
     by_unit = conv.set_index(conv.columns[0]) if bess not in conv.index else conv
-    assert by_unit.loc[bess, "control"] == "gfm_droop" and by_unit.loc[pv, "control"] == "gfl_qu"
+    assert (
+        by_unit.loc[bess, "control"] == "gfm_droop"
+        and by_unit.loc[pv, "control"] == "gfl_qu"
+    )
+
+
+# ── the card binds what the rows come from (P1) ───────────────────────────────
+
+
+def _edit(project, what):
+    run = ce.campus_dir(project) / "run"
+    if what == "strength":
+        _run(project, sk=2.4 * _installed(project))
+    elif what == "sidecar":
+        side = ce._island_paths(project)[0]
+        side.write_text(
+            json.dumps(
+                {
+                    **json.loads(side.read_text()),
+                    "units": {
+                        **json.loads(side.read_text())["units"],
+                        "pv": {"kind": "pv", "control": "gfl_pq", "pf_rated": _a(0.95)},
+                    },
+                }
+            )
+        )
+    elif what == "campus":
+        path = ce.campus_dir(project) / ce.CAMPUS_FILE
+        path.write_text(path.read_text() + "\n# edited\n")
+    elif what == "profile":
+        (run / ce.PROFILE_USED_FILE).write_text(
+            json.dumps({"profile": "generic_assumed", "sha256": "x"})
+        )
+
+
+@pytest.mark.parametrize("what", ["strength", "sidecar", "campus", "profile"])
+def test_a_card_made_before_an_input_changed_is_refused_with_nothing_written(
+    hub, monkeypatch, what
+):
+    from harness import edit_card
+
+    _run(hub)
+    monkeypatch.setattr(
+        ce, "_stale", lambda project, d: False
+    )  # the run's own pins are tested above
+    monkeypatch.setattr(ce, "_grid_code_changed", lambda project, d: False)
+    with edit_card.for_project(hub):
+        card = edit_card.preview("campus_apply_control_strategy", {}, with_state=False)
+        _edit(hub, what)
+        before = (
+            (ce.campus_dir(hub) / ce.CAMPUS_FILE).read_bytes(),
+            ce._island_paths(hub)[0].read_bytes(),
+        )
+        with pytest.raises(HTTPException):
+            edit_card.require_current(
+                "campus_apply_control_strategy", {}, {"digest": card["digest"]}
+            )
+    assert (
+        (ce.campus_dir(hub) / ce.CAMPUS_FILE).read_bytes(),
+        ce._island_paths(hub)[0].read_bytes(),
+    ) == before
+
+
+def test_a_current_card_is_accepted_and_its_rows_read_back_after_the_apply(hub):
+    from harness import edit_card
+
+    _run(hub)
+    with edit_card.for_project(hub):
+        card = edit_card.preview("campus_apply_control_strategy", {}, with_state=False)
+        edit_card.require_current(
+            "campus_apply_control_strategy", {}, {"digest": card["digest"]}
+        )
+        cst.apply(hub)
+    typed = [r for r in card["rows"] if r.get("role") == "typed"]
+    assert typed and all(v is not None for v in cst.card_readback(hub, typed))
