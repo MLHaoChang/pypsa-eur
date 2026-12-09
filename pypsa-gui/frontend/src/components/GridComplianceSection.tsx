@@ -10,7 +10,8 @@ import {
   type ComplianceState, type DataItem, type Deliverable, type FreezeState, type GcStatus,
   type TsoComment,
 } from '../api/gridCompliance'
-import { withReturnFrom } from '../layout/flowNavigation'
+import { openSectionInGuided, withReturnFrom } from '../layout/flowNavigation'
+import { focusGridCodeSelect } from './GridCodeSelect'
 import { useUIStore } from '../store/uiStore'
 import { Btn, PageSection, Tag } from './PageKit'
 
@@ -84,8 +85,13 @@ function GridCodeLink() {
   return (
     <button type="button" className="text-accent hover:underline whitespace-nowrap"
             onClick={() => withReturnFrom(() => {
-              setSlidePanel('campusElectrical')
-              requestPanelSection('campusElectrical', 'grid_connection')
+              // the select sits in Guided Connection and in Expert "Grid code and PCC": stay in the mode
+              if (useUIStore.getState().uiMode === 'guided') openSectionInGuided('connection')
+              else {
+                setSlidePanel('campusElectrical')
+                requestPanelSection('campusElectrical', 'grid_connection')
+              }
+              focusGridCodeSelect()
             }, 'Grid study')}>
       Change the grid code ›
     </button>

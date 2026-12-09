@@ -15,13 +15,15 @@ import type {
 import fixture from '../test/fixtures/gridCompliance.json'
 import GridComplianceSection, { blockedMessage, FREEZE_LABEL, STATUS_LABEL } from './GridComplianceSection'
 
-const store = vi.hoisted(() => ({ setSlidePanel: vi.fn(), requestPanelSection: vi.fn() }))
+const store = vi.hoisted(() => ({ setSlidePanel: vi.fn(), requestPanelSection: vi.fn(), uiMode: 'expert' as 'expert' | 'guided' }))
 vi.mock('../store/uiStore', () => ({
   useUIStore: Object.assign((sel: (s: typeof store) => unknown) => sel(store), {
-    getState: () => ({ projectMismatch: null }),
+    getState: () => ({ projectMismatch: null, uiMode: store.uiMode }),
   }),
 }))
-const nav = vi.hoisted(() => ({ withReturnFrom: vi.fn((fn: () => void) => fn()) }))
+const nav = vi.hoisted(() => ({ withReturnFrom: vi.fn((fn: () => void) => fn()), openSectionInGuided: vi.fn() }))
+const focus = vi.hoisted(() => ({ focusGridCodeSelect: vi.fn() }))
+vi.mock('./GridCodeSelect', () => focus)
 vi.mock('../layout/flowNavigation', () => nav)
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock('react-hot-toast', () => ({ default: toast, toast }))
@@ -539,6 +541,21 @@ describe('the chain only where SAGC/TRGC is in force (GRID-04)', () => {
     expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), 'Grid study')
     expect(store.setSlidePanel).toHaveBeenCalledWith('campusElectrical')
     expect(store.requestPanelSection).toHaveBeenCalledWith('campusElectrical', 'grid_connection')
+    expect(nav.openSectionInGuided).not.toHaveBeenCalled()
+    expect(focus.focusGridCodeSelect).toHaveBeenCalledTimes(1)
+  })
+
+  it('in Guided the link lands on the Connection step, not the Expert panel', async () => {
+    store.uiMode = 'guided'
+    try {
+      api.state.mockResolvedValue(off(0))
+      renderSection()
+      fireEvent.click(await screen.findByRole('button', { name: 'Change the grid code ›' }))
+      expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), 'Grid study')
+      expect(nav.openSectionInGuided).toHaveBeenCalledWith('connection')
+      expect(store.setSlidePanel).not.toHaveBeenCalled()
+      expect(focus.focusGridCodeSelect).toHaveBeenCalledTimes(1)
+    } finally { store.uiMode = 'expert' }
   })
 
   it('names the records it keeps while hidden', async () => {

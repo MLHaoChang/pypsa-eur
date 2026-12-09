@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { GridCodeSelect, gridCodeSourceLine } from './GridCodeSelect'
+import { focusGridCodeSelect, GridCodeSelect, gridCodeSourceLine } from './GridCodeSelect'
 
 const camp = vi.hoisted(() => ({ gridCodeSetting: vi.fn(), setGridCodeSetting: vi.fn(), gridCodes: vi.fn() }))
 vi.mock('../api/campusElectrical', async () => {
@@ -65,5 +65,51 @@ describe('GridCodeSelect (GRID-04)', () => {
     expect(gridCodeSourceLine({ source: 'set', title: 'ksa', missing: true, unreadable: null })).toBe('Set for this project, but no longer found')
     expect(gridCodeSourceLine({ source: 'set', title: null, missing: true, unreadable: 'The setting cannot be read.' }))
       .toBe('The setting cannot be read.')
+  })
+
+  it('the Guided and Expert instances share one value', async () => {
+    camp.gridCodeSetting.mockResolvedValue(EU)
+    camp.setGridCodeSetting.mockResolvedValue(SAGC)
+    gc.state.mockResolvedValue({ kept: 0 })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><GridCodeSelect name="P" /><GridCodeSelect name="P" /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getAllByLabelText('Grid code').every(p => !(p as HTMLSelectElement).disabled)).toBe(true))
+    const [a, b] = screen.getAllByLabelText('Grid code') as HTMLSelectElement[]
+    await userEvent.selectOptions(a, 'sagc_assumed')
+    await waitFor(() => expect(b.value).toBe('sagc_assumed'))
+    // the assumed tag stays on screen: the chosen option's title carries it
+    expect(b.selectedOptions[0].textContent).toBe('SAGC (limits assumed)')
+    expect(camp.setGridCodeSetting).toHaveBeenCalledTimes(1)
+  })
+
+  it('a tracker from before the setting says a set grid code ends it and keeps the records', async () => {
+    camp.gridCodeSetting.mockResolvedValue({ ...SAGC, source: 'default' })
+    gc.state.mockResolvedValue({ basis: 'legacy_tracker', kept: 3 })
+    renderSelect()
+    expect((await screen.findByTestId('grid-code-legacy')).textContent)
+      .toBe('Setting a grid code here ends this; the 3 deliverables recorded stay kept.')
+  })
+
+  it('no legacy line once the tracker rests on the grid code', async () => {
+    camp.gridCodeSetting.mockResolvedValue(SAGC)
+    gc.state.mockResolvedValue({ basis: 'grid_code', kept: 3 })
+    renderSelect()
+    await waitFor(() => expect(gc.state).toHaveBeenCalled())
+    await screen.findByTestId('grid-code-source')
+    expect(screen.queryByTestId('grid-code-legacy')).toBeNull()
+  })
+
+  it('a focus request waits until the select is usable, then focuses it', async () => {
+    camp.gridCodeSetting.mockResolvedValue(EU)
+    gc.state.mockResolvedValue({ kept: 0 })
+    focusGridCodeSelect()
+    renderSelect()
+    const pick = await screen.findByLabelText('Grid code') as HTMLSelectElement
+    await waitFor(() => expect(document.activeElement).toBe(pick))
+    // taken once: a later mount does not steal focus
+    pick.blur()
+    renderSelect()
+    await waitFor(() => expect(screen.getAllByLabelText('Grid code')).toHaveLength(2))
+    expect(document.activeElement).not.toBe(pick)
   })
 })

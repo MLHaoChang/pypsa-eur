@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   campusApi, errorText, GRID_CODE_SETTING_KEY, type GridCodeSetting,
@@ -10,6 +10,16 @@ const INPUT = 'px-2.5 py-1.5 text-sm border border-border rounded focus:outline-
 
 /** The grid-codes listing's query key; equal to `GRID_CODES_KEY` in CampusGridCodeSection, so both share one cache entry. */
 const CODES_KEY = (name: string) => ['campusElectrical', 'gridCodes', name] as const
+
+// "Change the grid code ›" asks for the select; whichever instance is (or next becomes) usable takes it.
+let focusPending = false
+const focusListeners = new Set<() => void>()
+
+/** Scroll to the project's grid code select and focus it, now if it is on screen, else once it is. */
+export function focusGridCodeSelect(): void {
+  focusPending = true
+  focusListeners.forEach(f => f())
+}
 
 /** Where the grid code came from, in words (UX GO condition 2). */
 export function gridCodeSourceLine(s: Pick<GridCodeSetting, 'source' | 'title' | 'missing' | 'unreadable'>): string {
@@ -28,6 +38,20 @@ export function GridCodeSelect({ name }: { name: string }) {
   const tracker = useQuery({ queryKey: GRID_COMPLIANCE_KEY(name), queryFn: () => gridComplianceApi.state(name), retry: false })
   // Set when this control moved the project off SAGC/TRGC while records exist (UX GO condition 3).
   const [keptNotice, setKeptNotice] = useState<number | null>(null)
+  const selectRef = useRef<HTMLSelectElement>(null)
+  const disabled = !setting.data || !codes.data
+  useEffect(() => {
+    const take = () => {
+      const el = selectRef.current
+      if (!focusPending || !el || el.disabled) return
+      focusPending = false
+      el.scrollIntoView?.({ block: 'center' })
+      el.focus()
+    }
+    focusListeners.add(take)
+    take()
+    return () => { focusListeners.delete(take) }
+  }, [disabled])
 
   const save = useMutation({
     mutationFn: (profile: string) => campusApi.setGridCodeSetting(name, profile),
@@ -56,7 +80,7 @@ export function GridCodeSelect({ name }: { name: string }) {
   return (
     <Field label="Grid code">
       <span className="flex flex-col gap-1">
-        <select aria-label="Grid code" className={`${INPUT} w-[320px]`} value={value}
+        <select ref={selectRef} aria-label="Grid code" className={`${INPUT} w-[320px]`} value={value}
                 disabled={!s || !codes.data || save.isPending}
                 onChange={e => e.target.value && save.mutate(e.target.value)}>
           {!known && <option value={value} disabled>{s?.id ? `${s.id} (not found)` : 'Choose a grid code'}</option>}
@@ -65,6 +89,13 @@ export function GridCodeSelect({ name }: { name: string }) {
         {s && (
           <span data-testid="grid-code-source" className={`text-[10.5px] ${s.missing ? 'text-warn' : 'text-muted'}`}>
             {gridCodeSourceLine(s)}
+          </span>
+        )}
+        {tracker.data?.basis === 'legacy_tracker' && tracker.data.kept > 0 && (
+          <span data-testid="grid-code-legacy" className="text-[10.5px] text-muted">
+            {tracker.data.kept === 1
+              ? 'Setting a grid code here ends this; the 1 deliverable recorded stays kept.'
+              : `Setting a grid code here ends this; the ${tracker.data.kept} deliverables recorded stay kept.`}
           </span>
         )}
         {keptNotice !== null && (
