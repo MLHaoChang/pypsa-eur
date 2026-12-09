@@ -44,9 +44,19 @@ export function seriesWord(h: FlowHeld): string {
   return word ? word.toLowerCase() : 'other'
 }
 
+/** An extendable asset whose two bounds are equal: the study cannot size it (an
+ *  IPP's owned plant), so it reads as fixed at that size (walk process 06). */
+const pinned = (h: FlowHeld) => h.extendable && h.fixed_size != null && Number.isFinite(h.fixed_size)
+
+/** Left for the study to size: extendable and not pinned by equal bounds. */
+export const sizedByStudy = (h: FlowHeld) => h.extendable && !pinned(h)
+
+/** The row's fixed figure: its pinned size, else its value. */
+const figure = (h: FlowHeld) => (pinned(h) ? (h.fixed_size as number) : (h.value as number))
+
 /** Rows with a fixed, known figure: not sized by the study, not a helper. */
-const fixed = (holds: FlowHeld[]) =>
-  holds.filter(h => !isHelper(h) && !h.extendable && h.value !== null && Number.isFinite(h.value))
+export const fixed = (holds: FlowHeld[]) =>
+  holds.filter(h => !isHelper(h) && (pinned(h) || (!h.extendable && h.value !== null && Number.isFinite(h.value))))
 
 /** "52 MW, 80 MWh": one figure per field and unit, in first-seen order. */
 function perUnit(rows: FlowHeld[], combine: (a: number, b: number) => number): string[] {
@@ -55,7 +65,7 @@ function perUnit(rows: FlowHeld[], combine: (a: number, b: number) => number): s
     if (!h.unit) continue
     const k = `${h.field ?? ''}|${h.unit}`
     const s = sums.get(k)
-    sums.set(k, { unit: h.unit, v: s ? combine(s.v, h.value as number) : (h.value as number) })
+    sums.set(k, { unit: h.unit, v: s ? combine(s.v, figure(h)) : figure(h) })
   }
   return [...sums.values()].map(s => `${number(s.v)} ${s.unit}`)
 }
@@ -89,7 +99,7 @@ export function holdSummary(section: FlowSectionId, holds: FlowHeld[], total?: n
     const helpers = holds.filter(isHelper).length
     fields.push(`${plural(all, 'asset')}${helpers ? ` incl. ${plural(helpers, 'helper')}` : ''}`)
     const own = holds.filter(h => !isHelper(h))
-    const sized = own.filter(h => h.extendable).length
+    const sized = own.filter(sizedByStudy).length
     const sums = perUnit(fixed(own), (a, b) => a + b)
     const noUnit = fixed(own).filter(h => !h.unit).length
     const size = [sums.length ? `${sums.join(', ')} fixed` : '',
@@ -116,7 +126,7 @@ export function fixedCharts(holds: FlowHeld[]): FixedChart[] {
     if (!h.unit) continue
     const bars = charts.get(h.unit) ?? new Map<string, number>()
     const c = h.carrier ?? 'no carrier'
-    bars.set(c, (bars.get(c) ?? 0) + (h.value as number))
+    bars.set(c, (bars.get(c) ?? 0) + figure(h))
     charts.set(h.unit, bars)
   }
   return [...charts]
