@@ -351,8 +351,8 @@ def _grid_codes():
     return grid_codes
 
 
-def _load_profile(name: str) -> dict:
-    return _grid_codes().load_grid_code(name)
+def _load_profile(name: str, extra_dirs=()) -> dict:
+    return _grid_codes().load_grid_code(name, extra_dirs=extra_dirs)
 
 
 def _from_limit(profile: dict, lim: Mapping, value: Any, unit: str, rule: str) -> dict:
@@ -543,12 +543,15 @@ def _boundary_default(template: Mapping, archetype: str) -> dict:
 
 
 def default_basis(
-    template: Mapping | None, solver_config: Mapping | None = None
+    template: Mapping | None, solver_config: Mapping | None = None,
+    frequency_profile: str = FREQUENCY_PROFILE, profile_dirs=(),
 ) -> dict:
     """The basis a project starts from, built without user input from its
     template marker (``eh_template.json``, None without one) and its solver
     settings: power quality and the voltage band from the ``PQ_PROFILE``
-    grid-code profile, the frequency band from ``FREQUENCY_PROFILE``, the
+    grid-code profile, the frequency band from ``frequency_profile`` (the
+    project's grid code when one is set and states the band, else
+    ``FREQUENCY_PROFILE``), the
     ramp limit from the template's ledger, availability and the grid role
     from the project's reliability goal (``reliability_goal.effective_goal``)
     and CO2, CFE and the cost basis from the solver settings. A setting that
@@ -559,10 +562,14 @@ def default_basis(
     config = dict(solver_config or {})
     goal = effective_goal(config, template)
     pq = study_limits(_load_profile(PQ_PROFILE))
-    freq = study_limits(_load_profile(FREQUENCY_PROFILE))
+    freq = study_limits(_load_profile(frequency_profile, profile_dirs))
+    if "frequency_band" not in freq and frequency_profile != FREQUENCY_PROFILE:
+        # GRID-04: the project's code states no continuous band in the form read here (only "<a>-<b> Hz
+        # unlimited" is): the band stays FREQUENCY_PROFILE's, as before the setting, and cites that code.
+        frequency_profile, freq = FREQUENCY_PROFILE, study_limits(_load_profile(FREQUENCY_PROFILE))
     _need(
         "frequency_band" in freq,
-        f"the {FREQUENCY_PROFILE} profile no longer states its continuous frequency band",
+        f"the {frequency_profile} profile no longer states its continuous frequency band",
     )
     criteria = {
         "availability": availability_criterion(goal),

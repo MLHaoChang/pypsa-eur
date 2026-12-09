@@ -261,7 +261,7 @@ def cancel_milp(
 async def get_grid_readiness(profile: str | None = None, proj: AuthorizedProject = ProjectAccessDep,
                              db: DBSession = Depends(get_db)):
     """The project's grid-readiness scorecard against grid-code ``profile``
-    (default: the campus study's last-run profile, else ``eu_rfg_dcc_ce``):
+    (default: the project's grid code, ``grid_code_setting.resolve``):
     rows ``{id, requirement, limit, unit, source, project_value, verdict,
     assumed, note, section, target}``, and ``network`` (``live``, ``saved`` or
     ``out_of_date``). Advisory and read only: it scores a copy of the loaded
@@ -271,6 +271,50 @@ async def get_grid_readiness(profile: str | None = None, proj: AuthorizedProject
     from services.adequacy.grid_readiness import grid_readiness_for
 
     return await run_in_threadpool(grid_readiness_for, _row(proj, db), profile)
+
+
+# ── the project's grid code (owner decision GRID-04) ────────────────────────
+
+class GridCodeBody(BaseModel):
+    profile: str = Field(..., min_length=1, max_length=64)
+
+
+@router.get("/{name}/grid-code-setting")
+def get_grid_code(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The grid code the project is held to, as every reader resolves it:
+    ``{id, title, source, missing, process, trgc}``. ``source`` is ``set``
+    (the project's setting), ``last_run`` (the campus study's last run) or
+    ``default``; ``missing`` when the stored id no longer loads; ``trgc`` when
+    the profile puts the SAGC/TRGC submission chain in force. Read only: it
+    writes nothing. 409 for a project that is not a hub."""
+    from services import grid_code_setting
+
+    row = _row(proj, db)
+    ce.require_capacity_expansion(row)
+    return grid_code_setting.resolve(row)
+
+
+@router.put("/{name}/grid-code-setting")
+def put_grid_code(
+    body: GridCodeBody,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Set the project's grid code to ``profile`` (a shipped or published
+    profile id) and return it resolved, as GET does. 422
+    ``unknown_grid_code_profile`` for any other id. The same id again writes
+    nothing. A campus study held to another profile reads as changed since
+    its run (``grid_code_changed``)."""
+    from services import grid_code_setting
+
+    _check_lock(proj, db, user)
+    row = _row(proj, db)
+    ce.require_capacity_expansion(row)
+    try:
+        return grid_code_setting.put(row, body.profile)
+    except grid_code_setting.UnknownProfile as exc:
+        raise HTTPException(status_code=422, detail={"error_kind": "unknown_grid_code_profile", "message": str(exc)})
 
 
 class LimitBody(BaseModel):

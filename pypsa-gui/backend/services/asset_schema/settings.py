@@ -32,6 +32,7 @@ ISLAND_PUT = "PUT /api/campus-electrical/{name}/island"
 ISLAND_PATCH = "PATCH /api/campus-electrical/{name}/island"
 ISLAND_STUDY = "POST /api/campus-electrical/{name}/island/study"
 CAMPUS_RUN = "POST /api/campus-electrical/{name}/run"
+GRID_CODE_PUT = "PUT /api/campus-electrical/{name}/grid-code-setting"
 
 #: Write routes the settings coverage test walks (method + path prefix over the app's route table).
 SETTINGS_ROUTE_PREFIXES: tuple[tuple[str, str], ...] = (
@@ -45,6 +46,7 @@ SETTINGS_ROUTE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("PATCH", "/api/campus-electrical/{name}/island"),
     ("POST", "/api/campus-electrical/{name}/island"),
     ("POST", "/api/campus-electrical/{name}/run"),
+    ("PUT", "/api/campus-electrical/{name}/grid-code-setting"),
     ("PUT", "/api/simulation/finance"),
     ("PUT", "/api/simulation/commercial/value_flows"),
     ("PUT", "/api/gridspine/{name}/config"),
@@ -671,7 +673,8 @@ SETTINGS: tuple[Setting, ...] = (
         ),
         "electrical",
         {F.GRID_COMPLIANCE: "needs"},
-        writes=(f"{CAMPUS_RUN} profile",),
+        # GRID-04: the project's setting (its own route); the run's body may still name it, held to it.
+        writes=(f"{GRID_CODE_PUT} profile", f"{CAMPUS_RUN} profile"),
         default="eu_rfg_dcc_ce",
     ),
     Setting(

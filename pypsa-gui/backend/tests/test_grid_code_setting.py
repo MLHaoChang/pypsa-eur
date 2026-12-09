@@ -1,0 +1,265 @@
+"""The project's grid code as one setting (owner decision GRID-04; GK A G4-2 to G4-6).
+
+``grid_code_setting.resolve`` is the one answer every reader uses: the stored setting, else the campus
+study's last run, else the default. A project with no stored setting resolves as it did before the setting
+existed, and no read path writes the file.
+"""
+import json
+
+import pytest
+import yaml
+
+from services import campus_electrical_service as ce
+from services import grid_code_setting as gcs
+from services import project_registry
+from services.adequacy import grid_readiness as G
+from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
+
+SETTINGS = {"k": 1, "invest": False}
+
+
+def _publish(project, profile_id, **over):
+    from gridspine.drivers.campus_study import load_grid_code
+
+    p = load_grid_code("generic_assumed", raw=True)
+    p.pop("name", None)
+    p.update(over)
+    ce.grid_codes_dir(project).mkdir(parents=True, exist_ok=True)
+    path = ce.grid_codes_dir(project) / f"{profile_id}.yaml"
+    path.write_text(yaml.safe_dump(p, sort_keys=False))
+    return path
+
+
+def _setting_file(project):
+    return project_registry.project_dir(project) / ce.SUBDIR / gcs.GRID_CODE_FILE
+
+
+def _last_run(project, profile):
+    d = ce.campus_dir(project)
+    (d / ce.SETTINGS_FILE).write_text(json.dumps({**ce.DEFAULTS, "profile": profile}))
+
+
+# ── the resolver's order ────────────────────────────────────────────────────
+
+def test_with_nothing_stored_or_run_it_is_the_default(hub):  # noqa: F811
+    code = gcs.resolve(hub)
+    assert code["id"] == ce.DEFAULTS["profile"] == "eu_rfg_dcc_ce"
+    assert code["source"] == "default" and code["missing"] is False
+    assert code["title"] == "EU RfG (2016/631) and DCC (2016/1388), Continental Europe"
+    assert code["process"] is None and code["trgc"] is False
+
+
+def test_with_nothing_stored_it_is_the_last_run(hub):  # noqa: F811
+    _last_run(hub, "us_ieee2800_nerc")
+    code = gcs.resolve(hub)
+    assert (code["id"], code["source"]) == ("us_ieee2800_nerc", "last_run")
+
+
+def test_the_stored_setting_wins_over_the_last_run(hub):  # noqa: F811
+    _last_run(hub, "us_ieee2800_nerc")
+    gcs.put(hub, "generic_assumed")
+    code = gcs.resolve(hub)
+    assert (code["id"], code["source"]) == ("generic_assumed", "set")
+    assert json.loads(_setting_file(hub).read_text()) == {"profile": "generic_assumed"}
+
+
+def test_an_unreadable_setting_file_reads_as_none_stored(hub):  # noqa: F811
+    path = _setting_file(hub)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not json")
+    assert gcs.stored(hub) is None and gcs.resolve(hub)["source"] == "default"
+    path.write_text(json.dumps({"profile": 3}))
+    assert gcs.stored(hub) is None
+
+
+def test_a_published_profile_resolves_with_its_title_and_process(hub):  # noqa: F811
+    _publish(hub, "ksa", title="SAGC test profile", process="trgc")
+    code = gcs.put(hub, "ksa")
+    assert code == {"id": "ksa", "title": "SAGC test profile", "source": "set", "missing": False,
+                    "process": "trgc", "trgc": True}
+
+
+# ── G4-2: a stored id that no longer loads ──────────────────────────────────
+
+def test_a_stored_id_that_no_longer_loads_is_named_missing_never_replaced(hub):  # noqa: F811
+    path = _publish(hub, "ksa", title="SAGC test profile")
+    _last_run(hub, "us_ieee2800_nerc")
+    gcs.put(hub, "ksa")
+    path.unlink()
+    code = gcs.resolve(hub)
+    assert code == {"id": "ksa", "title": "ksa", "source": "set", "missing": True, "process": None,
+                    "trgc": False}
+    # The scorecard names it and does not evaluate against another code.
+    with pytest.raises(Exception) as exc:
+        G.grid_readiness_for(hub)
+    assert getattr(exc.value, "status_code", None) == 422
+    assert exc.value.detail["error_kind"] == "unknown_grid_code_profile" and "'ksa'" in exc.value.detail["message"]
+    # PUT can set it again once it is back, and set another meanwhile.
+    assert gcs.put(hub, "generic_assumed")["missing"] is False
+    _publish(hub, "ksa", title="SAGC test profile")
+    assert gcs.put(hub, "ksa")["missing"] is False
+
+
+# ── PUT ─────────────────────────────────────────────────────────────────────
+
+def test_put_refuses_an_unknown_id_and_writes_nothing(hub):  # noqa: F811
+    with pytest.raises(gcs.UnknownProfile, match="'nope'"):
+        gcs.put(hub, "nope")
+    assert not _setting_file(hub).exists()
+
+
+def test_put_of_the_id_already_stored_writes_nothing(hub):  # noqa: F811
+    gcs.put(hub, "generic_assumed")
+    path = _setting_file(hub)
+    before = path.stat().st_mtime_ns
+    path.write_text(path.read_text())             # same bytes, new mtime marker below
+    import os
+    os.utime(path, ns=(1, 1))
+    gcs.put(hub, "generic_assumed")
+    assert path.stat().st_mtime_ns == 1 and before != 1
+
+
+# ── G4-5: no read path writes the file ──────────────────────────────────────
+
+def test_reads_write_no_setting_file(hub):  # noqa: F811
+    _last_run(hub, "generic_assumed")
+    gcs.resolve(hub)
+    G.grid_readiness_for(hub, source="saved")
+    ce.get_state(hub)
+    assert not _setting_file(hub).exists()
+
+
+def test_with_nothing_stored_the_scorecard_uses_the_last_run_as_before(hub):  # noqa: F811
+    _last_run(hub, "generic_assumed")
+    assert G.grid_readiness_for(hub, source="saved")["profile"]["id"] == "generic_assumed"
+
+
+def test_the_scorecard_follows_the_stored_setting(hub):  # noqa: F811
+    _last_run(hub, "generic_assumed")
+    gcs.put(hub, "us_ieee2800_nerc")
+    assert G.grid_readiness_for(hub, source="saved")["profile"]["id"] == "us_ieee2800_nerc"
+
+
+# ── the campus run is held to the stored setting ────────────────────────────
+
+def test_the_run_settings_take_the_stored_code_and_refuse_another(hub):  # noqa: F811
+    known = ce.profiles(hub)
+    # None stored: the request's profile (else the default) stands, as before.
+    assert ce._settings({"profile": "generic_assumed"}, known, hub)["profile"] == "generic_assumed"
+    assert ce._settings({}, known, hub)["profile"] == ce.DEFAULTS["profile"]
+    gcs.put(hub, "us_ieee2800_nerc")
+    assert ce._settings({}, known, hub)["profile"] == "us_ieee2800_nerc"
+    assert ce._settings({"profile": "us_ieee2800_nerc"}, known, hub)["profile"] == "us_ieee2800_nerc"
+    with pytest.raises(Exception) as exc:
+        ce._settings({"profile": "generic_assumed"}, known, hub)
+    assert exc.value.status_code == 422
+    assert exc.value.detail["error_kind"] == "grid_code_is_project_setting"
+    assert "Change the grid code in Connection" in exc.value.detail["message"]
+
+
+# ── G4-3: a changed setting makes the campus study read as changed ──────────
+
+def test_setting_another_code_than_the_run_used_marks_the_study_changed(hub):  # noqa: F811
+    ce.draft(hub)
+    ce.run(hub, {**SETTINGS, "profile": "generic_assumed"})
+    d = ce.campus_dir(hub)
+    assert ce.get_state(hub)["grid_code_changed"] is False
+    gcs.put(hub, "generic_assumed")                       # the code the run used: not changed
+    assert ce._grid_code_changed(hub, d) is False
+    gcs.put(hub, "us_ieee2800_nerc")
+    assert ce.get_state(hub)["grid_code_changed"] is True
+    gcs.put(hub, "generic_assumed")                       # back: not changed again
+    assert ce._grid_code_changed(hub, d) is False
+
+
+def test_a_change_to_process_alone_is_not_a_changed_grid_code(hub):  # noqa: F811
+    _publish(hub, "ksa", title="SAGC test profile")
+    before = ce.profile_fingerprint(hub, "ksa")
+    _publish(hub, "ksa", title="SAGC test profile", process="trgc")
+    assert ce.profile_fingerprint(hub, "ksa") == before
+
+
+# ── G4-4: the study-chain basis ─────────────────────────────────────────────
+
+def _basis_project(hub):  # noqa: F811
+    import shutil
+    from pathlib import Path
+
+    pdir = project_registry.project_dir(hub)
+    templates = Path(__file__).resolve().parents[1] / "project_templates" / "eh_datacenter"
+    for name in ("eh_template.json", "solver_config.json"):
+        shutil.copy(templates / name, pdir / name)
+    return pdir
+
+
+SIXTY_HZ = [{"id": "frequency_ranges", "requirement": "Stay connected over the frequency ranges",
+             "value": "59.4-60.6 Hz unlimited", "clause": "Test code §2", "source": "code",
+             "applies_to": "facility"}]
+
+
+def test_the_basis_frequency_band_follows_only_a_set_code_that_states_one(hub):  # noqa: F811
+    from services import study_chain
+
+    pdir = _basis_project(hub)
+    default = study_chain.study_basis(pdir)
+    assert default["problem"] is None
+    assert default["basis"]["criteria"]["frequency_band"]["value"] == [49.0, 51.0]
+    # The last run alone does not move it: the basis keeps FREQUENCY_PROFILE (byte-identity, on purpose).
+    _last_run(hub, "us_ieee2800_nerc")
+    assert study_chain.study_basis(pdir) == default
+    # A set code that states no band in the form read: the band stays the EU one, cited as such.
+    gcs.put(hub, "us_ieee2800_nerc")
+    assert study_chain.study_basis(pdir) == default
+    # A set code that states one: its band, citing it.
+    _publish(hub, "ksa", title="SAGC test profile", dynamic_requirements=SIXTY_HZ)
+    gcs.put(hub, "ksa")
+    band = study_chain.study_basis(pdir)["basis"]["criteria"]["frequency_band"]
+    assert band["value"] == [59.4, 60.6] and band["cite"] == "SAGC test profile: Test code §2"
+
+
+def test_the_basis_names_a_set_code_that_no_longer_loads(hub):  # noqa: F811
+    from services import study_chain
+
+    pdir = _basis_project(hub)
+    path = _publish(hub, "ksa", title="SAGC test profile")
+    gcs.put(hub, "ksa")
+    path.unlink()
+    state = study_chain.study_basis(pdir)
+    assert state["basis"] is None and "'ksa' is not found" in state["problem"]
+
+
+# ── the routes ──────────────────────────────────────────────────────────────
+
+def test_the_routes_read_and_set_the_code(client, _auth_db, seeded_identity):
+    from db.models import User
+
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        project_registry.create_root(db, db.get(User, seeded_identity["user_id"]), "Code Hub")
+    base = "/api/campus-electrical/Code Hub/grid-code-setting"
+    got = client.get(base)
+    assert got.status_code == 200, got.text
+    assert got.json()["source"] == "default"
+    bad = client.put(base, json={"profile": "nope"})
+    assert bad.status_code == 422 and bad.json()["detail"]["error_kind"] == "unknown_grid_code_profile"
+    ok = client.put(base, json={"profile": "us_ieee2800_nerc"})
+    assert ok.status_code == 200 and ok.json()["source"] == "set" and ok.json()["id"] == "us_ieee2800_nerc"
+    assert client.get(base).json() == ok.json()
+    assert client.put(base, json={}).status_code == 422
+
+
+# ── G4-6: a published profile's process key is checked when it is saved and published ──
+
+def test_a_draft_with_a_bad_process_is_refused_and_a_good_one_publishes(hub):  # noqa: F811
+    from fastapi import HTTPException
+
+    from services import campus_grid_code_service as gc
+
+    gc.new_draft(hub, "mine")
+    profile = yaml.safe_load(gc.get_draft(hub, "mine")["yaml"])
+    with pytest.raises(HTTPException) as exc:
+        gc.save_draft(hub, "mine", yaml.safe_dump({**profile, "process": "rfg"}, sort_keys=False))
+    assert exc.value.status_code == 422 and "process must be one of ['trgc']" in str(exc.value.detail)
+    gc.save_draft(hub, "mine", yaml.safe_dump({**profile, "process": "trgc"}, sort_keys=False))
+    gc.publish(hub, "mine")
+    assert gcs.put(hub, "mine")["trgc"] is True
