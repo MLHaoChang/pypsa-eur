@@ -256,7 +256,7 @@ def test_no_eh_report_at_all_states_every_section_with_the_tool_hint():
         assert s.status == "not_established"
         callouts = [b for b in s.blocks if isinstance(b, Callout)]
         assert len(callouts) == 1 and callouts[0].kind == "not_established"
-        assert "run the study first" in callouts[0].text
+        assert "reliability study has been stored" in callouts[0].text
     assert "headline" not in doc.tables
     summary = doc.sections[0]
     texts = [b.text for b in summary.blocks if isinstance(b, Callout)]
@@ -480,14 +480,14 @@ def test_a_plant_with_no_load_gets_no_reliability_text():
     assert "adequacy_sections" not in ev.tables
     assert ev.pipeline is None
     text = _all_text(doc, ev)
-    for words in ("ReferenceDesignReport", "run the study first", "reliability target",
+    for words in ("ReferenceDesignReport", "reliability study has been stored", "reliability target",
                   "Reliability surfaces", "Study pipeline", "reserve margin"):
         assert words not in text, words
 
     kept_ev = collect_evidence(study_report=study, eh_report=None, worksheet=None)
     kept = evidence_only_document(kept_ev, title="Hub", report_id="0123456789abcdef", figure_pngs={})
     assert set(REPORT_SECTIONS) <= set(_by_id(kept))
-    assert "run the study first" in _all_text(kept, kept_ev)
+    assert "reliability study has been stored" in _all_text(kept, kept_ev)
     assert "ReferenceDesignReport" not in _all_text(kept, kept_ev)
 
 

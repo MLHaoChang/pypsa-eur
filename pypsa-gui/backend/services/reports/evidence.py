@@ -138,8 +138,8 @@ NO_DATA_HINTS: dict[str, str] = {
         "it produced no dispatch to judge one against"
     ),
     "eh_reference_design": (
-        "No reliability study has been stored; run the study first: the Goal "
-        "step in Guided, or Results, Reliability in Expert"
+        "no reliability study has been stored. Run it from the Goal step in "
+        "Guided, or from Results, Reliability in Expert"
     ),
     WORKSHEET_SECTION: "no expert (class-D) rows have been entered in the "
                        "FMEA worksheet",

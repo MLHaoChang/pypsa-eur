@@ -93,7 +93,7 @@ def test_no_figure_no_table_and_the_summary_stays_not_established():
 
 
 def test_the_run_the_study_hint_names_no_internal_class():
-    assert "run the study first" in NO_DATA_HINTS["eh_reference_design"]
+    assert "reliability study has been stored" in NO_DATA_HINTS["eh_reference_design"]
     assert "ReferenceDesignReport" not in NO_DATA_HINTS["eh_reference_design"]
 
 
@@ -108,7 +108,7 @@ def test_an_h2_hub_report_has_no_reliability_chapter_until_a_study_is_stored(
     doc = r.json()["document"]
     text = json.dumps(doc)
     for words in (
-        "run the study first",
+        "reliability study has been stored",
         "Reliability surfaces",
         "Study pipeline",
         "reserve margin",
@@ -161,7 +161,7 @@ def test_a_data_centre_report_keeps_its_reliability_chapters(
         f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "DC"}
     )
     assert r.status_code == 200, r.text[:400]
-    assert "run the study first" in json.dumps(r.json()["document"])
+    assert "reliability study has been stored" in json.dumps(r.json()["document"])
 
 
 def test_the_summary_total_is_the_workbook_overviews_on_one_solved_network():
