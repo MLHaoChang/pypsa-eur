@@ -1302,7 +1302,7 @@ def firm_genset_mw(n, template_id: str) -> tuple[float, str]:
     return firm(n, ISLAND_CONFIG.get(template_id, {"units": {}}))
 
 
-def _check_dc_peak(template_id: str, spec, planning: Planning | None = None):
+def _check_dc_peak(template_id: str, spec, planning: Planning | None = None) -> pypsa.Network:
     """Each hour's modelled load must fit the energized import (after the
     PoC Link's efficiency) plus the committed fleet's firm genset MW; above that
     the plan could only shed (gatekeeper review of DC grid readiness 01).

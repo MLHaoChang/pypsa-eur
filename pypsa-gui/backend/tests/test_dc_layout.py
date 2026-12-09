@@ -103,6 +103,62 @@ def test_the_core_carries_its_chiller_share_on_support():
         assert _close(got[k], v), k
 
 
+def _hand_case() -> L.Resolved:
+    """Two entered DUs, an entered compute count, a zero chiller share; the
+    other counts derived from the class peaks."""
+    layout = _layout(du_count=2, classes={"compute": {"count": 2}, "support": {}, "chillers": {},
+                                          "mechanical": {}},
+                     shares={"core_share": 0.1, "chiller_share": 0.0, "mech_share": 0.25})
+    return layout, L.resolve(layout, 16.0, [6.0, 8.0], [10.0, 20.0], [1.0, 0.0])
+
+
+def test_the_marker_layout_block_maps_whole():
+    _, r = _hand_case()
+    assert r.block() == {
+        "du_count": 2, "du_count_source": "entered", "units": ["du01", "du02"],
+        "du": {
+            "compute": {"count": 2, "count_source": "entered", "demand_mw": 4.0},
+            "support": {"count": 4, "count_source": "derived", "demand_mw": 6.75},
+            "chillers": {"count": 1, "count_source": "derived", "demand_mw": 0.0},
+            "mechanical": {"count": 2, "count_source": "derived", "demand_mw": 2.25},
+        },
+        "core": {
+            "support": {"count": 2, "count_source": "derived", "demand_mw": 2.5},
+            "mechanical": {"count": 1, "count_source": "derived", "demand_mw": 0.5},
+        },
+    }
+
+
+def test_the_layout_ledger_rows_map_whole():
+    layout, r = _hand_case()
+    assert L.ledger_rows(layout, r, 16.0) == [
+        ("deployment units", "2 units of 8.000 MW IT at build-out (as entered)", "layout_units"),
+        ("DU compute transformers", "2 × 4 MVA (as entered; class peak 4.000 MW), LV 0.48 kV, "
+         "6 % impedance", "layout_class"),
+        ("DU support transformers", "4 × 2 MVA (derived; class peak 6.750 MW), LV 0.415 kV, "
+         "6 % impedance", "layout_class"),
+        ("DU chillers transformers", "1 × 4 MVA (derived; class peak 0.000 MW), LV 4.16 kV, "
+         "6 % impedance", "layout_class"),
+        ("DU mechanical transformers", "2 × 1.5 MVA (derived; class peak 2.250 MW), LV 0.415 kV, "
+         "5 % impedance", "layout_class"),
+        ("core support transformers", "2 × 2 MVA (derived; class peak 2.500 MW), LV 0.415 kV, "
+         "6 % impedance", "layout_class"),
+        ("core mechanical transformers", "1 × 1.5 MVA (derived; class peak 0.500 MW), LV 0.415 kV, "
+         "5 % impedance", "layout_class"),
+        ("layout shares", "core unit 0.1 of non-IT; in each unit chillers 0, mechanical 0.25, "
+         "support the remainder; offices on core support", "layout_shares"),
+        ("unit feeders", "one MV radial cable per unit, 0.3 km", "layout_feeder"),
+    ]
+
+
+def test_class_shares_map_whole():
+    sh = L.DcSharesSpec(chiller_share=0.6, mech_share=0.3)
+    assert L.class_shares(L.DU_CLASSES, sh) == {"chillers": 0.6, "mechanical": 0.3,
+                                                "support": pytest.approx(0.1, abs=1e-12)}
+    assert L.class_shares(("support", "mechanical"), sh) == {"mechanical": 0.3, "support": 0.7}
+    assert L.class_shares(("support",), sh) == {"support": 1.0}
+
+
 # ── shares ───────────────────────────────────────────────────────────────────
 
 
