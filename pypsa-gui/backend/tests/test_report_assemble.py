@@ -25,6 +25,7 @@ from services.reports.assemble import evidence_only_document
 from services.reports.docx_writer import SECTION_TITLES
 from services.reports.evidence import (
     NO_DATA_HINTS,
+    NO_STUDY_HINT_DISPLAY,
     WORKSHEET_SECTION,
     collect_evidence,
     evidence_hash,
@@ -261,7 +262,7 @@ def test_no_eh_report_at_all_states_every_section_with_the_tool_hint():
     summary = doc.sections[0]
     texts = [b.text for b in summary.blocks if isinstance(b, Callout)]
     assert any("Nothing was measured" in t for t in texts)
-    assert any(NO_DATA_HINTS["eh_reference_design"] in t for t in texts)
+    assert any(NO_STUDY_HINT_DISPLAY in t for t in texts)
 
 
 def test_an_ok_section_without_an_evidence_table_gets_field_blocks_not_zeros():
@@ -462,7 +463,9 @@ def test_no_saved_charts_leaves_the_document_byte_equal_to_masters():
 
 
 def _all_text(doc: ReportDocument, ev) -> str:
-    return json.dumps(doc.model_dump(mode="json")) + json.dumps(ev.model_dump(mode="json"))
+    # What a reader sees: the document. The evidence keeps the hashed wording of
+    # the no-study note (MASTER-FIXTURE-IMMUTABLE-1); the document carries the current one.
+    return json.dumps(doc.model_dump(mode="json"))
 
 
 def test_a_plant_with_no_load_gets_no_reliability_text():

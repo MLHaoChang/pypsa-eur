@@ -52,7 +52,9 @@ from services.reports import formatting as F
 from services.reports.docx_writer import SECTION_TITLES
 from services.reports.evidence import (
     NO_DATA_HINTS,
+    NO_STUDY_HINT_DISPLAY,
     SUMMARY_FIGURES,
+    summary_figures_table,
     WORKSHEET_SECTION,
     Evidence,
     EvidenceSection,
@@ -301,7 +303,7 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
         status = "not_established"
         blocks.append(Callout(kind="not_established",
                               text="No reliability results. "
-                                   f"{NO_DATA_HINTS['eh_reference_design']}."))
+                                   f"{NO_STUDY_HINT_DISPLAY}."))
     if "completeness" in evidence.tables:
         blocks.append(TableRef(table_id="completeness"))
     # Last, after everything numeric: the picture never leads the summary.
@@ -412,7 +414,7 @@ def _pipeline_section(evidence: Evidence) -> Section:
         status="not_established",
         blocks=[Callout(kind="not_established",
                         text="no study pipeline was recorded in this session: "
-                             f"{NO_DATA_HINTS['eh_reference_design']}.")])
+                             f"{NO_STUDY_HINT_DISPLAY}.")])
 
 
 def _charts_section(charts: list, figures: dict[str, Figure]) -> Section | None:
@@ -452,6 +454,20 @@ def _option_ranking_section(r: Any, extra_tables: dict[str, Table]) -> Section:
                                         TableRef(table_id=OR.SECTION_ID)])
 
 
+def _for_display(evidence: Evidence) -> Evidence:
+    """The evidence as a reader sees it: the no-study note in its current wording
+    and the headline figures table. Both are applied here and not at collection,
+    so `evidence_hash` stays what master computes (MASTER-FIXTURE-IMMUTABLE-1)."""
+    old = NO_DATA_HINTS["eh_reference_design"]
+    sections = {sid: (sec.model_copy(update={"note": NO_STUDY_HINT_DISPLAY})
+                      if sec.note == old else sec)
+                for sid, sec in evidence.sections.items()}
+    tables = dict(evidence.tables)
+    if (figs := summary_figures_table(sections)) is not None:
+        tables[SUMMARY_FIGURES] = figs
+    return evidence.model_copy(update={"sections": sections, "tables": tables})
+
+
 def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
                            figure_pngs: dict[str, bytes],
                            option_ranking: Any = None) -> ReportDocument:
@@ -462,6 +478,7 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     ``capacity_mix``) to the PNG the caller rendered; only those figures are
     referenced, and the caller writes them under ``figures/<id>.png``.
     """
+    evidence = _for_display(evidence)
     figures: dict[str, Figure] = {}
     extra_tables: dict[str, Table] = {}
     from services.reports import chapters as C

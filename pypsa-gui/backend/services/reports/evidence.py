@@ -138,12 +138,21 @@ NO_DATA_HINTS: dict[str, str] = {
         "it produced no dispatch to judge one against"
     ),
     "eh_reference_design": (
-        "no reliability study has been stored. Run it from the Goal step in "
-        "Guided, or from Results, Reliability in Expert"
+        "no Energy Hub ReferenceDesignReport has been stored — run the "
+        "study first (the Goal step in Guided, Results → Reliability in Expert)"
     ),
     WORKSHEET_SECTION: "no expert (class-D) rows have been entered in the "
                        "FMEA worksheet",
 }
+
+# What a reader sees in place of the hashed "eh_reference_design" note above.
+# The note itself stays as master hashes it, so `evidence_hash` of a stored
+# report is unchanged (MASTER-FIXTURE-IMMUTABLE-1); `assemble` swaps the
+# wording at render time.
+NO_STUDY_HINT_DISPLAY = (
+    "no reliability study has been stored. Run it from the Goal step in "
+    "Guided, or from Results, Reliability in Expert"
+)
 
 NOTHING_MEASURED_DISCLOSURE = (
     "Nothing was measured: no reliability surface and no Energy Hub "
@@ -1036,9 +1045,10 @@ def _harness_section(harness_run: dict | None,
 SUMMARY_FIGURES = "summary_figures"
 
 
-def _summary_figures(sections: dict[str, EvidenceSection],
-                     headline: dict[str, Any]) -> EvidenceTable | None:
-    """The Executive summary's lead (owner RPT-04): the headline figures that
+def summary_figures_table(sections: dict[str, EvidenceSection]) -> EvidenceTable | None:
+    """Built at assembly, not collected: it is derived from `sections`, and a
+    table in `Evidence.tables` would change `evidence_hash` of every stored report.
+    The Executive summary's lead (owner RPT-04): the headline figures that
     exist, read from the chapters that hold them: the solve's cost
     (`cost_breakdown`, as the workbook Overview's total) and the investment
     case's NPV and IRR (the investment table's). The reliability study's own
@@ -1203,8 +1213,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         not_established=not_established,
         evidence_gaps=[g for g in gaps if isinstance(g, dict)],
         tables={**_tables(sections, headline, pipeline, has_eh=has_eh,
-                          has_study=has_study), **_chapter_tables(sections), **harness_tables,
-                **({SUMMARY_FIGURES: figs} if (figs := _summary_figures(sections, headline)) else {})},
+                          has_study=has_study), **_chapter_tables(sections), **harness_tables},
         no_reliability=no_reliability,
     )
 

@@ -32,9 +32,9 @@ def test_template_rows_are_an_uncategorised_assumptions_appendix_not_measurement
 
 
 def test_absent_ledger_is_document_only_and_keeps_the_master_evidence_hash():
-    # Hash re-captured when the no-study hint was reworded (#2499); first captured on unmodified report modules at master
+    # Captured before implementation, on unmodified report modules at master
     # c9508d4c40fefab39ece792326eb2f8f4b96a9e8 (plan-only a1c9e5b).
-    original_hash = "6fb054e5a28f3ad21b7c6e85ac4aa20fe0a0b40c5c9d2d4db27834360bd237e9"
+    original_hash = "0123bc4df2c312a435863ed3b377cff469b4363ef5c48c429db9a9f2aee7590c"
     base = _collect()
     assert E.evidence_hash(base) == original_hash
     assert _collect(template_ledger=None).model_dump() == base.model_dump()
