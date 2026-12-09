@@ -10,11 +10,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   commercialApi, NoCommercialConfigError, SolverInFlightError, StaleEditError,
   type DesignerContext, type TemplateResult,
-} from '../../../api/commercial'
-import type { ParticipantRole, ValueFlowConfig } from '../../../api/types'
-import { Dialog } from '../../../components/Dialog'
-import { useUIStore } from '../../../store/uiStore'
-import { nk } from '../../../utils/queryKeys'
+} from '../../api/commercial'
+import type { ParticipantRole, ValueFlowConfig } from '../../api/types'
+import { Dialog } from '../../components/Dialog'
+import { useUIStore } from '../../store/uiStore'
+import { nk } from '../../utils/queryKeys'
 import {
   addExternal, clearHub, draftNeeds, fillDraft, initialConfig, ownerOf, payeeOf, problemSection,
   removeHubMember, removeKindRule, resolvedPayee, ROLES, setOwner, setPayee, TEMPLATES, update,
@@ -350,7 +350,7 @@ export default function ParticipantsDesigner() {
           <select aria-label="Export revenue goes to" className={input}
                   value={cfg.export_revenue_to ?? 'site_party'}
                   onChange={e => setCfg(update(cfg, { export_revenue_to: e.target.value as 'site_party' | 'asset_owner' }))}>
-            <option value="site_party">{c.site_party} (the site party)</option>
+            <option value="site_party">{c.site_party}, the site party</option>
             <option value="asset_owner">each generator's owner</option>
           </select>
         </label>

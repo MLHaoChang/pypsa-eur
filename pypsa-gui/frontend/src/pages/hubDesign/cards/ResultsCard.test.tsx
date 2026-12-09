@@ -14,7 +14,7 @@ import { headline } from '../headline'
 import { money } from '../../../utils/money'
 import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { DC_TEMPLATE, REPORT, SITE_TEMPLATE, review } from '../testFixtures'
-import { EDITED_TEXT, FRESHNESS_UNKNOWN_TEXT, ResultsCard } from './ResultsCard'
+import { EARLIER_SOLVE_TEXT, EDITED_TEXT, FRESHNESS_UNKNOWN_TEXT, ResultsCard } from './ResultsCard'
 import { useProjectFlow } from '../../../hooks/useProjectFlow'
 import { useProjectRun } from '../../../hooks/useProjectRun'
 
@@ -161,8 +161,9 @@ describe('ResultsCard product cost (issue 28)', () => {
     expect(tile.getAttribute('title')).toBe('Levelised cost of the ammonia this design produces, per tonne, as the study priced it.')
   })
   it('dims both product tiles under the one Out of date banner, as the cost tile', async () => {
-    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, tea: {
-      lcoh_eur_per_kg: 2.345, lcoh_status: 'ok', lcoa_eur_per_t: 612.4, lcoa_status: 'ok' } }))
+    // A server that cannot say whether the network was edited (DC-02 keeps a solve-only stale current).
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study({ ...REPORT, tea: {
+      lcoh_eur_per_kg: 2.345, lcoh_status: 'ok', lcoa_eur_per_t: 612.4, lcoa_status: 'ok' } }), edited_since_study: null })
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true, source: 'stored report' }))
     mount()
     expect((await screen.findByTestId('hub-results-stale')).textContent).toContain('Out of date')
@@ -263,8 +264,9 @@ describe('ResultsCard body', () => {
       .toBe('Also checked: PV, UPS battery: no shortfall, the site copes without them.')
   })
 
-  it('stale banner from the boolean (not the source text)', async () => {
+  it('stale banner from the boolean (not the source text) when the server cannot say whether it was edited', async () => {
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true, source: 'stored report' }))
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: null })
     mount()
     // The shared stale state (UX audit L5), not a custom banner.
     const stale = await screen.findByTestId('hub-results-stale')
@@ -277,7 +279,25 @@ describe('ResultsCard body', () => {
     expect(tile.getAttribute('data-state')).toBe('ready')
     expect(tile.textContent).not.toContain('Out of date')
     expect(tile.querySelector('.opacity-60')).not.toBeNull()
-    expect(stale.querySelector('button')?.textContent).toBe('Go to Goal and run the study')
+    // MG-02 (owner): the way to refresh is section 9's Run, never Goal (which has none).
+    const go = stale.querySelector('button')!
+    expect(go.textContent).toBe('Go to Readiness and run ›')
+    fireEvent.click(go)
+    expect(useUIStore.getState().activeSection).toBe('readiness')
+    expect(useUIStore.getState().runBlockScrollRequest).toBe(true)
+  })
+
+  it('a dispatch solve with no edit since keeps the study, labelled from the earlier solve (DC-02)', async () => {
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: false })
+    mount()
+    expect((await screen.findByTestId('hub-results-earlier-solve')).textContent).toBe(EARLIER_SOLVE_TEXT)
+    expect(screen.queryByTestId('hub-results-stale')).toBeNull()
+    expect(screen.queryByTestId('hub-results-freshness-unknown')).toBeNull()
+    const card = screen.getByTestId('hub-card-results')
+    expect(card.textContent).not.toContain('Out of date')
+    expect(card.textContent).not.toContain('Not all figures describe the current design')
+    expect(card.textContent).toContain('from the earlier solve')
   })
 
   it('says once, in words, that uncompared results were never checked (PG-12)', async () => {
@@ -416,11 +436,11 @@ describe('ResultsCard before the study (UX S6, G2)', () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(null)
     const user = mount()
     const card = await screen.findByTestId('hub-card-results')
-    await screen.findByText('Go to Goal and run the study')
+    await screen.findByText('Go to Readiness and run ›')
     expect(card.textContent).toContain('The study writes its verdict, cost and risks here.')
     expect(screen.queryByTestId('hub-results-verdict')).toBeNull()
-    await user.click(screen.getByText('Go to Goal and run the study'))
-    expect(useHubDesignStore.getState().step).toBe('goal')
+    await user.click(screen.getByText('Go to Readiness and run ›'))
+    expect(useUIStore.getState().activeSection).toBe('readiness')
   })
 
   it('says the study is running, with no action', async () => {
@@ -429,7 +449,7 @@ describe('ResultsCard before the study (UX S6, G2)', () => {
     mount()
     const card = await screen.findByTestId('hub-card-results')
     await waitFor(() => expect(card.textContent).toContain('The study is running'))
-    expect(screen.queryByText('Go to Goal and run the study')).toBeNull()
+    expect(screen.queryByText('Go to Readiness and run ›')).toBeNull()
   })
 })
 
@@ -450,7 +470,7 @@ describe('ResultsCard source run (control-strategy 06)', () => {
     expect(cost.getAttribute('data-state')).toBe('ready')
     expect(screen.getByTestId('hub-results-source-from').textContent).toMatch(/^From the optimisation, 2026-11-1[78] \d\d:\d\d$/)
     expect(screen.getByTestId('hub-results-source-missing').textContent)
-      .toBe('The reliability study has not run·Go to Goal and run the study ›')
+      .toBe('The reliability study has not run·Go to Readiness and run ›')
     // Guided's cost words (UX 34 on #2140): a single period's figure is a year's; no solve, LP or objective.
     expect(cost.textContent).toContain('Yearly cost')
     expect(screen.getByTestId('hub-results-dispatch').textContent).not.toMatch(/solve|LP|objective|Total system cost/)

@@ -17,6 +17,7 @@ from routers.projects import _RESULTS_STATE_KEYS
 from services.project_context import (
     LIFECYCLE_KEYS,
     RESULT_STATE_KEYS,
+    SOLVE_COPY_KEYS,
     STUDY_KEYS,
     ProjectSolverState,
 )
@@ -55,12 +56,21 @@ def test_every_field_is_classified_exactly_once():
     # mirror, `eh_study_record`, which is result state, compared against
     # `network_revision` at read time and never trusted as current (P33b D-1).
     # The live `eh_study` key itself stays in STUDY_KEYS only.
+    #
+    # ★ SOLVE_COPY_KEYS (provenance-graph 14) is a fifth group: the solve-time
+    # copy of the network is saved as its own `solve_snapshot.nc`, so it must
+    # not be result state (that would pickle a network into
+    # `results_state.pkl`), yet a project switch or "New" must clear it.
     classified = (set(LIFECYCLE_KEYS) | {"solver_config"}
-                  | set(RESULT_STATE_KEYS) | set(STUDY_KEYS))
+                  | set(RESULT_STATE_KEYS) | set(STUDY_KEYS)
+                  | set(SOLVE_COPY_KEYS))
     assert classified == _field_names()
     # Disjoint groups: counts sum to the field total (no key in two groups).
     assert (len(LIFECYCLE_KEYS) + 1 + len(RESULT_STATE_KEYS)
-            + len(STUDY_KEYS)) == len(_field_names())
+            + len(STUDY_KEYS) + len(SOLVE_COPY_KEYS)) == len(_field_names())
+    # …and the solve copy is in neither persistence group: it has its own file.
+    assert not (set(SOLVE_COPY_KEYS) & set(RESULT_STATE_KEYS))
+    assert not (set(SOLVE_COPY_KEYS) & set(LIFECYCLE_KEYS))
     # …and the study keys are in NEITHER persistence group, which is the
     # property that keeps a study off disk.
     assert not (set(STUDY_KEYS) & set(RESULT_STATE_KEYS))

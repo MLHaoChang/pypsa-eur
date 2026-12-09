@@ -61,6 +61,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import timezone
 from typing import Any
+from services import solve_snapshot
 from services.failure_taxonomy import classify_failure
 
 logger = logging.getLogger(__name__)
@@ -1778,6 +1779,7 @@ class SolveQueue:
             # of sim._state_update). run_simulation pushes its side-results
             # through this sink, so they land on the solving ctx — for a
             # background solve that is NOT the foreground's state.
+            @solve_snapshot.keeper  # the project's own state: a successful solve keeps its copy (pg 14)
             def ctx_state_update(**kw):
                 with ctx.solver_state_lock:
                     ctx.solver_state.update(kw)

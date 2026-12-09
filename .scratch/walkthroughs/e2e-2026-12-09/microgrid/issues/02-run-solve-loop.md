@@ -1,6 +1,6 @@
 # Guided: investment case needs a solve, and running the solve marks the study out of date; the link then lands on a step with no Run button
 
-Status: ready-for-agent (owner MG-02 (a): retarget the stale-results button to section 9; after #2409 merges)
+Status: done (#2483; owner MG-02 (a): the run-the-study links go to Readiness and run, section 9)
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-09)
 

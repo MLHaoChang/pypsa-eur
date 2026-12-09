@@ -15,6 +15,23 @@ logger = logging.getLogger("pypsa_gui.asset_results")
 router = APIRouter()
 
 
+def _served_run():
+    """``(network, build_response kwargs)``: the live network, or while its kept run is stale the copy its
+    solve kept with that solve's own config and price limit, so an asset reads that run's own figures
+    labelled out of date (provenance-graph 14) and never pairs them with settings edited since."""
+    from harness.solve_validity import solved_price_limit
+    from routers.results import _stale_run_snapshot
+
+    n = PyPSAService.get_network()
+    run = _stale_run_snapshot(n)
+    if run is None:
+        return n, {}
+    return run.network, {
+        "solver_config": run.cfg,
+        "price_limit": solved_price_limit(run.state, run.network),
+    }
+
+
 @router.get("/assets", operation_id="list_asset_results_assets")
 def list_assets():
     """Every selectable asset, transient rows filtered out."""
@@ -99,7 +116,7 @@ def get_asset_results(
     if source not in ("lopf", "ac_pf"):
         source = "lopf"  # fail soft, matching every other results endpoint
 
-    n = PyPSAService.get_network()
+    n, run_kwargs = _served_run()
     df = getattr(n, svc.C.attr_for(component_class))
     if name not in df.index:
         raise HTTPException(404, f"No {component_class} named '{name}'")
@@ -109,6 +126,7 @@ def get_asset_results(
         return svc.build_response(
             n, component_class, name, category=category, metric_ids=metric_ids,
             source=source, from_iso=from_, to_iso=to, period=period, mode=mode,
+            **run_kwargs,
         )
     except HTTPException:
         raise

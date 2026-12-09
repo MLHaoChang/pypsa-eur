@@ -1192,3 +1192,44 @@ def test_q2_q3_q4_q6_engine_shapes_on_master():
             "services.finance.case.scale_capex",
             "services.finance.case.effective_parts"} <= frozen
     assert "services.commercial.binding.bind_commercial" in frozen      # Q15, IC ask 3
+
+
+def test_a_study_option_and_variant_fork_of_a_planning_project_keeps_its_kind_and_clears_the_source_paths(
+    local_mode_db,
+):
+    """PIO06-FORK-1 on the study forks: kind kept, no run/, no path into the base."""
+    from db.models import User
+    from services import gridspine_service as gs
+    from services import project_registry
+    from services.study import forks
+
+    session_local, user_id, _ = local_mode_db
+    with session_local() as db:
+        user = db.get(User, user_id)
+        base = project_registry.create_root(db, user, "pio06-base")
+        base.project_kind = gs.PLANNING_DYNAMICS
+        db.commit()
+        base_dir = project_registry.ensure_project_dir(base)
+        (base_dir / "metadata.json").write_text("{}")
+        (base_dir / "gridspine" / "run").mkdir(parents=True)
+        (base_dir / "gridspine" / "run" / "manifest.json").write_text("{}")
+        (base_dir / "gridspine" / "config.json").write_text(
+            json.dumps({"hours": 3, "from_dispatch": str(base_dir / "run"),
+                        "from_network": str(base_dir / "network.nc")})
+        )
+        made = [
+            forks.create_option_fork(db, user_id, base_row=base, study_id="s" * 32,
+                                     option_id="bess_2h", network=_site_network("bess_2h"),
+                                     solver_config=_solver_config(None)),
+            forks.create_variant_fork(db, user_id, base_row=base, study_id="s" * 32,
+                                      variant_id="v1", network=_site_network("bess_2h"),
+                                      solver_config=_solver_config(None)),
+        ]
+        for fork in made:
+            assert fork.project_kind == gs.PLANNING_DYNAMICS
+            fdir = project_registry.project_dir(fork)
+            cfg = json.loads((fdir / "gridspine" / "config.json").read_text())
+            assert cfg["hours"] == 3
+            assert all(cfg.get(k) is None for k in gs.DISPATCH_SOURCE_KEYS)
+            assert str(base_dir) not in json.dumps(cfg)
+            assert not (fdir / "gridspine" / "run").exists()

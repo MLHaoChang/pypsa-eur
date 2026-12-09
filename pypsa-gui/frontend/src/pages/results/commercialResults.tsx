@@ -7,12 +7,12 @@ import ResultState from '../../components/ResultState'
 import ResultsOutOfDate from '../../components/ResultsOutOfDate'
 import { financeApi } from '../../api/finance'
 import { simulationApi } from '../../api/simulation'
-import { useUIStore } from '../../store/uiStore'
+import { useUIStore, type EconomicsTab } from '../../store/uiStore'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { displayName } from '../../utils/displayName'
 import { nk } from '../../utils/queryKeys'
 import { signedMoney } from '../../utils/money'
-import { withReturnFrom } from '../../layout/flowNavigation'
+import { openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { openPanel } from './openPanel'
 
 /** The project's currency: the finance inputs' (blank reads EUR, as their form says). */
@@ -54,15 +54,31 @@ export const fmtMwh = (v: number | null | undefined) =>
 export const fmtPrice = (v: number | null | undefined) =>
   (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
-/** Link to section 7's tariffs and contracts, mode-aware, with Back to Results. */
-export function InputsLink() {
+/** Link to a section-7 block (default 7a, the tariffs), with a Back pill to
+ *  where it was clicked. Guided opens section 7 in place at that block; Expert
+ *  opens the block's tab. */
+export function InputsLink({ block = 'prices', label = 'Tariffs and contracts ›', testId = 'commercial-inputs-link',
+  backTo = 'Results & reports', back }:
+  { block?: EconomicsTab; label?: string; testId?: string; backTo?: string
+    /** The Results tab (and block) the link sits in, which Back shows again. */
+    back?: { tab: string; section?: string } } = {}) {
   return (
-    <button type="button" className="text-[11px] underline text-link" data-testid="commercial-inputs-link"
-            onClick={() => withReturnFrom(() => {
-              useUIStore.getState().requestEconomicsTab('tariffs')
+    <button type="button" className="text-[11px] underline text-link" data-testid={testId}
+            onClick={() => { withReturnFrom(() => {
+              if (useUIStore.getState().uiMode === 'guided') {
+                openSectionInGuided('commercial')
+                // The block renders on the next frame; bring it into view.
+                setTimeout(() => document.querySelector(`[data-testid="commercial-block-${block}"]`)
+                  ?.scrollIntoView?.({ block: 'start' }), 0)
+                return
+              }
+              useUIStore.getState().requestEconomicsTab(block)
               openPanel('commercial', 'economics')
-            }, 'Results & reports')}>
-      Tariffs and contracts ›</button>
+            }, backTo)
+            // Without it, Back reopens Results on its first tab (as showResultsTab's `back`).
+            const o = useUIStore.getState().flowReturn
+            if (back && o) useUIStore.setState({ flowReturn: { ...o, resultsBack: back } }) }}>
+      {label}</button>
   )
 }
 

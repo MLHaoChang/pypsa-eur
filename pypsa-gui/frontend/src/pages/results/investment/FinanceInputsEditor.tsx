@@ -23,6 +23,7 @@ import {
 } from './financeModel'
 import { ACTION } from './actionStyle'
 import { figureName } from '../../../utils/figureWords'
+import { RATE_WORDS } from '../../economics/rateWords'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 const ESCALATION: EscalationClass[] = ['opex', 'fuel', 'tariff', 'ppa', 'export', 'capex']
@@ -58,6 +59,13 @@ function Row({ label, hint, errors, children }: {
       </div>
     </div>
   )
+}
+
+/** A share, said so; a value of 1 or more is a percentage typed as a share, so say what it means. */
+export function targetIrrHint(v: unknown): string {
+  return typeof v === 'number' && v >= 1
+    ? `Enter a share: 0.08 is 8 %. ${v} would be ${Math.round(v * 100)} %.`
+    : '(share)'
 }
 
 function NumField({ label, hint, value, onChange, errors, int }: {
@@ -496,7 +504,8 @@ function Form({ d, set, errors, report, assets }: {
       </fieldset>
       <fieldset className="border border-border rounded p-2 space-y-1">
         <legend className="font-semibold">Rates (nominal, as shares: 0.07 = 7 %)</legend>
-        <NumField label="WACC" value={d.wacc_nominal} errors={e('wacc_nominal')}
+        <NumField label={RATE_WORDS.wacc} value={d.wacc_nominal} errors={e('wacc_nominal')}
+                  hint="Discounts the investment case’s cashflows. The optimisation uses its own discount rate, beside it in Finance."
                   onChange={v => set('wacc_nominal', v)} />
         <NumField label="Cost of equity" value={d.cost_of_equity} errors={e('cost_of_equity')}
                   onChange={v => set('cost_of_equity', v)} />
@@ -535,7 +544,7 @@ function Form({ d, set, errors, report, assets }: {
             <TextField label="PPA contract" hint="(blank: the case's single owner-sold PPA)"
                        value={sp.contract_id} errors={e('solve_ppa.contract_id')}
                        onChange={v => set('solve_ppa', withKey(sp, 'contract_id', v))} />
-            <NumField label={figureName('target_equity_irr')} hint="(share)" value={sp.target_irr}
+            <NumField label={figureName('target_equity_irr')} hint={targetIrrHint(sp.target_irr)} value={sp.target_irr}
                       errors={e('solve_ppa.target_irr')}
                       onChange={v => set('solve_ppa', withKey(sp, 'target_irr', v))} />
             <NumField label="Target year" hint="(operating year)" int value={sp.target_year}

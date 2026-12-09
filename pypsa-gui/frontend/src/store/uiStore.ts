@@ -79,6 +79,8 @@ export type SlidePanel = 'timeseries' | 'simparams' | 'horizon' | 'results' | 's
 // Command-palette open mode. `null` = closed. `'all'` = full surface (⌘K).
 // `'projects'` = focused project switcher (⌘P).
 export type PaletteMode = 'all' | 'projects' | null
+/** A tab of the Economics panel: section 7's five blocks (K1) and the asset-cost summary. */
+export type EconomicsTab = 'prices' | 'contracts' | 'markets' | 'finance' | 'parties' | 'assets'
 export type SidebarMode = 'expanded' | 'icon' | 'hidden'
 // Four canvas views:
 //   blank      — current React Flow grid (full edit, drag-to-move)
@@ -570,8 +572,8 @@ interface UIStore {
    *  sweep's new cases. Cleared by the next navigation, a project change or the
    *  user's next click in the Scenarios panel. */
   scenariosHighlight: string[] | null
-  // Economics opens on this tab once (the commercial library's "Open Tariffs & contracts").
-  economicsTabRequest: 'basis' | 'assets' | 'tariffs' | null
+  // Economics opens on this tab once (the commercial library's "Open Prices & tariffs").
+  economicsTabRequest: EconomicsTab | null
   // Solver Settings opens on this block once (the lifetime and CO₂ links in Assets and Economics).
   solverBlockRequest: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | null
   /** Request-then-scroll to the Grid codes section of the Grid connection part (AS-10). */
@@ -798,7 +800,7 @@ interface UIStore {
   clearResultsWindowRequest: () => void
   requestResultsView: (request: ResultsViewRequest) => void
   clearResultsViewRequest: () => void
-  requestEconomicsTab: (tab: 'basis' | 'assets' | 'tariffs') => void
+  requestEconomicsTab: (tab: EconomicsTab) => void
   clearEconomicsTabRequest: () => void
   requestSolverBlock: (block: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc') => void
   clearSolverBlockRequest: () => void
