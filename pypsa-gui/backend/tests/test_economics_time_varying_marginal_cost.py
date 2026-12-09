@@ -204,11 +204,20 @@ def _split_storage_network():
     n.snapshot_weightings.loc[:, :] = W
     n.add("Bus", "ac", carrier="AC")
     n.add("Load", "load", bus="ac", p_set=20.0)
-    n.add("Generator", "import", bus="ac", carrier="import", p_nom=1e3, marginal_cost=0.0)
+    n.add(
+        "Generator", "import", bus="ac", carrier="import", p_nom=1e3, marginal_cost=0.0
+    )
     n.generators_t.marginal_cost["import"] = _price(24)
     add_split_storage(
-        n, "bat", "ac", "energy_bess", carrier="battery", p_nom=10.0,
-        efficiency_charge=0.93, efficiency_discharge=0.92, marginal_cost=0.0,
+        n,
+        "bat",
+        "ac",
+        "energy_bess",
+        carrier="battery",
+        p_nom=10.0,
+        efficiency_charge=0.93,
+        efficiency_discharge=0.92,
+        marginal_cost=0.0,
     )
     vom = np.linspace(0.5, 3.0, 24)
     n.links_t.marginal_cost["bat discharger"] = vom
