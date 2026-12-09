@@ -452,6 +452,22 @@ def start_apply_job(project, user_id) -> dict:
         raise HTTPException(status_code=422, detail="run the campus study first: the cuts come from its "
                                                     "island hours, and each trial reruns it")
     settings = json.loads(settings_path.read_text())
+    # GRID-04 (GK A): each trial reruns the campus study with these settings, which a changed grid code
+    # would refuse mid-job; refuse here instead, before anything starts, naming both codes.
+    from services import grid_code_setting
+
+    try:
+        set_code = grid_code_setting.stored(project)
+    except grid_code_setting.SettingUnreadable as exc:
+        raise HTTPException(status_code=422, detail={"error_kind": "grid_code_setting_unreadable",
+                                                     "message": str(exc)})
+    if set_code is not None and set_code != settings.get("profile"):
+        known = ce.profiles(project)
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "grid_code_is_project_setting",
+            "message": f"The last campus study ran on {known.get(settings.get('profile'), settings.get('profile'))}, "
+                       f"and the project's grid code is now {known.get(set_code, set_code)}. Run the campus "
+                       "study again first: each trial reruns it."})
     if not _new_cuts(_proposed_rows(project), _state(project)["cuts"]):
         raise HTTPException(status_code=422, detail="nothing to apply: the last campus run proposes no "
                                                     "cut the hub can take")

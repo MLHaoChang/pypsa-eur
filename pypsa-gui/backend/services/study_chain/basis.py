@@ -351,8 +351,15 @@ def _grid_codes():
     return grid_codes
 
 
-def _load_profile(name: str, extra_dirs=()) -> dict:
-    return _grid_codes().load_grid_code(name, extra_dirs=extra_dirs)
+def _load_profile(name: str) -> dict:
+    return _grid_codes().load_grid_code(name)
+
+
+def _load_project_profile(name: str, profile_dirs=()) -> dict:
+    """``_load_profile``, or a project's published profile when ``profile_dirs`` is given (GRID-04)."""
+    if not profile_dirs:
+        return _load_profile(name)
+    return _grid_codes().load_grid_code(name, extra_dirs=profile_dirs)
 
 
 def _from_limit(profile: dict, lim: Mapping, value: Any, unit: str, rule: str) -> dict:
@@ -564,14 +571,28 @@ def default_basis(
     config = dict(solver_config or {})
     goal = effective_goal(config, template)
     pq = study_limits(_load_profile(PQ_PROFILE))
-    freq = study_limits(_load_profile(frequency_profile, profile_dirs))
+    freq = study_limits(_load_project_profile(frequency_profile, profile_dirs))
     if "frequency_band" not in freq and frequency_profile != FREQUENCY_PROFILE:
         # GRID-04: the project's code states no continuous band in the form read here (only "<a>-<b> Hz
-        # unlimited" is): the band stays FREQUENCY_PROFILE's, as before the setting, and cites that code.
-        frequency_profile, freq = (
-            FREQUENCY_PROFILE,
-            study_limits(_load_profile(FREQUENCY_PROFILE)),
+        # unlimited" is). The band stays FREQUENCY_PROFILE's, as before the setting, but as an assumed
+        # user choice whose note says so, never a cite of either code (GK A).
+        set_title = _load_project_profile(frequency_profile, profile_dirs).get(
+            "title", frequency_profile
         )
+        fallback = _load_profile(FREQUENCY_PROFILE)
+        frequency_profile, freq = FREQUENCY_PROFILE, study_limits(fallback)
+        if "frequency_band" in freq:
+            band = {
+                k: v
+                for k, v in freq["frequency_band"].items()
+                if k not in ("cite", "note")
+            }
+            freq["frequency_band"] = {
+                **band,
+                "source": USER_CHOICE,
+                "note": f"{set_title} states no continuous frequency band; the band is "
+                f"{fallback.get('title', FREQUENCY_PROFILE)}'s (assumed).",
+            }
     _need(
         "frequency_band" in freq,
         f"the {frequency_profile} profile no longer states its continuous frequency band",

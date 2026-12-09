@@ -3,6 +3,10 @@
     "grid_code_is_project_setting": {
       "surface": "inline",
       "why": "A campus study run that names another grid code than the project's stored one is refused with 422, not silently held to either; the message names the project's code and says to change it in Connection (GRID-04)."
+    },
+    "grid_code_setting_unreadable": {
+      "surface": "inline",
+      "why": "The project's grid-code setting file exists but cannot be read (not JSON, or names no grid code). It is named, never read as none stored (GRID-04, GK A G4-2): the scorecard, the campus run and the island cuts refuse with 422 naming the file, and setting the grid code again rewrites it."
     }
   }
 }

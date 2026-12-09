@@ -65,13 +65,39 @@ def test_the_stored_setting_wins_over_the_last_run(hub):  # noqa: F811
     assert json.loads(_setting_file(hub).read_text()) == {"profile": "generic_assumed"}
 
 
-def test_an_unreadable_setting_file_reads_as_none_stored(hub):  # noqa: F811
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{not json",
+        json.dumps({"profile": 3}),
+        json.dumps({"profile": ""}),
+        json.dumps(["eu_rfg_dcc_ce"]),
+        json.dumps({}),
+    ],
+)
+def test_an_unreadable_setting_file_is_named_never_read_as_none_stored(hub, text):  # noqa: F811
+    """GK A G4-2: a malformed file is reported by its path; every reader refuses, a PUT rewrites it."""
+    from fastapi import HTTPException
+
+    _last_run(hub, "us_ieee2800_nerc")
     path = _setting_file(hub)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("{not json")
-    assert gcs.stored(hub) is None and gcs.resolve(hub)["source"] == "default"
-    path.write_text(json.dumps({"profile": 3}))
-    assert gcs.stored(hub) is None
+    path.write_text(text)
+    with pytest.raises(
+        gcs.SettingUnreadable,
+        match=r"campus_electrical/grid_code.json\) cannot be read",
+    ):
+        gcs.stored(hub)
+    code = gcs.resolve(hub)
+    assert (code["id"], code["source"], code["missing"]) == (None, "set", True)
+    assert "cannot be read" in code["unreadable"] and code["trgc"] is False
+    with pytest.raises(HTTPException) as exc:
+        G.grid_readiness_for(hub, source="saved")
+    assert exc.value.detail["error_kind"] == "grid_code_setting_unreadable"
+    with pytest.raises(HTTPException) as exc:
+        ce._settings({}, ce.profiles(hub), hub)
+    assert exc.value.detail["error_kind"] == "grid_code_setting_unreadable"
+    assert gcs.put(hub, "generic_assumed")["source"] == "set"
+    assert json.loads(path.read_text()) == {"profile": "generic_assumed"}
 
 
 def test_a_published_profile_resolves_with_its_title_and_process(hub):  # noqa: F811
@@ -82,6 +108,7 @@ def test_a_published_profile_resolves_with_its_title_and_process(hub):  # noqa: 
         "title": "SAGC test profile",
         "source": "set",
         "missing": False,
+        "unreadable": None,
         "process": "trgc",
         "trgc": True,
     }
@@ -101,6 +128,7 @@ def test_a_stored_id_that_no_longer_loads_is_named_missing_never_replaced(hub): 
         "title": "ksa",
         "source": "set",
         "missing": True,
+        "unreadable": None,
         "process": None,
         "trgc": False,
     }
@@ -252,9 +280,19 @@ def test_the_basis_frequency_band_follows_only_a_set_code_that_states_one(hub): 
     # The last run alone does not move it: the basis keeps FREQUENCY_PROFILE (byte-identity, on purpose).
     _last_run(hub, "us_ieee2800_nerc")
     assert study_chain.study_basis(pdir) == default
-    # A set code that states no band in the form read: the band stays the EU one, cited as such.
+    # A set code that states no band in the form read: the EU band, as an assumed choice that says so.
     gcs.put(hub, "us_ieee2800_nerc")
-    assert study_chain.study_basis(pdir) == default
+    band = study_chain.study_basis(pdir)["basis"]["criteria"]["frequency_band"]
+    assert (
+        band["value"] == [49.0, 51.0]
+        and band["source"] == "user_choice"
+        and "cite" not in band
+    )
+    assert band["note"] == (
+        "US: IEEE 2800-2022 (on-site IBR) and NERC PRC-029-1 / PRC-024-3, with the site's own range "
+        "assumed states no continuous frequency band; the band is EU RfG (2016/631) and DCC "
+        "(2016/1388), Continental Europe's (assumed)."
+    )
     # A set code that states one: its band, citing it.
     _publish(hub, "ksa", title="SAGC test profile", dynamic_requirements=SIXTY_HZ)
     gcs.put(hub, "ksa")
@@ -349,3 +387,51 @@ def test_a_run_body_that_names_no_code_takes_the_stored_one(hub):  # noqa: F811
 def test_the_setting_file_is_readable_like_its_siblings(hub):  # noqa: F811
     gcs.put(hub, "generic_assumed")
     assert _setting_file(hub).stat().st_mode & 0o777 == 0o644
+
+
+# ── GK A: the run freeze and the island-cuts rerun follow a set code ────────
+
+
+def test_the_run_freeze_holds_to_a_set_code_in_every_branch(hub):  # noqa: F811
+    from services import run_actions
+
+    _publish(hub, "mine", title="Mine")
+    assert run_actions.choose(hub)["id"] == "mine"  # one published, none set: that one
+    gcs.put(hub, "us_ieee2800_nerc")  # set to a code not published
+    with pytest.raises(run_actions.FreezeError) as exc:
+        run_actions.choose(hub)
+    assert exc.value.state == "not_published" and "us_ieee2800_nerc" in str(exc.value)
+    _publish(hub, "other", title="Other")
+    gcs.put(hub, "other")  # two published: the set one
+    assert run_actions.choose(hub)["id"] == "other"
+    _setting_file(hub).write_text("{bad")
+    with pytest.raises(run_actions.FreezeError) as exc:
+        run_actions.choose(hub)
+    assert exc.value.state == "setting_unreadable"
+
+
+def test_the_island_cuts_refuse_before_starting_when_the_code_changed_since_the_run(
+    hub,  # noqa: F811
+    monkeypatch,
+):
+    from fastapi import HTTPException
+
+    from services import campus_island_cuts as cuts
+
+    pdir = project_registry.project_dir(hub)
+    (pdir / "solver_config.json").write_text(json.dumps({"island_constraints": True}))
+    _last_run(hub, "generic_assumed")
+    monkeypatch.setattr(
+        cuts, "_new_cuts", lambda *a: pytest.fail("reached past the grid-code check")
+    )
+    gcs.put(hub, "us_ieee2800_nerc")
+    with pytest.raises(HTTPException) as exc:
+        cuts.start_apply_job(hub, None)
+    assert (
+        exc.value.status_code == 422
+        and exc.value.detail["error_kind"] == "grid_code_is_project_setting"
+    )
+    assert (
+        "The last campus study ran on Generic assumed limits"
+        in exc.value.detail["message"]
+    )

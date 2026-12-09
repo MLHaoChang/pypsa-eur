@@ -225,7 +225,11 @@ def _scorecard_inputs(env, n):
     from services import grid_code_setting
 
     # GRID-04: the project's set grid code first, then the last run's, then the default (the resolver's order).
-    profile_id = grid_code_setting.stored_dir(d) or chosen or ce.DEFAULTS["profile"]
+    try:
+        set_code = grid_code_setting.stored_dir(d)
+    except grid_code_setting.SettingUnreadable as exc:
+        return G.NoEvidence("grid_code_unreadable", str(exc))
+    profile_id = set_code or chosen or ce.DEFAULTS["profile"]
     profile, error = gr._load_profile(
         profile_id, (d / ce.SUBDIR / ce.GRID_CODES_SUBDIR,)
     )

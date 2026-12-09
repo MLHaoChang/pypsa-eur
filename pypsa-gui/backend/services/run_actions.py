@@ -205,18 +205,28 @@ def choose(project) -> dict:
     campus card names none of them, or when it no longer loads."""
     from services import campus_electrical_service as ce
 
+    from services import grid_code_setting
+
     codes = published(project)
     if not codes:
         raise FreezeError("none_published", "publish the grid-code profile")
-    if len(codes) == 1:
+    # GRID-04 (GK A): a set grid code decides in every branch; the run is held to it or refused naming it.
+    try:
+        set_code = grid_code_setting.stored(project)
+    except grid_code_setting.SettingUnreadable as exc:
+        raise FreezeError("setting_unreadable", str(exc)) from exc
+    if set_code is not None:
+        if set_code not in codes:
+            raise FreezeError(
+                "not_published",
+                f"the project's grid code {set_code} is not a published profile: publish it, or set "
+                "the project's grid code to a published one",
+            )
+        profile_id = set_code
+    elif len(codes) == 1:
         profile_id = next(iter(codes))
     else:
-        from services import grid_code_setting
-
-        # GRID-04: the project's set grid code first, else the campus study's last run.
-        profile_id = grid_code_setting.stored(project) or _saved_settings(project).get(
-            "profile"
-        )
+        profile_id = _saved_settings(project).get("profile")
         if profile_id not in codes:
             raise FreezeError(
                 "not_picked",
