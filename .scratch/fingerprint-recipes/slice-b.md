@@ -20,4 +20,3 @@ Closed:
 - GK B R2: one probe or bundle poll over every pinned stage walks the inputs once (walk-count pin in test_input_recipes_stored.py; the WIP before it walked 7 times).
 - Harness/workbook sites: 17 pins in test_input_recipes_harness.py, each red with its site reverted (18 sites).
 - Slice B must merge before 05 (v2) does.
-- Slice B must merge before 05 (v2) does.

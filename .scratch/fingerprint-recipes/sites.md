@@ -25,6 +25,10 @@ Paths under `pypsa-gui/backend/`. "rec" = where the recorded value comes from. S
 Status: PR-B (slice B). ic_sensitivity.py: 272/301 `saved_base` no change (live and saved both read now); 315/344 `evaluate` PR-B.
 project_summary.py:139; run_envelope.py:1821, 2035, 2142; assistant_tasks.py:364; experiments.py:495, 541, 586; ic_sensitivity.py:344 (`evaluate`); run_envelope `settle`, `admitted_write` receipt, `answering`, `_grant_setup` precheck; study_chain/record.py:521; study/supply_architecture_runner.py:384; workflow_tools.py:954; results_workbook/scenarios.py:306;
 harness/effects.py:141, 229, 301, 320; harness/experiment_execution.py:191, 289, 420; harness/experiment_reconciliation.py:225, 232; harness/experiment_comparison.py:43, 120, 171; harness/experiment_two_case.py:161; harness/navigation.py:434; harness/navigation_join.py:44; harness/run_shipped_engine.py:787; harness/sensitivity_comparison.py:271.
+No change, with reason (PR-B):
+- harness/effects.py:~324 `actual == after`: `after` is reserve's durable `expected_after_sha256`, read in the same turn as `actual`; a recipe change between reserve and reconcile (an upgrade mid-turn) fails closed to "uncertain", never to a false current.
+- harness/experiment_comparison.py:120: run evidence fingerprint vs preflight, both recorded.
+- harness/experiment_comparison.py:171/182: two cases' preflights, both recorded. Cases prepared under different recipes read `inputs_differ`; there is no live inputs to re-match against, and that label is a comparison note, not "Out of date".
 run_gates.py:1868 (before/after in one evaluation): no recipe question.
 
 ## Wrappers

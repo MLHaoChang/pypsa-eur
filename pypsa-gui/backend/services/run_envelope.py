@@ -2033,12 +2033,13 @@ def chain_head(task_path, ctx, read=None):
         envelope = _load(task_path)
     if envelope is None or envelope["state"] != "granted":
         return None, None
-    if read is not None:
-        read.update(found, envelope_id=envelope["id"])
     last, revision = _last(envelope)
     if current and current != last:
-        # A link written under an older recipe (FP-OLD-1): one more walk, only on a mismatch.
+        # A link written under an older recipe (FP-OLD-1): one more walk, only on a mismatch. Matched before
+        # `read` takes the identity, so the step's receipt echoes the link's recorded fingerprint.
         current = found["fingerprint"] = _fingerprint(ctx, last)
+    if read is not None:
+        read.update(found, envelope_id=envelope["id"])
     if not current:
         return current, "fingerprint_unreadable"
     moved = current != last or (revision is not None and found["network_revision"] != revision)

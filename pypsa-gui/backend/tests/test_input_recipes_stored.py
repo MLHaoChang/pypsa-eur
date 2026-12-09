@@ -113,7 +113,8 @@ def test_chain_head_on_a_v1_link_is_no_drift(envelope_ctx, monkeypatch):
     monkeypatch.setattr(run_envelope, "_load", lambda path: envelope)
     read = {}
     assert run_envelope.chain_head("task.json", envelope_ctx, read=read) == (V1[0], None)
-    assert read["envelope_id"] == "e" and read["exact"] == W._network_input_fingerprint(envelope_ctx, exact=True)
+    assert read["envelope_id"] == "e" and read["fingerprint"] == V1[0]
+    assert read["exact"] == W._network_input_fingerprint(envelope_ctx, exact=True)
     edit(envelope_ctx)
     assert run_envelope.chain_head("task.json", envelope_ctx)[1] == "drift"
 
@@ -398,6 +399,25 @@ def test_a_covered_step_that_changed_nothing_settles_on_the_v1_head(v1_chain, mo
     run_envelope.settle_own(task, "c2", ctx, V1[0], receipts)
     assert len(envelope["chain"]) == 1 and json.loads(task.read_text())["fingerprint"] == V1[0]
 
+
+
+def test_a_runner_step_from_a_v1_chain_head_adds_no_link(v1_chain, monkeypatch):
+    """The runner's whole sequence: `chain_head` fills the step's `expected` identity, `admitted_write` takes
+    its receipt and `settle_own` settles it. A step that changed nothing leaves the v1 head and the brief's
+    v1 stamp as they were."""
+    from services import run_envelope
+
+    ctx, envelope, task = v1_chain
+    monkeypatch.setattr(run_envelope, "live", lambda path: True)
+    monkeypatch.setattr(run_envelope, "_standing", lambda *a, **k: None)
+    expected = {}
+    assert run_envelope.chain_head(task, ctx, read=expected) == (V1[0], None)
+    receipts = []
+    with run_envelope.admitted_write(None, task, ctx, call_id="c2", tool="get_network_summary",
+                                     expected=expected, recheck=lambda: True, receipts=receipts):
+        pass
+    run_envelope.settle_own(task, "c2", ctx, V1[0], receipts)
+    assert len(envelope["chain"]) == 1 and json.loads(task.read_text())["fingerprint"] == V1[0]
 
 def test_a_card_write_answers_from_a_v1_chain_head(v1_chain, monkeypatch):
     """`answering`: the write's `before` is matched against the v1 chain head (so `run_answers.answer` sees
