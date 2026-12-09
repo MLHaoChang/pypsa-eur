@@ -6,14 +6,20 @@
 fields, so a new blank project said `completed / optimal / <objective> / <seconds>` and the Results page
 header read "solved · 3.37 s" above "No results yet".
 """
+
 from __future__ import annotations
 
 from services.pypsa_service import PyPSAService
 
 
 def _finished_solve(state) -> None:
-    state.update(status="completed", condition="optimal", objective=49382975.2, solve_time=3.37,
-                 last_failure={"kind": "x"})
+    state.update(
+        status="completed",
+        condition="optimal",
+        objective=49382975.2,
+        solve_time=3.37,
+        last_failure={"kind": "x"},
+    )
 
 
 def test_fresh_reset_clears_the_left_projects_solve_status():
