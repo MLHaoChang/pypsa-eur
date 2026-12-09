@@ -27,9 +27,10 @@ From `.scratch/ui-cohesion`, `ui-modern`, `ui-polish`, `theme-light`, `command-p
 | 05 | 4 | minor | Tour popover covers the step heading; hand-work line twice | file |
 | 06 | 6 | polish | Canvas toggle 'Grp' / 'Each' | file |
 | 07 | 2 | minor | No theme control on Projects home | file |
+| 09 | 5 | minor | Tour card renders over the open command palette and hides its results | file |
 | 08 | 7 | polish | theme-light 02 item 1 not reproduced; items 2 and 3 are in #2409's files | file |
 
-Totals: 1 major, 3 minor, 4 polish. Not seen: the cold-start blank first paint exists only under the Vite dev server (first compile takes several seconds); the production build was not checked.
+Totals: 1 major, 4 minor, 4 polish (09 added after UX review of #2451). Not seen: the cold-start blank first paint exists only under the Vite dev server (first compile takes several seconds); the production build was not checked.
 
 For other areas: the chat panel was seen no-key only (Chat); 04 (Project setup).
 
