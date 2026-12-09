@@ -38,6 +38,16 @@ Triage 2026-12-01: the SCR/ESCR-to-grid-forming/grid-following rule and threshol
 
 **2026-12-08** Draft spec below (design only; nothing is built until the owner signs off the thresholds in "Owner questions").
 
+**2026-12-09** Slice 12a plan: GK A gave GO with conditions A12-1 to A12-6.
+- **GK A ruling (refines R5):** the rerun credits each GFM unit at its guaranteed minimum fault current `k_gfm_min`, not at `i_max`. This is the repo's min-case convention (`schema/island.py`, `island_sc.converter_k`). A unit without one is credited at 1.0 pu (ledgered as assumed). `i_max` (Q3) stays the proposed setting (R9) and does not drive the credit.
+- **Build finding:** pandapower's IEC 60909 minimum case adds no sgen current-source term (IEC 60909-0 neglects converter infeed there). The credit is therefore the Type-A current-source term, solved on a max-case probe copy with the external grids' minimum short-circuit power, and added to the min-case S_k''. A same-bus unit credits exactly k·S_n. A remote one credits |Z_fj/Z_ff| of that, slightly optimistic because the probe uses max-case impedances (ledgered).
+- A12-1: DC 11 is unchanged. `outage_fault_levels` with no `judged` and no `current_sources` returns the master output (digest test).
+- A12-2: the credit probe works on its own copy, and the caller's net is unchanged (test).
+- A12-3: a same-bus credit equals k·S_n to 1e-6. A remote credit is strictly between 0 and k·S_n and matches a hand-computed impedance ratio on a three-bus fixture.
+- A12-4 (spec clarification of R5): the target is ESCR_eff >= 3 × 1.1 = 3.3, the 3 edge cleared by R1's near-edge margin, also with the largest GFM unit out. Tests run at 3.29 (GFM added) and 3.31 (none added).
+- A12-5: the top-up adds one BESS at a time, largest first with ties broken by id. When all BESS are used without reaching the target, the row says "not reachable". The number of reruns is bounded (test).
+- A12-6: with no rerun, only same-bus GFM is credited, and every row says "remote GFM not credited (no rerun)".
+
 ## Spec (owner signed off 2026-12-08)
 
 Scope: a static, rule-based **screening proposal**. It decides, per converter, grid-forming (GFM) or grid-following (GFL), the Q mode and droop, a GFM droop/H range and a current headroom. It never claims dynamic stability: every row carries "screening; confirm in EMT/RMS" (GC-SCOPE-1). The thresholds are generic engineering, cited by source. A profile clause, when the profile states one, overrides the generic value and is cited instead.
