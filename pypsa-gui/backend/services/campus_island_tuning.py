@@ -443,15 +443,25 @@ def apply_settings(project) -> dict:
     The record (``APPLIED_FILE``) says the hub must be re-solved only when its
     solve reads the island rows (``island_constraints``); an apply before an
     earlier one was re-solved merges its changes in."""
-    from services.atomic_io import atomic_write_text
-
     busy = _project_busy(project)
     if busy:
         raise HTTPException(status_code=409, detail=f"{busy}; wait for it before applying GFM settings")
     plan = _plan_apply(project)
-    rec_path, campus_path, sidecar_path = plan["rec_path"], plan["campus_path"], plan["sidecar_path"]
-    study_path, old_sidecar, changes = plan["study_path"], plan["old_sidecar"], plan["changes"]
-    campus_text, sidecar_text = plan["campus_text"], plan["sidecar_text"]
+    write_island_files(plan["sidecar_path"], plan["campus_path"], plan["study_path"], plan["old_sidecar"],
+                       plan["sidecar_text"], plan["campus_text"])
+    record = record_applied(project, plan["changes"], from_basis="the recommendation's current value",
+                            recommendation_mtime=plan["rec_path"].stat().st_mtime)
+    return {"changes": plan["changes"], "hub_resolve_needed": record["hub_resolve_needed"]}
+
+
+def write_island_files(sidecar_path: Path, campus_path: Path, study_path: Path, old_sidecar: str | None,
+                       sidecar_text: str, campus_text: str) -> None:
+    """Both files or neither: the sidecar is written atomically, then the campus file (temp and
+    rename), and the old sidecar is put back if that fails; the island study made with the old
+    inputs goes only after both are written. Shared by every apply into the island data
+    (``apply_settings``, ``services.control_strategy.apply``)."""
+    from services.atomic_io import atomic_write_text
+
     atomic_write_text(sidecar_path, sidecar_text)
     try:
         atomic_write_text(campus_path, campus_text)
@@ -463,15 +473,29 @@ def apply_settings(project) -> dict:
                              "not be restored; the two files may disagree")
         raise
     study_path.unlink(missing_ok=True)                        # made with the old inputs
+
+
+def record_applied(project, changes: list, *, ledger=(), **fields) -> dict:
+    """Write the applied record (``APPLIED_FILE``) and return it: the hub must be re-solved only
+    when its solve reads the island rows (``island_constraints``); an apply before an earlier one
+    was re-solved merges its changes in (``_merge_changes``) and keeps every ledger line of both,
+    in order. ``fields`` are the apply's own keys (``from_basis``, ``recommendation_mtime``)."""
+    from services.atomic_io import atomic_write_text
+
     island_rows = _island_rows_on(project)
     prior = applied_record(project)                           # an earlier apply not yet re-solved
-    record = {"at": time.time(), "changes": _merge_changes((prior or {}).get("changes"), changes),
+    # the prior apply's own keys stay unless this apply gives them (an apply of another kind
+    # keeps the GFM settings' recommendation_mtime, which its "already applied" check reads)
+    kept = {k: v for k, v in (prior or {}).items()
+            if k not in ("at", "changes", "hub_resolve_needed", "island_rows", "ledger")}
+    record = {**kept, "at": time.time(), "changes": _merge_changes((prior or {}).get("changes"), changes),
               # with island constraints off the hub solve does not read these settings
-              "hub_resolve_needed": island_rows, "island_rows": island_rows,
-              "from_basis": "the recommendation's current value",
-              "recommendation_mtime": rec_path.stat().st_mtime}
+              "hub_resolve_needed": island_rows, "island_rows": island_rows, **fields}
+    lines = list(dict.fromkeys([*((prior or {}).get("ledger") or []), *ledger]))
+    if lines:
+        record["ledger"] = lines
     atomic_write_text(_applied_path(project), json.dumps(record, indent=2))
-    return {"changes": changes, "hub_resolve_needed": island_rows}
+    return record
 
 
 def _merge_changes(prior: list | None, new: list) -> list:
