@@ -31,17 +31,30 @@ def _close(a, b) -> bool:
 # ── conservation (S1-4: the expected total comes from the inputs) ────────────
 
 
-@pytest.mark.parametrize("layout", [
-    {},
-    {"du_count": 3, "shares": {"core_share": 0.3, "chiller_share": 0.5, "mech_share": 0.5}},
-    {"classes": {"compute": {}, "support": {}}, "core": {"classes": {"support": {}, "chillers": {}}}},
-    {"shares": {"core_share": 1.0}},
-    {"shares": {"core_share": 0.0, "chiller_share": 0.0, "mech_share": 0.0}},
-])
+@pytest.mark.parametrize(
+    "layout",
+    [
+        {},
+        {
+            "du_count": 3,
+            "shares": {"core_share": 0.3, "chiller_share": 0.5, "mech_share": 0.5},
+        },
+        {
+            "classes": {"compute": {}, "support": {}},
+            "core": {"classes": {"support": {}, "chillers": {}}},
+        },
+        {"shares": {"core_share": 1.0}},
+        {"shares": {"core_share": 0.0, "chiller_share": 0.0, "mech_share": 0.0}},
+    ],
+)
 @pytest.mark.parametrize("n_du", [1, 7])
 def test_the_split_conserves_every_hour(layout, n_du):
     rng = np.random.default_rng(4)
-    it, nonit, office = rng.uniform(0, 50, 48), rng.uniform(0, 20, 48), rng.uniform(0, 2, 48)
+    it, nonit, office = (
+        rng.uniform(0, 50, 48),
+        rng.uniform(0, 20, 48),
+        rng.uniform(0, 2, 48),
+    )
     parts = L.split(_layout(**layout), n_du, it, nonit, office)
     total = np.sum(list(parts.values()), axis=0)
     assert np.max(np.abs(total - (it + nonit + office))) <= 1e-9
@@ -66,7 +79,9 @@ def test_each_split_load_is_its_share_of_one_source_and_core_support_keeps_two()
 
 
 def test_the_split_maps_whole_with_a_zero_share():
-    layout = _layout(shares={"core_share": 0.1, "chiller_share": 0.0, "mech_share": 0.25})
+    layout = _layout(
+        shares={"core_share": 0.1, "chiller_share": 0.0, "mech_share": 0.25}
+    )
     got = L.split(layout, 2, [4.0, 8.0], [10.0, 20.0], [1.0, 0.0])
     want = {
         ("du01", "compute", "it_load"): [2.0, 4.0],
@@ -106,16 +121,25 @@ def test_the_core_carries_its_chiller_share_on_support():
 def _hand_case() -> L.Resolved:
     """Two entered DUs, an entered compute count, a zero chiller share; the
     other counts derived from the class peaks."""
-    layout = _layout(du_count=2, classes={"compute": {"count": 2}, "support": {}, "chillers": {},
-                                          "mechanical": {}},
-                     shares={"core_share": 0.1, "chiller_share": 0.0, "mech_share": 0.25})
+    layout = _layout(
+        du_count=2,
+        classes={
+            "compute": {"count": 2},
+            "support": {},
+            "chillers": {},
+            "mechanical": {},
+        },
+        shares={"core_share": 0.1, "chiller_share": 0.0, "mech_share": 0.25},
+    )
     return layout, L.resolve(layout, 16.0, [6.0, 8.0], [10.0, 20.0], [1.0, 0.0])
 
 
 def test_the_marker_layout_block_maps_whole():
     _, r = _hand_case()
     assert r.block() == {
-        "du_count": 2, "du_count_source": "entered", "units": ["du01", "du02"],
+        "du_count": 2,
+        "du_count_source": "entered",
+        "units": ["du01", "du02"],
         "du": {
             "compute": {"count": 2, "count_source": "entered", "demand_mw": 4.0},
             "support": {"count": 4, "count_source": "derived", "demand_mw": 6.75},
@@ -132,30 +156,62 @@ def test_the_marker_layout_block_maps_whole():
 def test_the_layout_ledger_rows_map_whole():
     layout, r = _hand_case()
     assert L.ledger_rows(layout, r, 16.0) == [
-        ("deployment units", "2 units of 8.000 MW IT at build-out (as entered)", "layout_units"),
-        ("DU compute transformers", "2 × 4 MVA (as entered; class peak 4.000 MW), LV 0.48 kV, "
-         "6 % impedance", "layout_class"),
-        ("DU support transformers", "4 × 2 MVA (derived; class peak 6.750 MW), LV 0.415 kV, "
-         "6 % impedance", "layout_class"),
-        ("DU chillers transformers", "1 × 4 MVA (derived; class peak 0.000 MW), LV 4.16 kV, "
-         "6 % impedance", "layout_class"),
-        ("DU mechanical transformers", "2 × 1.5 MVA (derived; class peak 2.250 MW), LV 0.415 kV, "
-         "5 % impedance", "layout_class"),
-        ("core support transformers", "2 × 2 MVA (derived; class peak 2.500 MW), LV 0.415 kV, "
-         "6 % impedance", "layout_class"),
-        ("core mechanical transformers", "1 × 1.5 MVA (derived; class peak 0.500 MW), LV 0.415 kV, "
-         "5 % impedance", "layout_class"),
-        ("layout shares", "core unit 0.1 of non-IT; in each unit chillers 0, mechanical 0.25, "
-         "support the remainder; offices on core support", "layout_shares"),
+        (
+            "deployment units",
+            "2 units of 8.000 MW IT at build-out (as entered)",
+            "layout_units",
+        ),
+        (
+            "DU compute transformers",
+            "2 × 4 MVA (as entered; class peak 4.000 MW), LV 0.48 kV, 6 % impedance",
+            "layout_class",
+        ),
+        (
+            "DU support transformers",
+            "4 × 2 MVA (derived; class peak 6.750 MW), LV 0.415 kV, 6 % impedance",
+            "layout_class",
+        ),
+        (
+            "DU chillers transformers",
+            "1 × 4 MVA (derived; class peak 0.000 MW), LV 4.16 kV, 6 % impedance",
+            "layout_class",
+        ),
+        (
+            "DU mechanical transformers",
+            "2 × 1.5 MVA (derived; class peak 2.250 MW), LV 0.415 kV, 5 % impedance",
+            "layout_class",
+        ),
+        (
+            "core support transformers",
+            "2 × 2 MVA (derived; class peak 2.500 MW), LV 0.415 kV, 6 % impedance",
+            "layout_class",
+        ),
+        (
+            "core mechanical transformers",
+            "1 × 1.5 MVA (derived; class peak 0.500 MW), LV 0.415 kV, 5 % impedance",
+            "layout_class",
+        ),
+        (
+            "layout shares",
+            "core unit 0.1 of non-IT; in each unit chillers 0, mechanical 0.25, "
+            "support the remainder; offices on core support",
+            "layout_shares",
+        ),
         ("unit feeders", "one MV radial cable per unit, 0.3 km", "layout_feeder"),
     ]
 
 
 def test_class_shares_map_whole():
     sh = L.DcSharesSpec(chiller_share=0.6, mech_share=0.3)
-    assert L.class_shares(L.DU_CLASSES, sh) == {"chillers": 0.6, "mechanical": 0.3,
-                                                "support": pytest.approx(0.1, abs=1e-12)}
-    assert L.class_shares(("support", "mechanical"), sh) == {"mechanical": 0.3, "support": 0.7}
+    assert L.class_shares(L.DU_CLASSES, sh) == {
+        "chillers": 0.6,
+        "mechanical": 0.3,
+        "support": pytest.approx(0.1, abs=1e-12),
+    }
+    assert L.class_shares(("support", "mechanical"), sh) == {
+        "mechanical": 0.3,
+        "support": 0.7,
+    }
     assert L.class_shares(("support",), sh) == {"support": 1.0}
 
 
@@ -174,23 +230,35 @@ def test_chiller_and_mech_shares_above_one_are_refused():
         _layout(shares={"chiller_share": 0.75, "mech_share": 0.25 + 1.1e-9})
 
 
-@pytest.mark.parametrize("body, field", [
-    ({"shares": {"chiller_share": 0.8, "mech_share": 0.3}}, "dc_load.layout.shares"),
-    ({"shares": {"core_share": -0.1}}, "dc_load.layout.shares.core_share"),
-    ({"shares": {"mech_share": 1.2}}, "dc_load.layout.shares.mech_share"),
-    ({"du_count": 0}, "dc_load.layout.du_count"),
-    ({"du_count": 100}, "dc_load.layout.du_count"),
-    ({"du_count": 3, "du_it_mw": 5}, "dc_load.layout"),
-    ({"du_it_mw": 0.2}, "dc_load.layout.du_count"),
-    ({"classes": {"compute": {}, "support": {}, "pumps": {}}}, "dc_load.layout"),
-    ({"classes": {"compute": {}}}, "dc_load.layout"),
-    ({"classes": {"compute": {"mva": 0}, "support": {}}}, "dc_load.layout.classes.compute.mva"),
-    ({"classes": {"compute": {"count": 0}, "support": {}}}, "dc_load.layout.classes.compute.count"),
-    ({"core": {"classes": {"compute": {}, "support": {}}}}, "dc_load.layout.core"),
-    ({"core": {"classes": {"mechanical": {}}}}, "dc_load.layout.core"),
-    ({"feeder": {"length_km": 0}}, "dc_load.layout.feeder.length_km"),
-    ({"bogus": 1}, "dc_load.layout.bogus"),
-])
+@pytest.mark.parametrize(
+    "body, field",
+    [
+        (
+            {"shares": {"chiller_share": 0.8, "mech_share": 0.3}},
+            "dc_load.layout.shares",
+        ),
+        ({"shares": {"core_share": -0.1}}, "dc_load.layout.shares.core_share"),
+        ({"shares": {"mech_share": 1.2}}, "dc_load.layout.shares.mech_share"),
+        ({"du_count": 0}, "dc_load.layout.du_count"),
+        ({"du_count": 100}, "dc_load.layout.du_count"),
+        ({"du_count": 3, "du_it_mw": 5}, "dc_load.layout"),
+        ({"du_it_mw": 0.2}, "dc_load.layout.du_count"),
+        ({"classes": {"compute": {}, "support": {}, "pumps": {}}}, "dc_load.layout"),
+        ({"classes": {"compute": {}}}, "dc_load.layout"),
+        (
+            {"classes": {"compute": {"mva": 0}, "support": {}}},
+            "dc_load.layout.classes.compute.mva",
+        ),
+        (
+            {"classes": {"compute": {"count": 0}, "support": {}}},
+            "dc_load.layout.classes.compute.count",
+        ),
+        ({"core": {"classes": {"compute": {}, "support": {}}}}, "dc_load.layout.core"),
+        ({"core": {"classes": {"mechanical": {}}}}, "dc_load.layout.core"),
+        ({"feeder": {"length_km": 0}}, "dc_load.layout.feeder.length_km"),
+        ({"bogus": 1}, "dc_load.layout.bogus"),
+    ],
+)
 def test_a_bad_layout_is_refused_naming_its_field(body, field):
     with pytest.raises(DcLoadError) as exc:
         T.dc_load_spec("eh_datacenter", {"layout": body})
@@ -202,8 +270,12 @@ def test_a_bad_layout_is_refused_naming_its_field(body, field):
 
 def _chillers_only(count: int | None = 1, **kw) -> L.DcLayoutSpec:
     """One DU whose whole non-IT is on a 1 × 4 MVA chillers group (cap 3.8 MW)."""
-    return _layout(du_count=1, classes={"compute": {}, "support": {}, "chillers": {"count": count}},
-                   shares={"core_share": 0.0, "chiller_share": 1.0, "mech_share": 0.0}, **kw)
+    return _layout(
+        du_count=1,
+        classes={"compute": {}, "support": {}, "chillers": {"count": count}},
+        shares={"core_share": 0.0, "chiller_share": 1.0, "mech_share": 0.0},
+        **kw,
+    )
 
 
 def test_a_class_peak_at_its_rating_is_accepted():
@@ -220,8 +292,11 @@ def test_a_class_peak_above_its_rating_is_refused_naming_unit_and_class():
 
 
 def test_every_failing_class_is_named():
-    layout = _layout(du_count=3, classes={"compute": {"count": 1}, "support": {}},
-                     core={"classes": {"support": {"count": 1}}})
+    layout = _layout(
+        du_count=3,
+        classes={"compute": {"count": 1}, "support": {}},
+        core={"classes": {"support": {"count": 1}}},
+    )
     with pytest.raises(L.DcLayoutError) as exc:
         L.resolve(layout, 30.0, [30.0], [3.0], [2.0])
     msg = str(exc.value)
@@ -247,8 +322,11 @@ def test_a_derived_class_count_at_an_exact_multiple_is_that_multiple(k):
 
 
 def test_a_derived_count_above_99_is_refused_naming_the_class():
-    layout = _layout(du_count=1, classes={"compute": {}, "support": {}, "chillers": {"mva": 0.01}},
-                     shares={"core_share": 0.0, "chiller_share": 1.0, "mech_share": 0.0})
+    layout = _layout(
+        du_count=1,
+        classes={"compute": {}, "support": {}, "chillers": {"mva": 0.01}},
+        shares={"core_share": 0.0, "chiller_share": 1.0, "mech_share": 0.0},
+    )
     with pytest.raises(L.DcLayoutError) as exc:
         L.resolve(layout, 1.0, [1.0], [3.8], [0.0])
     assert exc.value.field == "dc_load.layout.classes.chillers.count"
@@ -296,7 +374,9 @@ def test_the_default_layout_is_accepted_at_the_template_defaults(tid):
     block = T.dc_load_meta(tid, spec)["layout"]
     assert block["du_count"] == 5 and block["du_count_source"] == "compute group"
     assert block["units"] == ["du01", "du02", "du03", "du04", "du05"]
-    assert {r["count_source"] for d in (block["du"], block["core"]) for r in d.values()} == {"derived"}
+    assert {
+        r["count_source"] for d in (block["du"], block["core"]) for r in d.values()
+    } == {"derived"}
 
 
 @pytest.mark.parametrize("tid", DC)
@@ -310,12 +390,23 @@ def test_the_default_layout_is_accepted_at_pue_2(tid):
     mva = {"compute": 4.0, "support": 2.0, "chillers": 4.0, "mechanical": 1.5}
     for rows in (r.du, r.core):
         for cls, row in rows.items():
-            assert row.derived and row.demand_mw <= row.count * mva[cls] * 0.95 + 1e-9, cls
+            assert (
+                row.derived and row.demand_mw <= row.count * mva[cls] * 0.95 + 1e-9
+            ), cls
 
 
 def test_an_entered_count_below_its_peak_is_refused_at_create():
-    body = {"layout": {"du_count": 5, "classes": {"compute": {"count": 1}, "support": {},
-                                                  "chillers": {}, "mechanical": {}}}}
+    body = {
+        "layout": {
+            "du_count": 5,
+            "classes": {
+                "compute": {"count": 1},
+                "support": {},
+                "chillers": {},
+                "mechanical": {},
+            },
+        }
+    }
     with pytest.raises(DcLoadError) as exc:
         T.dc_load_spec("eh_datacenter", body)
     assert exc.value.field == "dc_load.layout.classes.compute.count"
@@ -336,9 +427,12 @@ def test_the_layout_ledger_rows():
     spec = T.dc_load_spec("eh_datacenter", {"layout": {}})
     rows = {r["item"]: r for r in T.dc_load_meta("eh_datacenter", spec)["ledger"]}
     assert rows["core has no chillers class"]["value"] == (
-        "its chillers share 0.65 is carried on core support")
+        "its chillers share 0.65 is carried on core support"
+    )
     assert rows["core support transformers"]["value"].startswith("2 × 2 MVA (derived; ")
-    assert rows["deployment units"]["value"].startswith("5 units of 7.200 MW IT at build-out")
+    assert rows["deployment units"]["value"].startswith(
+        "5 units of 7.200 MW IT at build-out"
+    )
     assert {rows[k]["source"] for k in rows} == {"assumed"}
     assert "unit feeders" in rows and "layout shares" in rows
 
@@ -359,8 +453,16 @@ _MASTER_MARKER = {
     "eh_datacenter_staged": "6dc8cacd2bd3f29d93cc52aa8f86fd015d5891ddee16a31b0c23fdbf7d880fbd",
 }
 _MASTER_LEDGER = [
-    "AI workload steps", "checkpoints", "oscillation", "idle hours", "PUE", "power architecture",
-    "PUE boundary", "ambient temperature", "load split", "rack density",
+    "AI workload steps",
+    "checkpoints",
+    "oscillation",
+    "idle hours",
+    "PUE",
+    "power architecture",
+    "PUE boundary",
+    "ambient temperature",
+    "load split",
+    "rack density",
 ]
 
 
@@ -384,14 +486,21 @@ def test_a_created_layout_is_stored_and_rechecked_on_update(
 ):
     from tests.test_dc_load_update import _make, _marker
 
-    body = {"layout": {"du_count": 5, "classes": {"compute": {"count": 2}, "support": {}}}}
+    body = {
+        "layout": {"du_count": 5, "classes": {"compute": {"count": 2}, "support": {}}}
+    }
     name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_layout", body)
     marker = _marker(client, name)
     assert marker["spec"]["layout"]["du_count"] == 5
     assert marker["layout"]["du"]["compute"] == {
-        "count": 2, "count_source": "entered", "demand_mw": pytest.approx(6.898756, abs=1e-6)}
+        "count": 2,
+        "count_source": "entered",
+        "demand_mw": pytest.approx(6.898756, abs=1e-6),
+    }
     # A PUE raise lifts it_load past the entered 2 × 4 MVA compute group.
-    r = client.put(f"/api/campus-electrical/{name}/dc-load", json={"pue_at_design": 1.5})
+    r = client.put(
+        f"/api/campus-electrical/{name}/dc-load", json={"pue_at_design": 1.5}
+    )
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["field"] == "dc_load.layout.classes.compute.count"
     assert _marker(client, name) == marker
@@ -404,14 +513,20 @@ def test_99_derived_units_are_accepted_and_100_refused():
     assert L.du_count(_layout(), 99 * 2 * 4.0 * 0.95) == (99, "compute group")
     with pytest.raises(L.DcLayoutError) as exc:
         L.du_count(_layout(), 99 * 2 * 4.0 * 0.95 + 1.1e-9)
-    assert exc.value.field == "dc_load.layout.du_count" and "100 deployment units" in str(exc.value)
+    assert (
+        exc.value.field == "dc_load.layout.du_count"
+        and "100 deployment units" in str(exc.value)
+    )
 
 
 def test_a_refused_group_states_its_whole_rating():
     layout = _layout(du_count=1, classes={"compute": {"count": 2}, "support": {}})
     with pytest.raises(L.DcLayoutError) as exc:
         L.resolve(layout, 8.0, [8.0], [0.0], [0.0])
-    assert "compute in the deployment unit (du01): peak 8.000 MW is above 2 × 4 MVA × 0.95 = 7.600 MW" in str(exc.value)
+    assert (
+        "compute in the deployment unit (du01): peak 8.000 MW is above 2 × 4 MVA × 0.95 = 7.600 MW"
+        in str(exc.value)
+    )
 
 
 def test_a_split_over_no_units_is_refused():

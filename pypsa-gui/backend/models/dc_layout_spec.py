@@ -6,6 +6,7 @@ Specs only: the split, the derived counts and the rating check are
 figure); voltages after IEC 60038 / ANSI C84.1, transformer data after
 IEC 60076.
 """
+
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -49,10 +50,13 @@ def _with_class_defaults(classes, allowed: tuple[str, ...], where: str):
         return classes
     unknown = sorted(set(classes) - set(allowed))
     if unknown:
-        raise ValueError(f"{where}: unknown class {', '.join(unknown)} "
-                         f"(one of {', '.join(allowed)})")
-    return {k: ({**CLASS_DEFAULTS[k], **v} if isinstance(v, dict) else v)
-            for k, v in classes.items()}
+        raise ValueError(
+            f"{where}: unknown class {', '.join(unknown)} (one of {', '.join(allowed)})"
+        )
+    return {
+        k: ({**CLASS_DEFAULTS[k], **v} if isinstance(v, dict) else v)
+        for k, v in classes.items()
+    }
 
 
 def _default_classes(names: tuple[str, ...]) -> dict[str, DcClassSpec]:
@@ -71,21 +75,28 @@ class DcCoreSpec(BaseModel):
 
     model_config = _FORBID
     classes: dict[str, DcClassSpec] = Field(
-        default_factory=lambda: _default_classes(("support", "mechanical")))
+        default_factory=lambda: _default_classes(("support", "mechanical"))
+    )
 
     @model_validator(mode="before")
     @classmethod
     def _fill(cls, data):
         if isinstance(data, dict) and "classes" in data:
-            data = {**data, "classes": _with_class_defaults(
-                data["classes"], CORE_CLASSES, "core.classes")}
+            data = {
+                **data,
+                "classes": _with_class_defaults(
+                    data["classes"], CORE_CLASSES, "core.classes"
+                ),
+            }
         return data
 
     @model_validator(mode="after")
     def _support(self) -> DcCoreSpec:
         if "support" not in self.classes:
-            raise ValueError("core.classes: needs a support class (offices and the "
-                             "core's remaining non-IT go there)")
+            raise ValueError(
+                "core.classes: needs a support class (offices and the "
+                "core's remaining non-IT go there)"
+            )
         return self
 
 
@@ -101,9 +112,11 @@ class DcSharesSpec(BaseModel):
     @model_validator(mode="after")
     def _sum(self) -> DcSharesSpec:
         if self.chiller_share + self.mech_share > 1.0 + TOL:
-            raise ValueError(f"shares: chiller_share + mech_share is "
-                             f"{self.chiller_share + self.mech_share:g}, must be ≤ 1 "
-                             "(support carries the remainder)")
+            raise ValueError(
+                f"shares: chiller_share + mech_share is "
+                f"{self.chiller_share + self.mech_share:g}, must be ≤ 1 "
+                "(support carries the remainder)"
+            )
         return self
 
 
@@ -116,7 +129,9 @@ class DcLayoutSpec(BaseModel):
     #: IT MW per DU; derives N = ceil(build-out IT MW / du_it_mw) when du_count is unset.
     du_it_mw: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     feeder: DcFeederSpec = Field(default_factory=DcFeederSpec)
-    classes: dict[str, DcClassSpec] = Field(default_factory=lambda: _default_classes(DU_CLASSES))
+    classes: dict[str, DcClassSpec] = Field(
+        default_factory=lambda: _default_classes(DU_CLASSES)
+    )
     core: DcCoreSpec = Field(default_factory=DcCoreSpec)
     shares: DcSharesSpec = Field(default_factory=DcSharesSpec)
 
@@ -124,14 +139,21 @@ class DcLayoutSpec(BaseModel):
     @classmethod
     def _fill(cls, data):
         if isinstance(data, dict) and "classes" in data:
-            data = {**data, "classes": _with_class_defaults(data["classes"], DU_CLASSES, "classes")}
+            data = {
+                **data,
+                "classes": _with_class_defaults(data["classes"], DU_CLASSES, "classes"),
+            }
         return data
 
     @model_validator(mode="after")
     def _units(self) -> DcLayoutSpec:
         if self.du_count is not None and self.du_it_mw is not None:
-            raise ValueError("give du_count or du_it_mw, not both (du_it_mw derives du_count)")
+            raise ValueError(
+                "give du_count or du_it_mw, not both (du_it_mw derives du_count)"
+            )
         missing = [k for k in ("compute", "support") if k not in self.classes]
         if missing:
-            raise ValueError(f"classes: each deployment unit needs {' and '.join(missing)}")
+            raise ValueError(
+                f"classes: each deployment unit needs {' and '.join(missing)}"
+            )
         return self
