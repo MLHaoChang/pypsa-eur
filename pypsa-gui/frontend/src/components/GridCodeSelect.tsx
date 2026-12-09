@@ -21,6 +21,13 @@ export function focusGridCodeSelect(): void {
   focusListeners.forEach(f => f())
 }
 
+/** The records a switch away from SAGC/TRGC keeps, said at the select and in the hidden chain's section. */
+export function keptLine(n: number): string {
+  return n === 1
+    ? '1 deliverable recorded is kept. It shows again if you switch back.'
+    : `${n} deliverables recorded are kept. They show again if you switch back.`
+}
+
 /** Where the grid code came from, in words (UX GO condition 2). */
 export function gridCodeSourceLine(s: Pick<GridCodeSetting, 'source' | 'title' | 'missing' | 'unreadable'>): string {
   if (s.unreadable) return s.unreadable
@@ -94,15 +101,14 @@ export function GridCodeSelect({ name }: { name: string }) {
         {tracker.data?.basis === 'legacy_tracker' && tracker.data.kept > 0 && (
           <span data-testid="grid-code-legacy" className="text-[10.5px] text-muted">
             {tracker.data.kept === 1
-              ? 'Setting a grid code here ends this; the 1 deliverable recorded stays kept.'
-              : `Setting a grid code here ends this; the ${tracker.data.kept} deliverables recorded stay kept.`}
+              ? 'Setting a grid code here ends this. The 1 deliverable recorded stays kept.'
+              : `Setting a grid code here ends this. The ${tracker.data.kept} deliverables recorded stay kept.`}
           </span>
         )}
-        {keptNotice !== null && (
+        {/* cleared once SAGC/TRGC is in force again: the records show in the chain then */}
+        {keptNotice !== null && !s?.trgc && (
           <span role="status" data-testid="grid-code-kept" className="text-[10.5px] text-muted">
-            {keptNotice === 1
-              ? '1 deliverable recorded is kept; it shows again if you switch back.'
-              : `${keptNotice} deliverables recorded are kept; they show again if you switch back.`}
+            {keptLine(keptNotice)}
           </span>
         )}
         {save.isError && <span role="alert" className="text-[10.5px] text-danger">{errorText(save.error)}</span>}

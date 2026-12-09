@@ -55,7 +55,22 @@ describe('GridCodeSelect (GRID-04)', () => {
     await waitFor(() => expect(gc.state).toHaveBeenCalled())
     await userEvent.selectOptions(pick, 'eu_rfg_dcc_ce')
     expect((await screen.findByTestId('grid-code-kept')).textContent)
-      .toBe('5 deliverables recorded are kept; they show again if you switch back.')
+      .toBe('5 deliverables recorded are kept. They show again if you switch back.')
+  })
+
+  it('the kept line goes once SAGC/TRGC is in force again', async () => {
+    camp.gridCodeSetting.mockResolvedValue(SAGC)
+    camp.setGridCodeSetting.mockResolvedValueOnce(EU).mockResolvedValueOnce(SAGC)
+    gc.state.mockResolvedValue({ kept: 2 })
+    renderSelect()
+    const pick = await screen.findByLabelText('Grid code') as HTMLSelectElement
+    await waitFor(() => expect(pick.disabled).toBe(false))
+    await waitFor(() => expect(gc.state).toHaveBeenCalled())
+    await userEvent.selectOptions(pick, 'eu_rfg_dcc_ce')
+    await screen.findByTestId('grid-code-kept')
+    await waitFor(() => expect(pick.disabled).toBe(false))
+    await userEvent.selectOptions(pick, 'sagc_assumed')
+    await waitFor(() => expect(screen.queryByTestId('grid-code-kept')).toBeNull())
   })
 
   it('says where the grid code came from', () => {
@@ -87,7 +102,7 @@ describe('GridCodeSelect (GRID-04)', () => {
     gc.state.mockResolvedValue({ basis: 'legacy_tracker', kept: 3 })
     renderSelect()
     expect((await screen.findByTestId('grid-code-legacy')).textContent)
-      .toBe('Setting a grid code here ends this; the 3 deliverables recorded stay kept.')
+      .toBe('Setting a grid code here ends this. The 3 deliverables recorded stay kept.')
   })
 
   it('no legacy line once the tracker rests on the grid code', async () => {

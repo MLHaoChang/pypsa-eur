@@ -23,7 +23,7 @@ vi.mock('../store/uiStore', () => ({
 }))
 const nav = vi.hoisted(() => ({ withReturnFrom: vi.fn((fn: () => void) => fn()), openSectionInGuided: vi.fn() }))
 const focus = vi.hoisted(() => ({ focusGridCodeSelect: vi.fn() }))
-vi.mock('./GridCodeSelect', () => focus)
+vi.mock('./GridCodeSelect', async () => ({ ...await vi.importActual<object>('./GridCodeSelect'), ...focus }))
 vi.mock('../layout/flowNavigation', () => nav)
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock('react-hot-toast', () => ({ default: toast, toast }))
@@ -562,7 +562,7 @@ describe('the chain only where SAGC/TRGC is in force (GRID-04)', () => {
     api.state.mockResolvedValue(off(3))
     renderSection()
     expect((await screen.findByTestId('gc-kept')).textContent)
-      .toBe('3 deliverables recorded are kept; they show again if you switch back.')
+      .toBe('3 deliverables recorded are kept. They show again if you switch back.')
   })
 
   it('keeps the chain for records from before the setting, and says so', async () => {

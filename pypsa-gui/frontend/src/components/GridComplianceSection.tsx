@@ -11,7 +11,7 @@ import {
   type TsoComment,
 } from '../api/gridCompliance'
 import { openSectionInGuided, withReturnFrom } from '../layout/flowNavigation'
-import { focusGridCodeSelect } from './GridCodeSelect'
+import { focusGridCodeSelect, keptLine } from './GridCodeSelect'
 import { useUIStore } from '../store/uiStore'
 import { Btn, PageSection, Tag } from './PageKit'
 
@@ -106,9 +106,7 @@ function NotInForce({ state }: { state: ComplianceState }) {
         <p>{state.note} <GridCodeLink /></p>
         {state.kept > 0 && (
           <p data-testid="gc-kept">
-            {state.kept === 1
-              ? '1 deliverable recorded is kept; it shows again if you switch back.'
-              : `${state.kept} deliverables recorded are kept; they show again if you switch back.`}
+            {keptLine(state.kept)}
           </p>
         )}
       </div>
