@@ -22,6 +22,7 @@ import { networkApi } from '../../api/network'
 import { CHART_TICK, carrierColour, seriesDash, useChartFrame, useChartNoteSlot, useChartSource } from '../../components/charts/chartTheme'
 import { REPORT_CHART_LIMIT_TEXT, reportChartErrorMessage } from '../../api/reports'
 import { svgToPngBlob } from '../../utils/chartPng'
+import { csvExportMark, OUT_OF_DATE_EXPORT_LINE } from '../../store/resultsOutOfDate'
 import {
   MAX_CELL_CHARS, addChart, findSnapshot, removeChart, sanitizeRows, useReportCharts,
 } from './reportCharts'
@@ -800,6 +801,11 @@ export function csvCell(v: unknown): string {
 }
 export function downloadCSV(filename: string, header: string[], rows: unknown[][]): void {
   const lines = [header.map(csvCell).join(',')]
+  // A stale run's figures never leave the app unmarked (provenance-graph 14, UX 42).
+  if (csvExportMark.outOfDate) {
+    lines.unshift(OUT_OF_DATE_EXPORT_LINE) // a comment line, left unquoted so readers skip it
+    filename = filename.replace(/(\.csv)?$/i, '_out_of_date$1')
+  }
   for (const r of rows) lines.push(r.map(csvCell).join(','))
   // CRLF per RFC 4180 — Excel on Windows expects \r\n, and \n alone produces
   // a single-line file when opened in some Excel versions.

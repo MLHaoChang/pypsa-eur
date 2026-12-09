@@ -257,14 +257,15 @@ describe('InvestmentCaseView', () => {
     expect(h('llcr')).toBe('not established')
     expect(h('plcr')).toBe('not established')
     expect(h('lcoe')).toBe('55.50 per MWh')
-    expect(h('ppa_price')).toBe('not established')
+    // No PPA price solve was asked for (solve_ppa_status null): nothing to establish, said so (finance-2 walk).
+    expect(h('ppa_price')).toMatch(/^n\/a: no PPA price was asked for/)
     // No storage in the case: no LCOS row; no basis stated: said so.
     expect(screen.queryByTestId('ic-headline-lcos')).toBeNull()
     expect(screen.getByTestId('ic-basis').textContent).toBe('Price basis: not stated')
     // Never a zero or a blank where the report establishes nothing.
     for (const el of screen.getByTestId('ic-headlines').querySelectorAll('dd')) {
       expect(el.textContent?.trim()).not.toBe('')
-      if (el.getAttribute('data-established') === 'false') expect(el.textContent).toMatch(/^not established/)
+      if (el.getAttribute('data-established') === 'false') expect(el.textContent).toMatch(/^(not established|n\/a: )/)
     }
 
     const gate = screen.getByTestId('ic-wacc-gate')
