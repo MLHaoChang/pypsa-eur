@@ -4,9 +4,7 @@
 // (services/results/value_flows.py), so the two tabs agree.
 import { useQuery } from '@tanstack/react-query'
 import EmptyState from '../../components/EmptyState'
-import ResultsOutOfDate from '../../components/ResultsOutOfDate'
 import { commercialApi, type BillingPayload } from '../../api/commercial'
-import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { InputsLink, NoFigures, amountText, currencySymbol, idWords, periodLabel, useProjectCurrency, useTariffUnits } from './commercialResults'
@@ -80,14 +78,12 @@ export default function BillTab() {
   const project = useUIStore(s => s.currentProject)
   const currency = useProjectCurrency()
   const units = useTariffUnits()
-  const stale = useResultsOutOfDate()
   const { data, isSuccess, isError } = useQuery({ queryKey: nk(project, 'results', 'billing'),
                                                   queryFn: () => commercialApi.getBilling() })
   if (!isSuccess && !isError) return null
   return (
     <div data-testid="results-view-bill">
       {isError ? <NoFigures failed what="bill" />
-        : stale ? <ResultsOutOfDate />
         : data ? <BillTable payload={data} currency={currency} units={units} /> : <NoFigures failed={false} what="bill" />}
     </div>
   )

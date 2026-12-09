@@ -101,6 +101,11 @@ TABLE: tuple[Entry, ...] = (
     ),
     _f("layout.json", _ALL, "diagram layout"),
     _f("results_state.pkl", _ALL, "side results of the last solve"),
+    _f(
+        "solve_snapshot.nc",
+        _ALL,
+        "the network the last solve solved, served while its run is stale (pg 14)",
+    ),
     _f("adequacy_worksheet.json", _ALL, "the adequacy worksheet"),
     _f("adequacy_stress_scenarios.json", _ALL | {TEMPLATE}, "Class-C stress scenarios"),
     _f("asset_health.json", _ALL, "outage-rate provenance ledger (review S7)"),
@@ -184,15 +189,16 @@ TABLE: tuple[Entry, ...] = (
     ),
     # The planning -> dynamics study. Its `run/` is a result: a snapshot leaves
     # it out (and a restore leaves the live one), so a restored study reads
-    # stale through the normal checks. Not forked: a fork does not take the
-    # project kind, and a capacity-expansion project holds no gridspine/.
+    # stale through the normal checks. A fork keeps the base's kind and carries
+    # gridspine/ without run/ (project-io 06); it clears the dispatch-source
+    # paths so it never reads the base's files (PIO06-FORK-1).
     Entry(
         "gridspine",
         DIR,
         FOLDER,
-        frozenset({BUNDLE, SAVE_AS, SNAPSHOT}),
+        frozenset({BUNDLE, SAVE_AS, FORK, SNAPSHOT}),
         "the planning -> dynamics study",
-        skip={SNAPSHOT: ("run",)},
+        skip={SNAPSHOT: ("run",), FORK: ("run",)},
     ),
 )
 

@@ -517,6 +517,26 @@ def test_a_run_stores_the_report_and_it_is_current(client, install_network, sess
     assert "CashflowLines" in wb.sheetnames
 
 
+def test_the_workbook_names_the_open_project(client, install_network, monkeypatch):
+    """Walkthrough finding: the About sheet said "(unsaved)" for a saved project, and
+    the file was named after the case id alone. Both now follow the open project."""
+    import io
+
+    import openpyxl
+
+    _fake_build(monkeypatch)
+    _solved(install_network, name="walk-ic")
+    assert _put_fin(client, _s2_inputs()).status_code == 200
+    assert client.post(STUDY_URL, json={"owner": "owner"}).status_code == 200
+    assert _poll(client)["status"] == "done"
+    x = client.get("/api/results/investment_case/export.xlsx")
+    assert x.status_code == 200, x.text
+    about = {r[0].value: r[1].value for r in
+             openpyxl.load_workbook(io.BytesIO(x.content))["About"].iter_rows() if r[0].value}
+    assert about["Project"] == "walk-ic"
+    assert 'filename="investment_case_walk-ic.xlsx"' in x.headers["content-disposition"]
+
+
 def test_staleness_follows_each_input(client, install_network, session_ctx, monkeypatch):
     import dataclasses
 

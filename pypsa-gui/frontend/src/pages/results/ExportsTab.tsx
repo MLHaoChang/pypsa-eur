@@ -16,7 +16,7 @@ import {
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
 import {
-  ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookViews, workbookBlock, type WorkbookChoice,
+  ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookBlocked, useWorkbookViews, workbookBlock, type WorkbookChoice,
 } from '../../layout/sidebar/ResultsWorkbookPicker'
 
 export type ExportFormat = 'bundle' | 'netcdf' | 'csv' | 'excel' | 'matpower' | 'workbook' | 'input' | 'template'
@@ -26,7 +26,9 @@ export default function ExportsTab() {
   const [exportFmt, setExportFmt] = useState<ExportFormat>(() => useUIStore.getState().ioModalFormat ?? 'bundle')
   const [workbook, setWorkbook] = useState<WorkbookChoice>(WORKBOOK_DEFAULT)
   const workbookViews = useWorkbookViews(exportFmt === 'workbook')
-  const workbookOff = exportFmt === 'workbook' && workbookBlock(workbookViews.data, workbook) !== null
+  const workbookBlocked = useWorkbookBlocked(exportFmt === 'workbook')
+  const workbookOff = exportFmt === 'workbook'
+    && workbookBlock(workbookViews.data, workbook, false, workbookBlocked.data ?? null) !== null
   const [exportFilename, setExportFilename] = useState(slugify(projectName))
   const [exporting, setExporting] = useState(false)
   const [elapsed, setElapsed] = useState(0)

@@ -53,6 +53,16 @@ def _chat(name, args):
     return result
 
 
+def _assert_not_served_as_fresh(client, kind):
+    """A cleared run serves nothing; a stale one serves only its solve-time copy, labelled out of date (pg 14)."""
+    r = client.get("/api/results/generators")
+    if kind == "stale":
+        assert r.status_code == 200, r.status_code
+        assert r.headers.get("x-results-state") == "out_of_date"
+    else:
+        assert r.status_code == 204, r.status_code
+
+
 def _b64(text):
     return base64.b64encode(text.encode()).decode()
 
@@ -171,7 +181,7 @@ def test_a_chat_writer_marks_or_clears_the_run(client, solved, tool, args, kind)
     )
     assert _kinds(_flow(client, project))["optimisation"] == kind
     # Stale or cleared, the figures are not served against the edited inputs.
-    assert client.get("/api/results/generators").status_code == 204
+    _assert_not_served_as_fresh(client, kind)
 
 
 def test_a_refused_chat_write_leaves_a_fresh_run_fresh(client, solved):
@@ -388,7 +398,7 @@ def test_a_writer_that_raises_after_writing_marks_the_run_stale(client, solved):
         loop._settle_kept_run(wrapped, False)()
     assert edit_kept(PyPSAService.get_network())
     assert _kinds(_flow(client, project))["optimisation"] == "stale"
-    assert client.get("/api/results/generators").status_code == 204
+    _assert_not_served_as_fresh(client, "stale")
 
 
 def test_a_raise_the_gate_rolled_back_leaves_the_run_unmarked(client, solved):

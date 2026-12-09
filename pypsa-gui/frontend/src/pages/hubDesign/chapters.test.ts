@@ -1,7 +1,7 @@
 // The Guided report entry (UX S6, G4/G6): one tile per category, each a figure
 // or a state in words, never 0 or "—" for what did not run.
 import { describe, expect, it } from 'vitest'
-import { chapterTiles, NO_TAX_PACK_BASIS, type ChapterInputs } from './chapters'
+import { chapterTiles, equityNpvLine, NO_TAX_PACK_BASIS, type ChapterInputs } from './chapters'
 import type { InvestmentCaseReportPayload } from '../../api/types'
 import { figureBasis, figureName } from '../../utils/figureWords'
 import { signedMoney } from '../../utils/money'
@@ -90,6 +90,33 @@ describe('chapterTiles', () => {
     expect(t.investment.label).toMatch(/before tax/)
     t = byId({ ...NONE, investment: { study: done, report: report(null, null) } })
     expect(t.investment.state).toBe('unavailable')
+  })
+
+  // FIN-10 (owner): the equity NPV beside the project NPV when the cost of equity differs from the WACC.
+  it('investment: the equity NPV beside the project NPV when the cost of equity differs from the WACC', () => {
+    const report = (coe: number | null, wacc: number | null) => ({
+      // Where the report carries them: the project section's payload (report.py `_project_payload`).
+      npv_at_wacc: 13e6,
+      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11.19e6, cost_of_equity: coe, wacc_nominal: wacc } } },
+    }) as unknown as InvestmentCaseReportPayload
+    const done = { status: 'done' } as never
+    let t = byId({ ...NONE, investment: { study: done, report: report(0.12, 0.08) } })
+    expect(t.investment.value).toBe(signedMoney(13e6, 'EUR'))
+    expect(t.investment.basis).toBe(`${figureBasis('project_npv')} · ${equityNpvLine(-11.19e6)}`)
+    expect(equityNpvLine(-11.19e6)).toBe(`${figureName('equity_npv')}: ${signedMoney(-11.19e6, 'EUR')}`)
+    // Equal rates, or a rate the report does not state: the one NPV says it all.
+    for (const [coe, wacc] of [[0.08, 0.08], [null, 0.08], [0.12, null]] as const) {
+      t = byId({ ...NONE, investment: { study: done, report: report(coe, wacc) } })
+      expect(t.investment.basis).toBe(figureBasis('project_npv'))
+    }
+    // Rates at the top level only are not where the report puts them: never read there.
+    t = byId({ ...NONE, investment: { study: done, report: { ...report(null, null), cost_of_equity: 0.12, wacc_nominal: 0.08 } as never } })
+    expect(t.investment.basis).toBe(figureBasis('project_npv'))
+    // Beside the after-tax project NPV only: a pre-tax one (no tax pack) gets no equity line.
+    t = byId({ ...NONE, investment: { study: done, report: { ...report(0.12, 0.08), npv_at_wacc: null,
+      sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 5e6, equity_post_tax_npv: -11.19e6,
+        cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never } })
+    expect(t.investment.basis).toBe(NO_TAX_PACK_BASIS)
   })
 
   it('investment: running, stale, refused', () => {

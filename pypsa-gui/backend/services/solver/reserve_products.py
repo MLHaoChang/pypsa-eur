@@ -374,8 +374,14 @@ def _firm(n, island) -> float:
 
 def project_backup(n, cfg=None) -> tuple[dict[str, float], frozenset[str]]:
     """``derive_backup`` for the project being solved (none when unsaved), with
-    the attestations of ``cfg`` (default: the project's current solver config)."""
+    the attestations of ``cfg`` (default: the project's current solver config).
+    A stale run's solve-time copy answers with the backup its solve read (provenance-graph 14)."""
+    from services import solve_snapshot
     from services.pypsa_service import PyPSAService
+
+    captured = solve_snapshot.backup_of(n)
+    if captured is not None:
+        return captured[0]
 
     ctx = PyPSAService.solve_target_context()
     storage = getattr(ctx, "storage_dir", None) if ctx is not None else None

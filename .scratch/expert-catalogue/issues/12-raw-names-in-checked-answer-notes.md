@@ -3,7 +3,7 @@
 
 # 12 Plain names in the checked answers' method notes
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none

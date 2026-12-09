@@ -1458,7 +1458,12 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
 
 def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     """`(campus yaml, skipped)` for `draft`: every check it makes, nothing written.
-    The edit card calls this too, so its new values are the ones the write stores."""
+    The edit card calls this too, so its new values are the ones the write stores.
+    A project whose ``dc_load`` marker carries a DC 14 layout is drafted as
+    deployment units (``dc_layout.draft_layout``); without one, as before."""
+    from services import dc_layout
+    from services.dc_load_profile import META_KEY
+    from services.template_marker import read_marker
     from services.solver.island import IslandRefusal, campus_f_hz
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
@@ -1477,8 +1482,10 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
                     f_hz = campus_f_hz(project_registry.project_dir(project)) if stated is not None else None
                 except (yaml.YAMLError, KeyError, TypeError, IslandRefusal):
                     pass                      # no stated frequency: draft as a first draft
-            result = cs.draft_from_project(nc, island=island, f_hz=f_hz)
-        except ContractError as exc:
+            meta = read_marker(project_registry.project_dir(project))
+            layout = dc_layout.draft_layout(meta.get(META_KEY) if isinstance(meta, dict) else None)
+            result = cs.draft_from_project(nc, island=island, f_hz=f_hz, layout=layout)
+        except (ContractError, dc_layout.DcLayoutError) as exc:
             raise _unprocessable(exc)
     return yaml.safe_dump(result.spec, sort_keys=False), result.skipped
 
@@ -2076,8 +2083,7 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
         for path in paths:
             path.unlink(missing_ok=True)
         return
-    ids = {u["pypsa_name"]: uid for uid, u in (spec.get("campus") or {}).get("units", {}).items()
-           if u.get("pypsa_name")}
+    ids = cs.unit_id_by_pypsa_name((spec.get("campus") or {}).get("units", {}), "the island hourly tables")
     try:
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
         tables = island_hourly(cs.load_solved_network(nc), island, unit_ids=ids)

@@ -161,6 +161,7 @@ from db.models import User
 from db.session import get_db
 from deps import optional_user
 from models.schemas import SolverConfigSchema
+from services import solve_snapshot as _solve_snapshot
 from services.dispatch_status import dispatch_status as _dispatch_status
 from services.pypsa_service import PyPSAService
 from services.solver_service import (
@@ -201,6 +202,10 @@ def _state_update(**kw) -> None:
     """
     with PyPSAService.get_solver_state_lock():
         _state.update(kw)
+
+
+# The project's own state: a successful solve through it keeps its copy (provenance-graph 14).
+_solve_snapshot.keeper(_state_update)
 
 
 def _state_snapshot() -> dict:

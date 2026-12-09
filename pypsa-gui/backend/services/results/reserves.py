@@ -53,6 +53,14 @@ def _headroom_h(storage_dir) -> float | None:
     return float(spec.backup.reserve_headroom_h)
 
 
+def _headroom_of(n, storage_dir) -> float | None:
+    """``_headroom_h``, or for a stale run's solve-time copy the headroom its solve read (provenance-graph 14)."""
+    from services import solve_snapshot
+
+    captured = solve_snapshot.backup_of(n)
+    return _headroom_h(storage_dir) if captured is None else captured[1]
+
+
 def _money(n, cfg) -> tuple[str | None, int | None]:
     """(currency, money year) the revenue lines are in: the project's stated currency,
     else the one currency the bound prices were recorded in (None when unknown); the
@@ -160,7 +168,7 @@ def reserve_view(
         "storages": storages,
         "lines": [asdict(ln) for ln in lines],
         "flags": sorted(set(flags)),
-        "headroom_h_per_string": _headroom_h(storage_dir),
+        "headroom_h_per_string": _headroom_of(n, storage_dir),
         "currency": currency,
         "money_year": money_year,
         "not_modelled": RESERVE_NOT_MODELLED,

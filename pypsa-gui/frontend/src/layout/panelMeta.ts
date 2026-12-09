@@ -33,6 +33,7 @@ const PANEL_FLOW_SECTION: Partial<Record<SlidePanel, FlowSectionId>> = {
 export const EYEBROW_EXCEPTIONS: Partial<Record<SlidePanel, string>> = {
   settings: 'Application',
   hubDesign: '', // the title says it; no eyebrow, and no mode word
+  economics: '', // section 7's panel is titled with the section's own name (SCU 03 K1)
 }
 
 const TITLES: Record<SlidePanel, string> = {
@@ -43,7 +44,7 @@ const TITLES: Record<SlidePanel, string> = {
   timeseries: 'Time series',
   simparams: 'Solver settings',
   horizon: 'Model horizon',
-  economics: 'Economics',
+  economics: sectionMeta('commercial').label,
   capacityBounds: 'Capacity bounds',
   issues: 'Issues',
   results: 'Results',
@@ -64,6 +65,7 @@ const TITLES: Record<SlidePanel, string> = {
 export const PANEL_META: Record<SlidePanel, { eyebrow: string; title: string }> = Object.fromEntries(
   (Object.keys(TITLES) as SlidePanel[]).map(p => {
     const section = PANEL_FLOW_SECTION[p]
-    return [p, { eyebrow: section ? sectionMeta(section).label : (EYEBROW_EXCEPTIONS[p] ?? ''), title: TITLES[p] }]
+    const exception = EYEBROW_EXCEPTIONS[p]
+    return [p, { eyebrow: exception ?? (section ? sectionMeta(section).label : ''), title: TITLES[p] }]
   }),
 ) as Record<SlidePanel, { eyebrow: string; title: string }>

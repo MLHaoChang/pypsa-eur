@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
 // Results › Capacity expansion › Costs & prices › Products (guided-results 09, R8): what the site makes, in the
-// product's own unit, how long its process units ran and, for hydrogen, what a kg cost. Every figure is READ from
-// `GET /results/process_view` and `GET /results/lcoh` (the report's source); nothing here prices a product.
-// Ammonia and other products show their output only: no cost per tonne is calculated anywhere yet.
+// product's own unit, how long its process units ran and what a kg of hydrogen or a tonne of ammonia cost. Every figure
+// is READ from `GET /results/process_view`, `GET /results/lcoh` and `GET /results/lcoa` (the report's sources); nothing
+// here prices a product. Other products show their output only: no read gives their cost per tonne yet.
 import { useQuery } from '@tanstack/react-query'
 import Kpi from '../../components/Kpi'
 import { PageBody, PageSection } from '../../components/PageKit'
@@ -12,6 +12,8 @@ import type { ProcessProduct, ProcessUnit } from '../../api/types'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { fmtTonnage } from '../../utils/format'
+import { unitPrice } from '../../utils/money'
+import { Skeleton } from '../../components/Skeleton'
 import { productionTiles, productName } from './ProductionTiles'
 
 /** A process unit in the panel's words: "haber_bosch" reads "Haber bosch" (never the engine key). */
@@ -19,6 +21,35 @@ const unitWords = (name: string) => { const w = name.replace(/[_-]+/g, ' ').trim
 /** The tonnes made in the unit the page speaks: kg for hydrogen, t otherwise. */
 const madeIn = (p: ProcessProduct, t: number) => isHydrogen(p) ? `${Math.round(t * 1000).toLocaleString('en-US')} kg` : fmtTonnage(t)
 const isHydrogen = (p: ProcessProduct) => /^(h2|hydrogen)$/i.test((p.carrier || p.bus).trim())
+const isAmmonia = (p: ProcessProduct) => /^(nh3|ammonia)$/i.test((p.carrier || p.bus).trim())
+
+type Lcoa = Awaited<ReturnType<typeof resultsApi.getLcoa>>
+
+export const NOT_ESTABLISHED = 'Not available: the cost per tonne needs a result this solve does not have.'
+/** The hub tile's sentence (`ResultsCard`), saying what the figure sums. */
+const LCOA_HINT = 'Levelised cost of the ammonia this design produces, per tonne: its fixed cost, variable cost, '
+  + 'electricity and hydrogen at their prices, over the tonnes made.'
+
+/** The cost per tonne of `p` from the lcoa read, or why there is none; null where the read is not about `p` (no
+ *  ammonia synthesis makes it). The figure is the server's fleet total, shown only when every synthesis Link makes
+ *  it on this bus: a split per bus would be a new figure, so it is never derived here. */
+export function costPerTonne(p: ProcessProduct, lcoa: Lcoa | undefined, failed: boolean):
+  { value: string } | { reason: string; detail?: string } | null {
+  const total = lcoa?.total
+  const buses = total?.buses ?? lcoa?.rows?.map(r => r.bus) ?? []
+  const mine = buses.includes(p.bus)
+  if (failed) return isAmmonia(p) ? { reason: 'Not available: the cost per tonne could not be read for this solve.' } : null
+  if (lcoa?.unavailable_reason) return isAmmonia(p) ? { reason: lcoa.message || 'Not available for an integer solve.' } : null
+  // The engine's text names links, buses and frames: it is the tooltip, never the sentence (UX 42).
+  if (lcoa?.not_established) {
+    return isAmmonia(p) ? { reason: NOT_ESTABLISHED, detail: `The engine could not value: ${lcoa.not_established}.` } : null
+  }
+  if (!mine) return null
+  if (total == null || !Number.isFinite(total.lcoa_eur_per_t)) return { reason: 'The solve made no ammonia, so it has no cost per tonne.' }
+  if (buses.length !== 1) return { reason: 'The cost is for the ammonia made on several product buses together, so it is not shown per bus.' }
+  // The report's notation (`unitPrice`, as the Energy Hub results card prints it): the same figure, the same rounding.
+  return { value: `${unitPrice(total.lcoa_eur_per_t, lcoa?.currency || 'EUR')}/t` }
+}
 
 /** The average output over the horizon (tonnes made / weighted hours, the same weighting), in the unit the product is sold in: kg/h for hydrogen, t/d otherwise.
  *  A unit change of two read figures (tonnes made, hours modelled), not a new result. */
@@ -60,6 +91,9 @@ export default function ProductsTab() {
   const lcoh = useQuery({
     queryKey: nk(project, 'results', 'lcoh'), queryFn: resultsApi.getLcoh, retry: false,
   })
+  const lcoa = useQuery({
+    queryKey: nk(project, 'results', 'lcoa'), queryFn: resultsApi.getLcoa, retry: false,
+  })
   const products = view.data?.products ?? []
   const units = view.data?.process_units ?? []
   const h2Kg = lcoh.data?.total?.lcoh_eur_per_kg_h2
@@ -83,6 +117,8 @@ export default function ProductsTab() {
           const out = averageOutput(p, mine.find(u => u.weighted_hours != null)?.weighted_hours)
           const tiles = productionTiles(p)
           const made = tiles.find(t => t.id === 'made')
+          const perTonne = isHydrogen(p) ? null : costPerTonne(p, lcoa.data, lcoa.isError)
+          const readingCost = lcoa.isLoading && isAmmonia(p)
           return (
             <PageSection key={p.bus} title={productName(p.carrier || p.bus)} hint="what the site makes">
               <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
@@ -107,10 +143,21 @@ export default function ProductsTab() {
                       reason={lcoh.isError
                         ? 'Not available: the hydrogen cost could not be read for this solve.'
                         : 'The solve has no hydrogen produced by an electrolyser, so no cost per kg.'} />)}
+                {readingCost && (
+                  <div role="status" aria-busy="true" data-testid={`products-${p.bus}-cost-loading`}>
+                    <span className="sr-only">Reading the cost of ammonia…</span>
+                    <Skeleton className="h-full min-h-[64px]" />
+                  </div>
+                )}
+                {!readingCost && perTonne && ('value' in perTonne
+                  ? <Kpi testId={`products-${p.bus}-cost`} label="Cost of ammonia" value={perTonne.value} state="ready"
+                      basis="whole horizon" hint={LCOA_HINT} />
+                  : <Kpi testId={`products-${p.bus}-cost`} label="Cost of ammonia" value="" state="not_modelled"
+                      reason={perTonne.reason} hint={perTonne.detail} />)}
               </div>
-              {!isHydrogen(p) && (
+              {!isHydrogen(p) && !perTonne && !readingCost && (
                 <p data-testid={`products-${p.bus}-no-cost`} className="mt-2 text-[11px] text-muted">
-                  No cost per tonne is worked out for this product yet, so only what the solve made is shown.
+                  No cost per tonne is worked out for this product, so only what the solve made is shown.
                 </p>
               )}
             </PageSection>

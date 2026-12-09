@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The investment-case workbook names the open project (About sheet and file name) instead of "(unsaved)", and the study report cover shows its date as `2026-12-08 23:05 UTC` instead of the raw ISO stamp.

@@ -372,7 +372,7 @@ def test_route_refuses_a_stale_run_and_exports_the_stored_one_on_request(client,
             "inputs_changed_since_solve": True, "results_current": False})
         r = client.get(URL)
         assert r.status_code == 409
-        assert r.json()["detail"]["message"].startswith("The inputs changed since the solve")
+        assert r.json()["detail"]["message"] == results_router.WORKBOOK_STALE_MESSAGE  # UX 42 on provenance-graph 14
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(results_router, "_solver_in_flight", lambda: True)
         r = client.get(URL, params={"stored": "true"})

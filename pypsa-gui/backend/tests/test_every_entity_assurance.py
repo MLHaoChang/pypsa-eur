@@ -35,7 +35,7 @@ MASTER_BRANCH = (
     "Branch L12. Requested time steps (1 Jan 2026, 00:00–02:00).\n"
     "1 line and 0 transformers are counted. 0 links are excluded.\nPeak loading against the rating: 100 %.\n"
     "Weighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\n"
-    "Rating (s_nom_opt if extendable, else s_nom): 8 MVA.\n"
+    "Rating (optimised if extendable, else nominal): 8 MVA.\n"
     "This is active power only, from the optimal power flow. It is an active-power proxy, not an AC thermal assessment. "
     "It has no N-1 check and no voltage limits. "
     "Flow is the larger terminal magnitude. The limit is the rating times the per-time-step maximum loading factor. "

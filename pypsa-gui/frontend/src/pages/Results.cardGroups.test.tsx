@@ -9,7 +9,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import type { FlowScopeRegistry } from '../api/flow'
 
-const { stub, status, getFlowScope, processView } = vi.hoisted(() => ({
+const { stub, status, getFlowScope, processView, runOutOfDate } = vi.hoisted(() => ({
+  runOutOfDate: { current: false },
   stub: (testid: string) => ({ default: () => <div data-testid={testid} /> }),
   status: { current: {} as Record<string, unknown> },
   getFlowScope: vi.fn(),
@@ -54,6 +55,11 @@ vi.mock('../api/simulation', () => ({
     getProcessView: () => Promise.resolve(processView.current),
   },
 }))
+// The results flow's verdict on the run; no reader has served figures here.
+vi.mock('../hooks/useResultsOutOfDate', () => ({
+  useResultsOutOfDate: () => runOutOfDate.current,
+  useOutOfDateFiguresServed: () => false,
+}))
 vi.mock('../api/network', () => ({
   networkApi: {
     getSnapshots: vi.fn().mockResolvedValue({ snapshots: [], count: 0 }),
@@ -89,6 +95,7 @@ beforeEach(() => {
   status.current = { running: false, status: 'done', condition: 'optimal', objective: 5, solve_time: 1, dispatch: 'fresh' }
   getFlowScope.mockResolvedValue(registry(['capacity', 'grid', 'reliability', 'commercial', 'handoff']))
   processView.current = { products: [], process_units: [] }
+  runOutOfDate.current = false
   useUIStore.setState({ uiMode: 'expert', currentProject: 'Demo', compareRailOpen: false,
     resultsTabRequest: null, activeSlidePanel: 'results' })
 })
@@ -186,6 +193,21 @@ describe('Hand-off (R6)', () => {
     useUIStore.getState().setSlidePanel('reports')
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().resultsTabRequest).toBe('reports')
+  })
+})
+
+describe('Hand-off out of date (provenance-graph 14)', () => {
+  it('Hand-off says the run is out of date though no reader served figures; other tabs show no band', async () => {
+    runOutOfDate.current = true
+    await renderResults()
+    fireEvent.click(screen.getByTestId('results-group-capacity'))
+    expect(screen.queryByTestId('results-out-of-date')).toBeNull()
+    expect(screen.queryByTestId('results-out-of-date-band')).toBeNull()
+    fireEvent.click(screen.getByTestId('results-group-handoff'))
+    expect(screen.getByTestId('results-out-of-date')).toBeTruthy()
+    expect(screen.queryByTestId('results-out-of-date-band')).toBeNull()
+    fireEvent.click(screen.getByTestId('results-cardtab-exports'))
+    expect(screen.getByTestId('results-out-of-date')).toBeTruthy()
   })
 })
 

@@ -22,6 +22,11 @@ A bus (or the PCC) with ``ik_rated_ka`` is judged by ``judge``:
 A bus without a rating is reported, with ``adequate`` left as None, rather
 than passed.
 
+``DEFAULT_LV_IK_RATED_KA`` gives the rating a drafted deployment-unit class
+bus (DC 14) takes from its LV voltage, so its board is judged rather than
+left unrated; the draft writes it as ``assumed``, and an LV voltage not in
+the table gets no rating ("not evaluated").
+
 The calculation runs on a copy; ``campus.net`` is not changed. Allowed to
 import pandapower (``static/``).
 """
@@ -35,6 +40,22 @@ from gridspine.static.series_caps import PROTECTION, series_caps
 
 #: Rated peak withstand current over rated short-time current (IEC 62271-1).
 PEAK_FACTOR = {50: 2.5, 60: 2.6}
+
+#: Default rated short-time current (kA) of a drafted LV class board, by its
+#: nominal kV: typical low-voltage switchboard ratings (IEC 61439-2) and a
+#: medium-voltage motor-control board at 4.16 kV (IEC 62271-200). Assumed.
+DEFAULT_LV_IK_RATED_KA = ((0.4, 65.0), (0.415, 65.0), (0.48, 65.0), (0.69, 50.0), (4.16, 40.0))
+#: Tolerance on the kV key, as for the other float keys (``_standard_mva``).
+KV_KEY_TOL = 1e-9
+
+
+def default_lv_rating(kv: float):
+    """The default rating (kA) for an LV class board at ``kv``, or None when
+    ``kv`` is not in ``DEFAULT_LV_IK_RATED_KA``."""
+    for key, ka in DEFAULT_LV_IK_RATED_KA:
+        if abs(float(kv) - key) <= KV_KEY_TOL:
+            return ka
+    return None
 
 
 def judge(ik_ka: float, ip_ka: float, rated_ka: float, f_hz: int):

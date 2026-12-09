@@ -15,6 +15,7 @@ import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { REPORT, review } from '../testFixtures'
 import captured from '../../../test/fixtures/headlineKpis.json'
 import { ResultsCard } from './ResultsCard'
+import { OUT_OF_DATE_FIGURES_REASON } from '../../../components/ResultsOutOfDate'
 import { chartFigure } from '../../../components/charts/chartTheme'
 import { HEADLINE_WORDS, headlineFigure } from '../../results/headlineWords'
 import { BELOW_FLOOR_PILL, FEEDER_HELD_PILL, LCOE_NO_SOLVE, LCOE_OUT_OF_DATE, LCOE_NOT_APPLICABLE, LCOE_UNREAD, mixedSourceNote, ReliabilityBullet } from './ResultsHeadline'
@@ -180,6 +181,17 @@ describe('Results headline', () => {
     vi.mocked(useResultsOutOfDate).mockReturnValue(false)
   })
 
+  it("LCOE served from the last run after an edit shows its figure, marked stale (provenance-graph 14)", async () => {
+    vi.mocked(useResultsOutOfDate).mockReturnValue(true)
+    vi.mocked(resultsApi.getHeadlineKpis).mockResolvedValue(withLcoe({ state: 'ready', value: 61.5, reason: null }))
+    mount()
+    const lcoe = await screen.findByTestId('hub-results-lcoe')
+    expect(lcoe.getAttribute('data-state')).toBe('stale')
+    expect(lcoe.querySelector('[data-kpi-value]')).not.toBeNull()
+    expect(lcoe.textContent).toContain(OUT_OF_DATE_FIGURES_REASON)
+    vi.mocked(useResultsOutOfDate).mockReturnValue(false)
+  })
+
   it.each([
     ['no solve yet (204)', null, 'not_run', LCOE_NO_SOLVE],
     ['the read failed', 'fail', 'unavailable', LCOE_UNREAD],
@@ -213,6 +225,9 @@ describe('Results headline', () => {
 
   it('a stale study: the banner is the study figure\'s one mark, the tile only dims', async () => {
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
+    // Unknown whether it was edited: a solve-only stale with no edit is current (DC-02, below).
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+      { status: 'done', archetype: 'weak_flexible', report: REPORT, edited_since_study: null } as never)
     mount()
     expect(await screen.findByTestId('hub-results-stale')).toBeTruthy()
     await waitFor(() => expect(screen.getByTestId('hub-results-reliability').textContent).toContain('the goal is 3 h/yr'))
