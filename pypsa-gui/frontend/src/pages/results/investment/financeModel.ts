@@ -321,9 +321,9 @@ function lcosReasonWords(reason: string): string {
   return words ? words(colon < 0 ? '' : reason.slice(colon + 1)) : UNDESCRIBED_REASON
 }
 
-const PPA_NOT_ASKED = 'no PPA price was asked for (Finance inputs › Solve for a PPA price)'
+const PPA_NOT_ASKED = 'no PPA price was asked for. Ask for one under Solve for a PPA price in the finance inputs.'
 
-/** Why the solved PPA price is not established, in words (the engine's `solve_ppa_status`; its code stays in the row's title). */
+/** Why the solved PPA price is not established, in words (the engine's `solve_ppa_status`). */
 const SOLVE_PPA_STATUS_WORDS: Record<string, string> = {
   solve_ppa_ambiguous_contract: 'the case has more than one owner-sold PPA: name the one to solve in the finance inputs',
   solve_ppa_contract_not_found: 'no PPA with that name is in the case',
