@@ -580,7 +580,6 @@ export default function ProjectsHomePage() {
                               )}
                               {project.my_access === 'view' && (
                                 <Badge
-                                  tone="warn"
                                   title={viewerBannerMessage(project.owner_email ?? null)}
                                 >
                                   View only
