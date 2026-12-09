@@ -407,6 +407,15 @@ def cleared_result_state() -> dict[str, None]:
     """
     return {key: None for key in RESULT_STATE_KEYS}
 
+# The solve-time copy of the network (provenance-graph 14, `services/solve_snapshot.py`).
+# ★ Its own group because it fits none of the others: a solve replaces it
+# rather than resetting it (not LIFECYCLE), it is saved as `solve_snapshot.nc`
+# beside `network.nc` and must NOT go into `results_state.pkl` (not
+# RESULT_STATE), and it is no study record (not STUDY). But like those it
+# describes one project's network, so a project switch or "New" must clear
+# it: every reset path iterates a declared group, and a key in none survives.
+SOLVE_COPY_KEYS = ("solve_snapshot",)
+
 # The keys under a project's solver state that hold a long-running STUDY
 # record — the class-B/C sweep, the frontier, the sequential MC, the planning
 # loops and report generation. Report generation reads captured evidence and
@@ -682,9 +691,10 @@ class ProjectSolverState:
     # always None. The restored record is compared against `network_revision`
     # at read time (`study_state.edited_since`), never trusted as current.
     eh_study_record: Any = None
-    # Provenance-graph 14: the network the last successful solve solved (`services/solve_snapshot.py`), so a
-    # stale run serves its own figures. Neither lifecycle nor result state: saved beside `network.nc` as
-    # `solve_snapshot.nc`, not in `results_state.pkl`, and replaced by each solve (`solve_snapshot.begin`).
+    # Provenance-graph 14 (SOLVE_COPY_KEYS): the network the last successful solve solved
+    # (`services/solve_snapshot.py`), so a stale run serves its own figures. Neither lifecycle nor
+    # result state: saved beside `network.nc` as `solve_snapshot.nc`, not in `results_state.pkl`, and
+    # replaced by each solve (`solve_snapshot.begin`).
     solve_snapshot: Any = None
     # ── Study records (STUDY_KEYS) — NOT persisted, NOT lifecycle ────────────
     # Each holds the record of one long-running adequacy study: status, its
