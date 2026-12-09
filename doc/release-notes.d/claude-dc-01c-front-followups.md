@@ -1,0 +1,1 @@
+* Doc(pypsa-gui): Follow-up issue for the front in chat: the non-blocking review notes on PR #2462 and the untested `front_words` paths (`.scratch/dc-template-review-2026-11-24/issues/01c-front-chat-review-followups.md`).
