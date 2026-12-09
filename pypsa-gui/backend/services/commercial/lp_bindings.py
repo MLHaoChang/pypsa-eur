@@ -763,7 +763,7 @@ def contract_problems(n, cfg: CommercialConfig) -> list[tuple[str, str, bool]]:
     (review 2.2c #4)."""
     out: list[tuple[str, str, bool]] = []
     for c in cfg.contracts:
-        dispatch = c.type == "ppa" and bool(getattr(c, "changes_dispatch", False))
+        dispatch = is_dispatch_ppa(c)
         allowed = _CONTRACT_ASSET_CLASSES.get(c.type)
         if allowed is not None:
             missing = [a for a in c.asset_ids
@@ -2037,8 +2037,15 @@ def circulation_risk_snapshots(n, cfg: CommercialConfig, adders: dict[str, np.nd
 # ── changes_dispatch PPAs (P2 WP2.2d) ──────────────────────────────────────
 
 
+def is_dispatch_ppa(contract) -> bool:
+    """Whether the LP binds `contract`: a PPA with `changes_dispatch`. Every
+    other contract settles after the solve. Section 7's field tags classify
+    contracts with this same predicate (`field_tags.contract_class`)."""
+    return contract.type == "ppa" and bool(getattr(contract, "changes_dispatch", False))
+
+
 def dispatch_ppas(cfg: CommercialConfig) -> list:
-    return [c for c in cfg.contracts if c.type == "ppa" and c.changes_dispatch]
+    return [c for c in cfg.contracts if is_dispatch_ppa(c)]
 
 
 def ppa_dispatch_hash(cfg: CommercialConfig, version: int = _H.HASH_VERSION) -> str | None:

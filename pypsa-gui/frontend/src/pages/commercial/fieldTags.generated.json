@@ -1,0 +1,302 @@
+{
+ "CommercialConfig": {
+  "co2_price": {
+   "cls": "lp_input",
+   "home": "7c"
+  },
+  "connection": {
+   "cls": "by_item",
+   "home": "3"
+  },
+  "contracts": {
+   "cls": "by_item",
+   "home": "7b"
+  },
+  "demand_items": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "export_link": {
+   "cls": "lp_input",
+   "home": "3"
+  },
+  "export_price_ref": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "grid_cfe_share_ref": {
+   "cls": "commercial",
+   "home": "7c"
+  },
+  "group_cap_mw": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "group_contract": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "group_members": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "import_price_ref": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "import_tariff": {
+   "cls": "by_item",
+   "home": "7a"
+  },
+  "import_tariff_id": {
+   "cls": "by_item",
+   "home": "7a"
+  },
+  "import_tariff_ref": {
+   "cls": "by_item",
+   "home": "7a"
+  },
+  "initial_peak_lower_bound": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "meter_history_energy_kwh": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "meter_history_peaks_kw": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "poc_link": {
+   "cls": "lp_input",
+   "home": "3"
+  },
+  "power_factor": {
+   "cls": "commercial",
+   "home": "3"
+  },
+  "provenance": {
+   "cls": "commercial",
+   "home": "7a"
+  },
+  "reference_purchases": {
+   "cls": "commercial",
+   "home": "7c"
+  },
+  "reserve_no_backup_storages": {
+   "cls": "lp_input",
+   "home": "7c"
+  },
+  "reserve_products": {
+   "cls": "lp_input",
+   "home": "7c"
+  },
+  "site_party": {
+   "cls": "lp_input",
+   "home": "7e"
+  },
+  "timezone": {
+   "cls": "lp_input",
+   "home": "1"
+  },
+  "value_flows": {
+   "cls": "commercial",
+   "home": "7e"
+  }
+ },
+ "ConnectionAgreement": {
+  "available_from": {
+   "cls": "lp_input",
+   "home": "3"
+  },
+  "capacity_fee": {
+   "cls": "lp_input",
+   "home": "7a"
+  },
+  "curtailment_compensation_eur_per_mwh": {
+   "cls": "commercial",
+   "home": "3"
+  },
+  "curtailment_hours_per_year": {
+   "cls": "lp_input",
+   "home": "3"
+  },
+  "envelope": {
+   "cls": "lp_input",
+   "home": "3"
+  },
+  "export_cap_mw": {
+   "cls": "lp_input",
+   "home": "3"
+  },
+  "group": {
+   "cls": "lp_input",
+   "home": "3"
+  },
+  "import_cap_mw": {
+   "cls": "lp_input",
+   "home": "3"
+  },
+  "kind": {
+   "cls": "lp_input",
+   "home": "3"
+  },
+  "library_ref": {
+   "cls": "commercial",
+   "home": "3"
+  }
+ },
+ "FinanceInputs": {
+  "acquisition_date": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "analysis_years": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "annualise": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "capex_phasing": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "cod_by_asset": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "construction_months_by_asset": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "construction_start": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "contingency_share": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "cost_of_equity": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "currency": {
+   "cls": "lp_input",
+   "home": "7d"
+  },
+  "currency_year": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "debt": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "degradation_by_asset": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "depreciation_class_by_asset": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "escalation": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "financial_close": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "financing_fee_tax": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "hebesatz_pct": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "incentives": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "inflation": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "island_outage": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "participants": {
+   "cls": "commercial",
+   "home": "7e"
+  },
+  "price_basis": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "pwa_met": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "replacement_capex": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "replacement_rule": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "reserves_rate": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "small_business_163j": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "solve_ppa": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "stage_capex_lead_years": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "state_rate": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "tax_equity": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "tax_losses": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "tax_pack_id": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "terminal_value": {
+   "cls": "commercial",
+   "home": "7d"
+  },
+  "wacc_nominal": {
+   "cls": "commercial",
+   "home": "7d"
+  }
+ },
+ "SolverConfig": {
+  "discount_rate": {
+   "cls": "lp_input",
+   "home": "7d"
+  }
+ }
+}

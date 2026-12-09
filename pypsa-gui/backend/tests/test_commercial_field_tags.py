@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import subprocess
+import sys
 from datetime import date
 from types import SimpleNamespace
 
@@ -13,6 +15,7 @@ import pytest
 from models.commercial import (CfdContract, CommercialConfig, ConnectionAgreement, DrContract,
                                PpaContract, TariffItem, TariffPeriod)
 from models.finance import FinanceInputs
+from models.schemas import SolverConfigSchema
 from services.commercial import field_tags as FT
 from services.commercial.lp_bindings import _lp_reason, dispatch_ppas
 
@@ -21,15 +24,33 @@ REF = {"id": "px", "version": 1, "hash": "a" * 64, "source": "t"}
 PPA = dict(tenor_years=10, seller="Wind BV", buyer="site", asset_ids=["pv"])
 
 
-@pytest.mark.parametrize("model", [CommercialConfig, ConnectionAgreement, FinanceInputs])
+MODELS = [CommercialConfig, ConnectionAgreement, FinanceInputs, SolverConfigSchema]
+
+
+@pytest.mark.parametrize("model", MODELS)
 def test_every_field_is_tagged(model):
     assert FT.untagged(model) == [], (
         f"{model.__name__}: classify each new field as lp_input or commercial in field_tags.py")
 
 
-@pytest.mark.parametrize("model", [CommercialConfig, ConnectionAgreement, FinanceInputs])
+@pytest.mark.parametrize("model", MODELS)
 def test_no_tag_for_a_field_that_does_not_exist(model):
-    assert set(FT.MODEL_TAGS[model]) <= set(model.model_fields)
+    assert FT.stale(model) == []
+
+
+def test_stale_names_a_removed_field():
+    FT.CONNECTION_TAGS["gone"] = FT.FieldTag("commercial", "3")
+    try:
+        assert FT.stale(ConnectionAgreement) == ["gone"]
+    finally:
+        del FT.CONNECTION_TAGS["gone"]
+
+
+def test_the_frontend_fixture_is_current():
+    # The shell reads the tags from this file, never a hand-kept copy.
+    r = subprocess.run([sys.executable, str(BACKEND / "smoke" / "field_tags_fixture.py")],
+                       cwd=BACKEND, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-500:]
 
 
 def test_untagged_names_a_new_field():
@@ -58,6 +79,7 @@ def test_tags_use_the_declared_classes_and_homes(tags):
     (FT.COMMERCIAL_CONFIG_TAGS, "reserve_products"),
     (FT.CONNECTION_TAGS, "capacity_fee"),        # connection.add_fee_term
     (FT.SOLVER_TAGS, "discount_rate"),           # solver_config.discount_rate
+    (FT.FINANCE_TAGS, "currency"),               # binding refuses another currency
 ])
 def test_named_lp_inputs(tags, field):
     assert tags[field].cls == "lp_input"
@@ -103,24 +125,95 @@ def test_contract_class_follows_dispatch_ppas():
     assert [c.id for c in every if FT.contract_class(c) == "lp_input"] == [c.id for c in kept] == ["p1"]
 
 
-# The optimisation's readers of `CommercialConfig`: the LP wrapper, the
-# connection fee term and the solve's derived CO2 price.
-LP_READERS = ["services/commercial/lp_bindings.py", "services/commercial/connection.py",
-              "services/solver/assumptions.py"]
+# Every module on the LP build path that reads the tagged models, with the
+# models it reads and why it is on the path. The scan matches attribute names
+# against those models' fields only, so `plan.analysis_years` in a module that
+# reads no `FinanceInputs` is not taken for one.
+CC, CA, FI = CommercialConfig, ConnectionAgreement, FinanceInputs
+LP_READERS: dict[str, tuple[tuple[type, ...], str]] = {
+    "services/commercial/lp_bindings.py": ((CC, CA), "the LP wrapper: tariff, PPA and group terms"),
+    "services/commercial/connection.py": ((CC, CA), "the connection caps and `add_fee_term`"),
+    "services/commercial/binding.py": ((CC, CA, FI), "binds the price series onto the network "
+                                                     "before the solve; refuses another currency"),
+    "services/solver/assumptions.py": ((CC,), "derives the dispatch CO2 price from the path"),
+    "services/solver/reserve_products.py": ((CC,), "the reserve products the LP commits"),
+    "services/solver/cfe_constraint.py": ((CC,), "the hourly CFE constraint on the PoC"),
+}
+
+# Read on the LP path but never by the LP, each with its reason.
+NOT_READ_BY_THE_LP: dict[tuple[str, str], str] = {
+    ("services/commercial/binding.py", "grid_cfe_share_ref"):
+        "bound for the post-solve CFE score (`settlement_inputs`)",
+}
+
+# Receivers of a dynamic `getattr` that are the PyPSA network (or its parts),
+# never one of the tagged models.
+NETWORK_RECEIVERS = {"n", "network", "n.links_t", "accessor"}
 
 
-def _attrs_read(path: str) -> set[str]:
+def _reads(path: str, models: tuple[type, ...]) -> set[str]:
+    """Field names of `models` that `path` reads: `x.name`, `getattr(x, "name")`
+    and `x.get("name")` (the stored mappings)."""
+    fields = set().union(*(m.model_fields for m in models))
     tree = ast.parse((BACKEND / path).read_text(encoding="utf-8"))
-    return {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            found.add(node.attr)
+        elif isinstance(node, ast.Call):
+            fn = node.func
+            if getattr(fn, "id", None) in ("getattr", "hasattr") and len(node.args) > 1:
+                key = node.args[1]
+                if isinstance(key, ast.Constant):
+                    found.add(key.value)
+                else:
+                    receiver = ast.unparse(node.args[0])
+                    assert receiver in NETWORK_RECEIVERS, (
+                        f"{path}:{node.lineno}: `{ast.unparse(node)}` cannot be resolved; "
+                        "name the field it reads, or add its receiver to NETWORK_RECEIVERS with why")
+            elif isinstance(fn, ast.Attribute) and fn.attr == "get" and node.args \
+                    and isinstance(node.args[0], ast.Constant):
+                found.add(node.args[0].value)
+    return found & fields
 
 
-@pytest.mark.parametrize("path", LP_READERS)
-def test_every_commercial_field_the_lp_reads_is_not_collapsible(path):
-    read = _attrs_read(path) & set(CommercialConfig.model_fields)
-    assert read, f"{path} reads no CommercialConfig field: the scan is broken"
-    collapsible = sorted(f for f in read if FT.COMMERCIAL_CONFIG_TAGS[f].cls == "commercial")
+def _tag(name: str, models: tuple[type, ...]) -> FT.FieldTag:
+    for m in models:
+        if name in FT.MODEL_TAGS[m]:
+            return FT.MODEL_TAGS[m][name]
+    raise AssertionError(f"{name} is read but tagged in none of {models}")
+
+
+@pytest.mark.parametrize("path", sorted(LP_READERS))
+def test_every_field_the_lp_reads_is_not_collapsible(path):
+    models, _why = LP_READERS[path]
+    read = _reads(path, models)
+    assert read, f"{path} reads no tagged field: the scan is broken"
+    collapsible = sorted(f for f in read if (path, f) not in NOT_READ_BY_THE_LP
+                         and all(FT.MODEL_TAGS[m].get(f, FT.FieldTag("lp_input", "7a")).cls == "commercial"
+                                 for m in models if f in m.model_fields))
     assert collapsible == [], f"{path} reads {collapsible}, tagged commercial"
+    for f in read:
+        _tag(f, models)
 
+
+def test_not_read_by_the_lp_entries_are_live():
+    for (path, f), _why in NOT_READ_BY_THE_LP.items():
+        assert f in _reads(path, LP_READERS[path][0]), f"stale entry {path}:{f}"
+
+
+def test_scan_sees_getattr_and_get_reads(tmp_path, monkeypatch):
+    src = 'def f(cfg, fin):\n    return getattr(cfg, "co2_price"), fin.get("currency"), cfg.poc_link\n'
+    (tmp_path / "probe.py").write_text(src)
+    monkeypatch.setattr(sys.modules[__name__], "BACKEND", tmp_path)
+    assert _reads("probe.py", (CC, FI)) == {"co2_price", "currency", "poc_link"}
+
+
+def test_scan_refuses_an_unresolvable_getattr(tmp_path, monkeypatch):
+    (tmp_path / "probe.py").write_text("def f(cfg, k):\n    return getattr(cfg, k)\n")
+    monkeypatch.setattr(sys.modules[__name__], "BACKEND", tmp_path)
+    with pytest.raises(AssertionError, match="cannot be resolved"):
+        _reads("probe.py", (CC,))
 
 
 def test_connection_fee_is_what_add_fee_term_reads():

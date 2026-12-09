@@ -20,6 +20,15 @@ A collection whose class depends on its element is tagged `by_item`:
 `home` is the field's one input home (design §2.2): a section-7 block
 (`7a`–`7e`), or another flow section that section 7 shows read only
 (`1` site, `3` connection & grid).
+
+Tags are top level. A nested model's fields inherit their parent's tag and
+home: every field of `connection.capacity_fee` is `lp_input` in 7a, and every
+field of a `FinanceInputs.debt` tranche is `commercial` in 7d. A `by_item`
+field is classified element by element, and each element keeps the parent's
+home (a tariff item lives in 7a, a contract in 7b), whatever its class.
+
+The frontend reads these tags from `fieldTags.generated.json`, written by
+`smoke/field_tags_fixture.py` and checked current by the tests.
 """
 from __future__ import annotations
 
@@ -28,6 +37,7 @@ from typing import Literal
 
 from models.commercial import CommercialConfig, ConnectionAgreement, TariffItem
 from models.finance import FinanceInputs
+from models.schemas import SolverConfigSchema
 
 FieldClass = Literal["lp_input", "commercial", "by_item"]
 Home = Literal["1", "3", "7a", "7b", "7c", "7d", "7e"]
@@ -100,11 +110,16 @@ CONNECTION_TAGS: dict[str, FieldTag] = {
 # `FinanceInputs`: commercial and finance proper, all of it (the LP discount
 # rate is `SolverConfig.discount_rate`, below).
 FINANCE_TAGS: dict[str, FieldTag] = {
-    name: _com("7e" if name == "participants" else "7d")
-    for name in FinanceInputs.model_fields
+    **{name: _com("7d") for name in FinanceInputs.model_fields},
+    "participants": _com("7e"),
+    # The binding refuses a tariff or reserve price in another currency than
+    # the project's (`binding.project_currency`), so the LP reads it.
+    "currency": _lp("7d"),
 }
 
-# Fields outside the commercial models that section 7 is the home of.
+# Fields outside the commercial models that section 7 is the home of
+# (`SolverConfigSchema`; the commercial and finance blocks are typed above).
+SECTION_7_SOLVER_FIELDS: tuple[str, ...] = ("discount_rate",)
 SOLVER_TAGS: dict[str, FieldTag] = {
     "discount_rate": _lp("7d"),
 }
@@ -113,6 +128,15 @@ MODEL_TAGS: dict[type, dict[str, FieldTag]] = {
     CommercialConfig: COMMERCIAL_CONFIG_TAGS,
     ConnectionAgreement: CONNECTION_TAGS,
     FinanceInputs: FINANCE_TAGS,
+    SolverConfigSchema: SOLVER_TAGS,
+}
+
+# The same tags keyed by model name, as `fieldTags.generated.json` carries them.
+TAGS_BY_NAME: dict[str, dict[str, FieldTag]] = {
+    "CommercialConfig": COMMERCIAL_CONFIG_TAGS,
+    "ConnectionAgreement": CONNECTION_TAGS,
+    "FinanceInputs": FINANCE_TAGS,
+    "SolverConfig": SOLVER_TAGS,
 }
 
 
@@ -125,14 +149,21 @@ def tariff_item_class(item: TariffItem) -> FieldClass:
 
 def contract_class(contract) -> FieldClass:
     """`lp_input` for a PPA that changes dispatch, else `commercial` (it
-    settles after the solve). Asks `lp_bindings.dispatch_ppas` itself."""
-    from types import SimpleNamespace
-
-    from services.commercial.lp_bindings import dispatch_ppas
-    return "lp_input" if dispatch_ppas(SimpleNamespace(contracts=[contract])) else "commercial"
+    settles after the solve): `lp_bindings.is_dispatch_ppa`, the predicate
+    `dispatch_ppas` itself uses."""
+    from services.commercial.lp_bindings import is_dispatch_ppa
+    return "lp_input" if is_dispatch_ppa(contract) else "commercial"
 
 
 def untagged(model: type) -> list[str]:
-    """The fields of `model` with no declared tag."""
+    """The fields of `model` with no declared tag. `SolverConfigSchema` is
+    tagged only for the fields whose home is section 7."""
     tags = MODEL_TAGS.get(model, {})
+    if model is SolverConfigSchema:
+        return sorted(f for f in SECTION_7_SOLVER_FIELDS if f not in tags)
     return sorted(f for f in model.model_fields if f not in tags)
+
+
+def stale(model: type) -> list[str]:
+    """Tags declared for a field `model` no longer has."""
+    return sorted(f for f in MODEL_TAGS.get(model, {}) if f not in model.model_fields)
