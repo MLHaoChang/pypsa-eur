@@ -236,14 +236,15 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
     except grid_code_setting.SettingUnreadable as exc:
         return None, f"{exc} The default study basis cannot be built until then.", True
     if set_code is not None:
-        try:
-            code = grid_code_setting.resolve_dir(project_dir)
-        except ImportError:
+        from services import campus_electrical_service as ce
+
+        if not ce.CAMPUS_AVAILABLE:  # resolve_dir would raise require_engine's 503
             return (
                 None,
                 "the grid-code profiles need gridspine, which this build does not have",
                 True,
             )
+        code = grid_code_setting.resolve_dir(project_dir)
         if code["missing"]:
             return (
                 None,
