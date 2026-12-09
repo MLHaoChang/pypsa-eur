@@ -281,7 +281,7 @@ def run_binding(run_id: str) -> tuple[dict | None, dict]:
     n = PyPSAService.get_network()
     # None = unknown: a run without a recorded fingerprint cannot be compared.
     changed = None if not isinstance(recorded, str) else (
-        recorded != workflow_tools._network_input_fingerprint(PyPSAService.get_active_context()))
+        recorded != workflow_tools.matching_input_fingerprint(PyPSAService.get_active_context(), recorded))
     if (record.get('status') == 'completed' and changed is False
             and latest and latest[0]['run_id'] == run_id
             and getattr(n, 'meta', {}).get('assistant_solve_input_fingerprint') == recorded):

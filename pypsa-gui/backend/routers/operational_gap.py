@@ -15,14 +15,20 @@ _log = logging.getLogger(__name__)
 
 def _live_fingerprint() -> str | None:
     """The active project's input fingerprint now; None when it cannot be
-    computed, which reads as stale, never fresh (C26)."""
+    computed, which reads as stale, never fresh (C26). Matched against the
+    solve's recorded one under every recipe (FP-OLD-1)."""
     from services import workflow_tools
     from services.pypsa_service import PyPSAService
 
     try:
-        return workflow_tools._network_input_fingerprint(
-            PyPSAService.get_active_context()
+        ctx = PyPSAService.get_active_context()
+        meta = getattr(ctx.network, "meta", None)
+        solved = (
+            meta.get("assistant_solve_input_fingerprint")
+            if isinstance(meta, dict)
+            else None
         )
+        return workflow_tools.matching_input_fingerprint(ctx, solved)
     except Exception:  # noqa: BLE001 — unknown reads stale, never fresh
         _log.warning("operational gap: input fingerprint not computed", exc_info=True)
         return None
