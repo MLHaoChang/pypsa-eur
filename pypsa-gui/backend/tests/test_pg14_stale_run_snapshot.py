@@ -141,7 +141,7 @@ def test_another_project_never_inherits_the_copy(client, site, session_ctx):  # 
 
 
 def test_new_drops_the_copy(client, site, session_ctx):  # noqa: F811
-    """"New" (`/api/network/reset`) starts a blank draft: the left project's solve-time copy must not follow it."""
+    """Pressing "New" (`/api/network/reset`) starts a blank draft: the left project's solve-time copy must not follow it."""
     _solved_site(client, site, "pg14_before_new")
     assert solve_snapshot.held(session_ctx(client)) is not None
     assert client.post("/api/network/reset").status_code == 200
