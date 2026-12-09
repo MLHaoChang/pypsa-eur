@@ -10,7 +10,7 @@ import type { InvestmentCaseReportPayload, InvestmentCaseStudy, SimulationStatus
 import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/groups'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { headlines, studyStale } from '../results/investment/financeModel'
+import { headlines, payloadOf, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
 import { FROM_EARLIER_SOLVE } from './flow'
@@ -110,8 +110,10 @@ export function npvFigure(report: NonNullable<ChapterInputs['investment']['repor
  *  cost of equity differs from the WACC, so the more favourable figure is never the only one. Null when the
  *  rates are equal or either is unknown, or when the case did not establish the equity NPV. */
 export function equityNpvBeside(report: NonNullable<ChapterInputs['investment']['report']>): number | null {
-  const coe = num(report.cost_of_equity)
-  const wacc = num(report.wacc_nominal)
+  // The rates live in the project section's payload (`services/finance/report.py` `_project_payload`).
+  const project = payloadOf(report, 'project')
+  const coe = num(project.cost_of_equity)
+  const wacc = num(project.wacc_nominal)
   if (coe == null || wacc == null || Math.abs(coe - wacc) < 1e-9) return null
   return num(headlines(report).find(h => h.id === 'equity_npv_post_tax')?.value)
 }

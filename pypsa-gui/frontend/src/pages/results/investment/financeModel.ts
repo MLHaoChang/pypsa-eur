@@ -135,7 +135,7 @@ export function sectionOf(report: InvestmentCaseReportPayload | null | undefined
   return isObj(s) ? s as IcSectionState : null
 }
 
-function payloadOf(report: InvestmentCaseReportPayload | null | undefined, name: string): Obj {
+export function payloadOf(report: InvestmentCaseReportPayload | null | undefined, name: string): Obj {
   const p = sectionOf(report, name)?.payload
   if (!isObj(p)) return {}
   // A payload may nest its metrics; both levels are read.

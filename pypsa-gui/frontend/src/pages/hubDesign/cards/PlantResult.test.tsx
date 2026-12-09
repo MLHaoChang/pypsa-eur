@@ -201,8 +201,8 @@ describe('Guided Results on a plant with no load', () => {
   // FIN-10 (owner): an all-equity owner reads the NPV at their own rate too.
   it('the equity NPV beside the project NPV when the cost of equity differs from the WACC', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
-    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, cost_of_equity: 0.12, wacc_nominal: 0.08,
-      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11_189_722 } } } } as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
+      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11_189_722, cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never)
     mount()
     const eq = await screen.findByTestId('hub-plant-equity-npv')
     expect(eq.textContent).toContain('Equity NPV, after tax (at cost of equity)')
@@ -211,10 +211,21 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/€\s*29\s*m/)
   })
 
+  it('no equity NPV beside a pre-tax project NPV (no tax pack): never two tax bases side by side', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, npv_at_wacc: null,
+      sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 5e6, equity_post_tax_npv: -11_189_722,
+        cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('ready'))
+    expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/before tax/)
+    expect(screen.queryByTestId('hub-plant-equity-npv')).toBeNull()
+  })
+
   it('no equity NPV beside it when the cost of equity equals the WACC', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
-    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, cost_of_equity: 0.08, wacc_nominal: 0.08,
-      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11_189_722 } } } } as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
+      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11_189_722, cost_of_equity: 0.08, wacc_nominal: 0.08 } } } } as never)
     mount()
     await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('ready'))
     expect(screen.queryByTestId('hub-plant-equity-npv')).toBeNull()

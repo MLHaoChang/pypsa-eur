@@ -95,8 +95,9 @@ describe('chapterTiles', () => {
   // FIN-10 (owner): the equity NPV beside the project NPV when the cost of equity differs from the WACC.
   it('investment: the equity NPV beside the project NPV when the cost of equity differs from the WACC', () => {
     const report = (coe: number | null, wacc: number | null) => ({
-      npv_at_wacc: 13e6, cost_of_equity: coe, wacc_nominal: wacc,
-      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11.19e6 } } },
+      // Where the report carries them: the project section's payload (report.py `_project_payload`).
+      npv_at_wacc: 13e6,
+      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11.19e6, cost_of_equity: coe, wacc_nominal: wacc } } },
     }) as unknown as InvestmentCaseReportPayload
     const done = { status: 'done' } as never
     let t = byId({ ...NONE, investment: { study: done, report: report(0.12, 0.08) } })
@@ -108,6 +109,14 @@ describe('chapterTiles', () => {
       t = byId({ ...NONE, investment: { study: done, report: report(coe, wacc) } })
       expect(t.investment.basis).toBe(figureBasis('project_npv'))
     }
+    // Rates at the top level only are not where the report puts them: never read there.
+    t = byId({ ...NONE, investment: { study: done, report: { ...report(null, null), cost_of_equity: 0.12, wacc_nominal: 0.08 } as never } })
+    expect(t.investment.basis).toBe(figureBasis('project_npv'))
+    // Beside the after-tax project NPV only: a pre-tax one (no tax pack) gets no equity line.
+    t = byId({ ...NONE, investment: { study: done, report: { ...report(0.12, 0.08), npv_at_wacc: null,
+      sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 5e6, equity_post_tax_npv: -11.19e6,
+        cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never } })
+    expect(t.investment.basis).toBe(NO_TAX_PACK_BASIS)
   })
 
   it('investment: running, stale, refused', () => {
