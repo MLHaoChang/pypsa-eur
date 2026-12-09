@@ -689,21 +689,19 @@ def get_intent_comparison_defaults(
 ) -> dict:
     """What the comparison runs on when the request leaves the project-held inputs out, each as
     {value, source}: the PoC link, ramp limit, DC load envelope, PoC values (`pq`, for `link` when given, the
-    link the run then reads them from), and the grid code the campus study applies (its saved one, else its
-    default). Read only."""
-    from services import campus_electrical_service as campus
-
+    link the run then reads them from), and the project's grid code (``grid_code_setting.resolve``). Read only."""
     row = db.get(ProjectRow, uuid.UUID(project.uuid))
     if row is None:
         raise HTTPException(404, f"Project '{project.name}' not found")
     network = _load_project_network(project.directory)
     config = _project_solver_config(project.directory)
     out, profile = _intent_inputs(row, project, network, config, link=link)
-    from services.adequacy.grid_readiness import _read_json
+    from services import grid_code_setting
 
-    saved = (_read_json(project.directory / campus.SUBDIR / campus.SETTINGS_FILE) or {}).get("profile")
+    # GRID-04: "saved" is the project's set grid code or the campus study's last run, as the resolver reads it.
+    source = grid_code_setting.resolve(row)["source"]
     out["grid_code"] = {"value": profile.get("id"), "title": profile.get("title"),
-                        "source": "saved" if saved else "default"}
+                        "source": "default" if source == "default" else "saved"}
     out["pst_limit"] = _pst_limit(row, profile.get("id"))
     return out
 

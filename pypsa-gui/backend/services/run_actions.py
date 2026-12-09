@@ -211,7 +211,10 @@ def choose(project) -> dict:
     if len(codes) == 1:
         profile_id = next(iter(codes))
     else:
-        profile_id = _saved_settings(project).get("profile")
+        from services import grid_code_setting
+
+        # GRID-04: the project's set grid code first, else the campus study's last run.
+        profile_id = grid_code_setting.stored(project) or _saved_settings(project).get("profile")
         if profile_id not in codes:
             raise FreezeError(
                 "not_picked",

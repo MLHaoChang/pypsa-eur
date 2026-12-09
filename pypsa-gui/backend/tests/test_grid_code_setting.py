@@ -110,7 +110,7 @@ def test_a_stored_id_that_no_longer_loads_is_named_missing_never_replaced(hub): 
     assert getattr(exc.value, "status_code", None) == 422
     assert (
         exc.value.detail["error_kind"] == "unknown_grid_code_profile"
-        and "'ksa'" in exc.value.detail["message"]
+        and "grid code ksa is not found" in exc.value.detail["message"]
     )
     # PUT can set it again once it is back, and set another meanwhile.
     assert gcs.put(hub, "generic_assumed")["missing"] is False
@@ -328,3 +328,24 @@ def test_a_draft_with_a_bad_process_is_refused_and_a_good_one_publishes(hub):  #
     )
     gc.publish(hub, "mine")
     assert gcs.put(hub, "mine")["trgc"] is True
+
+
+def test_a_run_body_that_names_no_code_takes_the_stored_one(hub):  # noqa: F811
+    """The route's model leaves ``profile`` None when the client omits it, so a set code is not refused."""
+    from routers.campus_electrical import RunSettings
+
+    known = ce.profiles(hub)
+    assert (
+        ce._settings(RunSettings().model_dump(), known, hub)["profile"]
+        == ce.DEFAULTS["profile"]
+    )
+    gcs.put(hub, "us_ieee2800_nerc")
+    assert (
+        ce._settings(RunSettings(k=3).model_dump(), known, hub)["profile"]
+        == "us_ieee2800_nerc"
+    )
+
+
+def test_the_setting_file_is_readable_like_its_siblings(hub):  # noqa: F811
+    gcs.put(hub, "generic_assumed")
+    assert _setting_file(hub).stat().st_mode & 0o777 == 0o644

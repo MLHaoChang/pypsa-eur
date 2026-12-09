@@ -3166,7 +3166,14 @@ def _project_inputs(project, profile: str | None, source: str):
         # GRID-04: the project's grid code (its setting, else the last run's, else the default).
         from services import grid_code_setting
 
-        profile = grid_code_setting.resolved_id(project)
+        code = grid_code_setting.resolve(project)
+        if code["missing"] and code["source"] == "set":
+            # G4-2: the project's own setting no longer loads: named as the setting, never replaced.
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "unknown_grid_code_profile",
+                "message": f"The project's grid code {code['id']} is not found: it was deleted or renamed. "
+                           "Set the grid code again in Connection."})
+        profile = code["id"]
     known = _known_profiles(codes)
     if known is not None and profile not in known:
         raise HTTPException(status_code=422, detail={

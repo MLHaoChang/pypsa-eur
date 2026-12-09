@@ -55,19 +55,19 @@ def test_each_route_calls_its_service_function_with_the_row(client, hub, monkeyp
 
 
 @pytest.mark.parametrize("payload, expected", [
-    ({"k": 2, "pf": 0.95}, {"k": 2, "pf": 0.95, "profile": "eu_rfg_dcc_ce",
+    ({"k": 2, "pf": 0.95}, {"k": 2, "pf": 0.95, "profile": None,
                                                     "margin": 0.2, "n_minus_1": True, "invest": True,
                                                     "pcc_switchgear_by_operator": False,
                                                     "pcc_tap_control": "campus"}),
-    ({"invest": False}, {"k": 3, "pf": None, "profile": "eu_rfg_dcc_ce",
+    ({"invest": False}, {"k": 3, "pf": None, "profile": None,
                                                   "margin": 0.2, "n_minus_1": True, "invest": False,
                                                   "pcc_switchgear_by_operator": False,
                                                   "pcc_tap_control": "campus"}),
-    ({"pcc_switchgear_by_operator": True}, {"k": 3, "pf": None, "profile": "eu_rfg_dcc_ce",
+    ({"pcc_switchgear_by_operator": True}, {"k": 3, "pf": None, "profile": None,
                                                                    "margin": 0.2, "n_minus_1": True, "invest": True,
                                                                    "pcc_switchgear_by_operator": True,
                                                                    "pcc_tap_control": "campus"}),
-    ({"pcc_tap_control": "grid_operator"}, {"k": 3, "pf": None, "profile": "eu_rfg_dcc_ce",
+    ({"pcc_tap_control": "grid_operator"}, {"k": 3, "pf": None, "profile": None,
                                                                      "margin": 0.2, "n_minus_1": True, "invest": True,
                                                                      "pcc_switchgear_by_operator": False,
                                                                      "pcc_tap_control": "grid_operator"}),
@@ -177,7 +177,7 @@ def test_the_milp_routes_answer_202_200_and_200_and_call_their_service_functions
     assert resp.status_code == 200 and resp.json() == RUNNING
     resp = client.post(base + "/cancel")
     assert resp.status_code == 200 and resp.json() == {"state": "running", "cancelling": True}
-    assert calls == [("start", "Router Hub", {"k": 2, "pf": 0.95, "profile": "eu_rfg_dcc_ce", "margin": 0.2,
+    assert calls == [("start", "Router Hub", {"k": 2, "pf": 0.95, "profile": None, "margin": 0.2,
                                               "n_minus_1": True, "invest": True, "pcc_switchgear_by_operator": False,
                                               "pcc_tap_control": "campus"}),
                      ("status", "Router Hub"), ("cancel", "Router Hub")]

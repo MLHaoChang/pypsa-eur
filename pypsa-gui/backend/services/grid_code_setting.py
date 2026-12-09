@@ -178,6 +178,9 @@ def put(project, profile_id: str) -> dict:
         try:
             with os.fdopen(fd, "w") as fh:
                 json.dump({"profile": profile_id}, fh)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(tmp, 0o644)  # mkstemp makes it 0600; its siblings are written 0644
             os.replace(tmp, d / GRID_CODE_FILE)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)

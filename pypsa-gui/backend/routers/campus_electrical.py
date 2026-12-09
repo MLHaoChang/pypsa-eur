@@ -123,7 +123,9 @@ class IslandStudyBody(BaseModel):
 class RunSettings(BaseModel):
     k: int = Field(ce.DEFAULTS["k"], ge=1, le=50)
     pf: float | None = Field(None, gt=0, le=1)
-    profile: str = Field(ce.DEFAULTS["profile"], min_length=1, max_length=64)
+    #: None: the project's grid code when one is set, else the default (GRID-04). A named one is checked
+    #: against a set grid code in ``campus_electrical_service._settings``.
+    profile: str | None = Field(None, min_length=1, max_length=64)
     margin: float = Field(ce.DEFAULTS["margin"], ge=0, le=2)
     n_minus_1: bool = True
     #: Buy the electrical assets from the library after sizing (plan C9).
