@@ -216,7 +216,7 @@ def test_base_full_is_base():
 
 @pytest.fixture
 def no_base(monkeypatch):
-    """git works for rev-parse but `git show` and `git fetch` both fail."""
+    """Git works for rev-parse but `git show` and `git fetch` both fail."""
     real = subprocess.run
 
     def run(cmd, *a, **k):
