@@ -1,0 +1,21 @@
+# The dispatch digest of a solve differs from its saved copy's
+
+Status: needs-triage
+Severity: minor
+Area: finance / investment case (found diagnosing finance-2 walkthrough 04, #2493; GK B (86) asked for it as its own issue)
+
+## What
+
+`dispatch_status.dispatch_digest` hashes the result tables' bytes. A save then reload changes those bytes with no change to the solve:
+- PyPSA's exporter writes only output columns that differ from the attribute default, so an all-zero column (the data-centre template's idle UPS and BESS `storage_units_t.p`) reloads as no column;
+- a −0.0 price is written as +0.0.
+
+Seen on the data-centre template: solve, save, run the investment case, then load the saved copy. The IC assumptions part `dispatch` is `6eb5…` saved vs `57f5…` live.
+
+## Why it may matter
+
+The investment case's key includes `dispatch`, so a reopened project (dispatch read from the file) may read its investment case as changed until it is run again, though nothing changed. Unconfirmed on the reopen path: check `GET /results/investment_case` `report.stale` after save, switch away and reopen.
+
+## Constraint (GK B)
+
+A fix must keep existing records' digest bytes. Stored IC reports and other records carry today's digest, so a new rule must still match them (cf. FP-OLD-1's recipe list for the input fingerprint). It needs its own plan to GK B before building. `ic_sensitivity.same_dispatch` already compares value for value (#2493), so the sensitivities are not affected.
