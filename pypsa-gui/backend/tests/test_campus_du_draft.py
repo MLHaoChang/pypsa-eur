@@ -109,7 +109,7 @@ def test_a_stored_count_that_is_not_a_whole_number_is_refused_not_truncated(bad)
 
 
 def test_s1_s_share_bound_drafts_through_the_seam():
-    """chiller + mech at S1's 1 + 1e-9 bound is accepted at create and drafts;
+    """Chiller + mech at S1's 1 + 1e-9 bound is accepted at create and drafts;
     the seam's own 1e-9 check on each source's sum still holds there."""
     shares = {"chiller_share": 0.75, "mech_share": 0.25 + 1e-9}
     spec = T.dc_load_spec("eh_datacenter", {"layout": {"shares": shares}})
