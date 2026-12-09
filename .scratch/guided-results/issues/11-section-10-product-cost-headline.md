@@ -3,7 +3,7 @@
 
 # 11 Guided section 10's headline shows no product cost
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
@@ -15,7 +15,7 @@ The 09 acceptance criterion "Guided section 10's headline for these templates sh
 
 ## Acceptance criteria
 
-- [ ] For a hydrogen project the headline shows the hydrogen cost in EUR/kg, read from the lcoh result (same figure as the Products tab and the report). Ammonia follows issue 10.
+- [x] For a hydrogen project the headline shows the hydrogen cost in EUR/kg, read from the lcoh result (same figure as the Products tab and the report). Ammonia follows issue 10.
 
 ## Comments
 

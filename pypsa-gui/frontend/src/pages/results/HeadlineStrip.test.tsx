@@ -165,9 +165,34 @@ describe('HeadlineStrip', () => {
   })
 })
 
+describe('hydrogen headline cards', () => {
+  it('shows the hydrogen cost in €/kg and the output in kg/h as the lcoh read gives them', async () => {
+    api.getHeadlineKpis.mockResolvedValue({
+      kind: 'energy_hub',
+      cards: [card('hydrogen_cost', { value: 4.253, unit: 'EUR/kg' }), card('hydrogen_output', { value: 1234.4, unit: 'kg/h' })],
+    })
+    renderStrip()
+    await waitFor(() => expect(figure('hydrogen_cost')?.textContent).toMatch(/^4\.25\s?€\/kg$/))
+    expect(figure('hydrogen_output')?.textContent).toMatch(/^1\.2\s?k\s?kg\/h$|^1,?234\s?kg\/h$/)
+    expect(screen.getByTestId('headline-hydrogen_cost').textContent).toContain('Hydrogen cost')
+  })
+
+  it('a hydrogen card the lcoh read could not give says why, with no link and no figure', async () => {
+    api.getHeadlineKpis.mockResolvedValue({
+      kind: 'energy_hub',
+      cards: [card('hydrogen_cost', { state: 'unavailable', reason: 'The hydrogen cost could not be read for this solve.' })],
+    })
+    renderStrip()
+    const tile = await screen.findByTestId('headline-hydrogen_cost')
+    expect(tile.textContent).toContain('The hydrogen cost could not be read for this solve.')
+    expect(tile.querySelector('[data-kpi-value]')?.textContent ?? '').not.toMatch(/\d/)
+    expect(tile.querySelector('button')).toBeNull()
+  })
+})
+
 describe('headline words', () => {
   // The ids `services/results/headline_kpis.py` ORDER can send.
-  const IDS = ['lcoe', 'system_cost', 'new_build_capital', 'curtailed_share', 'unserved_energy', 'peak_line_loading', 'time_to_power', 'co2_annual']
+  const IDS = ['lcoe', 'system_cost', 'new_build_capital', 'curtailed_share', 'unserved_energy', 'peak_line_loading', 'time_to_power', 'co2_annual', 'hydrogen_cost', 'hydrogen_output']
 
   it('names every card the backend can send, in its tab’s own words', () => {
     expect(Object.keys(HEADLINE_WORDS).sort()).toEqual([...IDS].sort())
