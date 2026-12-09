@@ -982,10 +982,11 @@ def start_foreground_run(ctx: Any, *, job_id: str, tool_name: str,
         return None
 
 
-def _input_fingerprint(ctx: Any) -> str | None:
-    """None when unreadable: unknown beats a wrong fingerprint (`provenance_graph.runs`)."""
+def _input_fingerprint(ctx: Any, recorded: str | None = None) -> str | None:
+    """None when unreadable: unknown beats a wrong fingerprint (`provenance_graph.runs`). Matched against
+    `recorded` under every recipe (FP-OLD-1)."""
     from services.provenance_graph.runs import input_fingerprint
-    return input_fingerprint(ctx)
+    return input_fingerprint(ctx, recorded=recorded)
 
 
 def _capture_retained(ctx: Any, token: dict) -> tuple[dict[str, dict], str | None, list[str]]:
@@ -999,8 +1000,8 @@ def _capture_retained(ctx: Any, token: dict) -> tuple[dict[str, dict], str | Non
     """
     from services import retained_results
 
-    live = _input_fingerprint(ctx)
     solved = (getattr(ctx.network, 'meta', None) or {}).get('assistant_solve_input_fingerprint')
+    live = _input_fingerprint(ctx, solved)
     fingerprint = solved or live
     warnings: list[str] = []
     kept: dict[str, dict] = {}
@@ -1013,7 +1014,7 @@ def _capture_retained(ctx: Any, token: dict) -> tuple[dict[str, dict], str | Non
     else:
         captured, not_kept = retained_results.capture(ctx, token)
         # A current None never matches a recorded None (PG-04a V2): unreadable inputs keep nothing.
-        current = _input_fingerprint(ctx)
+        current = _input_fingerprint(ctx, fingerprint)
         if current is not None and current == fingerprint:
             kept = captured
             missed = not_kept

@@ -51,18 +51,23 @@ def run_id(kind: str) -> str:
 # ── the one fingerprint wrapper ──────────────────────────────────────────────
 
 
-def input_fingerprint(ctx, *, exact: bool = False) -> str | None:
+def input_fingerprint(ctx, *, exact: bool = False, recorded: str | None = None) -> str | None:
     """The context's input fingerprint (solver outputs excluded), or None when it cannot be read: no context, a
-    network the hash cannot read, or an empty digest. None is never a fingerprint, so it never matches one."""
+    network the hash cannot read, or an empty digest. None is never a fingerprint, so it never matches one.
+
+    A caller comparing it with a `recorded` fingerprint passes that value: it comes back when the current
+    inputs hash to it under any recipe (`workflow_tools.matching_input_fingerprint`, FP-OLD-1)."""
     from services import workflow_tools
 
     try:  # no context raises too: None
-        return workflow_tools._network_input_fingerprint(ctx, exact=exact) or None
+        if recorded is None:
+            return workflow_tools._network_input_fingerprint(ctx, exact=exact) or None
+        return workflow_tools.matching_input_fingerprint(ctx, recorded, exact=exact) or None
     except Exception:  # noqa: BLE001 — unreadable inputs are no evidence
         return None
 
 
-def active_input_fingerprint(*, exact: bool = False) -> str | None:
+def active_input_fingerprint(*, exact: bool = False, recorded: str | None = None) -> str | None:
     """`input_fingerprint` of the active project's context."""
     from services.pypsa_service import PyPSAService
 
@@ -70,7 +75,28 @@ def active_input_fingerprint(*, exact: bool = False) -> str | None:
         ctx = PyPSAService.get_active_context()
     except Exception:  # noqa: BLE001
         return None
-    return input_fingerprint(ctx, exact=exact)
+    return input_fingerprint(ctx, exact=exact, recorded=recorded)
+
+
+def _older_match(fp, recorded, recipes) -> str | None:
+    """`recorded` when the current inputs hash to it under some recipe (`recipes()`, their digests, read only
+    when the newest `fp` differs), else `fp`."""
+    from services import workflow_tools
+
+    if fp is None or recorded is None or recorded == fp or len(workflow_tools.INPUT_RECIPES) == 1:
+        return fp
+    digests = recipes()
+    return recorded if digests is not None and recorded in digests else fp
+
+
+def _recipe_digests(ctx, *, exact: bool) -> frozenset | None:
+    """`workflow_tools.input_recipe_digests`, or None when the inputs cannot be read."""
+    from services import workflow_tools
+
+    try:
+        return workflow_tools.input_recipe_digests(ctx, exact=exact)
+    except Exception:  # noqa: BLE001 — unreadable inputs are no evidence
+        return None
 
 
 # A full-year hourly network takes about a second to hash (several for the exact form), and the header polls the
@@ -80,8 +106,8 @@ def active_input_fingerprint(*, exact: bool = False) -> str | None:
 # hashed input that crosses no edit seam), and a digest of the hashed inputs kept outside the network (the
 # goal-free config, the DC spec and island sidecars). One hash per state at a time (single flight): a concurrent
 # poll waits for it instead of hashing again. The chat and the edit card read live.
-_cache: dict[tuple[int, bool], tuple[Any, Any, tuple, str | None]] = {}
-_flights: dict[tuple[int, bool], threading.Lock] = {}
+_cache: dict[tuple, tuple[Any, Any, tuple, Any]] = {}
+_flights: dict[tuple, threading.Lock] = {}
 _cache_lock = threading.Lock()
 _MISS = object()
 
@@ -137,8 +163,15 @@ def _lookup(key, ctx, network, stamp):
     return fp if ctx_ref() is ctx and net_ref() is network and at == stamp else _MISS
 
 
-def _cached_fingerprint(ctx, stamp: tuple, *, exact: bool) -> str | None:
-    key = (id(ctx), exact)
+def _cached_fingerprint(ctx, stamp: tuple, *, exact: bool, recorded: str | None = None) -> str | None:
+    fp = _cached(ctx, stamp, (id(ctx), exact), lambda: input_fingerprint(ctx, exact=exact))
+    # The digests under every recipe, cached as the newest is: a project stamped under an older recipe is
+    # polled like any other (FP-OLD-1).
+    return _older_match(fp, recorded, lambda: _cached(
+        ctx, stamp, (id(ctx), exact, "recipes"), lambda: _recipe_digests(ctx, exact=exact)))
+
+
+def _cached(ctx, stamp: tuple, key: tuple, compute: Callable[[], Any]) -> Any:
     network = ctx.network
     fp = _lookup(key, ctx, network, stamp)
     if fp is not _MISS:
@@ -149,7 +182,7 @@ def _cached_fingerprint(ctx, stamp: tuple, *, exact: bool) -> str | None:
         fp = _lookup(key, ctx, network, stamp)
         if fp is not _MISS:
             return fp
-        fp = input_fingerprint(ctx, exact=exact)
+        fp = compute()
         # Stored only when nothing moved during the hash: the entry stands for the state it was read from.
         if ctx.network is not network or _stamp(ctx) != stamp:
             return fp
@@ -168,14 +201,14 @@ def _store(key, ctx, network, stamp, fp) -> None:
         _cache[key] = entry
 
 
-def cached_input_fingerprint(ctx, *, exact: bool = False) -> str | None:
+def cached_input_fingerprint(ctx, *, exact: bool = False, recorded: str | None = None) -> str | None:
     """`input_fingerprint` through this module's cache: one hash per network state, the read
     the flow's pollers share. The caller holds no lock this needs."""
-    return _cached_fingerprint(ctx, _stamp(ctx), exact=exact)
+    return _cached_fingerprint(ctx, _stamp(ctx), exact=exact, recorded=recorded)
 
 
 def settled_input_fingerprint(
-    ctx, quiet: Callable[[], Any], *, exact: bool = False
+    ctx, quiet: Callable[[], Any], *, exact: bool = False, recorded: str | None = None
 ) -> tuple[bool, str | None]:
     """The input fingerprint of `ctx` read without taking any lock, never one of a write still in flight.
 
@@ -183,7 +216,17 @@ def settled_input_fingerprint(
     while one is. A fingerprint already cached for the current state (one read while nothing was written) is
     returned as it is. Otherwise the network is hashed only between two equal tokens with nothing moved, and only
     then cached: a write in flight, or one that began meanwhile, reads `(False, None)` after one more try."""
-    key = (id(ctx), exact)
+    settled, fp = _settled(ctx, quiet, (id(ctx), exact), lambda: input_fingerprint(ctx, exact=exact))
+    if not settled:
+        return False, None
+    # A `recorded` fingerprint is matched against every recipe's digest, read the same way (FP-OLD-1); when
+    # those cannot be settled, the newest stands.
+    return True, _older_match(fp, recorded, lambda: _settled(
+        ctx, quiet, (id(ctx), exact, "recipes"), lambda: _recipe_digests(ctx, exact=exact))[1])
+
+
+def _settled(ctx, quiet: Callable[[], Any], key: tuple, compute: Callable[[], Any]) -> tuple[bool, Any]:
+    """`settled_input_fingerprint`'s read of `compute()` under the cache `key`."""
     for _attempt in range(2):
         network, stamp = ctx.network, _stamp(ctx)
         fp = _lookup(key, ctx, network, stamp)
@@ -192,7 +235,7 @@ def settled_input_fingerprint(
         token = quiet()
         if token is None:
             return False, None
-        fp = input_fingerprint(ctx, exact=exact)
+        fp = compute()
         if ctx.network is network and _stamp(ctx) == stamp and quiet() == token:
             _store(key, ctx, network, stamp, fp)
             return True, fp
@@ -320,9 +363,11 @@ def _current(
         return None  # nothing recorded to compare with: the hash is not read
 
     def fp(exact):
+        # The recorded value goes in, so a solve stamped under an older recipe reads current (FP-OLD-1).
+        recorded = solved[1 if exact else 0]
         if stamp is not None:
-            return _cached_fingerprint(ctx, stamp, exact=exact)
-        return input_fingerprint(ctx, exact=exact)
+            return _cached_fingerprint(ctx, stamp, exact=exact, recorded=recorded)
+        return input_fingerprint(ctx, exact=exact, recorded=recorded)
 
     plain = fp(False)
     if plain is None:

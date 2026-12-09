@@ -685,19 +685,24 @@ INPUT_RECIPES: tuple[InputRecipe, ...] = (
 )
 
 
-def matching_input_fingerprint(ctx, recorded, *, exact=False):
+def matching_input_fingerprint(ctx, recorded, *, exact=False, newest=None):
     """The context's current input fingerprint to compare with `recorded` (FP-OLD-1): `recorded` itself when
     it equals the current inputs' digest under any recipe in `INPUT_RECIPES`, else the newest recipe's digest.
 
     Each comparing site passes the value it compares against and keeps its own comparison, so an input edit
     still reads as stale and a project stamped under an older recipe reads as current. The newest digest
     costs the usual walk (served from `one_input_walk` when one is open); only a mismatch walks once more,
-    hashing every recipe from that one walk."""
-    newest = _network_input_fingerprint(ctx, exact=exact)
+    hashing every recipe from that one walk. A caller holding the newest digest already passes it as `newest`."""
+    if newest is None:
+        newest = _network_input_fingerprint(ctx, exact=exact)
     if recorded is None or recorded == newest or len(INPUT_RECIPES) == 1:
         return newest
-    digests = _input_digests(ctx, (exact,), INPUT_RECIPES)
-    return recorded if recorded in digests.values() else newest
+    return recorded if recorded in input_recipe_digests(ctx, exact=exact) else newest
+
+
+def input_recipe_digests(ctx, *, exact=False) -> frozenset:
+    """The context's current input digests under every recipe in `INPUT_RECIPES`, from one walk."""
+    return frozenset(_input_digests(ctx, (exact,), INPUT_RECIPES).values())
 
 
 def _network_input_fingerprint(ctx, *, exact=False):

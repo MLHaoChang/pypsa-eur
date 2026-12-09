@@ -211,10 +211,12 @@ def solve_matches_inputs(ctx, after_pf=False):
         flowed == (state.get("lopf_results") is not None)
         and state.get("status") == "completed"
         and lp_kept
+        # Matched under every recipe (FP-OLD-1).
         and n.meta.get("assistant_solve_input_fingerprint")
-        == workflow_tools._network_input_fingerprint(ctx)
+        == workflow_tools.matching_input_fingerprint(ctx, n.meta.get("assistant_solve_input_fingerprint"))
         and n.meta.get("assistant_solve_exact_input_fingerprint")
-        == workflow_tools._network_input_fingerprint(ctx, exact=True)
+        == workflow_tools.matching_input_fingerprint(
+            ctx, n.meta.get("assistant_solve_exact_input_fingerprint"), exact=True)
     )
 
 
@@ -264,7 +266,9 @@ def source(ctx, entity):
         "p_min": _series(generators, "p_min_pu", entity, index),
         "p_max": _series(generators, "p_max_pu", entity, index),
     }
-    fingerprint = workflow_tools._network_input_fingerprint(ctx)
+    # Matched against the solve's recorded fingerprint under every recipe (FP-OLD-1).
+    fingerprint = workflow_tools.matching_input_fingerprint(
+        ctx, n.meta.get("assistant_solve_input_fingerprint"))
     state = ctx.solver_state
     valid_solve = solve_matches_inputs(ctx)
     return {
