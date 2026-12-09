@@ -536,13 +536,17 @@ def prepare_experiment(experiment_id: str) -> dict:
                 fingerprint, digests = workflow_tools.input_digest_set(ctx)
                 exact_fingerprint = workflow_tools._network_input_fingerprint(ctx, exact=True)
             baseline = {'kind': 'current_inputs', 'input_fingerprint': fingerprint}
+            recorded = fingerprint
             if plan['baseline_run_id']:
                 evidence = run_evidence.get_run_evidence(plan['baseline_run_id'])
                 if (evidence['status'] != 'completed' or not evidence['evidence_available']
                         or evidence['fingerprint'] not in digests):
                     _refuse('experiment_baseline_unavailable', 'The baseline must be completed, intact and match current inputs; historical inputs were not restored.')
+                # A run recorded under an older recipe (FP-OLD-1) keeps its fingerprint: the preflight echoes
+                # it, never a recomputed one, so the record's baseline and preflight fingerprints stay one.
+                recorded = evidence['fingerprint']
                 baseline = {'kind': 'recorded_run', 'run_id': evidence['run_id'],
-                            'input_fingerprint': evidence['fingerprint'], 'mode': evidence['mode'],
+                            'input_fingerprint': recorded, 'mode': evidence['mode'],
                             'evidence_sha256': _digest(evidence)}
             case_checks = []
             for case in plan['cases']:
@@ -591,7 +595,7 @@ def prepare_experiment(experiment_id: str) -> dict:
             record.update(version=contract.VERSION, limits=plan['limits'],
                 plan_sha256=_digest(plan), operations=[],
                 preflight={'version': contract.PREFLIGHT_VERSION, 'status': 'validated',
-                           'project_id': project, 'input_fingerprint': fingerprint,
+                           'project_id': project, 'input_fingerprint': recorded,
                            'exact_input_fingerprint': exact_fingerprint,
                            'plan_sha256': _digest(plan), 'baseline': baseline,
                            'case_checks': case_checks, 'prepared_at': _now()},

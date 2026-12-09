@@ -192,8 +192,143 @@ def test_experiment_prepares_on_a_baseline_run_recorded_under_v1(baseline, monke
     prepared = ex.prepare_experiment(based["experiment_id"])
     assert prepared["preflight"]["baseline"]["input_fingerprint"] == plain
     assert prepared["preflight"]["status"] == "validated"
+    # Read back: the baseline run's v1 fingerprint is compared with the current inputs, not the preflight's.
+    assert ex.get_experiment(based["experiment_id"])["preflight"]["status"] == "validated"
     other = ex.start_experiment(title="Again", cases=cases(), request_id="again", baseline_run_id="base")
     ctx.network.generators.at["G1", "p_nom"] = 19
     with pytest.raises(HTTPException) as refused:
         ex.prepare_experiment(other["experiment_id"])
     assert refused.value.detail["error_kind"] == "experiment_baseline_unavailable"
+
+
+# ── services/study_chain (probe, evaluate, bundle_chain) ──────────────────────
+
+
+def _pin_all(project_dir, fingerprint):
+    from services import study_chain
+    from services.study_chain import record as R
+
+    keys = {"inputs": [IT], "load": [PUE]}
+    for stage in R.STAGES:
+        kw = {"network_fingerprint": fingerprint} if stage in R.READS_NETWORK else {}
+        study_chain.record_stage(project_dir, stage, ledger_keys=keys.get(stage, ()), **kw)
+
+
+def _network_stale(state):
+    return {r["stage"] for r in state["stages"] if "network" in (r.get("stale_because") or [])}
+
+
+def _walks(monkeypatch):
+    """Count the input walks (`W._input_digests`)."""
+    count = [0]
+    real = W._input_digests
+
+    def counted(*a, **k):
+        count[0] += 1
+        return real(*a, **k)
+
+    monkeypatch.setattr(W, "_input_digests", counted)
+    return count
+
+
+@pytest.fixture
+def resident(stamped, monkeypatch):
+    from services import study_chain
+
+    monkeypatch.setattr(study_chain, "_resident", lambda name, key: stamped)
+    monkeypatch.setattr(study_chain, "_quiet", lambda ctx: 1)
+    return stamped
+
+
+def test_study_chain_probe_finds_v1_pins_current_from_one_walk(resident, proj, monkeypatch):
+    """`NetworkProbe.matching` / `evaluate(network_match=)`: stages pinned under v1 read done on the live
+    network, and the poll walks the inputs once whatever the number of pinned stages (GK B R2)."""
+    from services import study_chain
+
+    _pin_all(proj, V1[0])
+    walks = _walks(monkeypatch)
+    probe = study_chain.network_probe("p", "k")
+    state = study_chain.chain_state(proj, probe)
+    assert walks[0] == 1
+    assert probe.fingerprint != V1[0] and probe.matching(V1[0]) == V1[0]
+    assert _network_stale(state) == set() and {r["status"] for r in state["stages"]} == {"done"}
+    edit(resident)
+    runs._clear_cache_for_tests()
+    probe = study_chain.network_probe("p", "k")
+    assert probe.matching(V1[0]) == probe.fingerprint != V1[0]
+    assert _network_stale(study_chain.chain_state(proj, probe))
+
+
+def test_bundle_chain_saved_fork_pinned_under_v1_is_current_from_one_walk(stamped, proj, monkeypatch):
+    """bundle_chain's saved-fork probe: one walk, and a v1 pin matches from its digest set (GK B R2)."""
+    from services import ic_sensitivity
+    from services.study_chain import bundle_chain
+
+    _pin_all(proj, V1[0])
+    monkeypatch.setattr(ic_sensitivity, "_load_saved", lambda d, name: stamped)
+    walks = _walks(monkeypatch)
+    state = bundle_chain.comparison_state(proj, "fork")
+    assert walks[0] == 1 and _network_stale(state) == set()
+    edit(stamped)
+    assert _network_stale(bundle_chain.comparison_state(proj, "fork"))
+
+
+# ── services/study/supply_architecture_runner.py ──────────────────────────────
+
+
+def test_supply_architectures_on_a_v1_saved_base_are_not_stale(monkeypatch):
+    from services.study import supply_architecture_runner as sar
+
+    saved_base = fixture_ctx()
+    newer_recipe(monkeypatch)
+    monkeypatch.setattr(W, "_load_context", lambda row: saved_base)
+    row = types.SimpleNamespace(id=uuid.uuid4())
+    saved = {"base_project_id": str(row.id), "base_fingerprint": V1[0]}
+    assert sar._stale(saved, row) is False
+    edit(types.SimpleNamespace(network=saved_base.network, network_revision=0))
+    assert sar._stale(saved, row) is True
+
+
+# ── services/run_envelope.py: the grant ───────────────────────────────────────
+
+from tests.test_assistant_tasks_study_brief import helpers_state, session  # noqa: E402, F401
+from tests.test_harness_envelope import profile  # noqa: E402, F401
+from tests.test_harness_run_skeleton import site, start  # noqa: E402, F401
+from tests.test_harness_runner import task_path  # noqa: E402, F401
+
+
+def test_a_brief_approved_under_v1_can_be_granted(session, site, profile, monkeypatch):
+    """`decide`'s grant: a brief stored before the recipe moved is not stale, and the envelope's first link
+    echoes the brief's recorded fingerprint rather than a recomputed one."""
+    from services import run_envelope
+
+    task = start()
+    recorded = json.loads(task_path(site[1], task).read_text())["fingerprint"]
+    newer_recipe(monkeypatch)
+    assert runs.active_input_fingerprint() != recorded
+    run_envelope.decide(session, task["task_id"], "unattended")
+    granted = json.loads(run_envelope.path_for(task_path(site[1], task)).read_text())
+    assert granted["state"] == "granted" and granted["fingerprint"] == recorded
+
+
+# ── services/workflow_tools.py: run_sensitivity_sweep ─────────────────────────
+
+
+def test_sweep_reuses_a_case_stored_under_v1(baseline, monkeypatch):
+    """The name-conflict check: a case whose spec was stored under v1 (its base and input fingerprints) is the
+    same case after the recipe moved, not a conflict; another value still conflicts."""
+    from fastapi import HTTPException
+
+    from services import chat_tools
+    from tests.test_workflow_tools import case
+
+    _ctx, project_id, _path = baseline
+    monkeypatch.setattr(chat_tools, "solve_queue_enqueue", lambda project_id: {"id": "job"})
+    first = chat_tools.run_sensitivity_sweep(project_id, [case()])
+    assert first["status"] == "submitted" and first["cases"][0]["created"], first
+    newer_recipe(monkeypatch)
+    again = chat_tools.run_sensitivity_sweep(project_id, [case()])
+    assert again["status"] == "submitted" and not again["cases"][0]["created"], again
+    with pytest.raises(HTTPException) as refused:
+        chat_tools.run_sensitivity_sweep(project_id, [case(value=30)])
+    assert refused.value.detail["error_kind"] == "sensitivity_name_conflict"
