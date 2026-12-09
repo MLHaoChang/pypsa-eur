@@ -978,7 +978,7 @@ def create_chart(component: str, attribute: str, names: list[str], source: str =
     # Commit before blob_ready becomes visible; a missing sidecar fails closed.
     with PyPSAService.get_lock():
         current = PyPSAService.get_active_context()
-        if current is not ctx or workflow._network_input_fingerprint(current) != fingerprint:
+        if current is not ctx or workflow.matching_input_fingerprint(current, fingerprint) != fingerprint:
             workflow._refuse("chart_source_changed", "Chart inputs changed while rendering; retry.", 409)
         current_comp = current.network.components[component]
         current_dynamic = current_comp.dynamic.get(attribute)

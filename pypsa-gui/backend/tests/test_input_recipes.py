@@ -27,10 +27,11 @@ def fixture_ctx():
                                  storage_dir=None)
 
 
-def newer_recipe(monkeypatch, version=99):
-    """Put a test-only recipe in front of the real ones; it moves every digest (its config line differs)."""
+def newer_recipe(monkeypatch, version=99, narrows_previous=True):
+    """Put a test-only recipe in front of the real ones; it moves every digest (its config line differs) and
+    hashes no new input."""
     recipe = W.InputRecipe(version, lambda cfg: {**W.INPUT_RECIPES[-1].config(cfg), "test-recipe": version},
-                           W._keep_every_series)
+                           W._keep_every_series, narrows_previous)
     monkeypatch.setattr(W, "INPUT_RECIPES", (recipe, *W.INPUT_RECIPES))
     return recipe
 
@@ -93,25 +94,37 @@ def test_no_record_or_a_foreign_one_gets_the_newest(monkeypatch):
     assert W.matching_input_fingerprint(ctx, PINNED["exact"]) == newest
 
 
-def test_walks_once_when_current_and_once_more_when_not(monkeypatch):
+def test_one_walk_hashes_every_vouching_recipe(monkeypatch):
+    """GK B (2): one code path, one walk, whether the stamp is the newest recipe's, an older one's or neither."""
     ctx = fixture_ctx()
     newer_recipe(monkeypatch)
     newest = W._network_input_fingerprint(ctx)
     calls = []
     real = W._walk_digests
     monkeypatch.setattr(W, "_walk_digests", lambda c, forms, *rest: calls.append((forms, *rest)) or real(c, forms, *rest))
-    assert W.matching_input_fingerprint(ctx, newest) == newest
-    assert len(calls) == 1
-    calls.clear()
-    assert W.matching_input_fingerprint(ctx, PINNED["plain"]) == PINNED["plain"]
-    assert [len(c) for c in calls] == [1, 2] and calls[1][1] == W.INPUT_RECIPES
+    for recorded, got in ((newest, newest), (PINNED["plain"], PINNED["plain"]), ("0" * 64, newest)):
+        calls.clear()
+        assert W.matching_input_fingerprint(ctx, recorded) == got
+        assert calls == [((False,), W.vouching_recipes())]
+
+
+def test_one_input_walk_serves_both_forms_with_every_recipe(monkeypatch):
+    ctx = fixture_ctx()
+    newer_recipe(monkeypatch)
+    calls = []
+    real = W._walk_digests
+    monkeypatch.setattr(W, "_walk_digests", lambda c, forms, *rest: calls.append(forms) or real(c, forms, *rest))
+    with W.one_input_walk():
+        got = (W.matching_input_fingerprint(ctx, PINNED["plain"]),
+               W.matching_input_fingerprint(ctx, PINNED["exact"], exact=True))
+    assert got == (PINNED["plain"], PINNED["exact"]) and calls == [(False, True)]
 
 
 def test_each_recipe_judges_each_series_once(monkeypatch):
     """B5: one judgement per entry per recipe, whatever the number of forms."""
     ctx = fixture_ctx()
     judged = []
-    recipe = W.InputRecipe(99, W.INPUT_RECIPES[-1].config, lambda n, key, s: judged.append(key) or True)
+    recipe = W.InputRecipe(99, W.INPUT_RECIPES[-1].config, lambda n, key, s: judged.append(key) or True, True)
     W._input_digests(ctx, (False, True), (recipe,))
     assert sorted(judged) == sorted(ctx.user_ts)
 
@@ -128,3 +141,32 @@ def test_the_newest_recipe_is_the_fingerprint(monkeypatch):
 FIXTURE_DIGESTS_SHA = "3330012e4c522827"
 FIXTURE_CONFIG_SHA = "4cc87edb6165b4ae"
 FIXTURE_USER_TS_SHA = "2da1cd08701aa455"
+
+
+def widening_recipe(monkeypatch):
+    """A test-only newest recipe that hashes an input v1 does not (`target_lole_h`, a goal field v1 drops,
+    W3b-R): it cuts the chain."""
+    def config(cfg):
+        return {**W.INPUT_RECIPES[-1].config(cfg), "watched": cfg.get("target_lole_h")}
+    recipe = W.InputRecipe(98, config, W._keep_every_series, narrows_previous=False)
+    monkeypatch.setattr(W, "INPUT_RECIPES", (recipe, *W.INPUT_RECIPES))
+    return recipe
+
+
+def test_a_widening_recipe_cuts_the_chain(monkeypatch):
+    """GK B R1: v1 never sees `target_lole_h` (W3b-R), so editing it leaves v1's digest as it was. Behind a
+    recipe that hashes it, a v1 stamp must not vouch: after the edit it reads stale."""
+    ctx = fixture_ctx()
+    widening_recipe(monkeypatch)
+    assert W.vouching_recipes() == W.INPUT_RECIPES[:1]
+    ctx.solver_state["solver_config"]["target_lole_h"] = 2.4
+    assert W._input_digests(ctx, (False,), W.INPUT_RECIPES[1:])[(False, 1)] == PINNED["plain"]  # v1 unmoved
+    assert W.matching_input_fingerprint(ctx, PINNED["plain"]) != PINNED["plain"]
+
+
+def test_the_chain_runs_through_narrowing_recipes_only(monkeypatch):
+    newer_recipe(monkeypatch, version=97)  # narrows v1
+    widening_recipe(monkeypatch)  # in front, cuts
+    assert [r.version for r in W.INPUT_RECIPES] == [98, 97, 1] and [r.version for r in W.vouching_recipes()] == [98]
+    monkeypatch.setattr(W, "INPUT_RECIPES", W.INPUT_RECIPES[1:])
+    assert [r.version for r in W.vouching_recipes()] == [97, 1]
