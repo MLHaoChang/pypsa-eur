@@ -161,3 +161,74 @@ def test_hourly_prices_on_a_split_storage_and_a_weighted_import_are_priced_hour_
     assert econ[e.carrier.lower()]["gen_cost_meur"]["total"] == pytest.approx(
         (dis + store) / 1e6, rel=1e-6
     )
+
+
+def _gen_cost_meur(n, carrier="grid") -> float:
+    econ = compute_economics_by_carrier(n, SolverConfig(), None, result_df=_result_df)
+    return econ["by_carrier"][carrier]["gen_cost_meur"]["total"]
+
+
+def test_a_non_finite_hourly_price_is_not_booked():
+    """An hour priced inf makes the series total non-finite: the row books nothing, not inf."""
+    n = solved_network()
+    n.generators_t.marginal_cost["grid_supply"] = [10.0, float("inf"), 25.0, 80.0]
+    assert _gen_cost_meur(n) == 0.0
+
+
+def test_an_all_zero_hourly_price_books_no_opex():
+    n = solved_network()
+    n.generators_t.marginal_cost["grid_supply"] = [0.0] * len(PRICES)
+    assert _gen_cost_meur(n) == 0.0
+
+
+def test_a_static_price_is_booked_only_when_finite_and_positive():
+    """No hourly series: a negative or infinite static price is not booked as VOM; a positive one is."""
+    n = solved_network()
+    n.generators_t.marginal_cost.drop(columns="grid_supply", inplace=True)
+    dispatch = float(n.generators_t.p["grid_supply"].sum())
+    for bad in (-5.0, float("inf")):
+        n.generators.loc["grid_supply", "marginal_cost"] = bad
+        assert _gen_cost_meur(n) == 0.0
+    n.generators.loc["grid_supply", "marginal_cost"] = 7.0
+    assert _gen_cost_meur(n) == pytest.approx(7.0 * dispatch / 1e6, rel=1e-9)
+
+
+def _split_storage_network():
+    import numpy as np
+
+    from services.solver.split_storage import add_split_storage
+    from tests.test_split_storage_results_readers import W, _price, _solve
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2025-01-06", periods=24, freq="h"))
+    n.snapshot_weightings.loc[:, :] = W
+    n.add("Bus", "ac", carrier="AC")
+    n.add("Load", "load", bus="ac", p_set=20.0)
+    n.add("Generator", "import", bus="ac", carrier="import", p_nom=1e3, marginal_cost=0.0)
+    n.generators_t.marginal_cost["import"] = _price(24)
+    add_split_storage(
+        n, "bat", "ac", "energy_bess", carrier="battery", p_nom=10.0,
+        efficiency_charge=0.93, efficiency_discharge=0.92, marginal_cost=0.0,
+    )
+    vom = np.linspace(0.5, 3.0, 24)
+    n.links_t.marginal_cost["bat discharger"] = vom
+    n.stores_t.marginal_cost["bat"] = vom[::-1]
+    _solve(n)
+    w = n.snapshot_weightings.objective
+    dis = (n.links_t.p0["bat discharger"] * vom * w).sum()
+    store = (n.stores_t.p["bat"] * vom[::-1] * w).sum()
+    assert dis != 0 and store != 0
+    return n, dis, store
+
+
+def test_a_split_storage_term_with_no_flow_column_is_skipped_not_a_crash():
+    """An hourly price whose flow column is missing contributes nothing; the other terms still book."""
+    n, _dis, store = _split_storage_network()
+    n.links_t.p0 = n.links_t.p0.drop(columns="bat discharger")
+    assert _gen_cost_meur(n, "battery") == pytest.approx(store / 1e6, rel=1e-6)
+
+
+def test_a_split_storage_term_with_no_flow_frame_is_skipped_not_a_crash():
+    n, dis, _store = _split_storage_network()
+    n.stores_t["p"] = None
+    assert _gen_cost_meur(n, "battery") == pytest.approx(dis / 1e6, rel=1e-6)

@@ -16,6 +16,7 @@ import re
 
 from services import flow_scope as S
 from services.reports import chapters as C
+from services.reports import network_chapters as NC
 from services.reports.assemble import evidence_only_document
 from services.reports.evidence import NO_STUDY_HINT_DISPLAY, SUMMARY_FIGURES, collect_evidence
 from tests.test_chat_tools_investment_case import _report as _ic_report
@@ -229,3 +230,22 @@ def test_the_evidence_hash_on_unchanged_inputs_is_masters():
     assert evidence_hash(net) == "94e727fceb5260100224df3085a263ed819fe758f71fc271b4ff8c03543d4576"
     assert evidence_hash(net_ic) == "aef2086d86e9575c689ba4bbd4431d79f2578a30f5f8d15948937ad4e686c3c7"
     assert SUMMARY_FIGURES not in net_ic.tables
+
+
+def _summary_rows(section):
+    from services.reports.evidence import summary_figures_table
+
+    table = summary_figures_table({section.section_id: section})
+    return table.rows if table else []
+
+
+def test_only_an_ok_dict_section_of_the_right_kind_yields_a_summary_figure():
+    from services.reports.evidence import EvidenceSection
+
+    payload = {"cost_eur": {"total": 1234.0}}
+    good = dict(section_id=NC.HEADLINE, title="Headline", kind="network", payload=payload)
+    assert _summary_rows(EvidenceSection(status="ok", **good))
+    # wrong kind, non-ok status, non-dict payload: none is a figure
+    assert not _summary_rows(EvidenceSection(status="ok", **{**good, "kind": "investment"}))
+    assert not _summary_rows(EvidenceSection(status="not_established", **good))
+    assert not _summary_rows(EvidenceSection.model_construct(status="ok", **{**good, "payload": [payload]}))
