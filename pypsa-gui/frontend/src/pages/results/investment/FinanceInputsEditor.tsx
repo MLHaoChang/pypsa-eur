@@ -60,6 +60,13 @@ function Row({ label, hint, errors, children }: {
   )
 }
 
+/** A share, said so; a value of 1 or more is a percentage typed as a share, so say what it means. */
+export function targetIrrHint(v: unknown): string {
+  return typeof v === 'number' && v >= 1
+    ? `Enter a share: 0.08 is 8 %. ${v} would be ${Math.round(v * 100)} %.`
+    : '(share)'
+}
+
 function NumField({ label, hint, value, onChange, errors, int }: {
   label: string; hint?: string; value: unknown; onChange: (v: number | null) => void
   errors: string[]; int?: boolean
@@ -535,7 +542,7 @@ function Form({ d, set, errors, report, assets }: {
             <TextField label="PPA contract" hint="(blank: the case's single owner-sold PPA)"
                        value={sp.contract_id} errors={e('solve_ppa.contract_id')}
                        onChange={v => set('solve_ppa', withKey(sp, 'contract_id', v))} />
-            <NumField label={figureName('target_equity_irr')} hint="(share)" value={sp.target_irr}
+            <NumField label={figureName('target_equity_irr')} hint={targetIrrHint(sp.target_irr)} value={sp.target_irr}
                       errors={e('solve_ppa.target_irr')}
                       onChange={v => set('solve_ppa', withKey(sp, 'target_irr', v))} />
             <NumField label="Target year" hint="(operating year)" int value={sp.target_year}
