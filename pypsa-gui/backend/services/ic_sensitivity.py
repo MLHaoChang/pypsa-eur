@@ -223,12 +223,16 @@ def _as_saved(live, saved, acc: str, attr: str, a, b):
         return a, b
     comp = acc.removesuffix("_t")
     default = live.components[comp].defaults.at[attr, "default"]
-    both = live.components[comp].static.index.intersection(saved.components[comp].static.index)
+    both = live.components[comp].static.index.intersection(
+        saved.components[comp].static.index
+    )
     cols = a.columns.union(b.columns, sort=False)
     if not cols.difference(a.columns.intersection(b.columns)).isin(both).all():
         return a, b
-    return (a.reindex(columns=cols, fill_value=default),
-            b.reindex(columns=cols, fill_value=default))
+    return (
+        a.reindex(columns=cols, fill_value=default),
+        b.reindex(columns=cols, fill_value=default),
+    )
 
 
 def same_dispatch(live, saved) -> bool:
@@ -242,7 +246,10 @@ def same_dispatch(live, saved) -> bool:
         return False
     for acc, attr in D._DIGEST_T_TABLES:
         a, b = _as_saved(
-            live, saved, acc, attr,
+            live,
+            saved,
+            acc,
+            attr,
             getattr(getattr(live, acc, None), attr, None),
             getattr(getattr(saved, acc, None), attr, None),
         )
