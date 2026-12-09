@@ -221,4 +221,10 @@ def test_bundle_folders_list_in_period_then_hour_order_not_text_order(tmp_path):
         (tmp_path / n).mkdir()
     (tmp_path / "p2030_h5").write_text("a file, not a bundle")
     assert [p.name for p in ce._psse_bundle_dirs(tmp_path)] == [
-        "odd", "p2030_h0", "p2030_h9", "p2030_h10", "p2030_h100", "p2031_h1"]
+        "odd",
+        "p2030_h0",
+        "p2030_h9",
+        "p2030_h10",
+        "p2030_h100",
+        "p2031_h1",
+    ]
