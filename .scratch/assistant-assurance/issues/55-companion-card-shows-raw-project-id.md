@@ -3,7 +3,7 @@
 
 # Companion card header shows the raw project id
 
-Status: ready-for-agent
+Status: done
 Review: UX
 Blocked by: none
 Size: S

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
 import { SizedDesignTable } from './SizedDesignTable'
 import { hasNoVerdict, NoVerdictNote } from '../hubDesign/noVerdict'
@@ -1461,8 +1462,8 @@ export function EhReferenceDesignPanel() {
                     <InfoTip text={fieldTip('levers')}>Levers</InfoTip>
                   </span>
                   {leverKeysFor(archetype).map(k => (
-                    <label key={k} className="flex items-center gap-1 font-mono">
-                      {k}
+                    <label key={k} className="flex items-center gap-1">
+                      {ownerWord(k, 'levers') ?? k}
                       <select
                         data-testid={`eh-pack-lever-${k}`}
                         value={form.levers[k] ?? ''}
