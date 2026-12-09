@@ -30,7 +30,13 @@ Not reached in this pass (time/context): Control tab (UPS/BESS duties), DC Backu
 | DC-10 | New project wizard | polish | Escape closes the DC setup form and drops everything typed — for Project setup | file (held files / owner call) |
 | DC-11 | Layout at 1440 px | polish | Assistant dock takes about 40% of the width with no API key set — for UX/UI general | file (held files / owner call) |
 
-No blocker found. 2 major, 5 minor, 4 polish. None of the findings could be fixed here without touching files held by open PRs (#2409, #2413, GR 11) or without an owner/engine decision, so all are `needs-triage`; no fix PR was opened (WALK-FIX-1: not built, filed).
+| DC-12 | Results → Summary (Expert) | major | Results Summary says 'No control results yet' / 'No reliability result yet' although both exist | file (held files / owner call) |
+| DC-13 | Grid study (Expert) | polish | Two sections are titled 'Power architecture' one under the other | file (held files / owner call) |
+| DC-14 | Grid study → Intent comparison | polish | Intents are named 'diesel' but the template's gensets burn gas | file (held files / owner call) |
+| DC-15 | Stress & FMEA, Island | polish | Raw ids and field names appear in user tables | file (held files / owner call) |
+| DC-16 | Grid study → Backup → Assess | polish | Assess caveats are engine jargon | file (held files / owner call) |
+
+No blocker found. 3 major, 5 minor, 8 polish. None of the findings could be fixed here without touching files held by open PRs (#2409, #2413, GR 11) or without an owner/engine decision, so all are `needs-triage`; no fix PR was opened (WALK-FIX-1: not built, filed).
 
 ## Shots (small only)
 
