@@ -115,6 +115,7 @@ describe('the fixture is the server shape (U1)', () => {
   const FREEZE: Record<keyof Freeze, true> = { model_set_id: true, data_hash: true, model_set_data_hash: true, frozen_at: true, source: true }
   const ITEM: Record<keyof DataItem, true> = { item_id: true, label: true, supplier: true, due: true, status: true }
   const STATE: Record<keyof ComplianceState, true> = {
+    applies: true, basis: true, grid_code: true, kept: true, note: true,
     statuses: true, phases: true, has_campus_input: true, deliverables: true,
   }
   const keys = (o: object) => Object.keys(o).sort()
