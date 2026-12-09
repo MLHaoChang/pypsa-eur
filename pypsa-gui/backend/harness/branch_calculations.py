@@ -45,7 +45,7 @@ METRICS = {
     "branch_rating": {
         "formula_id": "branch-rating/1",
         "unit": "MVA",
-        "label": "Rating (optimised if extendable, else nominal)",
+        "label": "Rating (s_nom_opt if extendable, else s_nom)",
     },
 }
 NETWORK_METRICS = {

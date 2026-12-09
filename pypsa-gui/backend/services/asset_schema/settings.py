@@ -698,6 +698,8 @@ NOT_OFFERED_SETTINGS: dict[str, str] = {
     f"{SOLVER_CONFIG} lf_day_selection": "not offered yet: the linked-day selection (medoid or peak load) gets its Expert control with DC chain 12.",
     # DC chain 31: matched by the `PATCH .../scenario` prefix, but not a project setting.
     "PATCH /api/projects/{name}/scenario-bundle/forks/{slot} *": "not a project setting: one scenario fork's overrides, edited in the scenario bundle manager (DC chain 31).",
+    # DC chain 12 slice 12b: matched by the `POST .../island` prefix, but not a project setting.
+    "POST /api/campus-electrical/{name}/island/control-strategy/apply digest": "not a project setting: the confirm card's staleness token, echoed back so a changed recommendation is refused (DC chain 12b).",
 }
 
 #: FLOW_TARGET_WORDS keys (frontend/src/catalogue/fieldWords.ts) that name no single entry, with the reason.

@@ -760,6 +760,7 @@ PROXIES = {
     "expert_catalogue": [],
     "explanation": ["get_asset_results", "get_results"],
     "ui_control": ["_acting"],
+    "campus_control_strategy": [],
     "asset_results": ["_save_agent_export"],
 }
 
@@ -900,6 +901,7 @@ def test_the_circular_import_cases_are_exactly_the_discovered_fragments():
     assert stems == [
         "adequacy_studies",
         "asset_results",
+        "campus_control_strategy",
         "campus_electrical",
         "emt_judgment",
         "energization",
