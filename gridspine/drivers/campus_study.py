@@ -178,7 +178,9 @@ import pandas as pd
 import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
-from gridspine.producers.campus import CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings
+from gridspine.producers.campus import (  # noqa: F401  (unit_id_by_pypsa_name: the GUI reads it through here)
+    CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, unit_id_by_pypsa_name,
+)
 from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
@@ -319,18 +321,19 @@ def _write_text_atomic(path: Path, text: str) -> None:
         raise
 
 
-def draft_from_project(network_path, island=None, f_hz=None) -> CampusDraft:
+def draft_from_project(network_path, island=None, f_hz=None, layout=None) -> CampusDraft:
     """A campus draft from the saved, solved project at ``network_path``.
     An unsolved project is refused here. The draft itself needs no dispatch,
     but the study does, and the user should hear it now rather than at run
     time. ``island``, the project's validated island sidecar, is passed to
     ``draft_campus`` (campus island plan I1, I9b): the campus then carries
-    its island data. Without it the draft is unchanged. ``f_hz`` is
-    ``draft_campus``'s own parameter, passed through."""
+    its island data. Without it the draft is unchanged. ``f_hz`` and
+    ``layout`` (DC 14 deployment units) are ``draft_campus``'s own
+    parameters, passed through."""
     n = load_solved_network(network_path)
     if not is_solved(n):
         raise ContractError("the project is not solved; solve it and save, then draft the campus")
-    return draft_campus(n, island=island, f_hz=f_hz)
+    return draft_campus(n, island=island, f_hz=f_hz, layout=layout)
 
 
 def check_campus(spec: dict) -> None:

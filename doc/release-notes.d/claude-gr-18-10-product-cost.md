@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Results › Products shows the cost per tonne of ammonia, read from a new `GET /api/results/lcoa` (the Energy Hub report's figure, in the report's notation); the hydrogen headline cards share lcoh's kg conversion and a route test pins that they read the served run's own config (guided-results 10, 18).

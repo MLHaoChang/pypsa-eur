@@ -35,12 +35,13 @@ import shutil
 import tempfile
 import threading
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from fastapi import HTTPException
 
 from db.models import Project
+from services.atomic_io import atomic_write_bytes
 from services import project_acl
 from services import project_registry
 
@@ -223,6 +224,21 @@ def _gridspine_dir_if_any(project) -> Path:
 def stored_config(project) -> StudyConfig:
     """`read_config` that creates nothing: the config as the next run would use it."""
     return config_for_dir(_gridspine_dir_if_any(project))
+
+
+DISPATCH_SOURCE_KEYS = ("from_dispatch", "from_network", "from_external", "from_external_loads")
+
+
+def clear_dispatch_source_in_dir(project_dir) -> None:
+    """A fork's `gridspine/config.json` without the base's dispatch-source paths
+    (PIO06-FORK-1): the fork never reads the base's files; the user re-picks a source."""
+    path = Path(project_dir) / GRIDSPINE_SUBDIR / "config.json"
+    if not path.is_file():
+        return
+    data = json.loads(path.read_text())
+    if any(data.get(k) is not None for k in DISPATCH_SOURCE_KEYS):
+        data.update({k: None for k in DISPATCH_SOURCE_KEYS})
+        atomic_write_bytes(path, json.dumps(data, indent=2).encode())
 
 
 def _write_config(project, config: StudyConfig) -> dict:
@@ -682,7 +698,7 @@ def planned_template_edit(project, unit_id: str, param: str, value, source: str,
         "value": float(value),
         "source": source,
         "edited_by": edited_by,
-        "at": datetime.now(tz=timezone.utc).isoformat(),
+        "at": datetime.now(tz=UTC).isoformat(),
     }
     overlay.setdefault(unit_id, {})[param] = entry
     return overlay, entry

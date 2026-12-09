@@ -1,0 +1,1 @@
+{"limitations": [{"method": "GET", "path": "/api/results/lcoa", "reason": "held-by-spec", "issue": ".scratch/guided-results/issues/20-chat-reads-ammonia-cost.md"}]}
