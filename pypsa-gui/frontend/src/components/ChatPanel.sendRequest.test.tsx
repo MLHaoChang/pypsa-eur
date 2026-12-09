@@ -873,11 +873,9 @@ describe('P29 gate B1-1: start-only tools never say they finished', () => {
     expect(guidedToolPhrase('mcp__tariffs__set_value')).toBe('use set value')
   })
 
-  // Two start-only tools with no phrase. Their schemas were one-line `_t(...)`
-  // calls in catalogue.py, which the scan's regex never matched; formatted into
-  // their fragments by S3 (#2086, #2096), the scan finds them now.
-  // Follow-up: .scratch/retro-frag-1/issues/03-tool-fragments-follow-up.md.
-  const PHRASE_GAPS = ['campus_new_grid_code_draft', 'campus_start_milp']
+  // Start-only tools with no phrase: none (the two campus tools got theirs in
+  // retro-frag 03). A new gap fails the second test below.
+  const PHRASE_GAPS: string[] = []
   const hasStartPhrase = (tool: string) => {
     const phrase = guidedToolPhrase(tool)
     return !/^use /.test(phrase) && /^start /.test(phrase) && !/_/.test(phrase)

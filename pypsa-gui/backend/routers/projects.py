@@ -1565,7 +1565,7 @@ def _bundle_network_owning_its_costs(zf: zipfile.ZipFile):
 
 def _owned_costs(n) -> dict:
     """{"Storage 'name'": the row's part-owned cost columns} for every row of a class with investment parts."""
-    from services.asset_schema.derive import class_label, owned_columns
+    from services.asset_schema.derive import class_label, has_parts, owned_columns
     from services.asset_schema.schema import CLASS_ATTR, COMPOSITE
 
     out = {}
@@ -1573,6 +1573,8 @@ def _owned_costs(n) -> dict:
         df = getattr(n, CLASS_ATTR[component_class])
         cols = [c for c in owned_columns(component_class) if c in df.columns]
         for name in df.index:
+            if component_class == "Generator" and not has_parts(component_class, df.loc[name]):
+                continue    # DC study chain 03: only a fuel cell's row has parts; the other generators stay out
             out[f"{class_label(component_class)} '{name}'"] = df.loc[name, cols].copy()
     return out
 

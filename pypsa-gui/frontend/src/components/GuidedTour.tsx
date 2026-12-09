@@ -300,6 +300,13 @@ export function GuidedTour({ tourId, topic = GUIDE_TOPIC, onClose }: {
     if (!size || size.w !== next.w || size.h !== next.h) setSize(next)
   })
 
+  // Next takes focus when the tour appears, unless the reader is in a modal
+  // dialog (the Ctrl+K palette): a tour offered on entering Guided must not
+  // take the keyboard from it, or the palette's Enter presses Next (OJ-05).
+  const focusNextOnMount = useCallback((el: HTMLButtonElement | null) => {
+    if (el && !document.activeElement?.closest('[aria-modal="true"]')) el.focus()
+  }, [])
+
   const close = useCallback((done: boolean) => {
     if (done) markSeen(tourId)
     onClose()
@@ -421,7 +428,7 @@ export function GuidedTour({ tourId, topic = GUIDE_TOPIC, onClose }: {
                   className="rounded border border-border px-2 py-0.5 disabled:opacity-40">
             Back
           </button>
-          <button type="button" onClick={next} data-testid="guide-next" autoFocus
+          <button type="button" onClick={next} data-testid="guide-next" ref={focusNextOnMount}
                   className="rounded bg-accent px-2 py-0.5 font-semibold text-on-accent">
             {isLast ? 'Done' : 'Next'}
           </button>

@@ -41,6 +41,25 @@ describe('useTemplateForm', () => {
     expect(body?.pack_overrides?.import_p_nom_mw).toBe(45)
   })
 
+  it('sends the rating, which the study writes back as p_nom, never the derated limit (template-e2e 51)', async () => {
+    vi.mocked(getProjectFlow).mockResolvedValue(flowWith({ mw: 10, rating_mw: 20, refusal: null, links: ['grid_import'] }))
+    const result = render()
+    await waitFor(() => expect(result.current.importMw).toBe('20'))
+    expect(buildEhStudyBody('weak_flexible', result.current).body?.pack_overrides?.import_p_nom_mw).toBe(20)
+  })
+
+  it("refuses an open tie in te 18's words, as the server's CAP_OFF_GRID_STUDY does", async () => {
+    vi.mocked(getProjectFlow).mockResolvedValue(flowWith({
+      mw: 0, rating_mw: 20, refusal: null, links: ['grid_import'],
+      note: 'Grid connection: none, the site runs off the grid.',
+      study_refusal: 'Grid connection: none, the site runs off the grid. Choose another site type.' }))
+    const result = render()
+    const words = 'Grid connection: none, the site runs off the grid. Choose another site type.'
+    await waitFor(() => expect(result.current.importRefusal).toBe(words))
+    expect(result.current.importMw).toBe('')
+    expect(importBlock('weak_flexible', result.current)).toBe(words)
+  })
+
   it('waits, sending no cap, until the flow is read', () => {
     vi.mocked(getProjectFlow).mockReturnValue(new Promise(() => {}))
     const result = render()

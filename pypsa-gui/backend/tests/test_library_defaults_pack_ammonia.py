@@ -120,5 +120,5 @@ def test_moving_latest_changes_no_template_and_no_guided_seed():
     import eh_templates as T
     from services.study import library as L
 
-    assert T.TEMPLATE_PACK_VERSION == "2026-12-04"    # 2026-10-26 (money-year 01), then DC study chain 02's CCGT and 42's SCGT rows
+    assert T.TEMPLATE_PACK_VERSION == "2026-12-07"    # 2026-10-26 (money-year 01), then DC study chain 02's CCGT, 42's SCGT and 03's fuel-cell rows
     assert L.PACK_VERSION == "2026-10-26"    # moved with the templates (money-year 01)

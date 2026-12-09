@@ -651,6 +651,9 @@ def test_the_arbitrage_warning_reads_in_plain_words(client, tmp_projects_dir):
     assert msg.startswith("With the storage bess, the site can buy electricity from the grid at -31.44 per MWh"), msg
     assert "sell it back at 184.46 per MWh" in msg and "193.74 per MWh" in msg
     assert "snapshot" not in msg and "Link" not in msg and "LP" not in msg, msg
+    # Walk process 05: the template charges from the grid on purpose, so the warning says so.
+    assert "that is intended" in msg and "limit its grid charging" in msg, msg
+    assert "really pays this" not in msg, msg
 
 
 @pytest.mark.live_solve

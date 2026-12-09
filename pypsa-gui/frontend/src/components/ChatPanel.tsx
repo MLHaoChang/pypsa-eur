@@ -241,6 +241,8 @@ const GUIDED_TOOL_PHRASE: Record<string, string> = {
   // campus island I7: the frequency-cut loop runs in the background (poll campus_island_cuts)
   campus_apply_island_cuts: 'start applying the frequency cuts',
   campus_island_cuts: 'read the frequency cuts',
+  campus_start_milp: 'start the joint optimisation of the campus study',
+  campus_new_grid_code_draft: 'start a blank grid-code draft',
   reset_network: 'start a new, empty network',
   solve_queue_enqueue: 'add the project to the solve queue',
   abort_adequacy_study: 'ask the running study to stop',
@@ -248,6 +250,12 @@ const GUIDED_TOOL_PHRASE: Record<string, string> = {
   run_investment_case: 'start the investment case',
   // The business case runs in the background too (poll get_business_case).
   run_business_case: 'start the business case',
+  // DC 01a: the front runs in the background (poll get_multi_objective_front).
+  run_multi_objective_front: 'start the cost, reliability and CO₂ front',
+  abort_multi_objective_front: 'ask the cost, reliability and CO₂ front to stop',
+  get_multi_objective_front: 'read the cost, reliability and CO₂ front',
+  // The activity line sees the tool name only; the card title carries "#3".
+  apply_front_point: 'use a design from the cost, reliability and CO₂ front',
   // The decision study (U3): the run and the tornado start in the background
   // (poll get_study_findings); the others answer at once.
   start_decision_study: 'create the decision study',
@@ -2930,6 +2938,27 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     writePref('chat:autoUncheckAfterSend', autoUncheckAfterSend ? '1' : '0')
   }, [autoUncheckAfterSend])
   const [gearOpen, setGearOpen] = useState(false)
+  const gearWrapRef = useRef<HTMLDivElement>(null)
+  // Walkthrough C-02: the popover closes on Escape (focus back on the gear)
+  // and on a pointerdown outside it, instead of lingering over other menus.
+  useEffect(() => {
+    if (!gearOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setGearOpen(false)
+      gearWrapRef.current?.querySelector<HTMLElement>('[data-testid="chat-gear"]')?.focus()
+    }
+    const onDown = (e: PointerEvent) => {
+      if (!gearWrapRef.current?.contains(e.target as Node)) setGearOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onDown)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onDown)
+    }
+  }, [gearOpen])
 
   // Phase D polish #3 — pending-send modal. When the user is about to
   // send a message with ≥1 attachment AND they've never confirmed before
@@ -3677,7 +3706,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         {/* Phase D polish #3 — ⚙ gear popover for chat-panel preferences.
             Currently holds one toggle (auto-uncheck after send); future
             settings live here too. */}
-        <div className="relative">
+        <div className="relative" ref={gearWrapRef}>
           <button
             className="px-1.5 py-0.5 text-[10px] rounded bg-bg-2 hover:bg-bg-3 border border-border text-muted"
             onClick={() => setGearOpen((v) => !v)}
@@ -3690,7 +3719,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           </button>
           {gearOpen && (
             <div
-              className="absolute top-full left-0 mt-1 z-[100] w-64 bg-bg border border-border rounded shadow-lg p-2 text-[11px]"
+              className="absolute top-full right-0 mt-1 z-[100] w-64 bg-bg border border-border rounded shadow-lg p-2 text-[11px]"
               data-testid="chat-gear-popover"
             >
               <label className="flex items-start gap-2 cursor-pointer hover:bg-bg-2/40 rounded px-1 py-1">

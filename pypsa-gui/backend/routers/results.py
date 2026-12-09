@@ -2031,6 +2031,7 @@ def post_front_apply(body: _FrontApplyRequest):
         _state.get("front"),
         body.index,
         body.expected_revision,
+        expect=body.expect.model_dump() if body.expect is not None else None,
         refuse_busy=lambda: _refuse_if_mesh_busy("front"),
         state_update=_state_update,
     )
@@ -2477,6 +2478,10 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
         project_dir = active_project_dir()
     read_df = _result_df if result_df is None else result_df
     net_lock = PyPSAService.get_lock if lock is None else (lambda: lock)
+    # Study harness 53: the active context, read on the request; the case
+    # records its fingerprint only when, under the build's lock, it builds that
+    # context's own network (a sensitivity copy, with its own lock, records none).
+    active = PyPSAService.get_active_context() if lock is None else None
 
     in_run = assistant_tasks.RUN_CONTEXT.get() is not None
     if in_run:
@@ -2527,6 +2532,9 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
                 raise FinanceRefused(exc.code, exc.detail) from exc
             stats["baseline_solves"] = base.solves
         with net_lock():
+            if BUILD_STATS.get() is not None and getattr(active, "network", None) is n:
+                from services.provenance_graph.runs import input_fingerprint
+                stats["network_fingerprint"] = input_fingerprint(active)
             case = build_finance_case(n, cfg, fin, result_df=read_df, lost_load=lost_load,
                                       owner=owner,
                                       extra_assets=campus.extras if campus is not None else (),
@@ -3924,8 +3932,16 @@ def _headline_cards(run: ResultsRun | None = None) -> dict:
     except Exception:  # the service logged it; its cards say there is no breakdown
         cost = None
     lost_load = lost_load_payload(n, run.state.get("last_lost_load"), run.solved_settings)
+    try:  # the hydrogen cards read the same lcoh as `get_lcoh`, from this run's own cfg and frames
+        from harness.solve_validity import solved_price_limit
+
+        lcoh = compute_lcoh(n, run.cfg or SolverConfig(), result_df=run.result_df,
+                            price_limit=solved_price_limit(run.state, n))
+    except Exception:  # the cards say it could not be read
+        logger.exception("headline lcoh could not be read")
+        lcoh = None
     return headline_kpis(run.context(PyPSAService.get_active_context()), template=_workbook_template(),
-                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run))
+                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run), lcoh=lcoh)
 
 
 def _co2_goal_headline(run) -> dict | None:

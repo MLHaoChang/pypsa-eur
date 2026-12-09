@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from collections import OrderedDict
 import inspect
 import json
 import logging
@@ -165,21 +166,39 @@ def _read(task_id):
         _refuse("task_unreadable", "The task checkpoint needs repair.")
     if task.get("project_id") != project or task.get("owner_id") != owner:
         _refuse("task_not_found", "Task not found in this project.", 404)
-    _HOMES[task_id] = project
+    _remember_home(task_id, project)
     return path, task
 
 
 # LC-48g (owner decision LC48G-READ-1): the project each task this process has
 # read or written lives in, so the start guard can read a chat's task in its
 # own project after a switch. In memory, like `session.task_id`.
-_HOMES: dict[str, str] = {}
+#
+# LC-50: bounded to the most recently used `_HOMES_MAX` tasks (least recently
+# used out). An evicted or post-restart task is not rebuilt from the task
+# store: that would scan every project's `assistant_tasks/` under the ACL, and
+# the fail-closed `task_not_found` until the user's next read of the task in
+# its project (which refills the entry) is the safe behaviour.
+_HOMES_MAX = 4096
+_HOMES: OrderedDict[str, str] = OrderedDict()
+
+
+def _remember_home(task_id, project):
+    _HOMES[task_id] = project
+    _HOMES.move_to_end(task_id)
+    while len(_HOMES) > _HOMES_MAX:
+        _HOMES.popitem(last=False)
 
 
 def _read_home(task_id):
     """The task read in the project it lives in, with the same ACL and owner
     checks as `_read`; 404 `task_not_found` when its project is not known."""
     from services import chat_tools, project_registry
-    home = _HOMES.get(task_id)
+    try:
+        _HOMES.move_to_end(task_id)  # a read keeps the entry fresh
+        home = _HOMES.get(task_id)
+    except KeyError:  # unknown, or evicted by a concurrent insert
+        home = None
     if home is None:
         _refuse("task_not_found", "Task not found in this project.", 404)
     with chat_tools._acting() as (db, user):
@@ -205,7 +224,7 @@ def _save(path, task):
     finally:
         temp.unlink(missing_ok=True)
     if task.get("task_id") and task.get("project_id"):
-        _HOMES[task["task_id"]] = task["project_id"]
+        _remember_home(task["task_id"], task["project_id"])
     if task.get("status") in _ENDED_TASK:
         _release_sessions(task.get("task_id"))
 

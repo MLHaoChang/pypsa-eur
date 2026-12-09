@@ -688,7 +688,13 @@ def classify_write(note: dict | None, read: dict | None) -> dict:
             )
         return out("failed", counts=counts, paths_not_done=paths)
     carriers = _new_carriers(note, read)
-    extra = [p for p in diff if not _allowed(note, p, carriers)]
+    before = note.get("state")
+    extra = [
+        p
+        for p in diff
+        if not _allowed(note, p, carriers)
+        and not _output_emptied(p, before, read.get("state"))
+    ]
     if extra:
         return out(
             "partial",
@@ -867,12 +873,17 @@ def _new_carriers(note: dict, read: dict) -> set[str]:
 
 _PROVENANCE_STORE = "asset_params"  # services.asset_schema.provenance._KEY
 _IDENTITY_STORE = "component_ids"  # services.component_identity._KEY
+_EDIT_KEPT_KEY = "assistant_edit_kept_run"  # services.dispatch_status.EDIT_KEPT_KEY
 
 
 def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
     """A path the call named: a cell write its cell, a create/delete its rows,
     and the new carriers its rows name (`_new_carriers`)."""
     cls = note["cls"]
+    if path == f"/meta/{_EDIT_KEPT_KEY}" and all(
+        i["kind"] == "cell" for i in note["items"]
+    ):
+        return True  # an in-place cell write's kept-run marker (`dispatch_status.note_edit_kept`, pg 13/15)
     for carrier in carriers:
         head = f"/Carrier/{carrier}/"
         if path.startswith(head) and "/" not in path[len(head) :]:
@@ -934,7 +945,36 @@ def extra_paths(note: dict, before, read: dict) -> list[str] | _Uncomparable:
     if isinstance(diff, _Uncomparable):
         return diff
     carriers = _new_carriers(note, read)
-    return [p for p in diff if not _allowed(note, p, carriers)]
+    after = read.get("state")
+    return [
+        p
+        for p in diff
+        if not _allowed(note, p, carriers) and not _output_emptied(p, before, after)
+    ]
+
+
+def _output_emptied(path: str, before, after) -> bool:
+    """What clearing the run drops (pg 15): a solver-output series, or the kept-run marker once no output is left,
+    that was there and is gone. A rewritten output, a marker dropped while the outputs stay, or a marker set by a
+    write that is not a cell write, stays an extra edit."""
+    if path not in before or path in after:
+        return False
+    if path == f"/meta/{_EDIT_KEPT_KEY}":
+        # Dropped with the run only: no solver output it marked is left behind.
+        return not any(_is_output_path(p) for p in after)
+    return _is_output_path(path)
+
+
+def _is_output_path(path: str) -> bool:
+    """A state-map path of a solver-output series (`dispatch_status.is_dispatch_output`)."""
+    if not path.endswith("@series"):
+        return False
+    from services.dispatch_status import is_dispatch_output
+
+    series_cls, _, rest = path[1:].partition("/")
+    return is_dispatch_output(
+        series_cls, rest.rsplit("/", 1)[-1].removesuffix("@series")
+    )
 
 
 def _live_state(ctx) -> dict | _Uncomparable:

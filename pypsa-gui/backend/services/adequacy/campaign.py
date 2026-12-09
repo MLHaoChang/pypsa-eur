@@ -55,6 +55,7 @@ MAX_ENTRIES = 200
 # an unknown study and refused, and the point is that MC is known and free.
 CHARGEABLE = (
     "frontier", "fmea_sweep", "coupling_loop", "margin_loop", "mc", "eh_study",
+    "front",
     "decision_study",
     "investment_case",
     "business_case",
@@ -323,6 +324,14 @@ def estimate_solves(n, study: str, **kwargs) -> int:
         from services.adequacy.frontier import DEFAULT_TARGETS_PERMYRIAD
         targets = kwargs.get("targets_permyriad") or DEFAULT_TARGETS_PERMYRIAD
         return len(list(targets)) + 1
+
+    if study == "front":
+        # DC 01a: the engine's own count (every grid point, plus the uncapped
+        # reference when no column is uncapped). It runs on a private copy, so
+        # there is no closing restore to add.
+        from services.adequacy.front import solves_needed
+        caps = list(kwargs.get("co2_caps_t") or [None])
+        return solves_needed(list(kwargs.get("levels") or []), caps)
 
     if study == "fmea_sweep":
         from services.adequacy.sweep import class_b_contingencies

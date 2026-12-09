@@ -142,14 +142,27 @@ def test_grid_supply_and_product_slacks_are_not_installed_capacity(tid):
     assert payload["total_p_nom_mw"] == pytest.approx(
         sum(payload["by_carrier"].values())
     )
-    assert payload["grid_connection_mw"] == pytest.approx(float(gi.p_nom.sum()))
+    # template-e2e 51: each tie's p_nom × its largest p_max_pu (its series
+    # where it has one, as eh_concentrator_staged does); the island
+    # microgrid's open tie is 0. Every template's ties are active throughout.
+    series = n.links_t.p_max_pu
+    pu = [
+        series[x].max() if x in series.columns else gi.at[x, "p_max_pu"]
+        for x in gi.index
+    ]
+    limit = float(sum(p * max(u, 0.0) for p, u in zip(gi.p_nom, pu)))
+    assert payload["grid_connection_mw"] == pytest.approx(limit)
     assert payload["grid_supply_mw"] == pytest.approx(
         float(n.generators.loc[sorted(supply), "p_nom_opt"].sum())
     )
     assert payload["grid_supply_counted"] == []
     assert {s["name"] for s in payload["product_slacks"]} == slacks
     rows = dict(E._t_sizing(payload).rows)
-    assert rows[GRID_ROW] == f"{payload['grid_connection_mw']:,.1f} MW"
+    assert rows[GRID_ROW] == (
+        "none, the site runs off the grid"
+        if limit == 0
+        else f"{payload['grid_connection_mw']:,.1f} MW"
+    )
     assert "Not counted: the grid supply" in E._t_sizing(payload).caption
 
 
@@ -703,6 +716,8 @@ _LEFT_KEYS = (
     "grid_supply_counted",
     "product_slacks",
     "horizon",
+    # Only where the limit moves over time (template-e2e 51).
+    "grid_connection_breaches",
 )
 
 
@@ -740,7 +755,7 @@ def _flowed_payload(tid: str) -> dict:
         p.iloc[0] = 1.0
     n.generators_t.p = p
     payload = R.sizing_summary_from_network(n)
-    return {k: payload[k] for k in _LEFT_KEYS}
+    return {k: payload[k] for k in _LEFT_KEYS if k in payload}
 
 
 def _slack(role, carrier, energy, unit="MW", energy_unit="MWh"):
@@ -815,6 +830,45 @@ EDGE_SIZING = [
     },
     {"grid_connection_mw": 40.0, "grid_import_peak_mw": 30.0, "connection_check": None},
     {"by_carrier": {"gas": 20.0}, "total_p_nom_mw": 20.0},
+    # A stored breach list in no shape the cell reads (GK A 46 ask 4).
+    {
+        "grid_connection_mw": 10.0,
+        "grid_import_peak_mw": 12.0,
+        "connection_check": "exceeds",
+        "grid_connection_breaches": [{"period": "2030"}],
+    },
+    # template-e2e 51: a tie that carries no power, and a limit that moves
+    # over time (each period over it at its worst hour; one period, none).
+    {
+        "grid_connection_mw": 0.0,
+        "grid_connection_refusal": None,
+        "grid_import_peak_mw": 0.0,
+        "connection_check": "off_grid",
+    },
+    {
+        "grid_connection_mw": 10.0,
+        "grid_import_peak_mw": 9.0,
+        "grid_import_peak_by_period": {"2030": 9.0, "2040": 7.0, "2045": 4.0},
+        "connection_check": "exceeds",
+        "grid_connection_breaches": [
+            {"period": "2040", "at": "1 Jan 00:00", "margin_mw": 2.0},
+            {"period": "2045", "at": "1 Jul 13:00", "margin_mw": 0.04},
+        ],
+    },
+    {
+        "grid_connection_mw": 10.0,
+        "grid_import_peak_mw": 6.0,
+        "connection_check": "exceeds",
+        "grid_connection_breaches": [
+            {"period": None, "at": "1 Jan 2030, 02:00", "margin_mw": 2.0}
+        ],
+    },
+    {
+        "grid_connection_mw": 10.0,
+        "grid_import_peak_mw": 6.0,
+        "connection_check": "within",
+        "grid_connection_breaches": [],
+    },
 ]
 
 
@@ -869,10 +923,19 @@ def test_report_not_counted_rows_match_the_ui_fixture(tid):
     assert case["not_counted"] == _left_out(case["sizing"])
     assert case["not_counted"][0][0] == GRID_ROW
     periods = _build(tid).investment_periods
-    # The flow doubles in a staged template's last period, over its limit.
-    assert case["not_counted"][0][1].endswith(
-        f"· in {periods[-1]}" if len(periods) else "· within the limit"
-    )
+    row = case["not_counted"][0][1]
+    if case["sizing"]["connection_check"] == "off_grid":
+        # The island microgrid's open tie (template-e2e 51).
+        assert row == "none, the site runs off the grid"
+    elif len(periods):
+        # The flow doubles in a staged template's last period, over its limit
+        # (at its worst hour where the limit moves over time, te 51).
+        assert row.endswith(f"· in {periods[-1]}") or (
+            f" · exceeds the limit in {periods[-1]} by " in row
+            and row.startswith("up to ")
+        )
+    else:
+        assert row.endswith("· within the limit")
 
 
 def test_edge_not_counted_rows_render_as_the_ui_fixture_pins_them():
@@ -1096,3 +1159,24 @@ def test_one_period_and_no_snapshots_name_their_horizon():
     n.set_snapshots(pd.MultiIndex.from_product([[2030], range(3)]))
     n.investment_periods = [2030]
     assert R._horizon_words(n) == "2030"
+
+
+#: Master's (95c83b2d) sha256 of a staged static-pu template's sizing payload
+#: and of its sizing rows (GK A 46 ask 1, T4): te 51 leaves both unchanged.
+MASTER_STAGED = (
+    "eh_datacenter_staged",
+    "759a8d30373e8026c7fd6b0faca05bddb6efa822f8cd12f85348e421797f99c3",
+    "97bbbc493ab9532b9e730ed30e20baa753300a64696719975c130dbccc6a0ed9",
+)
+
+
+def test_a_staged_static_template_hashes_as_on_master():
+    import hashlib
+
+    tid, payload_sha, rows_sha = MASTER_STAGED
+    p = R.sizing_summary_from_network(_fake_solve(_build(tid)))
+    got = hashlib.sha256(
+        json.dumps(p, sort_keys=True, default=str).encode()
+    ).hexdigest()
+    rows = json.dumps(E._t_sizing(p).rows, default=str).encode()
+    assert (got, hashlib.sha256(rows).hexdigest()) == (payload_sha, rows_sha)

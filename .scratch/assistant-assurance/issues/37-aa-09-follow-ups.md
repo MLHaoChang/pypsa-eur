@@ -3,7 +3,7 @@
 
 # AA 09 follow-ups: route parity, multi-period stores, ledger domain review
 
-Status: needs-info
+Status: ready-for-agent
 Type: task
 Review: GK B
 Source: AA 09 hand-offs (#2110 and earlier) (filed 2026-11-28 from the coordinator's follow-up lists)
@@ -18,3 +18,5 @@ Source: AA 09 hand-offs (#2110 and earlier) (filed 2026-11-28 from the coordinat
 ## Comments
 
 Triage 2026-12-01: umbrella list; issue 29 is already done; split the remaining bullets into their own issues first.
+
+**2026-12-08** Owner decision AA37-MULTIPERIOD-1: support multi-period Stores in the assistant's store figures. Other leftovers stay as listed.

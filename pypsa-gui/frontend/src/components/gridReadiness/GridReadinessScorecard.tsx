@@ -138,11 +138,11 @@ export function summaryText(s: GridReadiness['summary'], mode: ScorecardMode): s
   return `${s.red_flags} red ${s.red_flags === 1 ? 'flag' : 'flags'} · ${s.unknown} unknown · ${s.assumed} assumed${after}`
 }
 
-/** "After battery “B”" or "After UPS “UPS battery”" for one unit (its name as displayName reads it), "After batteries/UPS" for several. */
+/** "After battery “B”" or "After the UPS battery" for one UPS (its name as displayName reads it), "After batteries/UPS" for several. */
 export function afterLabel(after: NonNullable<GridReadinessRow['after_battery']>): string {
   if (after.units.length !== 1) return 'After batteries/UPS'
   const kind = after.unit_detail?.find(u => u.unit === after.units[0])?.kind
-  return `After ${kind === 'ups' ? 'UPS' : 'battery'} “${displayName(after.units[0])}”`
+  return kind === 'ups' ? 'After the UPS battery' : `After battery “${displayName(after.units[0])}”`
 }
 
 /** Each unit's assumed response latency, its name a link to the asset (DC 03,
@@ -265,7 +265,7 @@ function ScoreRow({ row, mode, onJump, fieldWords, noAssistant }: {
                 : '')
               // An unknown row's next step is its missing input (a study to run, a value
               // to enter): the Ask carries it, since Guided has no jump (UX review).
-              + (row.verdict === 'unknown' ? ` It is not known yet (${row.note ?? 'an input is missing'}): `
+              + (row.verdict === 'unknown' ? ` It is not known yet (${(row.note ?? 'an input is missing').replace(/\.$/, '')}): `
                 + 'what is needed, and can you do it for me?' : ''))}
             disabled={noAssistant} title={noAssistant ? NO_ASSISTANT : ASK_TITLE}
             className="shrink-0 inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[11px] text-muted hover:border-accent hover:text-accent disabled:opacity-50 disabled:hover:border-border disabled:hover:text-muted">

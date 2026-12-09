@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The run-scope send reservation now refuses a NaN, infinite, negative or non-number cap, spend or hold; `_HOMES` of assistant tasks is size-bounded; a drive-root `projects_root` accepts project names again.

@@ -155,6 +155,17 @@ export function Co2Figure({ card }: { card: HeadlineCard }) {
   )
 }
 
+/** A hydrogen card (guided-results 11): the Expert strip's figure, read from the lcoh result; no link,
+ *  since the tab that holds it is Expert-only. */
+export function HydrogenFigure({ card }: { card: HeadlineCard }) {
+  const words = HEADLINE_WORDS[card.id]
+  const { value, basis } = headlineFigure(card)
+  return (
+    <Kpi headline testId={`hub-results-${card.id.replace('_', '-')}`} label={words.label} value={value} basis={basis}
+      state={cardState(card)} reason={card.reason ?? undefined} />
+  )
+}
+
 /** The pill when the shortfall is under the goal but a feeder bound holds the verdict back. */
 export const FEEDER_HELD_PILL = 'Under goal · verdict not decided'
 /** template-e2e 21: the goal is under the smallest shortfall the run can show,
@@ -254,6 +265,8 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
   const lcoe = headline.data?.cards.find(c => c.id === 'lcoe') ?? null
   // Only while a CO₂ limit is set: the backend sends the card then (DC review 02).
   const co2 = headline.data?.cards.find(c => c.id === 'co2_annual') ?? null
+  // Only where the network has an electrolyser: the backend sends the cards then (guided-results 11).
+  const h2Cards = (headline.data?.cards ?? []).filter(c => c.id === 'hydrogen_cost' || c.id === 'hydrogen_output')
   const rel = tiles.find(t => t.id === 'reliability')
   const npv = tiles.find(t => t.id === 'investment')
   const figures: HeadlineFigureState[] = [
@@ -263,6 +276,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
     })),
     ...(lcoe ? [{ label: HEADLINE_WORDS.lcoe.label, state: cardState(lcoe) }] : []),
     ...(co2 ? [{ label: HEADLINE_WORDS.co2_annual.label, state: cardState(co2) }] : []),
+    ...h2Cards.map(c => ({ label: HEADLINE_WORDS[c.id].label, state: cardState(c) })),
   ]
   const note = mixedSourceNote(figures)
   return (
@@ -289,6 +303,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
           <LcoeFigure read={headline.isError ? { kind: 'failed' } : headline.data ? { kind: 'card', card: lcoe } : { kind: 'none' }} />
         )}
         {co2 && <Co2Figure card={co2} />}
+        {h2Cards.map(c => <HydrogenFigure key={c.id} card={c} />)}
       </div>
       {note && <p role="note" data-testid="hub-results-mixed" className="text-[11.5px] text-muted">{note}</p>}
       {reliability.lole != null && (
