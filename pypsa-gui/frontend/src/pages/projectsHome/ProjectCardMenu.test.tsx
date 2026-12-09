@@ -23,7 +23,7 @@ describe('cardActions', () => {
   it('offers all four, only Delete for a missing folder, nothing for a viewer', () => {
     expect(cardActions(P)).toEqual(['open', 'rename', 'duplicate', 'delete'])
     expect(cardActions({ ...P, missing: true })).toEqual(['delete'])
-    expect(cardActions({ ...P, my_role: 'viewer' } as ProjectInfo)).toEqual([])
+    expect(cardActions({ ...P, my_access: 'view' } as ProjectInfo)).toEqual([])
   })
 })
 
@@ -59,7 +59,7 @@ describe('ProjectCardMenu', () => {
     expect(h.onDuplicate).toHaveBeenCalled()
   })
   it('renders no button for a viewer', () => {
-    wrap(<ProjectCardMenu project={{ ...P, my_role: 'viewer' } as ProjectInfo} onOpen={vi.fn()} onRename={vi.fn()} onDuplicate={vi.fn()} onDelete={vi.fn()} />)
+    wrap(<ProjectCardMenu project={{ ...P, my_access: 'view' } as ProjectInfo} onOpen={vi.fn()} onRename={vi.fn()} onDuplicate={vi.fn()} onDelete={vi.fn()} />)
     expect(screen.queryByRole('button')).toBeNull()
   })
 })
