@@ -20,6 +20,7 @@ def campus_apply_control_strategy(project_id: str) -> dict:
     from harness import edit_card as _ec
     from services import chat_tools as _ct
     from services import control_strategy as _cst
+    from services.chat_dispatchers.campus_electrical import _gridspine_project_for_write
     from services.project_write_gate import require_writable
 
     # The card the user approved must still be this proposal's (its rows and binding), checked
@@ -32,7 +33,7 @@ def campus_apply_control_strategy(project_id: str) -> dict:
             {"digest": approved},
         )
     with _ct._acting() as (db, user):
-        project = _ct._gridspine_project_for_write(db, user, project_id)
+        project = _gridspine_project_for_write(db, user, project_id)
         require_writable(db, user, project)
         return _cst.apply(project)
 
