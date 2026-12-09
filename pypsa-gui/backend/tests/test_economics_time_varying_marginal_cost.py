@@ -29,8 +29,8 @@ def _result_df(n, accessor, attr, *_a, **_k):
     return getattr(getattr(n, accessor), attr)
 
 
-@pytest.fixture(scope="module")
-def solved():
+def solved_network() -> pypsa.Network:
+    """One bus, one load, a grid supply priced by the hour (static price 0), solved."""
     n = pypsa.Network()
     n.set_snapshots(pd.RangeIndex(len(PRICES)))
     n.add("Carrier", ["grid", "electricity"])
@@ -41,6 +41,11 @@ def solved():
     n.generators_t.marginal_cost["grid_supply"] = PRICES
     n.optimize(solver_name="highs")
     return n
+
+
+@pytest.fixture(scope="module")
+def solved():
+    return solved_network()
 
 
 def _hand_opex_eur() -> float:
@@ -65,3 +70,24 @@ def test_the_overview_opex_equals_the_lp_opex_with_no_storage_curtailment_or_los
     # The reconciliation residual (total − (annualised capex + opex)) is 0 here.
     assert figs["system_cost"].total == pytest.approx(
         figs["capex_annualised"].total + figs["opex"].total, rel=1e-9, abs=1e-12)
+
+
+def test_the_opex_by_carrier_agrees_with_pypsa_statistics(solved):
+    """GK B E1: the parity with the LP's own operational expenditure, carrier by carrier."""
+    econ = compute_economics_by_carrier(solved, SolverConfig(), None, result_df=_result_df)
+    stats = solved.statistics.opex(groupby="carrier").groupby(level="carrier").sum()
+    for carrier, eur in stats.items():
+        assert econ["by_carrier"][carrier.lower()]["opex_meur"]["total"] == pytest.approx(eur / 1e6, rel=1e-9)
+
+
+def test_a_static_price_is_booked_as_before():
+    """A row with no time-varying price keeps the static path (GK B E4)."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(len(PRICES)))
+    n.add("Carrier", ["gas", "electricity"])
+    n.add("Bus", "site", carrier="electricity")
+    n.add("Load", "demand", bus="site", p_set=LOAD)
+    n.add("Generator", "gas", bus="site", carrier="gas", p_nom=20.0, marginal_cost=30.0)
+    n.optimize(solver_name="highs")
+    econ = compute_economics_by_carrier(n, SolverConfig(), None, result_df=_result_df)
+    assert econ["by_carrier"]["gas"]["opex_meur"]["total"] == pytest.approx(30.0 * sum(LOAD) / 1e6, rel=1e-9)

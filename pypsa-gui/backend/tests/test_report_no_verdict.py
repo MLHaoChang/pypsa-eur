@@ -50,8 +50,7 @@ def test_the_summary_leads_with_the_solve_cost_and_the_investment_figures():
     assert summary.status == "ok"
     rows = dict(ev.tables[SUMMARY_FIGURES].rows)
     assert rows["Total system cost (annualised capex + opex)"] == "120.00 €"
-    assert rows["  of which annualised capex"] == "20.00 €"
-    assert rows["  of which opex"] == "100.00 €"
+    assert not any("of which" in k for k in rows)
     inv = ev.sections[C.INVESTMENT].payload
     npv = next(v for k, v in rows.items() if k.startswith("Project NPV"))
     assert npv == ev.tables[C.INVESTMENT].rows[0][1]
@@ -95,3 +94,21 @@ def test_a_data_centre_report_keeps_its_reliability_chapters(
     r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "DC"})
     assert r.status_code == 200, r.text[:400]
     assert "run the study first" in json.dumps(r.json()["document"])
+
+
+def test_the_summary_total_is_the_workbook_overviews_on_one_solved_network():
+    """GK B R1: one service, the same number on both surfaces."""
+    from services.results.cost_breakdown import compute_cost_breakdown
+    from services.results_workbook.overview import overview_figures
+    from services.solver_service import SolverConfig
+    from tests.test_economics_time_varying_marginal_cost import _result_df, solved_network
+
+    n = solved_network()
+    cfg = SolverConfig()
+    src = _sources()
+    src["reads"]["results_summary"]["cost_breakdown"] = compute_cost_breakdown(n, cfg)
+    ev = collect_evidence(study_report=None, eh_report=None, worksheet=None, network=src)
+    figs = {line.key: line for line in overview_figures(n, cfg, None, _result_df).lines}
+    from services.reports import formatting as F
+    total = dict(ev.tables[SUMMARY_FIGURES].rows)["Total system cost (annualised capex + opex)"]
+    assert total == F.fmt_number(figs["system_cost"].total * 1e6, unit="€")

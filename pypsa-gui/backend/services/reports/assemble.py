@@ -278,8 +278,6 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
     # The figures that exist lead (owner RPT-04); the caveats follow them.
     if SUMMARY_FIGURES in evidence.tables:
         blocks.append(TableRef(table_id=SUMMARY_FIGURES))
-    if "headline" in evidence.tables:
-        blocks.append(TableRef(table_id="headline"))
     for gap in evidence.evidence_gaps:
         subject = gap.get("subject") or gap.get("kind") or "evidence"
         detail = gap.get("detail") or gap.get("code") or "unspecified gap"
@@ -287,7 +285,9 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
     for line in evidence.required_disclosures:
         blocks.append(Callout(kind="disclosure", text=line))
     status = "ok"
-    if "headline" not in evidence.tables and not evidence.no_reliability:
+    if "headline" in evidence.tables:
+        blocks.append(TableRef(table_id="headline"))
+    elif not evidence.no_reliability:
         # Figures from the solve or the investment case still establish the summary.
         if SUMMARY_FIGURES not in evidence.tables:
             status = "not_established"

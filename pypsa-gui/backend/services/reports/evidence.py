@@ -1039,9 +1039,10 @@ SUMMARY_FIGURES = "summary_figures"
 def _summary_figures(sections: dict[str, EvidenceSection],
                      headline: dict[str, Any]) -> EvidenceTable | None:
     """The Executive summary's lead (owner RPT-04): the headline figures that
-    exist, read from the chapters that hold them (the solve's cost, the
-    reliability study's cost at target, the investment case's NPV and IRR).
-    None when none exists."""
+    exist, read from the chapters that hold them: the solve's cost
+    (`cost_breakdown`, as the workbook Overview's total) and the investment
+    case's NPV and IRR (the investment table's). The reliability study's own
+    headline table follows the caveats, as before. None when none exists."""
     from services.reports import chapters as C
     from services.reports import network_chapters as NC
 
@@ -1052,23 +1053,22 @@ def _summary_figures(sections: dict[str, EvidenceSection],
 
     rows: list[list[str]] = []
     cost = (ok(NC.HEADLINE, "network") or {}).get("cost_eur") or {}
-    for key, label in (("total", "Total system cost (annualised capex + opex)"),
-                       ("capex", "  of which annualised capex"),
-                       ("opex", "  of which opex")):
-        if _finite_number(cost.get(key)):
-            rows.append([label, F.fmt_number(cost[key], unit="€")])
-    if _finite_number(headline.get("cost_at_target_eur")):
-        rows.append([f"Cost at the reliability target ({_period_basis(headline.get('period_basis'))})",
-                     F.fmt_number(headline["cost_at_target_eur"], unit="€")])
+    # The workbook Overview's "Total system cost" (`cost_breakdown.total`); its capex and opex
+    # rows read other services, so the split stays in the chapters (GK B R1).
+    if _finite_number(cost.get("total")):
+        rows.append(["Total system cost (annualised capex + opex)", F.fmt_number(cost["total"], unit="€")])
     inv = ok(C.INVESTMENT, "investment")
     if inv:
         cur = FW.unit("project_npv", inv.get("currency"))
         stale = " (out of date)" if inv.get("stale") else ""
         if _finite_number(inv.get("npv_at_wacc_eur")):
             rows.append([FW.name("project_npv") + stale, F.fmt_number(inv["npv_at_wacc_eur"], unit=cur)])
-        if _finite_number(inv.get("project_irr_post_tax_pct")):
-            rows.append(["Project IRR after tax" + stale,
-                         F.fmt_number(inv["project_irr_post_tax_pct"], unit="%", digits=1)])
+        # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
+        for key, label in (("project_irr_post_tax_pct", "Project IRR after tax"),
+                           ("project_irr_pre_tax_pct", "Project IRR before tax")):
+            if _finite_number(inv.get(key)):
+                rows.append([label + stale, F.fmt_number(inv[key], unit="%", digits=1)])
+                break
     if not rows:
         return None
     return EvidenceTable(table_id=SUMMARY_FIGURES, columns=["Figure", "Value"], rows=rows,

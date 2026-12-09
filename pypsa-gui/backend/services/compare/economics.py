@@ -298,6 +298,19 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             total, pp = _capex_commitment(cc, opt, row.get("build_year"), lt, _row_active(row, cls_name))
             _accum(_bucket(carrier)["capex_eur"], total, pp)
 
+    # Reports walk 01 (GK B E1): a time-varying price (`<component>_t.marginal_cost`, the hub
+    # templates' hourly grid supply) is what the LP charges, hour by hour; the static column is
+    # 0 there. None for a row with no such series, which keeps the static path below unchanged.
+    _COMPONENT_OF = {id(n.generators): "generators", id(n.storage_units): "storage_units",
+                     id(n.links): "links", id(n.stores): "stores"}
+
+    def _mc_series(df, name):
+        comp = _COMPONENT_OF.get(id(df))
+        tv = getattr(getattr(n, f"{comp}_t", None), "marginal_cost", None) if comp else None
+        if tv is None or name not in tv.columns:
+            return None
+        return tv[name].reindex(sns).fillna(0.0).astype(float)
+
     def _walk_dispatch_side(df, t_p_df, storage: bool = False) -> None:
         """
         Per-asset DISPATCH + OPEX + REVENUE. CAPEX is handled separately
@@ -346,11 +359,20 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             mwh_pp = _per_period_groupby(weighted, sns, is_multi)
             _accum(b["dispatch_mwh"], mwh_total, mwh_pp)
 
+            mc_t = _mc_series(df, asset_name)
             try:
                 mc = float(row["marginal_cost"]) if "marginal_cost" in df.columns else 0.0
             except (TypeError, ValueError):
                 mc = 0.0
-            if _math.isfinite(mc) and mc > 0:
+            if mc_t is not None:
+                # p (p0, p_dispatch) x the hour's price x weight, every hour as the objective has it.
+                opex_t = discharge_series * mc_t * weights
+                if _math.isfinite(float(opex_t.sum())) and float(opex_t.abs().sum()) > 0:
+                    opex_total = float(opex_t.sum())
+                    opex_pp = _per_period_groupby(opex_t, sns, is_multi)
+                    _accum(b["opex_eur"], opex_total, opex_pp)
+                    _accum(b["gen_cost_eur"], opex_total, opex_pp)
+            elif _math.isfinite(mc) and mc > 0:
                 opex_t = discharge_series * mc * weights
                 opex_total = float(opex_t.sum())
                 opex_pp = _per_period_groupby(opex_t, sns, is_multi)
@@ -476,6 +498,10 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             terms = [(n.links, p0, e.charger), (n.links, p0, e.discharger), (n.stores, store_p, e.name)]
             vom_t = pd.Series(0.0, index=sns)
             for df, flow, name in terms:
+                mc_t = _mc_series(df, name)
+                if mc_t is not None and flow is not None and name in flow.columns:
+                    vom_t = vom_t + flow[name].reindex(sns).fillna(0.0).astype(float) * mc_t
+                    continue
                 try:
                     mc = float(df.at[name, "marginal_cost"]) if "marginal_cost" in df.columns else 0.0
                 except (TypeError, ValueError):
