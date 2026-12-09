@@ -174,7 +174,11 @@ export function contractsRows(cfg: CommercialConfig | null | undefined, currency
     }
     if (c.type === 'cfd') bits.push(`strike ${unitPrice(c.strike, currency)}/MWh`)
     if ('tenor_years' in c && typeof c.tenor_years === 'number') bits.push(`${c.tenor_years} years`)
-    return { label: `${CONTRACT_WORD[c.type] ?? c.type} ${idWords(c.id)}`, value: bits.join(' · ') || 'Set' }
+    // An id that already names its type ("ppa_wind") is not prefixed twice ("PPA PPA wind").
+    const type = CONTRACT_WORD[c.type] ?? c.type
+    const name = idWords(c.id)
+    const label = name.toLowerCase().startsWith(`${type.toLowerCase()} `) ? name : `${type} ${name}`
+    return { label, value: bits.join(' · ') || 'Set' }
   })
   return list.length > 3 ? [...rows, { label: 'More contracts', value: String(list.length - 2) }] : rows
 }

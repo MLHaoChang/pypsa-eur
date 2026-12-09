@@ -9,6 +9,7 @@ import { commercialApi, NoCommercialConfigError, SolverInFlightError } from '../
 import { networkApi } from '../../api/network'
 import InvestmentTab from './InvestmentTab'
 import { expectAllButtonsNamed } from '../../test-utils/accessibleName'
+import { returnToOrigin } from '../../layout/flowNavigation'
 
 vi.mock('../../api/commercial', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/commercial')>()
@@ -129,6 +130,21 @@ describe('InvestmentTab', () => {
     expect(ui.activeSlidePanel).toBe('hubDesign')
     expect(ui.activeSection).toBe('commercial')
     expect(ui.flowReturn?.label).toBe('Participants')
+    // Back shows Investment case › Participants again, not Results' first tab.
+    expect(ui.flowReturn?.resultsBack).toEqual({ tab: 'investment', section: 'participants' })
+  })
+
+  it('in Guided, Back from section 7 shows Results › Investment case › Participants again', async () => {
+    vi.mocked(commercialApi.getValueFlowsResult).mockResolvedValue(FLOWS as never)
+    useUIStore.setState({ uiMode: 'guided', activeSlidePanel: 'results', activeSection: 'results',
+                          economicsTabRequest: null, flowReturn: null, resultsTabRequest: null })
+    renderTab()
+    fireEvent.click(await screen.findByTestId('ic-participants-edit-link'))
+    returnToOrigin()
+    const ui = useUIStore.getState()
+    expect(ui.activeSlidePanel).toBe('results')
+    expect(ui.resultsTabRequest).toBe('investment')
+    expect(ui.resultsSectionRequest).toBe('participants')
   })
 
   it('says when there is no result, when it failed, and when the config is invalid', async () => {

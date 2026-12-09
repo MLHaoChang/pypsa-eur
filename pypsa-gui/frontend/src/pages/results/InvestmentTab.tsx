@@ -213,7 +213,7 @@ export default function InvestmentTab() {
             {/* Read only: the participants are edited in section 7, block 7e (K1). */}
             <div className="flex justify-end">
               <InputsLink block="parties" label="Edit in section 7 ›" testId="ic-participants-edit-link"
-                          backTo="Participants" />
+                          backTo="Participants" back={{ tab: 'investment', section: 'participants' }} />
             </div>
             {flows.data?.status === 'ok' ? <ValueFlowsView payload={flows.data} /> : (
               <EmptyState testId="ic-participants-state"

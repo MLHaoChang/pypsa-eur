@@ -127,6 +127,8 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
     const many = { contracts: ['a', 'b', 'c', 'd'].map(id => ({ type: 'dr', id })) } as unknown as CommercialConfig
     expect(contractsRows(many).map(r => r.label)).toEqual(['Demand response A', 'Demand response B', 'More contracts'])
     expect(contractsRows(many)[2].value).toBe('2')
+    const named = { contracts: [{ type: 'ppa', id: 'ppa_wind', price: 50, tenor_years: 15 }] } as unknown as CommercialConfig
+    expect(contractsRows(named)[0].label).toBe('PPA wind')
   })
 
   it('says "Not set" for what is missing, never a made-up value', () => {

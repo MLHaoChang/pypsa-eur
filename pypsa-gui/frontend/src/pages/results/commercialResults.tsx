@@ -58,11 +58,13 @@ export const fmtPrice = (v: number | null | undefined) =>
  *  where it was clicked. Guided opens section 7 in place at that block; Expert
  *  opens the block's tab. */
 export function InputsLink({ block = 'prices', label = 'Tariffs and contracts â€º', testId = 'commercial-inputs-link',
-  backTo = 'Results & reports' }:
-  { block?: EconomicsTab; label?: string; testId?: string; backTo?: string } = {}) {
+  backTo = 'Results & reports', back }:
+  { block?: EconomicsTab; label?: string; testId?: string; backTo?: string
+    /** The Results tab (and block) the link sits in, which Back shows again. */
+    back?: { tab: string; section?: string } } = {}) {
   return (
     <button type="button" className="text-[11px] underline text-link" data-testid={testId}
-            onClick={() => withReturnFrom(() => {
+            onClick={() => { withReturnFrom(() => {
               if (useUIStore.getState().uiMode === 'guided') {
                 openSectionInGuided('commercial')
                 // The block renders on the next frame; bring it into view.
@@ -72,7 +74,10 @@ export function InputsLink({ block = 'prices', label = 'Tariffs and contracts â€
               }
               useUIStore.getState().requestEconomicsTab(block)
               openPanel('commercial', 'economics')
-            }, backTo)}>
+            }, backTo)
+            // Without it, Back reopens Results on its first tab (as showResultsTab's `back`).
+            const o = useUIStore.getState().flowReturn
+            if (back && o) useUIStore.setState({ flowReturn: { ...o, resultsBack: back } }) }}>
       {label}</button>
   )
 }
