@@ -3,7 +3,7 @@
 
 # The additive-contract check skips silently in shallow clones
 
-Status: ready-for-agent
+Status: done
 Type: task
 Review: GK B
 Size: S

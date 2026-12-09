@@ -8,6 +8,7 @@ same models; these tests make sure each path is exercised at least once.
 
 # ruff: noqa: F811 -- imported shared fixtures.
 import json
+import os
 import subprocess
 import uuid
 from pathlib import Path
@@ -21,6 +22,7 @@ from tests.assurance_acceptance.support import approval
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_workflow_tools import baseline  # noqa: F401
 
+BASE_FULL = "e4195e828ed50c4c1bd1b814f2eddbf6a2e4377c"  # BASE in full: a short sha cannot be fetched
 BASE = "e4195e82"  # master with checked_tool_inputs: an input widening is judged additive there (LC-14 guided_step, panel_section)
 
 
@@ -165,8 +167,21 @@ def test_a_missing_returned_model_fails_the_build(monkeypatch, table, dropped):
         contracts.build()
 
 
+def _git_show_base(path, root):
+    return subprocess.run(
+        ["git", "show", f"{BASE}:{path.relative_to(root)}"],
+        cwd=path.parent,
+        capture_output=True,
+        text=True,
+    )
+
+
 def test_the_change_is_additive_against_master():
-    """F4: the snapshot this branch writes keeps every entry master froze."""
+    """F4: the snapshot this branch writes keeps every entry master froze.
+
+    A shallow clone lacks BASE, so fetch it first. Under CI (or premerge) a
+    BASE that cannot be had fails the test: a skip there let #2469 through.
+    """
     path = Path(contracts.SNAPSHOT).resolve()
     root = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
@@ -174,17 +189,18 @@ def test_the_change_is_additive_against_master():
         capture_output=True,
         text=True,
     )
-    shown = (
+    shown = _git_show_base(path, root.stdout.strip()) if root.returncode == 0 else None
+    if shown is not None and shown.returncode != 0:
         subprocess.run(
-            ["git", "show", f"{BASE}:{path.relative_to(root.stdout.strip())}"],
+            ["git", "fetch", "-q", "--no-tags", "--depth=1", "origin", BASE_FULL],
             cwd=path.parent,
             capture_output=True,
             text=True,
         )
-        if root.returncode == 0
-        else None
-    )
+        shown = _git_show_base(path, root.stdout.strip())
     if shown is None or shown.returncode != 0:
+        if os.environ.get("CI") or os.environ.get("PREMERGE"):
+            pytest.fail(f"{BASE} is not in this checkout and could not be fetched")
         pytest.skip(f"{BASE} is not in this checkout (shallow clone)")
     master = json.loads(shown.stdout)
     assert contracts.breaking_changes(master, contracts.build()) == []
