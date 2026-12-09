@@ -126,7 +126,9 @@ def _resolve_in(d: Path) -> dict:
     if profile_id is None:
         saved = _read_json(d / ce.SETTINGS_FILE)
         last = saved.get("profile") if isinstance(saved, dict) else None
-        profile_id, source = (last, "last_run") if last else (ce.DEFAULTS["profile"], "default")
+        profile_id, source = (
+            (last, "last_run") if last else (ce.DEFAULTS["profile"], "default")
+        )
     try:
         known = _profiles(d)
     except ContractError:
@@ -167,7 +169,9 @@ def put(project, profile_id: str) -> dict:
     except ContractError:
         known = {}
     if profile_id not in known:
-        raise UnknownProfile(f"unknown grid-code profile {profile_id!r}; known {sorted(known)}")
+        raise UnknownProfile(
+            f"Unknown grid-code profile {profile_id}; known: {', '.join(sorted(known))}."
+        )
     if stored(project) != profile_id:
         d = ce.campus_dir(project)
         fd, tmp = tempfile.mkstemp(dir=d, prefix=".grid_code.", suffix=".tmp")

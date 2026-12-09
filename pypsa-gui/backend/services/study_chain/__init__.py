@@ -235,12 +235,24 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
         try:
             code = grid_code_setting.resolve_dir(project_dir)
         except ImportError:
-            return None, "the grid-code profiles need gridspine, which this build does not have", True
+            return (
+                None,
+                "the grid-code profiles need gridspine, which this build does not have",
+                True,
+            )
         if code["missing"]:
-            return None, (f"the project's grid code {code['id']!r} is not found, so the default study "
-                          "basis cannot be built"), True
-        frequency = {"frequency_profile": code["id"],
-                     "profile_dirs": grid_code_setting.profile_dirs(project_dir)}
+            return (
+                None,
+                (
+                    f"the project's grid code {code['id']} is not found, so the default study "
+                    "basis cannot be built"
+                ),
+                True,
+            )
+        frequency = {
+            "frequency_profile": code["id"],
+            "profile_dirs": grid_code_setting.profile_dirs(project_dir),
+        }
     try:
         return B.default_basis(marker, config, **frequency), None, True
     except B.BasisError as exc:

@@ -4,12 +4,18 @@ It names the submission chain the profile puts in force (``trgc``, the SAGC
 Technical Requirements for Grid Connection chain). Absent is valid; any other
 value or type is refused, naming the profile and the key.
 """
+
 import copy
 
 import pytest
 
 from gridspine.schema.contracts import ContractError
-from gridspine.templates.grid_codes import PROCESSES, PROFILE_KEYS, load_grid_code, validate_profile
+from gridspine.templates.grid_codes import (
+    PROCESSES,
+    PROFILE_KEYS,
+    load_grid_code,
+    validate_profile,
+)
 
 BASE = load_grid_code("generic_assumed", raw=True)
 
@@ -23,12 +29,20 @@ def test_absent_is_valid_and_sets_no_process():
 
 
 def test_trgc_is_kept():
-    assert validate_profile("mine", {**copy.deepcopy(BASE), "process": "trgc"})["process"] == "trgc"
+    assert (
+        validate_profile("mine", {**copy.deepcopy(BASE), "process": "trgc"})["process"]
+        == "trgc"
+    )
 
 
-@pytest.mark.parametrize("bad", ["TRGC", "rfg", "", 1, True, None, ["trgc"], {"id": "trgc"}])
+@pytest.mark.parametrize(
+    "bad", ["TRGC", "rfg", "", 1, True, None, ["trgc"], {"id": "trgc"}]
+)
 def test_any_other_value_or_type_is_refused_naming_profile_and_key(bad):
-    with pytest.raises(ContractError, match=r"grid-code profile 'mine': process must be one of \['trgc'\]"):
+    with pytest.raises(
+        ContractError,
+        match=r"grid-code profile 'mine': process must be one of \['trgc'\]",
+    ):
         validate_profile("mine", {**copy.deepcopy(BASE), "process": bad})
 
 

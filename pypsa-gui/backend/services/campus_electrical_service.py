@@ -1614,8 +1614,8 @@ def _settings(raw: dict, known: dict, project=None) -> dict:
         if asked is not None and asked != stored:
             raise HTTPException(status_code=422, detail={
                 "error_kind": "grid_code_is_project_setting",
-                "message": f"the project's grid code is {known.get(stored, stored)!r}; the study is held to it. "
-                           f"Change the grid code in Connection to run against {known.get(asked, asked)!r}."})
+                "message": f"The project's grid code is {known.get(stored, stored)}, and the study is held to it. "
+                           f"Change the grid code in Connection to run against {known.get(asked, asked)}."})
         s["profile"] = stored
     unknown = sorted(set(s) - set(DEFAULTS))
     if unknown:

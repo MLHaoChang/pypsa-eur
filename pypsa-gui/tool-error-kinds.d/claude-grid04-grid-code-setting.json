@@ -1,0 +1,8 @@
+{
+  "kinds": {
+    "grid_code_is_project_setting": {
+      "surface": "inline",
+      "why": "A campus study run that names another grid code than the project's stored one is refused with 422, not silently held to either; the message names the project's code and says to change it in Connection (GRID-04)."
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "project_grid_code_setting",
+  "title": "The project's grid code",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot set the project's grid code yet. Choose it in Grid connection › Grid code and PCC; every check and report then uses it.",
+  "page": "Grid connection › Grid code and PCC",
+  "panel": null,
+  "keywords": ["gridcode", "grid code", "sagc", "trgc", "rfg"],
+  "routes": [["GET", "/api/campus-electrical/{name}/grid-code-setting"], ["PUT", "/api/campus-electrical/{name}/grid-code-setting"]]
+ }]
+}

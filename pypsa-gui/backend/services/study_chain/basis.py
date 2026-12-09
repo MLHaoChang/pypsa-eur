@@ -543,8 +543,10 @@ def _boundary_default(template: Mapping, archetype: str) -> dict:
 
 
 def default_basis(
-    template: Mapping | None, solver_config: Mapping | None = None,
-    frequency_profile: str = FREQUENCY_PROFILE, profile_dirs=(),
+    template: Mapping | None,
+    solver_config: Mapping | None = None,
+    frequency_profile: str = FREQUENCY_PROFILE,
+    profile_dirs=(),
 ) -> dict:
     """The basis a project starts from, built without user input from its
     template marker (``eh_template.json``, None without one) and its solver
@@ -566,7 +568,10 @@ def default_basis(
     if "frequency_band" not in freq and frequency_profile != FREQUENCY_PROFILE:
         # GRID-04: the project's code states no continuous band in the form read here (only "<a>-<b> Hz
         # unlimited" is): the band stays FREQUENCY_PROFILE's, as before the setting, and cites that code.
-        frequency_profile, freq = FREQUENCY_PROFILE, study_limits(_load_profile(FREQUENCY_PROFILE))
+        frequency_profile, freq = (
+            FREQUENCY_PROFILE,
+            study_limits(_load_profile(FREQUENCY_PROFILE)),
+        )
     _need(
         "frequency_band" in freq,
         f"the {frequency_profile} profile no longer states its continuous frequency band",
