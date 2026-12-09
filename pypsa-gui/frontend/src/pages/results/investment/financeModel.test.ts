@@ -336,7 +336,7 @@ describe('project finance flags in plain words', () => {
       'The comparison excludes 12.5 MWh of shed load.',
       'The sampled operating cash is scaled to a full year by a factor of 52.',
       'The CO2 price is in 2025 money; the real case is in 2020 money.',
-      'bess charges from 4.5 MWh of surplus generation, valued at the export price.',
+      'bess charges from 4.50 MWh of surplus generation, valued at the export price.',
     ])
   })
   it('words the battery degradation flags, naming the asset and what is not applied or costed', () => {
@@ -439,6 +439,28 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       'The equity cash flow after tax changes sign more than once, so its IRR is not unique. The NPV is unaffected.',
     ])
     expect(projectFlagWords(['project_post_tax:something_new'])).toEqual([UNDESCRIBED_FLAG])
+  })
+
+  it('words the IPP report caveats the walkthrough found unworded or raw (finance walk 02-04)', () => {
+    const words = projectFlagWords([
+      'contract_ends:ppa_pv:2039',
+      'solve_ppa_irr_multiple_sign_changes',
+      'degradation_bill_value_negative:_',
+      'degradation_bill_value_negative:2031',
+      'export_degrades_by_generation_share:bill:injection',
+      'export_degrades_by_generation_share:export_price:export_price',
+      'lcos_charge_from_surplus_at_export_price:bess:47832.74',
+    ])
+    expect(words).toEqual([
+      "Contract ppa pv pays until 2039, inside the case's horizon: its revenue stops after that year.",
+      'The cash flow behind the solved PPA price changes sign more than once, so the price that reaches the target IRR is not unique.',
+      'The bill value attributed to degradation is negative.',
+      'The bill value attributed to degradation is negative in period 2031.',
+      "Export revenue on the injection bill item degrades in proportion to each owner's generator output.",
+      "Export revenue on the export price degrades in proportion to each owner's generator output.",
+      'bess charges from 47.83 GWh of surplus generation, valued at the export price.',
+    ])
+    expect(words.join(' ')).not.toMatch(/_|bill:/)
   })
 
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
