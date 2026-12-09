@@ -660,6 +660,17 @@ def _walk_guard(ctx):
             tuple(sorted((str(key), len(series)) for key, series in ctx.user_ts.items())))
 
 
+def _solve_read_config(cfg) -> dict:
+    """`goal_free_config` with the finance inputs hashed as null: no solve reads
+    them (the investment case keys on them itself), so a finance edit leaves the
+    optimisation current (finance-2 walkthrough 05). The key is kept, so a
+    project without finance inputs hashes as it always has."""
+    d = goal_free_config(cfg)
+    if "finance" in d:
+        d["finance"] = None
+    return d
+
+
 def _network_input_fingerprint(ctx, *, exact=False):
     """Hash model inputs, excluding solver outputs so a solve can be reused."""
     kept = _ONE_WALK.get()
@@ -727,7 +738,7 @@ def _walk_digests(ctx, forms):
                              n.investment_period_weightings.to_json()])
     # The goal fields the LP never reads stay out (W3b-R), so a saved goal
     # leaves this fingerprint, and every one computed before it, unchanged.
-    both(json.dumps(goal_free_config(ctx.solver_state["solver_config"]),
+    both(json.dumps(_solve_read_config(ctx.solver_state["solver_config"]),
                     sort_keys=True, default=str))
     for component in n.components:
         defaults = component.defaults
