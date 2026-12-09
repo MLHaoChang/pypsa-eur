@@ -176,11 +176,11 @@ def _git_show_base(path, root):
     )
 
 
-def test_the_change_is_additive_against_master():
-    """F4: the snapshot this branch writes keeps every entry master froze.
+def _base_snapshot():
+    """The snapshot master froze at BASE; fetch BASE if the clone lacks it.
 
-    A shallow clone lacks BASE, so fetch it first. Under CI (or premerge) a
-    BASE that cannot be had fails the test: a skip there let #2469 through.
+    A shallow clone lacks BASE. Under CI (or premerge) a BASE that cannot be had
+    fails: a skip there let #2469 through. Locally it skips.
     """
     path = Path(contracts.SNAPSHOT).resolve()
     root = subprocess.run(
@@ -202,5 +202,42 @@ def test_the_change_is_additive_against_master():
         if os.environ.get("CI") or os.environ.get("PREMERGE"):
             pytest.fail(f"{BASE} is not in this checkout and could not be fetched")
         pytest.skip(f"{BASE} is not in this checkout (shallow clone)")
-    master = json.loads(shown.stdout)
-    assert contracts.breaking_changes(master, contracts.build()) == []
+    return json.loads(shown.stdout)
+
+
+def test_the_change_is_additive_against_master():
+    """F4: the snapshot this branch writes keeps every entry master froze."""
+    assert contracts.breaking_changes(_base_snapshot(), contracts.build()) == []
+
+
+def test_base_full_is_base():
+    assert BASE_FULL.startswith(BASE)
+
+
+@pytest.fixture
+def no_base(monkeypatch):
+    """git works for rev-parse but `git show` and `git fetch` both fail."""
+    real = subprocess.run
+
+    def run(cmd, *a, **k):
+        if cmd[:2] in (["git", "show"], ["git", "fetch"]):
+            return subprocess.CompletedProcess(cmd, 128, "", "fatal")
+        return real(cmd, *a, **k)
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+@pytest.mark.parametrize("var", ["CI", "PREMERGE"])
+def test_a_missing_base_fails_under_ci_and_premerge(no_base, monkeypatch, var):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("PREMERGE", raising=False)
+    monkeypatch.setenv(var, "1")
+    with pytest.raises(pytest.fail.Exception):
+        _base_snapshot()
+
+
+def test_a_missing_base_skips_outside_ci(no_base, monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("PREMERGE", raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        _base_snapshot()
