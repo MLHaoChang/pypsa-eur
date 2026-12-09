@@ -374,9 +374,7 @@ def _whole(v, what: str) -> int:
     """A stored count: a whole number in [1, ``MAX_COUNT``], never a bool or a
     fraction truncated by ``int``."""
     if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_COUNT:
-        raise ValueError(
-            f"{what} must be a whole number in [1, {MAX_COUNT}], got {v}"
-        )
+        raise ValueError(f"{what} must be a whole number in [1, {MAX_COUNT}], got {v}")
     return v
 
 
