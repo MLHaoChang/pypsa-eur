@@ -333,16 +333,16 @@ def cost_eur(task: dict) -> float:
     return round(float(runner._budget(task)["used"]["cost_eur"]) + _unmetered_eur(task["run"]), 6)
 
 
-def cap(task: dict, unit: str) -> float | None:
-    """The run's cap in `unit`; None when the run sets none."""
+def cap(task: dict, unit: str) -> Any:
+    """The run's cap in `unit`, as stored; None when the run sets none. The
+    value is not coerced: `_check_run` refuses a non-finite or non-number cap."""
     from harness import budget, runner
     limit = runner._budget(task)["limit"]
     if unit == "eur":
-        return float(limit["cost_eur"])
+        return limit.get("cost_eur")
     if unit == "output_tokens":
-        return float(limit.get("output_tokens", budget.MAX_OUTPUT_TOKENS_PER_SESSION))
-    value = limit.get("total_tokens")
-    return float(value) if _number(value) else None
+        return limit.get("output_tokens", budget.MAX_OUTPUT_TOKENS_PER_SESSION)
+    return limit.get("total_tokens")
 
 
 def research_cap(path) -> float:
@@ -476,11 +476,19 @@ def _admit(path, request, *, boot, scope, key, clock):
 
 
 def _check_run(task, run, unit, hold, eur, research_limit) -> None:
+    """Fails closed like `_check_revision` (SH-50): unless the spend, the hold
+    and the cap are finite numbers, spend and hold >= 0 and the cap > 0, the
+    send is refused, so a NaN, an infinity, a negative or a non-number never
+    admits."""
     limit = cap(task, unit)
     if limit is None:
         raise SendRefused("no_cap", f"The run sets no {unit} cap; the send is refused.")
-    if _spent(run, unit) + hold > limit:
-        raise SendRefused("budget", "The run's model budget is spent; the send is refused.")
+    refused = SendRefused("budget", "The run's model budget is spent; the send is refused.")
+    spent = _spent(run, unit)  # raises `ledger_invalid` on an unreadable row
+    if not (_number(spent) and _number(hold) and _number(limit) and limit > 0):
+        raise refused
+    if spent + hold > limit:
+        raise refused
     if research_limit is not None and _research_spent(run) + eur > research_limit:
         raise SendRefused("research_budget", "The research budget is spent; research stops.")
 

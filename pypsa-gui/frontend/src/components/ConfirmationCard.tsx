@@ -10,6 +10,7 @@ import { mismatchSentence } from '../utils/projectMismatch'
 import { CHANGE_SET_NONE_TICKED, ChangeSetRows, changeSetApplyLabel, changeSetOf, pickMaxOf, settledChangeSet } from './ChangeSetCard'
 import { SAYS_HEADLINE, EditCardTable, editCardOf, editCardWords } from './EditCard'
 import { SweepCardTable, sweepCardOf } from './SweepCard'
+import { FrontApplyRows } from './FrontApplyRows'
 import { WorkbookImportCardBody, workbookCardOf } from './workbook/WorkbookChatCard'
 
 // Tools that require an EXTRA typed-confirmation step (Phase 4 polish).
@@ -168,6 +169,16 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>) => string
     ? `Size the reserve margin to meet ${a.target_lole_h} h/yr of shortfall (repeated calculations)`
     : 'Size the reserve margin to meet the shortfall goal (repeated calculations)',
   abort_adequacy_study: (a) => `Stop the running ${_str(a.study) ?? 'reliability'} study`,
+  // DC 01a: the front panel's own words (frontModel.ts labels a point #1, #2, …).
+  // No count here: the server decides the solves (an uncapped reference is added
+  // when no column is uncapped), and the card claims only what it reads.
+  run_multi_objective_front: () => 'Run the cost, reliability and CO₂ front (one calculation per design)',
+  abort_multi_objective_front: () => 'Stop the running cost, reliability and CO₂ front',
+  apply_front_point: (a) => {
+    if (typeof a.index !== 'number') return 'Use the chosen design: set each asset the run sizes to its size in that design (one undo step)'
+    const n = `#${a.index + 1}`
+    return `Use design ${n}: set each asset the run sizes to its size in design ${n} (one undo step)`
+  },
   solve_queue_enqueue: (a) => `Queue a calculation of the project ${_str(a.project_id) ?? '(current)'}`,
   solve_queue_abort: (a) => `Stop the queued calculation ${_str(a.job_id) ?? ''}`.trimEnd(),
   // LC-19: a retry runs the finished job again as a new one; cancel touches only your queued jobs.
@@ -547,9 +558,11 @@ export function ConfirmationCard() {
           {/* UX (#1332, #1575): a runner-issued native card's args are only its digest; a hash is never a user row. */}
           {!isChangeSet && edit?.kind !== 'native' && Object.keys(pending.args ?? {}).length > 0 && (
             <>
+            {/* DC 01a (UX 42): the apply card reads in the front panel's words. */}
+            {pending.tool_name === 'apply_front_point' ? <FrontApplyRows args={pending.args} /> : (
             <ul className="text-[11px] text-muted mb-2 break-words" data-testid="chat-confirmation-args">
               {Object.entries(pending.args).map(([k, v]) => <li key={k}>{argLabel(k)}: {argValue(v)}</li>)}
-            </ul>
+            </ul>)}
             {Object.values(pending.args).some(argShortened) && <details className="mb-2 text-[11px] text-muted" data-testid="chat-confirmation-full-request">
               <summary className="cursor-pointer select-none">Full request</summary>
               <pre className="text-[10px] bg-bg-2 p-2 rounded overflow-x-auto mt-1 whitespace-pre-wrap break-all">{JSON.stringify(pending.args, null, 2)}</pre>

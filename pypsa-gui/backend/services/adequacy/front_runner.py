@@ -37,11 +37,26 @@ class FrontRequest(_BaseModel):
     mc_draws: StrictInt | None = None
 
 
+class FrontApplyExpect(_BaseModel):
+    """The row the caller showed (chat's card, DC 01a): the apply refuses when
+    the record's row at ``index`` no longer reads the same (GK B C1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    level: str
+    co2_cap: str
+    cost: _Finite
+    currency: str
+    built: list[str]
+
+
 class FrontApplyRequest(_BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     index: StrictInt
     expected_revision: StrictInt
+    # Optional: the panel applies the row it renders from this same record.
+    expect: FrontApplyExpect | None = None
 
 
 def _engine_kwargs(body: FrontRequest) -> dict:
@@ -143,7 +158,9 @@ def _class_of(table: str) -> str:
     raise HTTPException(422, f"capacities of {table} cannot be applied")
 
 
-def _apply_rows(record: dict | None, index: int, expected_revision: int) -> dict:
+def _apply_rows(
+    record: dict | None, index: int, expected_revision: int, expect: dict | None = None
+) -> dict:
     """``{component_class: [{"name", "updates"}]}`` for the point, or the
     refusal, before any write (no partial apply)."""
     import pandas as pd
@@ -169,6 +186,21 @@ def _apply_rows(record: dict | None, index: int, expected_revision: int) -> dict
     points = record["result"].get("points") or []
     if not 0 <= index < len(points):
         raise HTTPException(422, f"no front point {index}")
+    if expect is not None:
+        # Under the mutation lock: a run that finished after the caller read
+        # the row has replaced the record, and its point at `index` may be
+        # another design though the network revision has not moved.
+        from services.adequacy.front_words import (
+            APPLY_ROW_CHANGED,
+            bound_row_changed,
+            front_rows,
+        )
+
+        changed = bound_row_changed(front_rows(record)[index], expect)
+        if changed:
+            raise HTTPException(
+                409, f"{APPLY_ROW_CHANGED} (differs: {', '.join(changed)})"
+            )
     p = points[index]
     if p.get("status") != "ok" or not p.get("point"):
         raise HTTPException(422, f"front point {index} did not solve")
@@ -243,6 +275,7 @@ def apply_front_point(
     index: int,
     expected_revision: int,
     *,
+    expect: dict | None = None,
     refuse_busy=None,
     state_update=None,
 ) -> dict:
@@ -266,7 +299,7 @@ def apply_front_point(
         if refuse_busy is not None:
             with PyPSAService.get_solver_state_lock():
                 refuse_busy()
-        rows = _apply_rows(record, index, expected_revision)
+        rows = _apply_rows(record, index, expected_revision, expect)
         n = PyPSAService.get_network()
         saved = _snapshot_rows(n, rows)
         before = _undo_top()
