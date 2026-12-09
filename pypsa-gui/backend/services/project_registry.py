@@ -288,6 +288,7 @@ def create_scenario(
             )
         ),
         parent_project_id=base.id,
+        project_kind=base.project_kind,
         scenario_description=scenario_description,
         scenario_type=scenario_type,
         created_at=_now(),

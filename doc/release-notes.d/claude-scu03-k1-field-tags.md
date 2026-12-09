@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Section 7 field tags: every commercial, connection and finance field is declared `lp_input` (read by the optimisation, shown whatever the Commercial group state) or `commercial` (follows the group), with its block, and a test fails on an untagged field or an LP-read field tagged commercial.

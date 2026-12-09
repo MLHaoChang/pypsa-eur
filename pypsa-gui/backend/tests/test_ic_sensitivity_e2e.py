@@ -353,3 +353,23 @@ def test_an_unchanged_copy_re_solved_gives_the_reports_npv(ipp, monkeypatch):
     assert out["assets"], out
     assert out["npv"] == pytest.approx(report["npv_at_wacc"], rel=1e-9)
     assert out["irr"] == pytest.approx(report["project_irr_post_tax"], rel=1e-9)
+
+
+@pytest.mark.live_solve
+def test_the_data_centre_case_starts_its_sensitivities(client, session_ctx):
+    """Finance-2 walkthrough 04: the data-centre template's UPS and BESS never
+    dispatch, so their all-zero columns are not in the saved file; the saved
+    copy is still the open project's solve, and the run starts."""
+    name = "DC sensitivities"
+    r = client.post("/api/projects/from_template/eh_datacenter", params={"name": name})
+    assert r.status_code == 200, r.text
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    _solve(client)
+    r = client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
+    assert r.status_code == 200, r.text
+    _run_case(client)
+    r = client.post(SENS)
+    assert r.status_code == 200, r.text
+    r = client.post(f"{SENS}/abort")
+    assert r.status_code == 200, r.text
+    _poll(lambda: client.get(SENS).json().get("status") != "running" or None, 120, 0.5)

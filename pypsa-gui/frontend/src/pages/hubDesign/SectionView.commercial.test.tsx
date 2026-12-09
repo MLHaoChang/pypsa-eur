@@ -9,8 +9,9 @@ import { GenericSectionCard } from './SectionView'
 vi.mock('../results/investment/TariffSection', () => ({ default: () => <div /> }))
 vi.mock('../results/investment/ContractsEditor', () => ({ default: () => <div /> }))
 vi.mock('../results/investment/FinanceInputsEditor', () => ({ default: () => <div /> }))
-vi.mock('../results/investment/ParticipantsDesigner', () => ({ default: () => <div /> }))
+vi.mock('../commercial/ParticipantsDesigner', () => ({ default: () => <div /> }))
 vi.mock('../economics/RatesForm', () => ({ default: () => <div /> }))
+vi.mock('../results/investment/MarketPackCard', () => ({ default: () => <div /> }))
 
 afterEach(cleanup)
 

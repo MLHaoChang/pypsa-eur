@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import math
 
+from services.results.lcoh import MWH_PER_KG_H2
 from harness import calculations, time_to_power_calculations
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -464,9 +465,6 @@ def _co2(co2: dict | None):
     return _card("co2_annual", float(value), "tCO2/yr", **extra)
 
 
-#: lcoh's energy-to-mass factor (MWh of H2 per kg, as `compute_lcoh` converts).
-_MWH_PER_KG_H2 = 0.03333
-
 NO_LCOH = "The hydrogen cost could not be read for this solve."
 
 
@@ -506,7 +504,7 @@ def _hydrogen(card_id, lcoh, hours):
     mwh = total.get("h2_produced_mwh")
     if mwh is None or not hours:
         return _card(card_id, state="unavailable", reason=FIGURE_NOT_COMPUTED)
-    return _card(card_id, float(mwh) / _MWH_PER_KG_H2 / hours, "kg/h")
+    return _card(card_id, float(mwh) / MWH_PER_KG_H2 / hours, "kg/h")
 
 
 def headline_kpis(
