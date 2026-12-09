@@ -3,7 +3,7 @@
 
 # 03 Section 7 does not yet hold every commercial input: the participants designer still edits from Results (K1)
 
-Status: ready-for-agent
+Status: done (#2485 field tags, #2489 section-7 shell)
 Blocked by: none (#533, W3b-1, moved the investment inputs out of Results)
 Design: `.scratch/project-workflow/commercial-finance.md` §2, §4 and §7 row K1; design.md §2.1 row 7 ("Results edits none"). Owner decisions: D5 (Package C order).
 Source: gap review 2026-11-21 (`.scratch/gap-review-2026-11-21/README.md`), design map.
