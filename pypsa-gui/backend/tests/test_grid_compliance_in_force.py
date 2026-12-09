@@ -140,6 +140,19 @@ def test_records_with_no_code_set_keep_the_chain_until_a_code_is_set(plant):
     )
 
 
+def test_each_note_writes_trgc_out_once(plant):
+    """UX 43: the note under "Grid compliance (TRGC)" spells the abbreviation out, once."""
+    notes = [_state(plant)["note"]]  # default code: not in force
+    _records(plant)
+    notes.append(_state(plant)["note"])  # legacy tracker
+    gcs.put(plant, "sagc_assumed")
+    notes.append(_state(plant)["note"])  # in force
+    assert notes[1] == gif.LEGACY_NOTE
+    for note in notes:
+        assert note.count("Technical Requirements for Grid Connection") == 1, note
+        assert note.index("TRGC (Technical Requirements") == note.index("TRGC"), note
+
+
 def test_switching_away_and_back_keeps_every_record(plant):
     gcs.put(plant, "sagc_assumed")
     tracker.set_status(plant, "01", "data")

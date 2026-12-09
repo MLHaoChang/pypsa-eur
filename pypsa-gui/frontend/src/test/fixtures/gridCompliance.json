@@ -10,7 +10,7 @@
    "missing": false
   },
   "kept": 5,
-  "note": "The project's grid code is SAGC (Saudi Arabian Grid Code), limits assumed until the code is uploaded, so the TRGC submission chain applies.",
+  "note": "The project's grid code is SAGC (Saudi Arabian Grid Code), limits assumed until the code is uploaded, so the TRGC (Technical Requirements for Grid Connection) submission chain applies.",
   "statuses": [
    "not_started",
    "data",

@@ -17,9 +17,12 @@ from __future__ import annotations
 
 from .store import GridComplianceError, TrackerFile
 
+#: Each note writes TRGC out once, at its first mention (UX 43).
+CHAIN = "TRGC (Technical Requirements for Grid Connection) submission chain"
+
 LEGACY_NOTE = (
     "Kept from before the grid code was a project setting. Setting the project's grid code ends this: "
-    "the chain stays only under SAGC/TRGC."
+    f"the {CHAIN} stays only under SAGC/TRGC."
 )
 
 
@@ -39,22 +42,22 @@ def in_force(project, tracker: TrackerFile) -> dict:
     else:
         basis = None
     if basis == "grid_code":
-        note = f"The project's grid code is {code['title']}, so the TRGC submission chain applies."
+        note = f"The project's grid code is {code['title']}, so the {CHAIN} applies."
     elif basis == "legacy_tracker":
         note = LEGACY_NOTE
     elif code["unreadable"]:
         # never read as "none stored": records do not keep the chain while the setting is unreadable
         note = (
-            code["unreadable"] + " Until then the TRGC submission chain does not apply."
+            code["unreadable"] + f" Until then the {CHAIN} does not apply."
         )
     elif code["missing"]:
         note = (
-            f"The project's grid code {code['id']} is not found, so the TRGC submission chain does not "
+            f"The project's grid code {code['id']} is not found, so the {CHAIN} does not "
             "apply. Set the grid code again in Connection."
         )
     else:
         note = (
-            f"Grid compliance follows {code['title']}. The SAGC/TRGC submission chain applies only when "
+            f"Grid compliance follows {code['title']}. The {CHAIN} applies only when "
             "SAGC/TRGC is the project's grid code."
         )
     return {
