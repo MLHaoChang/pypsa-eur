@@ -124,6 +124,8 @@ describe('docked outcome (L2 follow-up)', () => {
     expect(screen.getByTestId('companion-outcome').getAttribute('data-docked')).toBeNull()
     // Opened on a full-screen tab: capped, scrolls inside (UX note on #446).
     expect(screen.getByTestId('companion-outcome').className).toMatch(/max-h-\[60vh\] overflow-y-auto/)
+    // Never wider than the popover it sits in at 320 px (AA 38).
+    expect(screen.getByTestId('companion-outcome').className).toContain('max-w-[calc(100vw-4rem)]')
     expect(screen.getByText('Open transcript')).toBeTruthy()
     fireEvent.click(screen.getByTestId('companion-outcome-hide'))
     expect(screen.getByTestId('companion-outcome').getAttribute('data-docked')).toBe('true')

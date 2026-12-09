@@ -144,7 +144,7 @@ export default function CompanionLauncher({
       {/* UM08: the rail is in the dock's own edge, so nothing floats over content.
           The transient parts (confirmations, live composer, model chip) open
           to the left of the rail only while they are in use. */}
-      <div className="absolute bottom-2 right-full z-40 mr-2 flex max-w-[calc(100vw-4rem)] flex-col items-end gap-2" data-testid="companion-popover">
+      <div className="absolute bottom-2 right-full z-40 mr-2 flex max-h-[calc(100%-1rem)] max-w-[calc(100vw-4rem)] flex-col items-end gap-2 overflow-y-auto" data-testid="companion-popover">
       {children}
       {(liveOpen || workState !== 'idle') && (
         <p role="status" aria-atomic="true" data-testid="companion-work-status"
