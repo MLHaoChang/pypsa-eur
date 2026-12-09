@@ -410,6 +410,15 @@ describe('InvestmentCaseView', () => {
     expect(screen.getByTestId('ic-stale').textContent).not.toMatch(/changed/)
   })
 
+  it('an all-equity report says its debt ratios do not apply (finance walk 05)', async () => {
+    api.getReport.mockResolvedValue({ ...REPORT, min_dscr: null, avg_dscr: null, llcr: null, plcr: null,
+      sections: { ...REPORT.sections, debt: { status: 'ok', payload: { tranches: [], min_dscr: null, avg_dscr: null, llcr: null, plcr: null } } } })
+    renderView()
+    await screen.findByTestId('ic-report')
+    expect(screen.getByTestId('ic-headline-min_dscr').textContent).toBe('n/a: there is no debt')
+    expect(screen.getByTestId('ic-headline-plcr').textContent).toBe('n/a: there is no debt')
+  })
+
   it('an export-only report (no sections) still says what is not established', async () => {
     api.getReport.mockResolvedValue({ case_id: 'c', assumptions_hash: 'abcdef012345',
       project_irr_pre_tax: null, project_irr_post_tax: 0.06, npv_at_wacc: null,

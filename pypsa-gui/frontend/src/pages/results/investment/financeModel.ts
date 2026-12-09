@@ -21,6 +21,7 @@ export type FinanceDraft = Partial<FinanceInputs> & Record<string, unknown>
 
 export const NOT_STATED = 'not stated'
 export const NOT_ESTABLISHED = 'not established'
+const NO_DEBT = 'there is no debt'
 
 // ── edits ────────────────────────────────────────────────────────────────
 
@@ -156,6 +157,8 @@ export interface Headline {
   asks?: string
   /** A plain note on the figure itself (shown under it, muted). */
   aside?: string
+  /** Why the figure does not exist at all (not that it is missing): shown as `n/a: <reason>`. */
+  notApplicable?: string
 }
 
 interface HeadlineSpec {
@@ -237,8 +240,11 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
         ?? (sec && sec.status !== 'ok' ? sec.note ?? `the ${h.section} section is ${sec.status.replace(/_/g, ' ')}` : null)
     }
     const noteCode = value === null && h.storage && note !== null ? lcosReason(payload, h.id === 'lcos_real', r => r) : null
+    // The debt ratios of an all-equity case: no tranche, so no figure to establish (as the business case says).
+    const noDebt = value === null && h.section === 'debt'
+      && Array.isArray(payloadOf(report, 'debt').tranches) && (payloadOf(report, 'debt').tranches as unknown[]).length === 0
     out.push({ id: h.id, label: h.label, kind: h.kind, value, note, ...(noteCode ? { noteCode } : {}),
-      ...(h.asks ? { asks: h.asks } : {}) })
+      ...(h.asks ? { asks: h.asks } : {}), ...(noDebt ? { notApplicable: NO_DEBT } : {}) })
   }
   // H2e: "of which avoided CO2 cost" beside the NPV, when the case prices CO2
   // (gatekeeper Q1: lenders ask). Undiscounted over the horizon; a priced but

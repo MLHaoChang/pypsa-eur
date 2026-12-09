@@ -88,6 +88,17 @@ describe('the report', () => {
     expect(rows.some(h => h.id === 'lcoe_real')).toBe(false)
   })
 
+  it('the debt ratios of an all-equity case read as not applicable, not as not established (finance walk 05)', () => {
+    const debt = (tranches: unknown[]) => headlines({ sections: { debt: { status: 'ok', payload: {
+      tranches, min_dscr: null, avg_dscr: null, llcr: null, plcr: null } } } })
+    const ratios = (rows: ReturnType<typeof headlines>) => rows.filter(h => ['min_dscr', 'avg_dscr', 'llcr', 'plcr'].includes(h.id))
+    expect(ratios(debt([])).map(h => h.notApplicable)).toEqual(Array(4).fill('there is no debt'))
+    // With a tranche a missing ratio is still a missing figure.
+    expect(ratios(debt([{ name: 'senior' }])).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
+    // No debt section at all says nothing either way.
+    expect(ratios(headlines({ sections: {} })).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
+  })
+
   it('the storage LCOS shows only with storage, a null one with its reason', () => {
     const none = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos: { assets: {}, reasons: ['no_storage'] } } } } })
