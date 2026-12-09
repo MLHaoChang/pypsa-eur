@@ -24,13 +24,29 @@ def _hydrogen_site() -> pypsa.Network:
     n.set_snapshots(pd.RangeIndex(3))
     n.add("Bus", "el", carrier="AC")
     n.add("Bus", "h2", carrier="H2")
-    n.add("Generator", "g", bus="el", carrier="gas", p_nom=100.0,
-          marginal_cost=[20.0, 30.0, 40.0])
+    n.add(
+        "Generator",
+        "g",
+        bus="el",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=[20.0, 30.0, 40.0],
+    )
     n.add("Load", "l", bus="el", p_set=10.0)
     # An overnight cost with no capital cost: the annuity reads the config's discount rate.
-    n.add("Link", "electrolyser", bus0="el", bus1="h2", carrier="H2 Electrolysis",
-          efficiency=0.7, p_nom_extendable=True, p_nom_max=50.0, capital_cost=0.0,
-          overnight_cost=600_000.0, lifetime=20.0)
+    n.add(
+        "Link",
+        "electrolyser",
+        bus0="el",
+        bus1="h2",
+        carrier="H2 Electrolysis",
+        efficiency=0.7,
+        p_nom_extendable=True,
+        p_nom_max=50.0,
+        capital_cost=0.0,
+        overnight_cost=600_000.0,
+        lifetime=20.0,
+    )
     n.add("Load", "h2 demand", bus="h2", p_set=5.0)
     return n
 
@@ -38,15 +54,25 @@ def _hydrogen_site() -> pypsa.Network:
 def _read(client):
     h = client.get("/api/results/headline_kpis")
     lcoh = client.get("/api/results/lcoh")
-    assert h.status_code == 200 and lcoh.status_code == 200, (h.status_code, lcoh.status_code)
+    assert h.status_code == 200 and lcoh.status_code == 200, (
+        h.status_code,
+        lcoh.status_code,
+    )
     cards = {c["id"]: c for c in h.json()["cards"]}
-    return cards, lcoh.json()["total"], h.headers.get("x-results-state"), lcoh.headers.get("x-results-state")
+    return (
+        cards,
+        lcoh.json()["total"],
+        h.headers.get("x-results-state"),
+        lcoh.headers.get("x-results-state"),
+    )
 
 
 def test_the_hydrogen_cards_read_the_served_runs_lcoh_not_the_live_config(
     client, site, monkeypatch
 ):
-    monkeypatch.setattr(results_router, "_workbook_template", lambda: {"id": "eh_datacenter"})
+    monkeypatch.setattr(
+        results_router, "_workbook_template", lambda: {"id": "eh_datacenter"}
+    )
     project = site(_hydrogen_site(), name="gr18_h2")
     assert client.post("/api/simulation/run").status_code == 200
     st = _wait_idle(client)
@@ -60,16 +86,26 @@ def test_the_hydrogen_cards_read_the_served_runs_lcoh_not_the_live_config(
     moved_rate = solved_rate + 0.05
     r = client.put("/api/simulation/solver_config", json={"discount_rate": moved_rate})
     assert r.status_code == 200, r.text
-    assert client.get("/api/simulation/solver_config").json()["discount_rate"] == pytest.approx(moved_rate)
-    row = next(r for r in client.get("/api/network/links").json() if r["name"] == "electrolyser")
-    r = client.put("/api/network/links/electrolyser", json={**row, "overnight_cost": 900_000.0})
+    assert client.get("/api/simulation/solver_config").json()[
+        "discount_rate"
+    ] == pytest.approx(moved_rate)
+    row = next(
+        r
+        for r in client.get("/api/network/links").json()
+        if r["name"] == "electrolyser"
+    )
+    r = client.put(
+        "/api/network/links/electrolyser", json={**row, "overnight_cost": 900_000.0}
+    )
     assert r.status_code == 200, r.text
     assert _kinds(_flow(client, project))["optimisation"] == "stale"
 
     seen = []
 
     def spy(n, cfg, **kw):
-        seen.append((cfg.discount_rate, kw["result_df"].__self__.source, kw["price_limit"]))
+        seen.append(
+            (cfg.discount_rate, kw["result_df"].__self__.source, kw["price_limit"])
+        )
         return compute_lcoh(n, cfg, **kw)
 
     monkeypatch.setattr(results_router, "compute_lcoh", spy)

@@ -14,26 +14,56 @@ from tests.test_project_flow import _flow, _kinds, _wait_idle, site  # noqa: F40
 URL = "/api/results/lcoa"
 
 
-def _ammonia_site() -> pypsa.Network:
+def _ammonia_site(*, overnight=False) -> pypsa.Network:
     n = pypsa.Network()
     n.set_snapshots(pd.RangeIndex(3))
     n.add("Bus", "el", carrier="AC")
     n.add("Bus", "h2", carrier="H2")
     n.add("Bus", "nh3", carrier="NH3", unit="t")
-    n.add("Generator", "grid", bus="el", carrier="gas", p_nom=100.0,
-          marginal_cost=[20.0, 30.0, 40.0])
-    n.add("Generator", "h2 supply", bus="h2", carrier="H2", p_nom=100.0, marginal_cost=80.0)
+    n.add(
+        "Generator",
+        "grid",
+        bus="el",
+        carrier="gas",
+        p_nom=100.0,
+        marginal_cost=[20.0, 30.0, 40.0],
+    )
+    n.add(
+        "Generator",
+        "h2 supply",
+        bus="h2",
+        carrier="H2",
+        p_nom=100.0,
+        marginal_cost=80.0,
+    )
     n.add("Load", "l", bus="el", p_set=5.0)
     # Haber-Bosch: electricity on bus0, NH3 out on bus1, the loop's H2 drawn on bus2.
-    n.add("Link", "hb", bus0="el", bus1="nh3", bus2="h2", carrier="Haber-Bosch",
-          p_nom=10.0, efficiency=4.0, efficiency2=-5.0, marginal_cost=1.5,
-          capital_cost=1000.0)
+    n.add(
+        "Link",
+        "hb",
+        bus0="el",
+        bus1="nh3",
+        bus2="h2",
+        carrier="Haber-Bosch",
+        p_nom=10.0,
+        efficiency=4.0,
+        efficiency2=-5.0,
+        marginal_cost=1.5,
+        **(
+            {"capital_cost": 0.0, "overnight_cost": 900_000.0, "lifetime": 20.0}
+            if overnight
+            else {"capital_cost": 1000.0}
+        ),
+    )
     n.add("Load", "nh3 demand", bus="nh3", p_set=8.0)
     return n
 
 
-def _solve(client, site, name):
-    project = site(_ammonia_site(), name=name)
+def _solve(client, site, name, *, overnight=False, rate=None):
+    project = site(_ammonia_site(overnight=overnight), name=name)
+    if rate is not None:  # a solve-time config other than the defaults
+        r = client.put("/api/simulation/solver_config", json={"discount_rate": rate})
+        assert r.status_code == 200, r.text
     assert client.post("/api/simulation/run").status_code == 200
     st = _wait_idle(client)
     assert st["status"] == "completed", str(st)[:600]
@@ -73,10 +103,15 @@ def test_the_route_serves_the_reports_cost_per_tonne_on_its_product_bus(
 
 
 def test_an_out_of_date_run_serves_its_solve_time_cost_labelled(client, site):
-    project = _solve(client, site, "gr10_stale")
+    # An overnight cost and a non-default rate at solve time; the rate and the cost then move.
+    # The served figure stays the solve's own.
+    project = _solve(client, site, "gr10_stale", overnight=True, rate=0.11)
     before = client.get(URL).json()
+    assert before["total"]["lcoa_eur_per_t"] > 0
+    r = client.put("/api/simulation/solver_config", json={"discount_rate": 0.03})
+    assert r.status_code == 200, r.text
     row = next(r for r in client.get("/api/network/links").json() if r["name"] == "hb")
-    r = client.put("/api/network/links/hb", json={**row, "capital_cost": 5000.0})
+    r = client.put("/api/network/links/hb", json={**row, "overnight_cost": 2_000_000.0})
     assert r.status_code == 200, r.text
     assert _kinds(_flow(client, project))["optimisation"] == "stale"
 
@@ -89,5 +124,36 @@ def test_a_network_without_ammonia_synthesis_answers_no_rows():
     n = _ammonia_site()
     n.remove("Link", "hb")
     assert lcoa_service.compute_lcoa(n, None, result_df=None) == {
-        "rows": [], "total": None, "currency": "EUR"}
+        "rows": [],
+        "total": None,
+        "currency": "EUR",
+    }
     assert product_cost.router.routes[0].path == "/lcoa"
+
+
+def test_the_total_names_each_product_bus_once_in_order():
+    from tests.test_energy_hub_lcoa import _hb_network, _lcoa
+
+    n = _hb_network()
+    n.add("Bus", "a nh3", carrier="NH3", unit="MWh")
+    n.buses.at["a nh3", "mwh_per_t"] = 5.0
+    n.add(
+        "Link",
+        "hb2",
+        bus0="hub",
+        bus1="a nh3",
+        bus2="h2",
+        carrier="Haber-Bosch",
+        p_nom=10.0,
+        efficiency=4.0,
+        efficiency2=-5.0,
+        marginal_cost=1.5,
+        capital_cost=1000.0,
+    )
+    n.links["fom_cost"] = 7.0
+    n.links.at["hb2", "p_nom_opt"] = 10.0
+    n.links_t.p0["hb2"] = [1.0, 1.0]
+    n.buses_t.marginal_price["a nh3"] = 0.0
+    out = _lcoa(n)
+    assert [r["bus"] for r in out["rows"]] == ["nh3", "a nh3"]
+    assert out["total"]["buses"] == ["a nh3", "nh3"]

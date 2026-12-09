@@ -31,5 +31,9 @@ def get_lcoa():
     if run is None:
         return _not_solved()
     n = run.network
-    return compute_lcoa(n, run.cfg or SolverConfig(), result_df=run.result_df,
-                        price_limit=solved_price_limit(run.state, n))
+    return compute_lcoa(
+        n,
+        run.cfg or SolverConfig(),
+        result_df=run.result_df,
+        price_limit=solved_price_limit(run.state, n),
+    )
