@@ -1,6 +1,7 @@
 """Section 7's split rule (commercial-finance.md §2.0, K1): every commercial
 field carries its `lp_input` / `commercial` tag, and every input the
 optimisation reads is `lp_input`, so the group switch can never hide it."""
+
 from __future__ import annotations
 
 import ast
@@ -12,8 +13,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from models.commercial import (CfdContract, CommercialConfig, ConnectionAgreement, DrContract,
-                               PpaContract, TariffItem, TariffPeriod)
+from models.commercial import (
+    CfdContract,
+    CommercialConfig,
+    ConnectionAgreement,
+    DrContract,
+    PpaContract,
+    TariffItem,
+    TariffPeriod,
+)
 from models.finance import FinanceInputs
 from models.schemas import SolverConfigSchema
 from services.commercial import field_tags as FT
@@ -30,7 +38,8 @@ MODELS = [CommercialConfig, ConnectionAgreement, FinanceInputs, SolverConfigSche
 @pytest.mark.parametrize("model", MODELS)
 def test_every_field_is_tagged(model):
     assert FT.untagged(model) == [], (
-        f"{model.__name__}: classify each new field as lp_input or commercial in field_tags.py")
+        f"{model.__name__}: classify each new field as lp_input or commercial in field_tags.py"
+    )
 
 
 @pytest.mark.parametrize("model", MODELS)
@@ -48,14 +57,19 @@ def test_stale_names_a_removed_field():
 
 def test_the_frontend_fixture_is_current():
     # The shell reads the tags from this file, never a hand-kept copy.
-    r = subprocess.run([sys.executable, str(BACKEND / "smoke" / "field_tags_fixture.py")],
-                       cwd=BACKEND, capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, str(BACKEND / "smoke" / "field_tags_fixture.py")],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+    )
     assert r.returncode == 0, r.stderr[-500:]
 
 
 def test_untagged_names_a_new_field():
     class Grown(ConnectionAgreement):
         new_money_field: float | None = None
+
     FT.MODEL_TAGS[Grown] = FT.CONNECTION_TAGS
     try:
         assert FT.untagged(Grown) == ["new_money_field"]
@@ -63,30 +77,39 @@ def test_untagged_names_a_new_field():
         del FT.MODEL_TAGS[Grown]
 
 
-@pytest.mark.parametrize("tags", [FT.COMMERCIAL_CONFIG_TAGS, FT.CONNECTION_TAGS,
-                                  FT.FINANCE_TAGS, FT.SOLVER_TAGS])
+@pytest.mark.parametrize(
+    "tags",
+    [FT.COMMERCIAL_CONFIG_TAGS, FT.CONNECTION_TAGS, FT.FINANCE_TAGS, FT.SOLVER_TAGS],
+)
 def test_tags_use_the_declared_classes_and_homes(tags):
     for name, tag in tags.items():
         assert tag.cls in ("lp_input", "commercial", "by_item"), name
         assert tag.home in ("1", "3", "7a", "7b", "7c", "7d", "7e"), name
 
 
-@pytest.mark.parametrize(("tags", "field"), [
-    (FT.COMMERCIAL_CONFIG_TAGS, "export_price_ref"),
-    (FT.COMMERCIAL_CONFIG_TAGS, "import_price_ref"),
-    (FT.COMMERCIAL_CONFIG_TAGS, "group_cap_mw"),
-    (FT.COMMERCIAL_CONFIG_TAGS, "co2_price"),
-    (FT.COMMERCIAL_CONFIG_TAGS, "reserve_products"),
-    (FT.CONNECTION_TAGS, "capacity_fee"),        # connection.add_fee_term
-    (FT.SOLVER_TAGS, "discount_rate"),           # solver_config.discount_rate
-    (FT.FINANCE_TAGS, "currency"),               # binding refuses another currency
-])
+@pytest.mark.parametrize(
+    ("tags", "field"),
+    [
+        (FT.COMMERCIAL_CONFIG_TAGS, "export_price_ref"),
+        (FT.COMMERCIAL_CONFIG_TAGS, "import_price_ref"),
+        (FT.COMMERCIAL_CONFIG_TAGS, "group_cap_mw"),
+        (FT.COMMERCIAL_CONFIG_TAGS, "co2_price"),
+        (FT.COMMERCIAL_CONFIG_TAGS, "reserve_products"),
+        (FT.CONNECTION_TAGS, "capacity_fee"),  # connection.add_fee_term
+        (FT.SOLVER_TAGS, "discount_rate"),  # solver_config.discount_rate
+        (FT.FINANCE_TAGS, "currency"),  # binding refuses another currency
+    ],
+)
 def test_named_lp_inputs(tags, field):
     assert tags[field].cls == "lp_input"
 
 
 def test_lp_discount_rate_sits_beside_wacc():
-    assert FT.SOLVER_TAGS["discount_rate"].home == FT.FINANCE_TAGS["wacc_nominal"].home == "7d"
+    assert (
+        FT.SOLVER_TAGS["discount_rate"].home
+        == FT.FINANCE_TAGS["wacc_nominal"].home
+        == "7d"
+    )
     assert FT.FINANCE_TAGS["wacc_nominal"].cls == "commercial"
 
 
@@ -96,18 +119,26 @@ def test_parties_live_in_7e():
 
 
 def _item(kind, unit, **kw) -> TariffItem:
-    return TariffItem(id=f"{kind}_{unit}", kind=kind, unit=unit,
-                      periods=[TariffPeriod(name="all", rate=1.0)], **kw)
+    return TariffItem(
+        id=f"{kind}_{unit}",
+        kind=kind,
+        unit=unit,
+        periods=[TariffPeriod(name="all", rate=1.0)],
+        **kw,
+    )
 
 
-@pytest.mark.parametrize(("kind", "unit", "cls"), [
-    ("energy", "per_kwh", "lp_input"),
-    ("demand", "per_kw_month", "lp_input"),
-    ("capacity", "per_kw_year", "lp_input"),
-    ("capacity", "per_kva_year", "commercial"),
-    ("fixed", "per_month", "commercial"),
-    ("fixed", "per_day", "commercial"),
-])
+@pytest.mark.parametrize(
+    ("kind", "unit", "cls"),
+    [
+        ("energy", "per_kwh", "lp_input"),
+        ("demand", "per_kw_month", "lp_input"),
+        ("capacity", "per_kw_year", "lp_input"),
+        ("capacity", "per_kva_year", "commercial"),
+        ("fixed", "per_month", "commercial"),
+        ("fixed", "per_day", "commercial"),
+    ],
+)
 def test_tariff_item_class_follows_the_binding(kind, unit, cls):
     item = _item(kind, unit)
     assert FT.tariff_item_class(item) == cls
@@ -115,14 +146,26 @@ def test_tariff_item_class_follows_the_binding(kind, unit, cls):
 
 
 def test_contract_class_follows_dispatch_ppas():
-    moves = PpaContract(id="p1", kind="pay_as_produced", price=55.0, changes_dispatch=True, **PPA)
+    moves = PpaContract(
+        id="p1", kind="pay_as_produced", price=55.0, changes_dispatch=True, **PPA
+    )
     settles = PpaContract(id="p2", kind="pay_as_produced", price=55.0, **PPA)
-    cfd = CfdContract(id="c", strike=70.0, tenor_years=15, asset_ids=["pv"], reference_price=REF)
-    dr = DrContract(id="d", availability_eur_per_mw_year=1.0, activation_eur_per_mwh=1.0,
-                    load_ids=["load"])
+    cfd = CfdContract(
+        id="c", strike=70.0, tenor_years=15, asset_ids=["pv"], reference_price=REF
+    )
+    dr = DrContract(
+        id="d",
+        availability_eur_per_mw_year=1.0,
+        activation_eur_per_mwh=1.0,
+        load_ids=["load"],
+    )
     every = [moves, settles, cfd, dr]
     kept = dispatch_ppas(SimpleNamespace(contracts=every))
-    assert [c.id for c in every if FT.contract_class(c) == "lp_input"] == [c.id for c in kept] == ["p1"]
+    assert (
+        [c.id for c in every if FT.contract_class(c) == "lp_input"]
+        == [c.id for c in kept]
+        == ["p1"]
+    )
 
 
 # Every module on the LP build path that reads the tagged models, with the
@@ -131,19 +174,39 @@ def test_contract_class_follows_dispatch_ppas():
 # reads no `FinanceInputs` is not taken for one.
 CC, CA, FI = CommercialConfig, ConnectionAgreement, FinanceInputs
 LP_READERS: dict[str, tuple[tuple[type, ...], str]] = {
-    "services/commercial/lp_bindings.py": ((CC, CA), "the LP wrapper: tariff, PPA and group terms"),
-    "services/commercial/connection.py": ((CC, CA), "the connection caps and `add_fee_term`"),
-    "services/commercial/binding.py": ((CC, CA, FI), "binds the price series onto the network "
-                                                     "before the solve; refuses another currency"),
-    "services/solver/assumptions.py": ((CC,), "derives the dispatch CO2 price from the path"),
-    "services/solver/reserve_products.py": ((CC,), "the reserve products the LP commits"),
-    "services/solver/cfe_constraint.py": ((CC,), "the hourly CFE constraint on the PoC"),
+    "services/commercial/lp_bindings.py": (
+        (CC, CA),
+        "the LP wrapper: tariff, PPA and group terms",
+    ),
+    "services/commercial/connection.py": (
+        (CC, CA),
+        "the connection caps and `add_fee_term`",
+    ),
+    "services/commercial/binding.py": (
+        (CC, CA, FI),
+        "binds the price series onto the network "
+        "before the solve; refuses another currency",
+    ),
+    "services/solver/assumptions.py": (
+        (CC,),
+        "derives the dispatch CO2 price from the path",
+    ),
+    "services/solver/reserve_products.py": (
+        (CC,),
+        "the reserve products the LP commits",
+    ),
+    "services/solver/cfe_constraint.py": (
+        (CC,),
+        "the hourly CFE constraint on the PoC",
+    ),
 }
 
 # Read on the LP path but never by the LP, each with its reason.
 NOT_READ_BY_THE_LP: dict[tuple[str, str], str] = {
-    ("services/commercial/binding.py", "grid_cfe_share_ref"):
-        "bound for the post-solve CFE score (`settlement_inputs`)",
+    (
+        "services/commercial/binding.py",
+        "grid_cfe_share_ref",
+    ): "bound for the post-solve CFE score (`settlement_inputs`)",
 }
 
 # Receivers of a dynamic `getattr` that are the PyPSA network (or its parts),
@@ -170,9 +233,14 @@ def _reads(path: str, models: tuple[type, ...]) -> set[str]:
                     receiver = ast.unparse(node.args[0])
                     assert receiver in NETWORK_RECEIVERS, (
                         f"{path}:{node.lineno}: `{ast.unparse(node)}` cannot be resolved; "
-                        "name the field it reads, or add its receiver to NETWORK_RECEIVERS with why")
-            elif isinstance(fn, ast.Attribute) and fn.attr == "get" and node.args \
-                    and isinstance(node.args[0], ast.Constant):
+                        "name the field it reads, or add its receiver to NETWORK_RECEIVERS with why"
+                    )
+            elif (
+                isinstance(fn, ast.Attribute)
+                and fn.attr == "get"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+            ):
                 found.add(node.args[0].value)
     return found & fields
 
@@ -189,9 +257,16 @@ def test_every_field_the_lp_reads_is_not_collapsible(path):
     models, _why = LP_READERS[path]
     read = _reads(path, models)
     assert read, f"{path} reads no tagged field: the scan is broken"
-    collapsible = sorted(f for f in read if (path, f) not in NOT_READ_BY_THE_LP
-                         and all(FT.MODEL_TAGS[m].get(f, FT.FieldTag("lp_input", "7a")).cls == "commercial"
-                                 for m in models if f in m.model_fields))
+    collapsible = sorted(
+        f
+        for f in read
+        if (path, f) not in NOT_READ_BY_THE_LP
+        and all(
+            FT.MODEL_TAGS[m].get(f, FT.FieldTag("lp_input", "7a")).cls == "commercial"
+            for m in models
+            if f in m.model_fields
+        )
+    )
     assert collapsible == [], f"{path} reads {collapsible}, tagged commercial"
     for f in read:
         _tag(f, models)
@@ -221,8 +296,12 @@ def test_connection_fee_is_what_add_fee_term_reads():
     src = (BACKEND / "services/commercial/connection.py").read_text(encoding="utf-8")
     assert "capacity_fee" in src and "FEE_SPEC_ATTR" in src
     assert FT.CONNECTION_TAGS["capacity_fee"].cls == "lp_input"
-    assert ConnectionAgreement(kind="firm", import_cap_mw=1.0, available_from=date(2030, 1, 1),
-                               capacity_fee=_item("capacity", "per_kw_year")).capacity_fee
+    assert ConnectionAgreement(
+        kind="firm",
+        import_cap_mw=1.0,
+        available_from=date(2030, 1, 1),
+        capacity_fee=_item("capacity", "per_kw_year"),
+    ).capacity_fee
 
 
 def test_only_a_ppa_changes_dispatch():

@@ -30,6 +30,7 @@ home (a tariff item lives in 7a, a contract in 7b), whatever its class.
 The frontend reads these tags from `fieldTags.generated.json`, written by
 `smoke/field_tags_fixture.py` and checked current by the tests.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -144,6 +145,7 @@ def tariff_item_class(item: TariffItem) -> FieldClass:
     """`lp_input` when the LP binds the item, `commercial` when it is bill
     only. Same predicate as the binding (`_lp_reason`)."""
     from services.commercial.lp_bindings import _lp_reason
+
     return "commercial" if _lp_reason(item) is not None else "lp_input"
 
 
@@ -152,6 +154,7 @@ def contract_class(contract) -> FieldClass:
     settles after the solve): `lp_bindings.is_dispatch_ppa`, the predicate
     `dispatch_ppas` itself uses."""
     from services.commercial.lp_bindings import is_dispatch_ppa
+
     return "lp_input" if is_dispatch_ppa(contract) else "commercial"
 
 
