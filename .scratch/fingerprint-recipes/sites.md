@@ -22,8 +22,8 @@ Paths under `pypsa-gui/backend/`. "rec" = where the recorded value comes from. S
 | (no hash) run_gates.py:613, solve_snapshot.py:166, assurance_artifacts.py:92: recorded vs recorded, no recipe question |
 
 ## Stored copies compared later
-Status: PR-B (slice B), except ic_sensitivity.py.
-project_summary.py:139; run_envelope.py:1821, 2035, 2142; assistant_tasks.py:364; experiments.py:495, 541, 586; ic_sensitivity.py:272, 315 (finance-2 04's file: wait); study_chain/record.py:521; study/supply_architecture_runner.py:384; workflow_tools.py:954; results_workbook/scenarios.py:306;
+Status: PR-B (slice B). ic_sensitivity.py: 272/301 `saved_base` no change (live and saved both read now); 315/344 `evaluate` PR-B.
+project_summary.py:139; run_envelope.py:1821, 2035, 2142; assistant_tasks.py:364; experiments.py:495, 541, 586; ic_sensitivity.py:344 (`evaluate`); run_envelope `settle`, `admitted_write` receipt, `answering`, `_grant_setup` precheck; study_chain/record.py:521; study/supply_architecture_runner.py:384; workflow_tools.py:954; results_workbook/scenarios.py:306;
 harness/effects.py:141, 229, 301, 320; harness/experiment_execution.py:191, 289, 420; harness/experiment_reconciliation.py:225, 232; harness/experiment_comparison.py:43, 120, 171; harness/experiment_two_case.py:161; harness/navigation.py:434; harness/navigation_join.py:44; harness/run_shipped_engine.py:787; harness/sensitivity_comparison.py:271.
 run_gates.py:1868 (before/after in one evaluation): no recipe question.
 

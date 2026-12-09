@@ -27,6 +27,7 @@ from tests.test_assistant_tasks_study_brief import helpers_state, session  # noq
 from tests.test_harness_envelope import profile  # noqa: F401
 from tests.test_harness_run_skeleton import site, start  # noqa: F401
 from tests.test_harness_runner import task_path  # noqa: F401
+from tests.test_run_intake_grant import _start as _intake_start, host  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -308,6 +309,20 @@ def test_a_brief_approved_under_v1_can_be_granted(session, site, profile, monkey
     assert granted["state"] == "granted" and granted["fingerprint"] == recorded
 
 
+def test_a_brief_approved_under_v1_can_be_granted_with_a_new_project(host, session, site, monkeypatch):
+    """`_grant_setup`'s precheck (the create-at-grant path, under the hand-over lock): a host brief stored
+    before the recipe moved is not stale, so the run's project is created and the run handed over."""
+    from services import run_envelope
+
+    view = _intake_start(host, f"Intake {uuid.uuid4().hex[:6]}")
+    recorded = json.loads(task_path(site[1], view).read_text())["fingerprint"]
+    newer_recipe(monkeypatch)
+    assert runs.active_input_fingerprint() != recorded
+    message = run_envelope.decide(session, view["task_id"], "unattended",
+                                  intake_digest=view["run"]["intake"]["digest"])
+    assert "was created" in message
+
+
 # ── services/workflow_tools.py: run_sensitivity_sweep ─────────────────────────
 
 
@@ -329,3 +344,98 @@ def test_sweep_reuses_a_case_stored_under_v1(baseline, monkeypatch):
     with pytest.raises(HTTPException) as refused:
         chat_tools.run_sensitivity_sweep(project_id, [case(value=30)])
     assert refused.value.detail["error_kind"] == "sensitivity_name_conflict"
+
+
+# ── services/run_envelope.py: settle, the covered write's receipt, the answer path ──
+
+
+def _locked(ctx):
+    import threading
+
+    ctx.mutation_lock, ctx.solver_state_lock = threading.Lock(), threading.Lock()
+    return ctx
+
+
+@pytest.fixture
+def v1_chain(envelope_ctx, monkeypatch, tmp_path):
+    """A live envelope whose chain head is a v1 link, and its task (v1 brief) on disk; saves are kept."""
+    from services import run_envelope
+
+    envelope = _envelope([{"after_change": "c", "fingerprint": V1[0], "exact": V1[1], "network_revision": 0}])
+    monkeypatch.setattr(run_envelope, "_load", lambda path: envelope)
+    monkeypatch.setattr(run_envelope, "_save", lambda path, saved: None)
+    task = tmp_path / "task.json"
+    task.write_text(json.dumps(_task()))
+    return _locked(envelope_ctx), envelope, task
+
+
+def test_settle_after_a_step_that_changed_nothing_keeps_the_v1_head(v1_chain):
+    """`settle` without a receipt: unchanged inputs keep the v1 head (no newest-recipe link, the brief keeps
+    its v1 stamp); an edit appends the newest digest."""
+    from services import run_envelope
+
+    ctx, envelope, task = v1_chain
+    run_envelope.settle(task, "c2", ctx, V1[0])
+    assert len(envelope["chain"]) == 1 and json.loads(task.read_text())["fingerprint"] == V1[0]
+    edit(ctx)
+    run_envelope.settle(task, "c3", ctx, V1[0])
+    assert envelope["chain"][-1]["fingerprint"] == W._network_input_fingerprint(ctx) != V1[0]
+
+
+def test_a_covered_step_that_changed_nothing_settles_on_the_v1_head(v1_chain, monkeypatch):
+    """`admitted_write`'s receipt is matched against the identity the step started from, so its `settle_own`
+    adds no newest-recipe link."""
+    from services import run_envelope
+
+    ctx, envelope, task = v1_chain
+    monkeypatch.setattr(run_envelope, "_standing", lambda *a, **k: None)
+    expected = {"envelope_id": "e", "fingerprint": V1[0], "exact": V1[1], "network_revision": 0}
+    receipts = []
+    with run_envelope.admitted_write(None, task, ctx, call_id="c2", tool="get_network_summary",
+                                     expected=expected, recheck=lambda: True, receipts=receipts):
+        pass
+    assert (receipts[0]["fingerprint"], receipts[0]["exact"]) == V1
+    run_envelope.settle_own(task, "c2", ctx, V1[0], receipts)
+    assert len(envelope["chain"]) == 1 and json.loads(task.read_text())["fingerprint"] == V1[0]
+
+
+def test_a_card_write_answers_from_a_v1_chain_head(v1_chain, monkeypatch):
+    """`answering`: the write's `before` is matched against the v1 chain head (so `run_answers.answer` sees
+    `head == before`), an unchanged write's `after` equals it, and a real edit's `after` is the newest digest."""
+    from services import run_envelope
+
+    ctx, _envelope_, task = v1_chain
+    ctx.project_uuid = "p"
+    active(monkeypatch, ctx)
+    monkeypatch.setattr(run_envelope, "_waiting_on_data", lambda owner: (task, "t"))
+    got = []
+    monkeypatch.setattr(run_envelope, "settle_answer", lambda path, **kw: got.append(kw))
+    session = types.SimpleNamespace(owner_user_id="o", session_id="chat")
+    with run_envelope.answering(session, "call", edit_card=True):
+        pass
+    assert got[-1]["before"] == got[-1]["after"]["fingerprint"] == V1[0]
+    with run_envelope.answering(session, "call", edit_card=True):
+        edit(ctx)
+    assert got[-1]["before"] == V1[0] != got[-1]["after"]["fingerprint"] == W._network_input_fingerprint(ctx)
+
+
+# ── services/ic_sensitivity.py: a step against the sweep's recorded base ──────
+
+
+def test_ic_sensitivity_step_on_a_base_recorded_under_v1_is_not_stale(stamped, monkeypatch):
+    """`evaluate`: the base fingerprint recorded at sweep start (v1) matches the unchanged saved project, so the
+    step gets past the stale checks (to the stop check here); an edit is stale."""
+    import threading
+
+    from services import ic_sensitivity as ics
+
+    monkeypatch.setattr(ics, "_load_saved", lambda d, name: stamped)
+    monkeypatch.setattr(ics, "_saved_key", lambda ctx, digest: ("h", {}, W._network_input_fingerprint(ctx)))
+    stop = threading.Event()
+    stop.set()
+    base = {"fingerprint": V1[0], "assumptions_hash": "h"}
+    with pytest.raises(ics.StepAborted):
+        ics.evaluate("/x", "P", base, "capex:low", stop)
+    edit(stamped)
+    with pytest.raises(ics.StepStale, match="saved project changed"):
+        ics.evaluate("/x", "P", base, "capex:low", stop)

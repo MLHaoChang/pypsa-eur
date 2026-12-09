@@ -2059,7 +2059,9 @@ def settle(task_path, call_id, ctx, before, after=None):
     card-approved step) the identity is read now: the README's note on
     non-atomic steps."""
     from services import assistant_tasks
-    after = after if after is not None else identity(ctx, exact=False)
+    # Matched against `before` (the chain head the step started from): inputs a step left as they were keep
+    # the head's recorded fingerprint, even one taken under an older recipe (FP-OLD-1).
+    after = after if after is not None else identity(ctx, exact=False, recorded={"fingerprint": before})
     current = after.get("fingerprint")  # None: no link, so the next admission reads drift
     with assistant_tasks._LOCK:
         envelope = _load(task_path)
@@ -2195,7 +2197,8 @@ def admitted_write(session, task_path, ctx, *, call_id, tool, expected, recheck,
                             # ...or turn it into an error result: the scope's record counts.
                             mismatch = mismatch or _planned_outcome(planned)
                             if mismatch is None:
-                                receipts.append({"call_id": call_id, **identity(ctx)})
+                                # Matched against the identity the step started from (FP-OLD-1).
+                                receipts.append({"call_id": call_id, **identity(ctx, recorded=expected)})
                         if mismatch is None:
                             return
                         reason = mismatch.kind
@@ -2637,7 +2640,11 @@ def answering(session, call_id, edit_card):
             return
         try:
             try:
-                before, inputs = identity(ctx, exact=False), _inputs(ctx)
+                # Matched against the chain's head (read without `assistant_tasks._LOCK`, as `_pickup` does),
+                # so a head stamped under an older recipe is still the write's `before` (FP-OLD-1).
+                envelope = _load(found[0])
+                head = _last(envelope)[0] if envelope is not None else None
+                before, inputs = identity(ctx, exact=False, recorded={"fingerprint": head}), _inputs(ctx)
             except Exception:  # noqa: BLE001 — unreadable: the write stands as drift
                 logger.warning("run envelope: the inputs before a card write could not be read", exc_info=True)
                 before = None
@@ -2645,7 +2652,7 @@ def answering(session, call_id, edit_card):
             if before is None:
                 return
             try:
-                after, diff = identity(ctx, exact=False), _changed(inputs, _inputs(ctx))
+                after, diff = identity(ctx, exact=False, recorded=before), _changed(inputs, _inputs(ctx))
             except Exception:  # noqa: BLE001
                 logger.warning("run envelope: the inputs after a card write could not be read", exc_info=True)
                 return

@@ -335,12 +335,17 @@ def evaluate(
     """One step's NPV and IRR (see the module docstring). Raises `StepStale`,
     `StepAborted`, `S.StepRefused` or `FinanceRefused`."""
     from routers import results as R
+    from services import workflow_tools as wt
     from services.solver.periodized_costs import rate_in_force
 
     if solve is None:
         from services.solver_service import run_simulation as solve
     ctx = _load_saved(storage_dir, project_name)
     a_hash, _parts, fp = _saved_key(ctx, base.get("campus_digest"))
+    if fp != base["fingerprint"] and len(wt.vouching_recipes()) > 1:
+        # A base recorded under an older recipe still matches unchanged inputs (FP-OLD-1): one more walk,
+        # only on a mismatch, and none while a single recipe stands.
+        fp = wt.matching_input_fingerprint(ctx, base["fingerprint"])
     if fp != base["fingerprint"]:
         raise StepStale("the saved project changed since the sensitivities started")
     if a_hash != base["assumptions_hash"]:
