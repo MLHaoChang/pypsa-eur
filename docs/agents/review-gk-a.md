@@ -131,3 +131,13 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 - A frozen card that depends on a derived limit records that limit's digest per time step, not only the rating, and a moved digest refuses (#2414).
 - A new per-period or derived key appears in a payload only where its value varies, pinned by a hash computed on master for a static template (#2414; restates GK A (38) L1).
 - While CI is down, a PR that changes a shared class's shape (e.g. COMPOSITE parts) runs the full backend suite locally and classifies each failure against master in the body (#2407).
+
+## Standing rulings (GK A (47), recorded 2026-12-09)
+
+- A GFM strength credit is a worst-case 60909 rerun with each unit at its own bus, never a flat sum over the pre-check's S_k'', which already holds other-bus converters (#2432 A1, #2460).
+- N-1 over a location-dependent credit removes each single unit in turn and takes the worst. The largest unit isn't necessarily the worst (#2460 N1).
+- A top-up target clears the near-edge band, and the band's upper edge is strict, so the result never ends near the edge. Pin it at exactly the target (#2460 N2).
+- A search loop over an accepted numeric input refuses before looping when the answer exceeds its cap. Test that tiny, huge, inf and NaN inputs refuse promptly (#2461 R1).
+- A remainder share is clamped at 0, so a share sum inside tolerance never emits a negative load (#2461 R2).
+- A test on a weighted sum gives every candidate weighting column, and the period years, distinct non-unit values, so a wrong column or a dropped or doubled factor changes the literal (#2421).
+- A chat apply binds the row the user saw: the route compares an `expect` of every shown field under the apply lock (#2462).
