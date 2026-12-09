@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import types
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -22,6 +22,11 @@ from services.provenance_graph import runs
 from tests.test_input_recipes import fixture_ctx, newer_recipe
 from tests.test_input_recipes_sites import V1, active, edit, stamped  # noqa: F401
 from tests.test_study_chain_store import IT, PUE, proj  # noqa: F401
+from tests.test_workflow_tools import baseline  # noqa: F401
+from tests.test_assistant_tasks_study_brief import helpers_state, session  # noqa: F401
+from tests.test_harness_envelope import profile  # noqa: F401
+from tests.test_harness_run_skeleton import site, start  # noqa: F401
+from tests.test_harness_runner import task_path  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +77,7 @@ def test_task_brief_stamped_under_v1_is_not_stale(stamped, monkeypatch):
 
 
 def _envelope(chain=()):
-    expires = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    expires = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
     return {"id": "e", "state": "granted", "task_id": "t", "project_id": "p", "owner_id": "o",
             "expires_at": expires, "budget": {"solves": 1}, "fingerprint": V1[0], "chain": list(chain),
             "suspended": None}
@@ -132,9 +137,6 @@ def test_pickup_of_an_identity_read_under_v1_is_admitted(envelope_ctx, monkeypat
 
 
 # ── services/experiments.py ───────────────────────────────────────────────────
-
-
-from tests.test_workflow_tools import baseline  # noqa: E402, F401
 
 
 def _v1(ctx):
@@ -290,11 +292,6 @@ def test_supply_architectures_on_a_v1_saved_base_are_not_stale(monkeypatch):
 
 
 # ── services/run_envelope.py: the grant ───────────────────────────────────────
-
-from tests.test_assistant_tasks_study_brief import helpers_state, session  # noqa: E402, F401
-from tests.test_harness_envelope import profile  # noqa: E402, F401
-from tests.test_harness_run_skeleton import site, start  # noqa: E402, F401
-from tests.test_harness_runner import task_path  # noqa: E402, F401
 
 
 def test_a_brief_approved_under_v1_can_be_granted(session, site, profile, monkeypatch):

@@ -18,7 +18,10 @@ import pytest
 from fastapi import HTTPException
 
 from services import workflow_tools as W
-from tests.test_input_recipes_sites import V1, active, edit, stamped  # noqa: F401
+from tests import test_input_recipes_sites as sites
+from tests.test_input_recipes_sites import V1, active, edit
+
+stamped = sites.stamped  # the fixture, shared
 
 PID = str(uuid.uuid4())
 
