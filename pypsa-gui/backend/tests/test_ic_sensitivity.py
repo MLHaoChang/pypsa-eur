@@ -848,7 +848,9 @@ def test_an_unsaved_project_is_refused_in_the_status_bars_words(client, monkeypa
 
     monkeypatch.setattr(R, "_ics_stored_report", lambda: {"npv_at_wacc": 1.0})
     monkeypatch.setattr(R, "_ic_current_assumptions", lambda: (("h", {}), None))
-    monkeypatch.setattr(icr, "staleness", lambda stored, current, reason=None: {"stale": False})
+    monkeypatch.setattr(
+        icr, "staleness", lambda stored, current, reason=None: {"stale": False}
+    )
     ctx = PyPSAService.get_active_context()
     monkeypatch.setattr(ctx, "storage_dir", "/nonexistent", raising=False)
     monkeypatch.setattr(ctx, "loaded_project", "P", raising=False)
