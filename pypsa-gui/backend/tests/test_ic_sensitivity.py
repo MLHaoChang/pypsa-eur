@@ -886,3 +886,23 @@ def test_a_saved_copy_with_another_value_differs(tmp_path):
     saved = _saved_copy(live, tmp_path)
     saved.generators_t.p.loc[saved.snapshots[0], "g"] = 4.5
     assert not ics.same_dispatch(live, saved)
+
+
+def test_an_idle_asset_only_one_side_has_still_differs(tmp_path):
+    # GK B D2: only an asset both networks hold reads as default. A load has
+    # no optimised capacity, so its `p` column is the only place it shows.
+    import pandas as pd
+
+    live = _solved_with_an_idle_battery()
+    saved = _saved_copy(live, tmp_path)
+    live.add("Load", "l2", bus="b", p_set=0.0)
+    live.loads_t.p["l2"] = pd.Series(0.0, index=live.snapshots)
+    assert not ics.same_dispatch(live, saved)
+    assert not ics.same_dispatch(saved, live)
+
+
+def test_a_table_one_side_lacks_is_left_as_it_is():
+    live = _solved_with_an_idle_battery()
+    a = live.storage_units_t.p
+    assert ics._as_saved(live, live, "storage_units_t", "p", a, None) == (a, None)
+    assert ics._as_saved(live, live, "storage_units_t", "p", None, a) == (None, a)

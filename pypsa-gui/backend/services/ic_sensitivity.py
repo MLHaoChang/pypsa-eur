@@ -212,19 +212,21 @@ def _same_table(a, b) -> bool:
         return bool(a.equals(b))
 
 
-def _as_saved(n, acc: str, attr: str, a, b):
+def _as_saved(live, saved, acc: str, attr: str, a, b):
     """Both tables over the union of their columns, a column one of them lacks
     read as the attribute's PyPSA default. A save writes only the columns that
     differ from that default (`Network.export_to_netcdf`), so a unit that never
     dispatched reloads with no column at all (finance-2 walkthrough 04: the
-    data-centre template's idle UPS and BESS)."""
-    if a is None or b is None or not hasattr(a, "columns") or not hasattr(b, "columns"):
+    data-centre template's idle UPS and BESS). Only an asset both networks
+    have is filled: a column of an asset one side lacks still differs."""
+    if a is None or b is None:
         return a, b
-    try:
-        default = n.components[acc.removesuffix("_t")].defaults.at[attr, "default"]
-    except (KeyError, AttributeError):
-        return a, b
+    comp = acc.removesuffix("_t")
+    default = live.components[comp].defaults.at[attr, "default"]
+    both = live.components[comp].static.index.intersection(saved.components[comp].static.index)
     cols = a.columns.union(b.columns, sort=False)
+    if not cols.difference(a.columns.intersection(b.columns)).isin(both).all():
+        return a, b
     return (a.reindex(columns=cols, fill_value=default),
             b.reindex(columns=cols, fill_value=default))
 
@@ -240,7 +242,7 @@ def same_dispatch(live, saved) -> bool:
         return False
     for acc, attr in D._DIGEST_T_TABLES:
         a, b = _as_saved(
-            live, acc, attr,
+            live, saved, acc, attr,
             getattr(getattr(live, acc, None), attr, None),
             getattr(getattr(saved, acc, None), attr, None),
         )
