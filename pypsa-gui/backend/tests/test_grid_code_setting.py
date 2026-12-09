@@ -411,8 +411,9 @@ def test_the_run_freeze_holds_to_a_set_code_in_every_branch(hub):  # noqa: F811
 
 
 def test_the_island_cuts_refuse_before_starting_when_the_code_changed_since_the_run(
-    hub, monkeypatch
-):  # noqa: F811
+    hub,  # noqa: F811
+    monkeypatch,
+):
     from fastapi import HTTPException
 
     from services import campus_island_cuts as cuts
