@@ -1,6 +1,6 @@
 # Process walk 06: IPP Assets summary says '3 sized by the study' while wind and PV read 'fixed at 60 MW' and 'fixed at 41.67 MW'
 
-Status: ready-for-agent
+Status: done (#2454)
 Severity: minor
 Area: process (WALK-E2E-1, WALK-FIX-1: fix)
 

@@ -28,16 +28,17 @@ For other areas: the site-location blocker and heading is **for H2 / Project set
 | 03 | major | Concentrator shortfall chart: bar says 1.4 h/yr, the 'likely range' line says 21.2 to 29.1 h/yr | file |
 | 04 | major | Renewables IPP: Guided Results never show the battery that the run sized, nor revenue by stream | file |
 | 05 | minor | Renewables IPP: the shipped template carries the warning 'Export pays more than import after storage losses' | file |
-| 06 | minor | IPP Assets summary says '3 sized by the study' while wind and PV read 'fixed at 60 MW' and 'fixed at 41.67 MW' | fix-small |
+| 06 | minor | IPP Assets summary says '3 sized by the study' while wind and PV read 'fixed at 60 MW' and 'fixed at 41.67 MW' | fixed in #2454 |
 | 07 | minor | Process unit form: 'Efficiency 6,250 %', 'Port 2 efficiency -62.5', 'Start method dol', 'Ride-through curve 15:1, 30:0.2, 50:0.05' | file |
 | 08 | polish | Concentrator Production block lists every product bus by raw id; intermediates show 'Delivered 0 t' | file |
 | 09 | minor | Ammonia results say 'From the reliability study' and 'Sizes the reliability study chose' for an optimisation | file |
 | 10 | minor | Renewables IPP: the eight example cases are not reachable; Guided and Expert say 'Project variants: not set' | file |
 | 11 | minor | Raw ids in Guided sections of the process templates: process_load, nh3_delivery, wind_new_2027, grid_import, ore_rom | file |
+| 12 | minor | Two other arbitrage messages (post-run disclosure, network-only path) still say 'overstated' / 'really pays this' after the #2455 rewording (found in GK review) | file |
 
 Withdrawn: a Readiness 'Loads 1 to do' on the IPP seen once came from a project damaged by finding 01; on a clean project it reads 'not needed'.
 
-Counts: blocker 0, major 3 (01, 03, 04), minor 7 (02, 05, 06, 07, 09, 10, 11), polish 1 (08); 11 findings. Fix-small: 06 only. The others sit in files held by open PRs (#2409, #2413, #2414), in the engine or app backend, or need a design call, so they are filed `needs-triage`.
+Counts: blocker 0, major 3 (01, 03, 04), minor 8 (02, 05, 06, 07, 09, 10, 11, 12), polish 1 (08); 12 findings. Fixed: 06 (#2454), 05 (#2455, wording). The others sit in files held by open PRs (#2409, #2413, #2414), in the engine or app backend, or need a design call, so they are filed `needs-triage`.
 
 ## Shots
 
