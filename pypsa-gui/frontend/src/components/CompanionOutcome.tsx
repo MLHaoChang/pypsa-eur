@@ -110,7 +110,7 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
   return <section data-testid="companion-outcome" data-no-panel-close
     data-answer-id={answer?.answer_id} data-answer-sha256={answer?.receipt.content_sha256}
     aria-label="Assistant answer"
-    className={`w-80 max-w-[calc(100vw-3rem)] rounded-xl border border-border bg-bg-2 p-3 shadow-lg text-xs text-text ${
+    className={`w-80 max-w-[calc(100vw-4rem)] shrink-0 rounded-xl border border-border bg-bg-2 p-3 shadow-lg text-xs text-text ${
       docked ? 'max-h-[60vh] overflow-y-auto' : ''}`}>
     <p className="font-medium" role="status">{label}</p>
     {answer?.definition_changed && <p className="mt-1 break-words text-[10px] text-muted"
