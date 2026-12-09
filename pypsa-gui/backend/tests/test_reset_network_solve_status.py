@@ -39,3 +39,17 @@ def test_same_reset_keeps_the_solve_status():
 
     assert state["status"] == "completed"
     assert state["objective"] == 49382975.2
+
+
+def test_fresh_reset_keeps_the_lifecycle_of_a_running_solve():
+    PyPSAService.reset_network()
+    state = PyPSAService.get_solver_state()
+    state.update(status="running", condition="optimal", objective=1.5, solve_time=2.0)
+
+    PyPSAService.reset_network()  # fresh, while a worker still owns the lifecycle fields
+    state = PyPSAService.get_solver_state()
+
+    assert state["status"] == "running"
+    assert state["condition"] == "optimal"
+    assert state["objective"] == 1.5
+    assert state["solve_time"] == 2.0
