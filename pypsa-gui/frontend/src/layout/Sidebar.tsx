@@ -825,16 +825,17 @@ function ProjectSectionContent({
     }
   }
 
-  // Dirty state: any pending undo step means there are unsaved edits since
-  // the last explicit Save (which clears the undo stack as its checkpoint).
-  // Re-polls every 3 s — matches the cadence in AppHeader so badges stay in sync.
+  // Dirty state: `unsaved`, the flag the status bar and every destructive
+  // guard read, not only `depth > 0`: a solve leaves depth 0 with its results
+  // unsaved, and the card read "Saved" beside the status bar's amber dot
+  // (finance-2 walkthrough 04). Re-polls every 3 s, like the status bar.
   const { data: undoInfo } = useQuery({
     queryKey: nk(currentProject, 'undoInfo'),
     queryFn: networkApi.undoInfo,
     refetchInterval: 3000,
     staleTime: 0,
   })
-  const dirty = (undoInfo?.depth ?? 0) > 0
+  const dirty = !!undoInfo?.unsaved || (undoInfo?.depth ?? 0) > 0
 
   const lastSavedIso = currentProject ? lastSavedByProject[currentProject] ?? null : null
   // Recents minus the active project — that's already shown in the header card.
