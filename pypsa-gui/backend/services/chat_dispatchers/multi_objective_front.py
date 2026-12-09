@@ -24,7 +24,7 @@ def get_multi_objective_front(source: str | None = None) -> dict:
     readers = {"front": get_front, "eh_study": get_eh_front}
     if source is not None and source not in readers:
         raise HTTPException(
-            400, f"unknown front source {source!r}: 'front' or 'eh_study'"
+            400, f"Unknown front source {source}: use 'front' or 'eh_study'."
         )
     for picked in [source] if source else list(readers):
         record = readers[picked]()
