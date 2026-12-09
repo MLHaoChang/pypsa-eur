@@ -1,4 +1,5 @@
-"""The optional ``process`` key of a grid-code profile (owner decision GRID-04; GK A G4-6).
+"""
+The optional ``process`` key of a grid-code profile (owner decision GRID-04; GK A G4-6).
 
 It names the submission chain the profile puts in force (``trgc``, the SAGC
 Technical Requirements for Grid Connection chain). Absent is valid; any other
