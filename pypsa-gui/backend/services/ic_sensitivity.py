@@ -212,19 +212,39 @@ def _same_table(a, b) -> bool:
         return bool(a.equals(b))
 
 
+def _as_saved(n, acc: str, attr: str, a, b):
+    """Both tables over the union of their columns, a column one of them lacks
+    read as the attribute's PyPSA default. A save writes only the columns that
+    differ from that default (`Network.export_to_netcdf`), so a unit that never
+    dispatched reloads with no column at all (finance-2 walkthrough 04: the
+    data-centre template's idle UPS and BESS)."""
+    if a is None or b is None or not hasattr(a, "columns") or not hasattr(b, "columns"):
+        return a, b
+    try:
+        default = n.components[acc.removesuffix("_t")].defaults.at[attr, "default"]
+    except (KeyError, AttributeError):
+        return a, b
+    cols = a.columns.union(b.columns, sort=False)
+    return (a.reindex(columns=cols, fill_value=default),
+            b.reindex(columns=cols, fill_value=default))
+
+
 def same_dispatch(live, saved) -> bool:
     """The saved network's solve is the live one's, value for value: the
     objective and every table `dispatch_digest` reads. A digest cannot say
-    so — it hashes the bytes, and a save writes a −0.0 price as +0.0."""
+    so — it hashes the bytes, and a save writes a −0.0 price as +0.0 and
+    leaves out an all-default column (`_as_saved`)."""
     from services import dispatch_status as D
 
     if getattr(live, "objective", None) != getattr(saved, "objective", None):
         return False
     for acc, attr in D._DIGEST_T_TABLES:
-        if not _same_table(
+        a, b = _as_saved(
+            live, acc, attr,
             getattr(getattr(live, acc, None), attr, None),
             getattr(getattr(saved, acc, None), attr, None),
-        ):
+        )
+        if not _same_table(a, b):
             return False
     for comp, col in D._DIGEST_STATIC:
         fa, fb = getattr(live, comp, None), getattr(saved, comp, None)
