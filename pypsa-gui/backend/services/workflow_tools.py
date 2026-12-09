@@ -661,13 +661,17 @@ def _walk_guard(ctx):
 
 
 def _solve_read_config(cfg) -> dict:
-    """`goal_free_config` with the finance inputs hashed as null: no solve reads
-    them (the investment case keys on them itself), so a finance edit leaves the
-    optimisation current (finance-2 walkthrough 05). The key is kept, so a
-    project without finance inputs hashes as it always has."""
+    """`goal_free_config` with the finance inputs cut to the currency, the one
+    finance input a solve reads (`commercial.binding.project_currency` refuses a
+    tariff or reserve price in another currency before the solve). The rest is
+    read only by the investment case, which keys on it itself, so a finance edit
+    leaves the optimisation current (finance-2 walkthrough 05). A project
+    without finance inputs keeps its null, and so hashes as it always has."""
+    from services.commercial.binding import project_currency
+
     d = goal_free_config(cfg)
-    if "finance" in d:
-        d["finance"] = None
+    if d.get("finance") is not None:
+        d["finance"] = {"currency": project_currency(d["finance"])}
     return d
 
 
