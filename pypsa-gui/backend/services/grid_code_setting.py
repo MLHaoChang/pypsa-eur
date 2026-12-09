@@ -38,12 +38,12 @@ SOURCES = ("set", "last_run", "default")
 
 
 def _engine():
-    """The engine's profile loader and its error; imported late, as ``campus_electrical_service`` does, so
-    this module loads where the engines are absent."""
-    from gridspine.drivers import campus_study as cs
-    from gridspine.schema.contracts import ContractError
+    """The engine's profile loader and its error, from ``campus_electrical_service``'s guarded import: a
+    build without gridspine answers 503 (``require_engine``) rather than 500ing on an ImportError."""
+    from services import campus_electrical_service as ce
 
-    return cs, ContractError
+    ce.require_engine()
+    return ce.cs, ce.ContractError
 
 
 def _dir(project) -> Path:
