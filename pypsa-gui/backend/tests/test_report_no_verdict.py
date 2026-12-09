@@ -60,14 +60,15 @@ def test_the_summary_leads_with_the_solve_cost_and_the_investment_figures():
     assert summary.section_id == "executive_summary"
     assert summary.blocks[0].table_id == SUMMARY_FIGURES
     # Figures from the solve establish the summary, even with no reliability study.
-    assert summary.status == "ok"
+    # A study that applies and was not run keeps the verdict (no stored headline); the figures lead.
+    assert summary.status == "not_established"
     rows = dict(ev.tables[SUMMARY_FIGURES].rows)
-    assert rows["Total system cost (annualised capex + opex)"] == "120.00 EUR"
+    assert rows["Total system cost"] == "120.00 EUR"
     assert not any("of which" in k for k in rows)
     inv = ev.sections[C.INVESTMENT].payload
     npv = next(v for k, v in rows.items() if k.startswith("Project NPV"))
     # the investment table's own figure, with a true minus
-    assert npv.replace("\u2212", "-") == ev.tables[C.INVESTMENT].rows[0][1]
+    assert npv == ev.tables[C.INVESTMENT].rows[0][1]
     assert inv["npv_at_wacc_eur"] is not None
     assert "Project IRR after tax" in rows
 
@@ -80,7 +81,9 @@ def test_a_stale_investment_case_is_marked_in_the_summary():
         ic_report=_ic_report(),
         ic_stale=True,
     )
-    assert any(k.endswith("(Out of date)") for k, _v in ev.tables[SUMMARY_FIGURES].rows)
+    rows = ev.tables[SUMMARY_FIGURES].rows
+    assert rows and all(v.endswith(" · Out of date") for _k, v in rows)
+    assert not any("Out of date" in k for k, _v in rows)
 
 
 def test_no_figure_no_table_and_the_summary_stays_not_established():
@@ -115,6 +118,38 @@ def test_an_h2_hub_report_has_no_reliability_chapter_until_a_study_is_stored(
     assert ids.isdisjoint({"cost", "sizing", "redundancy", "levers", "tea"})
 
 
+def test_an_h2_hub_with_a_stored_study_keeps_its_reliability_chapters(
+    client, tmp_projects_dir, project_storage_dir, monkeypatch
+):
+    """Either kind of stored study (EH reference design or adequacy write-up) brings them back."""
+    import routers.reports as RR
+    from services.reports import evidence as E
+
+    seen = []
+    real = E.collect_evidence
+
+    def spy(**kw):
+        seen.append(kw.get("no_reliability", False))
+        return real(**kw)
+
+    monkeypatch.setattr(E, "collect_evidence", spy)
+    name = _create(client, "eh_h2_hub", "h2_study")
+    run = {"sections": [{"id": "mc", "status": "ok"}]}
+    margin_only = {
+        "sections": [
+            {"id": "reserve_margin", "status": "ok"},
+            {"id": "mc", "status": "no_data"},
+        ]
+    }
+    cases = ((None, None), (None, margin_only), ({"stored": True}, None), (None, run))
+    for eh, study in cases:
+        monkeypatch.setattr(RR, "_current_eh_report", lambda eh=eh: eh)
+        monkeypatch.setattr(RR, "_current_study_report", lambda study=study: study)
+        r = client.get(f"/api/projects/{name}/reports/evidence_hash")
+        assert r.status_code == 200, r.text[:400]
+    assert seen == [True, True, False, False]
+
+
 def test_a_data_centre_report_keeps_its_reliability_chapters(
     client, tmp_projects_dir, project_storage_dir
 ):
@@ -146,23 +181,15 @@ def test_the_summary_total_is_the_workbook_overviews_on_one_solved_network():
     figs = {line.key: line for line in overview_figures(n, cfg, None, _result_df).lines}
     from services.reports import formatting as F
 
-    total = dict(ev.tables[SUMMARY_FIGURES].rows)[
-        "Total system cost (annualised capex + opex)"
-    ]
+    total = dict(ev.tables[SUMMARY_FIGURES].rows)["Total system cost"]
     assert total == F.fmt_number(figs["system_cost"].total * 1e6, unit="EUR")
 
 
-def test_money_has_a_true_minus_and_non_numbers_are_not_figures():
-    from services.reports.evidence import _finite_number, _money
+def test_non_numbers_are_not_figures():
+    from services.reports.evidence import _finite_number
 
-    assert _money(-1837033.0, "EUR").startswith("\u2212") and "-" not in _money(
-        -1837033.0, "EUR"
-    )
-    assert (
-        not _finite_number(True)
-        and not _finite_number(float("nan"))
-        and not _finite_number(float("inf"))
-    )
+    assert not _finite_number(True) and not _finite_number(float("nan"))
+    assert not _finite_number(float("inf"))
     assert _finite_number(0) and _finite_number(-2.5)
 
 

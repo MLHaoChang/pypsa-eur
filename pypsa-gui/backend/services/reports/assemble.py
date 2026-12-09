@@ -297,11 +297,10 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
     if "headline" in evidence.tables:
         blocks.append(TableRef(table_id="headline"))
     elif not evidence.no_reliability:
-        # Figures from the solve or the investment case still establish the summary.
-        if SUMMARY_FIGURES not in evidence.tables:
-            status = "not_established"
+        # A study that applies and was not run keeps the verdict; the figures still lead.
+        status = "not_established"
         blocks.append(Callout(kind="not_established",
-                              text=f"no reliability results: "
+                              text="No reliability results. "
                                    f"{NO_DATA_HINTS['eh_reference_design']}."))
     if "completeness" in evidence.tables:
         blocks.append(TableRef(table_id="completeness"))

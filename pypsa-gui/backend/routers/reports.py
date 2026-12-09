@@ -313,6 +313,14 @@ def _current_eh_report() -> dict | None:
     return body
 
 
+def _study_run(study_report: dict | None) -> bool:
+    """True when an adequacy study has a surface established. The reserve margin
+    is not one: every solve sets it (``NO_DATA_HINTS["reserve_margin"]``)."""
+    sections = (study_report or {}).get("sections") or []
+    return any(isinstance(s, dict) and s.get("status") == "ok" and s.get("id") != "reserve_margin"
+               for s in sections)
+
+
 def _current_study_report() -> dict | None:
     """
     The adequacy write-up, through the SAME reader the chat tool uses
@@ -433,8 +441,9 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         if project_no_load(d, template):
             out["no_reliability"] = True
         # A site type with no reliability verdict (RPT-04): no chapter or caveat
-        # for a study it does not offer, unless one was run and stored.
-        elif no_verdict_site(template) and _current_eh_report() is None:
+        # for a study it does not offer, unless one was run and stored (either kind).
+        elif no_verdict_site(template) and _current_eh_report() is None \
+                and not _study_run(_current_study_report()):
             out["no_reliability"] = True
         # What the last study run assumed (template-e2e 08), from its record;
         # a record from before the list existed, or a stored study report
