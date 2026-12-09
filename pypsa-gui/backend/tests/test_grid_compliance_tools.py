@@ -35,6 +35,7 @@ def _sagc(request):
     d.mkdir(parents=True, exist_ok=True)
     (d / "grid_code.json").write_text(json.dumps({"profile": "sagc_assumed"}))
 
+
 WRITES = {
     "grid_compliance_set_status": {"code": "01", "status": "data"},
     "grid_compliance_set_data": {
@@ -270,8 +271,12 @@ def test_a_write_tool_is_refused_when_the_chain_is_not_in_force(world):
     """GRID-04: under a grid code that is not SAGC/TRGC, every write tool is refused with
     gc_not_in_force, and the read tool says why in its note."""
     base = world["path"] if world["path"].is_dir() else world["path"].parent
-    (base / "campus_electrical" / "grid_code.json").write_text(json.dumps({"profile": "eu_rfg_dcc_ce"}))
+    (base / "campus_electrical" / "grid_code.json").write_text(
+        json.dumps({"profile": "eu_rfg_dcc_ce"})
+    )
     for tool, args in WRITES.items():
         assert _kind(world, tool, args) == "gc_not_in_force", tool
     state = _ok(world, "grid_compliance_get", {})
-    assert state["applies"] is False and state["note"].startswith("Grid compliance follows EU RfG")
+    assert state["applies"] is False and state["note"].startswith(
+        "Grid compliance follows EU RfG"
+    )

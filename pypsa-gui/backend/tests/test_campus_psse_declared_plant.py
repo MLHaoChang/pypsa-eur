@@ -210,7 +210,9 @@ def _frozen(project, code="04"):
     """The tracker's freeze (GC-04e): the campus input as a GC-01 model set, stored."""
     from services import grid_code_setting
 
-    grid_code_setting.put(project, "sagc_assumed")  # GRID-04: the chain is in force under SAGC/TRGC
+    grid_code_setting.put(
+        project, "sagc_assumed"
+    )  # GRID-04: the chain is in force under SAGC/TRGC
     frozen = tracker.freeze(project, code)["freeze"]
     return store.read(
         tracker.model_sets_dir(project) / f"{frozen['model_set_id']}.json"
