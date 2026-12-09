@@ -703,7 +703,7 @@ def vouching_recipes() -> tuple[InputRecipe, ...]:
     return tuple(chain)
 
 
-def matching_input_fingerprint(ctx, recorded, *, exact=False, newest=None):
+def matching_input_fingerprint(ctx, recorded, *, exact=False):
     """The context's current input fingerprint to compare with `recorded` (FP-OLD-1): `recorded` itself when
     it equals the current inputs' digest under any recipe that may vouch for it (`vouching_recipes`), else the
     newest recipe's digest.
@@ -711,10 +711,9 @@ def matching_input_fingerprint(ctx, recorded, *, exact=False, newest=None):
     Each comparing site passes the value it compares against and keeps its own comparison, so an input edit
     still reads as stale and a project stamped under an older recipe reads as current. One walk hashes every
     vouching recipe (GK B: one code path; it costs 1.1-1.4x the newest-only walk on a full year), served from
-    `one_input_walk` like the newest digest. With a single recipe a caller's own `newest` digest is used as it
-    is."""
+    `one_input_walk` like the newest digest."""
     if len(vouching_recipes()) == 1:
-        return _network_input_fingerprint(ctx, exact=exact) if newest is None else newest
+        return _network_input_fingerprint(ctx, exact=exact)
     current, digests = input_digest_set(ctx, exact=exact)
     return recorded if recorded is not None and recorded in digests else current
 
