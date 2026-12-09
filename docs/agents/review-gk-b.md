@@ -149,3 +149,9 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - A 422 "your file" catch wraps only the parse step and lists only exception classes a test proves, with one killing case per class, and logs with `exc_info`. Write-path errors keep their own status (PARSE-CATCH-ONLY-1, #2403).
 - A `/api/projects/` write that touches anything `record_stage` pins (ledger rows) refuses under `harness_locks.refuses`, since `_check_project_lock` alone does not (HARNESS-GATE-ON-PROJECT-WRITES-1, #2403).
 - A returned workbook is validated against the server's own row (range, numeric flag), never against the file's own limit cells. A unit with a range is numeric even when its value is unset (VALIDATE-AGAINST-SOURCE-1, #2398).
+
+## Standing rulings (GK B (85), recorded 2026-12-09)
+
+- A fixture that stands for bytes master's code stored is never edited in a PR. A wording change renders new text for new records only (MASTER-FIXTURE-IMMUTABLE-1, #2469).
+- Every line a fix adds is killed by some test. A fix that survives its own removal is a blocker, or the line is dropped (UNPINNED-FIX-IS-NOT-OK-1, #2412, #2415, #2423).
+- A process-history test builds each target alone in a fresh subprocess (ORDER-HIDES-FRESH-STATE-1, #2415).
