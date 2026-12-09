@@ -204,10 +204,12 @@ def _read(project):
     ctx = wt._load_context(project)
     cfg = ctx.solver_state.get("solver_config")
     cfg = cfg if isinstance(cfg, dict) else getattr(cfg, "__dict__", {})
+    fingerprint, digests = wt.input_digest_set(ctx)  # one walk: the newest and every vouching digest
     return {
         "summary": summary if isinstance(summary, dict) else {},
         "ctx": ctx,
-        "fingerprint": wt._network_input_fingerprint(ctx),
+        "fingerprint": fingerprint,
+        "digests": digests,
         "fresh": wt.solve_freshness(ctx).get("results_current") is True,
         "mode": (cfg.get("mode"), bool((summary or {}).get("is_multi_period"))),
         "basis": basis_digests(ctx),
@@ -262,15 +264,22 @@ def _values(read) -> dict:
     return out
 
 
-def _reasons(base_read, read, spec, base_fingerprint) -> list[str]:
+def current(read, recorded) -> bool:
+    """Whether `recorded` (a fingerprint stored with a case) is the inputs' digest of `read` (a `_read`, or
+    a base basis with `fingerprint` and `digests`) under any vouching recipe (FP-OLD-1); a read without
+    `digests` compares with its newest `fingerprint` alone."""
+    return recorded == read["fingerprint"] or recorded in read.get("digests", ())
+
+
+def _reasons(base_read, read, spec) -> list[str]:
     reasons = []
     if not read["summary"].get("has_solve"):
         reasons.append("case_unsolved")
     elif not read["fresh"]:
         reasons.append("case_stale")
-    if read["fingerprint"] != spec.get("input_fingerprint"):
+    if not current(read, spec.get("input_fingerprint")):
         reasons.append("case_inputs_changed")
-    if base_fingerprint != spec.get("baseline_fingerprint"):
+    if not current(base_read, spec.get("baseline_fingerprint")):
         reasons.append("baseline_changed")
     if read["mode"] != base_read["mode"]:
         reasons.append("mode_differs")
@@ -379,7 +388,7 @@ def _report(baseline_project_id, case_project_ids, metrics, rank_by, rank_order,
     for project, spec in cases:
         read = _read(project)
         reasons = (["baseline_unavailable"] if not base_ok else []) + _reasons(
-            base_read, read, spec, base_read["fingerprint"])
+            base_read, read, spec)
         reads.append((project, spec, reasons, None if reasons else _values(read)))
     scales = {m: _scale(m, [base_values[m][0] if base_ok else None]
                         + [values[m][0] for *_rest, values in reads if values])

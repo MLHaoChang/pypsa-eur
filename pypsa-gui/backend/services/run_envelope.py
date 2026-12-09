@@ -1124,7 +1124,8 @@ def decide(session, task_id, verdict, envelope=None, notify_email=False, intake_
                 setup = (path, task, current, chosen)
         if setup is None and verdict == "unattended":
             ctx = PyPSAService.get_active_context()
-            fingerprint = assistant_tasks._fingerprint()
+            # Matched against the brief's (FP-OLD-1): a brief stored before a recipe change stays grantable.
+            fingerprint = assistant_tasks._fingerprint(task.get("fingerprint"))
             if fingerprint is None or str(ctx.project_uuid) != task["project_id"]:
                 _refuse("brief_inputs_unreadable", "The project's inputs cannot be read, so nothing can be granted.")
             if assistant_tasks._stale(task, fingerprint):
@@ -1232,7 +1233,7 @@ def _grant_setup(session, path, task, current, chosen, *, intake_digest, notify_
             _, fresh = assistant_tasks._read(task["task_id"])
         if fresh["status"] in ("cancelled", "completed"):
             raise run_handover.HandoverError("envelope_not_grantable", "This run is over.")
-        fingerprint = assistant_tasks._fingerprint()
+        fingerprint = assistant_tasks._fingerprint(fresh.get("fingerprint"))  # matched (FP-OLD-1)
         if fingerprint is None:
             raise run_handover.HandoverError("brief_inputs_unreadable",
                                              "The project's inputs cannot be read, so nothing can be granted.")

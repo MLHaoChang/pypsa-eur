@@ -62,6 +62,12 @@ def input_fingerprint(
     return _pick(_digest_set(ctx, exact=exact), recorded)
 
 
+def input_digest_set(ctx, *, exact: bool = False) -> tuple[str | None, frozenset]:
+    """`(newest, every vouching recipe's digest)` of the context's inputs from one walk, `(None, {})` when they
+    cannot be read: for a caller matching several recorded values (FP-OLD-1)."""
+    return _digest_set(ctx, exact=exact)
+
+
 def _digest_set(ctx, *, exact: bool) -> tuple[str | None, frozenset]:
     """`(newest, every vouching recipe's digest)` of the context's inputs, from one walk; `(None, {})` when they
     cannot be read. With a single recipe it reads `_network_input_fingerprint` as it always has."""
@@ -222,11 +228,21 @@ def settled_input_fingerprint(
     while one is. A fingerprint already cached for the current state (one read while nothing was written) is
     returned as it is. Otherwise the network is hashed only between two equal tokens with nothing moved, and only
     then cached: a write in flight, or one that began meanwhile, reads `(False, None)` after one more try."""
+    settled, found = settled_digest_set(ctx, quiet, exact=exact)
+    # A `recorded` fingerprint is matched against every vouching recipe's digest from the same read (FP-OLD-1).
+    return (True, _pick(found, recorded)) if settled else (False, None)
+
+
+def settled_digest_set(
+    ctx, quiet: Callable[[], Any], *, exact: bool = False
+) -> tuple[bool, tuple[str | None, frozenset]]:
+    """`settled_input_fingerprint`'s read before any recorded value is matched: `(True, (newest, every vouching
+    recipe's digest))`, or `(False, (None, {}))` while a write is in flight. A caller matching several recorded
+    values keeps the set rather than reading again for each (FP-OLD-1)."""
     settled, found = _settled(
         ctx, quiet, (id(ctx), exact), lambda: _digest_set(ctx, exact=exact)
     )
-    # A `recorded` fingerprint is matched against every vouching recipe's digest from the same read (FP-OLD-1).
-    return (True, _pick(found, recorded)) if settled else (False, None)
+    return (True, found) if settled else (False, (None, frozenset()))
 
 
 def _settled(
