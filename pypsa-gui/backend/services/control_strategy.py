@@ -109,16 +109,18 @@ def fingerprint(project) -> dict:
 
 
 def _strength(run, buses):
-    """``({bus: BusStrength}, missing)``: per bus the smallest worst-case S_k'' over the stages and
-    the largest Q_c; a NaN Q_c is None (ESCR not run). A bus with no row, or with a non-finite or
-    non-positive S_k'' in any stage, is missing."""
+    """``({bus: BusStrength}, missing, no_row)``: per bus the smallest worst-case S_k'' over the
+    stages and the largest Q_c; a NaN Q_c is None (ESCR not run). A bus with no row, or with a
+    non-finite or non-positive S_k'' in any stage, is missing; ``no_row`` are those with no row."""
     import pandas as pd
     from gridspine.static.control_strategy import BusStrength
 
     table = pd.read_csv(run / ce.cs.STRENGTH_CSV)
-    out, missing = {}, []
+    out, missing, no_row = {}, [], set()
     for bus in sorted(buses):
         rows = table[table["bus"].astype(str) == bus]
+        if rows.empty:
+            no_row.add(bus)
         sk = pd.to_numeric(rows["sk_worst_mva"], errors="coerce")
         if (
             rows.empty
@@ -132,11 +134,12 @@ def _strength(run, buses):
         out[bus] = BusStrength(
             float(sk.min()), None if q.isna().all() else float(q.max())
         )
-    return out, missing
+    return out, missing, no_row
 
 
 def _profile(project, pid):
-    """12a's ``Profile`` from the grid-code profile: its Q(V) slope when it states one."""
+    """12a's ``Profile`` from the grid-code profile: its Q(V) slope as the droop when it states
+    one. No Q mode: R8 keeps the Q control of a moderate or strong bus's units as it is."""
     from gridspine.static.control_strategy import Profile
 
     code = ce.cs.load_grid_code(pid, extra_dirs=(ce.grid_codes_dir(project),))
@@ -144,7 +147,6 @@ def _profile(project, pid):
     if slope is None:
         return Profile(), code
     return Profile(
-        q_mode="q_of_v",
         q_droop_pct=float(_value(slope)),
         clauses={
             "q": slope.get("clause", "Q(V) slope clause")
@@ -169,7 +171,7 @@ def _units(spec):
         if u["kind"] == "bess" and (
             k is None or (isinstance(k, dict) and k.get("source") == "assumed")
         ):
-            assumed.append(uid)
+            assumed.append((uid, 1.0 if k is None else float(_value(k))))
         units.append(
             Unit(
                 id=uid,
@@ -236,9 +238,9 @@ def proposal(project) -> dict:
     spec = _spec(project)["campus"]
     units, island, assumed = _units(spec)
     pcc = str(spec["pcc"]["bus"])
-    strength, missing = _strength(run, {u.bus for u in units} | {pcc})
+    strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})
     lines = [LINE_NO_RERUN]
-    if pcc in missing:
+    if pcc in no_row:  # a PoC row with a bad S_k'' stays missing (P2)
         sk = _value(spec["pcc"].get("sk_min_mva"))
         if isinstance(sk, (int, float)) and math.isfinite(sk) and sk > 0:
             from gridspine.static.control_strategy import BusStrength
@@ -265,7 +267,7 @@ def proposal(project) -> dict:
     rows = [
         {k: _jsonable(v) for k, v in r.items()} for r in prop.rows.to_dict("records")
     ]
-    k_lines = [LINE_K_GFM.format(unit=uid, k=1.0) for uid in assumed]
+    k_lines = [LINE_K_GFM.format(unit=uid, k=k) for uid, k in assumed]
     out.update(
         state="ready",
         rows=rows,
@@ -273,7 +275,7 @@ def proposal(project) -> dict:
         escr_eff={k: _jsonable(v) for k, v in prop.escr_eff.items()},
         reachable=bool(prop.reachable),
         ledger=[*prop.ledger, *lines, *k_lines],
-        k_gfm_assumed=assumed,
+        k_gfm_assumed=[uid for uid, _ in assumed],
     )
     return out
 
@@ -301,7 +303,9 @@ def _clip(v, rng):
 
 def _new_block(uid, unit, block, row, deadband_pct, lines) -> dict | None:
     """The island block the row asks for, or None to leave the unit's block as it is: an island
-    former (R7), a GFL unit whose Q control the proposal leaves (q_mode None, P6), a load."""
+    former (R7), a GFL unit whose Q control the proposal leaves (q_mode None, P6), a gfl_fw unit
+    on a GFL row (12b passes no required service, so its frequency-watt control stays; a proposed
+    Q(V) droop goes to the ledger), a load."""
     mode, old = row["mode"], block.get("control")
     if mode == "load" or (mode in GFM_MODES and old == mode):
         return None
@@ -331,7 +335,7 @@ def _new_block(uid, unit, block, row, deadband_pct, lines) -> dict | None:
         try:
             sized = ffr_sizing(rating)
         except ce.ContractError as exc:
-            raise HTTPException(status_code=422, detail=f"unit {uid!r}: {exc}")
+            raise HTTPException(status_code=422, detail=f"unit {uid}: {exc}")
         plain = PRESETS["fast_frequency_response"]["converter"]
         new = {
             "control": "gfl_fw",
@@ -345,24 +349,19 @@ def _new_block(uid, unit, block, row, deadband_pct, lines) -> dict | None:
     if mode != "gfl_qu":
         raise HTTPException(
             status_code=422,
-            detail=f"unit {uid!r}: mode {mode!r} is not one the island data holds",
+            detail=f"unit {uid}: mode {mode} is not one the island data holds",
         )
     q_mode = row.get("q_mode")
     if q_mode is None:
-        return (
-            None
-            if (old or "").startswith("gfl_")
-            else {
-                "control": "gfl_qu",
-                "pf_rated": pf,
-                "qu_points": _a(_qu_points(4.0, DEADBAND_PCT)),
-                **keep,
-            }
-        )
+        return None
+    if old == "gfl_fw":
+        if q_mode == "q_of_v":
+            lines.append(LINE_FW_Q.format(unit=uid, droop=float(row["q_droop_pct"])))
+        return None
     if q_mode != "q_of_v":
         raise HTTPException(
             status_code=422,
-            detail=f"unit {uid!r}: Q mode {q_mode!r} is not one the island data holds",
+            detail=f"unit {uid}: Q mode {q_mode} is not one the island data holds",
         )
     return {
         "control": "gfl_qu",
@@ -418,6 +417,13 @@ def _plan(project) -> dict:
         uid = row["unit"]
         unit = units[uid]
         block = dict(unit.get("island") or {})
+        side_old = (config.get("units") or {}).get(unit.get("pypsa_name"))
+        if side_old is not None and side_old.get("control") != block.get("control"):
+            raise HTTPException(
+                status_code=422,
+                detail=f"unit {uid} is {side_old.get('control')} in the island data and "
+                f"{block.get('control')} in the campus file; draft the campus again",
+            )
         new = _new_block(uid, unit, block, row, deadband, lines)
         if new is None:
             continue

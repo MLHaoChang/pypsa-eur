@@ -484,7 +484,11 @@ def record_applied(project, changes: list, *, ledger=(), **fields) -> dict:
 
     island_rows = _island_rows_on(project)
     prior = applied_record(project)                           # an earlier apply not yet re-solved
-    record = {"at": time.time(), "changes": _merge_changes((prior or {}).get("changes"), changes),
+    # the prior apply's own keys stay unless this apply gives them (an apply of another kind
+    # keeps the GFM settings' recommendation_mtime, which its "already applied" check reads)
+    kept = {k: v for k, v in (prior or {}).items()
+            if k not in ("at", "changes", "hub_resolve_needed", "island_rows", "ledger")}
+    record = {**kept, "at": time.time(), "changes": _merge_changes((prior or {}).get("changes"), changes),
               # with island constraints off the hub solve does not read these settings
               "hub_resolve_needed": island_rows, "island_rows": island_rows, **fields}
     lines = list(dict.fromkeys([*((prior or {}).get("ledger") or []), *ledger]))

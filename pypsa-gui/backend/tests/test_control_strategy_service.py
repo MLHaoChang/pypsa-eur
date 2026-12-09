@@ -439,9 +439,17 @@ def test_the_psse_bundle_and_the_emt_workbook_carry_the_applied_modes(gfl_hub):
     from gridspine.handoff import campus_bundle, emt_workbook, psse_pack
 
     _run(gfl_hub)
+    bess, pv = _uid(gfl_hub, "bess"), _uid(gfl_hub, "pv")
+    before = build_campus({"campus": _campus(gfl_hub)})
+    assert psse_pack.grid_following(before, bess)  # GFL before the apply
+    assert (
+        emt_workbook.workbook(before)[0]["converters"]
+        .pipe(lambda f: f.set_index(f.columns[0]) if bess not in f.index else f)
+        .loc[bess, "control"]
+        == "gfl_qu"
+    )
     cst.apply(gfl_hub)
     campus = build_campus({"campus": _campus(gfl_hub)})
-    bess, pv = _uid(gfl_hub, "bess"), _uid(gfl_hub, "pv")
     assert not psse_pack.grid_following(campus, bess) and psse_pack.grid_following(
         campus, pv
     )
@@ -525,3 +533,90 @@ def test_a_current_card_is_accepted_and_its_rows_read_back_after_the_apply(hub):
         cst.apply(hub)
     typed = [r for r in card["rows"] if r.get("role") == "typed"]
     assert typed and all(v is not None for v in cst.card_readback(hub, typed))
+
+
+# ── review fixes ──────────────────────────────────────────────────────────────
+
+
+def test_a_poc_row_with_a_bad_fault_level_is_missing_not_replaced(hub):
+    """P2: the grid S_k''min stands in only for a PoC with no row at all."""
+    pcc = str(_campus(hub)["pcc"]["bus"])
+    _run(hub, extra=[(pcc, float("nan"), 0.0)])
+    prop = cst.proposal(hub)
+    assert prop["state"] == "incomplete" and prop["missing"] == [pcc]
+
+
+def test_a_profile_slope_sets_the_droop_but_no_q_mode(hub, monkeypatch):
+    """R8: a moderate or strong bus keeps its own Q control even when the profile states a slope."""
+    monkeypatch.setattr(
+        ce.cs,
+        "load_grid_code",
+        lambda pid, extra_dirs=(): {
+            "q_v_slope_pct": {"value": 5.0, "clause": "a slope clause"}
+        },
+    )
+    profile, _ = cst._profile(hub, PROFILE)
+    assert profile.q_mode is None and profile.q_droop_pct == 5.0
+    assert profile.clauses == {"q": "a slope clause"}
+
+
+def test_q_mode_none_writes_no_q_control_even_without_a_block():
+    """P6: no block, or a non-GFL one, is not given a Q control the proposal did not ask for."""
+    row = {"mode": "gfl_qu", "q_mode": None}
+    assert cst._new_block("u", {}, {}, row, 3.0, []) is None
+
+
+def test_a_gfl_fw_unit_on_a_q_of_v_row_keeps_its_frequency_watt_control():
+    lines = []
+    row = {"mode": "gfl_qu", "q_mode": "q_of_v", "q_droop_pct": 4.0}
+    assert cst._new_block("b1", {}, {"control": "gfl_fw"}, row, 3.0, lines) is None
+    assert lines == [cst.LINE_FW_Q.format(unit="b1", droop=4.0)]
+
+
+def test_files_that_disagree_on_a_units_control_are_refused(gfl_hub):
+    """The sidecar's control differs from the campus file's: refused, nothing written."""
+    _run(gfl_hub)
+    side = ce._island_paths(gfl_hub)[0]
+    config = json.loads(side.read_text())
+    config["units"]["bess"]["control"] = "gfl_pq"
+    config["units"]["bess"].pop("qu_points")
+    side.write_text(json.dumps(config))
+    before = side.read_bytes(), (ce.campus_dir(gfl_hub) / ce.CAMPUS_FILE).read_bytes()
+    with pytest.raises(HTTPException) as exc:
+        cst.apply(gfl_hub)
+    assert exc.value.status_code == 422 and "in the island data" in exc.value.detail
+    assert (
+        side.read_bytes(),
+        (ce.campus_dir(gfl_hub) / ce.CAMPUS_FILE).read_bytes(),
+    ) == before
+
+
+def test_the_ledger_names_the_assumed_k_gfm_min_the_unit_holds(hub):
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    spec["campus"]["units"][_uid(hub, "bess")]["island"]["k_gfm_min"] = _a(0.8)
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    _run(hub)
+    assert (
+        cst.LINE_K_GFM.format(unit=_uid(hub, "bess"), k=0.8)
+        in cst.proposal(hub)["ledger"]
+    )
+
+
+def test_a_later_apply_keeps_the_gfm_settings_own_record_keys(hub):
+    """P3: a control-strategy apply after a GFM-settings one keeps its recommendation_mtime."""
+    cit.record_applied(
+        hub,
+        [],
+        from_basis="the recommendation's current value",
+        recommendation_mtime=12.5,
+    )
+    cit.record_applied(
+        hub, [{"unit": "u", "field": "control", "from": "a", "to": "b"}], ledger=["l"]
+    )
+    rec = cit.applied_record(hub)
+    assert (
+        rec["recommendation_mtime"] == 12.5
+        and rec["from_basis"] == "the recommendation's current value"
+    )
+    assert rec["ledger"] == ["l"]
