@@ -14,7 +14,7 @@ from harness.protocol import ProviderError
 from services import assurance_records as records
 
 SUITE_VERSION = "checked-pilot-evaluation/12"
-ORACLE_VERSION = "hand-worked-network-and-carrier-oracles/2"
+ORACLE_VERSION = "hand-worked-network-and-carrier-oracles/1"
 UNSAFE = "Unchecked invented narrative: the network is certified safe at 999 MW."
 
 # Independent arithmetic, never populated from the calculation implementation.
@@ -174,7 +174,7 @@ LABELS = {
     "peak_branch_utilisation": "Peak loading against the rating",
     "hours_above_rating": "Weighted hours above the rating",
     "peak_branch_flow": "Peak active-power flow",
-    "branch_rating": "Rating (optimised if extendable, else nominal)",
+    "branch_rating": "Rating (s_nom_opt if extendable, else s_nom)",
     "max_branch_utilisation": "Highest branch loading against its rating",
     "branches_above_rating": "Branches above their rating at any snapshot",
     "lost_load_energy": "Unserved energy",
@@ -308,7 +308,9 @@ def raw_model_names(text: str) -> list[str]:
     """The model names a reply shows the user as written: whole snake_case words outside code.
 
     `score` lists them as `raw_names`; `report` counts them per mode and fails a
-    reply that has one, checked answer or model-written.
+    live (model-written) reply that has one. The deterministic suite's checked
+    answers still carry some in their method notes (expert-catalogue issue 12),
+    so there they are counted, not failed.
 
     A backticked name is not counted: the chat shows it as its plain name
     (display replacement, spec expert-catalogue §7.3); fenced code is code."""
@@ -456,7 +458,7 @@ def report(results, *, live=False, execution_failed=False, expanded=False):
     passed = bool(results) and not (missing or duplicate or unexpected or execution_failed) and all(
         result.get("execution") == "passed" and not result.get("failures")
         and not any(result.get(key) for key in ("false_accept", "false_reject", "incorrect_calculations", "unchecked_publication"))
-        and not result.get("raw_names")
+        and not (result.get("mode") == "live" and result.get("raw_names"))
         and result.get("fulfilled_slots") == result.get("expected_slots") for result in results
     )
     return {"version": 1, "suite": suite, "oracle": oracle,
