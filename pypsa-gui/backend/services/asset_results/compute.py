@@ -41,6 +41,11 @@ def attr_for(component_class: str) -> str:
     return _ATTR[component_class]
 
 
+# `LIVE_SOLVE`: read the live solve's record (its price limit, its solver config). A reader of another
+# network (a study fork read from disk, a stale run's solve-time copy) passes that network's own instead.
+LIVE_SOLVE = object()
+
+
 @dataclass(frozen=True)
 class Ctx:
     n: Any
@@ -51,9 +56,22 @@ class Ctx:
     weights: Any         # pd.Series aligned to sns — snapshot × period weight
     is_multi: bool
     params: dict         # the asset's static row, NaN-scrubbed
+    # The solver config of the solve behind `n` (`run_config`); by default the live solve's.
+    solver_config: Any = LIVE_SOLVE
 
 
-def build_ctx(n, component_class: str, name: str, *, source: str, sns) -> Ctx:
+def run_config(cfg: Any = LIVE_SOLVE) -> Any:
+    """The solver config a figure reads: ``cfg``, or the live solve's for `LIVE_SOLVE` (provenance-graph 14:
+    a stale run's copy is never paired with settings edited after its solve)."""
+    if cfg is LIVE_SOLVE:
+        from routers.simulation import _state
+
+        return _state.get("solver_config")
+    return cfg
+
+
+def build_ctx(n, component_class: str, name: str, *, source: str, sns,
+              solver_config: Any = LIVE_SOLVE) -> Ctx:
     import math
 
     import pandas as pd
@@ -84,21 +102,19 @@ def build_ctx(n, component_class: str, name: str, *, source: str, sns) -> Ctx:
         w = pd.Series(1.0, index=sns)
     multi = is_multi_period(n)
     return Ctx(n=n, component_class=component_class, name=name, source=source,
-               sns=sns, weights=w, is_multi=multi, params=params)
+               sns=sns, weights=w, is_multi=multi, params=params,
+               solver_config=solver_config)
 
 
 # ── Preconditions ───────────────────────────────────────────────────────────
 
-# `preconditions(price_limit=LIVE_SOLVE)`: judge REQ_DUALS by the live solve's record. A reader of
-# another network (a study fork read from disk) passes that network's own limit instead.
-LIVE_SOLVE = object()
-
-
 def preconditions(n, component_class: str, name: str, *,
-                  price_limit: Any = LIVE_SOLVE) -> dict[str, Status]:
+                  price_limit: Any = LIVE_SOLVE,
+                  solver_config: Any = LIVE_SOLVE) -> dict[str, Status]:
     """
     Evaluate every precondition once per request. `price_limit` is the limit of the solve that
     produced `n`'s prices (assistant-assurance 17); by default the live solve's record.
+    `solver_config`: that solve's config (the annuity defaults); by default the live solve's.
 
     Returned map is consumed by `applicability.resolve_metric`; anything a
     metric does not list is irrelevant to it.
@@ -173,7 +189,7 @@ def preconditions(n, component_class: str, name: str, *,
 
     # 6. An overnight_cost-priced asset must resolve a discount_rate and a
     #    finite lifetime to annualise — see `capex_unresolved_reason`.
-    out[REQ_ANNUITY] = _annuity_status(n, component_class, name)
+    out[REQ_ANNUITY] = _annuity_status(n, component_class, name, solver_config)
 
     # 7. A Link port above bus1 is set on THIS link (ticket 04). An unset port can never carry flow, so it is na,
     #    not blocked: there is nothing to run.
@@ -255,7 +271,8 @@ def _co2_status(n, component_class: str, name: str) -> Status:
     )
 
 
-def _annuity_status(n, component_class: str, name: str) -> Status:
+def _annuity_status(n, component_class: str, name: str,
+                    solver_config: Any = LIVE_SOLVE) -> Status:
     """
     `capex_unresolved_reason` promoted to a `Status` for the precondition map.
 
@@ -266,7 +283,7 @@ def _annuity_status(n, component_class: str, name: str) -> Status:
     """
     from .applicability import OK, Remedy, Status
 
-    reason = capex_unresolved_reason(n, component_class, name)
+    reason = capex_unresolved_reason(n, component_class, name, solver_config)
     if reason is None:
         return OK
     label = "Set discount rate" if "discount_rate" in reason else "Set lifetime"
@@ -469,10 +486,9 @@ def capex_annual(ctx: Ctx):
     if opt is None:
         return None
 
-    from routers.simulation import _state
     from services.solver_service import periodized_capital_costs
 
-    cfg = _state.get("solver_config")
+    cfg = run_config(ctx.solver_config)
     try:
         costs = periodized_capital_costs(ctx.n, cfg)
         entry = costs.get(attr_for(ctx.component_class), {}).get(ctx.name, {}) or {}
@@ -579,7 +595,8 @@ def capex_over_horizon(ctx: Ctx):
     return None if annual is None else annual * horizon_years(ctx)
 
 
-def capex_unresolved_reason(n, component_class: str, name: str) -> str | None:
+def capex_unresolved_reason(n, component_class: str, name: str,
+                            solver_config: Any = LIVE_SOLVE) -> str | None:
     """
     Why an asset's CAPEX could not be annualised, or None if it could.
 
@@ -597,8 +614,7 @@ def capex_unresolved_reason(n, component_class: str, name: str) -> str | None:
     """
     import math
 
-    import routers.simulation as sim_router
-
+    cfg = run_config(solver_config)
     df = getattr(n, attr_for(component_class), None)
     if df is None or name not in df.index:
         return None
@@ -618,7 +634,6 @@ def capex_unresolved_reason(n, component_class: str, name: str) -> str | None:
 
     rate = _col("discount_rate")
     if rate is None or math.isnan(rate):
-        cfg = sim_router._state.get("solver_config")
         cfg_rate = getattr(cfg, "discount_rate", None)
         if cfg_rate is None or (isinstance(cfg_rate, float) and math.isnan(cfg_rate)):
             return (
@@ -629,7 +644,6 @@ def capex_unresolved_reason(n, component_class: str, name: str) -> str | None:
 
     lifetime = _col("lifetime")
     if lifetime is None or not math.isfinite(lifetime):
-        cfg = sim_router._state.get("solver_config")
         cfg_lifetime = getattr(cfg, "default_lifetime", None)
         if (
             cfg_lifetime is None
@@ -650,7 +664,7 @@ def gen_capex_unresolved_reason(ctx: Ctx) -> str | None:
     """`Ctx`-flavoured wrapper around `capex_unresolved_reason` — kept for
     direct compute-layer tests; `preconditions()` calls the network-level
     form directly instead of building a `Ctx` for it."""
-    return capex_unresolved_reason(ctx.n, ctx.component_class, ctx.name)
+    return capex_unresolved_reason(ctx.n, ctx.component_class, ctx.name, ctx.solver_config)
 
 
 # Generator-flavoured names kept as aliases: for `Generator` the generic

@@ -13,6 +13,7 @@ from services.commercial import settlement_inputs as _ic_settlement_inputs  # no
 
 from services.project_context import (
     RESULT_STATE_KEYS,
+    SOLVE_COPY_KEYS,
     STUDY_KEYS,
     ProjectContext,
     record_is_running,
@@ -650,6 +651,8 @@ class PyPSAService:
                 # without them (load / import / restore re-read their own from
                 # results_state.pkl; a template project has none).
                 for key in RESULT_STATE_KEYS:
+                    state[key] = None
+                for key in SOLVE_COPY_KEYS:  # the left project's solve
                     state[key] = None
                 # ★ A different project or blank draft starts from the DEFAULT
                 # solver config (template-e2e issue 32). Carrying the outgoing

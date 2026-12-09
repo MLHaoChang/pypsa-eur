@@ -101,6 +101,11 @@ TABLE: tuple[Entry, ...] = (
     ),
     _f("layout.json", _ALL, "diagram layout"),
     _f("results_state.pkl", _ALL, "side results of the last solve"),
+    _f(
+        "solve_snapshot.nc",
+        _ALL,
+        "the network the last solve solved, served while its run is stale (pg 14)",
+    ),
     _f("adequacy_worksheet.json", _ALL, "the adequacy worksheet"),
     _f("adequacy_stress_scenarios.json", _ALL | {TEMPLATE}, "Class-C stress scenarios"),
     _f("asset_health.json", _ALL, "outage-rate provenance ledger (review S7)"),

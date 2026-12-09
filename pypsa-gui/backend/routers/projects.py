@@ -132,7 +132,8 @@ _SCENARIO_BUNDLE_META_KEYS = ("owner_bundle_id", "owner_bundle_base", "scenario_
 # The bundle files `_save_context` writes itself on every save. `_carry_sidecars_on_move`
 # copies every OTHER `_BUNDLE_FILES` entry from the source project; these it must
 # not touch, or it would overwrite the freshly written network with the source's.
-_SAVE_WRITTEN_FILES = frozenset({"network.nc", "metadata.json", "solver_config.json", "user_ts.json", "results_state.pkl"})
+_SAVE_WRITTEN_FILES = frozenset({"network.nc", "metadata.json", "solver_config.json", "user_ts.json", "results_state.pkl",
+                                 "solve_snapshot.nc"})
 
 # Cap on the serialized blank-canvas layout document. Even a large network's
 # schematic is a few hundred KB of coordinates; 4 MB bounds a malformed or
@@ -660,6 +661,24 @@ def _register_created_context() -> None:
     PyPSAService.register(key, ctx)
 
 
+def _read_solve_snapshot(path: pathlib.Path):
+    import pypsa
+
+    n = pypsa.Network()
+    with PyPSAService.get_netcdf_io_lock():
+        PyPSAService.import_network_from_netcdf(n, path)
+    return n
+
+
+def _restore_solve_snapshot(project_dir: pathlib.Path, state_update) -> None:
+    """The saved copy of the last solve's network (provenance-graph 14), or none: cleared first so a project
+    without one never serves another's."""
+    from services import solve_snapshot
+
+    state_update(**{solve_snapshot.KEY: None})
+    solve_snapshot.restore(project_dir, state_update, _read_solve_snapshot)
+
+
 def _restore_results_state(project_dir: pathlib.Path, project_name: str) -> None:
     """
     Reset and (if present) restore `_state` side-results from
@@ -680,6 +699,7 @@ def _restore_results_state(project_dir: pathlib.Path, project_name: str) -> None
     # Every caller (load, bundle import, Saved-snapshot restore) restores the
     # active ctx from these files, so both are set here, together.
     _restore_network_revision(PyPSAService.get_active_context(), project_dir)
+    _restore_solve_snapshot(project_dir, _sim_state_update)
     results_path = project_dir / "results_state.pkl"
     if not results_path.exists():
         _keep_lp_dispatch({}, project_name, project_dir)
@@ -3466,6 +3486,13 @@ def _write_context(
         except OSError:
             pass
 
+    # The network the last solve solved, so the run still serves its own figures after an edit
+    # (provenance-graph 14); no copy held removes an earlier save's file.
+    from services import solve_snapshot
+    with PyPSAService.get_netcdf_io_lock():
+        solve_snapshot.save(ctx, dest, lambda path, snap: _atomic_write_with(
+            path, lambda p: PyPSAService.export_network_to_netcdf(snap, p)))
+
     # Save all time series (user-uploaded + captured from network) alongside the
     # network, reading THIS ctx's own store — never "whatever is active on the
     # calling thread", which is how a background save used to be able to write
@@ -3912,6 +3939,7 @@ def _hydrate_context_from_disk(ctx, src: pathlib.Path, name: str, *, allow_netwo
     # reset the keys first so a project without a pkl can't inherit ghost state.
     for k in _RESULTS_STATE_KEYS:
         ctx.solver_state[k] = None
+    _restore_solve_snapshot(src, ctx.solver_state.update)
     results_path = src / "results_state.pkl"
     if results_path.exists():
         try:

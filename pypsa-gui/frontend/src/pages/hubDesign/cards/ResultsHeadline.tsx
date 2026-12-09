@@ -23,7 +23,7 @@ import { useChapterTiles } from '../ChaptersSection'
 import { TABS } from '../../Results'
 import { useHubDesignStore } from '../hubDesignStore'
 import { useResultsOutOfDate } from '../../../hooks/useResultsOutOfDate'
-import { OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 
@@ -133,9 +133,12 @@ function LcoeFigure({ read }: { read: { kind: 'card'; card: HeadlineCard | null 
   const { value, basis } = headlineFigure(card)
   // No link of its own: LCOE lives on the Investment case tab, which the NPV figure already opens
   // (one entry point per destination, UX 23, 5).
+  // After an input edit the card is the last run's (provenance-graph 14): shown, marked stale.
+  const shownStale = outOfDate && cardState(card) === 'ready'
   return (
     <Kpi headline testId="hub-results-lcoe" label={words.label} value={value} basis={basis}
-      caveat={card.caveat} state={cardState(card)} reason={card.reason ?? undefined} />
+      caveat={card.caveat} state={shownStale ? 'stale' : cardState(card)}
+      reason={shownStale ? OUT_OF_DATE_FIGURES_REASON : card.reason ?? undefined} />
   )
 }
 
