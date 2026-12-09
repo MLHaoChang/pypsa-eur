@@ -48,7 +48,8 @@ TOOLS = [
         "refused. Safety: write.",
         {"project_id": {"type": "string"}},
         ["project_id"],
-    ),    _t(
+    ),
+    _t(
         "campus_control_strategy_card",
         "Preview applying a hub project's proposed control strategy "
         "(campus_control_strategy) without writing: the same card "
