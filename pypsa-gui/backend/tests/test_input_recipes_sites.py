@@ -49,6 +49,22 @@ def test_runs_read_finds_a_v1_solve_current(stamped, cached):
 
 
 @pytest.mark.parametrize("exact", [False, True])
+def test_runs_digest_set_with_one_recipe_and_unreadable_inputs(monkeypatch, exact):
+    """`runs._digest_set`: with the single real recipe it is master's read, `(fp, {fp})`; an empty or failed
+    hash reads `(None, {})` on both the single- and the multi-recipe path."""
+    ctx = fixture_ctx()
+    assert runs._digest_set(ctx, exact=exact) == (V1[exact], frozenset((V1[exact],)))
+    assert runs.input_fingerprint(ctx, exact=exact, recorded=V1[exact]) == V1[exact]
+    monkeypatch.setattr(W, "_network_input_fingerprint", lambda c, **k: "")
+    assert runs._digest_set(ctx, exact=exact) == (None, frozenset())
+    assert runs.input_fingerprint(ctx, exact=exact) is None
+    newer_recipe(monkeypatch)
+    monkeypatch.setattr(W, "input_digest_set", lambda c, **k: ("", frozenset({""})))
+    assert runs._digest_set(ctx, exact=exact)[0] is None
+    assert runs.input_fingerprint(ctx, exact=exact, recorded="") is None
+
+
+@pytest.mark.parametrize("exact", [False, True])
 def test_runs_wrappers_take_the_recorded_value(stamped, exact):
     recorded = V1[exact]
     assert runs.input_fingerprint(stamped, exact=exact, recorded=recorded) == recorded
@@ -126,6 +142,58 @@ def test_create_chart_charts_results_of_a_v1_solve(stamped, monkeypatch, tmp_pat
     with pytest.raises(HTTPException) as failure:
         assistant_tools.create_chart("Generator", "p", ["gt"], "result")
     assert failure.value.detail["error_kind"] == "chart_results_unavailable"
+
+
+def _chart_setup(stamped, monkeypatch, tmp_path):
+    import uuid
+
+    from services import assistant_tools, chat_tools
+
+    stamped.project_uuid = uuid.uuid4()
+    solved_dispatch(stamped)
+    active(monkeypatch, stamped)
+    monkeypatch.setattr(
+        assistant_tools,
+        "_project",
+        lambda: (types.SimpleNamespace(id=stamped.project_uuid), tmp_path, None),
+    )
+    monkeypatch.setattr(chat_tools, "dispatch_status", lambda: {"state": "fresh"})
+    monkeypatch.setattr(
+        chat_tools,
+        "_publish_sealed_export",
+        lambda root, record, data, name, mime: ({"file_id": "f"}, record),
+    )
+    return assistant_tools
+
+
+@pytest.mark.parametrize("race", ["edit", "swap"])
+def test_create_chart_refuses_a_change_while_rendering(
+    stamped, monkeypatch, tmp_path, race
+):
+    """The re-check after rendering (~l.981): an input edit, or another active context, between the first
+    check and the publish is refused; with neither, a v1 stamp publishes (the pin above)."""
+    import copy
+
+    from fastapi import HTTPException
+    from matplotlib.figure import Figure
+
+    tools = _chart_setup(stamped, monkeypatch, tmp_path)
+    real = Figure.savefig
+
+    def savefig(self, *a, **k):
+        if race == "edit":
+            edit(stamped)
+        else:
+            active(monkeypatch, copy.copy(stamped))  # same inputs, another context
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Figure, "savefig", savefig)
+    with pytest.raises(HTTPException) as failure:
+        tools.create_chart("Generator", "p", ["gt"], "result")
+    assert (
+        failure.value.status_code == 409
+        and failure.value.detail["error_kind"] == "chart_source_changed"
+    )
 
 
 # ── services/energy_flows_read.py / services/load_shape_read.py ───────────────
