@@ -81,7 +81,9 @@ def class_shares(classes, shares: DcSharesSpec) -> dict[str, float]:
     lands on support). Compute takes no non-IT."""
     own = {"chillers": shares.chiller_share, "mechanical": shares.mech_share}
     out = {k: own[k] for k in ("chillers", "mechanical") if k in classes}
-    out["support"] = 1.0 - sum(out.values())
+    # Clamped: at the share tolerance (sum up to 1 + 1e-9) the remainder would
+    # be a hair below 0, and no split load is negative (GK A (47) R2).
+    out["support"] = max(0.0, 1.0 - sum(out.values()))
     return out
 
 
@@ -126,8 +128,13 @@ def demands(
 
 def fit_count(demand_mw: float, group_mw: float) -> int:
     """The smallest count ≥ 1 with count × group_mw ≥ demand_mw − TOL. An
-    exact multiple gives that multiple, never one more from float error."""
-    k = max(1, math.ceil(demand_mw / group_mw))
+    exact multiple gives that multiple, never one more from float error.
+    A demand beyond ``MAX_COUNT`` groups (or not finite) gives ``MAX_COUNT + 1``
+    at once, which every caller refuses: the loops below stay bounded."""
+    ratio = demand_mw / group_mw
+    if not math.isfinite(ratio) or ratio > MAX_COUNT + 1:
+        return MAX_COUNT + 1
+    k = max(1, math.ceil(ratio))
     while k > 1 and demand_mw <= (k - 1) * group_mw + TOL:
         k -= 1
     while demand_mw > k * group_mw + TOL:
@@ -148,8 +155,8 @@ def du_count(layout: DcLayoutSpec, it_mw: float) -> tuple[int, str]:
         n, basis = fit_count(it_mw, count * c.mva * SIZING_PF), "compute group"
     if n > MAX_COUNT:
         raise DcLayoutError(
-            f"dc_load.layout.du_count: {it_mw:g} MW of IT needs {n} deployment units of this "
-            f"size, more than {MAX_COUNT}; enter larger units",
+            f"dc_load.layout.du_count: {it_mw:g} MW of IT needs more than {MAX_COUNT} "
+            "deployment units of this size; enter larger units",
             "dc_load.layout.du_count",
         )
     return n, basis
@@ -232,15 +239,19 @@ def resolve(layout: DcLayoutSpec, it_mw: float, it, nonit, office) -> Resolved:
             # DUs are identical: the demand of one is every DU's.
             demand = d[(unit, cls)]
             field = f"dc_load.layout.{prefix}.{cls}.count"
-            if spec.count is None:
+            if not math.isfinite(demand):
+                # A NaN peak would pass every comparison below (GK A (47) review).
+                problems.append((field, f"{cls} in {where}: the peak is not a number"))
+                out[kind][cls] = ClassRow(spec.count or 1, spec.count is None, demand)
+            elif spec.count is None:
                 k = fit_count(demand, spec.mva * SIZING_PF)
                 if k > MAX_COUNT:
                     problems.append(
                         (
                             field,
-                            f"{cls} in {where}: peak {demand:.3f} MW needs {k} "
-                            f"transformers of {spec.mva:g} MVA, more than "
-                            f"{MAX_COUNT}; enter a larger rating",
+                            f"{cls} in {where}: peak {demand:.3f} MW needs more than "
+                            f"{MAX_COUNT} transformers of {spec.mva:g} MVA; enter a "
+                            "larger rating",
                         )
                     )
                 out[kind][cls] = ClassRow(k, True, demand)

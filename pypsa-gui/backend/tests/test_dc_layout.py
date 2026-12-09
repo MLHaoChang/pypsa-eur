@@ -381,10 +381,18 @@ def test_the_default_layout_is_accepted_at_the_template_defaults(tid):
 
 @pytest.mark.parametrize("tid", DC)
 def test_the_default_layout_is_accepted_at_pue_2(tid):
-    """At PUE 2.0 the counts not entered grow to fit. The single-year template's
-    own peak check refuses PUE 2.0, so its built network is resolved directly."""
-    spec = T.dc_load_spec(tid, {"layout": {}}).model_copy(update={"pue_at_design": 2.0})
-    r = T._resolve_layout(spec, T.BUILDERS[tid](load_spec=spec))
+    """At PUE 2.0 the counts not entered grow to fit. The staged template goes
+    through create; the single-year template's own peak check refuses PUE 2.0
+    before the layout is read, so its built network is resolved directly.
+    ``it_load`` is the critical share of the facility load (PUE included), so
+    the compute peak per DU grows with PUE although the IT MW does not."""
+    if tid == "eh_datacenter_staged":
+        r = T.dc_load_spec(tid, {"layout": {}, "pue_at_design": 2.0})._layout_resolved
+    else:
+        spec = T.dc_load_spec(tid, {"layout": {}}).model_copy(
+            update={"pue_at_design": 2.0}
+        )
+        r = T._resolve_layout(spec, T.BUILDERS[tid](load_spec=spec))
     lower = T.dc_load_spec(tid, {"layout": {}})._layout_resolved
     assert r.du["compute"].demand_mw > lower.du["compute"].demand_mw
     mva = {"compute": 4.0, "support": 2.0, "chillers": 4.0, "mechanical": 1.5}
@@ -515,7 +523,7 @@ def test_99_derived_units_are_accepted_and_100_refused():
         L.du_count(_layout(), 99 * 2 * 4.0 * 0.95 + 1.1e-9)
     assert (
         exc.value.field == "dc_load.layout.du_count"
-        and "100 deployment units" in str(exc.value)
+        and "needs more than 99 deployment units" in str(exc.value)
     )
 
 
@@ -533,3 +541,66 @@ def test_a_split_over_no_units_is_refused():
     with pytest.raises(L.DcLayoutError) as exc:
         L.split(_layout(), 0, [1.0], [1.0], [1.0])
     assert exc.value.field == "dc_load.layout.du_count"
+
+
+# ── GK A (47) review of #2461: R1–R3 and the NaN guard ───────────────────────
+
+
+@pytest.mark.parametrize(
+    "demand, group", [(1e300, 1.0), (1.0, 1e-300), (float("inf"), 1.0)]
+)
+def test_a_count_beyond_99_groups_is_refused_at_once(demand, group):
+    import time
+
+    t0 = time.perf_counter()
+    assert L.fit_count(demand, group) == 100
+    assert time.perf_counter() - t0 < 0.5
+
+
+def test_a_tiny_rating_or_a_huge_peak_refuses_promptly():
+    import time
+
+    tiny = _layout(
+        du_count=1,
+        classes={"compute": {}, "support": {}, "chillers": {"mva": 1e-300}},
+        shares={"core_share": 0.0, "chiller_share": 1.0, "mech_share": 0.0},
+    )
+    for layout, nonit in ((tiny, 1.0), (_chillers_only(None), 1e300)):
+        t0 = time.perf_counter()
+        with pytest.raises(L.DcLayoutError, match="more than 99 transformers"):
+            L.resolve(layout, 1.0, [1.0], [nonit], [0.0])
+        assert time.perf_counter() - t0 < 0.5
+    t0 = time.perf_counter()
+    with pytest.raises(L.DcLayoutError, match="more than 99 deployment units"):
+        L.du_count(_layout(du_it_mw=1e-300), 1.0)
+    assert time.perf_counter() - t0 < 0.5
+
+
+def test_no_split_load_is_negative_at_the_share_tolerance():
+    layout = _layout(shares={"chiller_share": 0.75, "mech_share": 0.25 + 0.9e-9})
+    parts = L.split(layout, 3, [5.0, 6.0], [7.0, 9.0], [1.0, 2.0])
+    assert min(float(np.min(p)) for p in parts.values()) >= 0.0
+    assert _close(parts[("du01", "support", "cooling")], [0.0, 0.0])
+
+
+def test_fit_count_at_the_tolerance_point():
+    """A demand exactly one tolerance above a whole number of groups still fits it."""
+    assert L.fit_count(1.0 + 1e-9, 1.0) == 1
+    assert L.fit_count(2.0 + 1e-9, 1.0) == 2
+    assert L.fit_count(2.0 + 1.1e-9, 1.0) == 3
+
+
+def test_an_entered_group_accepts_a_peak_exactly_one_tolerance_above_its_rating():
+    r = L.resolve(_chillers_only(), 1.0, [1.0], [4.0 * 0.95 + 1e-9], [0.0])
+    assert r.du["chillers"].count == 1
+
+
+def test_a_nan_peak_is_refused_naming_the_class():
+    with pytest.raises(L.DcLayoutError) as exc:
+        L.resolve(_chillers_only(), 1.0, [1.0], [float("nan")], [0.0])
+    # The NaN non-IT reaches support (a zero share of it) and chillers: both are named.
+    assert exc.value.field == "dc_load.layout.classes.support.count"
+    for cls in ("support", "chillers"):
+        assert f"{cls} in the deployment unit (du01): the peak is not a number" in str(
+            exc.value
+        )
