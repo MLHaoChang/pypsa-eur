@@ -24,7 +24,6 @@ from services.reports import formatting as F
 from services.reports.assemble import evidence_only_document
 from services.reports.docx_writer import SECTION_TITLES
 from services.reports.evidence import (
-    NO_DATA_HINTS,
     NO_STUDY_HINT_DISPLAY,
     WORKSHEET_SECTION,
     collect_evidence,
