@@ -3,7 +3,7 @@
 
 # 18 Hydrogen headline cards: one shared kg constant and a route test for `run.cfg`
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: 11 merged, PG 14 (#2409) merged
@@ -17,5 +17,11 @@ Source: #2413 review (GK A nits, not blocking)
 
 ## Acceptance criteria
 
-- [ ] One constant for the kg conversion, used by `lcoh.py` and `headline_kpis.py`; no figure changes.
-- [ ] A route test for `GET /results/headline_kpis` on a study run whose config differs from the live one: the hydrogen cards equal `get_lcoh` for that run.
+- [x] One constant for the kg conversion, used by `lcoh.py` and `headline_kpis.py`; no figure changes.
+- [x] A route test for `GET /results/headline_kpis` on a study run whose config differs from the live one: the hydrogen cards equal `get_lcoh` for that run.
+
+## Comments
+
+### Builder, 2026-12-09: done in #2487
+
+`lcoh.MWH_PER_KG_H2` is the one factor; `headline_kpis` imports it. `tests/test_gr18_headline_hydrogen_run.py` moves the live discount rate and the electrolyser cost after the solve: headline and `/lcoh` are both served `out_of_date`, equal, and read the snapshot run's own cfg, frames and price limit (a live-cfg mutant fails it).
