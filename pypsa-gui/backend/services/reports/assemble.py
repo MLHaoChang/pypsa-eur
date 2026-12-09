@@ -302,7 +302,7 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
         # A study that applies and was not run keeps the verdict; the figures still lead.
         status = "not_established"
         blocks.append(Callout(kind="not_established",
-                              text="No reliability results. "
+                              text="No reliability results: "
                                    f"{NO_STUDY_HINT_DISPLAY}."))
     if "completeness" in evidence.tables:
         blocks.append(TableRef(table_id="completeness"))
