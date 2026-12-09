@@ -232,8 +232,10 @@ def test_a_missing_base_fails_under_ci_and_premerge(no_base, monkeypatch, var):
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("PREMERGE", raising=False)
     monkeypatch.setenv(var, "1")
-    with pytest.raises(pytest.fail.Exception):
+    # A skip would escape pytest.raises(fail) and mark the test skipped, not failed.
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as e:
         _base_snapshot()
+    assert e.type is pytest.fail.Exception
 
 
 def test_a_missing_base_skips_outside_ci(no_base, monkeypatch):
