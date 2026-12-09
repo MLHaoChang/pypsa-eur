@@ -5521,6 +5521,7 @@
         "storage-unit-cost/1",
         "carrier-energy/1",
         "branch-loading/1",
+        "branch-loading/2",
         "network-loading/1",
         "lost-load/1",
         "bus-price/1",
@@ -6845,7 +6846,7 @@
    "definitions": {
     "ac_branch_rating": {
      "formula_id": "ac-branch-rating/1",
-     "label": "Rating (s_nom_opt if extendable, else s_nom)",
+     "label": "Rating (optimised if extendable, else nominal)",
      "unit": "MVA"
     },
     "ac_hours_above_rating": {
@@ -6876,6 +6877,36 @@
     "branch_rating": {
      "formula_id": "branch-rating/1",
      "label": "Rating (s_nom_opt if extendable, else s_nom)",
+     "unit": "MVA"
+    },
+    "hours_above_rating": {
+     "formula_id": "branch-weighted-hours-above-rating/1",
+     "label": "Weighted hours above the rating",
+     "unit": "h"
+    },
+    "peak_branch_flow": {
+     "formula_id": "branch-peak-active-flow/1",
+     "label": "Peak active-power flow",
+     "unit": "MW"
+    },
+    "peak_branch_utilisation": {
+     "formula_id": "branch-peak-utilisation/1",
+     "label": "Peak loading against the rating",
+     "unit": "%"
+    }
+   },
+   "metrics": [
+    "peak_branch_utilisation",
+    "hours_above_rating",
+    "peak_branch_flow",
+    "branch_rating"
+   ]
+  },
+  "branch-loading/2": {
+   "definitions": {
+    "branch_rating": {
+     "formula_id": "branch-rating/1",
+     "label": "Rating (optimised if extendable, else nominal)",
      "unit": "MVA"
     },
     "hours_above_rating": {
@@ -8017,6 +8048,7 @@
      "storage-unit-cost/1",
      "carrier-energy/1",
      "branch-loading/1",
+     "branch-loading/2",
      "network-loading/1",
      "lost-load/1",
      "bus-price/1",

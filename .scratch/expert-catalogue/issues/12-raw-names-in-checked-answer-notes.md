@@ -3,7 +3,7 @@
 
 # 12 Plain names in the checked answers' method notes
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none
@@ -29,3 +29,5 @@ Rewrite each note in plain names (spec §3.6), then make `report` fail a determi
 - Each changed label's oracle and receipt pins move in the same PR (`ORACLE_VERSION` if a public label changes).
 
 Reopened 2026-12-09: #2469's plain branch rating label changed the frozen `branch-loading/1` profile and turned master red (`test_the_change_is_additive_against_master`), so it was reverted. The label returns as `branch-loading/2` (AA-V1-CHANGE-1, `/1` stays frozen with the old label), to be built after #2496 merges because both touch `branch_calculations.py` and `calculations.py`. The pilot report's raw-name check goes back with it.
+
+Done 2026-12-09: only the branch rating label still carried a raw name in the suite (the other notes listed above were already plain). It ships as `branch-loading/2` (`/1` frozen byte-for-byte); `ac-branch-loading/1` is new versus BASE and carries the plain label directly. `report` fails a raw name in both modes; the reliability_cases suite is scanned too (none found). `ORACLE_VERSION` is `.../2`. Existing answers keep `branch-loading/1`, so their definition hash is unchanged and they do not show `definition_changed`; only new answers use `/2`.
