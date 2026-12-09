@@ -44,6 +44,7 @@ PUT    /api/campus-electrical/{name}/grid-readiness/limits/{item}  write path:na
 PUT    /api/campus-electrical/{name}/grid-code-setting  write path:name
 PATCH  /api/campus-electrical/{name}/island  write path:name
 PUT    /api/campus-electrical/{name}/island  write path:name
+POST   /api/campus-electrical/{name}/island/control-strategy/apply  write path:name
 DELETE /api/campus-electrical/{name}/island/cuts  write path:name
 POST   /api/campus-electrical/{name}/island/cuts/apply  write path:name
 POST   /api/campus-electrical/{name}/island/cuts/apply/cancel  write path:name
