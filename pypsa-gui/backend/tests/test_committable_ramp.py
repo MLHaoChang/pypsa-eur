@@ -14,6 +14,17 @@ from services.solver import committable_ramp as R
 P = 20.0  # module size, MW
 
 
+@pytest.fixture(autouse=True)
+def _restore_pypsa_log_level():
+    """``_model`` quiets the ``pypsa`` logger; put its level back after each
+    test, so a later test on the same worker still sees pypsa's INFO lines
+    (``test_qa_step0a`` S0.6 failed after this file under xdist)."""
+    lg = logging.getLogger("pypsa")
+    level = lg.level
+    yield
+    lg.setLevel(level)
+
+
 def _net(load=(5.0, 15.0, 20.0, 10.0), *, modules=1, plain_ext=True, **gt):
     """Issue 53's repro: a load, 4 MW of PV, an extendable backup and a committable modular unit."""
     n = pypsa.Network()
