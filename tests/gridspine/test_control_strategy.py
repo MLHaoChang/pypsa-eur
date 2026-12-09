@@ -1068,7 +1068,11 @@ def test_exactly_at_the_target_is_done_and_not_near_edge():
         )
     )
     assert r.loc["PV1", "band"] == "moderate" and not r.loc["PV1", "near_edge"]
-    units += [Unit("B1", "bess", "R", 64.0), Unit("B2", "bess", "R", 64.0)]
+    units += [
+        Unit("B1", "bess", "R", 64.0),
+        Unit("B2", "bess", "R", 64.0),
+        Unit("B3", "bess", "R", 64.0),
+    ]
     strength = {
         "B": BusStrength(256.0, 0.0),
         "R": BusStrength(1e4, 0.0),
