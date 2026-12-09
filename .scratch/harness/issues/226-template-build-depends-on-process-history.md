@@ -3,7 +3,7 @@
 
 # An in-memory template build depends on what the process built before
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none
@@ -36,3 +36,5 @@ a.links.loc["grid_import", "efficiency2"], b.links.loc["grid_import", "efficienc
 - Check the other templates for links that set `efficiency{k}` without `bus{k}`.
 
 ## Comments
+
+Done: `grid_import` (concentrator) takes `efficiency2=1.0` explicitly; the ammonia build fills the NaN `efficiency2` of its port-2-less Links with 1.0. `tests/test_template_build_process_history.py` builds fresh and after port-2 builds in subprocesses and compares fingerprints. DC 03 follow-up (b) shares this root cause (covered for `build_eh_ammonia_staged` on master); (c) does not: `template_bytes()` differs in `xl/worksheets/sheet10.xml` (a catalogue sheet built from process-wide registered attributes), not in `efficiency2`.
