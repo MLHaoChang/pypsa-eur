@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The sidebar's project card no longer reads "Saved" while a solve's results are unsaved. The status bar reads "Unsaved changes" instead of "0 unsaved changes", and Run sensitivities says the open project has unsaved changes, not unsaved edits.

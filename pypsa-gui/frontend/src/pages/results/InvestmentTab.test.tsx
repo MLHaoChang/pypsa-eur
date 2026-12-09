@@ -9,6 +9,7 @@ import { commercialApi, NoCommercialConfigError, SolverInFlightError } from '../
 import { networkApi } from '../../api/network'
 import InvestmentTab from './InvestmentTab'
 import { expectAllButtonsNamed } from '../../test-utils/accessibleName'
+import { returnToOrigin } from '../../layout/flowNavigation'
 
 vi.mock('../../api/commercial', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/commercial')>()
@@ -101,6 +102,49 @@ describe('InvestmentTab', () => {
     renderTab()
     await waitFor(() => expect(screen.getByTestId('ic-section-bill').getAttribute('title')).toMatch(/2040/))
     expect(screen.getByTestId('ic-section-bill').getAttribute('data-status')).toBe('not_established')
+  })
+
+  it('shows the participants read only, with one link to edit them in section 7e (K1)', async () => {
+    vi.mocked(commercialApi.getValueFlowsResult).mockResolvedValue(FLOWS as never)
+    useUIStore.setState({ uiMode: 'expert', economicsTabRequest: null })
+    renderTab()
+    const panel = await screen.findByRole('tabpanel')
+    const link = await within(panel).findByTestId('ic-participants-edit-link')
+    expect(link.textContent).toBe('Edit in section 7 ›')
+    expect(within(panel).queryAllByRole('textbox')).toEqual([])
+    expect(within(panel).queryAllByRole('spinbutton')).toEqual([])
+    expect(within(panel).queryAllByRole('combobox')).toEqual([])
+    fireEvent.click(link)
+    expect(useUIStore.getState().economicsTabRequest).toBe('parties')
+    expect(useUIStore.getState().activeSection).toBe('commercial')
+    expect(useUIStore.getState().flowReturn?.label).toBe('Participants')
+  })
+
+  it('in Guided, "Edit in section 7 ›" opens section 7 in place, with Back to Participants', async () => {
+    vi.mocked(commercialApi.getValueFlowsResult).mockResolvedValue(FLOWS as never)
+    useUIStore.setState({ uiMode: 'guided', economicsTabRequest: null, flowReturn: null })
+    renderTab()
+    fireEvent.click(await screen.findByTestId('ic-participants-edit-link'))
+    const ui = useUIStore.getState()
+    expect(ui.uiMode).toBe('guided')
+    expect(ui.activeSlidePanel).toBe('hubDesign')
+    expect(ui.activeSection).toBe('commercial')
+    expect(ui.flowReturn?.label).toBe('Participants')
+    // Back shows Investment case › Participants again, not Results' first tab.
+    expect(ui.flowReturn?.resultsBack).toEqual({ tab: 'investment', section: 'participants' })
+  })
+
+  it('in Guided, Back from section 7 shows Results › Investment case › Participants again', async () => {
+    vi.mocked(commercialApi.getValueFlowsResult).mockResolvedValue(FLOWS as never)
+    useUIStore.setState({ uiMode: 'guided', activeSlidePanel: 'results', activeSection: 'results',
+                          economicsTabRequest: null, flowReturn: null, resultsTabRequest: null })
+    renderTab()
+    fireEvent.click(await screen.findByTestId('ic-participants-edit-link'))
+    returnToOrigin()
+    const ui = useUIStore.getState()
+    expect(ui.activeSlidePanel).toBe('results')
+    expect(ui.resultsTabRequest).toBe('investment')
+    expect(ui.resultsSectionRequest).toBe('participants')
   })
 
   it('says when there is no result, when it failed, and when the config is invalid', async () => {

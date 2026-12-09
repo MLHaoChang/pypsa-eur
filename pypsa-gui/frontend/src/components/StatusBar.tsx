@@ -10,6 +10,9 @@ import { nk } from '../utils/queryKeys'
 import { formatRelativeTime } from '../utils/projectActions'
 import { objectiveBasis, objectiveFigure, objectiveName } from '../pages/results/costBasis'
 
+/** The dot's title when the project is unsaved with no undoable edit (finance-2 walkthrough 04). */
+export const UNSAVED_UNCOUNTED = 'Changes not yet saved, including ones the app made itself, such as a solve'
+
 const STATUS_COLORS: Record<string, string> = {
   idle: 'text-muted', running: 'text-warn', completed: 'text-success',
   failed: 'text-danger', aborted: 'text-muted',
@@ -142,8 +145,11 @@ export default function StatusBar() {
   const relative = formatRelativeTime(lastSavedIso)
   // Status text for the project saved-state: dirty wins over saved (a save 5m
   // ago is irrelevant once the user has made new edits).
+  // Depth 0 and unsaved: a write the undo stack does not count (a solve, a
+  // re-derived cost) is unsaved, so no count: "0 unsaved changes" read as clean.
   const savedLine = dirty
-    ? (dirtyCount === 1 ? '1 unsaved change' : `${dirtyCount} unsaved changes`)
+    ? (dirtyCount === 0 ? 'Unsaved changes'
+      : dirtyCount === 1 ? '1 unsaved change' : `${dirtyCount} unsaved changes`)
     : relative ? `Saved ${relative}`
     : null
 
@@ -175,7 +181,8 @@ export default function StatusBar() {
           style={{ background: dirtyUnknown ? 'var(--color-muted)' : dirty ? 'var(--color-warn)' : 'var(--color-success)' }}
           title={dirtyUnknown
             ? 'Unknown save state — could not reach the backend to check for unsaved edits'
-            : dirty ? `${dirtyCount} unsaved edit${dirtyCount === 1 ? '' : 's'}` : 'Project is up-to-date'}
+            : dirty ? (dirtyCount === 0 ? UNSAVED_UNCOUNTED
+              : `${dirtyCount} unsaved edit${dirtyCount === 1 ? '' : 's'}`) : 'Project is up-to-date'}
         />
         <span className="text-muted">{displayName}</span>
       </span>

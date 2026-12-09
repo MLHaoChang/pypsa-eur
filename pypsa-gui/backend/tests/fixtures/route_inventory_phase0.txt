@@ -34,6 +34,9 @@ DELETE  /api/campus-electrical/{name}/grid-readiness/limits/{item}              
 PUT     /api/campus-electrical/{name}/grid-readiness/limits/{item}                 -> put_grid_readiness_limit_api_campus_electrical__name__grid_readiness_limits__item__put
 GET     /api/campus-electrical/{name}/island                                       -> get_island_api_campus_electrical__name__island_get
 PUT     /api/campus-electrical/{name}/island                                       -> save_island_api_campus_electrical__name__island_put
+GET     /api/campus-electrical/{name}/island/control-strategy                      -> get_control_strategy_api_campus_electrical__name__island_control_strategy_get
+POST    /api/campus-electrical/{name}/island/control-strategy/apply                -> apply_control_strategy_api_campus_electrical__name__island_control_strategy_apply_post
+GET     /api/campus-electrical/{name}/island/control-strategy/card                 -> control_strategy_card_api_campus_electrical__name__island_control_strategy_card_get
 DELETE  /api/campus-electrical/{name}/island/cuts                                  -> clear_island_cuts_api_campus_electrical__name__island_cuts_delete
 GET     /api/campus-electrical/{name}/island/cuts                                  -> get_island_cuts_api_campus_electrical__name__island_cuts_get
 GET     /api/campus-electrical/{name}/island/cuts/apply                            -> island_cuts_status_api_campus_electrical__name__island_cuts_apply_get
