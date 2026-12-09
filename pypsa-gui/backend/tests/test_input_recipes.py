@@ -226,3 +226,187 @@ def test_the_chain_runs_through_narrowing_recipes_only(monkeypatch):
     ] == [98]
     monkeypatch.setattr(W, "INPUT_RECIPES", W.INPUT_RECIPES[1:])
     assert [r.version for r in W.vouching_recipes()] == [97, 1]
+
+
+# ── GK A: narrowing checked mechanically, forms kept apart, stamps written newest ──
+
+
+def _edits():
+    """Single-input edits of the fixture project, each as `(name, apply(ctx))`: every solver-config field
+    (finance included), one attribute per component class, a user_ts entry added, changed and removed, and the
+    snapshot weightings."""
+    import pandas as pd
+
+    def config(key, value):
+        return f"config:{key}", lambda c: c.solver_state["solver_config"].__setitem__(
+            key, value
+        )
+
+    def finance(key, value):
+        return f"finance:{key}", lambda c: c.solver_state["solver_config"][
+            "finance"
+        ].__setitem__(key, value)
+
+    def static(table, name, attr, value):
+        return f"{table}:{attr}", lambda c: getattr(c.network, table).__setitem__(
+            attr,
+            getattr(c.network, table)[attr].where(
+                getattr(c.network, table).index != name, value
+            ),
+        )
+
+    def ts_change(c):
+        key = ("loads", "p_set", "site")
+        c.user_ts[key] = c.user_ts[key].where(
+            c.user_ts[key].index != c.user_ts[key].index[0], 9.0
+        )
+
+    def ts_add(c):
+        c.user_ts[("generators", "p_max_pu", "added")] = pd.Series(
+            0.5, index=c.network.snapshots, name="added"
+        )
+
+    def ts_remove(c):
+        del c.user_ts[("generators", "p_max_pu", "pv")]
+
+    def weightings(c):
+        c.network.snapshot_weightings.loc[c.network.snapshots[0], "objective"] = 2.0
+
+    def series(c):
+        c.network.generators_t.p_max_pu.iloc[1, 0] = 0.15
+
+    return [
+        config("solver_name", "glpk"),
+        config("goal", {"kind": "renewable_share"}),
+        config("target_lole_h", 2.4),
+        config("new_field", 1),
+        config("finance", None),
+        finance("currency", "USD"),
+        finance("discount_rate", 0.08),
+        finance("tariff_eur_per_mwh", 62.0),
+        static("generators", "gt", "marginal_cost", 56.0),
+        static("generators", "pv", "p_nom", 11.0),
+        static("loads", "site", "carrier", "AC"),
+        static("buses", "b0", "v_nom", 33.0),
+        static("carriers", "gas", "co2_emissions", 0.2),
+        ("network:p_max_pu", series),
+        ("user_ts:change", ts_change),
+        ("user_ts:add", ts_add),
+        ("user_ts:remove", ts_remove),
+        ("snapshot_weightings", weightings),
+    ]
+
+
+def _narrowing_breaches(recipes, exact):
+    """`(newer, older, edit)` for each adjacent pair the newer one declares narrowing where an edit moves the
+    newer recipe's digest and leaves the older one's as it was."""
+    base = W._input_digests(fixture_ctx(), (exact,), recipes)
+    breaches = []
+    for name, apply in _edits():
+        ctx = fixture_ctx()
+        apply(ctx)
+        now = W._input_digests(ctx, (exact,), recipes)
+        for newer, older in zip(recipes, recipes[1:]):
+            moved = lambda r: now[(exact, r.version)] != base[(exact, r.version)]  # noqa: E731
+            if newer.narrows_previous and moved(newer) and not moved(older):
+                breaches.append((newer.version, older.version, name))
+    return breaches
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_every_declared_narrowing_holds_on_the_edit_corpus(exact):
+    """GK A 1: a recipe that hashes something its older neighbour does not, yet declares `narrows_previous`,
+    fails here instead of letting old stamps vouch for an edit they never saw."""
+    assert _narrowing_breaches(W.INPUT_RECIPES, exact) == []
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_the_corpus_check_catches_a_widening_recipe_declared_narrowing(exact):
+    widening = W.InputRecipe(
+        98,
+        lambda cfg: {**W.goal_free_config(cfg), "watched": cfg.get("target_lole_h")},
+        W._keep_every_series,
+        narrows_previous=True,
+    )
+    assert _narrowing_breaches((widening, *W.INPUT_RECIPES), exact) == [
+        (98, 1, "config:target_lole_h")
+    ]
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_each_corpus_edit_moves_the_newest_digest(exact):
+    """The corpus is live: every edit there is an input the fingerprint sees."""
+    base = W._network_input_fingerprint(fixture_ctx(), exact=exact)
+    still = []
+    for name, apply in _edits():
+        ctx = fixture_ctx()
+        apply(ctx)
+        if (
+            W._network_input_fingerprint(ctx, exact=exact) == base
+            and name != "config:target_lole_h"
+        ):
+            still.append(name)
+    assert still == []
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_stamp_of_one_form_never_vouches_for_the_other(monkeypatch, exact):
+    """GK A 2: the plain and exact forms each match only their own digests, under every recipe."""
+    ctx = fixture_ctx()
+    newer_recipe(monkeypatch)
+    other = PINNED["plain" if exact else "exact"]
+    newest_other = W._network_input_fingerprint(ctx, exact=not exact)
+    for recorded in (other, newest_other):
+        assert (
+            W.matching_input_fingerprint(ctx, recorded, exact=exact)
+            == W._network_input_fingerprint(ctx, exact=exact)
+            != recorded
+        )
+
+
+def test_a_solve_stamps_the_newest_recipe(monkeypatch):
+    """GK A 3: the solve stamp is written under the newest recipe, never an older one that still matches."""
+    from services.pypsa_service import PyPSAService
+
+    ctx = fixture_ctx()
+    newer_recipe(monkeypatch)
+    monkeypatch.setattr(PyPSAService, "get_active_context", staticmethod(lambda: ctx))
+    W._record_solve_inputs(ctx.network, ctx.solver_state["solver_config"])
+    meta = ctx.network.meta
+    assert (
+        (
+            meta["assistant_solve_input_fingerprint"],
+            meta["assistant_solve_exact_input_fingerprint"],
+        )
+        == (
+            W._network_input_fingerprint(ctx),
+            W._network_input_fingerprint(ctx, exact=True),
+        )
+        != (PINNED["plain"], PINNED["exact"])
+    )
+
+
+def test_the_solve_stamp_has_one_writer_and_recipes_one_home():
+    """GK A 3: only `_record_solve_inputs` writes the solve stamp, and only `workflow_tools` (and the
+    provenance graph's read of `input_digest_set`) touches the recipe list or the per-recipe walk."""
+    import re
+
+    stamp = re.compile(
+        r"""\[["']assistant_solve_(exact_)?input_fingerprint["']\]\s*=[^=]"""
+    )
+    recipe = re.compile(
+        r"\b(INPUT_RECIPES|vouching_recipes|_walk_digests)\b|_input_digests\([^)]*,[^)]*,"
+    )
+    writers, users = [], []
+    for path in sorted(BACKEND.glob("**/*.py")):
+        rel = path.relative_to(BACKEND).as_posix()
+        if rel.startswith(("tests/", ".venv")) or "/node_modules/" in rel:
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        writers += [rel for _ in stamp.finditer(text)]
+        if rel not in (
+            "services/workflow_tools.py",
+            "services/provenance_graph/runs.py",
+        ) and recipe.search(text):
+            users.append(rel)
+    assert writers == ["services/workflow_tools.py"] * 2 and users == []
