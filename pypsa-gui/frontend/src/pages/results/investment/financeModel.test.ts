@@ -441,6 +441,28 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(projectFlagWords(['project_post_tax:something_new'])).toEqual([UNDESCRIBED_FLAG])
   })
 
+  it('words the IPP report caveats the walkthrough found unworded or raw (finance walk 02-04)', () => {
+    const words = projectFlagWords([
+      'contract_ends:ppa_pv:2039',
+      'solve_ppa_irr_multiple_sign_changes',
+      'degradation_bill_value_negative:_',
+      'degradation_bill_value_negative:2031',
+      'export_degrades_by_generation_share:bill:injection',
+      'export_degrades_by_generation_share:export_price:export_price',
+      'lcos_charge_from_surplus_at_export_price:bess:47832.74',
+    ])
+    expect(words).toEqual([
+      "Contract ppa pv pays until 2039, inside the case's horizon: its revenue stops after that year.",
+      'The cash flow behind the solved PPA price changes sign more than once, so the price that reaches the target IRR is not unique.',
+      'The bill value attributed to degradation is negative.',
+      'The bill value attributed to degradation is negative in period 2031.',
+      "Export revenue on the injection bill item degrades in proportion to each owner's generator output.",
+      "Export revenue on the export price degrades in proportion to each owner's generator output.",
+      'bess charges from 47,833 MWh of surplus generation, valued at the export price.',
+    ])
+    expect(words.join(' ')).not.toMatch(/_|bill:|\b\d+\.\d\d\b/)
+  })
+
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
     expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)
