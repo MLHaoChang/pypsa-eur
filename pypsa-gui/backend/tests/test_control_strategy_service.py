@@ -641,3 +641,227 @@ def test_an_island_gfm_pv_without_k_gfm_min_is_labelled_assumed(hub):
     assert _row(prop, pv)["mode"] == "gfm_droop"
     assert pv in prop["k_gfm_assumed"]
     assert cst.LINE_K_GFM.format(unit=pv, k=1.0) in prop["ledger"]
+
+
+# ── mutant survivors ──────────────────────────────────────────────────────────
+
+
+def _edit_campus(project, edit):
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    edit(spec["campus"])
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+
+
+GFM_ROW = {
+    "gfm_droop_pct_range": [3.0, 5.0],
+    "h_s_range": [0.5, 10.0],
+    "q_droop_pct": 4.0,
+    "i_max_pu": 1.2,
+}
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf"])
+def test_one_non_finite_stage_makes_the_bus_missing(hub, bad):
+    """P2: a NaN or inf worst-case S_k'' in any stage is missing, even beside a finite one."""
+    bus = _bus(hub, "pv")
+    _run(hub, extra=[(bus, float(bad), 0.0)])
+    prop = cst.proposal(hub)
+    assert prop["state"] == "incomplete" and prop["missing"] == [bus]
+
+
+@pytest.mark.parametrize("drop_s_mva", [False, True])
+def test_the_unit_mva_is_s_mva_else_p_mw(hub, drop_s_mva):
+    """The fixture's units have s_mva != p_mw; without s_mva the unit's p_mw is its MVA."""
+    pv = _uid(hub, "pv")
+    if drop_s_mva:
+        _edit_campus(hub, lambda c: c["units"][pv].pop("s_mva"))
+    mva = cst._units(_campus(hub))[0]
+    want = 8.0 if drop_s_mva else 8.0 / 0.95
+    assert next(u.mva for u in mva if u.id == pv) == pytest.approx(want)
+    _run(hub)  # sk = 2.5 x the installed MVA, s_mva or p_mw per unit
+    assert _row(cst.proposal(hub), pv)["escr_worst"] == pytest.approx(2.5)
+
+
+def test_a_gfl_bess_without_k_gfm_min_is_listed_as_assumed(gfl_hub):
+    _run(gfl_hub)
+    bess = _uid(gfl_hub, "bess")
+    assert "k_gfm_min" not in _campus(gfl_hub)["units"][bess]["island"]
+    assert cst.proposal(gfl_hub)["k_gfm_assumed"] == [bess]
+
+
+@pytest.mark.parametrize("k", [0.8, {"value": 0.8, "source": "datasheet"}])
+def test_a_gfm_unit_with_a_stated_k_gfm_min_is_not_assumed(hub, k):
+    bess = _uid(hub, "bess")
+    _edit_campus(hub, lambda c: c["units"][bess]["island"].update(k_gfm_min=k))
+    _run(hub)
+    prop = cst.proposal(hub)
+    assert prop["state"] == "ready" and prop["k_gfm_assumed"] == []
+    assert not any("k_gfm_min assumed" in line for line in prop["ledger"])
+
+
+@pytest.mark.parametrize("sk", [0, -5.0, float("nan"), "n/a"])
+def test_a_poc_fallback_without_a_usable_grid_sk_min_stays_missing(hub, sk):
+    _edit_campus(hub, lambda c: c["pcc"].update(sk_min_mva=_a(sk)))
+    _run(hub)
+    pcc = str(_campus(hub)["pcc"]["bus"])
+    prop = cst.proposal(hub)
+    assert prop["state"] == "incomplete" and prop["missing"] == [pcc]
+
+
+def test_a_contract_error_from_propose_is_a_422(hub, monkeypatch):
+    import gridspine.static.control_strategy as gcs
+
+    def refuse(*a, **k):
+        raise ce.ContractError("a refused unit")
+
+    monkeypatch.setattr(gcs, "propose", refuse)
+    _run(hub)
+    with pytest.raises(HTTPException) as exc:
+        cst.proposal(hub)
+    assert exc.value.status_code == 422 and exc.value.detail == "a refused unit"
+
+
+def test_apply_leaves_a_gfm_unit_already_in_the_proposed_mode_alone(hub):
+    bess = _uid(hub, "bess")
+    _edit_campus(
+        hub,
+        lambda c: c["units"][bess]["island"].update(droop_pct=_a(3.0), tau_f_s=_a(0.2)),
+    )
+    _run(hub)
+    before = _campus(hub)["units"][bess]["island"]
+    out = cst.apply(hub)
+    assert _campus(hub)["units"][bess]["island"] == before
+    assert all(c["unit"] != bess for c in out["changes"])
+
+
+@pytest.mark.parametrize("mode", ["gfm_droop", "gfm_vsm", "gfl_qu"])
+def test_a_blocks_own_pf_rated_and_k_gfm_min_are_kept(mode):
+    pf, k = {"value": 0.9, "source": "datasheet"}, {"value": 1.1, "source": "datasheet"}
+    block = {"control": "gfl_pq", "pf_rated": pf, "k_gfm_min": k}
+    row = {"mode": mode, "q_mode": "q_of_v", **GFM_ROW}
+    new = cst._new_block("u", {}, block, row, 3.0, [])
+    assert new["pf_rated"] == pf
+    if mode != "gfl_qu":
+        assert new["k_gfm_min"] == k
+
+
+def test_a_gfl_fw_unit_on_a_gfl_fw_row_is_unchanged():
+    lines = []
+    row = {"mode": "gfl_fw", "q_mode": "q_of_v", "q_droop_pct": 4.0}
+    assert cst._new_block("u", {}, {"control": "gfl_fw"}, row, 3.0, lines) is None
+    assert lines == []
+
+
+@pytest.mark.parametrize(
+    "row, detail",
+    [
+        ({"mode": "gfm_x"}, "unit u: mode gfm_x is not one the island data holds"),
+        (
+            {"mode": "gfl_qu", "q_mode": "pf_fixed"},
+            "unit u: Q mode pf_fixed is not one the island data holds",
+        ),
+    ],
+)
+def test_an_unknown_mode_or_q_mode_is_a_422(row, detail):
+    with pytest.raises(HTTPException) as exc:
+        cst._new_block("u", {}, {"control": "gfl_pq"}, row, 3.0, [])
+    assert exc.value.status_code == 422 and exc.value.detail == detail
+
+
+def test_apply_without_an_island_sidecar_is_a_422(hub):
+    _run(hub)
+    ce._island_paths(hub)[0].unlink()
+    with pytest.raises(HTTPException) as exc:
+        cst.apply(hub)
+    assert exc.value.status_code == 422 and "no island sidecar" in exc.value.detail
+
+
+def test_an_unchanged_unit_keeps_its_sidecar_entry_under_a_preset(gfl_hub):
+    """The unchanged unit sorts before the changed BESS, so the loop must go on past it."""
+    old = _uid(gfl_hub, "pv")
+    _edit_campus(gfl_hub, lambda c: c["units"].update(APV=c["units"].pop(old)))
+    _run(gfl_hub)
+    pv = _uid(gfl_hub, "pv")
+    want = next(
+        c["to"]
+        for c in cst._plan(gfl_hub)["changes"]
+        if c["unit"] == pv and c["field"] == "qu_points"
+    )
+    _edit_campus(gfl_hub, lambda c: c["units"][pv]["island"].update(qu_points=_a(want)))
+    side = ce._island_paths(gfl_hub)[0]
+    config = json.loads(side.read_text())
+    config["units"]["pv"] = {"kind": "pv", **_campus(gfl_hub)["units"][pv]["island"]}
+    config["preset"] = "voltage_support"
+    side.write_text(json.dumps(config))
+    _run(gfl_hub)
+    before = _sidecar_of(gfl_hub)["units"]["pv"]
+    out = cst.apply(gfl_hub)
+    assert {c["unit"] for c in out["changes"]} == {_uid(gfl_hub, "bess")}
+    assert _sidecar_of(gfl_hub)["units"]["pv"] == before
+    assert _sidecar_of(gfl_hub)["units"]["bess"]["preset"] is None
+
+
+def test_the_island_byte_cap_refuses_above_and_passes_at_it(hub, monkeypatch):
+    _run(hub)
+    size = len(cst._plan(hub)["sidecar_text"].encode())
+    monkeypatch.setattr(ce, "MAX_ISLAND_BYTES", size - 1)
+    with pytest.raises(HTTPException) as exc:
+        cst.apply(hub)
+    assert exc.value.status_code == 422
+    assert (
+        exc.value.detail == f"the island config would be larger than {size - 1} bytes"
+    )
+    monkeypatch.setattr(ce, "MAX_ISLAND_BYTES", size)
+    assert cst.apply(hub)["changes"]
+
+
+def test_jsonable_lists_tuples_drops_non_finite_and_unwraps_numpy():
+    import numpy as np
+
+    out = cst._jsonable((1, (np.float64(2.5), float("nan")), np.float64("inf"), "x"))
+    assert out == [1, [2.5, None], None, "x"]
+    assert type(out[1][0]) is float
+    assert cst._jsonable(float("-inf")) is None
+    assert type(cst._jsonable(np.int64(3))) is int
+    assert cst._jsonable(np.bool_(True)) is True
+
+
+def test_a_converter_without_an_island_block_is_proposed_and_applied(hub):
+    pv = _uid(hub, "pv")
+    _edit_campus(hub, lambda c: c["units"][pv].pop("island"))
+    side = ce._island_paths(hub)[0]
+    config = json.loads(side.read_text())
+    config["units"].pop("pv", None)
+    side.write_text(json.dumps(config))
+    _run(hub)
+    assert _row(cst.proposal(hub), pv)["mode"] == "gfl_qu"
+    cst.apply(hub)
+    assert _campus(hub)["units"][pv]["island"]["control"] == "gfl_qu"
+
+
+def test_a_card_row_for_a_missing_unit_reads_back_none(hub):
+    row = {"role": "typed", "name": "GONE", "field": "droop_pct"}
+    assert cst.card_readback(hub, [row]) == [None]
+
+
+def test_the_binding_of_a_project_without_a_run_has_no_profile(hub):
+    got = cst.fingerprint(hub)
+    assert got["profile"] is None and got["profile_sha256"] is None
+    assert got["strength"] is None and got["campus"]
+
+
+def test_apply_takes_the_deadband_of_the_profile_the_run_was_held_to(hub, monkeypatch):
+    real = ce.cs.load_grid_code
+
+    def code(pid, extra_dirs=()):
+        out = dict(real(pid, extra_dirs=extra_dirs))
+        if pid == PROFILE:
+            out["voltage_deadband_pct"] = 1.0
+        return out
+
+    monkeypatch.setattr(ce.cs, "load_grid_code", code)
+    _run(hub)
+    cst.apply(hub)
+    got = _campus(hub)["units"][_uid(hub, "pv")]["island"]["qu_points"]["value"]
+    assert got == cst._qu_points(4.0, 1.0)
