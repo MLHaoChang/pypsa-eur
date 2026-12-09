@@ -267,7 +267,7 @@
     "reviewer_status": "not_required"
    },
    "record_kind": "answer",
-   "text": "Branch L12. Requested snapshots (1 Jan 2026, 00:00\u201302:00).\n1 Lines and 0 Transformers; 1 Links excluded.\nPeak loading against the rating: 100 %.\nWeighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\nRating (optimised if extendable, else nominal): 8 MVA.\nActive power (P only), from the LOPF: an active-power proxy, not an AC thermal assessment; no N-1 and no voltage limits. Flow is the larger terminal magnitude; the limit is the rating times s_max_pu per snapshot. Hours use generator snapshot weights. Lines and Transformers only; Links are excluded. A branch with any missing flow or zero limit in the window is unavailable.",
+   "text": "Branch L12. Requested snapshots (1 Jan 2026, 00:00\u201302:00).\n1 Lines and 0 Transformers; 1 Links excluded.\nPeak loading against the rating: 100 %.\nWeighted hours above the rating: 0 h.\nPeak active-power flow: 8 MW.\nRating (s_nom_opt if extendable, else s_nom): 8 MVA.\nActive power (P only), from the LOPF: an active-power proxy, not an AC thermal assessment; no N-1 and no voltage limits. Flow is the larger terminal magnitude; the limit is the rating times s_max_pu per snapshot. Hours use generator snapshot weights. Lines and Transformers only; Links are excluded. A branch with any missing flow or zero limit in the window is unavailable.",
    "turn_id": "d267fdc8-6b3f-4b52-bc98-12eda61a14f8",
    "verdict": "passed",
    "version": 1
