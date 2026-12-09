@@ -261,7 +261,10 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     fp = runs.input_fingerprint(ctx, exact=False)
     return study_chain.chain_state(
         fork_dir,
-        study_chain.NetworkProbe(fp or None, None if fp else SAVED_NO_FINGERPRINT),
+        study_chain.NetworkProbe(
+            fp or None, None if fp else SAVED_NO_FINGERPRINT,
+            # A stage pinned under an older recipe matches (FP-OLD-1).
+            lambda pinned: runs.input_fingerprint(ctx, exact=False, recorded=pinned) or fp),
     )
 
 

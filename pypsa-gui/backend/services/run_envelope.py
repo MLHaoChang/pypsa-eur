@@ -177,11 +177,12 @@ def _epoch(text):
     return datetime.fromisoformat(text).timestamp()
 
 
-def _fingerprint(ctx):
+def _fingerprint(ctx, recorded=None):
     """The run project's input fingerprint (solver outputs excluded), or
-    None when it cannot be read: that counts as drift (fail closed)."""
+    None when it cannot be read: that counts as drift (fail closed). Matched
+    against `recorded` under every recipe (FP-OLD-1)."""
     from services.provenance_graph.runs import input_fingerprint
-    return input_fingerprint(ctx)
+    return input_fingerprint(ctx, recorded=recorded)
 
 
 def _number(value):
@@ -1815,10 +1816,11 @@ def _standing(session, envelope, task, ctx, solve=False):
         return "expired"
     if budget_spent(task) or (solve and solves_used(envelope) >= envelope["budget"]["solves"]):
         return "exhausted"
-    current = _fingerprint(ctx)
+    last = envelope["chain"][-1]["fingerprint"] if envelope["chain"] else envelope["fingerprint"]
+    current = _fingerprint(ctx, last)
     if not current:
         return "fingerprint_unreadable"
-    if current != (envelope["chain"][-1]["fingerprint"] if envelope["chain"] else envelope["fingerprint"]):
+    if current != last:
         return "drift"
     if assistant_tasks._stale(task, current):
         return "brief_stale"
@@ -1979,24 +1981,27 @@ def cross(session, task_path, card, ctx):
     return reason or "crossed"
 
 
-def _exact(ctx):
+def _exact(ctx, recorded=None):
     """The exact input fingerprint (`exact=True`: a sub-precision change
-    moves it), or None when it cannot be read."""
+    moves it), or None when it cannot be read; matched against `recorded`."""
     from services.provenance_graph.runs import input_fingerprint
-    return input_fingerprint(ctx, exact=True)
+    return input_fingerprint(ctx, exact=True, recorded=recorded)
 
 
-def identity(ctx, exact=True):
+def identity(ctx, exact=True, recorded=None):
     """The project's input identity, read under the caller's locks: the
     chain's fingerprint, the exact fingerprint (unless `exact=False`) and the
     edit counter (`dirty_state.capture`, LC-40b). A fingerprint that cannot
-    be read is None."""
+    be read is None. `recorded` (an identity read before) has its
+    fingerprints matched under every recipe (FP-OLD-1)."""
     from contextlib import nullcontext
 
     from services import dirty_state, workflow_tools
+    recorded = recorded or {}
     # Issue 225: both forms from one walk of the network; the plain form alone walks once anyway.
     with workflow_tools.one_input_walk() if exact else nullcontext():
-        found = {"fingerprint": _fingerprint(ctx), "exact": _exact(ctx) if exact else None}
+        found = {"fingerprint": _fingerprint(ctx, recorded.get("fingerprint")),
+                 "exact": _exact(ctx, recorded.get("exact")) if exact else None}
     dirty_state.capture(found, ctx)  # no lock=: the caller holds the mutation lock (one int read)
     return found
 
@@ -2030,6 +2035,9 @@ def chain_head(task_path, ctx, read=None):
     if read is not None:
         read.update(found, envelope_id=envelope["id"])
     last, revision = _last(envelope)
+    if current and current != last:
+        # A link written under an older recipe (FP-OLD-1): one more walk, only on a mismatch.
+        current = found["fingerprint"] = _fingerprint(ctx, last)
     if not current:
         return current, "fingerprint_unreadable"
     moved = current != last or (revision is not None and found["network_revision"] != revision)
@@ -2131,7 +2139,7 @@ def _pickup(session, task_path, ctx, tool, expected, recheck):
     reason = _standing(session, envelope, task, ctx)
     if reason:
         return reason
-    now = identity(ctx)
+    now = identity(ctx, recorded=expected)
     if not now["fingerprint"] or not now["exact"] or now["network_revision"] is None \
             or not expected.get("exact") or expected.get("network_revision") is None:
         return "fingerprint_unreadable"

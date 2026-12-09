@@ -488,13 +488,16 @@ def _public_preflight(record):
         return {'status': 'not_prepared'}
     try:
         ctx = PyPSAService.get_active_context()
-        from services.workflow_tools import _network_input_fingerprint, one_input_walk
+        from services.workflow_tools import matching_input_fingerprint, one_input_walk
         if str(ctx.project_uuid) != record['project_id'] or ctx.network is None:
             return {'status': 'stale'}
+        # Matched under every recipe (FP-OLD-1): a preflight stored before a recipe change stays current.
         with one_input_walk():
-            fingerprints_match = (preflight['input_fingerprint'] == _network_input_fingerprint(ctx)
+            fingerprints_match = (preflight['input_fingerprint']
+                                  == matching_input_fingerprint(ctx, preflight['input_fingerprint'])
                                   and preflight['exact_input_fingerprint']
-                                  == _network_input_fingerprint(ctx, exact=True))
+                                  == matching_input_fingerprint(ctx, preflight['exact_input_fingerprint'],
+                                                                exact=True))
         if not fingerprints_match:
             return {'status': 'stale'}
         if record.get('baseline_run_id'):
@@ -538,7 +541,8 @@ def prepare_experiment(experiment_id: str) -> dict:
             if plan['baseline_run_id']:
                 evidence = run_evidence.get_run_evidence(plan['baseline_run_id'])
                 if (evidence['status'] != 'completed' or not evidence['evidence_available']
-                        or evidence['fingerprint'] != fingerprint):
+                        or evidence['fingerprint'] != workflow_tools.matching_input_fingerprint(
+                            ctx, evidence['fingerprint'], newest=fingerprint)):
                     _refuse('experiment_baseline_unavailable', 'The baseline must be completed, intact and match current inputs; historical inputs were not restored.')
                 baseline = {'kind': 'recorded_run', 'run_id': evidence['run_id'],
                             'input_fingerprint': evidence['fingerprint'], 'mode': evidence['mode'],

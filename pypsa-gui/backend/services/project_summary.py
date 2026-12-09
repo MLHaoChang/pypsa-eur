@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 25
@@ -127,7 +127,9 @@ def _validation(n, solver_config) -> dict:
                       for i in (errors + warnings)[:3]]}
 
 
-def _latest_run(root: Path, project_id: str, fingerprint: str | None) -> dict | None:
+def _latest_run(root: Path, project_id: str, fingerprint: Callable[[str], str | None] | None) -> dict | None:
+    """`fingerprint(recorded)`: the live inputs' fingerprint matched against `recorded` under every recipe
+    (FP-OLD-1); None when the inputs are not known."""
     from services import run_evidence
 
     records = run_evidence._all_records(root, project_id)
@@ -136,7 +138,7 @@ def _latest_run(root: Path, project_id: str, fingerprint: str | None) -> dict | 
     record = records[0]
     current = None
     if record.get("status") == "completed" and fingerprint and record.get("fingerprint"):
-        current = record["fingerprint"] == fingerprint
+        current = record["fingerprint"] == fingerprint(record["fingerprint"])
     return {"run_id": record["run_id"], "status": record["status"], "mode": record.get("mode"),
             "finished_at": record.get("finished_at"), "current": current,
             "note": None if current is not None else "Whether these results match the inputs is not known."}
@@ -150,7 +152,7 @@ def summarise(n, *, solver_config, project_id: str, project_name: str, root: Pat
     from services.run_evidence import _input_fingerprint
 
     live = live_ctx is not None
-    fingerprint = _input_fingerprint(live_ctx) if live else None
+    fingerprint = (lambda recorded: _input_fingerprint(live_ctx, recorded)) if live else None
     return {
         "version": 1,
         "project_id": project_id,

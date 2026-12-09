@@ -1045,7 +1045,14 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
                     # Authorize BEFORE reading any existing case's provenance.
                     existing = project_registry.resolve_project(db, user, str(existing.id))
                     old = _read_json(project_registry.project_dir(existing) / SENSITIVITY_CASE_FILE)
-                    if existing.parent_project_id != base.id or any(old.get(k) != v for k, v in spec.items()) or _network_input_fingerprint(_load_context(existing)) != expected:
+                    # A case stored under an older recipe keeps its fingerprints (FP-OLD-1): each is matched
+                    # against the inputs it was taken from.
+                    stored = {**spec,
+                              "baseline_fingerprint": matching_input_fingerprint(
+                                  base_ctx, old.get("baseline_fingerprint"), newest=base_fingerprint),
+                              "input_fingerprint": matching_input_fingerprint(
+                                  ctx, old.get("input_fingerprint"), newest=expected)}
+                    if existing.parent_project_id != base.id or any(old.get(k) != v for k, v in stored.items()) or matching_input_fingerprint(_load_context(existing), stored["input_fingerprint"]) != stored["input_fingerprint"]:
                         _refuse("sensitivity_name_conflict", "A case name already exists with different inputs; choose a new name.", 409)
                     existing_ctx = PyPSAService.get_context(project_registry.registry_key(existing))
                     if existing_ctx is not None and dirty_state.is_dirty(existing_ctx):

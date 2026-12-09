@@ -22,9 +22,9 @@ the default.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from services import project_meta
 from services.study_chain import basis as B
@@ -46,10 +46,18 @@ class StudyChainStoreError(RuntimeError):
 
 @dataclass(frozen=True)
 class NetworkProbe:
-    """The network's current input fingerprint, or None with the reason."""
+    """The network's current input fingerprint, or None with the reason. `match(pinned)`, when given, is the
+    current fingerprint matched against a stage's pinned one under every recipe (FP-OLD-1); without it the
+    fingerprint is compared as it is."""
 
     fingerprint: str | None = None
     note: str | None = NOT_OPEN
+    match: Callable[[str], str | None] | None = field(default=None, compare=False)
+
+    def matching(self, pinned: str) -> str | None:
+        if self.fingerprint is None or self.match is None or pinned == self.fingerprint:
+            return self.fingerprint
+        return self.match(pinned)
 
 
 def _quiet(ctx) -> int | None:
@@ -97,7 +105,12 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
     settled, fp = runs.settled_input_fingerprint(ctx, lambda: _quiet(ctx))
     if not settled:
         return NetworkProbe(None, BUSY)
-    return NetworkProbe(fp, None) if fp else NetworkProbe(None, NO_FINGERPRINT)
+
+    def match(pinned):
+        # Read the same way: settled or the newest stands (a stage then reads stale, as before).
+        return runs.settled_input_fingerprint(ctx, lambda: _quiet(ctx), recorded=pinned)[1] or fp
+
+    return NetworkProbe(fp, None, match) if fp else NetworkProbe(None, NO_FINGERPRINT)
 
 
 def _resident(name: str, registry_key: str):
@@ -294,6 +307,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         records,
         ledger,
         network_fingerprint=probe.fingerprint,
+        network_match=probe.matching,
         attempts=attempts,
         store_problem=problem,
         basis=basis,
