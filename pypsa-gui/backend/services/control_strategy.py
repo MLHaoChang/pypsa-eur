@@ -43,7 +43,7 @@ from services import campus_island_tuning as cit
 try:
     from gridspine.schema import island as island_schema
     from gridspine.static import control_strategy as gcs
-except ImportError:                             # pragma: no cover - build-shape branch
+except ImportError:  # pragma: no cover - build-shape branch
     gcs = island_schema = None
 
 #: The GFM controls of the island schema (``gridspine.schema.island.GFM_CONTROLS``).
