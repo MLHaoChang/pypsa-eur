@@ -9,7 +9,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { financeApi, SolverInFlightError, StaleEditError } from '../../../api/finance'
 import { commercialApi } from '../../../api/commercial'
 import type { FinanceInputs } from '../../../api/types'
-import FinanceInputsEditor from './FinanceInputsEditor'
+import FinanceInputsEditor, { targetIrrHint } from './FinanceInputsEditor'
 import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 
 vi.mock('../../../api/finance', async (importOriginal) => {
@@ -336,5 +336,11 @@ describe('FinanceInputsEditor', () => {
     fireEvent.focus(phasing); fireEvent.change(phasing, { target: { value: '0.5, half' } }); fireEvent.blur(phasing)
     expect((await screen.findByTestId('fi-blocked')).textContent).toMatch(/Capex phasing/)
     expect((screen.getByRole('button', { name: 'Save the finance inputs' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('a target IRR of 1 or more is a percentage typed as a share: the hint says so (finance-2 walk)', () => {
+    expect(targetIrrHint(0.08)).toBe('(share)')
+    expect(targetIrrHint(null)).toBe('(share)')
+    expect(targetIrrHint(8)).toBe('(a share: 8 is 800 %; enter 0.08 for 8 %)')
   })
 })

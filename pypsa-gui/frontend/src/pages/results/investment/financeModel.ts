@@ -235,16 +235,20 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
     if (value === null) {
       const sec = h.section ? sectionOf(report, h.section) : null
       note = (isObj(raw) && typeof raw.reason === 'string' ? raw.reason : null)
-        ?? (h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' ? payload.solve_ppa_status : null)
+        ?? (h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' ? solvePpaStatusWords(payload.solve_ppa_status) : null)
         ?? (h.storage ? lcosReason(payload, h.id === 'lcos_real', lcosReasonWords) : null)
         ?? (sec && sec.status !== 'ok' ? sec.note ?? `the ${h.section} section is ${sec.status.replace(/_/g, ' ')}` : null)
     }
-    const noteCode = value === null && h.storage && note !== null ? lcosReason(payload, h.id === 'lcos_real', r => r) : null
+    const noteCode = value === null && h.storage && note !== null ? lcosReason(payload, h.id === 'lcos_real', r => r)
+      : value === null && h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' && !isObj(raw)
+        ? payload.solve_ppa_status : null
     // The debt ratios of an all-equity case: no tranche, so no figure to establish (as the business case says).
     const noDebt = value === null && h.section === 'debt'
       && Array.isArray(payloadOf(report, 'debt').tranches) && (payloadOf(report, 'debt').tranches as unknown[]).length === 0
+    // No PPA price was asked for (the engine solves one only when the finance inputs ask): nothing to establish.
+    const noPpaSolve = value === null && h.id === 'ppa_price' && 'solve_ppa_status' in payload && payload.solve_ppa_status == null
     out.push({ id: h.id, label: h.label, kind: h.kind, value, note, ...(noteCode ? { noteCode } : {}),
-      ...(h.asks ? { asks: h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : {}) })
+      ...(h.asks ? { asks: h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })
   }
   // H2e: "of which avoided CO2 cost" beside the NPV, when the case prices CO2
   // (gatekeeper Q1: lenders ask). Undiscounted over the horizon; a priced but
@@ -317,6 +321,29 @@ function lcosReasonWords(reason: string): string {
   const colon = reason.indexOf(':')
   const words = LCOS_REASON_WORDS[colon < 0 ? reason : reason.slice(0, colon)]
   return words ? words(colon < 0 ? '' : reason.slice(colon + 1)) : UNDESCRIBED_REASON
+}
+
+const PPA_NOT_ASKED = 'no PPA price was asked for (Finance inputs › Solve for a PPA price)'
+
+/** Why the solved PPA price is not established, in words (the engine's `solve_ppa_status`; its code stays in the row's title). */
+const SOLVE_PPA_STATUS_WORDS: Record<string, string> = {
+  solve_ppa_ambiguous_contract: 'the case has more than one owner-sold PPA: name the one to solve in the finance inputs',
+  solve_ppa_contract_not_found: 'no PPA with that name is in the case',
+  solve_ppa_not_linear: 'that contract is not a fixed-price PPA, so its price cannot be solved',
+  solve_ppa_not_owner_sold: 'that contract is not sold by the owner',
+  solve_ppa_needs_redispatch: 'that contract changes the dispatch, so its price needs a new optimisation',
+  solve_ppa_price_unknown: 'that contract states no price to solve',
+  solve_ppa_cash_not_established: 'the cash flow is not established',
+  solve_ppa_no_root: 'no price reaches the target IRR',
+  solve_ppa_irr_ambiguous: 'more than one price reaches the target IRR',
+}
+
+function solvePpaStatusWords(status: string): string {
+  const colon = status.indexOf(':')
+  const head = colon < 0 ? status : status.slice(0, colon)
+  const tail = colon < 0 ? '' : status.slice(colon + 1)
+  if (head === 'solve_ppa_no_root' && tail === 'target_met_at_zero_price') return 'the target IRR is met even at a zero price'
+  return SOLVE_PPA_STATUS_WORDS[head] ?? UNDESCRIBED_REASON
 }
 
 /** The price basis in words ("real basis, 2020 EUR", or "nominal basis, costs in
