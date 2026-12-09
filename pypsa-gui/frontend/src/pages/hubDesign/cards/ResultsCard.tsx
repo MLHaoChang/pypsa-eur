@@ -3,7 +3,7 @@
 // establish — from GET /results/eh_review and the report the Expert panel
 // shows. "Show the engineering detail" goes to that panel; "Download report (.docx)" is the Guided way
 // to the document.
-import { FileText } from 'lucide-react'
+import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
@@ -83,6 +83,33 @@ export function openFullReport(): void {
   ui.requestResultsTab('adequacy')
   // The Expert panel opens itself and scrolls its report into view.
   ui.requestEhReport()
+}
+
+/** "Export & reports" (owner RPT-10): the one Export chooser (SAVE-1),
+ *  Results › Hand-off › Exports, whose group also holds Reports. Guided stays in
+ *  Guided, as openDesignOptions does; Expert goes through showResultsTab. */
+export function openExports(): void {
+  const ui = useUIStore.getState()
+  if (ui.uiMode === 'guided') {
+    ui.setSlidePanel('results')
+    ui.requestResultsTab('exports')
+    return
+  }
+  showResultsTab('exports')
+}
+
+/** Guided's hand-off (owner RPT-10): one row that opens the Export chooser. */
+export function ExportRow() {
+  return (
+    <div data-testid="hub-results-export-row" className="flex flex-wrap items-center gap-2 text-[12px]">
+      <span className="font-medium text-text">Export &amp; reports</span>
+      <span className="text-muted">Workbooks, network files and reports for someone else.</span>
+      <button type="button" data-testid="hub-results-open-export" onClick={openExports}
+        className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-text hover:border-accent hover:text-accent">
+        <Download size={13} /> Export…
+      </button>
+    </div>
+  )
 }
 
 /** "Design options ›": Results › Adequacy, the Energy Hub panel opened and
@@ -208,6 +235,8 @@ export function ResultsCard() {
             action={RUN_STUDY_ACTION} />
         )}
         <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />
+        {/* A solve's results can be handed off before any study runs (reports walk 10). */}
+        {run?.solved && <ExportRow />}
         <GridExtensionCard />
         {/* The front trades reliability against cost and CO₂: a plant with no load has none to trade. */}
         {!noLoad && <FrontTile />}
@@ -389,6 +418,7 @@ export function ResultsCard() {
           <FileText size={13} /> Show the engineering detail
         </button>
       </div>
+      <ExportRow />
       <GridExtensionCard />
       <FrontTile />
       <ChaptersSection reliability={reliability} headlined={[...HEADLINED]} />

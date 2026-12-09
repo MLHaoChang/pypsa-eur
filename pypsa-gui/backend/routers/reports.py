@@ -428,9 +428,13 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     if template is not None:
         out["template_ledger"] = template
         # A generation-only plant with no load (template-e2e 27): no reliability chapters.
-        from services.flow_scope import project_no_load
+        from services.flow_scope import no_verdict_site, project_no_load
 
         if project_no_load(d, template):
+            out["no_reliability"] = True
+        # A site type with no reliability verdict (RPT-04): no chapter or caveat
+        # for a study it does not offer, unless one was run and stored.
+        elif no_verdict_site(template) and _current_eh_report() is None:
             out["no_reliability"] = True
         # What the last study run assumed (template-e2e 08), from its record;
         # a record from before the list existed, or a stored study report

@@ -52,6 +52,7 @@ from services.reports import formatting as F
 from services.reports.docx_writer import SECTION_TITLES
 from services.reports.evidence import (
     NO_DATA_HINTS,
+    SUMMARY_FIGURES,
     WORKSHEET_SECTION,
     Evidence,
     EvidenceSection,
@@ -274,6 +275,11 @@ def _site_figure_block(figure_pngs: dict[str, bytes],
 def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None = None,
                        figures: dict[str, Figure] | None = None) -> Section:
     blocks: list[Block] = []
+    # The figures that exist lead (owner RPT-04); the caveats follow them.
+    if SUMMARY_FIGURES in evidence.tables:
+        blocks.append(TableRef(table_id=SUMMARY_FIGURES))
+    if "headline" in evidence.tables:
+        blocks.append(TableRef(table_id="headline"))
     for gap in evidence.evidence_gaps:
         subject = gap.get("subject") or gap.get("kind") or "evidence"
         detail = gap.get("detail") or gap.get("code") or "unspecified gap"
@@ -281,12 +287,12 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
     for line in evidence.required_disclosures:
         blocks.append(Callout(kind="disclosure", text=line))
     status = "ok"
-    if "headline" in evidence.tables:
-        blocks.append(TableRef(table_id="headline"))
-    elif not evidence.no_reliability:
-        status = "not_established"
+    if "headline" not in evidence.tables and not evidence.no_reliability:
+        # Figures from the solve or the investment case still establish the summary.
+        if SUMMARY_FIGURES not in evidence.tables:
+            status = "not_established"
         blocks.append(Callout(kind="not_established",
-                              text=f"no headline results: "
+                              text=f"no reliability results: "
                                    f"{NO_DATA_HINTS['eh_reference_design']}."))
     if "completeness" in evidence.tables:
         blocks.append(TableRef(table_id="completeness"))

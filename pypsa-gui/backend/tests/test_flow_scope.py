@@ -904,7 +904,7 @@ def test_the_report_of_a_load_less_plant_has_no_reliability_text(
         assert words not in ipp, words
     with edit() as n:
         n.add("Load", "aux", bus="poi", p_set=1.0)
-    assert "ReferenceDesignReport" in text()
+    assert "run the study first" in text()
 
 
 def test_project_no_load_reads_the_network_only_of_the_open_project(tmp_path, monkeypatch):

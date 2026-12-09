@@ -487,7 +487,8 @@ def test_a_plant_with_no_load_gets_no_reliability_text():
     kept_ev = collect_evidence(study_report=study, eh_report=None, worksheet=None)
     kept = evidence_only_document(kept_ev, title="Hub", report_id="0123456789abcdef", figure_pngs={})
     assert set(REPORT_SECTIONS) <= set(_by_id(kept))
-    assert "ReferenceDesignReport" in _all_text(kept, kept_ev)
+    assert "run the study first" in _all_text(kept, kept_ev)
+    assert "ReferenceDesignReport" not in _all_text(kept, kept_ev)
 
 
 def test_a_plant_with_no_load_has_a_summary_only_when_it_has_something_to_say():

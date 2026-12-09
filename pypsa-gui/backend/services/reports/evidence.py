@@ -138,8 +138,8 @@ NO_DATA_HINTS: dict[str, str] = {
         "it produced no dispatch to judge one against"
     ),
     "eh_reference_design": (
-        "no Energy Hub ReferenceDesignReport has been stored — run the "
-        "study first (the Goal step in Guided, Results → Reliability in Expert)"
+        "no reliability study has been stored — run the study first (the "
+        "Goal step in Guided, Results → Reliability in Expert)"
     ),
     WORKSHEET_SECTION: "no expert (class-D) rows have been entered in the "
                        "FMEA worksheet",
@@ -1033,6 +1033,52 @@ def _harness_section(harness_run: dict | None,
             for tid, (cols, rows, caption) in tables.items()}
 
 
+SUMMARY_FIGURES = "summary_figures"
+
+
+def _summary_figures(sections: dict[str, EvidenceSection],
+                     headline: dict[str, Any]) -> EvidenceTable | None:
+    """The Executive summary's lead (owner RPT-04): the headline figures that
+    exist, read from the chapters that hold them (the solve's cost, the
+    reliability study's cost at target, the investment case's NPV and IRR).
+    None when none exists."""
+    from services.reports import chapters as C
+    from services.reports import network_chapters as NC
+
+    def ok(section_id: str, kind: str) -> dict | None:
+        s = sections.get(section_id)
+        return s.payload if s is not None and s.kind == kind and s.status == "ok" \
+            and isinstance(s.payload, dict) else None
+
+    rows: list[list[str]] = []
+    cost = (ok(NC.HEADLINE, "network") or {}).get("cost_eur") or {}
+    for key, label in (("total", "Total system cost (annualised capex + opex)"),
+                       ("capex", "  of which annualised capex"),
+                       ("opex", "  of which opex")):
+        if _finite_number(cost.get(key)):
+            rows.append([label, F.fmt_number(cost[key], unit="€")])
+    if _finite_number(headline.get("cost_at_target_eur")):
+        rows.append([f"Cost at the reliability target ({_period_basis(headline.get('period_basis'))})",
+                     F.fmt_number(headline["cost_at_target_eur"], unit="€")])
+    inv = ok(C.INVESTMENT, "investment")
+    if inv:
+        cur = FW.unit("project_npv", inv.get("currency"))
+        stale = " (out of date)" if inv.get("stale") else ""
+        if _finite_number(inv.get("npv_at_wacc_eur")):
+            rows.append([FW.name("project_npv") + stale, F.fmt_number(inv["npv_at_wacc_eur"], unit=cur)])
+        if _finite_number(inv.get("project_irr_post_tax_pct")):
+            rows.append(["Project IRR after tax" + stale,
+                         F.fmt_number(inv["project_irr_post_tax_pct"], unit="%", digits=1)])
+    if not rows:
+        return None
+    return EvidenceTable(table_id=SUMMARY_FIGURES, columns=["Figure", "Value"], rows=rows,
+                         caption="Headline figures", source_path="/tables/summary_figures")
+
+
+def _finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceTable]:
     from services.reports import chapters as C
 
@@ -1156,7 +1202,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         not_established=not_established,
         evidence_gaps=[g for g in gaps if isinstance(g, dict)],
         tables={**_tables(sections, headline, pipeline, has_eh=has_eh,
-                          has_study=has_study), **_chapter_tables(sections), **harness_tables},
+                          has_study=has_study), **_chapter_tables(sections), **harness_tables,
+                **({SUMMARY_FIGURES: figs} if (figs := _summary_figures(sections, headline)) else {})},
         no_reliability=no_reliability,
     )
 
