@@ -4806,6 +4806,8 @@ def _dispatch_real_tool_call(
                 monitor = (
                     "get_investment_case"
                     if study_key == "investment_case"
+                    else "get_multi_objective_front"
+                    if study_key == "front"
                     else f"get_adequacy_results('{study_key}')"
                 )
                 result = {

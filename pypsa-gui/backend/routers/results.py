@@ -2006,6 +2006,7 @@ def post_front_apply(body: _FrontApplyRequest):
         _state.get("front"),
         body.index,
         body.expected_revision,
+        expect=body.expect.model_dump() if body.expect is not None else None,
         refuse_busy=lambda: _refuse_if_mesh_busy("front"),
         state_update=_state_update,
     )
