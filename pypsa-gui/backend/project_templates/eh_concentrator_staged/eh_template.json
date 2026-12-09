@@ -161,7 +161,7 @@
     },
     {
       "item": "PV, BESS candidates",
-      "note": "defaults pack 2026-12-04; per period, PV up to 40 MW, BESS up to 20 MW \u00d7 4 h",
+      "note": "defaults pack 2026-12-07; per period, PV up to 40 MW, BESS up to 20 MW \u00d7 4 h",
       "source": "sourced",
       "value": "pack prices (solar-utility, battery)"
     },
