@@ -201,6 +201,9 @@ def _milp_preview(args: dict) -> list[dict]:
         settings = RunSettings(**given).model_dump()
     except ValueError as exc:
         ec._refuse("invalid_edit_value", str(exc))
+    if settings.get("profile") is None:
+        # GRID-04: naming no grid code runs under the project's; the receipt compares only what was named
+        settings.pop("profile", None)
 
     def prior(project):
         from services import campus_electrical_service as ce
