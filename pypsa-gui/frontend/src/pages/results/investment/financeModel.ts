@@ -14,6 +14,7 @@ import type { CompletenessRow } from '../../../components/CompletenessChips'
 import type { FlowSectionId } from '../../../api/flow'
 import { fmtAmount } from './valueFlows'
 import { figureName } from '../../../utils/figureWords'
+import { fmtEnergy } from '../../../utils/format'
 
 /** The form's draft: a stored object, or a new one the server will judge. */
 export type FinanceDraft = Partial<FinanceInputs> & Record<string, unknown>
@@ -795,10 +796,10 @@ const STREAM_FLAG = (stream: string) => (check: string) => check === 'irr_multip
 /** ' in period 2031', or nothing for the single-period placeholder `_` (finance_case.py) that is no period name. */
 const inPeriod = (period: string) => (period && period !== '_' ? ` in period ${period}` : '')
 
-/** A solved energy figure for a sentence: a thousands separator, whole MWh from 1,000 up, else one decimal, the raw text when it is no number. */
-function mwhWords(raw: string): string {
+/** A solved energy figure for a sentence, scaled by `fmtEnergy`; the raw text when it is no number. */
+function energyWords(raw: string): string {
   const n = Number(raw)
-  return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 1 }) : raw
+  return Number.isFinite(n) ? fmtEnergy(n) : raw
 }
 
 /** `<kind>:<id>` of an export that degrades with generation: a bill item or the export price (finance_case.py). */
@@ -852,11 +853,11 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcos_surplus_price_floored: v => `Negative surplus charging prices for ${assetLabel(v)} are floored at zero.`,
   lcos_charge_from_surplus_unpriced: v => {
     const split = v.lastIndexOf(':')
-    return `${assetLabel(v.slice(0, split))} charges from ${mwhWords(v.slice(split + 1))} MWh of surplus generation; no export price is set.`
+    return `${assetLabel(v.slice(0, split))} charges from ${energyWords(v.slice(split + 1))} of surplus generation. No export price is set.`
   },
   lcos_charge_from_surplus_at_export_price: v => {
     const split = v.lastIndexOf(':')
-    return `${assetLabel(v.slice(0, split))} charges from ${mwhWords(v.slice(split + 1))} MWh of surplus generation, valued at the export price.`
+    return `${assetLabel(v.slice(0, split))} charges from ${energyWords(v.slice(split + 1))} of surplus generation, valued at the export price.`
   },
   extra_asset_may_double_count: v => `${assetLabel(v)} may duplicate a transformer or cable already costed in the network.`,
   not_built: v => `${assetLabel(v)} was sized to zero in a later period and is not bought.`,
