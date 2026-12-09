@@ -8,7 +8,7 @@ import ProductsTab, { averageOutput, runningShare } from './ProductsTab'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
-  return { ...actual, resultsApi: { ...actual.resultsApi, getProcessView: vi.fn(), getLcoh: vi.fn() } }
+  return { ...actual, resultsApi: { ...actual.resultsApi, getProcessView: vi.fn(), getLcoh: vi.fn(), getLcoa: vi.fn() } }
 })
 
 type Lcoh = NonNullable<Awaited<ReturnType<typeof resultsApi.getLcoh>>>
@@ -29,7 +29,19 @@ const lcoh = (kg: number, by_period?: Lcoh['total'] extends infer T ? (T extends
 })
 const H2_VIEW = view([product('H2 bus', 'H2', 240)], [unit('electrolyser', 'H2 bus', 6, 8)])
 
-beforeEach(() => { useUIStore.setState({ currentProject: 'Demo' }) })
+const NH3_VIEW = view([product('NH3 bus', 'NH3', 600)], [unit('haber', 'NH3 bus', 24, 24)])
+type Lcoa = NonNullable<Awaited<ReturnType<typeof resultsApi.getLcoa>>>
+const lcoa = (perT: number, buses = ['NH3 bus'], currency = 'EUR'): Lcoa => ({
+  rows: buses.map(bus => ({ name: `hb ${bus}`, bus, nh3_t: 600, cost_eur: 1, lcoa_eur_per_t: perT })), currency,
+  total: { lcoa_eur_per_t: perT, nh3_t: 600, cost_eur: 1, t_basis: [], buses },
+})
+const costValue = (bus: string) =>
+  screen.getByTestId(`products-${bus}-cost`).querySelector('[data-kpi-value]')?.getAttribute('data-kpi-value')
+
+beforeEach(() => {
+  useUIStore.setState({ currentProject: 'Demo' })
+  vi.mocked(resultsApi.getLcoa).mockResolvedValue(null)
+})
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 function mount() {
@@ -48,13 +60,53 @@ it('hydrogen: kg/h and the LCOH read verbatim (equals the report figure)', async
   expect(screen.queryByTestId('products-H2 bus-no-cost')).toBeNull()
 })
 
-it('ammonia: t/d output and a plain note that no cost per tonne exists', async () => {
-  vi.mocked(resultsApi.getProcessView).mockResolvedValue(view([product('NH3 bus', 'NH3', 600)], [unit('haber', 'NH3 bus', 24, 24)]))
+it('ammonia: t/d output and the cost per tonne in the report\'s notation (ResultsCard.test pins the same literals)', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(NH3_VIEW)
   vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockResolvedValue(lcoa(612.4))
   mount()
   expect((await screen.findByTestId('products-NH3 bus-rate')).textContent).toContain('t/d')
-  expect(screen.getByTestId('products-NH3 bus-no-cost').textContent).toMatch(/No cost per tonne/)
-  expect(screen.queryByTestId('products-NH3 bus-cost')).toBeNull()
+  await screen.findByText('Cost of ammonia')
+  expect(costValue('NH3 bus')).toBe('€\u00a0612/t')
+  expect(screen.queryByTestId('products-NH3 bus-no-cost')).toBeNull()
+})
+
+it('a cost per tonne from 1,000 is written in full, never as k, in the read\'s currency', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(NH3_VIEW)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockResolvedValue(lcoa(1150.4, ['NH3 bus'], 'USD'))
+  mount()
+  await screen.findByText('Cost of ammonia')
+  expect(costValue('NH3 bus')).toBe('$\u00a01,150/t')
+})
+
+it('without ammonia synthesis a product keeps the plain note that no cost per tonne exists', async () => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(view([product('steel bus', 'steel', 600)], [unit('dri', 'steel bus', 24, 24)]))
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  vi.mocked(resultsApi.getLcoa).mockResolvedValue({ rows: [], total: null, currency: 'EUR' })
+  mount()
+  expect((await screen.findByTestId('products-steel bus-no-cost')).textContent).toMatch(/No cost per tonne/)
+  expect(screen.queryByTestId('products-steel bus-cost')).toBeNull()
+})
+
+it.each([
+  ['a failed read', () => vi.mocked(resultsApi.getLcoa).mockRejectedValue(new Error('500')), /could not be read/],
+  ['an integer solve', () => vi.mocked(resultsApi.getLcoa).mockResolvedValue(
+    { rows: [], total: null, currency: 'EUR', unavailable_reason: 'mip', message: 'An integer solve has no prices.' }), /integer solve has no prices/],
+  ['a part it cannot value', () => vi.mocked(resultsApi.getLcoa).mockResolvedValue(
+    { rows: [], total: null, currency: 'EUR', not_established: 'the H2 bus price is missing' }), /Not established: the H2 bus price is missing/],
+  ['no ammonia made', () => vi.mocked(resultsApi.getLcoa).mockResolvedValue(
+    { ...lcoa(1), total: null }), /made no ammonia/],
+  ['two product buses', () => vi.mocked(resultsApi.getLcoa).mockResolvedValue(lcoa(612.4, ['NH3 bus', 'NH3 b'])), /several product buses/],
+])('%s: the ammonia cost says why, never 0', async (_case, arrange, reason) => {
+  vi.mocked(resultsApi.getProcessView).mockResolvedValue(NH3_VIEW)
+  vi.mocked(resultsApi.getLcoh).mockResolvedValue(null)
+  arrange()
+  mount()
+  await screen.findByText('Cost of ammonia')
+  const tile = screen.getByTestId('products-NH3 bus-cost')
+  expect(tile.textContent).toMatch(reason)
+  expect(tile.textContent).not.toMatch(/€\s?0/)
 })
 
 it('averageOutput and runningShare are unit changes of read figures, null when a figure is missing', () => {

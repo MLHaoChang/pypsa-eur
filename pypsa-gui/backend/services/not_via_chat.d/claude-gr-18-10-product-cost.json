@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "ammonia_cost_per_tonne",
+  "title": "Cost per tonne of ammonia",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot read the cost per tonne of ammonia yet; the Products view and the Energy Hub report show it.",
+  "page": "Results, Capacity expansion, Costs & prices, Products",
+  "panel": null,
+  "keywords": ["ammonia", "tonne", "lcoa"],
+  "routes": [["GET", "/api/results/lcoa"]]
+ }]
+}
