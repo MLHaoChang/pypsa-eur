@@ -272,6 +272,11 @@ def _site_figure_block(figure_pngs: dict[str, bytes],
     return FigureRef(figure_id=SITE_FIGURE_ID, caption=caption)
 
 
+# The app's cause sentence (`NO_VERDICT_STATEMENT`, `flow_scope._NO_LOAD`), then what it means here.
+NO_RELIABILITY_CHAPTERS = ("No reliability verdict for this site type, so this report has no "
+                           "reliability chapters.")
+
+
 def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None = None,
                        figures: dict[str, Figure] | None = None) -> Section:
     blocks: list[Block] = []
@@ -284,6 +289,10 @@ def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None 
         blocks.append(Callout(kind="gap", text=f"{subject}: {detail}"))
     for line in evidence.required_disclosures:
         blocks.append(Callout(kind="disclosure", text=line))
+    # Chapters left out are said, not dropped silently (UX 2 (1) e); a summary with nothing
+    # else to say stays out, as before (template-e2e 27).
+    if evidence.no_reliability and blocks:
+        blocks.append(Callout(kind="disclosure", text=NO_RELIABILITY_CHAPTERS))
     status = "ok"
     if "headline" in evidence.tables:
         blocks.append(TableRef(table_id="headline"))
@@ -499,7 +508,9 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     tables = {
         table_id: Table(table_id=t.table_id, columns=list(t.columns),
                         rows=[list(r) for r in t.rows], caption=t.caption,
-                        source_path=t.source_path)
+                        source_path=t.source_path,
+                        # the summary's figures right-aligned (UX 2 (1) d)
+                        right_columns=[1] if table_id == SUMMARY_FIGURES else [])
         for table_id, t in evidence.tables.items()
     }
     tables.update(extra_tables)

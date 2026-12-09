@@ -115,3 +115,49 @@ def test_a_static_price_is_booked_as_before():
     assert econ["by_carrier"]["gas"]["opex_meur"]["total"] == pytest.approx(
         30.0 * sum(LOAD) / 1e6, rel=1e-9
     )
+
+
+def test_hourly_prices_on_a_split_storage_and_a_weighted_import_are_priced_hour_by_hour():
+    """GK B E1 on the other walks: the split storage's Link and Store VOM read their hourly
+    marginal cost, and every term carries the snapshot weight (3 h per snapshot here)."""
+    import numpy as np
+
+    from services.solver.split_storage import add_split_storage
+    from services.solver.storage_inventory import results_splits
+    from tests.test_split_storage_results_readers import W, _econ, _price, _solve
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2025-01-06", periods=24, freq="h"))
+    n.snapshot_weightings.loc[:, :] = W
+    n.add("Bus", "ac", carrier="AC")
+    n.add("Load", "load", bus="ac", p_set=20.0)
+    n.add(
+        "Generator", "import", bus="ac", carrier="import", p_nom=1e3, marginal_cost=0.0
+    )
+    n.generators_t.marginal_cost["import"] = _price(24)
+    add_split_storage(
+        n,
+        "bat",
+        "ac",
+        "energy_bess",
+        carrier="battery",
+        p_nom=10.0,
+        efficiency_charge=0.93,
+        efficiency_discharge=0.92,
+        marginal_cost=0.0,
+    )
+    vom = np.linspace(0.5, 3.0, 24)
+    n.links_t.marginal_cost["bat discharger"] = vom
+    n.stores_t.marginal_cost["bat"] = vom[::-1]
+    _solve(n)
+    (e,) = results_splits(n)
+    econ = _econ(n)
+    w = n.snapshot_weightings.objective
+    imp = (n.generators_t.p["import"] * _price(24) * w).sum()
+    assert econ["import"]["opex_meur"]["total"] == pytest.approx(imp / 1e6, rel=1e-6)
+    dis = (n.links_t.p0["bat discharger"] * vom * w).sum()
+    store = (n.stores_t.p["bat"] * vom[::-1] * w).sum()
+    assert dis != 0 and store != 0
+    assert econ[e.carrier.lower()]["gen_cost_meur"]["total"] == pytest.approx(
+        (dis + store) / 1e6, rel=1e-6
+    )

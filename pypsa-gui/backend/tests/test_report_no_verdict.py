@@ -20,7 +20,6 @@ from services.reports.assemble import evidence_only_document
 from services.reports.evidence import NO_DATA_HINTS, SUMMARY_FIGURES, collect_evidence
 from tests.test_chat_tools_investment_case import _report as _ic_report
 from tests.test_flow_scope import _create
-from tests.test_project_flow import edit  # noqa: F401 — the shared fixture
 from tests.test_report_network_chapters import _sources
 
 FRONTEND_NO_VERDICT = (
@@ -63,11 +62,12 @@ def test_the_summary_leads_with_the_solve_cost_and_the_investment_figures():
     # Figures from the solve establish the summary, even with no reliability study.
     assert summary.status == "ok"
     rows = dict(ev.tables[SUMMARY_FIGURES].rows)
-    assert rows["Total system cost (annualised capex + opex)"] == "120.00 €"
+    assert rows["Total system cost (annualised capex + opex)"] == "120.00 EUR"
     assert not any("of which" in k for k in rows)
     inv = ev.sections[C.INVESTMENT].payload
     npv = next(v for k, v in rows.items() if k.startswith("Project NPV"))
-    assert npv == ev.tables[C.INVESTMENT].rows[0][1]
+    # the investment table's own figure, with a true minus
+    assert npv.replace("\u2212", "-") == ev.tables[C.INVESTMENT].rows[0][1]
     assert inv["npv_at_wacc_eur"] is not None
     assert "Project IRR after tax" in rows
 
@@ -80,7 +80,7 @@ def test_a_stale_investment_case_is_marked_in_the_summary():
         ic_report=_ic_report(),
         ic_stale=True,
     )
-    assert any(k.endswith("(out of date)") for k, _v in ev.tables[SUMMARY_FIGURES].rows)
+    assert any(k.endswith("(Out of date)") for k, _v in ev.tables[SUMMARY_FIGURES].rows)
 
 
 def test_no_figure_no_table_and_the_summary_stays_not_established():
@@ -95,8 +95,8 @@ def test_the_run_the_study_hint_names_no_internal_class():
 
 
 def test_an_h2_hub_report_has_no_reliability_chapter_until_a_study_is_stored(
-    client, tmp_projects_dir, project_storage_dir, edit
-):  # noqa: F811
+    client, tmp_projects_dir, project_storage_dir
+):
     name = _create(client, "eh_h2_hub", "h2_report")
     r = client.post(
         f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "H2"}
@@ -116,8 +116,8 @@ def test_an_h2_hub_report_has_no_reliability_chapter_until_a_study_is_stored(
 
 
 def test_a_data_centre_report_keeps_its_reliability_chapters(
-    client, tmp_projects_dir, project_storage_dir, edit
-):  # noqa: F811
+    client, tmp_projects_dir, project_storage_dir
+):
     name = _create(client, "eh_datacenter", "dc_report")
     r = client.post(
         f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "DC"}
@@ -149,4 +149,34 @@ def test_the_summary_total_is_the_workbook_overviews_on_one_solved_network():
     total = dict(ev.tables[SUMMARY_FIGURES].rows)[
         "Total system cost (annualised capex + opex)"
     ]
-    assert total == F.fmt_number(figs["system_cost"].total * 1e6, unit="€")
+    assert total == F.fmt_number(figs["system_cost"].total * 1e6, unit="EUR")
+
+
+def test_money_has_a_true_minus_and_non_numbers_are_not_figures():
+    from services.reports.evidence import _finite_number, _money
+
+    assert _money(-1837033.0, "EUR").startswith("\u2212") and "-" not in _money(
+        -1837033.0, "EUR"
+    )
+    assert (
+        not _finite_number(True)
+        and not _finite_number(float("nan"))
+        and not _finite_number(float("inf"))
+    )
+    assert _finite_number(0) and _finite_number(-2.5)
+
+
+def test_dropped_reliability_chapters_are_said_in_the_summary_and_figures_are_right_aligned():
+    from services.reports.assemble import NO_RELIABILITY_CHAPTERS
+
+    ev = collect_evidence(
+        study_report=None,
+        eh_report=None,
+        worksheet=None,
+        network=_sources(),
+        no_reliability=True,
+    )
+    doc = _doc(ev)
+    texts = [getattr(b, "text", "") for b in doc.sections[0].blocks]
+    assert NO_RELIABILITY_CHAPTERS in texts
+    assert doc.tables[SUMMARY_FIGURES].right_columns == [1]

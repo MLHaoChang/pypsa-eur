@@ -1056,13 +1056,13 @@ def _summary_figures(sections: dict[str, EvidenceSection],
     # The workbook Overview's "Total system cost" (`cost_breakdown.total`); its capex and opex
     # rows read other services, so the split stays in the chapters (GK B R1).
     if _finite_number(cost.get("total")):
-        rows.append(["Total system cost (annualised capex + opex)", F.fmt_number(cost["total"], unit="€")])
+        rows.append(["Total system cost (annualised capex + opex)", _money(cost["total"], "EUR")])
     inv = ok(C.INVESTMENT, "investment")
     if inv:
         cur = FW.unit("project_npv", inv.get("currency"))
-        stale = " (out of date)" if inv.get("stale") else ""
+        stale = " (Out of date)" if inv.get("stale") else ""
         if _finite_number(inv.get("npv_at_wacc_eur")):
-            rows.append([FW.name("project_npv") + stale, F.fmt_number(inv["npv_at_wacc_eur"], unit=cur)])
+            rows.append([FW.name("project_npv") + stale, _money(inv["npv_at_wacc_eur"], cur)])
         # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
         for key, label in (("project_irr_post_tax_pct", "Project IRR after tax"),
                            ("project_irr_pre_tax_pct", "Project IRR before tax")):
@@ -1073,6 +1073,12 @@ def _summary_figures(sections: dict[str, EvidenceSection],
         return None
     return EvidenceTable(table_id=SUMMARY_FIGURES, columns=["Figure", "Value"], rows=rows,
                          caption="Headline figures", source_path="/tables/summary_figures")
+
+
+def _money(value: float, unit: str) -> str:
+    """One money notation in the summary (UX 2 (1) d): the report's own number, a true minus."""
+    text = F.fmt_number(value, unit=unit)
+    return "\u2212" + text[1:] if text.startswith("-") else text
 
 
 def _finite_number(value: Any) -> bool:
