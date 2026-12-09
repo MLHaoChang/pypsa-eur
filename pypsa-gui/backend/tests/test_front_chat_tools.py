@@ -294,6 +294,96 @@ def test_each_apply_refusal_is_the_panels(status, detail, words):
     assert W.apply_words(status, detail) == words
 
 
+@pytest.mark.parametrize(
+    "status, detail, words",
+    [
+        # Only a 409 is a revision, an edit or a busy refusal.
+        (422, "expected network revision 3, it is 4", W.APPLY_MISMATCH),
+        (500, "the network has changed since the front study started", ""),
+        (409, f"{W.APPLY_ROW_CHANGED} (differs: cost)", ""),
+        (409, "it is not the expected network revision", W.APPLY_BUSY),
+    ],
+)
+def test_an_apply_refusal_is_worded_by_its_status_and_its_detail(status, detail, words):
+    assert W.apply_words(status, detail) == words
+
+
+def _bound(row):
+    return {k: row[k] for k in W.BOUND_FIELDS}
+
+
+def test_the_bound_row_compares_each_field_on_its_own():
+    row = W.front_rows(_record())[2]
+    assert row["ok"] and row["built"]
+    assert W.bound_row_changed(row, _bound(row)) == []
+    for k, other in [
+        ("level", "99"),
+        ("co2_cap", "none"),
+        ("cost", row["cost"] * 1.01),
+        ("currency", "USD"),
+        ("built", row["built"][:-1]),
+    ]:
+        assert W.bound_row_changed(row, {**_bound(row), k: other}) == [k]
+
+
+def test_the_cost_compares_to_a_part_in_a_million_and_never_to_a_missing_one():
+    row = W.front_rows(_record())[2]
+    near = {**_bound(row), "cost": row["cost"] * (1 + 1e-8)}
+    assert W.bound_row_changed(row, near) == []
+    assert W.bound_row_changed(row, {**_bound(row), "cost": None}) == ["cost"]
+    assert W.bound_row_changed(row, {**_bound(row), "cost": "1.2"}) == ["cost"]
+    assert W.bound_row_changed({**row, "cost": None}, _bound(row)) == ["cost"]
+    assert W.bound_row_changed(row, {**_bound(row), "built": None}) == ["built"]
+    assert (
+        W.bound_row_changed({**row, "built": None}, {**_bound(row), "built": []}) == []
+    )
+
+
+def test_a_gone_or_unsolved_row_differs_on_every_field():
+    rows = W.front_rows(_record())
+    assert W.bound_row_changed(None, _bound(rows[2])) == list(W.BOUND_FIELDS)
+    assert not rows[4]["ok"]
+    assert W.bound_row_changed(rows[4], _bound(rows[2])) == list(W.BOUND_FIELDS)
+
+
+@pytest.mark.parametrize(
+    "status, words",
+    [
+        ("infeasible", W.FAIL_INFEASIBLE),
+        ("error", W.FAIL_ERROR),
+        ("timeout", W.FAIL_OTHER),
+        (None, W.FAIL_OTHER),
+    ],
+)
+def test_each_failure_reads_in_words(status, words):
+    assert W._failure({"status": status}) == words
+
+
+def test_the_reads_flags_follow_the_record():
+    base = _record()
+    d = W.describe_front(base, "front", 7)
+    assert d["applicable"] is True and d["network_revision"] == 7
+    assert "plan" not in d and d["aborted"] is False and d["degenerate"] is False
+    assert (
+        W.describe_front({**base, "applicable": False}, "front", 7)["applicable"]
+        is False
+    )
+    assert W.describe_front(base, "eh_study", 7)["applicable"] is False
+    plan = {"solves": 3}
+    assert (
+        W.describe_front({**base, "status": "running", "plan": plan}, "front", 7)[
+            "plan"
+        ]
+        == plan
+    )
+    assert "plan" not in W.describe_front(
+        {**base, "status": "done", "plan": plan}, "front", 7
+    )
+    assert "plan" not in W.describe_front(
+        {**base, "status": "running", "plan": None}, "front", 7
+    )
+
+
 # --------------------------------------------------------------------------
 # The catalogue: tiers and the campaign charge
 # --------------------------------------------------------------------------
