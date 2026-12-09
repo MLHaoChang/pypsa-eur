@@ -459,3 +459,117 @@ def test_ic_sensitivity_step_on_a_base_recorded_under_v1_is_not_stale(stamped, m
     edit(stamped)
     with pytest.raises(ics.StepStale, match="saved project changed"):
         ics.evaluate("/x", "P", base, "capex:low", stop)
+
+
+# ── FP-OLD-1 slice B mutation pins ────────────────────────────────────────────
+
+
+def test_chain_head_with_an_unreadable_first_read_takes_no_second_walk(envelope_ctx, monkeypatch):
+    """`chain_head`: a first identity read with no fingerprint is `fingerprint_unreadable` at once; the
+    recorded-link walk runs only on a readable mismatch, even when it would succeed."""
+    from services import run_envelope
+
+    envelope = _envelope([{"after_change": "c", "fingerprint": V1[0], "network_revision": 0}])
+    monkeypatch.setattr(run_envelope, "live", lambda path: True)
+    monkeypatch.setattr(run_envelope, "_load", lambda path: envelope)
+    monkeypatch.setattr(run_envelope, "identity", lambda ctx, exact=True, recorded=None: {
+        "fingerprint": None, "exact": None, "network_revision": 0})
+    walks = []
+    monkeypatch.setattr(run_envelope, "_fingerprint", lambda ctx, recorded=None: walks.append(recorded) or V1[0])
+    current, reason = run_envelope.chain_head("task.json", envelope_ctx)
+    assert not current and reason == "fingerprint_unreadable"
+    assert walks == []
+
+
+def test_experiment_preflight_stale_through_its_exact_digest_alone(baseline, monkeypatch):
+    """`_public_preflight`: a sub-precision edit keeps the plain digest and moves the exact one; it reads stale."""
+    from services import experiments as ex
+
+    ctx, _project, _root = baseline
+    plan = _plans()[0]
+    assert ex.prepare_experiment(plan["experiment_id"])["preflight"]["status"] == "validated"
+    newer_recipe(monkeypatch)
+    plain, exact = W._network_input_fingerprint(ctx), W._network_input_fingerprint(ctx, exact=True)
+    ctx.network.generators.at["G1", "marginal_cost"] = 10 + 1e-12
+    assert W._network_input_fingerprint(ctx) == plain
+    assert W._network_input_fingerprint(ctx, exact=True) != exact
+    assert ex.get_experiment(plan["experiment_id"])["preflight"]["status"] == "stale"
+
+
+class _Reparented:
+    """A project row read through, with another parent."""
+
+    def __init__(self, row):
+        self._row = row
+
+    def __getattr__(self, name):
+        return uuid.uuid4() if name == "parent_project_id" else getattr(self._row, name)
+
+
+@pytest.mark.parametrize("mismatch", ["parent", "spec", "inputs"])
+def test_sweep_name_conflict_on_each_mismatch_of_a_v1_case(baseline, monkeypatch, mismatch):
+    """The name-conflict check: a case stored under v1 with matching inputs is accepted; another parent, a
+    spec that differs, or saved inputs that no longer match are each a `sensitivity_name_conflict`."""
+    from fastapi import HTTPException
+
+    from services import chat_tools, project_registry
+    from tests.test_workflow_tools import case
+
+    _ctx, project_id, _path = baseline
+    monkeypatch.setattr(chat_tools, "solve_queue_enqueue", lambda project_id: {"id": "job"})
+    first = chat_tools.run_sensitivity_sweep(project_id, [case()])
+    assert first["status"] == "submitted" and first["cases"][0]["created"], first
+    child_id = first["cases"][0]["project_id"]
+    newer_recipe(monkeypatch)
+    again = chat_tools.run_sensitivity_sweep(project_id, [case()])
+    assert again["status"] == "submitted" and not again["cases"][0]["created"], again
+    if mismatch == "parent":
+        resolve = project_registry.resolve_project
+        monkeypatch.setattr(project_registry, "resolve_project", lambda db, user, ref: (
+            _Reparented(resolve(db, user, ref)) if str(ref) == child_id else resolve(db, user, ref)))
+    elif mismatch == "spec":
+        with chat_tools._acting() as (db, user):
+            spec_file = project_registry.project_dir(project_registry.resolve_project(db, user, child_id)) \
+                / W.SENSITIVITY_CASE_FILE
+        spec = json.loads(spec_file.read_text())
+        spec["case"]["description"] = "another case"
+        spec_file.write_text(json.dumps(spec))
+    else:
+        load = W._load_context
+
+        def edited(project):
+            loaded = load(project)
+            if str(project.id) == child_id:
+                loaded.network.generators.at["G1", "marginal_cost"] = 21
+            return loaded
+
+        monkeypatch.setattr(W, "_load_context", edited)
+    with pytest.raises(HTTPException) as refused:
+        chat_tools.run_sensitivity_sweep(project_id, [case()])
+    assert refused.value.detail["error_kind"] == "sensitivity_name_conflict"
+
+
+@pytest.mark.parametrize("key", ["baseline_id", "baseline_fingerprint", "input_fingerprint", "case"])
+def test_reconciliation_child_saved_refuses_each_spec_mismatch(stamped, monkeypatch, tmp_path, key):
+    """`_recover` at `child_saved`: the case's saved spec must match the plan's on each field."""
+    from harness import experiment_execution as engine
+    from harness import experiment_reconciliation as rec
+    from services import experiments as ex
+    from services import project_registry
+    from tests.test_input_recipes_harness import PID, acting
+
+    child = types.SimpleNamespace(id=PID, parent_project_id="base", name="case")
+    acting(monkeypatch, child=child, saved=stamped)
+    monkeypatch.setattr(engine, "_name", lambda record: "case")
+    monkeypatch.setattr(engine, "_submission", lambda record: {"cases": [{"c": 1}]})
+    monkeypatch.setattr(project_registry, "project_dir", lambda project: tmp_path)
+    spec = {"baseline_id": "base", "baseline_fingerprint": "b", "input_fingerprint": "i", "case": {"c": 1}}
+    monkeypatch.setattr(ex, "_read_json", lambda path: spec)
+    record = {"project_id": "base", "preflight": {
+        "exact_input_fingerprint": V1[1], "input_fingerprint": "b",
+        "case_checks": [{"exact_input_fingerprint": V1[1], "input_fingerprint": "i"}]}}
+    ledger = {"case_project_id": None, "job_id": None}
+    proof = {"phase": "child_saved", "finished": False, "case_project_id": PID}
+    assert rec._recover(record, ledger, proof)[1] == "partial_effects"
+    spec[key] = {"c": 2} if key == "case" else "other"
+    assert rec._recover(record, ledger, proof) == (ledger, "unresolved")
