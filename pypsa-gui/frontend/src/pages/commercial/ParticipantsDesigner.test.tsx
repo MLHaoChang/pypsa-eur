@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useUIStore } from '../../../store/uiStore'
-import { commercialApi, StaleEditError } from '../../../api/commercial'
+import { useUIStore } from '../../store/uiStore'
+import { commercialApi, StaleEditError } from '../../api/commercial'
 import ParticipantsDesigner from './ParticipantsDesigner'
-import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
+import { expectAllButtonsNamed } from '../../test-utils/accessibleName'
 
-vi.mock('../../../api/commercial', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../api/commercial')>()
+vi.mock('../../api/commercial', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/commercial')>()
   return { ...actual, commercialApi: { ...actual.commercialApi,
     getValueFlows: vi.fn(), getDesigner: vi.fn(), putValueFlows: vi.fn(),
     buildTemplate: vi.fn(), appendContracts: vi.fn() } }
@@ -146,7 +146,7 @@ describe('ParticipantsDesigner', () => {
   })
 
   it('says what is missing without a commercial config', async () => {
-    const { NoCommercialConfigError } = await import('../../../api/commercial')
+    const { NoCommercialConfigError } = await import('../../api/commercial')
     api.getDesigner.mockRejectedValue(new NoCommercialConfigError('set it up'))
     renderDesigner()
     expect((await screen.findByTestId('vf-designer-unavailable')).textContent)

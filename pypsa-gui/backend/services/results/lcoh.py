@@ -20,6 +20,10 @@ from services.period_utils import (
 )
 from services.results.load_frames import corrected_marginal_prices
 
+#: MWh of H2 per kg on the lower heating value (1 kg = 33.33 kWh): EUR/MWh x this = EUR/kg,
+#: MWh / this = kg. The one factor `compute_lcoh` and the headline's kg/h card use.
+MWH_PER_KG_H2 = 0.03333
+
 
 
 def compute_lcoh(n, cfg, *, result_df, price_limit=...):
@@ -276,7 +280,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         lcoh_eur_per_mwh = total_cost / h2_produced_mwh if h2_produced_mwh > 0 else None
         # Convert €/MWh_H2 → €/kg using LHV: 33.33 MWh / kg
         # (1 kg H2 = 33.33 kWh = 0.03333 MWh, so €/MWh × 0.03333 → €/kg)
-        lcoh_eur_per_kg = lcoh_eur_per_mwh * 0.03333 if lcoh_eur_per_mwh is not None else None
+        lcoh_eur_per_kg = lcoh_eur_per_mwh * MWH_PER_KG_H2 if lcoh_eur_per_mwh is not None else None
 
         # Per-period breakdown for the Economics tab's period selector. For
         # each investment period:
@@ -312,7 +316,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
                 fom_p = fom_eur_per_year * years_p
                 tot_p = capex_p + vom_p + elec_p
                 lcoh_p = tot_p / h2_p_mwh if h2_p_mwh > 0 else None
-                lcoh_p_kg = lcoh_p * 0.03333 if lcoh_p is not None else None
+                lcoh_p_kg = lcoh_p * MWH_PER_KG_H2 if lcoh_p is not None else None
                 per_period_rows.append({
                     "period": int(p),
                     "h2_produced_mwh": h2_p_mwh,
@@ -377,7 +381,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
                 "vom_cost_eur": fb["vom_cost_eur"],
                 "electricity_cost_eur": fb["electricity_cost_eur"],
                 "lcoh_eur_per_mwh_h2": lcoh_p,
-                "lcoh_eur_per_kg_h2": lcoh_p * 0.03333 if lcoh_p is not None else None,
+                "lcoh_eur_per_kg_h2": lcoh_p * MWH_PER_KG_H2 if lcoh_p is not None else None,
             })
         total = {
             "h2_produced_mwh": fleet_h2,
@@ -386,7 +390,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             "vom_cost_eur": fleet_vom,
             "electricity_cost_eur": fleet_elec,
             "lcoh_eur_per_mwh_h2": fleet_lcoh,
-            "lcoh_eur_per_kg_h2": fleet_lcoh * 0.03333,
+            "lcoh_eur_per_kg_h2": fleet_lcoh * MWH_PER_KG_H2,
             "by_period": fleet_by_period_list,
         }
     return {"rows": rows, "total": total, "currency": "EUR"}

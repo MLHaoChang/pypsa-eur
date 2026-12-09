@@ -1,10 +1,10 @@
 // The participants designer's pure model (IC P3 WP3.6): the config it starts
 // from, edits as plain functions, the drafts a template needs priced, and the
 // section a server problem belongs to. Tested without a DOM.
-import type { DesignerContext } from '../../../api/commercial'
+import type { DesignerContext } from '../../api/commercial'
 import type {
   AssetOwnership, ParticipantRole, TariffPayeeRule, ValueFlowConfig, ValueFlowsState,
-} from '../../../api/types'
+} from '../../api/types'
 
 export const ROLES: ParticipantRole[] = [
   'site_owner', 'developer', 'investor', 'lender', 'tax_equity', 'dso', 'tso', 'retailer',
