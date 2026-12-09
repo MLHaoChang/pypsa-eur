@@ -76,7 +76,8 @@ def _rows(prop):
         (1.5, "very_weak", False),
         (1.8, "very_weak", True),
         (2.0, "very_weak", True),
-        (2.2, "very_weak", True),
+        (2.19, "very_weak", True),
+        (2.2, "weak", False),
         (2.25, "weak", False),
         (2.7, "weak", True),
         (3.0, "weak", True),
@@ -84,7 +85,8 @@ def _rows(prop):
         (3.31, "moderate", False),
         (4.5, "moderate", True),
         (5.0, "moderate", True),
-        (5.5, "moderate", True),
+        (5.49, "moderate", True),
+        (5.5, "strong", False),
         (5.51, "strong", False),
         (20.0, "strong", False),
     ],
@@ -1021,3 +1023,61 @@ def test_a_failed_credit_solve_is_a_contract_error(case39, monkeypatch):
             cap=3,
             current_sources={"W_BUS_35": 1.0},
         )
+
+
+def test_any_single_gfm_out_not_only_the_largest():
+    """
+    GK A N1: a small same-bus GFM matters more than a large remote one. S_W = 285 MVA, P_GFL 100:
+    SMALL (50 MVA at W) credits 50 and BIG (400 MVA at R, transfer 0.1) credits 40. With BIG out
+    (the largest) 335 -> 3.35 holds, but with SMALL out 325 -> 3.25 does not: not reachable.
+    """
+    units = [
+        Unit("PV1", "pv", "W", 100.0),
+        Unit("SMALL", "bess", "W", 50.0),
+        Unit("BIG", "bess", "R", 400.0),
+    ]
+    strength = {
+        "W": BusStrength(285.0, 0.0),
+        "R": BusStrength(5000.0, 0.0),
+        "P": BusStrength(5000.0, 0.0),
+    }
+    fake = FakeRerun(
+        units, {b: x.sk_mva for b, x in strength.items()}, transfer={"W": {"R": 0.1}}
+    )
+    prop = propose(units, strength, poc="P", rerun=fake)
+    r = _rows(prop)
+    assert prop.escr_eff["W"] == pytest.approx(3.75)
+    assert not prop.reachable and CS.NOTE_UNREACHABLE in r.loc["PV1", "note"]
+    assert frozenset({"BIG"}) in {
+        frozenset(c) for c in fake.calls
+    }  # the SMALL-out case was solved
+
+
+def test_exactly_at_the_target_is_done_and_not_near_edge():
+    """
+    GK A N2: a bus at exactly ESCR_TARGET is moderate and clear of the edge; a weak bus whose
+    ESCR_eff lands exactly on the target is met (P = 128 keeps the float products exact).
+    """
+    assert CS.band(CS.ESCR_TARGET) == ("moderate", False)
+    units = [Unit("PV1", "pv", "B", 128.0)]
+    r = _rows(
+        propose(
+            units,
+            {"B": BusStrength(CS.ESCR_TARGET * 128.0, 0.0), "P": BusStrength(1e4, 0.0)},
+            poc="P",
+        )
+    )
+    assert r.loc["PV1", "band"] == "moderate" and not r.loc["PV1", "near_edge"]
+    units += [Unit("B1", "bess", "R", 64.0), Unit("B2", "bess", "R", 64.0)]
+    strength = {
+        "B": BusStrength(256.0, 0.0),
+        "R": BusStrength(1e4, 0.0),
+        "P": BusStrength(1e4, 0.0),
+    }
+
+    def rerun(gfm):
+        return {"B": CS.ESCR_TARGET * 128.0 if gfm else 256.0, "R": 1e4, "P": 1e4}
+
+    prop = propose(units, strength, poc="P", rerun=rerun)
+    assert prop.reachable and prop.escr_eff["B"] == CS.ESCR_TARGET
+    assert sorted(prop.poc["gfm_units"]) == ["B1", "B2"]

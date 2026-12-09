@@ -10,7 +10,7 @@ services the profile requires and the island plan:
     band       = SCR_BANDS on the worst-case ESCR, with the weaker band within 10 % of an edge (R1)
     GFM        = island-forming units (R7), then one unit for a required service (R6), then
                  BESS largest first until every GFL bus has ESCR_eff >= 3.3 (3 clear of
-                 the near-edge band), also with the largest GFM unit out (R5)
+                 the near-edge band), also with any single GFM unit out (R5)
     ESCR_eff   = (S_k''_rerun - Q_c) / P_GFL
 
 ``S_k''_rerun`` comes from the caller's ``rerun``: a worst-case short-circuit
@@ -113,10 +113,12 @@ NOTE_NO_BESS = (
 LEDGER = (
     f"bands on the worst-case ESCR (minimum IEC 60909 case, worst N-1), edges {SCR_BANDS}: "
     f"{SRC_BANDS}; the 5 edge is the repo's reporting convention",
-    f"a value within {NEAR_EDGE:.0%} of an edge is shown near edge and takes the weaker band (assumed)",
+    f"a value within {NEAR_EDGE:.0%} of an edge (below edge x {1 + NEAR_EDGE:g}, strictly) is shown near "
+    "edge and takes the weaker band (assumed)",
     "GFM is proposed automatically for BESS only; PV, wind and fuel cells are listed as possible",
     f"GFM top-up until ESCR_eff >= {ESCR_TARGET:g} (the 3 edge cleared by the near-edge margin) at every "
-    "GFL bus, holding with the largest GFM unit out; "
+    "GFL bus, holding with any single GFM unit out (the worst loss, not the largest: the credit is "
+    "location-aware; GK A ruling on A2); "
     "ESCR_eff = (S_k''_rerun - Q_c) / P_GFL, P_GFL the installed MVA of the bus's GFL generating and "
     "storage units",
     "the rerun credits each GFM unit as a current source at its own bus at its guaranteed minimum "
@@ -195,9 +197,10 @@ Rerun = Callable[[Mapping[str, float]], Mapping[str, float]]
 
 def band(value: float) -> tuple[str, bool]:
     """(band, near_edge): the SCR_BANDS band, the weaker one within NEAR_EDGE of an edge (R1)."""
-    near = any(e * (1 - NEAR_EDGE) <= value <= e * (1 + NEAR_EDGE) for e in SCR_BANDS)
+    # strict above the edge: a value at exactly edge x 1.1 (ESCR_TARGET for the 3 edge) is clear of it
+    near = any(e * (1 - NEAR_EDGE) <= value < e * (1 + NEAR_EDGE) for e in SCR_BANDS)
     for i, edge in enumerate(SCR_BANDS):
-        if value <= edge * (1 + NEAR_EDGE):
+        if value < edge * (1 + NEAR_EDGE):
             return BAND_NAMES[i], near
     return BAND_NAMES[-1], near
 
@@ -381,14 +384,16 @@ def propose(
                 res[bus] = escr_at(bus, s[bus], p)
         return res
 
+    def worst(on: frozenset) -> dict:
+        """ESCR_eff per GFL bus, the minimum over all ``on`` in service and each single GFM unit out (A2)."""
+        res = eff(on)
+        for uid in sorted(on):
+            for bus, v in eff(on, frozenset({uid})).items():
+                res[bus] = min(res[bus], v)
+        return res
+
     def holds(on: frozenset) -> bool:
-        """Every GFL bus at ESCR_TARGET or above, also with the largest GFM unit out (A2)."""
-        if any(v < ESCR_TARGET for v in eff(on).values()):
-            return False
-        if not on:
-            return True
-        largest = _largest_first([by_id[uid] for uid in on])[0].id
-        return all(v >= ESCR_TARGET for v in eff(on, frozenset({largest})).values())
+        return all(v >= ESCR_TARGET for v in worst(on).values())
 
     # R5: weak and very weak buses top up BESS GFM, largest first
     weak = {b for b, (name, _) in bands.items() if name in WEAK_BANDS}
@@ -404,12 +409,7 @@ def propose(
             why[u.id] = ["R5"]
     on = frozenset(gfm)
     final = eff(on)
-    worst_n1 = (
-        eff(on, frozenset({_largest_first([by_id[i] for i in on])[0].id}))
-        if on
-        else final
-    )
-    failing = {b for b in final if min(final[b], worst_n1[b]) < ESCR_TARGET}
+    failing = {b for b, v in worst(on).items() if v < ESCR_TARGET}
 
     # the PoC summary: before (no GFM) and after (the proposal)
     total = sum(u.mva for u in sources)
