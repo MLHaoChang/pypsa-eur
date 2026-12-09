@@ -3176,7 +3176,13 @@ def _project_inputs(project, profile: str | None, source: str):
                 "error_kind": "unknown_grid_code_profile",
                 "message": f"The project's grid code {code['id']} is not found: it was deleted or renamed. "
                            "Set the grid code again in Connection."})
-        profile = code["id"]
+        if code["source"] == "set":
+            profile = code["id"]
+        else:
+            # No code set: the last run's, read as before GRID-04 (G4-5), so a saved settings file that is not
+            # a record is named as unreadable rather than taken as "no last run".
+            saved = _read_json(d / ce.SUBDIR / ce.SETTINGS_FILE)
+            profile = (saved or {}).get("profile") or ce.DEFAULTS["profile"]
     known = _known_profiles(codes)
     if known is not None and profile not in known:
         raise HTTPException(status_code=422, detail={
