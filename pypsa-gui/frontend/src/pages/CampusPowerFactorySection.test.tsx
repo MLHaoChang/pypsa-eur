@@ -73,13 +73,13 @@ describe('what a PowerFactory case leaves out', () => {
 })
 
 describe('the PowerFactory case section of the grid-code results', () => {
-  it('offers Download PowerFactory case per bundle and saves the zip under the bundle name', async () => {
+  it('offers Download PowerFactory case per bundle and saves the zip under the bundle name and the tool', async () => {
     api.powerfactory.mockResolvedValue(listing())
     api.powerfactoryZip.mockResolvedValue({ blob: new Blob(['PK']), stale: false })
     URL.createObjectURL = vi.fn(() => 'blob:x')
     URL.revokeObjectURL = vi.fn()
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      expect(this.download).toBe('hub_p2030_h12.zip')
+      expect(this.download).toBe('hub_p2030_h12_powerfactory.zip')
     })
     renderSection()
     await userEvent.click(await screen.findByRole('button', { name: 'Download PowerFactory case, period 2030, time step 12' }))

@@ -652,12 +652,13 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
   )
 }
 
-/** Hands a downloaded zip to the browser as `<bundle>.zip`. */
-function saveZip(blob: Blob, bundle: string) {
+/** Hands a downloaded zip to the browser as `<bundle>_<tool>.zip`, so the PSS/E and the PowerFactory case
+ *  of one hour do not share a file name. */
+function saveZip(blob: Blob, bundle: string, tool: 'psse' | 'powerfactory') {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `${bundle}.zip`
+  a.download = `${bundle}_${tool}.zip`
   document.body.appendChild(a)
   a.click()
   a.remove()
@@ -676,7 +677,7 @@ export function CampusPsseSection({ name }: { name: string }) {
     setFailure(null)
     try {
       const { blob } = await campusApi.psseZip(name, bundle)
-      saveZip(blob, bundle)
+      saveZip(blob, bundle, 'psse')
     } catch {
       setFailure('The PSS/E case could not be downloaded. Try again.')
     } finally {
@@ -805,7 +806,7 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
     setFailure(null)
     try {
       const { blob } = await campusApi.powerfactoryZip(name, bundle)
-      saveZip(blob, bundle)
+      saveZip(blob, bundle, 'powerfactory')
     } catch {
       setFailure('The PowerFactory case could not be downloaded. Try again.')
     } finally {
