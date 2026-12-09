@@ -177,6 +177,11 @@ neglected in short-circuit calculations, so the fault-level paths short it
 Any element may carry ``pypsa_name``, the name it has in the capacity-
 expansion project. It is a plain string and not a value, so it is untagged.
 It is how the project's hourly results find the element (plan C2).
+A unit may also carry ``pypsa_share`` (untagged, 0 < s <= 1): the unit is
+that fraction of its project element, as a campus drafted with deployment
+units (DC 14) splits one lumped load or storage over many units. Units
+that share a ``pypsa_name`` must each carry a share, and the shares must
+sum to 1 within ``SHARE_TOL``, so a share set never loses or doubles load.
 
 yaml/pandas/pandapower only, like the rest of ``ingest/``; never the unsafe
 full ``yaml.load``.
@@ -269,6 +274,9 @@ _UNIT_FIELDS = {
 _TRAFO_EARTHING = {"hv": ("earthing_hv", "r_n_hv_ohm"), "lv": ("earthing_lv", "r_n_lv_ohm")}
 #: Untagged flags a transformer or cable may carry (see the docstring).
 _ASSET_FLAGS = ("existing", "library_id")
+#: A unit's fraction of its project element (DC 14), and the tolerance on their sum.
+PYPSA_SHARE = "pypsa_share"
+SHARE_TOL = 1e-9
 #: When an asset was put in service (plan C14): tagged, optional, a whole year.
 _COMMISSIONED = "commissioning_year"
 _COMP_STRUCTURAL = ("name", "bus", "kind", "library_id", "pypsa_name")
@@ -550,6 +558,33 @@ def _fields(where, spec, required, structural=()):
         raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {sorted(set(required) | set(structural))}")
 
 
+def _share(where, us):
+    """A unit's ``pypsa_share``, when it has one: a number in (0, 1]."""
+    if PYPSA_SHARE not in us:
+        return
+    s = us[PYPSA_SHARE]
+    if isinstance(s, bool) or not isinstance(s, (int, float)) or not math.isfinite(s) or not 0 < s <= 1:
+        raise ContractError(f"{where}.{PYPSA_SHARE} must be a number in (0, 1], got {s!r}")
+
+
+def _shares_sum(units):
+    """Units sharing a ``pypsa_name`` each carry ``pypsa_share``, summing to 1."""
+    groups = {}
+    for uname, us in units.items():
+        if us.get("pypsa_name"):
+            groups.setdefault(us["pypsa_name"], []).append((str(uname), us))
+    for pname, members in groups.items():
+        if len(members) == 1 and PYPSA_SHARE not in members[0][1]:
+            continue
+        missing = [u for u, us in members if PYPSA_SHARE not in us]
+        if missing:
+            raise ContractError(f"units sharing pypsa_name {pname!r}: {missing} carry no {PYPSA_SHARE}; "
+                                "each must state its fraction")
+        total = math.fsum(float(us[PYPSA_SHARE]) for _, us in members)
+        if abs(total - 1.0) > SHARE_TOL:
+            raise ContractError(f"units sharing pypsa_name {pname!r}: their {PYPSA_SHARE} sum to {total!r}, not 1")
+
+
 def _flags(where, spec):
     """Check the untagged asset flags (``existing``, ``library_id``)."""
     if "existing" in spec and not isinstance(spec["existing"], bool):
@@ -786,7 +821,9 @@ def build_campus(spec) -> Campus:
             raise ContractError(f"{where}: unknown kind {kind!r}; allowed {list(UNIT_KINDS)}")
         required = _UNIT_FIELDS[kind]
         _fields(where, us, required,
-                ("kind", "bus", "pypsa_name", "island", *((TORSIONAL_MODES_KEY,) if kind == "genset" else ())))
+                ("kind", "bus", "pypsa_name", PYPSA_SHARE, "island",
+                 *((TORSIONAL_MODES_KEY,) if kind == "genset" else ())))
+        _share(where, us)
         bus = str(us.get("bus"))
         _bus_kv(where, buses, bus)
         v = {f: _tagged(where, f, us, rows) for f in required}
@@ -820,6 +857,8 @@ def build_campus(spec) -> Campus:
                     rows.append({"element": uname, "param": f, "value": float(val), "source": block["sources"][f]})
         elif kind == "ups":
             raise ContractError(f"{where}: a ups needs its island block, which names the loads it protects (it_load)")
+
+    _shares_sum(units)
 
     comp_rows = []
     for cs in comps:
