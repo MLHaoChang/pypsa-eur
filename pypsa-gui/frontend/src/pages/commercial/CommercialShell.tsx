@@ -7,11 +7,15 @@
 // shown whatever the Commercial group's state; commercial and finance proper
 // (`commercial`) follows the group and gives way to "Outside scope. Add …".
 // The class of each field is declared once, in the backend
-// (`services/commercial/field_tags.py`); this file only places the editors.
+// (`services/commercial/field_tags.py`), and read here from the generated
+// `fieldTags.generated.json`: an editor collapses only when every field it
+// writes is `commercial`. The finance editor holds the project currency, which
+// the binding reads, so it stays; the parties designer collapses.
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { commercialApi } from '../../api/commercial'
 import { financeApi } from '../../api/finance'
+import { simulationApi } from '../../api/simulation'
 import type { CommercialConfig, FinanceInputs, LibraryRef, TariffItem, ValueFlowConfig } from '../../api/types'
 import FillFromPdf from '../../components/FillFromPdf'
 import { ScopeGate } from '../../components/flowScope/ScopeGate'
@@ -26,6 +30,7 @@ import FinanceInputsEditor from '../results/investment/FinanceInputsEditor'
 import MarketPackCard from '../results/investment/MarketPackCard'
 import TariffSection from '../results/investment/TariffSection'
 import ParticipantsDesigner from './ParticipantsDesigner'
+import FIELD_TAGS from './fieldTags.generated.json'
 
 export const COMMERCIAL_BLOCKS = [
   { id: 'prices', code: '7a', label: 'Prices & tariffs' },
@@ -36,13 +41,35 @@ export const COMMERCIAL_BLOCKS = [
 ] as const
 export type CommercialBlockId = typeof COMMERCIAL_BLOCKS[number]['id']
 
-/** A `commercial` part of a block: it follows the Commercial group (§2.0). */
-function Collapsible({ block, children }: { block: CommercialBlockId; children: ReactNode }) {
+type TaggedModel = keyof typeof FIELD_TAGS
+type FieldRef = readonly [TaggedModel, string]
+
+/** The fields each editor writes, as the backend tags them
+ *  (`fieldTags.generated.json`, from `services/commercial/field_tags.py`). */
+export const EDITOR_FIELDS = {
+  finance: Object.keys(FIELD_TAGS.FinanceInputs).map(f => ['FinanceInputs', f] as const),
+  rates: [['SolverConfig', 'discount_rate']] as const,
+  // The designer's party templates append contracts, whose home is 7b.
+  parties: [['CommercialConfig', 'value_flows']] as const,
+} satisfies Record<string, readonly FieldRef[]>
+
+/** An editor follows the Commercial group only when every field it writes is
+ *  `commercial`; one `lp_input` (or `by_item`) field keeps it shown (§2.0). */
+export function followsGroup(fields: readonly FieldRef[]): boolean {
+  return fields.every(([m, f]) => (FIELD_TAGS[m] as Record<string, { cls: string }>)[f]?.cls === 'commercial')
+}
+
+/** A part of a block that follows the Commercial group when its tags say so. */
+function Collapsible({ block, fields, children }: {
+  block: CommercialBlockId; fields: readonly FieldRef[]; children: ReactNode
+}) {
+  if (!followsGroup(fields)) return <>{children}</>
   return <ScopeGate card="commercial" testId={`commercial-${block}-scope`}>{children}</ScopeGate>
 }
 
 /** One block's editors, the same in Guided and Expert. */
 export function CommercialBlockBody({ id }: { id: CommercialBlockId }) {
+  // Each editor stays whole: the tags decide whether it follows the group.
   switch (id) {
     case 'prices':
       // Every editor here is read by the optimisation or holds an item it reads;
@@ -63,13 +90,13 @@ export function CommercialBlockBody({ id }: { id: CommercialBlockId }) {
     case 'finance':
       return (
         <div className="flex flex-col gap-3">
-          <RatesForm />
+          <Collapsible block="finance" fields={EDITOR_FIELDS.rates}><RatesForm /></Collapsible>
           <SolveAssumptionsSummary />
-          <Collapsible block="finance"><FinanceInputsEditor /></Collapsible>
+          <Collapsible block="finance" fields={EDITOR_FIELDS.finance}><FinanceInputsEditor /></Collapsible>
         </div>
       )
     case 'parties':
-      return <Collapsible block="parties"><ParticipantsDesigner /></Collapsible>
+      return <Collapsible block="parties" fields={EDITOR_FIELDS.parties}><ParticipantsDesigner /></Collapsible>
   }
 }
 
@@ -87,22 +114,26 @@ function MarketsBody() {
 
 // ---- Guided: the key parameters of each block (§4) -------------------------
 
-type Row = { label: string; value: string }
+/** One summary line: at most three per block (UX), each the editor's own value
+ *  in the editor's own unit; `hint` says what a rate is for. */
+export type Row = { label: string; value: string; hint?: string }
 
+const NOT_SET = 'Not set'
 const num = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 4 })
-const pct = (v: number | null | undefined) => (v == null ? 'not set' : `${num(v * 100)} %`)
-const seriesWord = (r: LibraryRef | null | undefined) => (r ? librarySeriesLabel(r.id, r.version) : 'not set')
+// RatesForm shows the LP rate in %, FinanceInputsEditor shows WACC as a share.
+const percent = (v: number | null | undefined) => (v == null ? NOT_SET : `${num(v * 100)} %`)
+const share = (v: number | null | undefined) => (v == null ? NOT_SET : num(v))
+const seriesWord = (r: LibraryRef | null | undefined) => (r ? librarySeriesLabel(r.id, r.version) : NOT_SET)
 
 const UNIT: Record<TariffItem['unit'], string> = {
   per_kwh: '/kWh', per_kw_month: '/kW·month', per_kw_year: '/kW·year',
   per_month: '/month', per_kva_year: '/kVA·year', per_day: '/day',
 }
 
-function itemRates(items: TariffItem[], kind: TariffItem['kind'], currency: string): string | null {
-  const it = items.find(i => i.kind === kind && i.direction !== 'revenue')
-  if (!it) return null
-  return it.periods.map(p => `${it.periods.length > 1 ? `${p.name} ` : ''}${num(p.rate)} ${currency}${UNIT[it.unit]}`)
-    .join(' · ')
+function itemRates(items: TariffItem[], kinds: TariffItem['kind'][], currency: string): string | null {
+  const parts = items.filter(i => kinds.includes(i.kind) && i.direction !== 'revenue').flatMap(it =>
+    it.periods.map(p => `${it.periods.length > 1 ? `${p.name} ` : ''}${num(p.rate)} ${currency}${UNIT[it.unit]}`))
+  return parts.length ? parts.join(' · ') : null
 }
 
 export function pricesRows(cfg: CommercialConfig | null | undefined): Row[] {
@@ -110,11 +141,9 @@ export function pricesRows(cfg: CommercialConfig | null | undefined): Row[] {
   const items = tariff?.items ?? []
   const cur = tariff?.currency ?? ''
   return [
-    { label: 'Import tariff', value: tariff ? (tariff.name || tariff.id) : 'not set' },
-    { label: 'Energy rate', value: itemRates(items, 'energy', cur) ?? 'none' },
-    { label: 'Demand charge', value: itemRates(items, 'demand', cur) ?? 'none' },
-    { label: 'Capacity charge', value: itemRates(items, 'capacity', cur) ?? 'none' },
-    { label: 'Export price', value: seriesWord(cfg?.export_price_ref) },
+    { label: 'Import tariff', value: tariff ? (tariff.name || tariff.id) : NOT_SET },
+    { label: 'Energy rate', value: itemRates(items, ['energy'], cur) ?? 'None' },
+    { label: 'Demand and capacity charges', value: itemRates(items, ['demand', 'capacity'], cur) ?? 'None' },
   ]
 }
 
@@ -124,8 +153,8 @@ const CONTRACT_WORD: Record<string, string> = {
 
 export function contractsRows(cfg: CommercialConfig | null | undefined): Row[] {
   const list = cfg?.contracts ?? []
-  if (list.length === 0) return [{ label: 'Contracts', value: 'none' }]
-  return list.map(c => {
+  if (list.length === 0) return [{ label: 'Contracts', value: 'None' }]
+  const rows = list.slice(0, list.length > 3 ? 2 : 3).map(c => {
     const bits: string[] = []
     if (c.type === 'ppa') {
       bits.push(`price ${num(c.price)}`)
@@ -133,8 +162,9 @@ export function contractsRows(cfg: CommercialConfig | null | undefined): Row[] {
     }
     if (c.type === 'cfd') bits.push(`strike ${num(c.strike)}`)
     if ('tenor_years' in c && typeof c.tenor_years === 'number') bits.push(`${c.tenor_years} years`)
-    return { label: `${CONTRACT_WORD[c.type] ?? c.type} ${c.id}`, value: bits.join(' · ') || 'set' }
+    return { label: `${CONTRACT_WORD[c.type] ?? c.type} ${c.id}`, value: bits.join(' · ') || 'Set' }
   })
+  return list.length > 3 ? [...rows, { label: 'More contracts', value: String(list.length - 2) }] : rows
 }
 
 export function marketsRows(cfg: CommercialConfig | null | undefined): Row[] {
@@ -144,24 +174,27 @@ export function marketsRows(cfg: CommercialConfig | null | undefined): Row[] {
   ]
 }
 
-export function financeRows(fin: FinanceInputs | null | undefined): Row[] {
-  const gearing = (fin?.debt ?? []).reduce((s, d) => s + (d.gearing ?? 0), 0)
+export function financeRows(fin: FinanceInputs | null | undefined, lpRate: number | null | undefined): Row[] {
   return [
-    { label: 'WACC for the investment case', value: pct(fin?.wacc_nominal) },
-    { label: 'Inflation', value: pct(fin?.inflation) },
-    { label: 'Analysis years', value: fin?.analysis_years == null ? 'not set' : String(fin.analysis_years) },
-    { label: 'Debt share', value: (fin?.debt ?? []).length === 0 ? 'no debt' : pct(gearing) },
+    { label: 'Discount rate for the optimisation (annuity)', value: percent(lpRate),
+      hint: 'Annualises each asset’s cost in the optimisation.' },
+    { label: 'WACC for the investment case', value: share(fin?.wacc_nominal),
+      hint: 'Discounts the investment case’s cashflows.' },
+    { label: 'Analysis years', value: fin?.analysis_years == null ? NOT_SET : String(fin.analysis_years) },
   ]
 }
 
-export function partiesRows(vf: ValueFlowConfig | null | undefined): Row[] {
+export function partiesRows(vf: ValueFlowConfig | null | undefined, siteParty: string | null | undefined): Row[] {
   const owners = vf?.asset_owners ?? []
   const names = new Map((vf?.participants ?? []).map(p => [p.id, p.name || p.id]))
+  const who = (id: string) => names.get(id) ?? id
+  const site = siteParty ?? 'site'
   return [
-    ...(owners.length === 0 ? [{ label: 'Asset owners', value: 'not set' }]
-      : owners.map(o => ({ label: `Owner of ${o.asset_id}`, value: names.get(o.owner) ?? o.owner }))),
+    { label: 'Asset owners',
+      value: owners.length === 0 ? NOT_SET : owners.map(o => `${o.asset_id}: ${who(o.owner)}`).join(' · ') },
     { label: 'Export revenue goes to',
-      value: !vf ? 'not set' : vf.export_revenue_to === 'asset_owner' ? 'the asset owner' : 'the site' },
+      value: !vf ? NOT_SET : vf.export_revenue_to === 'asset_owner' ? 'Each asset’s owner'
+        : `${who(site)} (the site party)` },
   ]
 }
 
@@ -170,42 +203,44 @@ function KeyParameters({ id }: { id: CommercialBlockId }) {
   // The same queries (and keys) the block's editors read, so the summary and
   // the editor below it always show one value.
   const cfg = useQuery({ queryKey: nk(project, 'commercial', 'config'),
-                         queryFn: () => commercialApi.getCommercial(),
-                         enabled: id === 'prices' || id === 'contracts' || id === 'markets' })
+                         queryFn: () => commercialApi.getCommercial(), enabled: id !== 'finance' })
   const fin = useQuery({ queryKey: nk(project, 'simulation', 'finance'), queryFn: () => financeApi.getFinance(),
                          enabled: id === 'finance' })
+  const solver = useQuery({ queryKey: nk(project, 'solverConfig'), queryFn: simulationApi.getSolverConfig,
+                            enabled: id === 'finance' })
   const vf = useQuery({ queryKey: nk(project, 'value_flows', 'state'), queryFn: () => commercialApi.getValueFlows(),
                         enabled: id === 'parties', retry: false })
   const rows = id === 'prices' ? pricesRows(cfg.data)
     : id === 'contracts' ? contractsRows(cfg.data)
       : id === 'markets' ? marketsRows(cfg.data)
-        : id === 'finance' ? financeRows(fin.data?.finance)
-          : partiesRows(vf.data?.value_flows)
+        : id === 'finance' ? financeRows(fin.data?.finance, solver.data?.discount_rate)
+          : partiesRows(vf.data?.value_flows, cfg.data?.site_party)
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]" data-testid={`commercial-key-${id}`}>
       {rows.map(r => (
         <div key={r.label} className="contents">
           <dt className="text-muted">{r.label}</dt>
-          <dd className="text-text">{r.value}</dd>
+          <dd className="text-text">
+            {r.value}
+            {r.hint && <span className="block text-[10px] text-muted">{r.hint}</span>}
+          </dd>
         </div>
       ))}
     </dl>
   )
 }
 
-/** Guided section 7: each block's key parameters, its editors one click below. */
+/** Guided section 7: each block's key parameters, its editors under "More settings". */
 export function CommercialShellGuided() {
   return (
     <div className="flex flex-col gap-3" data-testid="commercial-shell">
       {COMMERCIAL_BLOCKS.map(b => (
         <section key={b.id} className="space-y-2 rounded border border-border p-3" data-testid={`commercial-block-${b.id}`}
                  aria-labelledby={`commercial-block-${b.id}-h`}>
-          <h3 id={`commercial-block-${b.id}-h`} className="text-h3 font-semibold text-text">
-            <span className="text-muted">{b.code}</span> {b.label}
-          </h3>
+          <h3 id={`commercial-block-${b.id}-h`} className="text-h3 font-semibold text-text">{b.label}</h3>
           <KeyParameters id={b.id} />
           <details data-testid={`commercial-edit-${b.id}`}>
-            <summary className="cursor-pointer text-[12px] text-muted hover:text-accent">Edit {b.label.toLowerCase()}</summary>
+            <summary className="cursor-pointer text-[12px] text-muted hover:text-accent">More settings</summary>
             <div className="mt-3"><CommercialBlockBody id={b.id} /></div>
           </details>
         </section>

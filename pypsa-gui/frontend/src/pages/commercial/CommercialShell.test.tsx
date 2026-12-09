@@ -6,8 +6,10 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import type { CommercialConfig, FinanceState, ValueFlowsState } from '../../api/types'
 import {
-  CommercialBlockBody, CommercialShellGuided, contractsRows, financeRows, partiesRows, pricesRows,
+  CommercialBlockBody, CommercialShellGuided, EDITOR_FIELDS, contractsRows, financeRows, followsGroup, partiesRows,
+  pricesRows,
 } from './CommercialShell'
+import FIELD_TAGS from './fieldTags.generated.json'
 
 vi.mock('../results/investment/TariffSection', () => ({ default: () => <div data-testid="ic-tariff" /> }))
 vi.mock('../results/investment/ContractsEditor', () => ({ default: () => <div data-testid="ic-contracts" /> }))
@@ -28,7 +30,7 @@ vi.mock('../../components/flowScope/useFlowScope', () => ({
 }))
 
 const CFG = {
-  poc_link: 'grid', export_price_ref: { id: 'da_export', version: 2, hash: 'h', source: 'lib' },
+  poc_link: 'grid', site_party: 'ipp', export_price_ref: { id: 'da_export', version: 2, hash: 'h', source: 'lib' },
   import_tariff: {
     id: 't1', name: 'Grid TOU', jurisdiction: 'DE', currency: 'EUR', items: [
       { id: 'e', kind: 'energy', unit: 'per_kwh', periods: [{ name: 'peak', rate: 0.3 }, { name: 'off', rate: 0.1 }] },
@@ -45,9 +47,9 @@ const FIN: FinanceState = {
 }
 const VF: ValueFlowsState = {
   status: 'ok', digest: 'v', value_flows: {
-    participants: [{ id: 'ipp', name: 'IPP Co', role: 'asset_owner' }],
-    asset_owners: [{ asset_id: 'pv', component: 'Generator', owner: 'ipp' }],
-    export_revenue_to: 'asset_owner',
+    participants: [{ id: 'ipp', name: 'IPP Co', role: 'asset_owner' }, { id: 'inv', name: 'Investor B', role: 'investor' }],
+    asset_owners: [{ asset_id: 'pv', component: 'Generator', owner: 'inv' }],
+    export_revenue_to: 'site_party',
   } as never,
 }
 
@@ -57,6 +59,7 @@ function renderWith(ui: React.ReactNode) {
   qc.setQueryData(nk('Demo', 'commercial', 'config'), CFG)
   qc.setQueryData(nk('Demo', 'simulation', 'finance'), FIN)
   qc.setQueryData(nk('Demo', 'value_flows', 'state'), VF)
+  qc.setQueryData(nk('Demo', 'solverConfig'), { discount_rate: 0.055 })
   render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
 }
 
@@ -70,31 +73,59 @@ const value = (block: string, label: string) => {
 }
 
 describe('Guided key parameters (§4) read the editors’ own queries', () => {
-  it('7a: tariff, energy rate per TOU band, demand and capacity charges, export price', () => {
+  it('7a: the tariff, its energy rate per TOU band, its demand and capacity charges', () => {
     renderWith(<CommercialShellGuided />)
     expect(value('prices', 'Import tariff')).toBe('Grid TOU')
     expect(value('prices', 'Energy rate')).toBe('peak 0.3 EUR/kWh · off 0.1 EUR/kWh')
-    expect(value('prices', 'Demand charge')).toBe('12 EUR/kW·month')
-    expect(value('prices', 'Capacity charge')).toBe('none')
-    expect(value('prices', 'Export price')).toMatch(/version 2/)
+    expect(value('prices', 'Demand and capacity charges')).toBe('12 EUR/kW·month')
   })
 
-  it('7b, 7d and 7e', () => {
+  it('7b, 7c, 7d and 7e', () => {
     renderWith(<CommercialShellGuided />)
     expect(value('contracts', 'PPA wind')).toBe('price 55 · changes dispatch · 10 years')
-    expect(value('finance', 'WACC for the investment case')).toBe('7 %')
-    expect(value('finance', 'Inflation')).toBe('2 %')
+    expect(value('markets', 'Export price')).toMatch(/version 2/)
+    expect(value('markets', 'Wholesale import price')).toBe('Not set')
+    // The two rates side by side, each in its editor's unit: RatesForm in %,
+    // FinanceInputsEditor as a share.
+    expect(value('finance', 'Discount rate for the optimisation (annuity)')).toMatch(/^5\.5 %Annualises/)
+    expect(value('finance', 'WACC for the investment case')).toMatch(/^0\.07Discounts/)
     expect(value('finance', 'Analysis years')).toBe('20')
-    expect(value('finance', 'Debt share')).toBe('60 %')
-    expect(value('parties', 'Owner of pv')).toBe('IPP Co')
-    expect(value('parties', 'Export revenue goes to')).toBe('the asset owner')
+    expect(value('parties', 'Asset owners')).toBe('pv: Investor B')
+    expect(value('parties', 'Export revenue goes to')).toBe('IPP Co (the site party)')
   })
 
-  it('says "not set" for what is missing, never a made-up value', () => {
-    expect(pricesRows(null).map(r => r.value)).toEqual(['not set', 'none', 'none', 'none', 'not set'])
-    expect(contractsRows(null)).toEqual([{ label: 'Contracts', value: 'none' }])
-    expect(financeRows(null).map(r => r.value)).toEqual(['not set', 'not set', 'not set', 'no debt'])
-    expect(partiesRows(null).map(r => r.value)).toEqual(['not set', 'not set'])
+  it('shows at most three key values per block', () => {
+    renderWith(<CommercialShellGuided />)
+    for (const id of ['prices', 'contracts', 'markets', 'finance', 'parties']) {
+      expect(screen.getByTestId(`commercial-key-${id}`).querySelectorAll('dt').length).toBeLessThanOrEqual(3)
+    }
+    const many = { contracts: ['a', 'b', 'c', 'd'].map(id => ({ type: 'dr', id })) } as unknown as CommercialConfig
+    expect(contractsRows(many).map(r => r.label)).toEqual(['Demand response a', 'Demand response b', 'More contracts'])
+    expect(contractsRows(many)[2].value).toBe('2')
+  })
+
+  it('says "Not set" for what is missing, never a made-up value', () => {
+    expect(pricesRows(null).map(r => r.value)).toEqual(['Not set', 'None', 'None'])
+    expect(contractsRows(null)).toEqual([{ label: 'Contracts', value: 'None' }])
+    expect(financeRows(null, null).map(r => r.value)).toEqual(['Not set', 'Not set', 'Not set'])
+    expect(partiesRows(null, null).map(r => r.value)).toEqual(['Not set', 'Not set'])
+  })
+})
+
+describe('the collapse rule reads the backend tags', () => {
+  it('an editor follows the group only when every field it writes is commercial', () => {
+    expect(followsGroup(EDITOR_FIELDS.parties)).toBe(true)
+    expect(followsGroup(EDITOR_FIELDS.rates)).toBe(false)
+    // The finance editor holds the project currency, which the binding reads.
+    expect(FIELD_TAGS.FinanceInputs.currency.cls).toBe('lp_input')
+    expect(followsGroup(EDITOR_FIELDS.finance)).toBe(false)
+    expect(followsGroup([['FinanceInputs', 'wacc_nominal']])).toBe(true)
+  })
+
+  it('every editor field is a tagged field', () => {
+    for (const fields of Object.values(EDITOR_FIELDS)) {
+      for (const [m, f] of fields) expect((FIELD_TAGS[m] as Record<string, unknown>)[f]).toBeTruthy()
+    }
   })
 })
 
@@ -103,26 +134,30 @@ describe('the split rule (§2.0): with the Commercial group off', () => {
     ['prices', ['ic-tariff', 'site-connection']],
     ['contracts', ['ic-contracts']],
     ['markets', ['ic-market-pack']],
-    ['finance', ['economics-rates', 'economics-solve']],
+    ['finance', ['economics-rates', 'economics-solve', 'ic-finance-inputs']],
   ])('%s keeps what the optimisation reads', (block, ids) => {
     scope.on = false
     renderWith(<CommercialBlockBody id={block as never} />)
     for (const id of ids) expect(screen.getByTestId(id)).toBeTruthy()
   })
 
-  it.each([
-    ['finance', 'ic-finance-inputs'],
-    ['parties', 'ic-participants'],
-  ])('%s collapses its commercial part to "Outside scope"', (block, id) => {
+  it('parties collapse to "Outside scope"', () => {
     scope.on = false
-    renderWith(<CommercialBlockBody id={block as never} />)
-    expect(screen.queryByTestId(id)).toBeNull()
-    expect(screen.getByTestId(`commercial-${block}-scope`).textContent).toMatch(/Outside scope/)
+    renderWith(<CommercialBlockBody id="parties" />)
+    expect(screen.queryByTestId('ic-participants')).toBeNull()
+    expect(screen.getByTestId('commercial-parties-scope').textContent).toMatch(/Outside scope/)
   })
 
-  it('with the group on, both parts show', () => {
-    renderWith(<CommercialBlockBody id="finance" />)
-    expect(screen.getByTestId('economics-rates')).toBeTruthy()
-    expect(screen.getByTestId('ic-finance-inputs')).toBeTruthy()
+  it('in Guided the block heading and key values stay when its editor collapses', () => {
+    scope.on = false
+    renderWith(<CommercialShellGuided />)
+    const block = screen.getByTestId('commercial-block-parties')
+    expect(within(block).getByRole('heading', { name: 'Parties' })).toBeTruthy()
+    expect(within(block).getByTestId('commercial-parties-scope')).toBeTruthy()
+  })
+
+  it('with the group on, the parties designer shows', () => {
+    renderWith(<CommercialBlockBody id="parties" />)
+    expect(screen.getByTestId('ic-participants')).toBeTruthy()
   })
 })

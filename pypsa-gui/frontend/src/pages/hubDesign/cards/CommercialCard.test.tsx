@@ -19,11 +19,10 @@ const renderCard = () =>
   render(<QueryClientProvider client={new QueryClient()}><CommercialCard /></QueryClientProvider>)
 
 describe('CommercialCard', () => {
-  it('shows the five blocks 7a–7e in order, each with its key parameters', () => {
+  it('shows the five blocks in order, each with its key parameters', () => {
     renderCard()
     const heads = screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)
-    expect(heads).toEqual(['7a Prices & tariffs', '7b Contracts & PPAs', '7c Markets & value streams',
-      '7d Finance', '7e Parties'])
+    expect(heads).toEqual(['Prices & tariffs', 'Contracts & PPAs', 'Markets & value streams', 'Finance', 'Parties'])
     for (const id of ['prices', 'contracts', 'markets', 'finance', 'parties']) {
       expect(within(screen.getByTestId(`commercial-block-${id}`)).getByTestId(`commercial-key-${id}`)).toBeTruthy()
     }
@@ -34,9 +33,10 @@ describe('CommercialCard', () => {
     ['contracts', ['ic-contracts']],
     ['finance', ['economics-rates', 'ic-finance-inputs']],
     ['parties', ['ic-participants']],
-  ])('block %s holds its editors one click below the key parameters', (block, ids) => {
+  ])('block %s holds its editors under More settings', (block, ids) => {
     renderCard()
     const edit = screen.getByTestId(`commercial-edit-${block}`)
+    expect(edit.querySelector('summary')?.textContent).toBe('More settings')
     for (const id of ids) expect(edit.contains(screen.getByTestId(id))).toBe(true)
   })
 

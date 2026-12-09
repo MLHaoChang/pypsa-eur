@@ -212,7 +212,8 @@ export default function InvestmentTab() {
           <div className="space-y-3">
             {/* Read only: the participants are edited in section 7, block 7e (K1). */}
             <div className="flex justify-end">
-              <InputsLink block="parties" label="Edit in section 7 ›" testId="ic-participants-edit-link" />
+              <InputsLink block="parties" label="Edit in section 7 ›" testId="ic-participants-edit-link"
+                          backTo="Participants" />
             </div>
             {flows.data?.status === 'ok' ? <ValueFlowsView payload={flows.data} /> : (
               <EmptyState testId="ic-participants-state"

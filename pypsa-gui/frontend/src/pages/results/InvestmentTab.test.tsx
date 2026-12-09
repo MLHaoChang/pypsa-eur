@@ -116,6 +116,19 @@ describe('InvestmentTab', () => {
     fireEvent.click(link)
     expect(useUIStore.getState().economicsTabRequest).toBe('parties')
     expect(useUIStore.getState().activeSection).toBe('commercial')
+    expect(useUIStore.getState().flowReturn?.label).toBe('Participants')
+  })
+
+  it('in Guided, "Edit in section 7 ›" opens section 7 in place, with Back to Participants', async () => {
+    vi.mocked(commercialApi.getValueFlowsResult).mockResolvedValue(FLOWS as never)
+    useUIStore.setState({ uiMode: 'guided', economicsTabRequest: null, flowReturn: null })
+    renderTab()
+    fireEvent.click(await screen.findByTestId('ic-participants-edit-link'))
+    const ui = useUIStore.getState()
+    expect(ui.uiMode).toBe('guided')
+    expect(ui.activeSlidePanel).toBe('hubDesign')
+    expect(ui.activeSection).toBe('commercial')
+    expect(ui.flowReturn?.label).toBe('Participants')
   })
 
   it('says when there is no result, when it failed, and when the config is invalid', async () => {
