@@ -395,3 +395,26 @@ def test_a_created_layout_is_stored_and_rechecked_on_update(
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["field"] == "dc_load.layout.classes.compute.count"
     assert _marker(client, name) == marker
+
+
+# ── edges the mutant run found untested ───────────────────────────────────────
+
+
+def test_99_derived_units_are_accepted_and_100_refused():
+    assert L.du_count(_layout(), 99 * 2 * 4.0 * 0.95) == (99, "compute group")
+    with pytest.raises(L.DcLayoutError) as exc:
+        L.du_count(_layout(), 99 * 2 * 4.0 * 0.95 + 1.1e-9)
+    assert exc.value.field == "dc_load.layout.du_count" and "100 deployment units" in str(exc.value)
+
+
+def test_a_refused_group_states_its_whole_rating():
+    layout = _layout(du_count=1, classes={"compute": {"count": 2}, "support": {}})
+    with pytest.raises(L.DcLayoutError) as exc:
+        L.resolve(layout, 8.0, [8.0], [0.0], [0.0])
+    assert "compute in the deployment unit (du01): peak 8.000 MW is above 2 × 4 MVA × 0.95 = 7.600 MW" in str(exc.value)
+
+
+def test_a_split_over_no_units_is_refused():
+    with pytest.raises(L.DcLayoutError) as exc:
+        L.split(_layout(), 0, [1.0], [1.0], [1.0])
+    assert exc.value.field == "dc_load.layout.du_count"
