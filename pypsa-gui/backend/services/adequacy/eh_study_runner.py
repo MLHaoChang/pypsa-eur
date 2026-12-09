@@ -224,13 +224,14 @@ def _stale_import_cap(cap_mw: float, archetype: str, n) -> str | None:
     from services import flow_service
 
     cap = flow_service.import_capacity(n, {"archetype": archetype})
-    if cap.refusal is not None:
+    if cap.study_refusal is not None:
         return (f"The study was asked for on a {cap_mw:.12g} MW connection "
                 f"limit, but the network changed before it started: "
-                f"{cap.refusal} Start the study again.")
-    if not _same_mw(cap.mw, cap_mw):
+                f"{cap.study_refusal} Start the study again.")
+    # The rating, as the study's cap is (template-e2e 51, GK A 46 (a)).
+    if not _same_mw(cap.rating_mw, cap_mw):
         return (f"The study was asked for on a {cap_mw:.12g} MW connection "
-                f"limit, but the network's limit changed to {cap.mw:.12g} MW "
+                f"limit, but the network's limit changed to {cap.rating_mw:.12g} MW "
                 "before it started. Start the study again.")
     return None
 
@@ -270,18 +271,20 @@ def _with_network_import_cap(body: EhStudyRequest, archetype: str, n
     from services import flow_service
 
     cap = flow_service.import_capacity(n, {"archetype": archetype})
-    if cap.refusal is not None:
-        raise HTTPException(422, cap.refusal)
+    if cap.study_refusal is not None:
+        raise HTTPException(422, cap.study_refusal)
     overrides = dict(body.pack_overrides or {})
     asked = overrides.get("import_p_nom_mw")
-    # `apply_pack_overrides` validated it first: a finite number > 0, or None.
-    if asked is not None and not _same_mw(float(asked), cap.mw):
+    # The import Links' rating: the pack writes it back as their p_nom and
+    # keeps their p_max_pu, so the limit is derated once (template-e2e 51,
+    # GK A 46 (a)). `apply_pack_overrides` validated it: finite > 0, or None.
+    if asked is not None and not _same_mw(float(asked), cap.rating_mw):
         raise HTTPException(
             422,
             f"pack_overrides.import_p_nom_mw is {float(asked):.12g} MW but the "
-            f"network's connection limit is {cap.mw:.12g} MW: change it on the "
+            f"network's connection limit is {cap.rating_mw:.12g} MW: change it on the "
             "network, or leave the import cap out.")
-    overrides["import_p_nom_mw"] = cap.mw
+    overrides["import_p_nom_mw"] = cap.rating_mw
     body = body.model_copy(update={"pack_overrides": overrides})
     return body, apply_pack_overrides(
         _PACK_FACTORY[archetype](), body.pack_overrides, raise_http=True)

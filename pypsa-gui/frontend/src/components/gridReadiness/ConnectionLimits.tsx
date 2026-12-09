@@ -210,13 +210,17 @@ export const connectionLimitLabel = (unit: string, link?: string) =>
 /** The connection limit (template-e2e 02): an import link's capacity, written through the ordinary link
  *  update, so Expert's Properties shows the same number. One line per import link. A link with an
  *  energization schedule (`schedule`) is edited per period instead, beside its energization check. */
-function ConnectionLimitLine({ link, named, staged, schedule, readiness }: {
+function ConnectionLimitLine({ link, named, staged, schedule, readiness, offGrid = false }: {
   link: Link; named: boolean; staged: boolean; schedule?: FlowEnergization; readiness: GridReadinessRow[]
+  /** The tie carries no power (the server's off-grid note, template-e2e 51): its p_nom is a rating, not a limit. */
+  offGrid?: boolean
 }) {
   const project = useUIStore(s => s.currentProject) ?? ''
   const qc = useQueryClient()
   const unit = useCapacityUnit(link.name)
-  const label = connectionLimitLabel(unit, named ? link.name : undefined)
+  const label = offGrid ? `Connection rating (${unit})${named ? `, ${displayName(link.name)}` : ''}`
+    : connectionLimitLabel(unit, named ? link.name : undefined)
+  const noun = offGrid ? 'Connection rating' : 'Connection limit'
   const [text, setText] = useState(String(link.p_nom))
   const [error, setError] = useState<string | null>(null)
   const n = Number(text)
@@ -230,12 +234,12 @@ function ConnectionLimitLine({ link, named, staged, schedule, readiness }: {
       qc.invalidateQueries({ queryKey: nk(project, 'results', 'eh_readiness') }),
       qc.invalidateQueries({ queryKey: nk(project, 'flow') }),
     ]),
-    onError: (e: unknown) => setError(`Connection limit: ${blockerMessage(e)}`),
+    onError: (e: unknown) => setError(`${noun}: ${blockerMessage(e)}`),
   })
   if (schedule) return <EnergizationRows entry={schedule} rating={link.p_nom} unit={unit} named={named} readiness={readiness} />
   return (
     <li data-testid="connection-limit-connection_limit" data-link={link.name} className="text-[12px]">
-      <span className="font-semibold">Connection limit{named ? ` · ${displayName(link.name)}` : ''}</span>
+      <span className="font-semibold">{noun}{named ? ` · ${displayName(link.name)}` : ''}</span>
       {': '}<span className="tabular-nums">{`${Number(link.p_nom.toPrecision(6))} ${unit}`}</span>
       {staged ? (
         <span className="block text-muted" data-testid="connection-limit-staged">
@@ -243,7 +247,9 @@ function ConnectionLimitLine({ link, named, staged, schedule, readiness }: {
         </span>
       ) : (
         <>
-          <span className="block text-muted">The most the site can draw through this connection.</span>
+          <span className="block text-muted">{offGrid
+            ? 'The connection\'s rating. This site draws nothing through it while it runs off the grid.'
+            : 'The most the site can draw through this connection.'}</span>
           <div className="mt-1 flex flex-col gap-1" data-testid="limit-editor-connection_limit">
             <div className="flex items-center gap-1 text-[11px]">
               <input aria-label={label} type="number" inputMode="decimal" min={0} step="any" value={text}
@@ -254,10 +260,10 @@ function ConnectionLimitLine({ link, named, staged, schedule, readiness }: {
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               <button type="button" disabled={!ok || n === link.p_nom || save.isPending} onClick={() => save.mutate()}
                 className="rounded border border-border px-2 py-0.5 disabled:opacity-50">
-                Save connection limit
+                Save {noun.toLowerCase()}
               </button>
             </div>
-            {!ok && <p className="text-[11px] text-warn">Connection limit: must be above 0 {unit}.</p>}
+            {!ok && <p className="text-[11px] text-warn">{noun}: must be above 0 {unit}.</p>}
             {error && <p role="alert" className="text-[11px] text-warn" data-testid="limit-error-connection_limit">{error}</p>}
           </div>
         </>
@@ -304,18 +310,25 @@ export function ConnectionLimits({ only }: { only?: string[] } = {}) {
   const staged = useStagedConnection()
   // The server's reason the network fixes no limit (`flow_service.import_capacity`): the same sentence
   // that blocks a weak-grid study, so Guided's drawer and Expert say the same thing (template-e2e 02).
-  const refusal = useConnectionLimit()?.refusal
+  const limit = useConnectionLimit()
+  const refusal = limit?.refusal
+  // A tie that carries no power (template-e2e 51): said in te 18's words, not as a fault.
+  const note = limit?.note
   return (
     <PageSection panelSection="connection_limits" title="Connection limits" hint="Set the ones you know">
       {refusal && (!only || only.includes('connection_limit')) && (
         <p role="alert" className="mb-2 text-[12px] text-warn" data-testid="connection-limit-refusal">{refusal}</p>
+      )}
+      {note && (!only || only.includes('connection_limit')) && (
+        <p className="mb-2 text-[12px] text-muted" data-testid="connection-limit-note">{note}</p>
       )}
       {perPeriod && <p className="mb-2 text-[11px] text-muted" data-testid="energization-sentence">{ENERGIZED_SENTENCE}</p>}
       {showLimit && (
         <ul className="mb-3 flex flex-col gap-3">
           {/* Keyed on what is stored, so a save reloads the field. */}
           {importLinks.map(l => <ConnectionLimitLine key={`${l.name}:${l.p_nom}`} link={l}
-            named={importLinks.length > 1} staged={staged} schedule={scheduleOf(l.name)} readiness={q.data?.rows ?? []} />)}
+            named={importLinks.length > 1} staged={staged} schedule={scheduleOf(l.name)} readiness={q.data?.rows ?? []}
+            offGrid={Boolean(note)} />)}
         </ul>
       )}
       {only && kinds.length === 0 && showLimit ? null

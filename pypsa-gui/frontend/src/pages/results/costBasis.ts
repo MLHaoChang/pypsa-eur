@@ -145,6 +145,9 @@ export function objectiveConstant(dec: ObjectiveDecomposition | null | undefined
 
 type ConnectionSection = Pick<FlowSection, 'state' | 'connection_limit'>
 
+/** te 18's line for a site with no grid supply: the server's `flow_service.CAP_OFF_GRID` (UX 42 on #2414). */
+export const OFF_GRID_SUPPLY = 'Grid connection: none, the site runs off the grid.'
+
 /**
  * Key capacities' line for the grid supply it does not list (template-e2e 18), read from the flow's connection
  * section: the limit is the server's one reading (`flow_service.import_capacity`, the figure the study and
@@ -153,8 +156,10 @@ type ConnectionSection = Pick<FlowSection, 'state' | 'connection_limit'>
  */
 export function gridSupplyWords(conn: ConnectionSection | null | undefined): string | null {
   if (conn == null) return null
-  if (conn.state === 'not_needed') return 'Grid supply: none, the site runs off the grid.'
+  if (conn.state === 'not_needed') return OFF_GRID_SUPPLY
   const limit = conn.connection_limit
+  // A tie that carries no power (p_max_pu 0, template-e2e 51) imports nothing either.
+  if (limit?.mw === 0) return OFF_GRID_SUPPLY
   if (limit?.mw != null) return `Grid supply: up to ${fmt1(limit.mw, 'MW')}, through the site's connection.`
   return `Grid supply is not listed: ${limit?.refusal ?? "what the site can import is its connection's rating."}`
 }
