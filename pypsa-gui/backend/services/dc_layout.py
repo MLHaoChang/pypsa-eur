@@ -365,3 +365,65 @@ SOURCES: dict[str, str] = {
     "layout_carried": "assumed; support carries the non-IT the unit's other classes do not",
     "layout_feeder": "assumed; generic MV cable length, no site data",
 }
+
+
+# ── the campus draft's input (DC 14 S2) ──────────────────────────────────────
+
+
+def _whole(v, what: str) -> int:
+    """A stored count: a whole number in [1, ``MAX_COUNT``], never a bool or a
+    fraction truncated by ``int``."""
+    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_COUNT:
+        raise ValueError(f"{what} must be a whole number in [1, {MAX_COUNT}], got {v}")
+    return v
+
+
+def draft_layout(block) -> dict | None:
+    """The ``layout`` ``gridspine.producers.campus.draft_campus`` takes, from a
+    project's ``dc_load`` marker block: the spec's ratings, feeder and shares,
+    the counts resolved at create (``Resolved.block``), and each class's
+    fraction of every lumped source from ``split`` itself, so the draft splits
+    exactly as the ledger does. None when the block carries no layout."""
+    if not isinstance(block, dict):
+        return None
+    raw = (block.get("spec") or {}).get("layout")
+    resolved = block.get("layout")
+    if raw is None:
+        return None
+    if not isinstance(resolved, dict):
+        raise DcLayoutError(
+            "dc_load.layout: the marker carries a layout spec but no resolved counts",
+            "dc_load.layout",
+        )
+    try:
+        layout = DcLayoutSpec.model_validate(raw)
+        n_du = _whole(resolved["du_count"], "du_count")
+        counts = {
+            k: {c: _whole(resolved[k][c]["count"], f"{k}.{c}.count") for c in classes}
+            for k, classes in (("du", layout.classes), ("core", layout.core.classes))
+        }
+    except (ValueError, KeyError, TypeError) as exc:
+        raise DcLayoutError(
+            f"dc_load.layout: the marker's layout cannot be read ({exc})",
+            "dc_load.layout",
+        ) from exc
+    one = np.ones(1)
+    fractions = split(layout, n_du, one, one, one)
+    units: dict[str, dict] = {}
+    for (unit, cls, src), frac in fractions.items():
+        kind, classes = (
+            ("core", layout.core.classes) if unit == "core" else ("du", layout.classes)
+        )
+        spec = classes[cls]
+        row = units.setdefault(unit, {}).setdefault(
+            cls,
+            {
+                "count": counts[kind][cls],
+                "mva": spec.mva,
+                "lv_kv": spec.lv_kv,
+                "z_pct": spec.z_pct,
+                "loads": {},
+            },
+        )
+        row["loads"][src] = float(frac[0])
+    return {"feeder_km": layout.feeder.length_km, "units": units}
