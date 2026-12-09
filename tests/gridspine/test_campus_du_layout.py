@@ -1,4 +1,5 @@
-"""The campus drafted as deployment units (DC 14 S2).
+"""
+The campus drafted as deployment units (DC 14 S2).
 
 ``draft_campus(n, layout=...)`` replaces the critical bus, its feeder Link,
 the IT Load on it, ``cooling`` and ``offices`` on the feeder's MV bus and the
@@ -6,6 +7,7 @@ storage on it with the unit tree. The oracles are the network and the layout:
 counts are literals and deltas from the no-layout draft, and every load and
 storage total is read from the network, never re-summed from the draft.
 """
+
 import math
 
 import numpy as np
@@ -27,12 +29,21 @@ from tests.gridspine.test_campus_from_pypsa import HOURS, hub
 
 
 def du_hub():
-    """The DC hub with its critical bus marked, a smoothing battery, and offices
-    peaking at hour 10 while cooling peaks at hour 15."""
+    """
+    The DC hub with its critical bus marked, a smoothing battery, and offices
+    peaking at hour 10 while cooling peaks at hour 15.
+    """
     n = hub()
     n.buses["eh_critical"] = False
     n.buses.loc["it_bus", "eh_critical"] = True
-    n.add("StorageUnit", "bess_smoothing_new", bus="it_bus", carrier="battery", p_nom=6.0, max_hours=0.5)
+    n.add(
+        "StorageUnit",
+        "bess_smoothing_new",
+        bus="it_bus",
+        carrier="battery",
+        p_nom=6.0,
+        max_hours=0.5,
+    )
     n.storage_units["p_nom_opt"] = n.storage_units["p_nom"]
     n.loads_t.p_set["offices"] = 1.0 + 2.0 * (np.arange(HOURS) == 10)
     return n
@@ -43,17 +54,26 @@ def cls(count, mva, lv_kv, loads, z_pct=6.0):
 
 
 def layout(n_du=3, cmp_count=2):
-    """N units of compute (``cmp_count`` × 8 MVA, 480 V), chillers (1, 4.16 kV),
+    """
+    N units of compute (``cmp_count`` × 8 MVA, 480 V), chillers (1, 4.16 kV),
     support (1) and mechanical (2); a core with support and mechanical. Core
-    share 0.1, chillers 0.65, mechanical 0.25 of non-IT; offices on core support."""
+    share 0.1, chillers 0.65, mechanical 0.25 of non-IT; offices on core support.
+    """
     du = 0.9 / n_du
-    unit = {"compute": cls(cmp_count, 8.0, 0.48, {"it_load": 1.0 / n_du}),
-            "chillers": cls(1, 6.0, 4.16, {"cooling": 0.65 * du}),
-            "support": cls(1, 2.0, 0.415, {"cooling": 0.10 * du}),
-            "mechanical": cls(2, 1.5, 0.415, {"cooling": 0.25 * du}, z_pct=5.0)}
-    units = {f"du{i:02d}": {k: dict(v, loads=dict(v["loads"])) for k, v in unit.items()} for i in range(1, n_du + 1)}
-    units["core"] = {"support": cls(1, 2.0, 0.415, {"cooling": 0.075, "offices": 1.0}),
-                     "mechanical": cls(1, 1.5, 0.415, {"cooling": 0.025}, z_pct=5.0)}
+    unit = {
+        "compute": cls(cmp_count, 8.0, 0.48, {"it_load": 1.0 / n_du}),
+        "chillers": cls(1, 6.0, 4.16, {"cooling": 0.65 * du}),
+        "support": cls(1, 2.0, 0.415, {"cooling": 0.10 * du}),
+        "mechanical": cls(2, 1.5, 0.415, {"cooling": 0.25 * du}, z_pct=5.0),
+    }
+    units = {
+        f"du{i:02d}": {k: dict(v, loads=dict(v["loads"])) for k, v in unit.items()}
+        for i in range(1, n_du + 1)
+    }
+    units["core"] = {
+        "support": cls(1, 2.0, 0.415, {"cooling": 0.075, "offices": 1.0}),
+        "mechanical": cls(1, 1.5, 0.415, {"cooling": 0.025}, z_pct=5.0),
+    }
     return {"feeder_km": 0.3, "units": units}
 
 
@@ -69,20 +89,34 @@ def test_the_unit_tree_counts_as_literals_and_as_deltas_from_the_lumped_draft():
     spec = draft_campus(du_hub(), layout=layout()).spec
     # N = 3 units of 1 MV + 6 class buses, the core 1 MV + 2, and dc_mv kept
     assert len(section(spec, "buses")) == 1 + 3 * (1 + 6) + (1 + 2) == 25
-    assert len(section(spec, "transformers")) == 1 + 3 * 6 + 2 == 21      # grid_import kept
+    assert len(section(spec, "transformers")) == 1 + 3 * 6 + 2 == 21  # grid_import kept
     assert len(section(spec, "cables")) == 4
-    assert len(section(lumped, "buses")) == 2 and len(section(lumped, "transformers")) == 2
+    assert (
+        len(section(lumped, "buses")) == 2 and len(section(lumped, "transformers")) == 2
+    )
     # deltas: −1 critical bus, −1 feeder (a transformer today), + the tree
     assert len(section(spec, "buses")) - len(section(lumped, "buses")) == -1 + 3 * 7 + 3
-    assert len(section(spec, "transformers")) - len(section(lumped, "transformers")) == -1 + 3 * 6 + 2
+    assert (
+        len(section(spec, "transformers")) - len(section(lumped, "transformers"))
+        == -1 + 3 * 6 + 2
+    )
+    assert len(section(spec, "cables")) - len(section(lumped, "cables")) == 3 + 1
     camp = build_campus(spec)
-    assert len(camp.net.bus) == 26 and len(camp.net.trafo) == 21 and len(camp.net.line) == 4
+    assert (
+        len(camp.net.bus) == 26
+        and len(camp.net.trafo) == 21
+        and len(camp.net.line) == 4
+    )
 
 
 def test_no_element_references_the_removed_critical_bus_or_its_feeder():
     spec = draft_campus(du_hub(), layout=layout()).spec
     text = repr(spec["campus"])
-    assert "IT_BUS" not in text and "'it_bus'" not in text and "site_transformer" not in text
+    assert (
+        "IT_BUS" not in text
+        and "'it_bus'" not in text
+        and "site_transformer" not in text
+    )
 
 
 # ── conservation from the inputs (S2-3, S2-4) ────────────────────────────────
@@ -98,14 +132,18 @@ def test_each_source_s_split_ratings_sum_to_the_lumped_load_s_peak():
     for src in ("it_load", "cooling", "offices"):
         split = [u for u in units.values() if u["pypsa_name"] == src]
         assert len(split) == {"it_load": 3 * 2, "cooling": 3 * 4 + 2, "offices": 1}[src]
-        assert math.isclose(sum(u["p_mw"]["value"] for u in split), _lumped_peak(n, src), rel_tol=1e-12)
+        assert math.isclose(
+            sum(u["p_mw"]["value"] for u in split), _lumped_peak(n, src), rel_tol=1e-12
+        )
         assert math.isclose(sum(u["pypsa_share"] for u in split), 1.0, abs_tol=1e-12)
 
 
 def _solved(n):
     h = np.arange(HOURS)
-    n.storage_units_t.p = pd.DataFrame({"ups_battery": 0.5 * np.cos(h), "bess_smoothing_new": 0.2 * np.sin(h)},
-                                       index=n.snapshots)
+    n.storage_units_t.p = pd.DataFrame(
+        {"ups_battery": 0.5 * np.cos(h), "bess_smoothing_new": 0.2 * np.sin(h)},
+        index=n.snapshots,
+    )
     return n
 
 
@@ -116,17 +154,37 @@ def test_the_hourly_split_conserves_every_source_and_offices_peak_apart_from_coo
     units = section(spec, "units")
     for src in ("it_load", "cooling", "offices"):
         mine = [uid for uid, u in units.items() if u["pypsa_name"] == src]
-        got = hourly[hourly["unit_id"].isin(mine)].groupby("hour")["p_mw"].sum().to_numpy()
-        np.testing.assert_allclose(got, -n.loads_t.p_set[src].to_numpy(), rtol=0, atol=1e-9)
+        got = (
+            hourly[hourly["unit_id"].isin(mine)]
+            .groupby("hour")["p_mw"]
+            .sum()
+            .to_numpy()
+        )
+        np.testing.assert_allclose(
+            got, -n.loads_t.p_set[src].to_numpy(), rtol=0, atol=1e-9
+        )
     for s in ("ups_battery", "bess_smoothing_new"):
         mine = [uid for uid, u in units.items() if u["pypsa_name"] == s]
-        got = hourly[hourly["unit_id"].isin(mine)].groupby("hour")["p_mw"].sum().to_numpy()
-        np.testing.assert_allclose(got, n.storage_units_t.p[s].to_numpy(), rtol=0, atol=1e-9)
+        got = (
+            hourly[hourly["unit_id"].isin(mine)]
+            .groupby("hour")["p_mw"]
+            .sum()
+            .to_numpy()
+        )
+        np.testing.assert_allclose(
+            got, n.storage_units_t.p[s].to_numpy(), rtol=0, atol=1e-9
+        )
     # cooling and offices are separate loads on core support: a merged core load
     # would be rated at the peak of the sum, below the sum of their peaks
-    core = {u["pypsa_name"]: u["p_mw"]["value"] for u in units.values() if u["bus"] == "CORE_SUP1"}
+    core = {
+        u["pypsa_name"]: u["p_mw"]["value"]
+        for u in units.values()
+        if u["bus"] == "CORE_SUP1"
+    }
     assert set(core) == {"cooling", "offices"}
-    assert math.isclose(core["offices"], 3.0) and math.isclose(core["cooling"], 0.075 * 14.0)
+    assert math.isclose(core["offices"], 3.0) and math.isclose(
+        core["cooling"], 0.075 * 14.0
+    )
 
 
 def test_storage_is_split_over_every_compute_bus_and_its_totals_hold():
@@ -134,68 +192,158 @@ def test_storage_is_split_over_every_compute_bus_and_its_totals_hold():
     units = section(draft_campus(n, layout=layout()).spec, "units")
     for name, p, e in (("ups_battery", 15.0, 15.0), ("bess_smoothing_new", 6.0, 3.0)):
         split = [u for u in units.values() if u["pypsa_name"] == name]
-        assert sorted(u["bus"] for u in split) == sorted(f"DU0{i}_CMP{k}" for i in (1, 2, 3) for k in (1, 2))
+        assert sorted(u["bus"] for u in split) == sorted(
+            f"DU0{i}_CMP{k}" for i in (1, 2, 3) for k in (1, 2)
+        )
         assert math.isclose(sum(u["p_mw"]["value"] for u in split), p)
         assert math.isclose(sum(u["e_mwh"]["value"] for u in split), e)
-        assert all(u["kind"] == "bess" and "k_sc" in u and u["s_mva"]["source"] == "assumed" for u in split)
+        assert all(
+            u["kind"] == "bess" and "k_sc" in u and u["s_mva"]["source"] == "assumed"
+            for u in split
+        )
     # bess_new was built at 0 MW: skipped, as in the lumped draft
     assert not [u for u in units.values() if u["pypsa_name"] == "bess_new"]
 
 
 def test_a_stray_storage_unit_on_the_critical_bus_is_refused_by_name():
     n = du_hub()
-    n.add("StorageUnit", "ups_extra", bus="it_bus", carrier="battery", p_nom=1.0, max_hours=1.0)
+    n.add(
+        "StorageUnit",
+        "ups_extra",
+        bus="it_bus",
+        carrier="battery",
+        p_nom=1.0,
+        max_hours=1.0,
+    )
     with pytest.raises(ContractError, match="StorageUnit 'ups_extra'"):
         draft_campus(n, layout=layout())
 
 
 def test_a_staged_battery_is_placed_and_a_lookalike_is_not():
     n = du_hub()
-    n.add("StorageUnit", "bess_new_2031", bus="it_bus", carrier="battery", p_nom=3.0, max_hours=1.0)
+    n.add(
+        "StorageUnit",
+        "bess_new_2031",
+        bus="it_bus",
+        carrier="battery",
+        p_nom=3.0,
+        max_hours=1.0,
+    )
     n.storage_units["p_nom_opt"] = n.storage_units["p_nom"]
     units = section(draft_campus(n, layout=layout()).spec, "units")
     assert len([u for u in units.values() if u["pypsa_name"] == "bess_new_2031"]) == 6
-    n.add("StorageUnit", "bess_new_2031x", bus="it_bus", carrier="battery", p_nom=3.0, max_hours=1.0)
+    n.add(
+        "StorageUnit",
+        "bess_new_2031x",
+        bus="it_bus",
+        carrier="battery",
+        p_nom=3.0,
+        max_hours=1.0,
+    )
     with pytest.raises(ContractError, match="bess_new_2031x"):
         draft_campus(n, layout=layout())
 
 
-def test_the_island_block_fans_out_to_every_split_ups():
+def test_the_island_block_fans_out_and_each_split_ups_protects_its_own_board():
     n = du_hub()
     n.storage_units.loc["bess_new", "p_nom_opt"] = 20.0
-    spec = draft_campus(n, island=validate_island_config(sidecar()), layout=layout()).spec
+    spec = draft_campus(
+        n, island=validate_island_config(sidecar()), layout=layout()
+    ).spec
     units = section(spec, "units")
     ups = [u for u in units.values() if u["pypsa_name"] == "ups_battery"]
-    it_ids = sorted(uid for uid, u in units.items() if u["pypsa_name"] == "it_load")
     assert len(ups) == 6 and all(u["kind"] == "ups" for u in ups)
-    assert all(sorted(u["island"]["it_load"]) == it_ids for u in ups)
+    for u in ups:
+        mine = [
+            uid
+            for uid, x in units.items()
+            if x["pypsa_name"] == "it_load" and x["bus"] == u["bus"]
+        ]
+        assert u["island"]["it_load"] == mine and len(mine) == 1
     rts = spec["campus"]["island"]["ride_through_storage"]
-    assert sorted(rts) == sorted(uid for uid, u in units.items() if u["pypsa_name"] == "bess_new")
+    assert sorted(rts) == sorted(
+        uid for uid, u in units.items() if u["pypsa_name"] == "bess_new"
+    )
     build_campus(spec)
 
 
 # ── refusals: topology (D2) ──────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("change, words", [
-    (lambda n: n.buses.__setitem__("eh_critical", False), "exactly one AC bus marked eh_critical; found none"),
-    (lambda n: (n.add("Bus", "it_bus2", v_nom=11.0, carrier="AC"), n.buses.__setitem__(
-        "eh_critical", n.buses.index.isin(["it_bus", "it_bus2"]))), "found ['it_bus', 'it_bus2']"),
-    (lambda n: n.add("Link", "site_transformer_b", bus0="dc_mv", bus1="it_bus", p_nom=10.0, p_nom_opt=10.0),
-     "found ['site_transformer', 'site_transformer_b']"),
-    (lambda n: n.links.drop("site_transformer", inplace=True), "Link feeding the critical bus 'it_bus'; found none"),
-    (lambda n: n.loads.drop("it_load", inplace=True), "exactly one Load (IT); found none"),
-    (lambda n: n.add("Load", "it_load_b", bus="it_bus", p_set=1.0), "found ['it_load', 'it_load_b']"),
-    (lambda n: n.loads.drop("cooling", inplace=True), "named 'cooling'; found 0"),
-    (lambda n: n.loads.drop("offices", inplace=True), "named 'offices'; found 0"),
-    (lambda n: n.loads.__setitem__("bus", n.loads["bus"].where(n.loads.index != "offices", "grid")),
-     "'offices' is on 'grid'"),
-    (lambda n: n.add("Generator", "it_pv", bus="it_bus", carrier="solar", p_nom=1.0), "Generator 'it_pv'"),
-    (lambda n: (n.add("Bus", "h2", carrier="H2"), n.add("Link", "fc", bus0="h2", bus1="it_bus", p_nom=1.0)),
-     "Link 'fc'"),
-    (lambda n: n.add("Line", "it_line", bus0="it_bus", bus1="dc_mv", x=0.1, r=0.01, s_nom=10.0),
-     "Line 'it_line'"),
-])
+@pytest.mark.parametrize(
+    "change, words",
+    [
+        (
+            lambda n: n.buses.__setitem__("eh_critical", False),
+            "exactly one AC bus marked eh_critical; found none",
+        ),
+        (
+            lambda n: (
+                n.add("Bus", "it_bus2", v_nom=11.0, carrier="AC"),
+                n.buses.__setitem__(
+                    "eh_critical", n.buses.index.isin(["it_bus", "it_bus2"])
+                ),
+            ),
+            "found ['it_bus', 'it_bus2']",
+        ),
+        (
+            lambda n: n.add(
+                "Link",
+                "site_transformer_b",
+                bus0="dc_mv",
+                bus1="it_bus",
+                p_nom=10.0,
+                p_nom_opt=10.0,
+            ),
+            "found ['site_transformer', 'site_transformer_b']",
+        ),
+        (
+            lambda n: n.links.drop("site_transformer", inplace=True),
+            "Link feeding the critical bus 'it_bus'; found none",
+        ),
+        (
+            lambda n: n.loads.drop("it_load", inplace=True),
+            "exactly one Load (IT); found none",
+        ),
+        (
+            lambda n: n.add("Load", "it_load_b", bus="it_bus", p_set=1.0),
+            "found ['it_load', 'it_load_b']",
+        ),
+        (lambda n: n.loads.drop("cooling", inplace=True), "named 'cooling'; found 0"),
+        (lambda n: n.loads.drop("offices", inplace=True), "named 'offices'; found 0"),
+        (
+            lambda n: n.loads.__setitem__(
+                "bus", n.loads["bus"].where(n.loads.index != "offices", "grid")
+            ),
+            "'offices' is on 'grid'",
+        ),
+        (
+            lambda n: n.add(
+                "Generator", "it_pv", bus="it_bus", carrier="solar", p_nom=1.0
+            ),
+            "Generator 'it_pv'",
+        ),
+        (
+            lambda n: (
+                n.add("Bus", "h2", carrier="H2"),
+                n.add("Link", "fc", bus0="h2", bus1="it_bus", p_nom=1.0),
+            ),
+            "Link 'fc'",
+        ),
+        (
+            lambda n: n.add(
+                "Line",
+                "it_line",
+                bus0="it_bus",
+                bus1="dc_mv",
+                x=0.1,
+                r=0.01,
+                s_nom=10.0,
+            ),
+            "Line 'it_line'",
+        ),
+    ],
+)
 def test_an_ambiguous_or_unplaced_topology_is_refused_naming_it(change, words):
     n = du_hub()
     change(n)
@@ -204,10 +352,11 @@ def test_an_ambiguous_or_unplaced_topology_is_refused_naming_it(change, words):
     assert words in str(exc.value)
 
 
-def test_a_duplicated_cooling_load_is_refused():
+@pytest.mark.parametrize("name", ["cooling", "offices"])
+def test_a_duplicated_mv_load_is_refused(name):
     n = du_hub()
-    n.loads = pd.concat([n.loads, n.loads.loc[["cooling"]]])
-    with pytest.raises(ContractError, match="named 'cooling'; found 2"):
+    n.loads = pd.concat([n.loads, n.loads.loc[[name]]])
+    with pytest.raises(ContractError, match=f"named '{name}'; found 2"):
         draft_campus(n, layout=layout())
 
 
@@ -233,21 +382,61 @@ def _with(path, value):
     return lay
 
 
-@pytest.mark.parametrize("lay, words", [
-    (_with(("units", "du01", "compute", "mva"), float("nan")), "layout.units.du01.compute.mva"),
-    (_with(("units", "du02", "chillers", "lv_kv"), float("inf")), "layout.units.du02.chillers.lv_kv"),
-    (_with(("units", "core", "support", "z_pct"), 0.0), "layout.units.core.support.z_pct"),
-    (_with(("units", "du01", "support", "count"), 1.5), "layout.units.du01.support.count"),
-    (_with(("units", "du01", "support", "count"), 0), "layout.units.du01.support.count"),
-    (_with(("units", "du01", "support", "count"), 100), "layout.units.du01.support.count"),
-    (_with(("units", "du01", "support", "count"), True), "layout.units.du01.support.count"),
-    (_with(("feeder_km",), float("nan")), "layout.feeder_km"),
-    (_with(("units", "du01", "pumps"), cls(1, 1.0, 0.4, {"cooling": 0.0})), "layout.units.du01: unknown key(s) ['pumps']"),
-    (_with(("units", "du01", "support", "loads", "lighting"), 0.0), "unknown key(s) ['lighting']"),
-    (_with(("units", "du100"), {}), "layout.units: unknown key(s) ['du100']"),
-    (_with(("units", "du01", "support", "loads", "cooling"), 0.5), "the fractions of cooling sum to"),
-    (_with(("units", "du01", "compute", "loads", "it_load"), 0.3), "the fractions of it_load sum to"),
-])
+@pytest.mark.parametrize(
+    "lay, words",
+    [
+        (
+            _with(("units", "du01", "compute", "mva"), float("nan")),
+            "layout.units.du01.compute.mva",
+        ),
+        (
+            _with(("units", "du02", "chillers", "lv_kv"), float("inf")),
+            "layout.units.du02.chillers.lv_kv",
+        ),
+        (
+            _with(("units", "core", "support", "z_pct"), 0.0),
+            "layout.units.core.support.z_pct",
+        ),
+        (
+            _with(("units", "du01", "support", "count"), 1.5),
+            "layout.units.du01.support.count",
+        ),
+        (
+            _with(("units", "du01", "support", "count"), 0),
+            "layout.units.du01.support.count",
+        ),
+        (
+            _with(("units", "du01", "support", "count"), 100),
+            "layout.units.du01.support.count",
+        ),
+        (
+            _with(("units", "du01", "support", "count"), True),
+            "layout.units.du01.support.count",
+        ),
+        (_with(("feeder_km",), float("nan")), "layout.feeder_km"),
+        (_with(("feeder_km",), 0.0), "layout.feeder_km"),
+        (
+            _with(("units", "du01", "pumps"), cls(1, 1.0, 0.4, {"cooling": 0.0})),
+            "layout.units.du01: unknown key(s) ['pumps']",
+        ),
+        (
+            _with(("units", "du01", "support", "loads", "lighting"), 0.0),
+            "unknown key(s) ['lighting']",
+        ),
+        (
+            _with(("units", "du100"), {}),
+            "layout.units: unknown unit(s) ['du100']; a unit is du01",
+        ),
+        (
+            _with(("units", "du01", "support", "loads", "cooling"), 0.5),
+            "the fractions of cooling sum to",
+        ),
+        (
+            _with(("units", "du01", "compute", "loads", "it_load"), 0.3),
+            "the fractions of it_load sum to",
+        ),
+    ],
+)
 def test_a_malformed_layout_is_refused_naming_unit_class_and_field(lay, words):
     with pytest.raises(ContractError) as exc:
         draft_campus(du_hub(), layout=lay)
@@ -270,27 +459,44 @@ def _shared_spec():
 
 def test_ingest_refuses_a_short_share_sum_naming_the_element():
     spec = _shared_spec()
-    first = next(u for u in spec["campus"]["units"].values() if u["pypsa_name"] == "it_load")
+    first = next(
+        u for u in spec["campus"]["units"].values() if u["pypsa_name"] == "it_load"
+    )
     first["pypsa_share"] = first["pypsa_share"] / 2
-    with pytest.raises(ContractError, match="pypsa_name 'it_load': their pypsa_share sum to"):
+    with pytest.raises(
+        ContractError, match="pypsa_name 'it_load': their pypsa_share sum to"
+    ):
         build_campus(spec)
 
 
 def test_ingest_refuses_a_missing_share_among_units_sharing_a_name():
     spec = _shared_spec()
-    first = next(u for u in spec["campus"]["units"].values() if u["pypsa_name"] == "cooling")
+    first = next(
+        u for u in spec["campus"]["units"].values() if u["pypsa_name"] == "cooling"
+    )
     del first["pypsa_share"]
-    with pytest.raises(ContractError, match="pypsa_name 'cooling'.*carry no pypsa_share"):
+    with pytest.raises(
+        ContractError, match="pypsa_name 'cooling'.*carry no pypsa_share"
+    ):
         build_campus(spec)
 
 
 @pytest.mark.parametrize("bad", [0.0, 1.5, float("nan"), float("inf"), "0.5", True])
 def test_ingest_refuses_a_share_outside_zero_to_one(bad):
     spec = _shared_spec()
-    first = next(u for u in spec["campus"]["units"].values() if u["pypsa_name"] == "offices")
+    first = next(
+        u for u in spec["campus"]["units"].values() if u["pypsa_name"] == "offices"
+    )
     first["pypsa_share"] = bad
     with pytest.raises(ContractError, match="pypsa_share must be a number in"):
         build_campus(spec)
+
+
+def test_a_hand_written_shared_name_without_shares_is_read_as_on_master():
+    spec = draft_campus(du_hub()).spec
+    units = spec["campus"]["units"]
+    units["IT_LOAD_B"] = dict(units["IT_LOAD"], bus="DC_MV")
+    build_campus(spec)
 
 
 def test_a_one_unit_reader_refuses_a_shared_name_rather_than_take_the_last():
@@ -307,45 +513,99 @@ def test_a_one_unit_reader_refuses_a_shared_name_rather_than_take_the_last():
 
 def test_a_480v_class_bus_is_judged_against_its_assumed_rating():
     spec = draft_campus(du_hub(), layout=layout()).spec
-    assert spec["campus"]["buses"]["DU01_CMP1"]["ik_rated_ka"] == {"value": 65.0, "source": "assumed"}
+    assert spec["campus"]["buses"]["DU01_CMP1"]["ik_rated_ka"] == {
+        "value": 65.0,
+        "source": "assumed",
+    }
     camp = build_campus(spec)
-    fl = campus_fault_levels(camp, installed=set(spec["campus"]["units"])).set_index("bus")
+    fl = campus_fault_levels(camp, installed=set(spec["campus"]["units"])).set_index(
+        "bus"
+    )
     row = fl.loc["DU01_CMP1"]
-    assert row["rated_ka"] == 65.0 and row["rating_source"] == "assumed" and row["adequate"] in (True, False)
+    assert (
+        row["rated_ka"] == 65.0
+        and row["rating_source"] == "assumed"
+        and row["adequate"] in (True, False)
+    )
     assert row["ikss_max_ka"] > 0
-    assert pd.isna(fl.loc["DU01_MV", "rated_ka"]) and fl.loc["DU01_MV", "adequate"] is None
+    assert (
+        pd.isna(fl.loc["DU01_MV", "rated_ka"]) and fl.loc["DU01_MV", "adequate"] is None
+    )
+
+
+def test_the_default_lv_ratings_table():
+    from gridspine.static.campus_sc import DEFAULT_LV_IK_RATED_KA
+
+    assert dict(DEFAULT_LV_IK_RATED_KA) == {
+        0.4: 65.0,
+        0.415: 65.0,
+        0.48: 65.0,
+        0.69: 50.0,
+        4.16: 40.0,
+    }
 
 
 def test_an_off_table_lv_voltage_is_not_evaluated():
-    assert default_lv_rating(0.48 + 1e-10) == 65.0 and default_lv_rating(0.48 + 1e-6) is None
+    assert (
+        default_lv_rating(0.48 + 1e-10) == 65.0
+        and default_lv_rating(0.48 + 1e-6) is None
+    )
     lay = _with(("units", "core", "mechanical", "lv_kv"), 0.6)
     spec = draft_campus(du_hub(), layout=lay).spec
     assert "ik_rated_ka" not in spec["campus"]["buses"]["CORE_MEC1"]
     fl = campus_fault_levels(build_campus(spec), installed=set()).set_index("bus")
-    assert fl.loc["CORE_MEC1", "adequate"] is None and fl.loc["CORE_MEC1", "detail"] == "no switchgear rating given"
+    assert (
+        fl.loc["CORE_MEC1", "adequate"] is None
+        and fl.loc["CORE_MEC1", "detail"] == "no switchgear rating given"
+    )
 
 
 def test_the_drafted_tree_tags_its_typical_values_assumed():
     spec = draft_campus(du_hub(), layout=layout()).spec["campus"]
     fdr = spec["cables"]["DU01_FDR"]
-    assert {fdr[k]["source"] for k in ("r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "max_i_ka", "length_km")} \
-        == {"assumed"}
+    assert {
+        fdr[k]["source"]
+        for k in (
+            "r_ohm_per_km",
+            "x_ohm_per_km",
+            "c_nf_per_km",
+            "max_i_ka",
+            "length_km",
+        )
+    } == {"assumed"}
     tr = spec["transformers"]["DU01_CMP1_T"]
-    assert {tr[k]["source"] for k in ("vkr_percent", "pfe_kw", "i0_percent", "vk_percent")} == {"assumed"}
-    assert tr["sn_mva"]["value"] == 8.0 and tr["vn_lv_kv"]["value"] == 0.48 and tr["vn_hv_kv"]["value"] == 33.0
-    assert math.isclose(fdr["max_i_ka"]["value"], (2 * 8.0 + 6.0 + 2.0 + 2 * 1.5) / (math.sqrt(3) * 33.0))
+    assert {
+        tr[k]["source"] for k in ("vkr_percent", "pfe_kw", "i0_percent", "vk_percent")
+    } == {"assumed"}
+    assert (
+        tr["sn_mva"]["value"] == 8.0
+        and tr["vn_lv_kv"]["value"] == 0.48
+        and tr["vn_hv_kv"]["value"] == 33.0
+    )
+    assert math.isclose(
+        fdr["max_i_ka"]["value"],
+        (2 * 8.0 + 6.0 + 2.0 + 2 * 1.5) / (math.sqrt(3) * 33.0),
+    )
 
 
 # ── the longest names through RAW, DGS and EMT (S2-6) ────────────────────────
 
 
 def _longest():
-    """Unit du99 with 99 compute transformers: ``DU99_CMP99``, ``DU99CMP99_IT``,
-    ``DU99_CMP99_T`` and ``DU99CMP99_S1``, each at most 12 characters."""
-    return {"feeder_km": 0.3, "units": {
-        "du99": {"compute": cls(99, 0.63, 0.48, {"it_load": 1.0}),
-                 "chillers": cls(1, 25.0, 4.16, {"cooling": 0.9})},
-        "core": {"support": cls(1, 2.0, 0.415, {"cooling": 0.1, "offices": 1.0})}}}
+    """
+    Unit du99 with 99 compute transformers: ``DU99_CMP99``, ``DU99CMP99_IT``,
+    ``DU99_CMP99_T`` and ``DU99CMP99_S1``, each at most 12 characters.
+    """
+    return {
+        "feeder_km": 0.3,
+        "units": {
+            "du99": {
+                "compute": cls(99, 0.63, 0.48, {"it_load": 1.0}),
+                "chillers": cls(1, 25.0, 4.16, {"cooling": 0.9}),
+            },
+            "core": {"support": cls(1, 2.0, 0.415, {"cooling": 0.1, "offices": 1.0})},
+        },
+    }
 
 
 def test_the_longest_names_are_unique_and_survive_raw_dgs_and_emt(tmp_path):
@@ -360,17 +620,21 @@ def test_the_longest_names_are_unique_and_survive_raw_dgs_and_emt(tmp_path):
     names = [*c["buses"], *c["transformers"], *c["cables"], *c["units"]]
     assert {"DU99_CMP99", "DU99CMP99_IT", "DU99_CMP99_T", "DU99CMP99_S1"} <= set(names)
     assert max(map(len, names)) == 12 and len(set(c["buses"])) == len(c["buses"])
-    assert len(set([*c["transformers"], *c["cables"], *c["units"]])) == len(c["transformers"]) + len(
-        c["cables"]) + len(c["units"])
+    assert len(set([*c["transformers"], *c["cables"], *c["units"]])) == len(
+        c["transformers"]
+    ) + len(c["cables"]) + len(c["units"])
     camp = build_campus(spec)
     net = camp.net
-    buses, trafos, lines, loads = (set(map(str, net[t]["name"])) for t in ("bus", "trafo", "line", "load"))
+    buses, trafos, lines, loads = (
+        set(map(str, net[t]["name"])) for t in ("bus", "trafo", "line", "load")
+    )
     assert len(buses) == len(net.bus) == 1 + 1 + (1 + 99 + 1) + (1 + 1)
 
     write_raw(net, tmp_path / "c.raw")
     raw = read_psse([tmp_path / "c.raw"], {}).network
     assert set(raw.buses.index) == buses
     assert len(raw.transformers) == len(net.trafo) and len(raw.loads) == len(net.load)
+    assert len(raw.lines) == len(net.line)
 
     write_dgs(net, tmp_path / "c.dgs")
     dgs = read_dgs([tmp_path / "c.dgs"], {}).network
@@ -378,6 +642,10 @@ def test_the_longest_names_are_unique_and_survive_raw_dgs_and_emt(tmp_path):
     assert set(dgs.lines.index) == lines and set(dgs.loads.index) == loads
 
     pack = write_emt_pack(tmp_path / "emt", camp)
-    for sheet, want in (("insulation", buses), ("transformers", trafos), ("cables", lines)):
+    for sheet, want in (
+        ("insulation", buses),
+        ("transformers", trafos),
+        ("cables", lines),
+    ):
         frame = pd.read_csv(pack.path / f"{sheet}.csv", keep_default_na=False)
         assert set(frame["element"].astype(str)) == want, sheet

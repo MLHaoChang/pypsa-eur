@@ -5,6 +5,7 @@ and drafts the deployment units; without a layout, the campus file is
 byte-identical to master (pinned as literals taken on master). The two readers
 that map one project element to one campus unit refuse a split one.
 """
+
 import hashlib
 import json
 
@@ -53,27 +54,37 @@ def test_draft_layout_carries_the_resolved_counts_and_the_split_fractions():
     r = block["layout"]
     assert sorted(lay["units"]) == sorted([*r["units"], "core"])
     du01 = lay["units"]["du01"]
-    assert {c: du01[c]["count"] for c in du01} == {c: r["du"][c]["count"] for c in r["du"]}
+    assert {c: du01[c]["count"] for c in du01} == {
+        c: r["du"][c]["count"] for c in r["du"]
+    }
     assert {c: lay["units"]["core"][c]["count"] for c in lay["units"]["core"]} == {
-        c: r["core"][c]["count"] for c in r["core"]}
+        c: r["core"][c]["count"] for c in r["core"]
+    }
     n_du = r["du_count"]
     sh = spec.layout.shares
     # the fractions are the spec's shares, written out (not split re-summed)
     assert du01["compute"]["loads"] == {"it_load": pytest.approx(1 / n_du)}
     assert du01["chillers"]["loads"]["cooling"] == pytest.approx(
-        sh.chiller_share * (1 - sh.core_share) / n_du)
+        sh.chiller_share * (1 - sh.core_share) / n_du
+    )
     assert lay["units"]["core"]["support"]["loads"] == {
-        "cooling": pytest.approx((1 - sh.mech_share) * sh.core_share), "offices": 1.0}
+        "cooling": pytest.approx((1 - sh.mech_share) * sh.core_share),
+        "offices": 1.0,
+    }
     assert lay["feeder_km"] == spec.layout.feeder.length_km
     assert du01["compute"]["mva"] == spec.layout.classes["compute"].mva
 
 
 def test_a_marker_layout_without_its_counts_is_refused_by_name():
-    block = T.dc_load_meta("eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}}))
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
     del block["layout"]
     with pytest.raises(L.DcLayoutError, match="no resolved counts"):
         L.draft_layout(block)
-    block = T.dc_load_meta("eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}}))
+    block = T.dc_load_meta(
+        "eh_datacenter", T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
     del block["layout"]["du"]["compute"]
     with pytest.raises(L.DcLayoutError, match="cannot be read"):
         L.draft_layout(block)
@@ -83,8 +94,12 @@ def test_a_marker_layout_without_its_counts_is_refused_by_name():
 
 
 def _solved_template():
-    n = T.BUILDERS["eh_datacenter"](load_spec=T.dc_load_spec("eh_datacenter", {"layout": {}}))
-    n.storage_units_t.p = pd.DataFrame({"ups_battery": np.full(len(n.snapshots), 0.1)}, index=n.snapshots)
+    n = T.BUILDERS["eh_datacenter"](
+        load_spec=T.dc_load_spec("eh_datacenter", {"layout": {}})
+    )
+    n.storage_units_t.p = pd.DataFrame(
+        {"ups_battery": np.full(len(n.snapshots), 0.1)}, index=n.snapshots
+    )
     return n
 
 
@@ -97,7 +112,9 @@ def du_project(_auth_db, seeded_identity):
         d = project_registry.ensure_project_dir(row)
         _solved_template().export_to_netcdf(str(d / "network.nc"))
         spec = T.dc_load_spec("eh_datacenter", {"layout": {}})
-        (d / MARKER_FILE).write_text(json.dumps({"dc_load": T.dc_load_meta("eh_datacenter", spec)}))
+        (d / MARKER_FILE).write_text(
+            json.dumps({"dc_load": T.dc_load_meta("eh_datacenter", spec)})
+        )
         yield row
 
 
@@ -111,15 +128,21 @@ def _expected_counts(block):
 def test_the_chat_draft_tool_drafts_the_marker_s_units(du_project):
     out = chat_tools.DISPATCHERS["campus_draft_campus"](project_id="DU Hub")
     c = yaml.safe_load(out["campus_yaml"])["campus"]
-    block = json.loads((project_registry.project_dir(du_project) / MARKER_FILE).read_text())["dc_load"]
+    block = json.loads(
+        (project_registry.project_dir(du_project) / MARKER_FILE).read_text()
+    )["dc_load"]
     n_du, per_du, core = _expected_counts(block)
     lumped = draft_campus(_solved_template()).spec["campus"]
-    assert len(c["transformers"]) == len(lumped["transformers"]) - 1 + n_du * per_du + core
+    assert (
+        len(c["transformers"]) == len(lumped["transformers"]) - 1 + n_du * per_du + core
+    )
     assert len(c["buses"]) == len(lumped["buses"]) - 1 + n_du * (1 + per_du) + 1 + core
     assert len(c["cables"]) == len(lumped.get("cables", {})) + n_du + 1
 
 
-def test_the_island_tables_refuse_a_split_unit_rather_than_take_the_last(du_project, monkeypatch, tmp_path):
+def test_the_island_tables_refuse_a_split_unit_rather_than_take_the_last(
+    du_project, monkeypatch, tmp_path
+):
     import services.adequacy.island_config as ic
 
     spec = yaml.safe_load(ce.draft(du_project)["campus_yaml"])
@@ -128,7 +151,9 @@ def test_the_island_tables_refuse_a_split_unit_rather_than_take_the_last(du_proj
         ce._write_island_tables(du_project, tmp_path, spec, tmp_path / "network.nc")
 
 
-def test_refreshing_the_ratings_refuses_a_split_unit_rather_than_take_the_last(du_project):
+def test_refreshing_the_ratings_refuses_a_split_unit_rather_than_take_the_last(
+    du_project,
+):
     from services import campus_island_cuts
 
     ce.draft(du_project)

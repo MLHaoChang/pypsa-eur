@@ -79,7 +79,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import campus_f_hz
+from gridspine.ingest.campus import PYPSA_SHARE, campus_f_hz
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -269,6 +269,8 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
         if name not in pypsa_ids:
             skipped.append(f"island data for {name}: the unit is not in the draft, so its island block is left out")
             continue
+        it_load = (_translate(block["it_load"], pypsa_ids, f"the UPS {name}'s it_load", skipped, known)
+                   if block["kind"] == "ups" else None)
         for uid in pypsa_ids[name]:          # every split unit of a DC 14 layout gets the block
             u = units[uid]
             if block["kind"] != u["kind"]:
@@ -278,7 +280,8 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
             if "xd_pp" in block["values"]:
                 u["xd_pp"] = {"value": block["values"]["xd_pp"], "source": block["sources"]["xd_pp"]}
             if block["kind"] == "ups":
-                out["it_load"] = _translate(block["it_load"], pypsa_ids, f"the UPS {name}'s it_load", skipped, known)
+                # a split UPS (DC 14) protects the IT loads on its own compute board
+                out["it_load"] = [i for i in it_load if units[i]["bus"] == u["bus"]] if PYPSA_SHARE in u else it_load
                 if not out["it_load"]:
                     raise ContractError(f"island_config.units.{name}: none of the loads it protects is in the draft")
             u["island"] = out
@@ -357,7 +360,12 @@ def check_layout(layout) -> dict:
     malformed layout is refused naming the unit, class and field."""
     _layout_keys("layout", layout, ("feeder_km", "units"))
     _layout_num("layout.feeder_km", layout.get("feeder_km"))
-    _layout_keys("layout.units", layout.get("units"), [u for u in layout.get("units") or {} if _LAYOUT_UNIT.match(str(u))])
+    units = layout.get("units")
+    if not isinstance(units, dict) or not units:
+        raise ContractError(f"layout.units: expected a non-empty mapping, got {units!r}")
+    bad = sorted(str(u) for u in units if not _LAYOUT_UNIT.match(str(u)))
+    if bad:
+        raise ContractError(f"layout.units: unknown unit(s) {bad}; a unit is du01 … du99 or core")
     if not any(u != "core" for u in layout["units"]):
         raise ContractError("layout.units: at least one deployment unit (du01 …)")
     totals = dict.fromkeys(LAYOUT_SOURCE_TAG, 0.0)
@@ -385,9 +393,10 @@ def check_layout(layout) -> dict:
 
 @dataclasses.dataclass
 class _UnitTree:
-    """What a layout replaces, found from topology (D2): the critical bus, its
-    one feeder Link, the IT Load on it, ``cooling`` and ``offices`` on the
-    feeder's MV bus, and the storage split over the compute buses."""
+    """What a layout replaces (D2): the critical bus, its one feeder Link and
+    the IT Load on it, found from topology; ``cooling`` and ``offices`` on the
+    feeder's MV bus and the storage split over the compute buses, matched by
+    the names the DC templates write (``LAYOUT_MV_LOADS``, ``LAYOUT_STORAGE``)."""
     crit: str
     feeder: str
     mv: str
@@ -395,7 +404,7 @@ class _UnitTree:
     storage: list
 
 
-def _unit_tree(n, ac, carrier) -> _UnitTree:
+def _unit_tree(n, ac) -> _UnitTree:
     """The components a layout replaces, or a ContractError naming every
     ambiguity and every component on the critical bus it would not place."""
     buses = n.buses
@@ -426,7 +435,7 @@ def _unit_tree(n, ac, carrier) -> _UnitTree:
             problems.append(f"the MV bus {mv!r} must carry exactly one Load named {name!r}; found {hits}")
         elif bus_of[mask][0] != mv:
             problems.append(f"the Load {name!r} is on {bus_of[mask][0]!r}, not the feeder's MV bus {mv!r}")
-        found[name] = name
+        found[name] = name                    # the source and its Load share the name
     storage = []
     su = n.storage_units
     for s in su.index:
@@ -455,7 +464,7 @@ def _storage_unit(su, sname, bus, p, island, share=None):
     u = {"kind": "bess", "bus": bus, "pypsa_name": sname, "p_mw": _t(p * f),
          "e_mwh": _t(p * float(su.at[sname, "max_hours"]) * f), "s_mva": _t(p * f / INVERTER_PF)}
     if share is not None:
-        u["pypsa_share"] = share
+        u[PYPSA_SHARE] = share
     if island and island["units"].get(sname, {}).get("kind") == "ups":
         u["kind"] = "ups"                        # the sidecar says so; a UPS feeds no fault
     else:
@@ -520,7 +529,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
                     uid = _claim(f"{stem}_{LAYOUT_SOURCE_TAG[src]}", taken, "the load")
                     pypsa_ids.setdefault(lname, []).append(uid)
                     spec["units"][uid] = {"kind": "load", "bus": lb, "pypsa_name": lname,
-                                          "p_mw": _t(peaks[src] * share), "pf": _t(LOAD_PF), "pypsa_share": share}
+                                          "p_mw": _t(peaks[src] * share), "pf": _t(LOAD_PF), PYPSA_SHARE: share}
                 if cls == "compute" and unit != "core":
                     computes.append((lb, stem))
     su = n.storage_units
@@ -706,7 +715,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     tree = None
     if layout is not None:
         check_layout(layout)
-        tree = _unit_tree(n, ac, carrier)
+        tree = _unit_tree(n, ac)
         if tree.crit == pcc:
             raise ContractError(f"the critical bus {pcc!r} is the PCC; a deployment-unit layout cannot replace it")
         ac = [b for b in ac if b != tree.crit]
@@ -972,8 +981,8 @@ def campus_hourly(n, campus):
             raise ContractError(f"unit {uid} has no pypsa_name, so the project cannot give its hourly power")
         tbl, ts = _find(n, pname, u["kind"], uid)
         inj = _injection(n, tbl, ts, pname, uid, solved, u["kind"])
-        if "pypsa_share" in u:              # one of a DC 14 layout's split units
-            inj = inj * float(u["pypsa_share"])
+        if PYPSA_SHARE in u:                # one of a DC 14 layout's split units
+            inj = inj * float(u[PYPSA_SHARE])
         for period, sns in periods:
             on = _active(n, tbl, pname, period, multi)
             vals = inj.loc[sns].to_numpy() if on else np.zeros(len(sns))

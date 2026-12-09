@@ -179,9 +179,11 @@ expansion project. It is a plain string and not a value, so it is untagged.
 It is how the project's hourly results find the element (plan C2).
 A unit may also carry ``pypsa_share`` (untagged, 0 < s <= 1): the unit is
 that fraction of its project element, as a campus drafted with deployment
-units (DC 14) splits one lumped load or storage over many units. Units
-that share a ``pypsa_name`` must each carry a share, and the shares must
-sum to 1 within ``SHARE_TOL``, so a share set never loses or doubles load.
+units (DC 14) splits one lumped load or storage over many units. When any
+unit of a ``pypsa_name`` carries a share, every unit of that name must, and
+the shares must sum to 1 within ``SHARE_TOL``, so a share set never loses
+or doubles load. Units sharing a name with no share at all are read as
+before.
 
 yaml/pandas/pandapower only, like the rest of ``ingest/``; never the unsafe
 full ``yaml.load``.
@@ -568,13 +570,14 @@ def _share(where, us):
 
 
 def _shares_sum(units):
-    """Units sharing a ``pypsa_name`` each carry ``pypsa_share``, summing to 1."""
+    """Where a ``pypsa_name``'s units carry ``pypsa_share``, all do and sum to 1.
+    A name shared without any share (a hand-written file master read) is left as it was."""
     groups = {}
     for uname, us in units.items():
         if us.get("pypsa_name"):
             groups.setdefault(us["pypsa_name"], []).append((str(uname), us))
     for pname, members in groups.items():
-        if len(members) == 1 and PYPSA_SHARE not in members[0][1]:
+        if not any(PYPSA_SHARE in us for _, us in members):
             continue
         missing = [u for u, us in members if PYPSA_SHARE not in us]
         if missing:

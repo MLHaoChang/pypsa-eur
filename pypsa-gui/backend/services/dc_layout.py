@@ -390,17 +390,22 @@ def draft_layout(block) -> dict | None:
     try:
         layout = DcLayoutSpec.model_validate(raw)
         n_du = int(resolved["du_count"])
-        counts = {k: {c: int(resolved[k][c]["count"]) for c in classes}
-                  for k, classes in (("du", layout.classes), ("core", layout.core.classes))}
+        counts = {
+            k: {c: int(resolved[k][c]["count"]) for c in classes}
+            for k, classes in (("du", layout.classes), ("core", layout.core.classes))
+        }
     except (ValueError, KeyError, TypeError) as exc:
         raise DcLayoutError(
-            f"dc_load.layout: the marker's layout cannot be read ({exc})", "dc_load.layout"
+            f"dc_load.layout: the marker's layout cannot be read ({exc})",
+            "dc_load.layout",
         ) from exc
     one = np.ones(1)
     fractions = split(layout, n_du, one, one, one)
     units: dict[str, dict] = {}
     for (unit, cls, src), frac in fractions.items():
-        kind, classes = ("core", layout.core.classes) if unit == "core" else ("du", layout.classes)
+        kind, classes = (
+            ("core", layout.core.classes) if unit == "core" else ("du", layout.classes)
+        )
         spec = classes[cls]
         row = units.setdefault(unit, {}).setdefault(
             cls,
