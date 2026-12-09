@@ -1,6 +1,6 @@
 # Chat writers that edit a value without the kept-run marker
 
-Status: ready-for-agent
+Status: done (#2408)
 Model: claude-opus-5-5
 Review: GK B
 Blocked by: none
