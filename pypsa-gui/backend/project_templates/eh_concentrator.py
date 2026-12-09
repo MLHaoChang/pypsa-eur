@@ -274,7 +274,10 @@ def build_eh_concentrator_staged(T, *, years=YEARS, time_base: str = "window") -
           marginal_cost=0.0)
     n.generators_t.marginal_cost = pd.DataFrame({"grid_supply": prof["price"]}, index=idx)
     n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=max(CONNECTION_MW.values()),
-          efficiency=1.0, carrier="AC")
+          efficiency=1.0, carrier="AC",
+          # No port 2: set it to PyPSA's default so the value does not depend on whether this process has
+          # already registered port-2 attributes (NaN in a fresh process, 1.0 after one; issue 226).
+          efficiency2=1.0)
     n.links.at["grid_import", "eh_role"] = "grid_import"
     T._outage(n, "links", "grid_import", 0.002, 12.0)
     n.buses.at["grid", "eh_poc"] = True

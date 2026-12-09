@@ -263,6 +263,8 @@ def _lcoa(n, cfg, names, result_df) -> dict:
         rows.append(
             {
                 "name": name,
+                # The product bus it makes NH3 on: the Products tab places the figure by it.
+                "bus": str(links.at[name, "bus1"]),
                 "nh3_t": nh3_t,
                 "cost_eur": cost,
                 "lcoa_eur_per_t": cost / nh3_t if nh3_t > 0 else None,
@@ -281,6 +283,7 @@ def _lcoa(n, cfg, names, result_df) -> dict:
             "nh3_t": fleet_t,
             "cost_eur": fleet_cost,
             "t_basis": sorted({r["t_basis"] for r in rows if r.get("t_basis")}),
+            "buses": sorted({r["bus"] for r in rows}),
         }
         if fleet_t > 0
         else None

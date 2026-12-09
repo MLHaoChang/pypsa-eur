@@ -137,7 +137,7 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 
 ### D3 UPS and BESS in the expanded net (owner, C4)
 
-**Recommended.** `ups_battery` and any built `bess_new` / `bess_smoothing_new` on the `eh_critical` bus are split pro rata over the DU compute buses, each instance at `1/N` of the rating. This keeps today's "behind the site transformer" meaning. It is a static model only: the UPS converter element stays out of scope.
+**Recommended.** `ups_battery` and any built `bess_new` / `bess_smoothing_new` on the `eh_critical` bus are split pro rata over the DU compute buses, each instance at `1/N` of the rating. With more than one compute transformer per unit, each compute bus instance carries `1/(N × compute count)` (GK A (48), S2 Q1), since D3's `1/N` assumed one compute bus per unit. This keeps today's "behind the site transformer" meaning. It is a static model only: the UPS converter element stays out of scope.
 
 **Alternative.** (b) One aggregate block on the core unit's support bus. This is simpler, but it places the fault infeed and the converter in the wrong place for the LV fault study.
 
@@ -292,3 +292,27 @@ At the templates' own defaults the fixed core support count (1 × 2.0 MVA) refus
 - Tests: S1-1 at default IT with PUE 1.3 and 2.0 (both templates) accepted; the derived count at the exact boundary (demand = k × mva × 0.95 gives k); the resolve-then-check consistency (S1-2) for class counts; an entered count below demand refused naming the unit and class.
 
 D1's `count` values in the YAML example are therefore not defaults: an unset count is derived per class. Where neither `du_count` nor `du_it_mw` is entered, the DU size is the D1 example compute group (2 × 4.0 MVA × 0.95 = 7.6 MW IT per DU, assumed), so N = ceil(IT MW / 7.6).
+
+### 2026-12-09 GK A (48) plan GO for S2, with conditions (verbatim)
+
+Q1 (a). Split one unit per compute instance at 1/(N×count). It matches C4's "pro rata over the DU compute buses" (D3's "1/N" assumed one compute bus per DU); write that as a sentence in D3. Q2 (a), with a follow-up issue filed under .scratch with Status: ready-for-agent. Q3 (a).
+
+S2-1 Seam validation. gridspine refuses a malformed layout dict as a ContractError that names the unit, class and field, before it drafts anything: N or count < 1, not an int, or > 99; mva, lv_kv, z_pct or feeder_km not finite or out of range (feeder_km ≥ 0, the others > 0); an unknown class or source key; per-source fractions not summing to 1 within 1e-9. Test NaN, inf, 0 and a non-int count once each (standing ruling 4 spirit).
+
+S2-2 pypsa_share conservation in ingest. Besides 0 < s ≤ 1 (NaN and inf refused), units that share a pypsa_name must carry pypsa_share on every one of them, and the shares must sum to 1 within 1e-9. Otherwise ingest refuses and names the pypsa_name. A share set that loses or doubles load never passes silently. Test both a short sum and a missing share.
+
+S2-3 Conservation from inputs (standing ruling 1, S1-4). Assert both the static p_mw (Σ split p_mw per source = the lumped Load's p_mw read from the network) and the hourly check as you planned. The expected values come from the network and series, never from re-summing the draft's output. Keep the different-peak-hour case, with cooling and offices as separate loads on core_sup1.
+
+S2-4 Storage set. Placed storage is exactly ups_battery, bess_new, bess_smoothing_new, and staged bess_new_<yyyy> matched by an anchored regex. Any other StorageUnit on the critical bus is refused by name, so drop "every StorageUnit" from the plan text. Split units copy every field the lumped draft writes today, and read the rating from the same field (p_nom vs p_nom_opt), so a zero or unbuilt unit behaves as it does today. Test: Σ p and Σ e over the split units equal the lumped unit's literals, and a stray StorageUnit (say "ups_extra") is refused.
+
+S2-5 Count literals against the no-layout draft. Bus, transformer and line counts are whole-number literals for N=3 with mixed counts, and you also assert them as deltas from the no-layout draft of the same network. Count −1 for the removed critical bus and −1 for the feeder, if it drafts as a transformer today, so a kept-but-orphaned critical bus fails. Assert that no element still references the removed bus.
+
+S2-6 Name limits at the boundary. Test the longest names (du99 and count 99, so du99_cmp99, and the load names) through the RAW, DGS and EMT writer→reader round trip, and assert every name is unique. If any writer truncates, the draft refuses that layout rather than writing colliding names.
+
+S2-7 SC ratings. The LV kV table lookup uses the same tolerance as the code's other float keys. An off-table kV reads "not evaluated", never PASS or FAIL (tested). The default rating's "assumed" source is recorded at write (GK A (44) #2176 ruling) and shows in the SC result. The MV cable r/x/c and max_i_ka, and the transformer vkr/pfe/i0, carry "assumed" the same way the existing size-class values do.
+
+S2-8 Island fan-out readers. Test that each of the two service readers (campus_electrical_service island unit_ids, campus_island_cuts.refresh_ratings) refuses with the named "not yet supported with a deployment-unit layout" message on a shared pypsa_name, and never takes last-wins. List in the PR body every reader of pypsa_name you found, with its disposition: fanned out, share-aware, refuses, or not affected.
+
+S2-9 No-layout identity. Keep the sha256 literal taken on master. Also pin that a marker with layout: null gives the same bytes. Put the chat path under one test (campus_draft_campus with a layout marker gives the expanded counts), since the spec names that file; that needs no dispatcher edit.
+
+Before the OK: mp-code-review against the issue, and scripts/coord/mutants.py on producers/campus.py, campus_sc.py, ingest/campus.py and dc_layout.draft_layout. Put survivors, or why each is equivalent, in the body. Keep it ≤ 1,500 lines (PR-SIZE-1). If it goes over, name the split first (e.g. the island fan-out moves to its own PR).

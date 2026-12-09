@@ -1,6 +1,6 @@
 # Guided shows only the project NPV (+13 M); the equity NPV is -11 M
 
-Status: ready-for-agent (owner FIN-10 (a): show the equity NPV beside the project NPV when the cost of equity differs from the WACC; after #2409 merges)
+Status: done (#2483; owner FIN-10 (a): the equity NPV shows beside the project NPV when the cost of equity differs from the WACC)
 Severity: major
 Area: finance (e2e walkthrough 2026-12-09)
 

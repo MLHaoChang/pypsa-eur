@@ -2890,15 +2890,20 @@ def get_investment_case_export():
     names stored as text. 204 before a run."""
     from services.finance.export_xlsx import build_workbook
     from services.finance.report import load_ic_report
+    from services.http_filenames import content_disposition
 
     report = load_ic_report(_state)
     if report is None:
         return Response(status_code=204)
+    # The open project names the file and the About sheet; the case id alone
+    # ("investment_case_investment_case.xlsx") told the user nothing.
+    project = PyPSAService.get_active_context().loaded_project
+    stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
+    # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report),
+        content=build_workbook(report, project=project),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition":
-                 f'attachment; filename="investment_case_{re.sub(r"[^A-Za-z0-9_-]", "_", report.case_id)[:40]}.xlsx"'})
+        headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 
 
 # ── business case (business case 08a; spec §7; GK B BC10, 08a C1–C9) ────────

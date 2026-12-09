@@ -353,11 +353,21 @@ describe('greeting: edited since the study (P33b)', () => {
     await vi.waitFor(() => expect(line()).toBe(EDITED))
   })
 
-  it('not edited + review stale → the solved-since sentence (unchanged)', async () => {
+  // DC-02 (owner): a solve with no edit since does not make the study out of date.
+  it('not edited + review stale → the done sentence (DC-02)', async () => {
     useUIStore.setState({ uiMode: 'guided' })
     vi.mocked(simulationApi.getStatus).mockResolvedValue({ ...NONE })
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'done', edited_since_study: false } as never)
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review(true, false) as never)
+    renderGreeting()
+    await vi.waitFor(() => expect(line()).toBe(DONE))
+  })
+
+  it('edit unknown + review stale → the solved-since sentence', async () => {
+    useUIStore.setState({ uiMode: 'guided' })
+    vi.mocked(simulationApi.getStatus).mockResolvedValue({ ...NONE })
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'done', edited_since_study: null } as never)
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review(true, null) as never)
     renderGreeting()
     await vi.waitFor(() => expect(line()).toBe(SOLVED_SINCE))
   })

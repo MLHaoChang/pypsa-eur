@@ -9,14 +9,15 @@ import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
 import { certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
-import { studyHasResults } from '../flow'
+import { studyFromEarlierSolve, studyHasResults } from '../flow'
 import { headline, riskName } from '../headline'
 import { useHubDesignStore } from '../hubDesignStore'
 import { CardShell } from '../shared/CardShell'
 import { Term, TERM_FALLBACK } from '../shared/Term'
 import { useDispatchSolved, useHubLevers, useHubReport, useHubReview, useHubStudy, useHubTemplate } from '../useHubData'
 import { cheaperDuration, leversFinding } from '../cheaperDuration'
-import { showResultsTab } from '../../../layout/flowNavigation'
+import { openSectionInGuided, showResultsTab, withReturnFrom } from '../../../layout/flowNavigation'
+import { SECTION_META } from '../../../layout/flowSections'
 import { FROM_STUDY_HINT } from '../chapters'
 import { SECTION_LABEL } from '../sectionLabels'
 import { costTileLabel, plainReason } from '../plainWords'
@@ -50,6 +51,19 @@ import { WhatWeAssumed } from './AssumptionsBehindResult'
 /** Section 10's intro on a plant with no load (template-e2e 27): no goal, no risks to read. */
 export const NO_LOAD_RESULTS_INTRO =
   'Read what the optimisation found: the plant’s net revenue, and the NPV and IRR from its investment case.'
+/** DC-02 (owner): a dispatch solve since the study, with no edit, leaves its figures standing. */
+export const EARLIER_SOLVE_TEXT =
+  'The verdict, expected shortfall, design cost and risks are from the study before the latest solve. Nothing was edited since, so they still describe this design.'
+/** MG-02 (owner): the study's Run lives in section 9, Readiness and run; Goal has none. */
+const READINESS = SECTION_META.find(m => m.id === 'readiness')?.label ?? 'Readiness and run'
+export const RUN_STUDY_LABEL = `Go to ${READINESS}`
+const goToRun = () => withReturnFrom(() => {
+  useUIStore.getState().requestRunBlockScroll()
+  openSectionInGuided('readiness')
+})
+/** As a button of its own (PlantResult's words); the source line adds its own › . */
+const RUN_STUDY_ACTION = { label: `${RUN_STUDY_LABEL} ›`, onClick: goToRun }
+const RUN_STUDY_LINK = { label: RUN_STUDY_LABEL, onClick: goToRun }
 export const STALE_TEXT =
   'The verdict, expected shortfall, design cost and risks are from an earlier study; the network was solved since. Run again to refresh.'
 
@@ -150,7 +164,9 @@ export function ResultsCard() {
   const summary = review?.summary ?? {}
   const verdict = summary.verdict
   // Out-of-date figures are marked on the tiles too, not only above them (UX review N4, L5).
-  const stale = review?.stale === true && study?.edited_since_study !== true
+  // DC-02 (owner): a dispatch solve with no edit since keeps the study's figures, labelled as from the earlier solve.
+  const earlierSolve = studyFromEarlierSolve(review, study)
+  const stale = review?.stale === true && study?.edited_since_study !== true && !earlierSolve
   // Null or missing means the server could not compare (GK B F1): only a strict `false` reads as current.
   const freshnessUnknown = study?.edited_since_study !== true && study?.edited_since_study !== false && !stale
   const reliability = {
@@ -159,6 +175,7 @@ export function ResultsCard() {
     target: summary.target_lole_h ?? null,
     horizonYears: horizonYearsOf(report),
     stale,
+    earlierSolve,
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
@@ -184,11 +201,11 @@ export function ResultsCard() {
               value={`${run.objective < 0 ? '−' : ''}${money(run.objective, 'EUR')}`}
               state={run.current ? 'ready' : 'stale'} basis={dispatchWords.basis} />
             <SourceRunLine testId="hub-results-source" mode="guided" source="dispatch" at={run.at} outOfDate={!run.current}
-              missing={{ run: 'study', action: { label: 'Go to Goal and run the study', onClick: () => setStep('goal', { user: true }) } }} />
+              missing={{ run: 'study', action: RUN_STUDY_LINK }} />
           </div>
         ) : (
           <ResultState state="not_run" reason="The study writes its verdict, cost and risks here."
-            action={{ label: 'Go to Goal and run the study', onClick: () => setStep('goal', { user: true }) }} />
+            action={RUN_STUDY_ACTION} />
         )}
         <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />
         <GridExtensionCard />
@@ -223,10 +240,13 @@ export function ResultsCard() {
           {uncheckedKindsSentence(uncheckedKinds)}
         </p>
       )}
+      {earlierSolve && (
+        <p data-testid="hub-results-earlier-solve" className="text-[12px] text-muted">{EARLIER_SOLVE_TEXT}</p>
+      )}
       {stale && (
         // The shared stale state (UX audit L5), with the way to refresh it (UX review N4).
         <div data-testid="hub-results-stale"><ResultState state="stale" reason={STALE_TEXT}
-          action={{ label: 'Go to Goal and run the study', onClick: () => setStep('goal', { user: true }) }} /></div>
+          action={RUN_STUDY_ACTION} /></div>
       )}
 
       {review ? (
