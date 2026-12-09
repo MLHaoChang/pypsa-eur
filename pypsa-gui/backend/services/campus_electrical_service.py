@@ -970,14 +970,17 @@ def _library_pins(project, d: Path) -> list[Pin]:
 
 def _grid_code_changed(project, d: Path) -> bool:
     used = _profile_used(d / "run")
-    # GRID-04: the project's grid code set to another profile than the run was held to.
-    try:
+    if used is None:
+        return False
+
+    def set_code():
+        # GRID-04: the project's grid code set to another profile than the run was held to; none set is
+        # the run's own. Unreadable (SettingUnreadable) reads changed: not the run's code, as far as anyone can tell.
         stored = grid_code_setting.stored(project)
-    except grid_code_setting.SettingUnreadable:
-        return used is not None                    # unreadable: not the run's code, as far as anyone can tell
-    if used is not None and stored is not None and stored != used.get("profile"):
-        return True
-    return used is not None and pin_stale(f"campus_grid_code:{d}", [
+        return used.get("profile") if stored is None else stored
+
+    return pin_stale(f"campus_grid_code:{d}", [
+        Pin("grid_code_setting", used.get("profile"), set_code),
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
