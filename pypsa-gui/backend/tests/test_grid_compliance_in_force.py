@@ -190,7 +190,10 @@ def test_an_unreadable_setting_refuses_naming_it_and_keeps_no_legacy_chain(plant
     assert s["note"].startswith("The project's grid-code setting (campus_electrical/")
     assert "None" not in s["note"]
     message = _refused(plant)
-    assert "cannot be read" in message and "The 2 deliverables recorded are kept" in message
+    assert (
+        "cannot be read" in message
+        and "The 2 deliverables recorded are kept" in message
+    )
     assert store.tracker_path(plant).read_bytes() == before
 
 

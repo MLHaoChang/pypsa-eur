@@ -47,7 +47,9 @@ def in_force(project, tracker: TrackerFile) -> dict:
         note = LEGACY_NOTE
     elif code["unreadable"]:
         # never read as "none stored": records do not keep the chain while the setting is unreadable
-        note = code["unreadable"] + " Until then the TRGC submission chain does not apply."
+        note = (
+            code["unreadable"] + " Until then the TRGC submission chain does not apply."
+        )
     elif code["missing"]:
         note = (
             f"The project's grid code {code['id']} is not found, so the TRGC submission chain does not "
