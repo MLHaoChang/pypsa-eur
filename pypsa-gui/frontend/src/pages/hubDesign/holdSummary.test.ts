@@ -45,6 +45,14 @@ describe('the summary line', () => {
     expect(holdSummary('assets', assets)).toBe('5 assets · 52 MW, 80 MWh, 4 t/h fixed, 1 sized by the study')
   })
 
+  it('an extendable asset pinned by equal bounds is fixed, not sized by the study (walk process 06)', () => {
+    const assets = [held({ entity: 'wind', carrier: 'wind', extendable: true, fixed_size: 60, value: 60 }),
+      held({ entity: 'pv', extendable: true, fixed_size: 41.67, value: 41.67 }),
+      held({ component: 'StorageUnit', entity: 'bess', carrier: 'battery', extendable: true, value: 0 })]
+    expect(holdSummary('assets', assets)).toBe('3 assets · 101.67 MW fixed, 1 sized by the study')
+    expect(fixedCharts(assets)).toEqual([{ unit: 'MW', bars: [{ carrier: 'wind', value: 60 }, { carrier: 'solar', value: 41.67 }] }])
+  })
+
   it('helpers stay in the count, are said, and are left out of the sums', () => {
     const assets = [held({ value: 40 }), held({ entity: '__lost_steel', value: 1e6, helper: true })]
     expect(holdSummary('assets', assets)).toBe('2 assets incl. 1 helper · 40 MW fixed')

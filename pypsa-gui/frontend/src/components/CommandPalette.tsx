@@ -28,6 +28,9 @@ import { openGuide } from '../catalogue/guideStore'
 import { shiftEnterLabel } from '../utils/platformKeys'
 import type { Bus, Generator, Load, Line, Link, StorageUnit, Store, Transformer } from '../api/types'
 
+/** "guided" -> "Guided": store values read as words in the "Currently: ..." subtitles. */
+const capitalise = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+
 // ── Types ────────────────────────────────────────────────────────────────────
 
 // Command "kinds" determine the row icon + group heading. They also drive
@@ -544,7 +547,7 @@ function useCommands(mode: PaletteMode): Command[] {
           // Title describes the NEXT state so the user understands what
           // pressing Enter will do, not just what's currently selected.
           title: theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme',
-          subtitle: `Currently: ${theme}`,
+          subtitle: `Currently: ${capitalise(theme)}`,
           icon: theme === 'light' ? <Moon size={14} /> : <Sun size={14} />,
           run: () => {
             toggleTheme()
@@ -555,7 +558,7 @@ function useCommands(mode: PaletteMode): Command[] {
           id: 'act-toggle-density',
           kind: 'action',
           title: density === 'comfortable' ? 'Switch to compact density' : 'Switch to comfortable density',
-          subtitle: `Currently: ${density}`,
+          subtitle: `Currently: ${capitalise(density)}`,
           icon: density === 'comfortable' ? <Rows3 size={14} /> : <Rows2 size={14} />,
           run: () => {
             toggleDensity()
@@ -568,7 +571,7 @@ function useCommands(mode: PaletteMode): Command[] {
           id: 'act-ui-mode',
           kind: 'action',
           title: uiMode === 'guided' ? 'Switch to Expert mode' : 'Switch to Guided mode',
-          subtitle: `Currently: ${uiMode}`,
+          subtitle: `Currently: ${capitalise(uiMode)}`,
           icon: uiMode === 'guided' ? <SlidersHorizontal size={14} /> : <Compass size={14} />,
           run: () => {
             const next = uiMode === 'guided' ? 'expert' : 'guided'

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A billing test no longer edits the shared cached golden network in place (it doubled the snapshot weightings, so later golden tests in the same process saw a 17,520 h year); the golden fixture now fails loudly if a cached network's weightings change.
