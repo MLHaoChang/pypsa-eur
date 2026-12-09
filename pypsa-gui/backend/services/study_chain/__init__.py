@@ -231,7 +231,11 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
     from services import grid_code_setting
 
     frequency = {}
-    if grid_code_setting.stored_dir(project_dir) is not None:
+    try:
+        set_code = grid_code_setting.stored_dir(project_dir)
+    except grid_code_setting.SettingUnreadable as exc:
+        return None, f"{exc} The default study basis cannot be built until then.", True
+    if set_code is not None:
         try:
             code = grid_code_setting.resolve_dir(project_dir)
         except ImportError:

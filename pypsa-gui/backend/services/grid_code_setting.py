@@ -73,8 +73,14 @@ def _read_json(path: Path):
         return None
 
 
+class SettingUnreadable(ValueError):
+    """The setting file exists but is not ``{"profile": <non-empty id>}``. It is named, never read as
+    "none stored" (GK A G4-2): every reader refuses or reports it, and a PUT rewrites it."""
+
+
 def stored(project) -> str | None:
-    """The stored setting's profile id; None when none is stored (or the file is unreadable)."""
+    """The stored setting's profile id; None when no setting file exists. ``SettingUnreadable`` when one
+    exists and cannot be read."""
     return _stored_in(_dir(project))
 
 
@@ -84,9 +90,22 @@ def stored_dir(project_dir) -> str | None:
 
 
 def _stored_in(d: Path) -> str | None:
-    raw = _read_json(d / GRID_CODE_FILE)
-    value = raw.get("profile") if isinstance(raw, dict) else None
-    return value if isinstance(value, str) and value else None
+    path = d / GRID_CODE_FILE
+    if not path.exists():
+        return None
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        reason = f"it is not valid JSON ({type(exc).__name__})"
+    else:
+        value = raw.get("profile") if isinstance(raw, dict) else None
+        if isinstance(value, str) and value:
+            return value
+        reason = "it names no grid code"
+    raise SettingUnreadable(
+        f"The project's grid-code setting (campus_electrical/{GRID_CODE_FILE}) cannot be read: {reason}. "
+        "Set the grid code again in Connection."
+    )
 
 
 def _profiles(d: Path) -> dict:
@@ -109,7 +128,9 @@ def _process(d: Path, profile_id: str) -> str | None:
 
 
 def resolve(project) -> dict:
-    """``{id, title, source, missing, process, trgc}`` of the grid code the project is held to."""
+    """``{id, title, source, missing, unreadable, process, trgc}`` of the grid code the project is held
+    to. An unreadable setting file reads ``source: "set"``, ``missing: True``, ``id: None`` and names the
+    problem in ``unreadable``; it never falls back to the last run or the default."""
     return _resolve_in(_dir(project))
 
 
@@ -122,7 +143,18 @@ def _resolve_in(d: Path) -> dict:
     from services import campus_electrical_service as ce
 
     _, ContractError = _engine()
-    profile_id, source = _stored_in(d), "set"
+    try:
+        profile_id, source = _stored_in(d), "set"
+    except SettingUnreadable as exc:
+        return {
+            "id": None,
+            "title": None,
+            "source": "set",
+            "missing": True,
+            "unreadable": str(exc),
+            "process": None,
+            "trgc": False,
+        }
     if profile_id is None:
         saved = _read_json(d / ce.SETTINGS_FILE)
         last = saved.get("profile") if isinstance(saved, dict) else None
@@ -140,6 +172,7 @@ def _resolve_in(d: Path) -> dict:
         "title": known.get(profile_id, profile_id),
         "source": source,
         "missing": missing,
+        "unreadable": None,
         "process": process,
         "trgc": process == "trgc",
     }
@@ -172,7 +205,11 @@ def put(project, profile_id: str) -> dict:
         raise UnknownProfile(
             f"Unknown grid-code profile {profile_id}; known: {', '.join(sorted(known))}."
         )
-    if stored(project) != profile_id:
+    try:
+        current = stored(project)
+    except SettingUnreadable:
+        current = None  # rewritten
+    if current != profile_id:
         d = ce.campus_dir(project)
         fd, tmp = tempfile.mkstemp(dir=d, prefix=".grid_code.", suffix=".tmp")
         try:

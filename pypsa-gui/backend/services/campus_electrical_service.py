@@ -971,7 +971,10 @@ def _library_pins(project, d: Path) -> list[Pin]:
 def _grid_code_changed(project, d: Path) -> bool:
     used = _profile_used(d / "run")
     # GRID-04: the project's grid code set to another profile than the run was held to.
-    stored = grid_code_setting.stored(project)
+    try:
+        stored = grid_code_setting.stored(project)
+    except grid_code_setting.SettingUnreadable:
+        return used is not None                    # unreadable: not the run's code, as far as anyone can tell
     if used is not None and stored is not None and stored != used.get("profile"):
         return True
     return used is not None and pin_stale(f"campus_grid_code:{d}", [
@@ -1608,7 +1611,11 @@ def _settings(raw: dict, known: dict, project=None) -> dict:
     s = {**DEFAULTS, **{k: v for k, v in (raw or {}).items() if v is not None or k == "pf"}}
     # GRID-04: a grid code stored as the project's setting is the one the run is held to. A request naming
     # another is refused, not overridden; with none stored the request's profile (else the default) stands.
-    stored = None if project is None else grid_code_setting.stored(project)
+    try:
+        stored = None if project is None else grid_code_setting.stored(project)
+    except grid_code_setting.SettingUnreadable as exc:
+        raise HTTPException(status_code=422, detail={"error_kind": "grid_code_setting_unreadable",
+                                                     "message": str(exc)})
     if stored is not None:
         asked = (raw or {}).get("profile")
         if asked is not None and asked != stored:

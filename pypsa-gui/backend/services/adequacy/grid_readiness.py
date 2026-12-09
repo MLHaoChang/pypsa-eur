@@ -3167,6 +3167,9 @@ def _project_inputs(project, profile: str | None, source: str):
         from services import grid_code_setting
 
         code = grid_code_setting.resolve(project)
+        if code["unreadable"]:
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "grid_code_setting_unreadable", "message": code["unreadable"]})
         if code["missing"] and code["source"] == "set":
             # G4-2: the project's own setting no longer loads: named as the setting, never replaced.
             raise HTTPException(status_code=422, detail={
