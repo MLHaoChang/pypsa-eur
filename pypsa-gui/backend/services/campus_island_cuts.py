@@ -190,12 +190,9 @@ def refresh_ratings(project) -> list[dict]:
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     with ce._netcdf_lock():
         draft = ce.cs.draft_from_project(ce._network(project), island=island).spec["campus"]
-    from gridspine.producers.campus import unit_id_by_pypsa_name
-    from gridspine.schema.contracts import ContractError
-
     try:
-        mine = unit_id_by_pypsa_name(campus["units"], "refreshing the ratings")
-    except ContractError as exc:
+        mine = ce.cs.unit_id_by_pypsa_name(campus["units"], "refreshing the ratings")
+    except ce.ContractError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     changed = []
     for uid, unit in draft["units"].items():

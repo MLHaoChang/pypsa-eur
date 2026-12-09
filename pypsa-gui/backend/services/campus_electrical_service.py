@@ -2060,9 +2060,7 @@ def _write_island_tables(project, run_dir: Path, spec: dict, nc: Path) -> None:
         for path in paths:
             path.unlink(missing_ok=True)
         return
-    from gridspine.producers.campus import unit_id_by_pypsa_name
-
-    ids = unit_id_by_pypsa_name((spec.get("campus") or {}).get("units", {}), "the island hourly tables")
+    ids = cs.unit_id_by_pypsa_name((spec.get("campus") or {}).get("units", {}), "the island hourly tables")
     try:
         island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
         tables = island_hourly(cs.load_solved_network(nc), island, unit_ids=ids)
