@@ -63,3 +63,25 @@ def test_only_the_shipped_sagc_profile_puts_trgc_in_force_and_its_limits_are_all
     limits = [v for v in sagc.values() if isinstance(v, dict)]
     limits += [b for b in sagc["voltage_bands"]]
     assert limits and all(lim.get("source") == "assumed" for lim in limits)
+
+
+def test_the_sagc_assumed_limits_stay_the_generic_profiles():
+    """
+    GRID-04a: until the code is uploaded, every SAGC limit is the generic profile's. Only the title,
+    the clause wording and ``process`` differ, so an edit to one profile's numbers fails here.
+    """
+
+    def numbers(p):
+        if isinstance(p, dict):
+            return {
+                k: numbers(v)
+                for k, v in p.items()
+                if k not in ("title", "clause", "process")
+            }
+        if isinstance(p, list):
+            return [numbers(v) for v in p]
+        return p
+
+    sagc = load_grid_code("sagc_assumed", raw=True)
+    assert sagc["process"] == "trgc"
+    assert numbers(sagc) == numbers(BASE)

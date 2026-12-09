@@ -197,6 +197,18 @@ def test_an_unreadable_setting_refuses_naming_it_and_keeps_no_legacy_chain(plant
     assert store.tracker_path(plant).read_bytes() == before
 
 
+def test_a_pack_is_refused_before_it_is_rendered(plant, monkeypatch):
+    from services.grid_compliance import pack
+
+    def _no_render(*_a, **_k):
+        raise AssertionError("rendered a pack the gate refuses")
+
+    monkeypatch.setattr(pack, "_render", _no_render)
+    with pytest.raises(store.GridComplianceError) as exc:
+        pack.build(plant, "01", include_pdf=False)
+    assert exc.value.kind == "gc_not_in_force"
+
+
 def test_the_gate_reads_the_code_at_write_time_not_a_cached_state(plant):
     gcs.put(plant, "sagc_assumed")
     assert _state(plant)["applies"] is True

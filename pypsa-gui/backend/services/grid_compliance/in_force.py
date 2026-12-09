@@ -17,9 +17,6 @@ from __future__ import annotations
 
 from .store import GridComplianceError, TrackerFile
 
-#: What ``basis`` reads, when the chain is in force.
-BASES = ("grid_code", "legacy_tracker")
-
 LEGACY_NOTE = (
     "Kept from before the grid code was a project setting. Setting the project's grid code ends this: "
     "the chain stays only under SAGC/TRGC."
@@ -27,7 +24,7 @@ LEGACY_NOTE = (
 
 
 def in_force(project, tracker: TrackerFile) -> dict:
-    """``{applies, basis, grid_code: {id, title, source, missing}, kept, note}`` for ``tracker``'s project.
+    """``{applies, basis ("grid_code", "legacy_tracker" or None), grid_code: {id, title, source, missing}, kept, note}`` for ``tracker``'s project.
 
     ``kept`` is how many deliverables hold records; ``note`` is one plain line saying why the chain is
     or is not shown."""
