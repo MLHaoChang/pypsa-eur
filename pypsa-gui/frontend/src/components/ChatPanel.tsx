@@ -2932,6 +2932,27 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     writePref('chat:autoUncheckAfterSend', autoUncheckAfterSend ? '1' : '0')
   }, [autoUncheckAfterSend])
   const [gearOpen, setGearOpen] = useState(false)
+  const gearWrapRef = useRef<HTMLDivElement>(null)
+  // Walkthrough C-02: the popover closes on Escape (focus back on the gear)
+  // and on a pointerdown outside it, instead of lingering over other menus.
+  useEffect(() => {
+    if (!gearOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setGearOpen(false)
+      gearWrapRef.current?.querySelector<HTMLElement>('[data-testid="chat-gear"]')?.focus()
+    }
+    const onDown = (e: PointerEvent) => {
+      if (!gearWrapRef.current?.contains(e.target as Node)) setGearOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onDown)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onDown)
+    }
+  }, [gearOpen])
 
   // Phase D polish #3 — pending-send modal. When the user is about to
   // send a message with ≥1 attachment AND they've never confirmed before
@@ -3679,7 +3700,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         {/* Phase D polish #3 — ⚙ gear popover for chat-panel preferences.
             Currently holds one toggle (auto-uncheck after send); future
             settings live here too. */}
-        <div className="relative">
+        <div className="relative" ref={gearWrapRef}>
           <button
             className="px-1.5 py-0.5 text-[10px] rounded bg-bg-2 hover:bg-bg-3 border border-border text-muted"
             onClick={() => setGearOpen((v) => !v)}
@@ -3692,7 +3713,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           </button>
           {gearOpen && (
             <div
-              className="absolute top-full left-0 mt-1 z-[100] w-64 bg-bg border border-border rounded shadow-lg p-2 text-[11px]"
+              className="absolute top-full right-0 mt-1 z-[100] w-64 bg-bg border border-border rounded shadow-lg p-2 text-[11px]"
               data-testid="chat-gear-popover"
             >
               <label className="flex items-start gap-2 cursor-pointer hover:bg-bg-2/40 rounded px-1 py-1">
