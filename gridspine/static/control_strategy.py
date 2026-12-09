@@ -1,4 +1,5 @@
-"""The grid-connected control strategy screen (DC 12, slice 12a; owner decision DC12-CONTROL-1).
+"""
+The grid-connected control strategy screen (DC 12, slice 12a; owner decision DC12-CONTROL-1).
 
 For each converter of a campus this proposes grid-forming (GFM) or
 grid-following (GFL) control, the reactive-power (Q) mode and droop, a GFM
@@ -22,6 +23,7 @@ rerun, only same-bus GFM units are credited, and each such row says so.
 
 ``propose`` is pure: it reads no network. Every row carries ``LABEL``.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -44,7 +46,12 @@ LOAD_KINDS = ("ups", "load")
 #: The kinds proposed as GFM automatically (R2): storage behind the converter.
 AUTO_GFM_KINDS = ("bess",)
 #: The profile's frequency services (as the app's grid_readiness._FREQUENCY_SERVICES).
-SERVICES = ("grid_forming", "synthetic_inertia", "frequency_containment", "fast_frequency_response")
+SERVICES = (
+    "grid_forming",
+    "synthetic_inertia",
+    "frequency_containment",
+    "fast_frequency_response",
+)
 GFM_SERVICES = ("grid_forming", "synthetic_inertia")
 FREQUENCY_SERVICES = ("frequency_containment", "fast_frequency_response")
 
@@ -60,10 +67,26 @@ Q_DROOP_DEFAULT_PCT = 4.0
 Q_DROOP_BAND_PCT = (2.0, 7.0)
 F_DROOP_BAND_PCT = (2.0, 12.0)
 
-COLUMNS = ("unit", "bus", "escr_worst", "band", "near_edge", "mode", "q_mode", "q_droop_pct",
-           "gfm_droop_pct_range", "h_s_range", "i_max_pu", "rules", "sources", "note")
+COLUMNS = (
+    "unit",
+    "bus",
+    "escr_worst",
+    "band",
+    "near_edge",
+    "mode",
+    "q_mode",
+    "q_droop_pct",
+    "gfm_droop_pct_range",
+    "h_s_range",
+    "i_max_pu",
+    "rules",
+    "sources",
+    "note",
+)
 
-SRC_BANDS = "IEEE Std 1204-1997 (2/3 edges); CIGRE TB 671; NERC 2017 low-strength guideline"
+SRC_BANDS = (
+    "IEEE Std 1204-1997 (2/3 edges); CIGRE TB 671; NERC 2017 low-strength guideline"
+)
 SRC_BAND_5 = "repo convention strength.SCR_BANDS (5 edge)"
 SRC_GFM_KIND = "NERC 2023 GFM BESS white paper (stored energy behind the converter)"
 SRC_PLL = "NERC 2017 low-strength guideline (PLL and controller interactions)"
@@ -75,13 +98,17 @@ SRC_IMAX = "NERC 2023 GFM BESS white paper; UNIFI 2024 GFM specification"
 NOTE_PLL = "PLL and current-loop tuning must be stable at this ESCR; vendor to confirm"
 NOTE_LOADS = "converter loads not screened; their PLL/current-loop stability at this ESCR is for the vendor and EMT study"
 NOTE_EMT = "EMT study required before any GFL connection"
-NOTE_UNREACHABLE = ("not reachable with storage alone: synchronous condenser, GFM PV/wind with headroom, "
-                    "or a stronger connection; EMT study decides")
+NOTE_UNREACHABLE = (
+    "not reachable with storage alone: synchronous condenser, GFM PV/wind with headroom, "
+    "or a stronger connection; EMT study decides"
+)
 NOTE_GFM_POSSIBLE = "GFM possible with headroom/vendor option"
 NOTE_LOAD = "load converter, not a grid-forming source; not screened"
 NOTE_SCR = "ESCR not run; SCR used, filters' Q_c not deducted"
 NOTE_NO_RERUN = "remote GFM not credited (no rerun); same-bus GFM credited at k_gfm_min"
-NOTE_NO_BESS = "required service needs a GFM unit and there is no BESS: an EMT study decides"
+NOTE_NO_BESS = (
+    "required service needs a GFM unit and there is no BESS: an EMT study decides"
+)
 
 LEDGER = (
     f"bands on the worst-case ESCR (minimum IEC 60909 case, worst N-1), edges {SCR_BANDS}: "
@@ -107,8 +134,11 @@ LEDGER = (
 
 @dataclasses.dataclass(frozen=True)
 class Unit:
-    """A converter of the campus: ``kind`` one of SOURCE_KINDS + LOAD_KINDS, installed ``mva``,
-    ``k_gfm_min`` its guaranteed fault current as a GFM unit (None: K_GFM_MIN_DEFAULT, assumed)."""
+    """
+    A converter of the campus: ``kind`` one of SOURCE_KINDS + LOAD_KINDS, installed ``mva``,
+    ``k_gfm_min`` its guaranteed fault current as a GFM unit (None: K_GFM_MIN_DEFAULT, assumed).
+    """
+
     id: str
     kind: str
     bus: str
@@ -118,8 +148,11 @@ class Unit:
 
 @dataclasses.dataclass(frozen=True)
 class BusStrength:
-    """A bus's worst-case S_k'' (min case, worst N-1, judged plant out) and its filters' Q_c.
-    ``q_c_mvar`` None means ESCR was not run: plain SCR is used."""
+    """
+    A bus's worst-case S_k'' (min case, worst N-1, judged plant out) and its filters' Q_c.
+    ``q_c_mvar`` None means ESCR was not run: plain SCR is used.
+    """
+
     sk_mva: float
     q_c_mvar: float | None = None
 
@@ -127,6 +160,7 @@ class BusStrength:
 @dataclasses.dataclass(frozen=True)
 class IslandUnit:
     """A unit that forms the island, with its tuned settings (``gfm_applied.json``)."""
+
     mode: str
     droop_pct: float
     h_s: float | None = None
@@ -135,8 +169,11 @@ class IslandUnit:
 
 @dataclasses.dataclass(frozen=True)
 class Profile:
-    """The profile's control clauses. ``clauses`` maps 'q', 'f_droop' and 'services' to the
-    clause cited as the source; a missing value takes the generic band."""
+    """
+    The profile's control clauses. ``clauses`` maps 'q', 'f_droop' and 'services' to the
+    clause cited as the source; a missing value takes the generic band.
+    """
+
     q_mode: str | None = None
     q_droop_pct: float | None = None
     f_droop_pct: tuple[float, float] | None = None
@@ -177,10 +214,15 @@ def _check(units, strength, services, island, profile, poc, i_max_pu):
         raise ContractError("duplicate unit id")
     for u in units:
         if u.kind not in SOURCE_KINDS + LOAD_KINDS:
-            raise ContractError(f"unit {u.id}: kind must be one of {SOURCE_KINDS + LOAD_KINDS}, got {u.kind!r}")
+            raise ContractError(
+                f"unit {u.id}: kind must be one of {SOURCE_KINDS + LOAD_KINDS}, got {u.kind!r}"
+            )
         if _finite(u.mva, f"unit {u.id} mva") <= 0:
             raise ContractError(f"unit {u.id}: mva must be > 0")
-        if u.k_gfm_min is not None and _finite(u.k_gfm_min, f"unit {u.id} k_gfm_min") < 0:
+        if (
+            u.k_gfm_min is not None
+            and _finite(u.k_gfm_min, f"unit {u.id} k_gfm_min") < 0
+        ):
             raise ContractError(f"unit {u.id}: k_gfm_min must be >= 0")
         if u.kind in SOURCE_KINDS and u.bus not in strength:
             raise ContractError(f"unit {u.id}: no strength for bus {u.bus!r}")
@@ -197,28 +239,46 @@ def _check(units, strength, services, island, profile, poc, i_max_pu):
     by_id = {u.id: u for u in units}
     for uid, iu in island.items():
         if uid not in by_id or by_id[uid].kind not in SOURCE_KINDS:
-            raise ContractError(f"island unit {uid!r} is not a generating or storage unit")
+            raise ContractError(
+                f"island unit {uid!r} is not a generating or storage unit"
+            )
         if iu.mode not in GFM_MODELS:
-            raise ContractError(f"island unit {uid}: mode must be one of {GFM_MODELS}, got {iu.mode!r}")
+            raise ContractError(
+                f"island unit {uid}: mode must be one of {GFM_MODELS}, got {iu.mode!r}"
+            )
         _finite(iu.droop_pct, f"island unit {uid} droop_pct")
         # a tuned island i_max is kept as tuned (R7); only the proposed setting is held to Q3's range
-        if iu.i_max_pu is not None and _finite(iu.i_max_pu, f"island unit {uid} i_max_pu") < 1:
-            raise ContractError(f"island unit {uid}: i_max_pu must be at least 1, got {iu.i_max_pu!r}")
+        if (
+            iu.i_max_pu is not None
+            and _finite(iu.i_max_pu, f"island unit {uid} i_max_pu") < 1
+        ):
+            raise ContractError(
+                f"island unit {uid}: i_max_pu must be at least 1, got {iu.i_max_pu!r}"
+            )
     _i_max(i_max_pu)
     if profile.q_mode is not None and profile.q_mode not in Q_MODES:
-        raise ContractError(f"profile q_mode must be one of {Q_MODES}, got {profile.q_mode!r}")
-    if profile.q_droop_pct is not None and _finite(profile.q_droop_pct, "profile q_droop_pct") <= 0:
+        raise ContractError(
+            f"profile q_mode must be one of {Q_MODES}, got {profile.q_mode!r}"
+        )
+    if (
+        profile.q_droop_pct is not None
+        and _finite(profile.q_droop_pct, "profile q_droop_pct") <= 0
+    ):
         raise ContractError("profile q_droop_pct must be > 0")
     if profile.f_droop_pct is not None:
         lo, hi = (_finite(v, "profile f_droop_pct") for v in profile.f_droop_pct)
         if not 0 < lo <= hi:
-            raise ContractError(f"profile f_droop_pct must be 0 < low <= high, got {profile.f_droop_pct}")
+            raise ContractError(
+                f"profile f_droop_pct must be 0 < low <= high, got {profile.f_droop_pct}"
+            )
 
 
 def _i_max(v):
     v = _finite(v, "i_max_pu")
     if not I_MAX_RANGE[0] <= v <= I_MAX_RANGE[1]:
-        raise ContractError(f"i_max_pu must be within {I_MAX_RANGE[0]:g}-{I_MAX_RANGE[1]:g} pu, got {v:g}")
+        raise ContractError(
+            f"i_max_pu must be within {I_MAX_RANGE[0]:g}-{I_MAX_RANGE[1]:g} pu, got {v:g}"
+        )
     return v
 
 
@@ -226,13 +286,22 @@ def _largest_first(units):
     return sorted(units, key=lambda u: (-u.mva, u.id))
 
 
-def propose(units: Sequence[Unit], strength: Mapping[str, BusStrength], *, poc: str,
-            services: Collection[str] = (), island: Mapping[str, IslandUnit] | None = None,
-            profile: Profile | None = None, rerun: Rerun | None = None,
-            i_max_pu: float = I_MAX_DEFAULT) -> Proposal:
-    """One row per converter (``COLUMNS``) proposing its control (rules R1-R10 of the DC 12 spec).
+def propose(
+    units: Sequence[Unit],
+    strength: Mapping[str, BusStrength],
+    *,
+    poc: str,
+    services: Collection[str] = (),
+    island: Mapping[str, IslandUnit] | None = None,
+    profile: Profile | None = None,
+    rerun: Rerun | None = None,
+    i_max_pu: float = I_MAX_DEFAULT,
+) -> Proposal:
+    """
+    One row per converter (``COLUMNS``) proposing its control (rules R1-R10 of the DC 12 spec).
     ``strength`` is per bus, the PoC included; ``rerun`` credits proposed GFM units by a
-    worst-case short-circuit rerun (None: same-bus credit only)."""
+    worst-case short-circuit rerun (None: same-bus credit only).
+    """
     island = dict(island or {})
     profile = profile or Profile()
     services = set(services)
@@ -246,12 +315,17 @@ def propose(units: Sequence[Unit], strength: Mapping[str, BusStrength], *, poc: 
 
     def i_max_of(uid):
         iu = island.get(uid)
-        return float(iu.i_max_pu) if iu is not None and iu.i_max_pu is not None else float(i_max_pu)
+        return (
+            float(iu.i_max_pu)
+            if iu is not None and iu.i_max_pu is not None
+            else float(i_max_pu)
+        )
 
     # R1: the band of each bus on its worst-case ESCR before any GFM (all its converters as installed)
     installed = {}
     for u in sources:
         installed[u.bus] = installed.get(u.bus, 0.0) + u.mva
+
     def escr_at(bus, sk_mva, p_mva):
         return escr(sk_mva, strength[bus].q_c_mvar or 0.0, p_mva)
 
@@ -284,7 +358,9 @@ def propose(units: Sequence[Unit], strength: Mapping[str, BusStrength], *, poc: 
                 missing = sorted(b for b in [*installed, poc] if b not in got)
                 if missing:
                     raise ContractError(f"the rerun gave no S_k'' at {missing}")
-                cache[on] = {b: _finite(got[b], f"rerun S_k'' at {b}") for b in [*installed, poc]}
+                cache[on] = {
+                    b: _finite(got[b], f"rerun S_k'' at {b}") for b in [*installed, poc]
+                }
             else:  # fallback: a same-bus GFM unit credits k * S_n, a remote one nothing
                 out = {b: s.sk_mva for b, s in strength.items()}
                 for uid in on:
@@ -328,7 +404,11 @@ def propose(units: Sequence[Unit], strength: Mapping[str, BusStrength], *, poc: 
             why[u.id] = ["R5"]
     on = frozenset(gfm)
     final = eff(on)
-    worst_n1 = eff(on, frozenset({_largest_first([by_id[i] for i in on])[0].id})) if on else final
+    worst_n1 = (
+        eff(on, frozenset({_largest_first([by_id[i] for i in on])[0].id}))
+        if on
+        else final
+    )
     failing = {b for b in final if min(final[b], worst_n1[b]) < ESCR_TARGET}
 
     # the PoC summary: before (no GFM) and after (the proposal)
@@ -336,21 +416,48 @@ def propose(units: Sequence[Unit], strength: Mapping[str, BusStrength], *, poc: 
     gfl_after = sum(u.mva for u in sources if u.id not in on)
     poc_row = {
         "bus": poc,
-        "escr_eff_before": escr_at(poc, sk(frozenset())[poc], total) if total else math.inf,
-        "escr_eff_after": escr_at(poc, sk(on)[poc], gfl_after) if gfl_after else math.inf,
+        "escr_eff_before": escr_at(poc, sk(frozenset())[poc], total)
+        if total
+        else math.inf,
+        "escr_eff_after": escr_at(poc, sk(on)[poc], gfl_after)
+        if gfl_after
+        else math.inf,
         "gfm_units": sorted(on),
         "note": LABEL if rerun is not None else f"{NOTE_NO_RERUN}; {LABEL}",
     }
 
-    rows = [_row(u, by_id, bands, escr0, strength, gfm, why, island, profile, services,
-                 i_max_of, failing, rerun is None, no_bess_for_service) for u in units]
-    return Proposal(rows=pd.DataFrame(rows, columns=list(COLUMNS)), poc=poc_row,
-                    escr_eff=final, reachable=not failing)
+    rows = [
+        _row(
+            u,
+            by_id,
+            bands,
+            escr0,
+            strength,
+            gfm,
+            why,
+            island,
+            profile,
+            services,
+            i_max_of,
+            failing,
+            rerun is None,
+            no_bess_for_service,
+        )
+        for u in units
+    ]
+    return Proposal(
+        rows=pd.DataFrame(rows, columns=list(COLUMNS)),
+        poc=poc_row,
+        escr_eff=final,
+        reachable=not failing,
+    )
 
 
 def _q_droop(profile):
     if profile.q_droop_pct is not None:
-        return float(profile.q_droop_pct), f"profile: {profile.clauses.get('q', 'Q-V droop clause')}"
+        return float(
+            profile.q_droop_pct
+        ), f"profile: {profile.clauses.get('q', 'Q-V droop clause')}"
     return Q_DROOP_DEFAULT_PCT, SRC_Q
 
 
@@ -363,19 +470,39 @@ def _f_range(profile):
         (lo, hi), src = F_DROOP_BAND_PCT, SRC_F
     lo, hi = max(lo, lo_b), min(hi, hi_b)
     if lo > hi:
-        raise ContractError(f"profile f_droop_pct {profile.f_droop_pct} does not meet GFM_BOUNDS {GFM_BOUNDS.droop_pct}")
+        raise ContractError(
+            f"profile f_droop_pct {profile.f_droop_pct} does not meet GFM_BOUNDS {GFM_BOUNDS.droop_pct}"
+        )
     return (lo, hi), src
 
 
-def _row(u, by_id, bands, escr0, strength, gfm, why, island, profile, services, i_max_of, failing,
-         no_rerun, no_bess_for_service):
+def _row(
+    u,
+    by_id,
+    bands,
+    escr0,
+    strength,
+    gfm,
+    why,
+    island,
+    profile,
+    services,
+    i_max_of,
+    failing,
+    no_rerun,
+    no_bess_for_service,
+):
     row = dict.fromkeys(COLUMNS)
     row.update(unit=u.id, bus=u.bus)
     if u.kind in LOAD_KINDS:
         notes = [NOTE_LOAD]
-        row.update(mode="load", rules=("R2", "R10"), sources=(SRC_GFM_KIND,), near_edge=False)
+        row.update(
+            mode="load", rules=("R2", "R10"), sources=(SRC_GFM_KIND,), near_edge=False
+        )
         if u.bus in bands:
-            row.update(escr_worst=escr0[u.bus], band=bands[u.bus][0], near_edge=bands[u.bus][1])
+            row.update(
+                escr_worst=escr0[u.bus], band=bands[u.bus][0], near_edge=bands[u.bus][1]
+            )
             if bands[u.bus][0] in WEAK_BANDS:
                 notes.append(NOTE_LOADS)
         if no_rerun:
@@ -383,7 +510,11 @@ def _row(u, by_id, bands, escr0, strength, gfm, why, island, profile, services, 
         row["note"] = "; ".join(notes + [LABEL])
         return row
     name, near = bands[u.bus]
-    rules, srcs, notes = ["R1"], [SRC_BANDS] + ([SRC_BAND_5] if name in ("moderate", "strong") else []), []
+    rules, srcs, notes = (
+        ["R1"],
+        [SRC_BANDS] + ([SRC_BAND_5] if name in ("moderate", "strong") else []),
+        [],
+    )
     row.update(escr_worst=escr0[u.bus], band=name, near_edge=near)
     if strength[u.bus].q_c_mvar is None:
         notes.append(NOTE_SCR)
@@ -393,21 +524,31 @@ def _row(u, by_id, bands, escr0, strength, gfm, why, island, profile, services, 
         rules += why[u.id] + ["R8", "R9"]
         mode = gfm[u.id]
         if why[u.id] == ["R6"]:
-            srcs.append(f"profile: {profile.clauses.get('services', 'required services clause')}")
+            srcs.append(
+                f"profile: {profile.clauses.get('services', 'required services clause')}"
+            )
         if why[u.id] == ["R5"]:
             srcs.append(SRC_TOPUP)
         if u.id in island:
             iu = island[u.id]
             d_range = (float(iu.droop_pct), float(iu.droop_pct))
-            h_range = (float(iu.h_s), float(iu.h_s)) if iu.h_s is not None else GFM_BOUNDS.h_s
+            h_range = (
+                (float(iu.h_s), float(iu.h_s)) if iu.h_s is not None else GFM_BOUNDS.h_s
+            )
             srcs.append("island plan: gfm_applied.json")
         else:
             d_range, f_src = _f_range(profile)
             h_range = GFM_BOUNDS.h_s
             srcs.append(f_src)
         srcs += [q_src, SRC_IMAX]
-        row.update(mode=mode, q_mode="inherent_qv", q_droop_pct=droop, gfm_droop_pct_range=d_range,
-                   h_s_range=tuple(h_range), i_max_pu=i_max_of(u.id))
+        row.update(
+            mode=mode,
+            q_mode="inherent_qv",
+            q_droop_pct=droop,
+            gfm_droop_pct_range=d_range,
+            h_s_range=tuple(h_range),
+            i_max_pu=i_max_of(u.id),
+        )
     else:
         rules.append("R2")
         if u.kind not in AUTO_GFM_KINDS:
@@ -432,7 +573,7 @@ def _row(u, by_id, bands, escr0, strength, gfm, why, island, profile, services, 
                 srcs.append(f"profile: {profile.clauses.get('q', 'Q mode clause')}")
         row["mode"] = mode
     if weak:
-        rules.append("R5")                      # deduplicated below
+        rules.append("R5")  # deduplicated below
         notes.append(NOTE_LOADS)
         if u.bus in failing:
             notes.append(NOTE_UNREACHABLE)
@@ -444,25 +585,57 @@ def _row(u, by_id, bands, escr0, strength, gfm, why, island, profile, services, 
         notes.append(NOTE_NO_BESS)
     rules.append("R10")
     notes.append(LABEL)
-    row.update(rules=tuple(dict.fromkeys(rules)), sources=tuple(dict.fromkeys(srcs)), note="; ".join(notes))
+    row.update(
+        rules=tuple(dict.fromkeys(rules)),
+        sources=tuple(dict.fromkeys(srcs)),
+        note="; ".join(notes),
+    )
     return row
 
 
-def strength_rerun(net, dispatch, loads, hour, registry, templates, units: Sequence[Unit],
-                   buses: Sequence[str], *, cap: int, n2: bool = False) -> Rerun:
-    """A ``Rerun`` on ``strength_outages.outage_fault_levels``: at ``buses`` (the GFL buses and the
+def strength_rerun(
+    net,
+    dispatch,
+    loads,
+    hour,
+    registry,
+    templates,
+    units: Sequence[Unit],
+    buses: Sequence[str],
+    *,
+    cap: int,
+    n2: bool = False,
+) -> Rerun:
+    """
+    A ``Rerun`` on ``strength_outages.outage_fault_levels``: at ``buses`` (the GFL buses and the
     PoC), the GFL generating and storage units there are judged (out of service), the proposed GFM
     units stay in service, wherever they are, and are credited as current sources at their k. The
     worst case is the smallest finite S_k'' over intact and every outage (strength._worst's rule:
-    an outage that islands a bus is not its worst case)."""
+    an outage that islands a bus is not its worst case).
+    """
     from gridspine.static.strength_outages import outage_fault_levels
 
     at = set(buses)
 
     def rerun(gfm: Mapping[str, float]) -> dict:
-        judged = [u.id for u in units if u.kind in SOURCE_KINDS and u.bus in at and u.id not in gfm]
-        got = outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses, cap=cap, n2=n2,
-                                  judged=judged, current_sources=dict(gfm))
+        judged = [
+            u.id
+            for u in units
+            if u.kind in SOURCE_KINDS and u.bus in at and u.id not in gfm
+        ]
+        got = outage_fault_levels(
+            net,
+            dispatch,
+            loads,
+            hour,
+            registry,
+            templates,
+            buses,
+            cap=cap,
+            n2=n2,
+            judged=judged,
+            current_sources=dict(gfm),
+        )
         table = pd.concat([got.intact.to_frame("intact").T, got.outages])
         worst = {b: _worst(table[b])[1] for b in buses}
         empty = sorted(b for b, v in worst.items() if v is None)
