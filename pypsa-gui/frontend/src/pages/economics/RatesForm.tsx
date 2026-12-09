@@ -9,7 +9,9 @@ import { simulationApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 
-function pct(v: number | null | undefined): string {
+/** A rate stored as a share, in percent at the form's precision ("5.5"); the section-7
+ *  summary shows both rates with it, so summary and form never differ. */
+export function pct(v: number | null | undefined): string {
   return v == null || Number.isNaN(v) ? '' : String(Number((v * 100).toFixed(4)))
 }
 

@@ -13,16 +13,19 @@
 // the binding reads, so it stays; the parties designer collapses.
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { commercialApi } from '../../api/commercial'
+import { commercialApi, libraryApi } from '../../api/commercial'
 import { financeApi } from '../../api/finance'
 import { simulationApi } from '../../api/simulation'
 import type { CommercialConfig, FinanceInputs, LibraryRef, TariffItem, ValueFlowConfig } from '../../api/types'
 import FillFromPdf from '../../components/FillFromPdf'
 import { ScopeGate } from '../../components/flowScope/ScopeGate'
 import { librarySeriesLabel } from '../../plainNames'
+import { unitPrice } from '../../utils/money'
 import { useUIStore } from '../../store/uiStore'
+import { displayName } from '../../utils/displayName'
 import { nk } from '../../utils/queryKeys'
-import RatesForm from '../economics/RatesForm'
+import RatesForm, { pct } from '../economics/RatesForm'
+import { idWords, useProjectCurrency } from '../results/commercialResults'
 import { SiteConnectionSummary } from '../economics/SiteConnectionLink'
 import SolveAssumptionsSummary from '../economics/SolveAssumptionsSummary'
 import ContractsEditor from '../results/investment/ContractsEditor'
@@ -119,11 +122,11 @@ function MarketsBody() {
 export type Row = { label: string; value: string; hint?: string }
 
 const NOT_SET = 'Not set'
-const num = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 4 })
-// RatesForm shows the LP rate in %, FinanceInputsEditor shows WACC as a share.
-const percent = (v: number | null | undefined) => (v == null ? NOT_SET : `${num(v * 100)} %`)
-const share = (v: number | null | undefined) => (v == null ? NOT_SET : num(v))
-const seriesWord = (r: LibraryRef | null | undefined) => (r ? librarySeriesLabel(r.id, r.version) : NOT_SET)
+// Both rates in percent with RatesForm's own formatter, so they read alike side by side.
+const percent = (v: number | null | undefined) => (v == null ? NOT_SET : `${pct(v)} %`)
+/** A series by its title (the Library's `label`), else its name in words. */
+const seriesWord = (r: LibraryRef | null | undefined, title?: string | null) =>
+  (!r ? NOT_SET : title?.trim() ? title.trim() : librarySeriesLabel(r.id, r.version))
 
 const UNIT: Record<TariffItem['unit'], string> = {
   per_kwh: '/kWh', per_kw_month: '/kW·month', per_kw_year: '/kW·year',
@@ -132,18 +135,22 @@ const UNIT: Record<TariffItem['unit'], string> = {
 
 function itemRates(items: TariffItem[], kinds: TariffItem['kind'][], currency: string): string | null {
   const chosen = items.filter(i => kinds.includes(i.kind) && i.direction !== 'revenue')
-  // Several items name themselves; several periods of one item name the period.
+  const several = chosen.reduce((n, it) => n + it.periods.length, 0) > 1
+  // When there are several parts, each says which it is: several items name the
+  // item, several periods of one item name the period (an unnamed one, its item).
   const parts = chosen.flatMap(it => it.periods.map(p => {
-    const name = [chosen.length > 1 ? it.id : '', it.periods.length > 1 ? p.name : ''].filter(Boolean).join(' ')
-    return `${name ? `${name} ` : ''}${num(p.rate)} ${currency}${UNIT[it.unit]}`
+    const period = it.periods.length > 1 ? p.name.trim() : ''
+    const name = !several ? '' : [chosen.length > 1 || !period ? idWords(it.id) : '', period].filter(Boolean).join(' ')
+    return `${name ? `${name} ` : ''}${unitPrice(p.rate, currency)}${UNIT[it.unit]}`
   }))
   return parts.length ? parts.join(' · ') : null
 }
 
-export function pricesRows(cfg: CommercialConfig | null | undefined): Row[] {
+export function pricesRows(cfg: CommercialConfig | null | undefined, projectCurrency = 'EUR'): Row[] {
   const tariff = cfg?.import_tariff
   const items = tariff?.items ?? []
-  const cur = tariff?.currency ?? ''
+  // A tariff without its own currency is in the project's (the tariff editor says so).
+  const cur = tariff?.currency || projectCurrency
   return [
     { label: 'Import tariff', value: tariff ? (tariff.name || tariff.id) : NOT_SET },
     { label: 'Energy rate', value: itemRates(items, ['energy'], cur) ?? 'None' },
@@ -155,26 +162,27 @@ const CONTRACT_WORD: Record<string, string> = {
   ppa: 'PPA', cfd: 'CfD', dr: 'Demand response', lease: 'Lease', eaas: 'Energy as a service', retail: 'Retail',
 }
 
-export function contractsRows(cfg: CommercialConfig | null | undefined): Row[] {
+export function contractsRows(cfg: CommercialConfig | null | undefined, currency = 'EUR'): Row[] {
   const list = cfg?.contracts ?? []
   if (list.length === 0) return [{ label: 'Contracts', value: 'None' }]
   const rows = list.slice(0, list.length > 3 ? 2 : 3).map(c => {
     const bits: string[] = []
     if (c.type === 'ppa') {
-      bits.push(`price ${num(c.price)}`)
+      bits.push(`price ${unitPrice(c.price, currency)}/MWh`)
       if (c.changes_dispatch) bits.push('changes dispatch')
     }
-    if (c.type === 'cfd') bits.push(`strike ${num(c.strike)}`)
+    if (c.type === 'cfd') bits.push(`strike ${unitPrice(c.strike, currency)}/MWh`)
     if ('tenor_years' in c && typeof c.tenor_years === 'number') bits.push(`${c.tenor_years} years`)
-    return { label: `${CONTRACT_WORD[c.type] ?? c.type} ${c.id}`, value: bits.join(' · ') || 'Set' }
+    return { label: `${CONTRACT_WORD[c.type] ?? c.type} ${idWords(c.id)}`, value: bits.join(' · ') || 'Set' }
   })
   return list.length > 3 ? [...rows, { label: 'More contracts', value: String(list.length - 2) }] : rows
 }
 
-export function marketsRows(cfg: CommercialConfig | null | undefined): Row[] {
+export function marketsRows(cfg: CommercialConfig | null | undefined,
+                            titles: { import?: string | null; export?: string | null } = {}): Row[] {
   return [
-    { label: 'Wholesale import price', value: seriesWord(cfg?.import_price_ref) },
-    { label: 'Export price', value: seriesWord(cfg?.export_price_ref) },
+    { label: 'Wholesale import price', value: seriesWord(cfg?.import_price_ref, titles.import) },
+    { label: 'Export price', value: seriesWord(cfg?.export_price_ref, titles.export) },
   ]
 }
 
@@ -182,7 +190,7 @@ export function financeRows(fin: FinanceInputs | null | undefined, lpRate: numbe
   return [
     { label: 'Discount rate for the optimisation (annuity)', value: percent(lpRate),
       hint: 'Annualises each asset’s cost in the optimisation.' },
-    { label: 'WACC for the investment case', value: share(fin?.wacc_nominal),
+    { label: 'WACC for the investment case', value: percent(fin?.wacc_nominal),
       hint: 'Discounts the investment case’s cashflows.' },
     { label: 'Analysis years', value: fin?.analysis_years == null ? NOT_SET : String(fin.analysis_years) },
   ]
@@ -192,14 +200,23 @@ export function partiesRows(vf: ValueFlowConfig | null | undefined, siteParty: s
   const owners = vf?.asset_owners ?? []
   const names = new Map((vf?.participants ?? []).map(p => [p.id, p.name || p.id]))
   const who = (id: string) => names.get(id) ?? id
-  const site = siteParty ?? 'site'
   return [
     { label: 'Asset owners',
-      value: owners.length === 0 ? NOT_SET : owners.map(o => `${o.asset_id}: ${who(o.owner)}`).join(' · ') },
+      value: owners.length === 0 ? NOT_SET : owners.map(o => `${displayName(o.asset_id)}: ${who(o.owner)}`).join(' · ') },
     { label: 'Export revenue goes to',
       value: !vf ? NOT_SET : vf.export_revenue_to === 'asset_owner' ? 'Each asset’s owner'
-        : `The site party, ${who(site)}` },
+        : `The site party, ${siteParty ? who(siteParty) : NOT_SET}` },
   ]
+}
+
+/** A Library series' title (its `label`); null while it loads or when it has none. */
+function useSeriesTitle(ref: LibraryRef | null | undefined): string | null {
+  const project = useUIStore(s => s.currentProject)
+  const q = useQuery({ queryKey: nk(project, 'library', 'series', ref?.id ?? '', ref?.version ?? 0),
+                       queryFn: () => libraryApi.getSeries(ref!.id, ref!.version),
+                       enabled: !!ref, retry: false, staleTime: Infinity })
+  const label = q.data?.meta?.label
+  return typeof label === 'string' ? label : null
 }
 
 function KeyParameters({ id }: { id: CommercialBlockId }) {
@@ -214,9 +231,12 @@ function KeyParameters({ id }: { id: CommercialBlockId }) {
                             enabled: id === 'finance' })
   const vf = useQuery({ queryKey: nk(project, 'value_flows', 'state'), queryFn: () => commercialApi.getValueFlows(),
                         enabled: id === 'parties', retry: false })
-  const rows = id === 'prices' ? pricesRows(cfg.data)
-    : id === 'contracts' ? contractsRows(cfg.data)
-      : id === 'markets' ? marketsRows(cfg.data)
+  const currency = useProjectCurrency()
+  const importTitle = useSeriesTitle(id === 'markets' ? cfg.data?.import_price_ref : null)
+  const exportTitle = useSeriesTitle(id === 'markets' ? cfg.data?.export_price_ref : null)
+  const rows = id === 'prices' ? pricesRows(cfg.data, currency)
+    : id === 'contracts' ? contractsRows(cfg.data, currency)
+      : id === 'markets' ? marketsRows(cfg.data, { import: importTitle, export: exportTitle })
         : id === 'finance' ? financeRows(fin.data?.finance, solver.data?.discount_rate)
           : partiesRows(vf.data?.value_flows, cfg.data?.site_party)
   return (

@@ -7,7 +7,7 @@ import { nk } from '../../utils/queryKeys'
 import type { CommercialConfig, FinanceState, ValueFlowsState } from '../../api/types'
 import {
   CommercialBlockBody, CommercialShellGuided, EDITOR_FIELDS, contractsRows, financeRows, followsGroup, partiesRows,
-  pricesRows,
+  marketsRows, pricesRows,
 } from './CommercialShell'
 import FIELD_TAGS from './fieldTags.generated.json'
 
@@ -16,9 +16,15 @@ vi.mock('../results/investment/ContractsEditor', () => ({ default: () => <div da
 vi.mock('../results/investment/FinanceInputsEditor', () => ({ default: () => <div data-testid="ic-finance-inputs" /> }))
 vi.mock('../results/investment/MarketPackCard', () => ({ default: () => <div data-testid="ic-market-pack" /> }))
 vi.mock('./ParticipantsDesigner', () => ({ default: () => <div data-testid="ic-participants" /> }))
-vi.mock('../economics/RatesForm', () => ({ default: () => <div data-testid="economics-rates" /> }))
+vi.mock('../economics/RatesForm', async (orig) => ({
+  ...(await orig<typeof import('../economics/RatesForm')>()),
+  default: () => <div data-testid="economics-rates" />,
+}))
 vi.mock('../economics/SolveAssumptionsSummary', () => ({ default: () => <div data-testid="economics-solve" /> }))
-vi.mock('../economics/SiteConnectionLink', () => ({ SiteConnectionSummary: () => <div data-testid="site-connection" /> }))
+vi.mock('../economics/SiteConnectionLink', async (orig) => ({
+  ...(await orig<typeof import('../economics/SiteConnectionLink')>()),
+  SiteConnectionSummary: () => <div data-testid="site-connection" />,
+}))
 vi.mock('../../components/flowScope/ScopeCards', async (orig) => ({
   ...(await orig<typeof import('../../components/flowScope/ScopeCards')>()),
   AddCardToScope: () => <span>Add Commercial</span>,
@@ -60,6 +66,7 @@ function renderWith(ui: React.ReactNode) {
   qc.setQueryData(nk('Demo', 'simulation', 'finance'), FIN)
   qc.setQueryData(nk('Demo', 'value_flows', 'state'), VF)
   qc.setQueryData(nk('Demo', 'solverConfig'), { discount_rate: 0.055 })
+  qc.setQueryData(nk('Demo', 'library', 'series', 'da_export', 2), { meta: { label: 'Day-ahead export price' } })
   render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
 }
 
@@ -76,8 +83,9 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
   it('7a: the tariff, its energy rate per TOU band, its demand and capacity charges', () => {
     renderWith(<CommercialShellGuided />)
     expect(value('prices', 'Import tariff')).toBe('Grid TOU')
-    expect(value('prices', 'Energy rate')).toBe('peak 0.3 EUR/kWh · off 0.1 EUR/kWh')
-    expect(value('prices', 'Demand and capacity charges')).toBe('12 EUR/kW·month')
+    // Money in the one notation (€ and a no-break space), with the editor's unit.
+    expect(value('prices', 'Energy rate')).toBe('peak €\u00a00.3/kWh · off €\u00a00.1/kWh')
+    expect(value('prices', 'Demand and capacity charges')).toBe('€\u00a012/kW·month')
   })
 
   it('names each item when a block has several of one kind', () => {
@@ -85,20 +93,28 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
       { id: 'day', kind: 'energy', unit: 'per_kwh', periods: [{ name: 'all', rate: 0.02 }] },
       { id: 'levy', kind: 'energy', unit: 'per_kwh', periods: [{ name: 'all', rate: 0.01 }] },
     ] } } as unknown as CommercialConfig
-    expect(pricesRows(two)[1].value).toBe('day 0.02 /kWh · levy 0.01 /kWh')
+    // No tariff currency: the project's. Each part says which rate it is, in words.
+    expect(pricesRows(two)[1].value).toBe('Day €\u00a00.02/kWh · Levy €\u00a00.01/kWh')
+  })
+
+  it('names each part when one item has several periods, an unnamed period by its item', () => {
+    const one = { import_tariff: { id: 't', name: 'T', currency: 'EUR', items: [
+      { id: 'grid_fee', kind: 'energy', unit: 'per_kwh', periods: [{ name: 'winter', rate: 0.02 }, { name: '', rate: 0 }] },
+    ] } } as unknown as CommercialConfig
+    expect(pricesRows(one)[1].value).toBe('winter €\u00a00.02/kWh · Grid fee €\u00a00/kWh')
   })
 
   it('7b, 7c, 7d and 7e', () => {
     renderWith(<CommercialShellGuided />)
-    expect(value('contracts', 'PPA wind')).toBe('price 55 · changes dispatch · 10 years')
-    expect(value('markets', 'Export price')).toMatch(/version 2/)
+    expect(value('contracts', 'PPA Wind')).toBe('price €\u00a055/MWh · changes dispatch · 10 years')
+    // A series by its Library title, not its id.
+    expect(value('markets', 'Export price')).toBe('Day-ahead export price')
     expect(value('markets', 'Wholesale import price')).toBe('Not set')
-    // The two rates side by side, each in its editor's unit: RatesForm in %,
-    // FinanceInputsEditor as a share.
+    // The two rates side by side in one format: percent, at RatesForm's precision.
     expect(value('finance', 'Discount rate for the optimisation (annuity)')).toMatch(/^5\.5 %Annualises/)
-    expect(value('finance', 'WACC for the investment case')).toMatch(/^0\.07Discounts/)
+    expect(value('finance', 'WACC for the investment case')).toMatch(/^7 %Discounts/)
     expect(value('finance', 'Analysis years')).toBe('20')
-    expect(value('parties', 'Asset owners')).toBe('pv: Investor B')
+    expect(value('parties', 'Asset owners')).toBe('PV: Investor B')
     expect(value('parties', 'Export revenue goes to')).toBe('The site party, IPP Co')
   })
 
@@ -108,7 +124,7 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
       expect(screen.getByTestId(`commercial-key-${id}`).querySelectorAll('dt').length).toBeLessThanOrEqual(3)
     }
     const many = { contracts: ['a', 'b', 'c', 'd'].map(id => ({ type: 'dr', id })) } as unknown as CommercialConfig
-    expect(contractsRows(many).map(r => r.label)).toEqual(['Demand response a', 'Demand response b', 'More contracts'])
+    expect(contractsRows(many).map(r => r.label)).toEqual(['Demand response A', 'Demand response B', 'More contracts'])
     expect(contractsRows(many)[2].value).toBe('2')
   })
 
@@ -117,6 +133,10 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
     expect(contractsRows(null)).toEqual([{ label: 'Contracts', value: 'None' }])
     expect(financeRows(null, null).map(r => r.value)).toEqual(['Not set', 'Not set', 'Not set'])
     expect(partiesRows(null, null).map(r => r.value)).toEqual(['Not set', 'Not set'])
+    // No site party: said so, never a made-up default.
+    expect(partiesRows({ export_revenue_to: 'site_party' } as never, null)[1].value).toBe('The site party, Not set')
+    expect(marketsRows({ export_price_ref: { id: 'ipp_da_base', version: 1 } } as never)[1].value)
+      .toBe('Ipp da base (version 1)')
   })
 })
 
