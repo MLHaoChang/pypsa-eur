@@ -7,6 +7,7 @@ caveat. 05: a site type with no reliability verdict (the process hubs) has no
 reliability chapter or caveat until a study is stored, and the "run the study
 first" hint never names an internal class.
 """
+
 from __future__ import annotations
 
 import json
@@ -22,27 +23,40 @@ from tests.test_flow_scope import _create
 from tests.test_project_flow import edit  # noqa: F401 — the shared fixture
 from tests.test_report_network_chapters import _sources
 
-FRONTEND_NO_VERDICT = pathlib.Path(__file__).resolve().parents[2] / "frontend/src/pages/hubDesign/noVerdict.tsx"
+FRONTEND_NO_VERDICT = (
+    pathlib.Path(__file__).resolve().parents[2]
+    / "frontend/src/pages/hubDesign/noVerdict.tsx"
+)
 
 
 def _doc(ev):
-    return evidence_only_document(ev, title="Hub", report_id="0123456789abcdef", figure_pngs={})
+    return evidence_only_document(
+        ev, title="Hub", report_id="0123456789abcdef", figure_pngs={}
+    )
 
 
 def test_the_backend_no_verdict_list_is_the_frontends_but_the_ipp_plant():
     src = FRONTEND_NO_VERDICT.read_text("utf-8")
-    block = src[src.index("const CHECK_INSTEAD"):]
-    block = block[:block.index("}")]
+    block = src[src.index("const CHECK_INSTEAD") :]
+    block = block[: block.index("}")]
     keys = set(re.findall(r"^\s*(\w+):", block, re.M))
     # The IPP plant's rule is the no-load one (TE2E-27): a Load added brings reliability back.
     assert keys == S.NO_VERDICT_TEMPLATES | {"eh_ipp_hybrid"}
     assert S.no_verdict_site({"id": "eh_h2_hub"})
-    assert not S.no_verdict_site({"id": "eh_datacenter"}) and not S.no_verdict_site(None)
+    assert not S.no_verdict_site({"id": "eh_datacenter"}) and not S.no_verdict_site(
+        None
+    )
 
 
 def test_the_summary_leads_with_the_solve_cost_and_the_investment_figures():
-    ev = collect_evidence(study_report=None, eh_report=None, worksheet=None, network=_sources(),
-                          ic_report=_ic_report(), ic_stale=False)
+    ev = collect_evidence(
+        study_report=None,
+        eh_report=None,
+        worksheet=None,
+        network=_sources(),
+        ic_report=_ic_report(),
+        ic_stale=False,
+    )
     summary = _doc(ev).sections[0]
     assert summary.section_id == "executive_summary"
     assert summary.blocks[0].table_id == SUMMARY_FIGURES
@@ -59,8 +73,13 @@ def test_the_summary_leads_with_the_solve_cost_and_the_investment_figures():
 
 
 def test_a_stale_investment_case_is_marked_in_the_summary():
-    ev = collect_evidence(study_report=None, eh_report=None, worksheet=None,
-                          ic_report=_ic_report(), ic_stale=True)
+    ev = collect_evidence(
+        study_report=None,
+        eh_report=None,
+        worksheet=None,
+        ic_report=_ic_report(),
+        ic_stale=True,
+    )
     assert any(k.endswith("(out of date)") for k, _v in ev.tables[SUMMARY_FIGURES].rows)
 
 
@@ -76,22 +95,33 @@ def test_the_run_the_study_hint_names_no_internal_class():
 
 
 def test_an_h2_hub_report_has_no_reliability_chapter_until_a_study_is_stored(
-        client, tmp_projects_dir, project_storage_dir, edit):  # noqa: F811
+    client, tmp_projects_dir, project_storage_dir, edit
+):  # noqa: F811
     name = _create(client, "eh_h2_hub", "h2_report")
-    r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "H2"})
+    r = client.post(
+        f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "H2"}
+    )
     assert r.status_code == 200, r.text[:400]
     doc = r.json()["document"]
     text = json.dumps(doc)
-    for words in ("run the study first", "Reliability surfaces", "Study pipeline", "reserve margin"):
+    for words in (
+        "run the study first",
+        "Reliability surfaces",
+        "Study pipeline",
+        "reserve margin",
+    ):
         assert words not in text, words
     ids = {s["section_id"] for s in doc["sections"]}
     assert ids.isdisjoint({"cost", "sizing", "redundancy", "levers", "tea"})
 
 
 def test_a_data_centre_report_keeps_its_reliability_chapters(
-        client, tmp_projects_dir, project_storage_dir, edit):  # noqa: F811
+    client, tmp_projects_dir, project_storage_dir, edit
+):  # noqa: F811
     name = _create(client, "eh_datacenter", "dc_report")
-    r = client.post(f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "DC"})
+    r = client.post(
+        f"/api/projects/{name}/reports", json={"mode": "evidence_only", "title": "DC"}
+    )
     assert r.status_code == 200, r.text[:400]
     assert "run the study first" in json.dumps(r.json()["document"])
 
@@ -101,14 +131,22 @@ def test_the_summary_total_is_the_workbook_overviews_on_one_solved_network():
     from services.results.cost_breakdown import compute_cost_breakdown
     from services.results_workbook.overview import overview_figures
     from services.solver_service import SolverConfig
-    from tests.test_economics_time_varying_marginal_cost import _result_df, solved_network
+    from tests.test_economics_time_varying_marginal_cost import (
+        _result_df,
+        solved_network,
+    )
 
     n = solved_network()
     cfg = SolverConfig()
     src = _sources()
     src["reads"]["results_summary"]["cost_breakdown"] = compute_cost_breakdown(n, cfg)
-    ev = collect_evidence(study_report=None, eh_report=None, worksheet=None, network=src)
+    ev = collect_evidence(
+        study_report=None, eh_report=None, worksheet=None, network=src
+    )
     figs = {line.key: line for line in overview_figures(n, cfg, None, _result_df).lines}
     from services.reports import formatting as F
-    total = dict(ev.tables[SUMMARY_FIGURES].rows)["Total system cost (annualised capex + opex)"]
+
+    total = dict(ev.tables[SUMMARY_FIGURES].rows)[
+        "Total system cost (annualised capex + opex)"
+    ]
     assert total == F.fmt_number(figs["system_cost"].total * 1e6, unit="€")

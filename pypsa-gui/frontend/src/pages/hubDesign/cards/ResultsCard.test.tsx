@@ -335,16 +335,18 @@ describe('ResultsCard body', () => {
   })
 
   // Reports walk 10 (owner RPT-10): Guided's hand-off opens the one Export chooser (SAVE-1), in Guided.
-  it('Export & reports → Results › Hand-off › Exports, staying in Guided', async () => {
+  it('Export & reports → Results › Hand-off › Exports, staying in Guided, with a way back', async () => {
     useUIStore.setState({ uiMode: 'guided', flowReturn: null })
     const user = mount()
-    const row = await screen.findByTestId('hub-results-export-row')
+    await screen.findByTestId('hub-results-open-report')   // the loaded card, not the first render
+    const row = screen.getByTestId('hub-results-export-row')
     expect(row.textContent).toContain('Export & reports')
     await user.click(within(row).getByTestId('hub-results-open-export'))
     const s = useUIStore.getState()
     expect(s.uiMode).toBe('guided')
     expect(s.activeSlidePanel).toBe('results')
     expect(s.resultsTabRequest).toBe('exports')
+    expect(s.flowReturn).not.toBeNull()
   })
 
   it('never shows the review\'s running message (N3)', async () => {
@@ -491,19 +493,13 @@ describe('ResultsCard source run (control-strategy 06)', () => {
     expect(screen.getByTestId('hub-card-results').textContent).not.toContain('The study writes its verdict, cost and risks here.')
   })
 
-  it('after a solve with no study, the Export & reports row is there; before any solve it is not', async () => {
+  it('the Export & reports row is there before any study, and before any solve (inputs export too)', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(null)
-    solved()
-    flowWith({ optimisation: 'fresh', study: 'not_run', loadflow: 'not_run' })
-    mount()
-    await screen.findByTestId('hub-results-dispatch-cost')
-    expect(screen.getByTestId('hub-results-open-export')).toBeTruthy()
-    cleanup()
     vi.mocked(simulationApi.getStatus).mockResolvedValue({ status: 'idle' } as never)
     flowWith({ optimisation: 'not_run', study: 'not_run', loadflow: 'not_run' })
     mount()
     await screen.findByTestId('hub-card-results')
-    expect(screen.queryByTestId('hub-results-export-row')).toBeNull()
+    expect(screen.getByTestId('hub-results-open-export')).toBeTruthy()
   })
 
   it('a discounted multi-period solve reads as the plan\'s cost, discounted, in Guided words (UX 34 on #2140)', async () => {

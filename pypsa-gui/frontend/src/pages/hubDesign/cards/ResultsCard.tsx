@@ -86,15 +86,9 @@ export function openFullReport(): void {
 }
 
 /** "Export & reports" (owner RPT-10): the one Export chooser (SAVE-1),
- *  Results › Hand-off › Exports, whose group also holds Reports. Guided stays in
- *  Guided, as openDesignOptions does; Expert goes through showResultsTab. */
+ *  Results › Hand-off › Exports. Through showResultsTab in both modes, so the
+ *  Back pill returns to Results & reports (UX 2 (1) b). */
 export function openExports(): void {
-  const ui = useUIStore.getState()
-  if (ui.uiMode === 'guided') {
-    ui.setSlidePanel('results')
-    ui.requestResultsTab('exports')
-    return
-  }
   showResultsTab('exports')
 }
 
@@ -103,7 +97,7 @@ export function ExportRow() {
   return (
     <div data-testid="hub-results-export-row" className="flex flex-wrap items-center gap-2 text-[12px]">
       <span className="font-medium text-text">Export &amp; reports</span>
-      <span className="text-muted">Workbooks, network files and reports for someone else.</span>
+      <span className="text-muted">Save the model, tables and case files for other tools.</span>
       <button type="button" data-testid="hub-results-open-export" onClick={openExports}
         className="inline-flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-text hover:border-accent hover:text-accent">
         <Download size={13} /> Export…
@@ -235,8 +229,8 @@ export function ResultsCard() {
             action={RUN_STUDY_ACTION} />
         )}
         <NoVerdictNote templateId={template?.id} testId="hub-results-no-verdict" />
-        {/* A solve's results can be handed off before any study runs (reports walk 10). */}
-        {run?.solved && <ExportRow />}
+        {/* The model and its inputs can be handed off before any solve or study (reports walk 10). */}
+        <ExportRow />
         <GridExtensionCard />
         {/* The front trades reliability against cost and CO₂: a plant with no load has none to trade. */}
         {!noLoad && <FrontTile />}
