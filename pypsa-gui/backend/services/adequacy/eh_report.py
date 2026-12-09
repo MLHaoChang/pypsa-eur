@@ -178,14 +178,25 @@ def _connection(n, request: dict | None) -> tuple[dict[str, Any], set[str]]:
             supply.update(here)
     peaks = None if unbounded else _import_peaks(n, cap.links)
     peak = max(peaks.values()) if peaks else None
+    # A limit that moves over time (a p_max_pu series, or a Link active in
+    # some periods only) is checked per snapshot, never at its largest value
+    # (template-e2e 51, GK A 46 T1); a constant one reads as before (T4).
+    varies = (not unbounded and cap.limit_t is not None
+              and cap.limit_t.nunique() > 1)
+    breaches: list[dict[str, Any]] = []
     if unbounded:
         check = "unbounded"
+    elif cap.off_grid:
+        check = "off_grid"
     elif cap.mw is None or peaks is None:
         check = None
+    elif varies:
+        breaches = _breaches(n, cap.links, cap.limit_t)
+        check = "exceeds" if breaches else "within"
     else:
         over = any(v > cap.mw + CONNECTION_TOL_MW for v in peaks.values())
         check = "exceeds" if over else "within"
-    return {
+    out = {
         "grid_connection_mw": None if unbounded else cap.mw,
         "grid_connection_refusal": None if unbounded else cap.refusal,
         "grid_supply_mw": float(sum(_p_nom(gens.loc[g]) for g in sorted(supply))),
@@ -194,7 +205,48 @@ def _connection(n, request: dict | None) -> tuple[dict[str, Any], set[str]]:
         "grid_import_peak_by_period": ({str(k): v for k, v in peaks.items()}
                                        if peaks and None not in peaks else None),
         "connection_check": check,
-    }, supply
+    }
+    # Keys only where they change what is read (GK A 38 L1, 46 T4): a
+    # staged plan's per-period limit only where the limit moves.
+    if varies and cap.by_period is not None:
+        out["grid_connection_by_period"] = {str(k): v for k, v in cap.by_period.items()}
+    if varies and check in ("within", "exceeds"):
+        out["grid_connection_breaches"] = breaches
+    return out, supply
+
+
+def _hour_words(at, staged: bool) -> str:
+    """A snapshot as a person reads it: its date and hour, else as written.
+    On a staged plan the period names the year, and a period's snapshots keep
+    a representative year of their own, so its hour reads without one."""
+    if not hasattr(at, "strftime"):
+        # A snapshot that is no date: its time step (CONTEXT.md), never a bare "0".
+        return f"time step {at}"
+    # "1 Jan 00:00"; on one period "1 Jan 2030, 02:00" (UX 42 on #2414).
+    day = f"{at.day} {at.strftime('%b')}"
+    return f"{day} {at:%H:%M}" if staged else f"{day} {at.year}, {at:%H:%M}"
+
+
+def _breaches(n, links: tuple[str, ...], limit_t) -> list[dict[str, Any]]:
+    """Each period whose import is above its limit at some snapshot (GK A 46
+    T1): ``{period, at, margin_mw}`` at its worst snapshot (the largest
+    import less limit; ``period`` None on one period). Import as
+    `_import_peaks` reads it: the import Links' summed ``p0``, never below 0."""
+    flows = n.links_t.p0
+    cols = [c for c in links if c in flows.columns]
+    total = flows[cols].sum(axis=1).clip(lower=0.0).reindex(limit_t.index)
+    over = total - limit_t
+    staged = len(getattr(n, "investment_periods", ())) > 0
+    groups = over.groupby(level=0) if staged else [(None, over)]
+    out = []
+    for period, part in groups:
+        worst = part.idxmax()
+        margin = float(part.loc[worst])
+        if margin > CONNECTION_TOL_MW:
+            at = worst[1] if staged else worst
+            out.append({"period": None if period is None else str(int(period)),
+                        "at": _hour_words(at, staged), "margin_mw": margin})
+    return out
 
 
 def _horizon_words(n) -> str:

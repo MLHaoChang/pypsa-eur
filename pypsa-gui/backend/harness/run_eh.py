@@ -205,7 +205,29 @@ def freeze(ctx, profile, solves_left) -> dict:
         # byte-equal to a pre-02b one (GK B E4) and admits as one.
         **_energization_entry(getattr(ctx, "network", None)),
         **({"contingencies": held} if held is not None else {}),
+        # template-e2e 51 (GK A 46): a weak-grid card's limit per time step,
+        # so a p_max_pu edit (static or series) after it was drawn is seen.
+        **(
+            {"import_limit": _import_limit_digest(getattr(ctx, "network", None), card)}
+            if card["archetype"] == "weak_flexible"
+            else {}
+        ),
     }
+
+
+def _import_limit_digest(network, body) -> str | None:
+    """sha256 of the import Links' limit per time step (p_nom × p_max_pu(t)
+    over the Links active then, `flow_service.import_capacity`), None where
+    the network fixes none."""
+    import numpy as np
+
+    from services import flow_service
+
+    cap = flow_service.import_capacity(network, body)
+    if cap.limit_t is None:
+        return None
+    values = np.ascontiguousarray(cap.limit_t.to_numpy(dtype=float))
+    return hashlib.sha256(values.tobytes()).hexdigest()
 
 
 def _energization_entry(network) -> dict:
@@ -407,7 +429,7 @@ def _stop(task, reason):
         runner._stop_in(task, "needs_user", reason)
 
 
-def _connection_limit_change(ctx, args) -> str | None:
+def _connection_limit_change(ctx, args, frozen=None) -> str | None:
     """template-e2e 02 (GK B C5): why a weak-grid study's frozen import cap is
     no longer the network's connection limit (an edit to the import Links
     after the card was drawn, or a limit the network no longer fixes), or
@@ -422,13 +444,33 @@ def _connection_limit_change(ctx, args) -> str | None:
         {"archetype": args["archetype"], "pack_overrides": args.get("pack_overrides")},
     )
     if (
-        cap.refusal is None
+        cap.study_refusal is None
         and isinstance(then, (int, float))
-        and cap.mw == float(then)  # exact: the frozen value is the network's own
+        # exact: the frozen value is the network's own rating (template-e2e 51)
+        and cap.rating_mw == float(then)
     ):
-        return None
+        # The limit per time step the card was drawn on (te 51, GK A 46): a
+        # p_max_pu edit moves it with the rating unchanged. A record frozen
+        # before te 51 holds none.
+        drawn = (frozen or {}).get("import_limit")
+        if drawn is None or drawn == _import_limit_digest(
+            getattr(ctx, "network", None),
+            {
+                "archetype": args["archetype"],
+                "pack_overrides": args.get("pack_overrides"),
+            },
+        ):
+            return None
+        return (
+            "The connection limit changed since the study's card was drawn (how much of its "
+            "rating the grid import link may carry changed). Review the run again."
+        )
     shown = f"{float(then):.12g} MW" if isinstance(then, (int, float)) else "no limit"
-    now = f"it is now {cap.mw:.12g} MW" if cap.refusal is None else cap.refusal
+    now = (
+        f"it is now {cap.rating_mw:.12g} MW"
+        if cap.study_refusal is None
+        else cap.study_refusal
+    )
     return (
         f"The connection limit changed since the study's card was drawn "
         f"(it showed {shown}; {now}). Review the run again."
@@ -470,7 +512,7 @@ def admit(path, task, step, args, ctx):
             "The project's reliability goal changed since the study's card was drawn; "
             "review the run again."
         )
-    stale = _connection_limit_change(ctx, args)
+    stale = _connection_limit_change(ctx, args, frozen)
     if stale is not None:
         _stop(task, ARGS_KIND)
         return ARGS_KIND, stale

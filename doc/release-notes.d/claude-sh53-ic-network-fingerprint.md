@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The stored investment-case report records the input fingerprint of the network it was built on, and a run's PPA-price step reads stale when the case was built on another network or records none.

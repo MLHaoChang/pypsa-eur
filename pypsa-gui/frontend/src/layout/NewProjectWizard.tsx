@@ -736,7 +736,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
             ? 'Overwrite & Clone'
             : willDropDirty
             ? 'Discard edits & Clone'
-            : 'Clone project'}
+            : 'Duplicate project'}
         </button>
       </div>
     </div>

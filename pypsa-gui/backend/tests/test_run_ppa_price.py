@@ -68,6 +68,7 @@ def world(monkeypatch):
     state = {
         "report": {
             "assumptions_hash": "h1",
+            "network_fingerprint": "fp1",
             "sections": {
                 "project": {
                     "payload": {
@@ -560,6 +561,43 @@ def test_a_fingerprint_that_moves_during_the_read_reads_stale(tmp_path, world):
     )
 
 
+def test_a_case_built_on_another_network_reads_stale(tmp_path, world):
+    """Study harness 53, GK A (47) G3: the case was built on network fp0, the
+    network was edited and re-solved (results current, the case's inputs
+    hash unchanged), the case not rebuilt: only the fingerprint guard
+    decides. Its fresh pair is the run that reads its own price above."""
+    world["report"]["network_fingerprint"] = "fp0"
+    assert world["current"] is True
+    assert world["body"]["report"]["current_hash"] == "h1"
+    path, _ = _run(tmp_path)
+    assert (_record(path)["status"], _record(path)["reason"]) == (
+        "stale",
+        "the network changed since the investment case was built",
+    )
+
+
+@pytest.mark.parametrize("missing", ["absent", None, 7, ""])
+def test_a_case_that_records_no_network_reads_stale(tmp_path, world, missing):
+    """GK A (47) G2: on an otherwise fresh, own-case, done report."""
+    if missing == "absent":
+        world["report"].pop("network_fingerprint")
+    else:
+        world["report"]["network_fingerprint"] = missing
+    path, _ = _run(tmp_path)
+    assert (_record(path)["status"], _record(path)["reason"]) == (
+        "stale",
+        "the investment case does not record the network it was built on; run it again",
+    )
+
+
+def test_a_case_with_no_price_status_says_so_before_the_fingerprint(tmp_path, world):
+    """GK A (47) G2: the payload's own status still surfaces first."""
+    world["report"]["network_fingerprint"] = None
+    _payload(world)["solve_ppa_status"] = "infeasible"
+    path, _ = _run(tmp_path)
+    assert _record(path)["status"] == "not_evaluated"
+
+
 def test_a_target_edited_after_the_card_reads_stale(tmp_path, world):
     ctx = _ctx()
     path = _task(tmp_path, ctx)
@@ -581,6 +619,30 @@ def test_another_fingerprint_at_the_read_reads_stale(tmp_path, world):
     path, ctx = _run(tmp_path)
     world["fp"] = ["fp9"]
     assert run_ppa.read(_read(path), ctx)["state"] == "stale"
+
+
+def test_a_report_on_another_network_at_the_read_reads_stale(tmp_path, world):
+    # Study harness 53: the read-back compares the report's own fingerprint with the recorded one.
+    path, ctx = _run(tmp_path)
+    world["report"]["network_fingerprint"] = "fp0"
+    got = run_ppa.read(_read(path), ctx)
+    assert (got["state"], got["reason"]) == (
+        "stale",
+        "the stored investment case was built on another network",
+    )
+
+
+@pytest.mark.parametrize("missing", ["absent", None, "", 7])
+def test_a_report_that_records_no_network_at_the_read_reads_stale(
+    tmp_path, world, missing
+):
+    path, ctx = _run(tmp_path)
+    if missing == "absent":
+        world["report"].pop("network_fingerprint")
+    else:
+        world["report"]["network_fingerprint"] = missing
+    got = run_ppa.read(_read(path), ctx)
+    assert (got["state"], got["reason"]) == ("stale", run_ppa.UNRECORDED)
 
 
 def test_a_changed_case_at_the_read_reads_stale(tmp_path, world):

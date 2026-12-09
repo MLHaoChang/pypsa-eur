@@ -45,6 +45,11 @@ SOLVED, NOT_EVALUATED, STALE = "solved", "not_evaluated", "stale"
 STATES = (SOLVED, NOT_EVALUATED, STALE)
 NOT_SET = "no target set"
 NO_PRICE = "no price found for it"
+# Study harness 53: an IC report without the fingerprint of the network it was
+# built on (one stored before it, or a build that read none) never passes.
+UNRECORDED = (
+    "the investment case does not record the network it was built on; run it again"
+)
 # As the finance panel (FinanceInputsEditor) words the target.
 IRR_WORDS = FW.name("target_equity_irr")
 # A run frozen before the after-tax words carries no `irr_words`; its stored card
@@ -457,6 +462,11 @@ def evaluate(task, step_id, frozen, ctx) -> dict:
     why = _status_words(payload.get("solve_ppa_status"), flags)
     if why is not None:
         return out(NOT_EVALUATED, why)
+    built_on = report.get("network_fingerprint")
+    if not isinstance(built_on, str) or not built_on:
+        return out(STALE, UNRECORDED)
+    if built_on != fingerprint:
+        return out(STALE, "the network changed since the investment case was built")
     price, currency, year = (
         payload.get(k)
         for k in ("solved_ppa_price", "currency", "solved_ppa_price_money_year")
@@ -593,6 +603,11 @@ def _check(task, rec, ctx) -> dict:
         return _no(
             STALE, "the investment case's inputs changed after the PPA price was read"
         )
+    built_on = report.get("network_fingerprint")
+    if not isinstance(built_on, str) or not built_on:
+        return _no(STALE, UNRECORDED)
+    if built_on != rec["fingerprint"]:
+        return _no(STALE, "the stored investment case was built on another network")
     payload = _payload(report)
     if (
         payload.get("solved_ppa_price") != rec["price"]

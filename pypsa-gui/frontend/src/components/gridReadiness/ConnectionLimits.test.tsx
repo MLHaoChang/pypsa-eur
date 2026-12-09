@@ -13,13 +13,13 @@ vi.mock('../../api/network', () => ({ networkApi: { getBuses: vi.fn().mockResolv
   getLinks: vi.fn().mockResolvedValue([]), updateLink: vi.fn() } }))
 const hub = vi.hoisted(() => ({ template: null as null | { energization: unknown[] },
   // The import links as the server selects them for the connection limit (`connection_limit.links`).
-  links: ['grid_import', 'h2_import'] as string[], refusal: null as string | null,
+  links: ['grid_import', 'h2_import'] as string[], refusal: null as string | null, note: undefined as string | undefined,
   // A staged site's schedule per link (template-e2e 02b), as the flow's connection row reads it.
   energization: undefined as undefined | { link: string, by_period: Record<string, unknown> }[] }))
 vi.mock('../../api/flow', async (orig) => ({
   ...await orig<typeof import('../../api/flow')>(),
   getProjectFlow: async () => ({ run_ready: true, notes: [],
-    sections: [{ section: 'connection', connection_limit: { mw: null, refusal: hub.refusal, links: hub.links },
+    sections: [{ section: 'connection', connection_limit: { mw: null, refusal: hub.refusal, links: hub.links, note: hub.note },
       energization: hub.energization }] }) }))
 vi.mock('../../pages/hubDesign/useHubData', async (orig) => ({
   ...await orig<typeof import('../../pages/hubDesign/useHubData')>(),
@@ -303,6 +303,24 @@ describe('ConnectionLimits', () => {
       mount()
       expect((await screen.findByTestId('connection-limit-refusal')).textContent).toBe(hub.refusal)
     } finally { hub.refusal = null }
+  })
+
+  it('says an open tie runs the site off the grid, as a note, not a fault (template-e2e 51)', async () => {
+    hub.note = 'Grid connection: none, the site runs off the grid.'
+    vi.mocked(campusApi.gridReadiness).mockResolvedValue({ rows: [] } as never)
+    vi.mocked(networkApi.getLinks).mockResolvedValue([{ name: 'grid_import', eh_role: 'grid_import', p_nom: 20 }] as never)
+    try {
+      mount()
+      expect((await screen.findByTestId('connection-limit-note')).textContent).toBe(hub.note)
+      expect(screen.queryByTestId('connection-limit-refusal')).toBeNull()
+      // Its p_nom is a rating the site draws nothing through, never "the most the site can draw" (UX 42).
+      const line = await screen.findByTestId('connection-limit-connection_limit')
+      expect(line.textContent).toMatch(/^Connection rating: 20 MW/)
+      expect(line.textContent).toContain(
+        "The connection's rating. This site draws nothing through it while it runs off the grid.")
+      expect(line.textContent).not.toMatch(/most the site can draw/)
+      expect(screen.getByRole('button', { name: 'Save connection rating' })).toBeTruthy()
+    } finally { hub.note = undefined }
   })
 
   it('shows one line per import link, named and in its own unit', async () => {

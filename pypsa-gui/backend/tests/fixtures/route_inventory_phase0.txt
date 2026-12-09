@@ -437,6 +437,7 @@ GET     /api/results/curtailment/by_cause                                       
 GET     /api/results/economics_by_carrier                                          -> get_economics_by_carrier_api_results_economics_by_carrier_get
 GET     /api/results/eh_dtc                                                        -> get_eh_dtc_api_results_eh_dtc_get
 GET     /api/results/eh_dtc_planning                                               -> get_eh_dtc_planning_api_results_eh_dtc_planning_get
+GET     /api/results/eh_front                                                      -> get_eh_front_api_results_eh_front_get
 GET     /api/results/eh_levers                                                     -> get_eh_levers_api_results_eh_levers_get
 GET     /api/results/eh_readiness                                                  -> get_eh_readiness_api_results_eh_readiness_get
 GET     /api/results/eh_redundancy                                                 -> get_eh_redundancy_api_results_eh_redundancy_get
@@ -452,6 +453,10 @@ GET     /api/results/fmea_modes                                                 
 GET     /api/results/fmea_sweep                                                    -> get_fmea_sweep_api_results_fmea_sweep_get
 POST    /api/results/fmea_sweep                                                    -> post_fmea_sweep_api_results_fmea_sweep_post
 POST    /api/results/fmea_sweep/abort                                              -> post_fmea_sweep_abort_api_results_fmea_sweep_abort_post
+GET     /api/results/front                                                         -> get_front_api_results_front_get
+POST    /api/results/front                                                         -> post_front_api_results_front_post
+POST    /api/results/front/abort                                                   -> post_front_abort_api_results_front_abort_post
+POST    /api/results/front/apply                                                   -> post_front_apply_api_results_front_apply_post
 GET     /api/results/frontier                                                      -> get_frontier_api_results_frontier_get
 POST    /api/results/frontier                                                      -> post_frontier_api_results_frontier_post
 POST    /api/results/frontier/abort                                                -> post_frontier_abort_api_results_frontier_abort_post

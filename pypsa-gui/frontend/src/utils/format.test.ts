@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtCurrency, signFirstEuro } from './format'
+import { fmtCurrency, kpiFigure, signFirstEuro } from './format'
 
 describe('fmtCurrency sign position (UX 2 (6))', () => {
   it('puts the minus before the €', () => {
@@ -23,5 +23,13 @@ describe('signFirstEuro', () => {
     expect(signFirstEuro(16.31e6, '16.31 M')).toBe('€16.31 M')
     expect(signFirstEuro(-0.4, '0')).toBe('€0')
     expect(signFirstEuro(-0.004, '0.00 k')).toBe('€0.00 k')
+  })
+})
+
+// GR11-ROUND-1: only the hydrogen cost (€/kg) keeps two decimals; other prices stay at one (R1).
+describe('kpiFigure price rounding', () => {
+  it('shows €/kg with two decimals and other €/ prices with one', () => {
+    expect(kpiFigure('4.253', '€/kg')).toEqual({ value: '4.25', unit: '€/kg' })
+    expect(kpiFigure('136.644', '€/MWh')).toEqual({ value: '136.6', unit: '€/MWh' })
   })
 })

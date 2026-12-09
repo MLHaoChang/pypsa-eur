@@ -12,11 +12,12 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_serializer, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, model_serializer, model_validator
 
 from models.commercial import TimeSeriesRef
 from models.dc_compute_spec import ComputeSpec, WorkloadMixSpec
 from models.design_intent import DesignIntentSpec
+from models.dc_layout_spec import DcLayoutSpec
 
 RedundancyTier = Literal["N", "N+1", "2N"]
 UtilisationKind = Literal["ai_training", "inference", "mixed", "flat"]
@@ -207,15 +208,25 @@ class DataCentreLoadSpec(BaseModel):
     ccgt_candidate: bool | None = None
     #: DC study chain 42: offer the committable simple-cycle gas turbine candidate, as ``ccgt_candidate``.
     scgt_candidate: bool | None = None
+    #: DC study chain 03: offer an extendable fuel cell, ``"sofc"`` (solid oxide on natural gas) or ``"pem"``
+    #: (PEM on hydrogen); None (the template default) leaves it out.
+    fuel_cell_candidate: Literal["sofc", "pem"] | None = None
+    #: DC 14: the campus as deployment units on MV radial feeders. Read by the
+    #: campus electrical net only, never by the LP; None (the default) keeps the
+    #: lumped campus. Omitted from the dump when unset (byte-equal stored specs).
+    layout: DcLayoutSpec | None = None
+    #: The layout resolved against the template's series by
+    #: ``eh_templates.dc_load_spec`` (``services.dc_layout.Resolved``); never dumped.
+    _layout_resolved: object = PrivateAttr(default=None)
 
     @model_serializer(mode="wrap")
     def _omit_unstated_dates(self, handler):
-        """A spec without the DC 27 dates (or the chain 02 CCGT and chain 42 SCGT toggles) dumps as it did before
+        """A spec without the DC 27 dates (or the chain 02 CCGT, chain 42 SCGT and chain 03 fuel-cell toggles) dumps as it did before
         they existed, so stored specs, sidecars and hashes stay byte-equal (GK A G8)."""
         data = handler(self)
         if isinstance(data, dict):
             for key in ("project_start", "connection_date", "workload_mix", "compute", "ccgt_candidate",
-                        "scgt_candidate"):
+                        "scgt_candidate", "fuel_cell_candidate", "layout"):
                 if data.get(key) is None:
                     data.pop(key, None)
         return data

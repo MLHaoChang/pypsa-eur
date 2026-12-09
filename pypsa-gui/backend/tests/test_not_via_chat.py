@@ -70,6 +70,7 @@ def test_the_issue_rows_are_declared():
         'dc_backup': ('unbuilt', None),
         'dc_architecture': ('unbuilt', None),
         'study_chain_assumptions': ('unbuilt', None),
+        'study_chain_data_request': ('unbuilt', None),
         'dc_operational_gap': ('manual', 'results'), 'results_headline_strip': ('manual', 'results'),
         'library_uploads_and_tariff_edit': ('manual', 'library'),
         'power_trace_spectrum': ('unbuilt', None),
@@ -80,7 +81,6 @@ def test_the_issue_rows_are_declared():
         'report_revision_drafts': ('out of chat', None),
         'report_chart_snapshots': ('manual', 'results'),
         'energization_timeline': ('unbuilt', None),  # DC review 06 (not_via_chat.d/)
-        'multi_objective_front': ('unbuilt', None),  # DC 01 PR2a (not_via_chat.d/)
         'equipment_schedule': ('unbuilt', None),  # DC review 09 (not_via_chat.d/)
         'eh_study_why': ('unbuilt', None),  # guided-results 02a; a later slice adds the chat tool
         'entsoe_day_ahead_prices': ('manual', 'library'),  # SCU06 S1: spends the stored token

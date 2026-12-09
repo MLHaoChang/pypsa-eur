@@ -21,7 +21,9 @@ the G2 additions of `2026-10-07-ic-g1-g2-campus-equipment.md` G-11:
 `CommercialConfig.reserve_products`; and investment walk 03 case B of 2026-11-22:
 `AssetFinance.terminal_lifetime_years`; and SCU06 K8b of 2026-11-23:
 `CommercialConfig.reserve_no_backup_storages`; and DC chain 45 of 2026-12-03:
-the `degradation` keyword of `build_finance_case` and `FinanceCase.degradation`).
+the `degradation` keyword of `build_finance_case` and `FinanceCase.degradation`;
+and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
+`assemble_finance_sections`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -112,7 +114,8 @@ SIGNATURES: dict[str, str] = {
     "services.finance.report.assemble_finance_sections":
         "(result, case, *, case_id: 'str' = 'investment_case', "
         "assumptions_hash: 'str | None' = None, packs: 'dict[str, str] | None' = None, "
-        "provenance: 'dict[str, Any] | None' = None) -> 'InvestmentCaseReport'",
+        "provenance: 'dict[str, Any] | None' = None, "
+        "network_fingerprint: 'str | None' = None) -> 'InvestmentCaseReport'",
     "services.finance.export_xlsx.build_workbook":
         "(report: 'InvestmentCaseReport', *, project: 'str | None' = None) -> 'bytes'",
     "services.finance.packs.base.load_pack":

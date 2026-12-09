@@ -356,3 +356,16 @@ def test_unset_unitless_row_with_a_limit_is_numeric():
         _fill(D.export_workbook(ledger), {"item:v": ("x", "datasheet", None)}), ledger
     )
     assert answers == [] and problems[0]["problem"] == "a number is needed"
+
+
+def test_growth_placeholder_rows_are_not_requested():
+    ledger = [
+        {
+            "item": "placeholder load 2030",
+            "value": 1.0,
+            "unit": "MW",
+            "source": "assumed",
+        }
+    ] + LEDGER[:1]
+    asked = [r["key"] for rows in D.request_rows(ledger).values() for r in rows]
+    assert asked == [GEN]

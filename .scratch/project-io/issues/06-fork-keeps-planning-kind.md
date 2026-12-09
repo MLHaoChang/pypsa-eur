@@ -10,4 +10,6 @@ Journey fit: decide/compare (scenario forks) for planning projects, Expert.
 
 Triage 2026-12-01: decide whether a fork keeps or clears the base's dispatch-source paths; the rest is specified.
 
+**2026-12-08** Owner decision PIO06-FORK-1: a fork clears the base's dispatch-source paths; the user re-picks a source.
+
 Decided 2026-12-08 (PIO06-FORK-1): a fork keeps the base's `project_kind` but clears the dispatch-source paths (`from_dispatch`, `from_network`, `from_external`, `from_external_loads`); the user re-picks a source in the fork. Built: `project_contents` carries `gridspine` in `FORK` (skip `run`), `create_scenario` copies the kind, `gridspine_service.clear_dispatch_source_in_dir` runs on both fork paths.

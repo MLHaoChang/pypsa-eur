@@ -95,6 +95,10 @@ EXPORT_REF = {"id": "decision-study:fake:" + "5" * 32 + ":export", "version": 1,
               "hash": "f" * 64, "source": "decision_study"}
 
 _SOLVED: dict[str, tuple] = {}
+# The snapshot weightings each cached network was solved with. The cache is shared by
+# every test in the process, so a test that edits a network must edit a copy
+# (`tests.u2_targets.golden_copy`); a later reader would otherwise see the edit.
+_WEIGHTS: dict[str, pd.DataFrame] = {}
 
 
 def site_case_option(option_id: str) -> tuple:
@@ -124,6 +128,12 @@ def site_case_option(option_id: str) -> tuple:
                                 queue.SimpleQueue())
         assert status == ("ok", "optimal"), (option_id, status)
         _SOLVED[option_id] = (n, cfg, compiled, ledger)
+        _WEIGHTS[option_id] = n.snapshot_weightings.copy()
+    n = _SOLVED[option_id][0]
+    if not n.snapshot_weightings.equals(_WEIGHTS[option_id]):
+        raise AssertionError(
+            f"the cached golden network {option_id!r} had its snapshot weightings edited "
+            "in place by an earlier test; edit a copy (tests.u2_targets.golden_copy)")
     return _SOLVED[option_id]
 
 

@@ -3,7 +3,7 @@
 
 # SC-06 — layouts and photo-based campus reconstruction
 
-Status: ready-for-human (layout half done: #1405 merged 2026-11-12, record sc-06-layout/record.md; photo half ready-for-agent as a prototype, engine chosen Q-SS-2)
+Status: ready-for-agent
 Type: research/prototype then bounded task
 Dependencies: SC-00 N and SC-01 native proposal lifecycle for layout; independently accepted SC-00 P for photo; no Blender prerequisite
 Baseline: master 9988f9899a3bf8e80f51272529f18ea70599b90c
@@ -81,3 +81,5 @@ Plan sent to GK B on master 701328bd9. D05 and D08 were checked closed first. GO
 2026-11-14, owner answer Q-SS-2 (coordinator card): "option 1 (Recommended)". Engines chosen, see [research-engines.md](../research-engines.md) (#1490): Blender-free GLB+manifest by default (trimesh/pygltflib, MIT); Blender 5.2 LTS only as a separate pinned no-network container for optional `.blend` output; photos via OpenDroneMap/NodeODM, out-of-process and unmodified (AGPL). Change: the photo half uses OpenDroneMap through NodeODM as a separate unmodified service (AGPL-3.0 kept out-of-process), aerial set first; it needs OBJ-to-GLB conversion and a ground-level suitability check (UNVERIFIED in research-engines.md). COLMAP + OpenMVS is the alternative if a CUDA host appears. Photo capability still needs SC-00 P evidence (V39-46, V55-58).
 
 - 2026-11-23 status sweep: landed in no merged PR: #1405 layout half merged 2026-11-12 (no merge commit found). Remains: photo prototype.
+
+**2026-12-08** Re-triage (coordinator): stale. Layout half merged (#1405), engine chosen (Q-SS-2); the photo half is ready as a prototype.

@@ -180,7 +180,7 @@ def _tag_columns(n) -> None:
 # Owner 2026-10-13: every candidate is priced from the pack through the asset
 # schema (overnight parts; PyPSA or `derive.apply_parts` annuitises them at
 # the pack's discount rate), never from an annualised literal.
-TEMPLATE_PACK_VERSION = "2026-12-04"
+TEMPLATE_PACK_VERSION = "2026-12-07"
 
 
 def _price(n, component: str, name: str, technology: str) -> None:
@@ -481,6 +481,124 @@ def scgt_ledger(entity: str = "scgt_new") -> list[dict]:
     ]
 
 
+# ── The extendable fuel-cell candidate (DC study chain 03) ──
+
+#: The fuel-cell kinds the candidate offers: the pack technology, the carrier it burns and the unit's name.
+FUEL_CELLS = {
+    "sofc": {"technology": "sofc", "carrier": "gas", "label": "Fuel cell (solid oxide, natural gas)"},
+    "pem": {"technology": "pemfc", "carrier": "H2", "label": "Fuel cell (PEM, hydrogen)"},
+}
+#: The candidate's size cap, MW. Assumed: as the CCGT and gas-turbine modules, for a campus of this size.
+FUEL_CELL_MAX_MW = 20.0
+#: Delivered hydrogen, EUR per MWh of H2 (lower heating value). Assumed: about 5 EUR/kg at 33.3 kWh/kg; the
+#: template has no hydrogen supply of its own.
+DC_H2_PRICE_EUR_PER_MWH = 150.0
+#: Forced-outage rate (FOR basis) and mean time to repair, h. Assumed: the gensets' generic 3 % and one day; the
+#: cited sheets give none for the SOFC (the PEM sheet's 0.1 % is a single stack module's, not a site plant's).
+FUEL_CELL_FOR = 0.03
+FUEL_CELL_MTTR_H = 24.0
+
+
+def _fuel_cell_kind(load_spec) -> str | None:
+    """The offered kind (``"sofc"`` or ``"pem"``); None (the default) offers none, so every default DC study keeps
+    master's results."""
+    kind = getattr(load_spec, "fuel_cell_candidate", None)
+    return kind if kind in FUEL_CELLS else None
+
+
+def _fc_row(kind: str, param: str, part: str = "stack") -> float:
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    tech = FUEL_CELLS[kind]["technology"]
+    return float(load_defaults_pack(TEMPLATE_PACK_VERSION).value(f"{tech}.{part}.{param}").value)
+
+
+def fuel_cell_fuel_price(kind: str) -> float:
+    """EUR per MWh of fuel: the CCGT's gas price for the SOFC (every gas unit burns gas at one price), the assumed
+    delivered-hydrogen price for the PEM."""
+    return ccgt_fuel_price() if FUEL_CELLS[kind]["carrier"] == "gas" else DC_H2_PRICE_EUR_PER_MWH
+
+
+def _add_fuel_cell(n, name: str, kind: str, *, build_year: int | None = None) -> None:
+    """One extendable fuel cell on the MV bus, up to ``FUEL_CELL_MAX_MW``: a linear unit (no unit commitment, no
+    fuel curve), so the solve keeps its duals and the CO2 limit goal counts it from its efficiency. Its marginal
+    cost is the fuel price over the pack's efficiency, and its CO2 follows the fuel: the SOFC burns ``gas``
+    (the carrier's intensity over the efficiency per MWh_el), the PEM ``H2`` (none; the carrier catalogue's hydrogen).
+
+    The efficiency is the pack's average over a stack's life, so the stack's efficiency loss is priced in the fuel
+    (`fuel_cell_ledger`). The SOFC runs at no less than its minimum load whenever built (``p_min_pu``): its cold
+    start takes about a day, so a hot SOFC is not cycled within the week. The PEM starts in seconds and has no
+    floor; its lower efficiency at low load is a ledger row only. Priced from the pack as two investment parts
+    (`pricing.COMPOSITE_TECHNOLOGIES`): the LP charges the stack's annuity over its own life, and the finance case
+    (`part_lifetimes`) re-buys the stack on that life."""
+    eta = _fc_row(kind, "efficiency")
+    carrier = FUEL_CELLS[kind]["carrier"]
+    if carrier not in n.carriers.index:
+        if carrier != "H2":  # gas must carry its CO2 factor, so only the zero-carbon fuel is added here
+            raise ValueError(f"fuel cell {kind}: carrier {carrier} is missing from the network")
+        n.add("Carrier", carrier, co2_emissions=0.0)
+    kw = {"build_year": build_year} if build_year is not None else {}
+    n.add("Generator", name, bus="dc_mv", carrier=carrier, p_nom=0.0, p_nom_extendable=True,
+          p_nom_max=FUEL_CELL_MAX_MW, efficiency=eta, marginal_cost=fuel_cell_fuel_price(kind) / eta,
+          p_min_pu=_fc_row(kind, "min_load") if kind == "sofc" else 0.0, **kw)
+    _price(n, "generators", name, FUEL_CELLS[kind]["technology"])
+    _outage(n, "generators", name, FUEL_CELL_FOR, FUEL_CELL_MTTR_H)
+
+
+def fuel_cell_ledger(kind: str, entity: str = "fuel_cell_new") -> list[dict]:
+    """The fuel cell's `assumed` rows (DC study chain 03), as `ccgt_ledger`."""
+    pack = f"defaults pack {TEMPLATE_PACK_VERSION}"
+    label = FUEL_CELLS[kind]["label"]
+    eta = _fc_row(kind, "efficiency")
+
+    def row(item, name, value, unit, field, note):
+        return {"item": f"fuel_cell_{item}", "label": f"{label} {name}", "value": value, "unit": unit,
+                "source": "assumed", "note": f"assumed: {note}", "section": "assets", "panel": None,
+                "component": "Generator", "entity": entity, "field": field}
+
+    fuel = ("the CCGT's gas price, so every gas unit burns gas at one price" if kind == "sofc" else
+            "delivered hydrogen at about 5 EUR/kg (33.3 kWh/kg, lower heating value); the template has no "
+            "hydrogen supply of its own")
+    rows = [
+        row("max_mw", "size cap", FUEL_CELL_MAX_MW, "MW", "p_nom_max",
+            "as the CCGT and gas-turbine modules; built anywhere from 0 to the cap (modules of well under 1 MW)"),
+        row("fuel_price", "fuel price", round(fuel_cell_fuel_price(kind), 4), "EUR/MWh fuel", "marginal_cost", fuel),
+        row("stack_share", "stack share of the overnight cost",
+            round(_fc_row(kind, "overnight") / (_fc_row(kind, "overnight") + _fc_row(kind, "overnight", "bop")), 4),
+            "p.u.", "inv_stack_overnight",
+            f"illustrative in the {pack}: the cited catalogue states the plant's investment, not the stack's"),
+        row("stack_life", "stack life", _fc_row(kind, "lifetime"), "years", "inv_stack_lifetime",
+            f"illustrative in the {pack} (about 40,000 operating hours at a data centre's capacity factor); the LP "
+            "charges the stack's annuity over this life and the finance case re-buys the stack on it, the "
+            f"balance of plant on the plant's {_fc_row(kind, 'lifetime', 'bop'):g} years"),
+        row("forced_outage", "forced-outage rate", FUEL_CELL_FOR, "p.u. (FOR)", "outage_rate_value",
+            "generic, as the gensets: the cited sheets give none for a site plant. The adequacy, reliability and "
+            "reserve-margin engines read it, so the unit is never credited as never failing"),
+        row("mttr", "mean time to repair", FUEL_CELL_MTTR_H, "h", "mttr_hours", "generic, as the gensets: one day"),
+    ]
+    if kind == "sofc":
+        loss = _fc_row(kind, "efficiency_degradation")
+        rows += [
+            row("efficiency_degradation", "efficiency over a stack's life",
+                f"{eta + loss / 2:.2f} new, {eta - loss / 2:.2f} at end of life", "p.u.", "efficiency",
+                f"the {pack} average {eta:g} is the LP's efficiency, so the stack's loss of {loss:g} over its life "
+                "is priced in the fuel and the CO2; a new stack restores it. The output is not derated"),
+            row("min_load", "minimum load", _fc_row(kind, "min_load"), "p.u.", "p_min_pu",
+                f"must-run: the {pack} value from the cited sheet, applied in every hour whenever the unit is "
+                "built (so the solve builds no more than the site load can absorb at that floor): its cold start-up "
+                f"time is {_fc_row(kind, 'start_time_cold'):g} h, so it is not cycled within the week. Between "
+                "the minimum and full load the efficiency is taken as flat"),
+        ]
+    else:
+        rows += [
+            row("part_load", "efficiency at minimum load", _fc_row(kind, "efficiency_min_load"), "p.u.", None,
+                f"pack data only: the LP uses the full-load {eta:g} at every load (the unit is linear), which is "
+                f"optimistic below about a third of full load; the minimum load ({_fc_row(kind, 'min_load'):g}) "
+                "and the start-up time (seconds) do not bind in hourly snapshots"),
+        ]
+    return rows
+
+
 def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Network:
     """A 50 MW hyperscale campus behind a weak, capped grid connection.
 
@@ -557,6 +675,8 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
         _add_ccgt(n, "ccgt_new")
     if _scgt_offered(load_spec):
         _add_scgt(n, "scgt_new")
+    if _fuel_cell_kind(load_spec):
+        _add_fuel_cell(n, "fuel_cell_new", _fuel_cell_kind(load_spec))
     n.add("StorageUnit", "bess_new", bus="it_bus", carrier="battery",
           p_nom=0.0, p_nom_extendable=True, p_nom_max=30.0, max_hours=4.0,
           efficiency_store=0.95, efficiency_dispatch=0.95,
@@ -946,7 +1066,7 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
         {"grid_supply": np.repeat(
             [DC_GRID_CO2_T_PER_MWH.get(y, DC_GRID_CO2_DEFAULT) for y in years], len(SNAPSHOTS))},
         index=snaps)
-    n.remove("Generator", [g for g in ("genset_new", "ccgt_new", "scgt_new") if g in n.generators.index])
+    n.remove("Generator", [g for g in ("genset_new", "ccgt_new", "scgt_new", "fuel_cell_new") if g in n.generators.index])
     # The staged plan builds generation-side BESS per period (below); the
     # load-side smoothing candidate is one unit, buildable from the first period.
     n.remove("StorageUnit", "bess_new")
@@ -978,6 +1098,8 @@ def _staged_datacenter(n: pypsa.Network, plan: _DcPlan, load_spec=None) -> pypsa
             _add_ccgt(n, f"ccgt_new_{y}", build_year=y)
         if _scgt_offered(load_spec):
             _add_scgt(n, f"scgt_new_{y}", build_year=y)
+        if _fuel_cell_kind(load_spec):
+            _add_fuel_cell(n, f"fuel_cell_new_{y}", _fuel_cell_kind(load_spec), build_year=y)
         n.add("StorageUnit", b, bus="it_bus", carrier="battery", p_nom=0.0, p_nom_extendable=True,
               p_nom_max=30.0, max_hours=4.0, efficiency_store=0.95, efficiency_dispatch=0.95,
               cyclic_state_of_charge=True, build_year=y)
@@ -1140,8 +1262,34 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
     elif _single_year_phase(spec, planning) is None:
         raise DcLoadError(f"dc_load.phases: no phase is in service by the modelled week "
                           f"({_week(planning)[0].date()})", "dc_load.phases")
-    _check_dc_peak(template_id, spec, planning)
+    n = _check_dc_peak(template_id, spec, planning)
+    if spec.layout is not None:
+        spec._layout_resolved = _resolve_layout(spec, n)
     return spec
+
+
+#: The lumped loads a DC 14 layout splits: IT, non-IT and offices.
+LAYOUT_SOURCES = ("it_load", "cooling", "offices")
+
+
+def _resolve_layout(spec, n):
+    """The DC 14 layout resolved against the built network's lumped load
+    series (every period: the staged campus is sized at build-out, owner C5),
+    or ``DcLoadError`` naming the field. A missing series is refused by name,
+    never split as zero (GK A (47) S1-3)."""
+    from services import dc_layout
+    from services.dc_load_profile import DcLoadError, build_out_it_mw
+
+    p_set = n.loads_t.p_set
+    missing = [k for k in LAYOUT_SOURCES if k not in p_set.columns]
+    if missing:
+        raise DcLoadError(f"dc_load.layout: the template has no {', '.join(missing)} load "
+                          "series to split", "dc_load.layout")
+    try:
+        return dc_layout.resolve(spec.layout, build_out_it_mw(spec),
+                                 *(p_set[k].to_numpy() for k in LAYOUT_SOURCES))
+    except dc_layout.DcLayoutError as exc:
+        raise DcLoadError(str(exc), exc.field) from None
 
 
 def firm_genset_mw(n, template_id: str) -> tuple[float, str]:
@@ -1154,18 +1302,18 @@ def firm_genset_mw(n, template_id: str) -> tuple[float, str]:
     return firm(n, ISLAND_CONFIG.get(template_id, {"units": {}}))
 
 
-def _check_dc_peak(template_id: str, spec, planning: Planning | None = None) -> None:
+def _check_dc_peak(template_id: str, spec, planning: Planning | None = None) -> pypsa.Network:
     """Each hour's modelled load must fit the energized import (after the
     PoC Link's efficiency) plus the committed fleet's firm genset MW; above that
     the plan could only shed (gatekeeper review of DC grid readiness 01).
     The one check the grid-readiness scorecard also reports
-    (``services.adequacy.site_peak.peak_check``)."""
+    (``services.adequacy.site_peak.peak_check``). Returns the network it built."""
     from services.adequacy.site_peak import describe
     from services.dc_load_profile import DcLoadError
 
     n, over = _peak_over(template_id, spec, planning)
     if not over:
-        return
+        return n
     row = over[0]
     # The staged plan reuses one modelled week for every phase (walkthrough 02).
     week = " of the modelled week" if isinstance(n.snapshots, pd.MultiIndex) else ""
@@ -1315,10 +1463,11 @@ def dc_load_create(template_id: str, raw, planning: Planning | None = None):
 def dc_load_meta(template_id: str, spec, assumed: list[str] | None = None) -> dict:
     """The ``dc_load`` block a project created with the spec carries in its
     ``eh_template.json`` (spec, dynamic envelope, ledger, and at creation
-    the ``assumed`` fields)."""
+    the ``assumed`` fields). A DC 14 layout passes through with its
+    resolution from ``dc_load_spec``."""
     from services.dc_load_profile import meta_block
 
-    block = meta_block(spec, _dc_timezone(template_id))
+    block = meta_block(spec, _dc_timezone(template_id), spec._layout_resolved)
     if assumed is not None:
         block["assumed"] = list(assumed)
     if spec.backup.mode != "genset":
@@ -2334,6 +2483,32 @@ def _with_ccgt_degradation(cfg: dict, template_id: str, planning: Planning | Non
     return {**cfg, "finance": fin, "finance_assumed": finance_assumed(fin)}
 
 
+def _with_fuel_cell_owned(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:
+    """``cfg`` with the offered fuel cell owned by the gensets' owner (DC study chain 03), so the finance case
+    carries it, its stack re-bought on its own life (`part_lifetimes`): an asset-owner entry, a 0 %/yr degradation
+    entry (the stack's efficiency loss is in its efficiency, not its output) and, under the German tax pack, its
+    depreciation class. Unchanged when the toggle offers none, so the default build keeps master's settings."""
+    kind = _fuel_cell_kind(load_spec)
+    vf = ((cfg.get("commercial") or {}).get("value_flows") or {})
+    if template_id not in ("eh_datacenter", "eh_datacenter_staged") or kind is None or "finance" not in cfg \
+            or not vf.get("asset_owners"):
+        return cfg
+    names = (["fuel_cell_new"] if template_id == "eh_datacenter" else
+             [f"fuel_cell_new_{y}" for y in (planning or NATIVE_PLANNING[template_id]).years])
+    owner = next((o["owner"] for o in vf["asset_owners"] if o["asset_id"].startswith("genset_new")), None)
+    if owner is None:  # no genset owner to give the fuel cell to
+        return cfg
+    owners = [*vf["asset_owners"], *({"asset_id": a, "component": "Generator", "owner": owner} for a in names)]
+    fin = {**cfg["finance"], "degradation_by_asset": {**cfg["finance"]["degradation_by_asset"],
+                                                      **{a: 0.0 for a in names}}}
+    if fin.get("tax_pack_id") == "eu_de":
+        n = BUILDERS[template_id](planning=planning, load_spec=load_spec)
+        fin["depreciation_class_by_asset"] = {**(fin.get("depreciation_class_by_asset") or {}),
+                                              **{a: _afa_class(n, "Generator", a) for a in names}}
+    commercial = {**cfg["commercial"], "value_flows": {**vf, "asset_owners": owners}}
+    return {**cfg, "commercial": commercial, "finance": fin, "finance_assumed": finance_assumed(fin)}
+
+
 def _planned(template_id: str, planning: Planning | None) -> Planning | None:
     """``planning`` when it differs from the template's own years, else None
     (the shipped template)."""
@@ -2677,6 +2852,11 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
         # DC study chain 42: the simple-cycle gas turbine's assumed rows, only when the toggle offers it.
         first = (p or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
         meta["ledger"] = [*meta["ledger"], *scgt_ledger("scgt_new" if first is None else f"scgt_new_{first}")]
+    if template_id in ("eh_datacenter", "eh_datacenter_staged") and _fuel_cell_kind(load_spec):
+        # DC study chain 03: the fuel cell's assumed rows, only when the toggle offers it.
+        first = (p or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
+        meta["ledger"] = [*meta["ledger"], *fuel_cell_ledger(
+            _fuel_cell_kind(load_spec), "fuel_cell_new" if first is None else f"fuel_cell_new_{first}")]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
     return meta
 
@@ -2765,7 +2945,8 @@ def write_sidecars(out_dir, template_id: str, planning: Planning | None = None, 
         {"__schema__": SCHEMA, "scenarios": STRESS_SCENARIOS[template_id], **_stress_bundle(template_id)},
         indent=2, sort_keys=True) + "\n")
     (out_dir / SOLVER_FILE).write_text(json.dumps(
-        _with_ccgt_degradation(solver_config(template_id, planning), template_id, planning, load_spec),
+        _with_fuel_cell_owned(_with_ccgt_degradation(solver_config(template_id, planning), template_id, planning,
+                                                     load_spec), template_id, planning, load_spec),
         indent=2, sort_keys=True) + "\n")
     if template_id in PRICE_SERIES:
         PRICE_SERIES[template_id](out_dir, _planned(template_id, planning))

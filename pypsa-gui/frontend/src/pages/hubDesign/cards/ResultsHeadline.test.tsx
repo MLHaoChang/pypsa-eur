@@ -391,3 +391,26 @@ describe('LCOE caveat (te-24, LCOE-CAVEAT-1)', () => {
     expect(screen.queryByTestId('hub-results-lcoe-caveat')).toBeNull()
   })
 })
+
+// guided-results 11 (AC3-FOLD-1): Guided's headline shows the hydrogen cost and output while the backend sends them.
+describe('Results headline: hydrogen', () => {
+  const H2: HeadlineCard[] = [
+    { id: 'hydrogen_cost', value: 4.25, unit: 'EUR/kg', state: 'ready', reason: null, formula_id: null, detail: null, delta: null, trend: null },
+    { id: 'hydrogen_output', value: 750, unit: 'kg/h', state: 'ready', reason: null, formula_id: null, detail: null, delta: null, trend: null },
+  ]
+  it('is absent without an electrolyser', async () => {
+    mount()
+    await screen.findByTestId('hub-results-lcoe')
+    expect(screen.queryByTestId('hub-results-hydrogen-cost')).toBeNull()
+  })
+  it('shows both figures with their units and no link', async () => {
+    const base = withLcoe(LCOE_READY)
+    vi.mocked(resultsApi.getHeadlineKpis).mockResolvedValue({ ...base, cards: [...base.cards, ...H2] })
+    mount()
+    const cost = await screen.findByTestId('hub-results-hydrogen-cost')
+    expect(cost.textContent).toContain('Hydrogen cost')
+    expect(cost.textContent).toMatch(/€\/kg/)
+    expect(cost.querySelector('button')).toBeNull()
+    expect((await screen.findByTestId('hub-results-hydrogen-output')).textContent).toMatch(/750\s?kg\/h/)
+  })
+})

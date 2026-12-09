@@ -380,7 +380,7 @@ export const KPI_ORDER: { key: string; label: string; fmt: 'pct' | 'amount' | 'y
   { key: 'revenue_per_capacity_net', label: 'Revenue per capacity (net of pass-through)', fmt: 'amount' },
 ]
 
-const KPI_REASON: Record<string, string> = {
+export const KPI_REASON: Record<string, string> = {
   no_revenue: 'there is no revenue',
   capacity_not_stated: 'the capacity is not stated',
   never_recovers: 'the cash never recovers the investment',

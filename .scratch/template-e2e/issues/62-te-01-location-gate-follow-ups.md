@@ -3,7 +3,7 @@
 
 # Location gate follow-ups from te 01
 
-Status: needs-info
+Status: ready-for-agent
 Type: task
 Review: UX + GK B
 Source: te 01 (2) hand-off (#2082, #2099) (filed 2026-11-28 from the coordinator's follow-up lists)
@@ -17,3 +17,5 @@ Source: te 01 (2) hand-off (#2082, #2099) (filed 2026-11-28 from the coordinator
 ## Comments
 
 Triage 2026-12-01: unscoped: real-app walk, readiness link, scratch network gate.
+
+**2026-12-08** Re-triage (coordinator): the agent scopes the three items.

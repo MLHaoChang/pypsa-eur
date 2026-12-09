@@ -589,9 +589,10 @@ def _materialised_cross_interval(n, cfg, adders, price):
             f"and sell it back at {credit[best]:,.2f} per MWh (through {cfg.export_link}, "
             f"first at {n.snapshots[best]}). After the storage's and the import's losses "
             f"({float(eff[member][cheap]) * eta:.2f} of each MWh comes back) that earns up to "
-            f"{gain:,.2f} per MWh, so the run will trade through the grid, not only store the "
-            "site's own output. Check the export price against the tariff; if the tariff "
-            "really pays this, the result is real.")
+            f"{gain:,.2f} per MWh, so the run may charge the storage from the grid and not only "
+            "from the site's own output. For a battery meant to earn from price spreads that "
+            "is intended. If it should only store the site's own output, limit its grid "
+            "charging; if the prices look wrong, check them against the tariff.")
 
 
 # ── without a commercial config: the Links' own marginal cost ─────────────

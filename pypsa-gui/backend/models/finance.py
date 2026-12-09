@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from models.commercial import Participant, ValueStreamKind
 
@@ -428,6 +428,11 @@ class InvestmentCaseReport(BaseModel):
     reference_design_id: str | None = None
     assumptions_hash: str = Field(min_length=8)
     packs: dict[str, str] = Field(default_factory=dict)
+    # Study harness 53: the input fingerprint (`provenance_graph.runs.input_fingerprint`)
+    # of the network the case was built on, read under the case build's lock;
+    # None when the build did not read it (left out of the dump, so reports
+    # stored before it keep their bytes).
+    network_fingerprint: str | None = None
     # Headline figures — None until a stage establishes them (never 0).
     cost_at_target_eur: float | None = None
     excludes_shed_cost: Literal[True] = True
@@ -466,6 +471,13 @@ class InvestmentCaseReport(BaseModel):
                     f"completeness[{name!r}]={self.completeness[name]!r} disagrees "
                     f"with sections[{name!r}].status={st.status!r}")
         return self
+
+    @model_serializer(mode="wrap")
+    def _no_fingerprint_key_when_unread(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("network_fingerprint") is None:
+            data.pop("network_fingerprint", None)
+        return data
 
 
 def empty_ic_completeness(

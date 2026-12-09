@@ -11,6 +11,7 @@
     "co2_price_not_established",
     "co2_price_period",
     "cod_from_build_year",
+    "contract_ends",
     "counterfactual_baseline_shed_unknown",
     "counterfactual_baseline_unserved",
     "counterfactual_bill_not_established",
@@ -65,6 +66,7 @@
     "project_post_tax",
     "project_pre_tax",
     "remaining_basis_written_off",
+    "solve_ppa_irr_multiple_sign_changes",
     "template_annualised",
     "template_annualised_monthly"
   ],
