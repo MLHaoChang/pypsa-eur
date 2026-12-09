@@ -900,11 +900,11 @@ def test_the_report_of_a_load_less_plant_has_no_reliability_text(
         return json.dumps(r.json()["document"])
 
     ipp = text()
-    for words in ("ReferenceDesignReport", "run the study first", "Reliability surfaces", "Study pipeline"):
+    for words in ("ReferenceDesignReport", "reliability study has been stored", "Reliability surfaces", "Study pipeline"):
         assert words not in ipp, words
     with edit() as n:
         n.add("Load", "aux", bus="poi", p_set=1.0)
-    assert "run the study first" in text()
+    assert "reliability study has been stored" in text()
 
 
 def test_project_no_load_reads_the_network_only_of_the_open_project(tmp_path, monkeypatch):
