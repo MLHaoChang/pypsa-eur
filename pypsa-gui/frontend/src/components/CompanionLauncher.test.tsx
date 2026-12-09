@@ -49,6 +49,18 @@ describe('CompanionLauncher', () => {
     expect(screen.getByTestId('companion-profile').textContent).toBe('Claude')
   })
 
+  it('caps the popover to its rail and scrolls, so a long docked card cannot leave the screen (AA 38)', () => {
+    mockMotion(false)
+    render(<CompanionLauncher profileLabel="Claude" onCompose={vi.fn()} onSpeak={vi.fn()} onLive={vi.fn()} onProfiles={vi.fn()}>
+      <section data-testid="long-card" />
+    </CompanionLauncher>)
+    const popover = screen.getByTestId('companion-popover')
+    expect(popover.className).toContain('max-h-[calc(100%-1rem)]')
+    expect(popover.className).toContain('overflow-y-auto')
+    expect(popover.className).toContain('max-w-[calc(100vw-4rem)]')
+    expect(popover.contains(screen.getByTestId('long-card'))).toBe(true)
+  })
+
   it('offers no setup chip to a user who cannot set the key (issue 49)', () => {
     mockMotion(false)
     render(
