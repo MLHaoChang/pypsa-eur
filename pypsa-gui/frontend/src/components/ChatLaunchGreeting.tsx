@@ -174,7 +174,9 @@ export default function ChatLaunchGreeting() {
     queryFn: () => resultsApi.getEhReview(),
     enabled: guided && !!currentProject && hubStatus === 'done',
   })
+  // DC-02 (owner): a solve with no edit since (a strict `false`) leaves the study standing.
   const reviewStale = (review as { status?: string; stale?: boolean } | null | undefined)?.stale === true
+    && (hubStudy as { edited_since_study?: boolean | null } | null | undefined)?.edited_since_study !== false
   // P33b: an edit after the study, from the record (one source with the
   // Results card). `null` (Unavailable) never selects a sentence.
   const editedSince = (hubStudy as { edited_since_study?: boolean | null } | null | undefined)

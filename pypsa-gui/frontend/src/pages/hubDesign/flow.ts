@@ -10,6 +10,18 @@ import type { HubStep } from './hubDesignStore'
 export type FlowState = 'no_project' | 'no_study' | 'running' | 'done' | 'stale'
 export type RailState = 'todo' | 'current' | 'done' | 'blocked'
 
+/** DC-02 (owner, after PG 14): a dispatch solve since the study does not make the study out of date.
+ *  The review still says `stale` (the solve cleared the stored report, so the study's own copy is read);
+ *  only a strict `edited_since_study === false` proves nothing was edited since, so null stays out of date. */
+export function studyFromEarlierSolve(
+  review: EhReview | null | undefined, study: EhStudyPayload | null | undefined,
+): boolean {
+  return review?.status === 'ok' && review.stale === true && study?.edited_since_study === false
+}
+
+/** The label such a study's figures carry (DC-02). */
+export const FROM_EARLIER_SOLVE = 'from the earlier solve'
+
 /** A study whose report the Results / Improve cards can read. */
 export function studyHasResults(study: EhStudyPayload | null | undefined): boolean {
   if (!study) return false

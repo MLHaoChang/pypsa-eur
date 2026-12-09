@@ -1390,6 +1390,9 @@ export interface InvestmentCaseReport {
   project_irr_pre_tax?: number | null
   project_irr_post_tax?: number | null
   npv_at_wacc?: number | null
+  /** The discount rates the returns use, echoed by the report (`services/finance/report.py`). */
+  cost_of_equity?: number | null
+  wacc_nominal?: number | null
   lcoe_finance_consistent_eur_per_mwh?: number | null
   ppa_price_for_target_irr_eur_per_mwh?: number | null
   min_dscr?: number | null

@@ -306,6 +306,27 @@ describe('the Summary card rows (W10 R1)', () => {
     fireEvent.click(within(rows).getByTestId('summary-row-open-capacity'))
     expect(onOpen).toHaveBeenCalledWith('capex')
   })
+  // DC-02 (owner): a dispatch solve after the study, with no edit, keeps the study's reliability figure.
+  it('after a solve the reliability row keeps the study\'s figure, labelled from the earlier solve', async () => {
+    flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: false })
+    api.getEhReview.mockResolvedValue({ status: 'ok', stale: true, summary: { verdict: 'pass', mc_lole_h_per_year: 0.6, target_lole_h: 3 } })
+    renderTab()
+    const rows = await screen.findByTestId('summary-card-rows')
+    await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+      .toContain('0.6 h/yr, from the study from the earlier solve'))
+    expect(within(rows).getByTestId('summary-row-reliability').textContent).not.toContain('No reliability result yet')
+  })
+
+  it('an edited network marks the study\'s reliability figure out of date', async () => {
+    flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: true })
+    api.getEhReview.mockResolvedValue({ status: 'ok', stale: true, summary: { verdict: 'pass', mc_lole_h_per_year: 0.6, target_lole_h: 3 } })
+    renderTab()
+    const rows = await screen.findByTestId('summary-card-rows')
+    await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+      .toContain('0.6 h/yr, from the study (out of date)'))
+  })
 })
 
 // A1.6 / A1.7: an unknown total or shadow price is '—', never 0.

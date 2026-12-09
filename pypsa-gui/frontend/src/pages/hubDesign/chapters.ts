@@ -10,9 +10,10 @@ import type { InvestmentCaseReportPayload, InvestmentCaseStudy, SimulationStatus
 import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/groups'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
-import { studyStale } from '../results/investment/financeModel'
+import { headlines, studyStale } from '../results/investment/financeModel'
 import { blockerOf, couldNotFinish, NEED_TEXT, NEEDS_LEAD } from '../results/investment/investmentCaseNeeds'
 import { figureBasis, figureHint, figureName, figureUnit } from '../../utils/figureWords'
+import { FROM_EARLIER_SOLVE } from './flow'
 
 export type ChapterId = Exclude<ResultsGroup, 'summary'>
 
@@ -58,6 +59,8 @@ export interface ChapterInputs {
                  noVerdict?: boolean
                  /** The review says the study is out of date (N4). */
                  stale?: boolean
+                 /** DC-02: a dispatch solve ran since the study, with no edit; the figure stands, so labelled. */
+                 earlierSolve?: boolean
                  /** Years the Monte Carlo modelled (`certification.horizon_years`); names the basis line (N10). */
                  horizonYears?: number | null
                  /** A must-stay-on bus behind one feeder holds the verdict back
@@ -103,6 +106,19 @@ export function npvFigure(report: NonNullable<ChapterInputs['investment']['repor
   return post != null ? { value: post, id: 'project_npv' } : { value: pre, id: pre != null ? 'project_npv_pre_tax' : 'project_npv' }
 }
 
+/** FIN-10 (owner): the equity NPV after tax at the cost of equity, shown beside the project NPV when the
+ *  cost of equity differs from the WACC, so the more favourable figure is never the only one. Null when the
+ *  rates are equal or either is unknown, or when the case did not establish the equity NPV. */
+export function equityNpvBeside(report: NonNullable<ChapterInputs['investment']['report']>): number | null {
+  const coe = num(report.cost_of_equity)
+  const wacc = num(report.wacc_nominal)
+  if (coe == null || wacc == null || Math.abs(coe - wacc) < 1e-9) return null
+  return num(headlines(report).find(h => h.id === 'equity_npv_post_tax')?.value)
+}
+
+/** "Equity NPV, after tax (at cost of equity): −11 m", the line beside the project NPV (FIN-10). */
+export const equityNpvLine = (value: number): string => `${figureName('equity_npv')}: ${signedMoney(value, 'EUR')}`
+
 function investment({ study, report }: ChapterInputs['investment']): Omit<ChapterTile, 'id' | 'group'> {
   const open: ChapterOpen = { panel: 'results', tab: 'investment' }
   const lead = 'What the design is worth'
@@ -129,13 +145,14 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
       reason: 'The investment case ran, but its NPV is not established; it says why.' }
   }
   const stale = studyStale(study).stale
+  const equity = id === 'project_npv' ? equityNpvBeside(report) : null
+  const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS
   return {
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.
     lead, label: figureName(id),
     value: signedMoney(figure, 'EUR'), state: stale ? 'stale' : 'ready', open,
-    basis: id === 'project_npv' ? figureBasis('project_npv')
-      : NO_TAX_PACK_BASIS,
+    basis: equity != null ? `${npvBasis} · ${equityNpvLine(equity)}` : npvBasis,
     reason: stale ? 'The inputs changed since the case ran.' : undefined,
   }
 }
@@ -206,6 +223,7 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   const hours = r.horizonYears != null && isFinite(r.horizonYears) && r.horizonYears > 0
     ? Math.round(r.horizonYears * 8760) : null
   const sampled = `${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
+    + (r.earlierSolve && !r.stale ? ` · ${FROM_EARLIER_SOLVE}` : '')
   return { label, hint, value: String(r.lole), unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,
     reason: r.stale ? STALE_TILE_REASON : undefined, fromStudy: r.solved === false && !r.stale }
 }
