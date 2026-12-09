@@ -37,6 +37,7 @@ vi.mock('../../api/simulation', async (orig) => {
 
 import EconomicsPanel from './EconomicsPanel'
 import { applyUiNavigate } from '../../components/uiNavigate'
+import { RATE_WORDS } from './rateWords'
 
 const STAMP: ProvenanceEntry = { status: 'customised', source: null, source_year: null, currency_year: null,
   range: null, illustrative: false }
@@ -88,12 +89,12 @@ describe('the Finance tab (7d)', () => {
   it('embeds IC’s finance inputs beside the rates', () => {
     renderFinance()
     expect(screen.getByTestId('ic-finance-inputs')).toBeTruthy()
-    expect((screen.getByLabelText('Discount rate for the optimisation (annuity, %)') as HTMLInputElement).value).toBe('7')
+    expect((screen.getByLabelText(RATE_WORDS.lp) as HTMLInputElement).value).toBe('7')
   })
 
   it('saves only the two rates, as shares, through the solver config', async () => {
     renderFinance({ discount_rate: 0.07, inflation_rate: 0.02, solver_name: 'highs' })
-    fireEvent.change(screen.getByLabelText('Discount rate for the optimisation (annuity, %)'), { target: { value: '5.5' } })
+    fireEvent.change(screen.getByLabelText(RATE_WORDS.lp), { target: { value: '5.5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save rates' }))
     await waitFor(() => expect(update).toHaveBeenCalled())
     const sent = update.mock.calls[0][0] as Record<string, number>
@@ -106,7 +107,7 @@ describe('the Finance tab (7d)', () => {
     renderFinance()
     const save = screen.getByRole('button', { name: 'Save rates' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText('Discount rate for the optimisation (annuity, %)'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText(RATE_WORDS.lp), { target: { value: '' } })
     expect(save.disabled).toBe(true)
   })
 })

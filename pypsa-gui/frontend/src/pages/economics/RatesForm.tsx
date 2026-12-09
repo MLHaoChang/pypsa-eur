@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { simulationApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import { RATE_WORDS } from './rateWords'
 
 /** A rate stored as a share, in percent at the form's precision ("5.5"); the section-7
  *  summary shows both rates with it, so summary and form never differ. */
@@ -45,10 +46,10 @@ export default function RatesForm() {
       </div>
       <div className="grid grid-cols-2 gap-3 p-3 max-w-md">
         <label className="flex flex-col gap-0.5 text-[10px] text-muted">
-          Discount rate for the optimisation (annuity, %)
-          <input type="number" step="0.1" value={rate} onChange={e => setRate(e.target.value)} aria-label="Discount rate for the optimisation (annuity, %)"
+          {RATE_WORDS.lp}
+          <input type="number" step="0.1" value={rate} onChange={e => setRate(e.target.value)} aria-label={RATE_WORDS.lp}
             className="bg-bg border border-border rounded px-1.5 py-0.5 text-xs font-mono text-text" />
-          <span>Annualises each overnight cost over its lifetime with the annuity factor r(1+r)^L / ((1+r)^L−1); an asset's own rate overrides it. Typical: 5–10 %. A nominal rate needs the inflation rate beside it.</span>
+          <span>In %. Annualises each overnight cost over its lifetime with the annuity factor r(1+r)^L / ((1+r)^L−1); an asset's own rate overrides it. Typical: 5–10 %. A nominal rate needs the inflation rate beside it.</span>
         </label>
         <label className="flex flex-col gap-0.5 text-[10px] text-muted">
           Inflation rate (%)

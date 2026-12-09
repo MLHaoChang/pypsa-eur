@@ -23,6 +23,7 @@ import {
 } from './financeModel'
 import { ACTION } from './actionStyle'
 import { figureName } from '../../../utils/figureWords'
+import { RATE_WORDS } from '../../economics/rateWords'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 const ESCALATION: EscalationClass[] = ['opex', 'fuel', 'tariff', 'ppa', 'export', 'capex']
@@ -503,7 +504,7 @@ function Form({ d, set, errors, report, assets }: {
       </fieldset>
       <fieldset className="border border-border rounded p-2 space-y-1">
         <legend className="font-semibold">Rates (nominal, as shares: 0.07 = 7 %)</legend>
-        <NumField label="WACC for the investment case" value={d.wacc_nominal} errors={e('wacc_nominal')}
+        <NumField label={RATE_WORDS.wacc} value={d.wacc_nominal} errors={e('wacc_nominal')}
                   hint="Discounts the investment case’s cashflows. The optimisation uses its own discount rate, beside it in Finance."
                   onChange={v => set('wacc_nominal', v)} />
         <NumField label="Cost of equity" value={d.cost_of_equity} errors={e('cost_of_equity')}

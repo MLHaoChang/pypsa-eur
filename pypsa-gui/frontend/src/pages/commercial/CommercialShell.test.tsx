@@ -10,6 +10,7 @@ import {
   marketsRows, pricesRows,
 } from './CommercialShell'
 import FIELD_TAGS from './fieldTags.generated.json'
+import { RATE_WORDS } from '../economics/rateWords'
 
 vi.mock('../results/investment/TariffSection', () => ({ default: () => <div data-testid="ic-tariff" /> }))
 vi.mock('../results/investment/ContractsEditor', () => ({ default: () => <div data-testid="ic-contracts" /> }))
@@ -111,8 +112,8 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
     expect(value('markets', 'Export price')).toBe('Day-ahead export price')
     expect(value('markets', 'Wholesale import price')).toBe('Not set')
     // The two rates side by side in one format: percent, at RatesForm's precision.
-    expect(value('finance', 'Discount rate for the optimisation (annuity)')).toMatch(/^5\.5 %Annualises/)
-    expect(value('finance', 'WACC for the investment case')).toMatch(/^7 %Discounts/)
+    expect(value('finance', RATE_WORDS.lp)).toMatch(/^5\.5 %Annualises/)
+    expect(value('finance', RATE_WORDS.wacc)).toMatch(/^7 %Discounts/)
     expect(value('finance', 'Analysis years')).toBe('20')
     expect(value('parties', 'Asset owners')).toBe('PV: Investor B')
     expect(value('parties', 'Export revenue goes to')).toBe('The site party, IPP Co')

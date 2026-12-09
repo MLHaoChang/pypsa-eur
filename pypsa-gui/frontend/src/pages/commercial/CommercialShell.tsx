@@ -25,6 +25,7 @@ import { useUIStore } from '../../store/uiStore'
 import { displayName } from '../../utils/displayName'
 import { nk } from '../../utils/queryKeys'
 import RatesForm, { pct } from '../economics/RatesForm'
+import { RATE_WORDS } from '../economics/rateWords'
 import { idWords, useProjectCurrency } from '../results/commercialResults'
 import { SiteConnectionSummary } from '../economics/SiteConnectionLink'
 import SolveAssumptionsSummary from '../economics/SolveAssumptionsSummary'
@@ -188,9 +189,9 @@ export function marketsRows(cfg: CommercialConfig | null | undefined,
 
 export function financeRows(fin: FinanceInputs | null | undefined, lpRate: number | null | undefined): Row[] {
   return [
-    { label: 'Discount rate for the optimisation (annuity)', value: percent(lpRate),
+    { label: RATE_WORDS.lp, value: percent(lpRate),
       hint: 'Annualises each asset’s cost in the optimisation.' },
-    { label: 'WACC for the investment case', value: percent(fin?.wacc_nominal),
+    { label: RATE_WORDS.wacc, value: percent(fin?.wacc_nominal),
       hint: 'Discounts the investment case’s cashflows.' },
     { label: 'Analysis years', value: fin?.analysis_years == null ? NOT_SET : String(fin.analysis_years) },
   ]
