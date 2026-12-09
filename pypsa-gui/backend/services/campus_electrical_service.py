@@ -2733,7 +2733,12 @@ def _psse_bundle_dirs(root: Path) -> list:
     """The bundle folders under ``root``: real directories only, never a symlink."""
     if not root.is_dir() or root.is_symlink():
         return []
-    return sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink())
+    def order(p: Path) -> tuple:
+        # ``p2030_h9`` before ``p2030_h10``: period and hour as numbers, not text.
+        m = re.search(r"p(\d+)_h(\d+)$", p.name)
+        return (0, 0, 0, p.name) if m is None else (1, int(m[1]), int(m[2]), p.name)
+
+    return sorted((p for p in root.iterdir() if p.is_dir() and not p.is_symlink()), key=order)
 
 
 def psse_bundles(project) -> dict:
