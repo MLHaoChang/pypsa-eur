@@ -1,0 +1,8 @@
+{
+  "kinds": {
+    "gc_not_in_force": {
+      "surface": "inline",
+      "why": "Every grid-compliance tracker write (status, data, freeze, comments, pack) is refused with 409 when the project's grid code does not put the SAGC/TRGC chain in force (GRID-04); the message names the grid code that applies and says the recorded deliverables are kept."
+    }
+  }
+}

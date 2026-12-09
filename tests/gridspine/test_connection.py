@@ -157,7 +157,7 @@ def test_the_generic_band_applies_at_every_voltage(kv):
 
 def test_the_shipped_profiles_are_listed():
     codes = list_grid_codes()
-    assert set(codes) == {"eu_rfg_dcc_ce", "generic_assumed", "us_ieee2800_nerc"}
+    assert set(codes) == {"eu_rfg_dcc_ce", "generic_assumed", "us_ieee2800_nerc", "sagc_assumed"}
     assert "generic" in codes["generic_assumed"].lower()
 
 

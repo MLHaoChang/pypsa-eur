@@ -19,6 +19,16 @@ import json
 from fastapi import HTTPException
 
 
+def _in_force(state: dict) -> dict:
+    """GRID-04: whether the chain applies, why (``note``), and the grid code it follows."""
+    return {
+        "applies": state["applies"],
+        "basis": state["basis"],
+        "grid_code": state["grid_code"]["title"],
+        "note": state["note"],
+    }
+
+
 def grid_compliance_get(code: str | None = None) -> dict:
     from routers import grid_compliance as route
     from services.chat_tools import _acting, _report_project
@@ -53,8 +63,9 @@ def grid_compliance_get(code: str | None = None) -> dict:
         full["data"] = kept
         if len(kept) < len(data):
             full["data_omitted"] = len(data) - len(kept)
-        return full
+        return {**_in_force(state), **full}
     return {
+        **_in_force(state),
         "statuses": state["statuses"],
         "has_campus_input": state["has_campus_input"],
         # A field left out is empty: no blockers, no freeze, no open comment.
