@@ -1,6 +1,6 @@
 # Evidence-only study report: the Executive summary holds no figures, only generic disclosures
 
-Status: needs-triage
+Status: ready-for-agent (owner RPT-04 (a): lead the Executive summary with the headline figures that exist; drop caveats and chapters for studies the site type lacks)
 Severity: major
 Area: reports (e2e walkthrough 2026-12-09)
 
