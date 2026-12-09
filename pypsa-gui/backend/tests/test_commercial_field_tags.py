@@ -223,3 +223,11 @@ def test_connection_fee_is_what_add_fee_term_reads():
     assert FT.CONNECTION_TAGS["capacity_fee"].cls == "lp_input"
     assert ConnectionAgreement(kind="firm", import_cap_mw=1.0, available_from=date(2030, 1, 1),
                                capacity_fee=_item("capacity", "per_kw_year")).capacity_fee
+
+
+def test_only_a_ppa_changes_dispatch():
+    # The predicate checks the type, not the flag alone: a non-PPA carrying
+    # `changes_dispatch` (a hand-edited payload) still settles after the solve.
+    odd = SimpleNamespace(type="cfd", id="c", changes_dispatch=True)
+    assert FT.contract_class(odd) == "commercial"
+    assert dispatch_ppas(SimpleNamespace(contracts=[odd])) == []
