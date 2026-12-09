@@ -3,7 +3,7 @@
 
 # 227 `experiments.py` reads both fingerprint forms back to back outside `one_input_walk()`
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

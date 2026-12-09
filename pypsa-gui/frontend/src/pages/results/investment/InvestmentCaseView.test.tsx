@@ -257,14 +257,15 @@ describe('InvestmentCaseView', () => {
     expect(h('llcr')).toBe('not established')
     expect(h('plcr')).toBe('not established')
     expect(h('lcoe')).toBe('55.50 per MWh')
-    expect(h('ppa_price')).toBe('not established')
+    // No PPA price solve was asked for (solve_ppa_status null): nothing to establish, said so (finance-2 walk).
+    expect(h('ppa_price')).toMatch(/^n\/a: no PPA price was asked for/)
     // No storage in the case: no LCOS row; no basis stated: said so.
     expect(screen.queryByTestId('ic-headline-lcos')).toBeNull()
     expect(screen.getByTestId('ic-basis').textContent).toBe('Price basis: not stated')
     // Never a zero or a blank where the report establishes nothing.
     for (const el of screen.getByTestId('ic-headlines').querySelectorAll('dd')) {
       expect(el.textContent?.trim()).not.toBe('')
-      if (el.getAttribute('data-established') === 'false') expect(el.textContent).toMatch(/^not established/)
+      if (el.getAttribute('data-established') === 'false') expect(el.textContent).toMatch(/^(not established|n\/a: )/)
     }
 
     const gate = screen.getByTestId('ic-wacc-gate')
@@ -408,6 +409,15 @@ describe('InvestmentCaseView', () => {
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent).toMatch(/a solve is running/)
     expect(screen.getByTestId('ic-stale').textContent).not.toMatch(/changed/)
+  })
+
+  it('an all-equity report says its debt ratios do not apply (finance walk 05)', async () => {
+    api.getReport.mockResolvedValue({ ...REPORT, min_dscr: null, avg_dscr: null, llcr: null, plcr: null,
+      sections: { ...REPORT.sections, debt: { status: 'ok', payload: { tranches: [], min_dscr: null, avg_dscr: null, llcr: null, plcr: null } } } })
+    renderView()
+    await screen.findByTestId('ic-report')
+    expect(screen.getByTestId('ic-headline-min_dscr').textContent).toBe('n/a: there is no debt')
+    expect(screen.getByTestId('ic-headline-plcr').textContent).toBe('n/a: there is no debt')
   })
 
   it('an export-only report (no sections) still says what is not established', async () => {

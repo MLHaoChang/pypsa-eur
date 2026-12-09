@@ -43,6 +43,7 @@ DELETE /api/campus-electrical/{name}/grid-readiness/limits/{item}  write path:na
 PUT    /api/campus-electrical/{name}/grid-readiness/limits/{item}  write path:name
 PATCH  /api/campus-electrical/{name}/island  write path:name
 PUT    /api/campus-electrical/{name}/island  write path:name
+POST   /api/campus-electrical/{name}/island/control-strategy/apply  write path:name
 DELETE /api/campus-electrical/{name}/island/cuts  write path:name
 POST   /api/campus-electrical/{name}/island/cuts/apply  write path:name
 POST   /api/campus-electrical/{name}/island/cuts/apply/cancel  write path:name
@@ -303,6 +304,7 @@ POST   /api/projects/{name}/studies/{study_id}/supply-architectures  write path:
 POST   /api/projects/{name}/studies/{study_id}/supply-architectures/abort  write path:name
 POST   /api/projects/{name}/studies/{study_id}/system-type-map  write path:name
 POST   /api/projects/{name}/studies/{study_id}/system-type-map/abort  write path:name
+POST   /api/projects/{name}/study-chain/data-request  write path:name
 POST   /api/projects/{name}/uploads  write path:name
 DELETE /api/projects/{name}/uploads/{file_id}  write path:name
 PUT    /api/projects/{name}/worksheet  write path:name

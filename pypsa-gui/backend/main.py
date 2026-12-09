@@ -86,6 +86,7 @@ from routers import (
     clustering,
     adequacy_worksheet,
     eh_front,
+    product_cost,
     flow,
     study_chain,
     time_base_fidelity,
@@ -437,7 +438,7 @@ _DISPATCH_INVALIDATE_PREFIXES = ("/api/network/",)
 # A value edit of one of these through `PUT /api/network/<route>/<name>` keeps the last run's dispatch when its
 # shape still matches the network: the run reads stale by its input fingerprint instead of vanishing (pg 13).
 _VALUE_EDIT_ROUTES = frozenset({"generators", "loads", "lines", "links", "storage_units", "stores"})
-_VALUE_EDIT_CLASSES = frozenset({"Generator", "Load", "Line", "Link", "StorageUnit", "Store"})  # the Expert table's `PATCH /_bulk`
+from services.dispatch_status import VALUE_EDIT_CLASSES as _VALUE_EDIT_CLASSES  # noqa: E402 — the Expert table's `PATCH /_bulk`; the chat seam reads it too (pg15)
 _DISPATCH_INVALIDATE_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
 _AUTH_PUBLIC_PATHS = {
     "/api/auth/forgot-password",
@@ -1460,6 +1461,8 @@ app.include_router(operational_gap.router, prefix="/api/results", tags=["results
 app.include_router(scuc.router, prefix="/api/results", tags=["results"])
 # The Energy Hub study's front stage (DC 01): read-only.
 app.include_router(eh_front.router, prefix="/api/results", tags=["results"])
+# The cost per tonne of ammonia (guided-results 10): read-only.
+app.include_router(product_cost.router, prefix="/api/results", tags=["results"])
 # Per-asset "Asset Detail" results (Phase 1). Mounted AFTER results_router so
 # the more specific /api/results/asset/... prefix registers without being
 # shadowed; the two routers don't share any literal path segments in practice

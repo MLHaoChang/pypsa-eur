@@ -927,9 +927,27 @@ def test_a_new_all_blank_part_column_leaves_the_fingerprint(client, install_netw
 
 
 def test_owned_columns_are_empty_for_a_class_without_parts():
-    from services.asset_schema.derive import owned_columns
+    """A class with no parts owns nothing. The Generator has parts since DC study chain 03 (the fuel cell's stack
+    and bop), each with its own life, so it owns the costs and the lifetime, but only on a row that prices a part:
+    a plain generator's cost edit is not refused."""
+    from services.asset_schema.derive import has_parts, owned_columns
+    from services.network_crud import check_parts_own_costs
 
-    assert owned_columns("Generator") == ()
+    assert owned_columns("Link") == ()
+    assert owned_columns("Generator") == (
+        "capital_cost",
+        "fom_cost",
+        "overnight_cost",
+        "lifetime",
+    )
+    plain = {"capital_cost": 50_000.0, "lifetime": 25.0}
+    assert not has_parts("Generator", plain)
+    check_parts_own_costs(
+        "Generator",
+        plain,
+        before=plain,
+        submitted={"capital_cost": 60_000.0, "lifetime": 20.0},
+    )
     assert owned_columns("StorageUnit") == (
         "capital_cost",
         "fom_cost",

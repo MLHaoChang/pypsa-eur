@@ -7,6 +7,7 @@
 // "not stated" (plan C12) — never 0. The server judges every combination; its
 // 422 is mapped to the field it names (the WP3.7 pattern).
 import { listWords } from './businessCaseModel'
+import { KPI_REASON } from './businessCaseReport'
 import type {
   CashflowLine, FinanceInputs, InvestmentCaseReportPayload, InvestmentCaseStudy, IcSectionState,
 } from '../../../api/types'
@@ -14,6 +15,7 @@ import type { CompletenessRow } from '../../../components/CompletenessChips'
 import type { FlowSectionId } from '../../../api/flow'
 import { fmtAmount } from './valueFlows'
 import { figureName } from '../../../utils/figureWords'
+import { fmtEnergy } from '../../../utils/format'
 
 /** The form's draft: a stored object, or a new one the server will judge. */
 export type FinanceDraft = Partial<FinanceInputs> & Record<string, unknown>
@@ -133,7 +135,7 @@ export function sectionOf(report: InvestmentCaseReportPayload | null | undefined
   return isObj(s) ? s as IcSectionState : null
 }
 
-function payloadOf(report: InvestmentCaseReportPayload | null | undefined, name: string): Obj {
+export function payloadOf(report: InvestmentCaseReportPayload | null | undefined, name: string): Obj {
   const p = sectionOf(report, name)?.payload
   if (!isObj(p)) return {}
   // A payload may nest its metrics; both levels are read.
@@ -155,6 +157,8 @@ export interface Headline {
   asks?: string
   /** A plain note on the figure itself (shown under it, muted). */
   aside?: string
+  /** Why the figure does not exist at all (not that it is missing): shown as `n/a: <reason>`. */
+  notApplicable?: string
 }
 
 interface HeadlineSpec {
@@ -231,13 +235,18 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
     if (value === null) {
       const sec = h.section ? sectionOf(report, h.section) : null
       note = (isObj(raw) && typeof raw.reason === 'string' ? raw.reason : null)
-        ?? (h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' ? payload.solve_ppa_status : null)
+        ?? (h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' ? solvePpaStatusWords(payload.solve_ppa_status) : null)
         ?? (h.storage ? lcosReason(payload, h.id === 'lcos_real', lcosReasonWords) : null)
         ?? (sec && sec.status !== 'ok' ? sec.note ?? `the ${h.section} section is ${sec.status.replace(/_/g, ' ')}` : null)
     }
     const noteCode = value === null && h.storage && note !== null ? lcosReason(payload, h.id === 'lcos_real', r => r) : null
+    // The debt ratios of an all-equity case: no tranche, so no figure to establish (as the business case says).
+    const noDebt = value === null && h.section === 'debt'
+      && Array.isArray(payloadOf(report, 'debt').tranches) && (payloadOf(report, 'debt').tranches as unknown[]).length === 0
+    // No PPA price was asked for (the engine solves one only when the finance inputs ask): nothing to establish.
+    const noPpaSolve = value === null && h.id === 'ppa_price' && 'solve_ppa_status' in payload && payload.solve_ppa_status == null
     out.push({ id: h.id, label: h.label, kind: h.kind, value, note, ...(noteCode ? { noteCode } : {}),
-      ...(h.asks ? { asks: h.asks } : {}) })
+      ...(h.asks ? { asks: h.asks } : {}), ...(noDebt ? { notApplicable: KPI_REASON.no_debt } : noPpaSolve ? { notApplicable: PPA_NOT_ASKED } : {}) })
   }
   // H2e: "of which avoided CO2 cost" beside the NPV, when the case prices CO2
   // (gatekeeper Q1: lenders ask). Undiscounted over the horizon; a priced but
@@ -310,6 +319,29 @@ function lcosReasonWords(reason: string): string {
   const colon = reason.indexOf(':')
   const words = LCOS_REASON_WORDS[colon < 0 ? reason : reason.slice(0, colon)]
   return words ? words(colon < 0 ? '' : reason.slice(colon + 1)) : UNDESCRIBED_REASON
+}
+
+const PPA_NOT_ASKED = 'no PPA price was asked for. Ask for one under Solve for a PPA price in the finance inputs.'
+
+/** Why the solved PPA price is not established, in words (the engine's `solve_ppa_status`). */
+const SOLVE_PPA_STATUS_WORDS: Record<string, string> = {
+  solve_ppa_ambiguous_contract: 'the case has more than one owner-sold PPA: name the one to solve in the finance inputs',
+  solve_ppa_contract_not_found: 'no PPA with that name is in the case',
+  solve_ppa_not_linear: 'that contract is not a fixed-price PPA, so its price cannot be solved',
+  solve_ppa_not_owner_sold: 'that contract is not sold by the owner',
+  solve_ppa_needs_redispatch: 'that contract changes the dispatch, so its price needs a new optimisation',
+  solve_ppa_price_unknown: 'that contract states no price to solve',
+  solve_ppa_cash_not_established: 'the cash flow is not established',
+  solve_ppa_no_root: 'no price reaches the target IRR',
+  solve_ppa_irr_ambiguous: 'more than one price reaches the target IRR',
+}
+
+function solvePpaStatusWords(status: string): string {
+  const colon = status.indexOf(':')
+  const head = colon < 0 ? status : status.slice(0, colon)
+  const tail = colon < 0 ? '' : status.slice(colon + 1)
+  if (head === 'solve_ppa_no_root' && tail === 'target_met_at_zero_price') return 'the target IRR is met even at a zero price'
+  return SOLVE_PPA_STATUS_WORDS[head] ?? UNDESCRIBED_REASON
 }
 
 /** The price basis in words ("real basis, 2020 EUR", or "nominal basis, costs in
@@ -792,6 +824,22 @@ const STREAM_FLAG = (stream: string) => (check: string) => check === 'irr_multip
   ? `The ${stream} changes sign more than once, so its IRR is not unique. The NPV is unaffected.`
   : UNDESCRIBED_FLAG
 
+/** ' in period 2031', or nothing for the single-period placeholder `_` (finance_case.py) that is no period name. */
+const inPeriod = (period: string) => (period && period !== '_' ? ` in period ${period}` : '')
+
+/** A solved energy figure for a sentence, scaled by `fmtEnergy`; the raw text when it is no number. */
+function energyWords(raw: string): string {
+  const n = Number(raw)
+  return Number.isFinite(n) ? fmtEnergy(n) : raw
+}
+
+/** `<kind>:<id>` of an export that degrades with generation: a bill item or the export price (finance_case.py). */
+function exportTargetWords(v: string): string {
+  const at = v.indexOf(':')
+  const [kind, id] = at < 0 ? ['', v] : [v.slice(0, at), v.slice(at + 1)]
+  return kind === 'bill' ? `the ${assetLabel(id)} bill item` : kind === 'export_price' ? 'the export price' : assetLabel(id)
+}
+
 const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   project_pre_tax: STREAM_FLAG('project cash flow before tax'),
   project_post_tax: STREAM_FLAG('project cash flow after tax'),
@@ -800,8 +848,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   ledger_party_unknown: v => `The paying or receiving party is not established for ${v}.`,
   difference_line_single_class: v => `The whole difference on ${v} escalates in one class because its volume could not be allocated.`,
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,
-  export_degrades_by_generation_share: v => `Export on ${v} degrades in proportion to each owner's generator output.`,
-  degradation_bill_value_negative: v => `The bill value attributed to degradation is negative in period ${v}.`,
+  export_degrades_by_generation_share: v => `Export revenue on ${exportTargetWords(v)} degrades in proportion to each owner's generator output.`,
+  degradation_bill_value_negative: v => `The bill value attributed to degradation is negative${inPeriod(v)}.`,
   degradation_dispatch_not_established: v => `The cycling of ${assetLabel(v)} is not established from the solved dispatch in at least one period.`,
   degradation_not_established: v => `The cycling of ${assetLabel(v)} is not established for every year in force, so its life from cycling is not applied.`,
   degradation_part_ambiguous: v => `${sentenceStart(assetLabel(v))} has several parts and none is its energy part, so its life from cycling is not applied.`,
@@ -822,7 +870,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   counterfactual_reference_purchase_unused: v => `The reference purchase for ${assetLabel(v)} is unused in the comparison.`,
   counterfactual_purchase_replaces: v => `The comparison's reference purchase replaces ${assetLabel(v)} instead of counting both.`,
   counterfactual_not_established: v => `The comparison site is not established: ${v.replace(/_/g, ' ')}.`,
-  counterfactual_bill_not_established: v => `The comparison site's bill is not established in period ${v}.`,
+  counterfactual_bill_not_established: v => `The comparison site's bill is not established${inPeriod(v)}.`,
   counterfactual_commodity_omitted: v => `The comparison omits the commodity line: ${v.replace(/_/g, ' ')}.`,
   counterfactual_keeps_contract: v => `The comparison keeps contract ${v}, which exists without the owner's assets.`,
   baseline_removed: v => `The site-today baseline removes ${assetLabel(v)}.`,
@@ -836,11 +884,11 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcos_surplus_price_floored: v => `Negative surplus charging prices for ${assetLabel(v)} are floored at zero.`,
   lcos_charge_from_surplus_unpriced: v => {
     const split = v.lastIndexOf(':')
-    return `${assetLabel(v.slice(0, split))} charges from ${v.slice(split + 1)} MWh of surplus generation; no export price is set.`
+    return `${assetLabel(v.slice(0, split))} charges from ${energyWords(v.slice(split + 1))} of surplus generation. No export price is set.`
   },
   lcos_charge_from_surplus_at_export_price: v => {
     const split = v.lastIndexOf(':')
-    return `${assetLabel(v.slice(0, split))} charges from ${v.slice(split + 1)} MWh of surplus generation, valued at the export price.`
+    return `${assetLabel(v.slice(0, split))} charges from ${energyWords(v.slice(split + 1))} of surplus generation, valued at the export price.`
   },
   extra_asset_may_double_count: v => `${assetLabel(v)} may duplicate a transformer or cable already costed in the network.`,
   not_built: v => `${assetLabel(v)} was sized to zero in a later period and is not bought.`,
@@ -862,6 +910,13 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',
   island_critical_load_mw: v => `The island capability carries a mean critical load of ${v} MW.`,
+  contract_ends: v => {
+    const at = v.lastIndexOf(':')
+    return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} pays until ${v.slice(at + 1)}, inside the case's horizon: `
+      + 'its revenue stops after that year.'
+  },
+  solve_ppa_irr_multiple_sign_changes: () => 'The cash flow behind the solved PPA price changes sign more than once, '
+    + 'so the price that reaches the target IRR is not unique.',
   lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,

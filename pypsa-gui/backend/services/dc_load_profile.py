@@ -31,6 +31,7 @@ import pandas as pd
 
 from models.dc_compute_spec import WorkloadMixSpec
 from models.flex_archetypes import AiWorkloadSpec, DataCentreLoadSpec, DcPhase
+from services import dc_layout
 from services.dc_workload_shapes import shape_utilisation
 
 #: The key in a project's ``eh_template.json`` that carries the spec, the
@@ -298,8 +299,11 @@ def _compute_text(spec: DataCentreLoadSpec) -> str:
             f"accelerators per phase: {', '.join(f'{n:g}' for n in c.accelerator_counts)}")
 
 
-def ledger(spec: DataCentreLoadSpec, timezone: str | None) -> list[dict]:
-    """Ledger rows for every assumed input the profile and envelope read."""
+def ledger(spec: DataCentreLoadSpec, timezone: str | None,
+           layout: dc_layout.Resolved | None = None) -> list[dict]:
+    """Ledger rows for every assumed input the profile and envelope read, and
+    (DC 14) the layout's when ``spec.layout`` is set, from its resolution
+    ``layout``."""
     w = workload(spec)
     rows = [
         ("AI workload steps",
@@ -350,9 +354,26 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None) -> list[dict]:
           if spec.project_start else []),
         *([("grid connection date", spec.connection_date.isoformat(), "connection_date")]
           if spec.connection_date else []),
+        *(_layout_rows(spec, layout) if spec.layout is not None else []),
     ]
-    return [{"item": item, "value": value, "source": "assumed", "note": SOURCES[key]}
+    # The layout's notes stay out of SOURCES, which the envelope dumps (DC 14:
+    # a block without a layout is byte-equal to before).
+    notes = {**SOURCES, **dc_layout.SOURCES} if spec.layout is not None else SOURCES
+    return [{"item": item, "value": value, "source": "assumed", "note": notes[key]}
             for item, value, key in rows]
+
+
+def _layout_rows(spec: DataCentreLoadSpec, layout) -> list[tuple[str, str, str]]:
+    """The DC 14 layout's rows; a layout is resolved against the template's
+    series before its marker is written (``eh_templates.dc_load_spec``)."""
+    if layout is None:
+        raise ValueError("dc_load.layout: resolve the layout before writing its ledger")
+    return dc_layout.ledger_rows(spec.layout, layout, build_out_it_mw(spec))
+
+
+def build_out_it_mw(spec: DataCentreLoadSpec) -> float:
+    """The largest phase's IT MW: the campus layout is sized on it (owner C5)."""
+    return max(p.it_mw for p in spec.phases)
 
 
 def _architecture_rows(spec: DataCentreLoadSpec) -> list[tuple[str, str, str]]:
@@ -369,15 +390,21 @@ def _basis_snapshots(spec: DataCentreLoadSpec) -> pd.DatetimeIndex:
     return pd.date_range(f"{year}-01-01", f"{year}-12-31 23:00", freq="1h")
 
 
-def meta_block(spec: DataCentreLoadSpec, timezone: str | None) -> dict:
+def meta_block(spec: DataCentreLoadSpec, timezone: str | None,
+               layout: dc_layout.Resolved | None = None) -> dict:
     """What a project's ``eh_template.json`` carries under ``META_KEY``. An
-    unset architecture is not stored, so it reloads as "ac", assumed (DC 05)."""
+    unset architecture is not stored, so it reloads as "ac", assumed (DC 05).
+    With a DC 14 layout, ``layout`` (its resolution) adds the ``layout`` key;
+    without one the block is byte-equal to before."""
     dump = spec.model_dump(mode="json")
     if "architecture" not in spec.model_fields_set:
         dump.pop("architecture", None)
-    return {"spec": dump, "time_basis": time_basis(timezone),
-            "ambient": ambient_basis(spec, _basis_snapshots(spec), timezone),
-            "envelope": dynamic_envelope(spec), "ledger": ledger(spec, timezone)}
+    block = {"spec": dump, "time_basis": time_basis(timezone),
+             "ambient": ambient_basis(spec, _basis_snapshots(spec), timezone),
+             "envelope": dynamic_envelope(spec), "ledger": ledger(spec, timezone, layout)}
+    if spec.layout is not None:
+        block["layout"] = layout.block()
+    return block
 
 
 AMBIENT_FIELDS = ("ambient_annual_mean_c", "ambient_seasonal_amplitude_k",

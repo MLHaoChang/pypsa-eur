@@ -23,7 +23,7 @@ import { useChapterTiles } from '../ChaptersSection'
 import { TABS } from '../../Results'
 import { useHubDesignStore } from '../hubDesignStore'
 import { useResultsOutOfDate } from '../../../hooks/useResultsOutOfDate'
-import { OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 
@@ -133,9 +133,12 @@ function LcoeFigure({ read }: { read: { kind: 'card'; card: HeadlineCard | null 
   const { value, basis } = headlineFigure(card)
   // No link of its own: LCOE lives on the Investment case tab, which the NPV figure already opens
   // (one entry point per destination, UX 23, 5).
+  // After an input edit the card is the last run's (provenance-graph 14): shown, marked stale.
+  const shownStale = outOfDate && cardState(card) === 'ready'
   return (
     <Kpi headline testId="hub-results-lcoe" label={words.label} value={value} basis={basis}
-      caveat={card.caveat} state={cardState(card)} reason={card.reason ?? undefined} />
+      caveat={card.caveat} state={shownStale ? 'stale' : cardState(card)}
+      reason={shownStale ? OUT_OF_DATE_FIGURES_REASON : card.reason ?? undefined} />
   )
 }
 
@@ -149,6 +152,17 @@ export function Co2Figure({ card }: { card: HeadlineCard }) {
     <Kpi headline testId="hub-results-co2" label={words.label} value={value} basis={basis}
       state={cardState(card)} reason={card.reason ?? undefined}
       link={{ label: `${words.tabLabel} ›`, onClick: () => showResultsTab(words.tab, { from: 'Results' }) }} />
+  )
+}
+
+/** A hydrogen card (guided-results 11): the Expert strip's figure, read from the lcoh result; no link,
+ *  since the tab that holds it is Expert-only. */
+export function HydrogenFigure({ card }: { card: HeadlineCard }) {
+  const words = HEADLINE_WORDS[card.id]
+  const { value, basis } = headlineFigure(card)
+  return (
+    <Kpi headline testId={`hub-results-${card.id.replace('_', '-')}`} label={words.label} value={value} basis={basis}
+      state={cardState(card)} reason={card.reason ?? undefined} />
   )
 }
 
@@ -251,6 +265,8 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
   const lcoe = headline.data?.cards.find(c => c.id === 'lcoe') ?? null
   // Only while a CO₂ limit is set: the backend sends the card then (DC review 02).
   const co2 = headline.data?.cards.find(c => c.id === 'co2_annual') ?? null
+  // Only where the network has an electrolyser: the backend sends the cards then (guided-results 11).
+  const h2Cards = (headline.data?.cards ?? []).filter(c => c.id === 'hydrogen_cost' || c.id === 'hydrogen_output')
   const rel = tiles.find(t => t.id === 'reliability')
   const npv = tiles.find(t => t.id === 'investment')
   const figures: HeadlineFigureState[] = [
@@ -260,6 +276,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
     })),
     ...(lcoe ? [{ label: HEADLINE_WORDS.lcoe.label, state: cardState(lcoe) }] : []),
     ...(co2 ? [{ label: HEADLINE_WORDS.co2_annual.label, state: cardState(co2) }] : []),
+    ...h2Cards.map(c => ({ label: HEADLINE_WORDS[c.id].label, state: cardState(c) })),
   ]
   const note = mixedSourceNote(figures)
   return (
@@ -286,6 +303,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
           <LcoeFigure read={headline.isError ? { kind: 'failed' } : headline.data ? { kind: 'card', card: lcoe } : { kind: 'none' }} />
         )}
         {co2 && <Co2Figure card={co2} />}
+        {h2Cards.map(c => <HydrogenFigure key={c.id} card={c} />)}
       </div>
       {note && <p role="note" data-testid="hub-results-mixed" className="text-[11.5px] text-muted">{note}</p>}
       {reliability.lole != null && (

@@ -88,6 +88,17 @@ describe('the report', () => {
     expect(rows.some(h => h.id === 'lcoe_real')).toBe(false)
   })
 
+  it('the debt ratios of an all-equity case read as not applicable, not as not established (finance walk 05)', () => {
+    const debt = (tranches: unknown[]) => headlines({ sections: { debt: { status: 'ok', payload: {
+      tranches, min_dscr: null, avg_dscr: null, llcr: null, plcr: null } } } })
+    const ratios = (rows: ReturnType<typeof headlines>) => rows.filter(h => ['min_dscr', 'avg_dscr', 'llcr', 'plcr'].includes(h.id))
+    expect(ratios(debt([])).map(h => h.notApplicable)).toEqual(Array(4).fill('there is no debt'))
+    // With a tranche a missing ratio is still a missing figure.
+    expect(ratios(debt([{ name: 'senior' }])).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
+    // No debt section at all says nothing either way.
+    expect(ratios(headlines({ sections: {} })).map(h => h.notApplicable)).toEqual(Array(4).fill(undefined))
+  })
+
   it('the storage LCOS shows only with storage, a null one with its reason', () => {
     const none = headlines({ sections: { project: { status: 'ok', payload: {
       lcos_nominal_per_mwh: null, lcos: { assets: {}, reasons: ['no_storage'] } } } } })
@@ -336,7 +347,7 @@ describe('project finance flags in plain words', () => {
       'The comparison excludes 12.5 MWh of shed load.',
       'The sampled operating cash is scaled to a full year by a factor of 52.',
       'The CO2 price is in 2025 money; the real case is in 2020 money.',
-      'bess charges from 4.5 MWh of surplus generation, valued at the export price.',
+      'bess charges from 4.50 MWh of surplus generation, valued at the export price.',
     ])
   })
   it('words the battery degradation flags, naming the asset and what is not applied or costed', () => {
@@ -441,6 +452,28 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(projectFlagWords(['project_post_tax:something_new'])).toEqual([UNDESCRIBED_FLAG])
   })
 
+  it('words the IPP report caveats the walkthrough found unworded or raw (finance walk 02-04)', () => {
+    const words = projectFlagWords([
+      'contract_ends:ppa_pv:2039',
+      'solve_ppa_irr_multiple_sign_changes',
+      'degradation_bill_value_negative:_',
+      'degradation_bill_value_negative:2031',
+      'export_degrades_by_generation_share:bill:injection',
+      'export_degrades_by_generation_share:export_price:export_price',
+      'lcos_charge_from_surplus_at_export_price:bess:47832.74',
+    ])
+    expect(words).toEqual([
+      "Contract ppa pv pays until 2039, inside the case's horizon: its revenue stops after that year.",
+      'The cash flow behind the solved PPA price changes sign more than once, so the price that reaches the target IRR is not unique.',
+      'The bill value attributed to degradation is negative.',
+      'The bill value attributed to degradation is negative in period 2031.',
+      "Export revenue on the injection bill item degrades in proportion to each owner's generator output.",
+      "Export revenue on the export price degrades in proportion to each owner's generator output.",
+      'bess charges from 47.83 GWh of surplus generation, valued at the export price.',
+    ])
+    expect(words.join(' ')).not.toMatch(/_|bill:/)
+  })
+
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
     expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)
@@ -508,5 +541,19 @@ describe('the LCOS reason words cover what lcos.py emits (GK, exact set)', () =>
       'charging_cost_not_established', 'escalation_missing', 'om_not_established', 'capex_not_established',
       'overnight_cost_missing', 'terminal_needs_part_lifetimes', 'terminal_part_unknown', 'terminal_needs_lp_rate',
       'no_discharge', 'real_not_established']))
+  })
+
+  it('a solved PPA price that is not established says why in words, never as a code (finance-2 walk)', () => {
+    const row = (status: string) => headlines({ ppa_price_for_target_irr_eur_per_mwh: null, sections: { project: {
+      status: 'ok', payload: { solved_ppa_price: null, solve_ppa_status: status } } } }).find(h => h.id === 'ppa_price')!
+    const ambiguous = row('solve_ppa_ambiguous_contract')
+    expect(ambiguous.note).toMatch(/more than one owner-sold PPA/)
+    expect(ambiguous.noteCode).toBeUndefined()
+    expect(row('solve_ppa_no_root:target_met_at_zero_price').note).toMatch(/even at a zero price/)
+    expect(row('solve_ppa_irr_ambiguous:2').note).toMatch(/more than one price/)
+    expect(row('solve_ppa_brand_new').note).toBe(UNDESCRIBED_REASON)
+    // No solve asked for: nothing to establish, said so (the engine solves a PPA price only when asked).
+    expect(row(null as unknown as string).notApplicable).toMatch(/no PPA price was asked for/)
+    expect(ambiguous.notApplicable).toBeUndefined()
   })
 })

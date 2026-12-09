@@ -27,3 +27,5 @@ Rewrite each note in plain names (spec §3.6), then make `report` fail a determi
 
 - `report(...)["metrics"]["deterministic"]["raw_model_names"]["count"] == 0` on the suite, and `report` fails a raw name in either mode.
 - Each changed label's oracle and receipt pins move in the same PR (`ORACLE_VERSION` if a public label changes).
+
+Reopened 2026-12-09: #2469's plain branch rating label changed the frozen `branch-loading/1` profile and turned master red (`test_the_change_is_additive_against_master`), so it was reverted. The label returns as `branch-loading/2` (AA-V1-CHANGE-1, `/1` stays frozen with the old label), to be built after #2496 merges because both touch `branch_calculations.py` and `calculations.py`. The pilot report's raw-name check goes back with it.

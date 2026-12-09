@@ -19,6 +19,18 @@ branches by their fault contribution (MVA at the branch end with the larger
 current), and only the top branch (N-1) or the top pair (N-2) per PoC is
 outaged. ``outage_method`` says which was done for each order.
 
+``judged`` narrows which converter units are taken out (default: every one
+at the PoC buses), and ``current_sources`` credits units kept in service as
+current sources at their k (DC 12 R5: the proposed grid-forming units).
+IEC 60909's minimum case neglects converter infeed (pandapower adds the
+current-source term in the maximum case only), so that credit is the Type-A
+current-source term solved on a probe copy: the same net with only those
+units as sgens, in the maximum case with the external grids' minimum
+short-circuit power, once with and once without them. The difference is
+|sum_j Z_fj I_j| / |Z_ff| at each PoC: k * S_n for a unit at the PoC
+itself, less for a remote one. The probe's lines are at the maximum case's
+temperature, so a remote unit's transfer is slightly optimistic.
+
 Every outage is applied to a fresh copy of the faulted net, so no outage
 leaks into the next. A NaN Sk'' at a PoC means the outage disconnected it;
 a solver exception is a ContractError naming the outage.
@@ -66,12 +78,51 @@ def _bus_indexes(net, buses):
     return [int(by_name[b]) for b in buses]
 
 
+def _sgen_indexes(sgen, by_name, what):
+    """{sgen index: value} for the sgen names in ``by_name``; an unknown name is a ContractError."""
+    if not by_name:
+        return {}
+    names = pd.Series(sgen.index, index=sgen["name"].astype(str).values) if sgen is not None else pd.Series(dtype=int)
+    unknown = sorted(str(n) for n in by_name if str(n) not in names.index)
+    clash = sorted({str(n) for n in by_name} & set(names.index[names.index.duplicated()]))
+    if clash:
+        raise ContractError(f"{what}(s) name more than one sgen on the net: {clash}")
+    if unknown:
+        raise ContractError(f"{what}(s) not an sgen on the net: {unknown}")
+    return {int(names[str(n)]): v for n, v in by_name.items()}
+
+
 def _solve(net, bus_idx, buses, what):
     try:
         sc.calc_sc(net, fault="3ph", case=CASE, bus=bus_idx)
     except Exception as exc:  # noqa: BLE001 — re-raised as a contract error naming the outage
         raise ContractError(f"IEC 60909 failed for {what}: {exc}") from exc
     return pd.Series(net.res_bus_sc["skss_mw"].reindex(bus_idx).values, index=buses, dtype=float)
+
+
+def _credit(net, bus_idx, buses, sources, what):
+    """S_k'' (MVA) the units ``sources`` ({sgen index: k}) add at ``bus_idx`` as IEC 60909
+    Type-A current sources. Works on its own copy; ``net`` is not changed."""
+    probe = copy.deepcopy(net)
+    probe.sgen["in_service"] = False
+    for i, k in sources.items():
+        probe.sgen.at[i, "in_service"] = True
+        probe.sgen.at[i, "current_source"] = True
+        probe.sgen.at[i, "k"] = float(k)
+    eg = probe.ext_grid
+    for lo, hi in (("s_sc_min_mva", "s_sc_max_mva"), ("rx_min", "rx_max")):
+        if lo in eg.columns:
+            eg[hi] = eg[lo]
+    ikss = []
+    for on in (True, False):
+        probe.sgen.loc[list(sources), "in_service"] = on
+        try:
+            sc.calc_sc(probe, fault="3ph", case="max", bus=bus_idx)
+        except Exception as exc:  # noqa: BLE001
+            raise ContractError(f"IEC 60909 current-source credit failed for {what}: {exc}") from exc
+        ikss.append(probe.res_bus_sc["ikss_ka"].reindex(bus_idx).values)
+    vn = probe.bus["vn_kv"].reindex(bus_idx).values
+    return pd.Series(math.sqrt(3) * vn * (ikss[0] - ikss[1]), index=buses, dtype=float)
 
 
 def _contributions(net, bus) -> pd.Series:
@@ -117,14 +168,20 @@ def _top_branches(faulted, bus_idx, n1, k):
 
 
 def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
-                        *, cap: int, n2: bool = False) -> OutageFaultLevels:
+                        *, cap: int, n2: bool = False, judged=None,
+                        current_sources=None) -> OutageFaultLevels:
     """IEC 60909 minimum-case S_sc at ``buses`` (PoC bus names), intact and
     under the N-1 branch outages (and the N-2 pairs when ``n2``), each order
     pre-screened above ``cap``. A series capacitor's N-1 (its bypass) is
     always solved and does not count towards ``cap``: the prescreen ranks
     lines and transformers only. Gens sharing a bus each take their own
     IEC 60909 K_G (``island_sc.fold_k_g_on_shared_buses``, GC-08h). The
-    caller's net is not changed."""
+    caller's net is not changed.
+
+    ``judged`` (sgen names): only these units are taken out; None takes out
+    every sgen at ``buses``. ``current_sources`` ({sgen name: k}): units kept
+    in service and credited as IEC 60909 current sources at k (module
+    docstring); never judged."""
     if not isinstance(cap, int) or isinstance(cap, bool) or cap < 1:
         raise ContractError(f"cap must be a whole number >= 1, got {cap!r}")
     buses = list(dict.fromkeys(buses))
@@ -138,8 +195,25 @@ def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
     bus_idx = _bus_indexes(faulted, buses)
     # The plant being judged is out of its own fault level (ledgered in strength.STUDY_LEDGER).
     sgen = getattr(faulted, "sgen", None)
-    if sgen is not None and len(sgen):
-        sgen.loc[sgen["bus"].isin(bus_idx), "in_service"] = False
+    for name, k in (current_sources or {}).items():
+        if isinstance(k, bool) or not isinstance(k, (int, float)) or not math.isfinite(k) or k < 0:
+            raise ContractError(f"current source {name!r}: k must be a finite number >= 0, got {k!r}")
+    credited = _sgen_indexes(sgen, current_sources or {}, "current source")
+    if judged is not None:
+        out = _sgen_indexes(sgen, dict.fromkeys(judged), "judged unit")
+        both = sorted(str(sgen.at[i, "name"]) for i in set(out) & set(credited))
+        if both:
+            raise ContractError(f"unit(s) both judged and credited: {both}")
+        if out:
+            sgen.loc[list(out), "in_service"] = False
+    elif sgen is not None and len(sgen):
+        sgen.loc[sgen["bus"].isin(bus_idx) & ~sgen.index.isin(list(credited)), "in_service"] = False
+    for i in credited:
+        sgen.at[i, "in_service"] = True
+
+    def solve(work, what):
+        sk = _solve(work, bus_idx, buses, what)
+        return sk + _credit(work, bus_idx, buses, credited, what) if credited else sk
 
     n1 = branch_contingencies(net)
     handle = {c: (t, int(i)) for c, t, i in
@@ -181,10 +255,10 @@ def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
             take_out(work, *handle[e])  # a capacitor's is its bypass: a no-op once bypassed for faults
         # GC-08i: a capacitor's bypass can fuse two genset buses; the fold is idempotent
         fold_k_g_on_shared_buses(work)
-        rows[cid] = _solve(work, bus_idx, buses, f"outage {cid}")
+        rows[cid] = solve(work, f"outage {cid}")
     # Solved after the outages: equal to fault_levels' minimum case only if no
     # outage leaked into the shared faulted net (pinned by the tests).
-    intact = _solve(copy.deepcopy(faulted), bus_idx, buses, "the intact network")
+    intact = solve(copy.deepcopy(faulted), "the intact network")
     table = pd.DataFrame.from_dict(rows, orient="index", columns=buses, dtype=float)
     table.index.name = "outage"
     return OutageFaultLevels(intact=intact, outages=table, method="; ".join(methods))

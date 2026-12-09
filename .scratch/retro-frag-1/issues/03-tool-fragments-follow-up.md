@@ -1,4 +1,4 @@
-Status: needs-info
+Status: ready-for-agent
 
 # Tool fragments: the tools left in the monolith, and two missing chat phrases
 
@@ -54,3 +54,7 @@ the other routeless lock-gated tools) through `DISPATCHERS`.
 ## Comments
 
 Triage 2026-12-01: the splice-order plan for the interleaved tools is not done; the two missing "start ..." chat phrases are a small separate slice.
+
+**2026-12-08** Owner decision FRAG03-SMALL-1: small items only (the two missing chat phrases and the lock test); no tool-list reorder.
+
+**2026-12-08** Done in the small PR (FRAG03-SMALL-1): both phrases added, PHRASE_GAPS emptied, lock test added. The splice-order plan for the interleaved tools stays open.

@@ -94,11 +94,11 @@ describe('LibraryBrowser', () => {
     api.saveCommercial.mockResolvedValue({} as never)
     const open = vi.fn()
     renderBrowser(open)
-    expect(screen.queryByRole('button', { name: 'Open Tariffs & contracts' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open Prices & tariffs' })).toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: 'nl' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Attach v2 as the import tariff' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Tariffs & contracts' }))
-    expect(open).toHaveBeenCalledOnce()
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Prices & tariffs' }))
+    expect(open).toHaveBeenCalledExactlyOnceWith('prices')
   })
 
   it('asks before replacing an inline tariff, and cancel changes nothing', async () => {
@@ -246,7 +246,7 @@ describe('LibraryBrowser', () => {
       .toBe('PPA (baseload): seller (to fill in), buyer (to fill in), price 60; 10 years')
     fireEvent.click(screen.getByRole('button', { name: 'Use v1 as a starting point' }))
     expect(useUIStore.getState().contractStart).toEqual({ ref, payload })
-    expect(open).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledExactlyOnceWith('contracts')
     // "Back to Commercial library" reopens this item at this version.
     expect(useUIStore.getState().flowReturn?.label).toBe('Commercial library')
     expect(useUIStore.getState().libraryFocus).toEqual({ kind: 'contract', id: 'eu-ppa-baseload', version: 1 })

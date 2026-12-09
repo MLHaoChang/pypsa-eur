@@ -13,6 +13,7 @@ from services.commercial import settlement_inputs as _ic_settlement_inputs  # no
 
 from services.project_context import (
     RESULT_STATE_KEYS,
+    SOLVE_COPY_KEYS,
     STUDY_KEYS,
     ProjectContext,
     record_is_running,
@@ -651,6 +652,14 @@ class PyPSAService:
                 # results_state.pkl; a template project has none).
                 for key in RESULT_STATE_KEYS:
                     state[key] = None
+                for key in SOLVE_COPY_KEYS:  # the left project's solve
+                    state[key] = None
+                # The left project's finished-solve status goes with its results: a new blank project
+                # said "completed · optimal · 3.37 s" above "No results yet" (results walk 2026-12-09).
+                # A solve still running keeps its lifecycle: its worker owns those fields.
+                if state.get("status") != "running":
+                    state.update(status="idle", condition=None, objective=None, solve_time=None,
+                                 last_failure=None)
                 # ★ A different project or blank draft starts from the DEFAULT
                 # solver config (template-e2e issue 32). Carrying the outgoing
                 # one leaked its tariff, finance and periods into the new

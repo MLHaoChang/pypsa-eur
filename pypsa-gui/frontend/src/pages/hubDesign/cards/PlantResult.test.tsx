@@ -1,6 +1,7 @@
 // Template-e2e 27 (TE2E-27-RUN-1): on a generation-only plant with no load, Guided's
 // Results shows the optimisation's net revenue, with the NPV and IRR of the investment
 // case; never "Go to Goal and run the study", and no reliability-against-cost front.
+import { signedMoney } from '../../../utils/money'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -18,7 +19,7 @@ import { NET_REVENUE_BASIS } from '../../results/costBasis'
 import { getObjectiveDecomposition } from '../../../api/results'
 import { useProjectRun } from '../../../hooks/useProjectRun'
 import { RUN_NAME } from '../../../utils/runStatus'
-import { OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
+import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 
 vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
 vi.mock('../../../hooks/useProjectRun', () => ({ useProjectRun: vi.fn(() => null) }))
@@ -131,6 +132,8 @@ describe('Guided Results on a plant with no load', () => {
     vi.mocked(simulationApi.getStatus).mockResolvedValue(
       { running: false, status: 'idle', condition: null, objective: null, solve_time: null, dispatch: 'none' } as never)
     mount()
+    // The study card's own link has the same words (MG-02): wait for the plant's card first.
+    await screen.findByTestId('hub-plant-result')
     const link = await screen.findByRole('button', { name: 'Go to Readiness and run ›' })
     link.click()
     expect(useUIStore.getState().runBlockScrollRequest).toBe(true)
@@ -191,6 +194,41 @@ describe('Guided Results on a plant with no load', () => {
     expect(irr.textContent).toContain('8.1')
     expect(irr.textContent).toContain('%')
     expect(irr.getAttribute('data-state')).toBe('ready')
+    // The cost of equity is not stated: no second NPV.
+    expect(screen.queryByTestId('hub-plant-equity-npv')).toBeNull()
+  })
+
+  // FIN-10 (owner): an all-equity owner reads the NPV at their own rate too.
+  it('the equity NPV beside the project NPV when the cost of equity differs from the WACC', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
+      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11_189_722, cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never)
+    mount()
+    const eq = await screen.findByTestId('hub-plant-equity-npv')
+    expect(eq.textContent).toContain('Equity NPV, after tax (at cost of equity)')
+    expect(eq.textContent).toContain(signedMoney(-11_189_722, 'EUR'))
+    expect(eq.getAttribute('data-state')).toBe('ready')
+    expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/€\s*29\s*m/)
+  })
+
+  it('no equity NPV beside a pre-tax project NPV (no tax pack): never two tax bases side by side', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, npv_at_wacc: null,
+      sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 5e6, equity_post_tax_npv: -11_189_722,
+        cost_of_equity: 0.12, wacc_nominal: 0.08 } } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('ready'))
+    expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/before tax/)
+    expect(screen.queryByTestId('hub-plant-equity-npv')).toBeNull()
+  })
+
+  it('no equity NPV beside it when the cost of equity equals the WACC', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT,
+      sections: { project: { status: 'ok', payload: { equity_post_tax_npv: -11_189_722, cost_of_equity: 0.08, wacc_nominal: 0.08 } } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('ready'))
+    expect(screen.queryByTestId('hub-plant-equity-npv')).toBeNull()
   })
 
   it('the NPV figure opens the Investment case tab, where its sensitivities are (business-case 20)', async () => {
@@ -247,14 +285,18 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('ic-run').textContent).toBe('Running the investment case…')
   })
 
-  it('after an edit: all three figures out of date, never a stale figure', async () => {
+  it("after an edit: net revenue is the last run's own figure, marked stale; NPV and IRR out of date", async () => {
     optimisation('stale')
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue(IC_REPORT as never)
     mount()
     const net = await screen.findByTestId('hub-plant-net-revenue')
     await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('stale'))
-    for (const id of ['hub-plant-net-revenue', 'hub-plant-npv', 'hub-plant-irr']) {
+    // Provenance-graph 14: the run's objective is its own figure, never recombined, so it stays on screen.
+    expect(net.getAttribute('data-state')).toBe('stale')
+    expect(net.textContent).toContain(OUT_OF_DATE_FIGURES_REASON)
+    expect(net.querySelector('[data-kpi-value]')).not.toBeNull()
+    for (const id of ['hub-plant-npv', 'hub-plant-irr']) {
       const k = screen.getByTestId(id)
       expect(k.getAttribute('data-state')).toBe('stale')
       expect(k.textContent).toContain(OUT_OF_DATE_REASON)
@@ -313,6 +355,6 @@ describe('Guided Results on a plant with no load', () => {
     mount()
     await screen.findByTestId('hub-results-dispatch-cost')
     expect(screen.queryByTestId('hub-plant-result')).toBeNull()
-    expect(card()).toContain('Go to Goal and run the study')
+    expect(card()).toContain('Go to Readiness and run ›')
   })
 })

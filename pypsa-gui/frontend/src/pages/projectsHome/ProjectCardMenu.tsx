@@ -18,9 +18,9 @@ import { invalidateNetworkQueries } from '../../utils/projectActions'
 import { nameClashFrom } from '../../utils/nameClashToast'
 import { describeDescendants } from '../ScenariosPanel'
 
-/** The viewer role's row field (project-viewer-role): absent today, so every user sees every item. */
+/** A viewer cannot change a project. The list rows carry `my_access: 'view'` (project_acl.access_fields); a row with no access field is an editor's. */
 export function canChange(project: ProjectInfo): boolean {
-  return (project as ProjectInfo & { my_role?: string }).my_role !== 'viewer'
+  return project.my_access !== 'view'
 }
 
 export type CardAction = 'open' | 'rename' | 'duplicate' | 'delete'

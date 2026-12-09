@@ -280,6 +280,12 @@ degradation is ON by default; `degradation=None` builds the case without it (the
 issue 58). `FinanceCase` gains the trailing field `degradation: tuple = ()` (after `product_shortfall`): each cycling
 storage asset's fade by year and the life it set. Cases without cycling storage keep their hash.
 
+**Changes (2026-12-09, study harness 53, `.scratch/study-harness/issues/53-ic-report-stores-network-fingerprint.md`):**
+`finance.report.assemble_finance_sections` gains the trailing keyword `network_fingerprint: str | None = None`, and
+`InvestmentCaseReport` the field `network_fingerprint: str | None = None`: the input fingerprint
+(`provenance_graph.runs.input_fingerprint`) of the network the case was built on. A caller that does not pass it
+builds the same report as before; the key is left out of the dump while None, so stored reports keep their bytes.
+
 ## 7. Coordination protocol
 
 - Each session reads this file from `origin/claude/determined-tesla-np09ww` (later from master) and

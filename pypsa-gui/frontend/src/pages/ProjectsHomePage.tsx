@@ -18,6 +18,7 @@ import { useUIStore } from '../store/uiStore'
 import { appLog } from '../store/simulationStore'
 import { formatRelativeTime, invalidateNetworkQueries } from '../utils/projectActions'
 import { resolveScenType } from '../utils/scenarioType'
+import { viewerBannerMessage } from '../utils/viewerAccess'
 import { DeleteProjectDialog, InlineRename, ProjectCardMenu } from './projectsHome/ProjectCardMenu'
 import { hasAdminConsoleAccess } from './admin/helpers'
 import { WorkbookImportHost } from '../components/workbook/WorkbookImportDialog'
@@ -576,6 +577,13 @@ export default function ProjectsHomePage() {
                             <span className="flex shrink-0 items-center gap-1.5">
                               {project.project_kind === 'planning_dynamics' && (
                                 <Badge tone="mint" title="Planning → dynamics study">Study</Badge>
+                              )}
+                              {project.my_access === 'view' && (
+                                <Badge
+                                  title={viewerBannerMessage(project.owner_email ?? null)}
+                                >
+                                  View only
+                                </Badge>
                               )}
                               <Badge>Root</Badge>
                               <ProjectCardMenu

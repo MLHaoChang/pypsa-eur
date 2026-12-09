@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): After an input edit keeps the last run, Results serves that run's own figures, computed from the network it solved (kept with the project as `solve_snapshot.nc`), under an "Out of date" band, instead of withholding them (provenance-graph 14).

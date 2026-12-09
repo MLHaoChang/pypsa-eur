@@ -9,8 +9,9 @@ import { useUIStore } from '../../../store/uiStore'
 import { financeApi, SolverInFlightError, StaleEditError } from '../../../api/finance'
 import { commercialApi } from '../../../api/commercial'
 import type { FinanceInputs } from '../../../api/types'
-import FinanceInputsEditor from './FinanceInputsEditor'
+import FinanceInputsEditor, { targetIrrHint } from './FinanceInputsEditor'
 import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
+import { RATE_WORDS } from '../../economics/rateWords'
 
 vi.mock('../../../api/finance', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/finance')>()
@@ -127,7 +128,7 @@ describe('FinanceInputsEditor', () => {
   it('an emptied number is null, an emptied escalation class is not stated, never 0', async () => {
     renderEditor()
     await screen.findByTestId('fi-tranche-1')
-    fireEvent.change(screen.getByLabelText('WACC'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText(RATE_WORDS.wacc), { target: { value: '' } })
     fireEvent.change(screen.getByLabelText('Tranche 1 DSRA (months)'), { target: { value: '' } })
     fireEvent.change(screen.getByLabelText('Escalation opex'), { target: { value: '' } })
     fireEvent.change(screen.getByLabelText('Hebesatz (%)'), { target: { value: '380' } })
@@ -255,7 +256,7 @@ describe('FinanceInputsEditor', () => {
     renderEditor()
     await screen.findByTestId('fi-tranche-0')
     fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
-    const wacc = screen.getByLabelText('WACC')
+    const wacc = screen.getByLabelText(RATE_WORDS.wacc)
     await waitFor(() => expect(wacc.getAttribute('aria-invalid')).toBe('true'))
     expect(errorOf(wacc)).toMatch(/greater than or equal to 0/)
     expect(errorOf(screen.getByLabelText('Degradation, pv'))).toMatch(/bad rate/)
@@ -265,7 +266,7 @@ describe('FinanceInputsEditor', () => {
     api.putFinance.mockRejectedValueOnce(new StaleEditError('finance_changed'))
     const { container } = renderEditor()
     await screen.findByTestId('fi-tranche-0')
-    fireEvent.change(screen.getByLabelText('WACC'), { target: { value: '0.08' } })
+    fireEvent.change(screen.getByLabelText(RATE_WORDS.wacc), { target: { value: '0.08' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
     const stale = await screen.findByTestId('fi-stale')
     expect(stale.textContent).toMatch(/changed elsewhere/)
@@ -273,7 +274,7 @@ describe('FinanceInputsEditor', () => {
     api.getFinance.mockResolvedValue({ finance: { ...structuredClone(FINANCE), wacc_nominal: 0.065 },
                                        digest: 'digest-3', status: 'ok' })
     fireEvent.click(within(stale).getByRole('button', { name: 'Reload the finance inputs' }))
-    await waitFor(() => expect((screen.getByLabelText('WACC') as HTMLInputElement).value).toBe('0.065'))
+    await waitFor(() => expect((screen.getByLabelText(RATE_WORDS.wacc) as HTMLInputElement).value).toBe('0.065'))
     expect(screen.queryByTestId('fi-stale')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
     await waitFor(() => expect(api.putFinance).toHaveBeenCalledTimes(2))
@@ -336,5 +337,11 @@ describe('FinanceInputsEditor', () => {
     fireEvent.focus(phasing); fireEvent.change(phasing, { target: { value: '0.5, half' } }); fireEvent.blur(phasing)
     expect((await screen.findByTestId('fi-blocked')).textContent).toMatch(/Capex phasing/)
     expect((screen.getByRole('button', { name: 'Save the finance inputs' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('a target IRR of 1 or more is a percentage typed as a share: the hint says so (finance-2 walk)', () => {
+    expect(targetIrrHint(0.08)).toBe('(share)')
+    expect(targetIrrHint(null)).toBe('(share)')
+    expect(targetIrrHint(8)).toBe('Enter a share: 0.08 is 8 %. 8 would be 800 %.')
   })
 })

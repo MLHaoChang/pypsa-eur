@@ -849,12 +849,14 @@ def _skipped_sections() -> dict:
 def assemble_finance_sections(result, case, *, case_id: str = "investment_case",
                               assumptions_hash: str | None = None,
                               packs: dict[str, str] | None = None,
-                              provenance: dict[str, Any] | None = None) -> InvestmentCaseReport:
+                              provenance: dict[str, Any] | None = None,
+                              network_fingerprint: str | None = None) -> InvestmentCaseReport:
     """The P4 report from a `FinanceResult` (`services.finance.engine.run_case`)
     and its `FinanceCase`. `assumptions_hash` is the staleness key the runner
     computed from the inputs (finance, value flows, commercial, dispatch
     digest, packs); `provenance` (the input digests, the `FinanceCase` hash)
-    is recorded in the project payload."""
+    is recorded in the project payload. `network_fingerprint` is the input
+    fingerprint of the network the case was built on (study harness 53)."""
     from models.finance import GatesBlock, IC_REPORT_SECTIONS
 
     packs = dict(packs or {})
@@ -900,6 +902,7 @@ def assemble_finance_sections(result, case, *, case_id: str = "investment_case",
         case_id=case_id,
         assumptions_hash=assumptions_hash or _fallback_hash(case),
         packs=packs,
+        network_fingerprint=network_fingerprint,
         project_irr_pre_tax=_num(m.get("project_pre_tax_irr")),
         project_irr_post_tax=_num(m.get("project_post_tax_irr")),
         npv_at_wacc=_num(m.get("project_post_tax_npv")),
@@ -918,7 +921,8 @@ def assemble_finance_sections(result, case, *, case_id: str = "investment_case",
 
 def refused_finance_report(code: str, detail: str = "", *, case_id: str = "investment_case",
                            assumptions_hash: str, packs: dict[str, str] | None = None,
-                           owner: str | None = None) -> InvestmentCaseReport:
+                           owner: str | None = None,
+                           network_fingerprint: str | None = None) -> InvestmentCaseReport:
     """The report of a case the engine refused (`FinanceRefused`): every P4
     section `not_established` with the code, every headline None — so the
     stored report never keeps showing a previous run's numbers as current."""
@@ -930,5 +934,5 @@ def refused_finance_report(code: str, detail: str = "", *, case_id: str = "inves
                                 if name == "project" else None, note)
     return InvestmentCaseReport(
         case_id=case_id, assumptions_hash=assumptions_hash, packs=dict(packs or {}),
-        sections=sections, completeness={k: v.status for k, v in sections.items()},
+        network_fingerprint=network_fingerprint, sections=sections, completeness={k: v.status for k, v in sections.items()},
         pipeline=_pipeline(finance="run", note=note))

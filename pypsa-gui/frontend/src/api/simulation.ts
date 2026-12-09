@@ -1589,6 +1589,17 @@ export const resultsApi = {
     }
     currency: string
   }>('/results/lcoh').then(r => r.status === 204 ? null : r.data),
+  // The cost per tonne of ammonia (guided-results 10): the Energy Hub report's figure
+  // (`eh_report._fill_lcoa`), read from the served run. `total.buses` names the product bus it
+  // is made on; `unavailable_reason` (integer solve) or `not_established` say why it has none.
+  getLcoa: () => client.get<{
+    rows: Array<{ name: string; bus: string; nh3_t: number; cost_eur: number; lcoa_eur_per_t: number | null }>
+    total: null | { lcoa_eur_per_t: number; nh3_t: number; cost_eur: number; t_basis: string[]; buses: string[] }
+    currency: string
+    unavailable_reason?: string
+    message?: string
+    not_established?: string
+  }>('/results/lcoa').then(r => r.status === 204 ? null : r.data),
   getTransformerResults: (source?: ResultSource, range?: TSRange) => client.get('/results/transformers', tsParams(source, range)).then(r => r.status === 204 ? null : r.data),
   getPrices: (source?: ResultSource, range?: TSRange) => client.get('/results/prices', tsParams(source, range)).then(r => r.status === 204 ? null : r.data),
   // Per-generator unit-commitment results (status, start/shut counts, on-hours,

@@ -1392,6 +1392,7 @@ export default function Sidebar() {
     return (
       <>
         <aside
+          aria-label="Project sidebar"
           className="shrink-0 bg-nav border-r border-border h-full flex flex-col items-center overflow-hidden"
           style={{ width: SIDEBAR_ICON_W, minWidth: SIDEBAR_ICON_W }}
         >
@@ -1461,6 +1462,7 @@ export default function Sidebar() {
   return (
     <>
       <aside
+        aria-label="Project sidebar"
         className="shrink-0 bg-nav border-r border-border h-full flex flex-col overflow-hidden"
         style={{ width: SIDEBAR_EXPANDED_W, minWidth: SIDEBAR_EXPANDED_W }}
       >

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FlowHeld, FlowSectionId } from '../../api/flow'
 import { ChartFrame, carrierColour } from '../../components/charts/chartTheme'
-import { fixedCharts, helperName, holdSummary, isHelper, type FixedChart } from './holdSummary'
+import { fixed, fixedCharts, helperName, holdSummary, isHelper, sizedByStudy, type FixedChart } from './holdSummary'
 
 // The answer above a Guided section's list (guided-results 03, spec §3): one
 // summary line, and in section 5 one small chart of fixed capacity per
@@ -65,8 +65,8 @@ function AssetsChart({ holds, total }: { holds: FlowHeld[]; total?: number }) {
   const charts = fixedCharts(holds)
   const own = holds.filter(h => !isHelper(h))
   const helpers = holds.filter(isHelper)
-  const sized = own.filter(h => h.extendable)
-  const anyFixed = own.some(h => !h.extendable && h.value !== null && h.unit)
+  const sized = own.filter(sizedByStudy)
+  const anyFixed = fixed(own).some(h => h.unit)
   const capNote = total !== undefined && total > holds.length
     ? `from the first ${number(holds.length)} of ${number(total)} assets` : null
   return (

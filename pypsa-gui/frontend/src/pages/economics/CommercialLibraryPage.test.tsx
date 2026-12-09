@@ -3,9 +3,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useUIStore } from '../../store/uiStore'
 import CommercialLibraryPage from './CommercialLibraryPage'
 
-let onOpenInputs: (() => void) | undefined
+let onOpenInputs: ((block: 'prices' | 'contracts') => void) | undefined
 vi.mock('../results/investment/LibraryBrowser', () => ({
-  default: (p: { onOpenInputs?: () => void }) => {
+  default: (p: { onOpenInputs?: (block: 'prices' | 'contracts') => void }) => {
     onOpenInputs = p.onOpenInputs
     return <div data-testid="ic-library" />
   },
@@ -20,10 +20,16 @@ describe('CommercialLibraryPage', () => {
     expect(screen.getByTestId('ic-library')).toBeTruthy()
   })
 
-  it('links back to Economics › Tariffs & contracts after an attach', () => {
+  it('links back to section 7a, Prices & tariffs, after an attach', () => {
     render(<CommercialLibraryPage />)
-    onOpenInputs?.()
+    onOpenInputs?.('prices')
     expect(useUIStore.getState().activeSlidePanel).toBe('economics')
-    expect(useUIStore.getState().economicsTabRequest).toBe('tariffs')
+    expect(useUIStore.getState().economicsTabRequest).toBe('prices')
+  })
+
+  it('lands a contract started from the library on section 7b', () => {
+    render(<CommercialLibraryPage />)
+    onOpenInputs?.('contracts')
+    expect(useUIStore.getState().economicsTabRequest).toBe('contracts')
   })
 })

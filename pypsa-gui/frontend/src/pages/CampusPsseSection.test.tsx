@@ -38,9 +38,13 @@ describe('the PSS/E case section of the grid-code results', () => {
     api.psseZip.mockResolvedValue({ blob: new Blob(['PK']), stale: false })
     URL.createObjectURL = vi.fn(() => 'blob:x')
     URL.revokeObjectURL = vi.fn()
+    const saved: string[] = []
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download) })
     renderSection()
     await userEvent.click(await screen.findByRole('button', { name: /^Download PSS\/E case/ }))
     await waitFor(() => expect(api.psseZip).toHaveBeenCalledWith('Hub A', 'case_p2030_h12'))
+    expect(saved).toEqual(['case_p2030_h12_psse.zip'])
+    click.mockRestore()
     expect(screen.queryByTestId('psse-stale')).toBeNull()
     expect(screen.getByText(/Period 2030, hour 12/)).toBeTruthy()
     expect(screen.getByText(/From the run of 2026-11-24 08:00 UTC/)).toBeTruthy()

@@ -209,7 +209,7 @@ describe('NewProjectWizard — a created project opens the workbench', () => {
     vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'src_copy' } as never)
     renderAt('/projects', 'clone', [src])
     await userEvent.click(await screen.findByRole('button', { name: /^src/ }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Clone project' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Duplicate project' }))
     await waitFor(() => expect(where).toBe('/app?project=src_copy'))
     expect(addTab).toHaveBeenCalledWith('src_copy')
   })

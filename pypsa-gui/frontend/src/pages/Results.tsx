@@ -73,6 +73,8 @@ import ReportsPanel from './ReportsPanel'
 import ExportsTab from './results/ExportsTab'
 import SpecialistPacketTab from './results/SpecialistPacketTab'
 import EquipmentScheduleTab from './results/EquipmentScheduleTab'
+import ResultsOutOfDate from '../components/ResultsOutOfDate'
+import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../hooks/useResultsOutOfDate'
 
 // What an empty card group points to (one line each to re-point).
 // Mode-aware, through the shared navigation.
@@ -206,6 +208,9 @@ export default function Results() {
   const resultsWindowRequest = useUIStore(s => s.resultsWindowRequest)
   const clearResultsWindowRequest = useUIStore(s => s.clearResultsWindowRequest)
   const discussedRun = useUIStore(s => s.discussedRun)
+  const figuresOutOfDate = useOutOfDateFiguresServed()
+  // Hand-off reads no figures of its own, yet its exports carry the run's: it says the run is out of date (UX 42).
+  const runOutOfDate = useResultsOutOfDate()
   const clearDiscussedRun = useUIStore(s => s.clearDiscussedRun)
   const requestIoModal = useUIStore(s => s.requestIoModal)
   const discussedRunStartedAt = useRunStartedAt(discussedRun?.runId)
@@ -1064,6 +1069,9 @@ export default function Results() {
         <ResultsFilterProvider value={filterValue}>
           <ChartSourceProvider value={chartSource}>
           <div className="flex-1 min-w-0 overflow-hidden flex flex-col">
+          {/* The last run's figures after an input edit (provenance-graph 14): one band above every tab. */}
+          {(figuresOutOfDate || (runOutOfDate && activeGroup === 'handoff')) && !discussedRun
+            && <div className="shrink-0 px-4 pt-2"><ResultsOutOfDate figures={figuresOutOfDate} /></div>}
           <div className="flex-1 min-h-0 overflow-hidden">
             {(() => {
               // Overview is multi-period-only; if it's somehow the active tab on

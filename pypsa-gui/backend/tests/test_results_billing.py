@@ -435,12 +435,12 @@ def test_the_export_block_weights_by_the_interval_and_never_invents_a_figure():
     import numpy as np
     from services.results.value_flows import export_block
     from tests.golden import site_fixture as sf
+    from tests.u2_targets import golden_copy
 
-    n, _cfg, compiled, _ledger = sf.site_case_option("bess_pv_2h")
+    _n, _cfg, compiled, _ledger = sf.site_case_option("bess_pv_2h")
     c = compiled.config
     link = compiled.commercial()["export_link"]
-    if getattr(n, "model", None) is not None:
-        n.model.solver_model = None                              # a solved network copies only without it
+    n = golden_copy("bess_pv_2h")                                # never the per-process cached network
 
     n.snapshot_weightings.loc[:, :] = 2.0                        # not 1: the weight matters
     block = export_block(n, c)["_"]

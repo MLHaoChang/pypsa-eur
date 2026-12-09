@@ -7,8 +7,6 @@ import { commercialApi, type BillingPayload, type CfeScorePayload } from '../../
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import EmptyState from '../../components/EmptyState'
-import ResultsOutOfDate from '../../components/ResultsOutOfDate'
-import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { InputsLink, NoFigures, amountText, currencySymbol, idWords, fmtMwh, fmtPrice, periodLabel, useProjectCurrency } from './commercialResults'
 
 type Line = BillingPayload['contracts']['lines'][number]
@@ -130,14 +128,12 @@ export function ContractsTable({ payload, cfe, currency }: {
 export default function ContractsRevenueTab() {
   const project = useUIStore(s => s.currentProject)
   const currency = useProjectCurrency()
-  const stale = useResultsOutOfDate()
   const bill = useQuery({ queryKey: nk(project, 'results', 'billing'), queryFn: () => commercialApi.getBilling() })
   const cfe = useQuery({ queryKey: nk(project, 'results', 'cfe_score'), queryFn: () => commercialApi.getCfeScore() })
   if (!bill.isSuccess && !bill.isError) return null
   return (
     <div data-testid="results-view-contracts_revenue">
       {bill.isError ? <NoFigures failed what="contracts" />
-        : stale ? <ResultsOutOfDate />
         : bill.data ? <ContractsTable payload={bill.data} cfe={cfe.data ?? null} currency={currency} />
         : <NoFigures failed={false} what="contracts" />}
     </div>

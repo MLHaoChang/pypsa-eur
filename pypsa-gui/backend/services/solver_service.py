@@ -767,6 +767,10 @@ def run_simulation(
         phase(f"WARN: {_linked_note}")
 
     t_start = time.time()
+    # Provenance-graph 14: no copy of an earlier solve outlives this one (a failed, aborted or refused
+    # solve leaves none); a successful one keeps its own below.
+    from services import solve_snapshot
+    solve_snapshot.begin(network, state_update)
     status, condition = "error", "unknown"
     # Filled by `_apply_modelling_assumptions` on the LOPF path; empty otherwise.
     captured: dict = {}
@@ -1921,6 +1925,8 @@ def run_simulation(
                     from services.workflow_tools import _record_solve_inputs
                     _record_solve_inputs(network, config)
                     _seal_applied(network, _applied)
+                    # The network as solved, so a later value edit still serves this run's figures (pg 14).
+                    solve_snapshot.take(network, config, state_update)
                 except Exception as exc:
                     network.meta.pop("assistant_solve_input_fingerprint", None)
                     network.meta.pop("assistant_solve_exact_input_fingerprint", None)

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): the 'Export pays more than import after storage losses' warning now says charging a battery from the grid is intended for a battery meant to earn from price spreads, and how to limit it, instead of asking the user to doubt the prices (IPP template).

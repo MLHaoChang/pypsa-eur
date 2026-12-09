@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "study_chain_data_request",
+  "title": "Data-request workbook",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot hand over or read back a data-request workbook; the person downloads and uploads the file on the data-gap card.",
+  "page": "Project flow, Readiness section",
+  "panel": null,
+  "keywords": ["datarequest", "supplied"],
+  "routes": [["GET", "/api/projects/{name}/study-chain/data-request"], ["POST", "/api/projects/{name}/study-chain/data-request"]]
+ }]
+}

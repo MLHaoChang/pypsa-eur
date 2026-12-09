@@ -220,7 +220,8 @@ def test_the_flat_path_is_still_used_without_a_db(monkeypatch, spy):
 # sites.json). These run the REAL copier against real directories — the `spy`
 # fixture stubs `_copy_bundle_dirs`, so it is not used here.
 
-SAVE_WRITTEN = {"network.nc", "metadata.json", "solver_config.json", "user_ts.json", "results_state.pkl"}
+SAVE_WRITTEN = {"network.nc", "metadata.json", "solver_config.json", "user_ts.json", "results_state.pkl",
+                "solve_snapshot.nc"}
 
 
 @pytest.fixture

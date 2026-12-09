@@ -21,6 +21,7 @@ built on an inconsistent solution.
 """
 from __future__ import annotations
 
+import threading
 from typing import Literal
 
 import pandas as pd
@@ -246,6 +247,11 @@ _CLEARABLE_T_ATTRS: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+def is_dispatch_output(component_class: str, attr: str) -> bool:
+    """Whether ``attr`` is a solver-output series of ``component_class``: what `clear_dispatch` empties."""
+    return any(df_attr == attr for _t, df_attr in _CLEARABLE_T_ATTRS.get(component_class, ()))
+
+
 def affects_dispatch(component_class: str) -> bool:
     """
     Return True iff a topology mutation on this component class can
@@ -259,6 +265,18 @@ def affects_dispatch(component_class: str) -> bool:
 
 
 EDIT_KEPT_KEY = "assistant_edit_kept_run"
+# The classes whose in-place value edit keeps the last run (pg 13): the HTTP middleware's `PATCH /_bulk` rule and
+# the chat seam (`harness.loop._settle_kept_run`, pg 15) both read this one set.
+VALUE_EDIT_CLASSES = frozenset({"Generator", "Load", "Line", "Link", "StorageUnit", "Store"})
+
+
+_marks = threading.local()
+
+
+def marks_in_thread() -> int:
+    """How many times `note_edit_kept` ran on this thread: the chat seam tells a handler's own mark from an
+    earlier one by it (`harness.loop._settle_kept_run`, pg 15) without lifting the standing marker."""
+    return getattr(_marks, "count", 0)
 
 
 def note_edit_kept(n) -> None:
@@ -266,6 +284,7 @@ def note_edit_kept(n) -> None:
     has its shape while the static inputs have moved on, so a reader must not combine them: the results
     readers withhold their figures while this marker stands and the run's verdict is stale. It lives in
     `n.meta`, so a save keeps it; a solve (`_record_solve_inputs`) and `clear_dispatch` drop it."""
+    _marks.count = marks_in_thread() + 1
     if getattr(n, "is_solved", False) and getattr(n, "meta", None) is not None:
         n.meta[EDIT_KEPT_KEY] = True
 

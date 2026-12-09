@@ -309,7 +309,7 @@ function SeriesPanel() {
 
 /** `onOpenInputs`: where the attached item went. The workspace-level page sets it;
  *  where the browser sits beside its inputs it is left out. */
-export default function LibraryBrowser({ onOpenInputs }: { onOpenInputs?: () => void } = {}) {
+export default function LibraryBrowser({ onOpenInputs }: { onOpenInputs?: (block: 'prices' | 'contracts') => void } = {}) {
   const project = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
   const [kind, setKind] = useState<LibraryItemKind>('tariff')
@@ -354,13 +354,13 @@ export default function LibraryBrowser({ onOpenInputs }: { onOpenInputs?: () => 
       setMessage({ tone: 'error', text: `The tariff could not be attached: ${detailText(e)}` })
     }
   }
-  // The copy is added in Tariffs & contracts, unsaved; that editor says what to fill in.
+  // The copy is added in section 7b, Contracts & PPAs, unsaved; that editor says what to fill in.
   // "Back to Commercial library" returns to this item at this version (UX 27 on S2b).
   const startFrom = (ref: LibraryItemRef, payload: Record<string, unknown>) => {
     setMessage(null)
     withReturnFrom(() => {
       useUIStore.getState().startContractFrom({ ref, payload })
-      onOpenInputs?.()
+      onOpenInputs?.('contracts')
     }, 'Commercial library')
     useUIStore.getState().focusLibraryItem({ kind: ref.kind, id: ref.id, version: ref.version })
   }
@@ -389,8 +389,8 @@ export default function LibraryBrowser({ onOpenInputs }: { onOpenInputs?: () => 
       {message && <p role="status" className={message.tone === 'ok' ? 'text-success' : 'text-danger'}>
         {message.text}
         {message.tone === 'ok' && onOpenInputs && (
-          <>{' '}<button type="button" className="underline" onClick={onOpenInputs}>
-            Open Tariffs &amp; contracts</button></>
+          <>{' '}<button type="button" className="underline" onClick={() => onOpenInputs('prices')}>
+            Open Prices &amp; tariffs</button></>
         )}</p>}
       {items.isError && <p role="alert" className="text-danger">{detailText(items.error)}</p>}
       <ul className="space-y-1" data-testid="lib-items">

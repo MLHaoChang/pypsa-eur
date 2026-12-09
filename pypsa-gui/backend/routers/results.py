@@ -309,7 +309,7 @@ class ResultsRun:
     network: Any
     state: Any
     cfg: Any
-    source: str  # "live" | "study"
+    source: str  # "live" | "study" | "snapshot" (a stale run's solve-time copy, pg 14)
 
     def result_df(self, n, accessor_name: str, attr: str, source: str = "lopf"):
         """`_result_df` over THIS run's result snapshots (a study read never takes the live ones)."""
@@ -347,7 +347,8 @@ class _RunContext:
 def _results_run() -> ResultsRun | None:
     """The run a results route reads, or None (the route answers `_not_solved()`).
 
-    The live network's solve wins whenever its dispatch is ready (`study_solve.PREFERRED`); otherwise
+    The live network's solve wins whenever its dispatch is ready (`study_solve.PREFERRED`); a kept run
+    whose inputs changed since reads its solve's own copy (`_stale_run_snapshot`); otherwise
     the active project's study solve, through `study_solve.fallback` as it is (done, unedited, fresh).
     A study read marks the request so the response says `X-Results-Source: study`."""
     from services import study_solve
@@ -355,6 +356,9 @@ def _results_run() -> ResultsRun | None:
     n = PyPSAService.get_network()
     if _dispatch_ready(n):
         return ResultsRun(n, _state, _state.get("solver_config"), "live")
+    run = _stale_run_snapshot(n)
+    if run is not None:
+        return run
     held = study_solve.fallback()
     if held is None:
         return None
@@ -362,6 +366,27 @@ def _results_run() -> ResultsRun | None:
     # A new dict: the held state is never written through this view (R4).
     state = {**(held.get("state") or {}), "solver_config": held.get("cfg")}
     return ResultsRun(held["network"], state, held.get("cfg"), "study")
+
+
+def _stale_run_snapshot(n) -> ResultsRun | None:
+    """A kept run whose inputs have since changed, read from the copy of the network its solve kept
+    (provenance-graph 14, `services/solve_snapshot.py`): its own figures, never the kept dispatch recombined
+    with the edited inputs. The response is labelled `X-Results-State: out_of_date`. None without a copy of
+    that solve (a project saved before copies were kept), so the reader withholds as `_not_solved` says."""
+    from services import solve_snapshot, study_solve
+
+    from routers.projects import _solver_config_from_dict
+
+    snap = solve_snapshot.for_stale_run(n)
+    cfg = None if snap is None else solve_snapshot.config_dict(snap)
+    # The backup spec its solve read (reserves, billing): without it the copy would pair with today's spec.
+    if cfg is None or solve_snapshot.backup_of(snap) is None:
+        return None
+    cfg = _solver_config_from_dict(cfg)
+    study_solve.note_read("snapshot")
+    # A new top-level dict holding the solve's own config: a reader's stores (billing's frames) land in it,
+    # never in the live state, and no reader pairs the copy with edited settings.
+    return ResultsRun(snap, {**_state, "solver_config": cfg}, cfg, "snapshot")
 
 
 def _kept_run_withheld(n) -> bool:
@@ -2006,6 +2031,7 @@ def post_front_apply(body: _FrontApplyRequest):
         _state.get("front"),
         body.index,
         body.expected_revision,
+        expect=body.expect.model_dump() if body.expect is not None else None,
         refuse_busy=lambda: _refuse_if_mesh_busy("front"),
         state_update=_state_update,
     )
@@ -2452,6 +2478,10 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
         project_dir = active_project_dir()
     read_df = _result_df if result_df is None else result_df
     net_lock = PyPSAService.get_lock if lock is None else (lambda: lock)
+    # Study harness 53: the active context, read on the request; the case
+    # records its fingerprint only when, under the build's lock, it builds that
+    # context's own network (a sensitivity copy, with its own lock, records none).
+    active = PyPSAService.get_active_context() if lock is None else None
 
     in_run = assistant_tasks.RUN_CONTEXT.get() is not None
     if in_run:
@@ -2502,6 +2532,9 @@ def _ic_build_case(n, cfg, *, owner: str | None, lost_load, campus: CampusSource
                 raise FinanceRefused(exc.code, exc.detail) from exc
             stats["baseline_solves"] = base.solves
         with net_lock():
+            if BUILD_STATS.get() is not None and getattr(active, "network", None) is n:
+                from services.provenance_graph.runs import input_fingerprint
+                stats["network_fingerprint"] = input_fingerprint(active)
             case = build_finance_case(n, cfg, fin, result_df=read_df, lost_load=lost_load,
                                       owner=owner,
                                       extra_assets=campus.extras if campus is not None else (),
@@ -2857,15 +2890,20 @@ def get_investment_case_export():
     names stored as text. 204 before a run."""
     from services.finance.export_xlsx import build_workbook
     from services.finance.report import load_ic_report
+    from services.http_filenames import content_disposition
 
     report = load_ic_report(_state)
     if report is None:
         return Response(status_code=204)
+    # The open project names the file and the About sheet; the case id alone
+    # ("investment_case_investment_case.xlsx") told the user nothing.
+    project = PyPSAService.get_active_context().loaded_project
+    stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
+    # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report),
+        content=build_workbook(report, project=project),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition":
-                 f'attachment; filename="investment_case_{re.sub(r"[^A-Za-z0-9_-]", "_", report.case_id)[:40]}.xlsx"'})
+        headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 
 
 # ── business case (business case 08a; spec §7; GK B BC10, 08a C1–C9) ────────
@@ -3382,6 +3420,8 @@ def _workbook_verdict(store: dict, record) -> str | None:
 # The cause only; the Export tab words what to do per mode ("Not run yet: ..."). Pinned to
 # ResultsWorkbookPicker.tsx's WORKBOOK_NO_RUN by tests/test_workbook_no_run_words_parity.py.
 WORKBOOK_NO_RUN_MESSAGE = "Not run yet: nothing has been solved."
+# The Exports tab's sentence when the inputs changed since the run (UX 42 on provenance-graph 14).
+WORKBOOK_STALE_MESSAGE = "Run again to export the workbook: the inputs changed since the last run."
 
 
 def _workbook_template():
@@ -3442,6 +3482,10 @@ def _get_results_workbook_views(n, user: User):
     from_study = None if solved or study_solve.fallback() is None else _study_workbook_views(n, user)
     if from_study is not None:
         study_solve.note_study_read()  # the chooser lists the study solve's tabs (te 58)
+    # `blocked`: the sentence the export's 409 gives when a kept run is out of date, so the chooser
+    # says that rather than "Not run yet"; no view then gives a reason of its own, since "no results in
+    # this solve" would be false of the kept run (UX 42 on provenance-graph 14).
+    blocked = WORKBOOK_STALE_MESSAGE if not solved and from_study is None and _kept_run_out_of_date(n) else None
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(str(user.id))  # the probes read through the chat tools
     try:
@@ -3452,15 +3496,23 @@ def _get_results_workbook_views(n, user: User):
             rows.append({"view_id": v.view_id, "label": v.label, "card": v.card,
                          "card_label": CARD_BY_ID[v.card].label, "selected": v.view_id in default,
                          "available": status == "available",
-                         "reason": None if status == "available" else _WORKBOOK_NO_DATA.get(
+                         "reason": None if status == "available" or blocked else _WORKBOOK_NO_DATA.get(
                              status, "Not available for this project")})
     finally:
         chat_tools.set_acting_user(previous)
     run = _workbook_run(user)
     # The run the workbook holds (its About sheet names the same one): the
     # chooser says which run it exports, beside a past run on Results.
-    return {"views": rows, "run": None if run is None else {
+    return {"views": rows, "blocked": blocked, "run": None if run is None else {
         "run_id": run.get("run_id"), "started_at": run.get("started_at")}}
+
+
+def _kept_run_out_of_date(n) -> bool:
+    """With no dispatch to export and no study solve: whether a run was solved and is now out of date
+    (kept after an edit, or its dispatch no longer fits the network), rather than never run."""
+    from services.provenance_graph import runs
+
+    return getattr(n, "is_solved", False) or runs.kept_run_stale()
 
 
 def _study_workbook_views(n, user: User) -> set[str]:
@@ -3565,15 +3617,12 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
         # A Guided study solved a private copy: its solve is the run to export (template-e2e 30).
         study = study_solve.fallback()
         if study is None:
-            from services.provenance_graph import runs
-
             # "Not run yet" only when nothing was ever solved; a run kept after an edit, or whose dispatch
             # no longer fits the network, is out of date (the same 409 as a changed-inputs export).
-            if getattr(n, "is_solved", False) or runs.kept_run_stale():
+            if _kept_run_out_of_date(n):
                 raise HTTPException(409, {
                     "error_kind": "results_workbook_stale",
-                    "message": "The inputs changed since the solve, so the results describe an earlier "
-                               "model. Run the model again."})
+                    "message": WORKBOOK_STALE_MESSAGE})
             raise HTTPException(409, {
                 "error_kind": "results_workbook_no_run",
                 "message": WORKBOOK_NO_RUN_MESSAGE})
@@ -3585,13 +3634,10 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     freshness = (solve_freshness() if study is None
                  else {"inputs_changed_since_solve": False, "results_current": True})
     if not freshness.get("results_current") and not stored:
-        why = ("The inputs changed since the solve, so the results describe an earlier model."
-               if freshness.get("inputs_changed_since_solve") else
-               "The solve recorded no input fingerprint, so these results cannot be shown "
-               "to match the current inputs.")
-        raise HTTPException(409, {
-            "error_kind": "results_workbook_stale",
-            "message": f"{why} Run the model again, or export the stored run instead."})
+        message = (WORKBOOK_STALE_MESSAGE if freshness.get("inputs_changed_since_solve") else
+                   "The solve recorded no input fingerprint, so these results cannot be shown "
+                   "to match the current inputs. Run the model again, or export the stored run instead.")
+        raise HTTPException(409, {"error_kind": "results_workbook_stale", "message": message})
     template = _workbook_template()
     # A study's solve is judged by its own state (config, lost-load capture, adequacy report, settings,
     # result snapshots): never the live `_state`, which belongs to another solve (template-e2e 30).
@@ -3891,8 +3937,16 @@ def _headline_cards(run: ResultsRun | None = None) -> dict:
     except Exception:  # the service logged it; its cards say there is no breakdown
         cost = None
     lost_load = lost_load_payload(n, run.state.get("last_lost_load"), run.solved_settings)
+    try:  # the hydrogen cards read the same lcoh as `get_lcoh`, from this run's own cfg and frames
+        from harness.solve_validity import solved_price_limit
+
+        lcoh = compute_lcoh(n, run.cfg or SolverConfig(), result_df=run.result_df,
+                            price_limit=solved_price_limit(run.state, n))
+    except Exception:  # the cards say it could not be read
+        logger.exception("headline lcoh could not be read")
+        lcoh = None
     return headline_kpis(run.context(PyPSAService.get_active_context()), template=_workbook_template(),
-                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run))
+                         cost=cost, lost_load=lost_load, co2=_co2_goal_headline(run), lcoh=lcoh)
 
 
 def _co2_goal_headline(run) -> dict | None:
@@ -4162,7 +4216,11 @@ def preview_billing(body: BillingPreviewIn):
                                       "message": "set the commercial config (poc_link) first"})
         n = PyPSAService.get_network()
         if not _dispatch_ready(n):
-            return _not_solved()
+            # A kept run whose inputs changed: its own dispatch and settings, labelled (provenance-graph 14).
+            run = _stale_run_snapshot(n)
+            if run is None or not getattr(run.cfg, "commercial", None):
+                return _not_solved()
+            n, cfg = run.network, run.cfg
         try:
             payload = compute_billing_preview(n, cfg, body.tariff)
         except _VE as exc:
@@ -4257,6 +4315,7 @@ def get_energy_flows_csv(
     to_: int | None = Query(None, alias="to"),
 ):
     """The rows of `/energy_flows` as CSV (Source, Via, Destination, MWh)."""
+    from services.http_filenames import content_disposition
     from services.network_read import ctx_read
     from services.results.energy_flows import csv_text
 
@@ -4269,8 +4328,19 @@ def get_energy_flows_csv(
         raise HTTPException(409, {"code": "energy_flows_not_established",
                                   "message": payload.get("reason") or "; ".join(payload.get("flags") or [])
                                   or "the energy flows could not be established"})
-    return Response(csv_text(payload), media_type="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="energy_flows.csv"'})
+    from services import study_solve
+
+    text, name = csv_text(payload), "energy_flows.csv"
+    if study_solve.served_source() == "snapshot":
+        # Stale figures never leave the app unmarked (provenance-graph 14, UX 42).
+        text, name = f"{OUT_OF_DATE_EXPORT_LINE}\n{text}", "energy_flows_out_of_date.csv"
+    return Response(text, media_type="text/csv",
+                    headers={"Content-Disposition": content_disposition(name)})
+
+
+# The first line of an export of a stale run's figures: the Results band's own words, as a "# " comment line
+# so a reader's comment handling (pandas `comment="#"`) skips it (UX 42).
+OUT_OF_DATE_EXPORT_LINE = "# Out of date: these figures are from the last run, before your latest edits."
 
 
 def _load_shape_payload(period: int | None, from_: int | None, to_: int | None, week: int | None):
