@@ -543,12 +543,12 @@ describe('the LCOS reason words cover what lcos.py emits (GK, exact set)', () =>
       'no_discharge', 'real_not_established']))
   })
 
-  it('a solved PPA price that is not established says why in words, its code in noteCode (finance-2 walk)', () => {
+  it('a solved PPA price that is not established says why in words, never as a code (finance-2 walk)', () => {
     const row = (status: string) => headlines({ ppa_price_for_target_irr_eur_per_mwh: null, sections: { project: {
       status: 'ok', payload: { solved_ppa_price: null, solve_ppa_status: status } } } }).find(h => h.id === 'ppa_price')!
     const ambiguous = row('solve_ppa_ambiguous_contract')
     expect(ambiguous.note).toMatch(/more than one owner-sold PPA/)
-    expect(ambiguous.noteCode).toBe('solve_ppa_ambiguous_contract')
+    expect(ambiguous.noteCode).toBeUndefined()
     expect(row('solve_ppa_no_root:target_met_at_zero_price').note).toMatch(/even at a zero price/)
     expect(row('solve_ppa_irr_ambiguous:2').note).toMatch(/more than one price/)
     expect(row('solve_ppa_brand_new').note).toBe(UNDESCRIBED_REASON)

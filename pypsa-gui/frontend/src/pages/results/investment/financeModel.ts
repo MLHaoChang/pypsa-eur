@@ -239,9 +239,7 @@ export function headlines(report: InvestmentCaseReportPayload): Headline[] {
         ?? (h.storage ? lcosReason(payload, h.id === 'lcos_real', lcosReasonWords) : null)
         ?? (sec && sec.status !== 'ok' ? sec.note ?? `the ${h.section} section is ${sec.status.replace(/_/g, ' ')}` : null)
     }
-    const noteCode = value === null && h.storage && note !== null ? lcosReason(payload, h.id === 'lcos_real', r => r)
-      : value === null && h.id === 'ppa_price' && typeof payload.solve_ppa_status === 'string' && !isObj(raw)
-        ? payload.solve_ppa_status : null
+    const noteCode = value === null && h.storage && note !== null ? lcosReason(payload, h.id === 'lcos_real', r => r) : null
     // The debt ratios of an all-equity case: no tranche, so no figure to establish (as the business case says).
     const noDebt = value === null && h.section === 'debt'
       && Array.isArray(payloadOf(report, 'debt').tranches) && (payloadOf(report, 'debt').tranches as unknown[]).length === 0

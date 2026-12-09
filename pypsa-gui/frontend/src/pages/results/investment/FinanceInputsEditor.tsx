@@ -63,7 +63,7 @@ function Row({ label, hint, errors, children }: {
 /** A share, said so; a value of 1 or more is a percentage typed as a share, so say what it means. */
 export function targetIrrHint(v: unknown): string {
   return typeof v === 'number' && v >= 1
-    ? `(a share: ${v} is ${Math.round(v * 100)} %; enter 0.08 for 8 %)`
+    ? `Enter a share: 0.08 is 8 %. ${v} would be ${Math.round(v * 100)} %.`
     : '(share)'
 }
 

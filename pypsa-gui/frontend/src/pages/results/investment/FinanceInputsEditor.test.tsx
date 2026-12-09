@@ -341,6 +341,6 @@ describe('FinanceInputsEditor', () => {
   it('a target IRR of 1 or more is a percentage typed as a share: the hint says so (finance-2 walk)', () => {
     expect(targetIrrHint(0.08)).toBe('(share)')
     expect(targetIrrHint(null)).toBe('(share)')
-    expect(targetIrrHint(8)).toBe('(a share: 8 is 800 %; enter 0.08 for 8 %)')
+    expect(targetIrrHint(8)).toBe('Enter a share: 0.08 is 8 %. 8 would be 800 %.')
   })
 })
