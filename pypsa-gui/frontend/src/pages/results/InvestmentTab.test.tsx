@@ -103,6 +103,21 @@ describe('InvestmentTab', () => {
     expect(screen.getByTestId('ic-section-bill').getAttribute('data-status')).toBe('not_established')
   })
 
+  it('shows the participants read only, with one link to edit them in section 7e (K1)', async () => {
+    vi.mocked(commercialApi.getValueFlowsResult).mockResolvedValue(FLOWS as never)
+    useUIStore.setState({ uiMode: 'expert', economicsTabRequest: null })
+    renderTab()
+    const panel = await screen.findByRole('tabpanel')
+    const link = await within(panel).findByTestId('ic-participants-edit-link')
+    expect(link.textContent).toBe('Edit in section 7 ›')
+    expect(within(panel).queryAllByRole('textbox')).toEqual([])
+    expect(within(panel).queryAllByRole('spinbutton')).toEqual([])
+    expect(within(panel).queryAllByRole('combobox')).toEqual([])
+    fireEvent.click(link)
+    expect(useUIStore.getState().economicsTabRequest).toBe('parties')
+    expect(useUIStore.getState().activeSection).toBe('commercial')
+  })
+
   it('says when there is no result, when it failed, and when the config is invalid', async () => {
     vi.mocked(commercialApi.getBilling).mockResolvedValue(null)
     vi.mocked(commercialApi.getValueFlowsResult).mockResolvedValue(null)

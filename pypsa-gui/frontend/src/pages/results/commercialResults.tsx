@@ -7,7 +7,7 @@ import ResultState from '../../components/ResultState'
 import ResultsOutOfDate from '../../components/ResultsOutOfDate'
 import { financeApi } from '../../api/finance'
 import { simulationApi } from '../../api/simulation'
-import { useUIStore } from '../../store/uiStore'
+import { useUIStore, type EconomicsTab } from '../../store/uiStore'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { displayName } from '../../utils/displayName'
 import { nk } from '../../utils/queryKeys'
@@ -54,15 +54,16 @@ export const fmtMwh = (v: number | null | undefined) =>
 export const fmtPrice = (v: number | null | undefined) =>
   (v == null || !Number.isFinite(v) ? '—' : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
-/** Link to section 7's tariffs and contracts, mode-aware, with Back to Results. */
-export function InputsLink() {
+/** Link to a section-7 block (default 7a, the tariffs), mode-aware, with Back to Results. */
+export function InputsLink({ block = 'prices', label = 'Tariffs and contracts ›', testId = 'commercial-inputs-link' }:
+  { block?: EconomicsTab; label?: string; testId?: string } = {}) {
   return (
-    <button type="button" className="text-[11px] underline text-link" data-testid="commercial-inputs-link"
+    <button type="button" className="text-[11px] underline text-link" data-testid={testId}
             onClick={() => withReturnFrom(() => {
-              useUIStore.getState().requestEconomicsTab('tariffs')
+              useUIStore.getState().requestEconomicsTab(block)
               openPanel('commercial', 'economics')
             }, 'Results & reports')}>
-      Tariffs and contracts ›</button>
+      {label}</button>
   )
 }
 

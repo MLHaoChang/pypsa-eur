@@ -4,23 +4,16 @@
 // stay on Results → Investment. IC's editors are embedded as they are (E0
 // moved the two wrappers this panel mounts into their own files).
 import { useEffect, useState } from 'react'
-import { useUIStore } from '../../store/uiStore'
-import ContractsEditor from '../results/investment/ContractsEditor'
-import FinanceInputsEditor from '../results/investment/FinanceInputsEditor'
-import ParticipantsDesigner from '../results/investment/ParticipantsDesigner'
-import TariffSection from '../results/investment/TariffSection'
-import { SiteConnectionSummary } from './SiteConnectionLink'
+import { useUIStore, type EconomicsTab } from '../../store/uiStore'
+import { COMMERCIAL_BLOCKS, CommercialBlockBody } from '../commercial/CommercialShell'
 import AssetCostsTable from './AssetCostsTable'
-import RatesForm from './RatesForm'
-import SolveAssumptionsSummary from './SolveAssumptionsSummary'
-import FillFromPdf from '../../components/FillFromPdf'
 
-const TABS = [
-  { id: 'basis', label: 'Basis' },
+// Section 7's five blocks (commercial-finance.md §2, K1), one tab each, then
+// the asset-cost summary whose values live on each asset in section 5.
+const TABS: { id: EconomicsTab; label: string }[] = [
+  ...COMMERCIAL_BLOCKS.map(b => ({ id: b.id, label: b.label })),
   { id: 'assets', label: 'Asset costs' },
-  { id: 'tariffs', label: 'Tariffs & contracts' },
-] as const
-type TabId = typeof TABS[number]['id']
+]
 
 export function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -32,8 +25,7 @@ export function Block({ title, children }: { title: string; children: React.Reac
 }
 
 export default function EconomicsPanel() {
-  const [tab, setTab] = useState<TabId>('basis')
-  const setSlidePanel = useUIStore(s => s.setSlidePanel)
+  const [tab, setTab] = useState<EconomicsTab>('prices')
   const tabRequest = useUIStore(s => s.economicsTabRequest)
   const clearTabRequest = useUIStore(s => s.clearEconomicsTabRequest)
   useEffect(() => {
@@ -43,7 +35,7 @@ export default function EconomicsPanel() {
   }, [tabRequest, clearTabRequest])
   return (
     <div className="h-full flex flex-col">
-      <div role="tablist" aria-label="Economics" className="flex gap-1 px-3 pt-2 border-b border-border">
+      <div role="tablist" aria-label="Commercial & parties" className="flex flex-wrap gap-1 px-3 pt-2 border-b border-border">
         {TABS.map(t => (
           <button key={t.id} role="tab" type="button" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
             className={`text-xs px-2 py-1 border-b-2 ${tab === t.id ? 'border-accent text-text' : 'border-transparent text-muted'}`}>
@@ -52,29 +44,25 @@ export default function EconomicsPanel() {
         ))}
       </div>
       <div className="flex-1 overflow-auto">
-        {tab === 'basis' && (
-          <div className="p-3 flex flex-col gap-3">
-            <RatesForm />
-            <SolveAssumptionsSummary />
-            <SiteConnectionSummary />
-            <FinanceInputsEditor />
-          </div>
-        )}
-        {tab === 'assets' && <AssetCostsTable />}
-        {tab === 'tariffs' && (
-          <div className="p-3 flex flex-col gap-4">
-            <Block title="Import tariff"><FillFromPdf target="tariff" /><TariffSection /></Block>
-            <Block title="Contracts"><FillFromPdf target="ppa" /><ContractsEditor /></Block>
-            <Block title="Participants"><ParticipantsDesigner /></Block>
-            <p className="text-[11px] text-muted" data-testid="economics-open-library">
-              Tariffs and contracts can be taken from the commercial library.{' '}
-              <button type="button" className="underline" onClick={() => setSlidePanel('library')}>
-                Open the commercial library
-              </button>
-            </p>
+        {tab === 'assets' ? <AssetCostsTable /> : (
+          <div className="p-3 flex flex-col gap-3" data-testid={`economics-block-${tab}`}>
+            <CommercialBlockBody id={tab} />
+            {tab === 'prices' || tab === 'contracts' ? <LibraryLink /> : null}
           </div>
         )}
       </div>
     </div>
+  )
+}
+
+function LibraryLink() {
+  const setSlidePanel = useUIStore(s => s.setSlidePanel)
+  return (
+    <p className="text-[11px] text-muted" data-testid="economics-open-library">
+      Tariffs and contracts can be taken from the commercial library.{' '}
+      <button type="button" className="underline" onClick={() => setSlidePanel('library')}>
+        Open the commercial library
+      </button>
+    </p>
   )
 }

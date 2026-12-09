@@ -10,11 +10,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   commercialApi, NoCommercialConfigError, SolverInFlightError, StaleEditError,
   type DesignerContext, type TemplateResult,
-} from '../../../api/commercial'
-import type { ParticipantRole, ValueFlowConfig } from '../../../api/types'
-import { Dialog } from '../../../components/Dialog'
-import { useUIStore } from '../../../store/uiStore'
-import { nk } from '../../../utils/queryKeys'
+} from '../../api/commercial'
+import type { ParticipantRole, ValueFlowConfig } from '../../api/types'
+import { Dialog } from '../../components/Dialog'
+import { useUIStore } from '../../store/uiStore'
+import { nk } from '../../utils/queryKeys'
 import {
   addExternal, clearHub, draftNeeds, fillDraft, initialConfig, ownerOf, payeeOf, problemSection,
   removeHubMember, removeKindRule, resolvedPayee, ROLES, setOwner, setPayee, TEMPLATES, update,

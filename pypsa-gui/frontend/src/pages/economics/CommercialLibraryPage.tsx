@@ -1,14 +1,14 @@
 // The commercial library as one workspace-level page (design C1): managed
 // here, picked from inside the Economics editors. After an attach it says where
-// the item went and links back to Tariffs & contracts.
+// the item went and links back to section 7a, Prices & tariffs.
 import { useUIStore } from '../../store/uiStore'
 import LibraryBrowser from '../results/investment/LibraryBrowser'
 
 export default function CommercialLibraryPage() {
   const setSlidePanel = useUIStore(s => s.setSlidePanel)
   const requestEconomicsTab = useUIStore(s => s.requestEconomicsTab)
-  const openInputs = () => {
-    requestEconomicsTab('tariffs')
+  const openInputs = (block: 'prices' | 'contracts') => {
+    requestEconomicsTab(block)
     setSlidePanel('economics')
   }
   return (
