@@ -12,7 +12,7 @@ from gridspine.ingest.pandapower_source import load_case39_res, registry_from_ne
 from gridspine.schema.contracts import ContractError
 from gridspine.static import control_strategy as CS
 from gridspine.static.control_strategy import BusStrength, IslandUnit, Profile, Unit, propose
-from gridspine.static.strength_outages import _credit, outage_fault_levels
+from gridspine.static.strength_outages import _credit, _sgen_indexes, outage_fault_levels
 from gridspine.templates.unit_params import load_unit_templates
 from tests.gridspine.test_shortcircuit import HOUR, _hour_tables
 
@@ -214,7 +214,7 @@ def test_rerun_credits_k_gfm_min_while_i_max_stays_the_setting():
     fake = FakeRerun(units, {b: s.sk_mva for b, s in strength.items()})
     r = _rows(propose(units, strength, poc="P", rerun=fake, i_max_pu=1.4))
     full = max(fake.calls, key=len)
-    assert full == {"B1": CS.K_GFM_MIN_DEFAULT, "B2": 0.8}
+    assert full == {"B1": 1.0, "B2": 0.8}
     assert r.loc["B1", "i_max_pu"] == 1.4 and r.loc["B2", "i_max_pu"] == 1.4
 
 
@@ -278,6 +278,25 @@ def test_island_forming_units_stay_gfm_with_their_tuned_settings():
     assert "R7" in r.loc["B1", "rules"] and "island plan: gfm_applied.json" in r.loc["B1", "sources"]
 
 
+def test_inertia_needs_a_vsm_unit_even_beside_a_droop_island_unit():
+    units, strength = _one_bus(8.0, bess=(("B1", 50.0), ("B2", 80.0)))
+    r = _rows(propose(units, strength, poc="P", services=("synthetic_inertia",),
+                      island={"B1": IslandUnit("gfm_droop", 4.0)}))
+    assert r.loc["B1", "mode"] == "gfm_droop" and r.loc["B2", "mode"] == "gfm_vsm"
+    assert "R6" in r.loc["B2", "rules"]
+    r = _rows(propose(units, strength, poc="P", services=("synthetic_inertia",),
+                      island={"B1": IslandUnit("gfm_vsm", 4.0, h_s=2.0)}))
+    assert r.loc["B2", "mode"] == "gfl_qu"
+
+
+def test_a_tuned_island_i_max_below_the_proposal_range_is_kept():
+    units, strength = _one_bus(8.0, bess=(("B1", 50.0),))
+    r = _rows(propose(units, strength, poc="P", island={"B1": IslandUnit("gfm_droop", 4.0, i_max_pu=1.0)}))
+    assert r.loc["B1", "i_max_pu"] == 1.0
+    with pytest.raises(ContractError, match="at least 1"):
+        propose(units, strength, poc="P", island={"B1": IslandUnit("gfm_droop", 4.0, i_max_pu=0.9)})
+
+
 def test_island_units_count_towards_the_weak_bus_target():
     units, strength = _one_bus(2.5, bess=(("B1", 60.0), ("B2", 60.0), ("B3", 60.0)))
     fake = FakeRerun(units, {b: s.sk_mva for b, s in strength.items()})
@@ -299,6 +318,25 @@ def test_every_row_carries_label_rules_and_sources():
     assert all(len(s) > 0 for s in r.drop(index="U1")["sources"])
     assert r.loc["U1", "mode"] == "load" and CS.NOTE_LOAD in r.loc["U1", "note"]
     assert prop.ledger == CS.LEDGER and any("k_gfm_min" in x for x in prop.ledger)
+
+
+def test_load_rows_carry_the_weak_bus_and_no_rerun_notes():
+    units, strength = _one_bus(1.5, others=(("PV1", "pv", 100.0), ("U1", "ups", 50.0)))
+    r = _rows(propose(units, strength, poc="P"))
+    assert r.loc["U1", "band"] == "weak"     # 225 MVA over the PV's 100: the UPS is not counted
+    note = r.loc["U1", "note"]
+    assert CS.NOTE_LOAD in note and CS.NOTE_LOADS in note and CS.NOTE_NO_RERUN in note
+    assert note.endswith(CS.LABEL) and r.loc["U1", "sources"] == (CS.SRC_GFM_KIND,)
+    units, strength = _one_bus(8.0, others=(("PV1", "pv", 100.0), ("U1", "ups", 50.0)))
+    fake = FakeRerun(units, {b: s.sk_mva for b, s in strength.items()})
+    note = _rows(propose(units, strength, poc="P", rerun=fake)).loc["U1", "note"]
+    assert CS.NOTE_LOADS not in note and CS.NOTE_NO_RERUN not in note
+
+
+def test_a_rerun_missing_a_bus_is_a_contract_error():
+    units, strength = _one_bus(2.5, bess=(("B1", 60.0),))
+    with pytest.raises(ContractError, match="no S_k''"):
+        propose(units, strength, poc="P", rerun=lambda gfm: {"B": 1000.0})
 
 
 def test_ups_is_not_in_the_installed_mva():
@@ -325,6 +363,7 @@ def test_q_c_is_deducted_and_missing_escr_falls_back_to_scr_with_a_note():
     ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(float("nan"))}, {}, "finite"),
     ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(10.0, -1.0)}, {}, "q_c"),
     ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(10.0)}, {"services": ("black_start",)}, "unknown services"),
+    ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(10.0)}, {"profile": Profile(q_mode="q_auto")}, "q_mode"),
     ([Unit("A", "pv", "B", 1.0)], {"B": BusStrength(10.0)}, {"island": {"A": IslandUnit("gfl_fw", 4.0)}}, "mode"),
     ([Unit("A", "ups", "B", 1.0)], {"B": BusStrength(10.0)}, {"island": {"A": IslandUnit("gfm_droop", 4.0)}},
      "island unit"),
@@ -423,6 +462,17 @@ def test_bad_rerun_arguments_are_contract_errors(case39, kw, match):
     net, reg, t, d, l = case39
     with pytest.raises(ContractError, match=match):
         outage_fault_levels(net, d, l, HOUR, reg, t, ["BUS_33"], cap=3, **kw)
+
+
+def test_duplicate_sgen_names_are_refused_and_an_empty_judged_set_takes_nothing_out(case39):
+    net, reg, t, d, l = case39
+    sgen = pd.DataFrame({"name": ["G1", "G1", "G2"]}, index=[4, 7, 9])
+    with pytest.raises(ContractError, match="more than one sgen"):
+        _sgen_indexes(sgen, {"G1": 1.0}, "current source")
+    assert _sgen_indexes(sgen, {"G2": 0.5}, "current source") == {9: 0.5}
+    none = outage_fault_levels(net, d, l, HOUR, reg, t, ["BUS_33"], cap=3, judged=[])
+    assert none.intact["BUS_33"] == pytest.approx(
+        outage_fault_levels(net, d, l, HOUR, reg, t, ["BUS_33"], cap=3).intact["BUS_33"])
 
 
 def test_same_bus_gfm_raises_escr_eff_through_strength_rerun(case39, shared):

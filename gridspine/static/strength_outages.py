@@ -204,7 +204,8 @@ def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
         both = sorted(str(sgen.at[i, "name"]) for i in set(out) & set(credited))
         if both:
             raise ContractError(f"unit(s) both judged and credited: {both}")
-        sgen.loc[list(out), "in_service"] = False
+        if out:
+            sgen.loc[list(out), "in_service"] = False
     elif sgen is not None and len(sgen):
         sgen.loc[sgen["bus"].isin(bus_idx) & ~sgen.index.isin(list(credited)), "in_service"] = False
     for i in credited:
