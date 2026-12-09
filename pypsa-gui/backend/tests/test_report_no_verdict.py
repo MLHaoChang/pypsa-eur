@@ -135,13 +135,16 @@ def test_an_h2_hub_with_a_stored_study_keeps_its_reliability_chapters(
     monkeypatch.setattr(E, "collect_evidence", spy)
     name = _create(client, "eh_h2_hub", "h2_study")
     run = {"sections": [{"id": "mc", "status": "ok"}]}
-    margin_only = {
+    # Surfaces any solve fills (adequacy, reserve margin, COPT) are not a study run.
+    solve_only = {
         "sections": [
+            {"id": "adequacy", "status": "ok"},
             {"id": "reserve_margin", "status": "ok"},
+            {"id": "copt", "status": "ok"},
             {"id": "mc", "status": "no_data"},
         ]
     }
-    cases = ((None, None), (None, margin_only), ({"stored": True}, None), (None, run))
+    cases = ((None, None), (None, solve_only), ({"stored": True}, None), (None, run))
     for eh, study in cases:
         monkeypatch.setattr(RR, "_current_eh_report", lambda eh=eh: eh)
         monkeypatch.setattr(RR, "_current_study_report", lambda study=study: study)

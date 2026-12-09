@@ -314,11 +314,16 @@ def _current_eh_report() -> dict | None:
 
 
 def _study_run(study_report: dict | None) -> bool:
-    """True when an adequacy study has a surface established. The reserve margin
-    is not one: every solve sets it (``NO_DATA_HINTS["reserve_margin"]``)."""
+    """True when a reliability study that runs as a job (one with an abort
+    handler: Monte Carlo, frontier, the loops, the FMEA sweep) has a surface
+    established. ``adequacy``, ``reserve_margin`` and ``copt`` are computed on
+    demand or stashed by any solve (``chat_tools._ADEQUACY_ABORT_HANDLER_NAMES``),
+    so they never count as a study run."""
+    from services.chat_tools import _ADEQUACY_ABORT_HANDLER_NAMES
+
     sections = (study_report or {}).get("sections") or []
-    return any(isinstance(s, dict) and s.get("status") == "ok" and s.get("id") != "reserve_margin"
-               for s in sections)
+    return any(isinstance(s, dict) and s.get("status") == "ok"
+               and s.get("id") in _ADEQUACY_ABORT_HANDLER_NAMES for s in sections)
 
 
 def _current_study_report() -> dict | None:
