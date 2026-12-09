@@ -164,13 +164,24 @@ def _lookup(key, ctx, network, stamp):
     return fp if ctx_ref() is ctx and net_ref() is network and at == stamp else _MISS
 
 
+def _read_set(ctx, *, exact: bool) -> tuple[str | None, frozenset]:
+    """`_digest_set` for the cached and settled reads. With a single recipe it hashes through
+    `input_fingerprint`, the one read those reads have always made (and their tests hook)."""
+    from services import workflow_tools
+
+    if len(workflow_tools.vouching_recipes()) == 1:
+        fp = input_fingerprint(ctx, exact=exact)
+        return fp, frozenset((fp,)) if fp else frozenset()
+    return _digest_set(ctx, exact=exact)
+
+
 def _cached_fingerprint(
     ctx, stamp: tuple, *, exact: bool, recorded: str | None = None
 ) -> str | None:
     # The entry holds every vouching recipe's digest, so a project stamped under an older recipe is polled
     # like any other (FP-OLD-1).
     return _pick(
-        _cached(ctx, stamp, (id(ctx), exact), lambda: _digest_set(ctx, exact=exact)),
+        _cached(ctx, stamp, (id(ctx), exact), lambda: _read_set(ctx, exact=exact)),
         recorded,
     )
 
@@ -223,7 +234,7 @@ def settled_input_fingerprint(
     returned as it is. Otherwise the network is hashed only between two equal tokens with nothing moved, and only
     then cached: a write in flight, or one that began meanwhile, reads `(False, None)` after one more try."""
     settled, found = _settled(
-        ctx, quiet, (id(ctx), exact), lambda: _digest_set(ctx, exact=exact)
+        ctx, quiet, (id(ctx), exact), lambda: _read_set(ctx, exact=exact)
     )
     # A `recorded` fingerprint is matched against every vouching recipe's digest from the same read (FP-OLD-1).
     return (True, _pick(found, recorded)) if settled else (False, None)
