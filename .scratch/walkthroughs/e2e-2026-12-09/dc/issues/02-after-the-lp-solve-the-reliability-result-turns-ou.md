@@ -1,6 +1,6 @@
 # After the LP solve the reliability result turns 'Out of date', and Expert Summary says 'No reliability result yet'
 
-Status: needs-triage
+Status: ready-for-agent (owner DC-02 (a): a dispatch solve does not invalidate the reliability headline; keep it, labelled "from the earlier solve", also in the DC-12 Expert summary; after #2409 merges)
 Severity: major
 Area: dc (walkthrough e2e-2026-12-09), step: Results → after the LP solve
 
