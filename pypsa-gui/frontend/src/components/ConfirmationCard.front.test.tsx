@@ -2,10 +2,12 @@
 // word for word, in the front panel's name ("the cost, reliability and CO₂
 // front") and its "Use this design" sense.
 import { describe, expect, it } from 'vitest'
+import { render, screen } from '@testing-library/react'
 import { guidedCardSummary } from './ConfirmationCard'
 import { guidedToolPhrase } from './ChatPanel'
 import { frontRows } from '../pages/results/front/frontModel'
 import { record } from '../pages/results/front/testFixtures'
+import { FrontApplyRows, frontApplyRows } from './FrontApplyRows'
 
 describe('front chat card titles', () => {
   it('names the run without claiming a count it does not read', () => {
@@ -41,5 +43,40 @@ describe('front activity lines', () => {
     ['apply_front_point', 'use a design from the cost, reliability and CO₂ front'],
   ])('%s', (tool, phrase) => {
     expect(guidedToolPhrase(tool)).toBe(phrase)
+  })
+})
+
+describe('front apply card rows', () => {
+  const args = {
+    source: 'front', index: 2, expected_revision: 7, level: '20', co2_cap: '1,500',
+    cost: 1_200_000, currency: 'EUR', built: ['gas_turbine: 12 MW', 'site:bess: 6 MW', 'h2_tank: not read'],
+  }
+
+  it('reads in the panel\'s words, without the bookkeeping args', () => {
+    expect(frontApplyRows(args)).toEqual([
+      { label: 'Design', value: '#3' },
+      { label: 'CO₂ limit (t/yr)', value: '1,500' },
+      { label: 'Cost (million €/yr)', value: '1.20' },
+      { label: 'Built', value: '12 MW', asset: 'gas_turbine' },
+      { label: 'Built', value: '6 MW', asset: 'site:bess' },
+      { label: 'Built', value: 'not read', asset: 'h2_tank' },
+    ])
+  })
+
+  it('carries the row\'s currency and scale, and says a missing cost was not read', () => {
+    expect(frontApplyRows({ cost: 45_000, currency: 'USD' })).toEqual([{ label: 'Cost (thousand $/yr)', value: '45.0' }])
+    expect(frontApplyRows({ cost: null })).toEqual([{ label: 'Cost (€/yr)', value: 'not read' }])
+  })
+
+  it('uses the panel table\'s cost header for the same row', () => {
+    const row = frontRows(record())[2]
+    const [cost] = frontApplyRows({ cost: row.cost, currency: 'EUR' })
+    expect(cost.label).toBe('Cost (million €/yr)')
+  })
+  it('renders each built asset as name · size, and no source, level or revision row', () => {
+    render(<FrontApplyRows args={args} />)
+    const text = screen.getByTestId('chat-confirmation-args').textContent ?? ''
+    expect(text).toContain('Built: Gas turbine · 12 MW')
+    expect(text).not.toMatch(/Source|Level|Expected revision|Index|Co2 cap/)
   })
 })

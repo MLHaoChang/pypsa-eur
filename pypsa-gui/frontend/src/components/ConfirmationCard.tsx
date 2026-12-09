@@ -10,6 +10,7 @@ import { mismatchSentence } from '../utils/projectMismatch'
 import { CHANGE_SET_NONE_TICKED, ChangeSetRows, changeSetApplyLabel, changeSetOf, pickMaxOf, settledChangeSet } from './ChangeSetCard'
 import { SAYS_HEADLINE, EditCardTable, editCardOf, editCardWords } from './EditCard'
 import { SweepCardTable, sweepCardOf } from './SweepCard'
+import { FrontApplyRows } from './FrontApplyRows'
 import { WorkbookImportCardBody, workbookCardOf } from './workbook/WorkbookChatCard'
 
 // Tools that require an EXTRA typed-confirmation step (Phase 4 polish).
@@ -557,9 +558,11 @@ export function ConfirmationCard() {
           {/* UX (#1332, #1575): a runner-issued native card's args are only its digest; a hash is never a user row. */}
           {!isChangeSet && edit?.kind !== 'native' && Object.keys(pending.args ?? {}).length > 0 && (
             <>
+            {/* DC 01a (UX 42): the apply card reads in the front panel's words. */}
+            {pending.tool_name === 'apply_front_point' ? <FrontApplyRows args={pending.args} /> : (
             <ul className="text-[11px] text-muted mb-2 break-words" data-testid="chat-confirmation-args">
               {Object.entries(pending.args).map(([k, v]) => <li key={k}>{argLabel(k)}: {argValue(v)}</li>)}
-            </ul>
+            </ul>)}
             {Object.values(pending.args).some(argShortened) && <details className="mb-2 text-[11px] text-muted" data-testid="chat-confirmation-full-request">
               <summary className="cursor-pointer select-none">Full request</summary>
               <pre className="text-[10px] bg-bg-2 p-2 rounded overflow-x-auto mt-1 whitespace-pre-wrap break-all">{JSON.stringify(pending.args, null, 2)}</pre>
