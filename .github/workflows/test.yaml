@@ -124,10 +124,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.gridspine == 'true'
     runs-on: ubuntu-latest
-    # The suite solves real MILPs in its fixtures (~6-11 min observed); the cap
-    # is there so a solve that stops converging fails loudly instead of holding
-    # a runner for the six-hour default.
-    timeout-minutes: 45
+    # The suite solves real MILPs in its fixtures (~44 min observed, 2026-12-09);
+    # the cap is there so a solve that stops converging fails loudly instead of
+    # holding a runner for the six-hour default. Sharding is the lasting fix
+    # (.scratch/ci-gridspine-runtime/issues/01-shard-gridspine-suite.md).
+    timeout-minutes: 60
 
     defaults:
       run:
