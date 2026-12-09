@@ -35,12 +35,13 @@ import shutil
 import tempfile
 import threading
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from fastapi import HTTPException
 
 from db.models import Project
+from services.atomic_io import atomic_write_bytes
 from services import project_acl
 from services import project_registry
 
@@ -237,7 +238,7 @@ def clear_dispatch_source_in_dir(project_dir) -> None:
     data = json.loads(path.read_text())
     if any(data.get(k) is not None for k in DISPATCH_SOURCE_KEYS):
         data.update({k: None for k in DISPATCH_SOURCE_KEYS})
-        path.write_text(json.dumps(data, indent=2))
+        atomic_write_bytes(path, json.dumps(data, indent=2).encode())
 
 
 def _write_config(project, config: StudyConfig) -> dict:
@@ -697,7 +698,7 @@ def planned_template_edit(project, unit_id: str, param: str, value, source: str,
         "value": float(value),
         "source": source,
         "edited_by": edited_by,
-        "at": datetime.now(tz=timezone.utc).isoformat(),
+        "at": datetime.now(tz=UTC).isoformat(),
     }
     overlay.setdefault(unit_id, {})[param] = entry
     return overlay, entry

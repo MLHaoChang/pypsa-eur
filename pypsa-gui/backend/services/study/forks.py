@@ -127,6 +127,7 @@ def owned_forks(db, base_row, study_id: str) -> list:
 def _copy_walk(src: pathlib.Path, dst: pathlib.Path) -> None:
     """The bundle, minus what a fork must not inherit (`SKIPPED`)."""
     from routers.projects import _BUNDLE_DIRS, _BUNDLE_FILES, _FORK_SKIPPED_FILES
+    from services import project_contents as PC
     from services.atomic_io import atomic_write_bytes
 
     for fname in _BUNDLE_FILES:
@@ -152,7 +153,9 @@ def _copy_walk(src: pathlib.Path, dst: pathlib.Path) -> None:
                         "run the study again in a moment") from exc
             continue
         if d.is_dir() and not d.is_symlink():
-            shutil.copytree(str(d), str(dst / dname), dirs_exist_ok=True)
+            skip = PC.skipped(dname, PC.FORK)
+            shutil.copytree(str(d), str(dst / dname), dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns(*skip) if skip else None)
 
 
 def _write_network(dst: pathlib.Path, network) -> None:
