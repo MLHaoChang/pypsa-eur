@@ -193,26 +193,54 @@ def test_a_held_mutation_lock_does_not_stop_the_comparison(
     assert _st(body)["load"] == ("done", "fresh")
 
 
-def _hash_with(monkeypatch, during):
-    """Every input hash of the probe runs ``during(ctx)`` first; the cache
-    starts empty, so the probe hashes."""
+@pytest.fixture(params=["one-recipe", "two-recipes"])
+def recipes(request, monkeypatch):
+    """GK B R6: a probe test that hooks the input hash runs on the single-recipe read and again with a second
+    recipe vouching, where the probe hashes through `runs.input_digest_set` instead (`_probe_hook`)."""
+    if request.param == "two-recipes":
+        from tests.test_input_recipes import newer_recipe
+
+        newer_recipe(monkeypatch)
+    return request.param
+
+
+def _probe_hook(monkeypatch, recipes, wrap):
+    """Hook the hash the probe reads through: `runs.input_fingerprint` with one recipe,
+    `runs.input_digest_set` with two. `wrap(real, c, exact)` runs in its place. Returns the real one."""
+    from services import workflow_tools
     from services.provenance_graph import runs
 
-    real = runs.input_fingerprint
+    seam = "input_fingerprint" if recipes == "one-recipe" else "input_digest_set"
+    real = getattr(runs, seam)
+
+    def hooked(c, *, exact=False):
+        found = wrap(real, c, exact)
+        if seam == "input_digest_set" and found[0] is not None:
+            # The variant hashes under both recipes: it cannot pass on the single-recipe read.
+            assert len(workflow_tools.vouching_recipes()) == len(found[1]) == 2
+        return found
+
+    runs._clear_cache_for_tests()
+    monkeypatch.setattr(runs, seam, hooked)
+    return seam, real
+
+
+def _hash_with(monkeypatch, during, recipes="one-recipe"):
+    """Every input hash of the probe runs ``during(ctx)`` first; the cache
+    starts empty, so the probe hashes."""
     calls = []
 
-    def hashing(c, *, exact=False):
+    def hashing(real, c, exact):
         calls.append(1)
         during(c, len(calls))
         return real(c, exact=exact)
 
-    runs._clear_cache_for_tests()
-    monkeypatch.setattr(runs, "input_fingerprint", hashing)
+    _probe_hook(monkeypatch, recipes, hashing)
     return calls
 
 
 def test_a_network_that_moves_during_both_reads_reads_busy(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
 ):
     name = api_project("chain_busy")
     _seed(project_storage_dir(name), net_of(name))
@@ -220,7 +248,7 @@ def test_a_network_that_moves_during_both_reads_reads_busy(
     def move(c, n):
         c.network_revision = int(c.network_revision or 0) + 1
 
-    calls = _hash_with(monkeypatch, move)
+    calls = _hash_with(monkeypatch, move, recipes)
     body = _chain(client, name)
     assert len(calls) == 2
     assert body["network"] == {"compared": False, "note": study_chain.BUSY}
@@ -228,7 +256,7 @@ def test_a_network_that_moves_during_both_reads_reads_busy(
 
 
 def test_a_network_that_moves_once_is_read_again(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
 ):
     name = api_project("chain_moved")
     _seed(project_storage_dir(name), net_of(name))
@@ -237,14 +265,14 @@ def test_a_network_that_moves_once_is_read_again(
         if n == 1:
             c.network_revision = int(c.network_revision or 0) + 1
 
-    calls = _hash_with(monkeypatch, move_once)
+    calls = _hash_with(monkeypatch, move_once, recipes)
     body = _chain(client, name)
     assert len(calls) == 2
     assert body["network"]["compared"] is True
 
 
 def test_a_gated_write_that_runs_during_the_hash_is_not_kept(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
 ):
     """READ-EPOCH-1: a gated write that begins and ends during the hash moves
     the epoch, so that hash is dropped and read again."""
@@ -256,7 +284,7 @@ def test_a_gated_write_that_runs_during_the_hash_is_not_kept(
             c.write_epoch.begin()
             c.write_epoch.end()
 
-    calls = _hash_with(monkeypatch, gated_write)
+    calls = _hash_with(monkeypatch, gated_write, recipes)
     body = _chain(client, name)
     assert len(calls) == 2
     assert body["network"]["compared"] is True
@@ -336,7 +364,7 @@ def test_a_write_in_flight_under_the_epoch_is_never_read(
 
 
 def test_the_probe_never_blocks_a_writer(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
 ):
     """A writer that arrives during the hash takes the lock at once; the
     hash it overlapped is not kept."""
@@ -361,7 +389,7 @@ def test_the_probe_never_blocks_a_writer(
             assert got.wait(5)
             writer_arrives.release, writer_arrives.thread = release, t
 
-    calls = _hash_with(monkeypatch, writer_arrives)
+    calls = _hash_with(monkeypatch, writer_arrives, recipes)
     try:
         probe = study_chain.network_probe(name, key_of(name))
     finally:
@@ -404,17 +432,21 @@ def test_a_corrupt_metadata_file_is_one_flow_warning(api_project, project_storag
 
 
 def test_an_uncomputable_fingerprint_reads_unknown(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of
+    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
 ):
-    from services.provenance_graph import runs
-
     name = api_project("chain_nofp")
     _seed(project_storage_dir(name), net_of(name))
-    runs._clear_cache_for_tests()
-    monkeypatch.setattr(runs, "input_fingerprint", lambda *a, **k: None)
+    calls = []
+
+    def unreadable(real, c, exact):
+        calls.append(1)
+        return None if recipes == "one-recipe" else (None, frozenset())
+
+    _probe_hook(monkeypatch, recipes, unreadable)
     body = _chain(client, name)
     assert body["network"] == {"compared": False, "note": study_chain.NO_FINGERPRINT}
     assert _st(body)["load"] == ("done", "unknown")
+    assert calls  # the hook steered the probe's read
 
 
 def test_a_malformed_store_is_reported_and_left_alone(
@@ -905,7 +937,7 @@ def test_a_flow_poll_of_an_unreadable_store_never_probes(
 
 
 def test_the_pin_reads_under_the_mutation_lock(
-    api_project, monkeypatch, net_of, key_of, ctx_of
+    api_project, monkeypatch, net_of, key_of, ctx_of, recipes
 ):
     """GK A B1: a stage's pin hashes a committed state, under the lock."""
     from services.provenance_graph import runs
@@ -989,7 +1021,7 @@ def test_the_pin_hashes_afresh_after_an_edit_a_poll_cached_before(
 
 
 def test_the_pin_hashes_afresh_after_an_edit_inside_the_probes_hash(
-    api_project, monkeypatch, key_of, ctx_of
+    api_project, monkeypatch, key_of, ctx_of, recipes
 ):
     """GK B 1(b): an edit that takes and lets go of the lock inside the
     probe's hash (before its bump) may be cached by the probe; the pin hashes
@@ -999,20 +1031,19 @@ def test_the_pin_hashes_afresh_after_an_edit_inside_the_probes_hash(
     name = api_project("chain_pin_torn")
     ctx = ctx_of(name)
     reverts = []
-    real = runs.input_fingerprint
 
-    def hash_then_edit(c, *, exact=False):
+    def hash_then_edit(real, c, exact):
         fp = real(c, exact=exact)
         if not reverts:
             with c.mutation_lock:  # lands after the read, before any bump
                 reverts.append(_bus_edit(c))
         return fp
 
-    runs._clear_cache_for_tests()
-    monkeypatch.setattr(runs, "input_fingerprint", hash_then_edit)
+    seam, real = _probe_hook(monkeypatch, recipes, hash_then_edit)
     try:
         cached = study_chain.network_probe(name, key_of(name)).fingerprint
-        monkeypatch.undo()
+        assert reverts  # the hook ran inside the probe's hash
+        monkeypatch.setattr(runs, seam, real)  # the hook only; the recipes stay
         pin = study_chain.current_network_fingerprint(name, key_of(name))
         assert pin == runs.input_fingerprint(ctx, exact=False) != cached
     finally:

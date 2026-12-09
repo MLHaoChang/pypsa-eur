@@ -172,13 +172,14 @@ def _lookup(key, ctx, network, stamp):
 
 def _read_set(ctx, *, exact: bool) -> tuple[str | None, frozenset]:
     """`_digest_set` for the cached and settled reads. With a single recipe it hashes through
-    `input_fingerprint`, the one read those reads have always made (and their tests hook)."""
+    `input_fingerprint`, the one read those reads have always made (and their tests hook); with several,
+    through `input_digest_set`, the seam their multi-recipe variants hook (GK B R6)."""
     from services import workflow_tools
 
     if len(workflow_tools.vouching_recipes()) == 1:
         fp = input_fingerprint(ctx, exact=exact)
         return fp, frozenset((fp,)) if fp else frozenset()
-    return _digest_set(ctx, exact=exact)
+    return input_digest_set(ctx, exact=exact)
 
 
 def _cached_fingerprint(
