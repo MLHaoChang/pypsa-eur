@@ -207,15 +207,18 @@ class DataCentreLoadSpec(BaseModel):
     ccgt_candidate: bool | None = None
     #: DC study chain 42: offer the committable simple-cycle gas turbine candidate, as ``ccgt_candidate``.
     scgt_candidate: bool | None = None
+    #: DC study chain 03: offer an extendable fuel cell, ``"sofc"`` (solid oxide on natural gas) or ``"pem"``
+    #: (PEM on hydrogen); None (the template default) leaves it out.
+    fuel_cell_candidate: Literal["sofc", "pem"] | None = None
 
     @model_serializer(mode="wrap")
     def _omit_unstated_dates(self, handler):
-        """A spec without the DC 27 dates (or the chain 02 CCGT and chain 42 SCGT toggles) dumps as it did before
+        """A spec without the DC 27 dates (or the chain 02 CCGT, chain 42 SCGT and chain 03 fuel-cell toggles) dumps as it did before
         they existed, so stored specs, sidecars and hashes stay byte-equal (GK A G8)."""
         data = handler(self)
         if isinstance(data, dict):
             for key in ("project_start", "connection_date", "workload_mix", "compute", "ccgt_candidate",
-                        "scgt_candidate"):
+                        "scgt_candidate", "fuel_cell_candidate"):
                 if data.get(key) is None:
                     data.pop(key, None)
         return data

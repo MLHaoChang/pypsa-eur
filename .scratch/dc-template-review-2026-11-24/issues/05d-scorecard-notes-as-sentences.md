@@ -3,7 +3,7 @@
 
 # 05d Scorecard row notes read as one clause chain, not sentences
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK A
 Blocked by: none

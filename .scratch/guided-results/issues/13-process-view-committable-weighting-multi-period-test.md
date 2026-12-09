@@ -3,7 +3,7 @@
 
 # 13 `process_view` committable-branch weighting has no multi-period test
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: none

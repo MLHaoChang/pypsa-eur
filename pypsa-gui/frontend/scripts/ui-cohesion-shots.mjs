@@ -149,7 +149,12 @@ try {
     if (!process.env.SKIP_RUN && !ONLY) {
       const ran = await bp.evaluate(async () => {
         const { simulationApi } = await import('/src/api/simulation.ts')
-        await simulationApi.run().catch(e => { throw new Error(String(e?.response?.data?.detail ?? e.message).slice(0, 200)) })
+        // A template site has no location, and the run gate refuses that (site_location_missing): place the buses.
+        const { networkApi } = await import('/src/api/network.ts')
+        const buses = await networkApi.getBuses()
+        if (!buses.some(b => b.x != null && b.y != null && !(b.x === 0 && b.y === 0)))
+          for (const b of buses) await networkApi.updateBus(b.name, { ...b, x: 8.55, y: 47.37 })
+        await simulationApi.run().catch(e => { throw new Error(JSON.stringify(e?.response?.data?.detail ?? e.message).slice(0, 200)) })
         for (let i = 0; i < 100; i++) {
           await new Promise(r => setTimeout(r, 3000))
           const s = await simulationApi.getStatus().catch(() => null)

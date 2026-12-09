@@ -786,6 +786,17 @@ def fields_for(component: str) -> tuple[FieldSpec, ...]:
     return _BY_CLASS[component]
 
 
+def pack_only_part_columns(component: str) -> list[str]:
+    """The part columns of a class's parts that the form does not offer: a part with no field for its overnight
+    cost is priced from the defaults pack only (a fuel cell's stack and balance of plant, DC study chain 03).
+    The assistant's attribute doc and the blank workbook template leave them out; a project holding them still
+    reads and writes them."""
+    from services.asset_schema.schema import composite_parts
+
+    keys = {f.key for f in _BY_CLASS.get(component, ())}
+    return [p.column(f) for p in composite_parts(component) if p.column("overnight") not in keys for f in p.fields]
+
+
 def schema_payload(component: str) -> dict[str, Any]:
     """The route's body: the class's fields grouped, groups in the fixed order, empty groups left out."""
     specs = fields_for(component)

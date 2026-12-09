@@ -49,6 +49,10 @@ export const HEADLINE_WORDS: Record<string, Words> = {
   curtailed_share: { label: CURTAILMENT_RATE, tab: 'curtailment', tabLabel: 'Curtailment' },
   unserved_energy: { label: UNSERVED_ENERGY, tab: 'lostload', tabLabel: 'Lost load' },
   co2_annual: { label: CO2_EMISSIONS, tab: 'emissions', tabLabel: 'Emissions' },
+  // Both read from the lcoh result the Economics tab and the report show. No tab link: that tab is Expert-only
+  // and Products is hidden on a hub with no product bus (guided-results 11, UX 42).
+  hydrogen_cost: { label: 'Hydrogen cost', tab: '', tabLabel: '' },
+  hydrogen_output: { label: 'Hydrogen output', tab: '', tabLabel: '' },
   lcoe: {
     label: figureName('lcoe_real'),
     tab: 'investment', tabLabel: 'Investment case',
@@ -77,6 +81,8 @@ export function headlineFigure(card: HeadlineCard): { value: string; basis?: str
     case 'MWh': return { value: fmtEnergy(v), basis: 'in this solve' }
     case 'tCO2/yr': return { value: `${co2Number(v)} ${CO2_UNIT}`, basis: co2LimitWords(card) }
     case 'months': return { value: `${v} ${v === 1 ? 'month' : 'months'}`, basis: card.detail ?? 'from project start' }
+    case 'EUR/kg': return { value: `${v.toFixed(2)} €/kg`, basis: 'per kg of hydrogen made' }
+    case 'kg/h': return { value: `${Math.round(v).toLocaleString('en-US')} kg/h`, basis: 'average over the solve' }
     case '%': return { value: `${v.toFixed(1)} %`, basis: card.detail ?? undefined }
     default: {
       const unit = card.unit === 'EUR/MWh' ? '€/MWh' : card.unit ?? ''

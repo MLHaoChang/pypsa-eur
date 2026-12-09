@@ -121,3 +121,13 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 - A patch over a library bug fails loudly if the library's rows are missing or renamed, and is tested to leave out-of-scope units byte-identical (#2372 G1/G2).
 - When two constraint families share headroom (operating reserve and N-1), one unit of headroom never satisfies both: the requirement is added on the right-hand side (#2369 S1).
 - A preparation step that splits rates (common-cause β) refuses a second application, and every consumer that can't model the split fails closed (#2356).
+
+## Standing rulings (GK A (46), recorded 2026-12-08)
+
+- A test that state carries across a joint compares the joined run with an independent unsplit run of the same series. It never compares two slices of one array, which can't fail (#2379).
+- A fail-closed guard that an earlier check pre-empts on equal inputs is tested with mixed inputs where only the guard decides, plus its exact boundary (#2377).
+- A stale run's saved copy is served only with every input outside the network (solver config, backup spec, billing config) captured at solve time. A copy missing any of them withholds, never mixes (#2409).
+- A check against a time-varying limit compares per time step. The max over time is for display only (#2414 T1).
+- A frozen card that depends on a derived limit records that limit's digest per time step, not only the rating, and a moved digest refuses (#2414).
+- A new per-period or derived key appears in a payload only where its value varies, pinned by a hash computed on master for a static template (#2414; restates GK A (38) L1).
+- While CI is down, a PR that changes a shared class's shape (e.g. COMPOSITE parts) runs the full backend suite locally and classifies each failure against master in the body (#2407).

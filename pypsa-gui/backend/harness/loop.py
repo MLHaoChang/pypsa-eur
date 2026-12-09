@@ -3266,6 +3266,101 @@ def _bump_inputs_after(handler, ctx):
     return run
 
 
+_UNDO_ROUTES = frozenset({"/api/network/undo", "/api/network/undo/info"})
+
+
+def _settles_dispatch(tool_name: str) -> bool:
+    """True when a chat call of `tool_name` gets the HTTP middleware's dispatch rule (provenance-graph 15):
+    a write routed under `/api/network/` other than undo, or a service-call network write other than an
+    upload's import (an import, like `/api/io/`, keeps the run the file carries)."""
+    from harness import catalogue
+
+    if tool_name in catalogue._SERVICE_CALL_NETWORK_WRITES:
+        return tool_name != "import_uploaded_network"
+    return any(
+        isinstance(route, tuple) and len(route) == 2 and route[0] != "GET"
+        and route[1].startswith("/api/network/") and route[1] not in _UNDO_ROUTES
+        for route in catalogue.TOOL_ROUTES.get(tool_name) or ()
+    )
+
+
+def _settle_kept_run(handler, value_edit: bool, gate_note: dict | None = None):
+    """The handler, then the run settled as `undo_snapshot_middleware` settles it for an HTTP write
+    (provenance-graph 15). A chat call reaches the route handler directly, so without this a write that changed a
+    dispatch input left the run's dispatch in place, unmarked, and the stale run was served as fresh.
+
+    The run is kept, marked by `note_edit_kept`, only for a `value_edit` call (the middleware's value-edit PUT and
+    `PATCH /_bulk`) when the run was fresh, is still fresh and the handler itself marked it on this thread (an
+    in-place edit, never a rename); any other write clears it, as a bus edit does over HTTP. An earlier kept
+    edit's marker stays in place throughout, so a reader never sees the stale run unmarked. Nothing is settled
+    when the call ended in another project than it started in, or when the row-write gate rolled it back
+    (`gate_note["gate"]`): that call wrote nothing here. A handler that raises otherwise may have written
+    part-way, so a fresh run is marked; its verdict drops the marker again when no input moved."""
+    import functools
+
+    @functools.wraps(handler)
+    def run(*args, **kwargs):
+        from services.dispatch_status import (
+            clear_dispatch,
+            dispatch_status,
+            edit_kept,
+            marks_in_thread,
+            note_edit_kept,
+        )
+        from services.pypsa_service import PyPSAService
+
+        try:
+            with PyPSAService.get_lock():
+                ctx = PyPSAService.get_active_context()
+                before = ctx.network
+                pre = dispatch_status(before)
+            marks = marks_in_thread()
+        except Exception:  # noqa: BLE001 — unknown, as in the middleware: leave the run alone
+            return handler(*args, **kwargs)
+
+        def rolled_back(key):
+            return bool(((gate_note or {}).get("gate") or {}).get(key))
+
+        try:
+            result = handler(*args, **kwargs)
+        except BaseException:
+            if pre == "fresh" and not rolled_back("rolled_back_on_raise"):
+                with PyPSAService.get_lock():
+                    if PyPSAService.get_active_context() is ctx and ctx.network is before:
+                        note_edit_kept(before)
+            raise
+        if pre == "none" or rolled_back("rolled_back"):
+            return result
+        try:
+            with PyPSAService.get_lock():
+                if PyPSAService.get_active_context() is not ctx:
+                    return result  # the project switched mid-call: its run is not this call's to settle
+                after = ctx.network
+                kept = (
+                    value_edit
+                    and pre == "fresh"
+                    and after is before
+                    and marks_in_thread() > marks
+                    and edit_kept(after)
+                    and dispatch_status(after) == "fresh"
+                )
+                cleared = False if kept else clear_dispatch(after)
+            if cleared:
+                from routers.simulation import _state_update
+                from services import change_log_service
+
+                _state_update(status="idle", condition=None, objective=None, solve_time=None)
+                change_log_service.log(
+                    "dispatch_invalidated", "Network", "",
+                    "Solver dispatch cleared after a chat edit",
+                )
+        except Exception:  # noqa: BLE001 — never fail an applied edit, as in the middleware
+            logger.exception("could not settle the run after a chat edit")
+        return result
+
+    return run
+
+
 def _served_late(tool_use_id, tool_name, served, collector):
     """Issue 11 S3: a timed-out write's late result, served once to a model
     retry in the same user turn; its handler never runs again."""
@@ -4092,6 +4187,17 @@ def _dispatch_real_tool_call(
                     undo_token=undo_token,
                     dirty_before=dirty_before,
                 )
+        # Provenance-graph 15: keep (marked) or clear the run, as the HTTP middleware does. Outside the
+        # row-write gate, so the gate diffs the handler's own write and a rolled-back call settles nothing.
+        if effect_fresh and not external and _settles_dispatch(tool_name):
+            from services.dispatch_status import VALUE_EDIT_CLASSES
+
+            handler = _settle_kept_run(
+                handler,
+                tool_name in ("update_component", "bulk_update_components")
+                and (args or {}).get("component_class") in VALUE_EDIT_CLASSES,
+                gate_note=write_note,
+            )
         timeout_effect = tier in guards.EFFECT_TIERS and session.assurance_turn is None
 
         # Execute via the chat_tools dispatcher. `handler` was resolved above the
