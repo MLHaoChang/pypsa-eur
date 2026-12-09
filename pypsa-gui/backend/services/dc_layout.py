@@ -241,8 +241,8 @@ def resolve(layout: DcLayoutSpec, it_mw: float, it, nonit, office) -> Resolved:
             field = f"dc_load.layout.{prefix}.{cls}.count"
             if not math.isfinite(demand):
                 # A NaN peak would pass every comparison below (GK A (47) review).
+                # No row: a problem always refuses the whole layout below.
                 problems.append((field, f"{cls} in {where}: the peak is not a number"))
-                out[kind][cls] = ClassRow(spec.count or 1, spec.count is None, demand)
             elif spec.count is None:
                 k = fit_count(demand, spec.mva * SIZING_PF)
                 if k > MAX_COUNT:

@@ -604,3 +604,12 @@ def test_a_nan_peak_is_refused_naming_the_class():
         assert f"{cls} in the deployment unit (du01): the peak is not a number" in str(
             exc.value
         )
+
+
+def test_fit_count_refuses_a_nan_and_cuts_above_99_groups():
+    """A NaN ratio refuses (never ``math.ceil(nan)``); 99 groups still fit, and
+    anything above returns 100, which every caller refuses."""
+    assert L.fit_count(float("nan"), 1.0) == 100
+    assert L.fit_count(99.0, 1.0) == 99
+    assert L.fit_count(99.5, 1.0) == 100
+    assert L.fit_count(1e6, 1.0) == 100
