@@ -1015,7 +1015,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
             from services import site_location
             if refusal := site_location.refusal(base_ctx.network, base_dir):
                 raise HTTPException(422, refusal)
-            base_fingerprint = _network_input_fingerprint(base_ctx)
+            base_fingerprint, base_digests = input_digest_set(base_ctx)
             prepared = []
             # All changes are validated on disposable copies before creating any project.
             for case, request in zip(parsed, requests):
@@ -1036,7 +1036,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
                     validation = chat_tools.validate_network()
                     if not validation.get("ok") or validation.get("deferred"):
                         _refuse("sensitivity_preflight_failed", "A sensitivity case fails network validation; no cases were created.", 409)
-                expected = _network_input_fingerprint(ctx)
+                expected, expected_digests = input_digest_set(ctx)
                 spec = {"baseline_id": str(base.id), "baseline_fingerprint": base_fingerprint, "case": case.model_dump(), "input_fingerprint": expected}
                 existing = project_registry.find_project(db, user, case.new_name)
                 if existing is not None:
@@ -1045,12 +1045,11 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
                     existing = project_registry.resolve_project(db, user, str(existing.id))
                     old = _read_json(project_registry.project_dir(existing) / SENSITIVITY_CASE_FILE)
                     # A case stored under an older recipe keeps its fingerprints (FP-OLD-1): each is matched
-                    # against the inputs it was taken from.
+                    # against the inputs it was taken from, under every vouching recipe.
+                    old_base, old_input = old.get("baseline_fingerprint"), old.get("input_fingerprint")
                     stored = {**spec,
-                              "baseline_fingerprint": matching_input_fingerprint(
-                                  base_ctx, old.get("baseline_fingerprint"), newest=base_fingerprint),
-                              "input_fingerprint": matching_input_fingerprint(
-                                  ctx, old.get("input_fingerprint"), newest=expected)}
+                              "baseline_fingerprint": old_base if old_base in base_digests else base_fingerprint,
+                              "input_fingerprint": old_input if old_input in expected_digests else expected}
                     if existing.parent_project_id != base.id or any(old.get(k) != v for k, v in stored.items()) or matching_input_fingerprint(_load_context(existing), stored["input_fingerprint"]) != stored["input_fingerprint"]:
                         _refuse("sensitivity_name_conflict", "A case name already exists with different inputs; choose a new name.", 409)
                     existing_ctx = PyPSAService.get_context(project_registry.registry_key(existing))

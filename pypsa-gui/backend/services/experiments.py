@@ -535,14 +535,13 @@ def prepare_experiment(experiment_id: str) -> dict:
             assistant_tools._idle(ctx, actual_project)
             plan = _plan(record)
             with workflow_tools.one_input_walk():
-                fingerprint = workflow_tools._network_input_fingerprint(ctx)
+                fingerprint, digests = workflow_tools.input_digest_set(ctx)
                 exact_fingerprint = workflow_tools._network_input_fingerprint(ctx, exact=True)
             baseline = {'kind': 'current_inputs', 'input_fingerprint': fingerprint}
             if plan['baseline_run_id']:
                 evidence = run_evidence.get_run_evidence(plan['baseline_run_id'])
                 if (evidence['status'] != 'completed' or not evidence['evidence_available']
-                        or evidence['fingerprint'] != workflow_tools.matching_input_fingerprint(
-                            ctx, evidence['fingerprint'], newest=fingerprint)):
+                        or evidence['fingerprint'] not in digests):
                     _refuse('experiment_baseline_unavailable', 'The baseline must be completed, intact and match current inputs; historical inputs were not restored.')
                 baseline = {'kind': 'recorded_run', 'run_id': evidence['run_id'],
                             'input_fingerprint': evidence['fingerprint'], 'mode': evidence['mode'],
