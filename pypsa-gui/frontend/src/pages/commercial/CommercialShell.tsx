@@ -131,8 +131,12 @@ const UNIT: Record<TariffItem['unit'], string> = {
 }
 
 function itemRates(items: TariffItem[], kinds: TariffItem['kind'][], currency: string): string | null {
-  const parts = items.filter(i => kinds.includes(i.kind) && i.direction !== 'revenue').flatMap(it =>
-    it.periods.map(p => `${it.periods.length > 1 ? `${p.name} ` : ''}${num(p.rate)} ${currency}${UNIT[it.unit]}`))
+  const chosen = items.filter(i => kinds.includes(i.kind) && i.direction !== 'revenue')
+  // Several items name themselves; several periods of one item name the period.
+  const parts = chosen.flatMap(it => it.periods.map(p => {
+    const name = [chosen.length > 1 ? it.id : '', it.periods.length > 1 ? p.name : ''].filter(Boolean).join(' ')
+    return `${name ? `${name} ` : ''}${num(p.rate)} ${currency}${UNIT[it.unit]}`
+  }))
   return parts.length ? parts.join(' · ') : null
 }
 
@@ -194,7 +198,7 @@ export function partiesRows(vf: ValueFlowConfig | null | undefined, siteParty: s
       value: owners.length === 0 ? NOT_SET : owners.map(o => `${o.asset_id}: ${who(o.owner)}`).join(' · ') },
     { label: 'Export revenue goes to',
       value: !vf ? NOT_SET : vf.export_revenue_to === 'asset_owner' ? 'Each asset’s owner'
-        : `${who(site)} (the site party)` },
+        : `The site party, ${who(site)}` },
   ]
 }
 

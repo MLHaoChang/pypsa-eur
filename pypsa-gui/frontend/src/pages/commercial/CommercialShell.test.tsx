@@ -80,6 +80,14 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
     expect(value('prices', 'Demand and capacity charges')).toBe('12 EUR/kW·month')
   })
 
+  it('names each item when a block has several of one kind', () => {
+    const two = { import_tariff: { id: 't', name: 'T', items: [
+      { id: 'day', kind: 'energy', unit: 'per_kwh', periods: [{ name: 'all', rate: 0.02 }] },
+      { id: 'levy', kind: 'energy', unit: 'per_kwh', periods: [{ name: 'all', rate: 0.01 }] },
+    ] } } as unknown as CommercialConfig
+    expect(pricesRows(two)[1].value).toBe('day 0.02 /kWh · levy 0.01 /kWh')
+  })
+
   it('7b, 7c, 7d and 7e', () => {
     renderWith(<CommercialShellGuided />)
     expect(value('contracts', 'PPA wind')).toBe('price 55 · changes dispatch · 10 years')
@@ -91,7 +99,7 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
     expect(value('finance', 'WACC for the investment case')).toMatch(/^0\.07Discounts/)
     expect(value('finance', 'Analysis years')).toBe('20')
     expect(value('parties', 'Asset owners')).toBe('pv: Investor B')
-    expect(value('parties', 'Export revenue goes to')).toBe('IPP Co (the site party)')
+    expect(value('parties', 'Export revenue goes to')).toBe('The site party, IPP Co')
   })
 
   it('shows at most three key values per block', () => {
