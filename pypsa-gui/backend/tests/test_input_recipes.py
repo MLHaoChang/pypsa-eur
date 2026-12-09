@@ -23,15 +23,23 @@ PINNED = json.loads((V1.HERE / "digests.json").read_text())
 
 def fixture_ctx():
     n, config, user_ts = V1.load()
-    return types.SimpleNamespace(network=n, solver_state={"solver_config": config}, user_ts=user_ts,
-                                 storage_dir=None)
+    return types.SimpleNamespace(
+        network=n,
+        solver_state={"solver_config": config},
+        user_ts=user_ts,
+        storage_dir=None,
+    )
 
 
 def newer_recipe(monkeypatch, version=99, narrows_previous=True):
     """Put a test-only recipe in front of the real ones; it moves every digest (its config line differs) and
     hashes no new input."""
-    recipe = W.InputRecipe(version, lambda cfg: {**W.INPUT_RECIPES[-1].config(cfg), "test-recipe": version},
-                           W._keep_every_series, narrows_previous)
+    recipe = W.InputRecipe(
+        version,
+        lambda cfg: {**W.INPUT_RECIPES[-1].config(cfg), "test-recipe": version},
+        W._keep_every_series,
+        narrows_previous,
+    )
     monkeypatch.setattr(W, "INPUT_RECIPES", (recipe, *W.INPUT_RECIPES))
     return recipe
 
@@ -41,27 +49,47 @@ def test_v1_is_the_oldest_recipe_and_reproduces_the_master_fixture():
     versions = [r.version for r in W.INPUT_RECIPES]
     assert versions == sorted(set(versions), reverse=True)
     digests = W._input_digests(fixture_ctx(), (False, True), W.INPUT_RECIPES)
-    assert (digests[(False, 1)], digests[(True, 1)]) == (PINNED["plain"], PINNED["exact"])
+    assert (digests[(False, 1)], digests[(True, 1)]) == (
+        PINNED["plain"],
+        PINNED["exact"],
+    )
 
 
 def test_v1_reproduces_the_master_fixture_in_a_fresh_process():
-    code = ("import json, types; from services import workflow_tools as W; "
-            "from tests.test_input_recipes import fixture_ctx; "
-            "d = W._input_digests(fixture_ctx(), (False, True), W.INPUT_RECIPES); "
-            "print(json.dumps([d[(False, 1)], d[(True, 1)]]))")
-    out = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True, check=True)
-    assert json.loads(out.stdout.strip().splitlines()[-1]) == [PINNED["plain"], PINNED["exact"]]
+    code = (
+        "import json, types; from services import workflow_tools as W; "
+        "from tests.test_input_recipes import fixture_ctx; "
+        "d = W._input_digests(fixture_ctx(), (False, True), W.INPUT_RECIPES); "
+        "print(json.dumps([d[(False, 1)], d[(True, 1)]]))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == [
+        PINNED["plain"],
+        PINNED["exact"],
+    ]
 
 
 def test_the_fixture_is_unedited():
     """Its files' bytes as committed with the fixture; a recipe change adds a recipe, never edits these."""
     import hashlib
 
-    got = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()[:16]
-           for p in sorted(V1.HERE.iterdir()) if p.suffix in {".json", ".nc"}}
+    got = {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+        for p in sorted(V1.HERE.iterdir())
+        if p.suffix in {".json", ".nc"}
+    }
     assert got.keys() == {"config.json", "digests.json", "user_ts.json", "network.nc"}
-    assert got["digests.json"] == FIXTURE_DIGESTS_SHA and got["config.json"] == FIXTURE_CONFIG_SHA \
+    assert (
+        got["digests.json"] == FIXTURE_DIGESTS_SHA
+        and got["config.json"] == FIXTURE_CONFIG_SHA
         and got["user_ts.json"] == FIXTURE_USER_TS_SHA
+    )
 
 
 @pytest.mark.parametrize("exact", [False, True])
@@ -101,8 +129,16 @@ def test_one_walk_hashes_every_vouching_recipe(monkeypatch):
     newest = W._network_input_fingerprint(ctx)
     calls = []
     real = W._walk_digests
-    monkeypatch.setattr(W, "_walk_digests", lambda c, forms, *rest: calls.append((forms, *rest)) or real(c, forms, *rest))
-    for recorded, got in ((newest, newest), (PINNED["plain"], PINNED["plain"]), ("0" * 64, newest)):
+    monkeypatch.setattr(
+        W,
+        "_walk_digests",
+        lambda c, forms, *rest: calls.append((forms, *rest)) or real(c, forms, *rest),
+    )
+    for recorded, got in (
+        (newest, newest),
+        (PINNED["plain"], PINNED["plain"]),
+        ("0" * 64, newest),
+    ):
         calls.clear()
         assert W.matching_input_fingerprint(ctx, recorded) == got
         assert calls == [((False,), W.vouching_recipes())]
@@ -113,10 +149,16 @@ def test_one_input_walk_serves_both_forms_with_every_recipe(monkeypatch):
     newer_recipe(monkeypatch)
     calls = []
     real = W._walk_digests
-    monkeypatch.setattr(W, "_walk_digests", lambda c, forms, *rest: calls.append(forms) or real(c, forms, *rest))
+    monkeypatch.setattr(
+        W,
+        "_walk_digests",
+        lambda c, forms, *rest: calls.append(forms) or real(c, forms, *rest),
+    )
     with W.one_input_walk():
-        got = (W.matching_input_fingerprint(ctx, PINNED["plain"]),
-               W.matching_input_fingerprint(ctx, PINNED["exact"], exact=True))
+        got = (
+            W.matching_input_fingerprint(ctx, PINNED["plain"]),
+            W.matching_input_fingerprint(ctx, PINNED["exact"], exact=True),
+        )
     assert got == (PINNED["plain"], PINNED["exact"]) and calls == [(False, True)]
 
 
@@ -124,7 +166,12 @@ def test_each_recipe_judges_each_series_once(monkeypatch):
     """B5: one judgement per entry per recipe, whatever the number of forms."""
     ctx = fixture_ctx()
     judged = []
-    recipe = W.InputRecipe(99, W.INPUT_RECIPES[-1].config, lambda n, key, s: judged.append(key) or True, True)
+    recipe = W.InputRecipe(
+        99,
+        W.INPUT_RECIPES[-1].config,
+        lambda n, key, s: judged.append(key) or True,
+        True,
+    )
     W._input_digests(ctx, (False, True), (recipe,))
     assert sorted(judged) == sorted(ctx.user_ts)
 
@@ -133,8 +180,10 @@ def test_the_newest_recipe_is_the_fingerprint(monkeypatch):
     ctx = fixture_ctx()
     recipe = newer_recipe(monkeypatch)
     for exact in (False, True):
-        assert W._network_input_fingerprint(ctx, exact=exact) == \
-            W._input_digests(ctx, (exact,), W.INPUT_RECIPES)[(exact, recipe.version)]
+        assert (
+            W._network_input_fingerprint(ctx, exact=exact)
+            == W._input_digests(ctx, (exact,), W.INPUT_RECIPES)[(exact, recipe.version)]
+        )
 
 
 # sha256[:16] of the fixture's text files as committed (network.nc's bytes carry a write time).
@@ -146,8 +195,10 @@ FIXTURE_USER_TS_SHA = "2da1cd08701aa455"
 def widening_recipe(monkeypatch):
     """A test-only newest recipe that hashes an input v1 does not (`target_lole_h`, a goal field v1 drops,
     W3b-R): it cuts the chain."""
+
     def config(cfg):
         return {**W.INPUT_RECIPES[-1].config(cfg), "watched": cfg.get("target_lole_h")}
+
     recipe = W.InputRecipe(98, config, W._keep_every_series, narrows_previous=False)
     monkeypatch.setattr(W, "INPUT_RECIPES", (recipe, *W.INPUT_RECIPES))
     return recipe
@@ -160,13 +211,18 @@ def test_a_widening_recipe_cuts_the_chain(monkeypatch):
     widening_recipe(monkeypatch)
     assert W.vouching_recipes() == W.INPUT_RECIPES[:1]
     ctx.solver_state["solver_config"]["target_lole_h"] = 2.4
-    assert W._input_digests(ctx, (False,), W.INPUT_RECIPES[1:])[(False, 1)] == PINNED["plain"]  # v1 unmoved
+    assert (
+        W._input_digests(ctx, (False,), W.INPUT_RECIPES[1:])[(False, 1)]
+        == PINNED["plain"]
+    )  # v1 unmoved
     assert W.matching_input_fingerprint(ctx, PINNED["plain"]) != PINNED["plain"]
 
 
 def test_the_chain_runs_through_narrowing_recipes_only(monkeypatch):
     newer_recipe(monkeypatch, version=97)  # narrows v1
     widening_recipe(monkeypatch)  # in front, cuts
-    assert [r.version for r in W.INPUT_RECIPES] == [98, 97, 1] and [r.version for r in W.vouching_recipes()] == [98]
+    assert [r.version for r in W.INPUT_RECIPES] == [98, 97, 1] and [
+        r.version for r in W.vouching_recipes()
+    ] == [98]
     monkeypatch.setattr(W, "INPUT_RECIPES", W.INPUT_RECIPES[1:])
     assert [r.version for r in W.vouching_recipes()] == [97, 1]

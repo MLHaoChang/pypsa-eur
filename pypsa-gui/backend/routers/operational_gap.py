@@ -23,7 +23,11 @@ def _live_fingerprint() -> str | None:
     try:
         ctx = PyPSAService.get_active_context()
         meta = getattr(ctx.network, "meta", None)
-        solved = meta.get("assistant_solve_input_fingerprint") if isinstance(meta, dict) else None
+        solved = (
+            meta.get("assistant_solve_input_fingerprint")
+            if isinstance(meta, dict)
+            else None
+        )
         return workflow_tools.matching_input_fingerprint(ctx, solved)
     except Exception:  # noqa: BLE001 — unknown reads stale, never fresh
         _log.warning("operational gap: input fingerprint not computed", exc_info=True)

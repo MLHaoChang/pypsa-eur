@@ -132,7 +132,8 @@ def _raw(ctx, entity, inputs, capacity, max_hours, cyclic, initial_state):
     n = ctx.network
     # Matched against the solve's recorded fingerprint under every recipe (FP-OLD-1).
     fingerprint = workflow_tools.matching_input_fingerprint(
-        ctx, n.meta.get("assistant_solve_input_fingerprint"))
+        ctx, n.meta.get("assistant_solve_input_fingerprint")
+    )
     state = ctx.solver_state
     return {
         "version": 1,

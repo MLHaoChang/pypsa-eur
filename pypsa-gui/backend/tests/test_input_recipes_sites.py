@@ -52,16 +52,30 @@ def test_runs_read_finds_a_v1_solve_current(stamped, cached):
 def test_runs_wrappers_take_the_recorded_value(stamped, exact):
     recorded = V1[exact]
     assert runs.input_fingerprint(stamped, exact=exact, recorded=recorded) == recorded
-    assert runs.cached_input_fingerprint(stamped, exact=exact, recorded=recorded) == recorded
-    assert runs.settled_input_fingerprint(stamped, lambda: 1, exact=exact, recorded=recorded) == (True, recorded)
+    assert (
+        runs.cached_input_fingerprint(stamped, exact=exact, recorded=recorded)
+        == recorded
+    )
+    assert runs.settled_input_fingerprint(
+        stamped, lambda: 1, exact=exact, recorded=recorded
+    ) == (True, recorded)
     # Served from the cache the second time, still matched.
-    assert runs.cached_input_fingerprint(stamped, exact=exact, recorded=recorded) == recorded
-    assert runs.settled_input_fingerprint(stamped, lambda: 1, exact=exact, recorded=recorded) == (True, recorded)
+    assert (
+        runs.cached_input_fingerprint(stamped, exact=exact, recorded=recorded)
+        == recorded
+    )
+    assert runs.settled_input_fingerprint(
+        stamped, lambda: 1, exact=exact, recorded=recorded
+    ) == (True, recorded)
     edit(stamped)
     newest = W._network_input_fingerprint(stamped, exact=exact)
     assert runs.input_fingerprint(stamped, exact=exact, recorded=recorded) == newest
-    assert runs.cached_input_fingerprint(stamped, exact=exact, recorded=recorded) == newest
-    assert runs.settled_input_fingerprint(stamped, lambda: 1, exact=exact, recorded=recorded) == (True, newest)
+    assert (
+        runs.cached_input_fingerprint(stamped, exact=exact, recorded=recorded) == newest
+    )
+    assert runs.settled_input_fingerprint(
+        stamped, lambda: 1, exact=exact, recorded=recorded
+    ) == (True, newest)
 
 
 def active(monkeypatch, ctx):
@@ -95,11 +109,17 @@ def test_create_chart_charts_results_of_a_v1_solve(stamped, monkeypatch, tmp_pat
     stamped.project_uuid = uuid.uuid4()
     solved_dispatch(stamped)
     active(monkeypatch, stamped)
-    monkeypatch.setattr(assistant_tools, "_project", lambda: (types.SimpleNamespace(id=stamped.project_uuid),
-                                                               tmp_path, None))
+    monkeypatch.setattr(
+        assistant_tools,
+        "_project",
+        lambda: (types.SimpleNamespace(id=stamped.project_uuid), tmp_path, None),
+    )
     monkeypatch.setattr(chat_tools, "dispatch_status", lambda: {"state": "fresh"})
-    monkeypatch.setattr(chat_tools, "_publish_sealed_export",
-                        lambda root, record, data, name, mime: ({"file_id": "f"}, record))
+    monkeypatch.setattr(
+        chat_tools,
+        "_publish_sealed_export",
+        lambda root, record, data, name, mime: ({"file_id": "f"}, record),
+    )
     chart = assistant_tools.create_chart("Generator", "p", ["gt"], "result")
     assert chart["provenance"]["input_fingerprint"] == V1[0]
     edit(stamped)
@@ -131,9 +151,16 @@ def test_loadflow_reads_a_v1_exact_stamp_as_current(stamped, monkeypatch):
     from services import loadflow_summary, run_evidence
 
     stamped.project_uuid = uuid.uuid4()
-    monkeypatch.setattr(run_evidence, "_authority", lambda: (None, str(stamped.project_uuid), None))
+    monkeypatch.setattr(
+        run_evidence, "_authority", lambda: (None, str(stamped.project_uuid), None)
+    )
     monkeypatch.setattr(loadflow_summary, "_gate", lambda *a, **k: None)
-    read = lambda: loadflow_summary._loadflow("lopf", 12, None, None, None, view=True, context=stamped)
+
+    def read():
+        return loadflow_summary._loadflow(
+            "lopf", 12, None, None, None, view=True, context=stamped
+        )
+
     assert read().get("unavailable_kind") != "solve_inputs_changed"
     edit(stamped)
     assert read().get("unavailable_kind") == "solve_inputs_changed"
@@ -147,7 +174,11 @@ def test_operational_gap_live_fingerprint_is_the_v1_stamp(stamped, monkeypatch):
 
     active(monkeypatch, stamped)
     # `_flag` reads STALE on `solved != live_fingerprint`; the v1 stamp comes back, so it does not.
-    assert operational_gap._live_fingerprint() == stamped.network.meta[runs._SOLVED] == V1[0]
+    assert (
+        operational_gap._live_fingerprint()
+        == stamped.network.meta[runs._SOLVED]
+        == V1[0]
+    )
     edit(stamped)
     assert operational_gap._live_fingerprint() not in (None, V1[0])
 
@@ -163,7 +194,11 @@ def test_capture_retained_keeps_sections_of_a_v1_solve(stamped, monkeypatch):
     assert run_evidence._capture_retained(stamped, {}) == (captured, V1[0], [])
     edit(stamped)
     kept, fingerprint, warnings = run_evidence._capture_retained(stamped, {})
-    assert kept == {} and fingerprint == V1[0] and "inputs_changed_before_publish" in warnings
+    assert (
+        kept == {}
+        and fingerprint == V1[0]
+        and "inputs_changed_before_publish" in warnings
+    )
 
 
 # ── services/retained_results.py ──────────────────────────────────────────────
@@ -173,12 +208,27 @@ def test_run_binding_binds_a_v1_run(stamped, monkeypatch):
     from services import retained_results, run_evidence
 
     active(monkeypatch, stamped)
-    monkeypatch.setattr(run_evidence, "get_run_evidence",
-                        lambda run_id: {"status": "completed", "fingerprint": V1[0], "finished_at": "t"})
-    monkeypatch.setattr(run_evidence, "list_project_runs", lambda **k: {"items": [{"run_id": "r1"}]})
-    assert retained_results.run_binding("r1")[1] == {"run_is_current": True, "inputs_changed_since_run": False}
+    monkeypatch.setattr(
+        run_evidence,
+        "get_run_evidence",
+        lambda run_id: {
+            "status": "completed",
+            "fingerprint": V1[0],
+            "finished_at": "t",
+        },
+    )
+    monkeypatch.setattr(
+        run_evidence, "list_project_runs", lambda **k: {"items": [{"run_id": "r1"}]}
+    )
+    assert retained_results.run_binding("r1")[1] == {
+        "run_is_current": True,
+        "inputs_changed_since_run": False,
+    }
     edit(stamped)
-    assert retained_results.run_binding("r1") == (None, {"run_is_current": False, "inputs_changed_since_run": True})
+    assert retained_results.run_binding("r1") == (
+        None,
+        {"run_is_current": False, "inputs_changed_since_run": True},
+    )
 
 
 # ── harness/calculations.py ───────────────────────────────────────────────────
@@ -190,7 +240,10 @@ def test_calculations_find_a_v1_solve_valid(stamped):
     solved_dispatch(stamped)
     assert calculations.solve_matches_inputs(stamped) is True
     raw = calculations.source(stamped, "gt")
-    assert raw["input_fingerprint"] == raw["solved_fingerprint"] == V1[0] and raw["valid_solve"] is True
+    assert (
+        raw["input_fingerprint"] == raw["solved_fingerprint"] == V1[0]
+        and raw["valid_solve"] is True
+    )
     edit(stamped)
     assert calculations.solve_matches_inputs(stamped) is False
     assert calculations.source(stamped, "gt")["input_fingerprint"] != V1[0]
@@ -206,7 +259,10 @@ def test_branch_source_finds_a_v1_solve_valid(stamped, monkeypatch):
     # The fixture has no branch, and adding one moves its inputs: a generator stands in for one.
     monkeypatch.setattr(branch_calculations, "BRANCH_CLASSES", ("Generator",))
     monkeypatch.setattr(branch_calculations, "_branch", lambda comp, name, index: {})
-    source = lambda: branch_calculations.source(stamped, "gt", False, "Generator")
+
+    def source():
+        return branch_calculations.source(stamped, "gt", False, "Generator")
+
     assert source()["valid_solve"] is True
     edit(stamped)
     assert source()["valid_solve"] is False
@@ -217,9 +273,17 @@ def test_storage_raw_carries_the_v1_fingerprint(stamped):
 
     solved_dispatch(stamped)
     raw = storage_calculations._raw(stamped, "s", {}, 1.0, 2.0, True, 0.0)
-    assert raw["input_fingerprint"] == raw["solved_fingerprint"] == V1[0] and raw["valid_solve"] is True
+    assert (
+        raw["input_fingerprint"] == raw["solved_fingerprint"] == V1[0]
+        and raw["valid_solve"] is True
+    )
     edit(stamped)
-    assert storage_calculations._raw(stamped, "s", {}, 1.0, 2.0, True, 0.0)["input_fingerprint"] != V1[0]
+    assert (
+        storage_calculations._raw(stamped, "s", {}, 1.0, 2.0, True, 0.0)[
+            "input_fingerprint"
+        ]
+        != V1[0]
+    )
 
 
 # ── harness/run_lifecycle.py ──────────────────────────────────────────────────
@@ -234,8 +298,12 @@ def test_saved_project_matches_a_v1_solve(stamped, monkeypatch):
     stamped.project_uuid = "p"
     saved = fixture_ctx()
     saved.network_revision = 0
-    monkeypatch.setattr(chat_tools, "_acting", contextlib.contextmanager(lambda: (yield (None, None))))
-    monkeypatch.setattr(project_registry, "resolve_project", lambda db, user, uuid: uuid)
+    monkeypatch.setattr(
+        chat_tools, "_acting", contextlib.contextmanager(lambda: (yield (None, None)))
+    )
+    monkeypatch.setattr(
+        project_registry, "resolve_project", lambda db, user, uuid: uuid
+    )
     monkeypatch.setattr(W, "_load_context", lambda project: saved)
     assert run_lifecycle._saved_matches_solve(stamped) is True
     edit(saved)
