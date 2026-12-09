@@ -17,6 +17,7 @@ import { nk } from '../../utils/queryKeys'
 import { CompletenessChips, type CompletenessRow } from '../../components/CompletenessChips'
 import { fmtAmount } from './investment/valueFlows'
 import ValueFlowsView from './investment/ValueFlowsView'
+import { InputsLink } from './commercialResults'
 import InvestmentCaseView from './investment/InvestmentCaseView'
 import BusinessCaseLines from './investment/BusinessCaseLines'
 import { SiteConnectionNeeded, SiteConnectionSummary } from '../economics/SiteConnectionLink'
@@ -209,6 +210,11 @@ export default function InvestmentTab() {
         )}
         {section === 'participants' && (
           <div className="space-y-3">
+            {/* Read only: the participants are edited in section 7, block 7e (K1). */}
+            <div className="flex justify-end">
+              <InputsLink block="parties" label="Edit in section 7 ›" testId="ic-participants-edit-link"
+                          backTo="Participants" back={{ tab: 'investment', section: 'participants' }} />
+            </div>
             {flows.data?.status === 'ok' ? <ValueFlowsView payload={flows.data} /> : (
               <EmptyState testId="ic-participants-state"
                 title={flows.isError ? 'Not available' : flows.data == null ? 'Not yet available' : 'Not set'}>
