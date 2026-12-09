@@ -2,6 +2,8 @@
 """guided-results 10: `GET /results/lcoa` serves the cost per tonne of ammonia the Energy
 Hub report quotes (`eh_report._fill_lcoa`), read from the served run, never recomputed."""
 
+import dataclasses
+
 import pandas as pd
 import pypsa
 import pytest
@@ -9,6 +11,7 @@ import pytest
 from routers import product_cost
 from services.adequacy import eh_report as R
 from services.results import lcoa as lcoa_service
+from services.solver_service import SolverConfig
 from tests.test_project_flow import _flow, _kinds, _wait_idle, site  # noqa: F401
 
 URL = "/api/results/lcoa"
@@ -102,9 +105,19 @@ def test_the_route_serves_the_reports_cost_per_tonne_on_its_product_bus(
     assert tea.lcoa_eur_per_t == pytest.approx(total["lcoa_eur_per_t"], rel=1e-12)
 
 
-def test_an_out_of_date_run_serves_its_solve_time_cost_labelled(client, site):
+def test_an_out_of_date_run_serves_its_solve_time_cost_labelled(
+    client, site, monkeypatch
+):
     # An overnight cost and a non-default rate at solve time; the rate and the cost then move.
-    # The served figure stays the solve's own.
+    # The served figure stays the solve's own, priced at the run's own rate (GK B 86).
+    seen, real = [], lcoa_service.compute_lcoa
+
+    def spy(n, cfg, **kw):
+        out = real(n, cfg, **kw)
+        seen.append((n, cfg, kw, out))
+        return out
+
+    monkeypatch.setattr(lcoa_service, "compute_lcoa", spy)
     project = _solve(client, site, "gr10_stale", overnight=True, rate=0.11)
     before = client.get(URL).json()
     assert before["total"]["lcoa_eur_per_t"] > 0
@@ -118,6 +131,17 @@ def test_an_out_of_date_run_serves_its_solve_time_cost_labelled(client, site):
     r = client.get(URL)
     assert r.status_code == 200 and r.headers.get("x-results-state") == "out_of_date"
     assert r.json() == before  # the last solve's figure, never today's edited cost
+
+    # The route passed the run's own config (rate 0.11), not the live 0.03 nor the defaults,
+    # and the rate moves the figure, so a read under another config would show.
+    n, cfg, kw, out = seen[-1]
+    assert cfg.discount_rate == pytest.approx(0.11)
+    assert out["total"]["lcoa_eur_per_t"] == pytest.approx(
+        before["total"]["lcoa_eur_per_t"]
+    )
+    for other in (SolverConfig(), dataclasses.replace(cfg, discount_rate=0.03)):
+        moved = real(n, other, **kw)["total"]["lcoa_eur_per_t"]
+        assert moved != pytest.approx(before["total"]["lcoa_eur_per_t"], rel=1e-6)
 
 
 def test_a_network_without_ammonia_synthesis_answers_no_rows():
