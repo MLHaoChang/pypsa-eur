@@ -4,7 +4,7 @@
 // Rows and refusal bodies come from `gridCompliance.json`, which the backend
 // test `test_grid_compliance_ui_fixture.py` builds from the real API (U1).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
@@ -518,5 +518,51 @@ describe('GridComplianceSection', () => {
       await waitFor(() => expect(api.state.mock.calls.length).toBeGreaterThan(reads))
       click.mockRestore()
     })
+  })
+})
+
+describe('the chain only where SAGC/TRGC is in force (GRID-04)', () => {
+  const EU = { id: 'eu_rfg_dcc_ce', title: 'EU RfG', source: 'default' as const, missing: false }
+  const off = (kept: number): ComplianceState => ({
+    ...state(), applies: false, basis: null, grid_code: EU, kept,
+    note: 'Grid compliance follows EU RfG. The SAGC/TRGC submission chain applies only when SAGC/TRGC is the project\'s grid code.',
+  })
+
+  it('hides the chain and says why, with a link to the grid code that comes back to Grid study', async () => {
+    api.state.mockResolvedValue(off(0))
+    renderSection()
+    const box = await screen.findByTestId('gc-not-in-force')
+    expect(box.textContent).toContain('Grid compliance follows EU RfG.')
+    expect(screen.queryByTestId('gc-kept')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: /Status/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Change the grid code ›' }))
+    expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), 'Grid study')
+    expect(store.setSlidePanel).toHaveBeenCalledWith('campusElectrical')
+    expect(store.requestPanelSection).toHaveBeenCalledWith('campusElectrical', 'grid_connection')
+  })
+
+  it('names the records it keeps while hidden', async () => {
+    api.state.mockResolvedValue(off(3))
+    renderSection()
+    expect((await screen.findByTestId('gc-kept')).textContent)
+      .toBe('3 deliverables recorded are kept; they show again if you switch back.')
+  })
+
+  it('keeps the chain for records from before the setting, and says so', async () => {
+    api.state.mockResolvedValue({
+      ...state(), applies: true, basis: 'legacy_tracker', grid_code: EU, kept: 2,
+      note: 'Kept from before the grid code was a project setting. Setting the project\'s grid code ends this: the chain stays only under SAGC/TRGC.',
+    })
+    renderSection()
+    expect((await screen.findByTestId('gc-legacy')).textContent).toContain('Kept from before the grid code was a project setting.')
+    expect(screen.queryByTestId('gc-not-in-force')).toBeNull()
+  })
+
+  it('shows no such line under SAGC', async () => {
+    api.state.mockResolvedValue(state())
+    renderSection()
+    await screen.findByText(/^(Started|Not started):/)
+    expect(screen.queryByTestId('gc-legacy')).toBeNull()
+    expect(screen.queryByTestId('gc-not-in-force')).toBeNull()
   })
 })

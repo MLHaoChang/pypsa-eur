@@ -22,6 +22,7 @@ vi.mock('../store/uiStore', () => ({
 const api = vi.hoisted(() => ({
   state: vi.fn(), draft: vi.fn(), save: vi.fn(), run: vi.fn(),
   gridCodes: vi.fn(), uploadGridCodeDocument: vi.fn(), deleteGridCodeDocument: vi.fn(),
+  gridCodeSetting: vi.fn(), setGridCodeSetting: vi.fn(),
   extractGridCode: vi.fn(), newGridCodeDraft: vi.fn(), getGridCodeDraft: vi.fn(),
   saveGridCodeDraft: vi.fn(), deleteGridCodeDraft: vi.fn(), confirmGridCodeLimit: vi.fn(),
   publishGridCode: vi.fn(), getPublishedGridCode: vi.fn(), deletePublishedGridCode: vi.fn(),
@@ -100,6 +101,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   api.state.mockResolvedValue(state)
   api.gridCodes.mockResolvedValue(list())
+  api.gridCodeSetting.mockResolvedValue({ id: 'eu_rfg_dcc_ce', title: 'EU RfG', source: 'default', missing: false, unreadable: null, process: null, trgc: false })
   api.library.mockResolvedValue({ yaml: 'x: 1', is_default: true })
 })
 afterEach(() => cleanup())
@@ -750,7 +752,8 @@ describe('grid codes: the study picker', () => {
     const picker = await screen.findByLabelText('Grid code')
     await waitFor(() => {
       const labels = Array.from((picker as HTMLSelectElement).options).map(o => o.textContent)
-      expect(labels).toContain('VDE-AR-N 4110 (draft) (unconfirmed limits)')
+      // GRID-04: the select lists the grid-codes listing's titles (shipped, then published)
+      expect(labels).toContain('Title of vde_4110 (unconfirmed limits)')
     })
     const plain = Array.from((picker as HTMLSelectElement).options).map(o => o.textContent)
     expect(plain).toContain('EU RfG')

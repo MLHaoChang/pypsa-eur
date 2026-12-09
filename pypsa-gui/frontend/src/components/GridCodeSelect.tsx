@@ -1,0 +1,81 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  campusApi, errorText, GRID_CODE_SETTING_KEY, type GridCodeSetting,
+} from '../api/campusElectrical'
+import { GRID_COMPLIANCE_KEY, gridComplianceApi } from '../api/gridCompliance'
+import { Field } from './PageKit'
+
+const INPUT = 'px-2.5 py-1.5 text-sm border border-border rounded focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20'
+
+/** The grid-codes listing's query key; equal to `GRID_CODES_KEY` in CampusGridCodeSection, so both share one cache entry. */
+const CODES_KEY = (name: string) => ['campusElectrical', 'gridCodes', name] as const
+
+/** Where the grid code came from, in words (UX GO condition 2). */
+export function gridCodeSourceLine(s: Pick<GridCodeSetting, 'source' | 'title' | 'missing' | 'unreadable'>): string {
+  if (s.unreadable) return s.unreadable
+  if (s.source === 'set') return s.missing ? 'Set for this project, but no longer found' : 'Set for this project'
+  if (s.source === 'last_run') return 'Taken from the last study run'
+  return `Default: ${s.title ?? ''}`
+}
+
+/** The project's grid code (GRID-04), one control for Guided Connection and Expert "Grid code and PCC".
+ *  It writes the project setting at once; the study run, the scorecard and the TRGC chain all read it. */
+export function GridCodeSelect({ name }: { name: string }) {
+  const qc = useQueryClient()
+  const setting = useQuery({ queryKey: GRID_CODE_SETTING_KEY(name), queryFn: () => campusApi.gridCodeSetting(name), retry: false })
+  const codes = useQuery({ queryKey: CODES_KEY(name), queryFn: () => campusApi.gridCodes(name), retry: false })
+  const tracker = useQuery({ queryKey: GRID_COMPLIANCE_KEY(name), queryFn: () => gridComplianceApi.state(name), retry: false })
+  // Set when this control moved the project off SAGC/TRGC while records exist (UX GO condition 3).
+  const [keptNotice, setKeptNotice] = useState<number | null>(null)
+
+  const save = useMutation({
+    mutationFn: (profile: string) => campusApi.setGridCodeSetting(name, profile),
+    onSuccess: next => {
+      const before = setting.data
+      const kept = tracker.data?.kept ?? 0
+      setKeptNotice(before?.trgc && !next.trgc && kept > 0 ? kept : null)
+      qc.setQueryData(GRID_CODE_SETTING_KEY(name), next)
+      // the run's staleness, the scorecard and the tracker all follow the grid code
+      void qc.invalidateQueries({ queryKey: ['campusElectrical'] })
+      void qc.invalidateQueries({ queryKey: GRID_COMPLIANCE_KEY(name) })
+    },
+  })
+
+  // 409: not a hub project, so there is no grid-code study to hold to a code
+  const notHub = [setting.error, codes.error].some(e => (e as { response?: { status?: number } } | null)?.response?.status === 409)
+  if (notHub) return null
+  const titles: [string, string][] = [
+    ...Object.entries(codes.data?.shipped ?? {}),
+    ...(codes.data?.published ?? []).map(p => [p.id, p.unconfirmed.length > 0 ? `${p.title} (unconfirmed limits)` : p.title] as [string, string]),
+  ]
+  const s = setting.data
+  const value = s?.id ?? ''
+  const known = titles.some(([id]) => id === value)
+
+  return (
+    <Field label="Grid code">
+      <span className="flex flex-col gap-1">
+        <select aria-label="Grid code" className={`${INPUT} w-[320px]`} value={value}
+                disabled={!s || !codes.data || save.isPending}
+                onChange={e => e.target.value && save.mutate(e.target.value)}>
+          {!known && <option value={value} disabled>{s?.id ? `${s.id} (not found)` : 'Choose a grid code'}</option>}
+          {titles.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+        </select>
+        {s && (
+          <span data-testid="grid-code-source" className={`text-[10.5px] ${s.missing ? 'text-warn' : 'text-muted'}`}>
+            {gridCodeSourceLine(s)}
+          </span>
+        )}
+        {keptNotice !== null && (
+          <span role="status" data-testid="grid-code-kept" className="text-[10.5px] text-muted">
+            {keptNotice === 1
+              ? '1 deliverable recorded is kept; it shows again if you switch back.'
+              : `${keptNotice} deliverables recorded are kept; they show again if you switch back.`}
+          </span>
+        )}
+        {save.isError && <span role="alert" className="text-[10.5px] text-danger">{errorText(save.error)}</span>}
+      </span>
+    </Field>
+  )
+}

@@ -77,6 +77,39 @@ const linkCls = 'text-link underline focus:outline-none focus-visible:ring-2 '
 const rowBtnCls = 'w-full grid grid-cols-[44px_1fr_auto] items-center gap-2 px-3 py-1.5 text-left '
   + 'hover:bg-panel focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]'
 
+/** "Change the grid code ›": the project's grid code select in Connection, with "Back to Grid study". */
+function GridCodeLink() {
+  const setSlidePanel = useUIStore(s => s.setSlidePanel)
+  const requestPanelSection = useUIStore(s => s.requestPanelSection)
+  return (
+    <button type="button" className="text-accent hover:underline whitespace-nowrap"
+            onClick={() => withReturnFrom(() => {
+              setSlidePanel('campusElectrical')
+              requestPanelSection('campusElectrical', 'grid_connection')
+            }, 'Grid study')}>
+      Change the grid code ›
+    </button>
+  )
+}
+
+/** GRID-04: the TRGC chain is not in force under the project's grid code. Its records are kept, not shown. */
+function NotInForce({ state }: { state: ComplianceState }) {
+  return (
+    <PageSection panelSection="grid_compliance" title="Grid compliance (TRGC)">
+      <div className="px-4 py-3 space-y-1 text-[11px] text-muted" data-testid="gc-not-in-force">
+        <p>{state.note} <GridCodeLink /></p>
+        {state.kept > 0 && (
+          <p data-testid="gc-kept">
+            {state.kept === 1
+              ? '1 deliverable recorded is kept; it shows again if you switch back.'
+              : `${state.kept} deliverables recorded are kept; they show again if you switch back.`}
+          </p>
+        )}
+      </div>
+    </PageSection>
+  )
+}
+
 export default function GridComplianceSection({ name }: { name: string }) {
   const q = useQuery({
     queryKey: GRID_COMPLIANCE_KEY(name),
@@ -91,6 +124,7 @@ export default function GridComplianceSection({ name }: { name: string }) {
     : null
   const accepted = data?.deliverables.filter(d => d.status === 'accepted').length ?? 0
   const started = data?.deliverables.filter(d => d.status !== 'not_started').length ?? 0
+  if (data && !data.applies) return <NotInForce state={data} />
   return (
     <PageSection
       panelSection="grid_compliance"
@@ -106,6 +140,11 @@ export default function GridComplianceSection({ name }: { name: string }) {
             {writesOff}{data && ' The rows below are as last read.'}
           </p>
         </div>
+      )}
+      {data?.basis === 'legacy_tracker' && (
+        <p data-testid="gc-legacy" className="px-3 py-2 border-b border-border text-[11px] text-muted">
+          {data.note} <GridCodeLink />
+        </p>
       )}
       {data && (
         <div className="px-3 py-2 border-b border-border text-[10.5px] text-muted space-y-1">

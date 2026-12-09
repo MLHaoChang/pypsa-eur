@@ -155,12 +155,8 @@ function useConnectionLines(): ExpertOnlyLine[] {
         value: read(config, d => (poc ? d?.timezone ?? null : null)) },
     ]
   }
+  // GRID-04: the grid code itself is the Guided Connection select (GridCodeSelect), not a line here
   return [
-    { key: 'grid_code_profile', label: fieldWord('grid_code_profile', 'grid_code')!, home,
-      value: read(campus, d => {
-        const p = d?.settings?.profile
-        return p ? (d.profiles[p] ?? p) : null
-      }) },
     { key: 'grid_code_document', label: fieldWord('grid_code_document', 'grid_code')!, home,
       value: read(codes, d => names((d?.documents ?? []).map(doc => doc.filename))) },
     { key: 'timezone', label: fieldWord('timezone', 'site')!, home,

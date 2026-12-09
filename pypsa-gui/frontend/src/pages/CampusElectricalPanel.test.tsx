@@ -28,6 +28,7 @@ vi.mock('../store/uiStore', () => ({
 
 const api = vi.hoisted(() => ({
   state: vi.fn(), draft: vi.fn(), save: vi.fn(), run: vi.fn(), gridCodes: vi.fn(),
+  gridCodeSetting: vi.fn(), setGridCodeSetting: vi.fn(),
   library: vi.fn(), saveLibrary: vi.fn(), resetLibrary: vi.fn(),
   startMilp: vi.fn(), milpStatus: vi.fn(), cancelMilp: vi.fn(),
   island: vi.fn(), islandReport: vi.fn(), equipmentSchedule: vi.fn(),
@@ -113,6 +114,7 @@ beforeEach(() => {
     mc_draws: { value: 500, source: 'default' }, site_archetype: { value: 'off_grid', source: 'stored' } })
   commercial.getCommercial.mockResolvedValue({ poc_link: 'grid_import' })
   api.gridCodes.mockResolvedValue({ shipped: {}, published: [], drafts: [], documents: [], extraction_available: false })
+  api.gridCodeSetting.mockResolvedValue({ id: 'eu_rfg_dcc_ce', title: 'EU', source: 'default', missing: false, unreadable: null, process: null, trgc: false })
   api.milpStatus.mockResolvedValue(null)
   api.equipmentSchedule.mockResolvedValue({ rows: [], assumptions: [], missing: [], stale: false })
   api.library.mockResolvedValue({ yaml: 'discount_rate: {value: 0.07, source: assumed}\n', is_default: true })
@@ -850,15 +852,21 @@ describe('the study split over three panels (3 → 8 → 10)', () => {
     expect(screen.queryByLabelText('Grid code')).toBeNull()
   })
 
-  it('a grid code chosen in section 3 is the one the run in section 8 sends', async () => {
-    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML_, profiles: { eu_rfg_dcc_ce: 'EU', other_code: 'Other' } })
+  it('a grid code chosen in section 3 is the project setting, which the run in section 8 takes (GRID-04)', async () => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: YAML_ })
+    api.gridCodes.mockResolvedValue({ shipped: { eu_rfg_dcc_ce: 'EU', other_code: 'Other' }, published: [], drafts: [], documents: [], extraction_available: false })
+    api.setGridCodeSetting.mockResolvedValue({ id: 'other_code', title: 'Other', source: 'set', missing: false, unreadable: null, process: null, trgc: false })
     api.run.mockResolvedValue(undefined)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={client}><OnePart /><StudyOnly /></QueryClientProvider>)
+    expect((await screen.findByTestId('grid-code-source')).textContent).toBe('Default: EU')
     const pick = await screen.findByLabelText('Grid code')
+    await waitFor(() => expect((pick as HTMLSelectElement).disabled).toBe(false))
     await userEvent.selectOptions(pick, 'other_code')
+    await waitFor(() => expect(api.setGridCodeSetting).toHaveBeenCalledWith('Hub A', 'other_code'))
+    await waitFor(() => expect(screen.getByTestId('grid-code-source').textContent).toBe('Set for this project'))
     await userEvent.click(await screen.findByRole('button', { name: /Run study/ }))
-    await waitFor(() => expect(api.run).toHaveBeenCalledWith('Hub A', expect.objectContaining({ profile: 'other_code' })))
+    await waitFor(() => expect(api.run).toHaveBeenCalled())
   })
 
   it('results show only in section 10, and each part links to the next', async () => {

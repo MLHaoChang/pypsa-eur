@@ -16,6 +16,7 @@ import { BackupInputs } from './cards/BackupInputs'
 import { DcBackupArchFields } from './cards/DcSetupFields'
 import { useSizedAssets } from './useHubData'
 import { ExpertOnlyLines } from './ExpertOnlyLines'
+import { GridCodeSelect } from '../../components/GridCodeSelect'
 import { GoalStudyRun } from './shared/GoalStudyRun'
 import { NextSectionButton } from '../../components/NextSectionButton'
 import { sectionMeta } from '../../layout/flowSections'
@@ -68,6 +69,7 @@ export function SectionView({ id, onNext, children }: {
   const meta = sectionMeta(id)
   const { section, isError } = useProjectFlow()
   const s = section(id)
+  const guidedProject = useUIStore(st => st.uiMode === 'guided' ? st.currentProject : null)
   const stateless = id === 'readiness' || id === 'results'
   const open = (s?.items ?? []).filter(isOpenItem)
   const assumed = open.filter(isAssumedItem)
@@ -103,6 +105,8 @@ export function SectionView({ id, onNext, children }: {
         </ul>
       )}
       {children}
+      {/* GRID-04: the project's grid code, the same control as Expert "Grid code and PCC" */}
+      {id === 'connection' && guidedProject && <GridCodeSelect name={guidedProject} />}
       <ExpertOnlyLines section={id} />
       {onNext && (
         <div>

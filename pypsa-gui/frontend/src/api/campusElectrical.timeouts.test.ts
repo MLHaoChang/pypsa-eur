@@ -27,7 +27,9 @@ describe('campusApi: the long calls carry their own timeout', () => {
     await campusApi.run('Hub A', SETTINGS)
     const [url, body, cfg] = post.mock.calls[0]
     expect(url).toBe('/campus-electrical/Hub%20A/run')
-    expect(body).toEqual(SETTINGS)
+    // GRID-04: the grid code is the project's setting, so the run body names none
+    const { profile: _profile, ...rest } = SETTINGS
+    expect(body).toEqual(rest)
     expect(cfg).toEqual(expect.objectContaining({ skipErrorToast: true }))
     expect(cfg?.timeout).toBeUndefined()
     expect(CAMPUS_RUN_TIMEOUT_MS).toBeGreaterThanOrEqual(10 * 60_000)      // the MILP start still makes a run
