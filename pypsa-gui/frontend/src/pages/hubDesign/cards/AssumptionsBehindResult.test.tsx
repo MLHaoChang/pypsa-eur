@@ -45,7 +45,7 @@ describe('AssumptionsBehindResult', () => {
     const many = Array.from({ length: 7 }, (_, i) => ({ ...run, key: `k${i}`, label: `L${i}` }))
     mount({ ...SITE_TEMPLATE, ledger: [] }, { status: 'done', assumptions: many })
     expect(screen.getAllByTestId('results-assumptions-row')).toHaveLength(5)
-    expect(screen.getByTestId('results-assumptions-toggle').textContent).toBe('(2 more) Show all')
+    expect(screen.getByTestId('results-assumptions-toggle').textContent).toBe('▸ (2 more) Show all')
     fireEvent.click(screen.getByTestId('results-assumptions-toggle'))
     expect(screen.getAllByTestId('results-assumptions-row')).toHaveLength(7)
   })

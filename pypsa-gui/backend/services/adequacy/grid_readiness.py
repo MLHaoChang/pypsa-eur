@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import pathlib
 from typing import Any
 
@@ -2526,12 +2527,13 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
             if row is osc and value is None and row["project_value"] is not None:
                 return                     # outside the band of concern: nothing to smooth
             row["after_battery"] = {"value": None, "verdict": "unknown", "rule": dict(rule), "units": units,
-                                    "unit_detail": detail, "note": "not known yet: the row itself has no value"}
+                                    "unit_detail": detail, "note": "Not known yet: the row itself has no value."}
             return
         v = round(value, 4)
         row["after_battery"] = {"value": v, "verdict": _judge(v, row["limit"], rule), "rule": dict(rule),
-                                "units": units, "unit_detail": detail, "note": how}
+                                "units": units, "unit_detail": detail, "note": _after_note(how, units, names)}
 
+    names = list(dict.fromkeys([*units, *(map(str, inp.n.storage_units.index) if inp.n is not None else [])]))
     attach(ramp, 0, RULE_RAMP)
     attach(osc, 1, RULE_OSC)
     rvc = by_id.get("rapid_voltage_change")
@@ -2978,6 +2980,57 @@ def _flag_stale_solve(inp: _Inputs, rows: list[dict]) -> None:
             r["note"] = f"{r['note']}; {STALE_SOLVE_NOTE}" if r.get("note") else STALE_SOLVE_NOTE
 
 
+def _note_sentences(note: str, keep=()) -> str:
+    """A row's note as separate sentences, each ending in a full stop (DC 05d): each "; " clause outside
+    brackets becomes its own sentence, its first word capitalised unless it is a name (a label before a
+    colon, or one with digits, underscores or capitals)."""
+    if not note:
+        return note
+    held = sorted((k for k in dict.fromkeys(keep) if k and k in note), key=len, reverse=True)
+    for i, k in enumerate(held):
+        note = note.replace(k, f"\ue000{i}\ue001")
+    clauses, depth, cur = [], 0, ""
+    for i, ch in enumerate(note):
+        depth = max(0, depth + (ch in "([“") - (ch in ")]”"))
+        if ch == ";" and depth <= 0:
+            clauses.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    clauses.append(cur)
+    out = []
+    for c in clauses:
+        c = c.strip()
+        if not c:
+            continue
+        first = c.split(" ", 1)[0].rstrip(".,!?")
+        if first.isalpha() and first.islower():
+            c = c[0].upper() + c[1:]
+        out.append(c if c[-1] in ".?!" else c.rstrip(":").rstrip() + ".")
+    text = " ".join(out)
+    for i, k in enumerate(held):
+        text = text.replace(f"\ue000{i}\ue001", k)
+    return text
+
+
+def _after_note(text: str, units, unsized=()) -> str:
+    """The after-mitigation note as sentences, with each unit id named as the app names it, in quotes,
+    only where the screen wrote one: a ``'id'`` in the latency words, the ``UPS id: … kept to bridge`` lead, or the ids listed before "sized by
+    the run, not counted". Any other word that happens to equal a unit's id is left alone."""
+    ids = sorted(dict.fromkeys(map(str, units)), key=len, reverse=True)
+    if ids:
+        alt = "|".join(map(re.escape, ids))
+        text = re.sub(rf"'({alt})'", lambda m: f"“{_display(m.group(1))}”", text)
+        text = re.sub(rf"(?<=UPS )({alt})(?=: [\d.e+-]+ MWh kept to bridge)",
+                      lambda m: f"“{_display(m.group(1))}”", text)
+    every = sorted(dict.fromkeys([*map(str, units), *map(str, unsized)]), key=len, reverse=True)
+    if every:
+        alt = "|".join(map(re.escape, every))
+        text = re.sub(rf"(?<![\w“])((?:{alt})(?:, (?:{alt}))*)(?= sized by the run, not counted)",
+                      lambda m: ", ".join(f"“{_display(u)}”" for u in m.group(1).split(", ")), text)
+    return _note_sentences(text)
+
+
 def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                    eh_study: dict | None = None, study_edited: bool | None = None) -> dict:
     """The scorecard of the project at ``project_dir`` (``network`` its saved
@@ -3018,6 +3071,9 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
     for r in rows:
         if r["id"] in settings:
             r["setting"] = _setting(inp, *settings[r["id"]])
+    kept = [u.get("note") for u in inp.user_limits.values() if u.get("note")]
+    for r in rows:
+        r["note"] = _note_sentences(r.get("note") or "", kept)
     counts = {v: sum(r["verdict"] == v for r in rows) for v in VERDICTS}
     after = sum(r["verdict"] in ("fail", "warn") and (r.get("after_battery") or {}).get("verdict") == "pass"
                 for r in rows)

@@ -3,7 +3,7 @@
 
 # 58 — The edit-lock banner shows an em dash
 
-Status: needs-info
+Status: ready-for-agent
 Gated: UX
 Type: wording
 
@@ -25,3 +25,5 @@ Every step where a project can be read-only (Guided and Expert). No hand-off cha
 ## Comments
 
 Triage 2026-12-01: LockBanner.tsx has no em dash in rendered text (comments only); the string's source is unknown, so it may be fixed; recheck in the browser.
+
+**2026-12-08** Re-triage (coordinator): the agent finds the string's source; no choice to make.

@@ -58,6 +58,13 @@ two faces" §3 rule 4). The pack holds:
   sheet '52 OCGT - Natural gas' (2030 column; the start cost from the sheet's 2015 EUR by technology-data's own
   factor for the sheet, 1.3358). The efficiency at minimum load is `illustrative`. Every 2026-12-03 row is
   unchanged. Read by the `scgt_new` Energy Hub data-centre candidate;
+- from version 2026-12-07, two fuel cells (DC study chain 03): a solid-oxide fuel cell on natural gas (`sofc`, DEA
+  sheet '11 SOFC-CHP') and a low-temperature PEM fuel cell on hydrogen (`pemfc`, DEA sheet '12 LT-PEMFC CHP'), 2030
+  column, the money rows from the sheets' 2015 EUR by technology-data's factor for them (1469.3834 / 1100). Each is
+  two investment parts, the `stack` (with the efficiency, minimum load and start-up rows) and the `bop` (balance of
+  plant, the plant's life), so the finance case re-buys the stack on its own life. The stack's 30 % share and its
+  5-year life are `illustrative`. Every 2026-12-04 row is unchanged. Read by the `fuel_cell_new` Energy Hub
+  data-centre candidate;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;

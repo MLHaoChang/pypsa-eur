@@ -231,6 +231,8 @@ ROOTED = (
     "services/library/defaults_pack/versions/2026-12-03/manifest.json",
     # DC study chain 42: the simple-cycle gas turbine rows.
     "services/library/defaults_pack/versions/2026-12-04/manifest.json",
+    # DC study chain 03: the fuel-cell rows.
+    "services/library/defaults_pack/versions/2026-12-07/manifest.json",
     # The shipped common Library items (GS-EU P2d): `common.COMMON_DIR` = the module's
     # sibling `common_items/`; one probe per shipped kind.
     "services/library/common_items/tariff/nl-tennet-2026-hs.json",
