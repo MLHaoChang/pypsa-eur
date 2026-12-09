@@ -178,6 +178,22 @@ def test_a_set_code_that_no_longer_loads_refuses_naming_it(plant):
     assert "The project's grid code ksa is not found" in _refused(plant)
 
 
+def test_an_unreadable_setting_refuses_naming_it_and_keeps_no_legacy_chain(plant):
+    _records(plant)
+    path = ce.campus_dir(plant) / gcs.GRID_CODE_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not json")
+    before = store.tracker_path(plant).read_bytes()
+    s = _state(plant)
+    assert (s["applies"], s["basis"], s["kept"]) == (False, None, 2)
+    assert s["grid_code"]["missing"] is True and s["grid_code"]["source"] == "set"
+    assert s["note"].startswith("The project's grid-code setting (campus_electrical/")
+    assert "None" not in s["note"]
+    message = _refused(plant)
+    assert "cannot be read" in message and "The 2 deliverables recorded are kept" in message
+    assert store.tracker_path(plant).read_bytes() == before
+
+
 def test_the_gate_reads_the_code_at_write_time_not_a_cached_state(plant):
     gcs.put(plant, "sagc_assumed")
     assert _state(plant)["applies"] is True
