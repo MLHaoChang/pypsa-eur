@@ -810,3 +810,75 @@ def test_a_non_voll_refusal_keeps_the_voll_said_once(
     assert "eh_study_refused" in codes
     assert "presence_voll" in codes
     assert "eh_voll_zero" not in codes
+
+
+def _growth_sources(monkeypatch, tmp_path, *, open_uuid, cfg, current=True):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from routers import reports
+    from routers import results as results_router
+    from services import flow_service, workflow_tools
+    from services.pypsa_service import PyPSAService
+
+    ctx = SimpleNamespace(project_uuid=open_uuid, solver_state={"solver_config": cfg})
+    monkeypatch.setattr(
+        PyPSAService, "get_active_context", classmethod(lambda cls: ctx)
+    )
+
+    def no_case(**_):
+        raise HTTPException(404, "no case")
+
+    monkeypatch.setattr(results_router, "get_investment_case_report", no_case)
+    monkeypatch.setattr(results_router, "_state", {})
+    monkeypatch.setattr(flow_service, "read_template", lambda d: {"id": "t"})
+    monkeypatch.setattr(reports, "_current_eh_report", lambda: None)
+    monkeypatch.setattr(
+        workflow_tools, "solve_freshness", lambda *a, **k: {"results_current": current}
+    )
+    return reports._current_chapter_sources(
+        SimpleNamespace(directory=tmp_path, uuid="p1")
+    )
+
+
+_GROWTH_CFG = {
+    "load_growth_pct_per_year": {"electrical": 2.0},
+    "load_growth_base_year": 2030,
+    "load_scalers_by_carrier": {"electrical": {"2035": 1.104}},
+    "load_scalers_derived": {"electrical": ["2035"]},
+}
+
+
+def test_only_the_open_projects_report_gets_its_load_growth_rows(monkeypatch, tmp_path):
+    """GK B 04e H1: another project's report never carries the open project's growth settings."""
+    out = _growth_sources(monkeypatch, tmp_path, open_uuid="p1", cfg=_GROWTH_CFG)
+    assert out["load_growth"]["carriers"][0]["carrier"] == "Electrical"
+    assert out["load_growth"]["results_current"] is True
+    assert "load_growth" not in _growth_sources(
+        monkeypatch, tmp_path, open_uuid="other", cfg=_GROWTH_CFG
+    )
+
+
+def test_a_growth_rate_changed_after_the_solve_is_marked_in_the_report(
+    monkeypatch, tmp_path
+):
+    """GK B 04e H2: results not current for the settings carry the caveat."""
+    out = _growth_sources(
+        monkeypatch, tmp_path, open_uuid="p1", cfg=_GROWTH_CFG, current=False
+    )
+    assert out["load_growth"]["results_current"] is False
+
+
+def test_unreadable_growth_settings_are_logged_and_said_in_the_report(
+    monkeypatch, tmp_path, caplog
+):
+    """GK B 04e H3: the report says "could not be read" and the log has the cause."""
+    out = _growth_sources(
+        monkeypatch, tmp_path, open_uuid="p1", cfg={"load_growth_pct_per_year": 5}
+    )
+    assert out["load_growth"] == {"unreadable": True}
+    assert any(
+        "load growth settings could not be read" in r.message and r.exc_info
+        for r in caplog.records
+    )

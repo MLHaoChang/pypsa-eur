@@ -473,7 +473,7 @@ it('RP-20 (GK B #1396): a 250-series card caps only its scope line; the table sh
 it.each([true, false])('a growth input the change leaves says "unchanged", with no arrow in the headline (guided %s)', guided => {
   const rows = [
     { component_class: 'Settings', name: 'Solver settings', field: 'load_growth_pct_per_year.electrical',
-      label: 'Load growth electrical', old: 2, new: 3, unit: '% per year', role: 'typed' as const },
+      label: 'Load growth · Electrical', old: 2, new: 3, unit: '% per year', role: 'typed' as const },
     { component_class: 'Settings', name: 'Solver settings', field: 'load_growth_base_year',
       label: 'Growth from year', old: 2030, new: 2030, unit: '', role: 'typed' as const, unchanged: true },
   ]
