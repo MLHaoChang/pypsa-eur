@@ -373,11 +373,14 @@ def grid_readiness_disclosures(payload: dict) -> list[str]:
 # ── template assumptions (metadata, never a measurement) ──────────────────
 
 
-def template_ledger_payload(meta: dict | None, run: dict | None = None) -> dict | None:
+def template_ledger_payload(meta: dict | None, run: dict | None = None,
+                           load_growth: dict | None = None) -> dict | None:
     """Read assumptions as stored; disclose damaged or inconsistent metadata.
     ``run`` is what the last study run fell back on (template-e2e 08):
     ``{"recorded": bool, "rows": [...]}`` (``run_assumptions`` rows); None
-    when no study ran, and then the payload is as before."""
+    when no study ran, and then the payload is as before. ``load_growth`` is the open
+    project's stored load growth (``load_growth_rows`` input; homer-parity 04e):
+    its rows follow the ledger's."""
     if not isinstance(meta, dict) or ("ledger" not in meta and "growth_inputs" not in meta):
         return None
     missing_ledger = "ledger" not in meta
@@ -427,9 +430,30 @@ def template_ledger_payload(meta: dict | None, run: dict | None = None) -> dict 
             "recorded": bool(run.get("recorded")),
             "rows": [{key: r.get(key) for key in ("label", "shown", "reason")}
                      for r in run.get("rows") or [] if isinstance(r, dict) and r.get("label")]}
+    if load_growth:
+        payload["load_growth"] = load_growth
     if missing_ledger:
         payload["missing_ledger"] = True
     return payload
+
+
+def load_growth_rows(cfg) -> dict | None:
+    """The load growth assumption a report names (homer-parity 04e): per carrier the rate, the year it
+    starts from and the multipliers derived from it; ``None`` without a stored rate. Carrier names as
+    Model Horizon shows them."""
+    get = (lambda k: cfg.get(k)) if isinstance(cfg, dict) else (lambda k: getattr(cfg, k, None))
+    rates = get("load_growth_pct_per_year") or {}
+    if not rates:
+        return None
+    derived = get("load_scalers_derived") or {}
+    scalers = get("load_scalers_by_carrier") or {}
+    carriers = []
+    for carrier, rate in rates.items():
+        name = carrier[:1].upper() + carrier[1:]
+        periods = {str(p): scalers.get(carrier, {}).get(str(p)) for p in derived.get(carrier, [])}
+        carriers.append({"carrier": name, "rate_pct": rate,
+                         "multipliers": {p: v for p, v in periods.items() if v is not None}})
+    return {"base_year": get("load_growth_base_year"), "carriers": carriers}
 
 
 def template_ledger_table(payload: dict, source_path: str):
@@ -438,6 +462,14 @@ def template_ledger_table(payload: dict, source_path: str):
     rows = [[F.fmt_text(row.get("label") or row.get("item")), F.fmt_text(row.get("value")),
              str(row.get("unit") or ""), F.fmt_text(row.get("source")), F.fmt_text(row.get("note"))]
             for row in payload["rows"]]
+    growth = payload.get("load_growth")
+    if isinstance(growth, dict):
+        start = growth.get("base_year")
+        from_year = f"from {start}" if start else "from the first investment period"
+        for c in growth.get("carriers", []):
+            rows.append([f"Load growth, {c['carrier']}", F.fmt_text(c["rate_pct"]), "% per year", "entered", from_year])
+            rows += [[f"Load multiplier, {c['carrier']}, {p}", F.fmt_text(round(v, 3)), "\u00d7", "derived from the growth rate", ""]
+                     for p, v in c["multipliers"].items()]
     run = payload.get("run")
     if isinstance(run, dict):
         rows += [[F.fmt_text(row.get("label")), F.fmt_text(row.get("shown")), "",

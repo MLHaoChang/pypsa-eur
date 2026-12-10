@@ -297,16 +297,24 @@ def apply(after: dict, stored_cfg, periods: list, load_carriers=None) -> dict:
     }
 
 
+# The one list of the load-growth solver-config fields (homer-parity 04e). The
+# three consumers differ on purpose and derive from these groups, so a new field
+# is added here once: the PUT trigger keys (``PUT_KEYS``), the stored inputs the
+# derivation reads (``DERIVATION_INPUTS``) and the card's input rows
+# (``CARD_INPUTS``).
+PERIOD_FIELDS = ("multi_investment_periods", "investment_periods")
+SCALER_FIELDS = ("load_scalers", "load_scalers_by_carrier")
+RATE_FIELDS = ("load_growth_pct_per_year", "load_growth_base_year")
+#: A PUT touching one of these re-derives the multipliers.
+PUT_KEYS = PERIOD_FIELDS + SCALER_FIELDS + RATE_FIELDS
+#: The stored fields ``refresh`` re-derives from (the period set comes from the network).
+DERIVATION_INPUTS = SCALER_FIELDS + RATE_FIELDS
+#: The inputs the chat card treats as changing the derived multipliers.
+CARD_INPUTS = frozenset(PERIOD_FIELDS + RATE_FIELDS)
+
+
 def _stored_after(cfg) -> dict:
-    return {
-        k: getattr(cfg, k, None)
-        for k in (
-            "load_scalers",
-            "load_scalers_by_carrier",
-            "load_growth_pct_per_year",
-            "load_growth_base_year",
-        )
-    }
+    return {k: getattr(cfg, k, None) for k in DERIVATION_INPUTS}
 
 
 def refresh(cfg, periods: list) -> dict:

@@ -976,3 +976,32 @@ def test_a_loose_start_year_without_a_rate_is_refused_and_not_stored(client, bas
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["error_kind"] == "load_growth_invalid"
     assert _cfg(client)["load_growth_base_year"] is None
+
+
+def test_growth_key_lists_derive_from_one_source():
+    """homer-parity 04e: the PUT trigger keys, the card inputs and the derivation inputs are groups of
+    the same three field lists, so a new field cannot miss one."""
+    from harness import edit_card
+    from routers import simulation
+
+    assert simulation._LOAD_GROWTH_KEYS is LG.PUT_KEYS
+    assert edit_card._LOAD_GROWTH_INPUTS is LG.CARD_INPUTS
+    assert set(LG.PUT_KEYS) == set(LG.PERIOD_FIELDS) | set(LG.SCALER_FIELDS) | set(LG.RATE_FIELDS)
+    assert set(LG.DERIVATION_INPUTS) <= set(LG.PUT_KEYS)
+
+
+def test_report_names_the_load_growth_assumption():
+    """homer-parity 04e item 3: the template-assumptions table lists the rate, the start year and the
+    derived multipliers (carrier named as Model Horizon names it), and nothing without a stored rate."""
+    from services.reports import chapters as C
+
+    cfg = {"load_growth_pct_per_year": {"electrical": 2.0}, "load_growth_base_year": 2030,
+           "load_scalers_by_carrier": {"electrical": {"2030": 1.0, "2035": 1.104081, "2040": 9.0}},
+           "load_scalers_derived": {"electrical": ["2030", "2035"]}}
+    growth = C.load_growth_rows(cfg)
+    assert C.load_growth_rows({}) is None
+    payload = C.template_ledger_payload({"ledger": []}, None, growth)
+    rows = C.template_ledger_table(payload, "/x").rows
+    assert ["Load growth, Electrical", "2.0", "% per year", "entered", "from 2030"] in rows
+    assert any(r[0] == "Load multiplier, Electrical, 2035" and r[1] == "1.104" for r in rows)
+    assert not any("2040" in r[0] for r in rows)  # a typed multiplier is not derived from the rate

@@ -461,6 +461,15 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
                 == str(getattr(project, "uuid", ""))
         except Exception:                                   # noqa: BLE001 - no open project
             is_open = False
+        if is_open:
+            from services.reports.chapters import load_growth_rows
+
+            try:
+                growth = load_growth_rows(PyPSAService.get_active_context().solver_state["solver_config"])
+            except Exception:                               # noqa: BLE001 - no config: no growth rows
+                growth = None
+            if growth:
+                out["load_growth"] = growth
         record = results_router._state.get("eh_study") or {}
         if is_open and record.get("report") is not None:
             out["run_assumptions"] = {"recorded": "assumptions" in record,
