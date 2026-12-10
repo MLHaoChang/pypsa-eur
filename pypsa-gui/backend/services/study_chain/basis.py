@@ -572,7 +572,7 @@ def _co2(config: Mapping) -> dict:
         "unit": "t/yr",
         "pass_rule": AT_MOST,
         "source": USER_CHOICE,
-        "note": "the project's CO₂ limit, set in Goal.",
+        "note": "the project's CO₂ limit, set in Goal",
     }
 
 
