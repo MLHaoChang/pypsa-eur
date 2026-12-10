@@ -514,8 +514,10 @@ class SolverConfig:
     commercial: dict | None = None
     # Edge Investment Case finance inputs (IC P4 WP4.6b): the `FinanceInputs`
     # JSON, validated and set ONLY by `PUT /api/simulation/finance` (If-Match);
-    # the solver-config PUT keeps it. Nothing at solve time reads it, and it is
-    # in no solve fingerprint (a finance edit never makes a dispatch stale).
+    # the solver-config PUT keeps it. At solve time only its currency is read
+    # (`commercial.binding.project_currency`), the one finance field the solve
+    # fingerprint hashes (`workflow_tools._solve_read_config`): any other
+    # finance edit never makes a dispatch stale.
     finance: dict | None = None
     # The finance inputs a template ships as assumptions, with their source
     # (`models.finance.parse_finance_assumed`; WALK-IMPROVE-1 b). A label for
