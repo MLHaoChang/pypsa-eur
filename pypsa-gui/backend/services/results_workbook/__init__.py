@@ -152,7 +152,8 @@ def _about(ws, inp: WorkbookInputs, statuses: list[tuple[str, str, str]], figs) 
         ("Project", inp.project or "(unsaved)"),
         ("Generated at", datetime.now(UTC).isoformat(timespec="seconds")),
         ("Run", run.get("run_id") or "not recorded"),
-        ("Run finished at", run.get("finished_at") or "not recorded"),
+        # The finish time the app header shows (the solve's own stamp) when no run record carries one.
+        ("Run finished at", run.get("finished_at") or meta.get("assistant_solve_at") or "not recorded"),
         *([("Verdict", inp.verdict)] if inp.verdict else []),
         ("Results", _freshness_text(inp)),
         ("Input fingerprint", meta.get("assistant_solve_input_fingerprint")),
