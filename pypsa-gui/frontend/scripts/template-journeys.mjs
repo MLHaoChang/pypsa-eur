@@ -121,8 +121,9 @@ async function extraJourneys(ctx, t, projectName) {
       // The button gives way to the running line at once; the note goes when the solve has finished.
       await page.getByText('The dispatch solve has not run').waitFor({ state: 'hidden', timeout: 900000 })
       await page.getByText(/run active/).waitFor({ state: 'hidden', timeout: 900000 })
-      await page.getByText(/Solve:\s*solved/).first().waitFor({ timeout: 60000 })
     }
+    // Either way the step ends solved: a missing button must not let it pass unchecked.
+    await page.getByText(/Solve:\s*solved/).first().waitFor({ timeout: 60000 })
   })
 
   // 2. Grid study: run it, then the Grid code tab shows the PCC compliance table.
@@ -150,6 +151,7 @@ async function extraJourneys(ctx, t, projectName) {
     const tab = page.getByTestId('grid-code-tab')
     await tab.waitFor()
     await tab.getByText('PCC compliance').first().waitFor()
+    // A finished run draws no status line, so the positive proof is the table: the project is new, no earlier run filled it.
     assert.ok(await tab.locator('tbody tr').count() > 0, 'the Grid code table has no rows')
   })
 
@@ -173,7 +175,7 @@ async function extraJourneys(ctx, t, projectName) {
       await field.waitFor()
       return field
     }
-    // The editor sometimes opens before its fields have loaded and stays blank (Save stays disabled while it loads): close it and open it again.
+    // Product defect, filed as .scratch/template-e2e/issues/77-expert-editor-opens-blank.md: the editor sometimes opens before its fields have loaded and stays blank (Save stays disabled while it loads): close it and open it again.
     const seeded = () => page.waitForFunction(() => document.querySelector('[data-field="p_nom"] input')?.value !== '' && [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Save' && !b.disabled), null, { timeout: 10000 }).then(() => true, () => false)
     let field = await open()
     for (let attempt = 0; attempt < 3 && !(await seeded()); attempt++) {
@@ -183,6 +185,7 @@ async function extraJourneys(ctx, t, projectName) {
     assert.ok(await seeded(), 'the Expert panel stays blank after three tries')
     const before = Number(await field.inputValue())
     const next = String(Math.round(before) + 7)
+    assert.notEqual(String(Math.round(before)), next)
     await field.fill(next)
     await page.getByRole('button', { name: 'Save', exact: true }).first().click()
     await field.waitFor({ state: 'hidden' })  // the editor closes once the save lands
@@ -193,7 +196,16 @@ async function extraJourneys(ctx, t, projectName) {
     await page.getByText(/^Generators/).locator('visible=true').first().click()
     const row = page.getByRole('row').filter({ hasText: 'grid_supply' }).first()
     await row.waitFor()
-    assert.ok((await row.innerText()).includes(next), `the saved capacity ${next} did not read back: ${(await row.innerText()).replace(/\s+/g, ' ')}`)
+    // Read the capacity (p_nom) cell by its column and compare the number exactly.
+    const cells = await row.evaluate(tr => {
+      const table = tr.closest('table')
+      const heads = [...(table?.querySelectorAll('thead th') ?? [])].map(h => h.textContent.trim())
+      return { heads, cells: [...tr.children].map(c => c.textContent.trim()) }
+    })
+    const col = cells.heads.findIndex(h => h === 'p_nom')
+    assert.ok(col >= 0, `the Generators table has no p_nom column: ${cells.heads.join(' | ')}`)
+    const shown = Number(cells.cells[col].replace(/[^0-9.\-]/g, ''))
+    assert.equal(shown, Number(next), `the saved capacity ${next} did not read back: p_nom cell is "${cells.cells[col]}"`)
   })
 
   // 4. Imports (last: opening the new project leaves the journey's project): the input workbook exported above comes back as a new project.
@@ -363,7 +375,7 @@ async function journey(t) {
         assert.equal(await page.getByTestId('hub-run-start').count(), 0, 'the study Run is offered')
       })
       L.skip(ctx, 'workbook export, Expert-edit parity', 'no results: a generation-only site has no study to run')
-    assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
+      assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
       return ctx
     }
     await L.step(ctx, 'Guided section 9: the study size set to 2, and the running line counts live "N of 2 calculation steps"', async () => {
