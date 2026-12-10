@@ -121,12 +121,15 @@ def _digest(series) -> str:
 def _tables(n) -> dict[tuple[str, str, str], str]:
     """Digest of every column of the network's series tables."""
     from harness import outcomes
+    from services.dispatch_status import is_dispatch_output
 
     out: dict[tuple[str, str, str], str] = {}
     for cls in sorted(set(n.all_components) - outcomes.DERIVED_CLASSES):
         list_name = n.components[cls].list_name
         for attr, df in n.dynamic(cls).items():
-            if df.empty:
+            # Solver outputs are judged by the state diff (clearing the run
+            # empties them), not here.
+            if df.empty or is_dispatch_output(cls, attr):
                 continue
             for name in df.columns:
                 out[(list_name, attr, str(name))] = _digest(df[name])
@@ -280,6 +283,8 @@ def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
     series up into the store (a NEW entry equal to the table it came from) and
     re-bases same-length series onto the new index (values unchanged); and a
     snapshot change re-indexes every series table."""
+    from harness import outcomes
+
     named = {(i["list"], i["attr"], i["name"]) for i in note_["items"]}
     out = []
     before_s, after_s = note_["store_before"], read_["store_after"]
@@ -295,7 +300,15 @@ def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
         if key in named or tables_b.get(key) == tables_a.get(key) or moved_snapshots:
             continue
         out.append("/".join(("", key[0], key[1], key[2])) + "@table")
+    before, after = note_["state"], read_["state"]
     for path in diff:
+        if path.endswith("@series") and outcomes._is_output_path(path):
+            # A solver output: only what clearing the run empties may go.
+            if not moved_snapshots and not outcomes._output_emptied(
+                path, before, after
+            ):
+                out.append(path)
+            continue
         if path.endswith("@series") or path.startswith("/user_ts/"):
             continue  # judged above, by entry
         if path in (

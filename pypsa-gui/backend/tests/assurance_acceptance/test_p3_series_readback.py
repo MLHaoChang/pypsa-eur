@@ -591,10 +591,12 @@ def test_a_target_stored_right_but_missing_from_the_table_is_not_completed(basel
 def test_the_network_series_backed_up_into_the_store_is_no_extra_edit():
     note = {
         "items": [{"list": "loads", "attr": "p_set", "name": "L1"}],
+        "state": {},
         "store_before": {},
         "tables_before": {("generators", "p_max_pu", "G1"): "h1"},
     }
     read = {
+        "state": {},
         "store_after": {
             ("generators", "p_max_pu", "G1"): "h1",
             ("loads", "p_set", "L1"): "x",
@@ -613,15 +615,15 @@ def test_the_network_series_backed_up_into_the_store_is_no_extra_edit():
 
 def test_a_rebased_store_series_with_the_same_values_is_no_extra_edit():
     same = {("loads", "p_set", "L1"): "v"}
-    note = {"items": [], "store_before": same, "tables_before": {}}
-    read = {"store_after": dict(same), "tables_after": {}}
+    note = {"items": [], "state": {}, "store_before": same, "tables_before": {}}
+    read = {"state": {}, "store_after": dict(same), "tables_after": {}}
     assert series_readback._extra(note, read, []) == []
 
 
 def test_a_series_table_may_change_only_with_the_snapshots_or_as_a_target():
     key = ("generators", "p_max_pu", "G1")
-    note = {"items": [], "store_before": {}, "tables_before": {key: "a"}}
-    read = {"store_after": {}, "tables_after": {key: "b"}}
+    note = {"items": [], "state": {}, "store_before": {}, "tables_before": {key: "a"}}
+    read = {"state": {}, "store_after": {}, "tables_after": {key: "b"}}
     assert series_readback._extra(note, read, []) == ["/generators/p_max_pu/G1@table"]
     assert series_readback._extra(note, read, ["/snapshots"]) == []
     note["items"] = [{"list": key[0], "attr": key[1], "name": key[2]}]
@@ -629,8 +631,8 @@ def test_a_series_table_may_change_only_with_the_snapshots_or_as_a_target():
 
 
 def test_a_static_cell_and_provenance_paths_in_the_diff():
-    note = {"items": [], "store_before": {}, "tables_before": {}}
-    read = {"store_after": {}, "tables_after": {}}
+    note = {"items": [], "state": {}, "store_before": {}, "tables_before": {}}
+    read = {"state": {}, "store_after": {}, "tables_after": {}}
     diff = [
         "/Generator/G1/marginal_cost",
         "/meta/x",
