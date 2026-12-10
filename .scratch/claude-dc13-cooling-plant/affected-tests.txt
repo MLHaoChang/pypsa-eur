@@ -1,0 +1,27 @@
+# affected-tests 2026-12-10 01:19:45 86 files, 4 jobs
+tests/test_adequacy_fmeca_http.py  PASS  19p 0f  15s
+tests/test_adequacy_bop.py  PASS  53p 0f  21s
+tests/test_adequacy_mc_sampled_fleet.py  PASS  40p 0f  31s
+tests/test_adequacy_ram.py  PASS  31p 0f  18s
+tests/test_adequacy_link_supply.py  PASS  83p 0f  48s
+tests/test_adequacy_rbd.py  PASS  97p 0f  33s
+tests/test_campus_du_draft.py  PASS  19p 0f  33s
+tests/test_business_case_presets.py  PASS  90p 0f  36s
+tests/test_dc_architecture.py  PASS  51p 0f  37s
+tests/test_dc_ccgt_candidate.py  PASS  25p 0f  30s
+tests/test_dc_backup_built.py  PASS  23p 0f  49s
+tests/test_dc_assumed.py  PASS  50p 0f  81s
+tests/test_dc_co2_cap.py  PASS  69p 0f  56s
+tests/test_dc_backup.py  PASS  84p 0f  132s
+tests/test_dc_cooling_plant.py  PASS  140p 0f  98s
+tests/test_dc_grid_supply_outage.py  PASS  10p 0f  13s
+tests/test_dc_genset_co2.py  PASS  35p 0f  29s
+tests/test_dc_curtailment.py  PASS  89p 0f  100s
+tests/test_dc_it_energy.py  PASS  21p 0f  16s
+tests/test_dc_hires_load.py  PASS  121p 0f  30s
+tests/test_dc_layout.py  PASS  80p 0f  31s
+tests/test_dc_fuel_cell_candidate.py  PASS  47p 0f  96s
+tests/test_dc_load_profile.py  PASS  92p 0f  48s
+tests/test_dc_load_rederive.py  PASS  10p 0f  44s
+tests/test_dc_load_form_defaults.py  PASS  18p 0f  71s
+tests/test_dc_spec_fields_read.py  PASS  4p 0f  11s
