@@ -325,6 +325,8 @@ def test_the_grid_code_check_matches_the_old_one(tmp_path, monkeypatch, now, cha
         ce, "_profile_used", lambda run: {"profile": "p1", "sha256": "sha"}
     )
     monkeypatch.setattr(ce, "profile_fingerprint", lambda project, profile: now)
+    # no grid code set (GRID-04): the old check, unchanged
+    monkeypatch.setattr(ce.grid_code_setting, "stored", lambda project: None)
     assert ce._grid_code_changed("p", tmp_path) is changed
     monkeypatch.setattr(ce, "_profile_used", lambda run: None)
     assert ce._grid_code_changed("p", tmp_path) is False
@@ -424,6 +426,35 @@ def test_an_unreadable_grid_code_reads_changed_where_it_used_to_raise(
         ce, "_profile_used", lambda run: {"profile": "p1", "sha256": "sha"}
     )
     monkeypatch.setattr(ce, "profile_fingerprint", _boom)
+    monkeypatch.setattr(ce.grid_code_setting, "stored", lambda project: None)
+    assert ce._grid_code_changed("p", tmp_path) is True
+
+
+@pytest.mark.parametrize(
+    "stored, changed", [("p1", False), ("p2", True), (None, False)]
+)
+def test_a_set_grid_code_other_than_the_runs_reads_changed(
+    tmp_path, monkeypatch, stored, changed
+):
+    """GRID-04: the project's set grid code is a pin of its own, beside the profile's fingerprint."""
+    monkeypatch.setattr(
+        ce, "_profile_used", lambda run: {"profile": "p1", "sha256": "sha"}
+    )
+    monkeypatch.setattr(ce, "profile_fingerprint", lambda project, profile: "sha")
+    monkeypatch.setattr(ce.grid_code_setting, "stored", lambda project: stored)
+    assert ce._grid_code_changed("p", tmp_path) is changed
+
+
+def test_an_unreadable_grid_code_setting_reads_changed(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        ce, "_profile_used", lambda run: {"profile": "p1", "sha256": "sha"}
+    )
+    monkeypatch.setattr(ce, "profile_fingerprint", lambda project, profile: "sha")
+
+    def unreadable(project):
+        raise ce.grid_code_setting.SettingUnreadable("cannot be read")
+
+    monkeypatch.setattr(ce.grid_code_setting, "stored", unreadable)
     assert ce._grid_code_changed("p", tmp_path) is True
 
 

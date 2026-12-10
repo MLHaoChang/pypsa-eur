@@ -104,8 +104,9 @@ export default function ExportsTab() {
     } finally { setExporting(false) }
   }
 
+  // pb-20: the floating Back pill never covers the download-folder note or Export (reports walk 10).
   return (
-    <div className="h-full overflow-auto p-4" data-testid="handoff-exports">
+    <div className="h-full overflow-auto p-4 pb-20" data-testid="handoff-exports">
       <div className="max-w-[520px]">
       {exportFmt !== 'template' && <label className="flex flex-col gap-1 mb-4">
         <span className="text-xs font-medium text-text">File name</span>

@@ -298,7 +298,16 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             total, pp = _capex_commitment(cc, opt, row.get("build_year"), lt, _row_active(row, cls_name))
             _accum(_bucket(carrier)["capex_eur"], total, pp)
 
-    def _walk_dispatch_side(df, t_p_df, storage: bool = False) -> None:
+    # Reports walk 01 (GK B E1): a time-varying price (`<component>_t.marginal_cost`, the hub
+    # templates' hourly grid supply) is what the LP charges, hour by hour; the static column is
+    # 0 there. None for a row with no such series, which keeps the static path below unchanged.
+    def _mc_series(component, name):
+        tv = getattr(getattr(n, f"{component}_t", None), "marginal_cost", None) if component else None
+        if tv is None or name not in tv.columns:
+            return None
+        return tv[name].reindex(sns).fillna(0.0).astype(float)
+
+    def _walk_dispatch_side(df, t_p_df, storage: bool = False, component: str | None = None) -> None:
         """
         Per-asset DISPATCH + OPEX + REVENUE. CAPEX is handled separately
         above so the active-period attribution can be vintage-aware.
@@ -346,11 +355,20 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             mwh_pp = _per_period_groupby(weighted, sns, is_multi)
             _accum(b["dispatch_mwh"], mwh_total, mwh_pp)
 
+            mc_t = _mc_series(component, asset_name)
             try:
                 mc = float(row["marginal_cost"]) if "marginal_cost" in df.columns else 0.0
             except (TypeError, ValueError):
                 mc = 0.0
-            if _math.isfinite(mc) and mc > 0:
+            if mc_t is not None:
+                # p (p0, p_dispatch) x the hour's price x weight, every hour as the objective has it.
+                opex_t = discharge_series * mc_t * weights
+                if _math.isfinite(float(opex_t.sum())) and float(opex_t.abs().sum()) > 0:
+                    opex_total = float(opex_t.sum())
+                    opex_pp = _per_period_groupby(opex_t, sns, is_multi)
+                    _accum(b["opex_eur"], opex_total, opex_pp)
+                    _accum(b["gen_cost_eur"], opex_total, opex_pp)
+            elif _math.isfinite(mc) and mc > 0:
                 opex_t = discharge_series * mc * weights
                 opex_total = float(opex_t.sum())
                 opex_pp = _per_period_groupby(opex_t, sns, is_multi)
@@ -473,9 +491,14 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         p0 = getattr(n.links_t, "p0", None)
         store_p = getattr(n.stores_t, "p", None) if hasattr(n, "stores_t") else None
         for e in flows:
-            terms = [(n.links, p0, e.charger), (n.links, p0, e.discharger), (n.stores, store_p, e.name)]
+            terms = [(n.links, p0, e.charger, "links"), (n.links, p0, e.discharger, "links"),
+                     (n.stores, store_p, e.name, "stores")]
             vom_t = pd.Series(0.0, index=sns)
-            for df, flow, name in terms:
+            for df, flow, name, component in terms:
+                mc_t = _mc_series(component, name)
+                if mc_t is not None and flow is not None and name in flow.columns:
+                    vom_t = vom_t + flow[name].reindex(sns).fillna(0.0).astype(float) * mc_t
+                    continue
                 try:
                     mc = float(df.at[name, "marginal_cost"]) if "marginal_cost" in df.columns else 0.0
                 except (TypeError, ValueError):
@@ -528,9 +551,12 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
     lost_src = shortfalls(n, lost_load_cap,
                           gen_p=getattr(n.generators_t, "p", None) if hasattr(n, "generators_t") else None)
     shortfall_gens = {x.name for x in lost_src if x.source == "generator"}
-    _walk_dispatch_side(n.generators,    getattr(n.generators_t, "p", None) if hasattr(n, "generators_t") else None)
-    _walk_dispatch_side(n.storage_units, getattr(n.storage_units_t, "p", None) if hasattr(n, "storage_units_t") else None)
-    _walk_dispatch_side(n.links,         getattr(n.links_t, "p0", None) if hasattr(n, "links_t") else None)
+    _walk_dispatch_side(n.generators,    getattr(n.generators_t, "p", None) if hasattr(n, "generators_t") else None,
+                        component="generators")
+    _walk_dispatch_side(n.storage_units, getattr(n.storage_units_t, "p", None) if hasattr(n, "storage_units_t") else None,
+                        component="storage_units")
+    _walk_dispatch_side(n.links,         getattr(n.links_t, "p0", None) if hasattr(n, "links_t") else None,
+                        component="links")
     _walk_split_storage()
     _walk_holding_cost()
     for short in lost_src:

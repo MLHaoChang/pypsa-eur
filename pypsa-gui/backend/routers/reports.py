@@ -313,6 +313,19 @@ def _current_eh_report() -> dict | None:
     return body
 
 
+def _study_run(study_report: dict | None) -> bool:
+    """True when a reliability study that runs as a job (one with an abort
+    handler: Monte Carlo, frontier, the loops, the FMEA sweep) has a surface
+    established. ``adequacy``, ``reserve_margin`` and ``copt`` are computed on
+    demand or stashed by any solve (``chat_tools._ADEQUACY_ABORT_HANDLER_NAMES``),
+    so they never count as a study run."""
+    from services.chat_tools import _ADEQUACY_ABORT_HANDLER_NAMES
+
+    sections = (study_report or {}).get("sections") or []
+    return any(isinstance(s, dict) and s.get("status") == "ok"
+               and s.get("id") in _ADEQUACY_ABORT_HANDLER_NAMES for s in sections)
+
+
 def _current_study_report() -> dict | None:
     """
     The adequacy write-up, through the SAME reader the chat tool uses
@@ -428,9 +441,14 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     if template is not None:
         out["template_ledger"] = template
         # A generation-only plant with no load (template-e2e 27): no reliability chapters.
-        from services.flow_scope import project_no_load
+        from services.flow_scope import no_verdict_site, project_no_load
 
         if project_no_load(d, template):
+            out["no_reliability"] = True
+        # A site type with no reliability verdict (RPT-04): no chapter or caveat
+        # for a study it does not offer, unless one was run and stored (either kind).
+        elif no_verdict_site(template) and _current_eh_report() is None \
+                and not _study_run(_current_study_report()):
             out["no_reliability"] = True
         # What the last study run assumed (template-e2e 08), from its record;
         # a record from before the list existed, or a stored study report
