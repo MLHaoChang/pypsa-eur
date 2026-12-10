@@ -274,3 +274,19 @@ def test_only_an_ok_dict_section_of_the_right_kind_yields_a_summary_figure():
     assert not _summary_rows(
         EvidenceSection.model_construct(status="ok", **{**good, "payload": [payload]})
     )
+
+
+def test_the_document_carries_the_hash_of_the_collected_evidence():
+    """`_refuse_stale` recomputes `evidence_hash` from collected evidence, so the
+    document must be stamped with that hash, not the display copy's."""
+    from services.reports.evidence import evidence_hash
+
+    ev = collect_evidence(
+        study_report=None,
+        eh_report=None,
+        worksheet=None,
+        network=_sources(),
+        ic_report=_ic_report(),
+        ic_stale=False,
+    )
+    assert _doc(ev).evidence_hash == evidence_hash(ev)

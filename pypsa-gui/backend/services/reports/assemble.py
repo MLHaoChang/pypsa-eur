@@ -478,6 +478,8 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     ``capacity_mix``) to the PNG the caller rendered; only those figures are
     referenced, and the caller writes them under ``figures/<id>.png``.
     """
+    # The hash is of the evidence as collected (what `_refuse_stale` recomputes), never of the display copy.
+    collected_hash = evidence_hash(evidence)
     evidence = _for_display(evidence)
     figures: dict[str, Figure] = {}
     extra_tables: dict[str, Table] = {}
@@ -533,7 +535,7 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     return ReportDocument(
         report_id=report_id, version=1, title=title or DEFAULT_TITLE,
         created_at=datetime.now(tz=UTC).isoformat(),
-        evidence_hash=evidence_hash(evidence),
+        evidence_hash=collected_hash,
         profile_id=None, model=None, mode="evidence_only",
         sections=sections, tables=tables, figures=figures,
     )
