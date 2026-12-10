@@ -6,7 +6,7 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { studyBasisApi, studyBasisKey, type StudyBasis, type StudyBasisState, type StudyCriterion } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
-import { openReliabilityGoal, openStudyBasis } from '../../layout/flowNavigation'
+import { openGridCodeFromBasis, openReliabilityGoal, openStudyBasis } from '../../layout/flowNavigation'
 import { AssumedChip } from '../AssumedChip'
 import { BoundaryEditor, CriterionEditor, isOverridable } from './BasisEditors'
 import {
@@ -174,9 +174,15 @@ export function StudyBasisTable() {
                           {defaults[id].source === 'code' ? 'Grid code' : 'Template default'}: {valueText(defaults[id])}
                         </div>
                       )}
+                      {id in held && (
+                        // The row offers no Change, so it says where the value is changed (UX 44).
+                        <button type="button" data-testid={`study-basis-row-${id}-grid-code`}
+                          onClick={openGridCodeFromBasis}
+                          className="text-accent hover:underline">Change the grid code in Grid connection ›</button>
+                      )}
                       {setAside[id] && (
                         <div className="truncate" data-testid={`study-basis-row-${id}-set-aside`}>
-                          Your value {valueText(setAside[id])} is set aside while the grid code sets this
+                          Your value {valueText(setAside[id])} is set aside while the grid code sets this limit.
                         </div>
                       )}
                       {codeNotes[id] && (
