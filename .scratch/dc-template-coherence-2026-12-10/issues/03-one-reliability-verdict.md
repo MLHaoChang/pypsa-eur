@@ -13,10 +13,10 @@ Parent: `../README.md` verdict row 4, stall S16. Shots: `../shots/dc-12-guided-r
 ## Problem
 
 Guided §10 Results on both templates:
-- Verdict: "Not decided: IT bus could be cut off up to 43.8 h/yr while Site transformer is out … over the 3 h/yr goal". This is an N-1 bound for one outage.
-- The tile under it: "Expected shortfall 0.6 h/yr … Under goal" (single-year) or "0.0 h/yr" (staged). This is the Monte Carlo mean.
-- The chart axis labels the goal "3.6 h/yr" while the text says 3 h/yr.
-- Expert grid readiness: "Warn: Loss of load expectation within the reliability goal … Project: 0 h/yr over 18.000000000000004 year(s)", a Warn at a value under the goal, with a float artefact.
+- Verdict: "Not decided: IT bus could be cut off up to … h/yr while Site transformer is out … over the … h/yr goal", with a figure many times the goal. This is an N-1 bound for one outage.
+- The tile under it: "Expected shortfall … h/yr … Under goal", a fraction of the goal on the single-year template and zero on the staged one. This is the Monte Carlo mean.
+- The chart axis labels the goal with a different figure from the text (about a fifth higher).
+- Expert grid readiness: "Warn: Loss of load expectation within the reliability goal … Project: 0 h/yr over <n>.000000000000004 year(s)", a Warn at a value under the goal, with a float artefact in the year count.
 - Reliability is framed three ways: Goal "Allowed shortfall (hours per year)", Three futures "Availability target (%)", the front "Reserve margin (%)".
 
 A first-time user reads the verdict and the tile as contradictory.

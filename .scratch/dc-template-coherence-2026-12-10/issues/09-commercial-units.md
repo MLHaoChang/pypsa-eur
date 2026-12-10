@@ -12,7 +12,7 @@ Parent: `../README.md` stall S12. Shot: `../shots/dc-07-guided-commercial-light.
 
 ## Problem
 
-§7 Commercial & parties shows "Discount rate for the optimisation (annuity)" as 7 (%) beside "WACC for the investment case" 0.07, "Cost of equity" 0.07 and escalation 0.02 (fractions). There are two inflation fields, "Inflation rate (%)" 0 and "Inflation" 0.02, and a user cannot tell which counts. Depreciation classes show as codes (for example `afa_10`) without words. The single-year template's assumptions list says "finance inputs: the staged campus's: …".
+§7 Commercial & parties shows "Discount rate for the optimisation (annuity)" as a percent beside "WACC for the investment case", "Cost of equity" and escalation as fractions. There are two inflation fields, "Inflation rate (%)" and "Inflation" (a fraction), with different values, and a user cannot tell which counts. Depreciation classes show as codes (for example `afa_10`) without words. The single-year template's assumptions list says "finance inputs: the staged campus's: …".
 
 ## Acceptance criteria
 

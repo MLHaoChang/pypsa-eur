@@ -12,7 +12,7 @@ Parent: `../README.md` verdict row 7.
 
 ## Problem
 
-On the staged template one design's cost shows as four figures: Guided "Cost over the plan … €380 m", Results Summary "€383.84 M", Capacity expansion "Total system cost €578 M" and "System cost build-up €577.78 M per year", status bar "LP objective € 380 m (discounted to 2027)". The single-year template mixes "€44.4 M in this solve" (a one-week window) with "€44.40 M per year". Emissions "1.32 Mt CO₂" give no basis. An "Allowed range" in Results while Capacity bounds MIN/MAX are blank. UPS battery reads MW in §5 and MWh on the canvas. The Expert canvas says "Results · Run a simulation to enable" and shows `genset_new 0 MW` after two solves.
+On the staged template one design's cost shows as four figures: Guided "Cost over the plan …", Results Summary (about 1 % above the Guided figure), Capacity expansion "Total system cost …" and "System cost build-up … per year" (about half again as large), and the status bar "LP objective … (discounted to the first period)". The single-year template shows the same figure as "… in this solve" (a one-week window) and as "… per year". Emissions in Mt CO₂ give no basis (year or plan). An "Allowed range" in Results while Capacity bounds MIN/MAX are blank. UPS battery reads MW in §5 and MWh on the canvas. The Expert canvas says "Results · Run a simulation to enable" and shows `genset_new 0 MW` after two solves.
 
 ## Acceptance criteria
 

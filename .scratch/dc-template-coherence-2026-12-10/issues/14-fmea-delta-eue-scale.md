@@ -12,7 +12,7 @@ Parent: `../README.md` (Reliability results, single-year template).
 
 ## Problem
 
-Results › Reliability › Energy Hub reference design, FMEA row for the site transformer: "€7.0m/yr, ΔEUE 281,730.08 MWh" at about 0.61 occurrences per year. That ΔEUE is about 70 % of a year's site energy, while the same view states an ENS cap of a few hundred MWh. A plausible single-transformer ΔEUE is the outage energy times its frequency. The criticality in € per year inherits the scale.
+Results › Reliability › Energy Hub reference design, FMEA row for the site transformer: a criticality in € per year and a ΔEUE in MWh, at less than one occurrence per year. That ΔEUE is a large share (well over half) of a year's site energy, and about three orders of magnitude above the ENS cap the same view states. A plausible single-transformer ΔEUE is the outage energy times its frequency. The criticality in € per year inherits the scale.
 
 ## Acceptance criteria
 

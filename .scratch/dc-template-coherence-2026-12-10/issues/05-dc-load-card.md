@@ -18,7 +18,7 @@ The DC inputs are asked in the create form (`frontend/src/pages/hubDesign/cards/
 ## Acceptance criteria (shape per D1 (a))
 
 - [ ] Guided §4 and Expert §4 show one "Data centre" card: IT load per phase, workload (with plain help), critical share (as %), PUE at design, and the ambient used. Every default is tagged "Assumed" with its source.
-- [ ] Cooling shows as derived from IT and PUE ("from PUE"), and becomes the DC 13 S2 cooling plant fields when that lands.
+- [ ] Cooling shows as derived from IT and PUE ("from PUE"). When the DC 13 S2 cooling plant is on, PUE and cooling are read-only with "Set by the cooling plant in Assets & sizing ›"; the plant fields stay in §5 (S2's UX GO).
 - [ ] The create form keeps only the template and the location, or marks its defaults "Assumed" the same way.
 - [ ] The words "build plan" and "fixed when the project is created" are gone.
 - [ ] Edits go through `services/dc_load_update.py`; its allowed keys grow to the fields shown.
@@ -31,4 +31,4 @@ The DC inputs are asked in the create form (`frontend/src/pages/hubDesign/cards/
 
 ## Coordinate with
 
-DC 13 S2 (cooling plant UI): build the card first or together, so S2 adds fields to it rather than a new home.
+DC 13 S2 (cooling plant UI): no ordering. S2 puts the plant in §5 and disables §4 PUE with "Set by the cooling plant in Assets & sizing ›"; this card reuses that link and that read-only state.
