@@ -246,11 +246,10 @@ def calculate(raw, scope):
         raise ValueError(state)
     available = (_loading(raw, kept) if raw["valid_solve"] else None) or {}
     apparent = any(raw["branch"]["q0"][i] is not None for i in kept)
-    definitions = METRICS_V2 if scope["profile"] == PROFILE_V2 else METRICS
     facts, slots = [], []
     for metric in requested_metrics(scope):
         value = available.get(metric)
-        answered = metric in definitions and value is not None and math.isfinite(value)
+        answered = metric in METRICS and value is not None and math.isfinite(value)
         slot = {
             "metric": metric,
             "disposition": "answered" if answered else "unavailable",
@@ -260,7 +259,7 @@ def calculate(raw, scope):
         if excluded:
             slot["excluded_indices"] = excluded
         if answered:
-            definition = definitions[metric]
+            definition = METRICS[metric]
             facts.append(
                 {
                     "path": "/" + metric,
@@ -276,7 +275,7 @@ def calculate(raw, scope):
                 "unverified_solve"
                 if not raw["valid_solve"]
                 else "unsupported_metric"
-                if metric not in definitions
+                if metric not in METRICS
                 else "reactive_flow_unavailable"
                 if metric != "ac_branch_rating" and available and not apparent
                 else "invalid_or_missing_branch_data"

@@ -114,10 +114,10 @@ def test_a_transformer_without_reactive_flow_answers_its_rating_only(ac_grid, ch
     assert "P proxy" not in text and "active power only" not in text
 
 
-def ac_ask_class(checked, ctx, entity, component_class, values):
+def ac_ask_class(checked, ctx, entity, component_class, values, profile=AC):
     from tests.test_capacity_cycles_assurance import ask
 
-    return ask(checked, ctx, AC, entity, component_class, values)
+    return ask(checked, ctx, profile, entity, component_class, values)
 
 
 def test_branch_loading_1_still_refuses_ac_results(ac_grid):
@@ -795,12 +795,33 @@ def test_v2_carries_the_plain_rating_label_and_v1_stays_frozen():
     assert calculations.PREDECESSORS[ac.PROFILE_V2] == ac.PROFILE
 
 
-@pytest.mark.parametrize("profile", [ac.PROFILE, ac.PROFILE_V2])
-def test_each_profile_answers_its_own_rating_label(ac_grid, profile):
+@pytest.mark.parametrize(
+    ("profile", "label"),
+    [
+        (ac.PROFILE, "Rating (s_nom_opt if extendable, else s_nom)"),
+        (ac.PROFILE_V2, "Rating (as sized by the optimiser, else as set)"),
+    ],
+)
+def test_each_profile_shows_its_own_rating_label_in_the_answer(
+    ac_grid, checked, profile, label
+):
+    # Through the whole answer path: the scope's profile reaches `source` (else
+    # the identity check refuses) and picks the label the user reads.
     ctx = ac_grid((True, True))
-    raw = ac.source(ctx, "L12", "Line", profile)
-    assert raw["profile"] == profile
-    facts, _ = calculations.scoped_calculate(raw, {**_scope(ctx), "profile": profile})
-    assert "ac_branch_rating" in {f["metric"] for f in facts}
-    label = calculations.definition("ac_branch_rating", profile)["label"]
-    assert ("optimiser" in label) == (profile == ac.PROFILE_V2)
+    facts, _ = calculations.scoped_calculate(
+        ac.source(ctx, "L12", "Line", profile), _scope(ctx, profile=profile)
+    )
+    values = {f["metric"]: f["value"] for f in facts}
+    frames = ac_ask_class(checked, ctx, "L12", "Line", values, profile)
+    text = public_text(frames)
+    assert label in text
+    assert (label == "Rating (s_nom_opt if extendable, else s_nom)") == (
+        "s_nom_opt" in text
+    )
+
+
+def test_the_load_flow_card_issues_the_v2_profile():
+    from services import result_views
+
+    (view,) = [v for v in result_views.RESULT_VIEWS if ac.PROFILE in v.checked_profiles]
+    assert {ac.PROFILE, ac.PROFILE_V2} <= set(view.checked_profiles)
