@@ -26,8 +26,7 @@ def render() -> str:
     by_scope = model_names()
     by_scope[OUTPUT_SCOPE] = output_names()
     names = {
-        scope: dict(sorted(cols.items()))
-        for scope, cols in sorted(by_scope.items())
+        scope: dict(sorted(cols.items())) for scope, cols in sorted(by_scope.items())
     }
     return json.dumps(names, indent=2, ensure_ascii=False) + "\n"
 
