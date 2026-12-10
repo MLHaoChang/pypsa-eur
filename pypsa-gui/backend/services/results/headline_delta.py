@@ -117,7 +117,7 @@ def base_case(ctx):
         return _block("base", base, True, None), None
     try:
         base_read, read = sc._read(base), sc._read(project)
-        reasons = sc._reasons(base_read, read, spec, base_read["fingerprint"])
+        reasons = sc._reasons(base_read, read, spec)
         if not (base_read["summary"].get("has_solve") and base_read["fresh"]):
             reasons.insert(0, "baseline_unavailable")
     except Exception:  # noqa: BLE001 — an unread base costs the deltas, with the reason shown

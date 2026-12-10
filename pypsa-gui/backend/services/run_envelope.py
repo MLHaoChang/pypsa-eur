@@ -177,11 +177,12 @@ def _epoch(text):
     return datetime.fromisoformat(text).timestamp()
 
 
-def _fingerprint(ctx):
+def _fingerprint(ctx, recorded=None):
     """The run project's input fingerprint (solver outputs excluded), or
-    None when it cannot be read: that counts as drift (fail closed)."""
+    None when it cannot be read: that counts as drift (fail closed). Matched
+    against `recorded` under every recipe (FP-OLD-1)."""
     from services.provenance_graph.runs import input_fingerprint
-    return input_fingerprint(ctx)
+    return input_fingerprint(ctx, recorded=recorded)
 
 
 def _number(value):
@@ -1123,7 +1124,8 @@ def decide(session, task_id, verdict, envelope=None, notify_email=False, intake_
                 setup = (path, task, current, chosen)
         if setup is None and verdict == "unattended":
             ctx = PyPSAService.get_active_context()
-            fingerprint = assistant_tasks._fingerprint()
+            # Matched against the brief's (FP-OLD-1): a brief stored before a recipe change stays grantable.
+            fingerprint = assistant_tasks._fingerprint(task.get("fingerprint"))
             if fingerprint is None or str(ctx.project_uuid) != task["project_id"]:
                 _refuse("brief_inputs_unreadable", "The project's inputs cannot be read, so nothing can be granted.")
             if assistant_tasks._stale(task, fingerprint):
@@ -1231,7 +1233,7 @@ def _grant_setup(session, path, task, current, chosen, *, intake_digest, notify_
             _, fresh = assistant_tasks._read(task["task_id"])
         if fresh["status"] in ("cancelled", "completed"):
             raise run_handover.HandoverError("envelope_not_grantable", "This run is over.")
-        fingerprint = assistant_tasks._fingerprint()
+        fingerprint = assistant_tasks._fingerprint(fresh.get("fingerprint"))  # matched (FP-OLD-1)
         if fingerprint is None:
             raise run_handover.HandoverError("brief_inputs_unreadable",
                                              "The project's inputs cannot be read, so nothing can be granted.")
@@ -1815,10 +1817,11 @@ def _standing(session, envelope, task, ctx, solve=False):
         return "expired"
     if budget_spent(task) or (solve and solves_used(envelope) >= envelope["budget"]["solves"]):
         return "exhausted"
-    current = _fingerprint(ctx)
+    last = envelope["chain"][-1]["fingerprint"] if envelope["chain"] else envelope["fingerprint"]
+    current = _fingerprint(ctx, last)
     if not current:
         return "fingerprint_unreadable"
-    if current != (envelope["chain"][-1]["fingerprint"] if envelope["chain"] else envelope["fingerprint"]):
+    if current != last:
         return "drift"
     if assistant_tasks._stale(task, current):
         return "brief_stale"
@@ -1979,24 +1982,27 @@ def cross(session, task_path, card, ctx):
     return reason or "crossed"
 
 
-def _exact(ctx):
+def _exact(ctx, recorded=None):
     """The exact input fingerprint (`exact=True`: a sub-precision change
-    moves it), or None when it cannot be read."""
+    moves it), or None when it cannot be read; matched against `recorded`."""
     from services.provenance_graph.runs import input_fingerprint
-    return input_fingerprint(ctx, exact=True)
+    return input_fingerprint(ctx, exact=True, recorded=recorded)
 
 
-def identity(ctx, exact=True):
+def identity(ctx, exact=True, recorded=None):
     """The project's input identity, read under the caller's locks: the
     chain's fingerprint, the exact fingerprint (unless `exact=False`) and the
     edit counter (`dirty_state.capture`, LC-40b). A fingerprint that cannot
-    be read is None."""
+    be read is None. `recorded` (an identity read before) has its
+    fingerprints matched under every recipe (FP-OLD-1)."""
     from contextlib import nullcontext
 
     from services import dirty_state, workflow_tools
+    recorded = recorded or {}
     # Issue 225: both forms from one walk of the network; the plain form alone walks once anyway.
     with workflow_tools.one_input_walk() if exact else nullcontext():
-        found = {"fingerprint": _fingerprint(ctx), "exact": _exact(ctx) if exact else None}
+        found = {"fingerprint": _fingerprint(ctx, recorded.get("fingerprint")),
+                 "exact": _exact(ctx, recorded.get("exact")) if exact else None}
     dirty_state.capture(found, ctx)  # no lock=: the caller holds the mutation lock (one int read)
     return found
 
@@ -2027,9 +2033,13 @@ def chain_head(task_path, ctx, read=None):
         envelope = _load(task_path)
     if envelope is None or envelope["state"] != "granted":
         return None, None
+    last, revision = _last(envelope)
+    if current and current != last:
+        # A link written under an older recipe (FP-OLD-1): one more walk, only on a mismatch. Matched before
+        # `read` takes the identity, so the step's receipt echoes the link's recorded fingerprint.
+        current = found["fingerprint"] = _fingerprint(ctx, last)
     if read is not None:
         read.update(found, envelope_id=envelope["id"])
-    last, revision = _last(envelope)
     if not current:
         return current, "fingerprint_unreadable"
     moved = current != last or (revision is not None and found["network_revision"] != revision)
@@ -2050,7 +2060,9 @@ def settle(task_path, call_id, ctx, before, after=None):
     card-approved step) the identity is read now: the README's note on
     non-atomic steps."""
     from services import assistant_tasks
-    after = after if after is not None else identity(ctx, exact=False)
+    # Matched against `before` (the chain head the step started from): inputs a step left as they were keep
+    # the head's recorded fingerprint, even one taken under an older recipe (FP-OLD-1).
+    after = after if after is not None else identity(ctx, exact=False, recorded={"fingerprint": before})
     current = after.get("fingerprint")  # None: no link, so the next admission reads drift
     with assistant_tasks._LOCK:
         envelope = _load(task_path)
@@ -2131,7 +2143,7 @@ def _pickup(session, task_path, ctx, tool, expected, recheck):
     reason = _standing(session, envelope, task, ctx)
     if reason:
         return reason
-    now = identity(ctx)
+    now = identity(ctx, recorded=expected)
     if not now["fingerprint"] or not now["exact"] or now["network_revision"] is None \
             or not expected.get("exact") or expected.get("network_revision") is None:
         return "fingerprint_unreadable"
@@ -2186,7 +2198,8 @@ def admitted_write(session, task_path, ctx, *, call_id, tool, expected, recheck,
                             # ...or turn it into an error result: the scope's record counts.
                             mismatch = mismatch or _planned_outcome(planned)
                             if mismatch is None:
-                                receipts.append({"call_id": call_id, **identity(ctx)})
+                                # Matched against the identity the step started from (FP-OLD-1).
+                                receipts.append({"call_id": call_id, **identity(ctx, recorded=expected)})
                         if mismatch is None:
                             return
                         reason = mismatch.kind
@@ -2628,7 +2641,11 @@ def answering(session, call_id, edit_card):
             return
         try:
             try:
-                before, inputs = identity(ctx, exact=False), _inputs(ctx)
+                # Matched against the chain's head (read without `assistant_tasks._LOCK`, as `_pickup` does),
+                # so a head stamped under an older recipe is still the write's `before` (FP-OLD-1).
+                envelope = _load(found[0])
+                head = _last(envelope)[0] if envelope is not None else None
+                before, inputs = identity(ctx, exact=False, recorded={"fingerprint": head}), _inputs(ctx)
             except Exception:  # noqa: BLE001 — unreadable: the write stands as drift
                 logger.warning("run envelope: the inputs before a card write could not be read", exc_info=True)
                 before = None
@@ -2636,7 +2653,7 @@ def answering(session, call_id, edit_card):
             if before is None:
                 return
             try:
-                after, diff = identity(ctx, exact=False), _changed(inputs, _inputs(ctx))
+                after, diff = identity(ctx, exact=False, recorded=before), _changed(inputs, _inputs(ctx))
             except Exception:  # noqa: BLE001
                 logger.warning("run envelope: the inputs after a card write could not be read", exc_info=True)
                 return

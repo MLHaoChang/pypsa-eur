@@ -569,6 +569,15 @@ def _fingerprint(ctx) -> str:
         return workflow_tools._network_input_fingerprint(ctx)
 
 
+def _digests(ctx) -> frozenset:
+    """Every vouching recipe's digest of the inputs, from one walk: a recorded
+    fingerprint is the inputs' when it is one of them (FP-OLD-1)."""
+    from services import workflow_tools
+
+    with workflow_tools._isolated(ctx):
+        return workflow_tools.input_digest_set(ctx)[1]
+
+
 def _battery(ctx, changes) -> None:
     """The battery's overnight costs through the single-edit derive (the parts
     and the capital cost they annuitise), each `old` compared first (D3)."""
@@ -783,10 +792,10 @@ def witness(case, ctx, record) -> str | None:
     shipped = (record or {}).get("shipped") or {}
     if shipped.get("digest") != case.get("digest"):
         return "The fork's case record does not carry the approved cases."
-    fp = _fingerprint(ctx)
-    if fp != record.get("input_fingerprint"):
+    digests = _digests(ctx)
+    if record.get("input_fingerprint") not in digests:
         return "The fork's inputs changed after the case wrote them."
-    if fp == record.get("baseline_fingerprint"):
+    if record.get("baseline_fingerprint") in digests:
         return "The fork's inputs are the base's: the case did not reach the solve."
     base = shipped.get("base") or {}
     now = _facts(ctx, case["changes"])

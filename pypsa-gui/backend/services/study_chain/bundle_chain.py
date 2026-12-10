@@ -258,10 +258,11 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
         return study_chain.chain_state(
             fork_dir, study_chain.NetworkProbe(None, SAVED_UNREADABLE)
         )
-    fp = runs.input_fingerprint(ctx, exact=False)
+    # One walk: a stage pinned under an older recipe matches from its digest set (FP-OLD-1).
+    fp, digests = runs.input_digest_set(ctx, exact=False)
     return study_chain.chain_state(
         fork_dir,
-        study_chain.NetworkProbe(fp or None, None if fp else SAVED_NO_FINGERPRINT),
+        study_chain.NetworkProbe(fp, None if fp else SAVED_NO_FINGERPRINT, digests),
     )
 
 
