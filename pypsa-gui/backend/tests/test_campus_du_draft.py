@@ -247,7 +247,9 @@ def test_the_island_tables_give_each_split_unit_its_share_of_the_element(
         assert len(got) == len(want) == len(net.snapshots)
         assert got.to_numpy() == pytest.approx(want[col].to_numpy(), rel=1e-6, abs=1e-9)
         for uid, share in ups.items():
-            mine = rows[rows["unit_id"] == uid].set_index(["period", "hour"]).sort_index()
+            mine = (
+                rows[rows["unit_id"] == uid].set_index(["period", "hour"]).sort_index()
+            )
             assert mine[col].to_numpy() == pytest.approx(
                 want[col].to_numpy() * share, rel=1e-6, abs=1e-9
             )
@@ -281,7 +283,7 @@ def test_refreshing_the_ratings_refreshes_each_split_unit_by_its_share(du_projec
     }
     n = _solved_template()
     p0 = float(n.storage_units.at["ups_battery", "p_nom"])
-    n.storage_units.at["ups_battery", "p_nom"] = 1.5 * p0            # the re-solve
+    n.storage_units.at["ups_battery", "p_nom"] = 1.5 * p0  # the re-solve
     n.export_to_netcdf(str(project_registry.project_dir(du_project) / "network.nc"))
     changed = campus_island_cuts.refresh_ratings(du_project)
     after = _units_of(du_project, "ups_battery")
@@ -313,7 +315,7 @@ def test_refreshing_the_ratings_refuses_a_split_the_layout_no_longer_draws(
     ups = sorted(_units_of(du_project, "ups_battery"))
     gone = ups[-1]
     del spec["campus"]["units"][gone]
-    for uid in ups[:-1]:                     # whole shares, one unit fewer than the layout draws
+    for uid in ups[:-1]:  # whole shares, one unit fewer than the layout draws
         spec["campus"]["units"][uid]["pypsa_share"] = 1.0 / (len(ups) - 1)
     path.write_text(yaml.safe_dump(spec, sort_keys=False))
     with pytest.raises(HTTPException) as exc:
@@ -344,22 +346,35 @@ def test_refreshing_the_ratings_refuses_a_split_at_other_shares(du_project):
 
 def _split(shares):
     return {
-        f"U{k}": {"kind": "bess", "pypsa_name": "bess", **({} if s is None else {"pypsa_share": s})}
+        f"U{k}": {
+            "kind": "bess",
+            "pypsa_name": "bess",
+            **({} if s is None else {"pypsa_share": s}),
+        }
         for k, s in enumerate(shares)
     }
 
 
 def test_the_split_map_gives_each_unit_its_share():
     got = ce.cs.units_by_pypsa_name(
-        {**_split([0.3, 0.7]), "G": {"kind": "genset", "pypsa_name": "g"}, "X": {"kind": "load"}}
+        {
+            **_split([0.3, 0.7]),
+            "G": {"kind": "genset", "pypsa_name": "g"},
+            "X": {"kind": "load"},
+        }
     )
     assert got == {"bess": [("U0", 0.3), ("U1", 0.7)], "g": [("G", 1.0)]}
 
 
 @pytest.mark.parametrize(
     "shares,words",
-    [([0.5, None], "not each carries"), ([None, None], "not each carries"),
-     ([0.3, 0.6], "sum to"), ([0.5, 0.5, 0.2], "sum to"), ([0.4], "sum to")],
+    [
+        ([0.5, None], "not each carries"),
+        ([None, None], "not each carries"),
+        ([0.3, 0.6], "sum to"),
+        ([0.5, 0.5, 0.2], "sum to"),
+        ([0.4], "sum to"),
+    ],
 )
 def test_a_split_without_whole_shares_is_refused_not_read_at_one(shares, words):
     """GK A (49) B14-1: a missing share is never read as 1.0, which would
@@ -376,10 +391,15 @@ def test_the_island_readers_no_longer_take_one_unit_per_element():
 
     from services import campus_island_cuts, campus_island_tuning
 
-    for fn in (ce._write_island_tables, campus_island_cuts.refresh_ratings,
-               campus_island_tuning._plan_apply):
+    for fn in (
+        ce._write_island_tables,
+        campus_island_cuts.refresh_ratings,
+        campus_island_tuning._plan_apply,
+    ):
         src = inspect.getsource(fn)
-        assert "unit_id_by_pypsa_name" not in src and "units_by_pypsa_name" in src, fn.__name__
+        assert "unit_id_by_pypsa_name" not in src and "units_by_pypsa_name" in src, (
+            fn.__name__
+        )
 
 
 def test_refreshing_the_ratings_refuses_a_split_under_other_unit_ids(du_project):
@@ -428,5 +448,8 @@ def test_refreshing_the_ratings_refuses_a_layout_it_cannot_draft(du_project):
     with pytest.raises(HTTPException) as exc:
         campus_island_cuts.refresh_ratings(du_project)
     assert exc.value.status_code == 422
-    assert "refreshing the ratings" in exc.value.detail and "whole number" in exc.value.detail
+    assert (
+        "refreshing the ratings" in exc.value.detail
+        and "whole number" in exc.value.detail
+    )
     assert path.read_text() == text
