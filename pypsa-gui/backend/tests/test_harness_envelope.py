@@ -529,7 +529,7 @@ def test_a_step_that_started_off_the_chain_adds_no_link(matrix):
 
 def test_an_unreadable_fingerprint_pauses_the_run(granted, monkeypatch):
     task, path, _ = granted(steps=[step(2, 25.0)])
-    monkeypatch.setattr(run_envelope, "_fingerprint", lambda ctx: None)
+    monkeypatch.setattr(run_envelope, "_fingerprint", lambda ctx, recorded=None: None)
     record = until(harness_runner.Runner("a"), path, task, stopped)
     assert record["run"]["status"] == "paused" and record["run"]["reason"] == "envelope_fingerprint_unreadable"
     assert refusals(path) == ["fingerprint_unreadable"] and g1() == 20.0

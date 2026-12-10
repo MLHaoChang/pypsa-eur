@@ -30,6 +30,10 @@ const receipt = {
   request_scope: { profile: 'storage-unit-cost/1', project_id: 'browser-project', entity_id: 'Battery' },
   result_slots: [{ metric: 'total_cost', disposition: 'answered' }],
 }
+const longText = Array.from({ length: 60 }, (_, i) =>
+  `Line ${i + 1}: StorageUnit Battery direct cost component ${i + 1} is 51 EUR.`).join('\n\n')
+const longReceipt = { ...receipt, content_sha256: createHash('sha256').update(longText).digest('hex') }
+let answerText = approvedText, answerReceipt = receipt
 let server, browser, activePage
 try {
   await fs.writeFile(html, `<!doctype html><html><body><div id="root"></div><script type="module" src="/src/${entry}.tsx"></script></body></html>`)
@@ -43,7 +47,7 @@ import './index.css'
 useUIStore.setState({currentProject:'Demo', projectMismatch:null, assistantDockOpen:true,
   selectedComponent:{type:'StorageUnit',name:'Battery'}})
 createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
-  <div style={{display:'flex',height:'100vh'}}><AssistantDock/></div></QueryClientProvider>)
+  <div style={{display:'flex',justifyContent:'flex-end',marginTop:56,height:'calc(100vh - 56px - 160px)'}}><AssistantDock/></div></QueryClientProvider>)
 `)
   server = await createServer({ configFile: false, root, appType: 'mpa', plugins: [react(), tailwindcss()],
     server: { host: '127.0.0.1', port: 0 } })
@@ -53,7 +57,7 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   const page = await browser.newPage({ viewport: { width: 420, height: 850 }, hasTouch: true })
   activePage = page
   page.setDefaultTimeout(10000)
-  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: process.env.SMOKE_SCHEME === 'dark' ? 'dark' : 'light' })
   await page.route(url => url.protocol.startsWith('http') && url.hostname !== '127.0.0.1', route => route.abort())
   const errors = [], requests = [], paths = []
   page.on('pageerror', error => { errors.push(error.message); console.error('BROWSER_PAGE_ERROR:', error.message) })
@@ -73,8 +77,8 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
       if (recordMode === 'unavailable') return route.fulfill({ status: 409,
         json: { detail: { error_kind: 'answer_evidence_unavailable' } } })
       data = { version: 1, answer_id: 'browser-answer', turn_id: 'browser-turn',
-        project_id: 'browser-project', text: recordMode === 'tampered' ? unsafe : approvedText,
-        verdict: 'passed', receipt }
+        project_id: 'browser-project', text: recordMode === 'tampered' ? unsafe : answerText,
+        verdict: 'passed', receipt: answerReceipt }
     }
     else if (url.pathname.endsWith('/reliability/capabilities')) data = { version: 1, mode,
       profiles: { 'storage-unit-cost/1': { enabled: true } } }
@@ -103,14 +107,24 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
       if (body.assurance) {
         stream = frame('token', { delta: unsafe }) + frame('thinking', { delta: unsafe }) + stream
         stream += frame('token', { delta: unsafe }) + frame('answer_approved', {
-          version: 1, turn_id: 'browser-turn', answer_id: 'browser-answer', verdict: 'passed', receipt,
-        }) + frame('token', { delta: approvedText }) + frame('turn_done', { answer_id: 'browser-answer' })
+          version: 1, turn_id: 'browser-turn', answer_id: 'browser-answer', verdict: 'passed', receipt: answerReceipt,
+        }) + frame('token', { delta: answerText }) + frame('turn_done', { answer_id: 'browser-answer' })
       } else stream += frame('token', { delta: 'An explicitly ordinary reply.' }) + frame('turn_done', {})
       return route.fulfill({ contentType: 'text/event-stream', body: stream })
     }
     await route.fulfill({ json: data })
   })
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${entry}.html`)
+  // A cold Vite transforms the whole app on the first request: retry the load
+  // (the server is up, the first response is slow) instead of one long blind wait.
+  const pageUrl = `http://127.0.0.1:${server.httpServer.address().port}/${entry}.html`
+  for (let attempt = 1; ; attempt++) {
+    try { await page.goto(pageUrl, { timeout: 30000 }); break }
+    catch (error) {
+      if (attempt >= 4) throw error
+      console.error(`page.goto attempt ${attempt} failed (${error.message.split('\n')[0]}); retrying`)
+      await new Promise(resolve => setTimeout(resolve, 1000 * attempt))
+    }
+  }
   const toggle = page.getByRole('checkbox', { name: 'Check answers', exact: true })
   await page.waitForFunction(() => {
     const toggle = document.querySelector('[data-testid="checked-answer-control"] input')
@@ -133,6 +147,9 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   await page.getByTestId('assistant-dock-collapse').click()
   const card = page.getByTestId('companion-outcome')
   await card.getByText(approvedText, { exact: true }).waitFor()
+  // Hovering the chip reveals the launcher extras, which moves the chip: settle first.
+  await card.getByTestId('companion-outcome-show').hover(); await card.getByTestId('companion-outcome-show').click()  // docked: starts as a one-line chip
+  await page.waitForSelector('[data-testid="companion-outcome"][data-answer-id]')
   assert.equal(await card.getAttribute('data-answer-id'), 'browser-answer')
   assert.equal(await card.getAttribute('data-answer-sha256'), receipt.content_sha256)
   await page.setViewportSize({ width: 320, height: 600 })
@@ -157,6 +174,9 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   recordMode = 'valid'
   await card.getByRole('button', { name: 'Refresh evidence', exact: true }).click()
   await card.getByText(approvedText, { exact: true }).waitFor()
+  recordMode = 'valid'
+  await card.getByRole('button', { name: 'Refresh evidence', exact: true }).click()
+  await card.getByText(approvedText, { exact: true }).waitFor()
   await page.setViewportSize({ width: 420, height: 850 })
   await card.getByRole('button', { name: 'Open transcript', exact: true }).click()
   assert.equal(requests.length, 1, 'Opening transcript submitted a new request')
@@ -174,6 +194,35 @@ createRoot(document.getElementById('root')!).render(<QueryClientProvider client=
   await page.getByText('An explicitly ordinary reply.', { exact: true }).waitFor()
   assert.equal(requests.length, 3)
   assert.equal(requests[2].assurance, undefined)
+  // A long checked answer: the docked card stays on screen and scrolls (AA 38).
+  mode = 'pilot'; answerText = longText; answerReceipt = longReceipt
+  await page.reload()
+  if (process.env.SMOKE_SCHEME === 'dark') await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+  await page.waitForFunction(() => {
+    const t = document.querySelector('[data-testid="checked-answer-control"] input')
+    return t && !t.disabled
+  })
+  await toggle.check()
+  await page.getByTestId('chat-input').fill('Show every cost line for storage unit Battery.')
+  await page.getByTestId('chat-send').click()
+  await page.getByText('Requested results checked', { exact: true }).last().waitFor()
+  await page.getByTestId('assistant-dock-collapse').click()
+  await card.getByText('Line 1:', { exact: false }).first().waitFor()
+  await card.getByTestId('companion-outcome-show').hover()
+  await card.getByTestId('companion-outcome-show').click()
+  for (const [width, height] of [[320, 600], [1280, 720]]) {
+    await page.setViewportSize({ width, height })
+    const box = await card.boundingBox()
+    assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
+      `Long docked card off-screen at ${width}px: ${JSON.stringify(box)}`)
+    const rail = await page.getByTestId('assistant-dock-rail').boundingBox()
+    assert(box.y >= rail.y - 0.5, `Long docked card rises above its rail at ${width}px (${box.y} < ${rail.y})`)
+    const actions = await card.getByRole('button', { name: 'Open transcript', exact: true }).boundingBox()
+    assert(actions.y >= 0 && actions.y + actions.height <= height, `Card actions off-screen at ${width}px`)
+    assert(await card.getByTestId('companion-answer-text').evaluate(el => el.scrollHeight > el.clientHeight),
+      'Long answer does not scroll inside the card')
+    await page.screenshot({ path: path.join(artifacts, `long-docked-${width}.png`) })
+  }
   assert.deepEqual(errors, [])
   const result = { passed: true, browser: 'native Chromium', api: 'mocked', model_calls: 0,
     keyboard_opt_in: true, sse_and_native_digest: true, unsafe_output_withheld: true,

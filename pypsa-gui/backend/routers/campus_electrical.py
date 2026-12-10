@@ -891,6 +891,51 @@ def apply_gfm_settings(
         return {**out, "receipt": edit_card.receipt(card, {})}
 
 
+# ── the grid-connected control strategy (DC 12 slice 12b) ──────────────────
+
+CONTROL_APPLY_TOOL = "campus_apply_control_strategy"
+
+
+@router.get("/{name}/island/control-strategy")
+def get_control_strategy(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The proposed GFM/GFL control per converter from the last campus run's grid strength
+    (screening; confirm in EMT/RMS): ``{state: not_run|stale|incomplete|ready, reason, label,
+    rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``."""
+    from services import control_strategy as cst
+    return cst.proposal(_row(proj, db))
+
+
+@router.get("/{name}/island/control-strategy/card")
+def control_strategy_card(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The edit card for applying the proposal (old → new per unit and field, the ledger as
+    notes): the one the copilot shows for ``campus_apply_control_strategy``. Writes nothing."""
+    from harness import edit_card
+    with edit_card.for_project(_row(proj, db)):
+        return edit_card.preview(CONTROL_APPLY_TOOL, {}, with_state=False)
+
+
+@router.post("/{name}/island/control-strategy/apply")
+def apply_control_strategy(
+    body: GfmApplyIn,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Write the proposed modes into the island sidecar and the campus file (preset values
+    tagged assumed): ``{changes, hub_resolve_needed, ledger, receipt}``. The body carries the
+    digest of the card the user approved (``…/card``), which must still be current; the server
+    recomputes the rows and never takes them from the client."""
+    from harness import edit_card
+    from services import control_strategy as cst
+    _check_lock(proj, db, user)
+    project = _row(proj, db)
+    with edit_card.for_project(project):
+        card = edit_card.preview(CONTROL_APPLY_TOOL, {}, with_state=False)
+        edit_card.require_current(CONTROL_APPLY_TOOL, {}, {"digest": body.digest})
+        out = cst.apply(project)
+        return {**out, "receipt": edit_card.receipt(card, {})}
+
+
 # ── the asset library (plan C9) ────────────────────────────────────────────
 
 @router.get("/{name}/library")

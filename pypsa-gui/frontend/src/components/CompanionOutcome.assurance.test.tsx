@@ -7,6 +7,8 @@ import { useUIStore } from '../store/uiStore'
 import CompanionOutcome from './CompanionOutcome'
 
 vi.mock('../api/client', () => ({ client: { get: vi.fn() } }))
+const projectList = vi.hoisted(() => vi.fn())
+vi.mock('../api/projects', () => ({ projectsApi: { list: projectList } }))
 const text = 'Generator G1: energy 10 MWh; marginal dispatch cost 100 EUR.'
 const receipt = {
   policy_version: '1', content_sha256: createHash('sha256').update(text).digest('hex'),
@@ -28,6 +30,7 @@ function checkedMessages(): ChatMessage[] {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  projectList.mockResolvedValue([{ id: 'project-1', name: 'Demo plant' }])
   vi.stubGlobal('crypto', webcrypto)
   useUIStore.setState({ currentProject: 'Demo', assistantDockOpen: false, projectMismatch: null })
   useChatStore.setState({ messages: [], streaming: false, error: null, sessionId: 'session-1',
@@ -39,6 +42,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('closed companion publication', () => {
+  it('shows no project line when the project name is unknown', async () => {
+    projectList.mockResolvedValue([])
+    useChatStore.setState({ messages: checkedMessages() })
+    render(<CompanionOutcome />)
+    await screen.findByText(text)
+    expect(screen.queryByText(/Project:/)).toBeNull()
+    expect(screen.queryByText(/project-1/)).toBeNull()
+  })
+
   it('shows the canonical ordinary answer, labels it unchecked and opens the transcript without sending work', () => {
     useChatStore.setState({ messages: [{ id: 'a', role: 'assistant', content: 'An ordinary response.', ts: 1 }] })
     render(<CompanionOutcome />)
@@ -56,7 +68,8 @@ describe('closed companion publication', () => {
     expect(await screen.findByText(text)).toBeTruthy()
     expect(screen.getAllByText('Requested results checked').length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'View answer record' }).getAttribute('href')).toBe('/api/chat/answers/answer-1')
-    expect(screen.getByText(/project-1/)).toBeTruthy()
+    expect(await screen.findByText(/Project: Demo plant/)).toBeTruthy()
+    expect(screen.queryByText(/project-1/)).toBeNull()
     expect(screen.getByText(/generator cost/)).toBeTruthy()
     expect(screen.getByTestId('companion-outcome').getAttribute('data-answer-id')).toBe('answer-1')
   })

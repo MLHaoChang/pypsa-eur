@@ -1,0 +1,585 @@
+"""
+The grid-connected control strategy of a hub project (DC 12 slice 12b; owner
+decision DC12-CONTROL-1).
+
+gridspine's ``control_strategy.propose`` (slice 12a) proposes, per converter,
+GFM or GFL, the Q mode and droop, a GFM droop/H range and a current headroom
+from the worst-case ESCR of its bus. Here it is:
+
+- read (``proposal``) from the last campus run: the campus file's units and
+  their island blocks, the DC 11 strength table (``campus_strength.csv``) and
+  the grid-code profile the run was held to. The run's fingerprint is the
+  campus study's (``campus_electrical_service._stale``: the campus file, the
+  network, the library, the background harmonics and the contingency list)
+  plus the profile's (``_grid_code_changed``); either moving makes the
+  proposal ``stale``. A converter bus with no finite, positive worst-case
+  S_k'' makes it ``incomplete``: never banded by default;
+- applied (``apply``): the proposed modes written into the island sidecar and
+  the campus file, every value a preset fills tagged ``assumed``, with the
+  same writes and record as the GFM settings' apply
+  (``campus_island_tuning.write_island_files`` and ``record_applied``). The
+  record keeps the proposal's ledger, including the remote-GFM-credit line
+  and each unit whose k_gfm_min is assumed.
+
+No short-circuit rerun yet (slice 12b-2): only a same-bus GFM unit is
+credited, and every row says so (12a's A12-6 note). A static screen: every
+row says "screening; confirm in EMT/RMS".
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+
+import yaml
+from fastapi import HTTPException
+
+from services import campus_electrical_service as ce
+from services import campus_island_tuning as cit
+
+# Guarded like campus_electrical_service: a build without gridspine answers 503 from
+# ce.require_capacity_expansion before anything here touches the engine.
+try:
+    from gridspine.schema import island as island_schema
+    from gridspine.static import control_strategy as gcs
+except ImportError:  # pragma: no cover - build-shape branch
+    gcs = island_schema = None
+
+#: The GFM controls of the island schema (``gridspine.schema.island.GFM_CONTROLS``).
+GFM_MODES = ("gfm_droop", "gfm_vsm")
+#: A GFL unit's Q(V) points when the proposal sets a droop: the preset's Q limit (pu of rating)
+#: and, when the profile states none, the preset's deadband (0.97-1.03 pu).
+Q_MAX_PU = 0.33
+DEADBAND_PCT = 3.0
+#: The starting values a new GFM unit takes before ``recommend_gfm_settings`` narrows them
+#: (``gridspine.producers.campus.DEFAULT_ISLAND`` and the island schema's GFM preset).
+GFM_START = {
+    "droop_pct": 4.0,
+    "tau_f_s": 0.1,
+    "H_v_s": 4.0,
+    "k_gfm_min": 1.0,
+    "pf_rated": 0.95,
+}
+
+LINE_NO_RERUN = (
+    "no short-circuit rerun in this build (slice 12b-2): only a GFM unit on the GFL unit's own "
+    "bus is credited; remote GFM units are not"
+)
+LINE_NO_SERVICES = (
+    "the grid-code profile states no required frequency service in a form the rules read: "
+    "R6 forces no GFM unit; check the profile's dynamic requirements by hand"
+)
+LINE_POC = (
+    "the PoC bus {bus} carries no converter, so the strength study has no row there: its S_k'' is "
+    "the campus file's grid S_k''min ({sk:g} MVA), its filters' Q_c not deducted"
+)
+LINE_K_GFM = "unit {unit}: k_gfm_min assumed {k:g} pu (the campus file gives no guaranteed value)"
+LINE_FW_Q = (
+    "unit {unit}: gfl_fw carries no Q(V) points in the island data; its proposed Q(V) droop "
+    "{droop:g} % goes to the EMT model and the vendor"
+)
+LINE_START = (
+    "a unit made GFM starts from the preset droop, H or tau_f, clipped into its proposed range "
+    "(assumed); recommend GFM settings to narrow them"
+)
+
+
+def _value(entry):
+    return entry.get("value") if isinstance(entry, dict) else entry
+
+
+def _sha(path) -> str | None:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
+def _run(project):
+    return ce.campus_dir(project) / "run"
+
+
+def _spec(project) -> dict:
+    return yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())
+
+
+def fingerprint(project) -> dict:
+    """What the rows come from, as the edit card's binding: the campus file, the island sidecar,
+    the strength table and the profile the run was held to (its fingerprint now)."""
+    run = _run(project)
+    used = ce._profile_used(run) or {}
+    pid = used.get("profile")
+    return {
+        "campus": _sha(ce.campus_dir(project) / ce.CAMPUS_FILE),
+        "sidecar": _sha(ce._island_paths(project)[0]),
+        "strength": _sha(run / ce.cs.STRENGTH_CSV),
+        "profile": pid,
+        "profile_sha256": ce.profile_fingerprint(project, pid) if pid else None,
+    }
+
+
+def _strength(run, buses):
+    """``({bus: BusStrength}, missing, no_row)``: per bus the smallest worst-case S_k'' over the
+    stages and the largest Q_c; a NaN Q_c is None (ESCR not run). A bus with no row, or with a
+    non-finite or non-positive S_k'' in any stage, is missing; ``no_row`` are those with no row."""
+    import pandas as pd
+
+    table = pd.read_csv(run / ce.cs.STRENGTH_CSV)
+    out, missing, no_row = {}, [], set()
+    for bus in sorted(buses):
+        rows = table[table["bus"].astype(str) == bus]
+        if rows.empty:
+            no_row.add(bus)
+        sk = pd.to_numeric(rows["sk_worst_mva"], errors="coerce")
+        if (
+            rows.empty
+            or sk.isna().any()
+            or not bool((sk > 0).all())
+            or not all(map(math.isfinite, sk))
+        ):
+            missing.append(bus)
+            continue
+        q = pd.to_numeric(rows["q_c_mvar"], errors="coerce")
+        out[bus] = gcs.BusStrength(
+            float(sk.min()), None if q.isna().all() else float(q.max())
+        )
+    return out, missing, no_row
+
+
+def _profile(project, pid):
+    """12a's ``Profile`` from the grid-code profile: its Q(V) slope as the droop when it states
+    one. No Q mode: R8 keeps the Q control of a moderate or strong bus's units as it is."""
+    code = ce.cs.load_grid_code(pid, extra_dirs=(ce.grid_codes_dir(project),))
+    slope = code.get("q_v_slope_pct")
+    if slope is None:
+        return gcs.Profile(), code
+    return gcs.Profile(
+        q_droop_pct=float(_value(slope)),
+        clauses={
+            "q": slope.get("clause", "Q(V) slope clause")
+            if isinstance(slope, dict)
+            else "Q(V) slope clause"
+        },
+    ), code
+
+
+def _units(spec):
+    """12a's units (the converters: sources and UPS) and island units (those on a GFM control),
+    and the units whose k_gfm_min is assumed."""
+    units, island, assumed = [], {}, []
+    for uid, u in sorted(spec["units"].items()):
+        if u.get("kind") not in (*gcs.SOURCE_KINDS, "ups"):
+            continue
+        mva = _value(u.get("s_mva")) or _value(u.get("p_mw"))
+        block = u.get("island") or {}
+        k = block.get("k_gfm_min")
+        # every unit propose() may credit as GFM: a BESS (R5/R6) or any island GFM unit (R7)
+        gfm_able = u["kind"] == "bess" or block.get("control") in GFM_MODES
+        if gfm_able and (
+            k is None or (isinstance(k, dict) and k.get("source") == "assumed")
+        ):
+            assumed.append((uid, 1.0 if k is None else float(_value(k))))
+        units.append(
+            gcs.Unit(
+                id=uid,
+                kind=u["kind"],
+                bus=str(u["bus"]),
+                mva=float(mva or 0.0),
+                k_gfm_min=None if k is None else float(_value(k)),
+            )
+        )
+        if block.get("control") in GFM_MODES:
+            island[uid] = gcs.IslandUnit(
+                mode=block["control"],
+                droop_pct=float(_value(block["droop_pct"])),
+                h_s=_value(block.get("H_v_s")),
+                i_max_pu=_value(block.get("i_max_pu")),
+            )
+    return units, island, assumed
+
+
+def _jsonable(value):
+    if isinstance(value, tuple):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if hasattr(value, "item"):  # numpy scalars
+        return _jsonable(value.item())
+    return value
+
+
+def proposal(project) -> dict:
+    """``{state, reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``.
+    ``state``: ``not_run`` (no strength table for the last campus run), ``stale`` (the campus
+    file, network, library or profile changed since that run), ``incomplete`` (a converter bus or
+    the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
+    ce.require_capacity_expansion(project)
+    out = {
+        "state": "not_run",
+        "reason": "",
+        "label": gcs.LABEL,
+        "rows": [],
+        "poc": None,
+        "escr_eff": {},
+        "reachable": None,
+        "ledger": [],
+        "missing": [],
+        "k_gfm_assumed": [],
+    }
+    run, d = _run(project), ce.campus_dir(project)
+    if not (run / ce.cs.STRENGTH_CSV).is_file():
+        out["reason"] = (
+            "Run the campus study first: the control strategy reads its grid-strength results"
+        )
+        return out
+    used = ce._profile_used(run)
+    if used is None or ce._stale(project, d) or ce._grid_code_changed(project, d):
+        out.update(
+            state="stale",
+            reason="The campus file, the network, the library or the grid-code profile "
+            "changed since the campus run; run the campus study again",
+        )
+        return out
+    spec = _spec(project)["campus"]
+    units, island, assumed = _units(spec)
+    pcc = str(spec["pcc"]["bus"])
+    strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})
+    lines = [LINE_NO_RERUN]
+    if pcc in no_row:  # a PoC row with a bad S_k'' stays missing (P2)
+        sk = _value(spec["pcc"].get("sk_min_mva"))
+        if isinstance(sk, (int, float)) and math.isfinite(sk) and sk > 0:
+            strength[pcc] = gcs.BusStrength(float(sk), None)
+            missing.remove(pcc)
+            lines.append(LINE_POC.format(bus=pcc, sk=float(sk)))
+    if missing:
+        out.update(
+            state="incomplete",
+            missing=missing,
+            reason=f"No finite worst-case fault level at {', '.join(missing)}: the strength study "
+            "did not judge these buses, so their control cannot be proposed",
+        )
+        return out
+    profile, _ = _profile(project, used["profile"])
+    lines.append(LINE_NO_SERVICES)
+    try:
+        prop = gcs.propose(
+            units, strength, poc=pcc, services=(), island=island, profile=profile
+        )
+    except ce.ContractError as exc:
+        raise ce._unprocessable(exc)
+    rows = [
+        {k: _jsonable(v) for k, v in r.items()} for r in prop.rows.to_dict("records")
+    ]
+    k_lines = [LINE_K_GFM.format(unit=uid, k=k) for uid, k in assumed]
+    out.update(
+        state="ready",
+        rows=rows,
+        poc={k: _jsonable(v) for k, v in prop.poc.items()},
+        escr_eff={k: _jsonable(v) for k, v in prop.escr_eff.items()},
+        reachable=bool(prop.reachable),
+        ledger=[*prop.ledger, *lines, *k_lines],
+        k_gfm_assumed=[uid for uid, _ in assumed],
+    )
+    return out
+
+
+def _qu_points(droop_pct: float, deadband_pct: float) -> list:
+    """Q(V) points (pu V, pu Q of the rating) for a droop: zero inside the deadband, the full
+    ``Q_MAX_PU`` reached ``droop_pct`` beyond it (``voltage_control.droop_q``'s shape)."""
+    d, s = deadband_pct / 100.0, droop_pct / 100.0
+    return [
+        [round(1 - d - s, 6), Q_MAX_PU],
+        [round(1 - d, 6), 0.0],
+        [round(1 + d, 6), 0.0],
+        [round(1 + d + s, 6), -Q_MAX_PU],
+    ]
+
+
+def _a(v):
+    return {"value": v, "source": "assumed"}
+
+
+def _clip(v, rng):
+    lo, hi = (float(x) for x in rng)
+    return min(max(float(v), lo), hi)
+
+
+def _new_block(uid, unit, block, row, deadband_pct, lines) -> dict | None:
+    """The island block the row asks for, or None to leave the unit's block as it is: an island
+    former (R7), a GFL unit whose Q control the proposal leaves (q_mode None, P6), a gfl_fw unit
+    on a GFL row (12b passes no required service, so its frequency-watt control stays; a proposed
+    Q(V) droop goes to the ledger), a load."""
+    mode, old = row["mode"], block.get("control")
+    if mode == "load" or (mode in GFM_MODES and old == mode):
+        return None
+    pf = block.get("pf_rated") or _a(GFM_START["pf_rated"])
+    keep = {f: block[f] for f in ("neg_seq",) if f in block}
+    if mode in GFM_MODES:
+        k = block.get("k_gfm_min") or _a(GFM_START["k_gfm_min"])
+        new = {
+            "control": mode,
+            "pf_rated": pf,
+            "droop_pct": _a(_clip(GFM_START["droop_pct"], row["gfm_droop_pct_range"])),
+            "q_droop_pct": _a(float(row["q_droop_pct"])),
+            "i_max_pu": _a(float(row["i_max_pu"])),
+            "k_gfm_min": k,
+        }
+        if mode == "gfm_vsm":
+            new["H_v_s"] = _a(_clip(GFM_START["H_v_s"], row["h_s_range"]))
+        else:
+            new["tau_f_s"] = _a(GFM_START["tau_f_s"])
+        return {**new, **keep}
+    if mode == "gfl_fw":
+        if old == "gfl_fw":
+            return None
+        rating = _value(unit.get("p_mw"))
+        try:
+            sized = island_schema.ffr_sizing(rating)
+        except ce.ContractError as exc:
+            raise HTTPException(status_code=422, detail=f"unit {uid}: {exc}")
+        plain = island_schema.PRESETS["fast_frequency_response"]["converter"]
+        new = {
+            "control": "gfl_fw",
+            "pf_rated": pf,
+            **{f: _a(v) for f, v in plain.items() if f not in ("control", "pf_rated")},
+            **sized,
+        }
+        if row.get("q_mode") == "q_of_v":
+            lines.append(LINE_FW_Q.format(unit=uid, droop=float(row["q_droop_pct"])))
+        return {**new, **keep}
+    if mode != "gfl_qu":
+        raise HTTPException(
+            status_code=422,
+            detail=f"unit {uid}: mode {mode} is not one the island data holds",
+        )
+    q_mode = row.get("q_mode")
+    if q_mode is None:
+        return None
+    if old == "gfl_fw":
+        if q_mode == "q_of_v":
+            lines.append(LINE_FW_Q.format(unit=uid, droop=float(row["q_droop_pct"])))
+        return None
+    if q_mode != "q_of_v":
+        raise HTTPException(
+            status_code=422,
+            detail=f"unit {uid}: Q mode {q_mode} is not one the island data holds",
+        )
+    return {
+        "control": "gfl_qu",
+        "pf_rated": pf,
+        "qu_points": _a(_qu_points(float(row["q_droop_pct"]), deadband_pct)),
+        **keep,
+    }
+
+
+def _changes(uid, name, old: dict, new: dict) -> list:
+    out = []
+    for field in sorted(set(old) | set(new)):
+        a, b = old.get(field), new.get(field)
+        if a != b:
+            out.append(
+                {
+                    "unit": uid,
+                    "pypsa_name": name,
+                    "field": field,
+                    "from": _value(a),
+                    "to": _value(b),
+                    "source": "control_strategy",
+                }
+            )
+    return out
+
+
+def _plan(project) -> dict:
+    """Everything ``apply`` decides before it writes: the proposal, the new texts (validated) and
+    the changes. Refuses as ``apply`` does, except for a busy project."""
+    from services.adequacy.island_config import validate
+
+    prop = proposal(project)
+    if prop["state"] in ("not_run", "stale"):
+        raise HTTPException(status_code=409, detail=prop["reason"])
+    if prop["state"] != "ready":
+        raise HTTPException(status_code=422, detail=prop["reason"])
+    campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    sidecar_path, study_path = ce._island_paths(project)
+    old_sidecar = sidecar_path.read_text() if sidecar_path.is_file() else None
+    if old_sidecar is None:
+        raise HTTPException(
+            status_code=422, detail="the project has no island sidecar to write into"
+        )
+    spec, config = _spec(project), json.loads(old_sidecar)
+    units = spec["campus"]["units"]
+    used = ce._profile_used(_run(project)) or {}
+    _, code = _profile(project, used.get("profile"))
+    band = code.get("voltage_deadband_pct")
+    deadband = float(_value(band)) if band is not None else DEADBAND_PCT
+    changes, lines = [], []
+    for row in prop["rows"]:
+        uid = row["unit"]
+        unit = units[uid]
+        block = dict(unit.get("island") or {})
+        side_old = (config.get("units") or {}).get(unit.get("pypsa_name"))
+        if side_old is not None and side_old.get("control") != block.get("control"):
+            raise HTTPException(
+                status_code=422,
+                detail=f"unit {uid} is {side_old.get('control')} in the island data and "
+                f"{block.get('control')} in the campus file; draft the campus again",
+            )
+        new = _new_block(uid, unit, block, row, deadband, lines)
+        if new is None:
+            continue
+        found = _changes(uid, unit.get("pypsa_name"), block, new)
+        if not found:
+            continue
+        changes += found
+        unit["island"] = new
+        side = {"kind": unit["kind"], **new}
+        if config.get("preset"):
+            side["preset"] = None  # its own block, not the project preset's
+        config.setdefault("units", {})[unit["pypsa_name"]] = side
+    if not changes:
+        raise HTTPException(
+            status_code=422,
+            detail="the proposal changes no unit's control: nothing to apply",
+        )
+    if any(c["field"] == "control" and c["to"] in GFM_MODES for c in changes):
+        lines.append(LINE_START)
+    campus_text, sidecar_text = (
+        yaml.safe_dump(spec, sort_keys=False),
+        json.dumps(config, indent=2),
+    )
+    for text, cap, what in (
+        (sidecar_text, ce.MAX_ISLAND_BYTES, "island config"),
+        (campus_text, ce.MAX_CAMPUS_BYTES, "campus file"),
+    ):
+        if len(text.encode()) > cap:
+            raise HTTPException(
+                status_code=422, detail=f"the {what} would be larger than {cap} bytes"
+            )
+    try:
+        validate(config)
+        ce.cs.check_campus(spec)
+    except ce.ContractError as exc:
+        raise ce._unprocessable(exc)
+    return {
+        "proposal": prop,
+        "changes": changes,
+        "ledger": [*prop["ledger"], *lines],
+        "campus_path": campus_path,
+        "sidecar_path": sidecar_path,
+        "study_path": study_path,
+        "old_sidecar": old_sidecar,
+        "campus_text": campus_text,
+        "sidecar_text": sidecar_text,
+    }
+
+
+def apply(project) -> dict:
+    """Write the proposal's modes into the island sidecar and the campus file. Returns
+    ``{changes, hub_resolve_needed, ledger}``; each change ``{unit, pypsa_name, field, from, to,
+    source}``. Refused with nothing written: 409 while a job of the project runs or the proposal
+    is not run or stale; 422 when it is incomplete, changes nothing, or a value is refused."""
+    busy = cit._project_busy(project)
+    if busy:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{busy}; wait for it before applying the control strategy",
+        )
+    plan = _plan(project)
+    cit.write_island_files(
+        plan["sidecar_path"],
+        plan["campus_path"],
+        plan["study_path"],
+        plan["old_sidecar"],
+        plan["sidecar_text"],
+        plan["campus_text"],
+    )
+    record = cit.record_applied(project, plan["changes"], ledger=plan["ledger"])
+    return {
+        "changes": plan["changes"],
+        "hub_resolve_needed": record["hub_resolve_needed"],
+        "ledger": record["ledger"],
+    }
+
+
+# ── the edit card: one card for the panel and the copilot ────────────────────
+
+_MODE_WORDS = {
+    "control": ("Control mode", ""),
+    "droop_pct": ("Droop", "%"),
+    "q_droop_pct": ("Q(V) droop", "%"),
+    "tau_f_s": ("Frequency filter time τ_f", "s"),
+    "H_v_s": ("Virtual inertia H_v", "s"),
+    "i_max_pu": ("Current limit i_max", "pu"),
+    "k_gfm_min": ("Guaranteed fault current k_gfm_min", "pu"),
+    "qu_points": ("Q(V) points", ""),
+    "pf_rated": ("Rated power factor", ""),
+}
+
+
+def card_rows(project) -> list[dict]:
+    """The edit card's rows: one typed row per field the apply changes, then the ledger as notes.
+    Writes nothing; refuses as ``apply`` would (``campus_island_tuning._card_refusal``'s kinds)."""
+    try:
+        plan = _plan(project)
+    except HTTPException as exc:
+        raise cit._card_refusal(exc) from exc
+    rows = []
+    for c in plan["changes"]:
+        label, unit = _MODE_WORDS.get(c["field"], (c["field"], ""))
+        rows.append(
+            {
+                "component_class": "Settings",
+                "name": c["unit"],
+                "field": c["field"],
+                "label": label,
+                "says_name": f"{c['unit']} {label}",
+                "old": c["from"],
+                "new": c["to"],
+                "unit": unit,
+                "role": "typed",
+            }
+        )
+    notes = [
+        "Control strategy: screening, confirm in EMT/RMS; values a preset fills are written tagged "
+        "assumed to the island data and the campus file.",
+        "The island study made with the current controls is discarded.",
+    ]
+    notes.append(
+        "The hub must be re-solved: these controls change its island rows."
+        if cit._island_rows_on(project)
+        else "Island constraints are off, so the hub solve does not read these controls."
+    )
+    notes += plan["ledger"]
+    rows += [
+        {
+            "component_class": "Settings",
+            "name": "Control strategy",
+            "field": f"note_{i}",
+            "label": "Note",
+            "old": None,
+            "new": None,
+            "unit": "",
+            "role": "note",
+            "note": text,
+        }
+        for i, text in enumerate(notes)
+    ]
+    return rows
+
+
+def card_readback(project, rows: list[dict]) -> list:
+    """Each typed row's value as both files now hold it (None for a note or a disagreement)."""
+    try:
+        units = _spec(project)["campus"]["units"]
+        sidecar = json.loads(ce._island_paths(project)[0].read_text())["units"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return [None] * len(rows)
+    out = []
+    for row in rows:
+        if row["role"] != "typed":
+            out.append(None)
+            continue
+        unit = units.get(row["name"]) or {}
+        a = _value((unit.get("island") or {}).get(row["field"]))
+        b = _value((sidecar.get(unit.get("pypsa_name")) or {}).get(row["field"]))
+        out.append(a if a is not None and a == b else None)
+    return out

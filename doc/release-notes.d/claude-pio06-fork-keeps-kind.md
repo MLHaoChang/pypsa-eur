@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A scenario fork of a planning → dynamics project keeps its project kind and its `gridspine/` study (without `run/`), and clears the study's dispatch-source paths so the fork never reads the base project's files.

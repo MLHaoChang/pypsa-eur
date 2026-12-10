@@ -79,7 +79,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import campus_f_hz
+from gridspine.ingest.campus import PYPSA_SHARE, campus_f_hz
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -90,6 +90,7 @@ from gridspine.schema.campus import (
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.island import ffr_sizing, preset_block
 from gridspine.schema.network import MAX_NAME_LEN
+from gridspine.static.campus_sc import default_lv_rating
 
 #: Power factor a transformer is sized at, from the MW the expansion chose.
 SIZING_PF = 0.95
@@ -256,7 +257,8 @@ def _retag(block, drop=()):
 
 def _attach_island(n, spec, island, pypsa_ids, skipped):
     """Copy the validated hub sidecar ``island`` into the drafted ``spec``
-    (plan I1). ``pypsa_ids`` maps each drafted PyPSA name to its campus id."""
+    (plan I1). ``pypsa_ids`` maps each drafted PyPSA name to its campus ids
+    (several for a unit a DC 14 layout splits; each gets the block)."""
     units = spec["units"]
     known = set()
     for tbl in ("generators", "storage_units", "loads", "links"):
@@ -267,19 +269,22 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
         if name not in pypsa_ids:
             skipped.append(f"island data for {name}: the unit is not in the draft, so its island block is left out")
             continue
-        uid = pypsa_ids[name]
-        u = units[uid]
-        if block["kind"] != u["kind"]:
-            raise ContractError(
-                f"island_config.units.{name} says kind {block['kind']!r}, but the project drafts it as {u['kind']!r}")
-        out = _retag(block, drop=("xd_pp",))
-        if "xd_pp" in block["values"]:
-            u["xd_pp"] = {"value": block["values"]["xd_pp"], "source": block["sources"]["xd_pp"]}
-        if block["kind"] == "ups":
-            out["it_load"] = _translate(block["it_load"], pypsa_ids, f"the UPS {name}'s it_load", skipped, known)
-            if not out["it_load"]:
-                raise ContractError(f"island_config.units.{name}: none of the loads it protects is in the draft")
-        u["island"] = out
+        it_load = (_translate(block["it_load"], pypsa_ids, f"the UPS {name}'s it_load", skipped, known)
+                   if block["kind"] == "ups" else None)
+        for uid in pypsa_ids[name]:          # every split unit of a DC 14 layout gets the block
+            u = units[uid]
+            if block["kind"] != u["kind"]:
+                raise ContractError(
+                    f"island_config.units.{name} says kind {block['kind']!r}, but the project drafts it as {u['kind']!r}")
+            out = _retag(block, drop=("xd_pp",))
+            if "xd_pp" in block["values"]:
+                u["xd_pp"] = {"value": block["values"]["xd_pp"], "source": block["sources"]["xd_pp"]}
+            if block["kind"] == "ups":
+                # a split UPS (DC 14) protects the IT loads on its own compute board
+                out["it_load"] = [i for i in it_load if units[i]["bus"] == u["bus"]] if PYPSA_SHARE in u else it_load
+                if not out["it_load"]:
+                    raise ContractError(f"island_config.units.{name}: none of the loads it protects is in the draft")
+            u["island"] = out
     preset = island.get("preset")
     for uid, u in units.items():
         if "island" not in u and u["kind"] in DEFAULT_ISLAND:
@@ -306,11 +311,276 @@ def _translate(names, pypsa_ids, what, skipped, known):
         if x not in known:
             raise ContractError(f"island_config {what}: the project has no component {x!r}")
         if x in pypsa_ids:
-            out.append(pypsa_ids[x])
+            out.extend(pypsa_ids[x])
         else:
             skipped.append(f"{what}: {x} is not in the draft, so it is left out")
     return out
 
+
+# ── deployment units (DC 14): the critical bus expanded into a unit tree ────
+
+#: A unit feeder: one MV radial cable per unit, the bus tie's typical MV data
+#: with a typical XLPE capacitance. Assumed.
+FEEDER_R, FEEDER_X, FEEDER_C = TIE_R, TIE_X, 200.0
+#: Load classes and the lumped loads a layout splits, with their id tags.
+LAYOUT_CLASS_TAG = {"compute": "CMP", "support": "SUP", "chillers": "CHL", "mechanical": "MEC"}
+LAYOUT_SOURCE_TAG = {"it_load": "IT", "cooling": "CO", "offices": "OF"}
+#: The non-IT and office loads, by the names the DC templates write, on the feeder's MV bus.
+LAYOUT_MV_LOADS = ("cooling", "offices")
+#: The storage a layout splits over the compute buses (owner C4); any other
+#: StorageUnit on the critical bus is refused by name.
+LAYOUT_STORAGE = re.compile(r"\A(ups_battery|bess_new|bess_smoothing_new|bess_new_\d{4})\Z")
+LAYOUT_MAX_COUNT = 99
+LAYOUT_TOL = 1e-9
+_LAYOUT_UNIT = re.compile(r"\A(du(0[1-9]|[1-9][0-9])|core)\Z")
+_STORAGE_TAGS = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def _layout_num(where, v, *, top=math.inf):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 < v <= top:
+        bound = f"(0, {top:g}]" if math.isfinite(top) else "> 0 and finite"
+        raise ContractError(f"{where} must be a number {bound}, got {v!r}")
+    return float(v)
+
+
+def _layout_keys(where, d, allowed):
+    if not isinstance(d, dict) or not d:
+        raise ContractError(f"{where}: expected a non-empty mapping, got {d!r}")
+    unknown = sorted(set(map(str, d)) - set(allowed))
+    if unknown:
+        raise ContractError(f"{where}: unknown key(s) {unknown}; allowed {sorted(allowed)}")
+
+
+def check_layout(layout) -> dict:
+    """The deployment-unit ``layout`` of ``draft_campus``, checked before
+    anything is drafted: ``{"feeder_km": km, "units": {unit: {class: {"count",
+    "mva", "lv_kv", "z_pct", "loads": {source: fraction}}}}}`` with units
+    ``du01`` … ``du99`` and ``core``. Each source's fractions over every unit
+    and class sum to 1 within ``LAYOUT_TOL``, so the split conserves it. A
+    malformed layout is refused naming the unit, class and field."""
+    _layout_keys("layout", layout, ("feeder_km", "units"))
+    _layout_num("layout.feeder_km", layout.get("feeder_km"))
+    units = layout.get("units")
+    if not isinstance(units, dict) or not units:
+        raise ContractError(f"layout.units: expected a non-empty mapping, got {units!r}")
+    bad = sorted(str(u) for u in units if not _LAYOUT_UNIT.match(str(u)))
+    if bad:
+        raise ContractError(f"layout.units: unknown unit(s) {bad}; a unit is du01 … du99 or core")
+    if not any(u != "core" for u in layout["units"]):
+        raise ContractError("layout.units: at least one deployment unit (du01 …)")
+    totals = dict.fromkeys(LAYOUT_SOURCE_TAG, 0.0)
+    for unit, classes in layout["units"].items():
+        _layout_keys(f"layout.units.{unit}", classes, LAYOUT_CLASS_TAG)
+        if unit == "core" and "compute" in classes:
+            raise ContractError("layout.units.core.compute: the core has no compute class; IT sits on the "
+                                "deployment units, beside the storage split over their compute buses")
+        for cls, spec in classes.items():
+            where = f"layout.units.{unit}.{cls}"
+            _layout_keys(where, spec, ("count", "mva", "lv_kv", "z_pct", "loads"))
+            count = spec.get("count")
+            if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= LAYOUT_MAX_COUNT:
+                raise ContractError(f"{where}.count must be a whole number in [1, {LAYOUT_MAX_COUNT}], got {count!r}")
+            _layout_num(f"{where}.mva", spec.get("mva"))
+            _layout_num(f"{where}.lv_kv", spec.get("lv_kv"))
+            _layout_num(f"{where}.z_pct", spec.get("z_pct"), top=100.0)
+            _layout_keys(f"{where}.loads", spec.get("loads"), LAYOUT_SOURCE_TAG)
+            if "it_load" in spec["loads"] and cls != "compute":
+                raise ContractError(f"{where}.loads.it_load: IT is carried only by a deployment unit's compute "
+                                    "class, where the storage is split")
+            for src, frac in spec["loads"].items():
+                if isinstance(frac, bool) or not isinstance(frac, (int, float)) or not 0 <= frac <= 1:
+                    raise ContractError(f"{where}.loads.{src} must be a fraction in [0, 1], got {frac!r}")
+                totals[src] += frac
+    for src, total in totals.items():
+        if abs(total - 1.0) > LAYOUT_TOL:
+            raise ContractError(f"layout: the fractions of {src} sum to {total!r} over the units, not 1")
+    return layout
+
+
+@dataclasses.dataclass
+class _UnitTree:
+    """What a layout replaces (D2): the critical bus, its one feeder Link and
+    the IT Load on it, found from topology; ``cooling`` and ``offices`` on the
+    feeder's MV bus and the storage split over the compute buses, matched by
+    the names the DC templates write (``LAYOUT_MV_LOADS``, ``LAYOUT_STORAGE``)."""
+    crit: str
+    feeder: str
+    mv: str
+    loads: dict
+    storage: list
+
+
+def _unit_tree(n, ac) -> _UnitTree:
+    """The components a layout replaces, or a ContractError naming every
+    ambiguity and every component on the critical bus it would not place."""
+    buses = n.buses
+    crit = [b for b in buses.index if "eh_critical" in buses.columns and _marked(buses.at[b, "eh_critical"])]
+    if len(crit) != 1 or crit[0] not in ac:
+        raise ContractError(f"a deployment-unit layout needs exactly one AC bus marked eh_critical; found {crit or 'none'}")
+    (c,) = crit
+    elec = set(ac)
+    links = n.links
+    feeders = [lk for lk in links.index if links.at[lk, "bus1"] == c and links.at[lk, "bus0"] in elec
+               and links.at[lk, "bus0"] != c]
+    if len(feeders) != 1:
+        raise ContractError(f"a deployment-unit layout needs exactly one electrical Link feeding the critical bus {c!r}; "
+                            f"found {feeders or 'none'}")
+    (feeder,) = feeders
+    mv = links.at[feeder, "bus0"]
+    problems = []
+    lds = n.loads
+    bus_of = lds["bus"].to_numpy()
+    it = [str(x) for x in lds.index[bus_of == c]]
+    if len(it) != 1:
+        problems.append(f"the critical bus {c!r} must carry exactly one Load (IT); found {it or 'none'}")
+    found = {"it_load": it[0] if len(it) == 1 else None}
+    for name in LAYOUT_MV_LOADS:
+        mask = lds.index == name
+        hits = int(mask.sum())
+        if hits != 1:
+            problems.append(f"the MV bus {mv!r} must carry exactly one Load named {name!r}; found {hits}")
+        elif bus_of[mask][0] != mv:
+            problems.append(f"the Load {name!r} is on {bus_of[mask][0]!r}, not the feeder's MV bus {mv!r}")
+        found[name] = name                    # the source and its Load share the name
+    storage = []
+    su = n.storage_units
+    for s in su.index:
+        if su.at[s, "bus"] != c:
+            continue
+        if LAYOUT_STORAGE.match(str(s)):
+            storage.append(s)
+        else:
+            problems.append(f"StorageUnit {s!r} on the critical bus is not one the layout places")
+    gens = n.generators
+    problems += [f"Generator {g!r} on the critical bus is not placed by the layout"
+                 for g in gens.index if gens.at[g, "bus"] == c]
+    problems += [f"Link {lk!r} at the critical bus is not placed by the layout"
+                 for lk in links.index if lk != feeder and c in (links.at[lk, "bus0"], links.at[lk, "bus1"])]
+    ln = getattr(n, "lines", pd.DataFrame())
+    problems += [f"Line {x!r} at the critical bus is not placed by the layout"
+                 for x in ln.index if c in (ln.at[x, "bus0"], ln.at[x, "bus1"])]
+    if problems:
+        raise ContractError("the deployment-unit layout cannot replace the critical bus: " + "; ".join(problems))
+    return _UnitTree(c, feeder, mv, found, storage)
+
+
+def _storage_unit(su, sname, bus, p, island, share=None):
+    """A drafted StorageUnit; with ``share``, that fraction of it (DC 14)."""
+    f = 1.0 if share is None else share
+    u = {"kind": "bess", "bus": bus, "pypsa_name": sname, "p_mw": _t(p * f),
+         "e_mwh": _t(p * float(su.at[sname, "max_hours"]) * f), "s_mva": _t(p * f / INVERTER_PF)}
+    if share is not None:
+        u[PYPSA_SHARE] = share
+    if island and island["units"].get(sname, {}).get("kind") == "ups":
+        u["kind"] = "ups"                        # the sidecar says so; a UPS feeds no fault
+    else:
+        u.update(k_sc=_t(INVERTER_K_SC), rx_sc=_t(INVERTER_RX_SC))
+    return u
+
+
+def _claim(eid, taken, what):
+    if len(eid) > MAX_NAME_LEN or eid in taken:
+        raise ContractError(f"the deployment-unit layout cannot name {what} {eid!r}: "
+                            f"{'too long' if len(eid) > MAX_NAME_LEN else 'the draft already has that id'}")
+    taken.add(eid)
+    return eid
+
+
+def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
+    """Add the unit tree (D2) in place of the critical bus: the feeder's MV bus
+    → one MV cable per unit → unit MV bus → one transformer per class
+    instance → its LV bus → one load per lumped source at ``fraction /
+    count`` of it, and the storage split evenly over the DU compute buses
+    (owner C4)."""
+    kv = float(n.buses.at[tree.mv, "v_nom"])
+    mv_id = bus_ids[tree.mv]
+    bus_taken = set(bus_ids.values())
+    p_set_t = getattr(getattr(n, "loads_t", None), "p_set", pd.DataFrame())
+    peaks = {}
+    for src, lname in tree.loads.items():
+        peak = float(p_set_t[lname].max()) if lname in p_set_t.columns else float(n.loads.at[lname, "p_set"])
+        if peak <= 0:
+            skipped.append(f"load {lname}: never draws power")
+        else:
+            peaks[src] = peak
+    computes = []
+    for unit, classes in layout["units"].items():
+        u_ = unit.upper()
+        ub = _claim(f"{u_}_MV", bus_taken, "the bus")
+        spec["buses"][ub] = {"vn_kv": kv}
+        group = sum(c["count"] * c["mva"] for c in classes.values())
+        spec.setdefault("cables", {})[_claim(f"{u_}_FDR", taken, "the feeder")] = {
+            "from_bus": mv_id, "to_bus": ub, "length_km": _t(layout["feeder_km"]),
+            "r_ohm_per_km": _t(FEEDER_R), "x_ohm_per_km": _t(FEEDER_X), "c_nf_per_km": _t(FEEDER_C),
+            "max_i_ka": _t(group / (math.sqrt(3) * kv))}
+        for cls, c in classes.items():
+            tag = LAYOUT_CLASS_TAG[cls]
+            _, vkr = _trafo_class(c["mva"])
+            for k in range(1, c["count"] + 1):
+                lb = _claim(f"{u_}_{tag}{k}", bus_taken, "the bus")
+                spec["buses"][lb] = {"vn_kv": float(c["lv_kv"])}
+                ka = default_lv_rating(c["lv_kv"])
+                if ka is not None:
+                    spec["buses"][lb]["ik_rated_ka"] = _t(ka)
+                spec["transformers"][_claim(f"{lb}_T", taken, "the transformer")] = {
+                    "hv_bus": ub, "lv_bus": lb, "sn_mva": _t(c["mva"]), "vn_hv_kv": _t(kv),
+                    "vn_lv_kv": _t(c["lv_kv"]), "vk_percent": _t(c["z_pct"]), "vkr_percent": _t(vkr),
+                    "pfe_kw": _t(PFE_KW_PER_MVA * c["mva"]), "i0_percent": _t(I0_PERCENT)}
+                stem = f"{u_}{tag}{k}"
+                for src, frac in c["loads"].items():
+                    share = frac / c["count"]
+                    if share <= 0 or src not in peaks:
+                        continue
+                    lname = tree.loads[src]
+                    uid = _claim(f"{stem}_{LAYOUT_SOURCE_TAG[src]}", taken, "the load")
+                    pypsa_ids.setdefault(lname, []).append(uid)
+                    spec["units"][uid] = {"kind": "load", "bus": lb, "pypsa_name": lname,
+                                          "p_mw": _t(peaks[src] * share), "pf": _t(LOAD_PF), PYPSA_SHARE: share}
+                if cls == "compute" and unit != "core":
+                    computes.append((lb, stem))
+    su = n.storage_units
+    built = []
+    for sname in tree.storage:
+        p = _rating(su, sname)
+        if p <= 0:
+            skipped.append(f"storage unit {sname}: built at 0 MW")
+        else:
+            built.append((sname, p))
+    # check_layout puts every it_load fraction (summing to 1) on a DU compute
+    # class, so there is always a compute bus to split the storage over.
+    if len(built) > len(_STORAGE_TAGS):
+        raise ContractError(f"the deployment-unit layout can split at most {len(_STORAGE_TAGS)} storage units")
+    for j, (sname, p) in enumerate(built):
+        share = 1.0 / len(computes)
+        for lb, stem in computes:
+            uid = _claim(f"{stem}_S{_STORAGE_TAGS[j]}", taken, "the storage unit")
+            pypsa_ids.setdefault(sname, []).append(uid)
+            spec["units"][uid] = _storage_unit(su, sname, lb, p, island, share)
+    skipped.append(f"deployment-unit layout: the critical bus {tree.crit} and its feeder {tree.feeder} are "
+                   f"replaced by {sum(u != 'core' for u in layout['units'])} unit(s)"
+                   f"{' and the core' if 'core' in layout['units'] else ''}")
+
+
+
+#: The refusal of a reader that maps each project element to one campus unit.
+SHARED_NOT_SUPPORTED = "not yet supported with a deployment-unit layout"
+
+
+def unit_id_by_pypsa_name(units, what) -> dict:
+    """``{pypsa_name: unit id}`` for a reader that needs one campus unit per
+    project element. A ``pypsa_name`` shared by split units (DC 14) is
+    refused, naming it, rather than mapped last-wins."""
+    out, shared = {}, set()
+    for uid, u in units.items():
+        name = u.get("pypsa_name")
+        if not name:
+            continue
+        if name in out:
+            shared.add(name)
+        out[name] = uid
+    if shared:
+        raise ContractError(f"{what}: {sorted(shared)} are split over several units; {SHARED_NOT_SUPPORTED}")
+    return out
 
 def _never_conducts(n, lname, per_snapshot=False):
     """True when the Link's per-unit limits hold it at 0 MW in every hour: a
@@ -421,13 +691,19 @@ def _source_unit(links, lname, bus, p, carrier_in):
     return u
 
 
-def draft_campus(n, island=None, f_hz=None) -> CampusDraft:
+def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     """The campus description for a solved hub network ``n`` (see the module
     docstring for what becomes what). ``island`` is the hub sidecar as
     ``schema.island.validate_island_config`` returns it; with it, the draft
     carries the island data (``_attach_island``). ``f_hz`` is the nominal
     frequency; unstated, the network's ``meta["f_hz"]``, else 50, which
-    ``skipped`` then notes as assumed. The two stated differently are refused."""
+    ``skipped`` then notes as assumed. The two stated differently are refused.
+
+    ``layout`` (DC 14, ``check_layout``) expands the campus into deployment
+    units: the critical bus and its feeder Link, found from topology
+    (``_unit_tree``), are replaced by the unit tree (``_expand``). Split
+    units keep their lumped element's ``pypsa_name`` with a ``pypsa_share``.
+    Without it, the draft is unchanged."""
     meta = getattr(n, "meta", None) or {}
     if f_hz is not None and "f_hz" in meta and meta["f_hz"] != f_hz:
         raise ContractError(f"f_hz={f_hz!r} was given but the network's meta['f_hz'] is {meta['f_hz']!r}; "
@@ -442,6 +718,13 @@ def draft_campus(n, island=None, f_hz=None) -> CampusDraft:
             f"the project must mark exactly one AC bus as the PCC (eh_poc); found {poc or 'none'}"
         )
     pcc = poc[0]
+    tree = None
+    if layout is not None:
+        check_layout(layout)
+        tree = _unit_tree(n, ac)
+        if tree.crit == pcc:
+            raise ContractError(f"the critical bus {pcc!r} is the PCC; a deployment-unit layout cannot replace it")
+        ac = [b for b in ac if b != tree.crit]
     skipped = [] if f_hz is not None or "f_hz" in meta else [f"f_hz {f0} assumed (no frequency on the network)"]
 
     bus_ids = dict(zip(ac, short_names(ac)))
@@ -468,6 +751,8 @@ def draft_campus(n, island=None, f_hz=None) -> CampusDraft:
     # Links: transformers, bus ties, and power drawn into other carriers
     links = n.links
     for lname in links.index:
+        if tree is not None and lname == tree.feeder:
+            continue
         b0, b1 = links.at[lname, "bus0"], links.at[lname, "bus1"]
         p = _rating(links, lname)
         in0, in1 = b0 in bus_ids, b1 in bus_ids
@@ -499,7 +784,7 @@ def draft_campus(n, island=None, f_hz=None) -> CampusDraft:
                                   "p_mw": _t(p), "pf": _t(LOAD_PF)}
         elif in1:
             (eid,) = ids([lname])
-            pypsa_ids[lname] = eid
+            pypsa_ids[lname] = [eid]
             spec["units"][eid] = _source_unit(links, lname, bus_ids[b1], p, carrier.get(b0))
         else:
             skipped.append(f"link {lname}: between non-electrical buses")
@@ -539,7 +824,7 @@ def draft_campus(n, island=None, f_hz=None) -> CampusDraft:
             skipped.append(f"generator {gname}: built at 0 MW")
             continue
         (eid,) = ids([gname])
-        pypsa_ids[gname] = eid
+        pypsa_ids[gname] = [eid]
         u = {"kind": kind, "bus": bus_ids[bus], "pypsa_name": gname, "p_mw": _t(p)}
         if kind == "genset":
             u.update(s_mva=_t(p / GENSET_PF), xd_pp=_t(GENSET_XD_PP), rx_sc=_t(GENSET_RX_SC))
@@ -549,6 +834,8 @@ def draft_campus(n, island=None, f_hz=None) -> CampusDraft:
 
     su = n.storage_units
     for sname in su.index:
+        if tree is not None and sname in tree.storage:
+            continue
         bus = su.at[sname, "bus"]
         p = _rating(su, sname)
         if bus not in bus_ids:
@@ -558,18 +845,14 @@ def draft_campus(n, island=None, f_hz=None) -> CampusDraft:
             skipped.append(f"storage unit {sname}: built at 0 MW")
             continue
         (eid,) = ids([sname])
-        pypsa_ids[sname] = eid
-        u = {"kind": "bess", "bus": bus_ids[bus], "pypsa_name": sname, "p_mw": _t(p),
-             "e_mwh": _t(p * float(su.at[sname, "max_hours"])), "s_mva": _t(p / INVERTER_PF)}
-        if island and island["units"].get(sname, {}).get("kind") == "ups":
-            u["kind"] = "ups"                        # the sidecar says so; a UPS feeds no fault
-        else:
-            u.update(k_sc=_t(INVERTER_K_SC), rx_sc=_t(INVERTER_RX_SC))
-        spec["units"][eid] = u
+        pypsa_ids[sname] = [eid]
+        spec["units"][eid] = _storage_unit(su, sname, bus_ids[bus], p, island)
 
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", pd.DataFrame())
     loads = n.loads
     for lname in loads.index:
+        if tree is not None and lname in tree.loads.values():
+            continue
         bus = loads.at[lname, "bus"]
         if bus not in bus_ids:
             skipped.append(f"load {lname}: on non-electrical bus {bus}")
@@ -579,9 +862,12 @@ def draft_campus(n, island=None, f_hz=None) -> CampusDraft:
             skipped.append(f"load {lname}: never draws power")
             continue
         (eid,) = ids([lname])
-        pypsa_ids[lname] = eid
+        pypsa_ids[lname] = [eid]
         spec["units"][eid] = {"kind": "load", "bus": bus_ids[bus], "pypsa_name": lname,
                               "p_mw": _t(peak), "pf": _t(LOAD_PF)}
+
+    if tree is not None:
+        _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island)
 
     p_conn = _open_tie_rating(n, pcc)
     if p_conn:
@@ -701,6 +987,8 @@ def campus_hourly(n, campus):
             raise ContractError(f"unit {uid} has no pypsa_name, so the project cannot give its hourly power")
         tbl, ts = _find(n, pname, u["kind"], uid)
         inj = _injection(n, tbl, ts, pname, uid, solved, u["kind"])
+        if PYPSA_SHARE in u:                # one of a DC 14 layout's split units
+            inj = inj * float(u[PYPSA_SHARE])
         for period, sns in periods:
             on = _active(n, tbl, pname, period, multi)
             vals = inj.loc[sns].to_numpy() if on else np.zeros(len(sns))

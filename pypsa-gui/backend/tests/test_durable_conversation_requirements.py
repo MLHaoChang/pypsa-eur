@@ -252,7 +252,7 @@ def test_brief_goes_stale_on_activate_or_retire_not_on_an_evaluation_mark(thread
     from harness import requirements
     from services import assistant_tasks
 
-    monkeypatch.setattr(assistant_tasks, '_fingerprint', lambda: 'fp')
+    monkeypatch.setattr(assistant_tasks, '_fingerprint', lambda recorded=None: 'fp')
     monkeypatch.setattr(assistant_tasks, '_authority', lambda: (thread.root, PROJECT, OWNER))
     _confirm(thread.session, BOUND)
     task = {'status': 'ready', 'brief': {'objective': 'x'}, 'fingerprint': 'fp',
@@ -395,7 +395,7 @@ def test_brief_reads_an_unreadable_thread_as_stale(thread, monkeypatch):
     from harness import requirements
     from services import assistant_tasks
 
-    monkeypatch.setattr(assistant_tasks, '_fingerprint', lambda: 'fp')
+    monkeypatch.setattr(assistant_tasks, '_fingerprint', lambda recorded=None: 'fp')
     monkeypatch.setattr(assistant_tasks, '_authority', lambda: (thread.root, PROJECT, OWNER))
     task = {'status': 'ready', 'brief': {'objective': 'x'}, 'fingerprint': 'fp',
             'requirements': requirements.brief_record(thread.session) or {'thread_id': thread.id, 'rev': 0}}

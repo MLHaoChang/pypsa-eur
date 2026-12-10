@@ -212,19 +212,48 @@ def _same_table(a, b) -> bool:
         return bool(a.equals(b))
 
 
+def _as_saved(live, saved, acc: str, attr: str, a, b):
+    """Both tables over the union of their columns, a column one of them lacks
+    read as the attribute's PyPSA default. A save writes only the columns that
+    differ from that default (`Network.export_to_netcdf`), so a unit that never
+    dispatched reloads with no column at all (finance-2 walkthrough 04: the
+    data-centre template's idle UPS and BESS). Only an asset both networks
+    have is filled: a column of an asset one side lacks still differs."""
+    if a is None or b is None:
+        return a, b
+    comp = acc.removesuffix("_t")
+    default = live.components[comp].defaults.at[attr, "default"]
+    both = live.components[comp].static.index.intersection(
+        saved.components[comp].static.index
+    )
+    cols = a.columns.union(b.columns, sort=False)
+    if not cols.difference(a.columns.intersection(b.columns)).isin(both).all():
+        return a, b
+    return (
+        a.reindex(columns=cols, fill_value=default),
+        b.reindex(columns=cols, fill_value=default),
+    )
+
+
 def same_dispatch(live, saved) -> bool:
     """The saved network's solve is the live one's, value for value: the
     objective and every table `dispatch_digest` reads. A digest cannot say
-    so — it hashes the bytes, and a save writes a −0.0 price as +0.0."""
+    so — it hashes the bytes, and a save writes a −0.0 price as +0.0 and
+    leaves out an all-default column (`_as_saved`)."""
     from services import dispatch_status as D
 
     if getattr(live, "objective", None) != getattr(saved, "objective", None):
         return False
     for acc, attr in D._DIGEST_T_TABLES:
-        if not _same_table(
+        a, b = _as_saved(
+            live,
+            saved,
+            acc,
+            attr,
             getattr(getattr(live, acc, None), attr, None),
             getattr(getattr(saved, acc, None), attr, None),
-        ):
+        )
+        if not _same_table(a, b):
             return False
     for comp, col in D._DIGEST_STATIC:
         fa, fb = getattr(live, comp, None), getattr(saved, comp, None)
@@ -306,12 +335,17 @@ def evaluate(
     """One step's NPV and IRR (see the module docstring). Raises `StepStale`,
     `StepAborted`, `S.StepRefused` or `FinanceRefused`."""
     from routers import results as R
+    from services.provenance_graph.runs import input_fingerprint
     from services.solver.periodized_costs import rate_in_force
 
     if solve is None:
         from services.solver_service import run_simulation as solve
     ctx = _load_saved(storage_dir, project_name)
     a_hash, _parts, fp = _saved_key(ctx, base.get("campus_digest"))
+    if fp != base["fingerprint"]:
+        # A base recorded under an older recipe still matches unchanged inputs (FP-OLD-1): one more walk, only
+        # on a mismatch (a step, never a poll); unreadable inputs read None, so stale.
+        fp = input_fingerprint(ctx, recorded=base["fingerprint"])
     if fp != base["fingerprint"]:
         raise StepStale("the saved project changed since the sensitivities started")
     if a_hash != base["assumptions_hash"]:
