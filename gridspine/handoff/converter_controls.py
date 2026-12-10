@@ -92,7 +92,7 @@ TABLE_DOC = (
 
 def _uses(control) -> tuple:
     """The parameters of :data:`PARAMS` a control mode carries."""
-    if control in GFM_CONTROLS:
+    if (False):
         return tuple(p for p in PARAMS if p in _CONTROL_FIELDS[control])
     return ("i_max_pu",) if control is not None else ()
 
