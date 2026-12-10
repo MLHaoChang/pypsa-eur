@@ -3446,6 +3446,15 @@ def _workbook_template():
     return flow_service.read_template(project_dir) if project_dir else None
 
 
+def _workbook_preset_template(template):
+    """The template About names (issue 57): the marker, else a grid template's recorded id, read as
+    the scope screens read it (`flow_scope.preset_template`)."""
+    from services import flow_scope, network_lengths
+
+    project_dir = network_lengths.active_project_dir()
+    return flow_scope.preset_template(project_dir) if project_dir else template
+
+
 def _workbook_scope(n, template) -> dict:
     """The cards the project has switched on, as Flow reads them (RW-TABS-1)."""
     from services import flow_scope, network_lengths
@@ -3732,7 +3741,8 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
             result_df=_result_df if study is None else functools.partial(_result_df, state=held),
             views=included, ic_report=report, case_state=case_state,
             bc_report=bc_report, bc_state=bc_state, verdict=verdict,
-            project=project, scope=scope, template=template, freshness=freshness,
+            project=project, scope=scope, template=template,
+            preset_template=_workbook_preset_template(template), freshness=freshness,
             stored=stored, run=runs[0] if runs else None, scenarios=scenarios,
             solved_settings=(_solved_settings if study is None
                              else functools.partial(_solved_settings, held, n=n)),

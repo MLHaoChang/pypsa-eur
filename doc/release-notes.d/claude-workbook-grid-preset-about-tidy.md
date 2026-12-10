@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The results workbook's About sheet names a grid template project's workflow and template (for example "IEEE 14-Bus", `ieee14`) and reads in plain words: no raw input fingerprint, no code word for an unconfirmed state, an undated run is no longer "not recorded" beside a finish time, and the per-period overview points at the Overview sheet.

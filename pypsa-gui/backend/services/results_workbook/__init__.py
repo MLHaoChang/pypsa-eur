@@ -62,6 +62,9 @@ class WorkbookInputs:
     project: str | None = None
     scope: dict | None = None
     template: dict | None = None
+    # The template the project's preset reads (`flow_scope.preset_template`): the marker, else a grid
+    # template's recorded id. About's Workflow/Template rows name it (issue 57); `template` stays the marker.
+    preset_template: dict | None = None
     # `workflow_tools.solve_freshness()`; `stored` when the caller asked for the
     # stored run although its inputs changed since the solve.
     freshness: dict = field(default_factory=dict)
@@ -121,17 +124,25 @@ def _freshness_text(inp: WorkbookInputs) -> str:
                     "These are its stored results, exported on request.")
         return ("Not confirmed current: this run recorded no input fingerprint. "
                 "These are its stored results, exported on request.")
-    return NOT_ESTABLISHED
+    return "Not confirmed: the app could not tell whether the inputs changed since the solve"
+
+
+def _unrecorded_run(meta: dict) -> str:
+    """No saved run record: a solve's own finish stamp still says it ran."""
+    if meta.get("assistant_solve_at"):
+        return "no saved run record (the solve itself is dated below)"
+    return "not recorded"
 
 
 def _case_text(rep, state: dict | None) -> str:
     if rep is None:
-        return f"none stored: {RUN_THE_CASE} (the export never runs it)"
+        return ("None stored. Run the investment case on the Results page, Investment tab. "
+                "The export never runs it.")
     if state and state.get("stale"):
         changed = ", ".join(state.get("changed") or []) or state.get("reason") or "?"
-        return (f"report {rep.case_id} is from an earlier run (changed since: {changed}); "
-                f"the Overview does not show its figures and its Case sheets describe that "
-                f"earlier run. {RUN_THE_CASE} again")
+        return (f"Report {rep.case_id} is from an earlier run (changed since: {changed}). "
+                f"The Overview does not show its figures and its Case sheets describe that "
+                f"earlier run. {RUN_THE_CASE[:1].upper() + RUN_THE_CASE[1:]} again.")
     return f"report {rep.case_id}, current with this run's inputs"
 
 
@@ -154,34 +165,35 @@ def _about(ws, inp: WorkbookInputs, statuses: list[tuple[str, str, str]], figs) 
                      "with native Excel charts drawn from the sheets' own cells"),
         ("Project", inp.project or "(unsaved)"),
         ("Generated at", datetime.now(UTC).isoformat(timespec="seconds")),
-        ("Run", run.get("run_id") or "not recorded"),
+        ("Run", run.get("run_id") or _unrecorded_run(meta)),
         # The finish time the app header shows (the solve's own stamp) when no run record carries one.
         ("Run finished at", run.get("finished_at") or meta.get("assistant_solve_at") or "not recorded"),
         *([("Verdict", inp.verdict)] if inp.verdict else []),
         ("Results", _freshness_text(inp)),
-        ("Input fingerprint", meta.get("assistant_solve_input_fingerprint")),
-        ("Workflow", flow_scope.preset_label(inp.template)),
-        ("Template", (inp.template or {}).get("id") or "none (a network without a site template)"),
+        ("Input fingerprint", "recorded at the solve" if meta.get("assistant_solve_input_fingerprint")
+         else "none recorded for this solve"),
+        ("Workflow", flow_scope.preset_label(inp.preset_template)),
+        ("Template", (inp.preset_template or {}).get("id") or "none (a network without a site template)"),
         ("Cards included", ", ".join(cards) if cards else "none switched on"),
         ("Investment periods", ", ".join(figs.periods) if figs.periods else "one (no periods)"),
         ("Currency", proj.get("currency") or "EUR (the cost inputs' currency)"),
         ("Money year", proj.get("currency_year") if proj.get("currency_year") is not None
          else "as in the cost inputs (not stated by the run)"),
-        ("Units", "costs M EUR (Overview), EUR (case); energy GWh; LCOE EUR/MWh; "
-                  "IRR per unit; DSCR ratio"),
-        ("not_established", "the figure could not be computed from this run; no number "
-                            "stands in for it"),
+        ("Units", "costs M EUR (Overview), EUR (case) \u00b7 energy GWh \u00b7 LCOE EUR/MWh \u00b7 "
+                  "IRR per unit \u00b7 DSCR ratio"),
+        (f"{NOT_ESTABLISHED} (in a cell)", "The figure could not be computed from this run. "
+                                        "No number stands in for it."),
         ("Investment case", _case_text(rep, inp.case_state)),
         ("Business case", business_case_text(inp.bc_report, inp.bc_state)),
     ]
     scen = inp.scenarios
     if scen is not None and scen.not_shown:
         from harness.sensitivity_comparison import MAX_CASES
-        parts = [f"{what}: {n}" for what, n in (
+        parts = [f"{what} {n}" for what, n in (
             ("no access", scen.no_access), (f"over the {MAX_CASES}-run cap", scen.over_cap),
             ("other users' or plans' experiment cases", scen.unlisted)) if n]
-        rows.append(("Scenarios not shown", f"{scen.not_shown} not shown ({'; '.join(parts)}); "
-                                            "none of them is named"))
+        rows.append(("Scenarios not shown", f"{scen.not_shown} not shown ({', '.join(parts)}). "
+                                            "None of them is named."))
     heading(ws, 1, ["Item", "Value"])
     r = 2
     for k, v in rows:
@@ -225,7 +237,8 @@ def build_results_workbook(inp: WorkbookInputs) -> bytes:
         v = result_view(view_id)
         build = builders.get(view_id)
         if build is None:
-            status = "not exported to Excel yet"
+            # The per-period overview's figures sit in the Overview sheet, which every workbook has.
+            status = ("its figures are in the Overview sheet" if view_id == "overview" else "not exported to Excel yet")
         else:
             before = set(wb.sheetnames)
             try:
