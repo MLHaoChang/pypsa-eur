@@ -114,7 +114,9 @@ async function extraJourneys(ctx, t, projectName) {
     const run = page.getByRole('button', { name: 'Run the investment case' })
     await run.click()
     // The investment case re-solves the dispatch without the owner's equipment: minutes, not seconds.
-    await page.getByText('Investment case not run yet').waitFor({ state: 'hidden', timeout: 900000 })
+    await page.getByTestId('ic-compared').or(page.getByTestId('ic-error')).or(page.getByTestId('ic-blocked')).first().waitFor({ timeout: 900000 })
+    assert.equal(await page.getByTestId('ic-compared').count(), 1,
+      `the investment case did not finish: ${await page.getByTestId('ic-run-panel').innerText()}`)
     await page.getByRole('tab', { name: 'Business case', exact: true }).or(page.getByText('Business case', { exact: true })).locator('visible=true').last().click()
     await page.getByTestId('bc-toolbar').waitFor({ timeout: 60000 })
     await page.getByRole('button', { name: 'Apply preset' }).click()
