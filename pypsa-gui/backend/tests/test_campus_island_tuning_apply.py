@@ -337,6 +337,72 @@ def test_a_split_unit_without_the_island_block_is_refused(drafted):
     assert _sidecar_of(drafted) == before and _campus(drafted) == campus
 
 
+# Each part of the apply's guards, on its own (GK A review rule: one killing case per part).
+
+def _edit_campus(project, fn):
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    fn(spec["campus"]["units"])
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+
+
+def _edit_sidecar(project, fn):
+    path = project_registry.project_dir(project) / "island_config.json"
+    cfg = json.loads(path.read_text())
+    fn(cfg["units"])
+    path.write_text(json.dumps(cfg))
+
+
+def _refused(project, *words):
+    before, campus = _sidecar_of(project), _campus(project)
+    with pytest.raises(HTTPException) as exc:
+        cit.apply_settings(project)
+    assert exc.value.status_code == 422
+    for w in words:
+        assert w in exc.value.detail, (w, exc.value.detail)
+    assert _sidecar_of(project) == before and _campus(project) == campus
+
+
+def test_a_unit_without_its_campus_island_block_is_refused(drafted):
+    _recommend(drafted)
+    uid = _uid(drafted)
+    _edit_campus(drafted, lambda units: units[uid].pop("island"))
+    _refused(drafted, uid, "no island block")
+
+
+def test_a_unit_without_its_sidecar_entry_is_refused(drafted):
+    _recommend(drafted)
+    _edit_sidecar(drafted, lambda units: units.pop("bess"))
+    _refused(drafted, _uid(drafted), "no island block")
+
+
+def test_a_unit_whose_campus_control_alone_changed_is_refused(drafted):
+    _recommend(drafted)
+    uid = _uid(drafted)
+    _edit_campus(drafted, lambda units: units[uid]["island"].update(control="gfm_vsm"))
+    _refused(drafted, uid, "'gfm_vsm' in the campus file", "'gfm_droop' in the island data")
+
+
+def test_a_recommended_field_the_sidecar_alone_lacks_is_refused(drafted):
+    _recommend(drafted)
+    _edit_sidecar(drafted, lambda units: units["bess"].pop("tau_f_s"))
+    _refused(drafted, "tau_f_s")
+
+
+def test_split_units_a_rounding_apart_are_one_value(drafted):
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids[:1], {})
+    _edit_campus(drafted, lambda units: units[ids[1]]["island"]["droop_pct"].update(value=4.0 * (1 + 1e-12)))
+    cit.apply_settings(drafted)
+    assert all(_campus(drafted)["units"][u]["island"]["droop_pct"]["value"] == 2.5 for u in ids)
+
+
+def test_a_split_whose_shares_do_not_sum_is_refused(drafted):
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids[:1], {})
+    _edit_campus(drafted, lambda units: units[ids[1]].update(pypsa_share=0.5))
+    _refused(drafted, "sum to", ids[0], ids[1])
+
 def test_applying_twice_is_refused(drafted):
     _recommend(drafted)
     cit.apply_settings(drafted)
