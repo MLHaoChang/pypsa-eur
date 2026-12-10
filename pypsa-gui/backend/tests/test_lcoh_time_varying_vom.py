@@ -1,0 +1,128 @@
+"""
+LCOH input VOM priced off a time-varying marginal cost (reports walk 2026-12-09, issue 12).
+
+An electrolyser Link whose VOM is priced by the hour keeps the price in
+`links_t.marginal_cost` and 0 in the static `marginal_cost` column. The results
+LCOH (`services.results.lcoh`) and the compare economics' per-asset LCOH
+(`services.compare.economics`) both read only the static column, so each left
+the VOM out. Both must read the same hourly price.
+
+The oracle is the hand sum |p0| x price x weight, the LP's own charge.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import pypsa
+import pytest
+
+from services.compare.economics import _compute_economics_summary
+from services.results.lcoh import compute_lcoh
+from services.solver_service import SolverConfig
+
+VOM = [5.0, 20.0, 12.0, 40.0]
+H2_LOAD = [3.0, 6.0, 4.0, 2.0]
+EFF = 0.7
+GRID_PRICE = 30.0
+
+
+def _result_df(n, accessor, attr, *_a, **_k):
+    return getattr(getattr(n, accessor), attr)
+
+
+def _network(hourly: bool) -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(len(VOM)))
+    n.add("Carrier", ["AC", "H2", "grid", "electrolysis"])
+    n.add("Bus", "el", carrier="AC")
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Generator", "grid_supply", bus="el", carrier="grid", p_nom=50.0,
+          marginal_cost=GRID_PRICE)
+    n.add("Load", "h2_demand", bus="h2", p_set=H2_LOAD)
+    n.add("Link", "electrolyser", bus0="el", bus1="h2", carrier="electrolysis",
+          p_nom=20.0, efficiency=EFF, marginal_cost=0.0 if hourly else 10.0)
+    if hourly:
+        n.links_t.marginal_cost["electrolyser"] = VOM
+    n.optimize(solver_name="highs")
+    return n
+
+
+@pytest.fixture(scope="module")
+def hourly():
+    return _network(hourly=True)
+
+
+def _hand_vom_eur(n, prices) -> float:
+    p0 = n.links_t.p0["electrolyser"]
+    return float(sum(abs(p) * c for p, c in zip(p0, prices)))  # weights are 1
+
+
+def _lcoh_row(n):
+    payload = compute_lcoh(n, SolverConfig(), result_df=_result_df)
+    return next(r for r in payload["rows"] if r["name"] == "electrolyser")
+
+
+def _econ_entry(n, periods=()):
+    econ = _compute_economics_summary(n, list(periods), bool(periods), True, prices_from_state=False)
+    return next(e for e in econ.per_asset_lcoh if e.name == "electrolyser")
+
+
+def test_the_lcoh_vom_prices_each_hour_at_its_own_marginal_cost(hourly):
+    want = _hand_vom_eur(hourly, VOM)
+    assert want > 0
+    assert _lcoh_row(hourly)["vom_cost_eur"] == pytest.approx(want)
+
+
+def test_the_economics_per_asset_opex_prices_each_hour_at_its_own_marginal_cost(hourly):
+    want = _hand_vom_eur(hourly, VOM)
+    assert _econ_entry(hourly).opex_meur.total == pytest.approx(want / 1e6)
+
+
+def test_the_lcoh_and_the_economics_figure_agree_on_an_hourly_vom(hourly):
+    row, entry = _lcoh_row(hourly), _econ_entry(hourly)
+    assert row["vom_cost_eur"] == pytest.approx(entry.opex_meur.total * 1e6)
+    assert row["lcoh_eur_per_mwh_h2"] == pytest.approx(entry.lcoh_eur_per_mwh.total)
+
+
+def test_a_static_vom_is_booked_as_before():
+    n = _network(hourly=False)
+    want = _hand_vom_eur(n, [10.0] * len(VOM))
+    assert _lcoh_row(n)["vom_cost_eur"] == pytest.approx(want)
+    assert _econ_entry(n).opex_meur.total == pytest.approx(want / 1e6)
+
+
+def _multi_period_network() -> pypsa.Network:
+    periods = [2030, 2040]
+    n = pypsa.Network()
+    idx = pd.MultiIndex.from_product(
+        [periods, pd.date_range("2030-01-01", periods=2, freq="h")],
+        names=["period", "timestep"],
+    )
+    idx.name = "snapshot"
+    n.set_snapshots(idx)
+    n.investment_periods = periods
+    n.investment_period_weightings["years"] = [10, 10]
+    n.add("Carrier", ["AC", "H2", "grid", "electrolysis"])
+    n.add("Bus", "el", carrier="AC")
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Generator", "grid_supply", bus="el", carrier="grid", p_nom=50.0,
+          marginal_cost=GRID_PRICE)
+    n.add("Load", "h2_demand", bus="h2", p_set=H2_LOAD)
+    n.add("Link", "electrolyser", bus0="el", bus1="h2", carrier="electrolysis",
+          p_nom=20.0, efficiency=EFF, marginal_cost=0.0)
+    n.links_t.marginal_cost["electrolyser"] = VOM
+    n.optimize(solver_name="highs", multi_investment_periods=True)
+    return n
+
+
+def test_each_period_prices_its_own_hours_and_both_figures_agree_by_period():
+    n = _multi_period_network()
+    row, entry = _lcoh_row(n), _econ_entry(n, [2030, 2040])
+    vom_by_period = {r["period"]: r["vom_cost_eur"] for r in row["by_period"]}
+    # Each period's hours at their own price, |p0| = load / efficiency, weight 10 years.
+    p0 = n.links_t.p0["electrolyser"].abs().tolist()
+    assert vom_by_period[2030] == pytest.approx((p0[0] * VOM[0] + p0[1] * VOM[1]) * 10)
+    assert vom_by_period[2040] == pytest.approx((p0[2] * VOM[2] + p0[3] * VOM[3]) * 10)
+    assert sum(vom_by_period.values()) == pytest.approx(row["vom_cost_eur"])
+    for period, vom in vom_by_period.items():
+        assert entry.opex_meur.by_period[str(period)] * 1e6 == pytest.approx(vom)

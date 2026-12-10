@@ -750,10 +750,17 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     mc = float(row.get("marginal_cost", 0) or 0)
                 except (TypeError, ValueError):
                     mc = 0.0
-                if not _math.isfinite(mc) or mc <= 0:
-                    opex_eur_total = 0.0
-                    opex_eur_pp: dict[str, float] = {}
-                else:
+                # Reports 12: an hourly price (`links_t.marginal_cost`) is what the LP charges; the
+                # static column is 0 there. The same read as the dispatch walk and results/lcoh.py.
+                mc_t = _mc_series("links", link_name)
+                opex_eur_total = 0.0
+                opex_eur_pp: dict[str, float] = {}
+                if mc_t is not None:
+                    opex_t = p0_series.abs() * mc_t * weights
+                    if _math.isfinite(float(opex_t.sum())) and float(opex_t.abs().sum()) > 0:
+                        opex_eur_total = float(opex_t.sum())
+                        opex_eur_pp = _per_period_groupby(opex_t, sns, is_multi)
+                elif _math.isfinite(mc) and mc > 0:
                     opex_t = p0_series.abs() * mc * weights
                     opex_eur_total = float(opex_t.sum())
                     opex_eur_pp = _per_period_groupby(opex_t, sns, is_multi)

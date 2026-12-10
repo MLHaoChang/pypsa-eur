@@ -135,6 +135,9 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     p0 = getattr(n.links_t, "p0", None)
     if p0 is None or p0.empty:
         return {"rows": [], "total": None, "currency": "EUR"}
+    # Reports 12: an hourly price (`links_t.marginal_cost`) is what the LP charges; the static
+    # column is 0 there. The same read as compare/economics.py's per-asset LCOH.
+    mc_tv = getattr(n.links_t, "marginal_cost", None)
 
     rows: list[dict] = []
     # Fleet accumulators for the aggregated LCOH at the bottom.
@@ -223,6 +226,9 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             mc = float(links_df.at[name, "marginal_cost"])
         except (TypeError, ValueError, KeyError):
             mc = 0.0
+        mc_t = None
+        if mc_tv is not None and name in mc_tv.columns:
+            mc_t = mc_tv[name].reindex(sns).fillna(0.0).astype(float)
 
         if name not in p0.columns:
             continue
@@ -256,7 +262,14 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # Variable OPEX (€): Σ |p0| × marginal_cost × weight. Use |p0| so
         # reverse-flow snapshots still attract their marginal cost (PyPSA's
         # convention).
-        vom_cost = float((disp.abs() * mc * weights).sum()) if mc > 0 else 0.0
+        def _vom(mask=None) -> float:
+            d, w = (disp, weights) if mask is None else (disp[mask], weights[mask])
+            if mc_t is not None:
+                v = float((d.abs() * (mc_t if mask is None else mc_t[mask]) * w).sum())
+                return v if math.isfinite(v) else 0.0
+            return float((d.abs() * mc * w).sum()) if mc > 0 else 0.0
+
+        vom_cost = _vom()
 
         # Electricity input cost: bus0 marginal price × consume_t × weight.
         bus0 = links_df.at[name, "bus0"] if "bus0" in links_df.columns else None
@@ -303,7 +316,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
                 # H₂ (energy) on the generators basis; VOM/elec (cost) on objective.
                 weighted_consume_p = consume_p * energy_weights_p
                 h2_p_mwh = float(weighted_consume_p.sum()) * eff
-                vom_p = float((disp[mask].abs() * mc * weights_p).sum()) if mc > 0 else 0.0
+                vom_p = _vom(mask)
                 elec_p = 0.0
                 if bus_prices is not None and bus0 is not None and bus0 in bus_prices.columns:
                     try:

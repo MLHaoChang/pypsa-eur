@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The LCOH results and the Compare economics' per-asset LCOH now price an electrolyser's variable O&M at its time-varying marginal cost (`links_t.marginal_cost`) hour by hour, as the LP does, instead of the static column, which is 0 there; the two figures agree.
