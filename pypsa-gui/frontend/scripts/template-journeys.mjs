@@ -102,7 +102,7 @@ async function openResultsTab(ctx, group, label) {
 async function extraJourneys(ctx, t, projectName) {
   const { page } = ctx
   // 2. Investment case: run it, build the business-case lines from the preset, show the NPV.
-  await L.step(ctx, 'Investment case: built from the preset, NPV shown', async () => {
+  if (process.env.JOURNEYS_SKIP_INVESTMENT !== '1') await L.step(ctx, 'Investment case: built from the preset, NPV shown', async () => {
     await openResultsTab(ctx, 'Commercial & finance', 'Investment case')
     await page.getByText('Investment case', { exact: true }).locator('visible=true').last().click()
     // After the reload in the earlier steps the session holds no solve: Run lists what it needs first, and
