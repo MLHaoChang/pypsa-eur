@@ -49,6 +49,25 @@ def test_no_pick_lists_unknown_and_nothing_to_download(hub):
         and s["files"] == []
         and s["error"] is None
     )
+    assert s == {
+        "chosen": False,
+        "error": None,
+        "state": C.UNKNOWN,
+        "intent": None,
+        "outcome": None,
+        "sheet_ok": None,
+        "sheet_flag_count": None,
+        "chosen_at": None,
+        "job_id": None,
+        "status_counts": {
+            "set": 0,
+            "ok": 0,
+            "flagged": 0,
+            "not checked": 0,
+            "needs EMT": 0,
+        },
+        "files": [],
+    }
     with pytest.raises(HTTPException) as exc:
         ce.control_settings_file(hub, C.SHEET_CSV)
     assert exc.value.status_code == 404
