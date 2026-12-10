@@ -1,6 +1,6 @@
 # Old chat hint names ReferenceDesignReport
 
-Status: needs-triage
+Status: done (#2535)
 Severity: minor
 Area: reports (follow-up of #2499)
 Source: build session notes on #2499
