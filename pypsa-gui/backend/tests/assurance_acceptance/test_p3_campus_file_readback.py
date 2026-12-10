@@ -479,3 +479,30 @@ def test_a_tool_outside_the_set_gets_no_note_even_with_a_limit_request(hub):
     assert "want" in R.note(
         "campus_set_grid_limit", {"project_id": "Chat Hub", **LIMIT}
     )
+
+
+def test_a_draft_may_drop_the_island_study(hub, paths, planned):
+    _put(paths, R._STUDY, "{}")
+    note = _note("campus_draft_campus")
+    _put(paths, R._CAMPUS, "x: 1\n")
+    _put(paths, R._NOTES, json.dumps(["s"]))
+    paths[R._STUDY].unlink()
+    assert _verdict(note)["outcome"] == "completed"
+
+
+def test_a_draft_may_not_touch_the_library(hub, paths, planned):
+    note = _note("campus_draft_campus")
+    _put(paths, R._CAMPUS, "x: 1\n")
+    _put(paths, R._NOTES, json.dumps(["s"]))
+    _put(paths, R._LIBRARY, "stray: 1\n")
+    out = _verdict(note)
+    assert out["outcome"] == "partial" and out["paths_extra"] == [R._LIBRARY], out
+
+
+def test_an_island_patch_with_no_sidecar_reads_no_submission(hub, paths, monkeypatch):
+    monkeypatch.setattr(ce, "merge_island_patch", lambda c, p: c.update(p))
+    monkeypatch.setattr(ce, "checked_island_text", lambda project, c: "{}")
+    note = _note("campus_set_island_config", patch={"x": 1})
+    assert note == {"tool": "campus_set_island_config", "error": True}
+    out = _verdict(note)
+    assert out["outcome"] == "uncertain" and out["reason"] == "no_submission", out
