@@ -308,6 +308,22 @@ def test_formula_like_text_is_stored_as_text(solved):
     assert about[1].value == EVIL and about[1].data_type == "s"
 
 
+def test_about_names_the_multi_period_view_apart_from_the_kpi_overview_sheet(solved):
+    """Reports issue 08: the view the panel calls "Overview" is "Overview by period" in the workbook."""
+    wb = _wb(_build(solved, views=["overview"]))
+    names = [r[0].value for r in wb["About"].iter_rows() if r[0].value]
+    assert "Overview by period" in names and "Overview" not in names
+    assert "Overview" in wb.sheetnames                  # the KPI sheet keeps its name
+
+
+def test_the_workbook_label_override_is_only_the_overview_view():
+    from services.results_workbook.registry import WORKBOOK_LABELS, workbook_label, workbook_views
+
+    assert WORKBOOK_LABELS == {"overview": "Overview by period"}
+    assert {workbook_label(v) for v in workbook_views() if v.view_id != "overview"} == {
+        v.label for v in workbook_views() if v.view_id != "overview"}
+
+
 def test_the_25_mb_cap_holds(solved, monkeypatch):
     monkeypatch.setattr(RW, "MAX_BYTES", 1000)
     with pytest.raises(RW.WorkbookTooLarge):
