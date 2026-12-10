@@ -11,7 +11,13 @@ import pytest
 
 from project_templates import eh_templates as T
 from services import dc_cooling_plant as P
-from tests.test_dc_cooling_plant import SINGLE, STORED, _assert_same_network, _build, _spec
+from tests.test_dc_cooling_plant import (
+    SINGLE,
+    STORED,
+    _assert_same_network,
+    _build,
+    _spec,
+)
 
 CHANGED = {"type": "dry", "storage_mwh_th": 10.0}
 
@@ -90,7 +96,9 @@ def test_the_same_plant_block_changes_nothing(
     body = {"cooling": STORED}
     d, tpl = _project(client, tmp_path, monkeypatch, project_row, "dc13_same", body)
     n = _build(_spec(**body))
-    assert update_dc_load(d, tpl, {"cooling": dict(STORED)}, n)["series_changed"] is False
+    assert (
+        update_dc_load(d, tpl, {"cooling": dict(STORED)}, n)["series_changed"] is False
+    )
     _assert_same_network(n, _build(_spec(**body)))
 
 
@@ -113,7 +121,9 @@ def test_left_out_fields_read_as_assumed_after_a_replace(
 ):
     from services.dc_load_update import update_dc_load
 
-    body = {"cooling": {"type": "evaporative", "storage_mwh_th": 20.0, "cop_design": 6.0}}
+    body = {
+        "cooling": {"type": "evaporative", "storage_mwh_th": 20.0, "cop_design": 6.0}
+    }
     d, tpl = _project(client, tmp_path, monkeypatch, project_row, "dc13_assumed", body)
     n = _build(_spec(**body))
     out = update_dc_load(d, tpl, {"cooling": {"type": "evaporative"}}, n)
@@ -125,7 +135,11 @@ def test_left_out_fields_read_as_assumed_after_a_replace(
         assert row["source"] == "assumed" and "(assumed)" in row["value"]
     assert rows["cooling plant: cooling type"]["source"] == "entered"
     assumed = n.meta[P.META_KEY]["assumed"]["ALL"]
-    assert "cop_design" in assumed and "storage_mwh_th" in assumed and "type" not in assumed
+    assert (
+        "cop_design" in assumed
+        and "storage_mwh_th" in assumed
+        and "type" not in assumed
+    )
     assert P.STORE not in n.stores.index
 
 
@@ -161,7 +175,9 @@ def test_a_phase_override_is_replaced_and_removed(
     d, tpl = _project(client, tmp_path, monkeypatch, project_row, "dc13_phase", body)
     n = _build(_spec(**body))
     it = _spec(**body).phases[0].it_mw
-    out = update_dc_load(d, tpl, {"phases": [{"it_mw": it, "cooling": {"cop_design": 4.0}}]}, n)
+    out = update_dc_load(
+        d, tpl, {"phases": [{"it_mw": it, "cooling": {"cop_design": 4.0}}]}, n
+    )
     assert out["spec"]["phases"][0]["cooling"] == {"cop_design": 4.0}
     _assert_same_network(n, _build(_spec(**_with_phase_override({"cop_design": 4.0}))))
     out = update_dc_load(d, tpl, {"phases": [{"it_mw": it, "cooling": None}]}, n)
@@ -180,7 +196,10 @@ def test_turning_the_plant_off_takes_the_phase_overrides_with_it(
     it = _spec(**body).phases[0].it_mw
     with pytest.raises(DcLoadUpdateError) as exc:
         update_dc_load(
-            d, tpl, {"cooling": None, "phases": [{"it_mw": it, "cooling": {"cop_min": 1.0}}]}, n
+            d,
+            tpl,
+            {"cooling": None, "phases": [{"it_mw": it, "cooling": {"cop_min": 1.0}}]},
+            n,
         )
     assert exc.value.field == "dc_load.phases[0].cooling"
     out = update_dc_load(d, tpl, {"cooling": None}, n)
@@ -197,11 +216,20 @@ def test_turning_the_plant_off_takes_the_phase_overrides_with_it(
     ],
 )
 def test_a_bad_plant_patch_is_refused_by_name(
-    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, patch, field
+    client,
+    tmp_path,
+    monkeypatch,
+    tmp_projects_dir,
+    project_row,
+    session_ctx,
+    patch,
+    field,
 ):
     from services.dc_load_update import DcLoadUpdateError, update_dc_load
 
-    d, tpl = _project(client, tmp_path, monkeypatch, project_row, "dc13_bad", {"cooling": STORED})
+    d, tpl = _project(
+        client, tmp_path, monkeypatch, project_row, "dc13_bad", {"cooling": STORED}
+    )
     n = _build(_spec(cooling=STORED))
     with pytest.raises(DcLoadUpdateError) as exc:
         update_dc_load(d, tpl, patch, n)

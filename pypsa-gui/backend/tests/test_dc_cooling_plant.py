@@ -613,7 +613,9 @@ def test_pue_and_wue_literals():
     json.dumps(out, allow_nan=False)
     assert any("charges the chilled-water store" in s for s in out["notes"])
     # S2a (GK A S2-2): peak readers read the plant with no storage dispatch.
-    assert any("with no storage dispatch, not the PUE at design" in s for s in out["notes"])
+    assert any(
+        "with no storage dispatch, not the PUE at design" in s for s in out["notes"]
+    )
 
 
 def test_outputs_without_a_plant_are_none():

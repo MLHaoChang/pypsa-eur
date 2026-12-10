@@ -219,7 +219,9 @@ def _stated(spec, key):
     change (its ledger source moves from assumed to entered)."""
     value = getattr(spec, key)
     if isinstance(value, list):
-        return [v.model_dump(mode="json") if hasattr(v, "model_dump") else v for v in value]
+        return [
+            v.model_dump(mode="json") if hasattr(v, "model_dump") else v for v in value
+        ]
     return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
 
 

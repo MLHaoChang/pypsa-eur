@@ -698,7 +698,10 @@ def view(n) -> dict:
     if CHARGE in n.links.index:
         p0 = n.links_t.p0
         solved = {CHARGE, DISCHARGE} <= set(p0.columns) and not (
-            p0.reindex(index=n.snapshots, columns=[CHARGE, DISCHARGE]).isna().any().any()
+            p0.reindex(index=n.snapshots, columns=[CHARGE, DISCHARGE])
+            .isna()
+            .any()
+            .any()
         )
         unsolved = "unsolved (storage not dispatched)"
     else:

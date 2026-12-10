@@ -60,7 +60,9 @@ def test_plant_off_is_null(
 def test_a_dry_plant_models_no_water(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
-    name = _make(client, tmp_path, monkeypatch, SINGLE, "dc13r_dry", {"cooling": {"type": "dry"}})
+    name = _make(
+        client, tmp_path, monkeypatch, SINGLE, "dc13r_dry", {"cooling": {"type": "dry"}}
+    )
     session_ctx(client)
     body = _get(client, name).json()
     (period,) = body["plant"]["periods"].values()
@@ -71,7 +73,9 @@ def test_a_dry_plant_models_no_water(
 def test_not_open_is_refused(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
-    name = _make(client, tmp_path, monkeypatch, SINGLE, "dc13r_shut", {"cooling": STORED})
+    name = _make(
+        client, tmp_path, monkeypatch, SINGLE, "dc13r_shut", {"cooling": STORED}
+    )
     ctx = session_ctx(client)
     monkeypatch.setattr(ctx, "loaded_project", None)
     r = _get(client, name)
@@ -83,7 +87,9 @@ def test_not_open_is_refused(
 def test_hours_without_it_are_null_not_nan(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
 ):
-    name = _make(client, tmp_path, monkeypatch, SINGLE, "dc13r_nan", {"cooling": STORED})
+    name = _make(
+        client, tmp_path, monkeypatch, SINGLE, "dc13r_nan", {"cooling": STORED}
+    )
     ctx = session_ctx(client)
     p = ctx.network.loads_t.p_set
     p.iloc[:3, p.columns.get_loc(P.IT_LOAD)] = 0.0
