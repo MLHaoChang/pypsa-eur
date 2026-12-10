@@ -40,7 +40,7 @@ it('shows configured and optimized capacity and highlights expansion from the sa
   const row = (await screen.findByText('Line: L_p1')).closest('tr')!
   expect(row.textContent).toContain('10.00')
   expect(screen.getByText('200.00 · expanded').className).toContain('text-accent font-semibold')
-  expect(screen.getByRole('columnheader', { name: 'Optimized MVA (s_nom_opt)' })).toBeTruthy()
+  expect(screen.getByRole('columnheader', { name: 'Optimised MVA' })).toBeTruthy()
 })
 it('removes the old data marker while a new source is fetching', async () => {
   let release: (data: LoadflowView) => void = () => {}

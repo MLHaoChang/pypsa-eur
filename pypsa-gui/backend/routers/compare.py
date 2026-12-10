@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import pathlib
 import uuid
+from types import SimpleNamespace
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -54,6 +55,7 @@ from routers.projects import (
 # `results -> compare` both import cleanly in either order. Hoisted so the
 # dependency is visible at the top of the file like every other one.
 from routers.deps import AuthorizedProject, ProjectAccessDep
+from deps import optional_user
 from services.compare import intent_inputs
 from routers.results import lp_scaled_load_frame
 
@@ -637,6 +639,38 @@ def _load_project_network(directory: pathlib.Path):
     return n
 
 
+def _load_pinned_network(directory: pathlib.Path):
+    """`_load_project_network` and the sha256 of the very bytes it parsed: the saved `network.nc` is read once,
+    hashed (the campus manifest's `network_sha256` is the same full-file sha256) and parsed from that copy, so
+    the digest names the network that ran (DC 10a; GK B3 (6): hash the bytes parsed, never a second read)."""
+    import hashlib
+    import tempfile
+
+    import pypsa as _pypsa
+
+    nc_path = directory / "network.nc"
+    if not nc_path.exists():
+        raise HTTPException(404, "The project has no saved network: save it first.")
+    with PyPSAService.get_netcdf_io_lock():
+        data = nc_path.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_path = pathlib.Path(tmp) / "network.nc"
+            copy_path.write_bytes(data)
+            n = _pypsa.Network()
+            n.import_from_netcdf(str(copy_path))
+    return n, hashlib.sha256(data).hexdigest()
+
+
+def _effective_grid_code(row, requested: str | None) -> str | None:
+    """The grid code the comparison's inputs resolve under: the requested one, else the project's (GRID-04;
+    None when the project's setting is unreadable, which `chosen_sheet.stale` reads as unknown)."""
+    if requested is not None:
+        return requested
+    from services import grid_code_setting
+
+    return grid_code_setting.resolve(row).get("id")
+
+
 #: `sizing_loop_runner.refusals` lines in the words the app uses for the setting (walkthrough bug 05).
 _PLAIN_REFUSALS = {
     "sizing loop: island constraints": "Island limits in the optimisation: on for this project, and the intent "
@@ -727,7 +761,7 @@ def post_intent_comparison(
     if row is None:
         raise HTTPException(404, f"Project '{project.name}' not found")
     profile = None if body.grid_code is None else campus.grid_code_profile(row, body.grid_code)
-    network = _load_project_network(project.directory)
+    network, network_sha256 = _load_pinned_network(project.directory)
     config = _project_solver_config(project.directory)
     # Refuse a bad request here, as 422, rather than as failed rows later.
     try:
@@ -759,8 +793,15 @@ def post_intent_comparison(
         return compare_intents(prepare, body.intents, critical_mw=body.critical_mw, profile=profile,
                                runner=run_sizing, stop_event=stop, on_progress=on_progress)
 
+    # DC 10a: the fingerprint a picked row's control-settings sheet carries (`chosen_sheet`).
+    from services.compare import chosen_sheet
+
+    fingerprint = chosen_sheet.fingerprint(
+        network_sha256=network_sha256, grid_code=_effective_grid_code(row, body.grid_code),
+        request={"intents": [s.model_dump() for s in body.intents], "critical_mw": body.critical_mw,
+                 "used": used["values"]})
     try:
-        return intent_jobs.start(project.uuid, body.intents, work, inputs=used)
+        return intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint)
     except intent_jobs.JobBusy as exc:
         raise HTTPException(409, str(exc))
 
@@ -783,3 +824,35 @@ def post_intent_comparison_abort(project: AuthorizedProject = ProjectAccessDep) 
     if out is None:
         raise HTTPException(404, "No intent comparison has been run for this project.")
     return out
+
+
+class IntentChoiceRequest(BaseModel):
+    """DC 10a: the comparison run (`job_id` from its record) and the intent row the user picked."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str = Field(min_length=1, max_length=64)
+    intent: str = Field(min_length=1, max_length=8)
+
+
+@router.post("/{name}/intent-comparison/choose")
+def post_intent_comparison_choose(
+    body: IntentChoiceRequest,
+    project: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user=Depends(optional_user),
+) -> dict:
+    """Keep the picked converged row's control-settings sheet in the project folder (`chosen_sheet.choose`)."""
+    from routers.projects import _check_project_lock
+    from services.compare import chosen_sheet, intent_jobs
+
+    try:
+        target = SimpleNamespace(id=uuid.UUID(project.uuid), name=project.name)
+    except (TypeError, ValueError):
+        target = None
+    if target is not None:
+        _check_project_lock(db, target, user)
+    try:
+        return chosen_sheet.choose(project.directory, intent_jobs.snapshot(project.uuid, body.job_id), body.intent)
+    except chosen_sheet.ChooseRefusal as exc:
+        raise HTTPException(exc.status, str(exc))

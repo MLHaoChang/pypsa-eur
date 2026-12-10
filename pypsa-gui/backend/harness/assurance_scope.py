@@ -40,7 +40,7 @@ class RequestScope(BaseModel):
         "renewable-share/1", "link-flow/1", "store-dispatch/1",
         "storage-cycles/1", "energy-balance/1", "site-import/1", "investment-case/1", "investment-lcoe/1",
         "investment-case/2", "investment-case/3", "investment-lcoe/2", "copt-screening/2",
-        "copt-screening/1", "grid-readiness/1", "time-to-power/1", "ac-branch-loading/1",
+        "copt-screening/1", "grid-readiness/1", "time-to-power/1", "ac-branch-loading/1", "ac-branch-loading/2",
         "branch-losses/1",
     ]
     project_id: str = Field(min_length=1, max_length=128)
@@ -93,11 +93,12 @@ def validate(value):
         scope.get("cost_basis") or scope.get("comparison_evidence_id")
     ):
         raise ValueError("unsupported_carrier_cost_scope")
-    if scope["profile"] in ("branch-loading/1", "branch-loading/2", "network-loading/1", "ac-branch-loading/1") and (
+    if scope["profile"] in ("branch-loading/1", "branch-loading/2", "network-loading/1", "ac-branch-loading/1",
+                          "ac-branch-loading/2") and (
         scope.get("cost_basis") or scope.get("comparison_evidence_id")
     ):
         raise ValueError("unsupported_loading_cost_scope")
-    if scope["profile"] == "ac-branch-loading/1" and scope["entity_id"] in ("network", EVERY):
+    if scope["profile"] in ("ac-branch-loading/1", "ac-branch-loading/2") and scope["entity_id"] in ("network", EVERY):
         raise ValueError("unsupported_population_scope")
     if scope["profile"] in ("bus-price/1", "generator-emissions/1", "network-emissions/1",
                             "curtailment/1", "branch-losses/1", "system-cost-breakdown/1",
@@ -121,6 +122,7 @@ def validate(value):
     classed = {"branch-loading/1": ("Line", "Transformer"),
                "branch-loading/2": ("Line", "Transformer"),
                "ac-branch-loading/1": ("Line", "Transformer"),
+               "ac-branch-loading/2": ("Line", "Transformer"),
                "capacity/1": ("Generator", "Link", "StorageUnit", "Store", "Line", "Transformer"),
                "storage-cycles/1": ("StorageUnit", "Store")}
     if scope.get("component_class") and scope["component_class"] not in classed.get(scope["profile"], ()):
@@ -215,7 +217,7 @@ def _from_message(message, project_id, ui_context):
         message.strip(), re.I,
     )
     if ac_loading:
-        value = {"version": 1, "profile": "ac-branch-loading/1", "project_id": project_id,
+        value = {"version": 1, "profile": "ac-branch-loading/2", "project_id": project_id,
                  "entity_id": ac_loading[2], "component_class": ac_loading[1].capitalize(),
                  "retain": False}
         if ac_loading[3]:

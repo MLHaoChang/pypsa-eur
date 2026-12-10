@@ -1,6 +1,6 @@
 # A stale run serves the figures it was solved with
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A + UX
 Blocked by: none

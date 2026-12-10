@@ -3,7 +3,7 @@
 
 # The front fails on both DC templates (`island_refused`)
 
-Status: ready-for-agent
+Status: in-progress
 Type: bug
 Model: Opus. Review: GK A.
 Size: S
@@ -16,10 +16,10 @@ Results › Reliability › "Cost, reliability and CO₂ front" fails every poin
 
 ## Acceptance criteria
 
-- [ ] A fresh project from either DC template runs the front with its defaults and returns at least two solved points.
-- [ ] The front reads the island requirements from the same source as the Grid study panel and the Control tab (template `ISLAND_CONFIG`, `project_templates/eh_templates.py:2541,2629`), or the template writes the sidecar at create.
-- [ ] A remaining refusal opens with the field label and names the action ("Island requirements: not saved yet. Save them in Grid study."), with no `island_refused:` prefix.
-- [ ] Test: both templates' front runs at the fixture size.
+- [x] A fresh project from either DC template runs the front with its defaults and returns at least two solved points.
+- [x] The front reads the island requirements from the same source as the Grid study panel and the Control tab (template `ISLAND_CONFIG`, `project_templates/eh_templates.py:2541,2629`), or the template writes the sidecar at create.
+- [x] A remaining refusal opens with the field label and names the action ("Island requirements: not saved yet. Save them in Grid study."), with no `island_refused:` prefix.
+- [x] Test: both templates' front runs at the fixture size.
 
 ## Likely files
 

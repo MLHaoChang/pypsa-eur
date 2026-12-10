@@ -1995,8 +1995,11 @@ def get_front():
     st = _state.get("front")
     if not st:
         return Response(status_code=204)
+    from services.adequacy.front_runner import front_edited_since
+
     out = run_evidence.wire_record(st)
-    out["edited_since_study"] = _study_state.edited_since(st)
+    out.pop("project_dir", None)
+    out["edited_since_study"] = front_edited_since(st)
     return out
 
 
@@ -3423,6 +3426,12 @@ def _workbook_verdict(store: dict, record) -> str | None:
 WORKBOOK_NO_RUN_MESSAGE = "Not run yet: nothing has been solved."
 # The Exports tab's sentence when the inputs changed since the run (UX 42 on provenance-graph 14).
 WORKBOOK_STALE_MESSAGE = "Run again to export the workbook: the inputs changed since the last run."
+# The refusals `stored=true` lifts (reports 09, UX 2 (1)): the Exports tab shows the sentence with its
+# "Export the last run" button. One true cause each: the inputs changed, or no fingerprint was recorded.
+_LAST_RUN_AS_IT_IS = " Run again to export current figures, or export the last run as it is."
+WORKBOOK_OUT_OF_DATE_MESSAGE = "Out of date: the inputs changed after the last run." + _LAST_RUN_AS_IT_IS
+WORKBOOK_UNCONFIRMED_MESSAGE = ("Not confirmed current: the last run recorded no input fingerprint, so it "
+                                "cannot be shown to match the current inputs." + _LAST_RUN_AS_IT_IS)
 
 
 def _workbook_template():
@@ -3487,7 +3496,13 @@ def _get_results_workbook_views(n, user: User):
     # `blocked`: the sentence the export's 409 gives when a kept run is out of date, so the chooser
     # says that rather than "Not run yet"; no view then gives a reason of its own, since "no results in
     # this solve" would be false of the kept run (UX 42 on provenance-graph 14).
-    blocked = WORKBOOK_STALE_MESSAGE if not solved and from_study is None and _kept_run_out_of_date(n) else None
+    kept = not solved and from_study is None and _kept_run_out_of_date(n)
+    # `stored_export`: the kept run's own solve snapshot exports on request (RPT-09-SNAP-1), so the chooser
+    # gives the export's out-of-date sentence with its button, and the tabs a build from it fills.
+    stored_export = kept and _kept_run_export(n) is not None
+    if stored_export:
+        from_study = _study_workbook_views(n, user, stored=True)
+    blocked = (WORKBOOK_OUT_OF_DATE_MESSAGE if stored_export else WORKBOOK_STALE_MESSAGE) if kept else None
     previous = chat_tools.acting_user_id()
     chat_tools.set_acting_user(str(user.id))  # the probes read through the chat tools
     try:
@@ -3507,7 +3522,8 @@ def _get_results_workbook_views(n, user: User):
     # The run the workbook holds (its About sheet names the same one): the
     # chooser says which run it exports, beside a past run on Results.
     return {"views": rows, "blocked": blocked, "run": None if run is None else {
-        "run_id": run.get("run_id"), "started_at": run.get("started_at")}}
+        "run_id": run.get("run_id"), "started_at": run.get("started_at")},
+        **({"stored_export": True} if stored_export else {})}
 
 
 def _kept_run_out_of_date(n) -> bool:
@@ -3518,9 +3534,26 @@ def _kept_run_out_of_date(n) -> bool:
     return getattr(n, "is_solved", False) or runs.kept_run_stale()
 
 
-def _study_workbook_views(n, user: User) -> set[str]:
+# Studies the user runs on a solved network, stored in its solver state: one run after the edit studied the
+# edited inputs, and none records which run it studied, so a kept run's export withholds them (GK B S1).
+_KEPT_RUN_WITHHELD_STUDIES = ("fmea_sweep", "eh_study", "eh_reference_design_report")
+
+
+def _kept_run_export(n) -> dict | None:
+    """The kept run's own solve, from its solve snapshot (`_stale_run_snapshot`), shaped as a held study
+    solve: its network, solver config and state, without `_KEPT_RUN_WITHHELD_STUDIES`. None without a
+    servable snapshot (a project saved before snapshots were kept), and the export stays refused."""
+    run = _stale_run_snapshot(n)
+    if run is None:
+        return None
+    return {"network": run.network, "cfg": run.cfg,
+            "state": {**run.state, **dict.fromkeys(_KEPT_RUN_WITHHELD_STUDIES)}}
+
+
+def _study_workbook_views(n, user: User, stored: bool = False) -> set[str]:
     """The labels of the views a workbook built from the study's solve fills (About's "In this
-    workbook" column reads "sheets: ..." for them); empty when that build is refused or fails."""
+    workbook" column reads "sheets: ..." for them); empty when that build is refused or fails.
+    `stored`: built as the export on request (a kept run's solve snapshot)."""
     import io
 
     from openpyxl import load_workbook
@@ -3529,7 +3562,7 @@ def _study_workbook_views(n, user: User) -> set[str]:
         return set()
     try:
         # AA 39: built on the `n` this read resolved, inside its window (no nested read).
-        resp = _get_results_workbook(n, "", True, False, None, user)
+        resp = _get_results_workbook(n, "", True, stored, None, user)
         if resp.status_code != 200:
             return set()
         about = load_workbook(io.BytesIO(resp.body))["About"]
@@ -3616,31 +3649,41 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     from services import study_solve
 
     study = None
+    kept = None
     if not _dispatch_ready(n):
         # A Guided study solved a private copy: its solve is the run to export (template-e2e 30).
         study = study_solve.fallback()
         if study is None:
             # "Not run yet" only when nothing was ever solved; a run kept after an edit, or whose dispatch
             # no longer fits the network, is out of date (the same 409 as a changed-inputs export).
-            if _kept_run_out_of_date(n):
+            if not _kept_run_out_of_date(n):
+                raise HTTPException(409, {
+                    "error_kind": "results_workbook_no_run",
+                    "message": WORKBOOK_NO_RUN_MESSAGE})
+            # The run's own solve snapshot (provenance-graph 14) is exported on request, labelled out of
+            # date: never the kept dispatch recombined with the edited inputs (RPT-09-SNAP-1, PG13-STALE-1).
+            kept = _kept_run_export(n)
+            if kept is None:
                 raise HTTPException(409, {
                     "error_kind": "results_workbook_stale",
                     "message": WORKBOOK_STALE_MESSAGE})
-            raise HTTPException(409, {
-                "error_kind": "results_workbook_no_run",
-                "message": WORKBOOK_NO_RUN_MESSAGE})
+            study = kept
         n = study["network"]
-        study_solve.note_study_read()  # the workbook exports the study's solve (te 58)
+        if kept is None:
+            study_solve.note_study_read()  # the workbook exports the study's solve (te 58)
     latest = _workbook_run(user)
     if run_id is not None:
         _refuse_other_run(run_id, latest, user)
     freshness = (solve_freshness() if study is None
+                 else {"inputs_changed_since_solve": True, "results_current": False} if kept
                  else {"inputs_changed_since_solve": False, "results_current": True})
     if not freshness.get("results_current") and not stored:
-        message = (WORKBOOK_STALE_MESSAGE if freshness.get("inputs_changed_since_solve") else
-                   "The solve recorded no input fingerprint, so these results cannot be shown "
-                   "to match the current inputs. Run the model again, or export the stored run instead.")
-        raise HTTPException(409, {"error_kind": "results_workbook_stale", "message": message})
+        message = (WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
+                   else WORKBOOK_UNCONFIRMED_MESSAGE)
+        # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
+        # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.
+        raise HTTPException(409, {"error_kind": "results_workbook_stale", "message": message,
+                                  "stored_export": True})
     template = _workbook_template()
     # A study's solve is judged by its own state (config, lost-load capture, adequacy report, settings,
     # result snapshots): never the live `_state`, which belongs to another solve (template-e2e 30).
@@ -3654,9 +3697,11 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     runs = [latest] if latest is not None else []
     # Only a held study's own solve has a verdict to show: a live LOPF workbook is not the study's run
     # (the study solves a private copy), whatever order the two ran in (GK B2 V1).
-    verdict = _workbook_verdict(_state, get_eh_study()) if study is not None else None
+    verdict = _workbook_verdict(_state, get_eh_study()) if study is not None and kept is None else None
     project = PyPSAService.get_loaded_project()
-    report = load_ic_report(_state)
+    # A kept run's snapshot records no investment or business case: one stored now may be from after the
+    # edit, so neither is shown with the run's figures (GK B on RPT-09-SNAP-1, S1).
+    report = None if kept else load_ic_report(_state)
     case_state = None
     ic_key = None
     if report is not None:
@@ -3668,7 +3713,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     # Business case 08a (C7): the stored report and its staleness on the same IC key
     # read; the export never runs it.
     from services.business_case.runner import REPORT_KEY as _BC_KEY
-    bc_report = _state.get(_BC_KEY)
+    bc_report = None if kept else _state.get(_BC_KEY)
     bc_state = _bc_staleness_now(bc_report, ic_key) if bc_report else None
     # The acting user covers the build too: the views whose routes read a
     # project's files resolve each run's project for this user first.

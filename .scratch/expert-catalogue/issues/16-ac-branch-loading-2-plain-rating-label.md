@@ -3,7 +3,7 @@
 
 # 16 Plain rating label for the AC branch loading answer (`ac-branch-loading/2`)
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none

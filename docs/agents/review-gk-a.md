@@ -152,3 +152,13 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 - A write gate is checked at write time under the store's lock from the resolver, every write path goes through that one seam, and records are never deleted, only hidden (#2491 G4-7).
 - An older fingerprint recipe vouches for a stamp only while each newer recipe provably hashes a subset of its inputs, checked mechanically over a single-edit corpus. Stamps are written only under the newest recipe, and plain and exact never cross (FP-OLD-1).
 - An "assumed" credit label covers every unit the engine can credit, not only the auto-rule's kind (#2477).
+
+## Standing rulings (GK A (49), recorded 2026-12-10)
+
+1. A fallback that picks a "default" value (e.g. condition `or "optimal"`) must not feed a decision that reads absence as meaningful. Decide from the saved source, not the display default (#2525).
+2. A pinned digest literal's comment names the commit that last moved it. Before accepting a re-pin, recompute the digest yourself on the base and on master in this container, importing the worktree, not the main checkout (#2511).
+3. A study run on a private context reads a frozen private copy of the project's sidecars, taken once at start, and records their digests. A later sidecar edit makes it stale or unknown, never current, and nothing the run writes reaches the project (#2554).
+4. A user's pick binds to the exact job they saw (job_id), never "the latest". A persisted pick writes its data files first and its index last, records each file's sha, and reads unknown when the files don't match (#2551).
+5. A freshness check is three-valued (fresh/stale/unknown), and any missing side is unknown (#2551).
+6. Per-period application of a stress or scenario member mutates a copy and copies back only that period's time-series hours, so static attributes are never compounded across periods (#2552).
+7. A split-element reader validates each share itself (finite, in (0,1]) as well as the sum, because a NaN sum passes a `>` tolerance check (#2547).

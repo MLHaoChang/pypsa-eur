@@ -411,8 +411,7 @@ _LOAD_SCALER_KEYS = ("multi_investment_periods", "load_scalers", "load_scalers_b
 
 # The keys load growth reads (homer-parity 04a): a PUT touching one of them
 # re-derives the multipliers while a rate is stored or submitted.
-_LOAD_GROWTH_KEYS = ("multi_investment_periods", "investment_periods", "load_scalers",
-                     "load_scalers_by_carrier", "load_growth_pct_per_year", "load_growth_base_year")
+from services.solver.load_growth import PUT_KEYS as _LOAD_GROWTH_KEYS  # noqa: E402
 
 
 def _derive_load_growth(submitted: dict, stored_cfg) -> None:

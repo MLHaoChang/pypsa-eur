@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { useUIStore } from '../../store/uiStore'
 import { networkApi } from '../../api/network'
-import { ioApi } from '../../api/io'
+import { WorkbookStaleError, ioApi } from '../../api/io'
 import { workbookApi } from '../../api/workbook'
 import { projectsApi } from '../../api/projects'
 import {
@@ -16,7 +16,8 @@ import {
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
 import {
-  ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookBlocked, useWorkbookViews, workbookBlock, type WorkbookChoice,
+  ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookBlocked, useWorkbookRun, useWorkbookViews, workbookBlock,
+  type WorkbookChoice,
 } from '../../layout/sidebar/ResultsWorkbookPicker'
 
 export type ExportFormat = 'bundle' | 'netcdf' | 'csv' | 'excel' | 'matpower' | 'workbook' | 'input' | 'template'
@@ -25,6 +26,12 @@ export default function ExportsTab() {
   const projectName = useUIStore(s => s.projectName)
   const [exportFmt, setExportFmt] = useState<ExportFormat>(() => useUIStore.getState().ioModalFormat ?? 'bundle')
   const [workbook, setWorkbook] = useState<WorkbookChoice>(WORKBOOK_DEFAULT)
+  // The route's sentence when the results no longer match the inputs and the last run can still be
+  // exported (reports 09): shown in place, with the button for it. A new format or tab choice clears it,
+  // and so does a new run (a finished solve refetches the run); a remount starts without it.
+  const [staleNotice, setStaleNotice] = useState<string | null>(null)
+  const workbookRunId = useWorkbookRun(exportFmt === 'workbook').data?.run_id ?? null
+  useEffect(() => { setStaleNotice(null) }, [exportFmt, workbook, workbookRunId])
   const workbookViews = useWorkbookViews(exportFmt === 'workbook')
   const workbookBlocked = useWorkbookBlocked(exportFmt === 'workbook')
   const workbookOff = exportFmt === 'workbook'
@@ -59,7 +66,7 @@ export default function ExportsTab() {
   }
   const inputOff = exportFmt === 'input' && !currentProject
 
-  const handleExport = async () => {
+  const handleExport = async (stored = false) => {
     setExporting(true)
     try {
       let blob: Blob
@@ -73,7 +80,7 @@ export default function ExportsTab() {
         blob = await projectsApi.downloadBundle(currentProject)
         ext = '.pypsaproj.zip'
       } else if (exportFmt === 'workbook') {
-        const wb = await ioApi.exportResultsWorkbook(workbook.extra, workbook.all)
+        const wb = await ioApi.exportResultsWorkbook(workbook.extra, workbook.all, stored)
         if (!wb) {
           toast.error('Run the model first: the results workbook holds the solved results.')
           return
@@ -98,8 +105,10 @@ export default function ExportsTab() {
       const a = document.createElement('a')
       a.href = url; a.download = fname; a.click()
       URL.revokeObjectURL(url)
+      setStaleNotice(null)
       toast.success(`Downloaded ${fname}`)
     } catch (e) {
+      if (e instanceof WorkbookStaleError) { setStaleNotice(e.message); return }
       toast.error(['workbook', 'input', 'template', 'excel'].includes(exportFmt) && e instanceof Error && !('isAxiosError' in e) ? e.message : 'Export failed')
     } finally { setExporting(false) }
   }
@@ -159,7 +168,18 @@ export default function ExportsTab() {
               </div>
             </label>
             {f.id === 'workbook' && exportFmt === 'workbook' && (
-              <ResultsWorkbookPicker value={workbook} onChange={setWorkbook} />
+              <ResultsWorkbookPicker value={workbook} onChange={setWorkbook}
+                onExportStored={() => void handleExport(true)} exporting={exporting} />
+            )}
+            {f.id === 'workbook' && exportFmt === 'workbook' && staleNotice && (
+              <div className="mt-2 ml-7 text-[10px]" data-testid="workbook-stale">
+                <p role="status" className="text-warn">{staleNotice}</p>
+                <button type="button" data-testid="workbook-export-stored" disabled={exporting}
+                  onClick={() => void handleExport(true)}
+                  className="mt-1 px-2.5 py-1 border border-border rounded text-[11px] text-text hover:border-accent/50 disabled:opacity-50 transition-colors">
+                  Export the last run
+                </button>
+              </div>
             )}
           </div>
         ))}
@@ -169,7 +189,7 @@ export default function ExportsTab() {
         Files are downloaded to your browser's default download folder. To change the folder, update your browser settings.
       </p>
       <div className="flex gap-2 justify-end">
-        <button onClick={handleExport} disabled={exporting || workbookOff || inputOff}
+        <button onClick={() => void handleExport()} disabled={exporting || workbookOff || inputOff}
           className="flex items-center gap-1.5 px-4 py-1.5 bg-accent text-white rounded text-xs font-semibold hover:bg-accent/90 disabled:opacity-50 transition-colors">
           <Download size={12} /> {exporting ? `Preparing… ${elapsed} s` : 'Download File'}
         </button>

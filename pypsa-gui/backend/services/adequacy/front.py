@@ -757,6 +757,54 @@ def _fmt(x: float) -> str:
     return f"{x:,.0f}" if abs(x) >= 10 else f"{x:.3g}"
 
 
+# A point's island refusal (``solver_service``: ``island_refused: <why>``) in
+# the field's words, naming where to fix it (C#02; UX rule #1466: no engine
+# key or file name). Matched on the reasons ``services/solver/island.py``
+# raises; the point's ``condition`` keeps the engine text.
+_ISLAND_REFUSED = "island_refused: "
+_ISLAND_LINES = (
+    (
+        "has no island_config.json",
+        "Island requirements: not saved yet. Save them in the Island block of Grid study.",
+    ),
+    (
+        "is not a valid island config",
+        "Island requirements: saved but not valid. Fix them in the Island block of Grid study.",
+    ),
+    (
+        "run on the plain solve only",
+        "Island requirements: cannot be used with Solver settings: Solve strategy.",
+    ),
+    (
+        "campus_input.yaml",
+        "Island requirements: the campus electrical inputs could not be read.",
+    ),
+    (
+        "island_cuts.json",
+        "Island requirements: the applied island cuts are not valid. "
+        "Apply or take back cuts in Grid study.",
+    ),
+    (
+        "snapshots",
+        "Island requirements: need at least two evenly spaced time steps in each period. "
+        "Change the Snapshot window in Model Horizon.",
+    ),
+)
+_ISLAND_OTHER = (
+    "Island requirements: cannot be used for this solve. "
+    "Check them in the Island block of Grid study."
+)
+
+
+def refusal_line(status: str) -> str | None:
+    """The plain line for a point refused before its solve, opening with the
+    field label and naming the action; None for any other status."""
+    if not status.startswith(_ISLAND_REFUSED):
+        return None
+    why = status[len(_ISLAND_REFUSED) :]
+    return next((line for key, line in _ISLAND_LINES if key in why), _ISLAND_OTHER)
+
+
 def degenerate_findings(
     points: list[dict],
     lever: str,
@@ -774,12 +822,17 @@ def degenerate_findings(
         if not points:
             return {"axes": axes, "all": False, "text": None}
         words = sorted({str(p.get("status")) for p in points})
+        plain = sorted({line for line in map(refusal_line, words) if line})
+        rest = [w for w in words if not refusal_line(w)]
+        text = (
+            f"No point solved ({', '.join(rest)}), so there is no front to read."
+            if rest
+            else "No point solved, so there is no front to read."
+        )
         return {
             "axes": axes,
             "all": False,
-            "text": (
-                f"No point solved ({', '.join(words)}), so there is no front to read."
-            ),
+            "text": " ".join([*plain, text]),
         }
     rel_b = [p["point"].get("reliability_binding") for p in ok]
     lever_words = "ENS target" if lever == "ens_cap" else "reserve margin"
@@ -983,6 +1036,7 @@ def run_front_study(
     pack=None,
     log_queue=None,
     stop_event=None,
+    storage_dir=None,
 ) -> dict:
     """The front over ``levels`` (reliability lever) × ``co2_caps_t`` (t/yr,
     ``None`` = uncapped).
@@ -1057,7 +1111,9 @@ def run_front_study(
         "aborted": False,
     }
     try:
-        with PyPSAService.solving_context(ProjectContext(network=base)):
+        with PyPSAService.solving_context(
+            ProjectContext(network=base, storage_dir=storage_dir)
+        ):
             _sweep(
                 result,
                 points,

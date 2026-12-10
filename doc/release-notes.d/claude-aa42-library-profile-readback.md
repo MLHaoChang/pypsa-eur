@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant now reads back `import_library_series` from the organization's Library (the stored values against the uploaded file) and `set_active_profile` from the LLM profile store, so a call that stored nothing, or the wrong thing, no longer reads as done.

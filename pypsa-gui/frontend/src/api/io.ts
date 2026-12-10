@@ -10,10 +10,19 @@ export interface ResultsWorkbookView {
 
 /** The run a results workbook holds: the latest completed run; null when none is recorded. */
 export interface ResultsWorkbookRun { run_id: string; started_at: string | null }
-/** `blocked`: why the workbook cannot be exported, in the route's own words (a kept run out of date). */
-export interface ResultsWorkbookListing { views: ResultsWorkbookView[]; run: ResultsWorkbookRun | null; blocked?: string | null }
+/** `blocked`: why the workbook cannot be exported, in the route's own words (a kept run out of date).
+ *  `stored_export`: that run exports as it was solved, from its own solve snapshot, on request (RPT-09-SNAP-1). */
+export interface ResultsWorkbookListing {
+  views: ResultsWorkbookView[]; run: ResultsWorkbookRun | null; blocked?: string | null; stored_export?: boolean
+}
 
 export const EXPORT_TIMEOUT_MS = 600000
+
+/** A results-workbook refusal that `stored=true` lifts (the route's `stored_export`): the results no longer
+ *  match the inputs, and the stored run can still be exported, labelled out of date (reports 09). */
+export class WorkbookStaleError extends Error {
+  constructor(message: string) { super(message); this.name = 'WorkbookStaleError' }
+}
 
 /** A blob-typed request returns its JSON error as a Blob: read the server's `detail` sentence. */
 export async function blobErrorReason(e: unknown): Promise<string | null> {
@@ -43,13 +52,15 @@ export const ioApi = {
   /** The result views a workbook can hold; `selected` = included by the project's cards. */
   /** No error toast: the chooser says in place that the tabs could not be listed. */
   resultsWorkbookViews: () => client.get<ResultsWorkbookListing>('/results/workbook/views', { skipErrorToast: true })
-    .then((r): ResultsWorkbookListing => ({ views: r.data.views, run: r.data.run ?? null, blocked: r.data.blocked ?? null })),
-  /** The results workbook (RW-TABS-1): the cards' views plus `views`, or every view with `all`.
-   *  Null before a solve (204). A refusal carries the backend's sentence in its Blob body. */
-  exportResultsWorkbook: async (views: string[], all: boolean): Promise<Blob | null> => {
+    .then((r): ResultsWorkbookListing => ({ views: r.data.views, run: r.data.run ?? null, blocked: r.data.blocked ?? null,
+      stored_export: r.data.stored_export === true })),
+  /** The results workbook (RW-TABS-1): the cards' views plus `views`, or every view with `all`; `stored`
+   *  exports the stored run although the inputs changed (About says so). Null before a solve (204). A refusal
+   *  carries the backend's sentence in its Blob body; one that `stored` lifts throws `WorkbookStaleError`. */
+  exportResultsWorkbook: async (views: string[], all: boolean, stored = false): Promise<Blob | null> => {
     try {
       const r = await client.get('/results/workbook.xlsx', {
-        params: { views: views.join(','), all: all || undefined },
+        params: { views: views.join(','), all: all || undefined, stored: stored || undefined },
         responseType: 'blob', timeout: 180000, skipErrorToast: true,
       })
       return r.status === 204 ? null : r.data as Blob
@@ -59,6 +70,7 @@ export const ioApi = {
         try {
           const d = JSON.parse(await body.text())?.detail
           const msg = typeof d === 'string' ? d : d?.message
+          if (msg && d?.stored_export === true) throw new WorkbookStaleError(msg)
           if (msg) throw new Error(msg)
         } catch (inner) { if (inner instanceof Error && !(inner instanceof SyntaxError)) throw inner }
       }
