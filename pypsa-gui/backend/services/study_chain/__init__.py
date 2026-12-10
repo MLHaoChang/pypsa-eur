@@ -294,16 +294,43 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
         return None, f"{exc}, so the default study basis cannot be built", True
 
 
+def _overridden(project_dir, basis: dict | None, is_default: bool) -> list[str]:
+    """The criteria of a stored ``basis`` that differ from the template
+    default (value, rule, unit, source, cite or note), so a view can show
+    the source per criterion. The settings' criteria are never listed (they
+    are read live); none when the default cannot be built."""
+    if basis is None or is_default:
+        return []
+    default, _, _ = _basis_of(project_dir, None)
+    if default is None:
+        return []
+    return sorted(
+        cid
+        for cid, c in basis["criteria"].items()
+        if cid not in B.SETTINGS_CRITERIA and c != default["criteria"].get(cid)
+    )
+
+
+def _basis_view(project_dir, basis, problem, is_default) -> dict:
+    return {
+        "basis": basis,
+        "default": is_default,
+        "problem": problem,
+        "overridden": _overridden(project_dir, basis, is_default),
+    }
+
+
 def study_basis(project_dir) -> dict:
-    """``{"basis", "default", "problem"}``: the project's study basis (the
-    template default when none is stored), or None with the problem named."""
+    """``{"basis", "default", "problem", "overridden"}``: the project's study
+    basis (the template default when none is stored), or None with the problem
+    named; ``overridden`` lists the criteria that differ from the default."""
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
     if problem is None:
         problem = _parse(stored)[2]
     if problem is not None:
-        return {"basis": None, "default": False, "problem": problem}
+        return _basis_view(project_dir, None, problem, False)
     basis, problem, default = _basis_of(project_dir, stored)
-    return {"basis": basis, "default": default, "problem": problem}
+    return _basis_view(project_dir, basis, problem, default)
 
 
 def _valid_records(records: Mapping) -> dict[str, dict]:
@@ -378,7 +405,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "problems": problems,
         "network": {"compared": probe.fingerprint is not None, "note": probe.note},
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
-        "basis": {"basis": basis, "default": basis_default, "problem": basis_problem},
+        "basis": _basis_view(project_dir, basis, basis_problem, basis_default),
         "stages": stages,
     }
 

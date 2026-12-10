@@ -101,10 +101,24 @@ export interface StudyBasisState {
   basis: StudyBasis | null
   default: boolean
   problem: string | null
+  /** The criteria a stored basis changed from the template default (40b S2); settings never listed. */
+  overridden?: string[]
 }
 
 export const studyBasisApi = {
   get: (project: string) =>
     client.get(`/projects/${encodeURIComponent(project)}/study-chain`, { skipErrorToast: true } as never)
       .then(r => (r.data as { basis: StudyBasisState }).basis),
+  /** Override one criterion as a user choice, with why. 422 names the criterion and field; nothing is stored. */
+  putCriterion: (project: string, cid: string, value: StudyCriterion['value'], note: string) =>
+    client.put(
+      `/projects/${encodeURIComponent(project)}/study-chain/basis/criteria/${encodeURIComponent(cid)}`,
+      { value, note }, { skipErrorToast: true } as never,
+    ).then(r => r.data as StudyBasisState),
+  /** Replace the system boundary; the criteria stay as stored. */
+  putBoundary: (project: string, boundary: StudyBoundary) =>
+    client.put(
+      `/projects/${encodeURIComponent(project)}/study-chain/basis/boundary`,
+      boundary, { skipErrorToast: true } as never,
+    ).then(r => r.data as StudyBasisState),
 }

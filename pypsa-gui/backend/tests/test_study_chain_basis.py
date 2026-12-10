@@ -869,3 +869,17 @@ def test_a_stored_setting_that_disagrees_reads_live_and_stales_its_judge(proj):
     for stage in R.STAGES:
         judged = "co2" in B.STAGE_CRITERIA[stage]
         assert ("basis:co2" in (states[stage].get("stale_because") or [])) == judged, stage
+
+
+def test_overridden_lists_each_criterion_that_differs_from_the_default(proj):
+    """S2b's per-row source: only the criteria changed from the template
+    default are listed; a stored copy of the default lists none, and the
+    settings' criteria never show (they are read live)."""
+    assert study_chain.study_basis(proj)["overridden"] == []
+    study_chain.store_basis(proj, study_chain.study_basis(proj)["basis"])
+    assert study_chain.study_basis(proj)["overridden"] == []
+    study_chain.override_criterion(proj, "thd", 2.0, "the DSO's allocation")
+    _set_setting(proj, "co2", 5000.0)
+    got = study_chain.study_basis(proj)
+    assert got["overridden"] == ["thd"]
+    assert study_chain.chain_state(proj, NET)["basis"]["overridden"] == ["thd"]

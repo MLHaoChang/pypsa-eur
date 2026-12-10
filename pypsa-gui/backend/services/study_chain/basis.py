@@ -540,7 +540,7 @@ def _co2(config: Mapping) -> dict:
             "unit": "t/yr",
             "pass_rule": REPORTED,
             "source": USER_CHOICE,
-            "note": "no CO2 cap set: emissions are reported, not judged",
+            "note": "no CO₂ limit set in Goal: emissions are reported, not judged",
         }
     if not (_finite(cap) and cap > 0):
         raise _unreadable("co2_limit_t_per_yr")
@@ -549,7 +549,7 @@ def _co2(config: Mapping) -> dict:
         "unit": "t/yr",
         "pass_rule": AT_MOST,
         "source": USER_CHOICE,
-        "note": "the project's CO2 cap (solver settings)",
+        "note": "the project's CO₂ limit, set in Goal",
     }
 
 
@@ -562,7 +562,7 @@ def _cfe(config: Mapping) -> dict:
             "unit": "%",
             "pass_rule": REPORTED,
             "source": USER_CHOICE,
-            "note": "no CFE target set: the CFE share is reported, not judged",
+            "note": "no carbon-free energy target set in Goal: the share is reported, not judged",
         }
     if not (_finite(share) and 0 < share <= 1):
         raise _unreadable("min_cfe_share")
@@ -571,7 +571,7 @@ def _cfe(config: Mapping) -> dict:
         "unit": "%",
         "pass_rule": AT_LEAST,
         "source": USER_CHOICE,
-        "note": "the project's CFE target (solver settings)",
+        "note": "the project's carbon-free energy target, set in Goal",
     }
 
 
