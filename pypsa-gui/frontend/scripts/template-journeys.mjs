@@ -108,6 +108,7 @@ async function extraJourneys(ctx, t, projectName) {
     await L.chooseMode(ctx, 'Expert')
     await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
     await page.getByRole('tab', { name: 'Summary', exact: true }).or(page.getByText('Summary', { exact: true })).locator('visible=true').first().click()
+    await L.shot(ctx, 'DEBUGsummary')
     const solve = page.getByRole('button', { name: /^Run the solve/ })
     if (await solve.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
       await solve.click()
