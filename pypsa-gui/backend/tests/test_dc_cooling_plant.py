@@ -1034,3 +1034,16 @@ def test_an_undersized_plant_names_the_period_only_when_staged():
     with pytest.raises(DcLoadError) as staged:
         _spec(STAGED, phases=phases, cooling={})
     assert re.search(r"at peak\) in 20\d\d and there is no", str(staged.value))
+
+
+def test_a_lossy_store_that_never_refills_settles_on_its_fixed_point():
+    # From full, the 1 %/h loss outruns the 0.5 MW spare, so the level falls
+    # without clipping; it settles near 36 MWh, enough for the 1 MWh deficit.
+    heat = [9.5] * 10 + [11.0]
+    assert _covers(heat, storage=100.0, loss=0.01)
+    # A 50 MWh deficit is beyond that fixed point.
+    assert not _covers([9.5] * 10 + [60.0], storage=100.0, loss=0.01)
+
+
+def test_non_finite_hour_weights_do_not_cover():
+    assert not _covers([8, 8, 12, 12], loss=0.01, hours=[1, np.nan, 1, 1])
