@@ -3,7 +3,7 @@
 
 # 58 — The edit-lock banner shows an em dash
 
-Status: ready-for-agent
+Status: done
 Gated: UX
 Type: wording
 
