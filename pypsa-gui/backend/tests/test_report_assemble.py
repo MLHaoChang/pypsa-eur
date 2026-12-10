@@ -21,7 +21,7 @@ from models.report import Callout, FigureRef, Field, ReportDocument, TableRef
 from services import figure_words as FW
 from services.adequacy.study_report import build_study_report
 from services.reports import formatting as F
-from services.reports.assemble import evidence_only_document
+from services.reports.assemble import _plain_line, evidence_only_document
 from services.reports.docx_writer import SECTION_TITLES
 from services.reports.evidence import (
     NO_STUDY_HINT_DISPLAY,
@@ -179,7 +179,7 @@ def test_executive_summary_puts_gaps_then_disclosures_before_the_headline():
     assert all(g["detail"] in t for g, t in zip(ev.evidence_gaps, gap_texts))
     disc_texts = [b.text for b in summary.blocks
                   if b.type == "callout" and b.kind == "disclosure"]
-    assert disc_texts == ev.required_disclosures
+    assert disc_texts == [_plain_line(t) for t in ev.required_disclosures]
     headline = next(b for b in summary.blocks if b.type == "table_ref")
     assert headline.table_id == "headline"
 
@@ -427,7 +427,7 @@ def test_a_list_of_like_records_is_a_table_not_json():
 # ── saved Results charts (ui-modern 02 slice 7a) ─────────────────────────
 
 
-MASTER_GOLDEN = "515d84d2559604f226a68826688c2166c185385b5329c9bd31e100ad3e8abe97"
+MASTER_GOLDEN = "bb1ab14d1688d1829471ac1e64bf9565e3e3f958f2eb09730d612c88469cfb4e"
 
 
 def test_only_the_figure_name_moved_the_golden(monkeypatch):
@@ -450,7 +450,7 @@ def test_no_saved_charts_leaves_the_document_byte_equal_to_masters():
 
     from services.reports.chart_snapshots import ReportFigures
 
-    golden = "44db0fbe0a78edcd0b8443e4e0d9d5ca289f341fcd827ed3b2978c1b3524b60e"
+    golden = "b5f025ce43c3d76ae06cf14e79e5fafeaf21af2b15eedae8dad8f47f9663a413"
     ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())
     for pngs in ({}, ReportFigures({}, [])):
         doc = evidence_only_document(ev, title="Client report", report_id="0123456789abcdef", figure_pngs=pngs)
@@ -521,6 +521,13 @@ def test_display_lines_and_headline_labels_leave_the_hash_alone():
     from services.reports import assemble as A
 
     assert A._plain_line("Investment case — the inputs changed.") == "Investment case: the inputs changed."
+    assert A._plain_line("tea — LCOH skipped: no links") == (
+        "Techno-economic summary (LCOE / LCOH): LCOH skipped: no links")
+    assert A._plain_line("fmea_top — the class-B Link sweep was not run.") == (
+        "Residual failure modes (FMEA top-N): the class-B Link sweep was not run.")
+    assert A._plain_line("cost — the engine's own standing note, which travels with this result: x") == (
+        "Cost at target: the engine's own standing note, which travels with this result: x")
+    assert A._plain_line("Q — not established (x was never run)") == "Q: not established (x was never run)"
     assert A._plain_line("Name the engine — and its fidelity") == "Name the engine — and its fidelity"
     ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())
     ev = ev.model_copy(update={"required_disclosures": ["Investment case — the inputs changed."]})
@@ -539,3 +546,22 @@ def test_headline_labels_apply_to_the_network_headline_only():
     assert [f.value for f in out][:2] == ["5.00", "3.00"]            # the unit is in the label only
     other = A._fields({"emissions_tCO2": 3.0, "basis": "b"}, section_id="capacity")
     assert [f.key for f in other] == ["emissions_tCO2", "basis"]
+
+
+def test_chat_no_study_hint_does_not_name_the_replaced_report():
+    """Reports issue 13: the chat hint names the study, not the retired ReferenceDesignReport."""
+    from services.chat_tools import _ADEQUACY_NO_DATA_HINTS as H
+
+    assert "ReferenceDesignReport" not in H["eh_reference_design"]
+    assert "run_eh_study" in H["eh_reference_design"]
+
+
+def test_figure_tables_declare_their_right_columns():
+    """Reports issues 15 and 20: assumptions Value and the grid-readiness figures are right-aligned."""
+    from services.reports.assemble import _right_columns
+
+    assert _right_columns("template_ledger", ["Assumption", "Value", "Unit", "Source", "Note"]) == [1]
+    cols = ["Requirement", "Limit", "Project", "Verdict", "After battery/UPS", "Assumed", "Source"]
+    assert _right_columns("grid_readiness", cols) == [1, 2, 4]
+    assert _right_columns("grid_readiness", cols[:4] + cols[5:]) == [1, 2]
+    assert _right_columns("fmea_top", ["Rank"]) == []

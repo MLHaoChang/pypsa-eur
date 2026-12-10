@@ -22,7 +22,7 @@ from models.energy_hub import ReferenceDesignReport, SectionState, empty_section
 from services.llm_fake import FakeProvider
 from services.llm_provider import LLMEvent
 from services.reports import store
-from services.reports.assemble import EXECUTIVE_SUMMARY_ID
+from services.reports.assemble import EXECUTIVE_SUMMARY_ID, _plain_line
 from services.reports.evidence import collect_evidence, evidence_hash
 from services.reports.report_job import (
     ReportJobInFlight,
@@ -219,7 +219,7 @@ def test_required_disclosures_stay_as_callouts_when_the_prose_omits_them(tmp_pat
     summary = _by_id(doc)[EXECUTIVE_SUMMARY_ID]
     callouts = [b.text for b in summary.blocks if b.type == "callout" and b.kind == "disclosure"]
     for line in evidence.required_disclosures:
-        assert line in callouts, line
+        assert _plain_line(line) in callouts, line
     fmea = _by_id(doc)["fmea_top"]
     assert any(b.type == "callout" and "Link-primary residual risk" in b.text
                for b in fmea.blocks)

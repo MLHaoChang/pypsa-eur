@@ -268,6 +268,18 @@ def test_solver_settings_set_co2_cfe_and_the_cost_basis():
     assert (c["cfe"]["value"], c["cfe"]["pass_rule"]) == (90.0, ">=")
 
 
+def test_the_cfe_notes_are_full_sentences():
+    """Reports issue 19: both CFE basis notes end with a full stop."""
+    assert (
+        B._cfe({"min_cfe_share": 0.9})["note"]
+        == "the project's carbon-free energy target, set in Goal."
+    )
+    assert B._cfe({})["note"] == (
+        "no carbon-free energy target set in Goal: the share is reported, not judged."
+    )
+    assert B._cfe({"min_cfe_share": 0})["note"].endswith(".")
+
+
 def test_a_project_without_a_template_still_has_a_complete_basis(tmp_path):
     (tmp_path / "metadata.json").write_text(json.dumps({"name": "p"}))
     state = study_chain.study_basis(tmp_path)
