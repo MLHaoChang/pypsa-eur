@@ -380,6 +380,11 @@ def model_names() -> dict[str, dict[str, str]]:
     """`frontend/src/catalogue/modelNames.generated.json`: model name → plain name per scope, for the raw-name guard."""
     out: dict[str, dict[str, str]] = {}
     for e in entries():
+        if e.scope == OUTPUT_SCOPE:
+            # The generator writes the solver output names under this scope and would overwrite the entry.
+            raise ValueError(
+                f"catalogue scope '{OUTPUT_SCOPE}' is reserved for solver output names ({e.id})"
+            )
         out.setdefault(e.scope, {})[e.model_name] = e.plain_name
     return out
 

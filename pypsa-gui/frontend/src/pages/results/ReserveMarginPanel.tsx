@@ -296,7 +296,7 @@ function DeratingTable({ assets }: { assets: ReserveMarginAsset[] }) {
             <th className="text-left font-medium py-1 pr-3">Kind</th>
             <th
               className="text-left font-medium py-1 pr-3"
-              title="The capacity in the SOLVED plan (`p_nom_opt` for an extendable — the capacity this standard forced into being), not the candidate's bound."
+              title="The capacity in the SOLVED plan (the optimised capacity for an extendable — the capacity this standard forced into being), not the candidate's bound."
             >
               Built capacity
             </th>

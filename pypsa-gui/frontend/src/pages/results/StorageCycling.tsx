@@ -335,7 +335,7 @@ export default function StorageCycling() {
           <span className="ml-2 text-[10px] font-normal text-muted">{periodLabel}</span>
         </h3>
         <p className="text-[11px] text-muted mt-1">
-          Equivalent full cycles per storage unit. Cycle = Σ |p| × Δt ÷ (2 × p_nom_opt × max_hours)
+          Equivalent full cycles per storage unit. Cycle = Σ |p| × Δt ÷ (2 × optimised capacity × max_hours)
           — counts charge AND discharge throughput so a battery doing one full discharge + one
           full recharge reads as exactly 1 cycle.
         </p>
