@@ -437,8 +437,15 @@ def test_a_stale_run_export_takes_nothing_written_after_the_edit(
 
     from tests.test_results_workbook import _report
 
+    from services import study_solve
+
     _solved_site(client, site, "pg14_workbook_after_edit")
     _edit(client, "generators", "g", "marginal_cost", 25.0)
+    # The run's own solve, not a Guided study's: no study verdict, and no study read is noted.
+    monkeypatch.setattr(results_router, "_workbook_verdict",
+                        lambda *a, **k: pytest.fail("a kept run's export shows no study verdict"))
+    monkeypatch.setattr(study_solve, "note_study_read",
+                        lambda *a, **k: pytest.fail("a kept run's export is not a study read"))
     params = {"stored": "true", "all": "true"}
     before = client.get("/api/results/workbook.xlsx", params=params)
     assert before.status_code == 200, before.text
@@ -666,6 +673,9 @@ def test_the_workbook_chooser_blocks_nothing_while_a_study_solve_is_exported(
     monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: True)
     monkeypatch.setattr(study_solve, "fallback", lambda *a, **k: object())
     monkeypatch.setattr(study_solve, "note_study_read", lambda *a, **k: None)
-    monkeypatch.setattr(R, "_study_workbook_views", lambda n, user: set())
+    monkeypatch.setattr(R, "_study_workbook_views", lambda n, user, stored=False: set())
+    # A kept run's snapshot is not offered either: the study's solve is the one exported (RPT-09-SNAP-1).
+    monkeypatch.setattr(R, "_kept_run_export", lambda n: object())
     r = client.get("/api/results/workbook/views")
     assert r.status_code == 200 and r.json()["blocked"] is None
+    assert "stored_export" not in r.json()

@@ -3438,16 +3438,15 @@ def _workbook_template():
     return flow_service.read_template(project_dir) if project_dir else None
 
 
-def _workbook_scope(n, template, cfg=None) -> dict:
-    """The cards the project has switched on, as Flow reads them (RW-TABS-1). ``cfg``: the solver config
-    of the run exported (a kept run's snapshot), in place of the live one."""
+def _workbook_scope(n, template) -> dict:
+    """The cards the project has switched on, as Flow reads them (RW-TABS-1)."""
     from services import flow_scope, network_lengths
 
     project_dir = network_lengths.active_project_dir()
     no_load = flow_scope.no_load_plant(template, len(n.loads))
     if project_dir:
         # The live config decides the sub-options it owns (load flow, N-1), as Flow does.
-        cfg = _state.get("solver_config") if cfg is None else cfg
+        cfg = _state.get("solver_config")
         settings = dataclasses.asdict(cfg) if dataclasses.is_dataclass(cfg) else None
         return flow_scope.read_scope(project_dir, template, settings, no_load=no_load)
     return flow_scope.effective_preset(flow_scope.preset_for(None)[1],
@@ -3681,7 +3680,7 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     # result snapshots): never the live `_state`, which belongs to another solve (template-e2e 30).
     held = {} if study is None else study["state"]
     cfg = _state.get("solver_config") if study is None else study["cfg"]
-    scope = _workbook_scope(n, template, cfg if kept else None)
+    scope = _workbook_scope(n, template)
     try:
         included = resolve_views(scope, views.split(","), all_views)
     except UnknownView as exc:
