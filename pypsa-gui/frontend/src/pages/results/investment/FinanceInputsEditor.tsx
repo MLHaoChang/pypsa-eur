@@ -85,8 +85,7 @@ function PctField({ label, hint, value, onChange, errors }: {
   return (
     <Row label={`${label} (%)`} hint={hint} errors={errors}>
       {a => <NumInput step="any" placeholder={NOT_STATED} {...a}
-                      className={`${input} w-28`} value={toPct(value)}
-                      onChange={v => onChange(v !== null && v === toPct(value) ? (value as number) : fromPct(v))} />}
+                      className={`${input} w-28`} value={toPct(value)} onChange={v => onChange(fromPct(v))} />}
     </Row>
   )
 }
@@ -164,8 +163,9 @@ function BlurInput({ label, a11y, shown, commit, report, width = 'w-40' }: {
            onFocus={() => setFocused(true)} onChange={e => setText(e.target.value)}
            onBlur={() => {
              setFocused(false)
-             // An unedited blur writes nothing: a shown (rounded) value must never replace the stored one.
-             if (text === shown) { setBad(false); report(key, null); return }
+             // An unedited blur of a shown value writes nothing: a rounded display must never replace the stored
+             // share. A blank stays as before (a blank new row is dropped), so no null reaches the server.
+             if (text === shown && shown !== '') { setBad(false); report(key, null); return }
              const ok = commit(text)
              setBad(!ok); report(key, ok ? null : label)
            }} />

@@ -200,6 +200,18 @@ describe('FinanceInputsEditor', () => {
     expect(body.debt[0].rate).toEqual([0.05, 0.055])
   })
 
+  it('a blank new per-asset row is dropped on blur, so no null is saved', async () => {
+    renderEditor()
+    await screen.findByTestId('fi-tranche-1')
+    fireEvent.change(screen.getByLabelText('Degradation: new asset'), { target: { value: 'wind' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add a degradation rate for this asset' }))
+    const row = screen.getByLabelText('Degradation (%), wind')
+    fireEvent.focus(row); fireEvent.blur(row)
+    fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
+    await waitFor(() => expect(api.putFinance).toHaveBeenCalled())
+    expect(Object.keys((putBody() as Record<string, any>).degradation_by_asset)).toEqual(['pv', 'bess'])
+  })
+
   it('an edited single rate and list still convert from %', async () => {
     renderEditor()
     await screen.findByTestId('fi-tranche-1')
