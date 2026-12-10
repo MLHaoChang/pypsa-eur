@@ -11,7 +11,7 @@ import { AssumedChip } from '../AssumedChip'
 import { BoundaryEditor, CriterionEditor, isOverridable } from './BasisEditors'
 import {
   BASIS_PROBLEM_LEAD, CRITERION_LABEL, CRITERION_ORDER, GOAL_CRITERIA, GOALS_ABOVE, GRID_ROLE_WORDS,
-  PASS_RULE_WORDS, SEE_FULL_BASIS, problemText, SOURCE_WORDS, plainSentence, pocText, sourceKind, sourceText, valueText,
+  PASS_RULE_WORDS, SEE_FULL_BASIS, gridCodeView, problemText, SOURCE_WORDS, plainSentence, pocText, sourceKind, sourceText, valueText,
 } from './studyBasisWords'
 
 /** The query key both views share (`api/studyChain`); invalidate it after any write that moves the basis. */
@@ -95,10 +95,11 @@ export function StudyBasisCard() {
   )
 }
 
-function SourceCell({ id, c, isDefault, overridden }: {
-  id: string, c: StudyCriterion, isDefault: boolean, overridden: readonly string[]
+function SourceCell({ id, c, isDefault, overridden, held }: {
+  id: string, c: StudyCriterion, isDefault: boolean, overridden: readonly string[],
+  held: Readonly<Record<string, string>>,
 }) {
-  const kind = sourceKind(id, c, isDefault, overridden)
+  const kind = sourceKind(id, c, isDefault, overridden, held)
   if (kind === 'goal') {
     return (
       <button type="button" data-testid={`study-basis-row-${id}-goal`} onClick={openReliabilityGoal}
@@ -108,7 +109,9 @@ function SourceCell({ id, c, isDefault, overridden }: {
   return (
     <span className="inline-flex items-baseline gap-x-1 whitespace-nowrap">
       {SOURCE_WORDS[kind]}
-      {kind === 'default' && <AssumedChip bare testId={`study-basis-row-${id}-assumed`} />}
+      {(kind === 'default' || (id in held && c.source === 'user_choice')) && (
+        <AssumedChip bare testId={`study-basis-row-${id}-assumed`} />
+      )}
     </span>
   )
 }
@@ -122,6 +125,7 @@ export function StudyBasisTable() {
   const [editingBoundary, setEditingBoundary] = useState(false)
   const overridden = q.data?.overridden ?? []
   const defaults = q.data?.defaults ?? {}
+  const { held, setAside, notes: codeNotes } = gridCodeView(q.data)
   return (
     <div data-testid="study-basis-table" className="flex flex-col gap-2">
       <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
@@ -160,7 +164,7 @@ export function StudyBasisTable() {
                     </td>
                     <td className="pr-2 tabular-nums">{valueText(c)}</td>
                     <td className="pr-2 whitespace-nowrap">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
-                    <td className="pr-2"><SourceCell id={id} c={c} isDefault={isDefault} overridden={overridden} /></td>
+                    <td className="pr-2"><SourceCell id={id} c={c} isDefault={isDefault} overridden={overridden} held={held} /></td>
                     <td className="text-muted">
                       <div className="truncate" title={sourceText(c) || undefined}
                         data-testid={`study-basis-row-${id}-note`}>{sourceText(c)}</div>
@@ -170,9 +174,19 @@ export function StudyBasisTable() {
                           {defaults[id].source === 'code' ? 'Grid code' : 'Template default'}: {valueText(defaults[id])}
                         </div>
                       )}
+                      {setAside[id] && (
+                        <div className="truncate" data-testid={`study-basis-row-${id}-set-aside`}>
+                          Your value {valueText(setAside[id])} is set aside while the grid code sets this
+                        </div>
+                      )}
+                      {codeNotes[id] && (
+                        <div className="truncate" data-testid={`study-basis-row-${id}-code-note`}>
+                          {codeNotes[id].charAt(0).toUpperCase() + codeNotes[id].slice(1)}
+                        </div>
+                      )}
                     </td>
                     <td className="text-right">
-                      {!readOnly && isOverridable(id) && editing !== id && (
+                      {!readOnly && isOverridable(id) && !(id in held) && editing !== id && (
                         <button type="button" data-testid={`study-basis-row-${id}-change`}
                           aria-label={`Change ${CRITERION_LABEL[id] ?? id}`}
                           className="text-accent hover:underline" onClick={() => setEditing(id)}>Change</button>

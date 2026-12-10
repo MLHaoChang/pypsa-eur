@@ -142,6 +142,18 @@ SETTINGS_CRITERIA: dict[str, str] = {
     "cost_basis": "the finance settings",
 }
 
+#: The criteria a set grid-code profile can state (DC-COH-D3: one source), with
+#: the profile's field in plain words. When the project has set a grid code
+#: that states one, the basis reads it live (``with_grid_code``) and an
+#: override or reset of it is refused, naming that field.
+GRID_CODE_FIELDS: dict[str, str] = {
+    "thd": "THD limit",
+    "pst": "Pst flicker limit",
+    "unbalance": "unbalance limit",
+    "voltage_band": "voltage band",
+    "frequency_band": "continuous frequency range",
+}
+
 #: The fields a criterion's fingerprint covers (what a stage judged by).
 FINGERPRINT_FIELDS = ("value", "unit", "metric", "pass_rule")
 
@@ -333,20 +345,38 @@ def limits_for(stage: str, basis: Mapping) -> dict[str, dict]:
     }
 
 
-def override(basis: Mapping, cid: str, value: Any, note: str) -> dict:
+def not_held(cid: str, held_by: str | None) -> None:
+    """Refuse ``cid`` when a set grid code (titled ``held_by``) states it."""
+    _need(
+        held_by is None,
+        f"criterion {cid} is set by the grid code {held_by} (its "
+        f"{GRID_CODE_FIELDS.get(cid)}); change the grid code, not the study basis",
+    )
+
+
+def override(
+    basis: Mapping,
+    cid: str,
+    value: Any,
+    note: str,
+    held: Mapping[str, str] | None = None,
+) -> dict:
     """``basis`` with criterion ``cid`` set to ``value`` as a user choice.
     Unit and pass rule stay as they are; the result is validated. A criterion
     the settings hold (``SETTINGS_CRITERIA``) is refused with where it is set.
     An unchanged value with an unchanged note returns the basis as it is; an
     unchanged value with a new note stores the note on a user choice (the note
     is outside ``FINGERPRINT_FIELDS``, so nothing goes out of date) and is
-    refused on a cited code, which only a new value overrides."""
+    refused on a cited code, which only a new value overrides. A criterion
+    the set grid code states (``held``: id → the code's title) is refused
+    naming the profile field."""
     current = validate(basis)
     _need(cid in CRITERIA, "unknown criterion id")
     _need(
         cid not in SETTINGS_CRITERIA,
         f"criterion {cid} is set in {SETTINGS_CRITERIA.get(cid)}, not in the study basis",
     )
+    not_held(cid, (held or {}).get(cid))
     _need(_text(note), f"criterion {cid}: an override says why (note)")
     old = current["criteria"][cid]
     if isinstance(value, tuple):
@@ -397,16 +427,20 @@ def with_boundary(basis: Mapping, boundary: Any, note: str) -> dict:
     return validate(out)
 
 
-def reset(basis: Mapping, default: Mapping, cid: str) -> dict:
+def reset(
+    basis: Mapping, default: Mapping, cid: str, held: Mapping[str, str] | None = None
+) -> dict:
     """``basis`` with criterion ``cid`` back to ``default``'s (the template
-    default), validated. A criterion the settings hold is refused with where
-    it is set, as ``override`` refuses it."""
+    default), validated. A criterion the settings hold, or the set grid code
+    states (``held``), is refused with where it is set, as ``override``
+    refuses it."""
     current = validate(basis)
     _need(cid in CRITERIA, "unknown criterion id")
     _need(
         cid not in SETTINGS_CRITERIA,
         f"criterion {cid} is set in {SETTINGS_CRITERIA.get(cid)}, not in the study basis",
     )
+    not_held(cid, (held or {}).get(cid))
     out = copy.deepcopy(current)
     out["criteria"][cid] = copy.deepcopy(dict(validate(default)["criteria"][cid]))
     return validate(out)
@@ -425,6 +459,16 @@ def with_settings(basis: Mapping, live: Mapping) -> dict:
     out = copy.deepcopy(validate(basis))
     for cid in SETTINGS_CRITERIA:
         out["criteria"][cid] = copy.deepcopy(dict(live[cid]))
+    return validate(out)
+
+
+def with_grid_code(basis: Mapping, held: Mapping[str, Mapping]) -> dict:
+    """``basis`` with each criterion the set grid code states (``held``,
+    from ``grid_code_limits``) replaced by the code's, validated: a stored
+    copy of a code's limit never stands for the code (DC-COH-D3)."""
+    out = copy.deepcopy(validate(basis))
+    for cid, criterion in held.items():
+        out["criteria"][cid] = copy.deepcopy(dict(criterion))
     return validate(out)
 
 

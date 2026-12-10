@@ -74,6 +74,48 @@ def test_a_settings_criterion_is_a_422_naming_it_and_writes_nothing(
     assert _meta(d) == before
 
 
+def test_a_criterion_the_set_grid_code_states_is_a_422_naming_its_field(
+    client, api_project, project_storage_dir
+):
+    """DC-COH-D3: the EU profile states the continuous frequency range; with it
+    set, PUT and DELETE of the band are refused and nothing is stored. The
+    voltage band it states per kV level stays the basis's own."""
+    from services import campus_electrical_service as ce
+    from services import grid_code_setting as gcs
+
+    name, d = _project(api_project, project_storage_dir, "basis_held")
+    (d / ce.SUBDIR).mkdir(parents=True, exist_ok=True)
+    (d / ce.SUBDIR / gcs.GRID_CODE_FILE).write_text(
+        json.dumps({"profile": "eu_rfg_dcc_ce"})
+    )
+    view = client.get(f"/api/projects/{name}/study-chain").json()
+    held = view["basis"]["held_by_grid_code"]
+    assert "frequency_band" in held and "voltage_band" not in held
+    assert view["basis"]["grid_code_notes"] == {
+        "voltage_band": "not set by the grid code (it states several bands)"
+    }
+    before = _meta(d)
+    for r in (
+        client.put(
+            _criterion_url(name, "frequency_band"),
+            json={"value": [49.5, 50.5], "note": "x"},
+        ),
+        client.delete(_criterion_url(name, "frequency_band")),
+    ):
+        assert r.status_code == 422
+        assert r.json()["detail"]["message"] == (
+            f"criterion frequency_band is set by the grid code {held['frequency_band']} "
+            "(its continuous frequency range); change the grid code, not the study basis"
+        )
+    assert _meta(d) == before
+    r = client.put(
+        _criterion_url(name, "voltage_band"), json={"value": [0.92, 1.08], "note": "x"}
+    )
+    assert r.status_code == 200 and r.json()["basis"]["criteria"]["voltage_band"][
+        "value"
+    ] == [0.92, 1.08]
+
+
 @pytest.mark.parametrize(
     "cid, body, needle",
     [

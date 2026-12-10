@@ -234,11 +234,99 @@ def _live_settings(project_dir) -> tuple[dict | None, str | None]:
         return None, f"{exc}, so the study basis cannot read its settings"
 
 
-def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
+def _set_grid_code(project_dir, what: str) -> tuple[dict | None, str | None]:
+    """(code, problem): the grid code the user has set, ``{id, title,
+    profile_dirs}``, or None when none is set; the problem says ``what``
+    (the default study basis, the study basis) cannot be built. GRID-04 (GK A G4-4): unlike
+    the other readers it does not fall back to the campus study's last run,
+    so a project without the setting keeps its basis byte for byte."""
+    from services import grid_code_setting
+
+    try:
+        set_code = grid_code_setting.stored_dir(project_dir)
+    except grid_code_setting.SettingUnreadable as exc:
+        return None, f"{exc} {what[0].upper()}{what[1:]} cannot be built until then."
+    if set_code is None:
+        return None, None
+    from services import campus_electrical_service as ce
+
+    if not ce.CAMPUS_AVAILABLE:  # resolve_dir would raise require_engine's 503
+        return (
+            None,
+            "the grid-code profiles need gridspine, which this build does not have",
+        )
+    code = grid_code_setting.resolve_dir(project_dir)
+    if code["missing"]:
+        return None, (
+            f"the project's grid code {code['id']} is not found, so {what} cannot be built"
+        )
+    return {
+        "id": code["id"],
+        "title": code["title"],
+        "profile_dirs": grid_code_setting.profile_dirs(project_dir),
+    }, None
+
+
+def _grid_code_held(code: dict | None) -> tuple[dict, str | None]:
+    """(held, problem): the criteria the set grid code (``_set_grid_code``)
+    states, ``basis.study_limits`` of its profile (DC-COH-D3); none when no
+    code is set. A limit the profile assumes keeps its user-choice source and
+    its note names the profile, so the view shows it assumed (GK A C13b-3)."""
+    if not code:
+        return {}, None
+    try:
+        held = B.study_limits(B._load_project_profile(code["id"], code["profile_dirs"]))
+    except B.BasisError as exc:
+        return {}, str(exc)
+    except (OSError, ValueError) as exc:  # a published profile that no longer loads
+        return {}, f"the project's grid code {code['id']} cannot be read ({exc})"
+    for c in held.values():
+        if c["source"] == B.USER_CHOICE:
+            c["note"] = f"{code['title']}: {c['note']}"
+    return held, None
+
+
+def held_by_grid_code(project_dir) -> dict[str, str]:
+    """Id → the set grid code's title, of each criterion it states: the one
+    resolver the view, the router's early gate and the writes read. A code
+    that is set but cannot be read raises StudyChainStoreError naming it, so
+    no write falls back past it (GK A C13b-1)."""
+    code, problem = _set_grid_code(project_dir, "the study basis")
+    held, problem = _grid_code_held(code) if problem is None else ({}, problem)
+    if problem is not None:
+        raise StudyChainStoreError(problem)
+    return {cid: code["title"] for cid in held}
+
+
+def held_for(project_dir, cid: str) -> dict[str, str]:
+    """``held_by_grid_code`` when ``cid`` is one a grid code can state."""
+    return held_by_grid_code(project_dir) if cid in B.GRID_CODE_FIELDS else {}
+
+
+def _several_bands(project_dir, held: Mapping) -> bool:
+    """The set code states the voltage band per kV level, so it is not held
+    (the basis holds no POC kV) and stays the basis's own."""
+    if "voltage_band" in held:
+        return False
+    code, problem = _set_grid_code(project_dir, "the study basis")
+    if problem is not None or not code:
+        return False
+    try:
+        profile = B._load_project_profile(code["id"], code["profile_dirs"])
+    except (B.BasisError, OSError, ValueError):
+        return False
+    return len(profile.get("voltage_bands") or []) > 1
+
+
+def _basis_of(
+    project_dir, stored: Any, grid_code: bool = True
+) -> tuple[dict | None, str | None, bool]:
     """(basis, problem, is_default) of a stored study-chain value: the stored
     basis validated, or the template's default when none is stored. A stored
     basis that does not validate is None with the problem naming the criterion
-    and field; it never reads as the default."""
+    and field; it never reads as the default. The criteria a set grid code
+    states read the code's (DC-COH-D3); a write passes ``grid_code=False`` to
+    change the basis's own copy, so the code's limits are never stored."""
     if isinstance(stored, Mapping) and BASIS_KEY in stored:
         try:
             basis = B.validate(stored[BASIS_KEY])
@@ -248,48 +336,40 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
         live, problem = _live_settings(project_dir)
         if live is None:
             return None, problem, False
-        return B.with_settings(basis, live), None, False
+        if not grid_code:
+            return B.with_settings(basis, live), None, False
+        # DC-COH-D3: so are the criteria a set grid code states.
+        code, problem = _set_grid_code(project_dir, "the study basis")
+        held, problem = _grid_code_held(code) if problem is None else ({}, problem)
+        if problem is not None:
+            return None, problem, False
+        try:
+            return B.with_grid_code(B.with_settings(basis, live), held), None, False
+        except B.BasisError as exc:
+            return None, f"{exc}, so the study basis cannot read its grid code", False
     marker, problem = _marker(project_dir)
     if marker is None:
         return None, f"{problem}, so the default study basis cannot be built", True
     config, problem = _solver_config(project_dir)
     if config is None:
         return None, f"{problem}, so the default study basis cannot be built", True
-    # GRID-04 (GK A G4-4): the frequency band follows the project's grid code only when the user has set
-    # one. Unlike the other readers it does not fall back to the campus study's last run: with none set it
-    # stays FREQUENCY_PROFILE, so a project without the setting keeps its basis byte for byte.
-    from services import grid_code_setting
-
-    frequency = {}
+    code, problem = _set_grid_code(project_dir, "the default study basis")
+    if problem is not None:
+        return None, problem, True
+    frequency = (
+        {"frequency_profile": code["id"], "profile_dirs": code["profile_dirs"]}
+        if code
+        else {}
+    )
+    held, problem = _grid_code_held(code) if grid_code else ({}, None)
+    if problem is not None:
+        return None, f"{problem}, so the default study basis cannot be built", True
     try:
-        set_code = grid_code_setting.stored_dir(project_dir)
-    except grid_code_setting.SettingUnreadable as exc:
-        return None, f"{exc} The default study basis cannot be built until then.", True
-    if set_code is not None:
-        from services import campus_electrical_service as ce
-
-        if not ce.CAMPUS_AVAILABLE:  # resolve_dir would raise require_engine's 503
-            return (
-                None,
-                "the grid-code profiles need gridspine, which this build does not have",
-                True,
-            )
-        code = grid_code_setting.resolve_dir(project_dir)
-        if code["missing"]:
-            return (
-                None,
-                (
-                    f"the project's grid code {code['id']} is not found, so the default study "
-                    "basis cannot be built"
-                ),
-                True,
-            )
-        frequency = {
-            "frequency_profile": code["id"],
-            "profile_dirs": grid_code_setting.profile_dirs(project_dir),
-        }
-    try:
-        return B.default_basis(marker, config, **frequency), None, True
+        return (
+            B.with_grid_code(B.default_basis(marker, config, **frequency), held),
+            None,
+            True,
+        )
     except B.BasisError as exc:
         return None, f"{exc}, so the default study basis cannot be built", True
 
@@ -312,9 +392,57 @@ def _overridden(project_dir, basis: dict | None, is_default: bool) -> dict:
     }
 
 
-def _basis_view(project_dir, basis, problem, is_default) -> dict:
+def _grid_code_view(project_dir, stored: Any, basis, is_default) -> dict:
+    """DC-COH-D3, for the view: ``held_by_grid_code`` (id → the set code's
+    title), ``set_aside`` (the basis's own value of each held criterion that
+    differs from the template default, the user's choice: kept, and read again once the code no
+    longer states it, GK A C13b-4) and ``grid_code_notes`` (why a criterion
+    the code could state stays the basis's own)."""
+    out: dict = {"held_by_grid_code": {}, "set_aside": {}, "grid_code_notes": {}}
+    if basis is None:
+        return out
+    try:
+        held = held_by_grid_code(project_dir)
+    except StudyChainStoreError:  # the basis read names it already
+        return out
+    out["held_by_grid_code"] = held
+    if _several_bands(project_dir, held):
+        out["grid_code_notes"]["voltage_band"] = (
+            "not set by the grid code (it states several bands)"
+        )
+    if held and not is_default:
+        own, _, _ = _basis_of(project_dir, stored, grid_code=False)
+        defaults = [
+            _basis_of(project_dir, None, grid_code=False)[0],
+            _template_default(project_dir),
+        ]
+        if own is not None and None not in defaults:
+            # A stored copy of a default (with the code's frequency band, GRID-04, or without) is
+            # no choice of the user's, so it is not listed.
+            out["set_aside"] = {
+                cid: own["criteria"][cid]
+                for cid in sorted(held)
+                if all(own["criteria"][cid] != d["criteria"][cid] for d in defaults)
+            }
+    return out
+
+
+def _template_default(project_dir) -> dict | None:
+    """``basis.default_basis`` with no grid code set, None when it cannot be built."""
+    marker, _ = _marker(project_dir)
+    config, _ = _solver_config(project_dir)
+    if marker is None or config is None:
+        return None
+    try:
+        return B.default_basis(marker, config)
+    except B.BasisError:
+        return None
+
+
+def _basis_view(project_dir, basis, problem, is_default, stored: Any = None) -> dict:
     """The basis as GET reads it; ``overridden`` lists the changed criteria
-    and ``defaults`` holds the template default of each."""
+    and ``defaults`` holds the template default of each; the grid code's
+    part is ``_grid_code_view``'s."""
     defaults = _overridden(project_dir, basis, is_default)
     return {
         "basis": basis,
@@ -322,6 +450,7 @@ def _basis_view(project_dir, basis, problem, is_default) -> dict:
         "problem": problem,
         "overridden": list(defaults),
         "defaults": defaults,
+        **_grid_code_view(project_dir, stored, basis, is_default),
     }
 
 
@@ -335,7 +464,7 @@ def study_basis(project_dir) -> dict:
     if problem is not None:
         return _basis_view(project_dir, None, problem, False)
     basis, problem, default = _basis_of(project_dir, stored)
-    return _basis_view(project_dir, basis, problem, default)
+    return _basis_view(project_dir, basis, problem, default, stored)
 
 
 def _valid_records(records: Mapping) -> dict[str, dict]:
@@ -410,7 +539,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "problems": problems,
         "network": {"compared": probe.fingerprint is not None, "note": probe.note},
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
-        "basis": _basis_view(project_dir, basis, basis_problem, basis_default),
+        "basis": _basis_view(project_dir, basis, basis_problem, basis_default, stored),
         "stages": stages,
     }
 
@@ -546,10 +675,10 @@ def override_criterion(project_dir, cid: str, value: Any, note: str) -> dict:
     is refused (StudyChainStoreError), never replaced by the default."""
 
     def fn(stored: Any) -> dict:
-        current, problem, _ = _basis_of(project_dir, stored)
+        current, problem, _ = _basis_of(project_dir, stored, grid_code=False)
         if current is None:
             raise StudyChainStoreError(f"{problem}; not overwritten")
-        return B.override(current, cid, value, note)
+        return B.override(current, cid, value, note, held_for(project_dir, cid))
 
     return _write_basis(project_dir, fn)
 
@@ -570,13 +699,13 @@ def reset_criterion(project_dir, cid: str) -> dict:
     refused (StudyChainStoreError) and nothing is stored."""
 
     def fn(stored: Any) -> dict:
-        current, problem, _ = _basis_of(project_dir, stored)
+        current, problem, _ = _basis_of(project_dir, stored, grid_code=False)
         if current is None:
             raise StudyChainStoreError(f"{problem}; not overwritten")
-        default, problem, _ = _basis_of(project_dir, None)
+        default, problem, _ = _basis_of(project_dir, None, grid_code=False)
         if default is None:
             raise StudyChainStoreError(f"{problem}; not overwritten")
-        out = B.reset(current, default, cid)
+        out = B.reset(current, default, cid, held_for(project_dir, cid))
         if out == current:
             raise _Unchanged(current)
         return out
@@ -598,7 +727,7 @@ def set_boundary(project_dir, boundary: Mapping, note: str) -> dict:
         raise B.BasisError("the boundary: a change says why (note)")
 
     def fn(stored: Any) -> dict:
-        current, problem, _ = _basis_of(project_dir, stored)
+        current, problem, _ = _basis_of(project_dir, stored, grid_code=False)
         if current is None:
             raise StudyChainStoreError(f"{problem}; not overwritten")
         return B.with_boundary(current, boundary, note)

@@ -122,6 +122,27 @@ describe('Guided card and Expert table read the same basis', () => {
     expect(screen.getByTestId('study-basis-row-poc_ramp-assumed')).toBeTruthy()
     expect(screen.getByTestId('study-basis-origin').textContent).toBe('(stored for this project)')
   })
+  it('a criterion the set grid code states reads Grid code and offers no Change (DC-COH-D3)', async () => {
+    useUIStore.setState({ readOnly: false } as never)
+    const pst = { value: 0.6, unit: 'Pst', pass_rule: '<=' as const, source: 'code' as const, cite: 'SAGC test profile: §4' }
+    mount({
+      basis: { ...BASIS, criteria: { ...BASIS.criteria, pst } }, default: false, problem: null,
+      held_by_grid_code: { pst: 'SAGC test profile', thd: 'SAGC test profile' },
+      set_aside: { pst: { ...BASIS.criteria.pst, value: 0.7 } },
+      grid_code_notes: { voltage_band: 'not set by the grid code (it states several bands)' },
+    } as StudyBasisState)
+    await screen.findByTestId('study-basis-row-pst')
+    expect(screen.getByTestId('study-basis-row-pst').textContent).toContain('Grid code')
+    expect(screen.queryByTestId('study-basis-row-pst-assumed')).toBeNull()
+    expect(screen.queryByTestId('study-basis-row-pst-change')).toBeNull()
+    expect(screen.getByTestId('study-basis-row-pst-set-aside').textContent).toBe('Your value 0.7 is set aside while the grid code sets this')
+    // A limit the code assumes reads Grid code, Assumed.
+    expect(screen.getByTestId('study-basis-row-thd').textContent).toContain('Grid code')
+    expect(screen.getByTestId('study-basis-row-thd-assumed').textContent).toBe('Assumed')
+    expect(screen.queryByTestId('study-basis-row-thd-change')).toBeNull()
+    expect(screen.getByTestId('study-basis-row-voltage_band-code-note').textContent).toBe('Not set by the grid code (it states several bands)')
+    expect(screen.getByTestId('study-basis-row-voltage_band-change')).toBeTruthy()
+  })
   it('shows the boundary in both, by display name', async () => {
     mount({ basis: BASIS, default: false, problem: null })
     expect((await screen.findByTestId('study-basis-card-boundary')).textContent)
