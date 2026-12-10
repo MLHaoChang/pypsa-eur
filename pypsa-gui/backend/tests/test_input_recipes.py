@@ -218,6 +218,26 @@ def test_a_widening_recipe_cuts_the_chain(monkeypatch):
     assert W.matching_input_fingerprint(ctx, PINNED["plain"]) != PINNED["plain"]
 
 
+@pytest.mark.parametrize("exact", [False, True])
+def test_two_stacked_narrowing_recipes_let_every_older_stamp_vouch(monkeypatch, exact):
+    """GK B R5: two recipes stacked on the shipped list, each narrowing the one behind it, chain through to
+    v1; a stamp under v1 and one under the middle recipe both read current, and an input edit stales both."""
+    shipped = [r.version for r in W.vouching_recipes()]
+    middle = newer_recipe(monkeypatch, version=96)
+    newer_recipe(monkeypatch, version=97)
+    assert [r.version for r in W.vouching_recipes()] == [97, 96, *shipped]
+    ctx = fixture_ctx()
+    v1 = PINNED["exact" if exact else "plain"]
+    mid = W._input_digests(ctx, (exact,), (middle,))[(exact, 96)]
+    newest = W._network_input_fingerprint(ctx, exact=exact)
+    assert len({v1, mid, newest}) == 3
+    for stamp in (v1, mid):
+        assert W.matching_input_fingerprint(ctx, stamp, exact=exact) == stamp
+    ctx.network.generators.loc[ctx.network.generators.index[0], "marginal_cost"] += 1.0
+    for stamp in (v1, mid):
+        assert W.matching_input_fingerprint(ctx, stamp, exact=exact) != stamp
+
+
 def test_the_chain_runs_through_narrowing_recipes_only(monkeypatch):
     shipped = [r.version for r in W.INPUT_RECIPES]
     assert [r.version for r in W.vouching_recipes()] == shipped  # each shipped recipe narrows the next
