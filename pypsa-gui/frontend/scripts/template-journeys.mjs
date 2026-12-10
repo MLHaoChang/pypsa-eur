@@ -105,17 +105,16 @@ async function extraJourneys(ctx, t, projectName) {
   await L.step(ctx, 'Investment case: built from the preset, NPV shown', async () => {
     await openResultsTab(ctx, 'Commercial & finance', 'Investment case')
     await page.getByText('Investment case', { exact: true }).locator('visible=true').last().click()
-    // After the reload in the earlier steps the session holds no solve: the card offers "Run the solve" first.
-    const needs = page.getByTestId('ic-needs')
-    await needs.or(page.getByRole('button', { name: 'Run the investment case' })).first().waitFor()
-    if (await needs.isVisible()) {
-      await needs.getByRole('button').first().click()
-      await page.waitForTimeout(60000)
-      await L.shot(ctx, 'DEBUG-after-run-solve')
-      await needs.waitFor({ state: 'hidden', timeout: 900000 })
-    }
+    // After the reload in the earlier steps the session holds no solve: Run lists what it needs first, and
+    // "Run the solve" is one of those needs.
     const run = page.getByRole('button', { name: 'Run the investment case' })
+    const needs = page.getByTestId('ic-needs')
     await run.click()
+    if (await needs.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
+      await needs.getByRole('button').first().click()
+      await needs.waitFor({ state: 'hidden', timeout: 900000 })
+      await run.click()
+    }
     // The investment case re-solves the dispatch without the owner's equipment: minutes, not seconds.
     await page.getByTestId('ic-compared').or(page.getByTestId('ic-error')).or(page.getByTestId('ic-blocked')).first().waitFor({ timeout: 900000 })
     assert.equal(await page.getByTestId('ic-compared').count(), 1,
