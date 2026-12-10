@@ -654,6 +654,12 @@ def _damage(hub, damage):  # noqa: F811
 
     d = project_registry.project_dir(hub)
     (d / ce.SUBDIR).mkdir(exist_ok=True)
+    if damage in ("settings_list", "unknown_profile"):
+        # damage to the last run's settings matters only with no grid code set (GRID-04): the shared hub
+        # fixture sets one so the TRGC chain applies, and reads of the pack stay open without it
+        from services import grid_code_setting
+
+        (d / ce.SUBDIR / grid_code_setting.GRID_CODE_FILE).unlink(missing_ok=True)
     if damage == "settings_list":
         (d / ce.SUBDIR / ce.SETTINGS_FILE).write_text("[1]")
     elif damage == "unknown_profile":

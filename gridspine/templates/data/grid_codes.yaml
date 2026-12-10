@@ -305,3 +305,90 @@ profiles:
         clause: "NERC Level 3 alert (May 2026); Project 2026-02; FERC order of 16 July 2026 (filing by 31 December 2026)"
         source: assumed
         applies_to: load
+  # The SAGC/TRGC process with no SAGC text uploaded yet (owner decision GRID-04a). Every limit is
+  # the generic profile's, tagged assumed: publish the uploaded SAGC text as the project's own profile
+  # (with process: trgc) for its stated limits. process: trgc puts the TRGC submission chain in force.
+  sagc_assumed:
+    title: "SAGC (Saudi Arabian Grid Code), limits assumed until the code is uploaded"
+    process: trgc
+    # One band for every nominal voltage. kv_max is a large finite number, since
+    # the loader takes finite bounds only; no real system is above it.
+    # Load variation (asset-sizing loop AS-08). All assumed: generic engineering placeholders, no sourced
+    # figure. Stage 1 is a limit on dS/S_sc (IEC TR 61000-3-7), not a voltage change.
+    load_ramp_mw_per_min:
+      value: 30
+      clause: "generic engineering placeholder; no public code sets a MW/min ramp for this profile"
+      source: assumed
+    load_variation_limit:
+      value: 10
+      window_s: 5
+      clause: "generic engineering placeholder: MW of active-power change per window; no public code sets it for this profile"
+      source: assumed
+    lcl_ride_through_band:
+      v_min: 0.8
+      v_max: 1.1
+      duration_s: 1
+      clause: "generic engineering placeholder for a large-load ride-through band; PJM LCL ride-through work (Oct 2026) is a proposal, not adopted"
+      source: assumed
+    stage1_ds_over_ssc_pct:
+      value: 0.4
+      r_max_per_min: 10
+      clause: "IEC TR 61000-3-7 Stage 1: (dS/S_sc)max by rate band, 0.4 % for r < 10 changes per minute (0.2 % for 10 to 200, 0.1 % above 200); not checked against the text here, so assumed"
+      source: assumed
+    ride_through_transfer_counts:
+      value: false
+      clause: "generic engineering: conservative, transfer to BESS or a genset is not counted as ride-through until a code says so"
+      source: assumed
+    voltage_bands:
+      - kv_min: 0.0
+        kv_max: 10000.0
+        v_min: 0.90
+        v_max: 1.10
+        clause: "generic placeholder until the SAGC text is uploaded and its limits confirmed: +/-10 % at every voltage"
+        source: assumed
+    # tan(acos 0.95) = 0.3287, to three decimals.
+    q_range_demand:
+      value: 0.329
+      clause: "generic placeholder until the SAGC text is uploaded and its limits confirmed: power factor 0.95 at the connection point, +/-tan(acos 0.95) of P_ref"
+      source: assumed
+    rvc_limit_pct:
+      value: 3.0
+      clause: "generic placeholder until the SAGC text is uploaded and its limits confirmed: 3 % rapid voltage change"
+      source: assumed
+    campus_voltage:
+      v_min: 0.95
+      v_max: 1.05
+      clause: "generic placeholder until the SAGC text is uploaded and its limits confirmed: 0.95-1.05 pu design band for buses inside the campus"
+      source: assumed
+    # Harmonic voltage at the connection point (grid-to-process issue 17). Demo values: IEC TR 61000-3-6
+    # indicative planning levels for HV-EHV, used whole as the limit on this site's contribution. The operator
+    # allocates an installation only a share of them, so a pass here is a screening result, not a connection
+    # approval.
+    thd_limit_pct:
+      value: 3.0
+      clause: "generic placeholder until the SAGC text is uploaded and its limits confirmed: IEC TR 61000-3-6 Table 2 indicative planning level for total harmonic distortion at HV-EHV (not verified against the text here); 3 % used"
+      source: assumed
+    harmonic_limits_pct:
+      orders: {2: 1.4, 3: 2, 4: 0.8, 5: 2, 6: 0.4, 7: 2, 8: 0.4, 9: 1, 10: 0.35, 11: 1.5, 12: 0.32, 13: 1.5, 14:
+        0.3, 15: 0.3, 16: 0.28, 17: 1.2, 18: 0.27, 19: 1.07, 20: 0.26, 21: 0.2, 22: 0.25, 23: 0.89, 24:
+        0.24, 25: 0.82, 26: 0.23, 27: 0.2, 28: 0.23, 29: 0.7, 30: 0.22, 31: 0.66, 32: 0.22, 33: 0.2, 34:
+        0.22, 35: 0.58, 36: 0.21, 37: 0.55, 38: 0.21, 39: 0.2, 40: 0.21, 41: 0.5, 42: 0.21, 43: 0.47, 44:
+        0.2, 45: 0.2, 46: 0.2, 47: 0.43, 48: 0.2, 49: 0.42, 50: 0.2}
+      clause: "generic placeholder until the SAGC text is uploaded and its limits confirmed: IEC TR 61000-3-6 Table 2 indicative planning levels for individual harmonic voltages at HV-EHV, % of the fundamental (not verified against the text here)"
+      source: assumed
+    # Flicker severity at the connection point (grid-to-process issue 17). Demo values: IEC TR 61000-3-7
+    # indicative planning levels for HV-EHV (MV is 0.9 / 0.7), used whole as the limit on this site's contribution.
+    pst_limit:
+      value: 0.8
+      clause: "generic placeholder until the SAGC text is uploaded and its limits confirmed: IEC TR 61000-3-7 indicative planning level for short-term flicker severity Pst at HV-EHV; a planning level, not an emission limit allocated to this installation (margin overstated); not verified against the text here"
+      source: assumed
+    plt_limit:
+      value: 0.6
+      clause: "generic placeholder until the SAGC text is uploaded and its limits confirmed: IEC TR 61000-3-7 indicative planning level for long-term flicker severity Plt at HV-EHV; a planning level, not an emission limit allocated to this installation (margin overstated); not verified against the text here"
+      source: assumed
+    # The current-distortion standard of the TDD screen (datacenter readiness 12). Demo: a placeholder.
+    current_tdd_standard:
+      value: ieee519-2014
+      clause: "generic placeholder until the SAGC text is uploaded and its limits confirmed: placeholder; IEEE 519-2014 Tables 2-4 current distortion limits by PCC voltage and Isc/IL (not verified against the text here)"
+      source: assumed
+
