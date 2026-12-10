@@ -187,7 +187,7 @@ def test_grammar_names_every_generator_and_every_line():
         "p",
         {},
     )
-    assert found["profile"] == BRANCH and found["component_class"] == "Line"
+    assert found["profile"] == "branch-loading/2" and found["component_class"] == "Line"
     assert found["start"] == "2026-01-01T00:00"
     assert (
         assurance_scope.from_message("show the loading for every generator", "p", {})

@@ -12,6 +12,7 @@ const NATIVE: Record<string, { tab: string; label: string }> = {
   'storage-unit-dispatch/1': { tab: 'storage', label: 'Storage cycling' },
   'bus-price/1': { tab: 'prices', label: 'Prices' },
   'branch-loading/1': { tab: 'loadflow', label: 'Load Flow' },
+  'branch-loading/2': { tab: 'loadflow', label: 'Load Flow' },
 }
 
 // The Results panel on that tab, in the mode the user is in, through the shared

@@ -91,7 +91,7 @@ def evaluation_project(baseline, request):
         n.loads_t.p_set = pd.DataFrame({"L1": [5, 7]}, index=n.snapshots)
         n.snapshot_weightings.loc[:, "generators"] = [2, 3]
         n.snapshot_weightings.loc[:, "objective"] = [1, 2]
-    elif case.profile.endswith("-loading/1"):
+    elif case.profile.endswith(("-loading/1", "-loading/2")):
         n.set_snapshots(pd.date_range("2026-01-01", periods=3, freq="h"))
         n.loads_t.p_set = pd.DataFrame({"L1": [0, 0, 0]}, index=n.snapshots)
         n.add("Bus", "B2", v_nom=110)
@@ -223,7 +223,7 @@ def test_pilot_case(case, evaluation_project, pilot_harness, request):
         n.buses_t.marginal_price.loc[:, "B1"] = float("nan")
     elif case.fault == "missing" and case.profile.startswith("lost-"):
         evaluation_project.solver_state["last_lost_load"]["lost_load_t"].iloc[1, 0] = float("nan")
-    elif case.fault == "missing" and case.profile.endswith("-loading/1"):
+    elif case.fault == "missing" and case.profile.endswith(("-loading/1", "-loading/2")):
         n.lines_t.p0.loc[:, "L12"] = float("nan")
     elif case.fault == "missing":
         table = n.storage_units_t.p_dispatch if storage else n.generators_t.p

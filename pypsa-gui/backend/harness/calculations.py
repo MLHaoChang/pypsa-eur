@@ -119,6 +119,7 @@ PROFILES = {
     storage_costs.PROFILE: tuple(storage.METRICS) + tuple(storage_costs.METRICS) + tuple(COST_METRICS),
     carrier.PROFILE: tuple(carrier.METRICS),
     branch.PROFILE: tuple(branch.METRICS),
+    branch.PROFILE_V2: tuple(branch.METRICS_V2),
     branch.NETWORK_PROFILE: tuple(branch.NETWORK_METRICS),
     ac_branch.PROFILE: tuple(ac_branch.METRICS),
     lost_load.PROFILE: tuple(lost_load.METRICS),
@@ -413,6 +414,7 @@ PROFILE_DEFINITIONS = {
     investment.PROFILE_V3: investment.METRICS_V3,
     investment.LCOE_PROFILE_V2: investment.LCOE_METRICS_V2,
     copt_screen.PROFILE_V2: copt_screen.METRICS_V2,
+    branch.PROFILE_V2: branch.METRICS_V2,
 }
 # successor -> predecessor: listing the /1 id in PYPSA_GUI_ANSWER_ASSURANCE_PROFILES enables its /2, and
 # listing the /2 (or /1) enables investment-case/3 (rollout.profile_enabled walks the chain).
@@ -421,6 +423,7 @@ PREDECESSORS = {
     investment.PROFILE_V3: investment.PROFILE_V2,
     investment.LCOE_PROFILE_V2: investment.LCOE_PROFILE,
     copt_screen.PROFILE_V2: copt_screen.PROFILE,
+    branch.PROFILE_V2: branch.PROFILE,
 }
 
 
@@ -520,12 +523,13 @@ def _every_source(ctx, scope):
                           "unsupported_cost_components": []} for name in names}
         index = members[names[0]]["generators"][names[0]]["index"]
     else:
-        members = {name: branch.source(ctx, name, False, scope["component_class"]) for name in names}
+        members = {name: branch.source(ctx, name, False, scope["component_class"], scope["profile"])
+                   for name in names}
         index = members[names[0]]["index"]
     population = {"version": 1, "component_class": scope["component_class"], "entities": names,
                   "index": index, "members": members}
     if scope["profile"] != PROFILE:
-        # branch-loading/1 "*" covers Lines; Transformers are named as excluded.
+        # branch-loading/1 and /2 "*" cover Lines; Transformers are named as excluded.
         population["transformers_excluded"] = len(ctx.network.components["Transformer"].static)
     return population
 
@@ -594,7 +598,7 @@ def _scoped_source(ctx, scope, owner=None, investment_state=None):
         return investment.source(ctx, scope["entity_id"], investment_state, scope["profile"])
     if scope["profile"] in branch.PROFILES:
         return branch.source(ctx, scope["entity_id"], scope["profile"] == branch.NETWORK_PROFILE,
-                             scope.get("component_class"))
+                             scope.get("component_class"), scope["profile"])
     if scope["profile"] in ac_branch.PROFILES:
         return ac_branch.source(ctx, scope["entity_id"], scope.get("component_class"))
     if scope["profile"] in STORAGE_PROFILES:

@@ -161,6 +161,7 @@ DRIVERS = {
         "wind", solve_carrier, _scope("carrier-energy/1", "wind")
     ),
     "branch-loading/1": Driver("grid", solve_grid, _scope("branch-loading/1", "L12")),
+    "branch-loading/2": Driver("grid", solve_grid, _scope("branch-loading/2", "L12")),
     "network-loading/1": Driver(
         "grid", solve_grid, _scope("network-loading/1", "network")
     ),
