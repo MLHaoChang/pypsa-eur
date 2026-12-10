@@ -295,9 +295,10 @@ def test_planning_adequacy_smoothing_and_the_report_read_each_override_from_the_
     default = study_chain.study_basis(proj)["basis"]
     for cid in B.STAGE_CRITERIA[stage]:
         value = OVERRIDES[cid]
-        if cid in ("co2", "cfe", "availability"):
-            # A reported criterion takes a target with its judged rule.
-            rule = "<=" if cid != "cfe" else ">="
+        if cid in B.SETTINGS_CRITERIA:
+            # The settings hold these (DC 40b): no override; a reported
+            # criterion takes a target with its judged rule.
+            rule = {"cfe": ">=", "cost_basis": "reported"}.get(cid, "<=")
             study_chain.store_basis(
                 proj,
                 _with(
@@ -465,7 +466,9 @@ def test_a_changed_criterion_changes_the_record_fingerprint_and_stales_its_reade
     before = {
         s: R.record_fingerprint(r) for s, r in study_chain.stored_records(proj).items()
     }
-    study_chain.override_criterion(proj, "availability", 1.0, "tighter goal")
+    study_chain.store_basis(
+        proj, _with(study_chain.study_basis(proj)["basis"], "availability", value=1.0)
+    )
     states = _states(proj)
     assert states["ram"]["status"] == "out_of_date"
     assert states["ram"]["stale_because"] == ["basis:availability"]
@@ -488,17 +491,63 @@ def test_a_criterion_no_stage_judged_stales_nothing(proj):
     assert {s["status"] for s in _states(proj).values()} == {"done"}
 
 
-def test_an_unchanged_override_is_no_change(proj):
-    """Re-sending the current value (a tuple band too) keeps the criterion
-    as it is: a code criterion keeps its source and citation."""
+def test_an_unchanged_value_on_a_code_criterion_is_refused(proj):
+    """Re-sending a cited code's value (a tuple band too) with a note is
+    refused: only a new value overrides a code, so a cite never turns into a
+    user choice. Nothing is stored and nothing goes out of date."""
     _run_chain(proj)
     before = study_chain.study_basis(proj)["basis"]["criteria"]["frequency_band"]
-    study_chain.override_criterion(
-        proj, "frequency_band", tuple(before["value"]), "same again"
-    )
+    meta = (proj / "metadata.json").read_bytes()
+    with pytest.raises(B.BasisError, match="frequency_band: the value is the cited code's"):
+        study_chain.override_criterion(
+            proj, "frequency_band", tuple(before["value"]), "same again"
+        )
+    assert (proj / "metadata.json").read_bytes() == meta
     assert {s["status"] for s in _states(proj).values()} == {"done"}
-    after = study_chain.study_basis(proj)["basis"]["criteria"]["frequency_band"]
-    assert after == before and after["source"] == "code"
+
+
+def test_a_note_only_change_is_stored_and_stales_nothing(proj):
+    """A new note on a user choice's unchanged value is stored; the note is
+    outside the fingerprint, so every done stage stays current (C9)."""
+    _run_chain(proj)
+    old = study_chain.study_basis(proj)["basis"]["criteria"]["thd"]
+    assert old["source"] == "user_choice"
+    study_chain.override_criterion(proj, "thd", old["value"], "the operator's letter")
+    after = study_chain.study_basis(proj)["basis"]["criteria"]["thd"]
+    assert after == {**old, "note": "the operator's letter"}
+    assert {s["status"] for s in _states(proj).values()} == {"done"}
+
+
+def test_an_unchanged_value_and_note_is_no_change(basis):
+    old = basis["criteria"]["thd"]
+    assert B.override(basis, "thd", old["value"], old["note"]) == B.validate(basis)
+
+
+@pytest.mark.parametrize("cid", sorted(B.SETTINGS_CRITERIA))
+def test_a_criterion_the_settings_hold_is_refused_with_where_it_is_set(basis, cid):
+    home = "the finance settings" if cid == "cost_basis" else "the goal"
+    with pytest.raises(B.BasisError, match=f"criterion {cid} is set in {home}"):
+        B.override(basis, cid, 1.0, "n")
+
+
+def test_default_basis_builds_the_settings_criteria_through_one_builder(monkeypatch):
+    """C1: default_basis takes the four from settings_criteria."""
+    marker, config = _template_files("eh_datacenter")
+    live = B.settings_criteria(marker, config)
+    marked = {**live, "co2": {**live["co2"], "note": "from the one builder"}}
+    monkeypatch.setattr(B, "settings_criteria", lambda t, c: marked)
+    assert B.default_basis(marker, config)["criteria"]["co2"]["note"] == "from the one builder"
+
+
+def test_with_settings_replaces_only_the_settings_criteria(basis):
+    live = {cid: basis["criteria"][cid] for cid in B.SETTINGS_CRITERIA}
+    live["co2"] = {**live["co2"], "value": 5.0, "pass_rule": "<="}
+    stale = _with(basis, "co2", value=9.0, pass_rule="<=")
+    stale = _with(stale, "thd", value=2.0, source="user_choice", note="mine")
+    out = B.with_settings(stale, live)
+    assert out["criteria"]["co2"]["value"] == 5.0
+    assert out["criteria"]["thd"]["value"] == 2.0
+    assert out["boundary"] == basis["boundary"]
 
 
 def test_the_pin_reads_the_stored_basis_at_write_time(proj, basis):
@@ -759,8 +808,8 @@ def test_a_reported_value_keeps_to_its_range(basis):
     for cid in ("co2", "availability"):
         with pytest.raises(B.BasisError, match=f"{cid}: the value is outside"):
             B.validate(_with(basis, cid, value=-3.0, pass_rule="reported"))
-    with pytest.raises(B.BasisError, match="co2: the value is outside"):
-        B.override(basis, "co2", -3.0, "n")
+    with pytest.raises(B.BasisError, match="pst: the value is outside"):
+        B.override(basis, "pst", -3.0, "n")
 
 
 def test_a_profile_without_the_frequency_band_is_a_named_refusal(monkeypatch):

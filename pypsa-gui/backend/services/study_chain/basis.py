@@ -131,6 +131,17 @@ STAGE_CRITERIA: dict[str, tuple[str, ...]] = {
     "report": tuple(CRITERIA),
 }
 
+#: The criteria the project's settings hold (owner decision, DC 40b option (a):
+#: one source). The Goal card and the finance settings set them; the basis
+#: always carries the live values (``settings_criteria`` / ``with_settings``)
+#: and an override of one is refused with where it is set.
+SETTINGS_CRITERIA: dict[str, str] = {
+    "availability": "the goal",
+    "co2": "the goal",
+    "cfe": "the goal",
+    "cost_basis": "the finance settings",
+}
+
 #: The fields a criterion's fingerprint covers (what a stage judged by).
 FINGERPRINT_FIELDS = ("value", "unit", "metric", "pass_rule")
 
@@ -318,20 +329,65 @@ def limits_for(stage: str, basis: Mapping) -> dict[str, dict]:
 
 def override(basis: Mapping, cid: str, value: Any, note: str) -> dict:
     """``basis`` with criterion ``cid`` set to ``value`` as a user choice.
-    Unit and pass rule stay as they are; the result is validated. An unchanged
-    value returns the basis as it is, so nothing goes out of date."""
+    Unit and pass rule stay as they are; the result is validated. A criterion
+    the settings hold (``SETTINGS_CRITERIA``) is refused with where it is set.
+    An unchanged value with an unchanged note returns the basis as it is; an
+    unchanged value with a new note stores the note on a user choice (the note
+    is outside ``FINGERPRINT_FIELDS``, so nothing goes out of date) and is
+    refused on a cited code, which only a new value overrides."""
     current = validate(basis)
     _need(cid in CRITERIA, "unknown criterion id")
+    _need(
+        cid not in SETTINGS_CRITERIA,
+        f"criterion {cid} is set in {SETTINGS_CRITERIA.get(cid)}, not in the study basis",
+    )
     _need(_text(note), f"criterion {cid}: an override says why (note)")
     old = current["criteria"][cid]
     if isinstance(value, tuple):
         value = list(value)
     if value == old["value"]:
-        return current
+        if old["source"] == CODE:
+            _need(
+                False,
+                f"criterion {cid}: the value is the cited code's; change the value to override it",
+            )
+        if note == old.get("note"):
+            return current
+        out = copy.deepcopy(current)
+        out["criteria"][cid] = {**old, "note": note}
+        return validate(out)
     new = {k: v for k, v in old.items() if k != "cite"}
     new.update(value=value, source=USER_CHOICE, note=note)
     out = copy.deepcopy(current)
     out["criteria"][cid] = new
+    return validate(out)
+
+
+def settings_criteria(template: Mapping | None, solver_config: Mapping | None) -> dict:
+    """The criteria the settings hold (``SETTINGS_CRITERIA``), built from the
+    project's template marker and solver settings: availability from the
+    reliability goal, CO2, CFE and the cost basis from the solver settings.
+    ``default_basis`` and ``with_settings`` both build them here (one builder).
+    A setting that is there but cannot be read raises BasisError naming it."""
+    from services.reliability_goal import availability_criterion, effective_goal
+
+    config = dict(solver_config or {})
+    goal = effective_goal(config, dict(template or {}))
+    return {
+        "availability": availability_criterion(goal),
+        "co2": _co2(config),
+        "cfe": _cfe(config),
+        "cost_basis": _cost_basis(config),
+    }
+
+
+def with_settings(basis: Mapping, live: Mapping) -> dict:
+    """``basis`` with the ``SETTINGS_CRITERIA`` replaced by ``live``
+    (``settings_criteria``), validated: a stored copy of a setting never
+    stands for the setting."""
+    out = copy.deepcopy(validate(basis))
+    for cid in SETTINGS_CRITERIA:
+        out["criteria"][cid] = copy.deepcopy(dict(live[cid]))
     return validate(out)
 
 
@@ -565,7 +621,7 @@ def default_basis(
     from the project's reliability goal (``reliability_goal.effective_goal``)
     and CO2, CFE and the cost basis from the solver settings. A setting that
     is there but cannot be read raises BasisError naming it."""
-    from services.reliability_goal import availability_criterion, effective_goal
+    from services.reliability_goal import effective_goal
 
     template = dict(template or {})
     config = dict(solver_config or {})
@@ -597,17 +653,18 @@ def default_basis(
         "frequency_band" in freq,
         f"the {frequency_profile} profile no longer states its continuous frequency band",
     )
+    settings = settings_criteria(template, config)
     criteria = {
-        "availability": availability_criterion(goal),
+        "availability": settings["availability"],
         "poc_ramp": _poc_ramp(template),
         "thd": pq["thd"],
         "pst": pq["pst"],
         "unbalance": pq.get("unbalance", UNBALANCE_PLACEHOLDER),
         "frequency_band": freq["frequency_band"],
         "voltage_band": pq["voltage_band"],
-        "co2": _co2(config),
-        "cfe": _cfe(config),
-        "cost_basis": _cost_basis(config),
+        "co2": settings["co2"],
+        "cfe": settings["cfe"],
+        "cost_basis": settings["cost_basis"],
     }
     return validate(
         {
