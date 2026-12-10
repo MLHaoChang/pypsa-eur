@@ -1,0 +1,1 @@
+* Test(pypsa-gui): A regression test pins that a solved, untouched H2 hub project still exports its results workbook after an investment case, a save and a reopen (reports 09; fixed by the fingerprint's exact-copy skip, recipe v3).
