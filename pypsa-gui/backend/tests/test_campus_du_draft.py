@@ -397,3 +397,36 @@ def test_refreshing_the_ratings_refuses_a_split_under_other_unit_ids(du_project)
         campus_island_cuts.refresh_ratings(du_project)
     assert exc.value.status_code == 422 and "RENAMED_S1" in exc.value.detail
     assert path.read_text() == text
+
+
+def test_refreshing_the_ratings_refuses_a_split_whose_shares_do_not_sum(du_project):
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    del spec["campus"]["units"][sorted(_units_of(du_project, "ups_battery"))[-1]]
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    text = path.read_text()
+    with pytest.raises(HTTPException) as exc:
+        campus_island_cuts.refresh_ratings(du_project)
+    assert exc.value.status_code == 422
+    assert "refreshing the ratings" in exc.value.detail and "sum to" in exc.value.detail
+    assert path.read_text() == text
+
+
+def test_refreshing_the_ratings_refuses_a_layout_it_cannot_draft(du_project):
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    d = project_registry.project_dir(du_project)
+    marker = json.loads((d / MARKER_FILE).read_text())
+    marker["dc_load"]["layout"]["du_count"] = 1.5
+    (d / MARKER_FILE).write_text(json.dumps(marker))
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    text = path.read_text()
+    with pytest.raises(HTTPException) as exc:
+        campus_island_cuts.refresh_ratings(du_project)
+    assert exc.value.status_code == 422
+    assert "refreshing the ratings" in exc.value.detail and "whole number" in exc.value.detail
+    assert path.read_text() == text
