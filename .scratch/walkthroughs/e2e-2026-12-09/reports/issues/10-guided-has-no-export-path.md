@@ -1,6 +1,6 @@
 # Guided hub: no way to download results or exports without the assistant or Expert
 
-Status: ready-for-agent (owner RPT-10 (a): an "Export & reports" row in Guided step 10 opens the existing SAVE-1 chooser)
+Status: done (#2499)
 Severity: major
 Area: reports (e2e walkthrough 2026-12-09)
 

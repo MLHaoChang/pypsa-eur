@@ -1,6 +1,6 @@
 # Results workbook: the Overview opex and the reconciliation note disagree with the Capacity expansion sheet
 
-Status: needs-triage
+Status: done (#2499)
 Severity: major
 Area: reports (e2e walkthrough 2026-12-09)
 
@@ -11,3 +11,7 @@ In the same workbook (all-tabs and default export, H2 hub and data-centre templa
 Why it matters: it is the first sheet of the file a finance reader opens; the note names a cause that is not the cause.
 
 Suggested fix: build the Overview opex from the same `cost_breakdown` rows as the Capacity expansion sheet (generator opex incl. `grid`, commercial components), or name the grid purchases in the reconciliation note and show them as their own row. Results readers are owned by PG 14 (#2409), so this is filed, not fixed.
+
+## Triage (2026-12-09)
+
+Confirmed a plain bug, no owner call: the templates' `grid_supply` keeps its hourly price in `generators_t.marginal_cost` (static 0), and `services/compare/economics.py` read only the static column, so `economics_by_carrier` (the Overview's opex) booked grid purchases as 0. Solved `eh_h2_hub`: grid opex 0 vs `cost_breakdown` opex 4.42 M EUR, all grid. Fixed in #2499 with a red-then-green test. Follow-up: the LCOH input VOM (`services/results/lcoh.py`, `economics.py` ~724) still reads the static column.
