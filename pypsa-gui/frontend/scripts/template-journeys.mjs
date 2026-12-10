@@ -22,6 +22,11 @@
  *        report's content. The staged concentrator runs its study to the verdict in
  *        short mode too: its default horizon is one 1,030-h window per period and its
  *        template sets 6 calculation steps (owner decision TE0912-HORIZON-1).
+ * full, data-centre hub only (template-e2e 31): after the goal steps it runs the dispatch solve from Results > Summary,
+ *        runs the Grid study and reads the PCC compliance table of the Grid code tab, edits an asset in an Expert
+ *        panel and reads it back, and last re-imports the input workbook exported above as a new project (the
+ *        new project opens, so it goes last). The investment case is not walked: the hub offers no
+ *        working path to its NPV (.scratch/dc-template-coherence-2026-12-10/issues/01).
  * No model, no paid inference (chat is out of scope, KEY-LATER-1).
  */
 import path from 'node:path'
@@ -88,6 +93,135 @@ async function runStudy(ctx, label) {
     await verdictOf(ctx.page).waitFor({ timeout: RUN_TIMEOUT_MS })
   })
   return Math.round((Date.now() - started) / 1000)
+}
+
+/** Expert sidebar: open a Results tab by its label (the Results group lists the tabs). */
+async function openResultsTab(ctx, group, label) {
+  const { page } = ctx
+  await L.chooseMode(ctx, 'Expert')
+  // The sidebar row toggles the panel: click it only when the Results panel is not open.
+  const groupButton = page.getByTestId(`results-group-${group}`)
+  if (!(await groupButton.isVisible())) await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
+  await groupButton.click()
+  await page.getByText(label, { exact: true }).locator('visible=true').first().click()
+}
+
+async function extraJourneys(ctx, t, projectName) {
+  const { page } = ctx
+  // The campus file reads the hour-by-hour dispatch solve. On a hub the header Run is the reliability study, and the
+  // "Run the solve" link of the Grid connection card starts it too, so the dispatch solve is run from
+  // Results > Summary (dispatch: true).
+  await L.step(ctx, 'Results > Summary: run the dispatch solve', async () => {
+    await L.chooseMode(ctx, 'Expert')
+    await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
+    await page.getByTestId('results-group-summary').click()
+    const solve = page.getByRole('button', { name: /^Run the solve/ })
+    if (await solve.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
+      await solve.click()
+      // The button gives way to the running line at once; the note goes when the solve has finished.
+      await page.getByText('The dispatch solve has not run').waitFor({ state: 'hidden', timeout: 900000 })
+      await page.getByText(/run active/).waitFor({ state: 'hidden', timeout: 900000 })
+    }
+    // Either way the step ends solved: a missing button must not let it pass unchecked.
+    await page.getByText(/Solve:\s*solved/).first().waitFor({ timeout: 60000 })
+  })
+
+  // 2. Grid study: run it, then the Grid code tab shows the PCC compliance table.
+  await L.step(ctx, 'Grid study: run it, the Grid code table shows PCC compliance', async () => {
+    await L.chooseMode(ctx, 'Expert')
+    await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click()
+    const runStudyButton = page.getByRole('button', { name: 'Run study', exact: true }).last()  // the header's Run is first
+    // A fresh template has no campus file: the study is offered once the file is drafted from Grid connection.
+    const draft = page.getByTestId('campus-draft-link')
+    await draft.or(runStudyButton).first().waitFor()
+    if (await draft.isVisible()) {
+      await draft.click()  // opens Grid connection, where the campus file is drafted, saved and left
+      await page.getByRole('button', { name: 'Draft from project' }).click()
+      // Drafting stores the file; Save is offered only for an edit, so there is nothing to save here.
+      await page.getByRole('button', { name: 'Draft again' }).waitFor()
+      await page.getByText('Back to Scenarios & optimisation').click()
+    }
+    await runStudyButton.click({ timeout: 60000 })
+    // The button reads Queueing… / Running… while the background job runs, then Run study again.
+    await page.getByRole('button', { name: /^(Queueing…|Running…)$/ }).waitFor({ timeout: 60000 })
+    await runStudyButton.waitFor({ timeout: 900000 })
+    assert.equal(await page.getByTestId('campus-run-status').filter({ hasText: /fail|error|could not/i }).count(), 0,
+      'the grid study run failed')
+    await openResultsTab(ctx, 'grid', 'Grid code & connection')
+    const tab = page.getByTestId('grid-code-tab')
+    await tab.waitFor()
+    await tab.getByText('PCC compliance').first().waitFor()
+    // A finished run draws no status line, so the positive proof is the table: the project is new, no earlier run filled it.
+    assert.ok(await tab.locator('tbody tr').count() > 0, 'the Grid code table has no rows')
+  })
+
+  // 3. Expert panels (after the grid study: the edit makes the solve out of date): open an asset from the palette, edit, save, close, reopen, read back.
+  await L.step(ctx, 'Expert panel: edit a field, save, reopen and read it back', async () => {
+    await L.chooseMode(ctx, 'Expert')
+    const open = async () => {
+      // The palette lists asset fields: the Capacity entry of the grid supply generator opens its editor.
+      const palette = page.getByRole('dialog', { name: 'Command palette' })
+      await page.keyboard.press('Control+k')
+      await palette.waitFor()
+      const search = palette.getByRole('combobox')
+      await search.fill('capacity')
+      await page.waitForTimeout(600)
+      await search.press('Enter')
+      await palette.waitFor({ state: 'detached' })
+      const field = page.locator('[data-field="p_nom"] input').first()
+      const edit = page.getByRole('button', { name: 'Edit Generator' })
+      await edit.or(field).first().waitFor()
+      if (!(await field.isVisible())) await edit.click()
+      await field.waitFor()
+      return field
+    }
+    // Product defect, filed as .scratch/template-e2e/issues/77-expert-editor-opens-blank.md: the editor sometimes opens before its fields have loaded and stays blank (Save stays disabled while it loads): close it and open it again.
+    const seeded = () => page.waitForFunction(() => document.querySelector('[data-field="p_nom"] input')?.value !== '' && [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Save' && !b.disabled), null, { timeout: 10000 }).then(() => true, () => false)
+    let field = await open()
+    for (let attempt = 0; attempt < 3 && !(await seeded()); attempt++) {
+      await page.getByRole('button', { name: /^Close .* editor$/ }).first().click()
+      field = await open()
+    }
+    assert.ok(await seeded(), 'the Expert panel stays blank after three tries')
+    const before = Number(await field.inputValue())
+    const next = String(Math.round(before) + 7)
+    assert.notEqual(String(Math.round(before)), next)
+    await field.fill(next)
+    await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+    await field.waitFor({ state: 'hidden' })  // the editor closes once the save lands
+    await page.waitForTimeout(1500)
+    await page.reload()
+    await L.chooseMode(ctx, 'Expert')
+    // Read it back from the server through the Generators table.
+    await page.getByText(/^Generators/).locator('visible=true').first().click()
+    const row = page.getByRole('row').filter({ hasText: 'grid_supply' }).first()
+    await row.waitFor()
+    // Read the capacity (p_nom) cell by its column and compare the number exactly.
+    const cells = await row.evaluate(tr => {
+      const table = tr.closest('table')
+      const heads = [...(table?.querySelectorAll('thead th') ?? [])].map(h => h.textContent.trim())
+      return { heads, cells: [...tr.children].map(c => c.textContent.trim()) }
+    })
+    const col = cells.heads.findIndex(h => h === 'p_nom')
+    assert.ok(col >= 0, `the Generators table has no p_nom column: ${cells.heads.join(' | ')}`)
+    const shown = Number(cells.cells[col].replace(/[^0-9.\-]/g, ''))
+    assert.equal(shown, Number(next), `the saved capacity ${next} did not read back: p_nom cell is "${cells.cells[col]}"`)
+  })
+
+  // 4. Imports (last: opening the new project leaves the journey's project): the input workbook exported above comes back as a new project.
+  await L.step(ctx, 'Import: the exported input workbook opens as a new project', async () => {
+    assert.ok(ctx.inputWorkbookFile, 'no input workbook was exported earlier')
+    // The app's own New project wizard, Import file tab.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('chat:open-new-project-wizard')))
+    await page.getByRole('button', { name: 'Import file' }).click()
+    await page.locator('input[type=file][accept*=".pypsaproj.zip"][accept*=".xlsx"]').setInputFiles(ctx.inputWorkbookFile)
+    await page.getByTestId('workbook-counts').waitFor({ timeout: 60000 })
+    const newName = `${projectName}-reimport`
+    await page.getByTestId('workbook-name').fill(newName)
+    await page.getByTestId('workbook-import-btn').click()
+    await page.getByTestId('workbook-import-dialog').waitFor({ state: 'detached', timeout: 120000 })
+    await page.getByText(newName).first().waitFor({ timeout: 30000 })
+  })
 }
 
 async function journey(t) {
@@ -336,6 +470,7 @@ async function journey(t) {
       assert.match(download.suggestedFilename(), /\.xlsx$/)
       const file = path.join(out, `${t.id}-${mode}-input-workbook.xlsx`)
       await download.saveAs(file)
+      ctx.inputWorkbookFile = file
       const zip = await JSZip.loadAsync(await fs.readFile(file))
       const sheets = [...(await zip.file('xl/workbook.xml').async('string')).matchAll(/<sheet [^>]*name="([^"]+)"/g)].map(m => m[1])
       assert.ok(sheets.includes('About') && sheets.includes('Nodes'), `input workbook sheets are ${sheets}`)
@@ -419,6 +554,9 @@ async function journey(t) {
         })
       }
     }
+    // CI browser checks for the four journeys that had none (template-e2e 31): scheduled full mode only, on one
+    // template (the data-centre hub, which has the campus grid study and the business-case preset).
+    if (mode === 'full' && t.id === 'eh_datacenter') await extraJourneys(ctx, t, name)
     assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
     return ctx
   } catch (error) {
