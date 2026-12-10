@@ -174,6 +174,7 @@ async function extraJourneys(ctx, t, projectName) {
       return field
     }
     const field = await open()
+    await page.waitForFunction(() => document.querySelector('[data-field="p_nom"] input')?.value !== '')  // the form seeds after it opens
     const before = Number(await field.inputValue())
     const next = String(Math.round(before) + 7)
     await field.fill(next)
