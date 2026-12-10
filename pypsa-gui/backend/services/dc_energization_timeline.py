@@ -45,9 +45,7 @@ def _period_masks(n) -> list[tuple[str, np.ndarray]]:
 def _load_series(n) -> np.ndarray:
     if n.loads.empty:
         return np.zeros(len(n.snapshots))
-    from services.dc_cooling_plant import electric_load_frame
-
-    pset = electric_load_frame(n, n.get_switchable_as_dense("Load", "p_set"))
+    pset = n.get_switchable_as_dense("Load", "p_set")
     return pset.sum(axis=1).to_numpy(dtype=float)
 
 

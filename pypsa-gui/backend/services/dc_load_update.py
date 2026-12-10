@@ -15,6 +15,8 @@ stored mode), so they change the marker only.
 
 from __future__ import annotations
 
+from services import dc_cooling_plant
+
 #: The patch keys; anything else stays a creation input. ``phases`` changes
 #: only each phase's ``it_mw`` (te 20): the COD dates and the count stay.
 PATCH_KEYS = (
@@ -127,10 +129,12 @@ def update_dc_load(
                 None,
                 "dc_series_edited",
             )
+        plant = dc_cooling_plant.capture(network)
         try:
             tpl.apply_dc_profile_to_network(network, tid, checked, planning)
         except Exception:
             network.loads_t.p_set[_LOADS] = saved
+            dc_cooling_plant.restore(network, plant)
             raise
         # A phase that is not in service in any modelled hour (a single-year
         # phase from a later year) moves the spec, not the series (GK A F2).
@@ -158,6 +162,7 @@ def update_dc_load(
     except Exception:
         if saved is not None:
             network.loads_t.p_set[_LOADS] = saved
+            dc_cooling_plant.restore(network, plant)
         raise
     return {"spec": meta["dc_load"]["spec"], "series_changed": series_changed}
 
@@ -231,8 +236,10 @@ def _phases(stored: list, value) -> list:
 
 def _matches_spec(network, tpl, tid, spec, planning, current) -> bool:
     """Whether the two series are what ``spec`` produces (nobody edited them)."""
+    plant = dc_cooling_plant.capture(network)
     try:
         tpl.apply_dc_profile_to_network(network, tid, spec, planning)
         return bool(network.loads_t.p_set[_LOADS].equals(current))
     finally:
         network.loads_t.p_set[_LOADS] = current
+        dc_cooling_plant.restore(network, plant)

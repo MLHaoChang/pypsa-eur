@@ -344,11 +344,7 @@ def _fixed_load(n) -> pd.Series:
     names = electric_loads(n)
     ts = n.loads_t.p_set.reindex(columns=names)
     static = n.loads.loc[names, "p_set"] if "p_set" in n.loads.columns else pd.Series(0.0, index=names)
-    from services.dc_cooling_plant import plant_electricity
-
-    # DC 13: the cooling plant's heat load is not electric; the electricity it
-    # needs with no storage is.
-    return ts.fillna(static).reindex(n.snapshots).fillna(0.0).sum(axis=1) + plant_electricity(n)
+    return ts.fillna(static).reindex(n.snapshots).fillna(0.0).sum(axis=1)
 
 
 def _periods(n) -> list[tuple[str, np.ndarray]]:

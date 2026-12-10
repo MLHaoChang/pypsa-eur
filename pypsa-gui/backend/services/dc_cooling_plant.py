@@ -5,34 +5,35 @@ With ``DataCentreLoadSpec.cooling`` set, the data-centre templates model the
 plant instead of putting ``(1 − critical_share) × facility`` on ``cooling``:
 
 * IT heat Q(t) = IT MW × u(t) × (1 + ``ups_distribution_loss_share``): every MW
-  the IT and its UPS/distribution draw ends as heat. ``it_load`` carries the same
-  MW as electricity; ``cooling`` keeps its name (layout, hires and curtailment read
-  it) at 0 MW.
-* Q(t) is a Load ``cooling_heat`` on a thermal bus ``chw`` (carrier ``cooling
-  heat``, which the electric-load classifiers count as heat, never electricity).
-* One Link ``cooling_plant`` dc_mv → chw carries the plant: its efficiency is the
-  chiller COP(T) in mechanical hours and 1 ÷ the fan ratio in free-cooling hours
-  (heat-rejection temperature at or below the threshold). Chillers and free
-  cooling reject heat through the same plant, so one thermal cap covers both:
-  thermal output ≤ the phase's ``chiller_mw_th`` in every snapshot
-  (p_max_pu = cap ÷ (efficiency × p_nom)).
-* Optional chilled-water storage is a Store ``chw_storage`` on chw, co-optimised
-  with everything else (MWh thermal, standing loss per hour).
+  the IT and its UPS/distribution draw ends as heat. ``it_load`` carries Q(t).
+* ``cooling`` carries the plant's electricity, Q(t) ÷ efficiency(t): the chiller
+  COP(T) in mechanical hours, 1 ÷ the fan ratio in free-cooling hours
+  (heat-rejection temperature at or below the threshold; the ambient for dry
+  coolers, the ambient less the wet-bulb depression for evaporative). Every
+  reader of ``cooling`` (backup sizing, adequacy, layout, peaks) sees it as it
+  saw the PUE share, with no storage: the conservative reading.
+* Chilled-water storage, when set, adds a thermal bus ``chw`` (carrier ``cooling
+  heat``), a Store ``chw_storage`` and two Links co-optimised with the site:
+  ``chw_charge`` (dc_mv → chw at efficiency(t), thermal charge ≤ capacity − Q)
+  and ``chw_discharge`` (chw → dc_mv at 1 ÷ efficiency(t): each MWh of stored
+  cold spares the chiller electricity it would have taken that hour; thermal
+  discharge ≤ Q, and ≥ Q − capacity). The plant's thermal output,
+  Q − discharge + charge, stays within ``chiller_mw_th`` in every hour.
 * Evaporative plants use ``water_l_per_mwh_th`` litres per MWh of heat rejected,
-  in free-cooling hours too (the tower rejects the heat either way). The LP pays
-  efficiency × litres ÷ 1000 × price per MWh of electricity; ``outputs`` reads the
-  water volume from the same solved flows, so cost ÷ price = volume.
+  free-cooling hours included (the tower rejects the heat either way). The LP
+  carries the part storage moves (on the two Links); the Q(t) part is a constant
+  ``outputs`` adds back, so water volume × price = water cost from one formula.
 
-PUE is then an output: hourly (IT + UPS losses + plant electricity) ÷ IT, storage
-charging included, and annual, energy-weighted over the hours with IT load.
+PUE is then an output: hourly (IT + UPS losses + plant electricity) ÷ IT,
+storage charging included, and per period over IT energy.
 
 Not modelled (disclosed in the ledger): partial free cooling (an hour is all
 free or all mechanical), chiller part-load curves, waste-heat export (DC 05) and
-the plant's motor starts. The peak facility MW that hires, bop and energization
-read still comes from ``pue_at_design``.
+the plant's motor starts.
 
 Every default is assumed; ``SOURCES`` says where its order of magnitude comes from.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -45,9 +46,9 @@ from services.dc_load_profile import DcLoadError, ambient_c, utilisation
 
 BUS = "chw"
 CARRIER = "cooling heat"
-HEAT_LOAD = "cooling_heat"
-PLANT = "cooling_plant"
 STORE = "chw_storage"
+CHARGE = "chw_charge"
+DISCHARGE = "chw_discharge"
 ELECTRIC_BUS = "dc_mv"
 IT_LOAD = "it_load"
 COOLING_LOAD = "cooling"
@@ -71,8 +72,9 @@ SOURCES: dict[str, str] = {
     "free_cooling_fan_mw_e_per_mw_th": "assumed: fan and pump power per MW of free cooling",
     "storage_mwh_th": "assumed: no chilled-water storage",
     "storage_loss_per_h": "assumed: generic stratified-tank standing loss",
-    "water_l_per_mwh_th": ("assumed: latent heat of water (about 1,470 L evaporated per MWh) "
-                           "plus blowdown"),
+    "water_l_per_mwh_th": (
+        "assumed: latent heat of water (about 1,470 L evaporated per MWh) plus blowdown"
+    ),
     "wet_bulb_depression_k": "assumed: generic wet-bulb depression below the dry-bulb ambient",
     "water_price_eur_per_m3": "assumed: generic industrial water price",
 }
@@ -124,9 +126,14 @@ def resolve(spec: DataCentreLoadSpec, index: int) -> Resolved:
             where[f] = f"dc_load.cooling.{f}"
     plant = CoolingPlantSpec(**values)
     if plant.cop_min > plant.cop_design:
-        field = where["cop_min"] if sources["cop_min"] != "assumed" else where["cop_design"]
-        raise DcLoadError(f"{field}: minimum COP {plant.cop_min:g} is above the COP at design "
-                          f"{plant.cop_design:g}", field)
+        field = (
+            where["cop_min"] if sources["cop_min"] != "assumed" else where["cop_design"]
+        )
+        raise DcLoadError(
+            f"{field}: minimum COP {plant.cop_min:g} is above the COP at design "
+            f"{plant.cop_design:g}",
+            field,
+        )
     return Resolved(plant, sources, where)
 
 
@@ -140,7 +147,9 @@ def heat_rejection_c(plant: CoolingPlantSpec, ambient: np.ndarray) -> np.ndarray
 def cop(plant: CoolingPlantSpec, t_reject: np.ndarray) -> np.ndarray:
     """Chiller COP(T): ``cop_design`` at or below the design temperature, falling
     ``cop_slope_per_k`` per K above it, never under ``cop_min``."""
-    excess = np.maximum(0.0, np.asarray(t_reject, dtype=float) - plant.cop_design_temp_c)
+    excess = np.maximum(
+        0.0, np.asarray(t_reject, dtype=float) - plant.cop_design_temp_c
+    )
     return np.maximum(plant.cop_min, plant.cop_design - plant.cop_slope_per_k * excess)
 
 
@@ -152,18 +161,26 @@ def free_cooling(plant: CoolingPlantSpec, t_reject: np.ndarray) -> np.ndarray:
 def efficiency(plant: CoolingPlantSpec, t_reject: np.ndarray) -> np.ndarray:
     """MW of heat removed per MW of electricity: 1 ÷ the fan ratio in free-cooling
     hours, COP(T) otherwise."""
-    return np.where(free_cooling(plant, t_reject), 1.0 / plant.free_cooling_fan_mw_e_per_mw_th,
-                    cop(plant, t_reject))
+    return np.where(
+        free_cooling(plant, t_reject),
+        1.0 / plant.free_cooling_fan_mw_e_per_mw_th,
+        cop(plant, t_reject),
+    )
 
 
 def water_l_per_mwh_th(plant: CoolingPlantSpec) -> float:
     return plant.water_l_per_mwh_th if plant.type == "evaporative" else 0.0
 
 
-def it_heat_mw(spec: DataCentreLoadSpec, snapshots, it_mw: float,
-               timezone: str | None = None) -> np.ndarray:
+def it_heat_mw(
+    spec: DataCentreLoadSpec, snapshots, it_mw: float, timezone: str | None = None
+) -> np.ndarray:
     """Q(t): the IT load with its UPS and distribution losses, all ending as heat."""
-    return it_mw * utilisation(spec, snapshots, timezone) * (1.0 + spec.ups_distribution_loss_share)
+    return (
+        it_mw
+        * utilisation(spec, snapshots, timezone)
+        * (1.0 + spec.ups_distribution_loss_share)
+    )
 
 
 def _ambient(spec: DataCentreLoadSpec, snapshots, timezone: str | None) -> np.ndarray:
@@ -172,12 +189,16 @@ def _ambient(spec: DataCentreLoadSpec, snapshots, timezone: str | None) -> np.nd
     try:
         t = np.asarray(ambient_c(spec, snapshots, timezone), dtype=float)
     except (TypeError, ValueError) as exc:
-        raise DcLoadError(f"dc_load.cooling: the ambient temperature could not be built ({exc})",
-                          "dc_load.cooling") from None
+        raise DcLoadError(
+            f"dc_load.cooling: the ambient temperature could not be built ({exc})",
+            "dc_load.cooling",
+        ) from None
     if t.shape != (len(snapshots),) or not np.isfinite(t).all():
-        raise DcLoadError("dc_load.cooling: the ambient temperature is missing or not finite "
-                          "in some hours; the cooling plant needs it in every hour",
-                          "dc_load.cooling")
+        raise DcLoadError(
+            "dc_load.cooling: the ambient temperature is missing or not finite "
+            "in some hours; the cooling plant needs it in every hour",
+            "dc_load.cooling",
+        )
     return t
 
 
@@ -202,18 +223,34 @@ def phase_index(spec: DataCentreLoadSpec, phase: DcPhase) -> int:
     return next(i for i, p in enumerate(spec.phases) if p is phase)
 
 
-def phase_series(spec: DataCentreLoadSpec, index: int, snapshots, it_mw: float,
-                 timezone: str | None, store_hours: np.ndarray | None = None,
-                 label: str = "") -> PhaseSeries:
+def phase_series(
+    spec: DataCentreLoadSpec,
+    index: int,
+    snapshots,
+    it_mw: float,
+    timezone: str | None,
+    store_hours: np.ndarray | None = None,
+    label: str = "",
+) -> PhaseSeries:
     """The plant's series on ``snapshots`` for phase ``index``, refused before any
     network is touched when the plant cannot meet the heat (GK A C13-6)."""
     res = resolve(spec, index)
     plant = res.plant
     heat = it_heat_mw(spec, snapshots, it_mw, timezone)
     t = heat_rejection_c(plant, _ambient(spec, snapshots, timezone))
-    cap = plant.chiller_mw_th if plant.chiller_mw_th is not None else AUTO_SIZE_MARGIN * float(heat.max())
-    series = PhaseSeries(index, res, heat, t, efficiency(plant, t), free_cooling(plant, t), cap)
-    hours = np.ones(len(heat)) if store_hours is None else np.asarray(store_hours, dtype=float)
+    cap = (
+        plant.chiller_mw_th
+        if plant.chiller_mw_th is not None
+        else AUTO_SIZE_MARGIN * float(heat.max())
+    )
+    series = PhaseSeries(
+        index, res, heat, t, efficiency(plant, t), free_cooling(plant, t), cap
+    )
+    hours = (
+        np.ones(len(heat))
+        if store_hours is None
+        else np.asarray(store_hours, dtype=float)
+    )
     _check_feasible(series, hours, label)
     return series
 
@@ -232,42 +269,76 @@ def _check_feasible(s: PhaseSeries, hours: np.ndarray, label: str) -> None:
         raise DcLoadError(
             f"{where}: the cooling plant ({s.cap_mw_th:g} MW thermal) is below the IT heat "
             f"({peak:.3g} MW at peak){when} and there is no chilled-water storage; raise the "
-            "chiller capacity, leave it blank to auto-size, or add storage", where)
+            "chiller capacity, leave it blank to auto-size, or add storage",
+            where,
+        )
     if not _storage_covers(s, hours):
         raise DcLoadError(
             f"{where}: the cooling plant ({s.cap_mw_th:g} MW thermal) with "
             f"{s.plant.storage_mwh_th:g} MWh thermal of storage cannot remove the IT heat "
-            f"({peak:.3g} MW at peak){when}; raise the chiller capacity or the storage", where)
+            f"({peak:.3g} MW at peak){when}; raise the chiller capacity or the storage",
+            where,
+        )
+
+
+def _pass(
+    net: np.ndarray, hours: np.ndarray, keep: float, e_max: float, start: float
+) -> tuple[float, bool, bool]:
+    """One cycle of the fill-whenever-spare store from ``start``: (end level,
+    whether it ever went short, whether it ever hit the top)."""
+    level, clipped = start, False
+    floor = -_TOL * max(1.0, e_max)
+    for k, h in zip(net, hours):
+        level = level * keep**h + k * h
+        if level < floor:
+            return level, True, clipped
+        if level > e_max:
+            level, clipped = e_max, True
+    return level, False, clipped
 
 
 def _storage_covers(s: PhaseSeries, hours: np.ndarray) -> bool:
-    """Whether a cyclic store can carry the deficit hours: fill as much as the
-    spare capacity allows from full, repeat the cycle until its start level
-    settles; the result is the highest cyclic level path, so a shortfall on it is
-    a shortfall on every path."""
+    """Whether a cyclic store can carry the deficit hours. Filling as much as
+    the spare capacity allows is the highest level path from any start, and the
+    cycle map is monotone, so iterating it from full converges down to the
+    highest cyclic path: a shortfall on it is a shortfall on every path. A pass
+    that never reaches the top is affine (x → a·x + b), so its fixed point is
+    solved directly instead of iterated (slow losses settle too slowly)."""
     e_max, keep = s.plant.storage_mwh_th, 1.0 - s.plant.storage_loss_per_h
     net = s.cap_mw_th - s.heat
-    level = e_max
+    tol = _TOL * max(1.0, e_max)
+    start = e_max
     for _ in range(_MAX_PASSES):
-        start = level
-        for k, h in zip(net, hours):
-            level = level * keep ** h + k * h
-            if level < -_TOL * max(1.0, e_max):
-                return False
-            level = min(level, e_max)
-        if abs(level - start) <= _TOL * max(1.0, e_max):
+        end, short, clipped = _pass(net, hours, keep, e_max, start)
+        if short:
+            return False
+        if abs(end - start) <= tol:
             return True
-    return level >= start - _TOL * max(1.0, e_max)
+        if not clipped:
+            a = keep ** float(np.sum(hours))
+            b = end - a * start
+            if a >= 1.0:  # lossless and falling every cycle: no cyclic path
+                return False
+            fixed = b / (1.0 - a)
+            if fixed < -tol:
+                return False
+            return not _pass(net, hours, keep, e_max, max(fixed, 0.0))[1]
+        start = end
+    return False
 
 
 # ── the network ────────────────────────────────────────────────────────────
 
 
 def remove(n) -> None:
-    """Take the plant out of ``n`` (components, their series, the carrier and
-    the meta key), leaving a network as if it never had one."""
-    for comp, table, name in (("Store", n.stores, STORE), ("Link", n.links, PLANT),
-                              ("Load", n.loads, HEAT_LOAD)):
+    """Take the storage side of the plant out of ``n`` (components, their
+    series, the bus, the carrier) and the meta key, leaving a network as if it
+    never had one. ``it_load`` and ``cooling`` are the caller's."""
+    for comp, table, name in (
+        ("Store", n.stores, STORE),
+        ("Link", n.links, CHARGE),
+        ("Link", n.links, DISCHARGE),
+    ):
         if name in table.index:
             n.remove(comp, name)
     if BUS in n.buses.index:
@@ -277,53 +348,99 @@ def remove(n) -> None:
     n.meta.pop(META_KEY, None)
 
 
+def _full(n, parts, value) -> pd.Series:
+    """One series over every snapshot from each part's ``value(series)``."""
+    out = pd.Series(np.nan, index=n.snapshots)
+    for rows, s in parts:
+        out.loc[rows] = value(s)
+    return out
+
+
 def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) -> None:
     """Write the plant onto ``n``: ``parts`` pairs each period's snapshot rows
-    (``slice(None)`` for the single year) with its ``PhaseSeries``. Rebuilt from
-    scratch each call, so applying twice, or on → off → on, gives the same network."""
-    remove(n)
-    snaps = n.snapshots
-    eff = pd.Series(np.nan, index=snaps)
-    pmax = pd.Series(np.nan, index=snaps)
-    heat = pd.Series(np.nan, index=snaps)
-    water = pd.Series(np.nan, index=snaps)
-    e_pu = pd.Series(np.nan, index=snaps)
-    loss = pd.Series(np.nan, index=snaps)
-    p_nom = max(float((s.cap_mw_th / s.efficiency).max()) for _, s in parts)
-    e_nom = max(s.plant.storage_mwh_th for _, s in parts)
-    periods: dict[str, float] = {}
-    for rows, s in parts:
-        eff.loc[rows] = s.efficiency
-        pmax.loc[rows] = s.cap_mw_th / (s.efficiency * p_nom)
-        heat.loc[rows] = s.heat
-        water.loc[rows] = water_l_per_mwh_th(s.plant)
-        e_pu.loc[rows] = s.plant.storage_mwh_th / e_nom if e_nom > 0 else 0.0
-        loss.loc[rows] = s.plant.storage_loss_per_h
-        periods["ALL" if rows == slice(None) else str(rows)] = water_l_per_mwh_th(s.plant)
+    (``slice(None)`` for the single year) with its ``PhaseSeries``. ``it_load``
+    takes the IT heat as electricity and ``cooling`` the plant's electricity
+    with no storage, Q(t) ÷ efficiency(t); storage adds its bus, Store and the
+    charge/discharge Links. Rebuilt from scratch each call, so applying twice,
+    or on → off → on, gives the same network."""
+    heat = _full(n, parts, lambda s: s.heat)
     if heat.isna().any():
-        raise DcLoadError("dc_load.phases: a modelled period has no phase in service for the "
-                          "cooling plant", "dc_load.phases")
-    price = pd.Series(np.nan, index=snaps)
-    for rows, s in parts:
-        price.loc[rows] = s.plant.water_price_eur_per_m3
-    cost = eff * water / 1000.0 * price
-
-    tables = ("carriers", "buses", "loads", "links", "stores")
+        raise DcLoadError(
+            "dc_load.phases: a modelled period has no phase in service for the "
+            "cooling plant",
+            "dc_load.phases",
+        )
+    eff = _full(n, parts, lambda s: s.efficiency)
+    cap = _full(n, parts, lambda s: s.cap_mw_th)
+    water = _full(n, parts, lambda s: water_l_per_mwh_th(s.plant))
+    price = _full(n, parts, lambda s: s.plant.water_price_eur_per_m3)
+    remove(n)
+    p_set = n.loads_t.p_set
+    p_set[IT_LOAD] = heat
+    p_set[COOLING_LOAD] = heat / eff
+    labels = {("ALL" if rows == slice(None) else str(rows)): s for rows, s in parts}
+    n.meta[META_KEY] = {
+        "ups_distribution_loss_share": spec.ups_distribution_loss_share,
+        "water_l_per_mwh_th": {
+            k: water_l_per_mwh_th(s.plant) for k, s in labels.items()
+        },
+        "water_price_eur_per_m3": {
+            k: s.plant.water_price_eur_per_m3 for k, s in labels.items()
+        },
+        "chiller_mw_th": {k: s.cap_mw_th for k, s in labels.items()},
+        "assumed": {
+            k: sorted(f for f, src in s.resolved.sources.items() if src == "assumed")
+            for k, s in labels.items()
+        },
+    }
+    e_nom = max(s.plant.storage_mwh_th for _, s in parts)
+    if e_nom <= 0:
+        return
+    spare = (cap - heat).clip(lower=0.0)
+    charge_nom = float((spare / eff).max()) or 1.0
+    discharge_nom = float(heat.max())
+    litres = water / 1000.0 * price
+    tables = ("carriers", "buses", "links", "stores")
     dtypes = {t: getattr(n, t).dtypes.copy() for t in tables}
+    multi = isinstance(n.snapshots, pd.MultiIndex)
     n.add("Carrier", CARRIER)
     n.add("Bus", BUS, carrier=CARRIER)
-    n.add("Load", HEAT_LOAD, bus=BUS, carrier=CARRIER, p_set=heat)
-    n.add("Link", PLANT, bus0=ELECTRIC_BUS, bus1=BUS, carrier=CARRIER, p_nom=p_nom,
-          efficiency=eff, p_max_pu=pmax.clip(upper=1.0),
-          **({"marginal_cost": cost} if (cost > 0).any() else {}))
-    if e_nom > 0:
-        multi = isinstance(snaps, pd.MultiIndex)
-        n.add("Store", STORE, bus=BUS, carrier=CARRIER, e_nom=e_nom, e_max_pu=e_pu,
-              standing_loss=loss, **({"e_cyclic_per_period": True} if multi else {"e_cyclic": True}))
+    n.add(
+        "Store",
+        STORE,
+        bus=BUS,
+        carrier=CARRIER,
+        e_nom=e_nom,
+        e_max_pu=_full(n, parts, lambda s: s.plant.storage_mwh_th / e_nom),
+        standing_loss=_full(n, parts, lambda s: s.plant.storage_loss_per_h),
+        **({"e_cyclic_per_period": True} if multi else {"e_cyclic": True}),
+    )
+    water_cost = (litres > 0).any()
+    n.add(
+        "Link",
+        CHARGE,
+        bus0=ELECTRIC_BUS,
+        bus1=BUS,
+        carrier=CARRIER,
+        p_nom=charge_nom,
+        efficiency=eff,
+        p_max_pu=spare / eff / charge_nom,
+        **({"marginal_cost": eff * litres} if water_cost else {}),
+    )
+    n.add(
+        "Link",
+        DISCHARGE,
+        bus0=BUS,
+        bus1=ELECTRIC_BUS,
+        carrier=CARRIER,
+        p_nom=discharge_nom,
+        efficiency=1.0 / eff,
+        p_max_pu=heat / discharge_nom,
+        p_min_pu=(heat - cap).clip(lower=0.0) / discharge_nom,
+        **({"marginal_cost": -litres} if water_cost else {}),
+    )
     for t in tables:
         _keep_bool_columns(getattr(n, t), dtypes[t])
-    n.meta[META_KEY] = {"water_l_per_mwh_th": periods,
-                        "ups_distribution_loss_share": spec.ups_distribution_loss_share}
 
 
 def _keep_bool_columns(table: pd.DataFrame, before: pd.Series) -> None:
@@ -331,49 +448,143 @@ def _keep_bool_columns(table: pd.DataFrame, before: pd.Series) -> None:
     the plant's rows read False there, so removing the plant leaves the column's
     dtype as it was."""
     for col, dtype in before.items():
-        if dtype == bool and col in table.columns and table[col].dtype != bool:
+        if (
+            pd.api.types.is_bool_dtype(dtype)
+            and col in table.columns
+            and not pd.api.types.is_bool_dtype(table[col].dtype)
+        ):
             table[col] = table[col].fillna(False).astype(bool)
+
+
+def capture(n) -> dict:
+    """What ``restore`` needs to put the plant's network side back as it is now
+    (a failed update rolls back, ``services.dc_load_update``)."""
+
+    def rows(table, names):
+        return table.loc[table.index.intersection(names)].copy()
+
+    def cols(c, names):
+        return {
+            a: df.loc[:, df.columns.intersection(names)].copy()
+            for a, df in c.dynamic.items()
+        }
+
+    links = n.components["Link"]
+    stores = n.components["Store"]
+    return {
+        "links": rows(n.links, [CHARGE, DISCHARGE]),
+        "links_t": cols(links, [CHARGE, DISCHARGE]),
+        "stores": rows(n.stores, [STORE]),
+        "stores_t": cols(stores, [STORE]),
+        "buses": rows(n.buses, [BUS]),
+        "carriers": rows(n.carriers, [CARRIER]),
+        "meta": n.meta.get(META_KEY),
+    }
+
+
+def restore(n, saved: dict) -> None:
+    """Put back what ``capture`` took (``it_load`` and ``cooling`` are the caller's)."""
+    remove(n)
+    tables = ("carriers", "buses", "links", "stores")
+    dtypes = {t: getattr(n, t).dtypes.copy() for t in tables}
+    for comp, key in (
+        ("Carrier", "carriers"),
+        ("Bus", "buses"),
+        ("Store", "stores"),
+        ("Link", "links"),
+    ):
+        static = saved[key]
+        if static.empty:
+            continue
+        n.add(comp, static.index, **{c: static[c] for c in static.columns})
+        dyn = saved.get(f"{key}_t", {})
+        for attr, df in dyn.items():
+            if not df.empty:
+                n.components[comp].dynamic[attr].loc[:, df.columns] = df
+    for t in tables:
+        _keep_bool_columns(getattr(n, t), dtypes[t])
+    if saved["meta"] is not None:
+        n.meta[META_KEY] = saved["meta"]
 
 
 # ── outputs after a solve ───────────────────────────────────────────────────
 
 
-def _row_water(n, water: dict) -> pd.Series:
-    snaps = n.snapshots
-    if "ALL" in water:
-        return pd.Series(float(water["ALL"]), index=snaps)
-    periods = snaps.get_level_values(0).astype(str)
-    return pd.Series([float(water[p]) for p in periods], index=snaps)
+def _periods(n) -> list[tuple[str, np.ndarray]]:
+    if isinstance(n.snapshots, pd.MultiIndex):
+        level = n.snapshots.get_level_values(0)
+        return [(str(p), np.asarray(level == p)) for p in pd.unique(level)]
+    return [("ALL", np.ones(len(n.snapshots), dtype=bool))]
+
+
+def _per_row(n, by_period: dict) -> pd.Series:
+    if "ALL" in by_period:
+        return pd.Series(float(by_period["ALL"]), index=n.snapshots)
+    periods = n.snapshots.get_level_values(0).astype(str)
+    return pd.Series([float(by_period[p]) for p in periods], index=n.snapshots)
+
+
+def flows(n) -> dict[str, pd.Series] | None:
+    """The plant's solved flows per snapshot (MW): ``electricity`` (the no-storage
+    cooling plus charging less the chiller electricity discharging saves) and
+    ``heat_rejected`` (IT heat less discharge plus charge, thermal). None
+    without a plant."""
+    if META_KEY not in n.meta:
+        return None
+    p = n.get_switchable_as_dense("Load", "p_set")
+    heat, cooling = p[IT_LOAD], p[COOLING_LOAD]
+    electricity, rejected = cooling.copy(), heat.copy()
+    if CHARGE in n.links.index:
+        eff = n.get_switchable_as_dense("Link", "efficiency")
+        charge_el = n.links_t.p0[CHARGE]
+        discharge_th = n.links_t.p0[DISCHARGE]
+        electricity = electricity + charge_el - discharge_th * eff[DISCHARGE]
+        rejected = rejected + charge_el * eff[CHARGE] - discharge_th
+    return {"it": heat, "electricity": electricity, "heat_rejected": rejected}
 
 
 def outputs(n) -> dict | None:
-    """PUE per hour and per year, WUE and water, from a solved network with the
-    plant; None without one. Hourly PUE is null in hours without IT load, and
-    includes the electricity that charges the store."""
-    if PLANT not in n.links.index or META_KEY not in n.meta:
+    """PUE per hour and per period, WUE and water, from a solved network with
+    the plant; None without one. Hourly PUE is null in hours without IT load
+    and includes the electricity that charges the store; a period's PUE counts
+    the plant's electricity in every hour (idle-hour charging too) over its IT
+    energy."""
+    f = flows(n)
+    if f is None:
         return None
     meta = n.meta[META_KEY]
-    plant_el = n.links_t.p0[PLANT]
-    eff = n.get_switchable_as_dense("Link", "efficiency")[PLANT]
-    heat = plant_el * eff
-    it_el = n.get_switchable_as_dense("Load", "p_set")[IT_LOAD]
+    it_el, plant_el = f["it"], f["electricity"]
     it = it_el / (1.0 + float(meta["ups_distribution_loss_share"]))
-    w = n.snapshot_weightings["generators"]
     live = it > _TOL
     pue_h = ((it_el + plant_el) / it).where(live)
-    it_mwh = float((w * it)[live].sum())
-    water_l = float((w * heat * _row_water(n, meta["water_l_per_mwh_th"])).sum())
+    w = n.snapshot_weightings["generators"]
+    water_l = w * f["heat_rejected"] * _per_row(n, meta["water_l_per_mwh_th"])
+    cost = water_l / 1000.0 * _per_row(n, meta["water_price_eur_per_m3"])
+    periods = {}
+    for label, mask in _periods(n):
+        it_mwh = float((w * it)[mask].sum())
+        litres = float(water_l[mask].sum())
+        periods[label] = {
+            "pue": float((w * (it_el + plant_el))[mask].sum()) / it_mwh
+            if it_mwh > 0
+            else None,
+            "water_m3": litres / 1000.0,
+            "water_cost_eur": float(cost[mask].sum()),
+            "wue_l_per_kwh": litres / (it_mwh * 1000.0) if it_mwh > 0 else None,
+            "chiller_mw_th": float(meta["chiller_mw_th"][label]),
+            "assumed": list(meta["assumed"][label]),
+        }
     return {
         "pue_hourly": [None if pd.isna(v) else float(v) for v in pue_h],
         "snapshots": [str(s) for s in n.snapshots],
-        "pue_annual": (float((w * (it_el + plant_el))[live].sum()) / it_mwh) if it_mwh > 0 else None,
-        "water_m3": water_l / 1000.0,
-        "wue_l_per_kwh": (water_l / (it_mwh * 1000.0)) if it_mwh > 0 else None,
-        "notes": ["hourly PUE includes the electricity that charges the chilled-water store",
-                  "PUE is null in hours with no IT load; the annual PUE is weighted by IT energy",
-                  "defaults not stated are assumed (see the assumptions ledger)",
-                  "the peak facility MW (hires, balance of plant, energization) still reads the "
-                  "PUE at design (assumed)"],
+        "periods": periods,
+        "notes": [
+            "hourly PUE includes the electricity that charges the chilled-water store",
+            "PUE is null in hours with no IT load; a period's PUE counts the plant's "
+            "electricity in every hour over its IT energy",
+            "fields listed under assumed are defaults, not entered values",
+            "the peak facility MW of the hires profile reads the PUE at design (assumed)",
+        ],
     }
 
 
@@ -396,49 +607,55 @@ def ledger_rows(spec: DataCentreLoadSpec) -> list[dict]:
         parts = []
         for p, r in zip(spec.phases, resolved):
             src = r.sources[f]
-            tag = {"phase": "this phase", "spec": "all phases", "assumed": "(assumed)"}[src]
+            tag = {"phase": "this phase", "spec": "all phases", "assumed": "(assumed)"}[
+                src
+            ]
             parts.append(f"{p.cod.year}: {_value_text(f, getattr(r.plant, f))} {tag}")
         srcs = {r.sources[f] for r in resolved}
-        source = "assumed" if srcs == {"assumed"} else "entered" if "assumed" not in srcs else "mixed"
+        source = (
+            "assumed"
+            if srcs == {"assumed"}
+            else "entered"
+            if "assumed" not in srcs
+            else "mixed"
+        )
         note = SOURCES[f] if "assumed" in srcs else "as entered"
-        rows.append({"item": f"cooling plant: {LABELS[f]}", "value": " · ".join(parts),
-                     "source": source, "note": note})
+        rows.append(
+            {
+                "item": f"cooling plant: {LABELS[f]}",
+                "value": " · ".join(parts),
+                "source": source,
+                "note": note,
+            }
+        )
     rows += [
-        {"item": "cooling plant: cooling load",
-         "value": "IT heat (IT load plus UPS and distribution losses) ÷ the plant's efficiency",
-         "source": "modelled",
-         "note": ("critical share and PUE at design are not read by the LP while the plant is on; "
-                  "PUE is an output")},
-        {"item": "cooling plant: peak facility MW", "value": "PUE at design (assumed)",
-         "source": "assumed",
-         "note": ("hires, balance of plant and energization still size the facility peak on the PUE "
-                  "at design, not on the plant")},
-        {"item": "cooling plant: not modelled", "value": "partial free cooling, chiller part load, "
-         "waste heat export, motor starts", "source": "assumed",
-         "note": "an hour is all free cooling or all mechanical"},
+        {
+            "item": "cooling plant: cooling load",
+            "value": (
+                "IT heat (IT load plus UPS and distribution losses) ÷ the plant's efficiency, "
+                "on cooling; chilled-water storage shifts it in the LP"
+            ),
+            "source": "modelled",
+            "note": (
+                "critical share and PUE at design are not read by the LP while the plant is on; "
+                "PUE is an output"
+            ),
+        },
+        {
+            "item": "cooling plant: peak facility MW",
+            "value": "PUE at design (assumed)",
+            "source": "assumed",
+            "note": (
+                "the high-resolution load profile still sizes the facility peak on the PUE at "
+                "design, not on the plant"
+            ),
+        },
+        {
+            "item": "cooling plant: not modelled",
+            "value": "partial free cooling, chiller part load, "
+            "waste heat export, motor starts",
+            "source": "assumed",
+            "note": "an hour is all free cooling or all mechanical",
+        },
     ]
     return rows
-
-
-# ── electricity readers ─────────────────────────────────────────────────────
-
-
-def electric_load_frame(n, frame: pd.DataFrame) -> pd.DataFrame:
-    """``frame`` (Load columns per snapshot) as electricity (GK A C13-8): the
-    plant's heat load is swapped for the electricity the plant needs to remove
-    it with no storage (heat ÷ efficiency). Unchanged without a plant."""
-    if HEAT_LOAD not in frame.columns or PLANT not in n.links.index:
-        return frame
-    eff = n.get_switchable_as_dense("Link", "efficiency")[PLANT].reindex(frame.index)
-    out = frame.drop(columns=HEAT_LOAD)
-    out[PLANT] = frame[HEAT_LOAD] / eff
-    return out
-
-
-def plant_electricity(n) -> pd.Series:
-    """The plant's electricity with no storage, per snapshot (0 without a plant):
-    what the electric readers that skip the heat bus add back."""
-    if HEAT_LOAD not in n.loads.index or PLANT not in n.links.index:
-        return pd.Series(0.0, index=n.snapshots)
-    heat = n.get_switchable_as_dense("Load", "p_set")[HEAT_LOAD]
-    return heat / n.get_switchable_as_dense("Link", "efficiency")[PLANT]

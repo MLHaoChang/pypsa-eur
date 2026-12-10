@@ -1185,8 +1185,8 @@ def apply_dc_profile_to_network(n, template_id: str, spec, planning: Planning | 
 def _apply_cooling_plant(n, spec, runs, tz) -> None:
     """DC 13: the cooling plant instead of the PUE share. Every period's series
     is built (and refused) before the network is touched; then ``it_load``
-    carries the IT heat as electricity, ``cooling`` 0 MW, and the plant serves
-    the heat on its own bus."""
+    carries the IT heat as electricity and ``cooling`` the plant's electricity
+    (``dc_cooling_plant.apply``)."""
     from services import dc_cooling_plant as plant
 
     hours = n.snapshot_weightings["stores"]
@@ -1196,10 +1196,6 @@ def _apply_cooling_plant(n, spec, runs, tz) -> None:
         parts.append((rows, plant.phase_series(
             spec, plant.phase_index(spec, phase), snapshots, phase.it_mw, tz,
             store_hours=hours.loc[rows].to_numpy(), label="" if period is None else str(period))))
-    p_set = n.loads_t.p_set
-    for rows, s in parts:
-        p_set.loc[rows, "it_load"] = s.heat
-        p_set.loc[rows, "cooling"] = 0.0
     plant.apply(n, spec, parts)
 
 
@@ -1264,6 +1260,12 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
     if spec.critical_share <= 0:
         raise DcLoadError("dc_load.critical_share: must be > 0 (it_load is the critical load)",
                           "dc_load.critical_share")
+    if spec.cooling is not None:
+        from services.dc_cooling_plant import resolve
+
+        # Every phase, built or not: a field conflict is refused by name (C13-1).
+        for i in range(len(spec.phases)):
+            resolve(spec, i)
     if spec.cooling is not None and spec.curtailable_share > 0:
         # DC 13, GK A C13-9: curtailment caps itself on the cooling load, which
         # the plant leaves at 0 MW; curtailing the plant is not modelled.
