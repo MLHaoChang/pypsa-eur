@@ -483,7 +483,7 @@ def template_ledger_table(payload: dict, source_path: str):
                          "the stored load growth settings could not be read for this report"])
             growth = {"carriers": []}
         elif growth.get("results_current") is False:
-            source += ", may differ from the results"
+            source += " \u00b7 may differ from the results"
         from_year = f"from {start}" if start else "from the first investment period"
         for c in growth.get("carriers", []):
             rows.append([f"Load growth \u00b7 {c['carrier']}", F.fmt_text(c["rate_pct"]), "% per year", source, from_year])
@@ -506,8 +506,8 @@ def template_ledger_table(payload: dict, source_path: str):
 def template_ledger_disclosures(payload: dict) -> list[str]:
     growth = payload.get("load_growth")
     stale = [] if not isinstance(growth, dict) or growth.get("results_current") is not False else [
-        "The load growth rows are the project's current settings; the results may have been solved "
-        "before they were set, or no solve is recorded."]
+        "The load growth rows show the project's current settings. The results are out of date or not yet run, "
+        "so they may not reflect them."]
     return ["Template assumptions are input metadata, not measured or validated results.",
             *payload.get("integrity", []), *stale]
 

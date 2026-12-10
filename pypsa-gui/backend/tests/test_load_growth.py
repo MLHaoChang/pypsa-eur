@@ -1090,9 +1090,14 @@ def test_report_labels_growth_rows_as_current_settings_and_caveats_a_stale_solve
         )
         row = C.template_ledger_table(payload, "/x").rows[0]
         assert row[3].startswith("entered (current setting)")
-        assert ("may differ from the results" in row[3]) is caveat
         assert (
-            any("current settings" in d for d in C.template_ledger_disclosures(payload))
+            row[3] == "entered (current setting) \u00b7 may differ from the results"
+        ) is caveat
+        assert (
+            any(
+                "current settings. The results are out of date" in d
+                for d in C.template_ledger_disclosures(payload)
+            )
             is caveat
         )
 
