@@ -155,7 +155,7 @@ def test_an_unknown_control_is_refused_by_unit_kind_and_field():
         CC.converter_controls(camp)
 
 
-@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf, True])
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf, True, "1.2"])
 def test_a_value_that_is_not_a_finite_number_is_refused(bad):
     camp = three_modes()
     p = camp.params.copy()
