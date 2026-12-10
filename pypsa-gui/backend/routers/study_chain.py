@@ -1,7 +1,8 @@
 """
-The study chain's read route (DC chain 01): ``GET /api/projects/{name}/study-chain``.
+The study chain's read route (DC chain 01): ``GET /api/projects/{name}/study-chain``,
+and the study basis's two writes (DC chain 40b, at the end of the file).
 
-Read only. It returns every stage of the data-centre study chain with its
+The read is read only. It returns every stage of the data-centre study chain with its
 stored record, its effective status and its freshness, "out of date" worked
 out from exact fingerprint compares (``services.study_chain.chain_state``).
 The network is compared only on this project's own resident context and takes
@@ -14,8 +15,10 @@ records through ``services.study_chain.record_stage``, not over HTTP.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import User
@@ -172,3 +175,133 @@ async def upload_data_request(
                 "message": "That file is not a data-request workbook (.xlsx).",
             },
         ) from exc
+
+
+# ── The study basis's writes (DC chain 40b) ──────────────────────────────────
+
+
+class CriterionOverride(BaseModel):
+    """A per-criterion override: the new value (a number, a [low, high] band,
+    or null on a reported criterion) and why (required)."""
+
+    value: Any = None
+    note: str = ""
+
+
+class BoundaryBody(BaseModel):
+    """The system boundary as the basis holds it (``basis._boundary``) and
+    why it changed (``note``, required)."""
+
+    poc: dict | None = None
+    assets_in: list = []
+    assets_out: list = []
+    grid_role: str = ""
+    note: str = ""
+
+
+def _basis_write(
+    proj: AuthorizedProject,
+    db: DBSession,
+    user: User | None,
+    write,
+    cid: str | None = None,
+) -> dict:
+    """Run one basis write behind the project's edit lock and the harness's,
+    and answer the basis as GET reads it. A criterion route passes ``cid``:
+    an unknown id or a settings criterion is refused (422) after the gates,
+    so a viewer or a held project reads 403 or 409 first. A refusal stores nothing: 422 names
+    the criterion and field (never a value), 409 a stored basis or setting
+    that cannot be read, or a busy store."""
+    from routers.scenario_bundle import _base_row, _write_gate
+    from services import harness_locks, project_meta
+    from services.study_chain import basis as B
+
+    _write_gate(db, _base_row(db, proj), user)
+    # A basis write moves the fingerprints a running harness stage pins (HARNESS-GATE-ON-PROJECT-WRITES-1).
+    if harness_locks.refuses(proj.uuid):
+        raise HTTPException(409, harness_locks.detail())
+    if cid is not None:
+        _refuse_unknown_or_settings(cid)
+    try:
+        write()
+    except B.BasisError as exc:
+        raise HTTPException(422, {"message": str(exc)}) from exc
+    except study_chain.StudyChainStoreError as exc:
+        raise HTTPException(409, {"message": str(exc)}) from exc
+    except TimeoutError as exc:
+        raise HTTPException(409, project_meta.busy_detail()) from exc
+    return study_chain.study_basis(proj.directory)
+
+
+def _refuse_unknown_or_settings(cid: str) -> None:
+    """The early 422 of both criterion routes: an unknown id, or a criterion
+    the settings hold (set in Goal or the finance settings, DC40B-BASIS-1)."""
+    from services.study_chain import basis as B
+
+    if cid not in B.CRITERIA:
+        raise HTTPException(422, {"message": "unknown criterion id"})
+    if cid in B.SETTINGS_CRITERIA:
+        raise HTTPException(
+            422,
+            {
+                "message": f"criterion {cid} is set in {B.SETTINGS_CRITERIA[cid]}, not in the study basis"
+            },
+        )
+
+
+@router.put("/{name}/study-chain/basis/criteria/{cid}")
+def put_basis_criterion(
+    cid: str,
+    body: CriterionOverride,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    """Override one criterion as a user choice, with why. The criteria the
+    settings hold (availability, CO2, CFE, the cost basis) are refused after
+    the gates and before the store is read: they are set in the goal or the finance settings."""
+
+    return _basis_write(
+        proj,
+        db,
+        user,
+        lambda: study_chain.override_criterion(
+            proj.directory, cid, body.value, body.note
+        ),
+        cid,
+    )
+
+
+@router.put("/{name}/study-chain/basis/boundary")
+def put_basis_boundary(
+    body: BoundaryBody,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    """Replace the system boundary. Only the boundary is taken; the criteria
+    stay as stored, the settings' four read live, so an echoed basis cannot
+    store a setting as a user choice."""
+    boundary = body.model_dump(exclude={"note"})
+    return _basis_write(
+        proj,
+        db,
+        user,
+        lambda: study_chain.set_boundary(proj.directory, boundary, body.note),
+    )
+
+
+@router.delete("/{name}/study-chain/basis/criteria/{cid}")
+def delete_basis_criterion(
+    cid: str,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    """Put one criterion back to the template default (undo an override).
+    The settings' criteria are refused after the gates and before the store
+    is read, as the PUT refuses them."""
+
+    return _basis_write(
+        proj, db, user, lambda: study_chain.reset_criterion(proj.directory, cid), cid
+    )
