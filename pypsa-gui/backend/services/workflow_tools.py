@@ -706,11 +706,44 @@ def _keep_every_series(n, key, series) -> bool:
     return True
 
 
+def _keep_unless_network_copy(n, key, series) -> bool:
+    """Recipe v3's tail rule (dc 17, FP-COPY-1): drop a stored user series that is an exact copy of the
+    network's own column, which the network parts already hash. A save seeds `user_ts` with those copies
+    (`user_timeseries._backup_network_ts_to_user_ts`), so without this rule the first save after a solve moved
+    the fingerprint although no input changed.
+
+    Dropped only under GK B's B1-B3: the key names a component, attribute and asset whose column the walk
+    hashes (an input series, not an unused extra port); both indexes equal the snapshots exactly; and the
+    values are byte-identical in the same dtype. Anything else is kept, so a doubt reads stale, never
+    current."""
+    if not (isinstance(key, tuple) and len(key) == 3):
+        return True
+    comp, attr, asset = key
+    component = getattr(n.components, str(comp), None) if isinstance(comp, str) else None
+    if component is None:
+        return True
+    defaults = component.defaults
+    if (attr not in defaults.index or "Input" not in str(defaults.at[attr, "status"])
+            or attr in _unused_extra_ports(component)):
+        return True
+    frame = component.dynamic.get(attr) if hasattr(component.dynamic, "get") else None
+    if frame is None or asset not in frame.columns or not frame.columns.is_unique:
+        return True
+    column = frame[asset]
+    if not (series.index.equals(n.snapshots) and column.index.equals(n.snapshots)):
+        return True
+    if series.dtype != column.dtype or series.dtype == object:
+        return True
+    return series.to_numpy().tobytes() != column.to_numpy().tobytes()
+
+
 # The recipes, newest first. A recorded fingerprint is current when it equals the current inputs' digest under
 # ANY of them (`matching_input_fingerprint`), so a recipe change never makes a project read "Out of date".
 # Append-only in meaning: a new recipe goes in front, an old one is never edited (its digests are pinned by
 # `tests/fixtures/input_fingerprint_v1/`, MASTER-FIXTURE-IMMUTABLE-1).
 INPUT_RECIPES: tuple[InputRecipe, ...] = (
+    # dc 17: a stored series that copies the network's own column leaves the tail, a subset of v2's tail.
+    InputRecipe(3, _solve_read_config, _keep_unless_network_copy, narrows_previous=True),
     # finance-2 05: the finance inputs cut to the currency, a subset of v1's whole finance block.
     InputRecipe(2, _solve_read_config, _keep_every_series, narrows_previous=True),
     InputRecipe(1, goal_free_config, _keep_every_series, narrows_previous=False),  # the first: nothing older

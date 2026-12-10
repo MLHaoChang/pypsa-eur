@@ -352,7 +352,7 @@ def test_the_corpus_check_catches_a_widening_recipe_declared_narrowing(exact):
             **W.INPUT_RECIPES[0].config(cfg),
             "watched": cfg.get("target_lole_h"),
         },
-        W._keep_every_series,
+        W.INPUT_RECIPES[0].ts_kept,
         narrows_previous=True,
     )
     assert _narrowing_breaches((widening, *W.INPUT_RECIPES), exact) == [
@@ -363,7 +363,9 @@ def test_the_corpus_check_catches_a_widening_recipe_declared_narrowing(exact):
 @pytest.mark.parametrize("exact", [False, True])
 def test_each_corpus_edit_moves_the_newest_digest(exact):
     """The corpus is live: every edit there is an input the fingerprint sees, but the finance inputs v2 cuts
-    (finance-2 05: a solve reads only the currency), which still move v1's digest."""
+    (finance-2 05: a solve reads only the currency), which still move v1's digest, and the removal of a stored
+    series that copies the network's own column, which v3 drops (dc 17: the network still holds it; the
+    delete route drops that column too, which moves every digest)."""
     base = W._network_input_fingerprint(fixture_ctx(), exact=exact)
     still = []
     for name, apply in _edits():
@@ -374,7 +376,7 @@ def test_each_corpus_edit_moves_the_newest_digest(exact):
             and name != "config:target_lole_h"
         ):
             still.append(name)
-    assert still == ["finance:discount_rate", "finance:tariff_eur_per_mwh"]
+    assert still == ["finance:discount_rate", "finance:tariff_eur_per_mwh", "user_ts:remove"]
 
 
 @pytest.mark.parametrize("exact", [False, True])
