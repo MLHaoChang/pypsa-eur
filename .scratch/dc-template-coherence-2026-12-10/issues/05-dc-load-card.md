@@ -1,0 +1,34 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# A Data centre card in §4 Loads & demand
+
+Status: needs-triage
+Type: enhancement
+Model: Sonnet. Review: UX (GK B for the patch keys).
+Size: L
+Blocked by: owner decision D1 in `../README.md`.
+Confidentiality: SAGC-1. Public standards and generic engineering only.
+Parent: `../README.md` verdict row 1, stalls S2, S5, S10.
+
+## Problem
+
+The DC inputs are asked in the create form (`frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`) and then disappear into generic components. After create, IT per phase, PUE and critical share are only on the `it_load` properties drawer (`layout/PropertiesPanel.tsx:2117`, `DcSetupFields.tsx:112`), which Guided §4 reaches through a plain "Edit ›" on a load row, and Expert reaches only by clicking the canvas node. The drawer text says "The IT load itself is fixed when the project is created" while it edits the IT load. The staged form says "Phases come from the build plan: change them there"; no screen has that name. Cooling is a fixed load row, not derived. Workload has no help text. The create form shows defaults untagged while the sections tag them "Assumed".
+
+## Acceptance criteria (shape per D1 (a))
+
+- [ ] Guided §4 and Expert §4 show one "Data centre" card: IT load per phase, workload (with plain help), critical share (as %), PUE at design, and the ambient used. Every default is tagged "Assumed" with its source.
+- [ ] Cooling shows as derived from IT and PUE ("from PUE"), and becomes the DC 13 S2 cooling plant fields when that lands.
+- [ ] The create form keeps only the template and the location, or marks its defaults "Assumed" the same way.
+- [ ] The words "build plan" and "fixed when the project is created" are gone.
+- [ ] Edits go through `services/dc_load_update.py`; its allowed keys grow to the fields shown.
+- [ ] Card labels reuse one word map with a parity test (UX rule).
+- [ ] Shots in Guided and Expert, light and dark, both templates.
+
+## Likely files
+
+`frontend/src/pages/hubDesign/SectionView.tsx`, `frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`, `frontend/src/components/dc/DcSetupFields.tsx`, `frontend/src/layout/PropertiesPanel.tsx`, `backend/services/dc_load_update.py`.
+
+## Coordinate with
+
+DC 13 S2 (cooling plant UI): build the card first or together, so S2 adds fields to it rather than a new home.
