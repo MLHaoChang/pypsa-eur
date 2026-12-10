@@ -120,7 +120,7 @@ function BlockView({
             <thead className="text-muted text-left">
               <tr>
                 {table.columns.map((c, i) => (
-                  <th key={i} className="border border-border bg-bg-2 px-2 py-1 font-semibold text-text">{c}</th>
+                  <th key={i} className={`border border-border bg-bg-2 px-2 py-1 font-semibold text-text${table.right_columns?.includes(i) ? ' text-right' : ''}`}>{c}</th>
                 ))}
               </tr>
             </thead>
@@ -128,7 +128,15 @@ function BlockView({
               {table.rows.map((row, r) => (
                 <tr key={r}>
                   {row.map((cell, c) => (
-                    <td key={c} className="border border-border px-2 py-1 align-top font-mono">{cell}</td>
+                    <td
+                      key={c}
+                      className={`border border-border px-2 py-1 align-top font-mono${
+                        // like the exported documents: figures right, "— (reason)" stays left
+                        table.right_columns?.includes(c) && !cell.startsWith('—') ? ' text-right' : ''
+                      }`}
+                    >
+                      {cell}
+                    </td>
                   ))}
                 </tr>
               ))}

@@ -96,3 +96,20 @@ describe('SectionCard — round-trip marks (WP14)', () => {
     expect(card.textContent).toContain('model prose')
   })
 })
+
+describe('SectionCard — table alignment (reports issue 15)', () => {
+  it('right-aligns the right_columns like the exported documents, but not a "—" cell', () => {
+    const doc: ReportDocument = {
+      ...DOC,
+      tables: {
+        t1: { table_id: 't1', columns: ['Item', 'Value'], rows: [['A', '1,200'], ['B', '— (no data)']], right_columns: [1] },
+      },
+    }
+    const s = section({ blocks: [{ type: 'table_ref', table_id: 't1' }] as Section['blocks'] })
+    render(<SectionCard section={s} doc={doc} project="Demo" />)
+    const cells = within(screen.getByTestId('block-table')).getAllByRole('cell')
+    expect(cells[1].className).toContain('text-right')
+    expect(cells[3].className).not.toContain('text-right')
+    expect(cells[0].className).not.toContain('text-right')
+  })
+})

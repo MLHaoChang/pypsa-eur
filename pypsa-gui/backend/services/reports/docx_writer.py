@@ -148,6 +148,28 @@ def _caption(doc, text: str):
     _para(doc, text, CAPTION_STYLE)
 
 
+def _fit_columns(doc, table) -> None:
+    """Column widths in proportion to the longest cell, so a long source text is not squeezed into
+    a narrow last column and split mid-word (reports issue 06). Every column keeps a floor."""
+    ncols = len(table.columns)
+    if ncols < 2:
+        return
+    try:
+        sec = doc.sections[-1]
+        usable = int(sec.page_width - sec.left_margin - sec.right_margin)
+    except Exception:
+        return
+    if usable <= 0:
+        return
+    weights = [max(8, min(70, max(len(r.cells[c].text) for r in table.rows))) for c in range(ncols)]
+    total = sum(weights)
+    table.autofit = False
+    for c, w in enumerate(weights):
+        width = int(usable * w / total)
+        for row in table.rows:
+            row.cells[c].width = width
+
+
 def _table(doc, header: list[str], rows: list[list[str]],
            caption: str | None = None, style: str = "Table Grid",
            right_columns: tuple[int, ...] = ()):
@@ -164,6 +186,7 @@ def _table(doc, header: list[str], rows: list[list[str]],
         cells = table.add_row().cells
         for cell, text in zip(cells, row):
             cell.text = text
+    _fit_columns(doc, table)
     if right_columns:
         from docx.enum.text import WD_ALIGN_PARAGRAPH
 

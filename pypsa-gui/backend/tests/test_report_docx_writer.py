@@ -554,3 +554,17 @@ def test_plain_stamp_converts_to_utc_and_leaves_odd_input_alone():
     assert _plain_stamp("2026-12-08T23:05:25+02:00") == "2026-12-08 21:05 UTC"
     assert _plain_stamp("2026-12-08T23:05:25") == "2026-12-08 23:05"
     assert _plain_stamp("not a date") == "not a date"
+
+
+def test_table_columns_follow_cell_length_not_equal_shares():
+    """Reports issue 06: a long source text in the last column is not squeezed into a sliver."""
+    from services.reports.docx_writer import _fit_columns
+
+    doc = Document()
+    table = doc.add_table(rows=2, cols=3)
+    for r, cells in enumerate((["A", "B", "Source"], ["x", "y", "z" * 70])):
+        for c, text in enumerate(cells):
+            table.rows[r].cells[c].text = text
+    _fit_columns(doc, table)
+    widths = [table.rows[1].cells[c].width for c in range(3)]
+    assert widths[2] > 2 * widths[0]

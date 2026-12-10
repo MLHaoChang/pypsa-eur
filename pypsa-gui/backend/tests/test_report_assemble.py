@@ -514,3 +514,14 @@ def test_the_no_load_flag_is_in_the_evidence_hash_only_when_set():
     plain = Evidence(required_disclosures=["a disclosure"])
     assert evidence_hash(plain) == evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=False))
     assert evidence_hash(plain) != evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=True))
+
+
+def test_display_lines_and_headline_labels_leave_the_hash_alone():
+    """Reports issues 14 and 16: plain lead-ins and labelled headline fields, applied at assembly."""
+    from services.reports import assemble as A
+
+    assert A._plain_line("Investment case — the inputs changed.") == "Investment case: the inputs changed."
+    assert A._plain_line("Name the engine — and its fidelity") == "Name the engine — and its fidelity"
+    assert A._plain_line("no dash here") == "no dash here"
+    out = A._fields({"cost_eur": {"total": 5.0}, "emissions_tCO2": 3.0}, section_id="headline_results")
+    assert [f.key for f in out] == ["Total system cost (EUR)", "Total emissions (tCO2)"]
