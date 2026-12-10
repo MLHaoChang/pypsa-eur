@@ -23,9 +23,9 @@
  *        short mode too: its default horizon is one 1,030-h window per period and its
  *        template sets 6 calculation steps (owner decision TE0912-HORIZON-1).
  * full, data-centre hub only (template-e2e 31): after the goal steps it runs the dispatch solve from Results > Summary,
- *        runs the Grid study and reads the PCC compliance table of the Grid code tab, re-imports the input
- *        workbook exported above as a new project, and last edits an asset in an Expert panel and reads it back
- *        (the edit makes the solve stale, so it goes last). The investment case is not walked: the hub offers no
+ *        runs the Grid study and reads the PCC compliance table of the Grid code tab, edits an asset in an Expert
+ *        panel and reads it back, and last re-imports the input workbook exported above as a new project (the
+ *        new project opens, so it goes last). The investment case is not walked: the hub offers no
  *        working path to its NPV (.scratch/dc-template-coherence-2026-12-10/issues/01).
  * No model, no paid inference (chat is out of scope, KEY-LATER-1).
  */
@@ -153,22 +153,7 @@ async function extraJourneys(ctx, t, projectName) {
     assert.ok(await tab.locator('tbody tr').count() > 0, 'the Grid code table has no rows')
   })
 
-  // 3. Imports: the input workbook exported above comes back as a new project.
-  await L.step(ctx, 'Import: the exported input workbook opens as a new project', async () => {
-    assert.ok(ctx.inputWorkbookFile, 'no input workbook was exported earlier')
-    // The app's own New project wizard, Import file tab.
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('chat:open-new-project-wizard')))
-    await page.getByRole('button', { name: 'Import file' }).click()
-    await page.locator('input[type=file][accept*=".pypsaproj.zip"][accept*=".xlsx"]').setInputFiles(ctx.inputWorkbookFile)
-    await page.getByTestId('workbook-counts').waitFor({ timeout: 60000 })
-    const newName = `${projectName}-reimport`
-    await page.getByTestId('workbook-name').fill(newName)
-    await page.getByTestId('workbook-import-btn').click()
-    await page.getByTestId('workbook-import-dialog').waitFor({ state: 'detached', timeout: 120000 })
-    await page.getByText(newName).first().waitFor({ timeout: 30000 })
-  })
-
-  // 1. Expert panels (last: the edit makes the solve out of date): open an asset from the palette, edit, save, close, reopen, read back.
+  // 3. Expert panels (after the grid study: the edit makes the solve out of date): open an asset from the palette, edit, save, close, reopen, read back.
   await L.step(ctx, 'Expert panel: edit a field, save, reopen and read it back', async () => {
     await L.chooseMode(ctx, 'Expert')
     const open = async () => {
@@ -202,6 +187,21 @@ async function extraJourneys(ctx, t, projectName) {
     const row = page.getByRole('row').filter({ hasText: 'grid_supply' }).first()
     await row.waitFor()
     assert.ok((await row.innerText()).includes(next), `the saved capacity ${next} did not read back: ${(await row.innerText()).replace(/\s+/g, ' ')}`)
+  })
+
+  // 4. Imports (last: opening the new project leaves the journey's project): the input workbook exported above comes back as a new project.
+  await L.step(ctx, 'Import: the exported input workbook opens as a new project', async () => {
+    assert.ok(ctx.inputWorkbookFile, 'no input workbook was exported earlier')
+    // The app's own New project wizard, Import file tab.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('chat:open-new-project-wizard')))
+    await page.getByRole('button', { name: 'Import file' }).click()
+    await page.locator('input[type=file][accept*=".pypsaproj.zip"][accept*=".xlsx"]').setInputFiles(ctx.inputWorkbookFile)
+    await page.getByTestId('workbook-counts').waitFor({ timeout: 60000 })
+    const newName = `${projectName}-reimport`
+    await page.getByTestId('workbook-name').fill(newName)
+    await page.getByTestId('workbook-import-btn').click()
+    await page.getByTestId('workbook-import-dialog').waitFor({ state: 'detached', timeout: 120000 })
+    await page.getByText(newName).first().waitFor({ timeout: 30000 })
   })
 }
 
