@@ -113,11 +113,13 @@ describe('Guided card and Expert table read the same basis', () => {
     fireEvent.click(await screen.findByTestId('study-basis-row-co2-goal'))
     expect(nav.openReliabilityGoal).toHaveBeenCalled()
   })
-  it('a stored basis reads Set by you, with no Assumed chip in Expert', async () => {
-    mount({ basis: BASIS, default: false, problem: null })
+  it('a stored basis reads Set by you on each overridden row only, with no Assumed chip there', async () => {
+    mount({ basis: BASIS, default: false, problem: null, overridden: ['thd'] })
     await screen.findByTestId('study-basis-row-thd')
     expect(screen.getByTestId('study-basis-row-thd').textContent).toContain('Set by you')
     expect(screen.queryByTestId('study-basis-row-thd-assumed')).toBeNull()
+    expect(screen.getByTestId('study-basis-row-poc_ramp').textContent).toContain('Template default')
+    expect(screen.getByTestId('study-basis-row-poc_ramp-assumed')).toBeTruthy()
     expect(screen.getByTestId('study-basis-origin').textContent).toBe('(stored for this project)')
   })
   it('shows the boundary in both, by display name', async () => {

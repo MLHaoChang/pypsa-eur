@@ -152,3 +152,16 @@ describe('assumedLole (template-e2e 06, GK B 65)', () => {
 it('the CO₂ limit field and the CO₂ figure use the same unit', () => {
   expect(CO2_LIMIT_UNIT).toBe(CO2_UNIT)
 })
+
+describe('invalidateReliabilityGoal', () => {
+  it('refreshes the study basis by the one key its views read (DC 40b)', async () => {
+    const { invalidateReliabilityGoal } = await import('./useReliabilityGoal')
+    const { studyBasisKey } = await import('../api/studyChain')
+    const { studyBasisKey: viewKey } = await import('../components/studyBasis/StudyBasis')
+    const qc = new QueryClient()
+    const spy = vi.spyOn(qc, 'invalidateQueries')
+    invalidateReliabilityGoal(qc, 'p')
+    expect(spy.mock.calls.map(c => c[0]?.queryKey)).toContainEqual(studyBasisKey('p'))
+    expect(viewKey).toBe(studyBasisKey)
+  })
+})
