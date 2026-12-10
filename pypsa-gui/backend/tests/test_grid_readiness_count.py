@@ -233,12 +233,16 @@ def test_a_header_only_table_is_not_run_even_with_no_manifest(run_dir):
         ((None, False, True), "unreadable"),
     ],
 )
-def test_grid_readiness_for_passes_the_runs_stale_and_unreadable_state(monkeypatch, after, state):
+def test_grid_readiness_for_passes_the_runs_stale_and_unreadable_state(
+    monkeypatch, after, state
+):
     from services import campus_electrical_service as ce
 
     rows = [{"check": "a", "status_with_measures": "pass"}]
     after = (rows if state == "stale" else None, after[1], after[2])
-    monkeypatch.setattr(G, "_project_inputs", lambda p, prof, src: ("d", "n", "prof", "codes", "live"))
+    monkeypatch.setattr(
+        G, "_project_inputs", lambda p, prof, src: ("d", "n", "prof", "codes", "live")
+    )
     monkeypatch.setattr(G, "_active_study", lambda d: (None, False))
     monkeypatch.setattr(
         G, "grid_readiness", lambda *a, **k: {"summary": {}, "profile": {}}
@@ -247,10 +251,11 @@ def test_grid_readiness_for_passes_the_runs_stale_and_unreadable_state(monkeypat
     monkeypatch.setattr(G, "_campus_after_run", lambda project: after)
     seen = {}
     monkeypatch.setattr(
-        G, "readiness_count",
-        lambda summary, rows_, *, stale=False, unreadable=False: seen.update(
-            stale=stale, unreadable=unreadable
-        ) or {},
+        G,
+        "readiness_count",
+        lambda summary, rows_, *, stale=False, unreadable=False: (
+            seen.update(stale=stale, unreadable=unreadable) or {}
+        ),
     )
     G.grid_readiness_for("p")
     assert seen == {"stale": after[1], "unreadable": after[2]}
