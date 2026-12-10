@@ -18,6 +18,7 @@ Guided §10 offers "Cost, reliability and CO₂ front: Not run yet … Run the s
 ## Acceptance criteria (owner decision DC-COH-D5 (a), 2026-12-10; the business case is 11b)
 
 - [ ] The front can be started from its Guided tile with the Goal's defaults; the result shows in the tile with "Show the engineering detail ›".
+- [ ] The Guided study's front stage (`services/adequacy/eh_study.py:894`, `_stage_front`) solves against the project's sidecars as the Expert front does since C#02 (`front_runner._snapshot_sidecars`, `run_front_study(..., storage_dir=)`); today it runs with no project directory, so an island project gets the plain refusal line, not solved points (GK A on #2554).
 - [ ] When the front reaches Guided, its island refusal lines (C#02, `services/adequacy/front.py` `_ISLAND_LINES`) name the place by mode: Guided points to the "Island requirements" card in section 8, Expert to the Island block of Grid study (UX (44) on C#02).
 - [ ] Every remaining cross-mode link sets the Back pill with the origin card's title (UX rule #1757).
 - [ ] Assistant buttons are hidden or say "Set up the assistant" when no key is set.
