@@ -1151,3 +1151,37 @@ def test_the_architecture_pue_check_is_not_applied_with_the_plant_on():
         _spec(architecture="ac", pue_at_design=1.01)
     assert exc.value.field == "dc_load.pue_at_design"
     _spec(architecture="ac", pue_at_design=1.01, cooling={})
+
+
+def test_the_architecture_peak_keeps_the_plants_hourly_split(monkeypatch):
+    from services import dc_architecture as A
+    from services.adequacy import site_peak
+
+    seen = []
+
+    def capture(m, island, unset=None):
+        seen.append(m.loads_t.p_set[["it_load", "cooling"]].copy())
+        return []
+
+    spec = _spec(cooling={"type": "dry"})
+    n = _build(spec)
+    want = n.loads_t.p_set[["it_load", "cooling"]].copy()
+    monkeypatch.setattr(site_peak, "peak_check", capture)
+    out = A.compare(
+        n,
+        spec,
+        own_set=False,
+        timezone=None,
+        years=10,
+        it_mw=100.0,
+        island=None,
+        energy_price_per_mwh=80.0,
+    )
+    assert len(seen) == len(out["variants"])
+    # The own variant's facility load goes to the peak check split as the
+    # plant put it on the network (IT heat on it_load), never by critical_share.
+    assert any(
+        np.allclose(f.to_numpy(), want.to_numpy(), rtol=1e-12, atol=1e-12) for f in seen
+    )
+    # The screen works on a copy: the project's network is left as it was.
+    pd.testing.assert_frame_equal(n.loads_t.p_set[["it_load", "cooling"]], want)
