@@ -600,3 +600,13 @@ def test_a_column_is_never_narrower_than_its_longest_word():
     _fit_columns(d, t)
     assert abs(t.rows[1].cells[0].width - _usable(d) * 34 / (34 + 70)) < 1000     # 31-char word + 3
     assert t.columns[0].width == t.rows[1].cells[0].width                           # the grid LibreOffice reads
+
+
+def test_a_table_with_an_all_empty_column_renders_at_the_floor_width():
+    doc = _document().model_copy(deep=True)
+    doc.tables["fmea_top"] = Table(table_id="fmea_top", columns=["", "Name", "Note"],
+                                   rows=[["", "backup", "a note " * 4], ["", "import", "another note " * 3]])
+    data = render_document_docx(doc, figure_bytes={})
+    d = Document(io.BytesIO(data))
+    w = _widths(data, 1)
+    assert abs(w[0] - _usable(d) * 12 / (12 + 12 + 39)) < 1000        # the empty column keeps the floor
