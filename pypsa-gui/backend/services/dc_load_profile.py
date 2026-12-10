@@ -140,15 +140,25 @@ def climate_preset(latitude: float) -> dict:
 def ambient_basis(spec: DataCentreLoadSpec, snapshots, timezone: str | None = None) -> dict:
     """What the PUE's ambient rests on, for the card: the source, the annual
     mean, the design-day peak (the hottest hour of the snapshots), and the
-    resulting peak PUE and peak facility MW of the largest phase."""
+    resulting peak PUE and peak facility MW of the largest phase. With the
+    cooling plant on (DC 13) the peaks are the plant's with no storage
+    dispatch (``facility_parts``), never the PUE at design."""
     temp = ambient_c(spec, snapshots, timezone)
     it_mw = max(p.it_mw for p in spec.phases)
-    facility = hourly_profile(spec, snapshots, it_mw, timezone)
+    if spec.cooling is None:
+        facility = hourly_profile(spec, snapshots, it_mw, timezone)
+        peak_pue = float(pue(spec, temp).max())
+    else:
+        from services.dc_cooling_plant import peak_pue as plant_peak_pue
+
+        it, rest = facility_parts(spec, snapshots, it_mw, timezone)
+        facility = it + rest
+        peak_pue = plant_peak_pue(it, facility)
     return {"source": spec.ambient_source, "entered": list(spec.ambient_entered),
             "site_latitude": spec.site_latitude,
             "mean_c": spec.ambient_annual_mean_c,
             "design_day_peak_c": float(temp.max()),
-            "peak_pue": float(pue(spec, temp).max()),
+            "peak_pue": peak_pue,
             "peak_facility_mw": float(facility.max())}
 
 
@@ -202,6 +212,25 @@ def hourly_parts(spec: DataCentreLoadSpec, snapshots, it_mw: float,
     load, so the two parts add back to ``hourly_profile`` itself."""
     it = it_mw * utilisation(spec, snapshots, timezone)
     return it, hourly_profile(spec, snapshots, it_mw, timezone) - it
+
+
+def facility_parts(spec: DataCentreLoadSpec, snapshots, it_mw: float,
+                   timezone: str | None = None, phase: int | None = None
+                   ) -> tuple[np.ndarray, np.ndarray]:
+    """The facility load in two parts, IT and the rest, for the readers that
+    take a peak or an hourly facility figure. Without the cooling plant,
+    ``hourly_parts``. With it (DC 13, GK A S2-2), the rest is the UPS and
+    distribution losses plus the plant's electricity with no storage dispatch,
+    for phase ``phase`` (default: the largest), never the PUE at design or the
+    annual PUE; ``dc_cooling_plant.CoolingPlantUnreadable`` when the plant's
+    figures cannot be computed."""
+    if spec.cooling is None:
+        return hourly_parts(spec, snapshots, it_mw, timezone)
+    from services import dc_cooling_plant
+
+    index = dc_cooling_plant.largest_phase(spec) if phase is None else phase
+    it, facility = dc_cooling_plant.no_storage_parts(spec, index, snapshots, it_mw, timezone)
+    return it, facility - it
 
 
 def _phase_envelope(w: AiWorkloadSpec, phase: DcPhase) -> dict:

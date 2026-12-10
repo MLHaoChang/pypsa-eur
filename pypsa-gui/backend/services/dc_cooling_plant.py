@@ -184,6 +184,70 @@ def it_heat_mw(
     )
 
 
+class CoolingPlantUnreadable(DcLoadError):
+    """The plant's figures cannot be computed for a reader that would otherwise
+    read the PUE at design (GK A S2-2): refused by name, never that fallback."""
+
+
+def largest_phase(spec: DataCentreLoadSpec) -> int:
+    """The index of the (first) phase with the largest IT MW, whose plant the
+    readers sized on the largest phase use."""
+    its = [p.it_mw for p in spec.phases]
+    return its.index(max(its))
+
+
+def no_storage_parts(
+    spec: DataCentreLoadSpec,
+    index: int,
+    snapshots,
+    it_mw: float,
+    timezone: str | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """(IT MW, facility MW) on ``snapshots`` with phase ``index``'s plant and
+    no storage dispatch: IT MW × u(t), and the IT heat (IT plus UPS and
+    distribution losses) plus the plant's electricity Q(t) ÷ efficiency(t),
+    what ``it_load`` + ``cooling`` carry before the store moves anything.
+    Peak and per-hour readers take these instead of the PUE at design while
+    the plant is on; ``CoolingPlantUnreadable`` when they cannot be computed."""
+    try:
+        res = resolve(spec, index)
+        heat = np.asarray(it_heat_mw(spec, snapshots, it_mw, timezone), dtype=float)
+        eff = efficiency(
+            res.plant, heat_rejection_c(res.plant, _ambient(spec, snapshots, timezone))
+        )
+    except (TypeError, ValueError) as exc:
+        field = getattr(exc, "field", None) or "dc_load.cooling"
+        raise CoolingPlantUnreadable(
+            f"{field}: the cooling plant's hourly figures cannot be computed ({exc})",
+            field,
+        ) from None
+    facility = heat + heat / eff
+    it = heat / (1.0 + spec.ups_distribution_loss_share)
+    if facility.shape != (len(snapshots),) or not (
+        np.isfinite(facility).all() and np.isfinite(it).all()
+    ):
+        raise CoolingPlantUnreadable(
+            "dc_load.cooling: the cooling plant's facility load is missing or not "
+            "finite in some hours",
+            "dc_load.cooling",
+        )
+    return it, facility
+
+
+def peak_pue(it: np.ndarray, facility: np.ndarray) -> float:
+    """The largest hourly facility ÷ IT over the hours with IT load (a peak
+    reader's PUE with the plant on, never the period's energy-weighted PUE)."""
+    it, facility = np.asarray(it, dtype=float), np.asarray(facility, dtype=float)
+    live = it > _TOL
+    if not live.any():
+        raise CoolingPlantUnreadable(
+            "dc_load.cooling: no hour has IT load, so the cooling plant's peak PUE "
+            "is not defined",
+            "dc_load.cooling",
+        )
+    return float((facility[live] / it[live]).max())
+
+
 def _ambient(spec: DataCentreLoadSpec, snapshots, timezone: str | None) -> np.ndarray:
     """The ambient on each snapshot, refused by name when it cannot be built
     (never a constant stand-in, GK A C13-10)."""
@@ -394,6 +458,7 @@ def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) 
             k: s.plant.water_price_eur_per_m3 for k, s in labels.items()
         },
         "chiller_mw_th": {k: s.cap_mw_th for k, s in labels.items()},
+        "type": {k: s.plant.type for k, s in labels.items()},
         "assumed": {
             k: sorted(f for f, src in s.resolved.sources.items() if src == "assumed")
             for k, s in labels.items()
@@ -601,11 +666,55 @@ def outputs(n) -> dict | None:
             "PUE is null in hours with no IT load; a period's PUE counts the plant's "
             "electricity in every hour over its IT energy",
             "fields listed under assumed are defaults, not entered values",
-            "the peak facility MW of the hires profile reads the PUE at design (assumed)",
+            "peak readers (the high-resolution profile, the ambient card's peak PUE and "
+            "facility MW, the grid-readiness in-hour step) read the plant with no "
+            "storage dispatch, not the PUE at design",
             "water cost: only the water the chilled-water store moves is priced in the "
             "dispatch; the water for the base heat (water_cost_eur) is not in the "
             "objective, opex, LCOE or NPV",
         ],
+    }
+
+
+def view(n) -> dict:
+    """What the plant's read route returns for the open network ``n``:
+    ``{"plant": null}`` without a plant; else ``outputs`` with each period's
+    cooling ``type`` and ``water_modelled`` (an evaporative plant that uses
+    water), the ``basis`` (``solved`` once the solve's flows are on the
+    network, else unsolved, the store not dispatched), ``run_state`` (as the
+    energization timeline reads it: ``out_of_date`` when the network changed
+    shape since the solve) and the power-architecture screen's plant note."""
+    from services.dc_architecture import COOLING_PLANT_NOTE
+    from services.dispatch_status import dispatch_status
+
+    out = outputs(n)
+    if out is None:
+        return {"plant": None}
+    meta = n.meta[META_KEY]
+    types = meta.get("type") or {}
+    for label, period in out["periods"].items():
+        period["type"] = types.get(label)
+        period["water_modelled"] = float(meta["water_l_per_mwh_th"][label]) > 0
+    if CHARGE in n.links.index:
+        p0 = n.links_t.p0
+        solved = {CHARGE, DISCHARGE} <= set(p0.columns) and not (
+            p0.reindex(index=n.snapshots, columns=[CHARGE, DISCHARGE]).isna().any().any()
+        )
+        unsolved = "unsolved (storage not dispatched)"
+    else:
+        served = n.loads_t.p
+        solved = {IT_LOAD, COOLING_LOAD} <= set(served.columns) and served.index.equals(
+            n.snapshots
+        )
+        unsolved = "unsolved"
+    run_state = None
+    if solved:
+        run_state = "out_of_date" if dispatch_status(n) == "stale" else "fresh"
+    return {
+        "plant": out,
+        "basis": "solved" if solved else unsolved,
+        "run_state": run_state,
+        "cooling_plant_note": COOLING_PLANT_NOTE,
     }
 
 
@@ -664,11 +773,13 @@ def ledger_rows(spec: DataCentreLoadSpec) -> list[dict]:
         },
         {
             "item": "cooling plant: peak facility MW",
-            "value": "PUE at design (assumed)",
-            "source": "assumed",
+            "value": "the plant's hourly electricity with no storage dispatch",
+            "source": "modelled",
             "note": (
-                "the high-resolution load profile still sizes the facility peak on the PUE at "
-                "design, not on the plant"
+                "the high-resolution load profile, the ambient card's peak PUE and the "
+                "grid-readiness in-hour step read the plant with no storage (conservative), "
+                "never the PUE at design or the annual PUE; the power-quality emission set "
+                "still sizes its cooling drives on the PUE at design (assumed)"
             ),
         },
         {

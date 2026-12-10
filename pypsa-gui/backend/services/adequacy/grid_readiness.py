@@ -420,7 +420,11 @@ def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
     (DC 01's ``peak_note``): IT MW × (full share − training hourly mean) × PUE at
     design, times the training share of the stored kind (DC 05c): all of it for
     AI training (and any kind not listed here), ``workload_mix.training_share``
-    for mixed, none modelled for inference and flat, whose hourly shape is the load. None without a readable spec."""
+    for mixed, none modelled for inference and flat, whose hourly shape is the load. None without a readable spec.
+    With the cooling plant on (DC 13, GK A S2-4) the PUE factor is the plant's peak
+    hourly PUE with no storage dispatch for the phase in service, never the PUE at
+    design or the annual PUE; ``dc_cooling_plant.CoolingPlantUnreadable`` when the
+    plant's figures cannot be computed."""
     if not inp.dc_spec:
         return None
     from models.dc_compute_spec import WorkloadMixSpec
@@ -441,11 +445,24 @@ def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
     w = workload(spec)
     year = int(period) if period.isdigit() else None
     live = [p for p in spec.phases if year is None or p.cod.year <= year] or list(spec.phases)
-    mw = live[-1].it_mw * share * (w.full_share - training_utilisation(w)) * spec.pue_at_design
+    factor, plant_words = spec.pue_at_design, ""
+    if spec.cooling is not None:
+        from project_templates.eh_templates import _dc_timezone
+        from services import dc_cooling_plant
+        from services.dc_load_profile import _basis_snapshots
+
+        phase = live[-1]
+        index = next(i for i, p in enumerate(spec.phases) if p is phase)
+        it, facility = dc_cooling_plant.no_storage_parts(
+            spec, index, _basis_snapshots(spec), phase.it_mw, _dc_timezone(inp.meta.get("id")))
+        factor = dc_cooling_plant.peak_pue(it, facility)
+        plant_words = (f" (times the cooling plant's peak hourly PUE {factor:.3g}, with no "
+                       "chilled-water storage)")
+    mw = live[-1].it_mw * share * (w.full_share - training_utilisation(w)) * factor
     words = _KIND_WORDS.get(kind, "load")
     load = f"{words} (its {share:g} training share)" if kind == "mixed" else words
-    return mw, (f"the in-hour step of the {load} is about {mw:.3g} MW above the hourly mean, so "
-                "headroom below that is a warning")
+    return mw, (f"the in-hour step of the {load} is about {mw:.3g} MW above the hourly mean"
+                f"{plant_words}, so headroom below that is a warning")
 
 
 def _peak_rows(inp: _Inputs) -> list[dict]:
@@ -468,6 +485,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      note=("The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+
     rows = []
     for r in checked:
         if r["unset"]:
@@ -482,10 +501,16 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                                    "until it is set; editing the period's series sets it"),
                              section="connection", target=target))
             continue
-        step = _in_hour_step(inp, r["period"])
+        try:
+            step = _in_hour_step(inp, r["period"])
+        except CoolingPlantUnreadable as exc:
+            # DC 13: the step's PUE is the plant's; never the PUE at design instead.
+            step = (None, f"the in-hour step is not known: {exc}")
         uplift = None if step is None else step[0]
         if r["headroom_mw"] < -1e-9:
             verdict = "fail"
+        elif step is not None and uplift is None:
+            verdict = "unknown"
         elif uplift is not None and r["headroom_mw"] < uplift:
             verdict = "warn"
         else:
