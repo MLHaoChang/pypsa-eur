@@ -2599,7 +2599,7 @@ export function StorageCyclingTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="Equivalent full cycles by carrier"
-        subtitle={periodLabel(period) + ' — total throughput ÷ (2 × optimised capacity × hours of storage). One cycle = a full charge + discharge.'}
+        subtitle={periodLabel(period) + ' — total throughput ÷ (2 × optimised capacity × duration). One cycle = a full charge + discharge.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -3202,7 +3202,7 @@ function OverviewStorageTable({
     ? <Delta v={v} fmt={fmt} neutral />
     : <span className="text-muted" title="Δ undefined — a scenario is unresolved">—</span>
   return (
-    <Section title="Storage capacity by carrier" subtitle="Optimised — power capacity, and energy capacity (power × hours of storage, plus stores' optimised energy capacity). 'built' = increment over existing capacity.">
+    <Section title="Storage capacity by carrier" subtitle="Optimised — power capacity, and energy capacity (power × duration, plus stores' optimised energy capacity). 'built' = increment over existing capacity.">
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b border-border text-muted">
@@ -3386,7 +3386,7 @@ function OverviewCapacityTable({
     )
   }
   const title = `Generator capacity by carrier ${
-    useOpt ? '(optimised capacity = existing + built)' : '(installed capacity, brownfield only)'
+    useOpt ? '(optimised capacity = existing + built)' : '(existing capacity only)'
   }`
   const unavailable = <UnavailableCell />
   return (
