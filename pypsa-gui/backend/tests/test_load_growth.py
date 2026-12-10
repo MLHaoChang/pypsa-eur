@@ -1010,14 +1010,14 @@ def test_report_names_the_load_growth_assumption():
     payload = C.template_ledger_payload({"ledger": []}, None, growth)
     rows = C.template_ledger_table(payload, "/x").rows
     assert [
-        "Load growth, Electrical",
+        "Load growth · Electrical",
         "2.0",
         "% per year",
         "entered",
         "from 2030",
     ] in rows
     assert any(
-        r[0] == "Load multiplier, Electrical, 2035" and r[1] == "1.104" for r in rows
+        r[0] == "Load multiplier · Electrical · 2035" and r[1] == "1.104" for r in rows
     )
     assert not any(
         "2040" in r[0] for r in rows

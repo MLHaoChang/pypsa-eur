@@ -438,6 +438,8 @@ def template_ledger_payload(meta: dict | None, run: dict | None = None,
 
 
 def load_growth_rows(cfg) -> dict | None:
+    from services.solver.load_growth import plain_carrier
+
     """The load growth assumption a report names (homer-parity 04e): per carrier the rate, the year it
     starts from and the multipliers derived from it; ``None`` without a stored rate. Carrier names as
     Model Horizon shows them."""
@@ -449,7 +451,7 @@ def load_growth_rows(cfg) -> dict | None:
     scalers = get("load_scalers_by_carrier") or {}
     carriers = []
     for carrier, rate in rates.items():
-        name = carrier[:1].upper() + carrier[1:]
+        name = plain_carrier(carrier)
         periods = {str(p): scalers.get(carrier, {}).get(str(p)) for p in derived.get(carrier, [])}
         carriers.append({"carrier": name, "rate_pct": rate,
                          "multipliers": {p: v for p, v in periods.items() if v is not None}})
@@ -467,8 +469,8 @@ def template_ledger_table(payload: dict, source_path: str):
         start = growth.get("base_year")
         from_year = f"from {start}" if start else "from the first investment period"
         for c in growth.get("carriers", []):
-            rows.append([f"Load growth, {c['carrier']}", F.fmt_text(c["rate_pct"]), "% per year", "entered", from_year])
-            rows += [[f"Load multiplier, {c['carrier']}, {p}", F.fmt_text(round(v, 3)), "\u00d7", "derived from the growth rate", ""]
+            rows.append([f"Load growth \u00b7 {c['carrier']}", F.fmt_text(c["rate_pct"]), "% per year", "entered", from_year])
+            rows += [[f"Load multiplier \u00b7 {c['carrier']} \u00b7 {p}", F.fmt_text(round(v, 3)), "\u00d7", "derived from the growth rate", ""]
                      for p, v in c["multipliers"].items()]
     run = payload.get("run")
     if isinstance(run, dict):

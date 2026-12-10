@@ -313,6 +313,12 @@ DERIVATION_INPUTS = SCALER_FIELDS + RATE_FIELDS
 CARD_INPUTS = frozenset(PERIOD_FIELDS + RATE_FIELDS)
 
 
+def plain_carrier(key: str) -> str:
+    """A load carrier key as Model Horizon names it ("electrical" -> "Electrical"; ``loadCarrierLabel``
+    in pages/ModelHorizon.tsx). The one helper the chat card and the report share (homer-parity 04e)."""
+    return key[:1].upper() + key[1:]
+
+
 def _stored_after(cfg) -> dict:
     return {k: getattr(cfg, k, None) for k in DERIVATION_INPUTS}
 

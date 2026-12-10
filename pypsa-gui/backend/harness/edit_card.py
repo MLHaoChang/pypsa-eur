@@ -1038,7 +1038,7 @@ _SOLVER_WORDS: dict[str, tuple[str, str, dict | None]] = {
 # The load-growth inputs derive `load_scalers_by_carrier` (homer-parity 04a): the
 # card shows the multipliers they change; the derived-entry bookkeeping is no
 # setting and gets no row.
-from services.solver.load_growth import CARD_INPUTS as _LOAD_GROWTH_INPUTS, RATE_FIELDS as _LOAD_GROWTH_PAIR  # noqa: E402
+from services.solver.load_growth import CARD_INPUTS as _LOAD_GROWTH_INPUTS, RATE_FIELDS as _LOAD_GROWTH_PAIR, plain_carrier as _plain_carrier  # noqa: E402
 # A change of the rate or its start year shows both, the one it leaves as it is too
 # (unchanged), so the card states the whole input the multipliers are derived from.
 _NO_ROW = frozenset({"load_scalers_derived"})
@@ -1104,7 +1104,7 @@ def _solver_row(key: str, old, new, *, applies: bool = True, unchanged: bool = F
     base = key.split(".")[0]
     label, unit, words = _SOLVER_WORDS.get(base, (key, "", None))
     if base == "load_growth_pct_per_year" and base != key:  # the carrier as Model Horizon names it
-        label = f"{label}, {_plain_carrier(key.split('.', 1)[1])}"
+        label = f"{label} \u00b7 {_plain_carrier(key.split('.', 1)[1])}"
     elif base != key:
         label = f"{label} {key.split('.', 1)[1]}"
     row = {"component_class": "Settings", "name": "Solver settings", "field": key, "label": label,
@@ -1123,15 +1123,10 @@ def _solver_row(key: str, old, new, *, applies: bool = True, unchanged: bool = F
 _SCALERS = "load_scalers_by_carrier"
 
 
-def _plain_carrier(key: str) -> str:
-    """A load carrier key as Model Horizon names it ("electrical" -> "Electrical"; RAW-NAMES-1,
-    `loadCarrierLabel` in pages/ModelHorizon.tsx)."""
-    return key[:1].upper() + key[1:]
-
 
 def _scaler_rows(old: dict, new: dict) -> list[dict]:
     """The load multipliers a change moves, one row per carrier and period it changes
-    ("Load multiplier, Electrical, 2035: 1.104 → 1.159"), never the stored map as JSON (UX #1604)."""
+    ("Load multiplier \u00b7 Electrical \u00b7 2035: 1.104 → 1.159"), never the stored map as JSON (UX #1604)."""
     rows = []
     for carrier in dict.fromkeys([*old, *new]):
         before, after = old.get(carrier) or {}, new.get(carrier) or {}
@@ -1140,7 +1135,7 @@ def _scaler_rows(old: dict, new: dict) -> list[dict]:
             if _same(was, now):
                 continue
             row = _solver_row(f"{_SCALERS}.{carrier}.{period}", was, now)
-            row["label"] = f"{_SOLVER_WORDS[_SCALERS][0]}, {_plain_carrier(carrier)}, {period}"
+            row["label"] = f"{_SOLVER_WORDS[_SCALERS][0]} \u00b7 {_plain_carrier(carrier)} \u00b7 {period}"
             row["says_name"] = f"{row['label']}:"
             row["display"] = {"old": round(was, 3) if _numeric(was) else None,
                               "new": round(now, 3) if _numeric(now) else None, "unit": row["unit"]}
