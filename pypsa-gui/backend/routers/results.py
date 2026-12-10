@@ -3423,6 +3423,12 @@ def _workbook_verdict(store: dict, record) -> str | None:
 WORKBOOK_NO_RUN_MESSAGE = "Not run yet: nothing has been solved."
 # The Exports tab's sentence when the inputs changed since the run (UX 42 on provenance-graph 14).
 WORKBOOK_STALE_MESSAGE = "Run again to export the workbook: the inputs changed since the last run."
+# The refusals `stored=true` lifts (reports 09, UX 2 (1)): the Exports tab shows the sentence with its
+# "Export the last run" button. One true cause each: the inputs changed, or no fingerprint was recorded.
+_LAST_RUN_AS_IT_IS = " Run again to export current figures, or export the last run as it is."
+WORKBOOK_OUT_OF_DATE_MESSAGE = "Out of date: the inputs changed after the last run." + _LAST_RUN_AS_IT_IS
+WORKBOOK_UNCONFIRMED_MESSAGE = ("Not confirmed current: the last run recorded no input fingerprint, so it "
+                                "cannot be shown to match the current inputs." + _LAST_RUN_AS_IT_IS)
 
 
 def _workbook_template():
@@ -3637,10 +3643,12 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
     freshness = (solve_freshness() if study is None
                  else {"inputs_changed_since_solve": False, "results_current": True})
     if not freshness.get("results_current") and not stored:
-        message = (WORKBOOK_STALE_MESSAGE if freshness.get("inputs_changed_since_solve") else
-                   "The solve recorded no input fingerprint, so these results cannot be shown "
-                   "to match the current inputs. Run the model again, or export the stored run instead.")
-        raise HTTPException(409, {"error_kind": "results_workbook_stale", "message": message})
+        message = (WORKBOOK_OUT_OF_DATE_MESSAGE if freshness.get("inputs_changed_since_solve")
+                   else WORKBOOK_UNCONFIRMED_MESSAGE)
+        # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
+        # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.
+        raise HTTPException(409, {"error_kind": "results_workbook_stale", "message": message,
+                                  "stored_export": True})
     template = _workbook_template()
     # A study's solve is judged by its own state (config, lost-load capture, adequacy report, settings,
     # result snapshots): never the live `_state`, which belongs to another solve (template-e2e 30).
