@@ -204,7 +204,9 @@ def test_an_infinite_hour_books_nothing_for_that_hour_and_the_rest_as_priced():
     assert _econ_entry(n).opex_meur.total == pytest.approx(want / 1e6)
 
 
-@pytest.mark.parametrize("hourly", [None, [-STATIC_VOM] * len(VOM)], ids=["static", "hourly"])
+@pytest.mark.parametrize(
+    "hourly", [None, [-STATIC_VOM] * len(VOM)], ids=["static", "hourly"]
+)
 def test_a_negative_vom_is_booked_on_the_static_and_the_hourly_path_alike(hourly):
     # GK B on #2527: the hourly path booked a negative VOM, the static path gated it (> 0).
     # Both book it now, as the LP charges it.
@@ -244,9 +246,11 @@ def test_both_figures_count_output_on_the_generators_weight(hourly):
     row, entry = _lcoh_row(hourly), _econ_entry(hourly)
     assert row["h2_produced_mwh"] == pytest.approx(want_mwh)
     assert entry.output_gwh.total * 1000.0 == pytest.approx(want_mwh)
-    cost = _hand_vom_eur(hourly, VOM) + sum(
-        max(p, 0.0) * GRID_PRICE for p in hourly.links_t.p0["electrolyser"]
-    ) * OBJECTIVE_W
+    cost = (
+        _hand_vom_eur(hourly, VOM)
+        + sum(max(p, 0.0) * GRID_PRICE for p in hourly.links_t.p0["electrolyser"])
+        * OBJECTIVE_W
+    )
     assert row["lcoh_eur_per_mwh_h2"] == pytest.approx(cost / want_mwh)
     assert entry.lcoh_eur_per_mwh.total == pytest.approx(cost / want_mwh)
 
@@ -267,7 +271,10 @@ def test_each_period_counts_output_on_the_generators_weight_in_both_figures():
     n = _network(multi=True)
     row, entry = _lcoh_row(n), _econ_entry(n, periods=PERIODS)
     p0 = n.links_t.p0["electrolyser"].clip(lower=0).tolist()
-    for period, sl, years in ((2030, slice(0, 2), PERIOD_YEARS[0]), (2040, slice(2, 4), PERIOD_YEARS[1])):
+    for period, sl, years in (
+        (2030, slice(0, 2), PERIOD_YEARS[0]),
+        (2040, slice(2, 4), PERIOD_YEARS[1]),
+    ):
         want = sum(p0[sl]) * EFF * GENERATORS_W * years
         got_lcoh = next(r for r in row["by_period"] if r["period"] == period)
         assert got_lcoh["h2_produced_mwh"] == pytest.approx(want)

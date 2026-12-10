@@ -317,9 +317,25 @@ def test_compare_opex_reconciles_to_the_lp_objective_with_negative_static_and_ho
     n.add("Carrier", ["grid", "electricity", "subsidised", "tariff"])
     n.add("Bus", "site", carrier="electricity")
     n.add("Load", "demand", bus="site", p_set=[p + 4.0 for p in LOAD])
-    n.add("Generator", "grid_supply", bus="site", carrier="grid", p_nom=20.0, marginal_cost=30.0)
-    n.add("Generator", "subsidy", bus="site", carrier="subsidised", p_nom=2.0, marginal_cost=-3.0)
-    n.add("Generator", "tou", bus="site", carrier="tariff", p_nom=2.0, marginal_cost=0.0)
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="site",
+        carrier="grid",
+        p_nom=20.0,
+        marginal_cost=30.0,
+    )
+    n.add(
+        "Generator",
+        "subsidy",
+        bus="site",
+        carrier="subsidised",
+        p_nom=2.0,
+        marginal_cost=-3.0,
+    )
+    n.add(
+        "Generator", "tou", bus="site", carrier="tariff", p_nom=2.0, marginal_cost=0.0
+    )
     n.generators_t.marginal_cost["tou"] = [-2.0, 5.0, -1.0, 6.0]
     n.optimize(solver_name="highs")
     econ = compute_economics_by_carrier(n, SolverConfig(), None, result_df=_result_df)
