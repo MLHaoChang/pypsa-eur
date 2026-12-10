@@ -404,3 +404,35 @@ def test_the_report_caption_says_why_an_old_class_b_delta_eue_is_blank():
 
     assert _legacy_caveat({"rows": [dict(MASTER_B)]}) == f"{LEGACY_DELTA_EUE_NOTE} "
     assert _legacy_caveat({"rows": [{**MASTER_B, "delta_eue_basis": "x"}]}) == ""
+
+
+def test_criticality_is_master_s_to_the_last_bit(monkeypatch):
+    """GK A (50), F14-1: q × held × VoLL × scale in master's order, so no
+    last-bit drift flips a criticality tie. Master gives this literal on this
+    input; q × (held × scale) × VoLL differs in the last bit."""
+    cid = "link:tie:forced_outage"
+    meta = {
+        "name": "tie",
+        "q": 0.03,
+        "mttr_hours": 48.0,
+        "basis": "FOR",
+        "in_metric_scope": True,
+    }
+    monkeypatch.setattr(
+        S, "class_b_contingencies", lambda n: [{"id": cid, "meta": meta}]
+    )
+    monkeypatch.setattr(
+        S,
+        "run_contingency_sweep",
+        lambda *a, **k: {
+            "contingencies": {cid: {"status": "ok", "delta_eue_mwh": 123456.789}},
+            "base_restored": True,
+        },
+    )
+    monkeypatch.setattr(S, "_process_loss_rows", lambda *a, **k: None)
+    rows, _ = S.run_class_b_sweep(
+        _three_year_network(), None, SolverConfig(voll=8123.4)
+    )
+    (r,) = rows
+    assert r["failure_mode"]["criticality_eur_per_year"] == 10028888.797625998
+    assert r["delta_eue_mwh"] == pytest.approx(0.03 * 123456.789 / 3, rel=1e-12)

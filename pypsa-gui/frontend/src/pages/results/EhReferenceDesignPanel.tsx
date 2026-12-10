@@ -614,6 +614,7 @@ export function fmeaTopCsvRows(
     m.name,
     m.criticality_eur_per_year ?? '',
     m.delta_eue_mwh ?? '',
+    m.delta_eue_basis ?? '',
     m.occurrence_per_year ?? '',
     m.severity_eur ?? '',
     m.engine ?? '',
@@ -2015,7 +2016,8 @@ export function EhReferenceDesignPanel() {
                       onClick={() => downloadCSV(
                         'eh-fmea-top.csv',
                         ['rank', 'class', 'component', 'name', 'criticality_eur_per_year',
-                         'delta_eue_mwh', 'occurrence_per_year', 'severity_eur', 'engine'],
+                         'delta_eue_mwh', 'delta_eue_basis', 'occurrence_per_year',
+                         'severity_eur', 'engine'],
                         fmeaTopCsvRows(report),
                       )}
                     />

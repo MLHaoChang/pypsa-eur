@@ -205,7 +205,7 @@ describe('zero_reason', () => {
     expect(WORKSHEET_CSV_HEADER).toEqual([
       'mode_id', 'failure_class', 'component', 'name',
       'occurrence_per_year', 'occurrence_basis',
-      'severity_eur', 'criticality_eur_per_year', 'delta_eue_mwh',
+      'severity_eur', 'criticality_eur_per_year', 'delta_eue_mwh', 'delta_eue_basis',
       'in_metric_scope', 'mitigability', 'engine', 'fidelity',
     ])
     const strip = (p: CoptPayload): CoptPayload => ({ ...p, per_mode: p.per_mode.map(m => {

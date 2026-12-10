@@ -208,7 +208,11 @@ describe('frontier / fmea CSV rows', () => {
       [5, 'infeasible', '', '', '', '', '', 'yes'],
     ])
     expect(fmeaTopCsvRows(rep as never)).toEqual(
-      [[1, 'B', 'Link', 'a', 9, 1, 1, 9, '']])
+      [[1, 'B', 'Link', 'a', 9, 1, '', 1, 9, '']])
+    // C#14: the ΔEUE basis rides beside the ΔEUE.
+    expect(fmeaTopCsvRows([{ rank: 1, mode_id: 'm', name: 'tx', failure_class: 'B',
+      delta_eue_mwh: 43.8, delta_eue_basis: 'expected_per_year' }])[0].slice(5, 7))
+      .toEqual([43.8, 'expected_per_year'])
   })
 })
 

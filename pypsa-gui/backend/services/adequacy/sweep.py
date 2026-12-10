@@ -712,14 +712,18 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
         # "out for the whole horizon". The row's ΔEUE is the EXPECTED energy
         # per year, q × held ÷ horizon_years (frequency × MTTR × lost MW);
         # the held figure stays, scaled to a year, as `full_outage_eue_mwh`.
-        full = float(res["delta_eue_mwh"] or 0.0) * scale
+        held = float(res["delta_eue_mwh"] or 0.0)
+        full = held * scale
         q = meta["q"]
         delta = q * full
         in_scope = bool(meta.get("in_metric_scope", True))
         # Spec §4.3: out-of-scope conversion / P2X rows keep a non-negative
         # zero criticality — never a "break the electrolyser" ranking.
         if in_scope:
-            crit = delta * voll
+            # Master's expression, factor for factor (GK A (50), F14-1): the
+            # same number as delta × VoLL, without a last-bit drift that
+            # could flip a criticality tie.
+            crit = q * held * voll * scale
             occ = (8760.0 * q / meta["mttr_hours"]
                    if meta["mttr_hours"] and math.isfinite(meta["mttr_hours"])
                    and meta["mttr_hours"] > 0 else 0.0)
