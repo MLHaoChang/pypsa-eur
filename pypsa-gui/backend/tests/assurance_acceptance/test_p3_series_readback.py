@@ -9,6 +9,8 @@ read-back is not completed.
 
 import base64
 
+import pytest
+
 
 from harness import effect_map, outcomes, series_readback
 from services import chat_tools
@@ -327,8 +329,7 @@ def test_a_generated_series_must_be_stored_finite_and_cover_the_snapshots():
     )
 
 
-def test_only_snapshot_growth_series_tables_and_named_user_series_may_move():
-    named = {("generators", "p_max_pu", "G1")}
+def test_only_series_side_paths_may_move():
     for path in (
         "/snapshots",
         "/snapshot_weightings",
@@ -337,10 +338,11 @@ def test_only_snapshot_growth_series_tables_and_named_user_series_may_move():
         "/user_ts/$meta/generators",
         "/meta/x",
         "/user_ts/generators/p_max_pu/G1",
+        "/user_ts/generators/p_max_pu/G2",
     ):
-        assert series_readback._allowed(path, named), path
-    for path in ("/Generator/G1/marginal_cost", "/user_ts/generators/p_max_pu/G2"):
-        assert not series_readback._allowed(path, named), path
+        assert series_readback._allowed(path), path
+    for path in ("/Generator/G1/marginal_cost", "/other/generators/p_max_pu/G1"):
+        assert not series_readback._allowed(path), path
 
 
 def test_a_stored_series_missing_from_the_network_table_is_not_completed():
@@ -411,8 +413,112 @@ def test_an_uncomparable_state_diff_is_uncertain():
     assert series_readback.classify(note, read)["reason"] == "not_comparable"
 
 
-def test_only_a_five_part_user_series_path_under_the_user_store_is_allowed():
-    named = {("generators", "p_max_pu", "G1")}
-    assert not series_readback._allowed("/user_ts/generators/p_max_pu", named)
-    assert not series_readback._allowed("/other/generators/p_max_pu/G1", named)
-    assert not series_readback._allowed("/user_ts/generators/p_max_pu/G1/x", named)
+def test_an_upload_on_a_network_with_native_series_is_completed(baseline):
+    # Growing the snapshots backs the network's own series up into the store.
+    PyPSAService.get_active_context().network.generators_t.p_max_pu["G1"] = [0.9, 0.8]
+    args = {
+        "component": "loads",
+        "name": "L1",
+        "attribute": "p_set",
+        "csv_content": "snapshot,L1\n2026-01-01 00:00,3\n2026-01-01 01:00,4\n2026-01-01 02:00,5\n",
+    }
+    note = outcomes.note_write("upload_timeseries", args)
+    chat_tools.upload_timeseries(**args)
+    assert outcomes.project_write(note)["outcome"] == "completed"
+
+
+def test_every_matching_column_of_an_upload_is_a_target(baseline):
+    note = outcomes.note_write(
+        "upload_timeseries",
+        {
+            "component": "generators",
+            "name": "G1",
+            "attribute": "p_max_pu",
+            "csv_content": "snapshot,G1,G9\n2026-01-01 00:00,0.2,1\n",
+        },
+    )
+    assert [i["name"] for i in note["items"]] == ["G1"]  # G9 is no generator
+
+
+def test_a_delete_of_a_series_that_was_not_there_is_not_completed(baseline):
+    note = outcomes.note_write(
+        "delete_timeseries",
+        {"component": "generators", "name": "G1", "attribute": "p_max_pu"},
+    )
+    assert outcomes.project_write(note)["outcome"] != "completed"
+
+
+def test_a_call_with_a_blank_name_has_nothing_to_read(baseline):
+    for tool in ("delete_timeseries", "generate_exemplary_timeseries"):
+        note = outcomes.note_write(
+            tool, {"component": "generators", "name": " ", "attribute": "p_max_pu"}
+        )
+        assert outcomes.project_write(note)["reason"] == "not_comparable", tool
+
+
+def test_a_handler_that_raised_after_storing_is_uncertain_not_failed(baseline):
+    args = {
+        "component": "generators",
+        "name": "G1",
+        "attribute": "p_max_pu",
+        "csv_content": CSV,
+    }
+    note = outcomes.note_write("upload_timeseries", args)
+    chat_tools.upload_timeseries(**args)  # stored, then "raised"
+    assert outcomes.project_raised(note)["reason"] == "changed_before_error"
+
+
+def test_a_zone_aware_index_still_compares(baseline):
+    csv = "snapshot,G1\n2026-01-01 00:00:00+00:00,0.25\n2026-01-01 01:00:00+00:00,0.5\n"
+    frame = series_readback._expected_frame("upload_timeseries", {"csv_content": csv})
+    assert frame.index.tz is None and list(frame["G1"]) == [0.25, 0.5]
+
+
+def test_an_excel_upload_is_parsed_by_its_filename(baseline):
+    import io
+
+    import pandas as pd
+
+    buf = io.BytesIO()
+    pd.DataFrame(
+        {"G1": [0.25, 0.5]}, index=pd.date_range("2026-01-01", periods=2, freq="h")
+    ).to_excel(buf)
+    frame = series_readback._expected_frame(
+        "upload_generator_profile",
+        {
+            "csv_content_b64": base64.b64encode(buf.getvalue()).decode(),
+            "filename": "g.xlsx",
+        },
+    )
+    assert list(frame["G1"]) == [0.25, 0.5]
+
+
+LINK_B64 = base64.b64encode(CSV.replace("G1", "K1").encode()).decode()
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("upload_generator_profile", {"csv_content_b64": B64, "attribute": "p_max_pu"}),
+        ("upload_link_profile", {"csv_content_b64": LINK_B64, "attribute": "p_max_pu"}),
+    ],
+)
+def test_a_multi_column_upload_the_store_holds_wrongly_is_not_completed(
+    baseline, harness, monkeypatch, tool, args
+):
+    chat_tools.batch_create_components("Bus", [{"name": "B2", "v_nom": 110}])
+    chat_tools.batch_create_components(
+        "Link", [{"name": "K1", "bus0": "B1", "bus1": "B2", "p_nom": 5}]
+    )
+    real = chat_tools.DISPATCHERS[tool]
+
+    def lies(**kwargs):
+        out = real(**kwargs)
+        store = PyPSAService.get_user_ts()
+        for key in list(store):
+            store[key] = store[key] * 0 + 0.9
+        return out
+
+    monkeypatch.setitem(chat_tools.DISPATCHERS, tool, lies)
+    verdict = _outcome(_stream(harness, tool, args))
+    assert verdict["outcome"] != "completed", verdict

@@ -15,10 +15,10 @@ file to parse, so its series reads back as present, finite, covering every
 snapshot and, for ``constant``, equal to ``peak``; the day shapes are not
 recomputed (that would copy the generator).
 
-The extra-edit rule is narrow on purpose: an upload grows ``n.snapshots`` and
-reapplies every series, so snapshots, weightings, series tables and user-series
-provenance may move. A changed static cell, or a user series nobody named, is an
-extra edit.
+The extra-edit rule is narrow on purpose: an upload grows ``n.snapshots``,
+backs the network's own series up into the user-series store and reapplies
+every series, so snapshots, weightings, series tables, the user-series store and
+its provenance may move. A changed static cell is an extra edit.
 """
 
 from __future__ import annotations
@@ -53,7 +53,14 @@ def _expected_frame(tool: str, args: dict):
         raw = base64.b64decode(args.get("csv_content_b64") or "")
     else:
         return None
-    df = pd.read_csv(io.BytesIO(raw), index_col=0, parse_dates=True)
+    if tool in _MULTI and str(args.get("filename") or "").lower().endswith(
+        (".xlsx", ".xls")
+    ):
+        df = pd.read_excel(io.BytesIO(raw), index_col=0)
+    else:
+        df = pd.read_csv(io.BytesIO(raw), index_col=0)
+    index = pd.to_datetime(df.index, format="mixed")
+    df.index = index.tz_localize(None) if index.tz is not None else index
     return df.apply(pd.to_numeric, errors="coerce")
 
 
@@ -63,6 +70,8 @@ def _targets(tool: str, args: dict, n) -> list[dict]:
         list_name = (args.get("component") or "").strip().lower()
         attr = (args.get("attribute") or "").strip()
         name = (args.get("name") or "").strip()
+        if not (list_name and attr and name):
+            return []  # nothing named: no verdict can be read
         item = {"list": list_name, "attr": attr, "name": name}
         if tool == "delete_timeseries":
             return [{**item, "kind": "drop"}]
@@ -73,7 +82,9 @@ def _targets(tool: str, args: dict, n) -> list[dict]:
     df = _expected_frame(tool, args)
     if tool == "upload_timeseries":
         list_name, attr = args["component"], args["attribute"]
-        names = [args["name"]]
+        # The route stores every column that names an asset, not only `name`.
+        known = set(getattr(n, list_name).index)
+        names = [c for c in df.columns if str(c) in known] or [args["name"]]
     else:
         list_name, attr = _MULTI[tool]
         if tool != "upload_load_profile":
@@ -202,20 +213,17 @@ def _generated_ok(item: dict, row: dict) -> bool | None:
     return True
 
 
-def _allowed(path: str, named: set[tuple[str, str, str]]) -> bool:
-    """Paths a series write may move besides its own: snapshot growth and the
-    series tables it reapplies, and provenance."""
+def _allowed(path: str) -> bool:
+    """Paths a series write may move besides its own: snapshot growth, the
+    series tables it reapplies, provenance, and the user-series store itself
+    (growing the snapshots backs the network's own series up into it and
+    rebases the others, so a series nobody named can move there)."""
     if path in ("/snapshots", "/snapshot_weightings", "/investment_period_weightings"):
         return True
-    if (
-        path.endswith("@series")
-        or path.startswith("/user_ts/$meta")
-        or path.startswith("/meta")
-    ):
-        return True
-    parts = path.split("/")
     return (
-        path.startswith("/user_ts/") and len(parts) == 5 and tuple(parts[2:5]) in named
+        path.endswith("@series")
+        or path.startswith("/user_ts/")
+        or path.startswith("/meta")
     )
 
 
@@ -245,7 +253,8 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
             unknown.append(item)
         elif item["kind"] == "drop":
             gone = row["stored"] is None and not row["in_table"]
-            (done if gone else not_done).append(item)
+            # As a row delete: it must have been there to be deleted.
+            (done if gone and item["before_present"] else not_done).append(item)
         elif "expected" in item:
             verdict = (
                 _close(item["expected"], row["stored"])
@@ -274,8 +283,7 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
                 "uncertain", "not_as_requested", counts=counts, paths_not_done=paths
             )
         return out("failed", counts=counts, paths_not_done=paths)
-    named = {(i["list"], i["attr"], i["name"]) for i in items}
-    extra = [p for p in diff if not _allowed(p, named)]
+    extra = [p for p in diff if not _allowed(p)]
     if extra:
         return out(
             "partial",
