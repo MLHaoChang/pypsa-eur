@@ -496,3 +496,18 @@ def test_the_note_holds_hashes_not_text(hub, root):
     note = _note("campus_delete_published_grid_code", profile_id=PID)
     assert note["before"][f"{PID}.yaml"] == hashlib.sha256(b"secret: 1\n").hexdigest()
     assert "secret" not in json.dumps(note["before"])
+
+
+def test_a_publish_expects_the_normalised_dump_not_the_drafts_raw_bytes(hub, root):
+    _draft_with(hub)
+    raw = "# written by hand\n" + (root / f"drafts/{PID}.yaml").read_text()
+    _put(root, f"drafts/{PID}.yaml", raw)
+    dump = G._dump(yaml.safe_load(raw))
+    assert raw != dump
+    note = _note("campus_publish_grid_code", profile_id=PID)
+    _put(root, f"{PID}.yaml", raw)  # a publish that copied the draft as it was
+    out = _verdict(note)
+    assert out["outcome"] == "uncertain" and out["paths_not_done"] == [f"{PID}.yaml"]
+    G.publish(hub, PID)  # the service writes the dump
+    assert (root / f"{PID}.yaml").read_text() == dump
+    assert _verdict(note)["outcome"] == "completed"
