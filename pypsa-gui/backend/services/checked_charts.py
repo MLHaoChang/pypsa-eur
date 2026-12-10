@@ -77,7 +77,7 @@ def series_table(record, window=None):
         }
     if profile == "bus-price/1":
         return raw["index"], {"marginal_price": ("EUR/MWh", "EUR/MWh per snapshot", raw["price"])}
-    if profile == "branch-loading/1":
+    if profile in ("branch-loading/1", "branch-loading/2"):
         branch = _branch(raw, entity)
         if branch is None:
             return raw["index"], {}

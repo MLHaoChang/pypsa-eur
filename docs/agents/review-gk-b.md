@@ -155,3 +155,9 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - A fixture that stands for bytes master's code stored is never edited in a PR. A wording change renders new text for new records only (MASTER-FIXTURE-IMMUTABLE-1, #2469).
 - Every line a fix adds is killed by some test. A fix that survives its own removal is a blocker, or the line is dropped (UNPINNED-FIX-IS-NOT-OK-1, #2412, #2415, #2423).
 - A process-history test builds each target alone in a fresh subprocess (ORDER-HIDES-FRESH-STATE-1, #2415).
+
+## Standing rulings (GK B (87), recorded 2026-12-10)
+
+- With `-q`, this repo's pytest prints no summary line. A run passes only on exit code 0, never on an absent failure line.
+- Any report change gets `test_report_chapters` run at the head before an OK (#2499: an OK @50d13c9e missed a 409 that CI caught).
+- A mutant run edits each call site, not only the helper it calls (extends the GK B 59 race-fix ruling).

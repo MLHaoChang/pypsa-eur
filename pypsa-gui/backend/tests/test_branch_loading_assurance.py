@@ -221,7 +221,7 @@ def test_a_branch_named_network_needs_its_class(grid, checked):
 
 def test_scope_and_grammar():
     line = assurance_scope.from_message("Show the loading for line L12", "p", {})
-    assert line["profile"] == BRANCH and line["component_class"] == "Line"
+    assert line["profile"] == "branch-loading/2" and line["component_class"] == "Line"  # new requests use /2
     assert assurance_scope.from_message("Show the loading for transformer T1", "p", {})[
         "component_class"] == "Transformer"
     with pytest.raises(ValueError, match="unsupported_component_class"):

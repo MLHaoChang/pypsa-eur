@@ -143,7 +143,7 @@ def test_no_ac_results_refuses(grid):
 )
 def test_existing_loading_prompts_keep_their_profile(message):
     scope = from_message(message, "p", None)
-    assert scope["profile"] in ("branch-loading/1", "network-loading/1")
+    assert scope["profile"] in ("branch-loading/2", "network-loading/1")
 
 
 @pytest.mark.parametrize(

@@ -17,8 +17,10 @@ import pandas as pd
 from harness import answer_numbers
 
 PROFILE = "branch-loading/1"
+# /2 carries the plain rating label; /1 stays frozen with its old one (AA-V1-CHANGE-1, expert-catalogue 12).
+PROFILE_V2 = "branch-loading/2"
 NETWORK_PROFILE = "network-loading/1"
-PROFILES = (PROFILE, NETWORK_PROFILE)
+PROFILES = (PROFILE, PROFILE_V2, NETWORK_PROFILE)
 MAX_BRANCHES = 64
 OVER_LIMIT_TOLERANCE = 1e-6
 BRANCH_CLASSES = ("Line", "Transformer")
@@ -47,6 +49,10 @@ METRICS = {
         "unit": "MVA",
         "label": "Rating (s_nom_opt if extendable, else s_nom)",
     },
+}
+METRICS_V2 = {
+    **METRICS,
+    "branch_rating": {**METRICS["branch_rating"], "label": "Rating (as sized by the optimiser, else as set)"},
 }
 NETWORK_METRICS = {
     "max_branch_utilisation": {
@@ -107,7 +113,7 @@ def _branch(component, name, index):
     }
 
 
-def source(ctx, entity, network, component_class=None):
+def source(ctx, entity, network, component_class=None, profile=PROFILE):
     """Called under the network lock; refuses rather than guesses which branch."""
     from harness.calculations import MAX_SNAPSHOTS, _number
     from services import period_utils, workflow_tools
@@ -150,7 +156,7 @@ def source(ctx, entity, network, component_class=None):
         ctx, n.meta.get("assistant_solve_input_fingerprint"))
     return {
         "version": 1,
-        "profile": NETWORK_PROFILE if network else PROFILE,
+        "profile": NETWORK_PROFILE if network else profile,
         "entity_id": entity,
         "index": [v.isoformat() for v in index],
         "energy_weight": [_number(v) for v in weights],
@@ -256,7 +262,8 @@ def calculate(raw, scope):
             if next(iter(values.values()))["_assumed"]:
                 available.pop("hours_above_rating", None)
                 left_out.add("hours_above_rating")
-    definitions = NETWORK_METRICS if scope["profile"] == NETWORK_PROFILE else METRICS
+    definitions = (NETWORK_METRICS if scope["profile"] == NETWORK_PROFILE
+                   else METRICS_V2 if scope["profile"] == PROFILE_V2 else METRICS)
     facts, slots = [], []
     for metric in requested_metrics(scope):
         value = available.get(metric)
