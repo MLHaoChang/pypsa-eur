@@ -112,7 +112,7 @@ def _held(locks):
 
 
 def _read_all(paths: dict, root) -> dict:
-    """role -> bytes, or None for a missing file; any other error raises."""
+    """Role -> bytes, or None for a missing file; any other error raises."""
     out = {}
     with _held(_locks(paths, root)):
         for role, path in paths.items():
@@ -133,7 +133,9 @@ def _project(args: dict):
     from services import chat_tools
 
     with chat_tools._acting() as (db, user):
-        return chat_tools._gridspine_project(db, user, str(args.get("project_id") or ""))
+        return chat_tools._gridspine_project(
+            db, user, str(args.get("project_id") or "")
+        )
 
 
 def _expectation(tool: str, args: dict, project, paths: dict) -> dict:
