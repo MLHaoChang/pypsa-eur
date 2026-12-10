@@ -412,11 +412,28 @@ SERIES_TOOLS = frozenset(
         "confirm_unrecorded_series",
     }
 )
+# AA 42 slice 2b: tools that write only the pending-profile store
+# (harness.pending_readback): the job directory and the queue are read back.
+PENDING_TOOLS = frozenset(
+    {
+        "generate_load_profile",
+        "generate_availability_profile",
+        "generate_series_profile",
+        "generate_renewable_profile",
+        "preview_default_series",
+        "pending_profile_from_current",
+        "refine_generated_profile",
+        "upload_series_file",
+        "upload_load_profiles_file",
+    }
+)
 # AA 42 slice 2c: tools outside the network, read from their own store
 # (harness.library_readback): a Library series, the active LLM profile.
 STORE_TOOLS = frozenset({"import_library_series", "set_active_profile"})
 # Every tool that gets a write `_outcome`; the loop's projection reads this.
-WRITE_TOOLS = ROW_WRITE_TOOLS | SNAPSHOT_TOOLS | SERIES_TOOLS | STORE_TOOLS
+WRITE_TOOLS = (
+    ROW_WRITE_TOOLS | SNAPSHOT_TOOLS | SERIES_TOOLS | PENDING_TOOLS | STORE_TOOLS
+)
 _MAX_PATHS = 5
 
 
@@ -505,6 +522,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import series_readback
 
         return series_readback.note(tool, args)
+    if tool in PENDING_TOOLS:
+        from harness import pending_readback
+
+        return pending_readback.note(tool, args)
     if tool in STORE_TOOLS:
         from harness import library_readback
 
@@ -1132,6 +1153,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import series_readback
 
         return {"version": VERSION, **series_readback.project_raised(note)}
+    if tool in PENDING_TOOLS:
+        from harness import pending_readback
+
+        return {"version": VERSION, **pending_readback.project_raised(note)}
     if tool in STORE_TOOLS:
         from harness import library_readback
 
@@ -1153,6 +1178,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import series_readback
 
         return {"version": VERSION, **series_readback.project(note)}
+    if note and note.get("tool") in PENDING_TOOLS:
+        from harness import pending_readback
+
+        return {"version": VERSION, **pending_readback.project(note)}
     if note and note.get("tool") in STORE_TOOLS:
         from harness import library_readback
 

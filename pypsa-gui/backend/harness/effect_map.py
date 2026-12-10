@@ -60,6 +60,7 @@ READ_TIER_EFFECTS = frozenset(
 ADAPTERS: dict[str, frozenset[str]] = {
     "read_back": outcomes.ROW_WRITE_TOOLS
     | outcomes.SERIES_TOOLS
+    | outcomes.PENDING_TOOLS
     | outcomes.STORE_TOOLS,
     "snapshot": outcomes.SNAPSHOT_TOOLS,
     "job": outcomes.JOB_TOOLS,

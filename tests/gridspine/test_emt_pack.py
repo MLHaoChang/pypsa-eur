@@ -909,11 +909,12 @@ MASTER_MANIFEST_KEYS = [
 ]  # fmt: skip
 MASTER_FILES = [
     "README.md", "RSCAD_NOTES.md", "battery.json", "cables.csv", "case_schedule.csv",
-    "case_schedule.json", "converters.csv", "earthing_transformers.csv", "filters.csv",
+    "case_schedule.json", "converter_controls.csv", "converters.csv", "earthing_transformers.csv", "filters.csv",
     "gensets.csv", "insulation.csv", "plant_units.csv", "protection_relays.csv",
     "run_schedule.py", "thevenin_set.csv", "thevenin_set.json", "thevenin_stages.csv",
     "to_be_supplied.csv", "transformers.csv",
 ]  # fmt: skip
+# DC 10 added converter_controls.csv (each converter's control mode and tuned parameters).
 
 
 def read_pack_hash(files):

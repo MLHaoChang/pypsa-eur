@@ -11,6 +11,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { financeApi, SolverInFlightError, StaleEditError, StudyBusyError } from '../../../api/finance'
 import { commercialApi } from '../../../api/commercial'
+import { studyBasisKey } from '../../../api/studyChain'
 import type {
   DebtTranche, EscalationClass, FinanceInputs, Incentive, IslandOutage, SolvePpa, TerminalValueRule,
 } from '../../../api/types'
@@ -637,6 +638,8 @@ export default function FinanceInputsEditor() {
         : 'Finance inputs saved. Run the investment case for results on them.' })
       await qc.invalidateQueries({ queryKey: stateKey })
       await qc.invalidateQueries({ queryKey: nk(project, 'results', 'investment_case') })
+      // The study basis's cost basis reads the money year (DC40B-BASIS-1).
+      await qc.invalidateQueries({ queryKey: studyBasisKey(project) })
     } catch (e) {
       if (e instanceof StaleEditError) { setStale(true); return }
       if (e instanceof SolverInFlightError) {

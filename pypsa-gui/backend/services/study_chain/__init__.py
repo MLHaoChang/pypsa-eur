@@ -219,6 +219,21 @@ def _solver_config(project_dir) -> tuple[dict | None, str | None]:
     return raw, None
 
 
+def _live_settings(project_dir) -> tuple[dict | None, str | None]:
+    """(criteria, problem): the ``B.SETTINGS_CRITERIA`` from the project's
+    template marker and solver settings, or None with the problem named."""
+    marker, problem = _marker(project_dir)
+    if marker is None:
+        return None, f"{problem}, so the study basis cannot read its settings"
+    config, problem = _solver_config(project_dir)
+    if config is None:
+        return None, f"{problem}, so the study basis cannot read its settings"
+    try:
+        return B.validate_settings(B.settings_criteria(marker, config)), None
+    except B.BasisError as exc:
+        return None, f"{exc}, so the study basis cannot read its settings"
+
+
 def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
     """(basis, problem, is_default) of a stored study-chain value: the stored
     basis validated, or the template's default when none is stored. A stored
@@ -226,9 +241,14 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
     and field; it never reads as the default."""
     if isinstance(stored, Mapping) and BASIS_KEY in stored:
         try:
-            return B.validate(stored[BASIS_KEY]), None, False
+            basis = B.validate(stored[BASIS_KEY])
         except B.BasisError as exc:
             return None, f"the stored study basis is invalid: {exc}", False
+        # DC 40b (owner option (a)): the settings' criteria are read live, never the stored copy.
+        live, problem = _live_settings(project_dir)
+        if live is None:
+            return None, problem, False
+        return B.with_settings(basis, live), None, False
     marker, problem = _marker(project_dir)
     if marker is None:
         return None, f"{problem}, so the default study basis cannot be built", True
@@ -274,16 +294,48 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
         return None, f"{exc}, so the default study basis cannot be built", True
 
 
+def _overridden(project_dir, basis: dict | None, is_default: bool) -> dict:
+    """The criteria of a stored ``basis`` that differ from the template
+    default (value, rule, unit, source, cite or note), each with the default's
+    criterion, so a view can show the source per criterion and what a change
+    departs from. The settings' criteria are never listed (they are read
+    live); none when the default cannot be built."""
+    if basis is None or is_default:
+        return {}
+    default, _, _ = _basis_of(project_dir, None)
+    if default is None:
+        return {}
+    return {
+        cid: default["criteria"][cid]
+        for cid, c in sorted(basis["criteria"].items())
+        if cid not in B.SETTINGS_CRITERIA and c != default["criteria"].get(cid)
+    }
+
+
+def _basis_view(project_dir, basis, problem, is_default) -> dict:
+    """The basis as GET reads it; ``overridden`` lists the changed criteria
+    and ``defaults`` holds the template default of each."""
+    defaults = _overridden(project_dir, basis, is_default)
+    return {
+        "basis": basis,
+        "default": is_default,
+        "problem": problem,
+        "overridden": list(defaults),
+        "defaults": defaults,
+    }
+
+
 def study_basis(project_dir) -> dict:
-    """``{"basis", "default", "problem"}``: the project's study basis (the
-    template default when none is stored), or None with the problem named."""
+    """``{"basis", "default", "problem", "overridden"}``: the project's study
+    basis (the template default when none is stored), or None with the problem
+    named; ``overridden`` lists the criteria that differ from the default."""
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
     if problem is None:
         problem = _parse(stored)[2]
     if problem is not None:
-        return {"basis": None, "default": False, "problem": problem}
+        return _basis_view(project_dir, None, problem, False)
     basis, problem, default = _basis_of(project_dir, stored)
-    return {"basis": basis, "default": default, "problem": problem}
+    return _basis_view(project_dir, basis, problem, default)
 
 
 def _valid_records(records: Mapping) -> dict[str, dict]:
@@ -358,7 +410,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "problems": problems,
         "network": {"compared": probe.fingerprint is not None, "note": probe.note},
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
-        "basis": {"basis": basis, "default": basis_default, "problem": basis_problem},
+        "basis": _basis_view(project_dir, basis, basis_problem, basis_default),
         "stages": stages,
     }
 
@@ -498,5 +550,57 @@ def override_criterion(project_dir, cid: str, value: Any, note: str) -> dict:
         if current is None:
             raise StudyChainStoreError(f"{problem}; not overwritten")
         return B.override(current, cid, value, note)
+
+    return _write_basis(project_dir, fn)
+
+
+class _Unchanged(Exception):
+    """Raised inside a basis write to leave metadata.json as it is."""
+
+    def __init__(self, basis: dict):
+        super().__init__("unchanged")
+        self.basis = basis
+
+
+def reset_criterion(project_dir, cid: str) -> dict:
+    """Put criterion ``cid`` back to the template default (``basis.reset``),
+    read and written under the metadata lock. A criterion already at its
+    default (never overridden, or a cited code left as it is) is a no-op that
+    writes no bytes. A stored basis, or a default, that cannot be read is
+    refused (StudyChainStoreError) and nothing is stored."""
+
+    def fn(stored: Any) -> dict:
+        current, problem, _ = _basis_of(project_dir, stored)
+        if current is None:
+            raise StudyChainStoreError(f"{problem}; not overwritten")
+        default, problem, _ = _basis_of(project_dir, None)
+        if default is None:
+            raise StudyChainStoreError(f"{problem}; not overwritten")
+        out = B.reset(current, default, cid)
+        if out == current:
+            raise _Unchanged(current)
+        return out
+
+    try:
+        return _write_basis(project_dir, fn)
+    except _Unchanged as same:
+        return same.basis
+
+
+def set_boundary(project_dir, boundary: Mapping, note: str) -> dict:
+    """Replace the system boundary on the current basis (the template default
+    when none is stored, the settings' criteria read live), validated, in one
+    write under the metadata lock. A stored basis that cannot be read is
+    refused (StudyChainStoreError), never replaced by the default."""
+
+    if not (isinstance(note, str) and note.strip()):
+        # Refused before the store is read; with_boundary words it the same.
+        raise B.BasisError("the boundary: a change says why (note)")
+
+    def fn(stored: Any) -> dict:
+        current, problem, _ = _basis_of(project_dir, stored)
+        if current is None:
+            raise StudyChainStoreError(f"{problem}; not overwritten")
+        return B.with_boundary(current, boundary, note)
 
     return _write_basis(project_dir, fn)

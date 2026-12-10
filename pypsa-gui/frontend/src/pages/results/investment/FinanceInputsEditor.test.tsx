@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { studyBasisKey } from '../../../api/studyChain'
 import { useUIStore } from '../../../store/uiStore'
 import { financeApi, SolverInFlightError, StaleEditError } from '../../../api/finance'
 import { commercialApi } from '../../../api/commercial'
@@ -95,6 +96,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('FinanceInputsEditor', () => {
+  it('a save refreshes the study basis, whose cost basis reads the money year (DC40B-BASIS-1)', async () => {
+    const spy = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    renderEditor()
+    await screen.findByTestId('fi-tranche-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
+    await waitFor(() => expect(spy.mock.calls.map(c => c[0]?.queryKey))
+      .toContainEqual(studyBasisKey('Demo')))
+    spy.mockRestore()
+  })
   it('round-trips a stored FinanceInputs unchanged, with If-Match', async () => {
     const { container } = renderEditor()
     await screen.findByTestId('fi-tranche-1')

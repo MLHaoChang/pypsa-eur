@@ -52,6 +52,35 @@ def hourly_marginal_cost(n, component: str | None, name: str, sns) -> pd.Series 
     return tv[name].reindex(sns).fillna(0.0).astype(float)
 
 
+def vom_t(flow: pd.Series, hourly_mc: pd.Series | None, static_mc: float, weights: pd.Series) -> pd.Series:
+    """The variable O&M an asset pays each hour, in EUR: flow x price x objective weight.
+
+    The price is the hourly series (`hourly_marginal_cost`) when the asset has one, the static
+    `marginal_cost` otherwise, and it is booked as the LP charges it, negative prices included
+    (GK B on #2527: the static path used to book only a price > 0). A non-finite price in an
+    hour books nothing for that hour, and every other hour books as priced (GK B on #2527: one
+    infinite hour used to zero the asset's whole VOM). Shared by this module's dispatch walk and
+    per-asset LCOH and by `services.results.lcoh`, so every VOM figure applies the same rule.
+    """
+    import numpy as _np
+
+    price = hourly_mc if hourly_mc is not None else flow * 0.0 + static_mc
+    price = price.where(_np.isfinite(price), 0.0)
+    return flow * price * weights
+
+
+def link_output_t(p0: pd.Series, efficiency: float, energy_weights: pd.Series) -> pd.Series:
+    """A conversion Link's hourly output at bus1, in weighted MWh: forward flow x efficiency x energy weight.
+
+    Reports issue 18: the LCOH denominator. Only p0 > 0 produces (a reverse-flow hour is the
+    link running backwards, not output), and output is energy, so it takes the generators
+    weight (`snapshot_weights(n, "generators")`, `_build_snapshot_weights(n, "generators")` here),
+    not the objective one. Shared by this
+    module's per-asset LCOH and `services.results.lcoh`, so the two EUR/MWh figures agree.
+    """
+    return p0.clip(lower=0) * efficiency * energy_weights
+
+
 def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_state: bool = True,
                                lost_load_cap: dict | None = None, *, cfg=None, result_df=None,
                                price_limit: str | None = None) -> EconomicsComparison:
@@ -375,21 +404,13 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                 mc = float(row["marginal_cost"]) if "marginal_cost" in df.columns else 0.0
             except (TypeError, ValueError):
                 mc = 0.0
-            if mc_t is not None:
-                # p (p0, p_dispatch) x the hour's price x weight, every hour as the objective has it.
-                opex_t = discharge_series * mc_t * weights
-                if _math.isfinite(float(opex_t.sum())) and float(opex_t.abs().sum()) > 0:
-                    opex_total = float(opex_t.sum())
-                    opex_pp = _per_period_groupby(opex_t, sns, is_multi)
-                    _accum(b["opex_eur"], opex_total, opex_pp)
-                    _accum(b["gen_cost_eur"], opex_total, opex_pp)
-            elif _math.isfinite(mc) and mc > 0:
-                opex_t = discharge_series * mc * weights
+            # p (p0, p_dispatch) x the hour's price x weight, every hour as the objective has it.
+            # Both the headline opex AND the gen_cost split bucket get the VOM contribution. For
+            # storage_units this is the discharge VOM only; the charge cost has its own bucket below.
+            opex_t = vom_t(discharge_series, mc_t, mc, weights)
+            if float(opex_t.abs().sum()) > 0:
                 opex_total = float(opex_t.sum())
                 opex_pp = _per_period_groupby(opex_t, sns, is_multi)
-                # Both the headline opex AND the gen_cost split bucket get
-                # the VOM contribution. For storage_units this is the
-                # discharge VOM only; the charge cost has its own bucket below.
                 _accum(b["opex_eur"], opex_total, opex_pp)
                 _accum(b["gen_cost_eur"], opex_total, opex_pp)
 
@@ -508,25 +529,22 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         for e in flows:
             terms = [(n.links, p0, e.charger, "links"), (n.links, p0, e.discharger, "links"),
                      (n.stores, store_p, e.name, "stores")]
-            vom_t = pd.Series(0.0, index=sns)
+            group_vom = pd.Series(0.0, index=sns)
             for df, flow, name, component in terms:
-                mc_t = _mc_series(component, name)
-                if mc_t is not None and flow is not None and name in flow.columns:
-                    vom_t = vom_t + flow[name].reindex(sns).fillna(0.0).astype(float) * mc_t
+                if flow is None or name not in flow.columns:
                     continue
                 try:
                     mc = float(df.at[name, "marginal_cost"]) if "marginal_cost" in df.columns else 0.0
                 except (TypeError, ValueError):
                     mc = 0.0
-                if not _math.isfinite(mc) or mc == 0 or flow is None or name not in flow.columns:
-                    continue
-                vom_t = vom_t + flow[name].reindex(sns).fillna(0.0).astype(float) * mc
-            vom_t = vom_t * weights
-            total = float(vom_t.sum())
-            if not _math.isfinite(total) or total == 0:
+                # The shared rule (`vom_t`): a non-finite hour books only itself (GK B on #2527).
+                group_vom = group_vom + vom_t(flow[name].reindex(sns).fillna(0.0).astype(float),
+                                              _mc_series(component, name), mc, weights)
+            total = float(group_vom.sum())
+            if total == 0:
                 continue
             b = _bucket((e.carrier or "unknown").lower())
-            pp = _per_period_groupby(vom_t, sns, is_multi)
+            pp = _per_period_groupby(group_vom, sns, is_multi)
             _accum(b["opex_eur"], total, pp)
             _accum(b["gen_cost_eur"], total, pp)
 
@@ -726,7 +744,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
     # across scenarios because only fleet rollup was exposed. For each
     # extendable Link with non-trivial dispatch, compute LCOH-style metric
     # = (CAPEX horizon-total + OPEX + input-electricity cost at bus0) /
-    # (|p0| × efficiency, in MWh of bus1's carrier). The denominator is bus1's
+    # (p0>0 × efficiency × generators weight, `link_output_t`). The denominator is bus1's
     # output only. Ports above bus1 (ticket 04): an input port is priced into
     # the input cost at its bus's price, and every output port is valued at
     # its product value in `output_value_meur`, which never enters the LCOH.
@@ -753,9 +771,9 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     eff = float(row.get("efficiency", 1.0) or 1.0)
                 except (TypeError, ValueError):
                     eff = 1.0
-                if not _math.isfinite(eff):
-                    eff = 1.0
-                output_t = p0_series.abs() * abs(eff) * weights
+                if not _math.isfinite(eff) or eff <= 0:
+                    eff = 1.0               # as services.results.lcoh does, so the two counts agree
+                output_t = link_output_t(p0_series, eff, energy_weights)
                 output_mwh_total = float(output_t.sum())
                 if output_mwh_total <= 1e-6:
                     continue
@@ -769,13 +787,8 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                 mc_t = _mc_series("links", link_name)
                 opex_eur_total = 0.0
                 opex_eur_pp: dict[str, float] = {}
-                if mc_t is not None:
-                    opex_t = p0_series.abs() * mc_t * weights
-                    if _math.isfinite(float(opex_t.sum())) and float(opex_t.abs().sum()) > 0:
-                        opex_eur_total = float(opex_t.sum())
-                        opex_eur_pp = _per_period_groupby(opex_t, sns, is_multi)
-                elif _math.isfinite(mc) and mc > 0:
-                    opex_t = p0_series.abs() * mc * weights
+                opex_t = vom_t(p0_series.abs(), mc_t, mc, weights)
+                if float(opex_t.abs().sum()) > 0:
                     opex_eur_total = float(opex_t.sum())
                     opex_eur_pp = _per_period_groupby(opex_t, sns, is_multi)
 

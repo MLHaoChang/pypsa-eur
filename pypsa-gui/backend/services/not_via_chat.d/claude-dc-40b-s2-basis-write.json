@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "study_chain_basis_edit",
+  "title": "Study basis override",
+  "disposition": "unbuilt",
+  "reason": "Chat cannot yet override a study criterion, put one back to the template default, or change the system boundary; the person edits them in Solver settings, Study basis.",
+  "page": "Scenarios & optimisation, Solver settings",
+  "panel": null,
+  "keywords": ["studybasis", "criterion", "boundary"],
+  "routes": [["PUT", "/api/projects/{name}/study-chain/basis/criteria/{cid}"], ["PUT", "/api/projects/{name}/study-chain/basis/boundary"], ["DELETE", "/api/projects/{name}/study-chain/basis/criteria/{cid}"]]
+ }]
+}
