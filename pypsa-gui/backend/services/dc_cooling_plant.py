@@ -602,6 +602,9 @@ def outputs(n) -> dict | None:
             "electricity in every hour over its IT energy",
             "fields listed under assumed are defaults, not entered values",
             "the peak facility MW of the hires profile reads the PUE at design (assumed)",
+            "water cost: only the water the chilled-water store moves is priced in the "
+            "dispatch; the water for the base heat (water_cost_eur) is not in the "
+            "objective, opex, LCOE or NPV",
         ],
     }
 

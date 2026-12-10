@@ -42,3 +42,6 @@ Cooling is a load: `cooling = (1 − critical_share) × facility` on the MV bus 
   5. Results: tiles "Annual PUE" (2 decimals), "Water use (WUE) · L/kWh" (2 decimals), "Water · m³" (whole, thousands separators). With the plant off or dry, no water or WUE tiles, or a not-modelled line; never a 0 that reads as measured. The hourly PUE chart has a labelled y-axis and a time x-axis and follows the chart theme in dark.
   6. Errors: refusals name the field label, next to the field.
   7. Shots and tests: light and dark .small shots of Guided off, dry, and evaporative with storage; Expert with every field; the section-4 PUE disabled with its link; the results block and chart. Tests pin the disabled PUE plus its reason, the off-state results without water tiles, and the Guided and Expert field sets.
+- 2026-12-10, GK A (49) on #2511 @3e23d4e2: the water cost goes with option (a). `outputs()` notes that the base water is not in the objective, opex, LCOE or NPV, and follow-up 13b names GK B. S2 shows no dry-against-evaporative cost until 13b lands. Carried to S2:
+  - rollback of a plant-only patch (`update_dc_load` keeps a copy only when the series change);
+  - `pq_check:121` and `grid_readiness:444`, which still read `pue_at_design`.

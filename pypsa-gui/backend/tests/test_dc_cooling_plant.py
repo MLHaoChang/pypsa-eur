@@ -1071,3 +1071,83 @@ def test_each_period_mask_selects_its_own_snapshots():
     assert list(masks) == [str(p) for p in pd.unique(level)]
     for p in pd.unique(level):
         assert (masks[str(p)] == (level == p)).all()
+
+
+@pytest.mark.parametrize("cooling", [{"type": "dry"}, STORED])
+def test_the_architecture_screen_reads_it_and_pue_from_the_plant(cooling):
+    from services import dc_architecture as A
+
+    spec = _spec(cooling=cooling)
+    n = _build(spec)
+    out = A.compare(
+        n,
+        spec,
+        own_set=False,
+        timezone=None,
+        years=10,
+        it_mw=100.0,
+        island=None,
+        energy_price_per_mwh=80.0,
+    )
+    own = next(v for v in out["variants"] if v["own"])
+    w = n.snapshot_weightings["generators"]
+    it = n.loads_t.p_set["it_load"] / (1.0 + spec.ups_distribution_loss_share)
+    assert own["it_mwh"] == pytest.approx(float((w * it).sum()))
+    plant = P.outputs(n)
+    assert own["effective_pue"] == pytest.approx(plant["periods"]["ALL"]["pue"])
+    assert "(assumed)" in out["cooling_plant_note"]
+    others = [v for v in out["variants"] if not v["own"]]
+    assert others and all(v["it_mwh"] > 0 for v in others)
+
+
+def test_the_architecture_screen_without_the_plant_has_no_plant_note():
+    from services import dc_architecture as A
+
+    spec = _spec()
+    out = A.compare(
+        _build(spec),
+        spec,
+        own_set=False,
+        timezone=None,
+        years=10,
+        it_mw=100.0,
+        island=None,
+        energy_price_per_mwh=80.0,
+    )
+    assert out["cooling_plant_note"] is None
+
+
+def test_c13_6_a_store_at_the_check_boundary_solves():
+    # GK A C13-6, LP half: the smallest store the pre-solve check accepts is
+    # enough for the LP, so the check is sufficient, not just necessary.
+    def accepted(mwh):
+        try:
+            _spec(**_hot(chiller_mw_th=34.0, storage_mwh_th=mwh))
+        except DcLoadError:
+            return False
+        return True
+
+    lo, hi = 0.0, 200.0
+    assert accepted(hi) and not accepted(lo)
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        lo, hi = (lo, mid) if accepted(mid) else (mid, hi)
+    assert hi - lo < 1e-6 and hi > 1.0
+    n = _solve(_build(_spec(**_hot(chiller_mw_th=34.0, storage_mwh_th=hi))))
+    assert n.links_t.p0[P.DISCHARGE].max() > 0.0
+
+
+def test_outputs_say_the_base_water_is_not_in_the_cost():
+    notes = P.outputs(_hand_network())["notes"]
+    assert any(
+        "water for the base heat" in x
+        and "not in the objective, opex, LCOE or NPV" in x
+        for x in notes
+    )
+
+
+def test_the_architecture_pue_check_is_not_applied_with_the_plant_on():
+    with pytest.raises(DcLoadError) as exc:
+        _spec(architecture="ac", pue_at_design=1.01)
+    assert exc.value.field == "dc_load.pue_at_design"
+    _spec(architecture="ac", pue_at_design=1.01, cooling={})

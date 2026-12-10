@@ -1268,13 +1268,16 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
             resolve(spec, i)
     if spec.cooling is not None and spec.curtailable_share > 0:
         # DC 13, GK A C13-9: curtailment caps itself on the cooling load, which
-        # the plant leaves at 0 MW; curtailing the plant is not modelled.
+        # with the plant on is the plant's electricity (heat ÷ efficiency);
+        # curtailing the plant is not modelled.
         raise DcLoadError("dc_load.curtailable_share: curtailing cooling is not modelled with "
                           "the cooling plant on; set the curtailable share to 0 or turn the "
                           "plant off", "dc_load.curtailable_share")
-    if "architecture" in spec.model_fields_set:
+    if "architecture" in spec.model_fields_set and spec.cooling is None:
         # DC 05, GK A C3: the stated PUE (this architecture's) must hold its own
         # conversion chain plus a non-negative overhead; PUE(T) is lowest at design.
+        # With the cooling plant on (DC 13) the stated PUE is not read: PUE is the
+        # plant's output, so a refusal here would name a field that does nothing.
         from services.dc_architecture import DcArchitectureError, chain, check_pue
         eta = chain(spec.architecture)["eta_to_rack"]
         try:
