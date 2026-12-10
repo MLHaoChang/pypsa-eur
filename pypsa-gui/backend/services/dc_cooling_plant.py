@@ -230,7 +230,7 @@ def phase_series(
     snapshots,
     it_mw: float,
     timezone: str | None,
-    store_hours: np.ndarray | None = None,
+    store_hours: np.ndarray,
     label: str = "",
 ) -> PhaseSeries:
     """The plant's series on ``snapshots`` for phase ``index``, refused before any
@@ -247,11 +247,7 @@ def phase_series(
     series = PhaseSeries(
         index, res, heat, t, efficiency(plant, t), free_cooling(plant, t), cap
     )
-    hours = (
-        np.ones(len(heat))
-        if store_hours is None
-        else np.asarray(store_hours, dtype=float)
-    )
+    hours = np.asarray(store_hours, dtype=float)
     _check_feasible(series, hours, label)
     return series
 
@@ -409,7 +405,7 @@ def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) 
     spare = (cap - heat).clip(lower=0.0)
     charge_nom = float((spare / eff).max()) or 1.0
     discharge_nom = float(heat.max())
-    litres = water / 1000.0 * price
+    water_eur = water / 1000.0 * price  # € per MWh thermal rejected
     tables = ("carriers", "buses", "links", "stores")
     dtypes = {t: getattr(n, t).dtypes.copy() for t in tables}
     multi = isinstance(n.snapshots, pd.MultiIndex)
@@ -425,7 +421,7 @@ def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) 
         standing_loss=_full(n, parts, lambda s: s.plant.storage_loss_per_h),
         **({"e_cyclic_per_period": True} if multi else {"e_cyclic": True}),
     )
-    water_cost = (litres > 0).any()
+    water_cost = (water_eur > 0).any()
     n.add(
         "Link",
         CHARGE,
@@ -435,7 +431,7 @@ def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) 
         p_nom=charge_nom,
         efficiency=eff,
         p_max_pu=spare / eff / charge_nom,
-        **({"marginal_cost": eff * litres} if water_cost else {}),
+        **({"marginal_cost": eff * water_eur} if water_cost else {}),
     )
     n.add(
         "Link",
@@ -447,7 +443,7 @@ def apply(n, spec: DataCentreLoadSpec, parts: list[tuple[object, PhaseSeries]]) 
         efficiency=1.0 / eff,
         p_max_pu=heat / discharge_nom,
         p_min_pu=(heat - cap).clip(lower=0.0) / discharge_nom,
-        **({"marginal_cost": -litres} if water_cost else {}),
+        **({"marginal_cost": -water_eur} if water_cost else {}),
     )
     for t in tables:
         _keep_bool_columns(getattr(n, t), dtypes[t])
@@ -556,8 +552,10 @@ def flows(n) -> dict[str, pd.Series] | None:
     electricity, rejected = cooling.copy(), heat.copy()
     if CHARGE in n.links.index:
         eff = n.get_switchable_as_dense("Link", "efficiency")
-        charge_el = n.links_t.p0[CHARGE]
-        discharge_th = n.links_t.p0[DISCHARGE]
+        # Unsolved (no link flows yet): the store has not moved any heat.
+        p0 = n.links_t.p0.reindex(index=p.index, columns=[CHARGE, DISCHARGE])
+        charge_el = p0[CHARGE].fillna(0.0)
+        discharge_th = p0[DISCHARGE].fillna(0.0)
         electricity = electricity + charge_el - discharge_th * eff[DISCHARGE]
         rejected = rejected + charge_el * eff[CHARGE] - discharge_th
     return {"it": heat, "electricity": electricity, "heat_rejected": rejected}
@@ -611,7 +609,7 @@ def outputs(n) -> dict | None:
 # ── ledger ──────────────────────────────────────────────────────────────────
 
 
-def _value_text(f: str, v) -> str:
+def _value_text(v) -> str:
     if v is None:
         return "auto-sized"
     return v if isinstance(v, str) else f"{v:g}"
@@ -630,7 +628,7 @@ def ledger_rows(spec: DataCentreLoadSpec) -> list[dict]:
             tag = {"phase": "this phase", "spec": "all phases", "assumed": "(assumed)"}[
                 src
             ]
-            parts.append(f"{p.cod.year}: {_value_text(f, getattr(r.plant, f))} {tag}")
+            parts.append(f"{p.cod.year}: {_value_text(getattr(r.plant, f))} {tag}")
         srcs = {r.sources[f] for r in resolved}
         source = (
             "assumed"

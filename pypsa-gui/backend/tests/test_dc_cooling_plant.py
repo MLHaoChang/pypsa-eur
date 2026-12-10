@@ -876,3 +876,144 @@ def test_d6_a_failed_update_leaves_the_network_as_it_was(
     with pytest.raises(OSError):
         update_dc_load(d, tpl, {"phases": [{"it_mw": it_mw * 0.8}]}, n)
     _assert_same_network(n, before)
+
+
+# ── mutant-driven pins (S1 review) ───────────────────────────────────────────
+
+
+def _series(heat, cap, storage=0.0, eff=4.0):
+    plant = CoolingPlantSpec(chiller_mw_th=cap, storage_mwh_th=storage)
+    res = P.Resolved(plant, {}, {"chiller_mw_th": "dc_load.cooling.chiller_mw_th"})
+    heat = np.asarray(heat, dtype=float)
+    return P.PhaseSeries(
+        0, res, heat, heat * 0 + 20.0, heat * 0 + eff, heat < 0, float(cap)
+    )
+
+
+def test_resolve_without_a_plant_is_refused_by_name():
+    with pytest.raises(DcLoadError, match="no cooling plant") as exc:
+        P.resolve(_spec(), 0)
+    assert exc.value.field == "dc_load.cooling"
+
+
+def test_an_ambient_that_raises_is_refused_by_name(monkeypatch):
+    import services.dc_cooling_plant as mod
+
+    def fake(*a, **k):
+        raise ValueError("no weather year")
+
+    monkeypatch.setattr(mod, "ambient_c", fake)
+    with pytest.raises(DcLoadError, match="ambient temperature could not be built"):
+        _spec(cooling={})
+
+
+def test_heat_at_the_cap_within_float_noise_is_not_short():
+    cap = 10.0
+    P._check_feasible(_series([5.0, cap * (1 + 1e-12)], cap), np.ones(2), "")
+    P._check_feasible(_series([5.0, cap * (1 + 1e-9)], cap), np.ones(2), "")
+    with pytest.raises(DcLoadError, match="no chilled-water storage") as exc:
+        P._check_feasible(_series([5.0, cap * (1 + 1e-6)], cap), np.ones(2), "")
+    assert exc.value.field == "dc_load.cooling.chiller_mw_th"
+
+
+def test_the_store_floor_scales_with_its_size():
+    # 1e-7 MWh below empty on a 1000 MWh store is rounding, not a shortfall.
+    assert not P._pass(np.array([-1000.0 - 1e-7]), np.ones(1), 1.0, 1000.0, 1000.0)[1]
+    # Exactly at the floor is not short; below it is.
+    assert not P._pass(np.array([-1e-9]), np.ones(1), 1.0, 0.0, 0.0)[1]
+    assert P._pass(np.array([-2e-9]), np.ones(1), 1.0, 0.0, 0.0)[1]
+
+
+def test_a_lossless_store_that_falls_every_cycle_does_not_cover():
+    # 2 MWh short, 0.5 MWh spare per cycle: never clipped, never short in one
+    # pass from full, but no cyclic path exists.
+    assert not _covers([12.0, 9.5], storage=5.0, loss=0.0)
+
+
+def test_apply_with_a_period_left_uncovered_is_refused():
+    spec = _spec(cooling=STORED)
+    n = _build(spec)
+    with pytest.raises(DcLoadError, match="no phase in service") as exc:
+        P.apply(n, spec, [])
+    assert exc.value.field == "dc_load.phases"
+
+
+def test_charge_link_is_sized_to_the_largest_spare_and_never_zero():
+    spec = _spec(cooling=STORED)
+    n = _build(spec)
+    link = n.links.loc[P.CHARGE]
+    p_max = n.links_t.p_max_pu[P.CHARGE] * link.p_nom
+    assert link.p_nom == pytest.approx(float(p_max.max()))
+    assert link.p_nom > 1.0
+    # Heat at the cap in every hour: no spare, so a 1 MW link with zero headroom.
+    s = P.resolve(spec, 0)
+    cap = 10.0
+    flat = P.PhaseSeries(
+        0,
+        s,
+        np.full(len(n.snapshots), cap),
+        np.full(len(n.snapshots), 20.0),
+        np.full(len(n.snapshots), 4.0),
+        np.zeros(len(n.snapshots), bool),
+        cap,
+    )
+    P.apply(n, spec, [(slice(None), flat)])
+    assert n.links.at[P.CHARGE, "p_nom"] == 1.0
+    assert (n.links_t.p_max_pu[P.CHARGE] == 0.0).all()
+
+
+def test_capture_of_a_non_network_is_none_and_restore_none_is_a_no_op():
+    assert P.capture(SimpleNamespace()) is None
+    n = _build(_spec(cooling=STORED))
+    ref = _build(_spec(cooling=STORED))
+    P.restore(n, None)
+    _assert_same_network(n, ref)
+
+
+def test_flows_ignore_served_loads_on_other_snapshots():
+    n = _hand_network()
+    want = P.outputs(n)
+    n.loads_t.p = pd.DataFrame(
+        {"it_load": [99.0, 99.0], "cooling": [99.0, 99.0]},
+        index=pd.date_range("2030-01-01", periods=2, freq="h"),
+    )
+    assert json.dumps(P.outputs(n), default=str) == json.dumps(want, default=str)
+
+
+def test_outputs_on_an_unsolved_network_with_storage():
+    n = _build(_spec(cooling=STORED))
+    out = P.outputs(n)
+    assert out is not None
+    f = P.flows(n)
+    assert f["electricity"].equals(n.loads_t.p_set["cooling"].astype(float))
+
+
+def test_an_update_the_plant_cannot_cool_is_refused_by_field_before_the_network(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from routers.campus_electrical import _eh_templates
+    from services import project_registry
+    from services.dc_load_update import DcLoadUpdateError, update_dc_load
+    from tests.test_dc_load_update import _make
+
+    it_mw = float(_spec().phases[0].it_mw)
+    body = {"cooling": {"chiller_mw_th": it_mw * 1.2}}
+    name = _make(client, tmp_path, monkeypatch, SINGLE, "dc13_cap", body)
+    d, tpl = project_registry.project_dir(project_row(name)), _eh_templates()
+    n = _build(_spec(**body))
+    before = _build(_spec(**body))
+    with pytest.raises(DcLoadUpdateError, match="no chilled-water storage") as exc:
+        update_dc_load(d, tpl, {"phases": [{"it_mw": it_mw * 2.0}]}, n)
+    assert exc.value.field == "dc_load.cooling.chiller_mw_th"
+    assert exc.value.kind == "dc_load_invalid"
+    _assert_same_network(n, before)
+
+
+def test_the_ledger_with_the_plant_on_does_not_describe_the_pue_split():
+    on = {r["item"]: r["value"] for r in ledger(_spec(cooling={}), None)}
+    off = {r["item"]: r["value"] for r in ledger(_spec(), None)}
+    assert "losses are inside PUE" in off["UPS and distribution losses"]
+    assert "added to it_load" in on["UPS and distribution losses"]
+    assert "the rest on cooling" in off["load split"]
+    assert "the rest on cooling" not in on["load split"]
+    assert "PUE is an output" in on["PUE"]
