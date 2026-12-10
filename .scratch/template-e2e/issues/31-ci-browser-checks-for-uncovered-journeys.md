@@ -33,7 +33,7 @@ These checks cost CI minutes (CI-SLOTS-1).
 ## Acceptance criteria (option 1)
 
 - [x] `template-journeys.mjs --mode full` gains, on the data-centre hub: Expert panel opened, edited, saved and read back; Grid study run and the Grid code table (PCC compliance) shown; the exported input workbook re-imported as a new project (PR for this issue).
-- [ ] Investment case built and NPV shown: not done here. The hub has no working path to its NPV (the card's "Run the solve" link starts the study, and kW per GPU has no field). Moved to `.scratch/dc-template-coherence-2026-12-10/issues/01-investment-case-needs-a-dispatch-solve-path-from-the-hub.md`, which carries the CI step in its acceptance criteria (coordinator, 2026-12-10).
+- [ ] Investment case built and NPV shown: not done here. The hub has no working path to its NPV (the card's "Run the solve" link starts the study, and kW per GPU has no field). Moved to `.scratch/dc-template-coherence-2026-12-10/issues/19-investment-case-needs-a-dispatch-solve-path-from-the-hub.md`, which carries the CI step in its acceptance criteria (coordinator, 2026-12-10).
 - [x] Each new step fails on a deliberate break (a backend break per step, run quoted in the PR).
 - [x] End to end: a dispatch of the scheduled job on the PR branch is green (quoted in the PR).
 
