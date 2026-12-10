@@ -95,7 +95,7 @@ async function openResultsTab(ctx, group, label) {
   const { page } = ctx
   await L.chooseMode(ctx, 'Expert')
   await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
-  await page.getByText(group, { exact: true }).locator('visible=true').first().click()
+  await page.getByTestId(`results-group-${group}`).click()
   await page.getByText(label, { exact: true }).locator('visible=true').first().click()
 }
 
@@ -107,7 +107,7 @@ async function extraJourneys(ctx, t, projectName) {
   await L.step(ctx, 'Results > Summary: run the dispatch solve', async () => {
     await L.chooseMode(ctx, 'Expert')
     await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
-    await page.getByRole('tab', { name: 'Summary', exact: true }).or(page.getByText('Summary', { exact: true })).locator('visible=true').first().click()
+    await page.getByTestId('results-group-summary').click()
     const solve = page.getByRole('button', { name: /^Run the solve/ })
     if (await solve.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
       await solve.click()
@@ -118,7 +118,7 @@ async function extraJourneys(ctx, t, projectName) {
 
   // 2. Investment case: run it, build the business-case lines from the preset, show the NPV.
   if (process.env.JOURNEYS_SKIP_INVESTMENT !== '1') await L.step(ctx, 'Investment case: built from the preset, NPV shown', async () => {
-    await openResultsTab(ctx, 'Commercial & finance', 'Investment case')
+    await openResultsTab(ctx, 'commercial', 'Investment case')
     await page.getByText('Investment case', { exact: true }).locator('visible=true').last().click()
     // After the reload in the earlier steps the session holds no solve: Run lists what it needs first, and
     // "Run the solve" is one of those needs.
@@ -170,7 +170,7 @@ async function extraJourneys(ctx, t, projectName) {
     await runStudyButton.click({ timeout: 60000 })
     await page.getByTestId('campus-run-outcome').waitFor({ timeout: 900000 })
     await runStudyButton.waitFor({ timeout: 900000 })
-    await openResultsTab(ctx, 'AC power flow & grid', 'Grid code & connection')
+    await openResultsTab(ctx, 'grid', 'Grid code & connection')
     const tab = page.getByTestId('grid-code-tab')
     await tab.waitFor()
     await tab.getByText('PCC compliance').first().waitFor()
