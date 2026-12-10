@@ -5546,6 +5546,7 @@
         "grid-readiness/1",
         "time-to-power/1",
         "ac-branch-loading/1",
+        "ac-branch-loading/2",
         "branch-losses/1"
        ],
        "type": "string"
@@ -6872,6 +6873,36 @@
     "ac_branch_rating"
    ]
   },
+  "ac-branch-loading/2": {
+   "definitions": {
+    "ac_branch_rating": {
+     "formula_id": "ac-branch-rating/1",
+     "label": "Rating (as sized by the optimiser, else as set)",
+     "unit": "MVA"
+    },
+    "ac_hours_above_rating": {
+     "formula_id": "ac-branch-weighted-hours-above-rating/1",
+     "label": "Weighted hours above the rating, over converged snapshots",
+     "unit": "h"
+    },
+    "ac_peak_apparent_flow": {
+     "formula_id": "ac-branch-peak-apparent-flow/1",
+     "label": "Peak apparent-power flow, over converged snapshots",
+     "unit": "MVA"
+    },
+    "ac_peak_branch_utilisation": {
+     "formula_id": "ac-branch-peak-utilisation/1",
+     "label": "Peak AC loading against the rating, over converged snapshots",
+     "unit": "%"
+    }
+   },
+   "metrics": [
+    "ac_peak_branch_utilisation",
+    "ac_hours_above_rating",
+    "ac_peak_apparent_flow",
+    "ac_branch_rating"
+   ]
+  },
   "branch-loading/1": {
    "definitions": {
     "branch_rating": {
@@ -8073,6 +8104,7 @@
      "grid-readiness/1",
      "time-to-power/1",
      "ac-branch-loading/1",
+     "ac-branch-loading/2",
      "branch-losses/1"
     ],
     "title": "Profile",

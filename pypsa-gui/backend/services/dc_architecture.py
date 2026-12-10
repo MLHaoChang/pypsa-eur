@@ -612,12 +612,36 @@ def compare(
         .to_numpy(dtype=float)
     )
     pue_t = pue_series(spec, snaps, timezone)
+    critical = spec.critical_share
+    plant_note = None
     chains = {
         pick: {a: chain(a, pack, pick=pick) for a in ARCHITECTURES}
         for pick in ("value", "low", "high")
     }
     own = chains["value"][own_arch]
-    check_pue(pue_t, own["eta_to_rack"])
+    if spec.cooling is None:
+        check_pue(pue_t, own["eta_to_rack"])
+    else:
+        # DC 13 (GK A): with the cooling plant on, PUE is the plant's hourly
+        # output, never the spec's PUE(T). IT is the IT heat less the UPS and
+        # distribution share; hours without IT keep the spec figure (0 MW either
+        # way). The plant's overhead is cooling ÷ IT, non-negative by
+        # construction, so the spec-PUE feasibility check does not apply.
+        it_heat = n.loads_t.p_set["it_load"].reindex(snaps).to_numpy(dtype=float)
+        it_true = it_heat / (1.0 + spec.ups_distribution_loss_share)
+        live = it_true > 1e-9
+        pue_t = np.where(live, facility_own / np.where(live, it_true, 1.0), pue_t)
+        critical = np.where(
+            facility_own > 1e-9,
+            it_heat / np.where(facility_own > 1e-9, facility_own, 1.0),
+            spec.critical_share,
+        )
+        plant_note = (
+            "cooling plant on: IT and PUE come from the plant (IT heat less the UPS "
+            "and distribution share); each other variant swaps its own conversion "
+            "losses (1/η to rack) on top of the plant's PUE, with the plant's "
+            "cooling held as it is (assumed)"
+        )
 
     # Energy price (K5): in the project's finance-case currency, else the pack's.
     finance_currency = finance_currency or pack.finance.currency
@@ -760,7 +784,9 @@ def compare(
             "services": svc,
             "services_why": SERVICE_WHY[a],
         }
-        variant["peak"] = _peak(n, island, facility, spec, unset_periods, peak_check)
+        variant["peak"] = _peak(
+            n, island, facility, critical, unset_periods, peak_check
+        )
         offered = island_offered
         for key, wanted in (
             ("frequency_support", None),
@@ -810,6 +836,7 @@ def compare(
             "to rack input, the in-rack conversion inside"
         ),
         "range_note": RANGE_NOTE,
+        "cooling_plant_note": plant_note,
         "variants": variants,
         "summary": summary(variants, storage),
     }
@@ -820,13 +847,15 @@ def _price_mean(w, facility, rate) -> float | None:
     return float(np.sum(w * facility * rate)) / e if e > 0 else None
 
 
-def _peak(n, island, facility, spec, unset, peak_check) -> dict[str, Any]:
+def _peak(n, island, facility, critical, unset, peak_check) -> dict[str, Any]:
     """The variant's peak against the energized import (``site_peak.peak_check``
-    on a copy of the network with the variant's load; per snapshot, unweighted)."""
+    on a copy of the network with the variant's load; per snapshot, unweighted).
+    ``critical`` is the share on it_load: the spec's critical share, or with the
+    cooling plant on the own load's hourly it_load share."""
     m = n.copy()
     p = m.loads_t.p_set
-    p["it_load"] = spec.critical_share * facility
-    p["cooling"] = (1.0 - spec.critical_share) * facility
+    p["it_load"] = critical * facility
+    p["cooling"] = (1.0 - critical) * facility
     m.loads_t.p_set = p
     try:
         rows = peak_check(m, island, unset=unset)

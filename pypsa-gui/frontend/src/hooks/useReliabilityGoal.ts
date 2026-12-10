@@ -13,6 +13,7 @@ import { DEFAULT_VALUE_KEY } from '../components/AssumedChip'
 import { CFE_TARGET_ERROR } from '../pages/hubDesign/cards/goalCardWords'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
+import { studyBasisKey } from '../api/studyChain'
 
 /** The goal fields the editor edits (the site type has its own select). */
 export type GoalNumberField = 'target_lole_h' | 'ens_cap_permyriad' | 'mc_draws'
@@ -175,5 +176,5 @@ export function invalidateReliabilityGoal(qc: ReturnType<typeof useQueryClient>,
   void qc.invalidateQueries({ queryKey: nk(project, 'solverConfig') })
   void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
   // The template-default study basis reads the goal, CO2 and CFE (DC chain 40b).
-  void qc.invalidateQueries({ queryKey: nk(project, 'study-chain', 'state') })
+  void qc.invalidateQueries({ queryKey: studyBasisKey(project) })
 }

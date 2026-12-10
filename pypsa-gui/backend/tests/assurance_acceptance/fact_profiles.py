@@ -168,6 +168,9 @@ DRIVERS = {
     "ac-branch-loading/1": Driver(
         "grid", _ac_grid, _scope("ac-branch-loading/1", "L12", component_class="Line")
     ),
+    "ac-branch-loading/2": Driver(
+        "grid", _ac_grid, _scope("ac-branch-loading/2", "L12", component_class="Line")
+    ),
     "lost-load/1": Driver("shed", _same, _scope("lost-load/1", "L1")),
     "bus-price/1": Driver(
         "priced", lambda ctx: solve(ctx, voll=1000), _scope("bus-price/1", "B1")

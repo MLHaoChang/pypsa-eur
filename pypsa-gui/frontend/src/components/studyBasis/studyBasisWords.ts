@@ -111,14 +111,17 @@ export function pocText(b: StudyBoundary): string | null {
   return displayName((b.poc.link ?? b.poc.bus) as string)
 }
 
-/** Expert's source column, a closed set (UX 43). The template default and a stored
- *  basis are told apart for the whole basis here; per criterion once overrides land (40b S2). */
+/** Expert's source column, a closed set (UX 43), per criterion: a stored basis's
+ *  criterion is "Set by you" only when it differs from the template default
+ *  (`overridden`, 40b S2). */
 export type SourceKind = 'goal' | 'finance' | 'code' | 'default' | 'user'
-export function sourceKind(id: string, c: StudyCriterion, isDefault: boolean): SourceKind {
+export function sourceKind(
+  id: string, c: StudyCriterion, isDefault: boolean, overridden: readonly string[] = [],
+): SourceKind {
   if (GOAL_CRITERIA.includes(id)) return 'goal'
   if (id === 'cost_basis') return 'finance'
   if (c.source === 'code') return 'code'
-  return isDefault ? 'default' : 'user'
+  return !isDefault && overridden.includes(id) ? 'user' : 'default'
 }
 export const SOURCE_WORDS: Record<SourceKind, string> = {
   goal: 'Set in Goal',

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): "Show AC loading for line <name>" answers now carry the rating as "Rating (as sized by the optimiser, else as set)" (new profile `ac-branch-loading/2`; `ac-branch-loading/1` stays frozen with its old label).

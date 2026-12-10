@@ -115,9 +115,12 @@ def _freshness_text(inp: WorkbookInputs) -> str:
     f = inp.freshness or {}
     if f.get("results_current"):
         return "current: the inputs are unchanged since the solve"
-    if inp.stored:
-        return ("stored run: the inputs changed since the solve (or the solve recorded no "
-                "fingerprint); these are the stored results, exported on request")
+    if inp.stored:  # the file says what the Exports tab said (reports 09, UX 2 (1) condition 4)
+        if f.get("inputs_changed_since_solve"):
+            return ("Out of date: the inputs changed after this run. "
+                    "These are its stored results, exported on request.")
+        return ("Not confirmed current: this run recorded no input fingerprint. "
+                "These are its stored results, exported on request.")
     return NOT_ESTABLISHED
 
 
@@ -189,7 +192,7 @@ def _about(ws, inp: WorkbookInputs, statuses: list[tuple[str, str, str]], figs) 
     heading(ws, r, ["Result view", "Card", "In this workbook"])
     for view_id, card, status in statuses:
         r += 1
-        put(ws, r, 1, result_view(view_id).label)
+        put(ws, r, 1, registry.workbook_label(result_view(view_id)))
         put(ws, r, 2, card)
         put(ws, r, 3, status)
     width(ws, {"A": 28, "B": 90, "C": 60})

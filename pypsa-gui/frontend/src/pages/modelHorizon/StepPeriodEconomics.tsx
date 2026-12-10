@@ -104,6 +104,8 @@ export interface StepPeriodEconomicsProps {
   /** Load growth, % per year per carrier (homer-parity 04a), the year it
    * compounds from, and which multipliers the server derived from it. */
   loadGrowthPctPerYear: Record<string, number>
+  /** The project's stages already set the load per period (04d). */
+  stagesSetLoad?: boolean
   loadGrowthBaseYear: number | null
   loadScalersDerived: Record<string, string[]>
   /** `null` clears the carrier's rate. */
@@ -127,7 +129,7 @@ export function StepPeriodEconomics({
   autoDiscountChecked, onAutoDiscountChange,
   onPeriodColChange, updatePeriodColPending,
   loadCarriers, loadScalersByCarrier, legacyLoadScalers, onLoadScalerChange, loadScalerPending,
-  loadGrowthPctPerYear, loadGrowthBaseYear, loadScalersDerived,
+  loadGrowthPctPerYear, loadGrowthBaseYear, loadScalersDerived, stagesSetLoad = false,
   onLoadGrowthChange, onLoadGrowthBaseYearChange, loadGrowthPending, loadGrowthError,
   capexBudgetPerPeriod, onCapexBudgetChange, capexBudgetPending,
 }: StepPeriodEconomicsProps) {
@@ -270,6 +272,7 @@ export function StepPeriodEconomics({
                     onRateChange={onLoadGrowthChange}
                     onBaseYearChange={onLoadGrowthBaseYearChange}
                     pending={loadGrowthPending}
+                    stagesSetLoad={stagesSetLoad}
                     onProblem={setGrowthProblem}
                     serverProblem={loadGrowthError}
                   />
@@ -499,7 +502,7 @@ function invalidProps(isInvalid: boolean) {
  * above that carrier's multiplier column, and the year growth compounds from.
  * The server derives the multipliers below; this row only edits the inputs. */
 function LoadGrowthRow({ loadCarriers, periods, rates, baseYear, onRateChange, onBaseYearChange, pending,
-  onProblem, serverProblem }: {
+  stagesSetLoad, onProblem, serverProblem }: {
   loadCarriers: Array<{ key: string; label: string }>
   periods: number[]
   rates: Record<string, number>
@@ -507,6 +510,7 @@ function LoadGrowthRow({ loadCarriers, periods, rates, baseYear, onRateChange, o
   onRateChange: (carrier: string, ratePct: number | null) => void
   onBaseYearChange: (year: number) => void
   pending: boolean
+  stagesSetLoad: boolean
   onProblem: (problem: string | null) => void
   /** The server's refusal of the last change, marked on the field that sent it. */
   serverProblem: string | null
@@ -532,6 +536,11 @@ function LoadGrowthRow({ loadCarriers, periods, rates, baseYear, onRateChange, o
              title="A steady load growth per carrier. It fills the period multipliers below, compounded each year from the growth year; a multiplier you type wins for its period.">
           Load growth (% per year)
         </div>
+        {stagesSetLoad && (
+          <div className="mt-0.5 text-muted" data-testid="load-growth-stages-hint">
+            Your site's growth stages already set the load in each period. A rate here grows that load again: leave it blank unless you want growth on top.
+          </div>
+        )}
         <div className="flex items-center gap-1.5 mt-0.5">
           <span>Growth from year</span>
           <input

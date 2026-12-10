@@ -8,9 +8,10 @@ import { useUIStore } from '../store/uiStore'
 // A stored tab Guided does not show is COERCED to adequacy for display and
 // never written back, so switching to Expert restores it.
 
-const { stub, snapState } = vi.hoisted(() => ({
+const { stub, snapState, kindState } = vi.hoisted(() => ({
   stub: (testid: string) => ({ default: () => <div data-testid={testid} /> }),
   snapState: { periods: undefined as number[] | undefined },
+  kindState: { kind: null as string | null },
 }))
 
 vi.mock('./results/CapacityExpansion', () => stub('capex-stub'))
@@ -50,6 +51,8 @@ vi.mock('../api/network', () => ({
     getInvestmentPeriods: vi.fn().mockResolvedValue({ periods: [] }),
   },
 }))
+
+vi.mock('../hooks/useOpenProjectKind', () => ({ useOpenProjectKind: () => kindState.kind }))
 
 import Results from './Results'
 
@@ -96,6 +99,7 @@ function tabIds(): string[] {
 
 beforeEach(() => {
   snapState.periods = undefined
+  kindState.kind = null
   useUIStore.setState({ currentProject: 'Demo', compareRailOpen: false, resultsTabRequest: null })
 })
 
@@ -257,5 +261,15 @@ describe('the Results header follows the group', () => {
     await renderResults()
     const line = screen.getByTestId('results-source-context')
     expect(line.textContent).not.toMatch(/selected entity: none/)
+  })
+})
+
+describe('Results on a planning → dynamics study (guided-results 07)', () => {
+  it.each(['guided', 'expert'] as const)('%s: only Hand-off is offered, with Reports, Exports and the Specialist packet', async mode => {
+    kindState.kind = 'planning_dynamics'
+    useUIStore.setState({ uiMode: mode })
+    await renderResults()
+    expect(groupIds()).toEqual(['handoff'])
+    expect(tabIds()).toEqual(['reports', 'exports', 'specialist_packet'])
   })
 })

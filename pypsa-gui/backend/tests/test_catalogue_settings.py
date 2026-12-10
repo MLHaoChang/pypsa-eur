@@ -52,9 +52,9 @@ def _word_keys() -> list[str]:
     import json
 
     names = json.loads(MODEL_NAMES_JSON.read_text("utf-8"))
-    return sorted({k for owner in names.values() for k in owner}) + field_label_keys(
-        FIELD_WORDS_TS.read_text("utf-8")
-    )
+    return sorted(
+        {k for scope, owner in names.items() if scope != C.OUTPUT_SCOPE for k in owner}
+    ) + field_label_keys(FIELD_WORDS_TS.read_text("utf-8"))
 
 
 def test_field_labels_parse_finds_its_floor():

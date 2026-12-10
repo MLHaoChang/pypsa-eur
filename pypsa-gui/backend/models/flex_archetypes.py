@@ -12,7 +12,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, PrivateAttr, model_serializer, model_validator
+from pydantic import (BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_serializer,
+                      model_validator)
 
 from models.commercial import TimeSeriesRef
 from models.dc_compute_spec import ComputeSpec, WorkloadMixSpec
@@ -21,6 +22,63 @@ from models.dc_layout_spec import DcLayoutSpec
 
 RedundancyTier = Literal["N", "N+1", "2N"]
 UtilisationKind = Literal["ai_training", "inference", "mixed", "flat"]
+
+
+def _no_bool_numbers(cls, value):
+    """A JSON true/false is never a number here (DC 13, GK A C13-1)."""
+    if isinstance(value, bool):
+        raise ValueError("must be a number, not true/false")
+    return value
+
+
+class CoolingPlantSpec(BaseModel):
+    """The data-centre cooling plant (DC 13): chillers whose COP falls with the
+    heat-rejection temperature, free cooling below a threshold, optional
+    chilled-water storage and the cooling type (dry coolers, or evaporative
+    with water use). Every default is assumed (generic engineering orders of
+    magnitude, ``services.dc_cooling_plant.SOURCES``). On a phase, only the
+    fields stated override the spec-level block."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["dry", "evaporative"] = "dry"
+    #: Chiller plant capacity (MW thermal); None = sized to the phase's peak IT heat × 1.1.
+    chiller_mw_th: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    #: COP at and below ``cop_design_temp_c`` (the heat-rejection temperature: ambient
+    #: for dry, ambient less the wet-bulb depression for evaporative), falling
+    #: ``cop_slope_per_k`` per K above it, never under ``cop_min``.
+    cop_design: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    cop_design_temp_c: float = Field(default=25.0, allow_inf_nan=False)
+    cop_slope_per_k: float = Field(default=0.12, ge=0, allow_inf_nan=False)
+    cop_min: float = Field(default=2.0, gt=0, allow_inf_nan=False)
+    #: Free cooling runs when the heat-rejection temperature is at or below this.
+    free_cooling_below_c: float = Field(default=12.0, allow_inf_nan=False)
+    free_cooling_fan_mw_e_per_mw_th: float = Field(default=0.04, gt=0, allow_inf_nan=False)
+    #: Chilled-water storage (MWh thermal); 0 = none.
+    storage_mwh_th: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    #: Share of the stored cold lost per hour.
+    storage_loss_per_h: float = Field(default=0.005, ge=0, lt=1, allow_inf_nan=False)
+    #: Evaporative only: litres of water per MWh of heat rejected.
+    water_l_per_mwh_th: float = Field(default=1800.0, ge=0, allow_inf_nan=False)
+    #: Evaporative only: how far the wet bulb sits below the dry-bulb ambient.
+    wet_bulb_depression_k: float = Field(default=8.0, ge=0, allow_inf_nan=False)
+    #: Evaporative only: the water price (€ per m³).
+    water_price_eur_per_m3: float = Field(default=2.0, ge=0, allow_inf_nan=False)
+
+    _numbers = field_validator(
+        "chiller_mw_th", "cop_design", "cop_design_temp_c", "cop_slope_per_k", "cop_min",
+        "free_cooling_below_c", "free_cooling_fan_mw_e_per_mw_th", "storage_mwh_th",
+        "storage_loss_per_h", "water_l_per_mwh_th", "wet_bulb_depression_k",
+        "water_price_eur_per_m3", mode="before")(_no_bool_numbers)
+
+    @model_serializer(mode="wrap")
+    def _stated_only(self, handler):
+        """Only the fields stated dump, so a stored spec reloads with the same
+        defaults still assumed (the ledger names each field's source)."""
+        data = handler(self)
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k in self.model_fields_set}
+        return data
 
 
 class DcPhase(BaseModel):
@@ -32,6 +90,17 @@ class DcPhase(BaseModel):
     #: Rack power density of this phase (kW per rack), so a later phase can
     #: carry denser racks. Carried into the dynamic envelope; not in the LP.
     rack_kw: float | None = Field(default=None, gt=0)
+    #: DC 13: this phase's cooling-plant fields over the spec-level ``cooling``
+    #: (only the fields stated). Omitted from the dump when unset.
+    cooling: CoolingPlantSpec | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_cooling(self, handler):
+        """A phase without a cooling override dumps as it did before DC 13."""
+        data = handler(self)
+        if isinstance(data, dict) and data.get("cooling") is None:
+            data.pop("cooling", None)
+        return data
 
 
 class GensetSpec(BaseModel):
@@ -215,6 +284,10 @@ class DataCentreLoadSpec(BaseModel):
     #: campus electrical net only, never by the LP; None (the default) keeps the
     #: lumped campus. Omitted from the dump when unset (byte-equal stored specs).
     layout: DcLayoutSpec | None = None
+    #: DC 13: the cooling plant. None (the default) keeps cooling as the PUE share
+    #: on ``cooling``; set, the cooling load comes from IT heat ÷ COP(T) and PUE
+    #: becomes an output. Omitted from the dump when unset (byte-equal stored specs).
+    cooling: CoolingPlantSpec | None = None
     #: The layout resolved against the template's series by
     #: ``eh_templates.dc_load_spec`` (``services.dc_layout.Resolved``); never dumped.
     _layout_resolved: object = PrivateAttr(default=None)
@@ -226,7 +299,7 @@ class DataCentreLoadSpec(BaseModel):
         data = handler(self)
         if isinstance(data, dict):
             for key in ("project_start", "connection_date", "workload_mix", "compute", "ccgt_candidate",
-                        "scgt_candidate", "fuel_cell_candidate", "layout"):
+                        "scgt_candidate", "fuel_cell_candidate", "layout", "cooling"):
                 if data.get(key) is None:
                     data.pop(key, None)
         return data
@@ -238,6 +311,9 @@ class DataCentreLoadSpec(BaseModel):
         cods = [p.cod for p in self.phases]
         if cods != sorted(cods):
             raise ValueError("phases must be ordered by cod")
+        if self.cooling is None and any(p.cooling is not None for p in self.phases):
+            raise ValueError("phases[].cooling overrides the spec-level cooling block; "
+                             "set cooling first")
         if self.compute and len(self.compute.accelerator_counts) != len(self.phases):
             raise ValueError("compute.accelerator_counts needs one count per phase "
                              f"({len(self.phases)}), got {len(self.compute.accelerator_counts)}")

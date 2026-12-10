@@ -1,6 +1,6 @@
 # Workbook picker says Overview "Needs a run with several investment periods"; About says "not exported to Excel yet"; the file always has an Overview sheet
 
-Status: needs-triage
+Status: done (#2529)
 Severity: polish
 Area: reports (e2e walkthrough 2026-12-09)
 

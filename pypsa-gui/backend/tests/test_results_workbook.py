@@ -308,6 +308,22 @@ def test_formula_like_text_is_stored_as_text(solved):
     assert about[1].value == EVIL and about[1].data_type == "s"
 
 
+def test_about_names_the_multi_period_view_apart_from_the_kpi_overview_sheet(solved):
+    """Reports issue 08: the view the panel calls "Overview" is "Overview by period" in the workbook."""
+    wb = _wb(_build(solved, views=["overview"]))
+    names = [r[0].value for r in wb["About"].iter_rows() if r[0].value]
+    assert "Overview by period" in names and "Overview" not in names
+    assert "Overview" in wb.sheetnames                  # the KPI sheet keeps its name
+
+
+def test_the_workbook_label_override_is_only_the_overview_view():
+    from services.results_workbook.registry import WORKBOOK_LABELS, workbook_label, workbook_views
+
+    assert WORKBOOK_LABELS == {"overview": "Overview by period"}
+    assert {workbook_label(v) for v in workbook_views() if v.view_id != "overview"} == {
+        v.label for v in workbook_views() if v.view_id != "overview"}
+
+
 def test_about_takes_the_finish_time_from_the_solve_stamp_when_no_run_record_has_one(solved):
     """Reports issue 07: a normal solve is not "not recorded"; a run record's own time wins."""
     solved.meta["assistant_solve_at"] = "2026-12-10T05:11:09Z"
@@ -371,27 +387,53 @@ def test_route_says_not_run_yet_before_a_solve(client, install_network):
     assert d["message"] == "Not run yet: nothing has been solved."
 
 
+def _about(r):
+    return {row[0].value: row[1].value for row in _wb(r.content)["About"].iter_rows()}
+
+
 def test_route_refuses_a_stale_run_and_exports_the_stored_one_on_request(client, install_network):
+    """Reports 09 (GK B B1): `stored_export` marks exactly the refusals `stored=true` lifts. Each of those
+    exports the last run with stored=true, and About names the cause the Exports tab gave (UX 2 (1) c4)."""
     install_network(_network())
     r = client.get(URL)  # no solve fingerprint recorded: not current
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
-    assert "no input fingerprint" in r.json()["detail"]["message"]
+    d = r.json()["detail"]
+    assert r.status_code == 409 and d["error_kind"] == "results_workbook_stale"
+    assert d["message"] == results_router.WORKBOOK_UNCONFIRMED_MESSAGE
+    assert d["stored_export"] is True
+    r = client.get(URL, params={"stored": "true"})
+    assert r.status_code == 200
+    assert _about(r)["Results"] == (
+        "Not confirmed current: this run recorded no input fingerprint. "
+        "These are its stored results, exported on request.")
     with pytest.MonkeyPatch.context() as mp:
         import services.workflow_tools as wt
 
         mp.setattr(wt, "solve_freshness", lambda ctx=None: {
             "inputs_changed_since_solve": True, "results_current": False})
         r = client.get(URL)
-        assert r.status_code == 409
-        assert r.json()["detail"]["message"] == results_router.WORKBOOK_STALE_MESSAGE  # UX 42 on provenance-graph 14
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(results_router, "_solver_in_flight", lambda: True)
+        d = r.json()["detail"]
+        assert r.status_code == 409 and d["error_kind"] == "results_workbook_stale"
+        assert d["message"] == results_router.WORKBOOK_OUT_OF_DATE_MESSAGE
+        assert d["stored_export"] is True
         r = client.get(URL, params={"stored": "true"})
-        assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
-    r = client.get(URL, params={"stored": "true"})
-    assert r.status_code == 200
-    about = {row[0].value: row[1].value for row in _wb(r.content)["About"].iter_rows()}
-    assert about["Results"].startswith("stored run")
+        assert r.status_code == 200
+        assert _about(r)["Results"] == (
+            "Out of date: the inputs changed after this run. "
+            "These are its stored results, exported on request.")
+    with pytest.MonkeyPatch.context() as mp:  # a running solve: stored=true is refused too, so no button
+        mp.setattr(results_router, "_solver_in_flight", lambda: True)
+        for params in ({}, {"stored": "true"}):
+            r = client.get(URL, params=params)
+            assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
+            assert "stored_export" not in r.json()["detail"]
+    with pytest.MonkeyPatch.context() as mp:  # a past run: refused with or without stored, so no button
+        from services import run_evidence
+
+        mp.setattr(run_evidence, "get_run_evidence", lambda run_id: {"run_id": run_id})
+        for params in ({"run_id": "an-older-run"}, {"run_id": "an-older-run", "stored": "true"}):
+            r = client.get(URL, params=params)
+            assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_past_run"
+            assert "stored_export" not in r.json()["detail"]
 
 
 def test_route_exports_a_current_run_with_the_stored_case(client, install_network, monkeypatch):
@@ -503,6 +545,8 @@ def test_route_calls_a_kept_run_after_an_edit_out_of_date_not_unrun(client, inst
     monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: True)
     r = client.get(URL)
     assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
+    assert "stored_export" not in r.json()["detail"]  # no dispatch to export: stored=true is refused too
+    assert client.get(URL, params={"stored": "true"}).status_code == 409
 
 
 def test_route_calls_a_shape_stale_dispatch_out_of_date_not_unrun(client, install_network):

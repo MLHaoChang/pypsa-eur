@@ -21,11 +21,12 @@ TARGET = BACKEND.parent / "frontend" / "src" / "catalogue" / "modelNames.generat
 def render() -> str:
     if str(BACKEND) not in sys.path:
         sys.path.insert(0, str(BACKEND))
-    from services.asset_schema.catalogue import model_names
+    from services.asset_schema.catalogue import model_names, output_names, OUTPUT_SCOPE
 
+    by_scope = model_names()
+    by_scope[OUTPUT_SCOPE] = output_names()
     names = {
-        scope: dict(sorted(cols.items()))
-        for scope, cols in sorted(model_names().items())
+        scope: dict(sorted(cols.items())) for scope, cols in sorted(by_scope.items())
     }
     return json.dumps(names, indent=2, ensure_ascii=False) + "\n"
 
