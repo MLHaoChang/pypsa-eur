@@ -1,0 +1,173 @@
+// The study basis (DC chain 40b): Guided's "What this study must meet" and
+// Expert's criteria table. Both read the one `basis` of `GET /study-chain`
+// through `useStudyBasis`, so they always show the same basis. A stored basis
+// that does not validate shows its problem, never the template default.
+import type { ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { studyBasisApi, type StudyBasis, type StudyBasisState, type StudyCriterion } from '../../api/studyChain'
+import { useUIStore } from '../../store/uiStore'
+import { nk } from '../../utils/queryKeys'
+import { openReliabilityGoal, openStudyBasis } from '../../layout/flowNavigation'
+import { AssumedChip } from '../AssumedChip'
+import {
+  BASIS_PROBLEM_LEAD, CRITERION_LABEL, CRITERION_ORDER, GOAL_CRITERIA, GOALS_ABOVE, GRID_ROLE_WORDS,
+  PASS_RULE_WORDS, SEE_FULL_BASIS, problemText, SOURCE_WORDS, plainSentence, pocText, sourceKind, sourceText, valueText,
+} from './studyBasisWords'
+
+/** The query key both views share; invalidate it after any write that moves the basis. */
+export const studyBasisKey = (project: string | null) => nk(project, 'study-chain', 'state')
+
+export function useStudyBasis(enabled = true) {
+  const project = useUIStore(s => s.currentProject)
+  return useQuery<StudyBasisState>({
+    queryKey: studyBasisKey(project),
+    queryFn: () => studyBasisApi.get(project as string),
+    enabled: enabled && !!project,
+  })
+}
+
+/** The criteria in `CRITERION_ORDER`, then any the app does not know yet. */
+function orderedCriteria(basis: StudyBasis): [string, StudyCriterion][] {
+  const known = CRITERION_ORDER.filter(id => id in basis.criteria)
+  const rest = Object.keys(basis.criteria).filter(id => !(CRITERION_ORDER as readonly string[]).includes(id))
+  return [...known, ...rest].map(id => [id, basis.criteria[id]])
+}
+
+function BasisState({ state, isError, retry, testId, children }: {
+  state: StudyBasisState | undefined, isError: boolean, retry: () => void, testId: string,
+  children: (basis: StudyBasis, isDefault: boolean) => ReactNode,
+}) {
+  if (isError) {
+    return (
+      <p className="text-[11px] text-danger" data-testid={`${testId}-error`}>
+        {BASIS_PROBLEM_LEAD}: the study chain did not answer.{' '}
+        <button type="button" onClick={retry} className="underline hover:text-accent">Try again</button>
+      </p>
+    )
+  }
+  if (!state) return <p className="text-[11px] text-muted" data-testid={`${testId}-loading`}>Loading the study basis…</p>
+  if (!state.basis) {
+    return (
+      <p className="text-[11px] text-danger" data-testid={`${testId}-problem`}>
+        {problemText(state.problem)}
+      </p>
+    )
+  }
+  return <>{children(state.basis, state.default)}</>
+}
+
+/** Guided: the criteria the Goal card's fields above do not set, in plain words,
+ *  each "Assumed" while it is a user choice, and a link to Expert's full table. */
+export function StudyBasisCard() {
+  const q = useStudyBasis()
+  return (
+    <section data-testid="study-basis-card" className="flex flex-col gap-1 pt-2 border-t border-border">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">What this study must meet</span>
+      <BasisState state={q.data} isError={q.isError} retry={() => void q.refetch()} testId="study-basis-card">
+        {basis => {
+          const rows = orderedCriteria(basis)
+          return (
+            <ul className="flex flex-col gap-0.5 text-[12px]">
+              {rows.filter(([id]) => !GOAL_CRITERIA.includes(id)).map(([id, c]) => (
+                <li key={id} data-testid={`study-basis-card-${id}`} className="flex flex-wrap items-baseline gap-x-1">
+                  <span>{plainSentence(id, c)}</span>
+                  {c.source === 'user_choice' && <AssumedChip bare testId={`study-basis-card-${id}-assumed`} />}
+                </li>
+              ))}
+              {rows.some(([id]) => GOAL_CRITERIA.includes(id)) && (
+                <li data-testid="study-basis-card-goals">{GOALS_ABOVE}</li>
+              )}
+              <li data-testid="study-basis-card-boundary" className="text-muted">
+                {`${GRID_ROLE_WORDS[basis.boundary.grid_role] ?? basis.boundary.grid_role}.`}
+                {pocText(basis.boundary) && ` Point of connection: ${pocText(basis.boundary)}.`}
+              </li>
+            </ul>
+          )
+        }}
+      </BasisState>
+      <button type="button" data-testid="study-basis-card-open" onClick={openStudyBasis}
+        className="self-start text-[12px] text-accent hover:underline">
+        {SEE_FULL_BASIS} ›
+      </button>
+    </section>
+  )
+}
+
+function SourceCell({ id, c, isDefault }: { id: string, c: StudyCriterion, isDefault: boolean }) {
+  const kind = sourceKind(id, c, isDefault)
+  if (kind === 'goal') {
+    return (
+      <button type="button" data-testid={`study-basis-row-${id}-goal`} onClick={openReliabilityGoal}
+        className="text-accent hover:underline whitespace-nowrap">{SOURCE_WORDS.goal} ›</button>
+    )
+  }
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-1">
+      {SOURCE_WORDS[kind]}
+      {kind === 'default' && <AssumedChip bare testId={`study-basis-row-${id}-assumed`} />}
+    </span>
+  )
+}
+
+/** Expert: every criterion with value, pass rule, source and its cite or note, plus the boundary. */
+export function StudyBasisTable() {
+  const q = useStudyBasis()
+  return (
+    <div data-testid="study-basis-table" className="flex flex-col gap-2">
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+        Study basis
+        {q.data?.basis && (
+          <span data-testid="study-basis-origin" className="ml-2 normal-case font-normal">
+            {q.data.default ? '(template default)' : '(stored for this project)'}
+          </span>
+        )}
+      </span>
+      <BasisState state={q.data} isError={q.isError} retry={() => void q.refetch()} testId="study-basis-table">
+        {(basis, isDefault) => (
+          <>
+            <table className="w-full table-fixed text-[11px] border-collapse">
+              <colgroup>
+                <col className="w-[26%]" /><col className="w-[14%]" /><col className="w-[14%]" />
+                <col className="w-[23%]" /><col />
+              </colgroup>
+              <thead>
+                <tr className="text-left text-muted">
+                  <th className="font-normal pr-2">Criterion</th>
+                  <th className="font-normal pr-2">Value</th>
+                  <th className="font-normal pr-2">Pass rule</th>
+                  <th className="font-normal pr-2">Source</th>
+                  <th className="font-normal">Citation or note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orderedCriteria(basis).map(([id, c]) => (
+                  <tr key={id} data-testid={`study-basis-row-${id}`} className="border-t border-border align-top">
+                    <td className="pr-2">
+                      {CRITERION_LABEL[id] ?? id}
+                      {c.metric && !GOAL_CRITERIA.includes(id) && <span className="text-muted"> ({c.metric})</span>}
+                    </td>
+                    <td className="pr-2 tabular-nums">{valueText(c)}</td>
+                    <td className="pr-2">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
+                    <td className="pr-2"><SourceCell id={id} c={c} isDefault={isDefault} /></td>
+                    <td className="text-muted truncate" title={sourceText(c) || undefined}
+                      data-testid={`study-basis-row-${id}-note`}>{sourceText(c)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <dl data-testid="study-basis-boundary" className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+              <dt className="text-muted">Point of connection</dt>
+              <dd data-testid="study-basis-boundary-poc">{pocText(basis.boundary) ?? 'not named'}</dd>
+              <dt className="text-muted">Assets in the model</dt>
+              <dd data-testid="study-basis-boundary-in">{basis.boundary.assets_in.join('; ') || 'none listed'}</dd>
+              <dt className="text-muted">Assets left out</dt>
+              <dd data-testid="study-basis-boundary-out">{basis.boundary.assets_out.join('; ') || 'none listed'}</dd>
+              <dt className="text-muted">Grid role</dt>
+              <dd data-testid="study-basis-boundary-role">{GRID_ROLE_WORDS[basis.boundary.grid_role] ?? basis.boundary.grid_role}</dd>
+            </dl>
+          </>
+        )}
+      </BasisState>
+    </div>
+  )
+}

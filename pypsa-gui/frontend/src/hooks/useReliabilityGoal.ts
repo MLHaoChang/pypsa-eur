@@ -174,4 +174,6 @@ export function invalidateReliabilityGoal(qc: ReturnType<typeof useQueryClient>,
   void qc.invalidateQueries({ queryKey: reliabilityGoalKey(project) })
   void qc.invalidateQueries({ queryKey: nk(project, 'solverConfig') })
   void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
+  // The template-default study basis reads the goal, CO2 and CFE (DC chain 40b).
+  void qc.invalidateQueries({ queryKey: nk(project, 'study-chain', 'state') })
 }
