@@ -1855,6 +1855,11 @@ describe('review of WP5: labels that do not hide an event or a firm Link', () =>
     expect(fmeaCoptNotes(report)).toEqual([
       'may over- or under-state LOLE against the MC', 'areas [6] held UP'])
     expect(fmeaCoptNotes(REPORT)).toEqual([])
+    // C#14: a study saved before the expected ΔEUE says so first, on its own line.
+    const old = { ...REPORT, sections: { fmea_top: { status: 'ok' as const, note: null,
+      payload: { top: [], copt_fidelity_note: 'areas [6] held UP',
+        delta_eue_caveat: 'Saved before the expected basis.' } } } }
+    expect(fmeaCoptNotes(old)).toEqual(['Saved before the expected basis.', 'areas [6] held UP'])
   })
 
   it('does not call a zero-rate event an event, and keeps ignored entries', () => {

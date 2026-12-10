@@ -709,12 +709,14 @@ def mark_legacy_fmea_top(payload: dict | None) -> dict | None:
             out[key] = _mark(payload[key])
     if class_a is not None:
         note = class_a.get("copt_fidelity_note")
-        # The caveats lead the note the panel shows beside the table.
-        lead = (LEGACY_CRITICALITY_NOTE if crit_legacy else None,
-                LEGACY_DELTA_EUE_NOTE if delta_legacy else None)
+        lead = LEGACY_CRITICALITY_NOTE if crit_legacy else None
         out["class_a"] = {**class_a, "rows": _mark(class_a.get("rows")),
                           "copt_fidelity_note": "; ".join(
-                              x for x in (*lead, note) if x)}
+                              x for x in (lead, note) if x) or None}
+        if delta_legacy:
+            # Its own line, first among the notes the panel shows beside
+            # the table (UX 44: no "; " chain).
+            out["class_a"]["delta_eue_caveat"] = LEGACY_DELTA_EUE_NOTE
     return out
 
 

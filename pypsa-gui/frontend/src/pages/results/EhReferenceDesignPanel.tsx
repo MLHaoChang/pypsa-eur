@@ -556,6 +556,8 @@ export function fmeaClassA(report: EhReferenceDesignReport): {
   fleet_scope?: EhFleetScope | null
   copt_metrics?: { import_exact?: EhImportExact | null } | null
   copt_fidelity_note?: string | null
+  /** C#14: set on a study saved before the expected class-B ΔEUE. */
+  delta_eue_caveat?: string | null
   import_link_ranking?: Record<string, string>
   import_link_ranking_note?: string | null
 } | null {
@@ -576,7 +578,10 @@ export function fmeaCoptImportSummary(report: EhReferenceDesignReport): string |
 /** The COPT caveat and fidelity notes carried on the fmea_top payload. */
 export function fmeaCoptNotes(report: EhReferenceDesignReport): string[] {
   const payload = fmeaClassA(report)
-  return [payload?.fleet_scope?.copt_import_note, payload?.copt_fidelity_note]
+  // C#14: a study saved before the expected ΔEUE says why its class-B
+  // ΔEUE cells are blank, first.
+  return [payload?.delta_eue_caveat, payload?.fleet_scope?.copt_import_note,
+    payload?.copt_fidelity_note]
     .filter((x): x is string => typeof x === 'string' && x.length > 0)
 }
 

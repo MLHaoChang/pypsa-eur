@@ -8,6 +8,7 @@ carries the expected value per year, q × ΔEUE_full ÷ horizon_years (which
 is frequency × repair time × lost MW), and keeps the held figure, scaled to
 a year, as ``full_outage_eue_mwh``. The money columns do not move.
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -31,12 +32,12 @@ WEIGHT = 8760.0 * YEARS / 2
 LOAD_MW = 7.0
 Q, MTTR = 0.03, 48.0
 VOLL = 3000.0
-FULL_HORIZON_MWH = LOAD_MW * 2 * WEIGHT            # 183 960, the sweep's raw hold
-FULL_PER_YEAR_MWH = 61_320.0                       # 7 MW × 8760 h
-EXPECTED_PER_YEAR_MWH = 1_839.6                    # 0.03 × 183 960 ÷ 3
-OCCURRENCE = 5.475                                 # 8760 × 0.03 ÷ 48
-CRITICALITY = 5_518_800.0                          # master: q × ΔEUE_full × VoLL ÷ 3
-SEVERITY = CRITICALITY / OCCURRENCE                # 1 008 000 € per outage
+FULL_HORIZON_MWH = LOAD_MW * 2 * WEIGHT  # 183 960, the sweep's raw hold
+FULL_PER_YEAR_MWH = 61_320.0  # 7 MW × 8760 h
+EXPECTED_PER_YEAR_MWH = 1_839.6  # 0.03 × 183 960 ÷ 3
+OCCURRENCE = 5.475  # 8760 × 0.03 ÷ 48
+CRITICALITY = 5_518_800.0  # master: q × ΔEUE_full × VoLL ÷ 3
+SEVERITY = CRITICALITY / OCCURRENCE  # 1 008 000 € per outage
 
 
 def _three_year_network() -> pypsa.Network:
@@ -47,11 +48,20 @@ def _three_year_network() -> pypsa.Network:
     n.add("Bus", "bus_gen", carrier="AC")
     n.add("Bus", "bus_load", carrier="AC")
     n.add("Load", "l", bus="bus_load", p_set=LOAD_MW)
-    n.add("Generator", "g", bus="bus_gen", carrier="gas", p_nom=20.0,
-          marginal_cost=10.0)
-    n.add("Link", "tie", bus0="bus_gen", bus1="bus_load", p_nom=20.0,
-          efficiency=1.0, outage_rate_value=Q, outage_rate_basis="FOR",
-          mttr_hours=MTTR)
+    n.add(
+        "Generator", "g", bus="bus_gen", carrier="gas", p_nom=20.0, marginal_cost=10.0
+    )
+    n.add(
+        "Link",
+        "tie",
+        bus0="bus_gen",
+        bus1="bus_load",
+        p_nom=20.0,
+        efficiency=1.0,
+        outage_rate_value=Q,
+        outage_rate_basis="FOR",
+        mttr_hours=MTTR,
+    )
     return n
 
 
@@ -59,9 +69,12 @@ def _three_year_network() -> pypsa.Network:
 def three_year_row():
     n = _three_year_network()
     PyPSAService.set_network(n)
-    rows, _restore = S.run_class_b_sweep(n, PyPSAService.get_lock(),
-                                         SolverConfig(voll=VOLL),
-                                         log_queue=queue.SimpleQueue())
+    rows, _restore = S.run_class_b_sweep(
+        n,
+        PyPSAService.get_lock(),
+        SolverConfig(voll=VOLL),
+        log_queue=queue.SimpleQueue(),
+    )
     assert len(rows) == 1
     return rows[0]
 
@@ -86,7 +99,8 @@ def test_the_money_is_master_s(three_year_row):
     assert fm["horizon_years"] == pytest.approx(YEARS)
     # Criticality now follows the row's own ΔEUE.
     assert fm["criticality_eur_per_year"] == pytest.approx(
-        three_year_row["delta_eue_mwh"] * VOLL, rel=1e-9)
+        three_year_row["delta_eue_mwh"] * VOLL, rel=1e-9
+    )
 
 
 # ── the template ────────────────────────────────────────────────────────────
@@ -115,9 +129,14 @@ def dc_class_b(reset_backend, monkeypatch):
     cfg = _solver_config_from_dict(T.solver_config(tid))
     sim_router._state["solver_config"] = cfg
     n = PyPSAService.get_network()
-    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(),
-                                  threading.Event(), queue.SimpleQueue(),
-                                  state_update=lambda **k: None)
+    status, cond = run_simulation(
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **k: None,
+    )
     assert status in ("ok", "optimal"), (status, cond)
     rows, _restore = S.run_class_b_sweep(n, PyPSAService.get_lock(), cfg)
     return n, cfg, rows
@@ -142,34 +161,44 @@ def test_every_template_row_is_bounded_by_the_year_s_energy_at_risk(dc_class_b):
         # the expected loss is that times the unavailability.
         assert r["full_outage_eue_mwh"] <= site_mwh_per_year * (1 + 1e-9)
         assert r["delta_eue_mwh"] == pytest.approx(
-            r["meta"]["q"] * r["full_outage_eue_mwh"], rel=1e-9)
+            r["meta"]["q"] * r["full_outage_eue_mwh"], rel=1e-9
+        )
         assert r["delta_eue_mwh"] <= r["full_outage_eue_mwh"]
         assert fm["delta_eue_basis"] == "expected_per_year"
         if fm["in_metric_scope"]:
             assert fm["criticality_eur_per_year"] == pytest.approx(
-                r["delta_eue_mwh"] * cfg.voll, rel=1e-9)
+                r["delta_eue_mwh"] * cfg.voll, rel=1e-9
+            )
     tx = next(r for r in priced if r["failure_mode"]["name"] == "site_transformer")
     # One feed to the IT bus: an outage loses the IT load for its repair
     # time, so the expected loss per year is frequency × MTTR × IT load.
     it = float(p["it_load"].mul(w).sum()) / float(w.sum())
     fm = tx["failure_mode"]
     assert tx["delta_eue_mwh"] == pytest.approx(
-        fm["occurrence_per_year"] * tx["meta"]["mttr_hours"] * it, rel=1e-3)
+        fm["occurrence_per_year"] * tx["meta"]["mttr_hours"] * it, rel=1e-3
+    )
     assert tx["delta_eue_mwh"] < 0.01 * site_mwh_per_year
 
 
 # ── class A says its basis too (F14-5) ──────────────────────────────────────
 
+
 def test_class_a_rows_say_their_delta_eue_basis():
     from services.adequacy.copt import CoptUnit, attribute_criticality, build_copt
 
     def basis(hours: float) -> str:
-        units = [CoptUnit(name="g1", capacity_mw=10.0, q=0.05, mttr_hours=50.0),
-                 CoptUnit(name="g2", capacity_mw=10.0, q=0.05, mttr_hours=50.0)]
+        units = [
+            CoptUnit(name="g1", capacity_mw=10.0, q=0.05, mttr_hours=50.0),
+            CoptUnit(name="g2", capacity_mw=10.0, q=0.05, mttr_hours=50.0),
+        ]
         idx = pd.RangeIndex(2)
         rows = attribute_criticality(
-            units, build_copt(units, delta_mw=1.0), pd.Series([15.0, 15.0], index=idx),
-            weights=pd.Series([hours / 2] * 2, index=idx), voll=VOLL)
+            units,
+            build_copt(units, delta_mw=1.0),
+            pd.Series([15.0, 15.0], index=idx),
+            weights=pd.Series([hours / 2] * 2, index=idx),
+            voll=VOLL,
+        )
         (b,) = {r["failure_mode"]["delta_eue_basis"] for r in rows}
         return b
 
@@ -180,26 +209,48 @@ def test_class_a_rows_say_their_delta_eue_basis():
 # ── rows saved before C#14 (F14-4) ──────────────────────────────────────────
 
 # A class-B row as master wrote it: no delta_eue_basis, the full-horizon hold.
-MASTER_B = {"mode_id": "link:tx:forced_outage", "name": "tx", "failure_class": "B",
-            "component_class": "Link", "occurrence_per_year": 0.6,
-            "occurrence_basis": "FOR", "severity_eur": 1.0e6,
-            "criticality_eur_per_year": 6.0e5, "criticality_basis": "annualised",
-            "horizon_years": 1.0, "in_metric_scope": True, "engine": "lp_proxy",
-            "fidelity": "deterministic_scenario", "delta_eue_mwh": 8760.0}
-MASTER_A = {"mode_id": "generator:g:forced_outage", "name": "g", "failure_class": "A",
-            "component_class": "Generator", "occurrence_per_year": 2.0,
-            "occurrence_basis": "FOR", "severity_eur": 10.0,
-            "criticality_eur_per_year": 20.0, "criticality_basis": "annualised",
-            "horizon_years": 1.0, "in_metric_scope": True, "engine": "copt",
-            "fidelity": "analytic_convolution", "delta_eue_mwh": 0.5}
+MASTER_B = {
+    "mode_id": "link:tx:forced_outage",
+    "name": "tx",
+    "failure_class": "B",
+    "component_class": "Link",
+    "occurrence_per_year": 0.6,
+    "occurrence_basis": "FOR",
+    "severity_eur": 1.0e6,
+    "criticality_eur_per_year": 6.0e5,
+    "criticality_basis": "annualised",
+    "horizon_years": 1.0,
+    "in_metric_scope": True,
+    "engine": "lp_proxy",
+    "fidelity": "deterministic_scenario",
+    "delta_eue_mwh": 8760.0,
+}
+MASTER_A = {
+    "mode_id": "generator:g:forced_outage",
+    "name": "g",
+    "failure_class": "A",
+    "component_class": "Generator",
+    "occurrence_per_year": 2.0,
+    "occurrence_basis": "FOR",
+    "severity_eur": 10.0,
+    "criticality_eur_per_year": 20.0,
+    "criticality_basis": "annualised",
+    "horizon_years": 1.0,
+    "in_metric_scope": True,
+    "engine": "copt",
+    "fidelity": "analytic_convolution",
+    "delta_eue_mwh": 0.5,
+}
 
 
 def test_a_saved_fmea_top_never_shows_the_old_class_b_figure_as_expected():
     from services.adequacy.eh_report import mark_legacy_fmea_top
     from services.adequacy.worksheet import LEGACY_DELTA_EUE_NOTE
 
-    saved = {"rows": [dict(MASTER_B)], "class_a": {"rows": [dict(MASTER_A)],
-                                                    "copt_fidelity_note": None}}
+    saved = {
+        "rows": [dict(MASTER_B)],
+        "class_a": {"rows": [dict(MASTER_A)], "copt_fidelity_note": None},
+    }
     out = mark_legacy_fmea_top(saved)
     (b,) = out["rows"]
     assert b["delta_eue_mwh"] is None
@@ -209,11 +260,15 @@ def test_a_saved_fmea_top_never_shows_the_old_class_b_figure_as_expected():
     # The money was already per year: no criticality caveat, A untouched.
     assert "criticality_caveat" not in out
     assert out["class_a"]["rows"] == [MASTER_A]
-    assert out["class_a"]["copt_fidelity_note"] == LEGACY_DELTA_EUE_NOTE
-    assert saved["rows"][0]["delta_eue_mwh"] == 8760.0          # not mutated
+    assert out["class_a"]["copt_fidelity_note"] is None
+    assert out["class_a"]["delta_eue_caveat"] == LEGACY_DELTA_EUE_NOTE
+    assert saved["rows"][0]["delta_eue_mwh"] == 8760.0  # not mutated
     # A current payload comes back as it is.
-    current = {"rows": [{**MASTER_B, "delta_eue_mwh": 43.8,
-                         "delta_eue_basis": "expected_per_year"}]}
+    current = {
+        "rows": [
+            {**MASTER_B, "delta_eue_mwh": 43.8, "delta_eue_basis": "expected_per_year"}
+        ]
+    }
     assert mark_legacy_fmea_top(current) is current
 
 
@@ -224,10 +279,20 @@ def test_a_saved_sweep_record_s_class_b_figure_is_blanked_on_the_live_path(monke
 
     monkeypatch.setattr(ce, "build_copt_payload", lambda *a, **k: None)
     fm = {k: v for k, v in MASTER_B.items() if k != "delta_eue_mwh"}
-    record = {"status": "done", "rows": [{"id": fm["mode_id"], "status": "ok",
-                                          "delta_eue_mwh": 8760.0, "failure_mode": fm}]}
-    p = ce.build_fmea_modes_payload(None, SolverConfig(voll=VOLL), sweep_record=record,
-                                    get_lock=nullcontext)
+    record = {
+        "status": "done",
+        "rows": [
+            {
+                "id": fm["mode_id"],
+                "status": "ok",
+                "delta_eue_mwh": 8760.0,
+                "failure_mode": fm,
+            }
+        ],
+    }
+    p = ce.build_fmea_modes_payload(
+        None, SolverConfig(voll=VOLL), sweep_record=record, get_lock=nullcontext
+    )
     (m,) = p["per_mode"]
     assert m["delta_eue_mwh"] is None
     assert m["delta_eue_basis"] == "full_horizon_legacy"
@@ -237,12 +302,51 @@ def test_a_saved_sweep_record_s_class_b_figure_is_blanked_on_the_live_path(monke
 def test_the_workbook_says_each_delta_eue_basis_and_never_mixes_a_highest():
     from services.results_workbook import views_adequacy as V
 
-    new_b = {**MASTER_B, "delta_eue_mwh": 43.8, "delta_eue_basis": "expected_per_year",
-             "full_outage_eue_mwh": 8760.0}
-    stress = {**MASTER_B, "failure_class": "C", "criticality_basis": "per_event",
-              "delta_eue_mwh": 99.0}
+    new_b = {
+        **MASTER_B,
+        "delta_eue_mwh": 43.8,
+        "delta_eue_basis": "expected_per_year",
+        "full_outage_eue_mwh": 8760.0,
+    }
+    stress = {
+        **MASTER_B,
+        "failure_class": "C",
+        "criticality_basis": "per_event",
+        "delta_eue_mwh": 99.0,
+    }
     assert V._fmea_row(new_b)["ΔEUE basis"] == "expected, per year"
     assert V._fmea_row(new_b)[V.FULL_OUTAGE_EUE] == 8760.0
     assert V._fmea_row(stress)["ΔEUE basis"] == "per event, the scenario held"
     assert V._delta_basis(MASTER_B) == "full_horizon_legacy"
     assert V._delta_basis(MASTER_A) == "expected_per_horizon"
+
+
+def test_the_study_route_marks_a_saved_report_as_the_report_route_does(client):
+    """The panel reads ``GET /results/eh_study``'s report first, so an old
+    record there is marked too (the screenshot pass found it unmarked)."""
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    ctx.solver_state["eh_study"] = {
+        "status": "done",
+        "report": {
+            "sections": {
+                "fmea_top": {
+                    "status": "ok",
+                    "payload": {
+                        "rows": [dict(MASTER_B)],
+                        "class_a": {
+                            "rows": [dict(MASTER_A)],
+                            "copt_fidelity_note": None,
+                        },
+                    },
+                }
+            }
+        },
+    }
+    body = client.get("/api/results/eh_study").json()
+    payload = body["report"]["sections"]["fmea_top"]["payload"]
+    (b,) = payload["rows"]
+    assert b["delta_eue_mwh"] is None
+    assert b["delta_eue_basis"] == "full_horizon_legacy"
+    assert payload["class_a"]["delta_eue_caveat"].startswith("Saved before")
