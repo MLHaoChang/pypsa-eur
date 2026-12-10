@@ -1047,3 +1047,27 @@ def test_a_lossy_store_that_never_refills_settles_on_its_fixed_point():
 
 def test_non_finite_hour_weights_do_not_cover():
     assert not _covers([8, 8, 12, 12], loss=0.01, hours=[1, np.nan, 1, 1])
+
+
+def test_the_store_check_weights_each_hour():
+    # 4 MWh spare against 4 MWh short covers; the same rows at 2 h each in the
+    # short hours are 8 MWh short, beyond the 5 MWh store.
+    assert _covers([8, 8, 12, 12])
+    assert not _covers([8, 8, 12, 12], hours=[1, 1, 2, 2])
+
+
+def test_flows_read_the_served_loads_of_a_solved_run():
+    n = _hand_network()
+    planned = P.outputs(n)
+    n.loads_t.p = n.loads_t.p_set[["it_load", "cooling"]] * 0.5
+    served = P.outputs(n)
+    assert json.dumps(served, default=str) != json.dumps(planned, default=str)
+
+
+def test_each_period_mask_selects_its_own_snapshots():
+    n = _build(_spec(STAGED, cooling={}), STAGED)
+    level = n.snapshots.get_level_values(0)
+    masks = dict(P._periods(n))
+    assert list(masks) == [str(p) for p in pd.unique(level)]
+    for p in pd.unique(level):
+        assert (masks[str(p)] == (level == p)).all()
