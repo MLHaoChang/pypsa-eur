@@ -3,7 +3,7 @@
 
 # Read-back adapters: campus and gridspine tools
 
-Status: ready-for-agent
+Status: in-progress
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

@@ -478,15 +478,15 @@ NON_NETWORK_WRITES = frozenset(
 
 
 # AA issue 11 (harness/effect_map.py): every effect-tier tool of this fragment
-# declares its postcondition; none has a read-back adapter yet.
+# declares its postcondition; the file tools read back (campus_file_readback), the rest have no adapter yet.
 EFFECTS = {
-    "campus_draft_campus": "unverified",
+    "campus_draft_campus": "read_back",
     "campus_run_study": "unverified",
-    "campus_set_island_config": "unverified",
-    "campus_run_island_study": "unverified",
+    "campus_set_island_config": "read_back",
+    "campus_run_island_study": "read_back",
     "campus_apply_island_cuts": "unverified",
     "campus_recommend_gfm_settings": "unverified",
     "campus_apply_gfm_settings": "unverified",
-    "campus_set_library": "unverified",
+    "campus_set_library": "read_back",
     "campus_extract_grid_code": "unverified",
 }

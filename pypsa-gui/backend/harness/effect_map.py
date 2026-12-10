@@ -61,7 +61,8 @@ ADAPTERS: dict[str, frozenset[str]] = {
     "read_back": outcomes.ROW_WRITE_TOOLS
     | outcomes.SERIES_TOOLS
     | outcomes.PENDING_TOOLS
-    | outcomes.STORE_TOOLS,
+    | outcomes.STORE_TOOLS
+    | outcomes.CAMPUS_FILE_TOOLS,
     "snapshot": outcomes.SNAPSHOT_TOOLS,
     "job": outcomes.JOB_TOOLS,
 }
