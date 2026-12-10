@@ -375,7 +375,9 @@ def _workbook_rows(blob, sheet, label):
     from openpyxl import load_workbook
 
     ws = load_workbook(io.BytesIO(blob))[sheet]
-    return next([c.value for c in row] for row in ws.iter_rows() if row[0].value == label)
+    return next(
+        [c.value for c in row] for row in ws.iter_rows() if row[0].value == label
+    )
 
 
 def test_the_workbook_export_of_a_stale_run_offers_its_snapshot(client, site):  # noqa: F811
@@ -398,19 +400,27 @@ def test_the_workbook_export_of_a_stale_run_offers_its_snapshot(client, site):  
     assert r.status_code == 200, r.text
     assert _workbook_rows(r.content, "About", "Results")[1] == (
         "Out of date: the inputs changed after this run. "
-        "These are its stored results, exported on request.")
+        "These are its stored results, exported on request."
+    )
     for label in ("Total system cost", "Opex", VAR_OPEX):
         assert _workbook_rows(r.content, "Overview", label) == _workbook_rows(
-            fresh.content, "Overview", label), label
+            fresh.content, "Overview", label
+        ), label
     # The cell the edited marginal cost (20 -> 25 EUR/MWh) moves: the run's 20, never 25 x the dispatch.
     solved = _workbook_rows(fresh.content, "Overview", VAR_OPEX)[1]
-    assert solved > 0 and _workbook_rows(r.content, "Overview", VAR_OPEX)[1] != solved * 25.0 / 20.0
+    assert (
+        solved > 0
+        and _workbook_rows(r.content, "Overview", VAR_OPEX)[1] != solved * 25.0 / 20.0
+    )
     # Only the latest run exports: another run is refused, stored or not (S3).
     from services import run_evidence
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(run_evidence, "get_run_evidence", lambda rid: {"run_id": rid})
-        r = client.get("/api/results/workbook.xlsx", params={"stored": "true", "run_id": "an-older-run"})
+        r = client.get(
+            "/api/results/workbook.xlsx",
+            params={"stored": "true", "run_id": "an-older-run"},
+        )
         assert r.status_code == 409
         assert r.json()["detail"]["error_kind"] == "results_workbook_past_run"
 
@@ -422,8 +432,12 @@ def _sheets(blob) -> dict:
     from openpyxl import load_workbook
 
     wb = load_workbook(io.BytesIO(blob))
-    return {ws.title: [list(r) for r in ws.iter_rows(values_only=True) if r[0] != "Generated at"]
-            for ws in wb}
+    return {
+        ws.title: [
+            list(r) for r in ws.iter_rows(values_only=True) if r[0] != "Generated at"
+        ]
+        for ws in wb
+    }
 
 
 def test_a_stale_run_export_takes_nothing_written_after_the_edit(
@@ -443,24 +457,41 @@ def test_a_stale_run_export_takes_nothing_written_after_the_edit(
     _solved_site(client, site, "pg14_workbook_after_edit")
     _edit(client, "generators", "g", "marginal_cost", 25.0)
     # The run's own solve, not a Guided study's: no study verdict, and no study read is noted.
-    monkeypatch.setattr(results_router, "_workbook_verdict",
-                        lambda *a, **k: pytest.fail("a kept run's export shows no study verdict"))
-    monkeypatch.setattr(study_solve, "note_study_read",
-                        lambda *a, **k: pytest.fail("a kept run's export is not a study read"))
+    monkeypatch.setattr(
+        results_router,
+        "_workbook_verdict",
+        lambda *a, **k: pytest.fail("a kept run's export shows no study verdict"),
+    )
+    monkeypatch.setattr(
+        study_solve,
+        "note_study_read",
+        lambda *a, **k: pytest.fail("a kept run's export is not a study read"),
+    )
     params = {"stored": "true", "all": "true"}
     before = client.get("/api/results/workbook.xlsx", params=params)
     assert before.status_code == 200, before.text
     ctx = session_ctx(client)
     state = ctx.solver_state
     n = ctx.network
-    state["ac_pf_results"] = {"lines_t.p0": n.lines_t.p0 * 1000, "lines_t.p1": n.lines_t.p1 * 1000,
-                              "generators_t.p": n.generators_t.p * 1000}
+    state["ac_pf_results"] = {
+        "lines_t.p0": n.lines_t.p0 * 1000,
+        "lines_t.p1": n.lines_t.p1 * 1000,
+        "generators_t.p": n.generators_t.p * 1000,
+    }
     state[IC_REPORT_STORE_KEY] = _report().model_dump(mode="json")
-    state[BC_REPORT_KEY] = {"case_id": "after-the-edit"}  # a business case stored after the edit
-    monkeypatch.setattr(results_router, "_bc_staleness_now",
-                        lambda *a, **k: pytest.fail("a kept run's export reads no business case"))
-    monkeypatch.setattr(results_router, "_workbook_scenarios",
-                        lambda *a, **k: pytest.fail("a kept run's export compares no scenarios"))
+    state[BC_REPORT_KEY] = {
+        "case_id": "after-the-edit"
+    }  # a business case stored after the edit
+    monkeypatch.setattr(
+        results_router,
+        "_bc_staleness_now",
+        lambda *a, **k: pytest.fail("a kept run's export reads no business case"),
+    )
+    monkeypatch.setattr(
+        results_router,
+        "_workbook_scenarios",
+        lambda *a, **k: pytest.fail("a kept run's export compares no scenarios"),
+    )
     after = client.get("/api/results/workbook.xlsx", params=params)
     assert after.status_code == 200, after.text
     assert _sheets(after.content) == _sheets(before.content)
@@ -474,7 +505,9 @@ def test_a_stale_run_export_takes_nothing_written_after_the_edit(
 
 
 @pytest.mark.parametrize("break_copy", ["tag", "settings", "backup"])
-def test_the_flag_is_offered_only_when_the_copy_exports(client, site, session_ctx, break_copy):  # noqa: F811
+def test_the_flag_is_offered_only_when_the_copy_exports(
+    client, site, session_ctx, break_copy
+):  # noqa: F811
     """GK B S4: a copy that cannot be served (another solve's tag, unreadable settings, no backup spec)
     gives the plain refusal with no `stored_export`, on the export and the chooser alike."""
     from routers.results import WORKBOOK_STALE_MESSAGE
@@ -491,8 +524,10 @@ def test_the_flag_is_offered_only_when_the_copy_exports(client, site, session_ct
     for params in ({}, {"stored": "true"}):
         r = client.get("/api/results/workbook.xlsx", params=params)
         assert r.status_code == 409
-        assert r.json()["detail"] == {"error_kind": "results_workbook_stale",
-                                      "message": WORKBOOK_STALE_MESSAGE}
+        assert r.json()["detail"] == {
+            "error_kind": "results_workbook_stale",
+            "message": WORKBOOK_STALE_MESSAGE,
+        }
     views = client.get("/api/results/workbook/views").json()
     assert views["blocked"] == WORKBOOK_STALE_MESSAGE and "stored_export" not in views
 
@@ -511,7 +546,10 @@ def test_the_workbook_export_of_a_stale_run_without_a_snapshot_is_refused(
         r = client.get("/api/results/workbook.xlsx", params=params)
         d = r.json()["detail"]
         assert r.status_code == 409 and d["error_kind"] == "results_workbook_stale"
-        assert d == {"error_kind": "results_workbook_stale", "message": WORKBOOK_STALE_MESSAGE}
+        assert d == {
+            "error_kind": "results_workbook_stale",
+            "message": WORKBOOK_STALE_MESSAGE,
+        }
     views = client.get("/api/results/workbook/views").json()
     assert views["blocked"] == WORKBOOK_STALE_MESSAGE and "stored_export" not in views
 
