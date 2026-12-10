@@ -689,6 +689,23 @@ def download_powerfactory_bundle(bundle: str, proj: AuthorizedProject = ProjectA
                              "X-Run-Stale": "true" if stale else "false"})
 
 
+# ── the control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a) ──
+
+@router.get("/{name}/control-settings")
+def get_control_settings(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The picked sheet as the pack listing shows it (`ce.control_settings_sheet`); the PSS/E listing carries it too."""
+    return ce.control_settings_sheet(_row(proj, db))
+
+
+@router.get("/{name}/control-settings/{file}")
+def download_control_settings(file: str, proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """``control_settings.csv`` or ``control_settings.json`` of the picked row, checked against the sha256 the pick
+    recorded; ``X-Sheet-State`` is fresh, stale or unknown against the latest campus run."""
+    data, media, state = ce.control_settings_file(_row(proj, db), file)
+    return Response(data, media_type=media,
+                    headers={"Content-Disposition": content_disposition(file), "X-Sheet-State": state})
+
+
 # ── the background voltage harmonics at the PCC (grid-compliance 29) ──
 
 @router.get("/{name}/background-harmonics")

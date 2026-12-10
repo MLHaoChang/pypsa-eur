@@ -2786,8 +2786,15 @@ def psse_bundles(project) -> dict:
     bundles (name, period, hour, files with sizes), whether the run is older
     than the last edit, and ``skipped``/``error`` when the run wrote none;
     ``PSSE_CITATION_KEYS`` (GC-04e) say which plant the packs hold and which
-    model set they cite, or why none (all None when the campus declares no plant)."""
-    return _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS)
+    model set they cite, or why none (all None when the campus declares no plant); ``control_settings`` is
+    `control_settings_sheet`."""
+    listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS)
+    try:                                                            # the sheet beside the packs (DC 10a)
+        listing["control_settings"] = control_settings_sheet(project)
+    except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs
+        logger.warning("control-settings sheet not listed", exc_info=True)
+        listing["control_settings"] = {**_NO_SHEET, "error": f"The control-settings sheet cannot be listed: {exc}"}
+    return listing
 
 
 def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None, extra: tuple = ()) -> dict:
@@ -2916,6 +2923,93 @@ def _not_written_item(record) -> dict:
 def powerfactory_bundle_zip(project, name: str) -> tuple:
     """``(zip bytes, stale)`` of one PowerFactory bundle, picked from the listing as ``psse_bundle_zip`` does."""
     return _bundle_zip(powerfactory_bundles(project), _powerfactory_root(project), name, "PowerFactory")
+
+
+# ── the control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a) ──
+
+#: The sheet's row statuses, in the order the listing counts them (`control_settings.FORMAT`).
+SHEET_STATUSES = ("set", "ok", "flagged", "not checked", "needs EMT")
+#: The listing of no pick (`control_settings_sheet`).
+_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "intent": None, "outcome": None, "sheet_ok": None,
+             "sheet_flag_count": None, "chosen_at": None, "job_id": None, "status_counts": dict.fromkeys(SHEET_STATUSES, 0),
+             "files": []}
+_SHEET_MEDIA = {"control_settings.csv": "text/csv; charset=utf-8", "control_settings.json": "application/json"}
+
+
+def _run_pins(project) -> tuple:
+    """``(network_sha256, grid code)`` the latest campus run was made on, each None when there is no run or
+    its file does not say. Read only: no campus directory is made for it."""
+    run = project_registry.project_dir(project) / SUBDIR / "run"
+    try:
+        m = json.loads((run / cs.CAMPUS_MANIFEST).read_text())
+    except (OSError, ValueError):
+        m = None
+    network = m.get("network_sha256") if isinstance(m, dict) else None
+    used = _profile_used(run)
+    return (network if isinstance(network, str) else None), (used["profile"] if used else None)
+
+
+def control_settings_sheet(project) -> dict:
+    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, intent, outcome,
+    sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is `chosen_sheet.state` against the
+    latest campus run: ``stale`` when the run's network or grid code differs from the comparison's, ``unknown``
+    when either side does not say (no pick, no run, an unreadable pick), never ``fresh`` then. ``error`` says why
+    a pick cannot be read; a pick is then not offered for download."""
+    from services.compare import chosen_sheet
+
+    require_capacity_expansion(project)
+    pdir = project_registry.project_dir(project)
+    out = {**_NO_SHEET, "status_counts": dict.fromkeys(SHEET_STATUSES, 0)}
+    try:
+        chosen = chosen_sheet.read_chosen(pdir)
+    except chosen_sheet.ChosenUnreadable as exc:
+        out["error"] = str(exc)
+        return out
+    if chosen is None:
+        return out
+    network, grid_code = _run_pins(project)
+    d = chosen_sheet.sheet_dir(pdir)
+    try:
+        rows = json.loads((d / chosen_sheet.SHEET_JSON).read_text(encoding="utf-8")).get("rows") or []
+        for r in rows:
+            st = r.get("status")
+            out["status_counts"][st] = out["status_counts"].get(st, 0) + 1
+        files = [{"name": n, "size": (d / n).stat().st_size} for n in (chosen_sheet.SHEET_CSV, chosen_sheet.SHEET_JSON)]
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
+        out["error"] = f"The picked control-settings sheet cannot be read: {exc}"
+        out["status_counts"] = dict.fromkeys(SHEET_STATUSES, 0)
+        return out
+    out.update(chosen=True, intent=chosen.get("intent"), outcome=chosen.get("outcome"),
+               sheet_ok=chosen.get("sheet_ok"), sheet_flag_count=chosen.get("sheet_flag_count"),
+               chosen_at=chosen.get("chosen_at"), job_id=chosen.get("job_id"), files=files,
+               state=chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code))
+    return out
+
+
+def control_settings_file(project, name: str) -> tuple:
+    """``(bytes, media type, state)`` of one file of the picked sheet. ``name`` must be one of the two sheet
+    files, so no path is built from client input. 404 when there is no pick; 409 when the pick cannot be read
+    or the file no longer matches the sha256 the pick recorded (never served as the pick)."""
+    from services.compare import chosen_sheet
+
+    require_capacity_expansion(project)
+    if name not in _SHEET_MEDIA:
+        raise HTTPException(status_code=404, detail="no such control-settings file")
+    pdir = project_registry.project_dir(project)
+    try:
+        chosen = chosen_sheet.read_chosen(pdir)
+        if chosen is None:
+            raise HTTPException(status_code=404, detail="No control-settings sheet is picked: pick a converged row "
+                                                        "in the intent comparison.")
+        data = (chosen_sheet.sheet_dir(pdir) / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != chosen["files"][name]:
+            raise chosen_sheet.ChosenUnreadable(f"{name} no longer matches the picked row: pick the row again.")
+    except chosen_sheet.ChosenUnreadable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (OSError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
+    network, grid_code = _run_pins(project)
+    return data, _SHEET_MEDIA[name], chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)
 
 
 # ── the harmonic emission screen, with the background harmonics at the PCC (grid-compliance 29; GC-05) ──

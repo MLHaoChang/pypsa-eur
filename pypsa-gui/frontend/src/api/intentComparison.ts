@@ -30,6 +30,9 @@ export interface IntentRow {
   warnings: string[]
   backup_autonomy_h: number | null
   backup_energy_mwh: number | null
+  /** The row's control-settings sheet: whether it passed and its flags; null when it has none (not converged). */
+  sheet_ok?: boolean | null
+  sheet_flags?: string[] | null
 }
 export interface IntentComparisonRequest {
   intents: IntentSpecIn[]
@@ -61,6 +64,8 @@ export interface IntentInputDefaults {
   pst_limit: Sourced<number>
 }
 export interface IntentJob {
+  /** Names this run, so a pick names the comparison the user saw (DC 10a). */
+  job_id?: string
   status: JobStatus
   progress: Record<string, RowProgress>
   rows: IntentRow[]
@@ -85,5 +90,9 @@ export const intentComparisonApi = {
   defaults: (project: string, link?: string) =>
     client.get<IntentInputDefaults>(`${base(project)}/defaults`, { ...quiet, params: link ? { link } : undefined })
       .then(r => r.data),
+  /** Keep `intent`'s control-settings sheet of run `job_id` (DC 10a). 409 run not held or not done, 404 no such
+   *  intent, 422 not converged. */
+  choose: (project: string, job_id: string, intent: DesignIntent) =>
+    client.post<{ intent: string }>(`${base(project)}/choose`, { job_id, intent }, quiet).then(r => r.data),
   abort: (project: string) => client.post<{ status: string; aborting: boolean }>(`${base(project)}/abort`, {}, quiet).then(r => r.data),
 }

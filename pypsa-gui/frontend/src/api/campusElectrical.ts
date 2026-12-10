@@ -190,6 +190,30 @@ export interface PsseBundles {
   bundles: PsseBundle[]
   skipped: string | null
   error: string | null
+  /** The control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a). */
+  control_settings: ControlSettingsSheet
+}
+
+/** A row status of the control-settings sheet (`control_settings.FORMAT`). */
+export type SheetRowStatus = 'set' | 'ok' | 'flagged' | 'not checked' | 'needs EMT'
+export const SHEET_ROW_STATUSES: SheetRowStatus[] = ['set', 'ok', 'flagged', 'not checked', 'needs EMT']
+export type SheetFile = 'control_settings.csv' | 'control_settings.json'
+
+/** `GET /control-settings`: the picked sheet. `state` is against the latest campus run; `unknown` when either
+ *  side does not say (never to be shown as fresh). `error`: a pick that cannot be read (pick the row again). */
+export interface ControlSettingsSheet {
+  chosen: boolean
+  error: string | null
+  state: 'fresh' | 'stale' | 'unknown'
+  intent: string | null
+  outcome: string | null
+  sheet_ok: boolean | null
+  sheet_flag_count: number | null
+  chosen_at: number | null
+  /** The comparison run the pick came from (`IntentJob.job_id`). */
+  job_id: string | null
+  status_counts: Partial<Record<SheetRowStatus, number>>
+  files: { name: SheetFile; size: number }[]
 }
 
 /** One case of the pack read-back judgment; `status` is pass, fail or unknown (not judged). */
@@ -229,7 +253,7 @@ export interface PowerFactoryBundle extends PsseBundle {
 }
 
 /** `GET /powerfactory`: as `PsseBundles`; `has_powerfactory` is false for a run made before the export. */
-export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles'> {
+export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'control_settings'> {
   has_powerfactory: boolean
   bundles: PowerFactoryBundle[]
 }
@@ -1339,6 +1363,15 @@ export const campusApi = {
   psseZip: (project: string, bundle: string) =>
     client.get<Blob>(`${base(project)}/psse/${encodeURIComponent(bundle)}/download`, { responseType: 'blob', ...quiet })
       .then(r => ({ blob: r.data, stale: r.headers['x-run-stale'] === 'true' })),
+
+  /** The picked control-settings sheet (DC 10a). */
+  controlSettings: (project: string) =>
+    client.get<ControlSettingsSheet>(`${base(project)}/control-settings`, quiet).then(r => r.data),
+
+  /** One file of the picked control-settings sheet as a blob; 409 when the pick no longer reads. */
+  controlSettingsFile: (project: string, file: SheetFile) =>
+    client.get<Blob>(`${base(project)}/control-settings/${file}`, { responseType: 'blob', ...quiet })
+      .then(r => ({ blob: r.data, state: String(r.headers['x-sheet-state'] ?? 'unknown') })),
 
   /** The latest campus run's PowerFactory (DGS) cases. */
   powerfactory: (project: string) =>

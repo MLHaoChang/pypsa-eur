@@ -19,6 +19,7 @@ import {
 import { Btn, Field, PageSection, Tag } from '../components/PageKit'
 import { withReturnFrom, openIslandLimits } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
+import { INTENT_SECTION, PickCell, PickLine, pickRefusal, useChooseRow, useControlSettings } from './ControlSettingsSheet'
 
 type Tone = 'ok' | 'warn' | 'err' | 'neutral'
 export const OUTCOME_WORDS: Record<Outcome, { text: string; tone: Tone }> = {
@@ -221,7 +222,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
   const rows = job.data?.rows ?? []
 
   return (
-    <PageSection title="Intent comparison" hint="one sizing loop per design intent" bodyClassName="p-4 space-y-3"
+    <PageSection panelSection={INTENT_SECTION} title="Intent comparison" hint="one sizing loop per design intent" bodyClassName="p-4 space-y-3"
       right={running
         ? <Btn disabled={abort.isPending} onClick={() => abort.mutate()} data-testid="intent-abort"
             title="Stops the running loops. A stopped run cannot be resumed.">Abort</Btn>
@@ -324,7 +325,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
       )}
       {job.data && <Progress progress={job.data.progress} />}
       {job.data?.inputs && <InputsUsed inputs={job.data.inputs} />}
-      {rows.length > 0 && <ResultTable rows={rows} />}
+      {rows.length > 0 && <ResultTable rows={rows} name={name} jobId={job.data?.status === 'done' ? job.data.job_id : undefined} />}
     </PageSection>
   )
 }
@@ -340,7 +341,9 @@ function Progress({ progress }: { progress: Record<string, string> }) {
   )
 }
 
-function ResultTable({ rows }: { rows: IntentRow[] }) {
+function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; jobId: string | undefined }) {
+  const sheet = useControlSettings(name)
+  const pick = useChooseRow(name)
   return (
     <div className="space-y-2" data-testid="intent-table">
       {byIntent(rows, r => r.intent).filter(r => r.warnings.length > 0).map(r => (
@@ -376,6 +379,8 @@ function ResultTable({ rows }: { rows: IntentRow[] }) {
                     {r.verdict && !isFinal(r) && <div className="text-muted">{r.verdict}</div>}
                     {r.backup_autonomy_h != null && (
                       <div className="text-muted">{fmt(r.backup_autonomy_h)} h autonomy · {fmt(r.backup_energy_mwh)} MWh</div>)}
+                    <PickCell row={r} jobId={jobId} sheet={sheet.data} busy={pick.isPending}
+                      onPick={intent => jobId && pick.mutate({ jobId, intent })} />
                   </td>
                   <td className={`py-1 pr-2 font-mono ${dim}`}>{fmt(r.cost_eur, 0)}</td>
                   <td className={`py-1 pr-2 font-mono ${dim}`}>{Object.entries(r.assets).map(([k, a]) => (
@@ -392,6 +397,7 @@ function ResultTable({ rows }: { rows: IntentRow[] }) {
           </tbody>
         </table>
       </div>
+      {pick.error ? <RefusalLine text={pickRefusal(pick.error)} /> : <PickLine sheet={sheet.data} jobId={jobId} />}
       {rows[0]?.basis_note && (
         <p className="text-[11px] text-muted" data-testid="intent-basis">
           Basis: {rows[0].basis_note}. Total cost is the LP total (capex plus yearly opex), not capex alone. Assumed values
