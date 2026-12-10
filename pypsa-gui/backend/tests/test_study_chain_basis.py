@@ -959,7 +959,7 @@ def test_unbuildable_settings_on_a_stored_basis_are_a_named_problem_not_a_500(
     with pytest.raises(study_chain.StudyChainStoreError, match="min_cfe_share"):
         study_chain.override_criterion(master_proj, "thd", 2.0, "x")
     with pytest.raises(study_chain.StudyChainStoreError, match="min_cfe_share"):
-        study_chain.set_boundary(master_proj, got_boundary())
+        study_chain.set_boundary(master_proj, got_boundary(), "why")
     assert (master_proj / "metadata.json").read_bytes() == before
 
 
@@ -975,12 +975,12 @@ def got_boundary():
 def test_a_boundary_then_a_criterion_write_both_survive(proj):
     """C4: both writes read-modify-write the stored basis under the metadata
     lock (project_meta.update_key), so neither loses the other."""
-    study_chain.set_boundary(proj, got_boundary())
+    study_chain.set_boundary(proj, got_boundary(), "the site's single-line diagram")
     study_chain.override_criterion(proj, "thd", 2.0, "the DSO's allocation")
     got = study_chain.study_basis(proj)["basis"]
     assert got["boundary"]["assets_in"] == ["everything"]
     assert got["criteria"]["thd"]["value"] == 2.0
-    study_chain.set_boundary(proj, {**got_boundary(), "grid_role": "island"})
+    study_chain.set_boundary(proj, {**got_boundary(), "grid_role": "island"}, "x")
     got = study_chain.study_basis(proj)["basis"]
     assert got["criteria"]["thd"]["value"] == 2.0
     assert got["boundary"]["grid_role"] == "island"
@@ -996,6 +996,42 @@ def test_both_writes_take_the_metadata_lock(proj, monkeypatch):
         return real(project_dir, key, fn)
 
     monkeypatch.setattr(study_chain.project_meta, "update_key", spy)
-    study_chain.set_boundary(proj, got_boundary())
+    study_chain.set_boundary(proj, got_boundary(), "the site's single-line diagram")
     study_chain.override_criterion(proj, "thd", 2.0, "x")
     assert calls == [study_chain.META_KEY, study_chain.META_KEY]
+
+
+# ── S2b: back to the default, what an override departs from, the boundary's why
+
+
+def test_reset_puts_a_criterion_back_to_the_template_default(proj):
+    default = study_chain.study_basis(proj)["basis"]
+    study_chain.override_criterion(proj, "frequency_band", [49.5, 50.5], "site")
+    got = study_chain.study_basis(proj)
+    assert got["overridden"] == ["frequency_band"]
+    assert got["defaults"] == {"frequency_band": default["criteria"]["frequency_band"]}
+    assert got["defaults"]["frequency_band"]["source"] == B.CODE
+    study_chain.reset_criterion(proj, "frequency_band")
+    got = study_chain.study_basis(proj)
+    assert got["overridden"] == [] and got["defaults"] == {}
+    assert got["basis"]["criteria"] == default["criteria"]
+
+
+@pytest.mark.parametrize("cid", sorted(B.SETTINGS_CRITERIA))
+def test_reset_refuses_a_settings_criterion(proj, cid):
+    with pytest.raises(B.BasisError, match=f"criterion {cid} is set in"):
+        study_chain.reset_criterion(proj, cid)
+
+
+def test_a_boundary_change_needs_why_and_stores_it(proj):
+    with pytest.raises(B.BasisError, match="a change says why"):
+        study_chain.set_boundary(proj, got_boundary(), " ")
+    assert study_chain.study_basis(proj)["default"] is True
+    study_chain.set_boundary(proj, got_boundary(), "the single-line diagram")
+    stored = study_chain.study_basis(proj)["basis"]["boundary"]
+    assert stored["note"] == "the single-line diagram"
+
+
+def test_a_default_boundary_has_no_note_and_keeps_its_bytes(basis):
+    assert "note" not in basis["boundary"]
+    assert B.validate(basis) == basis

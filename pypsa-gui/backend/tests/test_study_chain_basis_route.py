@@ -188,10 +188,13 @@ def test_get_then_put_the_boundary_echoes_it(client, api_project, project_storag
     name, _ = _project(api_project, project_storage_dir, "basis_echo")
     got = _basis(client, name)
     r = client.put(_boundary_url(name), json=got["basis"]["boundary"])
+    assert r.status_code == 422 and "says why" in r.json()["detail"]["message"]
+    echo = {**got["basis"]["boundary"], "note": "checked against the diagram"}
+    r = client.put(_boundary_url(name), json=echo)
     assert r.status_code == 200, r.text
-    assert r.json()["basis"] == got["basis"]
+    assert r.json()["basis"] == {**got["basis"], "boundary": echo}
     role = next(r for r in B.GRID_ROLES if r != got["basis"]["boundary"]["grid_role"])
-    changed = {**got["basis"]["boundary"], "grid_role": role}
+    changed = {**got["basis"]["boundary"], "grid_role": role, "note": "an island study"}
     r = client.put(_boundary_url(name), json=changed)
     assert r.status_code == 200, r.text
     assert r.json()["basis"]["boundary"]["grid_role"] == role
@@ -206,7 +209,11 @@ def test_a_boundary_echo_cannot_store_a_setting(
     read live after it."""
     name, d = _project(api_project, project_storage_dir, "basis_echo_set")
     got = _basis(client, name)
-    body = {**got["basis"]["boundary"], "criteria": {"co2": {"value": 1.0}}}
+    body = {
+        **got["basis"]["boundary"],
+        "note": "x",
+        "criteria": {"co2": {"value": 1.0}},
+    }
     assert client.put(_boundary_url(name), json=body).status_code == 200
     config = json.loads((d / "solver_config.json").read_text())
     (d / "solver_config.json").write_text(
@@ -289,4 +296,50 @@ def test_unbuildable_settings_are_a_409_on_both_writes_and_get_still_reads(
         client.put(_boundary_url(name), json=boundary),
     ):
         assert r.status_code == 409 and "min_cfe_share" in r.json()["detail"]["message"]
+    assert _meta(d) == before
+
+
+def test_delete_puts_a_criterion_back_and_get_agrees(
+    client, api_project, project_storage_dir
+):
+    name, _ = _project(api_project, project_storage_dir, "basis_reset")
+    default = _basis(client, name)["basis"]
+    r = client.put(
+        _criterion_url(name, "frequency_band"),
+        json={"value": [49.5, 50.5], "note": "x"},
+    )
+    assert r.json()["overridden"] == ["frequency_band"]
+    assert r.json()["defaults"]["frequency_band"]["source"] == "code"
+    r = client.delete(_criterion_url(name, "frequency_band"))
+    assert r.status_code == 200, r.text
+    assert r.json()["overridden"] == []
+    assert _basis(client, name)["basis"]["criteria"] == default["criteria"]
+
+
+@pytest.mark.parametrize("cid", sorted(B.SETTINGS_CRITERIA) + ["client_limit"])
+def test_delete_of_a_settings_or_unknown_criterion_is_an_early_422(
+    client, api_project, project_storage_dir, no_store, cid
+):
+    name, d = _project(api_project, project_storage_dir, f"basis_del_{cid}")
+    before = _meta(d)
+    r = client.delete(_criterion_url(name, cid))
+    assert r.status_code == 422 and set(r.json()["detail"]) == {"message"}
+    assert _meta(d) == before
+
+
+def test_a_harness_run_or_a_viewer_refuses_the_delete(
+    client, api_project, project_storage_dir, monkeypatch, world, as_user
+):
+    from services import harness_locks
+
+    viewer = as_user(world["viewer"])
+    assert viewer.delete(_criterion_url(world["project"], "thd")).status_code in (
+        403,
+        404,
+    )
+    name, d = _project(api_project, project_storage_dir, "basis_del_harness")
+    before = _meta(d)
+    monkeypatch.setattr(harness_locks, "refuses", lambda uuid: True)
+    r = client.delete(_criterion_url(name, "thd"))
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_locked"
     assert _meta(d) == before

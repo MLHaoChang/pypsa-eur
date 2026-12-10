@@ -189,12 +189,14 @@ class CriterionOverride(BaseModel):
 
 
 class BoundaryBody(BaseModel):
-    """The system boundary as the basis holds it (``basis._boundary``)."""
+    """The system boundary as the basis holds it (``basis._boundary``) and
+    why it changed (``note``, required)."""
 
     poc: dict | None = None
     assets_in: list = []
     assets_out: list = []
     grid_role: str = ""
+    note: str = ""
 
 
 def _basis_write(
@@ -223,17 +225,9 @@ def _basis_write(
     return study_chain.study_basis(proj.directory)
 
 
-@router.put("/{name}/study-chain/basis/criteria/{cid}")
-def put_basis_criterion(
-    cid: str,
-    body: CriterionOverride,
-    proj: AuthorizedProject = ProjectAccessDep,
-    db: DBSession = Depends(get_db),
-    user: User | None = Depends(optional_user),
-) -> dict:
-    """Override one criterion as a user choice, with why. The criteria the
-    settings hold (availability, CO2, CFE, the cost basis) are refused before
-    the store is read: they are set in the goal or the finance settings."""
+def _refuse_unknown_or_settings(cid: str) -> None:
+    """The early 422 of both criterion routes: an unknown id, or a criterion
+    the settings hold (set in Goal or the finance settings, DC40B-BASIS-1)."""
     from services.study_chain import basis as B
 
     if cid not in B.CRITERIA:
@@ -245,6 +239,21 @@ def put_basis_criterion(
                 "message": f"criterion {cid} is set in {B.SETTINGS_CRITERIA[cid]}, not in the study basis"
             },
         )
+
+
+@router.put("/{name}/study-chain/basis/criteria/{cid}")
+def put_basis_criterion(
+    cid: str,
+    body: CriterionOverride,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    """Override one criterion as a user choice, with why. The criteria the
+    settings hold (availability, CO2, CFE, the cost basis) are refused before
+    the store is read: they are set in the goal or the finance settings."""
+
+    _refuse_unknown_or_settings(cid)
     return _basis_write(
         proj,
         db,
@@ -265,7 +274,27 @@ def put_basis_boundary(
     """Replace the system boundary. Only the boundary is taken; the criteria
     stay as stored, the settings' four read live, so an echoed basis cannot
     store a setting as a user choice."""
-    boundary = body.model_dump()
+    boundary = body.model_dump(exclude={"note"})
     return _basis_write(
-        proj, db, user, lambda: study_chain.set_boundary(proj.directory, boundary)
+        proj,
+        db,
+        user,
+        lambda: study_chain.set_boundary(proj.directory, boundary, body.note),
+    )
+
+
+@router.delete("/{name}/study-chain/basis/criteria/{cid}")
+def delete_basis_criterion(
+    cid: str,
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    """Put one criterion back to the template default (undo an override).
+    The settings' criteria are refused before the store is read, as the PUT
+    refuses them."""
+
+    _refuse_unknown_or_settings(cid)
+    return _basis_write(
+        proj, db, user, lambda: study_chain.reset_criterion(proj.directory, cid)
     )

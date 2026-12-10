@@ -279,12 +279,18 @@ def _boundary(raw: Any) -> dict:
         poc = {"bus": poc.get("bus"), "link": poc.get("link")}
     role = raw.get("grid_role")
     _need(role in GRID_ROLES, f"the grid role must be one of {', '.join(GRID_ROLES)}")
-    return {
+    out = {
         "poc": poc,
         "assets_in": _names(raw.get("assets_in"), "assets_in"),
         "assets_out": _names(raw.get("assets_out"), "assets_out"),
         "grid_role": role,
     }
+    # Why the boundary was changed (DC 40b S2b); absent on a default or a
+    # basis stored before, so those keep their bytes.
+    if raw.get("note") is not None:
+        _need(_text(raw.get("note")), "the boundary's note must be text")
+        out["note"] = raw["note"]
+    return out
 
 
 def validate(raw: Any) -> dict:
@@ -381,11 +387,28 @@ def settings_criteria(template: Mapping | None, solver_config: Mapping | None) -
     }
 
 
-def with_boundary(basis: Mapping, boundary: Any) -> dict:
-    """``basis`` with its boundary replaced by ``boundary``, validated (the
-    criteria stay as they are)."""
+def with_boundary(basis: Mapping, boundary: Any, note: str) -> dict:
+    """``basis`` with its boundary replaced by ``boundary`` and why
+    (``note``, required), validated (the criteria stay as they are)."""
+    _need(_text(note), "the boundary: a change says why (note)")
+    _need(isinstance(boundary, Mapping), "the boundary must be an object")
     out = copy.deepcopy(validate(basis))
-    out["boundary"] = boundary
+    out["boundary"] = {**boundary, "note": note}
+    return validate(out)
+
+
+def reset(basis: Mapping, default: Mapping, cid: str) -> dict:
+    """``basis`` with criterion ``cid`` back to ``default``'s (the template
+    default), validated. A criterion the settings hold is refused with where
+    it is set, as ``override`` refuses it."""
+    current = validate(basis)
+    _need(cid in CRITERIA, "unknown criterion id")
+    _need(
+        cid not in SETTINGS_CRITERIA,
+        f"criterion {cid} is set in {SETTINGS_CRITERIA.get(cid)}, not in the study basis",
+    )
+    out = copy.deepcopy(current)
+    out["criteria"][cid] = copy.deepcopy(dict(validate(default)["criteria"][cid]))
     return validate(out)
 
 
