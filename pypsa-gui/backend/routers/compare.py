@@ -640,34 +640,35 @@ def _load_project_network(directory: pathlib.Path):
 
 
 def _load_pinned_network(directory: pathlib.Path):
-    """`_load_project_network` and the full-file sha256 of the `network.nc` it read (the campus manifest's
-    `network_sha256`); None when the file changed while it was read, so the run's network is not pinned."""
-    from services import campus_electrical_service as campus
+    """`_load_project_network` and the sha256 of the very bytes it parsed: the saved `network.nc` is read once,
+    hashed (the campus manifest's `network_sha256` is the same full-file sha256) and parsed from that copy, so
+    the digest names the network that ran (DC 10a; GK B3 (6): hash the bytes parsed, never a second read)."""
+    import hashlib
+    import tempfile
+
+    import pypsa as _pypsa
 
     nc_path = directory / "network.nc"
-    try:
-        before = campus._file_digest(nc_path)
-    except OSError:
-        before = None
-    network = _load_project_network(directory)
-    try:
-        after = campus._file_digest(nc_path)
-    except OSError:
-        after = None
-    return network, (before if before is not None and before == after else None)
+    if not nc_path.exists():
+        raise HTTPException(404, "The project has no saved network: save it first.")
+    with PyPSAService.get_netcdf_io_lock():
+        data = nc_path.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_path = pathlib.Path(tmp) / "network.nc"
+            copy_path.write_bytes(data)
+            n = _pypsa.Network()
+            n.import_from_netcdf(str(copy_path))
+    return n, hashlib.sha256(data).hexdigest()
 
 
 def _effective_grid_code(row, requested: str | None) -> str | None:
-    """The grid code the comparison's inputs resolve under: the requested one, else the project's (GRID-04);
-    None when the project's setting cannot be read."""
+    """The grid code the comparison's inputs resolve under: the requested one, else the project's (GRID-04;
+    None when the project's setting is unreadable, which `chosen_sheet.stale` reads as unknown)."""
     if requested is not None:
         return requested
     from services import grid_code_setting
 
-    try:
-        return grid_code_setting.resolve(row).get("id")
-    except Exception:                                  # noqa: BLE001 - unknown, never a guess (DC 10a)
-        return None
+    return grid_code_setting.resolve(row).get("id")
 
 
 #: `sizing_loop_runner.refusals` lines in the words the app uses for the setting (walkthrough bug 05).

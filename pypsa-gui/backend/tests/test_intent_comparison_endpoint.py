@@ -313,6 +313,8 @@ def _dir_of(monkeypatch):
     return seen
 
 
+#: The polled record's keys (no stop event) and its rows' keys: the sheet never travels on the poll (GK A 10a-7).
+JOB_KEYS = {"job_id", "status", "progress", "rows", "error", "started_at", "finished_at", "inputs", "fingerprint"}
 #: The polled row's keys: the sheet itself never travels on the poll (GK A 10a-7).
 ROW_KEYS = {"intent", "status", "outcome", "verdict", "cost_eur", "assets", "transformer_mva", "statcom_mvar",
             "checks", "failing", "unresolved", "not_run", "basis_note", "warnings", "backup_autonomy_h",
@@ -326,6 +328,7 @@ def test_the_poll_carries_the_sheets_verdict_not_the_sheet(client, api_project, 
     _sheet_run(monkeypatch)
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
     done = _wait(client, name)
+    assert set(done) == JOB_KEYS
     assert [set(r) for r in done["rows"]] == [ROW_KEYS, ROW_KEYS]
     held = J.snapshot(next(iter(J._JOBS)), done["job_id"])          # the one project held
     a, b = held["rows"]
@@ -376,18 +379,22 @@ def test_choose_refuses_when_no_comparison_is_held(client, api_project):
     assert r.status_code == 409 and "run the comparison again" in r.text
 
 
-def test_a_network_that_changed_while_read_is_not_pinned_and_never_reads_fresh(client, api_project, monkeypatch):
-    from services import campus_electrical_service as campus
+def test_a_network_saved_after_the_comparison_makes_the_picked_sheet_stale(client, api_project, monkeypatch):
+    """The digest is of the bytes the comparison parsed; a later save of the network reads stale, never fresh."""
+    from gridspine.drivers.campus_study import _sha256_file
     from services.compare import chosen_sheet
 
     name = api_project()
-    digests = iter(["a" * 64, "e" * 64])
-    monkeypatch.setattr(campus, "_file_digest", lambda path: next(digests))
+    seen = _dir_of(monkeypatch)
     _sheet_run(monkeypatch)
     _post(client, name, [{"intent": "A"}, {"intent": "B"}])
     done = _wait(client, name)
-    assert done["fingerprint"]["network_sha256"] is None
+    nc = seen["dir"] / "network.nc"
+    ran = _sha256_file(nc)
+    nc.write_bytes(nc.read_bytes() + b"\0")                 # saved again after the comparison
     chosen = client.post(URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}).json()
-    assert chosen["fingerprint"]["network_sha256"] is None
-    grid = chosen["fingerprint"]["grid_code"]
-    assert chosen_sheet.stale(chosen, network_sha256="a" * 64, grid_code=grid) == chosen_sheet.UNKNOWN
+    assert chosen["fingerprint"]["network_sha256"] == ran != _sha256_file(nc)
+    grid = chosen["fingerprint"]["grid_code"] or "g"
+    chosen["fingerprint"]["grid_code"] = grid
+    assert chosen_sheet.stale(chosen, network_sha256=_sha256_file(nc), grid_code=grid) == chosen_sheet.STALE
+    assert chosen_sheet.stale(chosen, network_sha256=ran, grid_code=grid) == chosen_sheet.FRESH

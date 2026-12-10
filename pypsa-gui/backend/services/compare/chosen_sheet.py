@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import time
 from pathlib import Path
 
 from services import control_settings
-from services.atomic_io import atomic_write_text
+from services.atomic_io import atomic_write_bytes
 
 SUBDIR = "control_settings"
 CHOSEN_FILE = "chosen.json"
@@ -36,6 +37,10 @@ FORMAT = (
 
 FRESH, STALE, UNKNOWN = "fresh", "stale", "unknown"
 
+#: One pick writes at a time in this process, so two overlapping picks never mix their files. Across processes
+#: the sha256 check in `read_chosen` fails closed: mixed files read unreadable, never as either pick.
+_WRITE_LOCK = threading.Lock()
+
 
 class ChooseRefusal(ValueError):
     """The pick cannot be kept; `status` is the HTTP code the route answers with."""
@@ -49,15 +54,11 @@ class ChosenUnreadable(ValueError):
     """chosen.json or a sheet file it names cannot be read, or no longer matches its recorded sha256."""
 
 
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 def fingerprint(*, network_sha256: str | None, grid_code: str | None, request: dict) -> dict:
     """The comparison's input fingerprint. `request` is what the run was asked and resolved (intents, critical
     load, inputs used): kept as its sha256 for audit only; `stale` reads the network and the grid code."""
     canonical = json.dumps(request, sort_keys=True, separators=(",", ":"), default=str)
-    return {"network_sha256": network_sha256, "grid_code": grid_code, "inputs_sha256": _sha256_text(canonical)}
+    return {"network_sha256": network_sha256, "grid_code": grid_code, "inputs_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest()}
 
 
 def sheet_dir(project_dir) -> Path:
@@ -82,9 +83,6 @@ def choose(project_dir, record: dict | None, intent: str) -> dict:
         raise ChooseRefusal(f"Intent {intent} did not converge, so it has no control-settings sheet to keep.", 422)
 
     d = sheet_dir(project_dir)
-    d.mkdir(parents=True, exist_ok=True)
-    js_text, csv_text = control_settings.sheet_json(sheet), control_settings.sheet_csv(sheet)
-    control_settings.write_sheet_files(sheet, d / SHEET_JSON, d / SHEET_CSV)
     chosen = {
         "format": FORMAT,
         "job_id": record.get("job_id"),
@@ -97,9 +95,13 @@ def choose(project_dir, record: dict | None, intent: str) -> dict:
         "fingerprint": record.get("fingerprint"),
         "comparison_started_at": record.get("started_at"),
         "chosen_at": time.time(),
-        "files": {SHEET_JSON: _sha256_text(js_text), SHEET_CSV: _sha256_text(csv_text)},
     }
-    atomic_write_text(d / CHOSEN_FILE, json.dumps(chosen, indent=2) + "\n")
+    with _WRITE_LOCK:
+        d.mkdir(parents=True, exist_ok=True)
+        written = control_settings.write_sheet_files(sheet, d / SHEET_JSON, d / SHEET_CSV)
+        # The sha256 of the bytes on disk, which `read_chosen` checks.
+        chosen["files"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in written}
+        atomic_write_bytes(d / CHOSEN_FILE, (json.dumps(chosen, indent=2) + "\n").encode("utf-8"))
     return chosen
 
 
@@ -112,6 +114,10 @@ def read_chosen(project_dir) -> dict | None:
         return None
     try:
         chosen = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(chosen, dict) or chosen.get("format") != FORMAT:
+            raise ChosenUnreadable("The picked control-settings sheet is of another format: pick the row again.")
+        if not isinstance(chosen.get("fingerprint"), dict):
+            raise ChosenUnreadable("The picked control-settings sheet has no fingerprint: pick the row again.")
         files = chosen["files"]
         for name in (SHEET_JSON, SHEET_CSV):
             if hashlib.sha256((d / name).read_bytes()).hexdigest() != files[name]:
@@ -129,10 +135,20 @@ def stale(chosen: dict | None, *, network_sha256: str | None, grid_code: str | N
     ``"stale"`` when either is known on both sides and differs (the sheet's limits depend on the grid code);
     else ``"unknown"`` when any of them is missing (no pick, an unpinned network, no manifest or grid code);
     else ``"fresh"``."""
-    fp = (chosen or {}).get("fingerprint") or {}
+    fp = chosen.get("fingerprint") if isinstance(chosen, dict) else None
+    if not isinstance(fp, dict):
+        return UNKNOWN
     pairs = [(fp.get("network_sha256"), network_sha256), (fp.get("grid_code"), grid_code)]
     if any(a is not None and b is not None and a != b for a, b in pairs):
         return STALE
-    if chosen is None or any(a is None or b is None for a, b in pairs):
+    if any(a is None or b is None for a, b in pairs):
         return UNKNOWN
     return FRESH
+
+
+def state(project_dir, *, network_sha256: str | None, grid_code: str | None) -> str:
+    """`stale` of the project's pick as read from disk: ``"unknown"`` when there is none or it is unreadable."""
+    try:
+        return stale(read_chosen(project_dir), network_sha256=network_sha256, grid_code=grid_code)
+    except ChosenUnreadable:
+        return UNKNOWN

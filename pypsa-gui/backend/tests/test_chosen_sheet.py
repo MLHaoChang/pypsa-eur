@@ -92,11 +92,21 @@ def test_choose_refuses_a_row_with_no_sheet(tmp_path, row):
     assert not (tmp_path / C.SUBDIR).exists()
 
 
-def test_a_failed_csv_write_leaves_no_new_chosen_json(tmp_path, monkeypatch):
-    def boom(path, data):
-        raise OSError("disk full")
+def _fail_csv_writes(monkeypatch):
+    import services.atomic_io as io_
 
-    monkeypatch.setattr("services.atomic_io.atomic_write_bytes", boom)
+    real = io_.atomic_write_bytes
+
+    def boom(path, data):
+        if path.suffix == ".csv":
+            raise OSError("disk full")
+        real(path, data)
+
+    monkeypatch.setattr(io_, "atomic_write_bytes", boom)
+
+
+def test_a_failed_csv_write_leaves_no_new_chosen_json(tmp_path, monkeypatch):
+    _fail_csv_writes(monkeypatch)
     with pytest.raises(OSError):
         C.choose(tmp_path, _record(), "A")
     assert not (tmp_path / C.SUBDIR / C.CHOSEN_FILE).exists()
@@ -108,10 +118,7 @@ def test_a_pick_interrupted_after_the_sheet_reads_unreadable_never_the_old_pick(
     before = (tmp_path / C.SUBDIR / C.CHOSEN_FILE).read_text()
     other = _record([_row("B", sheet=_sheet() | {"ramp_mw_per_min": 99.0})])
 
-    def boom(path, data):
-        raise OSError("disk full")
-
-    monkeypatch.setattr("services.atomic_io.atomic_write_bytes", boom)
+    _fail_csv_writes(monkeypatch)
     with pytest.raises(OSError):
         C.choose(tmp_path, other, "B")
     assert (tmp_path / C.SUBDIR / C.CHOSEN_FILE).read_text() == before
@@ -126,7 +133,7 @@ def test_read_chosen_is_none_without_a_pick(tmp_path):
     assert C.read_chosen(tmp_path) is None
 
 
-@pytest.mark.parametrize("damage", ["garbage", "csv", "json", "missing"])
+@pytest.mark.parametrize("damage", ["garbage", "csv", "json", "missing", "format", "fingerprint", "list"])
 def test_read_chosen_refuses_a_damaged_pick(tmp_path, damage):
     C.choose(tmp_path, _record(), "A")
     d = tmp_path / C.SUBDIR
@@ -134,12 +141,35 @@ def test_read_chosen_refuses_a_damaged_pick(tmp_path, damage):
         (d / C.CHOSEN_FILE).write_text("{not json")
     elif damage == "csv":
         (d / C.SHEET_CSV).write_text((d / C.SHEET_CSV).read_text() + "extra\n")
+    elif damage in ("format", "fingerprint"):
+        chosen = json.loads((d / C.CHOSEN_FILE).read_text())
+        chosen[damage] = "v0" if damage == "format" else ["not", "a", "dict"]
+        (d / C.CHOSEN_FILE).write_text(json.dumps(chosen))
+    elif damage == "list":
+        (d / C.CHOSEN_FILE).write_text("[]")
     elif damage == "json":
         (d / C.SHEET_JSON).write_text("{}")
     else:
         (d / C.SHEET_CSV).unlink()
     with pytest.raises(C.ChosenUnreadable):
         C.read_chosen(tmp_path)
+    assert C.state(tmp_path, network_sha256=FP["network_sha256"], grid_code=FP["grid_code"]) == C.UNKNOWN
+
+
+def test_state_reads_the_pick_from_disk(tmp_path):
+    assert C.state(tmp_path, network_sha256=FP["network_sha256"], grid_code=FP["grid_code"]) == C.UNKNOWN
+    C.choose(tmp_path, _record(), "A")
+    assert C.state(tmp_path, network_sha256=FP["network_sha256"], grid_code=FP["grid_code"]) == C.FRESH
+    assert C.state(tmp_path, network_sha256="f" * 64, grid_code=FP["grid_code"]) == C.STALE
+
+
+def test_the_files_are_written_as_bytes_and_hashed_as_written(tmp_path):
+    chosen = C.choose(tmp_path, _record(), "A")
+    d = tmp_path / C.SUBDIR
+    import hashlib
+    for name in (C.SHEET_JSON, C.SHEET_CSV):
+        assert chosen["files"][name] == hashlib.sha256((d / name).read_bytes()).hexdigest()
+    assert b"\r\n" in (d / C.SHEET_CSV).read_bytes() and b"\r" not in (d / C.SHEET_JSON).read_bytes()
 
 
 # ── fingerprint and stale ────────────────────────────────────────────────────
@@ -169,6 +199,9 @@ def _chosen(network="a" * 64, grid="sagc-2026"):
     (_chosen(), None, "sagc-2026", C.UNKNOWN),                    # no campus manifest hash
     (_chosen(grid=None), "a" * 64, "sagc-2026", C.UNKNOWN),
     (_chosen(), "a" * 64, None, C.UNKNOWN),
+    ({"fingerprint": ["a" * 64, "sagc-2026"]}, "a" * 64, "sagc-2026", C.UNKNOWN),
+    ({"fingerprint": "a" * 64}, "d" * 64, "sagc-2026", C.UNKNOWN),
+    ([], "a" * 64, "sagc-2026", C.UNKNOWN),
 ])
 def test_stale_is_fresh_stale_or_unknown(chosen, net, grid, want):
     assert C.stale(chosen, network_sha256=net, grid_code=grid) == want

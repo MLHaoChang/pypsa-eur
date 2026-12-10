@@ -302,11 +302,12 @@ def sheet_json(sheet: dict) -> str:
 
 def write_sheet_files(sheet: dict, json_path, csv_path) -> list[Path]:
     """Write the sheet's JSON then its CSV, each atomically (`atomic_io`); returns [json, csv]."""
-    from services.atomic_io import atomic_write_bytes, atomic_write_text
+    from services.atomic_io import atomic_write_bytes
 
+    # Bytes, not text mode: the files are the same on every platform (the CSV keeps its \r\n).
     js, cs = Path(json_path), Path(csv_path)
-    atomic_write_text(js, sheet_json(sheet))
-    atomic_write_bytes(cs, sheet_csv(sheet).encode("utf-8"))   # bytes: the CSV's \r\n stays as written
+    atomic_write_bytes(js, sheet_json(sheet).encode("utf-8"))
+    atomic_write_bytes(cs, sheet_csv(sheet).encode("utf-8"))
     return [js, cs]
 
 
