@@ -136,12 +136,13 @@ def _unrecorded_run(meta: dict) -> str:
 
 def _case_text(rep, state: dict | None) -> str:
     if rep is None:
-        return f"none stored: {RUN_THE_CASE} (the export never runs it)"
+        return ("None stored. Run the investment case on the Results page, Investment tab. "
+                "The export never runs it.")
     if state and state.get("stale"):
         changed = ", ".join(state.get("changed") or []) or state.get("reason") or "?"
         return (f"Report {rep.case_id} is from an earlier run (changed since: {changed}). "
                 f"The Overview does not show its figures and its Case sheets describe that "
-                f"earlier run. {RUN_THE_CASE.capitalize()} again.")
+                f"earlier run. {RUN_THE_CASE[:1].upper() + RUN_THE_CASE[1:]} again.")
     return f"report {rep.case_id}, current with this run's inputs"
 
 

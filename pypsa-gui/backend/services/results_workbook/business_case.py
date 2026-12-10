@@ -102,17 +102,15 @@ def _put(ws, row: int, col: int, value: Any):
 def business_case_text(report: dict | None, state: dict | None) -> str:
     """The About row and the sheet's status line."""
     if not report:
-        return (
-            "None stored. Run the business case on the Results page, Investment tab."
-        )
+        return "None stored. Run the business case on the Results page, Investment tab."
     st = state or {}
     if st.get("stale") is not False:
         changed = (
             ", ".join(st.get("changed") or []) or st.get("reason") or "not readable now"
         )
         return (
-            f"Stale (changed since the run: {changed}). The figures describe an earlier "
-            f"run and are not shown. {RUN_THE_BUSINESS_CASE.capitalize()} again."
+            f"Out of date: changed since the run ({changed}). The figures describe an earlier "
+            f"run and are not shown. Run the business case again."
         )
     return f"current, {report.get('basis', {}).get('label', '')}"
 
