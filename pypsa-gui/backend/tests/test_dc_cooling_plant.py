@@ -160,11 +160,10 @@ def test_a_phase_override_without_a_spec_level_block_is_refused():
 
 # ── C13-2: old specs unchanged ───────────────────────────────────────────────
 
-#: Computed on master a8ddc567 (before DC 13) and again on master d374f639 with
-#: the same code, in the CI environment: the default spec's network fingerprint
-#: and its meta block's sha256. The fingerprint hashes pandas' JSON text, so a
-#: pin taken under other library versions differs; re-derive pins on master in
-#: the CI environment.
+#: The no-cooling network fingerprint and meta-block sha256, computed on master.
+#: They moved from 12b600db/fd68474d to 257daf95/a1e052f6 at #2517 (recipe v2:
+#: finance out of the solve fingerprint), not in this PR. When a master recipe
+#: change moves them again, re-derive them on master.
 PINNED = {
     SINGLE: (
         "257daf954bb39f52bb2f82ae00a813fc5efdbbca46427327039c668f3ddde095",
