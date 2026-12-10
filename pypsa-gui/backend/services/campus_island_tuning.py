@@ -392,14 +392,14 @@ def _plan_apply(project) -> dict:
         for t, block in blocks.items():
             if block is None or block.get("control") != model or side.get("control") != model:
                 raise HTTPException(status_code=422, detail=(
-                    f"unit {t!r} is {side.get('control')!r} in the island data and "
-                    f"{(block or {}).get('control')!r} in the campus file, but the settings were "
-                    f"recommended for {model!r}; recommend again"))
+                    f"unit {t} is {side.get('control')} in the island data and "
+                    f"{(block or {}).get('control')} in the campus file, but the settings were "
+                    f"recommended for {model}; recommend again"))
         for field in WRITTEN:                # split units are one element: one value for each setting
             held = [(b.get(field) or {}).get("value") for b in blocks.values()]
             if any(not (v == held[0] or _same(v, held[0])) for v in held):
                 raise HTTPException(status_code=422, detail=(
-                    f"the units of {name!r} {sorted(blocks)} hold different {field} in the campus "
+                    f"the units of {name} ({', '.join(sorted(blocks))}) hold different {field} in the campus "
                     "file; draft the campus again"))
         writes = {}
         for field in WRITTEN:
@@ -416,7 +416,7 @@ def _plan_apply(project) -> dict:
         if name in planned:
             if planned[name][2] != writes:
                 raise HTTPException(status_code=422, detail=(
-                    f"the units of {name!r} share one island entry, but the settings recommended "
+                    f"the units of {name} share one island entry, but the settings recommended "
                     "for them differ; recommend again"))
             continue                         # one write covers every unit of the element
         planned[name] = (side, blocks, writes)

@@ -380,7 +380,7 @@ def test_a_unit_whose_campus_control_alone_changed_is_refused(drafted):
     _recommend(drafted)
     uid = _uid(drafted)
     _edit_campus(drafted, lambda units: units[uid]["island"].update(control="gfm_vsm"))
-    _refused(drafted, uid, "'gfm_vsm' in the campus file", "'gfm_droop' in the island data")
+    _refused(drafted, uid, "gfm_vsm in the campus file", "gfm_droop in the island data")
 
 
 def test_a_recommended_field_the_sidecar_alone_lacks_is_refused(drafted):

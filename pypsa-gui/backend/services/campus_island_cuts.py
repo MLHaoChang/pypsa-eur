@@ -217,7 +217,7 @@ def refresh_ratings(project) -> list[dict]:
     for name, ids in sorted(drafted.items()):
         if name in mine and len(ids) + len(mine[name]) > 2 and not _same_split(ids, mine[name]):
             raise HTTPException(status_code=422, detail=(
-                f"refreshing the ratings: the campus file splits {name!r} as {_split_words(mine[name])}, "
+                f"refreshing the ratings: the campus file splits {name} as {_split_words(mine[name])}, "
                 f"but the project's layout drafts {_split_words(ids)}; draft the campus again"))
     changed = []
     for uid, unit in draft["units"].items():
