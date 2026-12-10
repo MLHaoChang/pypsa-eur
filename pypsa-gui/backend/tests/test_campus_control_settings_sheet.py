@@ -18,7 +18,7 @@ from services.compare import chosen_sheet as C
 from tests import test_campus_electrical_service as _ces
 from tests.test_chosen_sheet import FP, _record
 
-hub, user_and_db = _ces.hub, _ces.user_and_db
+hub, user_and_db, study = _ces.hub, _ces.user_and_db, _ces.study
 
 
 def _pdir(row):
@@ -190,9 +190,11 @@ def test_the_route_serves_the_file_with_its_state(
 
     def fake(project, name):
         calls.append(name)
-        return b"id,status\r\n", "text/csv; charset=utf-8", C.STALE
+        media = "text/csv; charset=utf-8" if name == C.SHEET_CSV else "application/json"
+        return bodies[name], media, C.STALE
 
     monkeypatch.setattr(ce, "control_settings_file", fake)
+    bodies = {C.SHEET_CSV: b"id,status\r\n", C.SHEET_JSON: b'{"rows": []}\n'}
     resp = client.get(
         f"/api/campus-electrical/Sheet Hub/control-settings/{C.SHEET_CSV}"
     )
@@ -200,6 +202,14 @@ def test_the_route_serves_the_file_with_its_state(
     assert resp.content == b"id,status\r\n" and calls == [C.SHEET_CSV]
     assert resp.headers["x-sheet-state"] == C.STALE
     assert C.SHEET_CSV in resp.headers["content-disposition"]
+    # GK B (90) R1: the route serves the file it was asked for, never the CSV for the JSON.
+    resp = client.get(
+        f"/api/campus-electrical/Sheet Hub/control-settings/{C.SHEET_JSON}"
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.content == b'{"rows": []}\n' and calls == [C.SHEET_CSV, C.SHEET_JSON]
+    assert resp.headers["content-type"].startswith("application/json")
+    assert C.SHEET_JSON in resp.headers["content-disposition"]
 
 
 def test_a_pick_with_no_file_record_is_refused_not_a_500(hub, monkeypatch):
@@ -249,3 +259,28 @@ def test_a_copy_or_bundle_carries_no_pick_and_lists_no_sheet(
     assert not any((child / C.SUBDIR / n).exists() for n in names)
     s = ce.control_settings_sheet(project_row("sheet-copy-child"))
     assert s["chosen"] is False and s["error"] is None and s["files"] == []
+
+
+def test_a_recorded_file_that_is_gone_is_refused_409(hub, monkeypatch):
+    """GK B (90) R2: the pick reads whole, then its file is gone before it is served: 409, never a 500."""
+    chosen = _pick(hub)
+    monkeypatch.setattr(C, "read_chosen", lambda d: chosen)
+    (C.sheet_dir(_pdir(hub)) / C.SHEET_CSV).unlink()
+    with pytest.raises(HTTPException) as exc:
+        ce.control_settings_file(hub, C.SHEET_CSV)
+    assert exc.value.status_code == 409 and "cannot be read" in exc.value.detail
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        lambda p: ce.control_settings_sheet(p),
+        lambda p: ce.control_settings_file(p, C.SHEET_CSV),
+    ],
+)
+def test_both_refuse_a_project_of_another_kind(study, action):
+    """GK B (90) R3: the sheet belongs to the campus study of a capacity-expansion project."""
+    with pytest.raises(HTTPException) as exc:
+        action(study)
+    assert exc.value.status_code == 409
+    assert exc.value.detail["error_kind"] == "campus_wrong_project_kind"
