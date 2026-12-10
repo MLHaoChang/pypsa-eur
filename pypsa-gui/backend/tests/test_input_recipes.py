@@ -385,7 +385,7 @@ def test_each_corpus_edit_moves_the_newest_digest(exact):
 
 @pytest.mark.parametrize("exact", [False, True])
 def test_removing_a_stored_copy_alone_leaves_the_newest_digest(exact):
-    """dc 17 (FP-COPY-1): v3 drops a stored series that is an exact copy of the network's column, which the
+    """Recipe v3 (dc 17, FP-COPY-1) drops a stored series that is an exact copy of the network's column, which the
     network parts hash already, so removing that copy alone leaves the newest digest (v2's still moves). The
     solve reads the network, which still holds the column; the delete route drops the column there too
     (`network_time_axis`), and that moves every digest. Removing an upload still moves it
