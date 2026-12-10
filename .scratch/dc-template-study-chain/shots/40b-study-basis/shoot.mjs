@@ -81,6 +81,7 @@ const STATES = {
   default: { basis: BASIS, default: true, problem: null },
   stored: { basis: { ...BASIS, criteria: { ...BASIS.criteria, thd: uc(2.5, '%', '<=', 'the connection offer, clause on harmonics') } }, default: false, problem: null },
   problem: { basis: null, default: false, problem: 'the stored study basis is invalid: criterion thd has no unit' },
+  nonchain: { basis: BASIS, default: true, problem: null },
 }
 const ONLY = process.env.ONLY?.split(',')
 
@@ -90,14 +91,14 @@ try {
   const b = await chromium.launch()
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/src/harness40b.tmp.html`)).ok) break } catch {} await new Promise(r => setTimeout(r, 1000)) }
   for (const mode of ['guided', 'expert']) for (const theme of ['light', 'dark']) for (const name of Object.keys(STATES)) {
-    if (theme === 'dark' && name !== 'default') continue
+    if (name === 'nonchain' && mode === 'expert') continue
     if (ONLY && !ONLY.includes(name)) continue
     const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 })
     const p = await ctx.newPage()
     await p.route(`http://127.0.0.1:${PORT}/api/**`, r => {
       const u = r.request().url()
       if (/\/study-chain(\?|$)/.test(u)) return r.fulfill({ json: { basis: STATES[name], stages: [] } })
-      if (/\/eh_template(\?|$)/.test(u)) return r.fulfill({ json: TEMPLATE })
+      if (/\/eh_template(\?|$)/.test(u)) return r.fulfill({ json: name === 'nonchain' ? { ...TEMPLATE, id: 'eh_hospital', name: 'Hospital Energy Hub' } : TEMPLATE })
       if (/\/simulation\/queue(\?|$)/.test(u)) return r.fulfill({ json: { jobs: [], paused: false } })
       if (u.includes('/flow/reliability_goal')) return r.fulfill({ json: GOAL })
       if (u.includes('/flow/scope')) return r.fulfill({ json: scope() })
@@ -108,7 +109,8 @@ try {
     p.on('pageerror', e => console.log('pageerror', name, (e.stack ?? e.message).slice(0, 900)))
     await p.goto(`http://127.0.0.1:${PORT}/src/harness40b.tmp.html?mode=${mode}&theme=${theme}`)
     const sel = mode === 'guided' ? '[data-testid=study-basis-card]' : '[data-testid=study-basis-table]'
-    await p.waitForSelector(`${sel} ${name === 'problem' ? '[data-testid$=-problem]' : 'li, tr'}`)
+    if (name === 'nonchain') await p.waitForSelector('[data-testid=hub-goal-run-hint]')
+    else await p.waitForSelector(`${sel} ${name === 'problem' ? '[data-testid$=-problem]' : 'li, tr'}`)
     await p.waitForTimeout(700)
     const file = path.join(OUT, `${name}-${mode}-${theme}.png`)
     const target = mode === 'guided' ? p.locator('#frame') : p.locator('#solver-reliability-goal').locator('xpath=..')

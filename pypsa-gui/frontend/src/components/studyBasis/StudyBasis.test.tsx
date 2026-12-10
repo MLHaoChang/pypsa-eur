@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StudyBasisCard, StudyBasisTable } from './StudyBasis'
-import { plainSentence, valueText } from './studyBasisWords'
+import { plainSentence, pocText, valueText } from './studyBasisWords'
+import * as nav from '../../layout/flowNavigation'
 import { studyBasisApi, type StudyBasis, type StudyBasisState } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
+
+vi.mock('../../layout/flowNavigation', () => ({ openStudyBasis: vi.fn(), openReliabilityGoal: vi.fn() }))
 
 // The template default's shape (`basis.default_basis` for the data-centre template), generic values.
 const BASIS: StudyBasis = {
@@ -42,56 +45,90 @@ function mount(state: StudyBasisState | Error | 'pending') {
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('study basis words', () => {
-  it('says each criterion in plain words', () => {
+  it('says each criterion in plain words: no symbols, units in words', () => {
     const c = BASIS.criteria
-    expect(plainSentence('availability', c.availability)).toBe('Hours without power: at most 3 h a year (LOLE)')
+    expect(plainSentence('availability', c.availability)).toBe('Hours without power: at most 3 hours a year (LOLE)')
+    expect(plainSentence('poc_ramp', c.poc_ramp)).toBe('Ramp at the connection: at most 4 MW per minute')
     expect(plainSentence('pst', c.pst)).toBe('Flicker (Pst): at most 0.8')
-    expect(plainSentence('frequency_band', c.frequency_band)).toBe('Frequency kept within 49–51 Hz')
+    expect(plainSentence('frequency_band', c.frequency_band)).toBe('Frequency: between 49 and 51 Hz')
+    expect(plainSentence('voltage_band', c.voltage_band)).toBe('Voltage: between 0.9 and 1.1 per unit')
     expect(plainSentence('co2', c.co2)).toBe('CO2: reported, no target')
     expect(plainSentence('cfe', c.cfe)).toBe('Carbon-free energy: at least 90 %')
-    expect(plainSentence('cost_basis', c.cost_basis)).toBe('Costs in EUR of 2025')
-    expect(plainSentence('cost_basis', { ...c.cost_basis, value: null })).toBe('Costs: money year not set')
+    expect(plainSentence('cost_basis', c.cost_basis)).toBe('Prices in 2025 money (EUR)')
+    expect(plainSentence('cost_basis', { ...c.cost_basis, value: null })).toBe('Prices: money year not set')
   })
-  it('shows a value with its unit, a band as a range and none as a dash', () => {
-    expect(valueText(BASIS.criteria.voltage_band)).toBe('0.9–1.1 pu')
+  it('shows a value with its unit in words, a band as a range and none as a dash', () => {
+    expect(valueText(BASIS.criteria.voltage_band)).toBe('0.9 to 1.1 per unit')
+    expect(valueText(BASIS.criteria.availability)).toBe('3 hours a year')
     expect(valueText(BASIS.criteria.co2)).toBe('—')
     expect(valueText({ ...BASIS.criteria.thd, value: 0.1 + 0.2 })).toBe('0.3 %')
+  })
+  it('names the point of connection by display name', () => {
+    expect(pocText(BASIS.boundary)).toBe('Grid import at bus Grid')
+    expect(pocText({ ...BASIS.boundary, poc: { bus: 'grid', link: null } })).toBe('Grid')
+    expect(pocText({ ...BASIS.boundary, poc: null })).toBeNull()
   })
 })
 
 describe('Guided card and Expert table read the same basis', () => {
-  it('lists every criterion in both, assumed while a user choice, cited when a code', async () => {
+  it('one read serves both; Guided leaves out the goals the card edits above', async () => {
     const spy = mount({ basis: BASIS, default: true, problem: null })
-    await screen.findByTestId('study-basis-card-availability')
+    await screen.findByTestId('study-basis-card-poc_ramp')
     expect(spy).toHaveBeenCalledTimes(1)
-    for (const id of Object.keys(BASIS.criteria)) {
+    for (const id of Object.keys(BASIS.criteria)) expect(screen.getByTestId(`study-basis-row-${id}`)).toBeTruthy()
+    for (const id of ['availability', 'co2', 'cfe']) expect(screen.queryByTestId(`study-basis-card-${id}`)).toBeNull()
+    for (const id of ['poc_ramp', 'thd', 'pst', 'unbalance', 'frequency_band', 'voltage_band', 'cost_basis']) {
       expect(screen.getByTestId(`study-basis-card-${id}`)).toBeTruthy()
-      expect(screen.getByTestId(`study-basis-row-${id}`)).toBeTruthy()
     }
-    expect(screen.getByTestId('study-basis-card-thd-assumed')).toBeTruthy()
+    expect(screen.getByTestId('study-basis-card-goals').textContent).toBe('Plus the goals above')
+  })
+  it('marks a user choice Assumed in both, a code never; Expert names the source', async () => {
+    mount({ basis: BASIS, default: true, problem: null })
+    await screen.findByTestId('study-basis-card-thd')
+    expect(screen.getByTestId('study-basis-card-thd-assumed').textContent).toBe('Assumed')
+    expect(screen.getByTestId('study-basis-row-thd-assumed').textContent).toBe('Assumed')
     expect(screen.queryByTestId('study-basis-card-frequency_band-assumed')).toBeNull()
-    expect(screen.queryByTestId('study-basis-row-frequency_band-assumed')).toBeNull()
-    expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('EU RfG and DCC')
-    expect(screen.getByTestId('study-basis-row-availability').textContent).toContain('3 h/yr')
+    expect(screen.getByTestId('study-basis-row-thd').textContent).toContain('Template default')
+    expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('Grid code')
+    expect(screen.getByTestId('study-basis-row-frequency_band-note').getAttribute('title')).toBe('EU RfG and DCC, Continental Europe')
+    expect(screen.getByTestId('study-basis-row-cost_basis').textContent).toContain('Set in finance settings')
+    expect(screen.getByTestId('study-basis-row-availability').textContent).toContain('3 hours a year')
     expect(screen.getByTestId('study-basis-origin').textContent).toBe('(template default)')
   })
-  it('shows the boundary in both', async () => {
+  it('a goal row names Goal as its source and opens it', async () => {
+    mount({ basis: BASIS, default: true, problem: null })
+    fireEvent.click(await screen.findByTestId('study-basis-row-co2-goal'))
+    expect(nav.openReliabilityGoal).toHaveBeenCalled()
+  })
+  it('a stored basis reads Set by you, with no Assumed chip in Expert', async () => {
+    mount({ basis: BASIS, default: false, problem: null })
+    await screen.findByTestId('study-basis-row-thd')
+    expect(screen.getByTestId('study-basis-row-thd').textContent).toContain('Set by you')
+    expect(screen.queryByTestId('study-basis-row-thd-assumed')).toBeNull()
+    expect(screen.getByTestId('study-basis-origin').textContent).toBe('(stored for this project)')
+  })
+  it('shows the boundary in both, by display name', async () => {
     mount({ basis: BASIS, default: false, problem: null })
     expect((await screen.findByTestId('study-basis-card-boundary')).textContent)
-      .toBe('Connected to the grid and able to run as an island, connected at grid_import at bus grid')
-    expect(screen.getByTestId('study-basis-boundary-poc').textContent).toBe('grid_import at bus grid')
+      .toBe('Connected to the grid and able to run as an island, connected at Grid import at bus Grid')
+    expect(screen.getByTestId('study-basis-boundary-poc').textContent).toBe('Grid import at bus Grid')
     expect(screen.getByTestId('study-basis-boundary-out').textContent).toBe('the public network beyond the point of connection')
-    expect(screen.getByTestId('study-basis-origin').textContent).toBe('(stored for this project)')
+  })
+  it('Guided links to the full table in Expert', async () => {
+    mount({ basis: BASIS, default: true, problem: null })
+    fireEvent.click(await screen.findByTestId('study-basis-card-open'))
+    expect(nav.openStudyBasis).toHaveBeenCalled()
   })
   it('an unreadable stored basis shows its problem, never the default', async () => {
     mount({ basis: null, default: false, problem: 'the stored study basis is invalid: criterion thd has no unit' })
     expect((await screen.findByTestId('study-basis-card-problem')).textContent).toContain('criterion thd has no unit')
     expect(screen.getByTestId('study-basis-table-problem').textContent).toContain('criterion thd has no unit')
-    expect(screen.queryByTestId('study-basis-card-availability')).toBeNull()
+    expect(screen.queryByTestId('study-basis-card-poc_ramp')).toBeNull()
     expect(screen.queryByTestId('study-basis-row-availability')).toBeNull()
     expect(screen.queryByTestId('study-basis-origin')).toBeNull()
+    expect(screen.getByTestId('study-basis-card-open')).toBeTruthy()
   })
-  it('loading, then a failed read offers Try again', async () => {
+  it('a failed read offers Try again', async () => {
     const spy = mount(new Error('x'))
     const again = await screen.findAllByText('Try again')
     expect(screen.getByTestId('study-basis-card-error')).toBeTruthy()

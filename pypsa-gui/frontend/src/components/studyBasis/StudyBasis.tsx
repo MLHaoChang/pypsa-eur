@@ -7,9 +7,11 @@ import { useQuery } from '@tanstack/react-query'
 import { studyBasisApi, type StudyBasis, type StudyBasisState, type StudyCriterion } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import { openReliabilityGoal, openStudyBasis } from '../../layout/flowNavigation'
+import { AssumedChip } from '../AssumedChip'
 import {
-  ASSUMED_TITLE, BASIS_PROBLEM_LEAD, CRITERION_LABEL, CRITERION_ORDER, GRID_ROLE_WORDS,
-  PASS_RULE_WORDS, plainSentence, pocText, sourceText, valueText,
+  BASIS_PROBLEM_LEAD, CRITERION_LABEL, CRITERION_ORDER, GOAL_CRITERIA, GOALS_ABOVE, GRID_ROLE_WORDS,
+  PASS_RULE_WORDS, SEE_FULL_BASIS, SOURCE_WORDS, plainSentence, pocText, sourceKind, sourceText, valueText,
 } from './studyBasisWords'
 
 /** The query key both views share; invalidate it after any write that moves the basis. */
@@ -31,18 +33,9 @@ function orderedCriteria(basis: StudyBasis): [string, StudyCriterion][] {
   return [...known, ...rest].map(id => [id, basis.criteria[id]])
 }
 
-function AssumedTag({ testId }: { testId: string }) {
-  return (
-    <span data-testid={testId} title={ASSUMED_TITLE}
-      className="ml-1 text-[10px] uppercase tracking-wide text-muted border border-border rounded px-1">
-      assumed
-    </span>
-  )
-}
-
 function BasisState({ state, isError, retry, testId, children }: {
   state: StudyBasisState | undefined, isError: boolean, retry: () => void, testId: string,
-  children: (basis: StudyBasis) => ReactNode,
+  children: (basis: StudyBasis, isDefault: boolean) => ReactNode,
 }) {
   if (isError) {
     return (
@@ -60,36 +53,63 @@ function BasisState({ state, isError, retry, testId, children }: {
       </p>
     )
   }
-  return <>{children(state.basis)}</>
+  return <>{children(state.basis, state.default)}</>
 }
 
-/** Guided: the defaults in plain words, each "assumed" while it is a user choice. */
+/** Guided: the criteria the Goal card's fields above do not set, in plain words,
+ *  each "Assumed" while it is a user choice, and a link to Expert's full table. */
 export function StudyBasisCard() {
   const q = useStudyBasis()
   return (
     <section data-testid="study-basis-card" className="flex flex-col gap-1 pt-2 border-t border-border">
       <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">What this study must meet</span>
       <BasisState state={q.data} isError={q.isError} retry={() => void q.refetch()} testId="study-basis-card">
-        {basis => (
-          <ul className="flex flex-col gap-0.5 text-[12px]">
-            {orderedCriteria(basis).map(([id, c]) => (
-              <li key={id} data-testid={`study-basis-card-${id}`} title={sourceText(c) || undefined}>
-                {plainSentence(id, c)}
-                {c.source === 'user_choice' && <AssumedTag testId={`study-basis-card-${id}-assumed`} />}
+        {basis => {
+          const rows = orderedCriteria(basis)
+          return (
+            <ul className="flex flex-col gap-0.5 text-[12px]">
+              {rows.filter(([id]) => !GOAL_CRITERIA.includes(id)).map(([id, c]) => (
+                <li key={id} data-testid={`study-basis-card-${id}`} className="flex flex-wrap items-baseline gap-x-1">
+                  <span>{plainSentence(id, c)}</span>
+                  {c.source === 'user_choice' && <AssumedChip bare testId={`study-basis-card-${id}-assumed`} />}
+                </li>
+              ))}
+              {rows.some(([id]) => GOAL_CRITERIA.includes(id)) && (
+                <li data-testid="study-basis-card-goals">{GOALS_ABOVE}</li>
+              )}
+              <li data-testid="study-basis-card-boundary" className="text-muted">
+                {GRID_ROLE_WORDS[basis.boundary.grid_role] ?? basis.boundary.grid_role}
+                {pocText(basis.boundary) && `, connected at ${pocText(basis.boundary)}`}
               </li>
-            ))}
-            <li data-testid="study-basis-card-boundary" className="text-muted">
-              {GRID_ROLE_WORDS[basis.boundary.grid_role] ?? basis.boundary.grid_role}
-              {pocText(basis.boundary) && `, connected at ${pocText(basis.boundary)}`}
-            </li>
-          </ul>
-        )}
+            </ul>
+          )
+        }}
       </BasisState>
+      <button type="button" data-testid="study-basis-card-open" onClick={openStudyBasis}
+        className="self-start text-[12px] text-accent hover:underline">
+        {SEE_FULL_BASIS} ›
+      </button>
     </section>
   )
 }
 
-/** Expert: every criterion with value, unit, pass rule and source, plus the boundary. */
+function SourceCell({ id, c, isDefault }: { id: string, c: StudyCriterion, isDefault: boolean }) {
+  const kind = sourceKind(id, c, isDefault)
+  if (kind === 'goal') {
+    return (
+      <button type="button" data-testid={`study-basis-row-${id}-goal`} onClick={openReliabilityGoal}
+        className="text-accent hover:underline whitespace-nowrap">{SOURCE_WORDS.goal} ›</button>
+    )
+  }
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-1">
+      {SOURCE_WORDS[kind]}
+      {kind === 'default' && <AssumedChip bare testId={`study-basis-row-${id}-assumed`} />}
+    </span>
+  )
+}
+
+/** Expert: every criterion with value, pass rule, source and its cite or note, plus the boundary. */
 export function StudyBasisTable() {
   const q = useStudyBasis()
   return (
@@ -103,9 +123,13 @@ export function StudyBasisTable() {
         )}
       </span>
       <BasisState state={q.data} isError={q.isError} retry={() => void q.refetch()} testId="study-basis-table">
-        {basis => (
+        {(basis, isDefault) => (
           <>
-            <table className="w-full text-[11px] border-collapse">
+            <table className="w-full table-fixed text-[11px] border-collapse">
+              <colgroup>
+                <col className="w-[28%]" /><col className="w-[17%]" /><col className="w-[14%]" />
+                <col className="w-[18%]" /><col />
+              </colgroup>
               <thead>
                 <tr className="text-left text-muted">
                   <th className="font-normal pr-2">Criterion</th>
@@ -122,12 +146,11 @@ export function StudyBasisTable() {
                       {CRITERION_LABEL[id] ?? id}
                       {c.metric && <span className="text-muted"> ({c.metric})</span>}
                     </td>
-                    <td className="pr-2 whitespace-nowrap tabular-nums">{valueText(c)}</td>
-                    <td className="pr-2 whitespace-nowrap">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
-                    <td className="pr-2 whitespace-nowrap">
-                      {c.source === 'code' ? 'code' : 'user choice'}
-                    </td>
-                    <td className="text-muted">{sourceText(c)}</td>
+                    <td className="pr-2 tabular-nums">{valueText(c)}</td>
+                    <td className="pr-2">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
+                    <td className="pr-2"><SourceCell id={id} c={c} isDefault={isDefault} /></td>
+                    <td className="text-muted truncate" title={sourceText(c) || undefined}
+                      data-testid={`study-basis-row-${id}-note`}>{sourceText(c)}</td>
                   </tr>
                 ))}
               </tbody>

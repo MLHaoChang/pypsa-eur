@@ -309,6 +309,8 @@ export default function SolverSettings() {
         ? ['network', 'solver-reliability-goal'] as const
       : blockRequest === 'scuc'
         ? ['network', 'solver-scuc'] as const
+      : blockRequest === 'basis'
+        ? ['network', 'solver-study-basis'] as const
       : blockRequest === 'cfe'
         ? ['network', 'solver-goal-cfe'] as const
       : blockRequest === 'voll'
