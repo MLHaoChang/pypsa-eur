@@ -10,6 +10,7 @@ import pytest
 import routers.compare as compare_router
 from services.compare import intent_jobs
 from tests.test_intent_table import _result
+from tests.test_worksheet_foreign_lock import same_org_other_user  # noqa: F401 (fixture)
 
 _REAL_INTENT_INPUTS = compare_router._intent_inputs
 
@@ -588,3 +589,58 @@ def test_a_running_job_shows_every_key_with_no_finish_yet():
         )
     finally:
         go.set()
+
+
+def test_choose_is_refused_under_another_users_lock_and_writes_nothing(
+    client, api_project, monkeypatch, same_org_other_user
+):  # noqa: F811
+    from tests.test_worksheet_foreign_lock import _is_lock_refusal
+
+    name = api_project()
+    seen = _dir_of(monkeypatch)
+    _sheet_run(monkeypatch)
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}])
+    done = _wait(client, name)
+    assert client.post(f"/api/projects/{name}/lock").status_code == 200
+    r = same_org_other_user.post(
+        URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}
+    )
+    assert _is_lock_refusal(r), (r.status_code, r.text)
+    assert not (seen["dir"] / "control_settings").exists()
+    assert (
+        client.post(
+            URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}
+        ).status_code
+        == 200
+    )
+
+
+@pytest.mark.parametrize("requested", [None, "eu_rfg_dcc_ce"])
+def test_the_fingerprint_names_the_requested_grid_code_else_the_projects(
+    client, api_project, monkeypatch, requested
+):
+    from services.compare import chosen_sheet
+
+    name = api_project()
+    monkeypatch.setattr(
+        "services.grid_code_setting.resolve", lambda row: {"id": "projects_own_code"}
+    )
+    _sheet_run(monkeypatch)
+    kw = {} if requested is None else {"grid_code": requested}
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}], **kw)
+    done = _wait(client, name)
+    want = requested or "projects_own_code"
+    assert done["fingerprint"]["grid_code"] == want
+    chosen = client.post(
+        URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}
+    ).json()
+    net = chosen["fingerprint"]["network_sha256"]
+    assert (
+        chosen_sheet.stale(chosen, network_sha256=net, grid_code=want)
+        == chosen_sheet.FRESH
+    )
+    other = "projects_own_code" if requested else "eu_rfg_dcc_ce"
+    assert (
+        chosen_sheet.stale(chosen, network_sha256=net, grid_code=other)
+        == chosen_sheet.STALE
+    )
