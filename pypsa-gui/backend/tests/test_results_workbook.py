@@ -349,6 +349,16 @@ def test_about_reads_in_words_not_codes_or_hashes(solved):
     assert _row(about, "Overview by period")[2].value == "its figures are in the Overview sheet"
     solved.meta.pop("assistant_solve_at")
     assert _row(_wb(_build(solved))["About"], "Run")[1].value == "not recorded"
+    solved.meta.pop("assistant_solve_input_fingerprint")
+    assert _row(_wb(_build(solved))["About"], "Input fingerprint")[1].value == "none recorded for this solve"
+    solved.meta["assistant_solve_input_fingerprint"] = "abc"
+    scen = RW.scenarios.Scenarios(runs=[], no_access=2, over_cap=3)
+    about = _wb(_build(solved, scenarios=scen))["About"]
+    from harness.sensitivity_comparison import MAX_CASES
+
+    assert _row(about, "Scenarios not shown")[1].value == (
+        f"5 not shown (no access 2, over the {MAX_CASES}-run cap 3). None of them is named.")
+    assert all("; " not in str(c.value) for r in about.iter_rows() for c in r)
     run = {"run_id": "r1", "finished_at": "2026-12-10T05:12:00Z"}
     assert _row(_wb(_build(solved, run=run))["About"], "Run")[1].value == "r1"
 
