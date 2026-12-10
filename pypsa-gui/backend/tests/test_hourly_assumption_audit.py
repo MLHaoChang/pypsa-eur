@@ -51,6 +51,9 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "asset_schema/fields.py": (1, "MTTR help text restating the occurrence.py formula "
                                   "(8760 × rate / MTTR events/yr) — prose, a unit (S1a)"),
     "harness/loop.py": (1, "prompt text about CSV row counts"),
+    "harness/pending_readback.py": (1, "AA 42: a generated profile covers at least one weather year, so "
+                                       "its artifact has at least 8760 rows at any resolution of hourly "
+                                       "or finer — hours per year as a lower bound, not a step"),
     "study_chain/data_request.py": (2, "the h and h/yr range [0, 8760] in the request sheet's allowed ranges "
                                        "(DC chain 41) — hours per year, a unit, not a step"),
     "study_chain/basis.py": (1, "the availability criterion's LOLE range [0, 8760] h/yr "
