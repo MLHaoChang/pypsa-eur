@@ -154,7 +154,7 @@ async function extraJourneys(ctx, t, projectName) {
     await page.getByTestId('bc-report').waitFor({ timeout: 120000 })
     const kpi = page.getByTestId('bc-kpi-project_npv')
     await kpi.waitFor()
-    assert.match(await kpi.innerText(), /\d/, 'the project NPV shows no number')
+    assert.match(await kpi.innerText(), /\d/, `the project NPV shows no number: ${(await kpi.innerText()).replace(/\s+/g, ' ')} (${await kpi.getAttribute('data-status')}); ${(await page.getByTestId('bc-kpis').innerText()).replace(/\s+/g, ' ').slice(0, 400)}`)
   })
 
   // 3. Grid study: run it, then the Grid code tab shows the PCC compliance table.
