@@ -43,3 +43,7 @@ tests/test_exact_fingerprint_assurance.py  PASS  4p 0f  14s
 tests/test_exact_frame_json_parity.py  PASS  25p 0f  28s
 tests/test_excel_workbook_parity.py  PASS  6p 0f  14s
 tests/test_excel_workbook_routes.py  PASS  71p 0f  56s
+tests/test_every_entity_assurance.py  PASS  42p 0f  173s
+tests/test_experiment_case_advancement.py  PASS  31p 0f  68s
+tests/test_experiment_prerequisites.py  PASS  45p 0f  23s
+tests/test_experiment_reconciliation.py  PASS  31p 0f  72s
