@@ -410,7 +410,7 @@ it('says on the Load growth row that a staged site\'s stages already set the loa
   await screen.findByText('Period weightings')
   await userEvent.click(screen.getByText('Advanced'))
   const hint = await screen.findByTestId('load-growth-stages-hint')
-  expect(hint.textContent).toMatch(/stages already set the load/)
+  expect(hint.textContent).toMatch(/growth stages already set the load in each period/)
 })
 
 it('shows the load growth rate beside the multipliers it derives, and sends a typed rate', async () => {

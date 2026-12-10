@@ -537,8 +537,8 @@ function LoadGrowthRow({ loadCarriers, periods, rates, baseYear, onRateChange, o
           Load growth (% per year)
         </div>
         {stagesSetLoad && (
-          <div className="mt-0.5" data-testid="load-growth-stages-hint">
-            Your stages already set the load in each period. A rate here multiplies those peaks again.
+          <div className="mt-0.5 text-muted" data-testid="load-growth-stages-hint">
+            Your site's growth stages already set the load in each period. A rate here grows that load again: leave it blank unless you want growth on top.
           </div>
         )}
         <div className="flex items-center gap-1.5 mt-0.5">
