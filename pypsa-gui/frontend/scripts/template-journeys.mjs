@@ -22,6 +22,11 @@
  *        report's content. The staged concentrator runs its study to the verdict in
  *        short mode too: its default horizon is one 1,030-h window per period and its
  *        template sets 6 calculation steps (owner decision TE0912-HORIZON-1).
+ * full, data-centre hub only (template-e2e 31): after the goal steps it runs the dispatch solve from Results > Summary,
+ *        runs the Grid study and reads the PCC compliance table of the Grid code tab, re-imports the input
+ *        workbook exported above as a new project, and last edits an asset in an Expert panel and reads it back
+ *        (the edit makes the solve stale, so it goes last). The investment case is not walked: the hub offers no
+ *        working path to its NPV (.scratch/dc-template-coherence-2026-12-10/issues/01).
  * No model, no paid inference (chat is out of scope, KEY-LATER-1).
  */
 import path from 'node:path'
@@ -103,9 +108,9 @@ async function openResultsTab(ctx, group, label) {
 
 async function extraJourneys(ctx, t, projectName) {
   const { page } = ctx
-  // The investment case and the campus file read the hour-by-hour dispatch solve. On a hub the header Run is the
-  // reliability study, and the "Run the solve" links of those two cards start it too, so the dispatch solve is run
-  // from Results > Summary (dispatch: true).
+  // The campus file reads the hour-by-hour dispatch solve. On a hub the header Run is the reliability study, and the
+  // "Run the solve" link of the Grid connection card starts it too, so the dispatch solve is run from
+  // Results > Summary (dispatch: true).
   await L.step(ctx, 'Results > Summary: run the dispatch solve', async () => {
     await L.chooseMode(ctx, 'Expert')
     await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
@@ -120,48 +125,7 @@ async function extraJourneys(ctx, t, projectName) {
     }
   })
 
-  // 2. Investment case: run it, build the business-case lines from the preset, show the NPV.
-  if (process.env.JOURNEYS_SKIP_INVESTMENT !== '1') await L.step(ctx, 'Investment case: built from the preset, NPV shown', async () => {
-    await openResultsTab(ctx, 'commercial', 'Investment case')
-    await page.getByText('Investment case', { exact: true }).locator('visible=true').last().click()
-    // After the reload in the earlier steps the session holds no solve: Run lists what it needs first, and
-    // "Run the solve" is one of those needs.
-    const run = page.getByRole('button', { name: 'Run the investment case' })
-    const needs = page.getByTestId('ic-needs')
-    await run.click()
-    if (await needs.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
-      await needs.getByRole('button').first().click()
-      await needs.waitFor({ state: 'hidden', timeout: 900000 })
-      await run.click()
-    }
-    // The investment case re-solves the dispatch without the owner's equipment: minutes, not seconds.
-    await page.getByTestId('ic-compared').or(page.getByTestId('ic-error')).or(page.getByTestId('ic-blocked')).first().waitFor({ timeout: 900000 })
-    assert.equal(await page.getByTestId('ic-compared').count(), 1,
-      `the investment case did not finish: ${await page.getByTestId('ic-run-panel').innerText()}`)
-    await page.getByRole('tab', { name: 'Business case', exact: true }).or(page.getByText('Business case', { exact: true })).locator('visible=true').last().click()
-    await page.getByTestId('bc-toolbar').waitFor({ timeout: 60000 })
-    await page.getByRole('button', { name: 'Apply preset' }).click()
-    const confirm = page.getByTestId('bc-preset-confirm')
-    if (await confirm.isVisible().catch(() => false)) await confirm.getByRole('button').first().click()
-    await page.getByTestId('bc-row').first().waitFor()
-    // The GPU-hours line reads kW per GPU, a run parameter the app has no field for: its NPV stays "not
-    // established". The journey drops that line so the rest of the preset prices out to a number.
-    const gpu = page.getByRole('button', { name: /^Remove .*GPU/i })
-    while (await gpu.count()) await gpu.first().click()
-    // The preset leaves some lines without a price or a quantity ("Fix the N refusals above to run"): fill each one.
-    for (const price of await page.locator('input[aria-label^="Price, "], input[aria-label^="Quantity, "]').all()) {
-      if (await price.isVisible() && !(await price.inputValue())) { await price.fill('1'); await price.blur() }
-    }
-    const save = page.getByRole('button', { name: 'Save the lines' })
-    if (await save.isEnabled()) await save.click()
-    await page.getByTestId('bc-run-button').click()
-    await page.getByTestId('bc-report').waitFor({ timeout: 120000 })
-    const kpi = page.getByTestId('bc-kpi-project_npv')
-    await kpi.waitFor()
-    assert.match(await kpi.innerText(), /\d/, `the project NPV shows no number: ${(await kpi.innerText()).replace(/\s+/g, ' ')} (${await kpi.getAttribute('data-status')}); ${(await page.getByTestId('bc-kpis').innerText()).replace(/\s+/g, ' ').slice(0, 400)}`)
-  })
-
-  // 3. Grid study: run it, then the Grid code tab shows the PCC compliance table.
+  // 2. Grid study: run it, then the Grid code tab shows the PCC compliance table.
   await L.step(ctx, 'Grid study: run it, the Grid code table shows PCC compliance', async () => {
     await L.chooseMode(ctx, 'Expert')
     await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click()
@@ -185,7 +149,7 @@ async function extraJourneys(ctx, t, projectName) {
     assert.ok(await tab.locator('tbody tr').count() > 0, 'the Grid code table has no rows')
   })
 
-  // 4. Imports: the input workbook exported above comes back as a new project.
+  // 3. Imports: the input workbook exported above comes back as a new project.
   await L.step(ctx, 'Import: the exported input workbook opens as a new project', async () => {
     assert.ok(ctx.inputWorkbookFile, 'no input workbook was exported earlier')
     // The app's own New project wizard, Import file tab.

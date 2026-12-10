@@ -14,10 +14,15 @@ On the data-centre hub, Results > Commercial & finance > Investment case says "T
 
 Found by a browser journey: after the hub study ran twice, "Run the solve" was clicked and the card was still blocked after 15 minutes. No other control in the hub journey runs the dispatch solve.
 
+Two more findings from the same journey (2026-12-10), after the dispatch solve was run by hand from Results > Summary > "Run the solve":
+- The same non-dispatch link sits on the Grid connection card ("Run the solve" under the campus file): on a hub it starts the study, so "Draft from project" stays blocked ("needs the hour-by-hour solve").
+- With the solve done, the investment case runs and the preset's lines apply, but the business case needs the lines filled by hand (empty prices and quantities, "Fix the N refusals above to run") and every NPV/IRR tile reads "Not established: needs its linked output, which is kw per gpu missing". `kw_per_gpu` is a run parameter (`BusinessCaseConfig.kw_per_gpu`) with no field anywhere in the UI. Removing the GPU-hours line instead leaves the share lines with nothing to take a share of.
+
 ## Acceptance criteria
 
 - [ ] From the data-centre hub a user can reach a finished investment case and a business case with a project NPV without leaving the app's own controls (a dispatch-solve path, or the card runs what it needs).
-- [ ] The card's "Run the solve" link starts the run the card is waiting for.
+- [ ] The "Run the solve" links on the Investment case card and the Grid connection card start the dispatch solve (`requestDispatchSolve`), not the study.
+- [ ] The business case on the DC hub reaches a project NPV from the preset: the preset fills its own prices and quantities, and kW per GPU has a field (or is read from the data-centre form).
 - [ ] `template-journeys.mjs --mode full` gains the CI step dropped from template-e2e 31: Investment case built from the preset, NPV shown (`bc-kpi-project_npv`), with a deliberate break shown failing.
 
 ## Likely files
