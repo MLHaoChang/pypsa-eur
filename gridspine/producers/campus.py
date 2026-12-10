@@ -79,7 +79,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, campus_f_hz
+from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -594,6 +594,7 @@ def units_by_pypsa_name(units) -> dict:
     for uid, u in units.items():
         name = u.get("pypsa_name")
         if name:
+            _share(f"units.{uid}", u)            # each share a number in (0, 1], NaN refused
             groups.setdefault(name, []).append((uid, u))
     out = {}
     for name, members in groups.items():

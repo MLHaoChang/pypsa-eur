@@ -453,3 +453,15 @@ def test_refreshing_the_ratings_refuses_a_layout_it_cannot_draft(du_project):
         and "whole number" in exc.value.detail
     )
     assert path.read_text() == text
+
+
+@pytest.mark.parametrize(
+    "bad", [float("nan"), float("inf"), 0.0, -0.5, 1.5, True, "0.5"]
+)
+def test_a_share_that_is_not_a_number_in_0_1_is_refused(bad):
+    """GK A (49) note: a NaN share fails every comparison, so the sum check
+    alone would let it through; each share is checked on its own first."""
+    units = _split([0.5, 0.5])
+    units["U1"]["pypsa_share"] = bad
+    with pytest.raises(ContractError, match="U1.pypsa_share must be a number"):
+        ce.cs.units_by_pypsa_name(units)
