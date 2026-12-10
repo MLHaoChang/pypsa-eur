@@ -1722,7 +1722,7 @@ H2_ISLAND_LEDGER = [
      "note": "the run's island checks and the report's islanding chapter read it"},
     {"item": "island unit data",
      "value": "batteries: the default grid-forming battery block (droop 4 %, tau_f 0.1 s, i_max "
-              "1.2 pu, k_gfm_min 1.0, pf 0.95); fuel cell, wind and PV: gridspine's drafted "
+              "1.2 pu, k_gfm_min 1.0, pf 0.95); fuel cell, wind and PV: the drafted "
               "grid-following default (Q(U), pf 0.95); the default frequency limits; "
               "sustained 1 h, bridge 600 s",
      "source": "assumed",
