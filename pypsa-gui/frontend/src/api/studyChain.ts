@@ -1,6 +1,7 @@
 // The study chain's assumptions summary, `GET /projects/{name}/study-chain/assumptions`
 // (`services/study_chain/data_gaps.py`, DC chain 05). One row per assumption.
 import client from './client'
+import { nk } from '../utils/queryKeys'
 
 export type AssumptionProvenance =
   'library' | 'user' | 'imported' | 'measured' | 'assumed' | 'client-supplied' | 'datasheet'
@@ -108,6 +109,10 @@ export interface StudyBasisState {
   /** The template default of each overridden criterion, so a view shows what the change departs from. */
   defaults?: Record<string, StudyCriterion>
 }
+
+/** The study basis's query key (`GET /study-chain`). Every write that moves the basis
+ *  invalidates it: the basis writes, a goal or solver-settings save, a finance save. */
+export const studyBasisKey = (project: string | null) => nk(project, 'study-chain', 'state')
 
 export const studyBasisApi = {
   get: (project: string) =>

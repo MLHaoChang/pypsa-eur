@@ -4,9 +4,8 @@
 // that does not validate shows its problem, never the template default.
 import { Fragment, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { studyBasisApi, type StudyBasis, type StudyBasisState, type StudyCriterion } from '../../api/studyChain'
+import { studyBasisApi, studyBasisKey, type StudyBasis, type StudyBasisState, type StudyCriterion } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
-import { nk } from '../../utils/queryKeys'
 import { openReliabilityGoal, openStudyBasis } from '../../layout/flowNavigation'
 import { AssumedChip } from '../AssumedChip'
 import { BoundaryEditor, CriterionEditor, isOverridable } from './BasisEditors'
@@ -15,8 +14,8 @@ import {
   PASS_RULE_WORDS, SEE_FULL_BASIS, problemText, SOURCE_WORDS, plainSentence, pocText, sourceKind, sourceText, valueText,
 } from './studyBasisWords'
 
-/** The query key both views share; invalidate it after any write that moves the basis. */
-export const studyBasisKey = (project: string | null) => nk(project, 'study-chain', 'state')
+/** The query key both views share (`api/studyChain`); invalidate it after any write that moves the basis. */
+export { studyBasisKey }
 
 export function useStudyBasis(enabled = true) {
   const project = useUIStore(s => s.currentProject)
