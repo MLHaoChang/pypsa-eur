@@ -136,7 +136,8 @@ async function extraJourneys(ctx, t, projectName) {
     if (await draft.isVisible()) {
       await draft.click()  // opens Grid connection, where the campus file is drafted, saved and left
       await page.getByRole('button', { name: 'Draft from project' }).click()
-      await page.getByRole('button', { name: 'Save campus file' }).click()
+      // Drafting stores the file; Save is offered only for an edit, so there is nothing to save here.
+      await page.getByRole('button', { name: 'Draft again' }).waitFor()
       await page.getByText('Back to Scenarios & optimisation').click()
     }
     await runStudyButton.click({ timeout: 60000 })
