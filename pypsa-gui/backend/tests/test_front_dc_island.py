@@ -16,6 +16,9 @@ import time
 
 import pytest
 
+from tests.test_template_marker import eh_base, eh_case, sweep  # noqa: F401
+from tests.test_workflow_tools import baseline, case  # noqa: F401
+
 URL = "/api/results/front"
 _BODY = {
     "levels": [100.0, 10.0],
@@ -81,18 +84,33 @@ def test_a_fresh_dc_project_solves_the_front_with_its_island_rows(
     assert all(k.startswith("run_evidence/") for k in set(after) - set(before)), after
 
 
-def test_an_island_save_after_the_front_makes_it_stale(
-    client, tmp_projects_dir, session_ctx
+def _sidecar(name: str) -> str:
+    from services import template_marker
+    from services.adequacy import grid_limits, island_config
+
+    return {
+        "island": island_config.SIDECAR_NAME,
+        "marker": template_marker.MARKER_FILE,
+        "grid_limits": grid_limits.SIDECAR_NAME,
+    }[name]
+
+
+@pytest.mark.parametrize("which", ["island", "marker", "grid_limits"])
+def test_a_sidecar_save_after_the_front_makes_it_stale(
+    client, tmp_projects_dir, session_ctx, which
 ):
-    """F2-3: an island save moves no edit counter, so the sidecar digest does."""
+    """F2-3: a sidecar save moves no edit counter, so its digest does. The
+    grid limits are written by the readiness panel; a template ships none, so
+    writing the file is the change there."""
     _create(client, "eh_datacenter")
     rec = _run(client)
     assert rec["edited_since_study"] is False
-    path = _project_dir(session_ctx, client) / "island_config.json"
-    cfg = json.loads(path.read_text())
-    path.write_text(
-        json.dumps(cfg, indent=1)
-    )  # same content, other bytes: still a change
+    path = _project_dir(session_ctx, client) / _sidecar(which)
+    if path.is_file():
+        # same content, other bytes: still a change
+        path.write_text(json.dumps(json.loads(path.read_text()), indent=1))
+    else:
+        path.write_text("{}")
 
     assert client.get(URL).json()["edited_since_study"] is True
     from services import dirty_state
@@ -103,22 +121,54 @@ def test_an_island_save_after_the_front_makes_it_stale(
     assert "changed since the front study" in r.json()["detail"]
 
 
+def test_a_sensitivity_case_reads_and_tracks_its_base_marker(
+    eh_base,  # noqa: F811 (fixture)
+    eh_case,  # noqa: F811 (fixture)
+    monkeypatch,
+):
+    """A swept case has no marker of its own: the front's copy holds the base's
+    (read through ``template_marker``), its basis records the base marker's
+    sha256, and an edit of the base marker makes the case's front stale."""
+    import hashlib
+
+    from services import study_state, template_marker
+    from services.adequacy import front_runner
+
+    marker = template_marker.MARKER_FILE
+    base_marker = eh_base.dir / marker
+    assert not (eh_case / marker).exists()
+    snap, digests = front_runner._snapshot_sidecars(str(eh_case))
+    try:
+        assert digests[marker] == hashlib.sha256(base_marker.read_bytes()).hexdigest()
+        assert (pathlib.Path(snap) / marker).read_bytes() == base_marker.read_bytes()
+    finally:
+        import shutil
+
+        shutil.rmtree(snap, ignore_errors=True)
+
+    monkeypatch.setattr(study_state, "edited_since", lambda record: False)
+    record = {"project_dir": str(eh_case), "result": {"sidecar_digests": digests}}
+    assert front_runner.front_edited_since(record) is False
+    base_marker.write_text(json.dumps(json.loads(base_marker.read_text()), indent=1))
+    assert front_runner.front_edited_since(record) is True
+
+
 def test_a_front_point_solves_the_same_model_as_the_main_solve(
     client, tmp_projects_dir, session_ctx, monkeypatch
 ):
     """F2-4: at a level that does not bind, a front point's objective equals the
     main solve's, so the island rows, reserves and curtailment the main solve
     reads are on the front too."""
-    from services.adequacy import sweep
+    from services.adequacy import sweep as sweep_mod
 
     objectives: list[float] = []
-    real = sweep._solve_once
+    real = sweep_mod._solve_once
 
     def spy(cfg, n, lock, log_queue, sink):
         real(cfg, n, lock, log_queue, sink)
         objectives.append(float(n.objective))
 
-    monkeypatch.setattr(sweep, "_solve_once", spy)
+    monkeypatch.setattr(sweep_mod, "_solve_once", spy)
     _create(client, "eh_datacenter")
     rec = _run(client, {**_BODY, "levels": [10_000.0]})
     p = rec["result"]["points"][0]
