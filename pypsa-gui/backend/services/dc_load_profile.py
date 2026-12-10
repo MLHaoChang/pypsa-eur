@@ -305,6 +305,7 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
     (DC 14) the layout's when ``spec.layout`` is set, from its resolution
     ``layout``."""
     w = workload(spec)
+    plant = spec.cooling is not None
     rows = [
         ("AI workload steps",
          f"full {w.full_share:g}, idle {w.idle_share:g} of IT MW; ramp {w.ramp_s:g} s",
@@ -321,19 +322,25 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
          "idle_hours_per_day"),
         ("PUE",
          f"{spec.pue_at_design:g} at or below {spec.pue_design_temp_c:g} °C, "
-         f"+{spec.pue_temperature_slope_per_k:g} per K above; UPS and distribution losses "
-         "inside PUE", "pue"),
+         f"+{spec.pue_temperature_slope_per_k:g} per K above; "
+         + ("not used for the load: the cooling plant sets the cooling load and PUE is "
+            "an output" if plant else "UPS and distribution losses inside PUE"), "pue"),
         *(_architecture_rows(spec) if "architecture" in spec.model_fields_set else [
             ("UPS and distribution losses",
-             f"ups_distribution_loss_share {spec.ups_distribution_loss_share:g} is not added: "
-             "the losses are inside PUE", "pue")]),
+             f"ups_distribution_loss_share {spec.ups_distribution_loss_share:g} "
+             + ("is added to it_load and to the heat the cooling plant removes" if plant
+                else "is not added: the losses are inside PUE"), "pue")]),
         ("ambient temperature",
          f"{spec.ambient_annual_mean_c:g} °C mean, ±{spec.ambient_seasonal_amplitude_k:g} K "
          f"seasonal (peak day 200), ±{spec.ambient_diurnal_amplitude_k:g} K diurnal (peak "
          f"15:00); keyed to the snapshot dates on the {time_basis(timezone)}", "ambient"),
         ("load split",
-         f"critical share {spec.critical_share:g} of the facility load on it_load (critical "
-         f"it_bus), the rest on cooling; curtailable share {spec.curtailable_share:g} recorded, "
+         (f"it_load (critical it_bus) carries the IT load with its losses, cooling the "
+          f"cooling plant's electricity; critical share {spec.critical_share:g} not used"
+          if plant else
+          f"critical share {spec.critical_share:g} of the facility load on it_load (critical "
+          f"it_bus), the rest on cooling")
+         + f"; curtailable share {spec.curtailable_share:g} recorded, "
          "not modelled (no curtailable load in the template)", "load_split"),
         ("rack density", ", ".join(
             f"{p.cod.year}: {p.rack_kw:g} kW/rack" if p.rack_kw else f"{p.cod.year}: not set"
@@ -359,8 +366,13 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
     # The layout's notes stay out of SOURCES, which the envelope dumps (DC 14:
     # a block without a layout is byte-equal to before).
     notes = {**SOURCES, **dc_layout.SOURCES} if spec.layout is not None else SOURCES
-    return [{"item": item, "value": value, "source": "assumed", "note": notes[key]}
-            for item, value, key in rows]
+    out = [{"item": item, "value": value, "source": "assumed", "note": notes[key]}
+           for item, value, key in rows]
+    if spec.cooling is not None:
+        from services.dc_cooling_plant import ledger_rows
+
+        out += ledger_rows(spec)
+    return out
 
 
 def _layout_rows(spec: DataCentreLoadSpec, layout) -> list[tuple[str, str, str]]:
