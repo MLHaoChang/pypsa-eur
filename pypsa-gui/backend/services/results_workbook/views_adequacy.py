@@ -28,6 +28,7 @@ import contextlib
 
 import pandas as pd
 
+from services.adequacy import metrics as _m
 from services.results_workbook.views import HORIZON, Key, Table, ViewData
 from services.results_workbook.views_grid import NO_PERIODS, _is_number, _records, _scalar
 from services.results_workbook.scenarios import run_state as _state
@@ -151,9 +152,9 @@ _FMEA_VALUES = {"occurrence_per_year": OCCURRENCE, "delta_eue_mwh": DELTA_EUE,
                 "full_outage_eue_mwh": FULL_OUTAGE_EUE}
 #: C#14: what a row's ΔEUE is, as said in its "ΔEUE basis" column.
 _DELTA_BASES = {
-    "expected_per_year": "expected, per year",
-    "expected_per_horizon": f"expected, {PER_HORIZON}",
-    "full_horizon_legacy": "saved before the expected basis: not shown",
+    _m.DELTA_EUE_EXPECTED_PER_YEAR: "expected, per year",
+    _m.DELTA_EUE_EXPECTED_PER_HORIZON: f"expected, {PER_HORIZON}",
+    _m.DELTA_EUE_FULL_HORIZON_LEGACY: "saved before the expected basis: not shown",
     "per_event": "per event, the scenario held",
 }
 #: A row's basis → (its criticality's column, its severity's column, the
@@ -196,8 +197,8 @@ def _delta_basis(m: dict) -> str:
     b = m.get("delta_eue_basis")
     if b:
         return str(b)
-    return {"C": "per_event", "B": "full_horizon_legacy"}.get(
-        m.get("failure_class"), "expected_per_horizon")
+    return {"C": "per_event", "B": _m.DELTA_EUE_FULL_HORIZON_LEGACY}.get(
+        m.get("failure_class"), _m.DELTA_EUE_EXPECTED_PER_HORIZON)
 
 
 def _fmea_row(m: dict) -> dict:
@@ -235,6 +236,17 @@ def _highest(modes: list[dict]) -> list[Key]:
     return keys
 
 
+def _highest_delta(delta: list[float | None], dbases: set[str]) -> Key:
+    """C#14: one highest ΔEUE only when every row's ΔEUE is on one basis
+    and known; its unit says the basis."""
+    if len(dbases) != 1:
+        return Key("Highest ΔEUE", "MWh (rows on different bases)", {HORIZON: None})
+    (b,) = dbases
+    known = bool(delta) and None not in delta
+    return Key("Highest ΔEUE", f"MWh ({_DELTA_BASES.get(b, b)})",
+               {HORIZON: max(delta) if known else None})
+
+
 def _fmea(run) -> ViewData | None:
     from services.adequacy.copt_endpoint import build_fmea_modes_payload, study_fmea_args
     if run.context is None:
@@ -270,11 +282,7 @@ def _fmea(run) -> ViewData | None:
     # rows can describe the same outage, and their bases can differ.
     keys += [
         *_highest(modes),
-        # C#14: one highest only when every row's ΔEUE is on one basis.
-        Key("Highest ΔEUE", f"MWh ({_DELTA_BASES.get(db0 := next(iter(dbases)), db0)})"
-            if len(dbases) == 1 else "MWh (rows on different bases)",
-            {HORIZON: max(delta) if (delta and None not in delta
-                                     and len(dbases) == 1) else None}),
+        _highest_delta(delta, dbases),
         Key("VoLL", "EUR/MWh", {HORIZON: _num(p.get("voll_eur_per_mwh"))}),
     ]
     notes = [NO_PERIODS,

@@ -27,6 +27,7 @@ import pathlib
 from pydantic import ValidationError
 
 from models.adequacy import FailureModeResult
+from services.adequacy.metrics import DELTA_EUE_FULL_HORIZON_LEGACY
 from services.atomic_io import atomic_write_text
 
 SIDECAR_NAME = "adequacy_worksheet.json"
@@ -176,11 +177,6 @@ def zero_reason(*, severity_eur: float, delta_eue_mwh: float | None,
     return None
 
 
-#: C#14: what a class-B row's ``delta_eue_mwh`` is.
-DELTA_EUE_EXPECTED_PER_YEAR = "expected_per_year"
-#: A class-B row saved before C#14: its ΔEUE was the damage of the outage held
-#: for the whole horizon, not an expectation.
-DELTA_EUE_FULL_HORIZON_LEGACY = "full_horizon_legacy"
 LEGACY_DELTA_EUE_NOTE = (
     "Saved before the contingency sweep's ΔEUE was put on an expected basis: "
     "its class-B ΔEUE was the energy lost with the link out for the whole "

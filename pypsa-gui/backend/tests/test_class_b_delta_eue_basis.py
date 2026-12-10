@@ -350,3 +350,57 @@ def test_the_study_route_marks_a_saved_report_as_the_report_route_does(client):
     assert b["delta_eue_mwh"] is None
     assert b["delta_eue_basis"] == "full_horizon_legacy"
     assert payload["class_a"]["delta_eue_caveat"].startswith("Saved before")
+
+
+def test_the_highest_delta_eue_is_one_basis_or_none():
+    from services.results_workbook import views_adequacy as V
+
+    one = V._highest_delta([43.8, 12.0], {"expected_per_year"})
+    assert one.unit == "MWh (expected, per year)"
+    assert list(one.by.values()) == [43.8]
+    mixed = V._highest_delta([43.8, 99.0], {"expected_per_year", "per_event"})
+    assert mixed.unit == "MWh (rows on different bases)"
+    assert list(mixed.by.values()) == [None]
+    blank = V._highest_delta([43.8, None], {"expected_per_year"})
+    assert list(blank.by.values()) == [None]
+    assert list(V._highest_delta([], {"expected_per_year"}).by.values()) == [None]
+
+
+def test_only_a_class_b_row_with_a_delta_and_no_basis_is_legacy():
+    from services.adequacy.worksheet import (
+        is_legacy_class_b_delta,
+        mark_legacy_delta_eue,
+    )
+
+    assert is_legacy_class_b_delta(MASTER_B)
+    # An unsolved contingency carries no ΔEUE: nothing to blank.
+    assert not is_legacy_class_b_delta({**MASTER_B, "delta_eue_mwh": None})
+    assert not is_legacy_class_b_delta(MASTER_A)
+    assert not is_legacy_class_b_delta(
+        {**MASTER_B, "delta_eue_basis": "expected_per_year"}
+    )
+    assert mark_legacy_delta_eue("not a row") == "not a row"
+
+
+def test_a_payload_old_only_in_its_criticality_gets_that_caveat_alone():
+    from services.adequacy.eh_report import (
+        LEGACY_CRITICALITY_NOTE,
+        mark_legacy_fmea_top,
+    )
+
+    old_a = {k: v for k, v in MASTER_A.items() if k != "criticality_basis"}
+    new_b = {**MASTER_B, "delta_eue_basis": "expected_per_year"}
+    out = mark_legacy_fmea_top({"rows": [new_b], "class_a": {"rows": [old_a]}})
+    assert out["criticality_caveat"] == LEGACY_CRITICALITY_NOTE
+    assert "delta_eue_caveat" not in out
+    assert "delta_eue_caveat" not in out["class_a"]
+    assert out["class_a"]["rows"][0]["criticality_basis"] == "per_horizon_legacy"
+    assert out["rows"] == [new_b]
+
+
+def test_the_report_caption_says_why_an_old_class_b_delta_eue_is_blank():
+    from services.adequacy.worksheet import LEGACY_DELTA_EUE_NOTE
+    from services.reports.evidence import _legacy_caveat
+
+    assert _legacy_caveat({"rows": [dict(MASTER_B)]}) == f"{LEGACY_DELTA_EUE_NOTE} "
+    assert _legacy_caveat({"rows": [{**MASTER_B, "delta_eue_basis": "x"}]}) == ""
