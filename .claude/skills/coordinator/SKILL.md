@@ -190,6 +190,7 @@ Routine prompt to apply with `update_trigger` (append to the dashboard routine's
   - `list_sessions`: save it and return the `sessions.py` summary;
   - `get_session` of another session.
 - A PR with no session (the coordinator's own, or one whose driver rotated or is Codex, when only CI and premerge are left): start `scripts/coord/ciwait.sh 118 <pr>` with the Bash tool's `run_in_background` and `timeout` 7200000, one PR per call. It prints READY, FAIL, MACOS or TIMEOUT on the first hit: rerun it after a push.
+- A worker restart drops a pending `AskUserQuestion` and kills background polls: repeat every question in reply text, and re-start `ciwait` after a restart.
   With several such PRs, run one `scripts/coord/ciwait.sh --board <scratchpad>/board/board.json` with the Monitor tool instead: it watches every `prs` row, prints one READY/FAIL/MACOS line per head and keeps watching the rest, so a container restart costs one restart, not one per PR. Backend shards take ~60 min; when the wait would pass ~60 min, run premerge directly instead. Sessions drive the CI of their own PRs. Push small mechanical fixes yourself; your own branch's hook blocks force pushes.
 - A `ci-only <pr> <sha>` hand-off from a session: archive the session, run `ciwait.sh` on the PR, push small mechanical fixes yourself, and open a fresh session from its hand-off note for anything bigger.
 - Remote branch deletion is blocked by the classifier: it is the owner's job.

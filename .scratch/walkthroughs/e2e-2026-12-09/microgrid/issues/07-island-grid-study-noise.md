@@ -1,6 +1,6 @@
 # Grid study on an off-grid island shows data-centre UPS intents and a 25-item TSO compliance chain
 
-Status: needs-triage
+Status: needs-triage (TRGC half done: #2479, #2491, #2497; the UPS-intent half stays open)
 Severity: major
 Area: microgrid (e2e walkthrough 2026-12-09)
 

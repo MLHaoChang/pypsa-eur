@@ -1,6 +1,6 @@
 # The TRGC (SAGC) compliance chain shows on a Berlin site whose scorecard applies EU RfG/DCC
 
-Status: needs-triage
+Status: done (#2479, #2491, #2497)
 Severity: major
 Area: grid (e2e walkthrough 2026-12-09)
 

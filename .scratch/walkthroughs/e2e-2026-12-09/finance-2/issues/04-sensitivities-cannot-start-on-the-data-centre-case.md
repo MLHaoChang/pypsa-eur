@@ -1,6 +1,6 @@
 # Run sensitivities on the data-centre case never starts: 'unsaved edits', then 'differs from the open one'
 
-Status: ready-for-agent
+Status: done (#2492, #2493)
 Severity: major
 Area: finance-2 (e2e walkthrough 2026-12-09)
 
