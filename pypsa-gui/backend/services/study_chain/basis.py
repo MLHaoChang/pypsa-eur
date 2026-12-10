@@ -492,7 +492,7 @@ def _cfe(config: Mapping) -> dict:
             "unit": "%",
             "pass_rule": REPORTED,
             "source": USER_CHOICE,
-            "note": "no CFE target set: the CFE share is reported, not judged",
+            "note": "no CFE target set: the CFE share is reported, not judged.",
         }
     if not (_finite(share) and 0 < share <= 1):
         raise _unreadable("min_cfe_share")
@@ -501,7 +501,7 @@ def _cfe(config: Mapping) -> dict:
         "unit": "%",
         "pass_rule": AT_LEAST,
         "source": USER_CHOICE,
-        "note": "the project's CFE target (solver settings)",
+        "note": "the project's CFE target (solver settings).",
     }
 
 

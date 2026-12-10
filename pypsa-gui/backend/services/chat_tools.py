@@ -4467,7 +4467,7 @@ _ADEQUACY_NO_DATA_HINTS: dict[str, str] = {
     ),
     "eh_study": "no Energy Hub reference-design study has run in this session",
     "eh_reference_design": (
-        "no Energy Hub ReferenceDesignReport has been stored — run "
+        "no reliability study has been stored — run "
         "run_eh_study first"
     ),
     "eh_redundancy": "no EH study with the redundancy stage has run",

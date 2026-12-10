@@ -148,6 +148,9 @@ def _caption(doc, text: str):
     _para(doc, text, CAPTION_STYLE)
 
 
+_ONE_LINE_CHARS, _CHAR_INCHES, _PAD_INCHES = 26, 0.075, 0.15
+
+
 def _fit_columns(doc, table) -> None:
     """Column widths in proportion to the longest cell, so a long source text is not squeezed into
     a narrow last column and split mid-word (reports issue 06). Every column keeps a floor."""
@@ -164,9 +167,24 @@ def _fit_columns(doc, table) -> None:
 
     weights = [weight(c) for c in range(ncols)]
     total = sum(weights)
+    widths = [int(usable * w / total) for w in weights]
+    # A short cell ("3.2 MW/min, Pass") keeps its phrase on one line (reports issue 20): a column
+    # squeezed below the width its text needs is raised to it, and the long-text columns give it up.
+    longest = [max(len(r.cells[c].text) for r in table.rows) for c in range(ncols)]
+    need = {c: int(Inches(_CHAR_INCHES * longest[c] + _PAD_INCHES))
+            for c in range(ncols) if longest[c] <= _ONE_LINE_CHARS}
+    short = [c for c in need if widths[c] < need[c]]
+    donors = [c for c in range(ncols) if c not in need and widths[c] > need.get(c, 0)]
+    if short and donors:
+        deficit = sum(need[c] - widths[c] for c in short)
+        give = sum(widths[c] for c in donors)
+        if deficit < give * 0.75:
+            for c in short:
+                widths[c] = need[c]
+            for c in donors:
+                widths[c] -= int(deficit * widths[c] / give)
     table.autofit = False
-    for c, w in enumerate(weights):
-        width = int(usable * w / total)
+    for c, width in enumerate(widths):
         table.columns[c].width = width     # the grid LibreOffice and PDF export read
         for row in table.rows:
             row.cells[c].width = width

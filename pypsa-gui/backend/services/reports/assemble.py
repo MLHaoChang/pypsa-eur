@@ -468,14 +468,29 @@ def _option_ranking_section(r: Any, extra_tables: dict[str, Table]) -> Section:
                                         TableRef(table_id=OR.SECTION_ID)])
 
 
-_PLAIN_LEADS = ("Investment case", "Islanding and control", "Grid readiness")
+_PLAIN_LEADS = ("Investment case", "Islanding and control", "Grid readiness", "tea", "fmea_top")
 
 
 def _plain_line(text: str) -> str:
     """A chapter caveat line without its em-dash lead-in (reports issue 16): the chapter name takes a
-    colon. Other lines keep their wording, which the golden documents pin."""
+    colon, and so do the engine-note, class-B, tea and "not established" lines. Other lines keep
+    their wording."""
     head, sep, rest = text.partition(" — ")
-    return head + ": " + rest if sep and head in _PLAIN_LEADS else text
+    plain = head in _PLAIN_LEADS or rest.startswith("not established (")
+    return head + ": " + rest if sep and plain else text
+
+
+def _right_columns(table_id: str, columns: list[str]) -> list[int]:
+    """The figure columns of a table, right-aligned in the viewer and the exports (reports issues
+    15 and 20): the summary's figures, the assumptions Value and the grid-readiness limit,
+    project value and after-battery columns."""
+    from services.reports import chapters as C
+
+    if table_id in (SUMMARY_FIGURES, C.TEMPLATE_LEDGER):
+        return [1]
+    if table_id == C.GRID_READINESS:
+        return [i for i, c in enumerate(columns) if c in ("Limit", "Project", "After battery/UPS")]
+    return []
 
 
 def _for_display(evidence: Evidence) -> Evidence:
@@ -553,8 +568,7 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         table_id: Table(table_id=t.table_id, columns=list(t.columns),
                         rows=[list(r) for r in t.rows], caption=t.caption,
                         source_path=t.source_path,
-                        # the summary's figures right-aligned (UX 2 (1) d)
-                        right_columns=[1] if table_id == SUMMARY_FIGURES else [])
+                        right_columns=_right_columns(table_id, t.columns))
         for table_id, t in evidence.tables.items()
     }
     tables.update(extra_tables)

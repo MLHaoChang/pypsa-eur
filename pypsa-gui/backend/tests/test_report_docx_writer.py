@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 
 from docx import Document
+from docx.shared import Inches
 
 from models.energy_hub import REPORT_SECTIONS
 from services.reports import formatting as F
@@ -610,3 +611,19 @@ def test_a_table_with_an_all_empty_column_renders_at_the_floor_width():
     d = Document(io.BytesIO(data))
     w = _widths(data, 1)
     assert abs(w[0] - _usable(d) * 12 / (12 + 12 + 39)) < 1000        # the empty column keeps the floor
+
+
+def test_a_short_figure_cell_keeps_its_phrase_on_one_line():
+    """Reports issue 20: the grid-readiness 'After battery/UPS' cell is not squeezed by a long Source."""
+    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES
+
+    cell = "3.2 MW/min, Pass"
+    doc = _document().model_copy(deep=True)
+    doc.tables["fmea_top"] = Table(
+        table_id="fmea_top",
+        columns=["Requirement", "Limit", "Project", "Verdict", "After battery/UPS", "Assumed", "Source"],
+        rows=[["Ramp rate limit for the connection point", "5 MW/min", "9 MW/min", "Red flag", cell,
+               "assumed", "grid code profile, section 4.2 table 3, as supplied by the network operator " * 2]],
+        right_columns=[1, 2, 4])
+    w = _widths(render_document_docx(doc, figure_bytes={}), 1)
+    assert w[4] >= int(Inches(_CHAR_INCHES * len(cell) + _PAD_INCHES)) - 1000
