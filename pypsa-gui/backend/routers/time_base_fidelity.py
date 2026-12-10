@@ -31,7 +31,11 @@ def read_time_base_fidelity(proj: AuthorizedProject = ProjectAccessDep) -> dict:
         return get_time_base_fidelity(proj)
     except HTTPException as exc:
         d = exc.detail
-        if exc.status_code == 409 and isinstance(d, dict) and d.get("error_kind") == "time_base_not_linked":
+        if (
+            exc.status_code == 409
+            and isinstance(d, dict)
+            and d.get("error_kind") == "time_base_not_linked"
+        ):
             return {"state": "not_linked", **d}
         raise
 
