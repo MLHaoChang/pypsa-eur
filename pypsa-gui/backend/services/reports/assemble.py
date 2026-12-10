@@ -183,6 +183,18 @@ def _record_table(section_id: str, label: str, rows: list[dict],
     return TableRef(table_id=table_id, caption=label)
 
 
+# The network Headline results payload keys as a reader names them (reports issue 14); applied at
+# assembly only, so `evidence_hash` is unchanged.
+_HEADLINE_LABELS = {
+    "cost_eur / total": "Total system cost (EUR)",
+    "cost_eur / capex": "Capital cost (EUR)",
+    "cost_eur / opex": "Operating cost (EUR)",
+    "cost_eur / fom": "Fixed operation and maintenance cost (EUR)",
+    "emissions_tCO2": "Total emissions (tCO₂)",
+    "basis": "Cost basis",
+}
+
+
 def _fields(payload: dict, *, skip: tuple[str, ...] = (), section_id: str = "",
             extra_tables: dict[str, Table] | None = None) -> list[Block]:
     """
@@ -194,6 +206,8 @@ def _fields(payload: dict, *, skip: tuple[str, ...] = (), section_id: str = "",
     out: list[Block] = []
 
     def leaf(label: str, value: Any) -> Block:
+        if section_id == "headline_results":
+            label = _HEADLINE_LABELS.get(label, label)
         if extra_tables is not None and _is_record_list(value):
             return _record_table(section_id, label, value, extra_tables)
         return Field(key=label, value=_scalar(value))
@@ -454,6 +468,16 @@ def _option_ranking_section(r: Any, extra_tables: dict[str, Table]) -> Section:
                                         TableRef(table_id=OR.SECTION_ID)])
 
 
+_PLAIN_LEADS = ("Investment case", "Islanding and control", "Grid readiness")
+
+
+def _plain_line(text: str) -> str:
+    """A chapter caveat line without its em-dash lead-in (reports issue 16): the chapter name takes a
+    colon. Other lines keep their wording, which the golden documents pin."""
+    head, sep, rest = text.partition(" — ")
+    return head + ": " + rest if sep and head in _PLAIN_LEADS else text
+
+
 def _for_display(evidence: Evidence) -> Evidence:
     """The evidence as a reader sees it: the no-study note in its current wording
     and the headline figures table. Both are applied here and not at collection,
@@ -465,7 +489,9 @@ def _for_display(evidence: Evidence) -> Evidence:
     tables = dict(evidence.tables)
     if (figs := summary_figures_table(sections)) is not None:
         tables[SUMMARY_FIGURES] = figs
-    return evidence.model_copy(update={"sections": sections, "tables": tables})
+    return evidence.model_copy(update={
+        "sections": sections, "tables": tables,
+        "required_disclosures": [_plain_line(t) for t in evidence.required_disclosures]})
 
 
 def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,

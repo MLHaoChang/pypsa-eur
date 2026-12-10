@@ -1,6 +1,6 @@
 # Network report 'Headline results' chapter prints raw cost_eur keys
 
-Status: needs-triage
+Status: done (#2512)
 Severity: minor
 Area: reports (follow-up of #2499)
 Source: build session notes on #2499

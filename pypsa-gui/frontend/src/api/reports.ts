@@ -84,6 +84,8 @@ export interface Table {
   caption?: string | null
   /** JSON pointer into the evidence the rows came from. */
   source_path?: string | null
+  /** Column indexes holding figures; the exported documents right-align them. */
+  right_columns?: number[]
 }
 
 export interface Figure {
