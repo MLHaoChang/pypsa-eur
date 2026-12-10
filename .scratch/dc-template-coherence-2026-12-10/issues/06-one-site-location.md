@@ -1,0 +1,29 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# One site location feeds buses, time zone and ambient
+
+Status: needs-triage
+Type: bug
+Model: Sonnet. Review: GK B + UX.
+Size: S
+Confidentiality: SAGC-1. Public standards and generic engineering only.
+Parent: `../README.md` stalls S4, S6. Shots: `../shots/dc-02-guided-project-site-light.small.png`, `../shots/dc-03-guided-site-coords-light.small.png`.
+
+## Problem
+
+- The create form says latitude and longitude are "Needed before the first run" but does not require them, so the project opens blocked.
+- §1's blocker "The site has no location … (Project & site › Bus › Longitude)" links "Open here ›" to a drawer that covers the fix, which is the "3D site › Site coordinates" field.
+- After "Confirm coordinates" the blocker clears, but the Expert bus table still reads 0/0 for every bus, Issues › Topology still lists "Bus has no location" ×3, and "Site time zone" stays UTC.
+
+## Acceptance criteria
+
+- [ ] One site location, set in the create form or §1, fills the bus coordinates that are unset, the site time zone and the ambient derivation.
+- [ ] The §1 blocker's link opens the field that clears it, not over it.
+- [ ] The Topology check and the blocker agree after the location is set.
+- [ ] The blocker names the input ("Site location"), not a bus field path.
+- [ ] Test: set location → buses, time zone and ambient updated; shots of §1 before and after.
+
+## Likely files
+
+`frontend/src/pages/hubDesign/cards/StartCard.tsx`, `frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`, `backend/services/flow_service.py`, the 3D-site coordinate route, `backend/services/dc_load_update.py` (`site_latitude`).

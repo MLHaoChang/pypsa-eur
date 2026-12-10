@@ -143,11 +143,9 @@ def test_the_economics_per_asset_opex_prices_each_hour_at_its_own_marginal_cost(
     assert _econ_entry(hourly).opex_meur.total == pytest.approx(want / 1e6)
 
 
-def test_the_lcoh_and_the_economics_figure_agree_on_an_hourly_vom():
-    # Equal weights: the two denominators count H2 on different weight columns (generators
-    # in lcoh.py, objective in compare), a separate gap filed as reports issue 18.
-    n = _network(generators_w=OBJECTIVE_W)
-    row, entry = _lcoh_row(n), _econ_entry(n)
+def test_the_lcoh_and_the_economics_figure_agree_on_an_hourly_vom(hourly):
+    # Unequal weights (objective 2, generators 3): both count output on the same basis (issue 18).
+    row, entry = _lcoh_row(hourly), _econ_entry(hourly)
     assert row["vom_cost_eur"] == pytest.approx(entry.opex_meur.total * 1e6)
     assert row["lcoh_eur_per_mwh_h2"] == pytest.approx(entry.lcoh_eur_per_mwh.total)
 
@@ -193,14 +191,32 @@ def test_a_nan_hour_is_priced_at_zero_in_both_figures_as_the_dispatch_walk_does(
     assert _econ_entry(n).opex_meur.total == pytest.approx(want / 1e6)
 
 
-def test_a_non_finite_hourly_price_books_no_vom_in_either_figure():
+def test_an_infinite_hour_books_nothing_for_that_hour_and_the_rest_as_priced():
     # Set after the solve: the LP rejects an infinite cost, a stored network need not.
+    # GK B on #2527: one inf hour used to zero the whole link's VOM.
     n = _network(static=STATIC_VOM)
     n.links_t.marginal_cost.loc[n.snapshots[1], "electrolyser"] = math.inf
+    want = _hand_vom_eur(n, [VOM[0], 0.0, VOM[2], VOM[3]])
+    assert want > 0
     row = _lcoh_row(n)
-    assert row["vom_cost_eur"] == 0.0
+    assert row["vom_cost_eur"] == pytest.approx(want)
     assert math.isfinite(row["lcoh_eur_per_mwh_h2"])
-    assert _econ_entry(n).opex_meur.total == 0.0
+    assert _econ_entry(n).opex_meur.total == pytest.approx(want / 1e6)
+
+
+@pytest.mark.parametrize(
+    "hourly", [None, [-STATIC_VOM] * len(VOM)], ids=["static", "hourly"]
+)
+def test_a_negative_vom_is_booked_on_the_static_and_the_hourly_path_alike(hourly):
+    # GK B on #2527: the hourly path booked a negative VOM, the static path gated it (> 0).
+    # Both book it now, as the LP charges it.
+    n = _network(hourly=hourly, static=-STATIC_VOM if hourly is None else 0.0)
+    want = _hand_vom_eur(n, [-STATIC_VOM] * len(VOM))
+    assert want < 0
+    row, entry = _lcoh_row(n), _econ_entry(n)
+    assert row["vom_cost_eur"] == pytest.approx(want)
+    assert entry.opex_meur.total == pytest.approx(want / 1e6)
+    assert entry.lcoh_eur_per_mwh.total == pytest.approx(row["lcoh_eur_per_mwh_h2"])
 
 
 def test_each_period_prices_its_own_hours_and_both_figures_agree_by_period():
@@ -216,3 +232,75 @@ def test_each_period_prices_its_own_hours_and_both_figures_agree_by_period():
     assert sum(vom_by_period.values()) == pytest.approx(row["vom_cost_eur"])
     for period, vom in vom_by_period.items():
         assert entry.opex_meur.by_period[str(period)] * 1e6 == pytest.approx(vom)
+
+
+def _hand_output_mwh(n, link="electrolyser") -> float:
+    """H2 out: forward flow only, x efficiency, on the generators (energy) weight."""
+    return sum(max(p, 0.0) for p in n.links_t.p0[link]) * EFF * GENERATORS_W
+
+
+def test_both_figures_count_output_on_the_generators_weight(hourly):
+    # Reports issue 18: Compare counted output on the objective weight, so with objective 2
+    # and generators 3 its EUR/MWh was 3/2 of the LCOH view's for the same electrolyser.
+    want_mwh = _hand_output_mwh(hourly)
+    row, entry = _lcoh_row(hourly), _econ_entry(hourly)
+    assert row["h2_produced_mwh"] == pytest.approx(want_mwh)
+    assert entry.output_gwh.total * 1000.0 == pytest.approx(want_mwh)
+    cost = (
+        _hand_vom_eur(hourly, VOM)
+        + sum(max(p, 0.0) * GRID_PRICE for p in hourly.links_t.p0["electrolyser"])
+        * OBJECTIVE_W
+    )
+    assert row["lcoh_eur_per_mwh_h2"] == pytest.approx(cost / want_mwh)
+    assert entry.lcoh_eur_per_mwh.total == pytest.approx(cost / want_mwh)
+
+
+def test_a_reverse_flow_hour_is_not_output_in_either_figure():
+    # Set after the solve: a stored network may carry a reverse-flow hour (fuel-cell mode).
+    n = _network()
+    n.links_t.p0.loc[n.snapshots[1], "electrolyser"] = -2.0
+    want_mwh = _hand_output_mwh(n)
+    assert _lcoh_row(n)["h2_produced_mwh"] == pytest.approx(want_mwh)
+    assert _econ_entry(n).output_gwh.total * 1000.0 == pytest.approx(want_mwh)
+    assert _econ_entry(n).lcoh_eur_per_mwh.total == pytest.approx(
+        _lcoh_row(n)["lcoh_eur_per_mwh_h2"]
+    )
+
+
+def test_each_period_counts_output_on_the_generators_weight_in_both_figures():
+    n = _network(multi=True)
+    row, entry = _lcoh_row(n), _econ_entry(n, periods=PERIODS)
+    p0 = n.links_t.p0["electrolyser"].clip(lower=0).tolist()
+    for period, sl, years in (
+        (2030, slice(0, 2), PERIOD_YEARS[0]),
+        (2040, slice(2, 4), PERIOD_YEARS[1]),
+    ):
+        want = sum(p0[sl]) * EFF * GENERATORS_W * years
+        got_lcoh = next(r for r in row["by_period"] if r["period"] == period)
+        assert got_lcoh["h2_produced_mwh"] == pytest.approx(want)
+        assert entry.output_gwh.by_period[str(period)] * 1000.0 == pytest.approx(want)
+        assert entry.lcoh_eur_per_mwh.by_period[str(period)] == pytest.approx(
+            got_lcoh["lcoh_eur_per_mwh_h2"]
+        )
+
+
+def test_a_non_finite_static_vom_books_nothing_in_either_figure():
+    n = _network(hourly=None, static=STATIC_VOM)
+    n.links.loc["electrolyser", "marginal_cost"] = math.inf
+    row, entry = _lcoh_row(n), _econ_entry(n)
+    assert row["vom_cost_eur"] == 0.0
+    assert entry.opex_meur.total == 0.0
+    assert entry.lcoh_eur_per_mwh.total == pytest.approx(row["lcoh_eur_per_mwh_h2"])
+
+
+@pytest.mark.parametrize("eff", [-EFF, 0.0, math.nan])
+def test_an_unusable_efficiency_is_read_the_same_way_in_both_figures(eff):
+    # Compare used |eff|, lcoh.py 1.0 for eff <= 0: the two counts differed for such a link.
+    # Set after the solve: the LP would not run with it, a stored network may carry it.
+    n = _network()
+    n.links.loc["electrolyser", "efficiency"] = eff
+    row, entry = _lcoh_row(n), _econ_entry(n)
+    want_mwh = _hand_output_mwh(n) / EFF  # read as efficiency 1
+    assert row["h2_produced_mwh"] == pytest.approx(want_mwh)
+    assert entry.output_gwh.total * 1000.0 == pytest.approx(want_mwh)
+    assert entry.lcoh_eur_per_mwh.total == pytest.approx(row["lcoh_eur_per_mwh_h2"])

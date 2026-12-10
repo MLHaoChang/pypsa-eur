@@ -627,3 +627,20 @@ def test_a_short_figure_cell_keeps_its_phrase_on_one_line():
         right_columns=[1, 2, 4])
     w = _widths(render_document_docx(doc, figure_bytes={}), 1)
     assert w[4] >= int(Inches(_CHAR_INCHES * len(cell) + _PAD_INCHES)) - 1000
+
+
+def test_a_cell_of_exactly_the_one_line_limit_is_protected_and_one_longer_is_not():
+    """Reports issue 20: the boundary of the short-cell rule (26 characters)."""
+    from services.reports.docx_writer import _CHAR_INCHES, _ONE_LINE_CHARS, _PAD_INCHES, _fit_columns
+
+    def narrow_width(cell: str) -> int:
+        d = Document()
+        t = d.add_table(rows=2, cols=2)
+        t.rows[1].cells[0].text = cell
+        t.rows[1].cells[1].text = "long source text " * 12
+        _fit_columns(d, t)
+        return t.rows[1].cells[0].width
+
+    need = int(Inches(_CHAR_INCHES * _ONE_LINE_CHARS + _PAD_INCHES))
+    assert narrow_width("x" * _ONE_LINE_CHARS) >= need - 1000
+    assert narrow_width("x" * (_ONE_LINE_CHARS + 1)) < need

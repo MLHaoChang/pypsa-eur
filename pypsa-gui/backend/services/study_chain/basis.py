@@ -131,6 +131,17 @@ STAGE_CRITERIA: dict[str, tuple[str, ...]] = {
     "report": tuple(CRITERIA),
 }
 
+#: The criteria the project's settings hold (owner decision, DC 40b option (a):
+#: one source). The Goal card and the finance settings set them; the basis
+#: always carries the live values (``settings_criteria`` / ``with_settings``)
+#: and an override of one is refused with where it is set.
+SETTINGS_CRITERIA: dict[str, str] = {
+    "availability": "the goal",
+    "co2": "the goal",
+    "cfe": "the goal",
+    "cost_basis": "the finance settings",
+}
+
 #: The fields a criterion's fingerprint covers (what a stage judged by).
 FINGERPRINT_FIELDS = ("value", "unit", "metric", "pass_rule")
 
@@ -268,12 +279,18 @@ def _boundary(raw: Any) -> dict:
         poc = {"bus": poc.get("bus"), "link": poc.get("link")}
     role = raw.get("grid_role")
     _need(role in GRID_ROLES, f"the grid role must be one of {', '.join(GRID_ROLES)}")
-    return {
+    out = {
         "poc": poc,
         "assets_in": _names(raw.get("assets_in"), "assets_in"),
         "assets_out": _names(raw.get("assets_out"), "assets_out"),
         "grid_role": role,
     }
+    # Why the boundary was changed (DC 40b S2b); absent on a default or a
+    # basis stored before, so those keep their bytes.
+    if raw.get("note") is not None:
+        _need(_text(raw.get("note")), "the boundary's note must be text")
+        out["note"] = raw["note"]
+    return out
 
 
 def validate(raw: Any) -> dict:
@@ -318,20 +335,96 @@ def limits_for(stage: str, basis: Mapping) -> dict[str, dict]:
 
 def override(basis: Mapping, cid: str, value: Any, note: str) -> dict:
     """``basis`` with criterion ``cid`` set to ``value`` as a user choice.
-    Unit and pass rule stay as they are; the result is validated. An unchanged
-    value returns the basis as it is, so nothing goes out of date."""
+    Unit and pass rule stay as they are; the result is validated. A criterion
+    the settings hold (``SETTINGS_CRITERIA``) is refused with where it is set.
+    An unchanged value with an unchanged note returns the basis as it is; an
+    unchanged value with a new note stores the note on a user choice (the note
+    is outside ``FINGERPRINT_FIELDS``, so nothing goes out of date) and is
+    refused on a cited code, which only a new value overrides."""
     current = validate(basis)
     _need(cid in CRITERIA, "unknown criterion id")
+    _need(
+        cid not in SETTINGS_CRITERIA,
+        f"criterion {cid} is set in {SETTINGS_CRITERIA.get(cid)}, not in the study basis",
+    )
     _need(_text(note), f"criterion {cid}: an override says why (note)")
     old = current["criteria"][cid]
     if isinstance(value, tuple):
         value = list(value)
     if value == old["value"]:
-        return current
+        if old["source"] == CODE:
+            _need(
+                False,
+                f"criterion {cid}: the value is the cited code's; change the value to override it",
+            )
+        if note == old.get("note"):
+            return current
+        out = copy.deepcopy(current)
+        out["criteria"][cid] = {**old, "note": note}
+        return validate(out)
     new = {k: v for k, v in old.items() if k != "cite"}
     new.update(value=value, source=USER_CHOICE, note=note)
     out = copy.deepcopy(current)
     out["criteria"][cid] = new
+    return validate(out)
+
+
+def settings_criteria(template: Mapping | None, solver_config: Mapping | None) -> dict:
+    """The criteria the settings hold (``SETTINGS_CRITERIA``), built from the
+    project's template marker and solver settings: availability from the
+    reliability goal, CO2, CFE and the cost basis from the solver settings.
+    ``default_basis`` and ``with_settings`` both build them here (one builder).
+    A setting that is there but cannot be read raises BasisError naming it."""
+    from services.reliability_goal import availability_criterion, effective_goal
+
+    config = dict(solver_config or {})
+    goal = effective_goal(config, dict(template or {}))
+    return {
+        "availability": availability_criterion(goal),
+        "co2": _co2(config),
+        "cfe": _cfe(config),
+        "cost_basis": _cost_basis(config),
+    }
+
+
+def with_boundary(basis: Mapping, boundary: Any, note: str) -> dict:
+    """``basis`` with its boundary replaced by ``boundary`` and why
+    (``note``, required), validated (the criteria stay as they are)."""
+    _need(_text(note), "the boundary: a change says why (note)")
+    _need(isinstance(boundary, Mapping), "the boundary must be an object")
+    out = copy.deepcopy(validate(basis))
+    out["boundary"] = {**boundary, "note": note}
+    return validate(out)
+
+
+def reset(basis: Mapping, default: Mapping, cid: str) -> dict:
+    """``basis`` with criterion ``cid`` back to ``default``'s (the template
+    default), validated. A criterion the settings hold is refused with where
+    it is set, as ``override`` refuses it."""
+    current = validate(basis)
+    _need(cid in CRITERIA, "unknown criterion id")
+    _need(
+        cid not in SETTINGS_CRITERIA,
+        f"criterion {cid} is set in {SETTINGS_CRITERIA.get(cid)}, not in the study basis",
+    )
+    out = copy.deepcopy(current)
+    out["criteria"][cid] = copy.deepcopy(dict(validate(default)["criteria"][cid]))
+    return validate(out)
+
+
+def validate_settings(live: Mapping) -> dict:
+    """``live`` (``settings_criteria``) with each criterion validated, so a
+    setting that breaks the schema is a named problem, never a 500."""
+    return {cid: _criterion(cid, live.get(cid)) for cid in SETTINGS_CRITERIA}
+
+
+def with_settings(basis: Mapping, live: Mapping) -> dict:
+    """``basis`` with the ``SETTINGS_CRITERIA`` replaced by ``live``
+    (``settings_criteria``), validated: a stored copy of a setting never
+    stands for the setting."""
+    out = copy.deepcopy(validate(basis))
+    for cid in SETTINGS_CRITERIA:
+        out["criteria"][cid] = copy.deepcopy(dict(live[cid]))
     return validate(out)
 
 
@@ -470,7 +563,7 @@ def _co2(config: Mapping) -> dict:
             "unit": "t/yr",
             "pass_rule": REPORTED,
             "source": USER_CHOICE,
-            "note": "no CO2 cap set: emissions are reported, not judged",
+            "note": "no CO₂ limit set in Goal: emissions are reported, not judged",
         }
     if not (_finite(cap) and cap > 0):
         raise _unreadable("co2_limit_t_per_yr")
@@ -479,7 +572,7 @@ def _co2(config: Mapping) -> dict:
         "unit": "t/yr",
         "pass_rule": AT_MOST,
         "source": USER_CHOICE,
-        "note": "the project's CO2 cap (solver settings)",
+        "note": "the project's CO₂ limit, set in Goal.",
     }
 
 
@@ -492,7 +585,7 @@ def _cfe(config: Mapping) -> dict:
             "unit": "%",
             "pass_rule": REPORTED,
             "source": USER_CHOICE,
-            "note": "no CFE target set: the CFE share is reported, not judged.",
+            "note": "no carbon-free energy target set in Goal: the share is reported, not judged.",
         }
     if not (_finite(share) and 0 < share <= 1):
         raise _unreadable("min_cfe_share")
@@ -501,7 +594,7 @@ def _cfe(config: Mapping) -> dict:
         "unit": "%",
         "pass_rule": AT_LEAST,
         "source": USER_CHOICE,
-        "note": "the project's CFE target (solver settings).",
+        "note": "the project's carbon-free energy target, set in Goal.",
     }
 
 
@@ -565,7 +658,7 @@ def default_basis(
     from the project's reliability goal (``reliability_goal.effective_goal``)
     and CO2, CFE and the cost basis from the solver settings. A setting that
     is there but cannot be read raises BasisError naming it."""
-    from services.reliability_goal import availability_criterion, effective_goal
+    from services.reliability_goal import effective_goal
 
     template = dict(template or {})
     config = dict(solver_config or {})
@@ -597,17 +690,18 @@ def default_basis(
         "frequency_band" in freq,
         f"the {frequency_profile} profile no longer states its continuous frequency band",
     )
+    settings = settings_criteria(template, config)
     criteria = {
-        "availability": availability_criterion(goal),
+        "availability": settings["availability"],
         "poc_ramp": _poc_ramp(template),
         "thd": pq["thd"],
         "pst": pq["pst"],
         "unbalance": pq.get("unbalance", UNBALANCE_PLACEHOLDER),
         "frequency_band": freq["frequency_band"],
         "voltage_band": pq["voltage_band"],
-        "co2": _co2(config),
-        "cfe": _cfe(config),
-        "cost_basis": _cost_basis(config),
+        "co2": settings["co2"],
+        "cfe": settings["cfe"],
+        "cost_basis": settings["cost_basis"],
     }
     return validate(
         {

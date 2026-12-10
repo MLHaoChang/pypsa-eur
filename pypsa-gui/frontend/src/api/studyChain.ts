@@ -1,6 +1,7 @@
 // The study chain's assumptions summary, `GET /projects/{name}/study-chain/assumptions`
 // (`services/study_chain/data_gaps.py`, DC chain 05). One row per assumption.
 import client from './client'
+import { nk } from '../utils/queryKeys'
 
 export type AssumptionProvenance =
   'library' | 'user' | 'imported' | 'measured' | 'assumed' | 'client-supplied' | 'datasheet'
@@ -88,6 +89,8 @@ export interface StudyBoundary {
   assets_in: string[]
   assets_out: string[]
   grid_role: 'island' | 'grid_connected' | 'both'
+  /** Why the boundary was last changed (40b S2b); absent on the template default. */
+  note?: string
 }
 
 export interface StudyBasis {
@@ -101,10 +104,36 @@ export interface StudyBasisState {
   basis: StudyBasis | null
   default: boolean
   problem: string | null
+  /** The criteria a stored basis changed from the template default (40b S2); settings never listed. */
+  overridden?: string[]
+  /** The template default of each overridden criterion, so a view shows what the change departs from. */
+  defaults?: Record<string, StudyCriterion>
 }
+
+/** The study basis's query key (`GET /study-chain`). Every write that moves the basis
+ *  invalidates it: the basis writes, a goal or solver-settings save, a finance save. */
+export const studyBasisKey = (project: string | null) => nk(project, 'study-chain', 'state')
 
 export const studyBasisApi = {
   get: (project: string) =>
     client.get(`/projects/${encodeURIComponent(project)}/study-chain`, { skipErrorToast: true } as never)
       .then(r => (r.data as { basis: StudyBasisState }).basis),
+  /** Override one criterion as a user choice, with why. 422 names the criterion and field; nothing is stored. */
+  putCriterion: (project: string, cid: string, value: StudyCriterion['value'], note: string) =>
+    client.put(
+      `/projects/${encodeURIComponent(project)}/study-chain/basis/criteria/${encodeURIComponent(cid)}`,
+      { value, note }, { skipErrorToast: true } as never,
+    ).then(r => r.data as StudyBasisState),
+  /** Put one criterion back to the template default (undo an override). */
+  deleteCriterion: (project: string, cid: string) =>
+    client.delete(
+      `/projects/${encodeURIComponent(project)}/study-chain/basis/criteria/${encodeURIComponent(cid)}`,
+      { skipErrorToast: true } as never,
+    ).then(r => r.data as StudyBasisState),
+  /** Replace the system boundary, with why (required); the criteria stay as stored. */
+  putBoundary: (project: string, boundary: StudyBoundary, note: string) =>
+    client.put(
+      `/projects/${encodeURIComponent(project)}/study-chain/basis/boundary`,
+      { ...boundary, note }, { skipErrorToast: true } as never,
+    ).then(r => r.data as StudyBasisState),
 }

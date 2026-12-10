@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import { confirmToast } from '../utils/toasts'
 import { networkApi } from '../api/network'
 import { formatApiDetail } from '../api/client'
-import { simulationApi } from '../api/simulation'
+import { simulationApi, resultsApi } from '../api/simulation'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { PageHeader, RowGrid, StatCard } from '../components/PageKit'
@@ -136,6 +136,14 @@ export default function ModelHorizon() {
     queryFn: networkApi.getInvestmentPeriods,
   })
   const { data: cfg } = useQuery({ queryKey: nk(currentProject, 'solverConfig'), queryFn: simulationApi.getSolverConfig })
+  // A project made from site stages carries each stage's peak in its per-period
+  // load already (homer-parity 04d): the Load growth row says so.
+  const { data: siteTemplate } = useQuery({
+    queryKey: ['eh-template', currentProject],
+    queryFn: () => resultsApi.getEhTemplate(currentProject ?? '', { quiet: true }),
+    enabled: !!currentProject, staleTime: 60_000,
+  })
+  const stagesSetLoad = (siteTemplate?.projected_load?.length ?? 0) > 0
 
   // ── Snapshot-range scratch state (single-period mode) ───────────────────
   const [start, setStart] = useState('')
@@ -919,6 +927,7 @@ export default function ModelHorizon() {
             updateLoadScalersByCarrier.mutate(loadScalerEdit(cfg ?? {}, carrier, period, value))
           }}
           loadScalerPending={updateLoadScalersByCarrier.isPending}
+          stagesSetLoad={stagesSetLoad}
           loadGrowthPctPerYear={cfg?.load_growth_pct_per_year ?? {}}
           loadGrowthBaseYear={cfg?.load_growth_base_year ?? null}
           loadScalersDerived={cfg?.load_scalers_derived ?? {}}
