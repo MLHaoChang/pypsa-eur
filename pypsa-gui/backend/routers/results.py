@@ -2785,7 +2785,7 @@ def post_investment_case_sensitivities(user: User | None = Depends(optional_user
         _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message": "save the project first: the steps solve its saved copy"})
     if dirty_state.is_dirty(ctx):
         _ics_refuse({"error_kind": "ic_sensitivity_unsaved", "message":
-                    "save the project first: the steps solve its saved copy, and it has unsaved edits"})
+                    "save the project first: the steps solve its saved copy, and the open project has unsaved changes"})
     cfg = _state.get("solver_config")
     campus = _ic_read_campus(getattr(cfg, "finance", None))
     if campus.extras:

@@ -50,11 +50,12 @@ def _saved_matches_solve(ctx) -> bool:
     """A queued job solves the SAVED file: it re-solves the current results only
     when the saved inputs are the ones the open project's last solve used."""
     from services import chat_tools, project_registry
-    from services.workflow_tools import _load_context, _network_input_fingerprint
+    from services.workflow_tools import _load_context, matching_input_fingerprint
     with chat_tools._acting() as (db, user):
         project = project_registry.resolve_project(db, user, str(ctx.project_uuid))
     saved = _load_context(project)
-    return _network_input_fingerprint(saved) == ctx.network.meta.get("assistant_solve_input_fingerprint")
+    solved = ctx.network.meta.get("assistant_solve_input_fingerprint")
+    return matching_input_fingerprint(saved, solved) == solved
 
 
 def _latest_completed_run() -> dict | None:

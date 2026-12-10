@@ -837,6 +837,37 @@ def test_the_route_reads_a_run_whose_step_job_is_gone_as_stopped(
     assert S.read_record(str(tmp_path))["status"] == "aborted"
 
 
+def test_an_unsaved_project_is_refused_in_the_status_bars_words(client, monkeypatch):
+    """Finance-2 walkthrough 04: the refusal reads the flag the status bar reads
+    (`unsaved`, which a solve sets with no undoable edit), so it names unsaved
+    changes, never "edits" the user did not make."""
+    from routers import results as R
+    from services import dirty_state
+    from services.finance import investment_case_runner as icr
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(R, "_ics_stored_report", lambda: {"npv_at_wacc": 1.0})
+    monkeypatch.setattr(R, "_ic_current_assumptions", lambda: (("h", {}), None))
+    monkeypatch.setattr(
+        icr, "staleness", lambda stored, current, reason=None: {"stale": False}
+    )
+    ctx = PyPSAService.get_active_context()
+    monkeypatch.setattr(ctx, "storage_dir", "/nonexistent", raising=False)
+    monkeypatch.setattr(ctx, "loaded_project", "P", raising=False)
+    dirty_state.mark_dirty(ctx)
+    try:
+        r = client.post(SENS)
+    finally:
+        dirty_state.clear(ctx)
+    assert r.status_code == 409, r.text
+    detail = r.json()["detail"]
+    assert detail["error_kind"] == "ic_sensitivity_unsaved"
+    assert detail["message"] == (
+        "save the project first: the steps solve its saved copy, "
+        "and the open project has unsaved changes"
+    )
+
+
 def _solved_with_an_idle_battery():
     """A network shaped like a solve whose battery never dispatches: its
     `p` and `state_of_charge` are all 0.0 (the data-centre template's UPS
