@@ -75,6 +75,19 @@ describe('Exports › results workbook refused as out of date', () => {
     expect(within(tab).queryByTestId('workbook-stale')).toBeNull()
   })
 
+  it('another format clears the notice, and coming back to the workbook does not bring it back', async () => {
+    vi.mocked(ioApi.exportResultsWorkbook).mockRejectedValueOnce(new WorkbookStaleError(STALE))
+    const tab = await openWorkbook()
+    fireEvent.click(download(tab))
+    await within(tab).findByTestId('workbook-stale')
+    fireEvent.click(within(tab).getByDisplayValue('netcdf'))
+    expect(within(tab).queryByTestId('workbook-stale')).toBeNull()
+    fireEvent.click(within(tab).getByDisplayValue('workbook'))
+    await within(tab).findByTestId('workbook-picker')
+    expect(within(tab).queryByTestId('workbook-stale')).toBeNull()
+    expect(within(tab).queryByRole('button', { name: 'Export the last run' })).toBeNull()
+  })
+
   it('a new run clears the notice', async () => {
     vi.mocked(ioApi.exportResultsWorkbook).mockRejectedValueOnce(new WorkbookStaleError(STALE))
     useUIStore.setState({ uiMode: 'expert', currentProject: 'p', projectName: 'p', ioModalFormat: 'workbook' })
