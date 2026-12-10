@@ -3,7 +3,7 @@
 
 # A kept run out of date exports from its own solve snapshot
 
-Status: in-progress
+Status: done
 Review: GK B, UX
 Size: S
 Source: owner decision RPT-09-SNAP-1 (follow-up of reports 09)
