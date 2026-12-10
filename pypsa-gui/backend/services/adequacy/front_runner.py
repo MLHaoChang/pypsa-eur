@@ -24,52 +24,39 @@ from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
 
-# The project files a capacity solve reads through its context's
-# ``storage_dir`` (C#02, GK A F2-1): the island sidecar and its cuts and
-# campus frequency (``solver/island.py``), and the template marker the reserve
-# products and DC curtailment read (``template_marker``; a sensitivity case or
-# scenario child also reads its base project's marker through the database).
-# The front copies them once at start, so every point solves one set of
-# inputs and nothing a solve does can land in the open project.
-FRONT_SIDECARS = (
-    "island_config.json",
-    "island_cuts.json",
-    "campus_electrical/campus_input.yaml",
-    "eh_template.json",
-    "sensitivity_case.json",
-    "metadata.json",
-)
+# The front solves against a private copy of the project files a solve
+# reads through its context's ``storage_dir`` (C#02, GK A F2-1), named by
+# ``solve_capture.sidecars()`` (the queued solve's capture set: the island
+# sidecar, its cuts and campus file, the template marker and the grid limits).
+# The marker is copied from where ``template_marker`` reads it, a sensitivity
+# case's base included. Every point then solves one set of inputs, and
+# nothing a solve does can land in the open project.
 
 
-def _digests(project_dir) -> dict[str, str | None]:
-    """sha256 of each of ``FRONT_SIDECARS`` in ``project_dir``; None when absent."""
-    import hashlib
-    import pathlib
+def _digests(project_dir) -> dict[str, str]:
+    """sha256 of each solve sidecar present for ``project_dir``."""
+    from services import solve_capture
 
-    out: dict[str, str | None] = {}
-    for rel in FRONT_SIDECARS:
-        path = pathlib.Path(project_dir) / rel
-        out[rel] = (
-            hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
-        )
-    return out
+    return solve_capture.sidecar_hashes(project_dir)
 
 
-def _snapshot_sidecars(project_dir) -> tuple[str | None, dict[str, str | None] | None]:
-    """A private temporary copy of the project's ``FRONT_SIDECARS`` and their
+def _snapshot_sidecars(project_dir) -> tuple[str | None, dict[str, str] | None]:
+    """A private temporary copy of the project's solve sidecars and their
     digests, or (None, None) for a project with no directory (unsaved)."""
     import pathlib
     import shutil
     import tempfile
 
+    from services import solve_capture
+
     if not project_dir:
         return None, None
     snap = pathlib.Path(tempfile.mkdtemp(prefix="pypsa-front-inputs-"))
-    for rel in FRONT_SIDECARS:
-        src = pathlib.Path(project_dir) / rel
-        if src.is_file():
-            (snap / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, snap / rel)
+    for name in solve_capture.sidecars():
+        src = solve_capture._source(pathlib.Path(project_dir), name)
+        if src is not None:
+            (snap / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, snap / name)
     # Digests of the copies, so the basis is what the points actually read.
     return str(snap), _digests(snap)
 
