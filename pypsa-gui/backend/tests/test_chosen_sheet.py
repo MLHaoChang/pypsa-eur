@@ -307,3 +307,20 @@ def _chosen(network="a" * 64, grid="sagc-2026"):
 )
 def test_stale_is_fresh_stale_or_unknown(chosen, net, grid, want):
     assert C.stale(chosen, network_sha256=net, grid_code=grid) == want
+
+
+def test_choose_refuses_a_row_not_converged_even_if_it_carries_a_sheet(tmp_path):
+    row = _row("A") | {"status": "not_converged"}
+    with pytest.raises(C.ChooseRefusal) as exc:
+        C.choose(tmp_path, _record([row]), "A")
+    assert exc.value.status == 422
+
+
+def test_choose_reads_a_record_with_no_rows_or_a_sheet_with_no_flags(tmp_path):
+    with pytest.raises(C.ChooseRefusal) as exc:
+        C.choose(tmp_path, _record() | {"rows": None}, "A")
+    assert exc.value.status == 404
+    row = _row("A")
+    row["sheet"] = {k: v for k, v in row["sheet"].items() if k != "flags"}
+    chosen = C.choose(tmp_path, _record([row]), "A")
+    assert chosen["sheet_flag_count"] == 0 and isinstance(chosen["chosen_at"], float)
