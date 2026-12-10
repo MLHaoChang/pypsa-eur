@@ -504,11 +504,11 @@ def test_a_stale_run_export_takes_nothing_written_after_the_edit(
     assert all(state[k] is v for k, v in kept.items())
 
 
-@pytest.mark.parametrize("break_copy", ["tag", "settings", "backup"])
+@pytest.mark.parametrize("break_copy", ["tag", "fingerprint", "settings", "backup"])
 def test_the_flag_is_offered_only_when_the_copy_exports(
     client, site, session_ctx, break_copy
 ):  # noqa: F811
-    """GK B S4: a copy that cannot be served (another solve's tag, unreadable settings, no backup spec)
+    """GK B S3/S4: a copy that cannot be served (another solve's tag or inputs, unreadable settings, no backup spec)
     gives the plain refusal with no `stored_export`, on the export and the chooser alike."""
     from routers.results import WORKBOOK_STALE_MESSAGE
 
@@ -517,6 +517,8 @@ def test_the_flag_is_offered_only_when_the_copy_exports(
     meta = solve_snapshot.held(session_ctx(client)).meta
     if break_copy == "tag":
         meta[solve_snapshot.TAG_KEY] = "another-solve"
+    elif break_copy == "fingerprint":
+        meta[solve_snapshot.FINGERPRINT_KEY] = "another-input-set"
     elif break_copy == "settings":
         meta[solve_snapshot.CFG_KEY] = "not json"
     else:
