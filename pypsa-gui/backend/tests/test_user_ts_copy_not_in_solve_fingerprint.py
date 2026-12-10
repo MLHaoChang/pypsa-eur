@@ -189,6 +189,21 @@ def test_boundaries_read_stale_unless_bytes_and_indexes_match():
     n = _network()
     n.loads_t.p_set = n.loads_t.p_set.astype(object)
     assert W._keep_unless_network_copy(n, load, n.loads_t.p_set["site"].copy())
+    # The same bytes in another dtype stay: int64 zeros and float64 zeros share every byte.
+    n = _network()
+    n.loads_t.p_set["site"] = 0.0
+    zeros = pd.Series(np.zeros(len(n.snapshots), dtype="int64"), index=n.snapshots)
+    assert zeros.to_numpy().tobytes() == n.loads_t.p_set["site"].to_numpy().tobytes()
+    assert W._keep_unless_network_copy(n, load, zeros)
+    # A network column whose own index is not the snapshots stays, though the stored copy's index is.
+    n = _network()
+    shifted = n.loads_t.p_set.set_axis(n.snapshots + pd.Timedelta("1h"))
+    n.loads_t.p_set = shifted
+    assert not n.loads_t.p_set.index.equals(n.snapshots)
+    assert W._keep_unless_network_copy(n, load, shifted["site"].set_axis(n.snapshots))
+    # A key naming no component of the network stays.
+    assert _kept(lambda n: n.loads_t.p_set["site"].copy(), ("widgets", "p_set", "site"))
+    assert _kept(lambda n: n.loads_t.p_set["site"].copy(), (1, "p_set", "site"))
     # A tz-aware copy of a naive index stays.
     assert _kept(lambda n: n.loads_t.p_set["site"].set_axis(n.snapshots.tz_localize("UTC")), load)
 

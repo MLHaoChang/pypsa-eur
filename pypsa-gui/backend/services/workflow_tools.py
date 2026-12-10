@@ -702,6 +702,16 @@ class InputRecipe:
     narrows_previous: bool
 
 
+def _hashed_series(component, unused=None) -> list[str]:
+    """The series attributes of `component` the input walk hashes, in walk order: its input attributes that
+    hold a series table, less the unused extra ports (`_unused_extra_ports`). The walk and recipe v3's copy
+    rule both read this one list."""
+    defaults = component.defaults
+    unused = _unused_extra_ports(component) if unused is None else unused
+    return [name for name in sorted(component.dynamic)
+            if name in defaults.index and "Input" in str(defaults.at[name, "status"]) and name not in unused]
+
+
 def _keep_every_series(n, key, series) -> bool:
     return True
 
@@ -713,7 +723,7 @@ def _keep_unless_network_copy(n, key, series) -> bool:
     the fingerprint although no input changed.
 
     Dropped only under GK B's B1-B3: the key names a component, attribute and asset whose column the walk
-    hashes (an input series, not an unused extra port); both indexes equal the snapshots exactly; and the
+    hashes (`_hashed_series`, the walk's own list); both indexes equal the snapshots exactly; and the
     values are byte-identical in the same dtype. Anything else is kept, so a doubt reads stale, never
     current."""
     if not (isinstance(key, tuple) and len(key) == 3):
@@ -722,12 +732,10 @@ def _keep_unless_network_copy(n, key, series) -> bool:
     component = getattr(n.components, str(comp), None) if isinstance(comp, str) else None
     if component is None:
         return True
-    defaults = component.defaults
-    if (attr not in defaults.index or "Input" not in str(defaults.at[attr, "status"])
-            or attr in _unused_extra_ports(component)):
+    if attr not in _hashed_series(component):
         return True
-    frame = component.dynamic.get(attr) if hasattr(component.dynamic, "get") else None
-    if frame is None or asset not in frame.columns or not frame.columns.is_unique:
+    frame = component.dynamic[attr]
+    if asset not in frame.columns or not frame.columns.is_unique:
         return True
     column = frame[asset]
     if not (series.index.equals(n.snapshots) and column.index.equals(n.snapshots)):
@@ -878,9 +886,8 @@ def _walk_digests(ctx, forms, recipes=None):
             parts[True].append(str(component.name))
             parts[True].append(_exact_frame_json(defaults.loc[columns, ['type', 'unit', 'status']]))
         frame(component.static[columns])
-        for name in sorted(component.dynamic):
-            if name in defaults.index and "Input" in str(defaults.at[name, "status"]) and name not in unused:
-                frame(component.dynamic[name], iso=True)
+        for name in _hashed_series(component, unused):
+            frame(component.dynamic[name], iso=True)
     # AS-02: a split storage's custom Store columns (hours, C-rate) change the
     # LP. Appended only when a Store carries them, so the fingerprint of a
     # network without one stays byte-identical.
