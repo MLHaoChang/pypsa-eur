@@ -444,6 +444,21 @@ CAMPUS_FILE_TOOLS = frozenset(
         "campus_reset_grid_limit",
     }
 )
+# AA 40 (b): grid-code tools, read back from the files under grid_codes/
+# (harness.grid_code_readback).
+GRID_CODE_TOOLS = frozenset(
+    {
+        "campus_upload_grid_code_document",
+        "campus_delete_grid_code_document",
+        "campus_extract_grid_code",
+        "campus_new_grid_code_draft",
+        "campus_save_grid_code_draft",
+        "campus_confirm_grid_code_limit",
+        "campus_delete_grid_code_draft",
+        "campus_publish_grid_code",
+        "campus_delete_published_grid_code",
+    }
+)
 # Every tool that gets a write `_outcome`; the loop's projection reads this.
 WRITE_TOOLS = (
     ROW_WRITE_TOOLS
@@ -452,6 +467,7 @@ WRITE_TOOLS = (
     | PENDING_TOOLS
     | STORE_TOOLS
     | CAMPUS_FILE_TOOLS
+    | GRID_CODE_TOOLS
 )
 _MAX_PATHS = 5
 
@@ -553,6 +569,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import campus_file_readback
 
         return campus_file_readback.note(tool, args)
+    if tool in GRID_CODE_TOOLS:
+        from harness import grid_code_readback
+
+        return grid_code_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1188,6 +1208,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import campus_file_readback
 
         return {"version": VERSION, **campus_file_readback.project_raised(note)}
+    if tool in GRID_CODE_TOOLS:
+        from harness import grid_code_readback
+
+        return {"version": VERSION, **grid_code_readback.project_raised(note)}
     return None
 
 
@@ -1217,6 +1241,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import campus_file_readback
 
         return {"version": VERSION, **campus_file_readback.project(note)}
+    if note and note.get("tool") in GRID_CODE_TOOLS:
+        from harness import grid_code_readback
+
+        return {"version": VERSION, **grid_code_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 
