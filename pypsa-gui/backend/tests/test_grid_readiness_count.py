@@ -61,6 +61,11 @@ def test_not_run_is_not_evaluated_never_zero():
     )
 
 
+def test_unreadable_wins_over_rows_that_were_read():
+    c = readiness_count(SUMMARY, [_row("pass")], unreadable=True)
+    assert c["after_run"]["state"] == "unreadable" and c["after_run"]["pass"] is None
+
+
 def test_an_empty_table_is_not_run_too():
     assert readiness_count(SUMMARY, [])["after_run"]["state"] == "not_run"
 
@@ -211,3 +216,10 @@ def test_a_missing_file_or_a_corrupt_manifest_is_unreadable_never_fresh(
         "services.project_registry.project_dir", lambda project: tmp_path
     )
     assert G._campus_after_run("p") == (None, False, True)
+
+
+def test_a_header_only_table_is_not_run_even_with_no_manifest(run_dir):
+    run, cs = run_dir
+    (run / cs.COMPLIANCE_CSV).write_text("check,status_with_measures,detail\n")
+    (run / cs.CAMPUS_MANIFEST).unlink()
+    assert G._campus_after_run("p") == ([], False, False)

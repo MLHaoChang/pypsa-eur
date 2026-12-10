@@ -71,3 +71,66 @@ def test_a_period_over_its_own_limit_is_named_with_its_figures():
         "2027: peak import 20.0 MW of 15.0 MW · 2035: peak import 40.0 MW of 55.0 MW"
     )
     assert "2027" in cell.split("2035")[1] and "exceeds" in cell
+
+
+# ── the guards of the dedupe and of the per-period cell (mutant survivors) ──
+def _ledger(*rows):
+    return flow_service._assumed_items({"ledger": list(rows)})
+
+
+LOSSES = {
+    "item": "PoC and transformer losses",
+    "value": "efficiency 1.0",
+    "source": "assumed",
+}
+EFF = {
+    "item": "import_efficiency",
+    "value": 1,
+    "source": "assumed",
+    "label": "Import efficiency",
+}
+
+
+def test_the_losses_row_stays_when_no_assumed_import_efficiency_owns_the_input():
+    assert any(
+        i["message"].startswith("PoC and transformer losses") for i in _ledger(LOSSES)
+    )
+    assert any(
+        i["message"].startswith("PoC and transformer losses")
+        for i in _ledger(LOSSES, {**EFF, "source": "template"})
+    )
+    assert any(
+        i["message"].startswith("PoC and transformer losses")
+        for i in _ledger(LOSSES, {**EFF, "item": "other"})
+    )
+    assert not any(
+        i["message"].startswith("PoC and transformer losses")
+        for i in _ledger(LOSSES, EFF)
+    )
+
+
+def test_another_assumed_row_is_never_dropped_by_the_dedupe():
+    other = {"item": "tariff clock", "value": "UTC", "source": "assumed"}
+    assert any(i["message"].startswith("Tariff clock") for i in _ledger(other, EFF))
+
+
+def test_a_template_without_a_ledger_has_no_assumed_rows():
+    assert flow_service._assumed_items({}) == []
+    assert flow_service._assumed_items({"ledger": None}) == []
+
+
+def test_the_per_period_cell_falls_back_unless_every_figure_is_there():
+    ok = {
+        "grid_connection_by_period": {"2027": 15.5},
+        "grid_import_peak_by_period": {"2027": 12.1},
+    }
+    assert E._each_period_cell(ok, []) is not None
+    assert E._each_period_cell(ok, None) is None  # the limit does not move
+    assert E._each_period_cell({**ok, "grid_connection_by_period": None}, []) is None
+    assert E._each_period_cell({**ok, "grid_connection_by_period": {}}, []) is None
+    assert E._each_period_cell({**ok, "grid_import_peak_by_period": None}, []) is None
+    assert E._each_period_cell({**ok, "grid_import_peak_by_period": {}}, []) is None
+    assert (
+        E._each_period_cell({**ok, "grid_import_peak_by_period": {"2030": 1.0}}, [])
+        is None
+    )  # no shared period
