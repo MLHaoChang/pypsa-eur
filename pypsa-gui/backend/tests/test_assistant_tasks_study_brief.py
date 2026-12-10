@@ -278,7 +278,7 @@ def test_cop1_turn_continue_for_a_plan_not_paused_is_refused(session):
 
 def test_unreadable_inputs_fail_closed(session, monkeypatch):
     task = edit_plan(session, 'unreadable')
-    monkeypatch.setattr(tasks, '_fingerprint', lambda: None)
+    monkeypatch.setattr(tasks, '_fingerprint', lambda recorded=None: None)
     assert chat_tools.get_task(task['task_id'])['brief_stale'] == 'inputs_changed_outside_plan'
     refused('task_brief_stale', tasks.admit, session, 'update_component', edit(25.0))
 

@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { commercialApi, type BillingPayload, type CfeScorePayload } from '../../api/commercial'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
+import { figureHint, figureName } from '../../utils/figureWords'
 import EmptyState from '../../components/EmptyState'
 import { InputsLink, NoFigures, amountText, currencySymbol, idWords, fmtMwh, fmtPrice, periodLabel, useProjectCurrency } from './commercialResults'
 
@@ -27,7 +28,7 @@ export const settledPrice = (l: Line): number | null =>
 
 const periodKey = (l: Line) => (l.period == null ? '_' : String(l.period))
 
-export const CFE_LABEL = 'Carbon-free energy (CFE) score'
+export const CFE_LABEL = figureName('cfe_score')
 
 export function CfeScoreLine({ cfe }: { cfe: CfeScorePayload | null }) {
   const rows = Object.entries(cfe?.per_period ?? {})
@@ -35,7 +36,7 @@ export function CfeScoreLine({ cfe }: { cfe: CfeScorePayload | null }) {
     .filter(([, s]) => s != null && Number.isFinite(s))
   if (rows.length === 0) return null
   return (
-    <p className="text-[11.5px] text-text" data-testid="cfe-score">
+    <p className="text-[11.5px] text-text" data-testid="cfe-score" title={figureHint('cfe_score')}>
       {CFE_LABEL}:{' '}
       {rows.map(([k, s], i) => (
         <span key={k} className="font-mono">{i > 0 ? ', ' : ''}{rows.length > 1 || k !== '_' ? `${periodLabel(k)} ` : ''}{(s! * 100).toFixed(1)} %</span>

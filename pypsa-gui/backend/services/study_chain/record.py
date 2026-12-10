@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import datetime as _dt
 from typing import Any
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from harness.guards import fingerprint
 from services.study_chain import basis as B
@@ -435,6 +435,7 @@ def evaluate(
     ledger: Iterable[Any] | None,
     *,
     network_fingerprint: str | None = None,
+    network_match: Callable[[str], str | None] | None = None,
     attempts: Mapping[str, Any] | None = None,
     store_problem: str | None = None,
     basis: Mapping | None = None,
@@ -518,7 +519,9 @@ def evaluate(
         if pinned is not None:
             if network_fingerprint is None:
                 unknown = True
-            elif network_fingerprint != pinned:
+            elif (
+                network_match(pinned) if network_match else network_fingerprint
+            ) != pinned:
                 because.append("network")
         for up in UPSTREAM[stage]:
             if status_of[up] not in RECORD_STATUSES:

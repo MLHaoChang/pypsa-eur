@@ -416,3 +416,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Cache reads were ~97% of tokens, and long-lived sessions carried big docs on every turn.** The chat-harness README had grown to 200 KB (~50k tokens) of per-feature reference behind an "AGENTS.md: read it first" pointer; the gatekeeper rule file to 72 KB of rulings from both review areas.
   - Fix: a must-read doc holds only what every reader needs (the contract, the shared rules) plus a one-line index; per-feature or per-area material moves to its own file, read only when the change touches it. A CI guard caps each must-read file's bytes, so it cannot regrow: the fix for "over cap" is another split, not a higher cap.
   - Lives in: reference repo `.github/scripts/doc_size_guard.py` (Guards job), `pypsa-gui/backend/harness/docs/`, `docs/agents/review-gk-a.md` / `review-gk-b.md`.
+
+## 9 Dec 2026: a skipped check let a contract break through
+
+- **A test that compares with a frozen base commit skipped in the shallow clones CI and the gate use.** A change passed both and turned master red.
+  - Fix: the test fetches the base commit itself and fails, not skips, when `CI` or `PREMERGE` is set; `premerge.sh` exports `PREMERGE=1`.
+  - Lives in: `scripts/coord/premerge.sh`. A skip that guards a gate should fail under CI.

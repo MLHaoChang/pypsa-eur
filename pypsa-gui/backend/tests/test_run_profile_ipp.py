@@ -861,7 +861,7 @@ def test_a_case_is_admitted_with_the_solve_budget_used_up_but_a_solve_is_not(
     task = {"task_id": "t", "project_id": "p", "owner_id": "u"}
     session = SimpleNamespace(owner_user_id="u")
     ctx = SimpleNamespace(project_uuid="p")
-    monkeypatch.setattr(run_envelope, "_fingerprint", lambda c: "f")
+    monkeypatch.setattr(run_envelope, "_fingerprint", lambda c, recorded=None: "f")
     from services import assistant_tasks
 
     monkeypatch.setattr(assistant_tasks, "_stale", lambda t, current: False)

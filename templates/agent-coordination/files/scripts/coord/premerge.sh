@@ -77,6 +77,10 @@ git fetch -q "$remote" \
   "+refs/heads/$base_branch:$base_ref" \
   "+${PREMERGE_HEAD_REF:-refs/pull/$pr/head}:$pr_ref"
 
+# Tests that compare with a frozen base commit skip in a shallow clone. Tell them they are
+# running under the gate so they fail instead (fetch the base commit here if you have one).
+export PREMERGE=1
+
 head=$(git rev-parse "$pr_ref")
 base_sha=$(git rev-parse "$base_ref")
 mbase=$(git merge-base "$base_sha" "$head")

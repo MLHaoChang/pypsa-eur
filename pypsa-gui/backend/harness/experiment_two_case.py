@@ -158,7 +158,9 @@ def advance(root, record, session):
         with chat_tools._acting() as (db, user):
             saved = wt._load_context(project_registry.resolve_project(db, user, record['project_id']))
         if (dirty_state.is_dirty(ex.PyPSAService.get_active_context())
-                or wt._network_input_fingerprint(saved, exact=True) != record['preflight']['exact_input_fingerprint']):
+                or wt.matching_input_fingerprint(  # under every recipe (FP-OLD-1)
+                    saved, record['preflight']['exact_input_fingerprint'], exact=True)
+                != record['preflight']['exact_input_fingerprint']):
             ex._refuse('experiment_baseline_not_saved', 'Save the exact baseline before arming cases.')
         data = _template(record)
         data['started_at'] = engine._clock()
