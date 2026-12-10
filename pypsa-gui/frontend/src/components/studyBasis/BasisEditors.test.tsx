@@ -131,7 +131,7 @@ describe('Expert study basis edits (40b S2b)', () => {
 
   it('an overridden row shows what it departs from and puts back the template default', async () => {
     const get = mount(false, OVERRIDDEN)
-    expect((await screen.findByTestId('study-basis-row-frequency_band-departs')).textContent).toBe('Grid code: 49 to 51 Hz')
+    expect((await screen.findByTestId('study-basis-row-frequency_band-departs')).textContent).toBe('Template default: 49 to 51 Hz')
     expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('Set by you')
     expect(screen.queryByTestId('study-basis-row-thd-departs')).toBeNull()
     const del = vi.spyOn(studyBasisApi, 'deleteCriterion').mockResolvedValue(STATE)
@@ -140,7 +140,7 @@ describe('Expert study basis edits (40b S2b)', () => {
     fireEvent.click(screen.getByTestId('study-basis-edit-frequency_band-reset'))
     await waitFor(() => expect(del).toHaveBeenCalledWith('p', 'frequency_band'))
     await waitFor(() => expect(screen.queryByTestId('study-basis-row-frequency_band-departs')).toBeNull())
-    expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('Grid code')
+    expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('Template default')
   })
 
   it('a row not overridden offers no way back', async () => {
