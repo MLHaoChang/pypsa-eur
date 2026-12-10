@@ -94,8 +94,10 @@ async function runStudy(ctx, label) {
 async function openResultsTab(ctx, group, label) {
   const { page } = ctx
   await L.chooseMode(ctx, 'Expert')
-  await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
-  await page.getByTestId(`results-group-${group}`).click()
+  // The sidebar row toggles the panel: click it only when the Results panel is not open.
+  const groupButton = page.getByTestId(`results-group-${group}`)
+  if (!(await groupButton.isVisible())) await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
+  await groupButton.click()
   await page.getByText(label, { exact: true }).locator('visible=true').first().click()
 }
 
