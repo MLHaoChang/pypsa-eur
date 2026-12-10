@@ -62,7 +62,7 @@ export default function BranchLoading({ from, to, enabled }: { from: number; to:
         r.mean_util_pct ?? '', r.h_at_limit ?? '', r.h_over_limit ?? '']))}>Export shown loading CSV</button>
     {data.rows_truncated && <p role="status">Showing the first 500 ranked branches.</p>}
     <div className="overflow-auto max-h-80 border border-border rounded">
-      <table className="w-full text-xs"><thead><tr>{['Branch', 'Basis', 'Rating MVA', 'Configured MVA', 'Optimized MVA (s_nom_opt)', 'Peak flow', 'Weighted mean flow', 'Peak limit %', 'Peak rating %', 'Weighted mean limit %', 'At limit h', 'Over limit h', 'Coverage'].map(t => <th key={t} className="p-2 text-left">{t}</th>)}</tr></thead>
+      <table className="w-full text-xs"><thead><tr>{['Branch', 'Basis', 'Rating MVA', 'Configured MVA', 'Optimised MVA', 'Peak flow', 'Weighted mean flow', 'Peak limit %', 'Peak rating %', 'Weighted mean limit %', 'At limit h', 'Over limit h', 'Coverage'].map(t => <th key={t} className="p-2 text-left">{t}</th>)}</tr></thead>
         <tbody>{rows.map(r => {
           const highlighted = highlight?.component === r.class && highlight.name === r.name
           return (

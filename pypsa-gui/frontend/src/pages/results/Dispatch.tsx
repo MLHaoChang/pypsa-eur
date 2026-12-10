@@ -3686,7 +3686,7 @@ function FullLoadHoursSection(props: {
             : 'Aggregated view shows the arithmetic mean of FLH across all periods where the asset had non-zero capacity (so vintages that aren’t built yet don’t drag the average to zero).'}
           {' '}Generator FLH uses dispatch p (≥ 0); storage FLH counts discharge only (positive p);
           link FLH counts |p0| in both directions. Capacity per period comes from vintage results
-          (cumulative built by that period) and falls back to the final p_nom_opt.
+          (cumulative built by that period) and falls back to the final optimised capacity.
         </p>
       </header>
 
