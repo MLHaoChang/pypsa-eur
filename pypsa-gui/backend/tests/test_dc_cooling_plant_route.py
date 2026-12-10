@@ -107,3 +107,23 @@ def test_the_route_is_read_only(
     name = _make(client, tmp_path, monkeypatch, SINGLE, "dc13r_ro")
     r = getattr(client, method)(f"/api/campus-electrical/{name}/dc-cooling-plant")
     assert r.status_code == 405
+
+
+def test_a_user_without_access_to_the_project_is_refused(
+    client,
+    other_org_client,
+    tmp_path,
+    monkeypatch,
+    tmp_projects_dir,
+    project_row,
+    session_ctx,
+):
+    name = _make(
+        client, tmp_path, monkeypatch, SINGLE, "dc13r_acl", {"cooling": STORED}
+    )
+    session_ctx(client)
+    assert _get(client, name).status_code == 200
+    r = _get(other_org_client, name)
+    # Another org's project is a 404, never a 403 (it does not exist for them).
+    assert r.status_code == 404
+    assert "plant" not in r.text

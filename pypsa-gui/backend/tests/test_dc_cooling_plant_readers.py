@@ -189,3 +189,122 @@ def test_the_timeline_demand_carries_the_plants_electricity():
         (pd.Series(it * 1.3, index=n.snapshots) + other.sum(axis=1)).max()
     )
     assert period["demand_mw"] - pue_share > 1.0
+
+
+# ── mutant survivors and review gaps ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize("error", [TypeError("bad"), ValueError("bad")])
+def test_a_plain_error_without_a_field_is_refused_on_the_cooling_block(
+    monkeypatch, error
+):
+    spec = _spec()
+
+    def broken(*a, **k):
+        raise error
+
+    monkeypatch.setattr(P, "resolve", broken)
+    with pytest.raises(P.CoolingPlantUnreadable) as exc:
+        P.no_storage_parts(spec, 0, L._basis_snapshots(spec), IT_MW)
+    assert exc.value.field == "dc_load.cooling"
+    assert str(exc.value).startswith("dc_load.cooling:")
+
+
+@pytest.mark.parametrize("value", [np.nan, 0.0])
+def test_an_efficiency_that_is_nan_or_zero_is_refused(monkeypatch, value):
+    spec = _spec()
+    monkeypatch.setattr(
+        P, "efficiency", lambda plant, t: np.full(np.shape(t), value, dtype=float)
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        with pytest.raises(P.CoolingPlantUnreadable) as exc:
+            P.no_storage_parts(spec, 0, L._basis_snapshots(spec), IT_MW)
+    assert exc.value.field == "dc_load.cooling"
+
+
+def test_peak_pue_without_any_it_load_is_refused():
+    with pytest.raises(P.CoolingPlantUnreadable) as exc:
+        P.peak_pue(np.zeros(4), np.zeros(4))
+    assert exc.value.field == "dc_load.cooling"
+    assert P.peak_pue(np.array([0.0, 2.0]), np.array([5.0, 3.0])) == 1.5
+
+
+def test_facility_parts_reads_the_pue_without_the_plant_and_the_plant_with_it():
+    off = _spec(cooling=None)
+    snaps = L._basis_snapshots(off)
+    it, rest = L.facility_parts(off, snaps, IT_MW)
+    want_it, want_rest = L.hourly_parts(off, snaps, IT_MW)
+    np.testing.assert_array_equal(it, want_it)
+    np.testing.assert_array_equal(rest, want_rest)
+    on = _spec()
+    it, rest = L.facility_parts(on, snaps, IT_MW)
+    p_it, p_fac = P.no_storage_parts(on, 0, snaps, IT_MW)
+    np.testing.assert_array_equal(rest, p_fac - p_it)
+    assert float(((it + rest) / it).max()) == pytest.approx(PEAK_PUE, abs=1e-12)
+
+
+# ── dc_cooling_plant.view (legacy meta, solved basis) ────────────────────────
+
+
+def _network(**body):
+    return T.BUILDERS[SINGLE](load_spec=_spec(**body))
+
+
+@pytest.mark.parametrize("legacy", ["missing", "none"])
+def test_view_reads_a_plant_stored_without_its_type(legacy):
+    n = _network(cooling={"type": "evaporative"})
+    if legacy == "missing":
+        del n.meta[P.META_KEY]["type"]
+    else:
+        n.meta[P.META_KEY]["type"] = None
+    out = P.view(n)
+    (period,) = out["plant"]["periods"].values()
+    assert period["type"] is None
+    assert period["water_modelled"] is True
+    assert out["basis"] == "unsolved"
+
+
+STORE_PLANT = {"type": "evaporative", "storage_mwh_th": 20.0}
+
+
+def _p0(n, columns, fill=0.0):
+    return pd.DataFrame(fill, index=n.snapshots, columns=columns, dtype=float)
+
+
+@pytest.mark.parametrize(
+    "columns, nan",
+    [([], False), ([P.CHARGE], False), ([P.DISCHARGE], False), (None, True)],
+)
+def test_view_with_storage_is_unsolved_until_both_flows_are_whole(columns, nan):
+    n = _network(cooling=STORE_PLANT)
+    assert P.CHARGE in n.links.index
+    p0 = _p0(n, [P.CHARGE, P.DISCHARGE] if columns is None else columns)
+    if nan:
+        p0.iloc[5, 1] = np.nan
+    n.links_t["p0"] = p0
+    out = P.view(n)
+    assert out["basis"] == "unsolved (storage not dispatched)"
+    assert out["run_state"] is None
+
+
+def test_view_with_storage_and_both_flows_is_solved():
+    n = _network(cooling=STORE_PLANT)
+    n.links_t["p0"] = _p0(n, [P.CHARGE, P.DISCHARGE])
+    out = P.view(n)
+    assert out["basis"] == "solved"
+    assert out["run_state"] in {"fresh", "out_of_date"}
+
+
+def test_view_without_storage_needs_served_loads_on_the_snapshots():
+    n = _network(cooling={"type": "dry"})
+    assert P.CHARGE not in n.links.index
+    cols = [P.IT_LOAD, P.COOLING_LOAD]
+    n.loads_t["p"] = pd.DataFrame(0.0, index=n.snapshots[:-1], columns=cols)
+    out = P.view(n)
+    assert out["basis"] == "unsolved" and out["run_state"] is None
+    n.loads_t["p"] = pd.DataFrame(0.0, index=n.snapshots, columns=[P.IT_LOAD])
+    assert P.view(n)["basis"] == "unsolved"
+    n.loads_t["p"] = pd.DataFrame(0.0, index=n.snapshots, columns=cols)
+    out = P.view(n)
+    assert out["basis"] == "solved"
+    assert out["run_state"] in {"fresh", "out_of_date"}

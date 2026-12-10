@@ -249,3 +249,163 @@ def test_the_put_route_turns_the_plant_on_in_one_undo_step(
     assert r.json()["series_changed"] is True
     assert P.STORE in ctx.network.stores.index
     assert len(ctx.undo.stack) == depth + 1
+
+
+# ── mutant survivors and review gaps ─────────────────────────────────────────
+
+
+def _phase_cooling(cooling: dict):
+    preset = T.dc_load_preset(SINGLE)
+    return [{**p, "cooling": cooling} for p in preset["phases"]]
+
+
+def test_a_phase_field_newly_stated_at_its_default_is_a_change():
+    from services.dc_load_update import _stated
+
+    default = P.resolve(_spec(cooling={}), 0).plant.type
+    a = _spec(cooling={}, phases=_phase_cooling({"cop_design": 3.0}))
+    b = _spec(cooling={}, phases=_phase_cooling({"cop_design": 3.0, "type": default}))
+    # The models compare equal; only the stated fields tell them apart.
+    assert a.phases == b.phases
+    assert _stated(a, "phases") != _stated(b, "phases")
+
+
+def test_a_stored_phase_cooling_change_seen_only_in_phases_moves_the_plant(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from services.dc_load_update import update_dc_load
+
+    body = {"cooling": {}, "phases": _phase_cooling({"cop_design": 3.0})}
+    d, tpl = _project(client, tmp_path, monkeypatch, project_row, "dc13_stated", body)
+    n = _build(_spec(**body))
+    assert "type" in n.meta[P.META_KEY]["assumed"]["ALL"]
+    default = P.resolve(_spec(**body), 0).plant.type
+    it = _spec(**body).phases[0].it_mw
+    patch = {"phases": [{"it_mw": it, "cooling": {"cop_design": 3.0, "type": default}}]}
+    out = update_dc_load(d, tpl, patch, n)
+    assert out["series_changed"] is True
+    assert "type" not in n.meta[P.META_KEY]["assumed"]["ALL"]
+
+
+def _plant():
+    return P.capture(_build(_spec(cooling=STORED)))
+
+
+def test_same_plant_none_against_a_plant():
+    from services.dc_load_update import _same_plant
+
+    plant = _plant()
+    assert _same_plant(None, None) is True
+    assert _same_plant(None, plant) is False
+    assert _same_plant(plant, None) is False
+    assert _same_plant(plant, _plant()) is True
+
+
+def test_same_plant_sees_a_timeseries_only_difference():
+    from services.dc_load_update import _same_plant
+
+    a = _plant()
+    # Same keys, different values.
+    b = _plant()
+    eff = b["links_t"]["efficiency"]
+    assert not eff.empty
+    b["links_t"]["efficiency"] = eff + 0.01
+    assert _same_plant(a, b) is False
+    # Different keys.
+    c = _plant()
+    c["links_t"].pop("efficiency")
+    assert _same_plant(a, c) is False
+    assert _same_plant(c, a) is False
+
+
+def test_same_plant_sees_a_scalar_only_difference():
+    from services.dc_load_update import _same_plant
+
+    a, b = _plant(), _plant()
+    b["meta"] = {**b["meta"], "ups_distribution_loss_share": 0.5}
+    assert _same_plant(a, b) is False
+    c = _plant()
+    c["stores"] = c["stores"].assign(e_nom=c["stores"]["e_nom"] + 1.0)
+    assert _same_plant(a, c) is False
+
+
+@pytest.mark.parametrize("value", ["on", 5, [STORED]])
+def test_a_cooling_patch_that_is_not_an_object_is_refused_by_name(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, value
+):
+    from services.dc_load_update import DcLoadUpdateError, update_dc_load
+
+    d, tpl = _project(client, tmp_path, monkeypatch, project_row, "dc13_type", {})
+    n = _build(_spec())
+    with pytest.raises(DcLoadUpdateError) as exc:
+        update_dc_load(d, tpl, {"cooling": value}, n)
+    assert exc.value.field == "dc_load.cooling"
+    assert "dc_load.cooling" in str(exc.value)
+
+
+@pytest.mark.parametrize("phases", [[], "all", {"0": {}}, None])
+def test_turning_the_plant_off_with_a_short_or_odd_phases_patch_is_refused_by_name(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, phases
+):
+    from services.dc_load_update import DcLoadUpdateError, update_dc_load
+
+    body = {"cooling": {}, "phases": _phase_cooling({"cop_design": 3.0})}
+    d, tpl = _project(client, tmp_path, monkeypatch, project_row, "dc13_short", body)
+    n, before = _build(_spec(**body)), _build(_spec(**body))
+    stored = _stored(d)
+    with pytest.raises(DcLoadUpdateError) as exc:
+        update_dc_load(d, tpl, {"cooling": None, "phases": phases}, n)
+    assert exc.value.field == "dc_load.phases"
+    _assert_same_network(n, before)
+    assert _stored(d) == stored
+
+
+def test_drop_phase_cooling_tolerates_a_short_or_odd_patch():
+    from services.dc_load_update import _drop_phase_cooling
+
+    for patched in ([], [{"it_mw": 1.0}], "x", None, 5):
+        phases = [{"it_mw": 1.0, "cooling": {}}, {"it_mw": 2.0, "cooling": {}}]
+        _drop_phase_cooling(phases, patched)
+        assert phases == [{"it_mw": 1.0}, {"it_mw": 2.0}]
+
+
+@pytest.mark.parametrize("element", [5, None, "36", [36.0]])
+def test_a_phase_that_is_not_an_object_is_refused_by_name(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, element
+):
+    from services.dc_load_update import DcLoadUpdateError, update_dc_load
+
+    d, tpl = _project(client, tmp_path, monkeypatch, project_row, "dc13_elem", {})
+    n = _build(_spec())
+    with pytest.raises(DcLoadUpdateError) as exc:
+        update_dc_load(d, tpl, {"phases": [element]}, n)
+    assert exc.value.field == "dc_load.phases[0]"
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_a_profile_write_that_fails_midway_rolls_everything_back(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, case
+):
+    from services.dc_load_update import update_dc_load
+
+    body, patch, _ = CASES[case]
+    d, tpl = _project(client, tmp_path, monkeypatch, project_row, f"dc13m_{case}", body)
+    n, before = _build(_spec(**body)), _build(_spec(**body))
+    stored = _stored(d)
+    real = tpl.apply_dc_profile_to_network
+    calls = []
+
+    def half(network, tid, spec, planning):
+        calls.append(spec)
+        real(network, tid, spec, planning)
+        # The first call is the edit check; the second writes the patch and
+        # fails after the plant and series already moved.
+        if len(calls) == 2:
+            raise RuntimeError("write failed")
+
+    monkeypatch.setattr(tpl, "apply_dc_profile_to_network", half)
+    with pytest.raises(RuntimeError):
+        update_dc_load(d, tpl, patch, n)
+    assert len(calls) == 2
+    _assert_same_network(n, before)
+    assert _stored(d) == stored
