@@ -42,7 +42,7 @@ export type Tab =
 
 const TABS: { id: Tab; label: string; description?: string }[] = [
   { id: 'overview',        label: 'Overview',           description: 'Network counts, solver state, capacity at a glance' },
-  { id: 'capacity',        label: 'Capacity expansion', description: 'p_nom_opt + new CAPEX per carrier, per investment period' },
+  { id: 'capacity',        label: 'Capacity expansion', description: 'Optimised capacity and new capital cost per carrier, per investment period' },
   { id: 'dispatch',        label: 'Dispatch',           description: 'Energy mix per carrier + OPEX, per period' },
   { id: 'loading',         label: 'Line loading',       description: 'Per-branch peak / mean loading and binding hours' },
   { id: 'prices',          label: 'Prices',             description: 'Marginal-price duration curve and per-period statistics' },
@@ -458,7 +458,7 @@ function CapacityTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="Total operational capacity by carrier (MW)"
-        subtitle={periodLabel(period) + ' — p_nom_opt (brownfield + new build). A row showing equal values in both scenarios with Δ=0 (e.g. heat-dump 500/500) reflects FIXED capacity, not anything this scenario built. See "New (built) capacity" below for what each scenario actually expanded.'}
+        subtitle={periodLabel(period) + ' — optimised capacity (existing + new build). A row showing equal values in both scenarios with Δ=0 (e.g. heat-dump 500/500) reflects FIXED capacity, not anything this scenario built. See "New (built) capacity" below for what each scenario actually expanded.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -487,7 +487,7 @@ function CapacityTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="New (built) capacity by carrier (MW)"
-        subtitle={periodLabel(period) + ' — max(0, p_nom_opt − p_nom) for plain assets + vintage p_nom_opt for multi-period builds. Brownfield (non-extendable) capacity is excluded — only the actual scenario investments appear here.'}
+        subtitle={periodLabel(period) + ' — optimised capacity minus installed capacity (never below zero) for plain assets, plus the optimised capacity of each vintage for multi-period builds. Existing (non-extendable) capacity is excluded — only the actual scenario investments appear here.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -517,7 +517,7 @@ function CapacityTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="Total annuitised CAPEX by carrier (M€)"
-        subtitle={periodLabel(period) + ' — Σ p_nom_opt × annuitised_capital_cost × ipw.years[P]. Matches the live Results panel.'}
+        subtitle={periodLabel(period) + ' — optimised capacity × yearly capital cost × years in the period. Matches the live Results panel.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -547,7 +547,7 @@ function CapacityTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="New (incremental) CAPEX by carrier (M€)"
-        subtitle={periodLabel(period) + ' — max(0, p_nom_opt − p_nom) × annuitised_capital_cost. Only the additional spend over the existing fleet.'}
+        subtitle={periodLabel(period) + ' — new capacity (optimised minus installed, never below zero) × yearly capital cost. Only the additional spend over the existing fleet.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -663,7 +663,7 @@ function DispatchTab({ a, b }: { a: string; b: string }) {
         />
       </Section>
 
-      <Section title="Operational expenditure (M€)" subtitle={periodLabel(period) + ' — Σ marginal_cost × dispatch'}>
+      <Section title="Operational expenditure (M€)" subtitle={periodLabel(period) + ' — running cost × dispatch, summed'}>
         <ABKpiPair
           aName={sa.project}
           bName={sb.project}
@@ -778,7 +778,7 @@ export function LoadingTab({ a, b }: { a: string; b: string }) {
         <>
           <Section
             title={`Peak loading — top ${topLines.length} most congested AC branches`}
-            subtitle={periodLabel(period) + ' — bars at 100 % indicate the line is hitting its s_nom limit'}
+            subtitle={periodLabel(period) + ' — bars at 100 % indicate the line is hitting its rating'}
           >
             <LoadingBarChart aName={sa.project} bName={sb.project} rows={topLines} kind="peak" availableA={availableA} availableB={availableB} />
             <LoadingTable aName={sa.project} bName={sb.project} rows={lineRows} availableA={availableA} availableB={availableB} />
@@ -796,7 +796,7 @@ export function LoadingTab({ a, b }: { a: string; b: string }) {
       {linkRows.length > 0 && (
         <Section
           title={`Link loading — top ${topLinks.length} (electrolysers / heat pumps / H₂ pipelines / DC links)`}
-          subtitle={periodLabel(period) + ' — Links report |p0| ÷ p_nom_opt; 100 % means the link is dispatching at its full sized capacity. Carrier shown alongside name.'}
+          subtitle={periodLabel(period) + ' — Links report dispatch ÷ optimised capacity; 100 % means the link is dispatching at its full sized capacity. Carrier shown alongside name.'}
         >
           <LoadingBarChart aName={sa.project} bName={sb.project} rows={topLinks} kind="peak" availableA={availableA} availableB={availableB} />
           <LoadingTable aName={sa.project} bName={sb.project} rows={linkRows} availableA={availableA} availableB={availableB} />
@@ -1507,7 +1507,7 @@ export function EmissionsTab({ a, b }: { a: string; b: string }) {
         />
       </Section>
 
-      <Section title="By emitter carrier (kt)" subtitle={periodLabel(period) + ' — only carriers with non-zero co2_emissions appear'}>
+      <Section title="By emitter carrier (kt)" subtitle={periodLabel(period) + ' — only carriers with non-zero CO₂ emissions appear'}>
         <ABBarChart
           aName={sa.project}
           bName={sb.project}
@@ -2599,7 +2599,7 @@ export function StorageCyclingTab({ a, b }: { a: string; b: string }) {
 
       <Section
         title="Equivalent full cycles by carrier"
-        subtitle={periodLabel(period) + ' — Σ |p| × Δt ÷ (2 × Σ p_nom_opt × max_hours). One cycle = a full charge + discharge.'}
+        subtitle={periodLabel(period) + ' — total throughput ÷ (2 × optimised capacity × hours of storage). One cycle = a full charge + discharge.'}
       >
         <ABBarChart
           aName={sa.project}
@@ -3202,7 +3202,7 @@ function OverviewStorageTable({
     ? <Delta v={v} fmt={fmt} neutral />
     : <span className="text-muted" title="Δ undefined — a scenario is unresolved">—</span>
   return (
-    <Section title="Storage capacity by carrier" subtitle="Optimised — power (p_nom_opt) and energy (p_nom_opt × max_hours, plus stores' e_nom_opt). 'built' = increment over brownfield p_nom / e_nom.">
+    <Section title="Storage capacity by carrier" subtitle="Optimised — power capacity, and energy capacity (power × hours of storage, plus stores' optimised energy capacity). 'built' = increment over existing capacity.">
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b border-border text-muted">
@@ -3290,7 +3290,7 @@ function OverviewLinksTable({
   if (carriers.length === 0) return null
   const unavailable = <UnavailableCell />
   return (
-    <Section title="Link capacity by carrier (total p_nom_opt = brownfield + built)" subtitle="Heat-pumps / electrolyzers / datacenters / P2X — MW on the link's p0 (input) side.">
+    <Section title="Link capacity by carrier (optimised capacity = existing + built)" subtitle="Heat-pumps / electrolyzers / datacenters / P2X — MW on the link's input side.">
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b border-border text-muted">
@@ -3386,7 +3386,7 @@ function OverviewCapacityTable({
     )
   }
   const title = `Generator capacity by carrier ${
-    useOpt ? '(total p_nom_opt = brownfield + built)' : '(installed capacity, brownfield only)'
+    useOpt ? '(optimised capacity = existing + built)' : '(installed capacity, brownfield only)'
   }`
   const unavailable = <UnavailableCell />
   return (

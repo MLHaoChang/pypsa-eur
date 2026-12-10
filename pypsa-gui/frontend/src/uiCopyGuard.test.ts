@@ -40,7 +40,7 @@ const COPY_ATTRS = new Set([
   'title', 'aria-label', 'aria-description', 'placeholder', 'alt', 'label',
   'tooltip', 'helperText', 'description', 'heading', 'text', 'message',
   // A card's meta line (CardShell, "100 MW · gas").
-  'meta',
+  'meta', 'subtitle',
 ])
 
 /** What must not reach the user. Each pattern is one kind of internal id. */
@@ -89,10 +89,24 @@ export function modelNames(): string[] {
   }
   const names = new Set<string>()
   for (const [cls, byName] of Object.entries(data as Record<string, unknown>)) {
+    if (cls === OUTPUT_SCOPE) continue // solver output names: see outputNames()
     if (!byName || typeof byName !== 'object') throw new Error(`copy guard: ${MODEL_NAMES_FILE} class "${cls}" holds no name map`)
     for (const n of Object.keys(byName)) names.add(n)
   }
   return [...names].sort()
+}
+
+/** The scope `modelNames.generated.json` holds solver output names under (EC06-GEN-1). */
+export const OUTPUT_SCOPE = 'Output'
+/** Surfaces already held to the output-name rule; the other Results panels follow (issue 06). */
+export const OUTPUT_SURFACES = ['pages/CompareView.tsx', 'components/SiteOverlay.tsx']
+
+/** Solver output names (`p_nom_opt`): result columns, not inputs. */
+export function outputNames(): string[] {
+  const data = readJson(path.join(SRC, MODEL_NAMES_FILE)) as Record<string, Record<string, string> | undefined>
+  const names = Object.keys(data[OUTPUT_SCOPE] ?? {})
+  if (!names.length) throw new Error(`copy guard: ${MODEL_NAMES_FILE} holds no "${OUTPUT_SCOPE}" scope`)
+  return names.sort()
 }
 
 /**
@@ -243,6 +257,7 @@ const rules = () => (cachedRules ??= nameRules())
 
 export function findings(file: string, text: string, allow: AllowRow[] = ALLOW, names = rules()): string[] {
   const hits: string[] = []
+  if (OUTPUT_SURFACES.includes(file)) names = { ...names, snake: snakeNameRule([...outputNames(), ...modelNames()]) }
   const nameChecks: { name: string; re: RegExp; codeOnly?: boolean }[] = [
     { name: 'model name', re: names.snake },
     { name: 'model name (quoted or name=)', re: names.short },
@@ -557,4 +572,19 @@ describe('UI copy guard: copy rulings (review-ux.md aa, al, am, ao)', () => {
     const hits = scannedFiles().flatMap((rel) => [...rulingFindings(rel, read(rel)), ...disabledBesideNotRun(rel, read(rel))])
     expect(hits).toEqual([])
   }, WHOLE_SCAN_TIMEOUT_MS)
+})
+
+describe('UI copy guard: solver output names (EC06-GEN-1)', () => {
+  it('the generated file names the output columns CompareView and SiteOverlay talk about', () => {
+    expect(outputNames()).toEqual(expect.arrayContaining(['p_nom_opt', 's_nom_opt', 'e_nom_opt']))
+  })
+  it('a raw output name in CompareView or SiteOverlay copy is a finding; a plain name is not', () => {
+    for (const file of OUTPUT_SURFACES) {
+      expect(findings(file, 'const a = <Section subtitle="Σ p_nom_opt × cost" />')).toHaveLength(1)
+      expect(findings(file, 'const a = <Section subtitle="Optimised capacity × yearly capital cost" />')).toEqual([])
+    }
+  })
+  it('both surfaces are scanned', () => {
+    for (const file of OUTPUT_SURFACES) expect(scannedFiles()).toContain(file)
+  })
 })
