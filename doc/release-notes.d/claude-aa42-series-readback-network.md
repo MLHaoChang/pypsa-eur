@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant's series upload, generate and delete tools (`upload_timeseries`, `delete_timeseries`, `generate_exemplary_timeseries`, `upload_load_profile`, `upload_generator_profile`, `upload_link_profile`) now read the saved series back and report "done" only when it matches what was asked (assistant assurance 42, slice 1).
