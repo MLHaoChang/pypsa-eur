@@ -101,6 +101,20 @@ async function openResultsTab(ctx, group, label) {
 
 async function extraJourneys(ctx, t, projectName) {
   const { page } = ctx
+  // The investment case and the campus file read the hour-by-hour dispatch solve. On a hub the header Run is the
+  // reliability study, and the "Run the solve" links of those two cards start it too, so the dispatch solve is run
+  // from Results > Summary (dispatch: true).
+  await L.step(ctx, 'Results > Summary: run the dispatch solve', async () => {
+    await L.chooseMode(ctx, 'Expert')
+    await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
+    await page.getByRole('tab', { name: 'Summary', exact: true }).or(page.getByText('Summary', { exact: true })).locator('visible=true').first().click()
+    const solve = page.getByRole('button', { name: /^Run the solve/ })
+    if (await solve.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
+      await solve.click()
+      await solve.waitFor({ state: 'hidden', timeout: 900000 })
+    }
+  })
+
   // 2. Investment case: run it, build the business-case lines from the preset, show the NPV.
   if (process.env.JOURNEYS_SKIP_INVESTMENT !== '1') await L.step(ctx, 'Investment case: built from the preset, NPV shown', async () => {
     await openResultsTab(ctx, 'Commercial & finance', 'Investment case')
@@ -145,13 +159,6 @@ async function extraJourneys(ctx, t, projectName) {
     if (await draft.isVisible()) {
       await draft.click()  // opens Grid connection, where the campus file is drafted, saved and left
       await page.getByRole('button', { name: 'Draft from project' }).click()
-      // Drafting reads the hour-by-hour solve of the whole network: run it when the page says it has not run.
-      const solve = page.getByRole('button', { name: 'Run the solve', exact: true })
-      if (await solve.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
-        await solve.click()
-        await solve.waitFor({ state: 'hidden', timeout: 900000 })
-        await page.getByRole('button', { name: 'Draft from project' }).click()
-      }
       await page.getByRole('button', { name: 'Save campus file' }).click()
       await page.getByText('Back to Scenarios & optimisation').click()
     }
