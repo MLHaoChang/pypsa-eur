@@ -3,7 +3,7 @@
 
 # 40b Study basis: Guided card and Expert criteria table
 
-Status: ready-for-agent
+Status: done (#2520, #2533)
 Review: UX + GK B
 Blocked by: 40
 Size: M
