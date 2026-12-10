@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import tempfile
 from types import SimpleNamespace
 
@@ -1017,3 +1018,19 @@ def test_the_ledger_with_the_plant_on_does_not_describe_the_pue_split():
     assert "the rest on cooling" in off["load split"]
     assert "the rest on cooling" not in on["load split"]
     assert "PUE is an output" in on["PUE"]
+
+
+def test_a_store_check_that_does_not_settle_is_a_refusal(monkeypatch):
+    assert _covers([8, 8, 12, 12])
+    monkeypatch.setattr(P, "_MAX_PASSES", 1)  # needs a second pass to settle
+    assert not _covers([8, 8, 12, 12])
+
+
+def test_an_undersized_plant_names_the_period_only_when_staged():
+    with pytest.raises(DcLoadError) as single:
+        _spec(cooling={"chiller_mw_th": 1.0})
+    assert re.search(r"at peak\) and there is no", str(single.value))
+    phases = _staged_phases({1: {"chiller_mw_th": 1.0}})
+    with pytest.raises(DcLoadError) as staged:
+        _spec(STAGED, phases=phases, cooling={})
+    assert re.search(r"at peak\) in 20\d\d and there is no", str(staged.value))
