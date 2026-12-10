@@ -143,7 +143,10 @@ def test_class_b_one_link_outage_sheds_its_load(tied):
     (row,) = rows.values()
     fm = row["failure_mode"]
     assert fm["failure_class"] == "B" and fm["component_class"] == "Link"
-    assert row["delta_eue_mwh"] == pytest.approx(5.0 * 2 * 3.0, rel=REL)          # 30 MWh, not 0
+    # 30 MWh held over the 6 h horizon, not 0; per year (×1460) that is the
+    # full-outage figure, and the row's ΔEUE is q × it (C#14).
+    assert row["full_outage_eue_mwh"] == pytest.approx(5.0 * 2 * 3.0 * 1460, rel=REL)
+    assert row["delta_eue_mwh"] == pytest.approx(0.02 * 5.0 * 2 * 3.0 * 1460, rel=REL)
     assert fm["occurrence_per_year"] == pytest.approx(8760 * 0.02 / 24, rel=REL)
     assert tied.network.links.at["tie", "p_nom"] == 10.0                          # the outage was undone
 
@@ -159,20 +162,25 @@ def test_class_b_criticality_is_per_year(tied):
 
 def test_class_b_criticality_on_a_year_is_the_horizons(tied):
     """Mutation: each snapshot weighted 4380 h, a year. ΔEUE = 5·2·4380 =
-    43 800 MWh and the criticality is q·ΔEUE·VoLL unscaled, as before LC-30."""
+    43 800 MWh held, the full-outage figure per year; the row's ΔEUE is
+    q × that (C#14) and the criticality is q·43 800·VoLL unscaled, as before
+    LC-30."""
     tied.network.snapshot_weightings.loc[:, :] = 4380.0
     (row,) = _sweep(tied.network).values()
     fm = row["failure_mode"]
-    assert row["delta_eue_mwh"] == pytest.approx(5.0 * 2 * 4380.0, rel=REL)
+    assert row["full_outage_eue_mwh"] == pytest.approx(5.0 * 2 * 4380.0, rel=REL)
+    assert row["delta_eue_mwh"] == pytest.approx(0.02 * 5.0 * 2 * 4380.0, rel=REL)
     assert fm["criticality_eur_per_year"] == pytest.approx(0.02 * 43800.0 * VOLL, rel=REL)
     assert fm["horizon_years"] == pytest.approx(1.0, rel=REL)
 
 
 def test_class_b_moves_with_the_load_behind_the_tie(tied):
-    """Mutation: 4 MW behind the tie sheds 4·2·3 = 24 MWh."""
+    """Mutation: 4 MW behind the tie sheds 4·2·3 = 24 MWh over the horizon,
+    24 × 1460 per year if out the whole year; q × that expected (C#14)."""
     tied.network.loads.at["L2", "p_set"] = 4.0
     (row,) = _sweep(tied.network).values()
-    assert row["delta_eue_mwh"] == pytest.approx(24.0, rel=REL)
+    assert row["full_outage_eue_mwh"] == pytest.approx(24.0 * 1460, rel=REL)
+    assert row["delta_eue_mwh"] == pytest.approx(0.02 * 24.0 * 1460, rel=REL)
 
 
 # ── asset health ────────────────────────────────────────────────────────────

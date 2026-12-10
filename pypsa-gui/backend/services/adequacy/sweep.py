@@ -25,10 +25,13 @@ driver powers class B (Link outages) and class C (stress scenarios):
   tens of solves at most, never a Monte Carlo (spec §3.2).
 
 Severity semantics (documented once, used by both classes): the mutation is
-held for the WHOLE horizon, so ``delta_eue_mwh`` is the horizon's damage of
-full unavailability. Expected annual criticality then first-orders as
-``unavailability × delta_eue × VoLL / horizon_years`` (LC-30: scaled to a
-year, like the occurrence) — no outage-window placement problem,
+held for the WHOLE horizon, so ``run_contingency_sweep``'s ``delta_eue_mwh``
+is the horizon's damage of full unavailability. A class-B row scales it to a
+year (``full_outage_eue_mwh``: "if out the whole year") and its own
+``delta_eue_mwh`` is the EXPECTED unserved energy per year,
+``unavailability × full_outage_eue_mwh`` (C#14; ``delta_eue_basis``
+``"expected_per_year"``). Annual criticality is then that × VoLL (LC-30:
+per year, like the occurrence) — no outage-window placement problem,
 because the horizon covers every hour (spec §5.4's timing-expectation
 requirement, satisfied by integrating rather than sampling).
 """
@@ -656,7 +659,9 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
     Class-B rows: sweep every eligible link outage and price it first-order
     (see the module docstring's severity semantics):
 
-        criticality €/yr = q × ΔEUE_full-horizon × VoLL / horizon_years
+        full_outage_eue_mwh = ΔEUE_full-horizon / horizon_years
+        delta_eue_mwh    = q × full_outage_eue_mwh   (expected, per year)
+        criticality €/yr = delta_eue_mwh × VoLL
         occurrence /yr   = 8760·q / MTTR   (cycle frequency, occurrence.py)
         severity €       = criticality / occurrence   (f×S by construction)
 
@@ -676,9 +681,14 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
         return [], {"base_restored": None, "base_restore_status": None,
                     "aborted": False}
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
-    from services.adequacy.metrics import criticality_scale, horizon_years
+    from services.adequacy.metrics import (
+        criticality_scale,
+        delta_eue_basis,
+        horizon_years,
+    )
     nyears = horizon_years(network)
     scale, basis = criticality_scale(nyears)
+    eue_basis = delta_eue_basis(nyears, annualised=basis == "annualised")
     swept = run_contingency_sweep(
         network, lock, cfg, contingencies, stop_event=stop_event,
         log_queue=log_queue, final_state_update=final_state_update,
@@ -698,13 +708,18 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
                          "delta_eue_mwh": None, "failure_mode": None,
                          "meta": meta})
             continue
-        delta = float(res["delta_eue_mwh"] or 0.0)
+        # C#14: the hold covers the whole horizon, so the raw figure is
+        # "out for the whole horizon". The row's ΔEUE is the EXPECTED energy
+        # per year, q × held ÷ horizon_years (frequency × MTTR × lost MW);
+        # the held figure stays, scaled to a year, as `full_outage_eue_mwh`.
+        full = float(res["delta_eue_mwh"] or 0.0) * scale
         q = meta["q"]
+        delta = q * full
         in_scope = bool(meta.get("in_metric_scope", True))
         # Spec §4.3: out-of-scope conversion / P2X rows keep a non-negative
         # zero criticality — never a "break the electrolyser" ranking.
         if in_scope:
-            crit = q * delta * voll * scale
+            crit = delta * voll
             occ = (8760.0 * q / meta["mttr_hours"]
                    if meta["mttr_hours"] and math.isfinite(meta["mttr_hours"])
                    and meta["mttr_hours"] > 0 else 0.0)
@@ -719,6 +734,7 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
             "id": c["id"],
             "status": res["status"],
             "delta_eue_mwh": delta,
+            "full_outage_eue_mwh": full,
             "failure_mode": {
                 "mode_id": c["id"],
                 "component_class": "Link",
@@ -729,6 +745,8 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
                 "severity_eur": severity,
                 "criticality_eur_per_year": crit,
                 "criticality_basis": basis,
+                "delta_eue_basis": eue_basis,
+                "full_outage_eue_mwh": full,
                 "horizon_years": nyears,
                 "in_metric_scope": in_scope,
                 "engine": "lp_proxy",

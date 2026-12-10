@@ -22,6 +22,11 @@ from models.energy_hub import (
     TeaBlock,
 )
 from services.adequacy import slack
+from services.adequacy.worksheet import (
+    LEGACY_DELTA_EUE_NOTE,
+    is_legacy_class_b_delta,
+    mark_legacy_delta_eue,
+)
 
 EH_REPORT_STORE_KEY = "eh_reference_design_report"
 
@@ -664,6 +669,9 @@ def mark_legacy_fmea_top(payload: dict | None) -> dict | None:
     such row marked ``criticality_basis="per_horizon_legacy"``, the payload's
     ``criticality_caveat`` set, and the caveat leading the class-A
     ``copt_fidelity_note`` (the note the panel shows beside the table).
+    C#14: a class-B row with no ``delta_eue_basis`` holds the full-horizon
+    ΔEUE; ``worksheet.mark_legacy_delta_eue`` blanks it (never shown or
+    ranked as expected) and the payload's ``delta_eue_caveat`` says why.
     Current payloads come back unchanged.
     """
     if not isinstance(payload, dict):
@@ -677,24 +685,36 @@ def mark_legacy_fmea_top(payload: dict | None) -> dict | None:
                 and r.get("criticality_eur_per_year") is not None
                 and r.get("failure_class") != "C")
 
-    if not any(_legacy(r) for g in groups if isinstance(g, list) for r in g):
+    rows_all = [r for g in groups if isinstance(g, list) for r in g]
+    crit_legacy = any(_legacy(r) for r in rows_all)
+    # C#14: a class-B ΔEUE saved before the expected basis.
+    delta_legacy = any(is_legacy_class_b_delta(r) for r in rows_all)
+    if not (crit_legacy or delta_legacy):
         return payload
 
     def _mark(rows):
         if not isinstance(rows, list):
             return rows
-        return [{**r, "criticality_basis": "per_horizon_legacy"} if _legacy(r) else r
+        return [mark_legacy_delta_eue(
+                    {**r, "criticality_basis": "per_horizon_legacy"} if _legacy(r) else r)
                 for r in rows]
 
-    out = {**payload, "criticality_caveat": LEGACY_CRITICALITY_NOTE}
+    out = {**payload}
+    if crit_legacy:
+        out["criticality_caveat"] = LEGACY_CRITICALITY_NOTE
+    if delta_legacy:
+        out["delta_eue_caveat"] = LEGACY_DELTA_EUE_NOTE
     for key in ("rows", "top"):
         if key in payload:
             out[key] = _mark(payload[key])
     if class_a is not None:
         note = class_a.get("copt_fidelity_note")
+        # The caveats lead the note the panel shows beside the table.
+        lead = (LEGACY_CRITICALITY_NOTE if crit_legacy else None,
+                LEGACY_DELTA_EUE_NOTE if delta_legacy else None)
         out["class_a"] = {**class_a, "rows": _mark(class_a.get("rows")),
                           "copt_fidelity_note": "; ".join(
-                              x for x in (LEGACY_CRITICALITY_NOTE, note) if x)}
+                              x for x in (*lead, note) if x)}
     return out
 
 

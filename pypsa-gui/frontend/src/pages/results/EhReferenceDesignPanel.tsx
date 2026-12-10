@@ -2027,7 +2027,10 @@ export function EhReferenceDesignPanel() {
                           <th className="text-left font-medium py-1 pr-3">Component</th>
                           <th className="text-right font-medium py-1 pr-3">{CRITICALITY_PER_YEAR_LABEL}</th>
                           <th className="text-right font-medium py-1 pr-3">Occ./yr</th>
-                          <th className="text-right font-medium py-1">ΔEUE (MWh)</th>
+                          <th
+                            className="text-right font-medium py-1"
+                            title="Expected unserved energy the failure mode adds: per year for class B; for class A over the study horizon, so per year on a one-year horizon."
+                          >ΔEUE (MWh)</th>
                         </tr>
                       </thead>
                       <tbody className="font-mono">
