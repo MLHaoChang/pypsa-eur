@@ -196,7 +196,11 @@ def test_a_held_mutation_lock_does_not_stop_the_comparison(
 @pytest.fixture(params=["one-recipe", "two-recipes"])
 def recipes(request, monkeypatch):
     """GK B R6: a probe test that hooks the input hash runs on the single-recipe read and again with a second
-    recipe vouching, where the probe hashes through `runs.input_digest_set` instead (`_probe_hook`)."""
+    recipe vouching, where the probe hashes through `runs.input_digest_set` instead (`_probe_hook`). Both start
+    from the newest shipped recipe alone, so each count holds whatever the shipped list holds."""
+    from services import workflow_tools
+
+    monkeypatch.setattr(workflow_tools, "INPUT_RECIPES", workflow_tools.INPUT_RECIPES[:1])
     if request.param == "two-recipes":
         from tests.test_input_recipes import newer_recipe
 
