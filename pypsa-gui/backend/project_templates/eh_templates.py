@@ -2919,7 +2919,7 @@ def _finance_ledger(template_id: str, planning: Planning | None, meta: dict) -> 
                      "charge (the template models one week); clock UTC; replace with the site's "
                      "tariff; synthetic, illustrative"},
             {"item": "finance inputs",
-             "value": f"the staged campus's: nominal EUR, escalation 2 %/yr, all equity at "
+             "value": f"this template's own: nominal EUR, escalation 2 %/yr, all equity at "
                       f"{fin['wacc_nominal'] * 100:g} %, close {fin['financial_close']}, "
                       f"{fin['analysis_years']} years",
              "source": "assumed",

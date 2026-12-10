@@ -58,6 +58,20 @@ export function rateOrListText(v: unknown): string {
   return typeof v === 'number' ? String(v) : ''
 }
 
+const pctOf = (x: number) => Number((x * 100).toPrecision(12))
+const shareOf = (x: number) => Number((x / 100).toPrecision(12))
+
+/** A rate or list of rates stored as shares, shown in % ("5, 5.5"); the stored value is unchanged. */
+export function pctListText(v: unknown): string {
+  return rateOrListText(Array.isArray(v) ? v.map(x => (typeof x === 'number' ? pctOf(x) : x)) : typeof v === 'number' ? pctOf(v) : v)
+}
+
+/** The inverse of `pctListText`: text in % to shares (null: not numbers). */
+export function parsePctList(text: string): number | number[] | undefined | null {
+  const r = parseRateOrList(text)
+  return Array.isArray(r) ? r.map(shareOf) : typeof r === 'number' ? shareOf(r) : r
+}
+
 /** "1, 0" → [1, 0]; '' → []; not numbers → null. */
 export function parseNumberList(text: string): number[] | null {
   const parts = text.split(/[\s,]+/).filter(Boolean).map(Number)

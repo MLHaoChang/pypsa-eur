@@ -119,33 +119,33 @@ describe('FinanceInputsEditor', () => {
   it('shows every unstated value as "not stated", never 0', async () => {
     renderEditor()
     await screen.findByTestId('fi-tranche-1')
-    const state = screen.getByLabelText('State / provincial rate') as HTMLInputElement
+    const state = screen.getByLabelText('State / provincial rate (%)') as HTMLInputElement
     expect(state.value).toBe('')
     expect(state.placeholder).toBe('not stated')
     expect((screen.getByLabelText('Small business (section 163(j) exempt)') as HTMLSelectElement).value).toBe('')
     expect((screen.getByLabelText('Financing fee tax') as HTMLSelectElement)
       .selectedOptions[0].textContent).toBe('not stated')
-    expect((screen.getByLabelText('Tranche 1 commitment fee') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('Tranche 1 commitment fee (%)') as HTMLInputElement).value).toBe('')
     // A typed 0 stays a 0; a class with no rate is empty, not 0.
     expect((screen.getByLabelText('Tranche 1 grace (years)') as HTMLInputElement).value).toBe('0')
-    expect((screen.getByLabelText('Escalation ppa') as HTMLInputElement).value).toBe('0')
-    expect((screen.getByLabelText('Escalation fuel') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('Escalation ppa (%)') as HTMLInputElement).value).toBe('0')
+    expect((screen.getByLabelText('Escalation fuel (%)') as HTMLInputElement).value).toBe('')
     // Stored lists are shown as lists.
-    expect((screen.getByLabelText('Tranche 1 rate') as HTMLInputElement).value).toBe('0.05, 0.055')
-    expect((screen.getByLabelText('Degradation, bess') as HTMLInputElement).value).toBe('0.02, 0.015')
+    expect((screen.getByLabelText('Tranche 1 rate (%)') as HTMLInputElement).value).toBe('5, 5.5')
+    expect((screen.getByLabelText('Degradation (%), bess') as HTMLInputElement).value).toBe('2, 1.5')
   })
 
   it('an emptied number is null, an emptied escalation class is not stated, never 0', async () => {
     renderEditor()
     await screen.findByTestId('fi-tranche-1')
-    fireEvent.change(screen.getByLabelText(RATE_WORDS.wacc), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText(`${RATE_WORDS.wacc} (%)`), { target: { value: '' } })
     fireEvent.change(screen.getByLabelText('Tranche 1 DSRA (months)'), { target: { value: '' } })
-    fireEvent.change(screen.getByLabelText('Escalation opex'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Escalation opex (%)'), { target: { value: '' } })
     fireEvent.change(screen.getByLabelText('Hebesatz (%)'), { target: { value: '380' } })
     fireEvent.change(screen.getByLabelText('Tax losses'), { target: { value: 'carryforward' } })
     fireEvent.change(screen.getByLabelText('Prevailing wage and apprenticeship met'), { target: { value: '' } })
-    const rate = screen.getByLabelText('Tranche 2 rate')
-    fireEvent.focus(rate); fireEvent.change(rate, { target: { value: '0.07, 0.075' } }); fireEvent.blur(rate)
+    const rate = screen.getByLabelText('Tranche 2 rate (%)')
+    fireEvent.focus(rate); fireEvent.change(rate, { target: { value: '7, 7.5' } }); fireEvent.blur(rate)
     fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
     await waitFor(() => expect(api.putFinance).toHaveBeenCalled())
     const body = putBody()
@@ -160,6 +160,25 @@ describe('FinanceInputsEditor', () => {
     // Untouched fields keep their stored shape.
     expect(body.replacement_capex).toEqual(FINANCE.replacement_capex)
     expect(body.construction_months_by_asset).toEqual({ pv: 12 })
+  })
+
+  it('rates are shown and typed in %, and stored as shares', async () => {
+    renderEditor()
+    await screen.findByTestId('fi-tranche-1')
+    const wacc = screen.getByLabelText(`${RATE_WORDS.wacc} (%)`) as HTMLInputElement
+    expect(wacc.value).toBe('7')
+    fireEvent.change(wacc, { target: { value: '5.5' } })
+    fireEvent.change(screen.getByLabelText(`${RATE_WORDS.inflationCase} (%)`), { target: { value: '2.1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
+    await waitFor(() => expect(api.putFinance).toHaveBeenCalled())
+    expect(putBody().wacc_nominal).toBe(0.055)
+    expect(putBody().inflation).toBe(0.021)
+  })
+
+  it('a depreciation class shows its plain name with the code as the source', async () => {
+    renderEditor()
+    await screen.findByTestId('fi-tranche-1')
+    expect(screen.getByTestId('class-words-pv').textContent).toBe('US MACRS, 5 years, half-year convention · Source: macrs_5')
   })
 
   it('the price basis: an unstated currency year is "not stated"; both fields are sent as typed', async () => {
@@ -266,17 +285,17 @@ describe('FinanceInputsEditor', () => {
     renderEditor()
     await screen.findByTestId('fi-tranche-0')
     fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
-    const wacc = screen.getByLabelText(RATE_WORDS.wacc)
+    const wacc = screen.getByLabelText(`${RATE_WORDS.wacc} (%)`)
     await waitFor(() => expect(wacc.getAttribute('aria-invalid')).toBe('true'))
     expect(errorOf(wacc)).toMatch(/greater than or equal to 0/)
-    expect(errorOf(screen.getByLabelText('Degradation, pv'))).toMatch(/bad rate/)
+    expect(errorOf(screen.getByLabelText('Degradation (%), pv'))).toMatch(/bad rate/)
   })
 
   it('a 412 asks for a reload, and the reload re-seeds with the new digest', async () => {
     api.putFinance.mockRejectedValueOnce(new StaleEditError('finance_changed'))
     const { container } = renderEditor()
     await screen.findByTestId('fi-tranche-0')
-    fireEvent.change(screen.getByLabelText(RATE_WORDS.wacc), { target: { value: '0.08' } })
+    fireEvent.change(screen.getByLabelText(`${RATE_WORDS.wacc} (%)`), { target: { value: '8' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
     const stale = await screen.findByTestId('fi-stale')
     expect(stale.textContent).toMatch(/changed elsewhere/)
@@ -284,7 +303,7 @@ describe('FinanceInputsEditor', () => {
     api.getFinance.mockResolvedValue({ finance: { ...structuredClone(FINANCE), wacc_nominal: 0.065 },
                                        digest: 'digest-3', status: 'ok' })
     fireEvent.click(within(stale).getByRole('button', { name: 'Reload the finance inputs' }))
-    await waitFor(() => expect((screen.getByLabelText(RATE_WORDS.wacc) as HTMLInputElement).value).toBe('0.065'))
+    await waitFor(() => expect((screen.getByLabelText(`${RATE_WORDS.wacc} (%)`) as HTMLInputElement).value).toBe('6.5'))
     expect(screen.queryByTestId('fi-stale')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
     await waitFor(() => expect(api.putFinance).toHaveBeenCalledTimes(2))

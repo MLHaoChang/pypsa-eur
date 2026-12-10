@@ -110,7 +110,7 @@
       "item": "finance inputs",
       "note": "every asset in service on 2030-01-01; the week weighs a year and stands for each operating year, so nothing is annualised",
       "source": "assumed",
-      "value": "the staged campus's: nominal EUR, escalation 2 %/yr, all equity at 7 %, close 2029-01-01, 15 years"
+      "value": "this template's own: nominal EUR, escalation 2 %/yr, all equity at 7 %, close 2029-01-01, 15 years"
     },
     {
       "item": "existing campus",
