@@ -765,7 +765,10 @@ def test_c7_the_sheet_reads_the_stored_report_only(
     # Stale: labelled with what changed, its figures not shown.
     assert _put(client, _bc(_line(price=70.0))).status_code == 200
     got = _sheet(client)
-    assert got["about"].startswith("Out of date") and "business_case_inputs" in got["about"]
+    assert (
+        got["about"].startswith("Out of date")
+        and "business_case_inputs" in got["about"]
+    )
     assert "EBITDA margin (gross)" not in got["rows"]
 
 
@@ -1132,7 +1135,9 @@ def test_the_sheet_cells_name_each_reason_and_unit():
     )
     assert "not readable now" in business_case_text({"basis": {}}, {"stale": True})
     assert business_case_text({"basis": {}}, None).startswith("Out of date")
-    assert business_case_text({"basis": {}}, {"stale": True, "changed": ["tariff"]}) == (
+    assert business_case_text(
+        {"basis": {}}, {"stale": True, "changed": ["tariff"]}
+    ) == (
         "Out of date: changed since the run (tariff). The figures describe an earlier run "
         "and are not shown. Run the business case again."
     )
