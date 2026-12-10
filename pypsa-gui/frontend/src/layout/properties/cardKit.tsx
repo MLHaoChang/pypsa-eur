@@ -1083,14 +1083,14 @@ export function EhBusInputs({ fs, set, poc = false }: { fs: FS; set: SetFS; poc?
       {poc ? (
         // One editor per value: a PoC bus's fault level is set in Connection & grid, beside its source.
         <div data-testid="eh-sk-readonly" className="flex flex-col gap-0.5">
-          <span className="text-[9px] text-muted truncate"><InfoTip text={tip.sk}>Fault level at the PoC (MVA)</InfoTip></span>
+          <span className="text-[9px] text-muted truncate"><InfoTip text={tip.sk}>Fault level at the connection point (MVA)</InfoTip></span>
           <span className="text-[10px] font-mono">{fs.eh_sk_mva ? fs.eh_sk_mva : 'not set'}</span>
           <button type="button" onClick={openFaultLevelEditor} className="self-start whitespace-nowrap text-[10px] text-accent underline">
             Edit in Connection &amp; grid ›
           </button>
         </div>
       ) : (
-        <NumInput label="Fault level at the PoC" k="eh_sk_mva" fs={fs} set={set} unit="MVA" tip={tip.sk} />
+        <NumInput label="Fault level at the connection point" k="eh_sk_mva" fs={fs} set={set} unit="MVA" tip={tip.sk} />
       )}
       <NumInput label="IBR capacity" k="eh_ibr_mva" fs={fs} set={set} unit="MVA" tip={tip.ibr} />
     </div>

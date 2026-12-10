@@ -6,7 +6,9 @@ grid checks of the campus run are its after-the-run rows."""
 import pytest
 
 from services.adequacy import grid_readiness as G
-from services.adequacy.grid_readiness import NO_LIMIT_DETAIL, readiness_count
+from gridspine.static.campus_compliance import NO_LIMIT as NO_LIMIT_DETAIL
+from gridspine.static.unbalance import NO_LIMIT as NO_UNBALANCE_LIMIT
+from services.adequacy.grid_readiness import readiness_count
 
 # Distinct literals so a swapped or dropped addend changes the total.
 SUMMARY = {
@@ -54,7 +56,7 @@ def test_not_run_is_not_evaluated_never_zero():
         "not_checked": None,
     }
     assert c["text"]["guided"] == (
-        "3 things to look at, 3 not yet known · 1 pass after battery/UPS"
+        "3 things to look at · 3 not yet known · 1 pass with the battery or UPS"
         " · grid checks fill in after the run"
     )
 
@@ -73,7 +75,7 @@ def test_unreadable_run_is_named_never_zero():
         "not_checked": None,
     }
     assert c["text"]["expert"].endswith(
-        "grid checks could not be read: rerun the study"
+        "grid checks could not be read: run the study again"
     )
 
 
@@ -97,6 +99,26 @@ def test_ready_counts_only_judged_rows_and_says_why_the_rest_are_left_out():
     assert c["text"]["guided"].endswith("grid checks after the run: 2 of 3 pass")
 
 
+def test_blank_nan_or_unknown_status_is_never_judged():
+    rows = [
+        _row("pass"),
+        _row(""),
+        _row(float("nan")),
+        _row(None),
+        _row("unknown", NO_LIMIT_DETAIL),
+        _row("unknown", NO_UNBALANCE_LIMIT + " for this bus"),
+        _row("fail"),
+    ]
+    a = readiness_count(SUMMARY, rows)["after_run"]
+    assert a == {
+        "state": "ready",
+        "pass": 1,
+        "judged": 2,
+        "without_limit": 2,
+        "not_checked": 3,
+    }
+
+
 def test_stale_run_never_reads_ready():
     c = readiness_count(SUMMARY, [_row("pass"), _row("fail")], stale=True)
     assert c["after_run"]["state"] == "stale"
@@ -108,11 +130,11 @@ def test_stale_run_never_reads_ready():
 def test_text_is_built_once_for_every_reader():
     c = readiness_count(SUMMARY, [_row("pass"), _row("fail")])
     assert c["text"]["guided"] == (
-        "3 things to look at, 3 not yet known · 1 pass after battery/UPS"
+        "3 things to look at · 3 not yet known · 1 pass with the battery or UPS"
         " · grid checks after the run: 1 of 2 pass"
     )
     assert c["text"]["expert"] == (
-        "3 red flags · 3 unknown · 7 assumed · 1 pass after battery/UPS"
+        "3 red flags · 3 unknown · 7 assumed · 1 pass with the battery or UPS"
         " · grid checks after the run: 1 of 2 pass"
     )
     assert c["text"]["headline"] == "5 of 11 grid-readiness checks pass · 3 red flags"
@@ -128,6 +150,10 @@ def run_dir(tmp_path, monkeypatch):
     (d / "run").mkdir(parents=True)
     monkeypatch.setattr(project_registry, "project_dir", lambda project: tmp_path)
     monkeypatch.setattr(ce, "_stale", lambda project, d_: False)
+    # a complete run: its manifest, the campus file it ran on and the network it read
+    (d / "run" / cs.CAMPUS_MANIFEST).write_text("{}")
+    (d / ce.CAMPUS_FILE).write_text("x")
+    (tmp_path / ce.NETWORK_FILE).write_text("x")
     return d / "run", cs
 
 
@@ -159,4 +185,29 @@ def test_no_run_is_none_and_a_broken_table_is_unreadable(run_dir):
     run, cs = run_dir
     assert G._campus_after_run("p") == (None, False, False)
     (run / cs.COMPLIANCE_CSV).write_bytes(b"")
+    assert G._campus_after_run("p") == (None, False, True)
+
+
+def test_a_missing_file_or_a_corrupt_manifest_is_unreadable_never_fresh(
+    run_dir, tmp_path, monkeypatch
+):
+    from services import campus_electrical_service as ce
+
+    run, cs = run_dir
+    (run / cs.COMPLIANCE_CSV).write_text("check,status_with_measures,detail\na,pass,\n")
+    assert G._campus_after_run("p")[1:] == (False, False)  # complete: fresh
+    for gone in (
+        run / cs.CAMPUS_MANIFEST,
+        run.parent / ce.CAMPUS_FILE,
+        tmp_path / ce.NETWORK_FILE,
+    ):
+        gone.rename(gone.with_suffix(".away"))  # ``ce._stale`` would read this as fresh
+        assert G._campus_after_run("p") == (None, False, True), gone.name
+        gone.with_suffix(".away").rename(gone)
+    # a corrupt manifest raises in the real ``_stale``: named unreadable, not a crash
+    (run / cs.CAMPUS_MANIFEST).write_text("{")
+    monkeypatch.undo()
+    monkeypatch.setattr(
+        "services.project_registry.project_dir", lambda project: tmp_path
+    )
     assert G._campus_after_run("p") == (None, False, True)

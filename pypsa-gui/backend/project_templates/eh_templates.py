@@ -2828,7 +2828,7 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
                 "connection", "Link", link, "efficiency"),
     ]
     if sk is not None:
-        rows.append(_gr_row("fault_level", "Fault level at the PoC", sk, "MVA",
+        rows.append(_gr_row("fault_level", "Fault level at the connection point", sk, "MVA",
                             f"assumed: short-circuit power at the PoC ({bus}); the SCR and "
                             "rapid-voltage-change screenings read it", "connection", "Bus", bus,
                             "eh_sk_mva"))

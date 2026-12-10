@@ -42,7 +42,7 @@ export { SITE_TYPES } from '../../../components/reliabilityGoal/SiteTypeSelect'
 const mw = (v: number) => `${Number(v.toPrecision(6))} MW`
 
 /** The SCR gate's own words for inverters a solve has not sized yet (`scr_gate.py`). */
-const SCR_FILLS_AFTER_RUN = 'a solve sizes it'
+const SCR_FILLS_AFTER_RUN = 'fills in after the run'
 
 interface Row { value: string; gap: boolean; fix?: string; link?: { label: string; target: FlowTarget } }
 
@@ -117,8 +117,8 @@ export function siteRows(r: EhReadiness, archetype: EhArchetype,
     : scr === 'not_required' ? { value: 'not needed for this site type', gap: false }
       // Inverters not sized yet: the run sizes them, so there is nothing to fix before it (coherence 07, S7).
       : r.scr?.note?.includes(SCR_FILLS_AFTER_RUN)
-        ? { value: 'data missing — fills in after the run', gap: true }
-        : { value: `data missing${r.scr?.note ? ` — ${r.scr.note}` : ''}`, gap: true,
+        ? { value: 'final after the run, which sizes the new inverters', gap: true }
+        : { value: `data missing${r.scr?.note ? `: ${r.scr.note}` : ''}`, gap: true,
           fix: siteFixText('strength') }
 
   const ou = r.outage_units

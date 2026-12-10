@@ -11,8 +11,8 @@ const COUNT = countFixture({
   before_run: { red_flags: 2, unknown: 1, assumed: 3, pass: 6, pass_after_mitigation: 1, total: 9 },
   after_run: { state: 'ready', pass: 4, judged: 5, without_limit: 1, not_checked: 0 },
   text: {
-    guided: '2 things to look at, 1 not yet known · 1 pass after battery/UPS · grid checks after the run: 4 of 5 pass',
-    expert: '2 red flags · 1 unknown · 3 assumed · 1 pass after battery/UPS · grid checks after the run: 4 of 5 pass',
+    guided: '2 things to look at · 1 not yet known · 1 pass with the battery or UPS · grid checks after the run: 4 of 5 pass',
+    expert: '2 red flags · 1 unknown · 3 assumed · 1 pass with the battery or UPS · grid checks after the run: 4 of 5 pass',
     headline: '6 of 9 grid-readiness checks pass · 2 red flags',
   },
 })
@@ -20,7 +20,7 @@ const COUNT = countFixture({
 describe('one grid-readiness count, every reader', () => {
   it('Guided section 3, Expert Issues and the headline agree on the before-run figures', () => {
     const { red_flags, unknown, pass, total } = COUNT.before_run
-    expect(summaryText(COUNT, 'guided')).toContain(`${red_flags} things to look at, ${unknown} not yet known`)
+    expect(summaryText(COUNT, 'guided')).toContain(`${red_flags} things to look at · ${unknown} not yet known`)
     expect(summaryText(COUNT, 'expert')).toContain(`${red_flags} red flags · ${unknown} unknown`)
     expect(COUNT.text.headline).toContain(`${pass} of ${total} grid-readiness checks pass`)
   })

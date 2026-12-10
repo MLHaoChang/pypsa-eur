@@ -81,7 +81,7 @@ describe('texts (§5.7, verbatim)', () => {
     expect(siteFixText('critical')).toBe(
       'On the Site card, no critical load is tagged. Propose which buses must stay on (Critical bus) and tag them after I confirm.')
     expect(siteFixText('strength')).toBe(
-      "On the Site card, grid-strength data is missing. Ask me for the fault level (MVA) at the point of connection and set it as that bus's Fault level at the PoC after I confirm.")
+      "On the Site card, grid-strength data is missing. Ask me for the fault level (MVA) at the point of connection and set it as that bus's Fault level at the connection point after I confirm.")
     expect(siteFixText('outage', 4)).toBe(
       'On the Site card, 4 units have no outage data. List them and ask me for outage rate and repair time per unit, then set their Forced-outage rate and Mean time to repair after I confirm.')
   })

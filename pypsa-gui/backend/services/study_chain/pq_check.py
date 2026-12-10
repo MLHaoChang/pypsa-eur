@@ -503,7 +503,7 @@ def check(
         gaps.append(
             _gap(
                 "sk_mva",
-                "Fault level at the PoC",
+                "Fault level at the connection point",
                 "not supplied: no limit can be judged",
             )
         )

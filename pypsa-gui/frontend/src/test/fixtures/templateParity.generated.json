@@ -9839,7 +9839,7 @@
     },
     "group": "electrical",
     "guide": null,
-    "id": "bus.fault_level_at_the_poc",
+    "id": "bus.fault_level_at_the_connection_point",
     "kind": "number",
     "legacy_group": "identity",
     "model_name": "eh_sk_mva",
@@ -9847,7 +9847,7 @@
     "options_plain": [],
     "order": 19,
     "part": null,
-    "plain_name": "Fault level at the PoC",
+    "plain_name": "Fault level at the connection point",
     "range": null,
     "related": [],
     "required": false,
@@ -10106,7 +10106,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "59326c1a3cef49623380f72f69d79eb21305bc905af2c692b84701525b75e5c8"
+  "version": "62dde8dc6c318676210820dae934796c8f4c16d2736922cb29c1b01423ee0a3e"
  },
  "schemas": {
   "Bus": {

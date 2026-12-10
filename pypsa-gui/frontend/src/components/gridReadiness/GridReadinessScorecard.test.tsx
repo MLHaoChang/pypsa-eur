@@ -165,7 +165,7 @@ describe('GridReadinessScorecard', () => {
   it('Guided: no jump; Ask prefills the assistant and the detail names the Expert field', async () => {
     const user = userEvent.setup()
     render(<GridReadinessScorecard data={DATA} mode="guided"
-      fieldWords={withLedgerWords([{ field: 'eh_sk_mva', label: 'Fault level at the PoC' }])} />)
+      fieldWords={withLedgerWords([{ field: 'eh_sk_mva', label: 'Fault level at the connection point' }])} />)
     expect(screen.queryByTestId('gr-jump-ramp_rate')).toBeNull()
     await user.click(screen.getByTestId('gr-ask-scr'))
     expect(useChatStore.getState().composerSeed).toContain('Short-circuit ratio at the PoC')
@@ -175,7 +175,7 @@ describe('GridReadinessScorecard', () => {
       .toContain('It is not known yet (no reliability study for this project in this session)')
     await user.click(screen.getByTestId('gr-more-scr'))
     expect(screen.getByTestId('gr-editable-scr').textContent)
-      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the PoC')
+      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the connection point')
     // a ledger item that is not yet an Expert field gets no such line
     await user.click(screen.getByTestId('gr-more-ramp_rate'))
     expect(screen.queryByTestId('gr-editable-ramp_rate')).toBeNull()
@@ -213,15 +213,15 @@ describe('GridReadinessScorecard', () => {
 
   it('words the summary per mode', () => {
     expect(summaryText(DATA.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · grid checks fill in after the run')
-    expect(summaryText(DATA.count, 'guided')).toBe('2 things to look at, 2 not yet known · grid checks fill in after the run')
+    expect(summaryText(DATA.count, 'guided')).toBe('2 things to look at · 2 not yet known · grid checks fill in after the run')
   })
 
   // DC 03: the value after the battery/UPS sits beside the before-mitigation verdict.
   const AFTER: GridReadiness = {
     ...DATA,
     summary: { ...DATA.summary, pass_after_mitigation: 1 },
-    count: countFixture({ text: { headline: 'h', guided: '2 things to look at, 2 not yet known · 1 pass after battery/UPS · grid checks fill in after the run',
-      expert: '2 red flags · 2 unknown · 3 assumed · 1 pass after battery/UPS · grid checks fill in after the run' } }),
+    count: countFixture({ text: { headline: 'h', guided: '2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid checks fill in after the run',
+      expert: '2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid checks fill in after the run' } }),
     rows: DATA.rows.map(r => r.id === 'ramp_rate'
       ? { ...r, after_battery: { value: 4, verdict: 'pass' as const, rule: {}, units: ['ups_battery'],
           note: 'the UPS covers the 23.4 MW step' } }
@@ -257,9 +257,9 @@ describe('GridReadinessScorecard', () => {
     await user.click(screen.getByTestId('gr-ask-ramp_rate'))
     expect(useChatStore.getState().composerSeed)
       .toContain("After battery “UPS battery” it reads 4\u00A0MW/min (pass): explain that number too.")
-    expect(summaryText(AFTER.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · 1 pass after battery/UPS · grid checks fill in after the run')
+    expect(summaryText(AFTER.count, 'expert')).toBe('2 red flags · 2 unknown · 3 assumed · 1 pass with the battery or UPS · grid checks fill in after the run')
     expect(summaryText(AFTER.count, 'guided'))
-      .toBe('2 things to look at, 2 not yet known · 1 pass after battery/UPS · grid checks fill in after the run')
+      .toBe('2 things to look at · 2 not yet known · 1 pass with the battery or UPS · grid checks fill in after the run')
   })
 
   // DC 03 slice 5: each unit's assumed latency, its name a link to the asset.

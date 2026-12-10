@@ -350,7 +350,7 @@ def evaluate_network_scr_gate(
                 names = ", ".join(shown(a) for a in r["ibr_unsized"])
                 return (f"at {shown(r['bus'])}, {names} "
                         f"{'is' if len(r['ibr_unsized']) == 1 else 'are'} not sized yet; "
-                        "a solve sizes it")
+                        "this fills in after the run")
             return (f"at {shown(r['bus'])}, the stated inverter capacity of {r['ibr_mva']:g} MVA "
                     f"is below the {r['ibr_derived_mva']:g} MVA of its converters; "
                     "clear it to derive the capacity from them")

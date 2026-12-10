@@ -200,3 +200,31 @@ def test_a_converter_added_after_the_solve_is_unsized_not_a_chosen_zero(
     assert gate is None and status == "not_established"
     assert payload["buses"][0]["ibr_unsized"] == [name]
     assert f"at Grid, {shown} is not sized yet" in note
+
+
+# Coherence 07 (GK B G5): both SCR wordings come from the gate's own input, and the gate's verdict is the
+# one it always gave (pinned figures: 300 MVA over 30 MVA of converters is 10; the unsized one is capped).
+def test_scr_wording_follows_the_gates_own_input_and_leaves_its_verdict_alone():
+    from services.adequacy import scr_gate as G
+
+    gate, status, payload, note = G.evaluate_network_scr_gate(_network())
+    assert (status, payload["min_scr"], payload["capped_pocs"]) == (
+        "ok",
+        pytest.approx(10.0),
+        [],
+    )
+    assert "inverters as sized" not in (
+        note or ""
+    )  # sized: no "not confirmed" sentence at all
+
+    gate, status, payload, note = G.evaluate_network_scr_gate(_with_unsized(_network()))
+    assert (gate, status, payload["min_scr"], payload["capped_pocs"]) == (
+        None,
+        "not_established",
+        pytest.approx(10.0),
+        ["grid"],
+    )
+    assert note.startswith(
+        "Grid strength not confirmed: the short-circuit ratio with the inverters as sized is 10 "
+    )
+    assert "BESS new is not sized yet; this fills in after the run" in note

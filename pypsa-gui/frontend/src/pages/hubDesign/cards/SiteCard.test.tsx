@@ -182,9 +182,9 @@ describe('SiteCard rows', () => {
   it('grid strength waiting on the solve says it fills in after the run, with no fix button (coherence 07, S7)', async () => {
     vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
       scr: { status: 'not_established', min_scr: 3,
-        note: 'Grid strength not confirmed: at grid, UPS battery is not sized yet; a solve sizes it.' } }))
+        note: 'Grid strength not confirmed: at grid, UPS battery is not sized yet; this fills in after the run.' } }))
     mount()
-    await waitFor(() => expect(text('hub-site-strength')).toContain('data missing — fills in after the run'))
+    await waitFor(() => expect(text('hub-site-strength')).toContain('final after the run, which sizes the new inverters'))
     expect(screen.queryByTestId('hub-site-fix-strength')).toBeNull()
   })
 
@@ -398,7 +398,7 @@ const SCORECARD: GridReadiness = {
   schema: 1, profile: { id: 'eu_rfg_dcc_ce', title: 'EU RfG and DCC', error: null },
   template_id: 'eh_datacenter', envelope: false, basis: 'advisory',
   summary: { pass: 1, warn: 0, fail: 0, unknown: 1, assumed: 2, red_flags: 0 },
-  count: countFixture({ text: { guided: '0 things to look at, 1 not yet known' } }),
+  count: countFixture({ text: { guided: '0 things to look at · 1 not yet known' } }),
   rows: [
     { id: 'scr', requirement: 'Short-circuit ratio at the PoC', limit: 3, unit: 'SCR', source: 'rule',
       project_value: 8.3, verdict: 'pass', assumed: true, note: 'min SCR at grid', section: 'connection',
@@ -414,11 +414,11 @@ describe('SiteCard grid readiness', () => {
   it('a collapsed plain-words summary that opens to the scorecard, with Ask and no jump', async () => {
     vi.mocked(campusApi.gridReadiness).mockResolvedValue(SCORECARD)
     vi.mocked(resultsApi.getEhTemplate).mockResolvedValue({ ...DC_TEMPLATE, ledger: [
-      { item: 'fault_level', label: 'Fault level at the PoC', value: 250, unit: 'MVA', source: 'assumed',
+      { item: 'fault_level', label: 'Fault level at the connection point', value: 250, unit: 'MVA', source: 'assumed',
         field: 'eh_sk_mva', entity: 'grid', component: 'Bus', section: 'connection', panel: null }] })
     const user = mount()
     const toggle = await screen.findByTestId('hub-site-grid-readiness-toggle')
-    expect(toggle.textContent).toBe('Grid readiness: 0 things to look at, 1 not yet known')
+    expect(toggle.textContent).toBe('Grid readiness: 0 things to look at · 1 not yet known')
     expect(screen.queryByTestId('grid-readiness-scorecard')).toBeNull()
     await user.click(toggle)
     expect(screen.getByTestId('grid-readiness-scorecard')).toBeTruthy()
@@ -426,7 +426,7 @@ describe('SiteCard grid readiness', () => {
     expect(screen.getByTestId('gr-ask-scr')).toBeTruthy()
     await user.click(screen.getByTestId('gr-more-scr'))
     expect(screen.getByTestId('gr-editable-scr').textContent)
-      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the PoC')
+      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the connection point')
   })
 
   it('is paused while the study runs, like the Site rows', async () => {

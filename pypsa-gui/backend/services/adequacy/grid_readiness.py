@@ -3088,8 +3088,14 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                       "input is missing, never a pass")}
 
 
-#: The campus grid check's "no limit" detail (``gridspine/static/campus_compliance.NO_LIMIT``).
-NO_LIMIT_DETAIL = "The grid code sets no limit for this."
+def _no_limit_details() -> tuple[str, ...]:
+    """The details a campus check row carries for "the grid code sets no limit" (never copied here)."""
+    from gridspine.static import campus_compliance, unbalance
+
+    return (campus_compliance.NO_LIMIT, unbalance.NO_LIMIT)
+
+
+_JUDGED = ("pass", "warn", "fail")
 
 
 def _plural(n: int, one: str, many: str) -> str:
@@ -3117,20 +3123,21 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         after = {"state": "unreadable" if unreadable else "not_run", "pass": None, "judged": None,
                  "without_limit": None, "not_checked": None}
     else:
-        judged = [r for r in rows if r.get("status_with_measures") != "unknown"]
-        no_limit = sum(r.get("status_with_measures") == "unknown" and r.get("detail") == NO_LIMIT_DETAIL
-                       for r in rows)
+        # Only a pass, warn or fail is judged; unknown, blank or NaN is not, and says why it was left out.
+        judged = [r for r in rows if r.get("status_with_measures") in _JUDGED]
+        no_limit = sum(str(r.get("detail") or "").startswith(_no_limit_details())
+                       for r in rows if r.get("status_with_measures") not in _JUDGED)
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
     late = {"not_run": "grid checks fill in after the run",
-            "unreadable": "grid checks could not be read: rerun the study",
+            "unreadable": "grid checks could not be read: run the study again",
             "stale": f"grid checks after the run (out of date): {after['pass']} of {after['judged']} pass",
             "ready": f"grid checks after the run: {after['pass']} of {after['judged']} pass"}[after["state"]]
-    mitig = f" · {s['pass_after_mitigation']} pass after battery/UPS" if s["pass_after_mitigation"] else ""
+    mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""
     flags = _plural(s["red_flags"], "red flag", "red flags")
     text = {
-        "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at, {s['unknown']} not yet known"
+        "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at · {s['unknown']} not yet known"
                    f"{mitig} · {late}"),
         "expert": f"{flags} · {s['unknown']} unknown · {s['assumed']} assumed{mitig} · {late}",
         "headline": f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else ""),
@@ -3156,7 +3163,17 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
                 rows = pd.read_csv(f).fillna("").to_dict("records")
             except (OSError, ValueError, pd.errors.ParserError):
                 return None, False, True
-            return rows, bool(rows) and ce._stale(project, d), False
+            if not rows:
+                return rows, False, False
+            # ``ce._stale`` reads "fresh" when a file it compares is missing and raises on a bad manifest:
+            # either way the run's freshness is unknown, which is unreadable, never fresh.
+            if not all(x.is_file() for x in (d / "run" / cs.CAMPUS_MANIFEST, d / ce.CAMPUS_FILE,
+                                              project_registry.project_dir(project) / ce.NETWORK_FILE)):
+                return None, False, True
+            try:
+                return rows, ce._stale(project, d), False
+            except Exception:  # noqa: BLE001 - a corrupt manifest is a named unreadable state, not a crash
+                return None, False, True
     return None, False, False
 
 
