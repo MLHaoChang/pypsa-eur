@@ -19,7 +19,7 @@ import {
 import { Btn, Field, PageSection, Tag } from '../components/PageKit'
 import { withReturnFrom, openIslandLimits } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
-import { PickCell, PickLine, useChooseRow, useControlSettings } from './ControlSettingsSheet'
+import { INTENT_SECTION, PickCell, PickLine, pickRefusal, useChooseRow, useControlSettings } from './ControlSettingsSheet'
 
 type Tone = 'ok' | 'warn' | 'err' | 'neutral'
 export const OUTCOME_WORDS: Record<Outcome, { text: string; tone: Tone }> = {
@@ -222,7 +222,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
   const rows = job.data?.rows ?? []
 
   return (
-    <PageSection title="Intent comparison" hint="one sizing loop per design intent" bodyClassName="p-4 space-y-3"
+    <PageSection panelSection={INTENT_SECTION} title="Intent comparison" hint="one sizing loop per design intent" bodyClassName="p-4 space-y-3"
       right={running
         ? <Btn disabled={abort.isPending} onClick={() => abort.mutate()} data-testid="intent-abort"
             title="Stops the running loops. A stopped run cannot be resumed.">Abort</Btn>
@@ -397,7 +397,7 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
           </tbody>
         </table>
       </div>
-      <PickLine sheet={sheet.data} error={pick.error} jobId={jobId} />
+      {pick.error ? <RefusalLine text={pickRefusal(pick.error)} /> : <PickLine sheet={sheet.data} jobId={jobId} />}
       {rows[0]?.basis_note && (
         <p className="text-[11px] text-muted" data-testid="intent-basis">
           Basis: {rows[0].basis_note}. Total cost is the LP total (capex plus yearly opex), not capex alone. Assumed values

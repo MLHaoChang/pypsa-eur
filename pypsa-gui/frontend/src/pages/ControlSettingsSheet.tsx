@@ -10,6 +10,46 @@ import { DESIGN_INTENTS, intentComparisonApi, type DesignIntent, type IntentRow 
 import { bundleErrorMessage } from '../api/projects'
 import { Btn, Tag } from '../components/PageKit'
 import { downloadBlob } from './results/shared'
+import { openFlowTarget, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
+import { useUIStore } from '../store/uiStore'
+
+/** The `data-panel-section` ids the two links scroll to (request-then-scroll, `usePanelSectionScroll`). */
+export const SHEET_SECTION = 'control-settings-sheet'
+export const INTENT_SECTION = 'intent-comparison'
+
+/** Show the sheet beside the PSS/E case: the campus results (a Results tab in Expert), scrolled to the sheet;
+ *  Back names Intent comparison. */
+export function showControlSettingsSheet(): void {
+  const ui = useUIStore.getState()
+  ui.requestPanelSection('campusResults', SHEET_SECTION)
+  if (ui.uiMode === 'guided') {
+    openFlowTargetInPlace({ section: 'results', panel: 'campusResults', component: null, entity: null, field: null })
+  } else showResultsTab('grid_code', { from: 'Intent comparison' })
+}
+
+/** Show Intent comparison in the Grid study, scrolled to it; Back returns to the sheet. */
+export function showIntentComparison(): void {
+  const ui = useUIStore.getState()
+  ui.requestPanelSection('campusStudy', INTENT_SECTION)
+  const target = { section: 'scenarios', panel: 'campusStudy', component: null, entity: null, field: null } as const
+  if (ui.uiMode === 'guided') openFlowTargetInPlace(target)
+  else withReturnFrom(() => openFlowTarget(target), 'Control-settings sheet')
+}
+
+/** The sheet's row statuses in the words the app uses for them. */
+const STATUS_WORDS: Record<string, string> = {
+  set: 'set', ok: 'pass', flagged: 'flagged', 'not checked': 'not checked', 'needs EMT': 'needs an EMT study',
+}
+
+/** A refused pick in the comparison's words: a 409 (the run is no longer held or not done) is out of date. */
+export function pickRefusal(error: unknown): string {
+  if ((error as { response?: { status?: number } } | null)?.response?.status === 409) {
+    return 'Intent comparison: out of date. Run the comparison again.'
+  }
+  return `Intent comparison: ${errorText(error)}`
+}
+
+const LINK = 'text-link underline underline-offset-2'
 
 /** "B. Keep diesel + MV smoothing BESS": the comparison's own words for an intent. */
 function intentWords(intent: string | null): string {
@@ -56,33 +96,28 @@ export function PickCell({ row, jobId, sheet, busy, onPick }: {
           <ul className="list-disc pl-4">{row.sheet_flags?.map((f, i) => <li key={i}>{f}</li>)}</ul>
         </div>)}
       {picked
-        ? <Tag tone="accent">Control settings picked</Tag>
+        ? <Tag tone="accent">Picked</Tag>
         : jobId && (
           <Btn onClick={() => onPick(row.intent)} disabled={busy} data-testid={`intent-pick-btn-${row.intent}`}
             title="Keep this row's control-settings sheet; download it with the PSS/E case in Results">
-            Use this row's control settings
+            Pick these control settings
           </Btn>)}
     </div>
   )
 }
 
-/** The line under the comparison table after a pick, or why it was refused. */
-export function PickLine({ sheet, error, jobId }: {
-  sheet: ControlSettingsSheet | undefined; error: unknown; jobId: string | undefined
-}) {
-  if (error) {
-    return <p className="text-[11px] text-err" role="alert" data-testid="intent-pick-error">{errorText(error)}</p>
-  }
+/** The line under the comparison table after a pick. A refused pick is the section's RefusalLine (`pickRefusal`). */
+export function PickLine({ sheet, jobId }: { sheet: ControlSettingsSheet | undefined; jobId: string | undefined }) {
   if (!sheet?.chosen) return null
   return (
     <p className="text-[11px] text-muted" data-testid="intent-pick-line">
-      Control settings picked: {intentWords(sheet.intent)}
-      {sheet.job_id !== jobId && ', from an earlier comparison'}. Download the sheet with the PSS/E case in Results.
+      Picked: {intentWords(sheet.intent)}{sheet.job_id !== jobId && ', from an earlier comparison'}.{' '}
+      <button type="button" className={LINK} data-testid="intent-pick-sheet-link" onClick={showControlSettingsSheet}>
+        Download the sheet with the PSS/E case ›
+      </button>
     </p>
   )
 }
-
-const STATE_COPY = 'are out of date: the network or the grid code changed since the comparison. Run the comparison again and pick a row.'
 
 /** The sheet beside the PSS/E cases: the picked intent, whether it passed, its state against the latest run,
  *  its row-status counts and the two downloads. */
@@ -111,7 +146,10 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
   } else if (!sheet.chosen) {
     body = (
       <p className="text-[12px] text-muted" data-testid="sheet-none">
-        No control-settings sheet is picked. Pick a converged row in the Intent comparison of the Grid study.
+        No control-settings sheet picked yet.{' '}
+        <button type="button" className={LINK} data-testid="sheet-pick-link" onClick={showIntentComparison}>
+          Pick a row in Intent comparison ›
+        </button>
       </p>)
   } else {
     const passed = sheet.outcome === 'pass'
@@ -120,7 +158,10 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
       <>
         {sheet.state === 'stale' && (
           <p data-testid="sheet-stale" role="status" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-            control_settings.csv and control_settings.json {STATE_COPY}
+            The control-settings sheet is out of date: the network or grid code changed since the comparison.{' '}
+            <button type="button" className={LINK} data-testid="sheet-rerun-link" onClick={showIntentComparison}>
+              Run the comparison again ›
+            </button>{' '}and pick a row.
           </p>)}
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
           <span>{intentWords(sheet.intent)}</span>
@@ -135,7 +176,7 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
             </Btn>))}
         </div>
         <p className="text-[11px] text-muted tabular-nums" data-testid="sheet-counts">
-          {SHEET_ROW_STATUSES.map(s => `${sheet.status_counts[s] ?? 0} ${s}`).join(' · ')}
+          {SHEET_ROW_STATUSES.map(s => `${sheet.status_counts[s] ?? 0} ${STATUS_WORDS[s]}`).join(' · ')}
         </p>
       </>)
   }

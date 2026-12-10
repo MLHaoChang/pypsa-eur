@@ -203,3 +203,30 @@ def test_a_failing_sheet_degrades_its_block_not_the_pack_listing(hub, monkeypatc
         and "disk on fire" in listing["control_settings"]["error"]
     )
     assert listing["control_settings"]["state"] == C.UNKNOWN
+
+
+def test_a_copy_or_bundle_carries_no_pick_and_lists_no_sheet(
+    client, api_project, project_storage_dir, project_row
+):
+    """GK A (50): the pick is bound to a run the copy never held, so none of its three files travels."""
+    import io
+    import zipfile
+
+    name = api_project("sheet-copy-base")
+    C.choose(project_storage_dir(name), _record(), "A")
+    names = (C.CHOSEN_FILE, C.SHEET_JSON, C.SHEET_CSV)
+    assert all((project_storage_dir(name) / C.SUBDIR / n).is_file() for n in names)
+
+    r = client.get(f"/api/projects/{name}/bundle")
+    assert r.status_code == 200
+    members = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+    assert not [m for m in members if m.rsplit("/", 1)[-1] in names]
+
+    r = client.post(
+        f"/api/projects/{name}/scenarios", json={"name": "sheet-copy-child"}
+    )
+    assert r.status_code in (200, 201), r.text
+    child = project_storage_dir("sheet-copy-child")
+    assert not any((child / C.SUBDIR / n).exists() for n in names)
+    s = ce.control_settings_sheet(project_row("sheet-copy-child"))
+    assert s["chosen"] is False and s["error"] is None and s["files"] == []

@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { ControlSettingsSheet } from '../api/campusElectrical'
 import type { IntentRow } from '../api/intentComparison'
-import { ControlSettingsBlock, PickCell, PickLine, useChooseRow } from './ControlSettingsSheet'
+import { ControlSettingsBlock, PickCell, PickLine, pickRefusal, useChooseRow } from './ControlSettingsSheet'
 
 const api = vi.hoisted(() => ({ controlSettings: vi.fn(), controlSettingsFile: vi.fn(), choose: vi.fn() }))
 const dl = vi.hoisted(() => ({ downloadBlob: vi.fn() }))
@@ -20,6 +20,11 @@ vi.mock('../api/intentComparison', async () => {
   return { ...real, intentComparisonApi: { choose: api.choose } }
 })
 vi.mock('./results/shared', () => dl)
+const nav = vi.hoisted(() => ({ openFlowTarget: vi.fn(), openFlowTargetInPlace: vi.fn(), showResultsTab: vi.fn(),
+  withReturnFrom: vi.fn((jump: () => void) => jump()) }))
+vi.mock('../layout/flowNavigation', () => nav)
+const ui = vi.hoisted(() => ({ uiMode: 'expert' as 'expert' | 'guided', requestPanelSection: vi.fn() }))
+vi.mock('../store/uiStore', () => ({ useUIStore: { getState: () => ui } }))
 
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -38,7 +43,7 @@ describe('PickCell', () => {
   it('offers the action on a converged row and picks its intent', async () => {
     const onPick = vi.fn()
     render(<PickCell row={row()} jobId="job-1" sheet={sheet({ chosen: false })} busy={false} onPick={onPick} />)
-    await userEvent.click(screen.getByRole('button', { name: "Use this row's control settings" }))
+    await userEvent.click(screen.getByRole('button', { name: 'Pick these control settings' }))
     expect(onPick).toHaveBeenCalledWith('B')
   })
 
@@ -50,10 +55,10 @@ describe('PickCell', () => {
 
   it('marks the picked row of this run, and offers the action again on a newer run', () => {
     const { rerender } = render(<PickCell row={row()} jobId="job-1" sheet={sheet()} busy={false} onPick={vi.fn()} />)
-    expect(screen.getByText('Control settings picked')).toBeTruthy()
+    expect(screen.getByText('Picked')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
     rerender(<PickCell row={row()} jobId="job-2" sheet={sheet()} busy={false} onPick={vi.fn()} />)
-    expect(screen.getByRole('button', { name: "Use this row's control settings" })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Pick these control settings' })).toBeTruthy()
   })
 
   it("names a row's flagged settings", () => {
@@ -68,7 +73,7 @@ describe('useChooseRow', () => {
   function Harness() {
     const pick = useChooseRow('Hub')
     return <><button onClick={() => pick.mutate({ jobId: 'job-1', intent: 'B' })}>pick</button>
-      <PickLine sheet={undefined} error={pick.error} jobId="job-1" /></>
+      {pick.error ? <p data-testid="intent-pick-error">{pickRefusal(pick.error)}</p> : null}</>
   }
 
   it('posts the run and intent, and refreshes the pick and the PSS/E listing', async () => {
@@ -86,17 +91,17 @@ describe('useChooseRow', () => {
     api.choose.mockRejectedValue({ response: { status: 409, data: { detail: 'That comparison is no longer held: run the comparison again, then pick a row.' } } })
     render(wrap(<Harness />))
     await userEvent.click(screen.getByText('pick'))
-    expect((await screen.findByTestId('intent-pick-error')).textContent).toContain('run the comparison again')
+    expect((await screen.findByTestId('intent-pick-error')).textContent).toBe('Intent comparison: out of date. Run the comparison again.')
   })
 })
 
 describe('PickLine', () => {
   it('names the picked intent in the comparison words, and a pick from an earlier run', () => {
-    const { rerender } = render(<PickLine sheet={sheet()} error={null} jobId="job-1" />)
+    const { rerender } = render(<PickLine sheet={sheet()} jobId="job-1" />)
     const line = () => screen.getByTestId('intent-pick-line').textContent
-    expect(line()).toContain('B. Keep diesel + MV smoothing BESS')
+    expect(line()).toContain('Picked: B. Keep diesel + MV smoothing BESS. Download the sheet with the PSS/E case ›')
     expect(line()).not.toContain('earlier')
-    rerender(<PickLine sheet={sheet()} error={null} jobId="job-2" />)
+    rerender(<PickLine sheet={sheet()} jobId="job-2" />)
     expect(line()).toContain('from an earlier comparison')
   })
 })
@@ -106,7 +111,7 @@ describe('ControlSettingsBlock', () => {
     const blob = new Blob(['x'])
     api.controlSettingsFile.mockResolvedValue({ blob, state: 'fresh' })
     render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet()} />))
-    expect((screen.getByTestId('sheet-counts')).textContent).toContain('3 set · 2 ok · 0 flagged · 1 not checked · 4 needs EMT')
+    expect((screen.getByTestId('sheet-counts')).textContent).toContain('3 set · 2 pass · 0 flagged · 1 not checked · 4 needs an EMT study')
     expect(screen.queryByTestId('sheet-stale')).toBeNull()
     expect(screen.queryByTestId('sheet-unknown')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Download control_settings.csv' }))
@@ -116,7 +121,7 @@ describe('ControlSettingsBlock', () => {
 
   it('a stale pick names the sheet as out of date', () => {
     render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'stale' })} />))
-    expect((screen.getByTestId('sheet-stale')).textContent).toContain('control_settings.csv and control_settings.json are out of date')
+    expect((screen.getByTestId('sheet-stale')).textContent).toBe('The control-settings sheet is out of date: the network or grid code changed since the comparison. Run the comparison again › and pick a row.')
   })
 
   it('an unknown pick says it was not checked, never fresh', () => {
@@ -135,7 +140,7 @@ describe('ControlSettingsBlock', () => {
     expect(screen.getByTestId('sheet-none')).toBeTruthy()
     rerender(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ chosen: false, files: [], error: 'pick the row again' })} />))
     expect((screen.getByTestId('sheet-unreadable')).textContent).toContain('pick the row again')
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByTestId('sheet-download-control_settings.csv')).toBeNull()
   })
 
   it('a refused download shows the server reason', async () => {
@@ -143,5 +148,33 @@ describe('ControlSettingsBlock', () => {
     render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet()} />))
     await userEvent.click(screen.getByRole('button', { name: 'Download control_settings.json' }))
     expect((await screen.findByTestId('sheet-download-error')).textContent).toContain('pick the row again')
+  })
+})
+
+describe('links', () => {
+  it('the pick line shows the sheet: Expert the grid-code Results tab, Guided the campus results in place', async () => {
+    ui.uiMode = 'expert'
+    const { rerender } = render(<PickLine sheet={sheet()} jobId="job-1" />)
+    await userEvent.click(screen.getByTestId('intent-pick-sheet-link'))
+    expect(ui.requestPanelSection).toHaveBeenCalledWith('campusResults', 'control-settings-sheet')
+    expect(nav.showResultsTab).toHaveBeenCalledWith('grid_code', { from: 'Intent comparison' })
+    ui.uiMode = 'guided'
+    rerender(<PickLine sheet={sheet()} jobId="job-1" />)
+    await userEvent.click(screen.getByTestId('intent-pick-sheet-link'))
+    expect(nav.openFlowTargetInPlace).toHaveBeenCalledWith(expect.objectContaining({ section: 'results', panel: 'campusResults' }))
+  })
+
+  it('no pick and an out-of-date sheet lead back to Intent comparison, Back naming the sheet', async () => {
+    ui.uiMode = 'expert'
+    const { rerender } = render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ chosen: false, files: [] })} />))
+    expect(screen.getByTestId('sheet-none').textContent).toBe('No control-settings sheet picked yet. Pick a row in Intent comparison ›')
+    await userEvent.click(screen.getByTestId('sheet-pick-link'))
+    expect(ui.requestPanelSection).toHaveBeenCalledWith('campusStudy', 'intent-comparison')
+    expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), 'Control-settings sheet')
+    expect(nav.openFlowTarget).toHaveBeenCalledWith(expect.objectContaining({ section: 'scenarios', panel: 'campusStudy' }))
+    ui.uiMode = 'guided'
+    rerender(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'stale' })} />))
+    await userEvent.click(screen.getByTestId('sheet-rerun-link'))
+    expect(nav.openFlowTargetInPlace).toHaveBeenCalledWith(expect.objectContaining({ panel: 'campusStudy' }))
   })
 })
