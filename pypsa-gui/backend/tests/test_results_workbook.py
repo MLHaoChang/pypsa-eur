@@ -26,6 +26,7 @@ from services.results.asset_economics import compute_asset_economics
 from services.results.cost_breakdown import compute_cost_breakdown
 from services.results.economics_by_carrier import compute_economics_by_carrier
 from services.results_workbook import registry
+from services.results_workbook.cells import NOT_ESTABLISHED
 from services.results_workbook.overview import CASE_ROWS, RUN_THE_CASE
 from services.results_workbook.finance import CASE_SHEET_WORDS, case_sheet_title
 from services.solver_service import SolverConfig
@@ -345,6 +346,8 @@ def test_about_reads_in_words_not_codes_or_hashes(solved):
     assert _row(about, "Input fingerprint")[1].value == "recorded at the solve"
     assert "f4487a88" not in str([[c.value for c in r] for r in about.iter_rows()])
     assert _row(about, "Results")[1].value.startswith("Not confirmed")
+    legend = next(r[0].value for r in about.iter_rows() if r[0].value and "(in a cell)" in r[0].value)
+    assert legend.startswith(NOT_ESTABLISHED) and legend == "not_established (in a cell)"
     assert _row(about, "Run")[1].value.startswith("no saved run record")
     assert _row(about, "Overview by period")[2].value == "its figures are in the Overview sheet"
     solved.meta.pop("assistant_solve_at")

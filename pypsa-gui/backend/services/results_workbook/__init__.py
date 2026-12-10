@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from services.results_workbook import budget, registry, scenarios
-from services.results_workbook.cells import heading, put, width
+from services.results_workbook.cells import NOT_ESTABLISHED, heading, put, width
 from services.results_workbook.business_case import business_case_text
 from services.results_workbook.overview import (
     RUN_THE_CASE, overview_figures, write_overview,
@@ -181,7 +181,7 @@ def _about(ws, inp: WorkbookInputs, statuses: list[tuple[str, str, str]], figs) 
          else "as in the cost inputs (not stated by the run)"),
         ("Units", "costs M EUR (Overview), EUR (case) \u00b7 energy GWh \u00b7 LCOE EUR/MWh \u00b7 "
                   "IRR per unit \u00b7 DSCR ratio"),
-        ("not established (in a cell)", "The figure could not be computed from this run. "
+        (f"{NOT_ESTABLISHED} (in a cell)", "The figure could not be computed from this run. "
                                         "No number stands in for it."),
         ("Investment case", _case_text(rep, inp.case_state)),
         ("Business case", business_case_text(inp.bc_report, inp.bc_state)),
