@@ -146,6 +146,8 @@ def test_a_stated_capacity_below_its_converters_on_a_second_poc_withholds_the_pa
         "at Poc2, the stated inverter capacity of 10 MVA is below the 100 MVA "
         "of its converters; clear it"
     ) in note
+    # Capped with every inverter sized: nothing fills in after a run, so the note says nothing of it.
+    assert "fills in after the run" not in note
     n.buses.at["poc2", "eh_ibr_mva"] = 100.0
     assert G.evaluate_network_scr_gate(n)[1] == "ok"
 

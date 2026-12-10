@@ -223,3 +223,34 @@ def test_a_header_only_table_is_not_run_even_with_no_manifest(run_dir):
     (run / cs.COMPLIANCE_CSV).write_text("check,status_with_measures,detail\n")
     (run / cs.CAMPUS_MANIFEST).unlink()
     assert G._campus_after_run("p") == ([], False, False)
+
+
+# Coherence 07 (GK B M15): grid_readiness_for passes the run's real state to the count.
+@pytest.mark.parametrize(
+    "after, state",
+    [
+        ((None, True, False), "stale"),
+        ((None, False, True), "unreadable"),
+    ],
+)
+def test_grid_readiness_for_passes_the_runs_stale_and_unreadable_state(monkeypatch, after, state):
+    from services import campus_electrical_service as ce
+
+    rows = [{"check": "a", "status_with_measures": "pass"}]
+    after = (rows if state == "stale" else None, after[1], after[2])
+    monkeypatch.setattr(G, "_project_inputs", lambda p, prof, src: ("d", "n", "prof", "codes", "live"))
+    monkeypatch.setattr(G, "_active_study", lambda d: (None, False))
+    monkeypatch.setattr(
+        G, "grid_readiness", lambda *a, **k: {"summary": {}, "profile": {}}
+    )
+    monkeypatch.setattr(ce, "grid_code_since_run", lambda project, profile: None)
+    monkeypatch.setattr(G, "_campus_after_run", lambda project: after)
+    seen = {}
+    monkeypatch.setattr(
+        G, "readiness_count",
+        lambda summary, rows_, *, stale=False, unreadable=False: seen.update(
+            stale=stale, unreadable=unreadable
+        ) or {},
+    )
+    G.grid_readiness_for("p")
+    assert seen == {"stale": after[1], "unreadable": after[2]}
