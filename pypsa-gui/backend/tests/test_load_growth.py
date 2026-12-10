@@ -976,3 +976,158 @@ def test_a_loose_start_year_without_a_rate_is_refused_and_not_stored(client, bas
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["error_kind"] == "load_growth_invalid"
     assert _cfg(client)["load_growth_base_year"] is None
+
+
+def test_growth_key_lists_derive_from_one_source():
+    """homer-parity 04e: the PUT trigger keys, the card inputs and the derivation inputs are groups of
+    the same three field lists, so a new field cannot miss one."""
+    from harness import edit_card
+    from routers import simulation
+
+    assert simulation._LOAD_GROWTH_KEYS is LG.PUT_KEYS
+    assert edit_card._LOAD_GROWTH_INPUTS is LG.CARD_INPUTS
+    assert set(LG.PUT_KEYS) == set(LG.PERIOD_FIELDS) | set(LG.SCALER_FIELDS) | set(
+        LG.RATE_FIELDS
+    )
+    assert set(LG.DERIVATION_INPUTS) <= set(LG.PUT_KEYS)
+    # Each group pinned exactly: a field dropped from one is a failure (GK B 04e H4).
+    assert LG.PUT_KEYS == (
+        "multi_investment_periods",
+        "investment_periods",
+        "load_scalers",
+        "load_scalers_by_carrier",
+        "load_growth_pct_per_year",
+        "load_growth_base_year",
+    )
+    assert LG.DERIVATION_INPUTS == (
+        "load_scalers",
+        "load_scalers_by_carrier",
+        "load_growth_pct_per_year",
+        "load_growth_base_year",
+    )
+    assert LG.CARD_INPUTS == {
+        "multi_investment_periods",
+        "investment_periods",
+        "load_growth_pct_per_year",
+        "load_growth_base_year",
+    }
+
+
+def test_report_names_the_load_growth_assumption():
+    """homer-parity 04e item 3: the template-assumptions table lists the rate, the start year and the
+    derived multipliers (carrier named as Model Horizon names it), and nothing without a stored rate."""
+    from services.reports import chapters as C
+
+    cfg = {
+        "load_growth_pct_per_year": {"electrical": 2.0},
+        "load_growth_base_year": 2030,
+        "load_scalers_by_carrier": {
+            "electrical": {"2030": 1.0, "2035": 1.104081, "2040": 9.0}
+        },
+        "load_scalers_derived": {"electrical": ["2030", "2035"]},
+    }
+    growth = C.load_growth_rows(cfg)
+    assert C.load_growth_rows({}) is None
+    payload = C.template_ledger_payload({"ledger": []}, None, growth)
+    rows = C.template_ledger_table(payload, "/x").rows
+    assert [
+        "Load growth · Electrical",
+        "2.0",
+        "% per year",
+        "entered (current setting)",
+        "from 2030",
+    ] in rows
+    assert any(
+        r[0] == "Load multiplier · Electrical · 2035" and r[1] == "1.104" for r in rows
+    )
+    assert not any(
+        "2040" in r[0] for r in rows
+    )  # a typed multiplier is not derived from the rate
+
+
+def test_report_growth_rows_survive_stored_nones_and_gaps():
+    """GK B 04e H3/H4: a stored None, a derived period with no multiplier or a rate that is not a number
+    is left out of the rows, never raised on."""
+    from services.reports import chapters as C
+
+    cfg = {
+        "load_growth_pct_per_year": {"electrical": 2.0, "heat": None},
+        "load_growth_base_year": None,
+        "load_scalers_by_carrier": {
+            "electrical": {"2035": None, "2040": 1.2},
+            "heat": None,
+        },
+        "load_scalers_derived": {"electrical": ["2035", "2040", "2045"], "heat": None},
+    }
+    growth = C.load_growth_rows(cfg)
+    assert growth["carriers"] == [
+        {"carrier": "Electrical", "rate_pct": 2.0, "multipliers": {"2040": 1.2}}
+    ]
+    rows = C.template_ledger_table(
+        C.template_ledger_payload({"ledger": []}, None, growth), "/x"
+    ).rows
+    assert [r[0] for r in rows] == [
+        "Load growth \u00b7 Electrical",
+        "Load multiplier \u00b7 Electrical \u00b7 2040",
+    ]
+    assert rows[0][4] == "from the first investment period"
+    for cfg in (
+        {"load_growth_pct_per_year": {"heat": None}},
+        {"load_scalers_derived": None},
+    ):
+        assert C.load_growth_rows(cfg) is None
+
+
+def test_report_labels_growth_rows_as_current_settings_and_caveats_a_stale_solve():
+    """GK B 04e H2: the rows are the draft settings, so they say so, and say more when the results are
+    not current for them."""
+    from services.reports import chapters as C
+
+    cfg = {"load_growth_pct_per_year": {"electrical": 2.0}}
+    for current, caveat in ((True, False), (False, True), (None, False)):
+        payload = C.template_ledger_payload(
+            {"ledger": []}, None, C.load_growth_rows(cfg, current)
+        )
+        row = C.template_ledger_table(payload, "/x").rows[0]
+        assert row[3].startswith("entered (current setting)")
+        assert (
+            row[3] == "entered (current setting) \u00b7 may differ from the results"
+        ) is caveat
+        assert (
+            any(
+                "current settings. The results are out of date" in d
+                for d in C.template_ledger_disclosures(payload)
+            )
+            is caveat
+        )
+
+
+def test_report_says_when_the_growth_settings_could_not_be_read():
+    from services.reports import chapters as C
+
+    payload = C.template_ledger_payload({"ledger": []}, None, {"unreadable": True})
+    rows = C.template_ledger_table(payload, "/x").rows
+    assert rows[0][:2] == ["Load growth", "could not be read"]
+
+
+def test_report_growth_rows_leave_out_strings_and_booleans():
+    """GK B 04e H3: a stored string or boolean is not a rate or a multiplier; the report builds without it."""
+    from services.reports import chapters as C
+
+    cfg = {
+        "load_growth_pct_per_year": {"electrical": 2.0, "heat": True, "hydrogen": "3"},
+        "load_scalers_by_carrier": {
+            "electrical": {"2035": "1.1", "2040": True, "2045": 1.3}
+        },
+        "load_scalers_derived": {"electrical": ["2035", "2040", "2045"]},
+    }
+    growth = C.load_growth_rows(cfg)
+    assert growth["carriers"] == [
+        {"carrier": "Electrical", "rate_pct": 2.0, "multipliers": {"2045": 1.3}}
+    ]
+    payload = C.template_ledger_payload({"ledger": []}, None, growth)
+    rows = C.template_ledger_table(payload, "/x").rows
+    assert [r[0] for r in rows] == [
+        "Load growth · Electrical",
+        "Load multiplier · Electrical · 2045",
+    ]

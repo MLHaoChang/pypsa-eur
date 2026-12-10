@@ -585,7 +585,7 @@ def _cfe(config: Mapping) -> dict:
             "unit": "%",
             "pass_rule": REPORTED,
             "source": USER_CHOICE,
-            "note": "no carbon-free energy target set in Goal: the share is reported, not judged",
+            "note": "no carbon-free energy target set in Goal: the share is reported, not judged.",
         }
     if not (_finite(share) and 0 < share <= 1):
         raise _unreadable("min_cfe_share")
@@ -594,7 +594,7 @@ def _cfe(config: Mapping) -> dict:
         "unit": "%",
         "pass_rule": AT_LEAST,
         "source": USER_CHOICE,
-        "note": "the project's carbon-free energy target, set in Goal",
+        "note": "the project's carbon-free energy target, set in Goal.",
     }
 
 
