@@ -2,6 +2,7 @@
 // sentences. The ids and labels follow `services/study_chain/basis.py` CRITERIA.
 import type { PassRule, StudyBoundary, StudyCriterion } from '../../api/studyChain'
 import { displayName } from '../../utils/displayName'
+import { SYMBOL } from '../../utils/money'
 import { siteTypeShort } from '../reliabilityGoal/SiteTypeSelect'
 import type { EhArchetype } from '../../api/simulation'
 
@@ -54,13 +55,12 @@ export const GRID_ROLE_WORDS: Record<StudyBoundary['grid_role'], string> = {
   both: 'Connected to the grid and able to run as an island',
 }
 
-const CURRENCY_SYMBOL: Record<string, string> = { EUR: '€', USD: '$', GBP: '£' }
-
-/** The money year as words: "2025 money (€)", or null when none is set. */
-export function moneyYear(c: StudyCriterion): string | null {
+/** The cost basis year as words: "2025 money (€)", or null when none is set. A year, not an
+ *  amount, so it does not go through `money()`; the currency symbol is `money.ts`'s. */
+export function costYearText(c: StudyCriterion): string | null {
   if (c.value === null) return null
   const code = c.unit.replace(/ money year$/, '')
-  return `${num(c.value as number)} money (${CURRENCY_SYMBOL[code] ?? code})`
+  return `${num(c.value as number)} money (${SYMBOL[code] ?? code})`
 }
 
 /** A number as typed: no trailing zeros, no float noise. */
@@ -84,7 +84,7 @@ export function unitWords(unit: string): string {
 /** The value with its unit, as Expert's table shows it ("—" when none is set). */
 export function valueText(c: StudyCriterion): string {
   if (c.value === null) return '—'
-  if (/ money year$/.test(c.unit)) return moneyYear(c) as string
+  if (/ money year$/.test(c.unit)) return costYearText(c) as string
   if (Array.isArray(c.value)) return `${num(c.value[0])} to ${num(c.value[1])} ${unitWords(c.unit)}`.trimEnd()
   return `${num(c.value)} ${unitWords(c.unit)}`.trimEnd()
 }
@@ -92,7 +92,7 @@ export function valueText(c: StudyCriterion): string {
 /** Guided's sentence for one criterion: "Ramp at the connection: at most 4 MW per minute". */
 export function plainSentence(id: string, c: StudyCriterion): string {
   if (id === 'cost_basis') {
-    const year = moneyYear(c)
+    const year = costYearText(c)
     return year === null ? 'Prices: money year not set' : `Prices in ${year}`
   }
   const name = PLAIN[id] ?? CRITERION_LABEL[id] ?? id
