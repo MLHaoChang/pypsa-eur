@@ -1108,3 +1108,26 @@ def test_report_says_when_the_growth_settings_could_not_be_read():
     payload = C.template_ledger_payload({"ledger": []}, None, {"unreadable": True})
     rows = C.template_ledger_table(payload, "/x").rows
     assert rows[0][:2] == ["Load growth", "could not be read"]
+
+
+def test_report_growth_rows_leave_out_strings_and_booleans():
+    """GK B 04e H3: a stored string or boolean is not a rate or a multiplier; the report builds without it."""
+    from services.reports import chapters as C
+
+    cfg = {
+        "load_growth_pct_per_year": {"electrical": 2.0, "heat": True, "hydrogen": "3"},
+        "load_scalers_by_carrier": {
+            "electrical": {"2035": "1.1", "2040": True, "2045": 1.3}
+        },
+        "load_scalers_derived": {"electrical": ["2035", "2040", "2045"]},
+    }
+    growth = C.load_growth_rows(cfg)
+    assert growth["carriers"] == [
+        {"carrier": "Electrical", "rate_pct": 2.0, "multipliers": {"2045": 1.3}}
+    ]
+    payload = C.template_ledger_payload({"ledger": []}, None, growth)
+    rows = C.template_ledger_table(payload, "/x").rows
+    assert [r[0] for r in rows] == [
+        "Load growth · Electrical",
+        "Load multiplier · Electrical · 2045",
+    ]
