@@ -113,7 +113,7 @@ try {
     else await p.waitForSelector(`${sel} ${name === 'problem' ? '[data-testid$=-problem]' : 'li, tr'}`)
     await p.waitForTimeout(700)
     const file = path.join(OUT, `${name}-${mode}-${theme}.png`)
-    const target = mode === 'guided' ? p.locator('#frame') : p.locator('#solver-reliability-goal').locator('xpath=..')
+    const target = mode === 'guided' ? p.locator('#frame') : p.locator('#solver-voll')
     await target.screenshot({ path: file })
     await ctx.close()
   }

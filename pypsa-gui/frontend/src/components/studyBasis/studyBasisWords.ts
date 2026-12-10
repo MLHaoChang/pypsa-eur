@@ -2,6 +2,8 @@
 // sentences. The ids and labels follow `services/study_chain/basis.py` CRITERIA.
 import type { PassRule, StudyBoundary, StudyCriterion } from '../../api/studyChain'
 import { displayName } from '../../utils/displayName'
+import { siteTypeShort } from '../reliabilityGoal/SiteTypeSelect'
+import type { EhArchetype } from '../../api/simulation'
 
 /** The order both views list the criteria in (`basis.CRITERIA`). */
 export const CRITERION_ORDER = [
@@ -16,29 +18,27 @@ export const GOALS_ABOVE = 'Plus the goals above'
 
 /** Expert's label per criterion (`basis.CRITERIA[id].label`). */
 export const CRITERION_LABEL: Record<string, string> = {
-  availability: 'Availability target',
+  // The goal rows take the Goal card's own field labels (UX 43).
+  availability: 'Allowed shortfall',
   poc_ramp: 'Ramp limit at the point of connection',
   thd: 'Voltage THD at the point of connection',
   pst: 'Short-term flicker severity',
   unbalance: 'Voltage unbalance (negative sequence)',
   frequency_band: 'Frequency band, continuous operation',
   voltage_band: 'Voltage band at the point of connection',
-  co2: 'CO2 cap',
-  cfe: 'Carbon-free energy share',
+  co2: 'CO₂ limit',
+  cfe: 'Carbon-free energy target',
   cost_basis: 'Cost basis (money year)',
 }
 
 /** Guided's plain name per criterion, for the sentence. */
 const PLAIN: Record<string, string> = {
-  availability: 'Hours without power',
   poc_ramp: 'Ramp at the connection',
   thd: 'Voltage distortion (THD)',
   pst: 'Flicker (Pst)',
   unbalance: 'Voltage unbalance',
   frequency_band: 'Frequency',
   voltage_band: 'Voltage',
-  co2: 'CO2',
-  cfe: 'Carbon-free energy',
 }
 
 export const PASS_RULE_WORDS: Record<PassRule, string> = {
@@ -52,6 +52,15 @@ export const GRID_ROLE_WORDS: Record<StudyBoundary['grid_role'], string> = {
   island: 'Runs as an island, with no grid',
   grid_connected: 'Connected to the grid',
   both: 'Connected to the grid and able to run as an island',
+}
+
+const CURRENCY_SYMBOL: Record<string, string> = { EUR: '€', USD: '$', GBP: '£' }
+
+/** The money year as words: "2025 money (€)", or null when none is set. */
+export function moneyYear(c: StudyCriterion): string | null {
+  if (c.value === null) return null
+  const code = c.unit.replace(/ money year$/, '')
+  return `${num(c.value as number)} money (${CURRENCY_SYMBOL[code] ?? code})`
 }
 
 /** A number as typed: no trailing zeros, no float noise. */
@@ -75,6 +84,7 @@ export function unitWords(unit: string): string {
 /** The value with its unit, as Expert's table shows it ("—" when none is set). */
 export function valueText(c: StudyCriterion): string {
   if (c.value === null) return '—'
+  if (/ money year$/.test(c.unit)) return moneyYear(c) as string
   if (Array.isArray(c.value)) return `${num(c.value[0])} to ${num(c.value[1])} ${unitWords(c.unit)}`.trimEnd()
   return `${num(c.value)} ${unitWords(c.unit)}`.trimEnd()
 }
@@ -82,8 +92,8 @@ export function valueText(c: StudyCriterion): string {
 /** Guided's sentence for one criterion: "Ramp at the connection: at most 4 MW per minute". */
 export function plainSentence(id: string, c: StudyCriterion): string {
   if (id === 'cost_basis') {
-    const currency = c.unit.replace(/ money year$/, '')
-    return c.value === null ? 'Prices: money year not set' : `Prices in ${num(c.value as number)} money (${currency})`
+    const year = moneyYear(c)
+    return year === null ? 'Prices: money year not set' : `Prices in ${year}`
   }
   const name = PLAIN[id] ?? CRITERION_LABEL[id] ?? id
   if (c.value === null || c.pass_rule === 'reported') return `${name}: reported, no target`
@@ -118,9 +128,24 @@ export const SOURCE_WORDS: Record<SourceKind, string> = {
   user: 'Set by you',
 }
 
-/** Where a criterion comes from: the cite for a code, the note for a user choice. */
+const ARCHETYPE_ID = /\b(strong_grid|weak_flexible|off_grid)\b/g
+
+/** Where a criterion comes from: the cite for a code, the note for a user choice;
+ *  a site type id by its words, and a capital first letter. */
 export function sourceText(c: StudyCriterion): string {
-  return (c.source === 'code' ? c.cite : c.note) ?? ''
+  const text = ((c.source === 'code' ? c.cite : c.note) ?? '').replace(ARCHETYPE_ID, a => siteTypeShort(a as EhArchetype))
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+const INVALID_LEAD = /^the stored study basis is invalid: /
+
+/** The problem in plain words: a criterion by its label, one lead only (UX 43). */
+export function problemText(problem: string | null): string {
+  const raw = problem ?? 'no basis was returned'
+  const named = raw.replace(/\bcriterion (\w+)/g, (m, id: string) => CRITERION_LABEL[id] ?? m)
+  const lead = INVALID_LEAD.test(named) ? 'The stored study basis is invalid' : BASIS_PROBLEM_LEAD
+  const rest = named.replace(INVALID_LEAD, '')
+  return `${lead}: ${rest}.`
 }
 
 export const BASIS_PROBLEM_LEAD = 'The study basis cannot be read'

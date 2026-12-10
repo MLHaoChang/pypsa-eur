@@ -11,7 +11,7 @@ import { openReliabilityGoal, openStudyBasis } from '../../layout/flowNavigation
 import { AssumedChip } from '../AssumedChip'
 import {
   BASIS_PROBLEM_LEAD, CRITERION_LABEL, CRITERION_ORDER, GOAL_CRITERIA, GOALS_ABOVE, GRID_ROLE_WORDS,
-  PASS_RULE_WORDS, SEE_FULL_BASIS, SOURCE_WORDS, plainSentence, pocText, sourceKind, sourceText, valueText,
+  PASS_RULE_WORDS, SEE_FULL_BASIS, problemText, SOURCE_WORDS, plainSentence, pocText, sourceKind, sourceText, valueText,
 } from './studyBasisWords'
 
 /** The query key both views share; invalidate it after any write that moves the basis. */
@@ -49,7 +49,7 @@ function BasisState({ state, isError, retry, testId, children }: {
   if (!state.basis) {
     return (
       <p className="text-[11px] text-danger" data-testid={`${testId}-problem`}>
-        {BASIS_PROBLEM_LEAD}: {state.problem ?? 'no basis was returned'}.
+        {problemText(state.problem)}
       </p>
     )
   }
@@ -78,8 +78,8 @@ export function StudyBasisCard() {
                 <li data-testid="study-basis-card-goals">{GOALS_ABOVE}</li>
               )}
               <li data-testid="study-basis-card-boundary" className="text-muted">
-                {GRID_ROLE_WORDS[basis.boundary.grid_role] ?? basis.boundary.grid_role}
-                {pocText(basis.boundary) && `, connected at ${pocText(basis.boundary)}`}
+                {`${GRID_ROLE_WORDS[basis.boundary.grid_role] ?? basis.boundary.grid_role}.`}
+                {pocText(basis.boundary) && ` Point of connection: ${pocText(basis.boundary)}.`}
               </li>
             </ul>
           )
@@ -127,8 +127,8 @@ export function StudyBasisTable() {
           <>
             <table className="w-full table-fixed text-[11px] border-collapse">
               <colgroup>
-                <col className="w-[28%]" /><col className="w-[17%]" /><col className="w-[14%]" />
-                <col className="w-[18%]" /><col />
+                <col className="w-[26%]" /><col className="w-[14%]" /><col className="w-[14%]" />
+                <col className="w-[23%]" /><col />
               </colgroup>
               <thead>
                 <tr className="text-left text-muted">
@@ -144,7 +144,7 @@ export function StudyBasisTable() {
                   <tr key={id} data-testid={`study-basis-row-${id}`} className="border-t border-border align-top">
                     <td className="pr-2">
                       {CRITERION_LABEL[id] ?? id}
-                      {c.metric && <span className="text-muted"> ({c.metric})</span>}
+                      {c.metric && !GOAL_CRITERIA.includes(id) && <span className="text-muted"> ({c.metric})</span>}
                     </td>
                     <td className="pr-2 tabular-nums">{valueText(c)}</td>
                     <td className="pr-2">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>

@@ -1695,7 +1695,6 @@ export function ReliabilityAssumptions({
               co2Limit={draft.co2_limit_t_per_yr ?? null} cfeShare={draft.min_cfe_share ?? null} />
           </div>
           {/* DC chain 40b: the criteria the study chain judges, beside the goal they share. */}
-          {studyBasis && <div id="solver-study-basis" className="mb-2">{studyBasis}</div>}
           {ensTargetWarning(ensShown) && (
             <p className="text-[10px] text-danger mt-1">
               {ensTargetWarning(ensShown)}
@@ -1740,6 +1739,8 @@ export function ReliabilityAssumptions({
             {RESERVE_MARGIN_CAVEAT}
           </p>
         </div>
+        {/* DC chain 40b: the criteria the study chain judges, after the goal they share. */}
+        {studyBasis && <div id="solver-study-basis" className="mt-3 pt-3 border-t border-border">{studyBasis}</div>}
         {children}
 
         {/* ── Demand-response tier (spec §4.4) — opt-in, never global ── */}

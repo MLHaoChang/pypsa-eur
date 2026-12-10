@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StudyBasisCard, StudyBasisTable } from './StudyBasis'
-import { plainSentence, pocText, valueText } from './studyBasisWords'
+import { plainSentence, pocText, problemText, sourceText, valueText } from './studyBasisWords'
 import * as nav from '../../layout/flowNavigation'
 import { studyBasisApi, type StudyBasis, type StudyBasisState } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
@@ -47,21 +47,32 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 describe('study basis words', () => {
   it('says each criterion in plain words: no symbols, units in words', () => {
     const c = BASIS.criteria
-    expect(plainSentence('availability', c.availability)).toBe('Hours without power: at most 3 hours a year (LOLE)')
+    expect(plainSentence('availability', c.availability)).toBe('Allowed shortfall: at most 3 hours a year (LOLE)')
     expect(plainSentence('poc_ramp', c.poc_ramp)).toBe('Ramp at the connection: at most 4 MW per minute')
     expect(plainSentence('pst', c.pst)).toBe('Flicker (Pst): at most 0.8')
     expect(plainSentence('frequency_band', c.frequency_band)).toBe('Frequency: between 49 and 51 Hz')
     expect(plainSentence('voltage_band', c.voltage_band)).toBe('Voltage: between 0.9 and 1.1 per unit')
-    expect(plainSentence('co2', c.co2)).toBe('CO2: reported, no target')
-    expect(plainSentence('cfe', c.cfe)).toBe('Carbon-free energy: at least 90 %')
-    expect(plainSentence('cost_basis', c.cost_basis)).toBe('Prices in 2025 money (EUR)')
+    expect(plainSentence('co2', c.co2)).toBe('CO₂ limit: reported, no target')
+    expect(plainSentence('cfe', c.cfe)).toBe('Carbon-free energy target: at least 90 %')
+    expect(plainSentence('cost_basis', c.cost_basis)).toBe('Prices in 2025 money (€)')
     expect(plainSentence('cost_basis', { ...c.cost_basis, value: null })).toBe('Prices: money year not set')
   })
   it('shows a value with its unit in words, a band as a range and none as a dash', () => {
     expect(valueText(BASIS.criteria.voltage_band)).toBe('0.9 to 1.1 per unit')
     expect(valueText(BASIS.criteria.availability)).toBe('3 hours a year')
     expect(valueText(BASIS.criteria.co2)).toBe('—')
+    expect(valueText(BASIS.criteria.cost_basis)).toBe('2025 money (€)')
     expect(valueText({ ...BASIS.criteria.thd, value: 0.1 + 0.2 })).toBe('0.3 %')
+  })
+  it('names a criterion by its label in a problem, with one lead', () => {
+    expect(problemText('the stored study basis is invalid: criterion thd has no unit'))
+      .toBe('The stored study basis is invalid: Voltage THD at the point of connection has no unit.')
+    expect(problemText('the project has no template marker, so the default study basis cannot be built'))
+      .toBe('The study basis cannot be read: the project has no template marker, so the default study basis cannot be built.')
+  })
+  it('a note names a site type in words and starts with a capital', () => {
+    expect(sourceText({ ...BASIS.criteria.availability, note: "assumed: the weak_flexible pack's own LOLE target" }))
+      .toBe("Assumed: the weak or limited pack's own LOLE target")
   })
   it('names the point of connection by display name', () => {
     expect(pocText(BASIS.boundary)).toBe('Grid import at bus Grid')
@@ -93,6 +104,8 @@ describe('Guided card and Expert table read the same basis', () => {
     expect(screen.getByTestId('study-basis-row-frequency_band-note').getAttribute('title')).toBe('EU RfG and DCC, Continental Europe')
     expect(screen.getByTestId('study-basis-row-cost_basis').textContent).toContain('Set in finance settings')
     expect(screen.getByTestId('study-basis-row-availability').textContent).toContain('3 hours a year')
+    expect(screen.getByTestId('study-basis-row-availability').textContent).toContain('Allowed shortfall')
+    expect(screen.getByTestId('study-basis-row-availability').textContent).not.toContain('LOLE')
     expect(screen.getByTestId('study-basis-origin').textContent).toBe('(template default)')
   })
   it('a goal row names Goal as its source and opens it', async () => {
@@ -110,7 +123,7 @@ describe('Guided card and Expert table read the same basis', () => {
   it('shows the boundary in both, by display name', async () => {
     mount({ basis: BASIS, default: false, problem: null })
     expect((await screen.findByTestId('study-basis-card-boundary')).textContent)
-      .toBe('Connected to the grid and able to run as an island, connected at Grid import at bus Grid')
+      .toBe('Connected to the grid and able to run as an island. Point of connection: Grid import at bus Grid.')
     expect(screen.getByTestId('study-basis-boundary-poc').textContent).toBe('Grid import at bus Grid')
     expect(screen.getByTestId('study-basis-boundary-out').textContent).toBe('the public network beyond the point of connection')
   })
@@ -121,8 +134,9 @@ describe('Guided card and Expert table read the same basis', () => {
   })
   it('an unreadable stored basis shows its problem, never the default', async () => {
     mount({ basis: null, default: false, problem: 'the stored study basis is invalid: criterion thd has no unit' })
-    expect((await screen.findByTestId('study-basis-card-problem')).textContent).toContain('criterion thd has no unit')
-    expect(screen.getByTestId('study-basis-table-problem').textContent).toContain('criterion thd has no unit')
+    expect((await screen.findByTestId('study-basis-card-problem')).textContent)
+      .toBe('The stored study basis is invalid: Voltage THD at the point of connection has no unit.')
+    expect(screen.getByTestId('study-basis-table-problem').textContent).toContain('Voltage THD at the point of connection has no unit')
     expect(screen.queryByTestId('study-basis-card-poc_ramp')).toBeNull()
     expect(screen.queryByTestId('study-basis-row-availability')).toBeNull()
     expect(screen.queryByTestId('study-basis-origin')).toBeNull()
