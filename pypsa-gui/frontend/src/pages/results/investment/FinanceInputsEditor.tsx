@@ -171,17 +171,18 @@ function BlurInput({ label, a11y, shown, commit, report, width = 'w-40' }: {
 
 /** A per-asset map (COD dates, degradation, depreciation classes). No entry =
  *  not stated; clearing a value removes the entry (never a 0). */
-function AssetMap({ title, noun, path, map, kind, onChange, errors, report, assets }: {
-  title: string; noun: string; path: string; map: Record<string, unknown> | undefined
+function AssetMap({ title, unit, noun, path, map, kind, onChange, errors, report, assets }: {
+  title: string; unit?: string; noun: string; path: string; map: Record<string, unknown> | undefined
   kind: 'date' | 'rateOrList' | 'text'
   onChange: (next: Record<string, unknown>) => void
   errors: Errs; report: Report; assets: string
 }) {
+  const heading = unit ? `${title} (${unit})` : title
   const [name, setName] = useState('')
   const entries = Object.entries(map ?? {})
   const put = (asset: string, v: unknown) => onChange(withKey(map ?? {}, asset, v))
   const valueControl = (asset: string, v: unknown, a: Record<string, unknown>) => {
-    const label = `${title}, ${asset}`
+    const label = `${heading}, ${asset}`
     if (kind === 'date') {
       return <input type="date" {...a} aria-label={label} className={input}
                     value={typeof v === 'string' ? v : ''}
@@ -198,12 +199,12 @@ function AssetMap({ title, noun, path, map, kind, onChange, errors, report, asse
   const taken = name.trim() !== '' && name.trim() in (map ?? {})
   return (
     <fieldset className="border border-border rounded p-2 space-y-1">
-      <legend className="font-semibold">{title}</legend>
+      <legend className="font-semibold">{heading}</legend>
       {entries.length === 0 && <p className="text-muted">None stated.</p>}
       {entries.map(([asset, v]) => (
         <div key={asset} className="flex items-start gap-2">
           <div className="space-y-0.5">
-            <Row label={`${title}, ${asset}`} errors={errorsFor(errors, `${path}.${asset}`)}>
+            <Row label={`${heading}, ${asset}`} errors={errorsFor(errors, `${path}.${asset}`)}>
               {a => valueControl(asset, v, a)}
             </Row>
             {kind === 'text' && typeof v === 'string' && v.trim() !== '' && (
@@ -471,7 +472,7 @@ function Form({ d, set, errors, report, assets }: {
         <FieldErrors id="escalation-errors"
                      list={errorsFor(errors, 'escalation', ESCALATION.map(c => `escalation.${c}`))} />
       </fieldset>
-      <AssetMap title="Degradation (%)" noun="a degradation rate" path="degradation_by_asset" map={d.degradation_by_asset}
+      <AssetMap title="Degradation" noun="a degradation rate" path="degradation_by_asset" unit="%" map={d.degradation_by_asset}
                 kind="rateOrList" errors={errors} report={report} assets={assets}
                 onChange={m => set('degradation_by_asset', m)} />
       <fieldset className="border border-border rounded p-2 space-y-2">
