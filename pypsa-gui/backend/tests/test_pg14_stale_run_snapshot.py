@@ -21,6 +21,7 @@ from tests.test_pg13_edit_keeps_run import (
 from tests.test_project_flow import _flow, _kinds, _wait_idle, site  # noqa: F401
 
 OUT_OF_DATE = "out_of_date"
+VAR_OPEX = "  of which variable opex (marginal cost)"
 ASSET = "/api/results/asset/Generator/g?category=economics"
 
 
@@ -398,9 +399,91 @@ def test_the_workbook_export_of_a_stale_run_offers_its_snapshot(client, site):  
     assert _workbook_rows(r.content, "About", "Results")[1] == (
         "Out of date: the inputs changed after this run. "
         "These are its stored results, exported on request.")
-    for label in ("Total system cost", "Opex"):
+    for label in ("Total system cost", "Opex", VAR_OPEX):
         assert _workbook_rows(r.content, "Overview", label) == _workbook_rows(
             fresh.content, "Overview", label), label
+    # The cell the edited marginal cost (20 -> 25 EUR/MWh) moves: the run's 20, never 25 x the dispatch.
+    solved = _workbook_rows(fresh.content, "Overview", VAR_OPEX)[1]
+    assert solved > 0 and _workbook_rows(r.content, "Overview", VAR_OPEX)[1] != solved * 25.0 / 20.0
+    # Only the latest run exports: another run is refused, stored or not (S3).
+    from services import run_evidence
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(run_evidence, "get_run_evidence", lambda rid: {"run_id": rid})
+        r = client.get("/api/results/workbook.xlsx", params={"stored": "true", "run_id": "an-older-run"})
+        assert r.status_code == 409
+        assert r.json()["detail"]["error_kind"] == "results_workbook_past_run"
+
+
+def _sheets(blob) -> dict:
+    """Every sheet's values, but About's generation time."""
+    import io
+
+    from openpyxl import load_workbook
+
+    wb = load_workbook(io.BytesIO(blob))
+    return {ws.title: [list(r) for r in ws.iter_rows(values_only=True) if r[0] != "Generated at"]
+            for ws in wb}
+
+
+def test_a_stale_run_export_takes_nothing_written_after_the_edit(
+    client, site, session_ctx, monkeypatch
+):  # noqa: F811
+    """GK B S1/S7: writes after the edit (an AC power flow's tables, an investment-case recompute) never
+    enter the kept run's export; neither does a Load-flow sheet read off the edited network, nor a
+    Scenarios comparison. Listing its tabs writes nothing into the live solver state (S5)."""
+    import routers.results as results_router
+    from services.finance.report import IC_REPORT_STORE_KEY
+
+    from tests.test_results_workbook import _report
+
+    _solved_site(client, site, "pg14_workbook_after_edit")
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    params = {"stored": "true", "all": "true"}
+    before = client.get("/api/results/workbook.xlsx", params=params)
+    assert before.status_code == 200, before.text
+    ctx = session_ctx(client)
+    state = ctx.solver_state
+    n = ctx.network
+    state["ac_pf_results"] = {"lines_t.p0": n.lines_t.p0 * 1000, "lines_t.p1": n.lines_t.p1 * 1000,
+                              "generators_t.p": n.generators_t.p * 1000}
+    state[IC_REPORT_STORE_KEY] = _report().model_dump(mode="json")
+    monkeypatch.setattr(results_router, "_workbook_scenarios",
+                        lambda *a, **k: pytest.fail("a kept run's export compares no scenarios"))
+    after = client.get("/api/results/workbook.xlsx", params=params)
+    assert after.status_code == 200, after.text
+    assert _sheets(after.content) == _sheets(before.content)
+    assert "Load flow" not in _sheets(after.content)
+    assert not any(t.startswith("Case") for t in _sheets(after.content))
+    kept = dict(state)
+    views = client.get("/api/results/workbook/views")
+    assert views.status_code == 200 and views.json()["stored_export"] is True
+    assert dict(state).keys() == kept.keys()
+    assert all(state[k] is v for k, v in kept.items())
+
+
+@pytest.mark.parametrize("break_copy", ["tag", "settings", "backup"])
+def test_the_flag_is_offered_only_when_the_copy_exports(client, site, session_ctx, break_copy):  # noqa: F811
+    """GK B S4: a copy that cannot be served (another solve's tag, unreadable settings, no backup spec)
+    gives the plain refusal with no `stored_export`, on the export and the chooser alike."""
+    from routers.results import WORKBOOK_STALE_MESSAGE
+
+    _solved_site(client, site, f"pg14_workbook_flag_{break_copy}")
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    meta = solve_snapshot.held(session_ctx(client)).meta
+    if break_copy == "tag":
+        meta[solve_snapshot.TAG_KEY] = "another-solve"
+    elif break_copy == "settings":
+        meta[solve_snapshot.CFG_KEY] = "not json"
+    else:
+        meta.pop(solve_snapshot.BACKUP_KEY)
+    for params in ({}, {"stored": "true"}):
+        r = client.get("/api/results/workbook.xlsx", params=params)
+        assert r.status_code == 409
+        assert r.json()["detail"] == {"error_kind": "results_workbook_stale",
+                                      "message": WORKBOOK_STALE_MESSAGE}
+    views = client.get("/api/results/workbook/views").json()
+    assert views["blocked"] == WORKBOOK_STALE_MESSAGE and "stored_export" not in views
 
 
 def test_the_workbook_export_of_a_stale_run_without_a_snapshot_is_refused(
@@ -417,9 +500,9 @@ def test_the_workbook_export_of_a_stale_run_without_a_snapshot_is_refused(
         r = client.get("/api/results/workbook.xlsx", params=params)
         d = r.json()["detail"]
         assert r.status_code == 409 and d["error_kind"] == "results_workbook_stale"
-        assert d["message"] == WORKBOOK_STALE_MESSAGE and "stored_export" not in d
+        assert d == {"error_kind": "results_workbook_stale", "message": WORKBOOK_STALE_MESSAGE}
     views = client.get("/api/results/workbook/views").json()
-    assert views["blocked"] == WORKBOOK_STALE_MESSAGE and not views["stored_export"]
+    assert views["blocked"] == WORKBOOK_STALE_MESSAGE and "stored_export" not in views
 
 
 def test_the_workbook_chooser_says_why_a_stale_run_is_blocked(client, site):  # noqa: F811
@@ -430,7 +513,7 @@ def test_the_workbook_chooser_says_why_a_stale_run_is_blocked(client, site):  # 
     _solved_site(client, site, "pg14_workbook_views")
     fresh = client.get("/api/results/workbook/views")
     assert fresh.status_code == 200 and fresh.json()["blocked"] is None
-    assert fresh.json()["stored_export"] is False
+    assert "stored_export" not in fresh.json()  # unchanged unless a snapshot exports
     # Reports issue 08: the multi-period view carries the workbook's own name, flagged as renamed.
     by_id = {v["view_id"]: v for v in fresh.json()["views"]}
     assert (
@@ -447,9 +530,11 @@ def test_the_workbook_chooser_says_why_a_stale_run_is_blocked(client, site):  # 
     )
     # Under the refusal no view says "no results in this solve": false of the kept run (UX 42).
     assert all(v["reason"] is None for v in stale.json()["views"])
-    # The tabs the stored export would fill are the run's own (read off its snapshot).
+    # The tabs are those a build from the run's snapshot fills: its dispatch, never a Load-flow sheet
+    # read off the edited network.
     avail = {v["view_id"] for v in stale.json()["views"] if v["available"]}
-    assert avail == {v["view_id"] for v in fresh.json()["views"] if v["available"]}
+    assert "dispatch" in avail and "loadflow" not in avail
+    assert "loadflow" in {v["view_id"] for v in fresh.json()["views"] if v["available"]}
 
 
 def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # noqa: F811

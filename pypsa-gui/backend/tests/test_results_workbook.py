@@ -545,8 +545,10 @@ def test_route_calls_a_kept_run_after_an_edit_out_of_date_not_unrun(client, inst
     monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: True)
     r = client.get(URL)
     assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
-    assert "stored_export" not in r.json()["detail"]  # no dispatch to export: stored=true is refused too
-    assert client.get(URL, params={"stored": "true"}).status_code == 409
+    # No dispatch and no solve snapshot to export: the plain refusal, with stored=true too (RPT-09-SNAP-1).
+    for params in ({}, {"stored": "true"}):
+        assert client.get(URL, params=params).json()["detail"] == {
+            "error_kind": "results_workbook_stale", "message": results_router.WORKBOOK_STALE_MESSAGE}
 
 
 def test_route_calls_a_shape_stale_dispatch_out_of_date_not_unrun(client, install_network):
