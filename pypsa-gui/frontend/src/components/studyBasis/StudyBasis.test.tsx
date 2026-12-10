@@ -103,7 +103,7 @@ describe('Guided card and Expert table read the same basis', () => {
     // A cited template default with no grid code set: the template's, cited, never Assumed (UX 44).
     expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('Template default')
     expect(screen.queryByTestId('study-basis-row-frequency_band-assumed')).toBeNull()
-    expect(screen.getByTestId('study-basis-row-frequency_band-note').getAttribute('title')).toBe('EU RfG and DCC, Continental Europe')
+    expect(screen.getByTestId('study-basis-row-frequency_band-note').textContent).toBe('EU RfG and DCC, Continental Europe')
     expect(screen.getByTestId('study-basis-row-cost_basis').textContent).toContain('Set in finance settings')
     expect(screen.getByTestId('study-basis-row-availability').textContent).toContain('3 hours a year')
     expect(screen.getByTestId('study-basis-row-availability').textContent).toContain('Allowed shortfall')

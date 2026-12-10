@@ -166,8 +166,7 @@ export function StudyBasisTable() {
                     <td className="pr-2">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
                     <td className="pr-2"><SourceCell id={id} c={c} isDefault={isDefault} overridden={overridden} held={held} /></td>
                     <td className="text-muted">
-                      <div className="truncate" title={sourceText(c) || undefined}
-                        data-testid={`study-basis-row-${id}-note`}>{sourceText(c)}</div>
+                      <div data-testid={`study-basis-row-${id}-note`}>{sourceText(c)}</div>
                       {defaults[id] && (
                         // What the override departs from, plain in the table (UX 43).
                         <div className="truncate" data-testid={`study-basis-row-${id}-departs`}>

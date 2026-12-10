@@ -461,6 +461,27 @@ def test_a_first_write_under_a_set_code_never_stores_the_codes_band(hub):  # noq
     assert view["overridden"] == ["unbalance"]
 
 
+def test_a_code_without_a_band_still_holds_what_it_states_on_a_stored_basis(hub):  # noqa: F811
+    """A stored basis under a code that states Pst but no frequency band: Pst
+    is the code's, the band the template's (assumed), the user's Pst set aside."""
+    from services import study_chain
+
+    pdir = _basis_project(hub)
+    study_chain.override_criterion(pdir, "pst", 0.7, "site allocation")
+    _publish(
+        hub,
+        "ksa",
+        title="SAGC test profile",
+        pst_limit=_code_limit(0.6, "Test code §4"),
+    )
+    gcs.put(hub, "ksa")
+    view = study_chain.study_basis(pdir)
+    criteria = view["basis"]["criteria"]
+    assert criteria["pst"]["value"] == 0.6 and criteria["pst"]["source"] == "code"
+    assert criteria["frequency_band"]["source"] == "user_choice"
+    assert view["set_aside"]["pst"]["value"] == 0.7
+
+
 def test_a_set_code_that_cannot_be_read_refuses_what_it_would_hold(hub):  # noqa: F811
     """C13b-1: no reader and no write falls back past a set code that cannot be read."""
     from services import study_chain

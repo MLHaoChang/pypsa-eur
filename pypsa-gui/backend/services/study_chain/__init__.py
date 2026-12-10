@@ -352,7 +352,7 @@ def _basis_of(
                 return None, problem, False
             band = basis["criteria"]["frequency_band"]
             if template is not None and band == template["criteria"]["frequency_band"]:
-                held = {"frequency_band": default["criteria"]["frequency_band"]}
+                held = {**held, "frequency_band": default["criteria"]["frequency_band"]}
         try:
             return B.with_grid_code(B.with_settings(basis, live), held), None, False
         except B.BasisError as exc:
