@@ -52,6 +52,17 @@ def workbook_views() -> tuple[ResultView, ...]:
     return tuple(v for v in RESULT_VIEWS if v.panel == "results" and v.card is not None)
 
 
+# The workbook's own names for views whose Results-panel label clashes with a sheet the workbook
+# always writes: the multi-period view is "Overview" in the panel, and the KPI sheet is "Overview" too
+# (reports issue 08, owner decision: rename in the picker and About only).
+WORKBOOK_LABELS = {"overview": "Overview by period"}
+
+
+def workbook_label(v: ResultView) -> str:
+    """The name the workbook picker and About use for a view."""
+    return WORKBOOK_LABELS.get(v.view_id, v.label)
+
+
 def register(view_id: str, *, no_results: str | None = None
              ) -> Callable[[SheetBuilder], SheetBuilder]:
     if view_id not in {v.view_id for v in workbook_views()}:

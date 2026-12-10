@@ -308,6 +308,22 @@ def test_formula_like_text_is_stored_as_text(solved):
     assert about[1].value == EVIL and about[1].data_type == "s"
 
 
+def test_about_names_the_multi_period_view_apart_from_the_kpi_overview_sheet(solved):
+    """Reports issue 08: the view the panel calls "Overview" is "Overview by period" in the workbook."""
+    wb = _wb(_build(solved, views=["overview"]))
+    names = [r[0].value for r in wb["About"].iter_rows() if r[0].value]
+    assert "Overview by period" in names and "Overview" not in names
+    assert "Overview" in wb.sheetnames                  # the KPI sheet keeps its name
+
+
+def test_the_workbook_label_override_is_only_the_overview_view():
+    from services.results_workbook.registry import WORKBOOK_LABELS, workbook_label, workbook_views
+
+    assert WORKBOOK_LABELS == {"overview": "Overview by period"}
+    assert {workbook_label(v) for v in workbook_views() if v.view_id != "overview"} == {
+        v.label for v in workbook_views() if v.view_id != "overview"}
+
+
 def test_about_takes_the_finish_time_from_the_solve_stamp_when_no_run_record_has_one(solved):
     """Reports issue 07: a normal solve is not "not recorded"; a run record's own time wins."""
     solved.meta["assistant_solve_at"] = "2026-12-10T05:11:09Z"
