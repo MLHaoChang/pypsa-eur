@@ -17,7 +17,12 @@ import time
 import pytest
 
 URL = "/api/results/front"
-_BODY = {"levels": [100.0, 10.0], "co2_caps_t": [None], "lever": "ens_cap", "mc_draws": 10}
+_BODY = {
+    "levels": [100.0, 10.0],
+    "co2_caps_t": [None],
+    "lever": "ens_cap",
+    "mc_draws": 10,
+}
 
 
 def _create(client, template_id: str, name: str = "front_dc") -> None:
@@ -85,7 +90,9 @@ def test_an_island_save_after_the_front_makes_it_stale(
     assert rec["edited_since_study"] is False
     path = _project_dir(session_ctx, client) / "island_config.json"
     cfg = json.loads(path.read_text())
-    path.write_text(json.dumps(cfg, indent=1))  # same content, other bytes: still a change
+    path.write_text(
+        json.dumps(cfg, indent=1)
+    )  # same content, other bytes: still a change
 
     assert client.get(URL).json()["edited_since_study"] is True
     from services import dirty_state
@@ -135,24 +142,130 @@ def _refusal_text(client) -> str:
 
 
 def test_a_missing_island_sidecar_reads_as_a_plain_line(
-    client, tmp_projects_dir, session_ctx
+    client, tmp_projects_dir, session_ctx, monkeypatch
 ):
+    from services.adequacy import front_runner
+
+    snaps: list[str] = []
+    real = front_runner._snapshot_sidecars
+
+    def spy(project_dir):
+        snap, digests = real(project_dir)
+        snaps.append(snap)
+        return snap, digests
+
+    monkeypatch.setattr(front_runner, "_snapshot_sidecars", spy)
     _create(client, "eh_datacenter")
     (_project_dir(session_ctx, client) / "island_config.json").unlink()
     assert _refusal_text(client) == (
-        "Island requirements: not saved yet. Save them in Grid study. "
+        "Island requirements: not saved yet. Save them in the Island block of Grid study. "
         "No point solved, so there is no front to read."
     )
+    # The private copy is gone once the front finishes.
+    assert snaps and snaps[0] and not pathlib.Path(snaps[0]).exists()
 
 
 def test_an_invalid_island_sidecar_reads_as_a_plain_line(
     client, tmp_projects_dir, session_ctx
 ):
     _create(client, "eh_datacenter")
-    (_project_dir(session_ctx, client) / "island_config.json").write_text('{"units": 3}')
+    (_project_dir(session_ctx, client) / "island_config.json").write_text(
+        '{"units": 3}'
+    )
     assert _refusal_text(client) == (
-        "Island requirements: saved but not valid. Fix them in Grid study. "
-        "No point solved, so there is no front to read."
+        "Island requirements: saved but not valid. Fix them in the Island block of "
+        "Grid study. No point solved, so there is no front to read."
+    )
+
+
+_TAIL = " No point solved, so there is no front to read."
+
+
+def _strategy(**kw) -> str:
+    from services.solver.island import strategy_refusal
+
+    return strategy_refusal(**{"solve_strategy": "full", "sclopf": False, **kw})
+
+
+@pytest.mark.parametrize(
+    ("why", "line"),
+    [
+        (
+            "island constraints are on, but the project has no island_config.json "
+            "to read the ride-through requirements from",
+            "Island requirements: not saved yet. Save them in the Island block of Grid study.",
+        ),
+        (
+            "island_config.json is not a valid island config: island_config: missing ['requirements']",
+            "Island requirements: saved but not valid. Fix them in the Island block of Grid study.",
+        ),
+        (
+            _strategy(sclopf=True),
+            "Island requirements: cannot be used with Solver settings: Solve strategy.",
+        ),
+        (
+            _strategy(solve_strategy="rolling"),
+            "Island requirements: cannot be used with Solver settings: Solve strategy.",
+        ),
+        (
+            _strategy(solve_strategy="myopic"),
+            "Island requirements: cannot be used with Solver settings: Solve strategy.",
+        ),
+        (
+            "island constraints need at least two snapshots per period",
+            "Island requirements: need at least two evenly spaced time steps in each period. "
+            "Change the Snapshot window in Model Horizon.",
+        ),
+        (
+            "island constraints need evenly spaced snapshots; found steps of [1.0, 3.0] h",
+            "Island requirements: need at least two evenly spaced time steps in each period. "
+            "Change the Snapshot window in Model Horizon.",
+        ),
+        (
+            "campus_input.yaml is not valid YAML, so its f_hz cannot be read: bad snapshots",
+            "Island requirements: the campus electrical inputs could not be read.",
+        ),
+        (
+            "island_cuts.json is not valid: snapshots missing",
+            "Island requirements: the applied island cuts are not valid. "
+            "Apply or take back cuts in Grid study.",
+        ),
+        (
+            "something new",
+            "Island requirements: cannot be used for this solve. "
+            "Check them in the Island block of Grid study.",
+        ),
+    ],
+)
+def test_each_island_refusal_has_its_plain_line(why, line):
+    from services.adequacy.front import degenerate_findings, refusal_line
+
+    status = f"island_refused: {why}"
+    assert refusal_line(status) == line
+    out = degenerate_findings(
+        [{"status": status}],
+        "ens_cap",
+        voll=1.0,
+        outage_model=False,
+        reference_co2=None,
+    )
+    assert out["text"] == line + _TAIL
+    assert "island_refused" not in out["text"] and ".json" not in out["text"]
+
+
+def test_a_record_without_a_sidecar_basis_is_unknown_not_current(monkeypatch):
+    """A front that failed, or ran before the basis was recorded, cannot be
+    called current: the apply refuses it."""
+    from services import study_state
+    from services.adequacy import front_runner
+
+    monkeypatch.setattr(study_state, "edited_since", lambda record: False)
+    assert (
+        front_runner.front_edited_since({"project_dir": "/x", "result": None}) is None
+    )
+    assert front_runner.front_edited_since({"project_dir": "/x", "result": {}}) is None
+    assert (
+        front_runner.front_edited_since({"project_dir": None, "result": None}) is False
     )
 
 
@@ -161,16 +274,16 @@ def test_refusal_line_maps_only_island_refusals():
 
     assert refusal_line("infeasible") is None
     assert refusal_line("error") is None
-    assert refusal_line("island_refused: the project has no island_config.json to read") == (
-        "Island requirements: not saved yet. Save them in Grid study.")
-    assert refusal_line(
-        "island_refused: island_config.json is not a valid island config: units must be a map."
-    ) == "Island requirements: saved but not valid. Fix them in Grid study."
-    assert refusal_line("island_refused: linearised UC is refused") == (
-        "Island requirements: linearised UC is refused. Fix them in Grid study.")
+    # Mixed: the island line first, the consequence once, at the end.
     out = degenerate_findings(
         [{"status": "infeasible"}, {"status": "island_refused: x"}],
-        "ens_cap", voll=1.0, outage_model=False, reference_co2=None)
+        "ens_cap",
+        voll=1.0,
+        outage_model=False,
+        reference_co2=None,
+    )
     assert out["text"] == (
-        "Island requirements: x. Fix them in Grid study. "
-        "No point solved (infeasible), so there is no front to read.")
+        "Island requirements: cannot be used for this solve. Check them in the Island "
+        "block of Grid study. No point solved (infeasible), so there is no front to read."
+    )
+    assert out["text"].count("No point solved") == 1

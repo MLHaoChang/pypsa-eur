@@ -1995,8 +1995,11 @@ def get_front():
     st = _state.get("front")
     if not st:
         return Response(status_code=204)
+    from services.adequacy.front_runner import front_edited_since
+
     out = run_evidence.wire_record(st)
-    out["edited_since_study"] = _study_state.edited_since(st)
+    out.pop("project_dir", None)
+    out["edited_since_study"] = front_edited_since(st)
     return out
 
 
