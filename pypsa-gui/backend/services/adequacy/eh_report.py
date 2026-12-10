@@ -396,7 +396,9 @@ def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float 
     demand: float | None = None
     if hasattr(n.loads_t, "p_set") and n.loads_t.p_set is not None \
             and not n.loads_t.p_set.empty:
-        demand = float((n.loads_t.p_set.mul(weights, axis=0)).sum().sum())
+        from services.dc_cooling_plant import electric_load_frame
+
+        demand = float((electric_load_frame(n, n.loads_t.p_set).mul(weights, axis=0)).sum().sum())
     elif "p_set" in n.loads.columns:
         hours = float(weights.sum()) if weights is not None else float(len(n.snapshots))
         demand = float(n.loads["p_set"].fillna(0).sum()) * hours

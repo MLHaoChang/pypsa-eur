@@ -359,8 +359,13 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
     # The layout's notes stay out of SOURCES, which the envelope dumps (DC 14:
     # a block without a layout is byte-equal to before).
     notes = {**SOURCES, **dc_layout.SOURCES} if spec.layout is not None else SOURCES
-    return [{"item": item, "value": value, "source": "assumed", "note": notes[key]}
-            for item, value, key in rows]
+    out = [{"item": item, "value": value, "source": "assumed", "note": notes[key]}
+           for item, value, key in rows]
+    if spec.cooling is not None:
+        from services.dc_cooling_plant import ledger_rows
+
+        out += ledger_rows(spec)
+    return out
 
 
 def _layout_rows(spec: DataCentreLoadSpec, layout) -> list[tuple[str, str, str]]:

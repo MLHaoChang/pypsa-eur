@@ -164,7 +164,9 @@ def get_compare_state(
         except Exception:
             loads_t_p = temp_n.loads_t.p_set
         if not loads_t_p.empty:
-            per_snap_total = loads_t_p.abs().sum(axis=1)
+            from services.dc_cooling_plant import electric_load_frame
+
+            per_snap_total = electric_load_frame(temp_n, loads_t_p).abs().sum(axis=1)
             if not per_snap_total.empty:
                 peak_demand_mw = float(per_snap_total.max())
                 # Energy basis via period_utils (generators column × years) so

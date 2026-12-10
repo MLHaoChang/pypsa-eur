@@ -32,3 +32,5 @@ Cooling is a load: `cooling = (1 − critical_share) × facility` on the MV bus 
 `project_templates/eh_templates.py`, `services/dc_load_profile.py`, `models/flex_archetypes.py`, `frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`.
 
 ## Comments
+
+- 2026-12-10, S1 (engine): `CoolingPlantSpec` on `DataCentreLoadSpec.cooling` with per-phase overrides, `services/dc_cooling_plant.py` (network writer, outputs, ledger rows) and `tests/test_dc_cooling_plant.py`. Plan GO from GK A (49) with conditions C13-1..12; UX plan GO for S2 (section 5 block, Guided type + storage, Expert all fields, results tiles and hourly PUE chart). S2 adds the read route and the UI.

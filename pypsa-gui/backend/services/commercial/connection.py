@@ -564,7 +564,13 @@ def _site_load(n, solver_cfg=None) -> np.ndarray:
 
     total = np.zeros(len(n.snapshots))
     p_set_t = n.loads_t.p_set if solver_cfg is None else lp_demand_frame(n, solver_cfg)
-    for name in n.loads.index:
+    from services.dc_cooling_plant import HEAT_LOAD, PLANT, electric_load_frame
+
+    # DC 13: the cooling plant's heat load counts as the electricity it needs.
+    p_set_t = electric_load_frame(n, p_set_t)
+    names = [x for x in n.loads.index if x != HEAT_LOAD or HEAT_LOAD in p_set_t.columns]
+    names += [PLANT] if PLANT in p_set_t.columns and PLANT not in n.loads.index else []
+    for name in names:
         if name in p_set_t.columns:
             total += p_set_t[name].to_numpy(dtype=float)
         else:

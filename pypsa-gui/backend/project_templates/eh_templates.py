@@ -1166,13 +1166,41 @@ def apply_dc_profile_to_network(n, template_id: str, spec, planning: Planning | 
     if template_id == "eh_datacenter_staged":
         from services.dc_it_energy import phase_in_service
 
-        for y in (int(y) for y in n.investment_periods):
-            # One phase per period by COD year (dc_load_spec checks it); the
-            # business case's IT energy reads the same rule (DC business case 03).
-            it_mw = phase_in_service(spec, date(y, 12, 31)).it_mw
-            _apply_dc_profile(n, spec, SNAPSHOTS, it_mw, timezone=tz, period=y)
+        # One phase per period by COD year (dc_load_spec checks it); the
+        # business case's IT energy reads the same rule (DC business case 03).
+        runs = [(y, SNAPSHOTS, phase_in_service(spec, date(y, 12, 31)))
+                for y in (int(y) for y in n.investment_periods)]
     else:
-        _apply_dc_profile(n, spec, n.snapshots, _single_year_phase(spec, planning).it_mw, timezone=tz)
+        runs = [(None, n.snapshots, _single_year_phase(spec, planning))]
+    if spec.cooling is not None:
+        _apply_cooling_plant(n, spec, runs, tz)
+        return
+    from services import dc_cooling_plant
+
+    dc_cooling_plant.remove(n)
+    for period, snapshots, phase in runs:
+        _apply_dc_profile(n, spec, snapshots, phase.it_mw, timezone=tz, period=period)
+
+
+def _apply_cooling_plant(n, spec, runs, tz) -> None:
+    """DC 13: the cooling plant instead of the PUE share. Every period's series
+    is built (and refused) before the network is touched; then ``it_load``
+    carries the IT heat as electricity, ``cooling`` 0 MW, and the plant serves
+    the heat on its own bus."""
+    from services import dc_cooling_plant as plant
+
+    hours = n.snapshot_weightings["stores"]
+    parts = []
+    for period, snapshots, phase in runs:
+        rows = slice(None) if period is None else period
+        parts.append((rows, plant.phase_series(
+            spec, plant.phase_index(spec, phase), snapshots, phase.it_mw, tz,
+            store_hours=hours.loc[rows].to_numpy(), label="" if period is None else str(period))))
+    p_set = n.loads_t.p_set
+    for rows, s in parts:
+        p_set.loc[rows, "it_load"] = s.heat
+        p_set.loc[rows, "cooling"] = 0.0
+    plant.apply(n, spec, parts)
 
 
 def _apply_dc_profile(n, spec, snapshots, it_mw: float, *, timezone, period=None) -> None:
@@ -1236,6 +1264,12 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
     if spec.critical_share <= 0:
         raise DcLoadError("dc_load.critical_share: must be > 0 (it_load is the critical load)",
                           "dc_load.critical_share")
+    if spec.cooling is not None and spec.curtailable_share > 0:
+        # DC 13, GK A C13-9: curtailment caps itself on the cooling load, which
+        # the plant leaves at 0 MW; curtailing the plant is not modelled.
+        raise DcLoadError("dc_load.curtailable_share: curtailing cooling is not modelled with "
+                          "the cooling plant on; set the curtailable share to 0 or turn the "
+                          "plant off", "dc_load.curtailable_share")
     if "architecture" in spec.model_fields_set:
         # DC 05, GK A C3: the stated PUE (this architecture's) must hold its own
         # conversion chain plus a non-negative overhead; PUE(T) is lowest at design.
