@@ -170,6 +170,22 @@ def test_the_in_hour_step_refuses_an_unreadable_plant(tmp_path, monkeypatch):
     assert "in-hour step is not known" in peak["note"]
 
 
+def test_the_in_hour_step_refuses_a_stored_plant_that_does_not_validate(tmp_path):
+    from services.adequacy import grid_readiness as G
+    from tests.test_grid_readiness import _project
+
+    d, n = _project(tmp_path, SINGLE, dc_load=HOT)
+    inp = G._Inputs(d, n, None, None, None, None)
+    bad = {**inp.dc_spec, "cooling": {**inp.dc_spec["cooling"], "type": "nope"}}
+    inp.dc_spec = bad
+    with pytest.raises(P.CoolingPlantUnreadable) as exc:
+        G._in_hour_step(inp, "2030")
+    assert exc.value.field == "dc_load.cooling"
+    # Without a plant, a spec that does not validate still skips the step.
+    inp.dc_spec = {**bad, "cooling": None, "pue_at_design": "nope"}
+    assert G._in_hour_step(inp, "2030") is None
+
+
 # ── dc_energization_timeline (verified: the Loads carry the plant) ───────────
 
 

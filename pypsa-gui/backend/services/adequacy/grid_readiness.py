@@ -433,8 +433,18 @@ def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
 
     try:
         spec = DataCentreLoadSpec.model_validate(inp.dc_spec)
-    except ValueError:
-        return None
+    except ValueError as exc:
+        if inp.dc_spec.get("cooling") is None:
+            return None
+        # A stored plant that does not validate is refused by name (S2-2), not
+        # skipped: skipping would let the headroom read as met.
+        from services.dc_cooling_plant import CoolingPlantUnreadable
+
+        raise CoolingPlantUnreadable(
+            f"dc_load: the stored data-centre spec with its cooling plant does not "
+            f"validate ({exc.__class__.__name__})",
+            "dc_load.cooling",
+        ) from exc
     kind = spec.utilisation
     if kind in ("inference", "flat"):
         return 0.0, (f"the {_KIND_WORDS[kind]}: no in-hour step is modelled above the hourly mean "
