@@ -236,7 +236,7 @@ The owner took the recommended option on all five (relayed by the coordinator, 2
 
 | Id | Decision | Issues |
 |---|---|---|
-| **DC-COH-D1** | (a) A "Data centre" card in §4 Loads, in both modes; the create form keeps only template and location. Recorded with the cooling plant in §5 as DC 13 S2's UX GO has it, and the card showing PUE and cooling as derived and read-only with "Set by the cooling plant in Assets & sizing ›". The relay read "DC 13 S2 lands in that card": that reading went back to the owner through the coordinator, and a ruling that moves the plant fields into §4 re-plans S2 and amends 05 | 05a, 05, 12 |
+| **DC-COH-D1** | (a) A "Data centre" card in §4 Loads, in both modes; the create form keeps only template and location. The owner confirmed (13:58Z) that the cooling plant stays in §5, as DC 13 S2's UX GO has it; the card shows PUE and cooling as derived and read-only, with "Set by the cooling plant in Assets & sizing ›" | 05a, 05, 12 |
 | **DC-COH-D2** | (a) One home for backup and power architecture: §5 Assets & sizing; Grid study keeps the assessments with "Set in Assets & sizing ›" | 16, 12 |
 | **DC-COH-D3** | (a) One "Grid connection" verdict with one count: inputs in §3, the scorecard as the deep view, the PCC checks as its after-run rows, TRGC as a tab shown only with SAGC | 07, 07b |
 | **DC-COH-D4** | (a) The study chain as a stage stepper at the head of §10 Results; the study basis stays in §8 | 01, 17 |

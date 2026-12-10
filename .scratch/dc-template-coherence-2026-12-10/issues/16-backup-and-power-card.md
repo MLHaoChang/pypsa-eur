@@ -29,4 +29,4 @@ Backup mode and power architecture are set in the create form, Guided §5 and Ex
 
 ## Coordinate with
 
-05 removes backup mode and architecture from the create form. 12 adds the CCGT, SCGT and fuel-cell candidate toggles to this card.
+05 removes backup mode and architecture from the create form. 12 adds the CCGT, SCGT and fuel-cell candidate toggles to this card. DC 13 S2 puts its Guided cooling-plant block in §5 right after the backup-architecture fields; this card keeps that block, and its "Open in Expert" anchor, in place.
