@@ -649,6 +649,8 @@ def test_a_static_cell_and_provenance_paths_in_the_diff():
         ("load_daily", [0.7, 3.0], False),  # above the peak
         ("load_daily", [0.1, 0.2], False),  # nowhere near the peak
         ("load_daily", [-0.1, 0.9], False),  # below zero
+        ("load_daily", [0.5, 0.5], True),  # exactly half the peak is allowed
+        ("load_daily", [0.0, 0.0], False),  # flat zero at a positive peak
         ("pv_solar", [0.0, 0.0], True),  # night
         ("pv_solar", [0.0, 1.5], False),
     ],
@@ -679,3 +681,34 @@ def test_a_generated_profile_stored_at_the_wrong_peak_is_not_completed(
         _outcome(_stream(harness, "generate_exemplary_timeseries", args))["outcome"]
         != "completed"
     )
+
+
+def test_a_zero_peak_load_daily_may_stay_at_zero():
+    row = {"stored": _series([0.0, 0.0]), "snapshots": 2}
+    assert series_readback._generated_ok({"profile": "load_daily", "peak": 0.0}, row)
+
+
+def test_a_drop_needs_both_the_store_and_the_table_empty():
+    for stored, in_table in ((_series([1.0, 1.0]), False), (None, True)):
+        note, read, row = _pair("drop", before_present=True)
+        row.update(stored=stored, in_table=in_table)
+        assert series_readback.classify(note, read)["outcome"] != "completed"
+
+
+def test_an_expected_series_missing_from_store_or_table_is_not_completed():
+    exp = _series([0.25, 0.5])
+    for stored, in_table, table in (
+        (None, True, exp),
+        (exp, False, None),
+        (None, False, None),
+    ):
+        note, read, row = _pair()
+        row.update(stored=stored, in_table=in_table, table=table)
+        assert series_readback.classify(note, read)["outcome"] != "completed"
+
+
+def test_a_generated_series_must_also_be_in_the_table():
+    note, read, row = _pair(profile="constant", peak=0.5)
+    note["items"][0].pop("expected", None)
+    row.update(stored=_series([0.5, 0.5]), in_table=False, table=None)
+    assert series_readback.classify(note, read)["outcome"] != "completed"
