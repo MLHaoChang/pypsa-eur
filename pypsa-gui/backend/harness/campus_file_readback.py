@@ -20,6 +20,10 @@ time stamp is never evidence. A file written under a service lock is read
 under it with a bounded acquire. Only a missing file is absent: any other read
 error reads uncertain (MARKER-UNREADABLE-1). Any other watched file that
 changed is an extra edit.
+
+Known limit: the service writes `campus_input.yaml` and the library with no
+lock and not atomically, so a read racing a write can see half a file. It
+then reads as not as requested (uncertain), never as completed.
 """
 
 from __future__ import annotations
@@ -29,20 +33,11 @@ import hashlib
 import json
 import logging
 
+from harness.outcomes import CAMPUS_FILE_TOOLS
+
+
 logger = logging.getLogger(__name__)
 
-CAMPUS_FILE_TOOLS = frozenset(
-    {
-        "campus_save_campus",
-        "campus_draft_campus",
-        "campus_set_library",
-        "campus_reset_library",
-        "campus_set_island_config",
-        "campus_run_island_study",
-        "campus_set_grid_limit",
-        "campus_reset_grid_limit",
-    }
-)
 _LOCK_WAIT_S = 2.0
 _MAX_PATHS = 5
 # The watched files by role, relative to the project folder.
@@ -138,8 +133,9 @@ def _project(args: dict):
         )
 
 
-def _expectation(tool: str, args: dict, project, paths: dict) -> dict:
-    """What the store must hold afterwards, from the request alone."""
+def _expectation(tool: str, args: dict, project, files: dict) -> dict:
+    """What the store must hold afterwards, from the request and the bytes
+    `_read_all` read under the locks (no second read of a locked file)."""
     from services import campus_electrical_service as C
 
     def text(role, value):
@@ -162,7 +158,7 @@ def _expectation(tool: str, args: dict, project, paths: dict) -> dict:
     if tool == "campus_set_island_config":
         config, patch = args.get("config"), args.get("patch")
         if patch is not None:
-            config = json.loads(paths[_ISLAND].read_text())
+            config = json.loads(files[_ISLAND])
             C.merge_island_patch(config, patch)
         return {
             "bytes": {
@@ -171,11 +167,13 @@ def _expectation(tool: str, args: dict, project, paths: dict) -> dict:
             }
         }
     if tool == "campus_run_island_study":
-        from services.adequacy.island_config import load_island_config
+        from services.adequacy.island_config import validate
 
         scenarios = args.get("scenarios")
         if not scenarios:
-            scenarios = load_island_config(paths[_ISLAND])["requirements"]["scenarios"]
+            scenarios = validate(json.loads(files[_ISLAND]))["requirements"][
+                "scenarios"
+            ]
         return {"scenarios": list(scenarios)}
     from services.adequacy import grid_limits
 
@@ -191,16 +189,19 @@ def _expectation(tool: str, args: dict, project, paths: dict) -> dict:
 def note(tool: str, args: dict) -> dict:
     """The request and the store before the handler runs."""
     try:
+        if tool not in CAMPUS_FILE_TOOLS:
+            raise ValueError(tool)
         args = args or {}
         project = _project(args)
         paths = _paths(project)
         root = paths[_LIMITS].parent
+        files = _read_all(paths, root)
         return {
             "tool": tool,
             "paths": paths,
             "root": root,
-            "want": _expectation(tool, args, project, paths),
-            "before": _hashes(_read_all(paths, root)),
+            "want": _expectation(tool, args, project, files),
+            "before": _hashes(files),
         }
     except Exception:  # noqa: BLE001 - no note reads uncertain later
         logger.warning("campus file read-back: no note for %s", tool, exc_info=True)

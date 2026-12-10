@@ -61,7 +61,7 @@ def _verdict(note):
 
 def test_the_campus_file_tools_are_exactly_these_and_verified():
     assert outcomes.CAMPUS_FILE_TOOLS == TOOLS
-    assert R.CAMPUS_FILE_TOOLS == TOOLS
+    assert R.CAMPUS_FILE_TOOLS is outcomes.CAMPUS_FILE_TOOLS
     assert set(R._OWN) == TOOLS
     for tool in TOOLS:
         assert effect_map.EFFECTS[tool] == "read_back", tool
@@ -321,10 +321,11 @@ def test_the_study_that_was_already_there_is_not_evidence(hub, paths):
 def test_a_study_defaults_to_the_sidecars_scenarios(hub, paths, monkeypatch):
     from services.adequacy import island_config
 
+    _put(paths, R._ISLAND, "{}")
     monkeypatch.setattr(
         island_config,
-        "load_island_config",
-        lambda path: {"requirements": {"scenarios": ["s1", "s2"]}},
+        "validate",
+        lambda raw: {"requirements": {"scenarios": ["s1", "s2"]}},
     )
     note = _note("campus_run_island_study")
     assert note["want"] == {"scenarios": ["s1", "s2"]}
@@ -448,3 +449,30 @@ def test_concurrent_readers_do_not_block_each_other(hub, paths):
     for t in threads:
         t.join(5)
     assert len(out) == 4 and all("after" in o for o in out)
+
+
+def test_the_note_reads_each_file_once_and_never_by_text(hub, paths, monkeypatch):
+    _put(paths, R._ISLAND, '{"units": {}}')
+    reads = []
+    real = type(paths[R._ISLAND]).read_bytes
+
+    def counting(self):
+        reads.append(self.name)
+        return real(self)
+
+    def no_text(self, *a, **k):
+        raise AssertionError("a second, unlocked read")
+
+    monkeypatch.setattr(type(paths[R._ISLAND]), "read_bytes", counting)
+    monkeypatch.setattr(type(paths[R._ISLAND]), "read_text", no_text)
+    monkeypatch.setattr(ce, "merge_island_patch", lambda c, p: c.update(p))
+    monkeypatch.setattr(ce, "checked_island_text", lambda project, c: "{}")
+    _note("campus_set_island_config", patch={"x": 1})
+    assert reads.count("island_config.json") == 1
+
+
+def test_a_tool_outside_the_set_gets_no_note():
+    assert R.note("campus_run_study", {"project_id": "Chat Hub"}) == {
+        "tool": "campus_run_study",
+        "error": True,
+    }
