@@ -159,7 +159,7 @@ describe('ConnectionLimits', () => {
     vi.mocked(campusApi.setGridLimit).mockResolvedValue({})
     mount()
     fireEvent.change(await screen.findByLabelText('Fault level at the connection point source'), { target: { value: 'datasheet' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save fault level at the PoC' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save fault level at the connection point' }))
     await waitFor(() => expect(campusApi.setGridLimit).toHaveBeenCalledWith('Demo', 'fault_level', { source: 'datasheet', note: '' }))
   })
 
@@ -212,7 +212,7 @@ describe('ConnectionLimits', () => {
     const input = await screen.findByLabelText('Fault level at the connection point value')
     expect(input).toHaveProperty('value', '250')
     fireEvent.change(input, { target: { value: '400' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save fault level at the PoC' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save fault level at the connection point' }))
     await waitFor(() => expect(networkApi.updateBus).toHaveBeenCalledWith('grid', expect.objectContaining({ name: 'grid', eh_sk_mva: 400 })))
     // A first save also records the limit's source and note.
     expect(campusApi.setGridLimit).toHaveBeenCalledWith('Demo', 'fault_level', { source: 'assumed', note: '' })
@@ -228,7 +228,7 @@ describe('ConnectionLimits', () => {
     expect(await screen.findByLabelText('Fault level at the connection point value, bus a')).toHaveProperty('value', '300')
     expect(screen.queryByLabelText(/bus it/)).toBeNull()
     fireEvent.change(screen.getByLabelText('Fault level at the connection point value, bus b'), { target: { value: '600' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save fault level at the PoC' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save fault level at the connection point' }))
     await waitFor(() => expect(networkApi.updateBus).toHaveBeenCalledWith('b', expect.objectContaining({ eh_sk_mva: 600 })))
     expect(networkApi.updateBus).toHaveBeenCalledTimes(1)
   })
@@ -246,7 +246,7 @@ describe('ConnectionLimits', () => {
     mount()
     fireEvent.change(await screen.findByLabelText('Fault level at the connection point value'), { target: { value: '0' } })
     expect(screen.getByText(/must be above 0 MVA/)).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Save fault level at the PoC' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Save fault level at the connection point' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   // template-e2e 02: the connection limit is the import link's capacity, set here in both modes.
