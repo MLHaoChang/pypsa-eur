@@ -890,3 +890,112 @@ def test_overridden_lists_each_criterion_that_differs_from_the_default(proj):
     got = study_chain.study_basis(proj)
     assert got["overridden"] == ["thd"]
     assert study_chain.chain_state(proj, NET)["basis"]["overridden"] == ["thd"]
+
+
+# ── DC 40b: the stored copy of a setting (C2), unbuildable settings (C3),
+#    interleaved writes (C4) ───────────────────────────────────────────────────
+
+MASTER_FIXTURE = (
+    pathlib.Path(__file__).resolve().parent
+    / "fixtures"
+    / "study_chain_40b_master"
+    / "metadata.json"
+)
+
+
+@pytest.fixture
+def master_proj(proj):
+    """``proj`` with metadata.json as master wrote it before DC 40b: a stored
+    basis whose CO2 is a typed 5000 t/yr cap, and every stage done against
+    it. The fixture bytes are never edited (MASTER-FIXTURE-IMMUTABLE-1)."""
+    shutil.copy(MASTER_FIXTURE, proj / "metadata.json")
+    return proj
+
+
+def test_a_master_stored_co2_that_disagrees_reads_live_and_stales_its_judges(
+    master_proj,
+):
+    stored = json.loads(MASTER_FIXTURE.read_text())["study_chain"]["basis"]
+    assert stored["criteria"]["co2"]["value"] == 5000.0
+    got = study_chain.study_basis(master_proj)
+    assert got["problem"] is None and got["default"] is False
+    assert got["basis"]["criteria"]["co2"]["value"] is None  # no cap in Goal
+    states = _states(master_proj)
+    for stage in R.STAGES:
+        judged = "co2" in B.STAGE_CRITERIA[stage]
+        because = states[stage].get("stale_because") or []
+        assert ("basis:co2" in because) == judged, stage
+        assert [c for c in because if c.startswith("basis:")] == (
+            ["basis:co2"] if judged else []
+        ), stage
+
+
+def test_a_master_stored_co2_that_matches_leaves_every_stage_current(master_proj):
+    _set_setting(master_proj, "co2", 5000.0)
+    states = _states(master_proj)
+    for stage in R.STAGES:
+        assert states[stage]["status"] == "done", stage
+        assert states[stage]["freshness"] == "fresh", stage
+
+
+def test_unbuildable_settings_on_a_stored_basis_are_a_named_problem_not_a_500(
+    master_proj,
+):
+    """C3: a setting that is there but cannot be read (a CFE share above 1)
+    makes the basis None with the problem named; the chain still reads, and a
+    stage that judged a criterion reads freshness unknown."""
+    config = json.loads((master_proj / "solver_config.json").read_text())
+    config["min_cfe_share"] = 2
+    (master_proj / "solver_config.json").write_text(json.dumps(config))
+    got = study_chain.study_basis(master_proj)
+    assert got["basis"] is None and "min_cfe_share" in got["problem"]
+    state = study_chain.chain_state(master_proj, NET)
+    assert state["basis"]["basis"] is None
+    assert any("min_cfe_share" in p for p in state["problems"])
+    for row in state["stages"]:
+        if B.STAGE_CRITERIA[row["stage"]]:
+            assert row["freshness"] == "unknown", row["stage"]
+    before = (master_proj / "metadata.json").read_bytes()
+    with pytest.raises(study_chain.StudyChainStoreError, match="min_cfe_share"):
+        study_chain.override_criterion(master_proj, "thd", 2.0, "x")
+    with pytest.raises(study_chain.StudyChainStoreError, match="min_cfe_share"):
+        study_chain.set_boundary(master_proj, got_boundary())
+    assert (master_proj / "metadata.json").read_bytes() == before
+
+
+def got_boundary():
+    return {
+        "poc": None,
+        "assets_in": ["everything"],
+        "assets_out": [],
+        "grid_role": "both",
+    }
+
+
+def test_a_boundary_then_a_criterion_write_both_survive(proj):
+    """C4: both writes read-modify-write the stored basis under the metadata
+    lock (project_meta.update_key), so neither loses the other."""
+    study_chain.set_boundary(proj, got_boundary())
+    study_chain.override_criterion(proj, "thd", 2.0, "the DSO's allocation")
+    got = study_chain.study_basis(proj)["basis"]
+    assert got["boundary"]["assets_in"] == ["everything"]
+    assert got["criteria"]["thd"]["value"] == 2.0
+    study_chain.set_boundary(proj, {**got_boundary(), "grid_role": "island"})
+    got = study_chain.study_basis(proj)["basis"]
+    assert got["criteria"]["thd"]["value"] == 2.0
+    assert got["boundary"]["grid_role"] == "island"
+
+
+def test_both_writes_take_the_metadata_lock(proj, monkeypatch):
+    """C4: each write is one ``project_meta.update_key`` call (the lock)."""
+    calls = []
+    real = study_chain.project_meta.update_key
+
+    def spy(project_dir, key, fn):
+        calls.append(key)
+        return real(project_dir, key, fn)
+
+    monkeypatch.setattr(study_chain.project_meta, "update_key", spy)
+    study_chain.set_boundary(proj, got_boundary())
+    study_chain.override_criterion(proj, "thd", 2.0, "x")
+    assert calls == [study_chain.META_KEY, study_chain.META_KEY]

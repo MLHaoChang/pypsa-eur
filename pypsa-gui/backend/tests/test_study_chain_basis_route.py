@@ -111,15 +111,15 @@ def test_an_unreadable_solver_config_is_a_409_and_writes_nothing(
     client, api_project, project_storage_dir
 ):
     name, d = _project(api_project, project_storage_dir, "basis_badcfg")
+    boundary = _basis(client, name)["basis"]["boundary"]
     (d / "solver_config.json").write_text("{not json")
     before = _meta(d)
     for r in (
         client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
-        client.put(_boundary_url(name), json=_basis(client, name)["basis"] or {}),
+        client.put(_boundary_url(name), json=boundary),
     ):
-        assert r.status_code in (409, 422), r.text
-    r = client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"})
-    assert r.status_code == 409 and "solver settings" in r.json()["detail"]["message"]
+        assert r.status_code == 409, r.text
+        assert "solver settings" in r.json()["detail"]["message"]
     assert _meta(d) == before
 
 
@@ -213,3 +213,80 @@ def test_a_boundary_echo_cannot_store_a_setting(
         json.dumps({**config, "co2_limit_t_per_yr": 9000})
     )
     assert _basis(client, name)["basis"]["criteria"]["co2"]["value"] == 9000.0
+
+
+@pytest.fixture
+def no_store(monkeypatch):
+    """C5: a refused write never reaches the store."""
+    from services import study_chain
+
+    def refuse(*a, **k):
+        raise AssertionError("a refused write reached the store")
+
+    monkeypatch.setattr(study_chain.project_meta, "update_key", refuse)
+
+
+@pytest.mark.parametrize("cid", sorted(B.SETTINGS_CRITERIA) + ["client_limit"])
+def test_an_early_422_never_reaches_the_store_or_echoes_the_value(
+    client, api_project, project_storage_dir, no_store, cid
+):
+    name, d = _project(api_project, project_storage_dir, f"basis_early_{cid}")
+    before = _meta(d)
+    r = client.put(_criterion_url(name, cid), json={"value": 123.456, "note": "x"})
+    assert r.status_code == 422
+    assert set(r.json()["detail"]) == {"message"}
+    assert "123.456" not in r.text
+    assert _meta(d) == before
+
+
+def test_a_basis_error_never_echoes_the_value(client, api_project, project_storage_dir):
+    name, d = _project(api_project, project_storage_dir, "basis_noecho")
+    before = _meta(d)
+    r = client.put(_criterion_url(name, "thd"), json={"value": -123.456, "note": "x"})
+    assert r.status_code == 422 and "thd" in r.json()["detail"]["message"]
+    assert "123.456" not in r.text
+    assert _meta(d) == before
+
+
+def _store_invalid(d):
+    meta = json.loads((d / "metadata.json").read_text())
+    meta["study_chain"] = {"schema_version": 1, "records": {}, "basis": {"criteria": 3}}
+    (d / "metadata.json").write_text(json.dumps(meta))
+
+
+def test_an_invalid_stored_basis_is_a_409_on_both_writes_and_is_kept(
+    client, api_project, project_storage_dir
+):
+    name, d = _project(api_project, project_storage_dir, "basis_invalid")
+    _store_invalid(d)
+    before = _meta(d)
+    boundary = {"poc": None, "assets_in": [], "assets_out": [], "grid_role": "both"}
+    for r in (
+        client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
+        client.put(_boundary_url(name), json=boundary),
+    ):
+        assert r.status_code == 409
+        assert "stored study basis is invalid" in r.json()["detail"]["message"]
+    assert _meta(d) == before
+
+
+def test_unbuildable_settings_are_a_409_on_both_writes_and_get_still_reads(
+    client, api_project, project_storage_dir
+):
+    """C3: a CFE share above 1 cannot be built; GET answers 200 with the
+    problem, and both writes refuse with 409 and store nothing."""
+    name, d = _project(api_project, project_storage_dir, "basis_unbuildable")
+    boundary = _basis(client, name)["basis"]["boundary"]
+    config = json.loads((d / "solver_config.json").read_text())
+    (d / "solver_config.json").write_text(json.dumps({**config, "min_cfe_share": 2}))
+    got = client.get(f"/api/projects/{name}/study-chain")
+    assert got.status_code == 200
+    assert got.json()["basis"]["basis"] is None
+    assert "min_cfe_share" in got.json()["basis"]["problem"]
+    before = _meta(d)
+    for r in (
+        client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
+        client.put(_boundary_url(name), json=boundary),
+    ):
+        assert r.status_code == 409 and "min_cfe_share" in r.json()["detail"]["message"]
+    assert _meta(d) == before
